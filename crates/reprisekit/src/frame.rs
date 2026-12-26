@@ -258,6 +258,21 @@ pub struct FrameState<'a> {
     pub tabbed: bool,
 }
 
+impl<'a> FrameState<'a> {
+    /// A restored window that the pointer is not on.
+    pub fn titled(title: &'a str, active: bool) -> Self {
+        FrameState {
+            title,
+            active,
+            maximized: false,
+            pressed: None,
+            glow: Glow::default(),
+            icon: None,
+            tabbed: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct CaptionTab<'a> {
     pub title: &'a str,

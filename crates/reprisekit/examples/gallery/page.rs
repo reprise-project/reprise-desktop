@@ -391,9 +391,8 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
             .iter()
             .map(|l| placesbar::Place {
                 label: (*l).into(),
-                icon: None,
                 enabled: true,
-                pinned: false,
+                ..placesbar::Place::default()
             })
             .collect(),
         selected: Some(3),
@@ -490,10 +489,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         ],
         hot: Some(0),
         pressed: Some(1),
-        latched: None,
-        big: false,
-        more_hot: false,
-        more_held: false,
+        ..toolbar::ToolBar::default()
     };
     let tb_r = Rect::new(10, 1100, 200, toolbar::HEIGHT);
     let cm = theme.look.controls_at_100();
@@ -586,9 +582,8 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             .iter()
             .map(|l| placesbar::Place {
                 label: (*l).into(),
-                icon: None,
                 enabled: true,
-                pinned: false,
+                ..placesbar::Place::default()
             })
             .chain([("Projects", true), ("Stick", false)].map(|(label, enabled)| {
                 placesbar::Place { label: label.into(), icon: None, enabled, pinned: true }

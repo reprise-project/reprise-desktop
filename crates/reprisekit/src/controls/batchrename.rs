@@ -78,7 +78,7 @@ pub struct Fields {
 
 /// `problem` says why the new name cannot be used, `note` what else there is to say, `undated` that
 /// the item keeps its name for want of a date.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub old: String,
     pub new: String,
@@ -309,19 +309,12 @@ mod tests {
 
     fn rows() -> Vec<Row> {
         vec![
-            Row {
-                old: "IMG_001.jpg".into(),
-                new: "Holiday 001.jpg".into(),
-                problem: None,
-                note: None,
-                undated: false,
-            },
+            Row { old: "IMG_001.jpg".into(), new: "Holiday 001.jpg".into(), ..Row::default() },
             Row {
                 old: "img_002.jpg".into(),
                 new: "Holiday 002.jpg".into(),
                 problem: Some("in use".into()),
-                note: None,
-                undated: false,
+                ..Row::default()
             },
         ]
     }
@@ -331,9 +324,7 @@ mod tests {
             Row {
                 old: "IMG_001.jpg".into(),
                 new: "2024-07-15 20.05.00.jpg".into(),
-                problem: None,
-                note: None,
-                undated: false,
+                ..Row::default()
             },
             Row {
                 old: "scan.jpg".into(),
@@ -448,8 +439,7 @@ mod tests {
             old: old.into(),
             new: new.into(),
             problem: Some("name in use".into()),
-            note: None,
-            undated: false,
+            ..Row::default()
         };
         set_preview(&mut f, &[row], false);
         let Control::ListBox { list, .. } = &f.item(PREVIEW).expect("the list").control else {
@@ -495,8 +485,7 @@ mod tests {
                     old: format!("{i}.txt"),
                     new: format!("{i}.md"),
                     problem: (bad == Some(i)).then(|| "too long".into()),
-                    note: None,
-                    undated: false,
+                    ..Row::default()
                 })
                 .collect()
         };
@@ -602,8 +591,7 @@ mod tests {
             old: format!("Letter to the housing office number {n}.txt"),
             new: "Letter to the housing office number 44.txt".into(),
             problem: Some("name in use".into()),
-            note: None,
-            undated: false,
+            ..Row::default()
         };
         set_preview(&mut long, &[clash(43), clash(45)], false);
         let mut got = Vec::new();

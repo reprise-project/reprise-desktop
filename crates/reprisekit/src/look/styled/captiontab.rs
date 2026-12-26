@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn a_tabs_title_reads_at_4_5_to_1_where_the_band_is_lightest_and_over_any_backdrop() {
         use crate::controls::captiontabs::{self, CaptionTabs, TabEntry};
-        use crate::frame::{Chrome, FrameGeometry, FrameState, Glow};
+        use crate::frame::{Chrome, FrameGeometry, FrameState};
         use crate::glass::{Material, Mode, Settings};
         use crate::interfaces::{blue_theme, theme_with};
         use crate::theme::{FontConfig, Theme, packed};
@@ -201,15 +201,7 @@ mod tests {
                     continue;
                 }
                 let g = FrameGeometry::layout(&theme.metrics, 500, 40, maximized, Chrome::WINDOW);
-                let st = FrameState {
-                    title: "",
-                    active,
-                    maximized,
-                    pressed: None,
-                    glow: Glow::lit(None),
-                    icon: None,
-                    tabbed: true,
-                };
+                let st = FrameState { maximized, tabbed: true, ..FrameState::titled("", active) };
                 let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
                 crate::look::draw_frame(&mut c, theme, &text, &caption_text, &g, &st);
                 let tabs = CaptionTabs {

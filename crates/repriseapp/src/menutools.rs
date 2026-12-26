@@ -25,15 +25,7 @@ impl Default for Tools {
 impl Tools {
     pub fn new() -> Tools {
         Tools {
-            bar: ToolBar {
-                items: Vec::new(),
-                hot: None,
-                pressed: None,
-                latched: None,
-                big: true,
-                more_hot: false,
-                more_held: false,
-            },
+            bar: ToolBar { big: true, ..ToolBar::default() },
             held: None,
             tips: Tips::default(),
         }

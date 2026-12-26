@@ -1,6 +1,6 @@
 use crate::art::glyph::Glyph;
 use crate::classic;
-use crate::frame::{ButtonSet, CaptionButton, Chrome, FrameGeometry, FrameState, Glow, Veil};
+use crate::frame::{ButtonSet, CaptionButton, Chrome, FrameGeometry, FrameState, Veil};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::style::{Style, frame as style_frame, taskbar as style_taskbar};
@@ -416,15 +416,7 @@ pub fn draw_sample(
             chrome,
         );
         let g = FrameGeometry::layout(m, w, h, false, chrome).scaled(s);
-        let state = FrameState {
-            title,
-            active,
-            maximized: false,
-            pressed: None,
-            glow: Glow::lit(None),
-            icon: None,
-            tabbed: false,
-        };
+        let state = FrameState::titled(title, active);
         // Drawn apart and laid over, so the rounded corners show the sample's desktop.
         let mut pic = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         style_frame::draw_frame(&mut pic, style, &scaled, &caption_text, &g, &state);
@@ -443,6 +435,7 @@ pub fn draw_sample(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::Glow;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::taskbar::TaskbarShape;
@@ -928,14 +921,7 @@ mod tests {
         let mut tray = Canvas::new(16, 16);
         tray.fill_rect(Rect::new(2, 2, 12, 12), Color::rgb(200, 40, 40));
         let tray: Arc<crate::icon::TrayIcon> = tray.into();
-        let task = |t: &str| TaskEntry {
-            title: t.into(),
-            active: t == "Files",
-            attention: Attention::None,
-            icon: None,
-            glow: None,
-            keep: 0,
-        };
+        let task = |t: &str| TaskEntry { active: t == "Files", ..TaskEntry::titled(t) };
         let base = || {
             let mut st = empty_taskbar_state();
             st.quick_icons = vec![None, None];
@@ -1109,12 +1095,8 @@ mod tests {
             let mut st = empty_taskbar_state();
             st.tasks = (0..4)
                 .map(|i| TaskEntry {
-                    title: format!("{i}"),
-                    active: false,
                     attention: Default::default(),
-                    icon: None,
-                    glow: None,
-                    keep: 0,
+                    ..TaskEntry::titled(&format!("{i}"))
                 })
                 .collect();
             st.tray_icons = vec![None];
@@ -1338,15 +1320,7 @@ mod tests {
             .scaled(s);
         let theme = theme.scaled(s);
         let text = loaded(theme.fonts.clone());
-        let st = FrameState {
-            title: "",
-            active,
-            maximized: false,
-            pressed,
-            glow: Glow::lit(hot),
-            icon: None,
-            tabbed: false,
-        };
+        let st = FrameState { pressed, glow: Glow::lit(hot), ..FrameState::titled("", active) };
         let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         draw_dialog_frame(&mut c, &theme, &text, &g, &st, Interaction::Idle);
         (c, g)
@@ -1527,14 +1501,7 @@ mod tests {
                 let draw = |l: &TaskbarLayout, titles: [&str; 2]| {
                     let mut st = empty_taskbar_state();
                     st.tasks = (titles.iter())
-                        .map(|t| TaskEntry {
-                            title: (*t).to_string(),
-                            active: false,
-                            attention: crate::taskbar::Attention::None,
-                            icon: Some(icon.clone()),
-                            glow: None,
-                            keep: 0,
-                        })
+                        .map(|t| TaskEntry { icon: Some(icon.clone()), ..TaskEntry::titled(t) })
                         .collect();
                     let mut c = Canvas::new(l.width as u32, l.height as u32);
                     draw_taskbar(&mut c, &theme, &text, &text, l, &st);
@@ -1607,12 +1574,9 @@ mod tests {
                         st.tasks = [false, active]
                             .into_iter()
                             .map(|active| TaskEntry {
-                                title: "Notepad".into(),
                                 active,
-                                attention: crate::taskbar::Attention::None,
                                 icon: Some(icon.clone()),
-                                glow: None,
-                                keep: 0,
+                                ..TaskEntry::titled("Notepad")
                             })
                             .collect();
                         let mut c = Canvas::new(l.width as u32, l.height as u32);
@@ -1673,14 +1637,7 @@ mod tests {
             let mut st = empty_taskbar_state();
             st.tasks = ["Reprise Settings", "Sounds and Audio", "Date and Time", "Notepad"]
                 .iter()
-                .map(|t| TaskEntry {
-                    title: (*t).to_string(),
-                    active: *t == "Notepad",
-                    attention: crate::taskbar::Attention::None,
-                    icon: None,
-                    glow: None,
-                    keep: 0,
-                })
+                .map(|t| TaskEntry { active: *t == "Notepad", ..TaskEntry::titled(t) })
                 .collect();
             for s in [1, 2] {
                 let (theme, l) = (base.scaled(s), l.scaled(s));
@@ -1711,14 +1668,7 @@ mod tests {
             let mut st = empty_taskbar_state();
             st.tasks = ["Calculator", "Notepad"]
                 .iter()
-                .map(|t| TaskEntry {
-                    title: (*t).to_string(),
-                    active: *t == "Notepad",
-                    attention: crate::taskbar::Attention::None,
-                    icon: None,
-                    glow: None,
-                    keep: 0,
-                })
+                .map(|t| TaskEntry { active: *t == "Notepad", ..TaskEntry::titled(t) })
                 .collect();
             for s in [1, 2] {
                 let (theme, l) = (base.scaled(s), l.scaled(s));
@@ -1821,12 +1771,9 @@ mod tests {
                     st.tasks = [("Calculator", calc), ("Notepad", notepad)]
                         .into_iter()
                         .map(|(t, icon)| TaskEntry {
-                            title: t.to_string(),
                             active: t == "Notepad",
-                            attention: crate::taskbar::Attention::None,
                             icon,
-                            glow: None,
-                            keep: 0,
+                            ..TaskEntry::titled(t)
                         })
                         .collect();
                     let mut c = Canvas::new(l.width as u32, l.height as u32);
@@ -1890,15 +1837,7 @@ mod tests {
                 let theme = theme.scaled(s);
                 let text = loaded(theme.fonts.clone());
                 for active in [true, false] {
-                    let st = FrameState {
-                        title: "",
-                        active,
-                        maximized: false,
-                        pressed: None,
-                        glow: Glow::default(),
-                        icon: None,
-                        tabbed: false,
-                    };
+                    let st = FrameState::titled("", active);
                     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
                     draw_frame(&mut c, &theme, &text, &text, &g, &st);
                     let foot = c.get(g.total.0 / 2, g.total.1 - 1);
@@ -1923,15 +1862,7 @@ mod tests {
         let g = FrameGeometry::layout(&theme.metrics, 240, 60, false, chrome).scaled(s);
         let theme = theme.scaled(s);
         let text = loaded(theme.fonts.clone());
-        let st = FrameState {
-            title: "",
-            active,
-            maximized: false,
-            pressed,
-            glow: Glow::lit(hot),
-            icon: None,
-            tabbed: false,
-        };
+        let st = FrameState { pressed, glow: Glow::lit(hot), ..FrameState::titled("", active) };
         let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         draw_dialog_frame(&mut c, &theme, &text, &g, &st, help);
         c
@@ -1985,15 +1916,7 @@ mod tests {
             let with_help = Chrome { help: true, ..Chrome::DIALOG };
             for chrome in [Chrome::DIALOG, with_help] {
                 let g = FrameGeometry::layout(&theme.metrics, 100, 2, false, chrome);
-                let st = FrameState {
-                    title: "Run",
-                    active: true,
-                    maximized: false,
-                    pressed: None,
-                    glow: Glow::lit(None),
-                    icon: None,
-                    tabbed: false,
-                };
+                let st = FrameState::titled("Run", true);
                 let mut window = Canvas::new(g.total.0 as u32, g.total.1 as u32);
                 draw_frame(&mut window, &theme, &text, &title, &g, &st);
                 let mut dialog = Canvas::new(g.total.0 as u32, g.total.1 as u32);

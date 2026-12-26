@@ -1347,7 +1347,7 @@ mod tests {
     /// The WCAG ratio of the title box's brightest tenth of pixels (the ink) to its darkest (the
     /// edge), and the ink's luma.
     fn smoked_title_over_white(active: bool) -> (f64, f64) {
-        use crate::frame::{Chrome, FrameGeometry, FrameState, Glow};
+        use crate::frame::{Chrome, FrameGeometry, FrameState};
         use crate::raster::Canvas;
         use crate::text::TextRenderer;
         let s = Settings { material: Material::Smoked, ..Settings::default() };
@@ -1356,15 +1356,7 @@ mod tests {
         let text = TextRenderer::load(&st.caption_text.font());
         let title = "before.txt - Notepad";
         let g = FrameGeometry::layout(&theme.metrics, 300, 10, false, Chrome::WINDOW);
-        let fs = FrameState {
-            title,
-            active,
-            maximized: false,
-            pressed: None,
-            glow: Glow::lit(None),
-            icon: None,
-            tabbed: false,
-        };
+        let fs = FrameState::titled(title, active);
         let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         crate::style::frame::draw_frame(&mut f, st, &theme, &text, &g, &fs);
         let mut c = Canvas::new(g.total.0 as u32, g.client.y as u32);

@@ -156,16 +156,7 @@ mod tests {
     fn a_style_with_only_the_up_part_falls_back_to_classic_whole() {
         let look = crate::look::styled::fixture::one_part_look(Part::SpinUp);
         let cs = crate::theme::ColorScheme::default();
-        let p = Paint {
-            cs: &cs,
-            look: &look,
-            s: 1,
-            back: crate::look::Backdrop::Face,
-            active: true,
-            access_keys: true,
-            maximized: false,
-            text: crate::theme::TextUnits::ONE,
-        };
+        let p = Paint::plain(&cs, &look);
         let (up, down) = (Rect::new(2, 2, 15, 8), Rect::new(2, 10, 15, 8));
         let (mut a, mut b) = (Canvas::new(20, 20), Canvas::new(20, 20));
         look_draw_spin_buttons(&mut a, &p, up, down, true, None);

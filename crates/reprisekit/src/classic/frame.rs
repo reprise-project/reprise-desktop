@@ -201,15 +201,7 @@ mod tests {
     }
 
     fn state(title: &str, active: bool) -> FrameState<'_> {
-        FrameState {
-            title,
-            active,
-            maximized: false,
-            pressed: None,
-            glow: Glow::lit(None),
-            icon: None,
-            tabbed: false,
-        }
+        FrameState::titled(title, active)
     }
 
     #[test]

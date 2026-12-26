@@ -85,7 +85,7 @@ pub const SMALL_ICON: i32 = 16;
 
 /// `new_pin` marks a newly pinned one, drawn in its own box; `detail` is the grey line under a Blue
 /// pinned row's name.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProgramRow {
     pub name: String,
     pub icon: Option<Canvas>,

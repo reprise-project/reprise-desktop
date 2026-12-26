@@ -104,16 +104,7 @@ mod tests {
     fn a_style_with_only_the_bar_part_falls_back_to_classic_whole() {
         let look = crate::look::styled::fixture::one_part_look(Part::ProgressBar);
         let cs = crate::theme::ColorScheme::default();
-        let p = crate::look::Paint {
-            cs: &cs,
-            look: &look,
-            s: 1,
-            back: crate::look::Backdrop::Face,
-            active: true,
-            access_keys: true,
-            maximized: false,
-            text: crate::theme::TextUnits::ONE,
-        };
+        let p = crate::look::Paint::plain(&cs, &look);
         let r = Rect::new(2, 2, 100, 16);
         let (mut a, mut b) = (Canvas::new(110, 26), Canvas::new(110, 26));
         draw_progress(&mut a, &p, r, 0.4, true);

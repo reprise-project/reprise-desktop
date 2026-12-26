@@ -42,8 +42,7 @@ fn forms() -> Vec<form::Form> {
             old: old.to_string(),
             new: old.replace("IMG_", "Holiday ").replace("img_", "Holiday "),
             problem: (i == 2).then(|| "in use".to_string()),
-            note: None,
-            undated: false,
+            ..Row::default()
         })
         .collect();
     batchrename::set_preview(&mut replace, &rows, false);
@@ -56,21 +55,14 @@ fn forms() -> Vec<form::Form> {
             Row {
                 old: old.to_string(),
                 new: format!("Photo ({:02}).{ext}", i + 1),
-                problem: None,
-                note: None,
-                undated: false,
+                ..Row::default()
             }
         })
         .collect();
     batchrename::set_preview(&mut number, &rows, true);
     let mut front = batchrename::form(&Fields { scheme: Scheme::Front, ..fields.clone() });
-    let rows = names.map(|old| Row {
-        old: old.to_string(),
-        new: format!("2024 {old}"),
-        problem: None,
-        note: None,
-        undated: false,
-    });
+    let rows =
+        names.map(|old| Row { old: old.to_string(), new: format!("2024 {old}"), ..Row::default() });
     batchrename::set_preview(&mut front, &rows, true);
     let mut date = batchrename::form(&Fields { scheme: Scheme::Date, ..fields.clone() });
     let rows = names.map(|old| {
@@ -99,8 +91,7 @@ fn forms() -> Vec<form::Form> {
             old: format!("Letter to the housing office number {n}.txt"),
             new: "Letter to the housing office number 44.txt".into(),
             problem: (n != 44).then(|| "name in use".into()),
-            note: None,
-            undated: false,
+            ..Row::default()
         })
         .collect();
     batchrename::set_preview(&mut long, &rows, false);

@@ -306,16 +306,7 @@ mod tests {
         for (track, horizontal) in [(Part::ScrollTrackV, false), (Part::ScrollTrackH, true)] {
             let look = crate::look::styled::fixture::one_part_look(track);
             let cs = crate::theme::ColorScheme::default();
-            let p = crate::look::Paint {
-                cs: &cs,
-                look: &look,
-                s: 1,
-                back: crate::look::Backdrop::Face,
-                active: true,
-                access_keys: true,
-                maximized: false,
-                text: crate::theme::TextUnits::ONE,
-            };
+            let p = crate::look::Paint::plain(&cs, &look);
             let (mut a, mut b) = (Canvas::new(110, 110), Canvas::new(110, 110));
             if horizontal {
                 let hb = Rect::new(0, 0, 100, 17);

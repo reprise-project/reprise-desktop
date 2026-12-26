@@ -407,13 +407,9 @@ fn a_glass_dialog_draws_the_help_strip_from_its_help_box_to_its_close_box() {
     let draw = |active: bool, ptr: Interaction, hot: bool, pressed: bool| {
         let close = crate::frame::CaptionButton::Close;
         let st = FrameState {
-            title: "Run",
-            active,
-            maximized: false,
             pressed: pressed.then_some(close),
             glow: Glow::lit(hot.then_some(close)),
-            icon: None,
-            tabbed: false,
+            ..FrameState::titled("Run", active)
         };
         let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         crate::look::draw_dialog_frame(&mut c, &theme, &text, &g, &st, ptr);
@@ -456,15 +452,7 @@ fn a_half_glowing_close_box_mixes_the_help_strip_half_way() {
     let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::HELP_DIALOG);
     let help = g.help_box();
     let strip = Rect::new(help.x, help.y, 78, 20);
-    let st = FrameState {
-        title: "Run",
-        active: true,
-        maximized: false,
-        pressed: None,
-        glow: Glow([0.0, 0.0, 0.5]),
-        icon: None,
-        tabbed: false,
-    };
+    let st = FrameState { glow: Glow([0.0, 0.0, 0.5]), ..FrameState::titled("Run", true) };
     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
     let idle = crate::pointer::Interaction::Idle;
     crate::look::draw_dialog_frame(&mut c, &theme, &text, &g, &st, idle);
@@ -499,15 +487,7 @@ fn a_glass_dialog_without_a_close_box_draws_the_help_cell_alone() {
     let with_close = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::DIALOG);
     let help = g.help_box();
     assert_eq!(help, with_close.help_box(), "the ? box stays where it was");
-    let st = FrameState {
-        title: "Run",
-        active: true,
-        maximized: false,
-        pressed: None,
-        glow: Glow::lit(None),
-        icon: None,
-        tabbed: false,
-    };
+    let st = FrameState::titled("Run", true);
     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
     crate::look::draw_dialog_frame(&mut c, &theme, &text, &g, &st, Interaction::Hot);
     let mut strip = Canvas::new(78, 20);

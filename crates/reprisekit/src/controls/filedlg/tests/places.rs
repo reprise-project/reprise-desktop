@@ -10,12 +10,7 @@ fn a_disabled_place_refuses_selection_and_activation() {
             multiple: false,
             filters: vec!["All Files (*.*)".into()],
         },
-        vec![Place {
-            label: "My Network Places".into(),
-            icon: None,
-            enabled: false,
-            pinned: false,
-        }],
+        vec![Place { label: "My Network Places".into(), ..Place::default() }],
     );
     assert!(matches!(d.click(R, Some(Hit::Places(0)), Mods::default()), Event::None));
     assert!(d.places.selected.is_none(), "a greyed tile does not take the selection");

@@ -367,7 +367,7 @@ fn factor(edge: f64, reach: f64, t: f64, inside: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame::{CaptionButton, Chrome, FrameGeometry, FrameHit, FrameState, Glow};
+    use crate::frame::{CaptionButton, Chrome, FrameGeometry, FrameHit, FrameState};
     use crate::glass::{Frame, Mode, Settings, style};
     use crate::style::frame::draw_frame;
     use crate::text::TextRenderer;
@@ -397,15 +397,7 @@ mod tests {
     }
 
     fn state(title: &'static str, active: bool, maximized: bool) -> FrameState<'static> {
-        FrameState {
-            title,
-            active,
-            maximized,
-            pressed: None,
-            glow: Glow::lit(None),
-            icon: None,
-            tabbed: false,
-        }
+        FrameState { maximized, ..FrameState::titled(title, active) }
     }
 
     #[test]
