@@ -705,13 +705,13 @@ impl State {
             });
         let mut quiet = false;
         let mut on_top = false;
-        let mut handed = false;
+        let mut keyless = false;
         let on_map = crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| {
             if waits || starts_minimized {
                 return false;
             }
-            handed = !a && !kept && self.handed_over_elsewhere(w, self.focused);
-            let unfocused = self.opens_unfocused(w, a, kept).or(handed.then_some(true));
+            keyless = !a && !kept && self.keys_meant_elsewhere(w, self.focused);
+            let unfocused = self.opens_unfocused(w, a, kept).or(keyless.then_some(true));
             on_top = unfocused == Some(true);
             let weighed = match returning {
                 _ if unfocused.is_some() => false,
@@ -771,8 +771,8 @@ impl State {
                 }
                 self.focus_window(w);
             }
-            OnMap::Behind | OnMap::Attention if on_top => match handed {
-                true => self.open_handed_over(w, self.focused),
+            OnMap::Behind | OnMap::Attention if on_top => match keyless {
+                true => self.open_without_keyboard(w, self.focused),
                 false => self.map_on_top_unfocused(w),
             },
             OnMap::Behind => {

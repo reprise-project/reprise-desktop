@@ -227,6 +227,8 @@ pub struct Turns {
     keys: u64,
     /// The turns that went into a prompt's window ([`crate::mapfocus::is_prompt`]).
     prompts: u64,
+    /// The last input was for a program that joins networks, or since then for prompts alone.
+    joining: bool,
 }
 
 /// Where [`Turns`] stood as a job was queued, for its answer ([`Turns::answer_at`]).
@@ -297,14 +299,30 @@ impl Turns {
         if client.is_some() {
             self.client_input = self.input;
         }
+        self.joining &= client.is_some();
         let portal = || client.is_some_and(crate::sandbox::is_portal_client);
         if self.moved(client.map(|c| c.id()), key, portal) {
             self.last_pid = (client.and_then(|c| c.get_data::<crate::compositor::ClientState>()))
                 .and_then(|d| d.peer_pid());
-            if self.last_pid.is_some_and(crate::mapfocus::is_prompt) {
+            let prompt = self.last_pid.is_some_and(crate::mapfocus::is_prompt);
+            if prompt {
                 self.prompts += 1;
             }
+            self.joining = self.last_pid.is_some_and(crate::mapfocus::joins_networks)
+                || self.joining
+                    && (prompt || self.last_pid.is_some_and(crate::mapfocus::runs_prompter));
         }
+    }
+
+    /// The user's pick in Reprise (a tray icon, a balloon) went on to process `pid`.
+    pub fn picked_for(&mut self, pid: i32) {
+        self.joining = crate::mapfocus::joins_networks(pid);
+    }
+
+    /// Whether the user turned to nothing else since they last used a program that joins networks
+    /// ([`crate::mapfocus::joins_networks`]).
+    pub fn joining(&self) -> bool {
+        self.joining
     }
 
     /// [`Turns::moved_to`], counting into `keys` a `key` into a client and into `others` all other
@@ -3001,7 +3019,7 @@ pub(crate) mod tests {
     }
 
     /// A click on the tray item `pid` serves; the press goes to Reprise. The token it sends.
-    fn click_tray_item(h: &mut Harness, pid: i32) -> String {
+    pub(crate) fn click_tray_item(h: &mut Harness, pid: i32) -> String {
         click_item(h, chat_item(pid))
     }
 

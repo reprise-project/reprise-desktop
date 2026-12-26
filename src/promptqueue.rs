@@ -288,7 +288,7 @@ impl State {
     }
 
     /// The oldest waiting prompt, where it opened before `form`, that takes the keyboard over
-    /// `front`. A box that may not ([`State::handed_over_elsewhere`]) comes up without it.
+    /// `front`. A box that may not ([`State::keys_meant_elsewhere`]) comes up without it.
     fn next_waiting(&mut self, front: Option<WindowId>, form: Option<u64>) -> Option<WindowId> {
         loop {
             let w = *self.waiting_prompts().first()?;
@@ -296,18 +296,18 @@ impl State {
             if form.is_some_and(|asked| asked < opened) {
                 return None;
             }
-            if !self.handed_over_elsewhere(w, front) {
+            if !self.keys_meant_elsewhere(w, front) {
                 return Some(w);
             }
             log::info!("window {w:?}, a box that waited, comes up without the keyboard");
             self.end_wait(w);
-            self.open_handed_over(w, front);
+            self.open_without_keyboard(w, front);
         }
     }
 
-    /// Puts `w`, a box about a file handed over elsewhere, in front without the keyboard, next
-    /// for it after `front`. A full-screen `front` keeps the screen from it.
-    pub(crate) fn open_handed_over(&mut self, w: WindowId, front: Option<WindowId>) {
+    /// Puts box `w` in front without the keyboard, next for it after `front`. A full-screen `front`
+    /// keeps the screen from it.
+    pub(crate) fn open_without_keyboard(&mut self, w: WindowId, front: Option<WindowId>) {
         self.redraw_changed(|s| {
             if let Some(tree) = s.win(w).map(|x| x.tree) {
                 s.scene.raise_to_top(tree);
@@ -321,9 +321,7 @@ impl State {
 
     fn front_prompt_shown(&self) -> bool {
         // A box that came up without the keyboard is nothing the person left open.
-        let unasked = |x: &crate::window::Window| {
-            x.consent && x.asked_by.is_some() && x.keyboard_seq.is_none()
-        };
+        let unasked = |x: &crate::window::Window| x.keyboard_seq.is_none();
         let forms = || {
             (self.dialogs.views.iter())
                 .any(|v| v.dialog.form().is_some_and(|f| f.open_page().is_consent()))
@@ -437,8 +435,9 @@ mod tests {
     use crate::harness::{Harness, TestClient, Toplevel};
     use crate::inputproto::InputSource;
     use crate::mapfocus::{
-        CONSENT_APP_ID, TEST_BLUETOOTH_PID, TEST_DRIVES_PID, TEST_LISTED_PROMPT_PID,
-        TEST_NETWORK_PID, TEST_PROMPT_PID, TEST_PROMPTER_PID,
+        CONSENT_APP_ID, TEST_ASKED_NETWORK_PID, TEST_BLUETOOTH_PID, TEST_DRIVES_PID,
+        TEST_LISTED_PROMPT_PID, TEST_NETAGENT_PID, TEST_NETWORK_PID, TEST_PROMPT_PID,
+        TEST_PROMPTER_PID,
     };
     use crate::window::WindowId;
     use crate::window::tests::above;
@@ -1321,6 +1320,78 @@ mod tests {
             assert!(c.side.keys.contains(&(KEY_ENTER, true)), "{what}");
             assert_eq!((p.side.enters, p.side.keys.len()), (0, 0), "{what}");
             h.click_into(&mut p, t);
+        }
+    }
+
+    #[test]
+    fn a_network_key_box_takes_no_key_once_the_person_turned_from_the_join() {
+        type Then = fn(&mut Harness, WindowId);
+        let typed: Then = |h, _| tap(h, KEY_D);
+        let picked: Then = |h, w| {
+            h.state.input_to_reprise();
+            h.state.focus_window(w);
+        };
+        let tray: Then = |h, _| {
+            crate::activation::tests::click_tray_item(h, TEST_ASKED_NETWORK_PID);
+        };
+        let balloon: Then = |h, _| {
+            let (events, _heard) = crate::tray::headless(&mut h.state);
+            let mut n = crate::tray::Notification::new(8, "Wi-Fi".into(), "x".into());
+            n.actions = vec![("default".into(), "Connect".into())];
+            n.pid = Some(TEST_ASKED_NETWORK_PID);
+            events.emit(crate::tray::TrayEvent::Notify(n));
+            h.dispatch();
+            h.state.input_to_reprise();
+            crate::notifyview::invoke(&mut h.state, 8, "default");
+        };
+        let password: Then = |h, _| {
+            let (mut a, one) = prompt(h, POLKIT);
+            tap(h, KEY_D);
+            close(h, &mut a, one);
+        };
+        let volume: Then = |h, _| h.state.input_to_reprise();
+        for (what, in_front, then, takes) in [
+            ("nothing since", false, &[][..], true),
+            ("typed elsewhere", false, &[typed], false),
+            ("picked another window", false, &[picked], false),
+            ("a pick in the tray, then another window", false, &[tray, picked], false),
+            ("a connection picked in the tray", false, &[typed, tray], true),
+            ("a click on the balloon that offers one", false, &[typed, balloon], true),
+            ("a password for the join", false, &[password], true),
+            ("typed elsewhere, then a password", false, &[typed, password], false),
+            ("a volume key over the network list", true, &[volume], true),
+        ] {
+            let mut h = desk();
+            let mut net = h.connect_as(TEST_NETWORK_PID);
+            let list = h.map_toplevel(&mut net, "reprise.network", 300, 200);
+            let mut c = h.connect();
+            let w = h.map_toplevel(&mut c, "app", 400, 300);
+            h.state.focus_window(if in_front { list.id } else { w.id });
+            let tag = format!("{} password-box", crate::window::DEVICE_PROMPT_TAG);
+            let mut agent = h.connect_as(TEST_NETAGENT_PID);
+            h.state.turns.picked_for(TEST_NETAGENT_PID);
+            let first = h.map_dialog(&mut agent, "reprise.netagent", None, &tag, (300, 150));
+            assert_eq!(h.state.focused, Some(first.id), "{what}: the first box");
+            tap(&mut h, KEY_ENTER);
+            close(&mut h, &mut agent, first);
+            for step in then {
+                step(&mut h, w.id);
+            }
+            let front = h.state.focused;
+            crate::harness::clock::advance(crate::mapfocus::HANDOVER);
+            let again = h.map_dialog(&mut agent, "reprise.netagent", None, &tag, (300, 150));
+            assert_eq!(h.state.focused, if takes { Some(again.id) } else { front }, "{what}");
+            if takes {
+                continue;
+            }
+            assert!(h.state.win(again.id).unwrap().attention.is_some(), "{what}");
+            assert!(above(&h, again.id, w.id), "{what}: on top");
+            h.roundtrip(&mut agent);
+            let heard = agent.side.keys.len();
+            tap(&mut h, KEY_ENTER);
+            h.roundtrip(&mut agent);
+            assert_eq!(agent.side.keys.len(), heard, "{what}");
+            h.click_into(&mut agent, again);
         }
     }
 
