@@ -62,21 +62,13 @@ impl Access {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         let mut input = Input::from_call(None, title, subtitle, body, &options);
-        let id = app_id.clone();
-        let owner = (&self.link, parent_window.as_str());
-        let out = crate::with_owned_request(
-            server,
-            &handle,
-            &asker,
-            &app_id,
-            owner,
-            crate::OnLeave::Close,
-            move |parent, _, cancel| {
-                input.parent = parent;
-                ask(&input, Some(&id), cancel)
-            },
-        )
-        .await?;
+        let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
+        let input = move |parent| {
+            input.parent = parent;
+            input
+        };
+        let out = ask_leave(&request, &self.link, &app_id, &parent_window, input).await;
+        request.end().await;
         let answer = match (out.granted, out.denied) {
             (true, _) => "granted",
             (_, true) => "denied",
@@ -331,6 +323,26 @@ impl Input {
             asked_by: None,
         }
     }
+}
+
+/// The answer to the box `input` makes for its parent's handle, asked for `request` of `app_id`.
+/// Any answer but a yes counts as a no, and one that comes once the request is closed is none.
+pub(crate) async fn ask_leave(
+    request: &crate::Served<'_>,
+    link: &crate::inputlink::Link,
+    app_id: &str,
+    parent_window: &str,
+    input: impl FnOnce(Option<String>) -> Input + Send + 'static,
+) -> Output {
+    let handle = request.handle();
+    let owner = dialog::Parent::resolve(&request.frontend, link, handle, parent_window).await;
+    let (id, parent) = (app_id.to_owned(), owner.handle.clone());
+    let asked = request.ask(None, move |cancel| ask(&input(parent), Some(&id), cancel));
+    let out = asked.await.filter(|_| !request.closed()).unwrap_or_default();
+    if !out.granted {
+        request.refused();
+    }
+    out
 }
 
 /// Show the prompt for the app `asker`, None for a box only the person answers, and wait for it;

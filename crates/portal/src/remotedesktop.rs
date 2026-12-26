@@ -404,6 +404,7 @@ impl RemoteDesktop {
                 }
                 crate::permit::Answer::Deny | crate::permit::Answer::Dismissed => {
                     log::info!("RemoteDesktop.Start for {app_id:?} denied");
+                    request.refused();
                     return (RESPONSE_CANCELLED, StartResults::default());
                 }
             }
@@ -2432,6 +2433,31 @@ mod tests {
                 "the session's own copy comes back as its own"
             );
             assert!(read("text/plain").await.is_err(), "nothing to read of its own copy");
+        });
+    }
+
+    #[test]
+    fn five_remote_controls_refused_within_a_minute_hold_the_next_one_off() {
+        fn refused(
+            _: crate::permit::Kind,
+            _: &str,
+            _: crate::permit::Offers,
+            _: Option<String>,
+            _: Arc<AtomicBool>,
+        ) -> crate::permit::RemoteAnswer {
+            answered(crate::permit::Answer::Deny)
+        }
+        let bus = crate::lockmode::tests::bus();
+        zbus::block_on(async {
+            let desk = Desk::on(bus, refused, &[]).await;
+            for n in 1..=5 {
+                assert_eq!(desk.start(n, APP, false).await, RESPONSE_CANCELLED);
+            }
+            let (handle, path) = desk.select(6, APP, None).await;
+            let none: HashMap<&str, Variant<'_>> = HashMap::new();
+            let body = (&handle, &path, APP, "", &none);
+            let sixth = desk.try_call("RemoteDesktop", "Start", &body).await;
+            assert!(sixth.unwrap_err().to_string().contains("LimitsExceeded"));
         });
     }
 }

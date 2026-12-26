@@ -166,6 +166,7 @@ impl Wallpaper {
         });
         let Some((true, picture)) = asked.await.filter(|_| !request.closed()) else {
             log::info!("SetWallpaperURI for {app_id:?} denied or closed");
+            request.refused();
             return crate::RESPONSE_CANCELLED;
         };
         let name = file_name(&path);

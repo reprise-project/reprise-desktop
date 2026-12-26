@@ -283,6 +283,9 @@ impl GlobalShortcuts {
             log::info!("GlobalShortcuts.BindShortcuts for {app:?}: closed");
             return (RESPONSE_CANCELLED, Results::new());
         }
+        if !answer.allowed() {
+            request.refused();
+        }
         if all && !answer.allowed() {
             log::info!("GlobalShortcuts.BindShortcuts for sandboxed {app:?}: {answer:?}");
             return (RESPONSE_CANCELLED, Results::new());

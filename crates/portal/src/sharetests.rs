@@ -561,3 +561,22 @@ fn a_remembered_start_already_casting_when_its_app_is_stopped_is_cancelled() {
         assert_eq!(kept, Some(Target::Output(SCREEN.into())));
     });
 }
+
+#[test]
+fn the_sixth_start_after_five_cancelled_ones_within_a_minute_fails_unasked() {
+    zbus::block_on(async {
+        let desk = Desk::screen().await;
+        for _ in 0..5 {
+            *desk.screens.cancels.lock().unwrap() = true;
+            assert_eq!(desk.share(asks(&None)).await.code, RESPONSE_CANCELLED);
+        }
+        let path = |prefix: &str| ObjectPath::try_from(format!("{prefix}1_43/sixth")).unwrap();
+        let none: HashMap<&str, Variant<'_>> = HashMap::new();
+        let body = (path(REQUEST_PREFIX), path(SESSION_PREFIX), APP, "", none);
+        let sixth =
+            crate::tests::call_portal(&desk.client, &desk.portal, "ScreenCast", "Start", &body);
+        let failed = sixth.await.unwrap_err().to_string();
+        assert!(failed.contains("LimitsExceeded"), "from another connection: {failed}");
+        assert_eq!(desk.questions(), 5);
+    });
+}

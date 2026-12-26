@@ -154,34 +154,54 @@ struct Open {
     left: bool,
 }
 
-/// The requests served now, and when sandboxed apps' last ones were closed.
+/// An end of a sandboxed app's request that makes the app wait once it comes too often: the request
+/// may have mapped a dialog that took the keyboard, and a new one is free to take it again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Ending {
+    /// The app or the frontend closed it.
+    Closed,
+    /// The person said no.
+    Refused,
+}
+
+impl Ending {
+    /// How many within how long hold the app off, which is also its first wait.
+    fn limit(self) -> (usize, Duration) {
+        match self {
+            Ending::Closed => (3, Duration::from_secs(10)),
+            Ending::Refused => (5, Duration::from_secs(60)),
+        }
+    }
+}
+
+/// The requests served now, and how sandboxed apps' last ones ended.
 #[derive(Default)]
 struct Ledger {
     open: Vec<Open>,
-    /// A sandboxed app's request it or the frontend closed, by app id: each may have mapped a
-    /// dialog that took the keyboard, and a new one is free to take it again.
-    closed: Vec<(String, Instant)>,
-    /// An app id refused for its closes: until when, and the wait that set it.
-    held_off: HashMap<String, (Instant, Duration)>,
+    /// By app id, so that a new process or connection of the app starts no new count.
+    ended: Vec<(String, Ending, Instant)>,
+    /// An app id held off: until when, and the wait that set it.
+    held_off: HashMap<(String, Ending), (Instant, Duration)>,
 }
 
 impl Ledger {
-    /// Whether sandboxed `app`'s closes hold its next request off at `now`. A refusal waits
-    /// [`CLOSED_WINDOW`], or twice the last wait when that ended within [`QUIET`], up to
-    /// [`HOLD_OFF_MAX`].
-    fn held_off(&mut self, app: &str, now: Instant) -> bool {
+    /// Whether sandboxed `app` waits at `now` for its requests that ended in `ending`. A wait that
+    /// starts within [`QUIET`] of the last one is twice as long, up to [`HOLD_OFF_MAX`].
+    fn held_off(&mut self, app: &str, ending: Ending, now: Instant) -> bool {
         let since = |t: Instant| now.saturating_duration_since(t);
-        self.closed.retain(|(_, t)| since(*t) < CLOSED_WINDOW);
+        self.ended.retain(|(_, e, t)| since(*t) < e.limit().1);
         self.held_off.retain(|_, (until, _)| since(*until) < QUIET);
-        let last = self.held_off.get(app).copied();
+        let key = (app.to_owned(), ending);
+        let last = self.held_off.get(&key).copied();
         if last.is_some_and(|(until, _)| now < until) {
             return true;
         }
-        if (self.closed.iter()).filter(|(a, _)| a == app).count() < CLOSED_PER_APP {
+        let (most, window) = ending.limit();
+        if (self.ended.iter()).filter(|(a, e, _)| a == app && *e == ending).count() < most {
             return false;
         }
-        let wait = last.map_or(CLOSED_WINDOW, |(_, w)| (w * 2).min(HOLD_OFF_MAX));
-        self.held_off.insert(app.to_owned(), (now + wait, wait));
+        let wait = last.map_or(window, |(_, w)| (w * 2).min(HOLD_OFF_MAX));
+        self.held_off.insert(key, (now + wait, wait));
         true
     }
 }
@@ -193,11 +213,6 @@ type Requests = Arc<Mutex<Ledger>>;
 /// one box an app left up ([`Frontend::leave`]).
 const REQUESTS_PER_APP: usize = 2;
 const REQUESTS: usize = 8;
-/// A sandboxed app id whose requests were closed this many times within [`CLOSED_WINDOW`] is
-/// held off ([`Ledger::held_off`]): opening and closing in turn would keep taking the keyboard
-/// as surely as many open at once.
-const CLOSED_PER_APP: usize = 3;
-const CLOSED_WINDOW: Duration = Duration::from_secs(10);
 const QUIET: Duration = Duration::from_secs(60);
 const HOLD_OFF_MAX: Duration = Duration::from_secs(300);
 
@@ -217,17 +232,16 @@ pub(crate) struct Caller {
 }
 
 impl Caller {
-    /// Note `cancel` as `app_id`'s request from this caller until the guard drops, so its leaving
-    /// the bus sets it. Set at once when the caller left before this. Err past
-    /// [`REQUESTS_PER_APP`] or [`REQUESTS`], or while a `sandboxed` app is held off for its
-    /// closes; xdg-desktop-portal answers the app Other for it.
+    /// Until the guard drops, the caller's leaving the bus sets `cancel`, at once when it left
+    /// before this. xdg-desktop-portal answers the app Other for an Err.
     fn hold(
         &self,
         cancel: &Arc<AtomicBool>,
         app_id: &str,
         sandboxed: bool,
+        endings: &[Ending],
     ) -> zbus::fdo::Result<Held> {
-        self.hold_at(cancel, app_id, sandboxed, Instant::now())
+        self.hold_at(cancel, app_id, sandboxed, endings, Instant::now())
     }
 
     fn hold_at(
@@ -235,21 +249,22 @@ impl Caller {
         cancel: &Arc<AtomicBool>,
         app_id: &str,
         sandboxed: bool,
+        endings: &[Ending],
         now: Instant,
     ) -> zbus::fdo::Result<Held> {
         let mut ledger = lock(&self.frontend.requests);
         let sandboxed = sandboxed && !app_id.is_empty();
-        let held_off = sandboxed && ledger.held_off(app_id, now);
+        let held_off = sandboxed && endings.iter().any(|e| ledger.held_off(app_id, *e, now));
         let open = &ledger.open;
         let of_app = (open.iter()).filter(|o| o.app_id == app_id && !o.left).count();
         let full = open.len() >= REQUESTS || !app_id.is_empty() && of_app >= REQUESTS_PER_APP;
         if full || held_off {
             log::warn!(
-                "refusing a request for {app_id:?}: {of_app} of its {} open, held off for closes: {held_off}",
+                "refusing a request for {app_id:?}: {of_app} of its {} open, held off: {held_off}",
                 open.len()
             );
             return Err(zbus::fdo::Error::LimitsExceeded(format!(
-                "{app_id:?} has too many requests open or just closed"
+                "{app_id:?} has too many requests open, or just closed or refused"
             )));
         }
         ledger.open.push(Open {
@@ -263,7 +278,8 @@ impl Caller {
         if !self.frontend.owns(&self.name) {
             cancel.store(true, Ordering::SeqCst);
         }
-        Ok(Held { requests: self.frontend.requests.clone(), cancel: cancel.clone() })
+        let refused = AtomicBool::new(false);
+        Ok(Held { requests: self.frontend.requests.clone(), cancel: cancel.clone(), refused })
     }
 }
 
@@ -271,6 +287,7 @@ impl Caller {
 pub(crate) struct Held {
     requests: Requests,
     cancel: Arc<AtomicBool>,
+    refused: AtomicBool,
 }
 
 impl Drop for Held {
@@ -281,8 +298,13 @@ impl Drop for Held {
             return;
         };
         let o = ledger.open.remove(i);
-        if o.cancel.load(Ordering::SeqCst) && o.sandboxed {
-            ledger.closed.push((o.app_id, Instant::now()));
+        let ending = match (o.cancel.load(Ordering::SeqCst), self.refused.load(Ordering::SeqCst)) {
+            (true, _) => Ending::Closed,
+            (false, true) => Ending::Refused,
+            (false, false) => return,
+        };
+        if o.sandboxed {
+            ledger.ended.push((o.app_id, ending, Instant::now()));
         }
     }
 }
@@ -539,24 +561,27 @@ pub(crate) struct Served<'a> {
     cancel: Arc<AtomicBool>,
     frontend: Frontend,
     sandboxed: bool,
-    _held: Held,
+    held: Held,
 }
 
 impl<'a> Served<'a> {
+    /// For a box that asks the person's leave. A no to it is counted by [`Served::refused`].
     pub(crate) async fn new(
         server: &'a zbus::ObjectServer,
         handle: &ObjectPath<'a>,
         asker: &Caller,
         app_id: &str,
     ) -> zbus::fdo::Result<Served<'a>> {
-        Self::under(REQUEST_PREFIX, server, handle, asker, app_id).await
+        let endings = &[Ending::Closed, Ending::Refused];
+        let close = OnLeave::Close;
+        Self::serve(REQUEST_PREFIX, server, handle, asker, app_id, close, endings).await
     }
 
     pub(crate) fn handle(&self) -> &str {
         self.handle.as_str()
     }
 
-    /// [`Served::new`] for a call whose handles the frontend puts below `prefix`.
+    /// For a call the frontend makes of its own, whose handles it puts below `prefix`.
     pub(crate) async fn under(
         prefix: &str,
         server: &'a zbus::ObjectServer,
@@ -564,7 +589,8 @@ impl<'a> Served<'a> {
         asker: &Caller,
         app_id: &str,
     ) -> zbus::fdo::Result<Served<'a>> {
-        Self::serve(prefix, server, handle, asker, app_id, OnLeave::Close).await
+        let endings = &[Ending::Closed];
+        Self::serve(prefix, server, handle, asker, app_id, OnLeave::Close, endings).await
     }
 
     async fn serve(
@@ -574,6 +600,7 @@ impl<'a> Served<'a> {
         asker: &Caller,
         app_id: &str,
         on_leave: OnLeave,
+        endings: &[Ending],
     ) -> zbus::fdo::Result<Served<'a>> {
         check_handle(handle, prefix)?;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -589,7 +616,7 @@ impl<'a> Served<'a> {
         }
         // Asked once the Request is served, so a Close meanwhile lands on it.
         let sandboxed = !app_id.is_empty() && asker.frontend.sandboxed_app(handle.as_str()).await;
-        let held = match asker.hold(&cancel, app_id, sandboxed) {
+        let held = match asker.hold(&cancel, app_id, sandboxed, endings) {
             Ok(h) => h,
             Err(e) => {
                 let _ = server.remove::<Request, _>(handle).await;
@@ -604,7 +631,7 @@ impl<'a> Served<'a> {
         Ok(Served {
             server,
             handle: handle.clone(),
-            _held: held,
+            held,
             cancel,
             frontend: asker.frontend.clone(),
             sandboxed,
@@ -635,6 +662,11 @@ impl<'a> Served<'a> {
 
     pub(crate) fn closed(&self) -> bool {
         self.cancel.load(Ordering::SeqCst)
+    }
+
+    /// The person said no: it counts toward the app's wait, unless the request was closed.
+    pub(crate) fn refused(&self) {
+        self.held.refused.store(true, Ordering::SeqCst);
     }
 
     /// `dialog`'s answer, or None without running it once the request is closed.
@@ -675,8 +707,8 @@ impl<'a> Served<'a> {
     }
 }
 
-/// Runs `dialog` with its parent's handle and the program that asked, both looked up once the
-/// `Request` is served, so a Close meanwhile lands and answers `T::default()` without the box.
+/// For the file dialog and Open With, which people cancel on purpose: a cancel counts for no wait,
+/// and [`Ending::Refused`] holds none off. A Close before the box is up answers `T::default()`.
 pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
     server: &zbus::ObjectServer,
     handle: &ObjectPath<'_>,
@@ -686,7 +718,9 @@ pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
     on_leave: OnLeave,
     dialog: impl FnOnce(Option<String>, Asker, Arc<AtomicBool>) -> T + Send + 'static,
 ) -> zbus::fdo::Result<T> {
-    let request = Served::serve(REQUEST_PREFIX, server, handle, asker, app_id, on_leave).await?;
+    let endings = &[Ending::Closed];
+    let request =
+        Served::serve(REQUEST_PREFIX, server, handle, asker, app_id, on_leave, endings).await?;
     let owner =
         dialog::Parent::resolve(&asker.frontend, link, request.handle(), parent_window).await;
     let parent = owner.handle.clone();
@@ -1255,7 +1289,10 @@ pub(crate) async fn pick_and_cast(
     });
     let chosen = match chosen.await {
         Some(Ok(Some(c))) => c,
-        None | Some(Ok(None)) => return Err(RESPONSE_CANCELLED),
+        None | Some(Ok(None)) => {
+            request.refused();
+            return Err(RESPONSE_CANCELLED);
+        }
         Some(Err(e)) => {
             log::warn!("Start: {e}");
             return Err(RESPONSE_OTHER);
@@ -2971,7 +3008,7 @@ mod tests {
                 let handle = format!("{REQUEST_PREFIX}{}/{token}", name[1..].replace('.', "_"));
                 let handle = ObjectPath::try_from(handle).unwrap();
                 let (server, stay) = (portal.object_server(), OnLeave::Stay);
-                let served = Served::serve(REQUEST_PREFIX, server, &handle, &asker, "", stay);
+                let served = Served::serve(REQUEST_PREFIX, server, &handle, &asker, "", stay, &[]);
                 let served = served.await.unwrap();
                 assert!(!served.closed());
                 let left = lock(&asker.frontend.requests).open[0].left;
@@ -2995,7 +3032,7 @@ mod tests {
         let asker = Caller { frontend: frontend.clone(), name: ":1.5".into() };
         let ask = |app: &str| {
             let cancel = Arc::new(AtomicBool::new(false));
-            let held = asker.hold(&cancel, app, true).unwrap();
+            let held = asker.hold(&cancel, app, true, &[]).unwrap();
             (cancel, held)
         };
         let closed = |b: &(Arc<AtomicBool>, Held)| b.0.load(Ordering::SeqCst);
@@ -3024,7 +3061,7 @@ mod tests {
         frontend.set(Some(":1.5".into()));
         let asker = Caller { frontend: frontend.clone(), name: ":1.5".into() };
         let left = Arc::new(AtomicBool::new(false));
-        let hold = |cancel: &Arc<AtomicBool>| asker.hold(cancel, "org.example.App", true);
+        let hold = |cancel: &Arc<AtomicBool>| asker.hold(cancel, "org.example.App", true, &[]);
         let _box = hold(&left).unwrap();
         frontend.leave(&left);
         let _first = hold(&Arc::default()).unwrap();
@@ -3038,7 +3075,7 @@ mod tests {
         frontend.set(Some(":1.9".into()));
         let asker = Caller { frontend: frontend.clone(), name: ":1.5".into() };
         let cancel = Arc::new(AtomicBool::new(false));
-        let held = asker.hold(&cancel, "org.example.App", true).unwrap();
+        let held = asker.hold(&cancel, "org.example.App", true, &[]).unwrap();
         assert!(cancel.load(Ordering::SeqCst));
         drop(held);
         assert!(lock(&frontend.requests).open.is_empty());
@@ -3049,7 +3086,7 @@ mod tests {
         let frontend = Frontend::default();
         frontend.set(Some(":1.5".into()));
         let asker = Caller { frontend, name: ":1.5".into() };
-        let hold = |app: &str| asker.hold(&Arc::new(AtomicBool::new(false)), app, true);
+        let hold = |app: &str| asker.hold(&Arc::new(AtomicBool::new(false)), app, true, &[]);
         let first = hold("org.example.Flood").unwrap();
         let _second = hold("org.example.Flood").unwrap();
         assert!(matches!(hold("org.example.Flood"), Err(zbus::fdo::Error::LimitsExceeded(_))));
@@ -3062,72 +3099,73 @@ mod tests {
     }
 
     #[test]
-    fn a_sandboxed_app_whose_requests_were_closed_three_times_in_ten_seconds_waits_for_the_next() {
-        let frontend = Frontend::default();
-        frontend.set(Some(":1.5".into()));
-        let asker = Caller { frontend, name: ":1.5".into() };
-        let now = Instant::now();
-        let close = |app: &str, sandboxed: bool| {
-            let cancel = Arc::new(AtomicBool::new(false));
-            let held = asker.hold_at(&cancel, app, sandboxed, now);
-            cancel.store(true, Ordering::SeqCst);
-            held
-        };
-        for _ in 0..CLOSED_PER_APP {
-            drop(close("org.example.Churn", true).expect("open, then closed"));
+    fn a_sandboxed_app_closed_or_refused_too_often_waits_and_no_other_app_does() {
+        const BOTH: &[Ending] = &[Ending::Closed, Ending::Refused];
+        for (ending, most, wait) in [(Ending::Closed, 3, 10), (Ending::Refused, 5, 60)] {
+            let frontend = Frontend::default();
+            frontend.set(Some(":1.5".into()));
+            let asker = Caller { frontend, name: ":1.5".into() };
+            let now = Instant::now();
+            let open = |app: &str, sandboxed: bool, endings: &[Ending], at: Instant| {
+                let cancel = Arc::new(AtomicBool::new(false));
+                asker.hold_at(&cancel, app, sandboxed, endings, at)
+            };
+            let end = |app: &str, sandboxed: bool| {
+                let held = open(app, sandboxed, BOTH, now)?;
+                match ending {
+                    Ending::Closed => held.cancel.store(true, Ordering::SeqCst),
+                    Ending::Refused => held.refused.store(true, Ordering::SeqCst),
+                }
+                zbus::fdo::Result::Ok(())
+            };
+            for _ in 0..most {
+                end("org.example.Churn", true).expect("not held off yet");
+            }
+            let held_off = end("org.example.Churn", true);
+            assert!(matches!(held_off, Err(zbus::fdo::Error::LimitsExceeded(_))), "{ending:?}");
+            let chooser = open("org.example.Churn", true, &[Ending::Closed], now);
+            assert_eq!(chooser.is_ok(), ending == Ending::Refused, "the file dialog");
+            end("org.example.Churn", false).expect("a host program with the id");
+            for _ in 0..=most {
+                end("org.example.Shared", false).expect("a host program never waits");
+                drop(open("org.example.Calm", true, BOTH, now).expect("allowed each time"));
+            }
+            end("org.example.Shared", true).expect("the host program's ends are not the app's");
+            let soon = Instant::now() + Duration::from_secs(wait - 1);
+            assert!(open("org.example.Churn", true, BOTH, soon).is_err(), "{ending:?}");
+            let later = Instant::now() + Duration::from_secs(wait);
+            assert!(open("org.example.Churn", true, BOTH, later).is_ok(), "{ending:?}");
         }
-        assert!(matches!(
-            close("org.example.Churn", true),
-            Err(zbus::fdo::Error::LimitsExceeded(_))
-        ));
-        assert!(
-            close("org.example.Churn", false).is_ok(),
-            "a host program with the id is not held"
-        );
-        assert!(close("org.example.Other", true).is_ok(), "nor are other apps");
-        for _ in 0..CLOSED_PER_APP + 1 {
-            drop(close("org.example.Host", false).expect("a host program's closes"));
-        }
-        let answered =
-            asker.hold_at(&Arc::new(AtomicBool::new(false)), "org.example.Calm", true, now);
-        drop(answered.unwrap());
-        assert!(
-            (lock(&asker.frontend.requests).closed.iter())
-                .all(|(a, _)| a != "org.example.Calm" && a != "org.example.Host"),
-            "a request that ends with its answer, or a host program's, is not counted"
-        );
-        let later = Instant::now() + CLOSED_WINDOW;
-        let cancel = Arc::new(AtomicBool::new(false));
-        let reopened = asker.hold_at(&cancel, "org.example.Churn", true, later);
-        assert!(reopened.is_ok(), "the hold-off and the closes are ten seconds old");
     }
 
     #[test]
     fn each_hold_off_soon_after_the_last_waits_twice_as_long_up_to_five_minutes() {
         let t = Instant::now();
         let mut l = Ledger::default();
+        let closed = Ending::Closed;
         let churn = |l: &mut Ledger, at: Instant| {
-            for _ in 0..CLOSED_PER_APP {
-                l.closed.push(("c".into(), at));
+            for _ in 0..closed.limit().0 {
+                l.ended.push(("c".into(), closed, at));
             }
-            assert!(l.held_off("c", at), "held off once it churned");
+            assert!(l.held_off("c", closed, at));
         };
+        let wait = |l: &Ledger| l.held_off[&("c".to_string(), closed)].1;
         churn(&mut l, t);
         let s = Duration::from_secs;
-        assert!(l.held_off("c", t + s(9)));
-        assert!(!l.held_off("c", t + s(10)));
+        assert!(l.held_off("c", closed, t + s(9)));
+        assert!(!l.held_off("c", closed, t + s(10)));
         churn(&mut l, t + s(15));
-        assert!(l.held_off("c", t + s(34)), "twenty seconds this time");
-        assert!(!l.held_off("c", t + s(35)));
+        assert!(l.held_off("c", closed, t + s(34)), "twenty seconds this time");
+        assert!(!l.held_off("c", closed, t + s(35)));
         let mut at = t + s(40);
         for _ in 0..8 {
             churn(&mut l, at);
-            at += l.held_off["c"].1;
+            at += wait(&l);
         }
-        assert_eq!(l.held_off["c"].1, HOLD_OFF_MAX);
+        assert_eq!(wait(&l), HOLD_OFF_MAX);
         let quiet = at + QUIET;
         churn(&mut l, quiet);
-        assert_eq!(l.held_off["c"].1, CLOSED_WINDOW, "a quiet minute starts it over");
+        assert_eq!(wait(&l), s(10), "a quiet minute starts it over");
     }
 
     #[test]
@@ -3311,5 +3349,140 @@ mod tests {
         assert_eq!(gone, ["a", "c"]);
         assert_eq!(map.keys().collect::<Vec<_>>(), ["b"]);
         assert!(take_owned_by(&mut map, ":1.7").is_empty());
+    }
+
+    fn denied(
+        _: permit::Kind,
+        _: &str,
+        _: Vec<String>,
+        _: bool,
+        _: Option<String>,
+        _: Arc<AtomicBool>,
+    ) -> permit::Answer {
+        permit::Answer::Deny
+    }
+
+    #[test]
+    fn a_no_to_each_portals_box_counts_for_the_app_that_asked() {
+        // A box that is a child process is the test program here, which ends without an answer.
+        let bus = lockmode::tests::bus();
+        zbus::block_on(async {
+            let mut shared = None;
+            let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+            std::thread::spawn(move || {
+                use inputlink::tests::{answer_sync, fake_compositor, request, send};
+                const PICK_COLOR: u32 = 6;
+                let input = fake_compositor(&mut theirs, 2, 15);
+                while let Ok((object, opcode, body)) = request(&mut theirs) {
+                    if (object, opcode) == (input, PICK_COLOR) {
+                        let pick = u32::from_ne_bytes(body[..4].try_into().unwrap());
+                        send(&mut theirs, pick, 1, &[]);
+                    } else {
+                        answer_sync(&mut theirs, object, opcode, &body);
+                    }
+                }
+            });
+            let link = inputlink::tests::link_on(ours);
+            let (client, portal) = portal_with(&bus, |frontend| {
+                shared = Some(frontend.clone());
+                access::Access { frontend, link: link.clone() }
+            })
+            .await;
+            let frontend = || shared.clone().unwrap();
+            let sessions = Sessions::default();
+            use reprisebus::testbus;
+            let shots = screenshot::Screenshot {
+                frontend: frontend(),
+                link: link.clone(),
+                ask: denied,
+                lock: inhibit::shared(),
+            };
+            testbus::serve(&portal, PATH, shots).await;
+            let account = account::Account {
+                frontend: frontend(),
+                link: link.clone(),
+                whoami: || Some(account::tests::jane(None)),
+            };
+            testbus::serve(&portal, PATH, account).await;
+            let launchers =
+                dynamiclauncher::DynamicLauncher { frontend: frontend(), link: link.clone() };
+            testbus::serve(&portal, PATH, launchers).await;
+            let usb = usb::Usb {
+                frontend: frontend(),
+                link: link.clone(),
+                ask: |_, _| false,
+                stored: |_, _| Ok(None),
+            };
+            testbus::serve(&portal, PATH, usb).await;
+            let wallpaper = wallpaper::Wallpaper {
+                frontend: frontend(),
+                link: link.clone(),
+                read: |_| Some((tempfile::tempfile().unwrap(), "/tmp/a.png".into())),
+                open: Default::default(),
+            };
+            testbus::serve(&portal, PATH, wallpaper).await;
+            let capture = inputcapture::InputCapture {
+                sessions: sessions.clone(),
+                link: link.clone(),
+                frontend: frontend(),
+                stored: |_, _| Ok(None),
+            };
+            testbus::serve(&portal, PATH, capture).await;
+            let shortcuts = globalshortcuts::GlobalShortcuts {
+                sessions,
+                link: link.clone(),
+                frontend: frontend(),
+                config: shortcutconf::read,
+                balloons: Default::default(),
+            };
+            testbus::serve(&portal, PATH, shortcuts).await;
+            let chooser = filechooser::FileChooser { frontend: frontend(), link: link.clone() };
+            testbus::serve(&portal, PATH, chooser).await;
+
+            let at = |prefix: &str| ObjectPath::try_from(format!("{prefix}9_9/no")).unwrap();
+            let (handle, session) = (&at(REQUEST_PREFIX), &at(SESSION_PREFIX));
+            let app = "org.example.Nag";
+            let none: &HashMap<&str, Variant<'_>> = &HashMap::new();
+            let counted = || {
+                let ended = std::mem::take(&mut lock(&frontend().requests).ended);
+                ended.into_iter().map(|(app, ending, _)| (app, ending)).collect::<Vec<_>>()
+            };
+            macro_rules! says_no {
+                ($iface:literal, $method:literal, $body:expr, $counts:expr) => {
+                    let _ = call_portal(&client, &portal, $iface, $method, &$body).await;
+                    let want = $counts.then(|| (app.to_string(), Ending::Refused));
+                    assert_eq!(counted(), Vec::from_iter(want), "{}", $method);
+                };
+            }
+            says_no!("Access", "AccessDialog", (handle, app, "", "t", "s", "b", none), true);
+            says_no!("Account", "GetUserInformation", (handle, app, "", none), true);
+            says_no!("Screenshot", "Screenshot", (handle, app, "", none), true);
+            says_no!("Screenshot", "PickColor", (handle, app, "", none), true);
+            let icon = Variant::from("");
+            let install = (handle, app, "", "Web", icon, none);
+            says_no!("DynamicLauncher", "PrepareInstall", install, true);
+            let device = vec![("dev1", none, none)];
+            says_no!("Usb", "AcquireDevices", (handle, "", app, device, none), true);
+            let uri = "file:///tmp/a.png";
+            says_no!("Wallpaper", "SetWallpaperURI", (handle, app, "", uri, none), true);
+            let both = HashMap::from([("capabilities", Variant::U32(3))]);
+            let create = (handle, session, app, "", both);
+            says_no!("InputCapture", "CreateSession", create, true);
+            says_no!("GlobalShortcuts", "CreateSession", (handle, session, app, none), false);
+            let talk = vec![("talk", HashMap::from([("description", Variant::from("Talk"))]))];
+            let bind = (handle, session, talk, "", none);
+            says_no!("GlobalShortcuts", "BindShortcuts", bind, true);
+            let open = (handle, app, "", "Open", none);
+            says_no!("FileChooser", "OpenFile", open, false);
+
+            let access = (handle, app, "", "t", "s", "b", none);
+            let ask = || call_portal(&client, &portal, "Access", "AccessDialog", &access);
+            for _ in 0..5 {
+                assert!(!ask().await.unwrap_err().to_string().contains("LimitsExceeded"));
+            }
+            assert!(ask().await.unwrap_err().to_string().contains("LimitsExceeded"));
+            let chooser = call_portal(&client, &portal, "FileChooser", "OpenFile", &open).await;
+            chooser.expect("the file dialog opens while the app waits");
+        });
     }
 }

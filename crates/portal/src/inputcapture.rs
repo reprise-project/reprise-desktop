@@ -100,7 +100,11 @@ impl InputCapture {
                     .await
             }
         };
-        allowed.unwrap_or_default() && !request.closed()
+        let allowed = allowed.unwrap_or_default() && !request.closed();
+        if !allowed {
+            request.refused();
+        }
+        allowed
     }
 
     /// Whether `app` may hold one more capture.
