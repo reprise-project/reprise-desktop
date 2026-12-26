@@ -3,6 +3,7 @@
 //! balloon for a job that ends unwatched, and the logout inhibitor.
 
 use crate::Explorer;
+use crate::commands::{Command, command_for_key};
 use repriseapp::jobbox::box_input;
 use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisebus::mutex::lock;
@@ -262,6 +263,16 @@ impl Explorer {
     }
 
     pub(crate) fn progress_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        // The window opens with the focus, so the Undo of what it shows is typed here.
+        if let Event::Key(k) = &ev
+            && self.undo_waits()
+            && matches!(
+                command_for_key(k.sym, k.mods.ctrl, k.mods.shift, k.mods.alt),
+                Command::Undo | Command::Redo
+            )
+        {
+            return self.key(k.clone(), ctx);
+        }
         let shown = match win {
             COPY => self.put.as_mut().and_then(|p| p.progress.shown.as_mut()),
             EXTRACT => (self.extracting.as_mut()).and_then(|e| e.progress.shown.as_mut()),
