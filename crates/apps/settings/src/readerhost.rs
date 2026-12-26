@@ -2,7 +2,7 @@
 //! is polled every [`POLL`] while the page shows.
 
 use crate::homeread::Then;
-use crate::registry::{self, Page};
+use crate::registry::Page;
 use crate::wake::landed;
 use crate::{SettingsApp, autostart, magnifierpage};
 use reprisefs::screenreader;
@@ -49,9 +49,8 @@ impl SettingsApp {
         }
     }
 
-    /// After `delay`, while the page is open.
     fn read_reader(&mut self, delay: Duration) {
-        if registry::open(&self.sheet) == Page::MagnifierFilters {
+        if self.polls(Page::MagnifierFilters) {
             self.reader_job = self.spawn_outside(move || {
                 std::thread::sleep(delay);
                 Reading { reader: read(), failed: None }

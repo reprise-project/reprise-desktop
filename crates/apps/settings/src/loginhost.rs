@@ -373,9 +373,9 @@ impl SettingsApp {
         self.poll_fingerprint();
     }
 
-    /// In [`POLL`], unless a read is under way or the page is closed. Tests read it at once.
+    /// In [`POLL`], unless a read is under way. Tests read it at once.
     fn poll_fingerprint(&mut self) {
-        if self.login_poll.is_some() || registry::open(&self.sheet) != Page::LoginManager {
+        if self.login_poll.is_some() || !self.polls(Page::LoginManager) {
             return;
         }
         let path = self.login_files.fingerprint.clone();

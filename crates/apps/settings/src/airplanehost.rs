@@ -1,7 +1,7 @@
 //! The Network page's airplane mode: read off the loop while the page shows, again every
 //! [`POLL`], and the check box carried out at once.
 
-use crate::registry::{self, Page};
+use crate::registry::Page;
 use crate::wake::landed;
 use crate::{SettingsApp, pages};
 use reprisebus::airplane::{self, Mode};
@@ -54,9 +54,8 @@ impl SettingsApp {
         }
     }
 
-    /// After `delay`, while the page is open.
     fn read_airplane(&mut self, delay: Duration) {
-        if registry::open(&self.sheet) == Page::Network {
+        if self.polls(Page::Network) {
             self.airplane.job = self.spawn_outside(move || {
                 std::thread::sleep(delay);
                 Reading { state: read(), failed: None }

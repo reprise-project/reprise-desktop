@@ -113,6 +113,8 @@ struct Viewer {
     view: ImageView,
     frame: usize,
     frame_due: Option<Instant>,
+    /// Nothing of the window shows, so the frames stand still.
+    suspended: bool,
     slide_due: Option<Instant>,
     slides: slides::Slides,
     /// A test's stopped clock; `None` reads the system's.
@@ -231,6 +233,7 @@ impl Viewer {
             view: ImageView::new((0, 0)),
             frame: 0,
             frame_due: None,
+            suspended: false,
             slide_due: None,
             slides: slides::Slides::default(),
             clock: None,
@@ -624,10 +627,14 @@ impl Viewer {
 
     fn arm(&self) {
         if let Some(t) = &self.timer {
-            let lingers = self.lingering.as_ref().map(|k| k.until);
-            let dues = [self.slide_due, self.frame_due, lingers];
-            t.set(dues.into_iter().flatten().min());
+            t.set(self.next_due());
         }
+    }
+
+    fn next_due(&self) -> Option<Instant> {
+        let lingers = self.lingering.as_ref().map(|k| k.until);
+        let frame = self.frame_due.filter(|_| !self.suspended);
+        [self.slide_due, frame, lingers].into_iter().flatten().min()
     }
 
     /// Asks first about an unsaved turn.
@@ -818,6 +825,10 @@ impl App for Viewer {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         if let Event::Handoff(h) = &ev {
             self.printing.handoff(h.clone());
+        }
+        if let (MAIN, Event::Suspended(on)) = (win, &ev) {
+            self.suspended = *on;
+            self.arm();
         }
         self.host.icons.prime(&mut ctx.icons);
         if self.saving.is_some() && repriseapp::jobbox::is_input(&ev) {

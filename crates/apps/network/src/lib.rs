@@ -266,6 +266,7 @@ struct NetApp {
     props: Option<wifiprops::WifiProps>,
     status: Option<status::Status>,
     status_box: Option<StatusBox>,
+    /// None while nothing of the Status sheet shows.
     speed: Option<speed::Ticker>,
     waker: Option<repriseapp::Waker>,
     vpn: Option<VpnWin>,
@@ -312,14 +313,18 @@ impl NetApp {
         }
         let d = self.snapshot.devices.iter().find(|d| d.path == path)?;
         let next = status::Status::new(d, self.folder.interface);
-        let iface = d.iface.clone();
         let was_open = self.status.is_some();
         self.close_status();
         self.status = Some(next);
-        if let Some(w) = &self.waker {
-            self.speed = Some(speed::start(iface, w.waking()));
-        }
+        self.read_speed();
         was_open.then_some(STATUS)
+    }
+
+    fn read_speed(&mut self) {
+        let shown = self.status.as_ref().map(|s| &s.device_path);
+        let device = self.snapshot.devices.iter().find(|d| Some(&d.path) == shown);
+        self.speed = (device.zip(self.waker.as_ref()))
+            .map(|(d, w)| speed::start(d.iface.clone(), w.waking()));
     }
 
     fn close_status(&mut self) {
@@ -1550,6 +1555,11 @@ impl NetApp {
     }
 
     fn status_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        match ev {
+            Event::Suspended(true) => self.speed = None,
+            Event::Suspended(false) => self.read_speed(),
+            _ => {}
+        }
         let Some(s) = self.status.as_mut() else {
             return Reply::none();
         };
@@ -2726,7 +2736,12 @@ mod tests {
             snapshot: nm::Snapshot { devices: vec![radio], ..Default::default() },
             ..NetApp::default()
         };
+        app.waker = Some(repriseapp::waker());
         app.open_status("/dev/2");
+        for hidden in [true, false] {
+            app.event(STATUS, Event::Suspended(hidden), &mut ctx);
+            assert_eq!(app.speed.is_none(), hidden, "a hidden sheet reads no counters");
+        }
         app.status_outcome(status::Outcome::Properties);
         let Some(StatusBox::Ip4(p)) = app.status_box.as_mut() else {
             panic!("the TCP/IP sheet");

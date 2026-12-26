@@ -51,6 +51,11 @@ impl SettingsApp {
         }
     }
 
+    /// Whether what `page` shows is read again and again.
+    pub(crate) fn polls(&self, page: Page) -> bool {
+        !self.suspended && registry::open(&self.sheet) == page
+    }
+
     /// Run `job` on a thread; `Event::Wake` fires when its result is in or the thread ended without one.
     pub(crate) fn spawn<T: Send + 'static>(
         &self,
