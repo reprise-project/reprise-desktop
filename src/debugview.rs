@@ -224,42 +224,28 @@ fn remove(state: &mut State, mut p: Panel) {
 
 fn tick(state: &mut State) {
     let now = Instant::now();
-    // The first read after the overlay came on drops what an earlier
-    // spell left in the counters.
     let last = state.debug.read.replace(now);
     let secs = last.map_or(PERIOD.as_secs_f64(), |t| (now - t).as_secs_f64());
     let totals = totals(state);
-    let outputs = state.scene.outputs().to_vec();
+    let mut outputs = state.scene.outputs().to_vec();
+    outputs.retain(|o| reprisescene::copied(o).is_none());
     let (mut panels, gone): (Vec<Panel>, Vec<Panel>) = std::mem::take(&mut state.debug.panels)
         .into_iter()
         .partition(|p| outputs.contains(&p.output));
     for p in gone {
         remove(state, p);
     }
-    // A copy shares its source's usable area: its panel stacks under the panels already there.
-    let mut stacks: Vec<((i32, i32), i32)> = Vec::new();
     for o in &outputs {
+        let at = panels.iter().position(|p| &p.output == o);
+        // A new panel's first read drops what gathered while none stood here.
         let stats =
-            crate::backend::take_stats(state, o).filter(|_| last.is_some()).unwrap_or_default();
+            crate::backend::take_stats(state, o).filter(|_| at.is_some()).unwrap_or_default();
         let size = reprisescene::mode(o).size;
         let pixels = size.w as u64 * size.h as u64;
-        let at = panels.iter().position(|p| &p.output == o);
         let own = at.map_or(0, |i| std::mem::take(&mut panels[i].own));
         let want = StatsPanel { title: title(o), rows: rows(&stats, secs, own, pixels, &totals) };
-        let (w, h) = statspanel::size(want.rows.len(), state.config.theme.text);
-        let corner = panel_origin(state.usable_area(Some(o)), w);
-        let below = h + GAP;
-        let origin = match stacks.iter_mut().find(|(c, _)| *c == corner) {
-            Some((_, next)) => {
-                let at = (corner.0, *next);
-                *next += below;
-                at
-            }
-            None => {
-                stacks.push((corner, corner.1 + below));
-                corner
-            }
-        };
+        let (w, _) = statspanel::size(want.rows.len(), state.config.theme.text);
+        let origin = panel_origin(state.usable_area(Some(o)), w);
         match at {
             Some(i) => {
                 let p = &mut panels[i];
@@ -438,36 +424,6 @@ mod tests {
             assert_eq!(row.value, "-", "{} shows nothing", row.label);
         }
         assert_eq!(r[8].value, "-", "no /proc, no memory figure");
-    }
-
-    #[test]
-    fn a_copys_panel_sits_below_the_one_it_copies() {
-        let mut h = crate::harness::Harness::new();
-        let a = h.head("DP-1", 1920, 1080);
-        let b = h.head("DP-2", 1280, 1024);
-        let req = crate::output::HeadRequest {
-            enabled: true,
-            mode: None,
-            position: Some((0, 0)),
-            transform: smithay::utils::Transform::Normal,
-            scale: 1.0,
-            adaptive_sync: None,
-        };
-        for o in [&a, &b] {
-            assert!(h.state.apply_head(o, &req));
-            h.state.update_layout();
-            h.dispatch();
-        }
-        h.state.config.debug.overlay = true;
-        config_changed(&mut h.state);
-        let s = &h.state;
-        let panel = |o: &Output| s.debug.panels.iter().find(|p| &p.output == o).unwrap();
-        let at = |o: &Output| s.scene.position(panel(o).tree).unwrap();
-        let (w, h) = statspanel::size(panel(&a).shown.rows.len(), s.config.theme.text);
-        let first = panel_origin(s.usable_area(Some(&a)), w);
-        let below = first.1 + h + GAP;
-        assert_eq!(at(&a), first.into());
-        assert_eq!(at(&b), (first.0, below).into(), "DP-2's panel under DP-1's");
     }
 
     #[test]
