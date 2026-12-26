@@ -25,8 +25,8 @@ type CellAt = (usize, usize);
 pub struct Mouse {
     /// The pid of the tab the held gesture belongs to; another open tab ends the gesture.
     tab: u32,
-    /// A selection whose end follows the pointer.
-    selecting: bool,
+    /// Where the pointer last was, window px, while a selection's end follows it.
+    selecting: Option<(i32, i32)>,
     /// Presses reported and not yet released: evdev button, report code. Motion carries the last.
     reports: Vec<(u32, u8)>,
     clicks: ClickCount,
@@ -53,7 +53,7 @@ pub enum TipOn {
 
 impl Mouse {
     fn held(&self) -> bool {
-        self.selecting || !self.reports.is_empty()
+        self.selecting.is_some() || !self.reports.is_empty()
     }
 
     /// Ends a gesture held for another tab.
@@ -65,7 +65,7 @@ impl Mouse {
     }
 
     fn end(&mut self) {
-        self.selecting = false;
+        self.selecting = None;
         self.reports.clear();
     }
 }
@@ -351,9 +351,17 @@ impl Terminal {
         }
         match button {
             BTN_LEFT => {
-                let clicks = self.w.mouse.clicks.press(ctx.theme.metrics.click(x, y, time));
-                tab.with_term(|t| select(t, kind(clicks), cell, hit.side));
-                self.w.mouse.selecting = true;
+                let extends = mods.shift && !mode.intersects(TermMode::MOUSE_MODE);
+                let extended = extends
+                    && tab.with_term(|t| {
+                        extend(t, cell, hit.side);
+                        t.selection.is_some()
+                    });
+                if !extended {
+                    let clicks = self.w.mouse.clicks.press(ctx.theme.metrics.click(x, y, time));
+                    tab.with_term(|t| select(t, kind(clicks), cell, hit.side));
+                }
+                self.w.mouse.selecting = Some((x, y));
                 Reply::redraw()
             }
             BTN_MIDDLE => Reply { paste_primary: true, ..Default::default() },
@@ -382,9 +390,10 @@ impl Terminal {
         let Some(tab) = self.w.tabs.current() else {
             return Reply::none();
         };
-        if self.w.mouse.selecting {
+        if self.w.mouse.selecting.is_some() {
             tab.with_term(|t| extend(t, cell, hit.side));
-            return Reply::redraw();
+            self.w.mouse.selecting = Some((x, y));
+            return Reply { tick: self.past_grid(y, ctx) != 0, ..Reply::redraw() };
         }
         match self.w.mouse.reports.last() {
             Some(&(_, code)) => {
@@ -400,6 +409,31 @@ impl Terminal {
                 Reply::none()
             }
             None => Reply::none(),
+        }
+    }
+
+    /// Px above (negative) or below the grid.
+    fn past_grid(&self, y: i32, ctx: &Ctx) -> i32 {
+        let grid = chrome::grid_rect(ctx, self.w.caption);
+        (y - grid.y).min(0) + (y - grid.bottom()).max(0)
+    }
+
+    /// Scrolls under a selection held past the grid, a row faster for each row farther out, until
+    /// the scrollback ends.
+    pub(crate) fn select_tick(&mut self, ctx: &Ctx) -> Reply {
+        let row = self.metrics(1).cell_h;
+        let mouse = &self.w.mouse;
+        let tab = self.w.tabs.current().filter(|t| t.pid() == mouse.tab);
+        let (Some((x, y)), Some(tab), Some(((_, rows), _))) = (mouse.selecting, tab, self.w.fitted)
+        else {
+            return Reply::none();
+        };
+        let past = self.past_grid(y, ctx);
+        let from = tab.scrollback().offset;
+        tab.scroll(Scroll::Delta(-past.signum() * (1 + past.abs() / row).min(rows as i32)));
+        match tab.scrollback().offset == from {
+            true => Reply::none(),
+            false => self.grid_drag(x, y, ctx),
         }
     }
 
@@ -479,7 +513,7 @@ impl Terminal {
             for button in held {
                 self.release_button(button, cell);
             }
-            if self.w.mouse.selecting {
+            if self.w.mouse.selecting.is_some() {
                 self.primary = self.release_button(BTN_LEFT, cell).copy_primary;
             }
         }
@@ -507,8 +541,7 @@ impl Terminal {
             }
             return Reply::none();
         }
-        if self.w.mouse.selecting && button == BTN_LEFT {
-            self.w.mouse.selecting = false;
+        if button == BTN_LEFT && self.w.mouse.selecting.take().is_some() {
             return Reply {
                 copy_primary: tab.selection().filter(|s| !s.is_empty()),
                 ..Default::default()
