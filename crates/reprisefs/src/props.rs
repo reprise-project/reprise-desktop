@@ -1086,8 +1086,10 @@ pub(crate) fn mime_description_in(mime: &str, dirs: &[PathBuf]) -> std::io::Resu
         return Ok(Some(tr!("compressed-folder")));
     }
     let mut failed = None;
+    // The database spells a type with capitals in its globs and without them in its file names.
+    let file = format!("{}.xml", mime.to_ascii_lowercase());
     for dir in dirs {
-        match std::fs::read_to_string(dir.join(format!("{mime}.xml"))) {
+        match std::fs::read_to_string(dir.join(&file)) {
             Ok(text) => {
                 if let Some(c) = comment_of(&text) {
                     return Ok(Some(c));
@@ -1588,7 +1590,8 @@ pub fn without_default(text: &str, mime: &str) -> String {
                 in_defaults = t == "[Default Applications]";
                 return true;
             }
-            !(in_defaults && t.split_once('=').is_some_and(|(k, _)| k.trim() == mime))
+            !(in_defaults
+                && t.split_once('=').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(mime)))
         })
         .collect();
     if kept.is_empty() {
@@ -1616,9 +1619,13 @@ pub fn with_default(text: &str, mime: &str, id: &str) -> String {
             }
             in_defaults = t == "[Default Applications]";
             seen_section |= in_defaults;
-        } else if in_defaults && t.split_once('=').is_some_and(|(k, _)| k.trim() == mime) {
+        } else if in_defaults
+            && let Some((k, _)) = t.split_once('=')
+            && k.trim().eq_ignore_ascii_case(mime)
+        {
             if !placed {
-                out.push(line.clone());
+                // GLib tells types apart by their case.
+                out.push(format!("{}={id}", k.trim()));
                 placed = true;
             }
             continue;

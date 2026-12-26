@@ -142,6 +142,13 @@ fn type_names_and_defaults_come_from_mime_data() {
         mime_description_in("application/zip", &[]).unwrap().as_deref(),
         Some("Compressed (zipped) Folder")
     );
+    let db = tempfile::tempdir().unwrap();
+    std::fs::create_dir(db.path().join("audio")).unwrap();
+    std::fs::write(db.path().join("audio/amr.xml"), "<comment>AMR audio</comment>").unwrap();
+    assert_eq!(
+        mime_description_in("audio/AMR", &[db.path().into()]).unwrap().as_deref(),
+        Some("AMR audio")
+    );
     assert_eq!(generic_type_name(Path::new("/x/a.tar.gz")), "GZ File");
     assert_eq!(generic_type_name(Path::new("/x/Makefile")), "File");
     let list = "[Added Associations]\ntext/plain=nvim.desktop;\n[Default Applications]\ntext/plain=micro.desktop;vim.desktop\nimage/png=\n";
@@ -167,12 +174,14 @@ fn type_names_and_defaults_come_from_mime_data() {
 
 #[test]
 fn edits_keep_the_rest_of_the_list() {
+    const SHEET: &str = "application/vnd.ms-excel.sheet.macroenabled.12";
     let list = "# mine\n\
                 [Added Associations]\n\
                 text/plain=nvim.desktop;\n\
                 \n\
                 [Default Applications]\n\
                 image/png=eog.desktop\n\
+                application/vnd.ms-excel.sheet.macroEnabled.12=calc.desktop\n\
                 text/plain=micro.desktop\n\
                 \n\
                 [X-Unknown Section]\n\
@@ -187,19 +196,26 @@ fn edits_keep_the_rest_of_the_list() {
         &edits(&[
             ("text/plain", Some("zed.desktop")),
             ("x-scheme-handler/https", Some("firefox.desktop")),
+            (SHEET, Some("office.desktop")),
         ]),
     );
     assert_eq!(
         set,
         list.replace("text/plain=micro.desktop", "text/plain=zed.desktop")
-            .replace("\n\n[X-Unknown", "\nx-scheme-handler/https=firefox.desktop\n\n[X-Unknown"),
-        "replaced in place, the new type added at the section's end"
+            .replace("\n\n[X-Unknown", "\nx-scheme-handler/https=firefox.desktop\n\n[X-Unknown")
+            .replace("macroEnabled.12=calc.desktop", "macroEnabled.12=office.desktop"),
+        "replaced in place as the type is spelt there, the new type added at the section's end"
     );
     let dropped = with_edits(
         &set,
-        &edits(&[("x-scheme-handler/https", None), ("text/plain", Some("micro.desktop"))]),
+        &edits(&[
+            ("x-scheme-handler/https", None),
+            ("text/plain", Some("micro.desktop")),
+            (SHEET, Some("calc.desktop")),
+        ]),
     );
     assert_eq!(dropped, list, "the round trip gives the file back");
+    assert_eq!(default_in_list(&without_default(list, SHEET), SHEET), None);
     let restored = without_default(list, "text/plain");
     assert_eq!(default_in_list(&restored, "text/plain"), None);
     assert_eq!(
