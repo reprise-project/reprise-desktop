@@ -40,6 +40,7 @@ fn px() -> u32 {
 fn info(is_dir: bool) -> FileInfo {
     FileInfo {
         name: "New Text Document".into(),
+        labelled: false,
         hidden_ext: ".zip".into(),
         path: PathBuf::from("/home/user/Desktop/New Text Document.zip"),
         is_dir,
@@ -1378,6 +1379,27 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
     assert!(ex.props.is_none(), "OK closed the sheet");
     let text = std::fs::read_to_string(&path).expect("read");
     assert!(text.ends_with("Path=/tmp\nIcon=utilities-terminal\n"), "{text}");
+}
+
+#[test]
+fn the_name_field_of_a_launchers_sheet_holds_its_label_and_leaves_the_files_name() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("My link.desktop");
+    let text = |name: &str| format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n");
+    reprisefs::apps::write_launcher(&path, &text("My link")).expect("write");
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.undos.push(reprisefs::undo::Undoable::New(path.clone(), None));
+    ex.open_properties(&path, "My link", "My link", &mut ctx);
+    let p = ex.props.as_mut().expect("the sheet");
+    p.sheet.open_tab(0);
+    assert_eq!((p.name().as_str(), p.dirty()), ("My link", false));
+    type_sheet_name(&mut ex, "Sums");
+    ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(std::fs::read_to_string(&path).expect("the same file"), text("Sums"));
+    assert_eq!(ex.undos.label(), None, "as after F2, there is nothing older to undo past it");
+    let p = ex.props.as_ref().expect("the sheet");
+    assert_eq!((p.name().as_str(), p.dirty()), ("Sums", false));
 }
 
 /// The Start menu's entries carry neither the execute bit nor Allow Launching's marker.

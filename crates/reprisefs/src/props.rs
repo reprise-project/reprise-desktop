@@ -20,6 +20,8 @@ use std::time::UNIX_EPOCH;
 pub struct FileInfo {
     /// The name the icon shows: the file name less a hidden extension, or a launcher's `Name=`.
     pub name: String,
+    /// `name` is the launcher's or web link's `Name=`, which a rename changes instead of the file's.
+    pub labelled: bool,
     /// The extension the icon hides (".txt"), or ""; a rename puts it back.
     pub hidden_ext: String,
     pub path: PathBuf,
@@ -331,6 +333,7 @@ pub fn glance_among(
     };
     Ok(FileInfo {
         name: name.to_string(),
+        labelled: crate::apps::shortcut_at(path, &meta).is_some(),
         hidden_ext,
         path: path.to_path_buf(),
         is_dir,
