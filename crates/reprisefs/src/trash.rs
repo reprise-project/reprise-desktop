@@ -312,8 +312,8 @@ impl Bins {
     pub(crate) fn room_beside(&self, files: &Path, dir: &Path) -> Option<u64> {
         let root = bin_root(files).ok()?;
         match topdir_of(root) {
-            // What a drive's item replaces goes to the bin it left, whatever its size.
-            Some(_) => (!self.rule_for(root).remove_immediately).then_some(u64::MAX),
+            // What a drive's item replaces goes to the bin it left.
+            Some(_) => (!self.rule_for(root).remove_immediately).then(|| self.cap(root)),
             None => self.room_in(dir).map(|(_, cap)| cap),
         }
     }
