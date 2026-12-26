@@ -18,7 +18,7 @@ use super::panel::{self, Corners};
 use super::tint::split;
 use crate::backdrop::corner_radius;
 use crate::raster::{Canvas, Insets};
-use crate::shape::{self, centre, over, pack, smooth};
+use crate::shape::{self, centre, over, pack, scale, shares, smooth, unpack};
 use crate::style::taskbar::{EDGE_LEFT, EDGE_RIGHT};
 use crate::style::{PartImage, SpotFit, SpotFrames, SpotLayer, State, TaskSpot, glow_chroma};
 use crate::theme::Color;
@@ -372,7 +372,7 @@ fn draw(bar: &Bar, d: &Design, lit: Lit, w: i32, h: i32, open: bool, n: i32) -> 
                 ring_px(ring(x, y, w, h, open))
             } else {
                 let [o, l, inside] = rings_at(x, y, w, h, open, n);
-                laid(&[
+                laid([
                     (ring_px(Ring::Outline), o - l),
                     (ring_px(Ring::Line), l - inside),
                     (ring_px(Ring::Glass), inside),
@@ -386,22 +386,18 @@ fn draw(bar: &Bar, d: &Design, lit: Lit, w: i32, h: i32, open: bool, n: i32) -> 
 }
 
 /// Each ring counts by its cover; the gain is the covered part's mean.
-fn laid(rings: &[((u32, u8), f64)]) -> (u32, u8) {
+fn laid<const N: usize>(rings: [((u32, u8), f64); N]) -> (u32, u8) {
     let covered: f64 = rings.iter().map(|&(_, k)| k).sum();
     if covered <= 0.0 {
         return (0, 0);
     }
-    let ch = |sh: u32| {
-        let v: f64 = rings.iter().map(|&((p, _), k)| f64::from((p >> sh) & 0xFF) * k).sum();
-        (v.round() as u32).min(255) << sh
-    };
+    let px = pack(shares(&rings.map(|((px, _), k)| (unpack(px), k))));
     let g: f64 = rings.iter().map(|&((_, g), k)| f64::from(g) * k).sum();
-    (ch(24) | ch(16) | ch(8) | ch(0), (g / covered).round() as u8)
+    (px, (g / covered).round() as u8)
 }
 
 fn faded(px: u32, share: f64) -> u32 {
-    let ch = |sh: u32| (f64::from((px >> sh) & 0xFF) * share).round() as u32;
-    ch(24) << 24 | ch(16) << 16 | ch(8) << 8 | ch(0)
+    pack(scale(unpack(px), share))
 }
 
 /// [`SPOT`] without a hue, under a pointer at the middle of a `w` x `h` frame.

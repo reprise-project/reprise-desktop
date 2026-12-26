@@ -627,11 +627,8 @@ fn framed(s: &Settings, d: i32, pack: &mut dyn FnMut(Px) -> u32) -> Canvas {
             };
             let layers =
                 [(c.get(x, y), 1.0 - c0), (outline, c0 - c1), (rim, c1 - c2), (inside, c2)];
-            let ch = |sh: u32| {
-                let v: f64 = layers.iter().map(|&(p, k)| f64::from((p >> sh) & 0xFF) * k).sum();
-                (v.round() as u32).min(255) << sh
-            };
-            c.put_raw(x, y, ch(24) | ch(16) | ch(8) | ch(0));
+            let px = shape::shares(&layers.map(|(px, k)| (shape::unpack(px), k)));
+            c.put_raw(x, y, shape::pack(px));
         }
     }
     c
