@@ -8,9 +8,9 @@
 
 use reprisekit::controls::hotkey::Chord;
 use reprisekit::tr;
-use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value, value};
+use toml_edit::{DocumentMut, Item, Table, TableLike, Value, value};
 
-const LIST: &str = "global_shortcuts";
+const LIST: repriseconf::Key = repriseconf::key("", "global_shortcuts");
 const DENIED: repriseconf::Key = repriseconf::key("portal", "shortcuts_denied");
 const SANDBOXED: repriseconf::Key = repriseconf::key("portal", "shortcuts_sandboxed");
 
@@ -28,17 +28,17 @@ pub struct Wanted {
     pub trigger: String,
 }
 
-fn str_of<'a>(t: &'a Table, k: &str) -> &'a str {
+fn str_of<'a>(t: &'a dyn TableLike, k: &str) -> &'a str {
     t.get(k).and_then(Item::as_str).unwrap_or("")
 }
 
-fn tables(doc: &DocumentMut) -> impl Iterator<Item = &Table> {
-    doc.get(LIST).and_then(Item::as_array_of_tables).into_iter().flat_map(ArrayOfTables::iter)
+fn tables<'a>(doc: &'a DocumentMut, list: &str) -> Vec<&'a dyn TableLike> {
+    doc.get(list).and_then(repriseconf::startmenu::tables).unwrap_or_default()
 }
 
 pub fn entries(doc: &DocumentMut, app: &str) -> Vec<Entry> {
-    tables(doc)
-        .filter(|t| str_of(t, "app") == app)
+    (tables(doc, LIST.name).into_iter())
+        .filter(|t| str_of(*t, "app") == app)
         .map(|t| Entry {
             id: str_of(t, "id").into(),
             description: str_of(t, "description").into(),
@@ -128,21 +128,17 @@ fn free(doc: &DocumentMut, keys: &str) -> bool {
     if repriseconf::keybind::reserved(keys) {
         return false;
     }
-    let file_binds: Vec<(String, String)> = (doc.get("keybinds"))
-        .and_then(Item::as_array_of_tables)
-        .map(|a| {
-            a.iter()
-                .map(|t| (str_of(t, "keys").to_string(), str_of(t, "action").to_string()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let file_binds: Vec<(String, String)> = (tables(doc, "keybinds").into_iter())
+        .map(|t| (str_of(t, "keys").to_string(), str_of(t, "action").to_string()))
+        .collect();
     let binds = repriseconf::keybind::layered(
         file_binds,
         |(k, a)| (k, a),
         |k, a| (k.to_string(), a.to_string()),
     );
     let same = |b: &str| repriseconf::keybind::same(b, keys);
-    !binds.iter().any(|(b, _)| same(b)) && !tables(doc).any(|t| same(str_of(t, "keys")))
+    !binds.iter().any(|(b, _)| same(b))
+        && !tables(doc, LIST.name).iter().any(|t| same(str_of(*t, "keys")))
 }
 
 /// The most shortcuts an app keeps; a bind past it adds no new ids.
@@ -239,11 +235,13 @@ fn programs_use(chord: &Chord) -> Option<&'static str> {
 /// free, up to `MAX_PER_APP` ids; an existing one keeps its keys and takes a new description.
 pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
     put_on_list(doc, &DENIED, app, false);
+    // What is no list is replaced: the desktop takes no shortcut from it.
+    let _ = repriseconf::startmenu::in_blocks(doc, &LIST);
     let mut kept = entries(doc, app).len();
     for w in wanted {
         let description = clean(&w.description);
-        let found = doc.get_mut(LIST).and_then(Item::as_array_of_tables_mut).and_then(|a| {
-            a.iter_mut().find(|t| str_of(t, "app") == app && str_of(t, "id") == w.id)
+        let found = doc.get_mut(LIST.name).and_then(Item::as_array_of_tables_mut).and_then(|a| {
+            a.iter_mut().find(|t| str_of(&**t, "app") == app && str_of(&**t, "id") == w.id)
         });
         match found {
             Some(t) => {
@@ -262,14 +260,7 @@ pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
                 t["id"] = value(&w.id);
                 t["description"] = value(&description);
                 t["keys"] = value(keys);
-                match doc.get_mut(LIST).and_then(Item::as_array_of_tables_mut) {
-                    Some(a) => a.push(t),
-                    None => {
-                        let mut a = ArrayOfTables::new();
-                        a.push(t);
-                        doc[LIST] = Item::ArrayOfTables(a);
-                    }
-                }
+                repriseconf::startmenu::push(doc, &LIST, t);
             }
         }
     }
@@ -370,6 +361,18 @@ mod tests {
         assert!(!is_denied(&d, "t"));
         assert!(is_denied(&d, "o"));
         assert_eq!(entries(&d, "t"), got);
+    }
+
+    #[test]
+    fn lists_written_on_one_line_count_and_stay() {
+        let mut d = doc("global_shortcuts = [{ app = \"a\", id = \"x\", keys = \"F8\" }]\n\
+             keybinds = [{ keys = \"Super+F9\", action = \"terminal\" }]\n");
+        assert_eq!(bind(&mut d, "b", &[w("y", "F8"), w("z", "LOGO+F9")]).len(), 2);
+        assert!(entries(&d, "b").iter().all(|e| e.keys.is_empty()), "{d}");
+        assert_eq!(entries(&d, "a")[0].keys, "F8", "{d}");
+        let mut d = doc("global_shortcuts = [\n  # { app = \"a\", id = \"x\" },\n]\n");
+        bind(&mut d, "b", &[w("y", "F8")]);
+        assert!(d.to_string().starts_with("# { app = \"a\", id = \"x\" },\n[["), "{d}");
     }
 
     #[test]
