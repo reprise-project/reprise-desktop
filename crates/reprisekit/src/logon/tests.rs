@@ -299,6 +299,44 @@ fn down_past_the_column_scrolls_the_first_tile() {
 }
 
 #[test]
+fn the_arrows_beside_the_tiles_lead_to_every_user() {
+    use crate::interfaces::logon::{logon_column, logon_layout};
+    let output = Rect::new(0, 0, 960, 540);
+    let shown = |m: &mut Logon| -> Vec<Part> {
+        let theme = crate::interfaces::theme_for(m.interface);
+        m.column = logon_column(m, &theme, output);
+        let l = logon_layout(m, &theme, &TextRenderer::load(&theme.fonts), output);
+        l.parts.iter().map(|(p, _)| *p).collect()
+    };
+    for i in [Interface::Blue, Interface::Glass] {
+        let mut few = Logon::new(i, users(3), true, None);
+        few.key(LogonKey::Escape);
+        let parts = shown(&mut few);
+        assert!(!parts.contains(&Part::Earlier) && !parts.contains(&Part::Later), "{i:?}");
+
+        let mut m = Logon::new(i, users(12), true, None);
+        m.key(LogonKey::Escape);
+        let mut unseen: Vec<Part> = (0..12).map(Part::Tile).collect();
+        for page in 0..12 {
+            let parts = shown(&mut m);
+            unseen.retain(|p| !parts.contains(p));
+            assert_eq!(parts.contains(&Part::Earlier), page > 0, "{i:?} page {page}");
+            assert!(parts.contains(&m.focus), "{i:?} page {page}: Enter picks a tile in view");
+            if !parts.contains(&Part::Later) {
+                break;
+            }
+            assert_eq!(m.click(Part::Later), None);
+        }
+        assert_eq!(unseen, [], "{i:?}");
+        m.click(Part::Tile(11));
+        m.click(Part::Earlier);
+        let parts = shown(&mut m);
+        assert_eq!(m.screen, Screen::Tiles, "{i:?}: the open tile closes");
+        assert!(parts.contains(&Part::Later) && !parts.contains(&Part::Tile(11)), "{i:?}");
+    }
+}
+
+#[test]
 fn fail_clears_the_password_and_keeps_the_name() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     typed(&mut m, "wrong");

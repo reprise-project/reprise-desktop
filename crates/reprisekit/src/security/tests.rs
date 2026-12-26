@@ -147,12 +147,14 @@ fn states(i: Interface) -> Vec<(&'static str, Security)> {
     let mut lit = rest.clone();
     lit.hover(Some(Part::Cancel));
     lit.focus = Part::Item(Item::TaskManager);
+    let mut lit_focus = rest.clone();
+    lit_focus.hover(Some(rest.focus));
     let greyed = Security::new(i, vec![Item::SwitchUser, Item::Password]);
     let focused = |part| Security { focus: part, ..rest.clone() };
     let (cancel, power) = (focused(Part::Cancel), focused(Part::Power));
     let keys = Security { underlined: true, ..rest.clone() };
     let disconnect = Security { disconnect: true, ..rest.clone() };
-    vec![
+    let mut states = vec![
         ("disconnect", disconnect),
         ("keys", keys),
         ("rest", rest),
@@ -160,7 +162,12 @@ fn states(i: Interface) -> Vec<(&'static str, Security)> {
         ("greyed", greyed),
         ("cancel", cancel),
         ("power", power),
-    ]
+    ];
+    // Classic's buttons wear nothing under the pointer.
+    if i != Interface::Classic {
+        states.push(("lit focus", lit_focus));
+    }
+    states
 }
 
 fn more_looks() -> Vec<(&'static str, Interface, Settings, bool)> {

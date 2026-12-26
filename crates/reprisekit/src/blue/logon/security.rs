@@ -112,7 +112,7 @@ pub fn draw(
             _ => LIT_INK,
         };
         draw_tile_button(c, (hue, mark, state), &words, Some(m.underlined), row, &pen);
-        if part == Part::Power && state == State::Focused {
+        if m.focus == part && state != State::Disabled {
             draw_tile_focus(c, &split_mnemonic(&words).0, row, &pen);
         }
     }

@@ -18,8 +18,8 @@ use crate::paint::{self, Paint, draw_edit};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::shape::{
-    self, CLEAR, Px, Stops, centre, ellipse, opaque, over, premul, radial, rounded, rounded4,
-    shares, stroke, unpack,
+    self, CLEAR, Glyph, Px, Stops, centre, ellipse, glyph, opaque, over, premul, radial, rounded,
+    rounded4, shares, stroke, unpack,
 };
 use crate::style::State;
 use crate::text::{Align, Cut, TextRenderer, split_mnemonic};
@@ -76,6 +76,11 @@ const GO_GLOSS: ((f64, f64), (f64, f64)) = ((11.0, 6.0), (9.0, 6.0));
 const BADGE: i32 = 16;
 const BADGE_R: f64 = 3.0;
 const MESSAGE_LINES: usize = 2;
+/// Design px: the chevron to the tiles out of view, and its stroke.
+const MORE: i32 = 14;
+const MORE_STROKE: f64 = 2.0;
+/// Its alpha away from the pointer.
+const MORE_REST: u8 = 170;
 const POWER: i32 = 26;
 const POWER_X: i32 = 24;
 const POWER_GAP: i32 = 8;
@@ -194,6 +199,7 @@ fn tile_parts(
         first = first.min(sel).max((sel + 1).saturating_sub(fit));
     }
     let shown = first..(first + fit).min(n);
+    let more = shown.end < n;
     let count = shown.len() as i32;
     let rest = count * TILE_H + (count - 1).max(0) * TILE_GAP;
     let grown = open
@@ -202,6 +208,11 @@ fn tile_parts(
     let mh = f.middle.height;
     let top = ((mh - rest) / 2).min(mh - SIDE_GAP - rest - grown).max(SIDE_GAP);
     let mut y = f.middle.y + top;
+    // `top` and `fit` keep this much free above and below the tiles.
+    let beside = |y: i32| Rect::new(x, y, w, SIDE_GAP);
+    if first > 0 {
+        parts.push((Part::Earlier, beside(y - SIDE_GAP)));
+    }
     for i in shown {
         if open == Some(i) {
             let tile = Rect::new(x, y, w, open_height(noted(m, i), k, rows));
@@ -215,6 +226,9 @@ fn tile_parts(
             parts.push((Part::Tile(i), Rect::new(x, y, w, TILE_H)));
             y += TILE_H + TILE_GAP;
         }
+    }
+    if more {
+        parts.push((Part::Later, beside(y - TILE_GAP)));
     }
 }
 
@@ -627,6 +641,16 @@ fn draw_column(
     }) {
         draw_tile(c, m, sc, i, r, k, pen);
     }
+    for (part, mark) in [(Part::Earlier, Glyph::ChevronUp), (Part::Later, Glyph::ChevronDown)] {
+        if let Some(r) = l.rect(part) {
+            let lit = m.lit.is_some_and(|(p, _)| p == part);
+            let ink = premul(pen.ink, if lit { 255 } else { MORE_REST });
+            // Centred under the pictures.
+            let x = r.x + TILE_PAD + (FRAMED - MORE) / 2;
+            let at = pen.at(Rect::new(x, r.y + (r.height - MORE) / 2, MORE, MORE));
+            c.blit_over(at.x, at.y, &glyph(mark, MORE, pen.s, MORE_STROKE, ink));
+        }
+    }
     if m.screen == Screen::Typed
         && let Some(name) = l.rect(Part::Name)
     {
@@ -650,7 +674,7 @@ fn draw_button(c: &mut Canvas, m: &Logon, part: Part, r: Rect, pen: &Pen) {
     };
     let state = state_of(!m.busy || part == Part::Power, m.lit, part, m.focus == part);
     draw_tile_button(c, (hue, mark, state), &words, None, r, pen);
-    if state == State::Focused {
+    if m.focus == part && state != State::Disabled {
         draw_tile_focus(c, &words, r, pen);
     }
 }
@@ -827,6 +851,9 @@ fn draw_tile(c: &mut Canvas, m: &Logon, sc: &Scheme, i: usize, r: Rect, k: Lines
         let cue = m.prompt.as_ref().map_or_else(|| tr!("logon-password-cue"), |q| q.text.clone());
         pen.line(c, Rect::new(tx, y, tw, k.line), &cue, false, pen.px, Align::Left);
     }
+    if m.screen == Screen::Tiles && m.focus == Part::Tile(i) {
+        paint::draw_focus_ring(c, at.inset(FOCUS_PAD * s), s, pen.ink);
+    }
 }
 
 /// On the typed screen the prompt or "Password:" labels the field.
@@ -859,7 +886,7 @@ fn draw_password_row(
         if c.reaches(Rect::new(at.x, at.y, GO * s, GO * s)) {
             c.blit_over(at.x, at.y, &go(state, s));
         }
-        if state == State::Focused {
+        if m.focus == Part::Submit && state != State::Disabled {
             let pad = FOCUS_PAD * s;
             let ring = Rect::new(at.x - pad, at.y - pad, GO * s + 2 * pad, GO * s + 2 * pad);
             paint::draw_focus_ring(c, ring, s, pen.ink);

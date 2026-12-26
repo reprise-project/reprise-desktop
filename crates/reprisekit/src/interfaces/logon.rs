@@ -553,6 +553,15 @@ mod tests {
             over.over_picture = true;
             screens.push((format!("{i:?} over a picture"), over));
         }
+        for i in [Interface::Blue, Interface::Glass] {
+            let twelve = (users().into_iter().cycle().take(12).enumerate())
+                .map(|(i, u)| LogonUser { name: format!("user{i}"), ..u });
+            let mut paged = Logon::new(i, twelve.collect(), true, None);
+            paged.key(LogonKey::Escape);
+            paged.click(Part::Later);
+            paged.lit = Some((Part::Later, Interaction::Hot));
+            screens.push((format!("{i:?} paged"), paged));
+        }
         for (_, m) in &mut screens {
             m.layout = Some("EN".into());
         }
