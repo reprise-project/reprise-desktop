@@ -35,7 +35,7 @@ pub struct Remembered {
 
 impl Remembered {
     fn art(&self) -> Option<TrayArt> {
-        self.art.as_deref().and_then(TrayArt::from_item)
+        self.art.as_deref().and_then(TrayArt::parse)
     }
 }
 

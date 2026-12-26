@@ -247,7 +247,7 @@ pub fn hints(mut raw: HashMap<String, Hint<'_>>) -> Hints<'_> {
     let name = text(take(&["sound-name"])).filter(|n| n.len() <= SOUND_NAME_BYTES).map(Sound::Name);
     let suppress_sound = flag(take(&["suppress-sound"]));
     let action_icons = flag(take(&["action-icons"]));
-    let art = text(take(&[ART_HINT])).and_then(|id| TrayArt::from_item(&id));
+    let art = text(take(&[ART_HINT])).and_then(|id| TrayArt::parse(&id));
     Hints {
         urgency,
         transient,

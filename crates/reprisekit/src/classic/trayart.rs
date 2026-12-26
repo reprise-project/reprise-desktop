@@ -28,7 +28,7 @@ mod tests {
         let mut got = Vec::new();
         for art in crate::trayart::every().into_iter().chain([bell(1, false), bell(7, true)]) {
             for px in [16, 20, 24, 32] {
-                got.push((format!("{} {px}", art.id()), crate::pins::fnv(&SET.draw(art, px))));
+                got.push((format!("{art:?} {px}"), crate::pins::fnv(&SET.draw(art, px))));
             }
         }
         crate::pins::check("classic/trayart", &got);

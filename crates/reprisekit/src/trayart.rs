@@ -114,8 +114,6 @@ const UPDATES: [(Updates, &str); 4] = [
     (Updates::Restart, "restart"),
     (Updates::LogOff, "log-off"),
 ];
-const BUTTONS: [(MouseButton, &str); 3] =
-    [(MouseButton::Left, "left"), (MouseButton::Middle, "middle"), (MouseButton::Right, "right")];
 
 fn word<T: Copy + PartialEq>(table: &[(T, &'static str)], v: T) -> &'static str {
     table.iter().find(|(t, _)| *t == v).map_or("", |(_, w)| w)
@@ -156,52 +154,13 @@ impl TrayArt {
             TrayArt::Printer { error } => format!("printer{}", flag(error, "error")),
             TrayArt::Updates(u) => format!("updates-{}", word(&UPDATES, u)),
             TrayArt::Eject => "eject".into(),
-            TrayArt::StickyKeys { held, locked } => {
-                format!("sticky-keys-{held}{}", flag(locked, "locked"))
-            }
-            TrayArt::MouseKeys { pick, held, paused } => format!(
-                "mouse-keys-{}{}{}",
-                word(&BUTTONS, pick),
-                flag(held, "held"),
-                flag(paused, "paused")
-            ),
-            TrayArt::KeyDelay => "key-delay".into(),
-            TrayArt::Displays { warm } => format!("displays{}", flag(warm, "warm")),
-            TrayArt::Bell { unseen, dnd } => format!("bell-{unseen}{}", flag(dnd, "dnd")),
-            TrayArt::Recording => "recording".into(),
-            TrayArt::Sharing => "sharing".into(),
-            TrayArt::Microphone => "microphone".into(),
-            TrayArt::Camera => "camera".into(),
-            TrayArt::Location => "location".into(),
+            // The compositor draws the rest itself and reads no such id.
+            _ => String::new(),
         }
     }
 
-    /// [`TrayArt::parse`] for a tray item: only a program's kinds, so no item shows as one of the
-    /// compositor's own cells.
-    pub fn from_item(id: &str) -> Option<TrayArt> {
-        TrayArt::parse(id).filter(|art| match art {
-            TrayArt::Net { .. }
-            | TrayArt::Volume(_)
-            | TrayArt::Bluetooth { .. }
-            | TrayArt::Power(_)
-            | TrayArt::Phone
-            | TrayArt::Printer { .. }
-            | TrayArt::Updates(_)
-            | TrayArt::Eject => true,
-            TrayArt::StickyKeys { .. }
-            | TrayArt::MouseKeys { .. }
-            | TrayArt::KeyDelay
-            | TrayArt::Displays { .. }
-            | TrayArt::Bell { .. }
-            | TrayArt::Recording
-            | TrayArt::Sharing
-            | TrayArt::Microphone
-            | TrayArt::Camera
-            | TrayArt::Location => false,
-        })
-    }
-
-    /// None for anything [`TrayArt::id`] does not write, a flag the name doesn't take included.
+    /// Only a program's kinds, so no tray item shows as one of the compositor's own cells, and none
+    /// with a flag the name doesn't take.
     pub fn parse(id: &str) -> Option<TrayArt> {
         if id.len() > MAX_ID {
             return None;
@@ -241,41 +200,16 @@ impl TrayArt {
                 critical: has("critical"),
             }));
         }
-        if let Some(rest) = name.strip_prefix("mouse-keys-") {
-            let pick = value(&BUTTONS, rest)?;
-            let has = takes(&["held", "paused"])?;
-            return Some(TrayArt::MouseKeys { pick, held: has("held"), paused: has("paused") });
-        }
-        if let Some(rest) = name.strip_prefix("bell-") {
-            let unseen = number(rest)? as usize;
-            let has = takes(&["dnd"])?;
-            return Some(TrayArt::Bell { unseen, dnd: has("dnd") });
-        }
-        if let Some(rest) = name.strip_prefix("sticky-keys-") {
-            let held = number(rest)?;
-            let has = takes(&["locked"])?;
-            return Some(TrayArt::StickyKeys { held, locked: has("locked") });
-        }
         let art = match name {
             "printer" => {
                 let has = takes(&["error"])?;
                 return Some(TrayArt::Printer { error: has("error") });
-            }
-            "displays" => {
-                let has = takes(&["warm"])?;
-                return Some(TrayArt::Displays { warm: has("warm") });
             }
             "bluetooth-on" => TrayArt::Bluetooth { on: true },
             "bluetooth-off" => TrayArt::Bluetooth { on: false },
             "power-ac" => TrayArt::Power(Source::Ac),
             "phone" => TrayArt::Phone,
             "eject" => TrayArt::Eject,
-            "key-delay" => TrayArt::KeyDelay,
-            "recording" => TrayArt::Recording,
-            "sharing" => TrayArt::Sharing,
-            "microphone" => TrayArt::Microphone,
-            "camera" => TrayArt::Camera,
-            "location" => TrayArt::Location,
             _ => {
                 if let Some(v) = name.strip_prefix("volume-") {
                     TrayArt::Volume(value(&VOLUMES, v)?)
@@ -359,7 +293,7 @@ pub(crate) fn every() -> Vec<TrayArt> {
     }
     all.extend(VOLUMES.map(|(v, _)| TrayArt::Volume(v)));
     all.extend(UPDATES.map(|(u, _)| TrayArt::Updates(u)));
-    for (pick, _) in BUTTONS {
+    for pick in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
         for (held, paused) in [(false, false), (true, false), (false, true)] {
             all.push(TrayArt::MouseKeys { pick, held, paused });
         }
@@ -429,7 +363,8 @@ mod tests {
     #[test]
     fn every_id_parses_back_to_its_art() {
         for art in every() {
-            assert_eq!(TrayArt::parse(&art.id()), Some(art), "{}", art.id());
+            let id = art.id();
+            assert_eq!(TrayArt::parse(&id), (!id.is_empty()).then_some(art), "{id}");
         }
     }
 
@@ -459,11 +394,8 @@ mod tests {
             "mouse-keys-left",
             "displays+warm",
         ] {
-            assert!(TrayArt::parse(id).is_some(), "{id} parses");
-            assert_eq!(TrayArt::from_item(id), None, "{id} from an item");
+            assert_eq!(TrayArt::parse(id), None, "{id:?}");
         }
-        let net = TrayArt::from_item("net-wireless-2+vpn");
-        assert!(matches!(net, Some(TrayArt::Net { vpn: true, .. })));
     }
 
     #[test]
@@ -479,8 +411,6 @@ mod tests {
             "phone+error",
             "volume-loud",
             "updates-",
-            "mouse-keys-left+dnd",
-            "sticky-keys-1+vpn",
             "audio-volume-high",
             &"x".repeat(MAX_ID + 1),
         ] {
