@@ -65,9 +65,8 @@ pub(crate) fn pidfd_ino(fd: &OwnedFd) -> u64 {
     file.and_then(|f| f.metadata()).map_or(0, |m| m.ino())
 }
 
-/// Whether `pid` never answers again: its main thread has SIGKILL pending (blocked on a dead mount
-/// it keeps it), or exits while the program is torn down or no other thread stays. After a
-/// `pthread_exit` of the main thread alone the program still answers.
+/// Whether `pid` never answers again: SIGKILL is pending on its main thread (one blocked on a dead
+/// mount keeps it), or all threads exit. After a `pthread_exit` of the main one alone it answers.
 pub(crate) fn dying(pid: i32) -> bool {
     dying_by(&std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default(), || {
         killed(pid)
@@ -76,9 +75,8 @@ pub(crate) fn dying(pid: i32) -> bool {
     })
 }
 
-/// From a `/proc/<pid>/stat` line; `torn_down` is read only for an exiting main thread. The
-/// `signal` field is the thread's own pending mask, where a fatal signal or `exit_group` puts
-/// SIGKILL.
+/// `torn_down` is read only for an exiting main thread. The `signal` field is the thread's own
+/// pending mask, where a fatal signal or `exit_group` puts SIGKILL.
 fn dying_by(stat: &str, torn_down: impl FnOnce() -> bool) -> bool {
     stat_signal(stat).is_some_and(|m| m & sigkill_bit() != 0) || (exiting(stat) && torn_down())
 }
