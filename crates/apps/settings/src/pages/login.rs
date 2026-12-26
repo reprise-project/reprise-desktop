@@ -350,6 +350,7 @@ pub fn show_login(
     if let Some(Control::Combo(c)) = page.item_mut(LOGIN_AUTOLOGIN).map(|i| &mut i.control) {
         for (row, user) in c.items.iter_mut().skip(1).zip(users) {
             row.keep = user.shown.keep;
+            row.value = Some(user.login.clone());
         }
     }
     let backgrounds = background_rows(c, picture);
@@ -372,6 +373,11 @@ pub fn show_login(
     let end = ends.iter().position(|e| e.0 == r.end_disconnected_after_min).unwrap_or(0);
     let labels: Vec<String> = ends.into_iter().map(|e| e.1).collect();
     page.set_combo_rows(LOGIN_END_AFTER, &labels, end, DROP_ROWS);
+    if let Some(Control::Combo(c)) = page.item_mut(LOGIN_END_AFTER).map(|i| &mut i.control)
+        && let Some(row) = c.items.get_mut(END_AFTER.len())
+    {
+        row.value = r.end_disconnected_after_min.map(|m| m.to_string());
+    }
     let prints = prints.cloned().unwrap_or_else(Prints::not_running);
     show_print(page, LOGIN_PRINT, LOGIN_FINGERPRINT, &prints);
     follow_login(page, c.login.show_users);
@@ -417,9 +423,11 @@ pub fn read_login_background(page: &Form, c: &mut MachineConfig, picture: Pictur
 
 /// Reads the control that moved, so a value no row stands for is kept, except a colour scheme the
 /// newly picked interface lacks. False when `id` is none of the page's settings.
-pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig, users: &[AutoUser]) -> bool {
+pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig) -> bool {
     let combo = |id| match page.item(id).map(|i| &i.control) {
-        Some(Control::Combo(c)) => Some((c.selected, c.items.get(c.selected)?.text.clone())),
+        Some(Control::Combo(c)) => {
+            Some((c.selected, c.items.get(c.selected)?.stands_for().to_string()))
+        }
         _ => None,
     };
     let updown = |id| match page.item(id).map(|i| &i.control) {
@@ -448,10 +456,8 @@ pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig, users: &[AutoUse
             }
         }
         LOGIN_AUTOLOGIN => {
-            if let Some((row, text)) = combo(id) {
-                // The row of an account that is not among `users` is its user name.
-                let login = (users.iter().find(|a| a.shown.text == text)).map(|a| a.login.clone());
-                c.login.autologin_user = (row > 0).then(|| login.unwrap_or(text));
+            if let Some((row, login)) = combo(id) {
+                c.login.autologin_user = (row > 0).then_some(login);
             }
         }
         LOGIN_REMOTE => c.remote.enabled = page.checked(id) == Some(true),
@@ -466,14 +472,9 @@ pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig, users: &[AutoUse
             }
         }
         LOGIN_END_AFTER => {
-            if let Some((row, text)) = combo(id) {
-                let minutes = match END_AFTER.get(row) {
-                    Some(e) => Ok(e.0),
-                    None => text.trim_end_matches(&tr!("pages-login-minutes")).parse().map(Some),
-                };
-                if let Ok(m) = minutes {
-                    c.remote.end_disconnected_after_min = m;
-                }
+            if let Some((row, minutes)) = combo(id) {
+                c.remote.end_disconnected_after_min =
+                    END_AFTER.get(row).map_or_else(|| minutes.parse().ok(), |e| e.0);
             }
         }
         _ => return false,

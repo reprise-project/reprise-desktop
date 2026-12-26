@@ -159,7 +159,7 @@ impl SettingsApp {
         if p.kind != reprisekit::saver::Kind::Photos || have {
             return;
         }
-        let dir = wallpapers::expand(&folder).or_else(|| crate::wallpapers::pictures("Pictures"));
+        let dir = wallpapers::expand(&folder).or_else(crate::wallpapers::pictures);
         let rx = self.spawn(move || {
             dir.as_deref()
                 .map(|d| reprisefs::pictures::photos_under(d, || true))

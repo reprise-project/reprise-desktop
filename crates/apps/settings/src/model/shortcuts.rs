@@ -177,11 +177,11 @@ pub fn action_text(action: &str, command: Option<&str>) -> String {
     }
 }
 
-/// Joined by " or "; None when nothing binds it.
+/// "A or B"; None when nothing binds it.
 pub fn keys_for(binds: &[Shortcut], action: &str) -> Option<String> {
-    let shown: Vec<String> =
-        (binds.iter()).filter(|b| b.action == action).map(|b| chord_text(&b.keys)).collect();
-    (!shown.is_empty()).then(|| shown.join(" or "))
+    (binds.iter().filter(|b| b.action == action))
+        .map(|b| chord_text(&b.keys))
+        .reduce(|init, last| tr!("model-shortcuts-or", init = init, last = last))
 }
 
 /// "A", "A and B" or "A, B and C"; None for no parts.

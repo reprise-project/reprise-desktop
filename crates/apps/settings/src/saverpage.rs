@@ -308,8 +308,7 @@ impl Preview {
     }
 
     pub fn no_photos(&mut self, text: &TextRenderer) {
-        let dir = crate::wallpapers::expand(&self.folder)
-            .or_else(|| crate::wallpapers::pictures("Pictures"));
+        let dir = crate::wallpapers::expand(&self.folder).or_else(crate::wallpapers::pictures);
         let folder = dir.map(|d| d.display().to_string());
         self.saver.no_photos(text, folder.as_deref());
     }
