@@ -681,7 +681,7 @@ impl NetApp {
                     &tr!(
                         "network-import-unreadable",
                         path = path.display().to_string(),
-                        why = e.to_string()
+                        why = reprisekit::ioerr::why(&e)
                     ),
                 );
                 return None;

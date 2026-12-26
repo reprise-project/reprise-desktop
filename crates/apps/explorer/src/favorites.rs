@@ -205,7 +205,7 @@ impl Explorer {
             &tr!("folder-tree-favorites"),
             tr!(
                 "favorites-take-favorites-failed-explorer-cannot-save-your-favorites-e",
-                e = e.to_string()
+                e = reprisekit::ioerr::why(&e)
             ),
             ctx,
         );
