@@ -22,6 +22,7 @@ use crate::inputproto::proto::reprise_area_pick_v1::RepriseAreaPickV1;
 use crate::output::upload_scaled;
 use crate::raster::Rect;
 use crate::screenshot::Take;
+use crate::switcherview::Entry;
 use crate::window::WindowId;
 
 const BTN_LEFT: u32 = 0x110;
@@ -82,10 +83,12 @@ impl State {
         if !record && self.cancel_waiting_shot() {
             return;
         }
-        let (windows, frames) = self.shown_frames().into_iter().unzip();
+        let (windows, frames) = (self.shown_frames().into_iter())
+            .map(|(id, r)| (id, (r, self.entry_title(Entry::Window(id)))))
+            .unzip();
         let model = RegionSelect::new(self.region_start(), record)
             .with_windows(frames)
-            .with_screens(self.screen_boxes());
+            .with_screens(self.screen_names());
         self.show_region(model, windows, None);
     }
 
@@ -143,7 +146,7 @@ impl State {
             return asker.cancelled();
         }
         let model =
-            RegionSelect::for_app(self.region_start(), &app).with_screens(self.screen_boxes());
+            RegionSelect::for_app(self.region_start(), &app).with_screens(self.screen_names());
         self.show_region(model, Vec::new(), Some(asker));
     }
 
@@ -328,6 +331,18 @@ impl State {
         (self.carry_outputs().iter()).map(|o| self.layout_box(Some(o))).collect()
     }
 
+    /// [`State::screen_boxes`], each named as in a window's Move to Screen menu.
+    fn screen_names(&self) -> Vec<(Rect, String)> {
+        let named = |(o, n, name): (Output, Option<usize>, String)| {
+            let name = match n {
+                Some(n) => tr!("start-win-screen", number = n.to_string(), name = name),
+                None => name,
+            };
+            (self.layout_box(Some(&o)), name)
+        };
+        self.named_screens().into_iter().map(named).collect()
+    }
+
     pub(crate) fn redraw_region(&mut self) {
         let Some(v) = self.panels.region.as_ref() else {
             return;
@@ -396,6 +411,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
 #[cfg(test)]
 mod tests {
     use crate::harness::keys::*;
+    use reprisekit::access::accesskit::Role;
     use reprisekit::textedit::keysym;
 
     use super::*;
@@ -585,8 +601,10 @@ mod tests {
 
     #[test]
     fn tab_marks_each_shown_window_topmost_first() {
-        let (mut h, mut c, low) = Harness::new().screen_and_window("low.app", 300, 200);
-        let top = h.map_toplevel(&mut c, "top.app", 200, 100);
+        let mut h = Harness::new();
+        h.head("TEST-1", 1024, 768);
+        let (mut c, low) = h.client("low.app", 300, 200);
+        let top = h.map_titled(&mut c, "top.app", "Notes", (200, 100));
         let frame = |h: &Harness, id| h.state.win(id).expect("mapped").frame_rect();
         let (low, top) = (frame(&h, low.id), frame(&h, top.id));
         h.state.open_region(false);
@@ -597,6 +615,14 @@ mod tests {
         assert_eq!(marked(&h), Some(low));
         h.tap_key(KEY_TAB);
         assert_eq!(marked(&h), Some(top), "Tab goes round");
+        let said = |h: &Harness, name: &str| {
+            let r = marked(h).unwrap();
+            let said = format!("{name}, {} x {}", r.width, r.height);
+            access(&h.state).expect("open").find(Role::Label, &said).is_some()
+        };
+        assert!(said(&h, "Notes"));
+        h.tap_key(KEY_S);
+        assert!(said(&h, "1. Test"));
     }
 
     #[test]
@@ -730,7 +756,8 @@ mod tests {
         assert_eq!(h.state.layout_box(Some(&right)), Rect::new(1920, 0, 1280, 1024));
         h.state.open_region(false);
         let v = h.state.panels.region.as_mut().expect("open");
-        v.model = v.model.clone().with_windows(vec![Rect::new(2400, 800, 400, 400)]);
+        v.model =
+            v.model.clone().with_windows(vec![(Rect::new(2400, 800, 400, 400), "Notes".into())]);
         h.tap_key(KEY_TAB);
         let v = h.state.panels.region.as_ref().expect("open");
         let on = h.state.region_output(&v.model).map(|o| o.name());

@@ -993,6 +993,24 @@ impl State {
         }
     }
 
+    /// Those of [`State::carry_outputs`], each with its number in Display settings, if it has one,
+    /// and its name there.
+    pub(crate) fn named_screens(&self) -> Vec<(Output, Option<usize>, String)> {
+        let connected = crate::backend::heads(self);
+        let heads: Vec<_> =
+            (connected.iter()).map(|h| crate::displays::Head::of(&h.output)).collect();
+        let names = crate::displays::labels(&heads);
+        (self.carry_outputs().into_iter())
+            .map(|o| match connected.iter().position(|h| h.output == o) {
+                Some(n) => (o, Some(n + 1), names[n].clone()),
+                None => {
+                    let name = o.name();
+                    (o, None, name)
+                }
+            })
+            .collect()
+    }
+
     /// Where a window can be carried to.
     pub(crate) fn carry_outputs(&self) -> Vec<Output> {
         (self.scene.outputs().iter())
