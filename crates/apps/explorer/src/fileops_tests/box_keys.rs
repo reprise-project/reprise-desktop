@@ -178,8 +178,7 @@ fn a_failed_items_box_keeps_the_focus_its_arrows_move() {
 
 #[test]
 fn a_button_held_in_a_box_that_closes_does_not_answer_the_next() {
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.message_box("First", "first", &mut ctx);
     ex.message_box("Second", "second", &mut ctx);
     let f = ex.box_form(ctx.size).expect("the first box's form");

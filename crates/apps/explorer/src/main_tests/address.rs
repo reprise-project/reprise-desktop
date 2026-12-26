@@ -259,8 +259,7 @@ fn address_spots(ex: &Explorer, ctx: &Ctx) -> ((i32, i32), Vec<(i32, i32)>, Rect
 #[test]
 fn the_open_address_list_closes_on_escape_and_on_a_press_elsewhere() {
     use repriseapp::PointerInput;
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     let press = |x, y, button| PointerInput::Press {
         x,
         y,
@@ -296,8 +295,7 @@ fn the_open_address_list_closes_on_escape_and_on_a_press_elsewhere() {
 #[test]
 fn the_open_address_list_lights_the_row_under_the_pointer_and_enter_takes_it() {
     use repriseapp::PointerInput;
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     assert!(ex.address.combo.toggle(), "the list opens");
     let (_, rows, _) = address_spots(&ex, &ctx);
     let documents = ex
@@ -324,25 +322,27 @@ fn completion_rows(ex: &Explorer) -> &[String] {
 
 /// browse_fixture's window with nothing selected and the Address field holding the folder's path
 /// and a `/`, typed, its completion list showing sub/ and a.txt.
-fn completing(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
+fn completing(ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer) {
     use reprisekit::textedit::keysym;
-    let (dir, mut ex) = browse_fixture(ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(ctx);
     ex.sv.selection.set_only(None);
     ex.focus = Focus::Address;
     let typed = format!("{}/", dir.path().display());
     ex.address.set_place(&typed[..typed.len() - 1], None);
-    ex.key(key_in(keysym::END), ctx);
-    ex.key(repriseapp::KeyInput::pressed('/' as u32, Some("/"), repriseapp::Mods::default()), ctx);
-    wake_until(&mut ex, ctx, |ex| ex.address.combo.completing());
+    ex.key(key_in(keysym::END), &mut ctx);
+    ex.key(
+        repriseapp::KeyInput::pressed('/' as u32, Some("/"), repriseapp::Mods::default()),
+        &mut ctx,
+    );
+    wake_until(&mut ex, &mut ctx, |ex| ex.address.combo.completing());
     assert_eq!(completion_rows(&ex), ["sub/", "a.txt"]);
     assert_eq!(ex.address.text(), typed);
-    (dir, ex)
+    (ctx, dir, ex)
 }
 
 #[test]
 fn a_press_on_a_file_closes_the_address_completion_and_selects_the_file() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = completing(&mut ctx);
+    let (mut ctx, _dir, mut ex) = completing(test_ctx());
     let a = ex.items.iter().position(|it| it.name == "a.txt").expect("a.txt");
     let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
     let c = sl.cells[a];
@@ -393,9 +393,9 @@ fn pointer_at(
 #[test]
 fn a_left_or_middle_click_on_a_completion_row_takes_it_and_nothing_under_the_list_acts() {
     for button in [crate::BTN_LEFT, crate::tabs::BTN_MIDDLE] {
-        for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", glass(false))] {
+        for (name, ctx) in [("Classic", test_ctx()), ("Glass", glass(false))] {
             let name = format!("{name}, button {button:#x}");
-            let (dir, mut ex) = completing(&mut ctx);
+            let (mut ctx, dir, mut ex) = completing(ctx);
             let at = completion_row_at(&ex, &ctx, 0);
             if let Some(sl) = ex.shell_layout(&ctx) {
                 assert!(
@@ -426,8 +426,8 @@ fn a_left_or_middle_click_on_a_completion_row_takes_it_and_nothing_under_the_lis
 #[test]
 fn enter_after_the_pointer_crossed_the_completion_goes_to_the_typed_text() {
     use reprisekit::textedit::keysym;
-    for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", glass(false))] {
-        let (dir, mut ex) = completing(&mut ctx);
+    for (name, ctx) in [("Classic", test_ctx()), ("Glass", glass(false))] {
+        let (mut ctx, dir, mut ex) = completing(ctx);
         let (x, y) = completion_row_at(&ex, &ctx, 0);
         let hot = |ex: &Explorer| ex.address.combo.complete.as_ref().and_then(|pc| pc.list.hot());
         let on = ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
@@ -445,8 +445,8 @@ fn enter_after_the_pointer_crossed_the_completion_goes_to_the_typed_text() {
 
 #[test]
 fn the_window_losing_the_keyboard_closes_the_address_completion() {
-    for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", glass(false))] {
-        let (_dir, mut ex) = completing(&mut ctx);
+    for (name, ctx) in [("Classic", test_ctx()), ("Glass", glass(false))] {
+        let (mut ctx, _dir, mut ex) = completing(ctx);
         let reply = ex.event(crate::MAIN, Event::Focus(false), &mut ctx);
         assert!(reply.redraw, "{name}: the list has to be painted out");
         assert!(!ex.address.combo.completing(), "{name}: the list closed");
@@ -457,8 +457,7 @@ fn the_window_losing_the_keyboard_closes_the_address_completion() {
 fn a_key_moving_the_focus_off_the_address_field_closes_its_completion() {
     use reprisekit::textedit::keysym;
     for (sym, shift) in [(keysym::TAB, false), (keysym::ISO_LEFT_TAB, true), (keysym::F3, false)] {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = completing(&mut ctx);
+        let (mut ctx, _dir, mut ex) = completing(test_ctx());
         let mut k = key_in(sym);
         k.mods.shift = shift;
         ex.key(k, &mut ctx);
@@ -471,8 +470,7 @@ fn a_key_moving_the_focus_off_the_address_field_closes_its_completion() {
 fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut() {
     use reprisekit::controls::pathcomplete::Entry;
     use reprisekit::textedit::EditKey;
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.sv.selection.set_only(None);
     ex.focus = Focus::Address;
     let folder = dir.path().display().to_string();
@@ -506,8 +504,7 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
 
 #[test]
 fn ctrl_l_focuses_the_address_with_its_text_selected() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.focus = Focus::View;
     ex.key(
         repriseapp::KeyInput::pressed(
@@ -525,8 +522,7 @@ fn ctrl_l_focuses_the_address_with_its_text_selected() {
 #[test]
 fn every_key_typed_after_a_click_into_the_address_lands_across_a_relist() {
     use repriseapp::PointerInput;
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     let here = ex.address.text().to_string();
     let r = ex.layout(&ctx).address.expect("the address bar");
     let px = ctx.theme.fonts.size_px;
@@ -556,8 +552,7 @@ fn every_key_typed_after_a_click_into_the_address_lands_across_a_relist() {
 
 #[test]
 fn enter_on_the_folder_shown_spelt_with_a_slash_puts_its_own_text_back() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     let here = ex.address.text().to_string();
     ex.run(Command::AddressFocus, &mut ctx);
     ex.address.key(reprisekit::textedit::EditKey::Insert(format!("{here}/")));
@@ -571,8 +566,7 @@ fn enter_on_the_folder_shown_spelt_with_a_slash_puts_its_own_text_back() {
 
 #[test]
 fn a_relist_before_the_first_key_keeps_the_address_selected() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.run(Command::AddressFocus, &mut ctx);
     ex.refresh(&mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
@@ -586,18 +580,17 @@ fn a_relist_before_the_first_key_keeps_the_address_selected() {
 
 /// An Explorer whose Address field has the keyboard and holds `typed` after the place's text,
 /// and the place's text.
-fn typing_in_the_address(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer, String) {
-    let (dir, mut ex) = browse_fixture(ctx);
+fn typing_in_the_address(ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer, String) {
+    let (mut ctx, dir, mut ex) = browse_fixture(ctx);
     let here = ex.address.text().to_string();
-    ex.run(Command::AddressFocus, ctx);
+    ex.run(Command::AddressFocus, &mut ctx);
     ex.address.key(reprisekit::textedit::EditKey::Insert(format!("{here}typed")));
-    (dir, ex, here)
+    (ctx, dir, ex, here)
 }
 
 #[test]
 fn f5_in_the_address_puts_the_place_back_over_the_typing() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex, here) = typing_in_the_address(&mut ctx);
+    let (mut ctx, _dir, mut ex, here) = typing_in_the_address(test_ctx());
 
     ex.key(key_in(reprisekit::textedit::keysym::F5), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
@@ -607,8 +600,7 @@ fn f5_in_the_address_puts_the_place_back_over_the_typing() {
 
 #[test]
 fn a_new_tab_on_the_folder_shown_leaves_the_typing_behind() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex, here) = typing_in_the_address(&mut ctx);
+    let (mut ctx, _dir, mut ex, here) = typing_in_the_address(test_ctx());
 
     ex.run(Command::NewTab, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
@@ -619,8 +611,7 @@ fn a_new_tab_on_the_folder_shown_leaves_the_typing_behind() {
 
 #[test]
 fn a_typed_folder_that_is_not_there_leaves_its_text_selected() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.run(Command::AddressFocus, &mut ctx);
     let typed = dir.path().join("nowhere").display().to_string();
     ex.address.key(reprisekit::textedit::EditKey::Insert(typed.clone()));

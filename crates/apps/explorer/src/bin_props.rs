@@ -277,7 +277,7 @@ fn fs_size(path: &Path) -> Option<u64> {
 mod tests {
     use super::*;
     use crate::place::Place;
-    use crate::tests::{TRASH_ENV, test_ctx, test_explorer, wake_until};
+    use crate::tests::{TRASH_ENV, test_ctx, test_explorer, wake_until, window_at};
     use reprisekit::textedit::keysym;
 
     fn key(sym: u32) -> Event {
@@ -423,8 +423,7 @@ mod tests {
     fn a_second_opening_landing_while_the_sheet_is_up_leaves_it() {
         use std::sync::{Arc, RwLock};
         let _guard = reprisebus::mutex::lock(&TRASH_ENV);
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::RecycleBin, &mut ctx);
+        let (mut ctx, mut ex) = window_at(test_ctx(), Place::RecycleBin);
         let (first, second) = (Arc::new(RwLock::new(())), Arc::new(RwLock::new(())));
         let held_first = first.write().expect("lock");
         let held_second = second.write().expect("lock");

@@ -421,8 +421,7 @@ fn an_open_recycle_bin_lists_a_drives_trash_once_the_drive_is_mounted() {
     let home_row = format!("/dev/a {} ext4 rw 0 0\n", home.path().display());
     std::fs::write(&table, &home_row).expect("write");
     reprisefs::trash::set_mount_table(Some(table.clone()));
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::RecycleBin);
     assert!(ex.items.is_empty());
     let listed = |ex: &Explorer| ex.items.iter().any(|it| it.name == "d.txt");
     let stick = Snapshot {
@@ -958,8 +957,7 @@ fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_ite
     let _readable_again = Mode0700(own.clone());
     std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o000)).expect("chmod");
     let left_out = "The Recycle Bin of STICK could not be read, so its items stay.";
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::RecycleBin);
 
     ex.run(Command::EmptyRecycleBin, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -991,8 +989,7 @@ fn the_empty_question_counts_hidden_items_too() {
         std::fs::write(home.path().join(name), "x").expect("write");
         reprisefs::trash::trash(&home.path().join(name)).expect("trash");
     }
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::RecycleBin);
     assert_eq!(ex.items.len(), 1);
     let question = "Are you sure you want to permanently delete these 2 items?";
     let hidden = "1 item in the Recycle Bin is hidden.";

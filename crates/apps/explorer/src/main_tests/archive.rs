@@ -136,8 +136,8 @@ fn thumbnails_are_asked_for_a_zips_pictures_but_not_a_tars_nor_a_huge_ones() {
             .status()
             .expect("bsdtar");
         assert!(made.success());
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Archive(archive.clone(), PathBuf::new()), &mut ctx);
+        let (mut ctx, mut ex) =
+            window_at(test_ctx(), Place::Archive(archive.clone(), PathBuf::new()));
         wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 3);
         ex.globs =
             std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:application/zip:*.zip\n"]));
@@ -236,8 +236,7 @@ fn a_folder_inside_a_compressed_folder_has_a_plus_box_only_when_it_holds_a_folde
 #[test]
 fn a_compressed_folders_status_bar_totals_its_files() {
     let (_dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (_, ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     assert_eq!(names(&ex), ["docs", "top.txt"]);
     assert_eq!(ex.status.panels[1].text, "3 bytes", "top.txt alone, the folder not counted");
 }
@@ -261,8 +260,7 @@ fn zips_in_a_zip_open_in_tabs_beside_it_and_the_files_after_them_still_open() {
     pack("pack.zip", &["a.zip", "b.zip", "notes.txt"]);
     let zip = at("pack.zip");
     let top = Place::Archive(zip.clone(), PathBuf::new());
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(top.clone(), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), top.clone());
     ex.app_index = opener_index();
     ex.sv.selection.set = (0..3).collect();
     let mut spawned = ex.open_selected(&mut ctx).spawn;
@@ -293,8 +291,7 @@ fn zips_in_a_zip_open_in_tabs_beside_it_and_the_files_after_them_still_open() {
 fn a_file_saved_back_into_a_compressed_folder_opens_again_as_it_was_saved() {
     use reprisefs::extract::ArchiveJob;
     let (_dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), "docs".into()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), "docs".into()));
     ex.app_index = opener_index();
     wake_until(&mut ex, &mut ctx, |ex| ex.watch.as_ref().is_some_and(|w| w.added()));
     let text = "inside, and a good deal longer".to_string();
@@ -321,8 +318,7 @@ fn a_file_saved_back_into_a_compressed_folder_opens_again_as_it_was_saved() {
 fn a_large_file_of_a_compressed_folder_comes_out_once_in_a_box_whose_cancel_opens_nothing() {
     use reprisekit::controls::copyprogress::SHOW_AFTER;
     let (_dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     ex.app_index = opener_index();
     ex.select_paths(&[zip.join("top.txt")]);
     for cancel in [false, true] {
@@ -394,8 +390,7 @@ fn a_compressed_folder_read_while_a_program_writes_it_stays_as_it_was_until_it_i
 fn a_file_in_a_compressed_folder_opens_as_a_read_only_copy() {
     use std::os::unix::fs::PermissionsExt;
     let (_dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), "docs".into()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), "docs".into()));
     ex.app_index = opener_index();
     ex.select_paths(&[zip.join("docs/a.txt")]);
     let reply = ex.open_selected(&mut ctx);
@@ -432,8 +427,7 @@ fn extract_all_picks_a_folder_and_shows_the_archives_folder_made_in_it() {
     let (dir, zip) = pack();
     let to = dir.path().join("to");
     std::fs::create_dir(&to).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), "docs".into()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), "docs".into()));
     ex.run(Command::ExtractAll, &mut ctx);
     assert!(
         matches!(ex.dialog(), Some(crate::dialogs::Dialog::Browse(b))
@@ -580,8 +574,7 @@ fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
     let (dir, zip) = pack();
     let made = dir.path().join("made");
     std::fs::create_dir(&made).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let entry = reprisefs::undo::Undoable::New(made.clone(), reprisefs::undo::item_id(&made));
     ex.record_undos(&ctx, move |u| u.push(entry));
     wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
@@ -637,8 +630,7 @@ fn opened_from_a_zip(name: &str, body: &[u8]) -> (tempfile::TempDir, Explorer, R
         .expect("bsdtar runs");
     assert!(made.success());
     let zip = d.join("tools.zip");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     ex.app_index = opener_index();
     ex.select_paths(&[zip.join(name)]);
     let reply = ex.open_selected(&mut ctx);
@@ -718,8 +710,7 @@ fn a_compressed_folder_says_how_many_links_it_leaves_out() {
         .expect("bsdtar runs");
     assert!(made.success());
     let zip = d.join("links.zip");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     assert_eq!(names(&ex), ["a.txt"]);
     ex.refresh_chrome(&mut ctx);
     let said = |ex: &Explorer| ex.status.panels[0].text.clone();
@@ -807,8 +798,7 @@ fn finish_copies(ex: &mut Explorer, ctx: &mut Ctx) -> Reply {
 #[test]
 fn copy_in_a_compressed_folder_puts_copies_of_the_picked_entries_on_the_clipboard() {
     let (_dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     ex.select_paths(&[zip.join("docs"), zip.join("top.txt")]);
     let cut = ex.run(Command::Cut, &mut ctx);
     assert!(cut.copy_files.is_none(), "nothing is cut from a read-only place");
@@ -841,8 +831,7 @@ fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder(
     let (_dir, packed) = pack();
     let zip = memory.join("outer/pack.zip");
     std::fs::copy(&packed, &zip).expect("copy");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     ex.app_index = opener_index();
     ex.select_paths(&[zip.join("top.txt")]);
     let reply = ex.open_selected(&mut ctx);
@@ -893,8 +882,7 @@ fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder(
 #[test]
 fn a_window_lets_go_of_the_copies_on_the_clipboard_once_their_drive_went() {
     use reprisefs::archive::{Scratch, Store};
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     for (store, held) in [
         (Store::Memory(None), true),
         (Store::Memory(Some(b"1 0 /run/media/u/VAULT".to_vec())), false),
@@ -916,8 +904,7 @@ fn copy_to_folder_out_of_a_compressed_folder_asks_before_replacing_as_a_copy_doe
     let to = dir.path().join("to");
     std::fs::create_dir(&to).expect("mkdir");
     std::fs::write(to.join("top.txt"), "old").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     // The temp folders' names start with a dot.
     ex.folders.show_hidden = true;
     ex.select_paths(&[zip.join("docs"), zip.join("top.txt")]);
@@ -954,8 +941,7 @@ fn copying_into(ex: &Explorer) -> PathBuf {
 #[test]
 fn a_copy_out_of_a_compressed_folder_cancelled_closed_or_followed_by_another_copy_is_dropped() {
     let (_dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     ex.select_paths(&[zip.join("docs"), zip.join("top.txt")]);
     for end in ["cancelled", "another copy", "closed"] {
         let taken = ex.run(Command::Copy, &mut ctx).copy_later.expect("the clipboard is taken");
@@ -979,8 +965,7 @@ fn a_copy_out_of_a_compressed_folder_cancelled_closed_or_followed_by_another_cop
 #[test]
 fn a_second_copy_out_onto_the_clipboard_lets_go_of_the_first_ones_copies() {
     let (_dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     ex.select_paths(&[zip.join("top.txt")]);
     ex.run(Command::Copy, &mut ctx);
     let first = copying_into(&ex);
@@ -998,8 +983,7 @@ fn a_copy_onto_the_clipboard_during_a_paste_of_the_last_ones_leaves_the_paste_it
     let (dir, zip) = pack();
     let to = dir.path().join("to");
     std::fs::create_dir(&to).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     ex.select_paths(&[zip.join("docs")]);
     ex.run(Command::Copy, &mut ctx);
     let first = copying_into(&ex);
@@ -1018,8 +1002,7 @@ fn copy_to_folder_out_of_a_compressed_folder_lets_go_of_its_copies_once_put() {
     let (dir, zip) = pack();
     let to = dir.path().join("to");
     std::fs::create_dir(&to).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     let picks = ex.archive_picks(&[zip.join("docs")]).expect("picked");
     ex.copy_out(picks, crate::extracting::Then::Into(to.clone()), &mut ctx);
     let scratch = copying_into(&ex);
@@ -1083,8 +1066,8 @@ fn a_copy_out_of_a_compressed_folder_says_how_many_links_it_left_out() {
 fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dates() {
     use std::os::unix::fs::MetadataExt;
     let (dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::from("docs")), &mut ctx);
+    let (mut ctx, mut ex) =
+        window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::from("docs")));
     assert_eq!(ex.extract_folder().as_deref(), Some(dir.path()));
     let name = dir.path().file_name().and_then(|n| n.to_str());
     assert_eq!(ex.menu_state().extract_entries.as_deref(), name, "the item menu says where to");
@@ -1124,8 +1107,7 @@ fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dat
 fn closing_explorer_hands_the_copies_on_its_clipboard_to_the_day_old_sweep() {
     use std::os::unix::fs::PermissionsExt;
     let (_dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     ex.select_paths(&[zip.join("top.txt")]);
     ex.run(Command::Copy, &mut ctx);
     let copies = copying_into(&ex);
@@ -1187,8 +1169,7 @@ fn password_box(ex: &Explorer) -> Option<(String, &Unlocks)> {
 fn a_wrong_passphrase_of_a_disk_image_keeps_its_box_and_cancel_tells_the_job() {
     use reprisefs::udisks::{Error, ErrorKind, Mounting};
     use std::sync::atomic::{AtomicBool, Ordering};
-    let mut ctx = glass(false);
-    let mut ex = test_explorer(Place::Home, &mut ctx);
+    let (mut ctx, mut ex) = window_at(glass(false), Place::Home);
     let cancelled = std::sync::Arc::new(AtomicBool::new(false));
     let u = repriseapp::unlock::Unlock::open("/d/a.img".into(), "a.img", &mut ctx);
     let unlocks = Unlocks::Image("/d/a.img".into(), Some(cancelled.clone()));
@@ -1288,8 +1269,7 @@ fn delete_in_an_opened_password_zip_says_it_is_password_protected() {
 #[test]
 fn the_password_box_waits_for_the_window_to_first_hold_the_keyboard() {
     let (dir, zip) = locked();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     assert!(ex.dialog().is_none(), "no box while another window has the keyboard");
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
@@ -1337,8 +1317,7 @@ fn a_narrowing_miss_over_a_locked_zip_searches_again_from_the_root() {
 #[test]
 fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
     let (dir, zip) = locked();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     assert!(password_box(&ex).is_some());
@@ -1377,8 +1356,7 @@ fn extract_all_of_an_encrypted_zip_asks_its_password_until_one_opens_it() {
     let (dir, zip) = locked();
     let to = dir.path().join("to");
     std::fs::create_dir(&to).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.extract_into(vec![zip], to.clone(), &ctx);
     let asked = |ex: &Explorer, status: &str| matches!(password_box(ex), Some((s, Unlocks::Extract(_))) if s == status);
     wake_until_seen(&mut ex, &mut ctx, |ex| asked(ex, ""), up);
@@ -1402,8 +1380,7 @@ fn the_close_box_of_a_password_box_leaves_out_that_zip_alone() {
     let mut pack = std::process::Command::new("bsdtar");
     pack.current_dir(dir.path()).args(["-a", "-cf", "plain.zip", "b.txt"]);
     assert!(pack.status().expect("bsdtar runs").success());
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.extract_into(vec![zip, plain], to.clone(), &ctx);
     wake_until_seen(&mut ex, &mut ctx, |ex| password_box(ex).is_some(), up);
     ex.dialog_event(Event::CloseRequest, &mut ctx);

@@ -1614,7 +1614,6 @@ fn change_reads_a_links_target_off_the_loop() {
 
 #[test]
 fn find_target_answering_late_selects_it_on_a_later_wake() {
-    use crate::place::Place;
     use reprisekit::controls::filesheet::FIND_TARGET;
     use reprisekit::controls::form;
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1622,8 +1621,7 @@ fn find_target_answering_late_selects_it_on_a_later_wake() {
     std::fs::create_dir(real.join("Documents")).expect("mkdir");
     let link = real.join("Docs");
     std::os::unix::fs::symlink("Documents", &link).expect("symlink");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(real.clone()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(real.clone());
     ex.open_properties(&link, "Docs", "Docs", &mut ctx);
     assert!(ex.props.is_some(), "the sheet");
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
@@ -1709,14 +1707,12 @@ fn closing_the_sheet_takes_its_boxes_and_leaves_the_folder_windows() {
 #[test]
 fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
     use crate::dialogs::Dialog;
-    use crate::place::Place;
     let dir = tempfile::tempdir().expect("a temp dir");
     let paths: Vec<PathBuf> = ["a.txt", "b.txt"].iter().map(|n| dir.path().join(n)).collect();
     for p in &paths {
         std::fs::write(p, "x").expect("write");
     }
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     let n = ex.items.len();
     ex.sv.selection.select_all(n);
     ex.properties(&mut ctx);
@@ -1863,11 +1859,7 @@ fn a_sheet_edited_since_its_ok_stays_up_on_its_renamed_file_when_the_late_answer
     let dir = tempfile::tempdir().expect("a temp dir");
     let [file, renamed, again] = ["a.txt", "b.txt", "typed since.txt"].map(|n| dir.path().join(n));
     std::fs::write(&file, "a").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(
-        crate::place::Place::Folder(dir.path().to_path_buf()),
-        &mut ctx,
-    );
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     ex.open_properties(&file, "a.txt", "a.txt", &mut ctx);
     ex.finish_puts(&mut ctx);
     let sheet = ex.props.as_ref().expect("the sheet").id;
@@ -2037,13 +2029,11 @@ fn confirm_read_only_held(
 #[test]
 fn a_failure_landing_after_its_sheet_was_replaced_covers_the_folder_window() {
     use crate::dialogs::Dialog;
-    use crate::place::Place;
     let dir = tempfile::tempdir().expect("a temp dir");
     let (full, b) = (dir.path().join("Reports"), dir.path().join("b.txt"));
     std::fs::create_dir_all(full.join("sub")).expect("mkdir");
     std::fs::write(&b, "b").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let writing = gate.write().expect("lock");
     confirm_read_only_held(&mut ex, &full, &gate, &mut ctx);
@@ -2066,14 +2056,12 @@ fn a_failure_landing_after_its_sheet_was_replaced_covers_the_folder_window() {
 #[test]
 fn an_error_raised_just_before_another_files_sheet_goes_up_stays_over_the_folder_window() {
     use crate::dialogs::Dialog;
-    use crate::place::Place;
     use reprisekit::controls::{form, propsheet};
     let dir = tempfile::tempdir().expect("a temp dir");
     let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
     std::fs::write(&a, "a").expect("write");
     std::fs::write(&b, "b").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     sheet_up(&mut ex, &a, &mut ctx);
     let id = ex.props.as_ref().expect("a's sheet").id;
     let advanced = propsheet::Event::Page(0, form::Event::Pressed(ADVANCED));
@@ -2103,14 +2091,12 @@ fn an_error_raised_just_before_another_files_sheet_goes_up_stays_over_the_folder
 /// the new sheet showing its own file.
 #[test]
 fn a_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_sheet() {
-    use crate::place::Place;
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let (full, b) = (dir.path().join("Reports"), dir.path().join("b.txt"));
     std::fs::create_dir_all(full.join("sub")).expect("mkdir");
     std::fs::write(&b, "b").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let writing = gate.write().expect("lock");
     confirm_read_only_held(&mut ex, &full, &gate, &mut ctx);
@@ -2133,14 +2119,12 @@ fn a_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_sheet(
 /// leaves the new sheet showing its own file.
 #[test]
 fn a_sets_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_sheet() {
-    use crate::place::Place;
     let dir = tempfile::tempdir().expect("a temp dir");
     let [a, b, c] = ["a.txt", "b.txt", "c.txt"].map(|n| dir.path().join(n));
     for f in [&a, &b, &c] {
         std::fs::write(f, "x").expect("write");
     }
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     ex.open_paths_properties(&[a, b], &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
         ex.props.as_ref().is_some_and(|p| p.set.is_some())
@@ -2163,14 +2147,12 @@ fn a_sets_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_s
 /// asks nothing over the new sheet and writes nothing.
 #[test]
 fn a_question_due_after_its_sheet_was_replaced_is_not_asked() {
-    use crate::place::Place;
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let (full, b) = (dir.path().join("Reports"), dir.path().join("b.txt"));
     std::fs::create_dir_all(full.join("sub")).expect("mkdir");
     std::fs::write(&b, "b").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     sheet_up(&mut ex, &full, &mut ctx);
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let writing = gate.write().expect("lock");
@@ -2188,14 +2170,12 @@ fn a_question_due_after_its_sheet_was_replaced_is_not_asked() {
 /// it was pressed for.
 #[test]
 fn an_apply_landing_after_its_sheet_was_replaced_writes_the_file_it_was_for() {
-    use crate::place::Place;
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
     std::fs::write(&a, "a").expect("write");
     std::fs::write(&b, "b").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     sheet_up(&mut ex, &a, &mut ctx);
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let writing = gate.write().expect("lock");
@@ -2232,11 +2212,7 @@ fn a_rename_landing_after_the_same_files_sheet_was_opened_again_moves_the_new_sh
     let dir = tempfile::tempdir().expect("a temp dir");
     let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
     std::fs::write(&a, "a").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(
-        crate::place::Place::Folder(dir.path().to_path_buf()),
-        &mut ctx,
-    );
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     sheet_up(&mut ex, &a, &mut ctx);
     type_sheet_name(&mut ex, "b.txt");
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
@@ -2266,11 +2242,7 @@ fn an_ok_landing_after_its_sheet_was_replaced_leaves_the_new_sheet_up() {
     let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
     std::fs::write(&a, "a").expect("write");
     std::fs::write(&b, "b").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(
-        crate::place::Place::Folder(dir.path().to_path_buf()),
-        &mut ctx,
-    );
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     sheet_up(&mut ex, &a, &mut ctx);
     let p = ex.props.as_mut().expect("the sheet");
     p.sheet.open_mut().set_check(READ_ONLY, true);
@@ -2297,11 +2269,7 @@ fn a_question_due_after_its_sheet_closed_is_not_asked_and_nothing_it_held_is_wri
     let dir = tempfile::tempdir().expect("a temp dir");
     let full = dir.path().join("Reports");
     std::fs::create_dir_all(full.join("sub")).expect("mkdir");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(
-        crate::place::Place::Folder(dir.path().to_path_buf()),
-        &mut ctx,
-    );
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     sheet_up(&mut ex, &full, &mut ctx);
     type_sheet_name(&mut ex, "Done");
     let p = ex.props.as_mut().expect("the sheet");
@@ -2328,11 +2296,7 @@ fn a_rename_landing_after_its_sheet_was_replaced_renames_its_own_file() {
     let [a, b, c] = ["a.txt", "b.txt", "c.txt"].map(|n| dir.path().join(n));
     std::fs::write(&a, "a").expect("write");
     std::fs::write(&b, "b").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(
-        crate::place::Place::Folder(dir.path().to_path_buf()),
-        &mut ctx,
-    );
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     sheet_up(&mut ex, &a, &mut ctx);
     type_sheet_name(&mut ex, "c.txt");
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
@@ -2360,11 +2324,7 @@ fn a_change_landing_after_its_sheet_was_replaced_raises_no_chooser() {
     let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
     std::fs::write(&a, "a").expect("write");
     std::fs::write(&b, "b").expect("write");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(
-        crate::place::Place::Folder(dir.path().to_path_buf()),
-        &mut ctx,
-    );
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     sheet_up(&mut ex, &a, &mut ctx);
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let writing = gate.write().expect("lock");
@@ -2501,8 +2461,7 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
     use crate::place::Place;
     use reprisefs::udisks::{Disk, Snapshot, Volume};
     let device = "/dev/sdz1".to_string();
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(crate::tests::test_ctx(), Place::Computer);
     let stick = Volume {
         path: "/block/sdz1".into(),
         device: device.clone(),
@@ -2568,8 +2527,7 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
 fn a_locked_volumes_sheet_says_its_file_system_is_encrypted() {
     use crate::place::Place;
     use reprisefs::udisks::{Disk, Snapshot, Volume};
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(crate::tests::test_ctx(), Place::Computer);
     let vault = Volume {
         path: "/block/sdz1".into(),
         device: "/dev/sdz1".into(),
@@ -2601,8 +2559,7 @@ fn a_mounted_images_sheet_is_named_as_its_row_in_computer() {
     use crate::place::Place;
     use reprisefs::udisks::{Image, Snapshot, Volume};
     let dir = tempfile::tempdir().expect("a folder to read for the mount");
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(crate::tests::test_ctx(), Place::Computer);
     let image = Volume {
         path: "/block/loop0".into(),
         device: "/dev/loop0".into(),
@@ -2632,8 +2589,7 @@ fn a_mounted_images_sheet_is_named_as_its_row_in_computer() {
 #[test]
 fn the_roots_sheet_is_a_drive_sheet_that_walks_nothing() {
     use crate::place::Place;
-    let mut ctx = crate::tests::test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(crate::tests::test_ctx(), Place::Computer);
 
     ex.open_properties(Path::new("/"), "/", "/", &mut ctx);
     ex.finish_puts(&mut ctx);

@@ -641,7 +641,7 @@ impl Explorer {
 pub(crate) mod tests {
     use super::*;
     use crate::Focus;
-    use crate::tests::{test_ctx, test_explorer};
+    use crate::tests::{test_ctx, test_explorer, window_at};
     use std::sync::mpsc::Sender;
 
     /// An Explorer with a connection to `uri` under way whose steps the test sends.
@@ -1174,8 +1174,7 @@ pub(crate) mod tests {
 
     #[test]
     fn computer_lists_a_mounted_share_and_drops_it_when_unmounted() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
         let share = netshare::Share {
             name: "public on nas".into(),
             icon: "folder-remote".into(),
@@ -1217,8 +1216,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_cancelled_or_failed_connection_leaves_the_address_naming_the_place() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
         let here = Place::Computer.address_in(&[]);
         enter_address(&mut ex, "smb://nas/share", &mut ctx);
         assert_eq!(ex.address.text(), here, "the address is in the box");
@@ -1236,8 +1234,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_force_question_defaults_to_cancel_and_goes_with_its_share() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
         let share = netshare::Share {
             name: "public on nas".into(),
             icon: "folder-remote".into(),

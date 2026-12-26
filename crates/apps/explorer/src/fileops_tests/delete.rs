@@ -274,8 +274,7 @@ fn deleting_another_folder_in_the_tree_keeps_the_views_selection() {
 #[test]
 fn properties_on_homes_node_opens_homes_sheet() {
     use reprisekit::textedit::keysym;
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Home, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Home);
     ex.build_tree(&mut ctx);
     ex.tree.selected = ex.tree_path_of(&Place::Home);
     ex.focus = crate::Focus::Tree;
@@ -682,8 +681,7 @@ fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
 
     let _home = OwnBin::new();
     std::fs::write(reprisefs::configfile::path(), "\n").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::RecycleBin);
     ex.open_bin_props(&mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.bin_props.is_some() || ex.dialog().is_some());
     assert!(ex.bin_props.is_some(), "OK can fill an empty file");
@@ -696,8 +694,7 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     let copy = dir.join("big.bin");
     std::fs::write(&copy, "1").expect("write");
     std::fs::write(dir.join("b.txt"), "b").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.clone());
     ex.undos.push(Undoable::Landed(copy.clone(), landed(&copy), reprisefs::undo::Label::Copy));
     ex.undos.push(Undoable::Rename {
         from: dir.join("a.txt"),
@@ -922,8 +919,7 @@ fn undos_erase_answer_erases_only_the_item_it_asked_about() {
     for copy in [&asked, &during, &later] {
         std::fs::write(copy, "1").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.clone());
     ex.undos.push(Undoable::New(asked.clone(), item_id(&asked)));
 
     ex.sync_undo();
@@ -961,8 +957,7 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
     let dir = home.folder();
     let asked = dir.join("asked.txt");
     std::fs::write(&asked, "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.clone());
     ex.undos.push(Undoable::New(asked.clone(), item_id(&asked)));
     ex.sync_undo();
 

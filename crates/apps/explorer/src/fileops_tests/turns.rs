@@ -92,8 +92,7 @@ fn a_pastes_replace_prompt_comes_up_over_a_busy_connect_to_server() {
 
 #[test]
 fn a_jobs_question_waits_behind_connect_to_server_while_an_address_is_typed() {
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.open_connect(&mut ctx);
     ask_failed(&mut ex, &mut ctx);
     assert!(connect_up(&ex), "Connect to Server stays up");

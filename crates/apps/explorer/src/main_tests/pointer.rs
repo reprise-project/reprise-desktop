@@ -1048,8 +1048,7 @@ fn a_title_dragged_past_a_hidden_column_keeps_its_place_in_the_order() {
 
 #[test]
 fn the_bins_header_menu_keeps_its_columns_fixed() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::RecycleBin, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::RecycleBin);
     ex.sv.columns = shellview::bin_columns();
     ex.sv.fields = shellview::bin_fields();
     assert!(ex.header_rows().iter().all(|r| r.shown && r.toggles.is_none()));
@@ -1122,8 +1121,8 @@ fn a_narrow_window_folds_the_toolbar_under_a_more_button_whose_menu_runs_the_res
     use reprisekit::controls::menu::MenuItem;
     use reprisekit::controls::toolbar;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx().with_size((160, 300));
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) =
+        window_at(test_ctx().with_size((160, 300)), Place::Folder(dir.path().to_path_buf()));
     let band = ex.layout(&ctx).toolbar.expect("the toolbar");
     let fit = crate::window::toolbar_fit(&ex, band, &ctx);
     let more = fit.more.expect("the buttons past the room fold");

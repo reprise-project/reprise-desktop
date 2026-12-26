@@ -106,8 +106,7 @@ fn escape_in_the_search_box_leaves_the_search_for_the_file_list() {
 fn escape_on_narrowing_text_returns_to_the_file_list() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-    let mut ctx = glass(false);
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(glass(false), Place::Folder(dir.path().to_path_buf()));
     ex.focus = Focus::Search;
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("a".into()));
     ex.event(MAIN, Event::Key(key(keysym::ESCAPE, None, false)), &mut ctx);

@@ -460,8 +460,7 @@ fn undo_during_a_rotate_waits_for_it_and_takes_it_back() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let [old, a] = ["old.jpg", "a.jpg"].map(|n| dir.path().join(n));
     std::fs::write(&a, jpeg).expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     ex.items[0].mime = Some("image/jpeg".into());
     ex.sv.selection.set_only(Some(0));
     ex.undos.push(reprisefs::undo::Undoable::Rename {

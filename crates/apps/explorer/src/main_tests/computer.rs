@@ -98,8 +98,7 @@ fn computer_sorts_within_its_groups() {
 #[test]
 fn computer_gains_and_loses_a_locked_stick_as_udisks_reports_it() {
     use reprisefs::udisks::{Disk, Snapshot, Volume};
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let stick = PathBuf::from("/dev/sdx");
     let listed = |ex: &Explorer| ex.items.iter().any(|it| it.path == stick);
     let plugged = Snapshot {
@@ -213,8 +212,7 @@ fn loop_image(label: &str, mount: &Path) -> reprisefs::udisks::Snapshot {
 
 #[test]
 fn computer_and_the_folders_tree_gain_and_lose_a_mounted_disk_image() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let drives: Vec<Place> = std::iter::once(Place::Home)
         .chain((ex.drives.iter()).map(|d| Place::Folder(d.mount.clone())))
         .collect();
@@ -258,8 +256,7 @@ fn computer_nodes(ex: &Explorer) -> Vec<Place> {
 
 #[test]
 fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     ex.portable = vec![reprisefs::portable::Device {
         name: "Pixel 7".into(),
         kind: reprisefs::places::Gadget::Phone,
@@ -301,8 +298,7 @@ fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
     let gvfs = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
     let at = gvfs.path().join("mtp:host=Google_Pixel_7_2A0F");
     std::fs::create_dir_all(at.join("Internal shared storage")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     ex.portable = vec![reprisefs::portable::Device {
         name: "Pixel 7".into(),
         kind: reprisefs::places::Gadget::Phone,
@@ -350,8 +346,7 @@ fn a_phone_just_mounted_is_not_walked_to_through_local_disk() {
     let gvfs = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
     let at = gvfs.path().join("mtp:host=Google_Pixel_7_2A0F");
     std::fs::create_dir_all(at.join("Internal shared storage")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let here = Place::Folder(at.clone());
     ex.open_mounted(at.clone(), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.place == here && ex.filling.is_empty());
@@ -388,8 +383,7 @@ fn unmounted_cd() -> reprisefs::udisks::Snapshot {
 
 #[test]
 fn computers_tree_node_lists_home_the_drives_and_an_unmounted_cd_as_the_view_does() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     ex.volumes_changed(unmounted_cd(), &mut ctx);
     let at = ex.tree_path_of(&Place::Computer).expect("a Computer node");
     let node = ex.tree.node(&at).expect("the Computer node");
@@ -499,8 +493,7 @@ fn select_all_on_an_unmounted_drives_node_selects_in_the_view_by_key_and_by_menu
 
 #[test]
 fn a_drive_not_mounted_among_several_picked_is_named_as_left_out() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     ex.volumes_changed(unmounted_cd(), &mut ctx);
     ex.folders.new_window = false;
     let cd = ex.index_of(Path::new("/dev/sr0")).expect("the CD's row");
@@ -556,8 +549,7 @@ fn a_name_typed_in_the_tree_opens_the_folder_it_starts() {
 fn home_picked_under_computer_in_the_tree_stays_picked_there() {
     let home = std::env::var_os("HOME").expect("the test session's HOME");
     let sub = tempfile::Builder::new().prefix("tree").tempdir_in(home).expect("a folder in HOME");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let mut home = ex.tree_path_of(&Place::Computer).expect("a Computer node");
     home.push(0);
     assert_eq!(ex.place_of(&home), Some(Place::Home));
@@ -581,8 +573,7 @@ fn home_picked_under_computer_in_the_tree_stays_picked_there() {
 
 #[test]
 fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let mut plugged = ex.drives.clone();
     plugged.push(reprisefs::places::Drive {
         mount: "/run/media/u/STICK".into(),
@@ -623,8 +614,7 @@ fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
 
 #[test]
 fn a_drive_mounting_keeps_an_address_edit_back_at_the_place_text_and_a_paste_on_its_way() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let place = ex.address.text().to_string();
     ex.run(Command::AddressFocus, &mut ctx);
     let edit = ex.address.combo.edit.as_mut().expect("the field edits");
@@ -651,8 +641,7 @@ fn a_drive_mounting_keeps_an_address_edit_back_at_the_place_text_and_a_paste_on_
 #[test]
 fn a_drive_mounting_keeps_a_row_stepped_to_in_the_address_list() {
     use reprisekit::textedit::keysym;
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let place = ex.address.text().to_string();
     ex.run(Command::AddressFocus, &mut ctx);
     press(&mut ex, keysym::F4, &mut ctx);
@@ -746,8 +735,7 @@ fn phone_mount(path: PathBuf) -> reprisefs::netshare::Snapshot {
 
 #[test]
 fn a_plugged_phone_lists_in_computer_and_its_mount_takes_its_name_and_eject() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let (tx, rx) = std::sync::mpsc::channel();
     ex.portable_changes = Some(rx);
     tx.send(vec![test_phone()]).unwrap();
@@ -801,8 +789,7 @@ fn a_stick_a_cd_and_a_phone_come_and_go_under_computers_node_while_a_folder_show
     ] {
         let dir = tempfile::tempdir().expect("a temp dir");
         let here = Place::Folder(dir.path().to_path_buf());
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(here.clone(), &mut ctx);
+        let (mut ctx, mut ex) = window_at(test_ctx(), here.clone());
         let before = computer_nodes(&ex);
         for plugged in [true, false] {
             event(&mut ex, &mut ctx, plugged);
@@ -991,8 +978,7 @@ fn a_phones_folder_is_addressed_by_the_phones_name_and_reached_by_it() {
 #[test]
 fn a_drive_opened_empty_has_its_plus_back_once_it_is_shown_with_a_folder() {
     let stick = tempfile::tempdir().expect("a stick");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     ex.build_tree(&mut ctx);
     let mut plugged = ex.drives.clone();
     plugged.push(space_drive(&stick.path().to_string_lossy(), "/dev/sdb1", true));
@@ -1793,8 +1779,7 @@ fn play_with_no_installed_player_says_so_and_opens_no_chooser() {
 #[test]
 fn network_says_what_is_missing_over_the_servers_found_all_the_same() {
     use reprisefs::netshare::browse::Missing;
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     ex.items = vec![item("nas", false, 0, "Server", None)];
     for (missing, says) in [
         (Missing::Gvfs, "Finding servers needs gvfs,"),

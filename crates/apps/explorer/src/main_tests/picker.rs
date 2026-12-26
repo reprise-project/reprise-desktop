@@ -3,8 +3,7 @@ use super::*;
 #[test]
 fn the_picker_resizes() {
     use reprisekit::controls::browsefolder::{CLIENT, MIN};
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     let child = ex.children().into_iter().find(|c| c.id == DIALOG).expect("the picker's window");
     assert!(!child.fixed, "it resizes");
@@ -38,8 +37,7 @@ fn the_status_bars_grip_resizes_the_window() {
 #[test]
 fn the_pickers_cues_wait_for_a_key() {
     use reprisekit::cues::Cues;
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     let cues = |ex: &Explorer| match ex.dialog() {
         Some(Dialog::Browse(b)) => b.bf.cues(),
         _ => panic!("the picker is up"),
@@ -56,8 +54,7 @@ fn the_pickers_cues_wait_for_a_key() {
 
 #[test]
 fn the_dialog_opens_on_the_items_folder() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
 
     let Some(Dialog::Browse(b)) = ex.dialog() else {
@@ -76,8 +73,7 @@ fn the_dialog_opens_on_the_items_folder() {
 
 #[test]
 fn browsing_leaves_the_folders_pane_alone() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     let tree = ex.tree.clone();
     let places = ex.tree_places.clone();
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
@@ -92,8 +88,7 @@ fn browsing_leaves_the_folders_pane_alone() {
 
 #[test]
 fn the_picker_opens_at_once_and_walks_to_a_folder_that_answers_late() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     let closed = Held::reads(&mut ex);
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     let picked = |ex: &Explorer| {
@@ -114,8 +109,7 @@ fn the_picker_opens_at_once_and_walks_to_a_folder_that_answers_late() {
 
 #[test]
 fn accept_queues_a_move_into_the_pick() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     let sub = Place::Folder(dir.path().join("sub"));
     let mounts = ex.drive_mounts.clone();
@@ -139,8 +133,7 @@ fn accept_queues_a_move_into_the_pick() {
 
 #[test]
 fn the_task_pane_move_and_copy_rows_are_live() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.build_taskpane(&mut ctx);
 
     let reprisekit::controls::taskpane::Body::Links(rows) = &ex.taskpane.sections[0].body else {
@@ -228,8 +221,7 @@ fn the_picker_tree_wears_a_folder_icon_set_while_it_is_open() {
 
 #[test]
 fn make_new_folder_refills_the_folders_pane() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     let here = Place::Folder(dir.path().to_path_buf());
     ex.build_tree(&mut ctx);
     ex.show(here.clone(), &mut ctx);
@@ -287,8 +279,7 @@ fn make_new_folder_refills_the_folders_pane() {
 
 #[test]
 fn make_new_folder_keeps_open_subfolders_and_undoes() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     std::fs::create_dir(dir.path().join("sub/inner")).expect("mkdir");
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     let sub = Place::Folder(dir.path().join("sub"));
@@ -317,8 +308,7 @@ fn make_new_folder_keeps_open_subfolders_and_undoes() {
 
 #[test]
 fn undo_of_the_pickers_new_folder_leaves_a_different_folder_that_took_its_name() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
     let made = dir.path().join("New Folder");
@@ -335,8 +325,7 @@ fn undo_of_the_pickers_new_folder_leaves_a_different_folder_that_took_its_name()
 
 #[test]
 fn a_folder_move_refills_the_folders_panes_source_and_target() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     let (from, to) = (dir.path().join("from"), dir.path().join("to"));
     std::fs::create_dir_all(from.join("moved")).expect("mkdir");
     std::fs::create_dir(&to).expect("mkdir");
@@ -370,8 +359,7 @@ fn a_folder_move_refills_the_folders_panes_source_and_target() {
 
 #[test]
 fn the_pickers_tree_leaves_out_the_recycle_bin_and_network() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     for pick in [crate::browse::Pick::Extract, crate::browse::Pick::Copy, crate::browse::Pick::Move]
     {
         ex.open_browse(pick, &mut ctx);
