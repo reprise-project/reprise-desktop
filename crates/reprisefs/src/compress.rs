@@ -788,9 +788,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(docs.join("sub/nas")).unwrap();
         std::fs::write(docs.join("a.txt"), "a").unwrap();
         std::fs::write(docs.join("sub/b.txt"), "b").unwrap();
-        let Some(mut mount) = crate::testfs::StoppedMount::over(&docs.join("sub/nas")) else {
-            return;
-        };
+        let mut mount = reprisebus::testsession::StoppedMount::over(&docs.join("sub/nas"));
         mount.die();
         let c = Compress { paths: vec![docs], zip: t.path().join("Docs.zip") };
         let (got, asked) = answered(&c, |_, m| m.decide(Decision::Skip));

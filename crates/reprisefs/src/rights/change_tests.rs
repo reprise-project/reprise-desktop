@@ -421,9 +421,7 @@ fn a_hidden_link_into_a_dead_mount_is_passed_over() {
         symlink(to, home.join(link)).unwrap();
     }
     let keys = id_of(&home.join("keys")).unwrap();
-    let Some(_mount) = crate::testfs::StoppedMount::over(&home.join("nas")) else {
-        return;
-    };
+    let _mount = reprisebus::testsession::StoppedMount::over(&home.join("nas"));
     let stays = crate::testfs::within(move || Stays::of([home].into_iter()));
     assert_eq!(stays.targets, [keys].into());
 }

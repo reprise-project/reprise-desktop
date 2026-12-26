@@ -820,9 +820,7 @@ mod tests {
         unsafe { std::env::set_var("XDG_DATA_HOME", t.path().join("data")) };
         let db = db_dir().expect("a data home");
         std::fs::create_dir_all(&db).unwrap();
-        let Some(stopped) = crate::testfs::StoppedMount::over(&db) else {
-            return;
-        };
+        let stopped = reprisebus::testsession::StoppedMount::over(&db);
         let (woken, wakes) = std::sync::mpsc::channel();
         let due = crate::listing::Relist::new(move || {
             let _ = woken.send(());
