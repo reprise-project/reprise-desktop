@@ -9,7 +9,6 @@ use smithay::reexports::wayland_server::{
 use smithay::wayland::{Dispatch2, GlobalDispatch2};
 
 use crate::compositor::State;
-use crate::window::WindowId;
 
 use proto::reprise_tabs_v1::{self, RepriseTabsV1};
 
@@ -62,7 +61,8 @@ impl Dispatch2<RepriseTabsV1, State> for TabsData {
         match request {
             reprise_tabs_v1::Request::Destroy => {}
             reprise_tabs_v1::Request::Join { toplevel, leader } => {
-                let (Some(w), Some(l)) = (state.window_of(&toplevel), state.window_of(&leader))
+                let (Some(w), Some(l)) =
+                    (state.window_of_toplevel(&toplevel), state.window_of_toplevel(&leader))
                 else {
                     return;
                 };
@@ -89,12 +89,6 @@ fn joinable<C: PartialEq, W: PartialEq>(
     l: W,
 ) -> bool {
     w != l && w_owner.as_ref() == Some(&asker) && l_owner.as_ref() == Some(&asker)
-}
-
-impl State {
-    fn window_of(&self, t: &XdgToplevel) -> Option<WindowId> {
-        self.windows.iter().find(|w| w.xdg().is_some_and(|x| x.xdg_toplevel() == t)).map(|w| w.id)
-    }
 }
 
 #[cfg(test)]
