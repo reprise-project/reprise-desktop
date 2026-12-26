@@ -11,7 +11,8 @@ use smithay::output::Output;
 use crate::{
     backend::{Enable, HeadState},
     compositor::State,
-    output::{HeadRequest, ModeInfo, pick_mode, transform},
+    greeter::login_scale,
+    output::{HeadRequest, ModeInfo, pick_mode, transform, want_matches},
 };
 
 pub struct SavedLayouts {
@@ -199,13 +200,14 @@ pub fn head_request(
     current: Option<usize>,
     driven: bool,
 ) -> HeadRequest {
-    let mode = pick_mode(modes, m.mode.as_ref()).filter(|&i| !driven || Some(i) != current);
+    let mode = pick_mode(modes, m.mode.as_ref());
+    let other = (mode.map(|i| &modes[i])).filter(|i| m.mode.is_some_and(|w| !want_matches(i, &w)));
     HeadRequest {
         enabled: m.enabled,
-        mode,
+        mode: mode.filter(|&i| !driven || Some(i) != current),
         position: Some(m.position),
         transform: transform(m.transform),
-        scale: f64::from(m.scale),
+        scale: f64::from(other.map_or(m.scale, |i| login_scale(i, false, m.scale))),
         adaptive_sync: None,
     }
 }
@@ -676,6 +678,7 @@ fn read_capped(path: &std::path::Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compositor::Host;
     use crate::config::{OutputMode, Transform as T};
     use smithay::utils::Transform;
 
@@ -713,13 +716,15 @@ mod tests {
                 ..crate::harness::head_at((1920, 0), 1.25)
             }
         );
-        for (what, mode, current, driven, asked) in [
-            ("in the saved mode", "2560x1440@59.951", 0, true, None),
-            ("parked", "2560x1440@59.951", 0, false, Some(0)),
-            ("a mode it lacks", "3840x2160@60", 2, true, Some(0)),
+        for (what, mode, scale, current, driven, asked) in [
+            ("in the saved mode", "2560x1440@59.951", 3.0, 0, true, (None, 3.0)),
+            ("parked", "2560x1440@59.951", 3.0, 0, false, (Some(0), 3.0)),
+            ("a mode it lacks", "3840x2160@60", 1.5, 2, true, (Some(0), 1.5)),
+            ("a mode it lacks, too small", "3840x2160@60", 3.0, 2, true, (Some(0), 1.0)),
         ] {
-            let r = head_request(&saved(mode, 0), &modes(), Some(current), driven);
-            assert_eq!(r.mode, asked, "{what}");
+            let m = MonitorLayout { scale, ..saved(mode, 0) };
+            let r = head_request(&m, &modes(), Some(current), driven);
+            assert_eq!((r.mode, r.scale), asked, "{what}");
         }
         let off = MonitorLayout { enabled: false, mode: None, ..saved("1920x1080", 0) };
         assert!(!head_request(&off, &modes(), Some(0), true).enabled);
@@ -1067,7 +1072,6 @@ mod tests {
 
     #[test]
     fn a_dense_screen_starts_at_200_percent_while_nothing_sets_its_scale() {
-        use crate::compositor::Host;
         let scale = |o: &Output| o.current_scale().fractional_scale();
         let dense = |h: &mut crate::harness::Harness| {
             let o = plugged_panel(h, "eDP-1", "A", (2880, 1800), (302, 189));
@@ -1094,6 +1098,23 @@ mod tests {
         h.state.saved_layouts.set.clear();
         h.state.monitors_changed();
         assert_eq!(scale(&o), 1.0, "a saved 100%");
+    }
+
+    #[test]
+    fn an_entrys_scale_that_does_not_fit_the_monitor_at_its_connector_is_left_out() {
+        for (keys, mode, starts_at) in [
+            ("mode = \"3840x2160@60\"\nscale = 2", (3840, 2160), 2.0),
+            ("mode = \"3840x2160@60\"\nscale = 2", (1920, 1080), 1.0),
+            ("mode = \"1920x1080@60\"\nscale = 2", (1920, 1080), 2.0),
+            ("scale = 2", (3840, 2160), 2.0),
+            ("scale = 2", (1920, 1080), 1.0),
+        ] {
+            let text = format!("[[outputs]]\nname = \"DP-1\"\n{keys}\n");
+            let mut h = crate::harness::Harness::with_toml(&text);
+            let o = plugged_panel(&mut h, "DP-1", "A", mode, (0, 0));
+            h.state.set_in_layout(&o, true);
+            assert_eq!(o.current_scale().fractional_scale(), starts_at, "{keys} on {mode:?}");
+        }
     }
 
     #[test]
@@ -1531,12 +1552,38 @@ mod tests {
     }
 
     #[test]
-    fn a_configured_mode_the_display_refuses_falls_back_to_the_preferred_mode_at_once() {
-        let (mut h, out) = parked_at_scale_2();
-        h.state.test_enable = vec![(1, Enable::Refused)];
-        h.state.set_in_layout(&out, true);
-        assert!(h.state.scene.outputs().contains(&out), "driven");
-        assert_eq!(out.current_scale().fractional_scale(), 1.0, "in the preferred mode at scale 1");
+    fn a_configured_mode_the_display_refuses_costs_only_the_mode() {
+        let mode = |w, h| smithay::output::Mode { size: (w, h).into(), refresh: 60_000 };
+        let text = "[[outputs]]\nname = \"DP-9\"\nscale = 2\nmode = \"1920x1080@60\"\n\
+                    transform = \"90\"\n";
+        let config = crate::config::Config::parse(text).unwrap();
+        for (what, host, in_a_layout, preferred, scale) in [
+            ("a session", Host::Session, false, (3840, 2160), 2.0),
+            ("a session, too small", Host::Session, false, (1024, 768), 1.0),
+            ("a saved layout", Host::Session, true, (3840, 2160), 2.0),
+            ("a saved layout, too small", Host::Session, true, (1024, 768), 1.0),
+            ("the login screen", Host::Greeter, false, (3840, 2160), 1.0),
+        ] {
+            let mut h = crate::harness::Harness::with_host(config.clone(), host);
+            let out = plugged_panel(&mut h, "DP-9", "A", preferred, (0, 0));
+            out.add_mode(mode(1920, 1080));
+            let asked = out.modes().iter().position(|m| *m == mode(1920, 1080)).unwrap();
+            h.state.test_enable = vec![(asked, Enable::Refused)];
+            if in_a_layout {
+                let ids = ids_of(&crate::backend::heads(&h.state));
+                let now = displays::outputs_fingerprint(&config.outputs);
+                let m = MonitorLayout { scale: 2.0, ..saved("1920x1080@60", 0) };
+                let mut layouts = Layouts::parse("");
+                layouts.put(Layout::new(vec![(ids[0].clone(), m)]), &now, &now);
+                std::fs::write(&h.state.saved_layouts.path, layouts.render()).unwrap();
+            }
+            assert_eq!(h.state.monitors_changed(), in_a_layout, "{what}: a layout is taken");
+            h.state.set_in_layout(&out, true);
+            assert_eq!(running(&out), preferred, "{what}");
+            assert!(h.state.scene.outputs().contains(&out), "{what}: driven");
+            assert_eq!(out.current_scale().fractional_scale(), scale, "{what}");
+            assert_eq!(out.current_transform(), Transform::_90, "{what}");
+        }
     }
 
     #[test]

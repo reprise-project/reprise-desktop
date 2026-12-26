@@ -456,10 +456,8 @@ impl State {
         }
     }
 
-    /// Drive the parked `output` with the saved layout's or else the config's mode, scale and
-    /// transform, and the config's adaptive sync; falls back to the preferred mode untransformed
-    /// when refused, at scale 1 or, when neither sets one, its [`start_scale`]. A queued enable
-    /// takes no fallback: `Step::Reenable` comes back.
+    /// Drive the parked `output` as the saved layout or else the config has it, in the preferred
+    /// mode when that one is refused. A queued enable has no fallback: `Step::Reenable` comes back.
     fn enable_configured(&mut self, output: &Output) -> Enable {
         let name = output.name();
         let Some(head) = crate::backend::heads(self).into_iter().find(|h| &h.output == output)
@@ -482,13 +480,25 @@ impl State {
                 self.config.transform_for_output_name(&name),
             ),
         };
-        let mode = &head.modes[index];
-        let start = || start_scale(output, (mode.width, mode.height));
-        let (mut scale, t) = (quarter_scale(set.unwrap_or_else(start)), transform(t));
-        if self.host == crate::compositor::Host::Greeter {
-            scale = crate::greeter::login_scale(&head.modes[index], missing, scale);
-        }
-        output.change_current_state(None, Some(t), Some(Scale::Fractional(f64::from(scale))), None);
+        let greeter = self.host == crate::compositor::Host::Greeter;
+        let scale = |mode: &ModeInfo, missing: bool| {
+            let start = || start_scale(output, (mode.width, mode.height));
+            let scale = quarter_scale(set.unwrap_or_else(start));
+            // A scale counts with its mode, else only where it leaves a desktop: the display may
+            // refuse the mode, and an entry names a connector, where another monitor may stand.
+            let meant = want.map_or(saved.is_some(), |w| want_matches(mode, &w));
+            let scale = match meant && !greeter {
+                true => scale,
+                false => crate::greeter::login_scale(mode, missing, scale),
+            };
+            Some(Scale::Fractional(f64::from(scale)))
+        };
+        output.change_current_state(
+            None,
+            Some(transform(t)),
+            scale(&head.modes[index], missing && (greeter || saved.is_none())),
+            None,
+        );
         let mut enabled = crate::backend::enable(self, output, index);
         if enabled == Enable::Refused {
             log::warn!(
@@ -497,14 +507,8 @@ impl State {
             let Some(preferred) = pick_mode(&head.modes, None) else {
                 return Enable::Refused;
             };
-            // With no scale set no mode is either: the refused one is this one.
-            let scale = set.map_or(scale, |_| 1.0);
-            output.change_current_state(
-                None,
-                Some(Transform::Normal),
-                Some(Scale::Fractional(f64::from(scale))),
-                None,
-            );
+            let missing = greeter && want.is_some();
+            output.change_current_state(None, None, scale(&head.modes[preferred], missing), None);
             enabled = crate::backend::enable(self, output, preferred);
         }
         if enabled == Enable::Driven {
@@ -1198,7 +1202,7 @@ fn start_scale(output: &Output, mode: (i32, i32)) -> f32 {
     repriseconf::displays::default_scale(mode, (mm.w, mm.h))
 }
 
-fn want_matches(mode: &ModeInfo, want: &OutputMode) -> bool {
+pub fn want_matches(mode: &ModeInfo, want: &OutputMode) -> bool {
     mode.width == want.width && mode.height == want.height
 }
 

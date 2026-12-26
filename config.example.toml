@@ -358,10 +358,11 @@ suspend_after = 1200
 # position = [1920, 0]       # top-left in the layout, in logical pixels; left out, right of the rightmost placed one
 # primary = true             # desktop icons, notification balloons and the media keys' panel go here; the first
 #                            # output when none is marked
-# scale = 1.5                # 1 to 4 in steps of 0.25. Left out: 2 on a screen of about 190 dots per inch or more
-#                            # that keeps at least 1280x720, else 1; in an entry with a mode, a position or a
-#                            # transform, always 1
-# mode = "2560x1440@59.95"   # WIDTHxHEIGHT[@HZ]; the preferred mode when left out or not offered
+# scale = 1.5                # 1 to 4 in steps of 0.25; with no mode beside it, 1 when under 800x600 would remain. Left
+#                            # out: 2 at about 190 dots per inch or more when 1280x720 remains, else 1; in an entry
+#                            # with a mode, a position or a transform, always 1
+# mode = "2560x1440@59.95"   # WIDTHxHEIGHT[@HZ]; the preferred mode when left out. A monitor that does not offer it
+#                            # starts in its preferred mode at scale 1
 # transform = "90"           # normal, 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270
 # adaptive_sync = "fullscreen" # variable refresh rate: true, false (the default) or "fullscreen", only while the
 #                            # focused window is fullscreen on this output
