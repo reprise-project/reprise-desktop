@@ -27,7 +27,7 @@ pub struct Balloons(Mutex<HashMap<String, Instant>>);
 
 impl Balloons {
     /// Whether `app` may have a balloon at `now`, taking it as shown when so.
-    fn due(&self, app: &str, now: Instant) -> bool {
+    pub(crate) fn due(&self, app: &str, now: Instant) -> bool {
         let mut last = self.0.lock().unwrap();
         last.retain(|_, at| now.duration_since(*at) < BALLOON_GAP);
         if last.contains_key(app) {

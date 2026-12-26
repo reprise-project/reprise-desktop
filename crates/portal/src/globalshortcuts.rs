@@ -43,7 +43,7 @@ pub struct GlobalShortcuts {
 }
 
 /// config.toml, [`shortcutconf::read`] outside tests. Blocking.
-pub type Config = fn() -> toml_edit::DocumentMut;
+pub type Config = fn() -> Result<toml_edit::DocumentMut, String>;
 
 fn string_opt(opts: &HashMap<String, OwnedVariant>, key: &str) -> String {
     opts.get(key).and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default()
@@ -197,9 +197,10 @@ fn session_of(sessions: &Sessions, session: &str) -> Option<(String, Vec<String>
     }
 }
 
-/// `config` read in the blocking pool: the file may sit on a slow home.
+/// `config` read in the blocking pool: the file may sit on a slow home. While it cannot be read no
+/// app has entries, so a sandboxed one owns none.
 async fn read(config: Config) -> toml_edit::DocumentMut {
-    blocking::unblock(config).await
+    blocking::unblock(config).await.unwrap_or_default()
 }
 
 /// [`shortcutconf::update`] in the blocking pool, where waiting on the edit lock stalls no call.
@@ -248,8 +249,9 @@ impl GlobalShortcuts {
     ) -> (u32, Results) {
         // A session gone meanwhile counts as sandboxed: nothing is handed over unasked.
         let sandboxed = session_of(&self.sessions, key).is_none_or(|(_, _, s)| s);
-        let doc = read(self.config).await;
-        let (first, all, items) = match step(&doc, &app, sandboxed, &wanted) {
+        let step = blocking::unblock(self.config).await;
+        let step = step.and_then(|doc| self::step(&doc, &app, sandboxed, &wanted));
+        let (first, all, items) = match step {
             Ok(Step::Refused) => return (RESPONSE_CANCELLED, Results::new()),
             Ok(Step::Nothing) => return (RESPONSE_OK, results(&[])),
             Ok(Step::Ask { first, new }) => (first, false, Some(new)),
@@ -298,8 +300,13 @@ impl GlobalShortcuts {
                     shortcutconf::deny(d, &denied);
                     Ok(())
                 };
-                if let Err(e) = update(deny).await {
-                    log::warn!("GlobalShortcuts: recording the refusal: {e}");
+                if let Err(why) = update(deny).await {
+                    log::warn!("the refusal of {app:?} is not kept: {why}");
+                    let words = move |who: &str| {
+                        let body = tr!("shortcuts-refusal-not-saved-body", who = who, why = why);
+                        (tr!("shortcuts-refusal-not-saved"), body)
+                    };
+                    self.balloons.tell(&app, "input-keyboard", words).await;
                 }
                 return (RESPONSE_CANCELLED, Results::new());
             }
@@ -754,8 +761,8 @@ mod tests {
         assert!(live("other"), "another app's session keeps its chords");
     }
 
-    fn host_shortcuts() -> toml_edit::DocumentMut {
-        bound()
+    fn host_shortcuts() -> Result<toml_edit::DocumentMut, String> {
+        Ok(bound())
     }
 
     #[test]
@@ -846,27 +853,27 @@ mod tests {
 
     static CONFIG: crate::tests::Gate = crate::tests::Gate::new();
 
-    fn config_held_open() -> toml_edit::DocumentMut {
+    fn config_held_open() -> Result<toml_edit::DocumentMut, String> {
         CONFIG.wait();
-        toml_edit::DocumentMut::new()
+        Ok(toml_edit::DocumentMut::new())
     }
 
     static BOUND_CONFIG: crate::tests::Gate = crate::tests::Gate::new();
 
     /// config.toml with `talk` bound for org.example.App, so binding it again asks nothing.
-    fn bound_config_held_open() -> toml_edit::DocumentMut {
+    fn bound_config_held_open() -> Result<toml_edit::DocumentMut, String> {
         BOUND_CONFIG.wait();
         let mut doc = toml_edit::DocumentMut::new();
         let talk = Wanted { id: "talk".into(), description: "Talk".into(), trigger: String::new() };
         shortcutconf::bind(&mut doc, "org.example.App", &[talk]).unwrap();
-        doc
+        Ok(doc)
     }
 
-    /// BindShortcuts of `talk` for org.example.App, reading config.toml through `config`, with a
-    /// Close once the read waits on `gate`: the answer and whether its Request is still served.
-    fn bind_closed_during_the_read(
+    /// The answer to a BindShortcuts of `talk`, closed as the read of `config` waits on `gate`, and
+    /// whether its Request is still served. No balloon comes up.
+    fn bind_talk(
         config: Config,
-        gate: &'static crate::tests::Gate,
+        gate: Option<&'static crate::tests::Gate>,
     ) -> (u32, Results, bool) {
         let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -877,12 +884,14 @@ mod tests {
         let link = link_on(ours);
         zbus::block_on(async {
             let sessions = Sessions::default();
+            let balloons = crate::email::Balloons::default();
+            assert!(balloons.due("org.example.App", std::time::Instant::now()));
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| GlobalShortcuts {
                 sessions: sessions.clone(),
                 link: crate::inputlink::tests::idle_link(),
                 frontend,
                 config,
-                balloons: Default::default(),
+                balloons,
             })
             .await;
             let key = format!("{}1_1/g", crate::SESSION_PREFIX);
@@ -919,10 +928,12 @@ mod tests {
                     reply.body().deserialize::<(u32, Results)>().unwrap()
                 }
             });
-            assert!(gate.reached().await, "the call reads config.toml");
-            let closed = crate::tests::close_request(&client, &portal, &handle).await;
-            assert!(closed.is_ok(), "the Close is answered: {closed:?}");
-            gate.open();
+            if let Some(gate) = gate {
+                assert!(gate.reached().await, "the call reads config.toml");
+                let closed = crate::tests::close_request(&client, &portal, &handle).await;
+                assert!(closed.is_ok(), "the Close is answered: {closed:?}");
+                gate.open();
+            }
             let (code, results) = bound.await.unwrap();
             let served = crate::tests::request_served(&portal, &handle).await;
             (code, results, served)
@@ -931,8 +942,19 @@ mod tests {
 
     #[test]
     fn a_close_while_the_config_is_read_answers_cancelled_and_leaves_no_request() {
-        let (code, results, served) = bind_closed_during_the_read(config_held_open, &CONFIG);
+        let (code, results, served) = bind_talk(config_held_open, Some(&CONFIG));
         assert_eq!(code, RESPONSE_CANCELLED);
+        assert!(results.is_empty());
+        assert!(!served);
+    }
+
+    #[test]
+    fn a_bind_over_a_config_that_cannot_be_read_asks_nothing() {
+        // The box is the test program here, which ends without an answer: Cancelled.
+        let (code, _, _) = bind_talk(|| Ok(toml_edit::DocumentMut::new()), None);
+        assert_eq!(code, RESPONSE_CANCELLED, "without a config it asks");
+        let (code, results, served) = bind_talk(|| Err("a mistake".into()), None);
+        assert_eq!(code, RESPONSE_OTHER);
         assert!(results.is_empty());
         assert!(!served);
     }
@@ -942,8 +964,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config.toml");
         reprisefs::configfile::set_path(Some(config.clone()));
-        let (code, results, served) =
-            bind_closed_during_the_read(bound_config_held_open, &BOUND_CONFIG);
+        let (code, results, served) = bind_talk(bound_config_held_open, Some(&BOUND_CONFIG));
         reprisefs::configfile::set_path(None);
         assert_eq!(code, RESPONSE_CANCELLED);
         assert!(results.is_empty());

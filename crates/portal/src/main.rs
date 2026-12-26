@@ -3424,7 +3424,7 @@ mod tests {
                 sessions,
                 link: link.clone(),
                 frontend: frontend(),
-                config: shortcutconf::read,
+                config: || Ok(toml_edit::DocumentMut::new()),
                 balloons: Default::default(),
             };
             testbus::serve(&portal, PATH, shortcuts).await;
