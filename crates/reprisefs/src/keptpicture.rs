@@ -1,7 +1,7 @@
 //! Copies of the pictures `config.toml` names as the background, in a folder of the desktop's
 //! state, so a background outlives the renaming, moving or deletion of its file.
 
-use crate::ops::create_temp_beside;
+use crate::ops::write_beside;
 use std::borrow::Cow;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -35,7 +35,7 @@ pub fn keep(dir: &Path, pictures: &[PathBuf]) {
     }
 }
 
-/// Whether file `name` is a copy ([`copy_of`]) or one half written ([`create_temp_beside`]).
+/// Whether file `name` is a copy ([`copy_of`]) or one half written ([`write_beside`]).
 fn is_copy(name: &std::ffi::OsStr) -> bool {
     let hex = |s: &str, n| s.len() == n && s.bytes().all(|b| b"0123456789abcdef".contains(&b));
     let half = |s: &str| {
@@ -77,16 +77,10 @@ fn refresh(picture: &Path, copy: &Path) -> io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
-    let (mut file, temp) = create_temp_beside(copy, Some(private))?;
-    let copied = std::fs::File::open(picture)
-        .and_then(|mut from| io::copy(&mut from, &mut file))
-        .and_then(|_| file.set_modified(modified))
-        .and_then(|()| file.sync_all())
-        .and_then(|()| std::fs::rename(&temp, copy));
-    if copied.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    copied
+    write_beside(copy, Some(private), |file| {
+        io::copy(&mut std::fs::File::open(picture)?, file)?;
+        file.set_modified(modified)
+    })
 }
 
 #[cfg(test)]
@@ -132,7 +126,7 @@ mod tests {
         std::fs::write(&a, b"longer").unwrap();
         keep(&dir, std::slice::from_ref(&a));
         assert_eq!(copies(&dir), 2);
-        let (_, half) = create_temp_beside(&copy_of(&dir, &b), None).unwrap();
+        let (_, half) = crate::ops::create_temp_beside(&copy_of(&dir, &b), None).unwrap();
         let own = ["beach.jpg", ".hidden", "0123456789abcdef"].map(|n| dir.join(n));
         for f in &own {
             std::fs::write(f, b"mine").unwrap();

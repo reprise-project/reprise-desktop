@@ -128,13 +128,16 @@ pub fn create_temp_beside(
 
 /// `.{name}.{random}.{suffix}` beside `path`, `name` cut to its [`temp_part`].
 fn temp_name(path: &Path, suffix: &str) -> PathBuf {
-    let dir = match path.parent() {
-        Some(d) if !d.as_os_str().is_empty() => d,
-        _ => Path::new("."),
-    };
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let name = temp_part(&name, suffix);
-    dir.join(format!(".{name}.{:016x}.{suffix}", temp_tag()))
+    folder_of(path).join(format!(".{name}.{:016x}.{suffix}", temp_tag()))
+}
+
+fn folder_of(path: &Path) -> &Path {
+    match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    }
 }
 
 /// The start of file name `name` that its [`create_temp_ending`] temp names with `suffix` hold:
@@ -205,11 +208,8 @@ pub fn locked_edit<E>(
 
 /// Runs `f` under the `flock` [`locked_edit`] takes for `path`, so no editor writes `path` meanwhile.
 pub fn locked_with<T>(path: &Path, f: impl FnOnce() -> T) -> io::Result<T> {
-    let dir = match path.parent() {
-        Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
-        _ => PathBuf::from("."),
-    };
-    std::fs::create_dir_all(&dir)?;
+    let dir = folder_of(path);
+    std::fs::create_dir_all(dir)?;
     let name =
         path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "out".into());
     let lock = std::fs::File::create(dir.join(format!(".{name}.lock")))?;
@@ -257,10 +257,7 @@ fn replace(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let linked = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
     let path = real_path(path)?;
-    let dir = match path.parent() {
-        Some(d) if !d.as_os_str().is_empty() => d,
-        _ => Path::new("."),
-    };
+    let dir = folder_of(&path);
     if !linked {
         std::fs::create_dir_all(dir)?;
     } else if !dir.is_dir() {
@@ -273,17 +270,25 @@ fn replace(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
         true => Some(std::fs::Permissions::from_mode(0o600)),
         false => std::fs::metadata(&path).ok().map(|m| m.permissions()),
     };
-    let (mut f, tmp) = create_temp_beside(&path, mode)?;
-    let written = (|| {
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, &path)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-        return written;
+    write_beside(&path, mode, |f| f.write_all(bytes))
+}
+
+/// The synced file that `fill` writes, renamed over `path` itself, so a link there goes.
+pub fn write_beside(
+    path: &Path,
+    mode: Option<std::fs::Permissions>,
+    fill: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    let (mut f, tmp) = create_temp_beside(path, mode)?;
+    fill(&mut f)
+        .and_then(|()| f.sync_all())
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .inspect_err(|_| drop(std::fs::remove_file(&tmp)))?;
+    // The new file has its name, so an error here would tell the caller that the old one stands.
+    if let Err(e) = std::fs::File::open(folder_of(path)).and_then(|d| d.sync_all()) {
+        log::warn!("flush the folder of {}: {e}", path.display());
     }
-    std::fs::File::open(dir)?.sync_all()
+    Ok(())
 }
 
 /// Where a write to `path` lands: its canonical path, or for one that does not resolve yet the end
@@ -385,10 +390,12 @@ pub fn save_why(to: &Path, e: &io::Error) -> String {
     reprisekit::ioerr::write_why(e, &folder.display().to_string(), read_only)
 }
 
-/// The drive went away between two steps of a save, which leaves the new text whole only under the
-/// temporary name `temp`.
+/// The drive went away between two steps of a save, which leaves no whole text under the file's own
+/// name.
 #[derive(Debug)]
 struct LeftUnder {
+    /// Which text `temp` holds whole: "new", "old" or, with no such file, "none".
+    text: &'static str,
     temp: String,
     /// Words ending without a full stop.
     why: String,
@@ -397,7 +404,7 @@ struct LeftUnder {
 impl std::fmt::Display for LeftUnder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let (why, file) = (self.why.as_str(), self.temp.as_str());
-        f.write_str(&reprisekit::tr!("save-left-under", why = why, file = file))
+        f.write_str(&reprisekit::tr!("save-left-under", why = why, text = self.text, file = file))
     }
 }
 
@@ -831,7 +838,7 @@ impl Spot {
                     false => Err(e.into()),
                 };
                 match done {
-                    Err(Unwritten { why, torn: true }) => Err(self.left_under(tmp, why)),
+                    Err(Unwritten { why, torn: Some(_) }) => Err(self.left_under("new", tmp, why)),
                     done => {
                         self.unlink(tmp);
                         done.map(Replaced::InPlace).map_err(|e| e.why)
@@ -844,18 +851,17 @@ impl Spot {
             }
             Err(_) => match self.rename_over(tmp) {
                 Ok(()) => Ok(Replaced::Renamed),
-                Err(_) => Err(self.left_under(tmp, e)),
+                Err(_) => Err(self.left_under("new", tmp, e)),
             },
         }
     }
 
-    /// The error of a save that failed with `e` and leaves the new text only in `tmp`.
-    fn left_under(&self, tmp: &std::ffi::CStr, e: io::Error) -> io::Error {
+    /// The error of a save that failed with `e`, `text` and `tmp` as in [`LeftUnder`].
+    fn left_under(&self, text: &'static str, tmp: &std::ffi::CStr, e: io::Error) -> io::Error {
         let temp = tmp.to_string_lossy().into_owned();
-        let shown = self.shown.display();
-        log::error!("save {shown}: {e}; the new text stays in {temp}");
+        log::error!("save {}: {e}; {text} text left whole: {temp}", self.shown.display());
         let why = reprisekit::ioerr::why(&crate::netshare::met(&self.shown, e));
-        io::Error::new(io::ErrorKind::NotConnected, LeftUnder { temp, why })
+        io::Error::new(io::ErrorKind::NotConnected, LeftUnder { text, temp, why })
     }
 
     fn unlink(&self, leaf: &std::ffi::CStr) {
@@ -980,19 +986,23 @@ fn write_in_place_at(
     spot: &Spot,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<Option<std::fs::Metadata>> {
-    rewrite_at(spot, fill).map_err(|e| e.why)
+    rewrite_at(spot, fill).map_err(|e| match e.torn {
+        Some(Backup::Beside(_, at)) => spot.left_under("old", &at, e.why),
+        Some(Backup::Held(_)) => spot.left_under("none", c"", e.why),
+        None => e.why,
+    })
 }
 
 /// Why [`rewrite_at`] failed.
 struct Unwritten {
     why: io::Error,
-    /// The old bytes could not be put back either, so the file may hold a part of the new ones.
-    torn: bool,
+    /// The old bytes, when they could not be put back either: the file may hold a part of the new.
+    torn: Option<Backup>,
 }
 
 impl From<io::Error> for Unwritten {
     fn from(why: io::Error) -> Unwritten {
-        Unwritten { why, torn: false }
+        Unwritten { why, torn: None }
     }
 }
 
@@ -1033,8 +1043,7 @@ fn rewrite_at(
             ),
             (Err(r), Backup::Held(_)) => log::error!("restore {}: {r}", spot.shown.display()),
         }
-        let torn = restored.is_err();
-        return Err(Unwritten { why, torn });
+        return Err(Unwritten { why, torn: restored.is_err().then_some(backup) });
     }
     let stat = f.metadata().ok();
     backup.discard(spot);

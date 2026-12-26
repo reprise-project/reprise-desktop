@@ -357,16 +357,7 @@ fn set_directory_keys(dir: &Path, keys: &[(&str, Option<&str>)]) -> io::Result<(
             _ => Ok(()),
         };
     }
-    let (mut f, tmp) = crate::ops::create_temp_beside(&path, mode)?;
-    let written = (|| {
-        f.write_all(new.as_bytes())?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, &path)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written
+    crate::ops::write_beside(&path, mode, |f| f.write_all(new.as_bytes()))
 }
 
 pub fn write_summary(path: &Path, moves: &[(usize, String)]) -> io::Result<()> {

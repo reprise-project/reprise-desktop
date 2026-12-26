@@ -109,7 +109,7 @@ pub fn keep(dir: &Path, service: &str, run: &Run) -> io::Result<()> {
         return Ok(());
     };
     std::fs::create_dir_all(dir)?;
-    units::put_over(&file, &serde_json::to_string(run)?)
+    reprisefs::ops::write_atomic(&file, serde_json::to_string(run)?.as_bytes())
 }
 
 fn kept(dir: &Path, service: &str) -> Option<Run> {

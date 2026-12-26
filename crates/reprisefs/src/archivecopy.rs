@@ -128,12 +128,7 @@ pub fn rewrite_copy(copy: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     crate::archive::rewriting(copy, || {
         let mode = std::fs::Permissions::from_mode(0o444);
-        let (mut f, tmp) = crate::ops::create_temp_beside(copy, Some(mode))?;
-        let written = f.write_all(bytes).and_then(|()| std::fs::rename(&tmp, copy));
-        if written.is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
-        written
+        crate::ops::write_beside(copy, Some(mode), |f| f.write_all(bytes))
     })
 }
 

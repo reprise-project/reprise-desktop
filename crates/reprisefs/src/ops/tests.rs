@@ -3850,19 +3850,42 @@ fn a_save_whose_drive_went_away_between_its_two_steps_names_the_file_with_the_ne
 }
 
 #[test]
-fn a_save_in_place_that_leaves_neither_text_whole_names_the_file_with_the_new_one() {
-    let (tmp, doc) = old_doc(0o644);
-    super::fileio::RENAME_FAILS.set(&[(libc::EEXIST, false)]);
-    super::fileio::REFILL_FAILS.set(true);
-    let failed = write_document(&doc, b"new").expect_err("the drive is gone");
-    super::fileio::REFILL_FAILS.set(false);
-    assert_eq!(failed.kind(), io::ErrorKind::NotConnected);
-    let mut left = texts(tmp.path());
-    assert_eq!(left.remove("doc.txt").as_deref(), Some(""));
-    let said = failed.to_string();
-    let (named, other): (Vec<_>, Vec<_>) = left.iter().partition(|(n, _)| said.contains(*n));
-    assert_eq!(named.iter().map(|(_, t)| *t).collect::<Vec<_>>(), ["new"]);
-    assert_eq!(other.iter().map(|(_, t)| *t).collect::<Vec<_>>(), ["old"]);
+fn a_save_in_place_that_leaves_neither_text_whole_names_the_file_that_holds_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let no_rename = |_: &Path| super::fileio::RENAME_FAILS.set(&[(libc::EEXIST, false)]);
+    let links = tempfile::tempdir().unwrap();
+    let linked = |doc: &Path| std::fs::hard_link(doc, links.path().join("also")).unwrap();
+    let locked = |doc: &Path| {
+        std::fs::set_permissions(doc.parent().unwrap(), fs::Permissions::from_mode(0o555)).unwrap();
+    };
+    type Row<'a> = (&'a dyn Fn(&Path), &'a [&'a str], &'a [&'a str]);
+    let rows: [Row; 3] =
+        [(&no_rename, &["new"], &["old"]), (&linked, &["old"], &[]), (&locked, &[], &[])];
+    for (i, (prepare, holds, silent)) in rows.into_iter().enumerate() {
+        let (tmp, doc) = old_doc(0o644);
+        prepare(&doc);
+        super::fileio::REFILL_FAILS.set(true);
+        let failed = write_document(&doc, b"new").expect_err("the drive is gone");
+        super::fileio::REFILL_FAILS.set(false);
+        assert_eq!(failed.kind(), io::ErrorKind::NotConnected, "row {i}: {failed}");
+        let mut left = texts(tmp.path());
+        assert_eq!(left.remove("doc.txt").as_deref(), Some(""));
+        let said = failed.to_string();
+        let (named, other): (Vec<_>, Vec<_>) = left.iter().partition(|(n, _)| said.contains(*n));
+        assert_eq!(named.iter().map(|(_, t)| *t).collect::<Vec<_>>(), holds, "row {i}: {said}");
+        assert_eq!(other.iter().map(|(_, t)| *t).collect::<Vec<_>>(), silent, "row {i}: {said}");
+        std::fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
+#[test]
+fn a_file_in_its_place_counts_as_written_though_its_folder_cannot_be_flushed() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    // No right to open the folder, which a flush needs.
+    std::fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o300)).unwrap();
+    write_atomic(&tmp.path().join("config.toml"), b"new").unwrap();
+    std::fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 #[test]

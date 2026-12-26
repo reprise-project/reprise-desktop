@@ -1145,20 +1145,13 @@ pub(crate) fn rewrite_launcher(
     if text == old {
         return Ok(());
     }
-    let (mut file, tmp) =
-        crate::ops::create_temp_beside(path, Some(std::fs::Permissions::from_mode(mode)))?;
-    let written = (|| {
+    crate::ops::write_beside(path, Some(std::fs::Permissions::from_mode(mode)), |file| {
         file.write_all(text.as_bytes())?;
         if trusted {
-            mark_written(&file, text.as_bytes())?;
+            mark_written(file, text.as_bytes())?;
         }
-        file.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written
+        Ok(())
+    })
 }
 
 fn opener(is_dir: bool) -> &'static str {
