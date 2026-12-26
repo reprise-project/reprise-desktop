@@ -29,7 +29,7 @@ use rav1d::src::send_sync_non_null::SendSyncNonNull;
 
 use crate::colour::ToSrgb;
 use crate::heif::{self, Codec, Coded, Image, Nclx, Transform};
-use crate::{Refused, Rgba};
+use crate::{Refused, Rgba, zeroed};
 
 /// PQ's white when the file states no light level, in nits.
 const PQ_WHITE: f32 = 1000.0;
@@ -197,7 +197,7 @@ enum Matrix {
 }
 
 impl Turn {
-    fn of(avif: &heif::Avif<'_>, pic: &dyn Frame) -> Result<Turn, Refused> {
+    fn of(avif: &heif::Shown<'_>, pic: &dyn Frame) -> Result<Turn, Refused> {
         let nclx = avif.nclx.unwrap_or_else(|| pic.nclx());
         let rgb = primaries(nclx.primaries);
         let matrix = match nclx.matrix {
@@ -448,13 +448,6 @@ fn transform(rgba: Rgba, t: Transform) -> Result<Rgba, Refused> {
     Ok(Rgba { width: rgba.width, height: rgba.height, px, profile: rgba.profile })
 }
 
-fn zeroed(n: usize) -> Result<Vec<u8>, Refused> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(n).map_err(|_| Refused::Memory)?;
-    v.resize(n, 0);
-    Ok(v)
-}
-
 /// One thread and a frame delay of one, so it starts no worker. It logs to stderr.
 pub(crate) struct Dav1d(Option<Dav1dContext>);
 
@@ -521,8 +514,6 @@ impl Dav1d {
             match r.0 {
                 0 => return Ok(pic),
                 EAGAIN if left > 0 && data.0.sz < left => {}
-                EAGAIN if left > 0 => return Err(Refused::Broken),
-                EAGAIN => return Err(Refused::Broken),
                 e => return Err(refusal(e)),
             }
         }

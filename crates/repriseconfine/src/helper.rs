@@ -606,6 +606,8 @@ pub fn signal_name(signal: i32) -> String {
         libc::SIGABRT => "SIGABRT",
         libc::SIGBUS => "SIGBUS",
         libc::SIGILL => "SIGILL",
+        libc::SIGFPE => "SIGFPE",
+        libc::SIGTRAP => "SIGTRAP",
         _ => return format!("signal {signal}"),
     };
     name.into()

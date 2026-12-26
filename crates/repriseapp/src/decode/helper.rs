@@ -255,6 +255,9 @@ pub(crate) mod tests {
             "kill -SYS $$",
             "kill -SEGV $$",
             "kill -BUS $$",
+            "kill -FPE $$",
+            "kill -ILL $$",
+            "kill -TRAP $$",
             "kill -XCPU $$",
         ] {
             let d = fake(dir.path(), body);

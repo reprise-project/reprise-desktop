@@ -14,7 +14,7 @@ use jxl::api::{
 use jxl::error::Error;
 
 use crate::colour::ToSrgb;
-use crate::{Refused, Rgba};
+use crate::{Refused, Rgba, zeroed};
 
 /// Per byte of the pixel budget: an XYB image takes its samples (twice its RGBA at 16 bits) and
 /// [`OWN_HEAP`], and a reference frame 4 more (f32 a channel).
@@ -185,13 +185,6 @@ impl Out {
         }
         Rgba { width: w as u32, height: h as u32, px, profile }
     }
-}
-
-fn zeroed(n: usize) -> Result<Vec<u8>, Refused> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(n).map_err(|_| Refused::Memory)?;
-    v.resize(n, 0);
-    Ok(v)
 }
 
 /// Runs each job inline, none past `deadline`. Every group of every frame goes through it, so a
