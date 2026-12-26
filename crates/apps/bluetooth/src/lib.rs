@@ -337,6 +337,9 @@ impl BtApp {
             p.leaving = false;
             p.refused(cmd);
         }
+        if let bz::Cmd::SetPowered { .. } | bz::Cmd::SetDiscoverable { .. } = cmd {
+            self.devices.refresh(&self.snapshot);
+        }
         let sheet_of = |d: &String| self.props.as_ref().is_some_and(|p| &p.path == d);
         let over = match cmd {
             bz::Cmd::Connect(d)
@@ -558,25 +561,26 @@ impl BtApp {
         Reply::redraw()
     }
 
-    /// False when a box says that config.toml did not take one of them, which stays to apply.
-    fn apply_options(&mut self, o: devices::Options) -> bool {
-        let saved = repriseconf::current().bluetooth;
-        let mut unsaved = None;
-        if o.battery_warning != saved.battery_warning {
-            unsaved = repriseconf::save_bt_battery_warning(o.battery_warning).err();
+    /// Writes what differs from `was`, as a person can edit config.toml meanwhile. False when a box
+    /// says that it did not take an option, which stays to apply.
+    fn apply_options(&mut self, was: devices::Options, now: devices::Options) -> bool {
+        let (mut saved, mut unsaved) = (now, None);
+        if now.battery_warning != was.battery_warning
+            && let Err(e) = repriseconf::save_bt_battery_warning(now.battery_warning)
+        {
+            (saved.battery_warning, unsaved) = (was.battery_warning, Some(e));
         }
-        if o.receive != saved.receive_files {
-            match repriseconf::save_bt_receive_files(o.receive) {
-                Ok(()) => self.send(bz::Cmd::Receive { on: o.receive, asked: true }),
-                Err(e) => unsaved = Some(e),
+        if now.receive != was.receive {
+            match repriseconf::save_bt_receive_files(now.receive) {
+                Ok(()) => self.send(bz::Cmd::Receive { on: now.receive, asked: true }),
+                Err(e) => (saved.receive, unsaved) = (was.receive, Some(e)),
             }
         }
-        self.apply_radio(o);
+        self.apply_radio(now);
         let Some(why) = unsaved else {
             return true;
         };
-        let saved = repriseconf::current().bluetooth;
-        self.devices.unsaved(saved.battery_warning, saved.receive_files);
+        self.devices.unsaved(saved);
         let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
         self.error.show(&tr!("app-title"), why, icon);
         false
@@ -780,11 +784,11 @@ impl BtApp {
                 self.open_props(&p);
                 Reply::redraw_all()
             }
-            devices::Outcome::Apply(o) => match self.apply_options(o) {
+            devices::Outcome::Apply(was, now) => match self.apply_options(was, now) {
                 true => Reply::redraw(),
                 false => Reply::redraw_all(),
             },
-            devices::Outcome::ApplyAndClose(o) => match self.apply_options(o) {
+            devices::Outcome::ApplyAndClose(was, now) => match self.apply_options(was, now) {
                 true => self.close_main(),
                 false => Reply::redraw_all(),
             },
@@ -2550,11 +2554,54 @@ mod tests {
         assert!(a.error.is_shown());
         assert!(matches!(
             a.devices.event(propsheet::Event::Ok),
-            devices::Outcome::ApplyAndClose(_)
+            devices::Outcome::ApplyAndClose(..)
         ));
         let sent = std::iter::from_fn(|| rx.try_recv().ok());
         assert_eq!(sent.filter(|c| matches!(c, bz::Cmd::Receive { .. })).count(), 0);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn apply_writes_only_the_options_changed_in_the_window() {
+        let dir = std::env::temp_dir().join(format!("reprise-bt-apply-{}", std::process::id()));
+        let config = dir.file("config.toml", "[bluetooth]\nreceive_files = true\n");
+        let (mut a, rx) = wired();
+        let page = &mut a.devices.sheet.pages[devices::TAB_OPTIONS];
+        page.spin_mut("battery_warning").unwrap().set(40);
+        let changed = form::Event::Changed("battery_warning");
+        a.devices.event(propsheet::Event::Page(devices::TAB_OPTIONS, changed));
+        let mut off = snap(true);
+        off.adapter.as_mut().unwrap().powered = false;
+        a.snapshot_in(off);
+        assert_eq!(a.devices.sheet.pages[devices::TAB_OPTIONS].checked("power"), Some(false));
+        reprisefs::configfile::set_path(Some(config.clone()));
+        let apply = a.devices.event(propsheet::Event::Apply);
+        a.outcome(apply);
+        reprisefs::configfile::set_path(None);
+        let text = std::fs::read_to_string(config).unwrap();
+        assert_eq!(text, "[bluetooth]\nreceive_files = true\nbattery_warning = 40\n");
+        assert_eq!(std::iter::from_fn(|| rx.try_recv().ok()).next(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_switch_that_bluez_refuses_goes_back_to_what_is() {
+        for id in ["power", "discoverable"] {
+            let (mut a, rx) = wired();
+            let page = &mut a.devices.sheet.pages[devices::TAB_OPTIONS];
+            let was = page.checked(id).unwrap();
+            page.set_check(id, !was);
+            let changed = form::Event::Changed(id);
+            a.devices.event(propsheet::Event::Page(devices::TAB_OPTIONS, changed));
+            let apply = a.devices.event(propsheet::Event::Apply);
+            a.outcome(apply);
+            let cmd = rx.try_recv().unwrap();
+            let refused = bz::BzMsg::Failed { cmd: cmd.clone(), body: "Busy.".into() };
+            bus_says(&mut a, [refused, ran(cmd)]);
+            let page = &a.devices.sheet.pages[devices::TAB_OPTIONS];
+            assert_eq!(page.checked(id), Some(was), "{id}");
+            assert!(a.devices.blank_text().is_none(), "{id}: the list shows the devices");
+        }
     }
 
     #[test]

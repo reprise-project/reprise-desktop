@@ -58,8 +58,9 @@ pub enum Outcome {
     Remove(String),
     Toggle(String),
     Properties(String),
-    Apply(Options),
-    ApplyAndClose(Options),
+    /// The options applied before, then the ones to apply.
+    Apply(Options, Options),
+    ApplyAndClose(Options, Options),
 }
 
 pub struct Devices {
@@ -246,7 +247,7 @@ impl Devices {
         }
     }
 
-    /// The selection follows its device; Options keeps an unapplied change.
+    /// The selection follows its device; an option with an unapplied change keeps it.
     pub fn refresh(&mut self, s: &Snapshot) {
         let keep = self.selected_path();
         self.rows = bz::by_group(s.devices.iter().filter(|d| d.paired));
@@ -262,17 +263,19 @@ impl Devices {
             battery_warning: self.applied.battery_warning,
             receive: self.applied.receive,
         };
-        let dirty = self.pending != self.applied;
-        self.applied = now;
-        if !dirty {
-            self.pending = now;
+        let was = std::mem::replace(&mut self.applied, now);
+        if self.pending.powered == was.powered {
+            self.pending.powered = now.powered;
+        }
+        if self.pending.discoverable == was.discoverable {
+            self.pending.discoverable = now.discoverable;
         }
         self.write();
     }
 
-    /// Apply saved less than it was given: these are what config.toml holds.
-    pub fn unsaved(&mut self, battery_warning: u8, receive: bool) {
-        self.applied = Options { battery_warning, receive, ..self.applied };
+    /// Apply saved less than it was given: `saved` is what holds now.
+    pub fn unsaved(&mut self, saved: Options) {
+        self.applied = saved;
         self.write();
     }
 
@@ -347,17 +350,17 @@ impl Devices {
                 if self.pending == self.applied {
                     return Outcome::Redraw;
                 }
-                self.applied = self.pending;
+                let was = std::mem::replace(&mut self.applied, self.pending);
                 self.write();
-                Outcome::Apply(self.pending)
+                Outcome::Apply(was, self.pending)
             }
             propsheet::Event::Ok => {
                 if self.pending == self.applied {
                     return Outcome::Close;
                 }
-                self.applied = self.pending;
+                let was = std::mem::replace(&mut self.applied, self.pending);
                 self.write();
-                Outcome::ApplyAndClose(self.pending)
+                Outcome::ApplyAndClose(was, self.pending)
             }
             propsheet::Event::Cancel => {
                 self.pending = self.applied;
@@ -551,6 +554,13 @@ mod tests {
         )
     }
 
+    fn apply(d: &mut Devices) -> Options {
+        match d.event(propsheet::Event::Apply) {
+            Outcome::Apply(_, now) => now,
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn enabled(d: &Devices, id: &str) -> bool {
         d.sheet.pages[TAB_DEVICES].enabled(id) == Some(true)
     }
@@ -723,13 +733,8 @@ mod tests {
         d.sheet.pages[TAB_OPTIONS].set_check("power", false);
         d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed("power")));
         assert_eq!(
-            d.event(propsheet::Event::Apply),
-            Outcome::Apply(Options {
-                powered: false,
-                discoverable: false,
-                battery_warning: 15,
-                receive: true,
-            })
+            apply(&mut d),
+            Options { powered: false, discoverable: false, battery_warning: 15, receive: true }
         );
         d.sheet.tabs.open = TAB_DEVICES;
         assert!(!enabled(&d, REMOVE) && !enabled(&d, CONNECT) && !enabled(&d, PROPS));
@@ -752,7 +757,7 @@ mod tests {
         d.refresh(&four());
         let want =
             Options { powered: true, discoverable: false, battery_warning: 0, receive: true };
-        assert_eq!(d.event(propsheet::Event::Apply), Outcome::Apply(want));
+        assert_eq!(apply(&mut d), want);
         d.refresh(&four());
         assert_eq!(d.pending, want);
     }
@@ -771,13 +776,13 @@ mod tests {
             d.sheet.pages[TAB_OPTIONS].set_check(RECEIVE, !receive);
             d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed(RECEIVE)));
             assert_eq!(
-                d.event(propsheet::Event::Apply),
-                Outcome::Apply(Options {
+                apply(&mut d),
+                Options {
                     powered: true,
                     discoverable: false,
                     battery_warning: 15,
                     receive: !receive,
-                })
+                }
             );
             d.set_refused(Some("Taken.".into()));
             assert_eq!(page(&d).lines(RECEIVE_NOTE).unwrap()[1], "Taken.");
@@ -799,13 +804,8 @@ mod tests {
             Outcome::Redraw
         );
         assert_eq!(
-            d.event(propsheet::Event::Apply),
-            Outcome::Apply(Options {
-                powered: true,
-                discoverable: true,
-                battery_warning: 15,
-                receive: true,
-            })
+            apply(&mut d),
+            Options { powered: true, discoverable: true, battery_warning: 15, receive: true }
         );
         assert_eq!(d.event(propsheet::Event::Ok), Outcome::Close, "nothing left to apply");
     }
