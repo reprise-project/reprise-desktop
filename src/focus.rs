@@ -3,7 +3,9 @@
 
 use smithay::utils::SERIAL_COUNTER;
 
+use crate::caret::Editor;
 use crate::compositor::State;
+use crate::keyroute::KeyRoute;
 use crate::mapfocus;
 use crate::window::{Kind, WindowId};
 
@@ -193,9 +195,10 @@ impl State {
         true
     }
 
-    /// The desktop holds the keyboard after a press on it: no window took it since.
+    /// The desktop holds the keyboard after a press on it, or with a name box open: no window took
+    /// it since.
     pub fn desktop_holds(&self) -> bool {
-        self.desktop_pressed && self.focused.is_none()
+        (self.desktop_pressed || self.is_renaming()) && self.focused.is_none()
     }
 
     /// Input went to Reprise itself (a bind, a pad button, a desktop switch, a pick): a turn,
@@ -826,6 +829,16 @@ impl State {
     /// (docs/security.md).
     pub(crate) fn keys_meant_elsewhere(&self, w: WindowId, front: Option<WindowId>) -> bool {
         self.handed_over_elsewhere(w, front) || self.turned_from_join(w, front)
+    }
+
+    /// Whether `w`, which its program put up by itself, comes up while a box of Reprise's or a
+    /// program's field takes what is typed.
+    pub(crate) fn comes_over_field(&self, w: WindowId) -> bool {
+        let own = || match self.field_letter_route() {
+            KeyRoute::Field(Editor::Rename) => self.desktop_has_keyboard(),
+            route => matches!(route, KeyRoute::Field(_)),
+        };
+        self.win(w).is_some_and(|x| x.unasked) && (own() || self.client_field().is_some())
     }
 
     /// Whether `w` is the box for the key of a network the user is joining, and they turned to

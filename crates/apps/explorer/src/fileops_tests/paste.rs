@@ -1196,24 +1196,45 @@ fn a_move_that_left_part_of_its_source_does_not_take_it_off_the_cut() {
     assert!(!moved_whole(DropOp::Move, &part), "the source folder stayed");
 }
 
-/// Starts a copy of `a.txt` into `dest` and has its job end with `events`; returns the box shown.
-fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
-    let t = tempfile::tempdir().expect("a temp dir");
+/// A window that copies `a.txt` into `dest`, whose job ends with `events` at the next wake.
+fn copying(t: &Path, events: Vec<PutEvent>) -> (repriseapp::Ctx, Explorer) {
     let dest = t.folder("dest");
     t.file("a.txt", "a");
-    let (mut ctx, mut ex) = folder_window(t.path());
-    let pending = PendingPut {
-        ..PendingPut::new(
-            DropOp::Copy,
-            vec![PutItem::new(t.path().join("a.txt"), "a.txt", DropOp::Copy)],
-            vec![false],
-            dest,
-            None,
-        )
-    };
+    let (ctx, mut ex) = folder_window(t);
+    let item = PutItem::new(t.join("a.txt"), "a.txt", DropOp::Copy);
+    let pending = PendingPut::new(DropOp::Copy, vec![item], vec![false], dest, None);
     let items = pending.items();
     ex.start_put(pending, items, &ctx);
     ex.put.as_mut().expect("the put").job = PutJob::replaying(events);
+    (ctx, ex)
+}
+
+#[test]
+fn what_a_job_shows_comes_up_by_itself_and_what_a_command_shows_does_not() {
+    let t = tempfile::tempdir().expect("a temp dir");
+    let error = reprisefs::ops::PutError::Io(std::io::Error::other("the drive failed"));
+    let failed = PutEvent::Failed { index: 0, error, merged: false, inside: false };
+    let (mut ctx, mut ex) = copying(t.path(), vec![failed, PutEvent::Finished]);
+    assert!(ex.by_itself(crate::copydlg::COPY) && !ex.by_itself(crate::MAIN));
+    ex.message_box("Rename", "x", &mut ctx);
+    assert!(!ex.by_itself(ex.dialog_win()), "a command's");
+    ex.event(ex.dialog_win(), key_event_escape(), &mut ctx);
+    ex.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx);
+    assert!(ex.dialog().is_some() && ex.by_itself(ex.dialog_win()), "the job's");
+    let jobs = ex.dialog_win();
+    // The boxes take turns in two windows, so the second one is in the job's.
+    for _ in 0..2 {
+        ex.event(ex.dialog_win(), key_event_escape(), &mut ctx);
+        ex.message_box("Rename", "x", &mut ctx);
+        assert!(!ex.by_itself(ex.dialog_win()), "a command's after it");
+    }
+    assert_eq!(ex.dialog_win(), jobs);
+}
+
+/// The box shown once a copy's job ended with `events`.
+fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
+    let t = tempfile::tempdir().expect("a temp dir");
+    let (mut ctx, mut ex) = copying(t.path(), events);
     ex.poll_put(&mut ctx);
     assert!(ex.put.is_none(), "the put ended");
     match ex.dialog() {

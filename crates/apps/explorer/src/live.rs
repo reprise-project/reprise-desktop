@@ -333,9 +333,8 @@ impl Explorer {
     pub fn wake(&mut self, ctx: &mut Ctx) -> Reply {
         self.app_index.land();
         self.land_thumbnailers(ctx);
-        let put = self.poll_put(ctx);
-        let removed = self.poll_removal(ctx);
-        let extracted = self.poll_extract(ctx);
+        let (put, removed, extracted) =
+            self.of_job(|ex| (ex.poll_put(ctx), ex.poll_removal(ctx), ex.poll_extract(ctx)));
         self.release_put_holds();
         let moved = self.mounts_moved.swap(false, std::sync::atomic::Ordering::AcqRel);
         let remounted = moved.then(|| {
@@ -352,7 +351,7 @@ impl Explorer {
         let sent = self.take_send_reads(ctx);
         let opened = self.take_opened(ctx);
         let tipped = self.poll_tip_walk(ctx);
-        let clashed = self.take_clashes(ctx);
+        let clashed = self.of_job(|ex| ex.take_clashes(ctx));
         let (landed, picked, broken) = self.land_icons(ctx);
         let browsed = self.take_browse(ctx) | picked;
         let drag_copied = self.poll_drag_copies(ctx);

@@ -43,6 +43,7 @@ fn a_paste_whose_clash_check_answers_late_asks_on_a_later_wake() {
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert_eq!(asked(&ex), Some(("Confirm Folder Replace".to_string(), "Reports".to_string())));
+    assert!(ex.by_itself(ex.dialog_win()));
     ex.event(crate::DIALOG, alt('s'), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
@@ -63,6 +64,7 @@ fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
         ),
         _ => panic!("the give-up box is up"),
     }
+    assert!(ex.by_itself(ex.dialog_win()));
     assert!(!ex.busy());
     closed.run_out(&mut ex);
     ex.wake(&mut ctx);

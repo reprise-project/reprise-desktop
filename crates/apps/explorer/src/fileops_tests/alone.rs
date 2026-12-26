@@ -140,6 +140,8 @@ fn delete_asks_then_trashes_and_erase_asks_then_removes() {
         })
     });
     assert_eq!(title, "Confirm Folder Delete");
+    let win = app.inner.as_ref().expect("the program").dialog_win();
+    assert!(repriseapp::Extended::unasked(&app, win), "it came after a walk through the folder");
 }
 
 #[test]
@@ -331,6 +333,7 @@ fn a_failure_box_with_no_folder_window_has_a_task_button_and_asks_to_come_up() {
     let ex = app.inner.as_ref().expect("the program");
     let win = ex.dialog_win();
     assert_eq!(raised.raise, Some(win));
+    assert!(repriseapp::Extended::unasked(&app, win), "the job's");
     assert_eq!(repriseapp::Extended::caption(&app, win), repriseapp::Caption::Fixed);
     app.event(win, key_event_escape(), &mut ctx);
     run_out(&mut app, &mut ctx);

@@ -18,6 +18,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
+use reprisebus::tagmark;
 use reprisekit::anim::HoverFade;
 use reprisekit::classic::frame::{CaptionButton, Chrome, Edges, FrameGeometry, FrameHit};
 use reprisekit::icon::IconSource;
@@ -397,8 +398,10 @@ pub struct Window {
     /// set at map and as its tag or parent changes: after a wake it waits for the picture and
     /// hears the keyboard again (`wake`).
     pub prompt: bool,
-    /// Its tag says that a password is being typed into it ([`reprisebus::passwordbox`]).
+    /// Its tag says that a password is being typed into it ([`tagmark::PASSWORD`]).
     pub password: bool,
+    /// Its tag says that its program put it up by itself ([`tagmark::UNASKED`]).
+    pub unasked: bool,
     /// A prompt, by [`crate::mapfocus::is_prompt_window`] or as a `password` box of a program known
     /// for them: one at a time has the keyboard ([`crate::promptqueue`]). Set with `prompt`.
     pub asks: bool,
@@ -1027,8 +1030,9 @@ impl State {
     }
 
     pub fn set_tag(&mut self, w: WindowId, tag: &str) {
-        // The mark stands last, behind the asker.
-        let (tag, password) = reprisebus::passwordbox::split(tag);
+        // The marks stand last, behind the asker.
+        let (tag, password) = tagmark::PASSWORD.split(tag);
+        let (tag, unasked) = tagmark::UNASKED.split(tag);
         let (tag, asked_by) = reprisebus::asker::Asker::split(tag);
         let file_dialog = tag == FILE_DIALOG_TAG;
         let device_prompt = tag == DEVICE_PROMPT_TAG;
@@ -1050,6 +1054,7 @@ impl State {
         let retagged = std::mem::replace(&mut win.device_prompt, device_prompt) != device_prompt
             || win.password != password;
         win.password = password;
+        win.unasked = unasked;
         win.tool = tool;
         win.asked_by = asked_by;
         if retagged {

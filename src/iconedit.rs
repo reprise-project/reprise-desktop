@@ -792,6 +792,49 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_comes_up_by_itself_leaves_the_keyboard_with_the_field_typed_into() {
+        use crate::harness::{Harness, TestClient};
+        const PROGRAM: i32 = i32::MAX - 651;
+        let marked = &*reprisebus::tagmark::UNASKED.onto("prompt");
+        let nothing: fn(&mut Harness, &mut TestClient) = |_, _| {};
+        let name_box = |h: &mut Harness, _: &mut TestClient| rename_on_desktop(h, "over-a-name");
+        let run_box = |h: &mut Harness, _: &mut TestClient| {
+            h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        };
+        let field = |h: &mut Harness, c: &mut TestClient| {
+            h.map_toplevel(c, "test.field", 300, 200);
+            let i = c.text_input();
+            h.roundtrip(c);
+            c.side.text_inputs[i].enable();
+            c.side.text_inputs[i].commit();
+            h.roundtrip(c);
+        };
+        for (what, open, started, tag, takes) in [
+            ("nothing", nothing, true, marked, true),
+            ("nothing", nothing, false, "", true),
+            ("a name box", name_box, true, "prompt", true),
+            ("a name box", name_box, true, marked, false),
+            ("a name box", name_box, false, "", false),
+            ("the Run box", run_box, true, "prompt", true),
+            ("the Run box", run_box, true, marked, false),
+            ("its own field", field, false, "prompt", true),
+            ("its own field", field, false, marked, false),
+        ] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            crate::fsjobs::setup(&mut h.state);
+            let mut c = h.connect_as(PROGRAM);
+            open(&mut h, &mut c);
+            if started {
+                crate::mapfocus::grant(PROGRAM, h.state.turns.count());
+            }
+            let w = h.map_dialog(&mut c, "test.progress", None, tag, (300, 150));
+            let took = h.state.focused == Some(w.id);
+            assert_eq!(took, takes, "{what}, started {started}, tag {tag:?}");
+        }
+    }
+
+    #[test]
     fn a_renamed_icon_stays_selected_under_its_new_name_and_f2_renames_it_again() {
         const F2: u32 = 60;
         let mut h = crate::harness::Harness::new();
