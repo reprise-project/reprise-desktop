@@ -538,7 +538,9 @@ Exec=firefox --new-window %u
         let path = dir.path().join("firefox.desktop");
         std::fs::write(&path, FIREFOX).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
-        write_keys(&path, &[(Key::Path, "/srv")]).unwrap();
+        crate::testfs::open_till_flushed(&path, || {
+            write_keys(&path, &[(Key::Path, "/srv")]).unwrap();
+        });
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(Launcher::parse(&text).unwrap().path, "/srv");
         assert!(text.contains("Comment[de]=Im Internet surfen\n"));

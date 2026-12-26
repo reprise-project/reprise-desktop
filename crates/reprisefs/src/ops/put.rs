@@ -1277,6 +1277,10 @@ pub fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
     };
     count_flush();
     #[cfg(test)]
+    if let Some(hook) = IN_FLUSH.take() {
+        hook();
+    }
+    #[cfg(test)]
     if let Some(crate::progress::FlushFault::Eio) = crate::progress::FLUSH_FAULT.get() {
         return Err(io::Error::from_raw_os_error(libc::EIO));
     }

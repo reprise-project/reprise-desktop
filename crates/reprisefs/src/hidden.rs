@@ -222,6 +222,8 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
     };
     // SAFETY: `openat` returned a fresh fd that nothing else owns.
     let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+    let list = crate::ops::at::proc_path(std::os::fd::AsFd::as_fd(dir)).join(FILE);
+    let _old = crate::ops::at::keep_open(&list);
     let written = (|| {
         file.write_all(text)?;
         crate::ops::take_mode(&file, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
@@ -238,7 +240,6 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
         if unsafe { libc::renameat(dfd, tmp.as_ptr(), dfd, FILE_C.as_ptr()) } != 0 {
             return Err(std::io::Error::last_os_error());
         }
-        let list = crate::ops::at::proc_path(std::os::fd::AsFd::as_fd(dir)).join(FILE);
         crate::ops::sync_renamed(&list, &list)
     })();
     if written.is_err() {
@@ -320,6 +321,15 @@ mod tests {
         assert_eq!(read(t.path()), "", "the user's list stays, emptied");
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "the list keeps its mode");
+    }
+
+    #[test]
+    fn a_replaced_list_stays_open_until_the_new_one_is_on_the_stick() {
+        let t = tempfile::tempdir().unwrap();
+        let list = t.path().join(FILE);
+        std::fs::write(&list, "x\n").unwrap();
+        crate::testfs::open_till_flushed(&list, || edit(t.path(), &[os("y")], &[]).unwrap());
+        assert_eq!(read(t.path()), "x\ny\n");
     }
 
     #[test]

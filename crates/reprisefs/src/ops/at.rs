@@ -215,6 +215,12 @@ pub(crate) fn hold(fd: BorrowedFd) -> io::Result<OwnedFd> {
     open_at(cwd(), &c_path(&proc_path(fd))?, libc::O_PATH)
 }
 
+/// Holds what `path` names, a link itself, while another file takes its name. FAT frees a replaced
+/// file with its last descriptor, and that sends the new name to the stick before its data.
+pub(crate) fn keep_open(path: &Path) -> io::Result<OwnedFd> {
+    open_at(cwd(), &c_path(path)?, libc::O_PATH | libc::O_NOFOLLOW)
+}
+
 /// The `statfs` type of the file system `file` is on.
 pub(crate) fn fs_type(file: &std::fs::File) -> Option<u64> {
     let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
