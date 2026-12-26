@@ -122,7 +122,7 @@ impl State {
                 b.manager.finished();
             }
             if let Some(g) = self.workspaces.global.take() {
-                self.dh.remove_global::<State>(g);
+                crate::backend::retire_global(self, g);
             }
             return;
         }

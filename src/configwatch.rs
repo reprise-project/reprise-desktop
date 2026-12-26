@@ -408,8 +408,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     if old.window_tabs && !state.config.window_tabs {
         state.ungroup_all();
     }
-    let global = state.tabs_global.take();
-    state.tabs_global = crate::tabsproto::advertise(&state.dh, state.config.window_tabs, global);
+    crate::tabsproto::follow_config(state);
     crate::nightlight::recheck_profiles(state);
     crate::nightlight::update(state);
     if old.interface != state.config.interface {

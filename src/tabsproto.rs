@@ -19,15 +19,16 @@ crate::protocol::server_protocol!(
 
 const VERSION: u32 = 1;
 
-/// A client that finds no global keeps its tabs to itself, as joins would be ignored.
-pub fn advertise(dh: &DisplayHandle, on: bool, global: Option<GlobalId>) -> Option<GlobalId> {
-    match (on, global) {
-        (true, None) => Some(dh.create_global::<State, RepriseTabsV1, _>(VERSION, TabsGlobal)),
-        (false, Some(g)) => {
-            dh.remove_global::<State>(g);
-            None
-        }
-        (_, g) => g,
+pub fn advertise(dh: &DisplayHandle) -> GlobalId {
+    dh.create_global::<State, RepriseTabsV1, _>(VERSION, TabsGlobal)
+}
+
+/// Off, joins are ignored, so the global goes and a client keeps its tabs to itself.
+pub fn follow_config(state: &mut State) {
+    if state.config.window_tabs {
+        state.tabs_global.get_or_insert_with(|| advertise(&state.dh));
+    } else if let Some(g) = state.tabs_global.take() {
+        crate::backend::retire_global(state, g);
     }
 }
 
@@ -93,17 +94,16 @@ fn joinable<C: PartialEq, W: PartialEq>(
 
 #[cfg(test)]
 mod tests {
-    use super::{advertise, joinable};
-    use smithay::reexports::wayland_server::Display;
+    use super::{follow_config, joinable};
 
     #[test]
     fn the_global_is_there_only_while_window_tabs_are_on() {
-        let display: Display<crate::compositor::State> = Display::new().expect("display");
-        let dh = display.handle();
-        assert_eq!(advertise(&dh, false, None), None, "no tab groups, no global");
-        let g = advertise(&dh, true, None).expect("tab groups on make the global");
-        assert_eq!(advertise(&dh, true, Some(g.clone())), Some(g.clone()), "kept");
-        assert_eq!(advertise(&dh, false, Some(g)), None, "turned off removes it");
+        let mut h = crate::harness::Harness::new();
+        for on in [false, true, false] {
+            h.state.config.window_tabs = on;
+            follow_config(&mut h.state);
+            assert_eq!(h.state.tabs_global.is_some(), on);
+        }
     }
 
     #[test]
