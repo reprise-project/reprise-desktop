@@ -59,9 +59,37 @@ impl Default for Commands {
 }
 
 impl Commands {
-    /// Another program hibernates, whatever logind says it can do.
-    pub fn own_hibernate(&self) -> bool {
-        self.hibernate != Commands::default().hibernate
+    /// The sleep `action` has no command, or one that asks logind, which says "no" or "na". Another
+    /// program's command can always sleep. `can` is None when logind did not answer.
+    pub fn cannot(&self, action: &str, can: impl FnOnce(&str) -> Option<String>) -> bool {
+        let command = self.for_action(action).unwrap_or_default();
+        let mut words = command.split_whitespace();
+        let Some(program) = words.next() else {
+            return true;
+        };
+        if !matches!(program.rsplit('/').next(), Some("systemctl" | "loginctl")) {
+            return false;
+        }
+        let method = match words.find(|w| !w.starts_with('-')) {
+            Some("suspend") => "CanSuspend",
+            Some("hibernate") => "CanHibernate",
+            Some("hybrid-sleep") => "CanHybridSleep",
+            Some("suspend-then-hibernate") => "CanSuspendThenHibernate",
+            _ => return false,
+        };
+        matches!(can(method).as_deref(), Some("no" | "na"))
+    }
+
+    /// A sleep that it [`Commands::cannot`] do becomes a shutdown, or the battery runs flat.
+    pub fn critical_action<'a>(
+        &self,
+        action: &'a str,
+        can: impl FnOnce(&str) -> Option<String>,
+    ) -> &'a str {
+        match matches!(action, "standby" | "hibernate") && self.cannot(action, can) {
+            true => "turnoff",
+            false => action,
+        }
     }
 
     pub fn for_action(&self, action: &str) -> Option<String> {
@@ -85,25 +113,6 @@ impl Commands {
         log::warn!("compositor did not take the critical battery's {action}: {e}");
         Some(command)
     }
-}
-
-/// A sleep logind reports it cannot do ("no", "na") becomes a shutdown, so
-/// the machine does not run flat. `can` is None when logind did not answer.
-pub fn critical_action(action: &str, can: impl FnOnce(&str) -> Option<String>) -> &str {
-    let method = match action {
-        "standby" => "CanSuspend",
-        "hibernate" => "CanHibernate",
-        _ => return action,
-    };
-    match cannot(can(method)) {
-        true => "turnoff",
-        false => action,
-    }
-}
-
-/// False while logind has not answered.
-pub fn cannot(answer: Option<String>) -> bool {
-    matches!(answer.as_deref(), Some("no" | "na"))
 }
 
 /// `Err` when `text` is not TOML, a file half written among them: what the person chose is not
@@ -333,23 +342,41 @@ mod tests {
     }
 
     #[test]
-    fn a_critical_sleep_logind_cannot_do_becomes_a_shutdown() {
-        let answer = |a: &'static str| move |_: &str| Some(a.to_string());
-        assert_eq!(critical_action("hibernate", answer("na")), "turnoff");
-        assert_eq!(critical_action("standby", answer("no")), "turnoff");
-        assert_eq!(critical_action("hibernate", answer("yes")), "hibernate");
-        assert_eq!(critical_action("standby", answer("challenge")), "standby");
-        assert_eq!(critical_action("hibernate", |_| None), "hibernate");
-        let asked = std::cell::RefCell::new(Vec::new());
-        let ask = |m: &str| {
-            asked.borrow_mut().push(m.to_string());
-            Some("na".to_string())
-        };
-        assert_eq!(critical_action("standby", ask), "turnoff");
-        assert_eq!(critical_action("hibernate", ask), "turnoff");
-        assert_eq!(critical_action("turnoff", ask), "turnoff");
-        assert_eq!(critical_action("nothing", ask), "nothing");
-        assert_eq!(*asked.borrow(), ["CanSuspend", "CanHibernate"]);
+    fn a_critical_sleep_that_the_computer_cannot_do_becomes_a_shutdown() {
+        let logind = Commands::default();
+        for (action, answer, does) in [
+            ("hibernate", Some("na"), "turnoff"),
+            ("standby", Some("no"), "turnoff"),
+            ("hibernate", Some("yes"), "hibernate"),
+            ("standby", Some("challenge"), "standby"),
+            ("hibernate", None, "hibernate"),
+            ("turnoff", Some("na"), "turnoff"),
+            ("nothing", Some("na"), "nothing"),
+        ] {
+            let did = logind.critical_action(action, |_| answer.map(str::to_string));
+            assert_eq!(did, does, "{action}, logind says {answer:?}");
+        }
+        for (command, asks, does) in [
+            ("systemctl suspend", Some("CanSuspend"), "turnoff"),
+            ("/usr/bin/loginctl hibernate", Some("CanHibernate"), "turnoff"),
+            ("systemctl -i hybrid-sleep", Some("CanHybridSleep"), "turnoff"),
+            ("systemctl suspend-then-hibernate", Some("CanSuspendThenHibernate"), "turnoff"),
+            ("systemctl start my-sleep", None, "own"),
+            ("my-sleep hibernate", None, "own"),
+            (" ", None, "turnoff"),
+        ] {
+            for action in ["standby", "hibernate"] {
+                let [standby, hibernate] = [command.into(), command.into()];
+                let own = Commands { standby, hibernate, ..Commands::default() };
+                let mut asked = None;
+                let did = own.critical_action(action, |m| {
+                    asked = Some(m.to_string());
+                    Some("na".to_string())
+                });
+                assert_eq!(asked.as_deref(), asks, "{command:?}");
+                assert_eq!(did, if does == "own" { action } else { does }, "{command:?}");
+            }
+        }
     }
 
     #[test]

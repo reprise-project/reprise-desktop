@@ -96,7 +96,7 @@ struct PowerApp {
     /// Keep Awake's cookie while it holds.
     awake: Option<u32>,
     sleeps: sheet::Sleeps,
-    /// logind was asked about them for a sheet that opened.
+    /// logind is asked about them for the sheet.
     asked_sleeps: Option<Receiver<sheet::Sleeps>>,
 }
 
@@ -195,9 +195,9 @@ impl PowerApp {
             }
             Some(alarms::Alarm::Critical(pct)) => {
                 let chosen = &self.settings.critical_action;
-                let action = settings::critical_action(chosen, logind::can);
+                let action = self.commands.critical_action(chosen, logind::can);
                 if action != chosen {
-                    log::warn!("logind cannot {chosen}; shutting down instead");
+                    log::warn!("this computer cannot {chosen}; shutting down instead");
                 }
                 log::info!("critical battery: {pct}%");
                 // A low balloon still waiting would take the critical one's place.
@@ -284,7 +284,7 @@ impl PowerApp {
         let mut s = sheet::Sheet::new(&self.settings, &self.power, &self.profiles, icon.flatten());
         s.set_charging(self.charging.is_some());
         s.set_awake(self.awake.is_some());
-        s.set_sleeps(self.sleeps, self.commands.own_hibernate());
+        s.set_sleeps(self.sleeps);
         if let Some(old) = &self.sheet {
             s.open_tab(old.open());
         }
@@ -394,10 +394,12 @@ impl PowerApp {
 
     fn take_settings(&mut self, settings: Settings, commands: settings::Commands) {
         self.settings = settings;
-        self.commands = commands;
+        let moved = std::mem::replace(&mut self.commands, commands) != self.commands;
         if let Some(s) = &mut self.sheet {
             s.refresh_settings(&self.settings);
-            s.set_sleeps(self.sleeps, self.commands.own_hibernate());
+            if moved {
+                self.ask_sleeps();
+            }
         }
     }
 
@@ -477,7 +479,9 @@ impl PowerApp {
     }
 
     fn ask_sleeps(&mut self) {
-        self.asked_sleeps = Some(thread("power-sleeps", self.waker.as_ref(), logind::sleeps));
+        let commands = self.commands.clone();
+        let ask = move || logind::sleeps(&commands);
+        self.asked_sleeps = Some(thread("power-sleeps", self.waker.as_ref(), ask));
     }
 
     fn take_sleeps(&mut self) {
@@ -486,7 +490,7 @@ impl PowerApp {
         };
         self.sleeps = sleeps;
         if let Some(s) = &mut self.sheet {
-            s.set_sleeps(sleeps, self.commands.own_hibernate());
+            s.set_sleeps(sleeps);
         }
     }
 
