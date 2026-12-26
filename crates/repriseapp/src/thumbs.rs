@@ -538,7 +538,6 @@ pub const DECODE_FLAG: &str = "--decode-thumbnail";
 
 /// [`DECODE_FLAG`] with the arguments after the flag.
 pub fn serve_decode(args: &[std::ffi::OsString]) -> Result<(), String> {
-    use std::io::{Read, Seek};
     let [decoder, edge, input, output] = args else {
         return Err(format!("usage: {DECODE_FLAG} DECODER EDGE INPUT OUTPUT"));
     };
@@ -547,9 +546,7 @@ pub fn serve_decode(args: &[std::ffi::OsString]) -> Result<(), String> {
         .clamp(1, reprisefs::thumbnailers::MAX_SIDE);
     let budget = crate::decode::Budget::THUMBNAIL;
     let mut file = std::fs::File::open(input).map_err(|e| e.to_string())?;
-    let mut head = Vec::new();
-    (&mut file).take(4096).read_to_end(&mut head).map_err(|e| e.to_string())?;
-    file.rewind().map_err(|e| e.to_string())?;
+    let head = crate::decode::head_of(&mut file).map_err(|e| e.to_string())?;
     let format = crate::decode::helper_format(&head).ok_or("not a JPEG XL or AVIF")?;
     let decoder = crate::decode::HelperDecoder::at(format, decoder.into());
     let img = (decoder.decode_file(file, (edge, edge), budget)).map_err(|e| format!("{e:?}"))?;
@@ -580,7 +577,7 @@ fn thumbnail(
     fs: &Deadlines,
 ) -> Option<Made> {
     let p = path.to_path_buf();
-    let (file, meta) = fs
+    let (mut file, meta) = fs
         .run(path, move || {
             // An open or a read of a named pipe or a device may never return.
             let f = reprisefs::ops::open_regular(&p)?;
@@ -629,25 +626,28 @@ fn thumbnail(
         .is_ok_and(|kept| kept)
     };
     let mut helper = None;
-    let decoded = if picture {
-        let budget = crate::decode::Budget::THUMBNAIL;
-        match fs.run(path, move || crate::decode::read_capped_from(file, budget.file)) {
-            Err(e) if e.kind() != io::ErrorKind::FileTooLarge => {
-                log::debug!("thumbnail {}: {e}", path.display());
-                return None;
+    let mut image = None;
+    if picture {
+        let unread = |e: &io::Error| log::debug!("thumbnail {}: {e}", path.display());
+        let head = fs.run(path, move || Ok((crate::decode::head_of(&mut file)?, file)));
+        let (head, file) = head.inspect_err(unread).ok()?;
+        if crate::decode::helper_format(&head).is_some() {
+            // JPEG XL and AVIF decode only in the jail; no jail, no thumbnail.
+            helper = Some(make.runner.as_ref().and_then(|_| make.decoder())?);
+        } else if make.decoders.claim(&head) {
+            let most = crate::decode::Budget::THUMBNAIL.file;
+            match fs.run(path, move || crate::decode::read_capped_from(file, most)) {
+                // A decoder that panics counts as one that failed, so the file is marked failed.
+                Ok(b) => image = decoded(make.decoders, &b, edge, path),
+                Err(e) if e.kind() == io::ErrorKind::FileTooLarge => {}
+                Err(e) => {
+                    unread(&e);
+                    return None;
+                }
             }
-            Ok(b) if crate::decode::helper_format(&b).is_some() => {
-                // JPEG XL and AVIF decode only in the jail; no jail, no thumbnail.
-                helper = Some(make.runner.as_ref().and_then(|_| make.decoder())?);
-                None
-            }
-            // A decoder that panics counts as one that failed, so the file is marked failed.
-            bytes => (bytes.ok()).and_then(|b| decoded(make.decoders, &b, edge, path)),
         }
-    } else {
-        None
-    };
-    if let Some(img) = decoded {
+    }
+    if let Some(img) = image {
         let dims = (img.width, img.height);
         // A picture that fits the square stands in for its own thumbnail.
         let larger = dims.0 > edge || dims.1 > edge;
@@ -1805,9 +1805,11 @@ mod tests {
         let body = format!("cp '{}' \"$5\"", sized.display());
         let (mut make, in_process) = with_jxl_helper(&mut decoders, dir.path(), &body);
         make.installed = None;
-        // A JPEG XL is told by its bytes, whatever its name.
+        // A JPEG XL is told by its first bytes, whatever its name and size.
         let photo = dir.path().join("photo.png");
         std::fs::write(&photo, JXL_BYTES).unwrap();
+        let file = std::fs::File::options().write(true).open(&photo).unwrap();
+        file.set_len(crate::decode::Budget::THUMBNAIL.file + 1).unwrap();
         let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
         let made = thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).expect("made");
         assert_eq!(made.thumb.device_size(), (64, 48));
