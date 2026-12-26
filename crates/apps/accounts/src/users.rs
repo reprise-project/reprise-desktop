@@ -655,9 +655,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// Else the group would read as empty.
     #[test]
     fn at_200_percent_a_list_cut_short_shows_part_of_the_next_account() {
+        // Else the group would read as empty.
         let theme = reprisekit::theme::Theme::default().with_text_size(200);
         let (cm, t) = (theme.controls(), theme.text);
         let mut u = Users::new();

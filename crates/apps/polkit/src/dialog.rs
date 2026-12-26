@@ -1,7 +1,6 @@
-//! The password box for polkit: the key icon and polkit's message, then
-//! "The following user:" with the identities polkitd offered in the User
-//! name combo, the Password field, OK and Cancel. polkit picks who may
-//! authenticate, so there is no "Current user" group or browse button.
+//! The password box for polkit: the key icon and polkit's message, then "The following user:" with
+//! the identities polkitd offered in the User name combo, the Password field, OK and Cancel. polkit
+//! picks who may authenticate, so there is no "Current user" group or browse button.
 
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::combo::{self, Combo, ListItem};
@@ -25,8 +24,7 @@ const MSG_X: i32 = 52;
 /// its caps 2 px into its rect).
 const MSG_Y: i32 = 10;
 pub const MSG_W: i32 = CLIENT.0 - MSG_X - 16;
-/// Characters that fit `MSG_W`, for the char-wrap the tests use; the host
-/// wraps by measured pixels.
+/// Characters that fit `MSG_W`, for the char-wrap the tests use; the host wraps by measured pixels.
 #[cfg(test)]
 const MSG_COLS: usize = 58;
 const FOLLOWING_X: i32 = 20;
@@ -231,7 +229,6 @@ impl RunAs {
         }
     }
 
-    /// The user name of the picked user.
     pub fn user(&self) -> String {
         self.form
             .combo_selected("user")
@@ -525,10 +522,9 @@ mod tests {
         }
     }
 
-    /// The own Password field draws its access key and stands for PAM's "Password: " trimmed;
-    /// another remembered prompt draws its text as PAM sent it.
     #[test]
     fn the_own_password_field_is_pams_password_prompt() {
+        // The own field stands for PAM's "Password: ", trimmed.
         let label = |d: &RunAs| match d.form.item("password_l").map(|i| &i.control) {
             Some(Control::Label { text, .. }) => text.clone(),
             _ => String::new(),
@@ -623,12 +619,9 @@ mod tests {
         }
     }
 
-    /// The box fits a long action message, an End Process list at its cap with the longest names
-    /// under the could-not-check line and the longest End message the agent shows whole, wrapped
-    /// as the host wraps them, several identities with a long user name, and each status line the
-    /// agent shows, under every interface and text size.
     #[test]
     fn the_box_fits_its_text() {
+        // The longest text of each kind, wrapped as the host wraps it.
         let users = ["root", "alice", "maintenance-administrator", "backup"].map(User::from);
         let message = "Authentication is required to mount Kingston DataTraveler 3.0 \
             (/dev/sdc1) referenced in the /etc/fstab file as a removable drive";

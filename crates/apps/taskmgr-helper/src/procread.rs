@@ -1,7 +1,6 @@
 //! What the helper reads from `/proc/<pid>`: the files [`IO`] and [`MEMORY`], the links [`EXE`] and
-//! [`CWD`], and the entries of [`FD`]. It keeps only what [`proto::Io`] and [`proto::Memory`]
-//! hold and touches nothing else there, so no environment, memory or file contents can reach a
-//! reply.
+//! [`CWD`], and the entries of [`FD`]. It keeps only what [`proto::Io`] and [`proto::Memory`] hold
+//! and touches nothing else there, so no environment, memory or file contents can reach a reply.
 
 use std::fs::File;
 use std::io::Read;

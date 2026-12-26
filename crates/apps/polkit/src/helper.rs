@@ -139,15 +139,12 @@ pub enum Report {
     Done(Verdict),
 }
 
-/// Run one PAM conversation over an open transport whose header lines
-/// (user, cookie) have been written. Each prompt reports [`Report::Prompt`]
-/// and takes a fresh answer from `password`, which blocks until the dialog
-/// has one; the user name answers a login prompt that comes first.
-/// `password` returning None, or a line outside the protocol, ends the
-/// conversation. Each answer is wiped once written. `deadline` hears
-/// whether the next read waits on the helper (true) or on the user's
-/// finger (false): an info line before any hidden prompt is the
-/// fingerprint reader's.
+/// Run one PAM conversation over an open transport whose header lines (user, cookie) have been
+/// written. Each prompt reports [`Report::Prompt`] and takes a fresh answer from `password`, which
+/// blocks until the dialog has one; the user name answers a login prompt that comes first.
+/// `password` returning None, or a line outside the protocol, ends the conversation. Each answer is
+/// wiped once written. `deadline` hears whether the next read waits on the helper (true) or on the
+/// user's finger (false): an info line before any hidden prompt is the fingerprint reader's.
 pub fn converse<R: BufRead, W: Write>(
     mut reader: R,
     mut writer: W,
@@ -211,8 +208,7 @@ const MAX_ANSWER: usize = 510;
 /// How much of a hung-up helper's output is read for a verdict it printed before going.
 const DRAIN: u64 = 4096;
 
-/// A failed write of one line: whether any of its bytes went out, and whether the helper
-/// hung up.
+/// A failed write of one line: whether any of its bytes went out, and whether the helper hung up.
 struct Unsent {
     partly: bool,
     hung_up: bool,
@@ -330,9 +326,8 @@ pub struct Answer {
     pub text: Zeroizing<String>,
 }
 
-/// A conversation running on its own thread. Dropping it ends the
-/// conversation: a password still waiting in it is wiped, and the
-/// helper is hung up on.
+/// A conversation running on its own thread. Dropping it ends the conversation: a password still
+/// waiting in it is wiped, and the helper is hung up on.
 pub struct Session {
     password: Sender<Answer>,
     stop: Arc<Stop>,
@@ -348,8 +343,7 @@ impl Session {
 
 #[cfg(test)]
 impl Session {
-    /// A session with no helper behind it, and the end its passwords
-    /// arrive at.
+    /// A session with no helper behind it, and the end its passwords arrive at.
     pub fn detached() -> (Session, Receiver<Answer>) {
         let (password, rx) = mpsc::channel();
         let stop = Arc::new(Stop::default());
@@ -406,11 +400,10 @@ const FAILURES_ADD_UP: Duration = Duration::from_secs(20 * 60);
 static FAILURES: Failures = Failures::new();
 
 /// Whether a conversation over the socket ended unanswered, which `pam_faillock` may count as a
-/// wrong password though nobody typed one. For [`FAILURES_ADD_UP`] after it no conversation
-/// starts before the password is in, so the next box cancelled untouched costs nothing. A
-/// password that succeeds ends that; a finger's success does not, as it ends the stack before
-/// `pam_faillock` clears its count. A wrong password does not start it: the reader stays on for
-/// the retry.
+/// wrong password though nobody typed one. For [`FAILURES_ADD_UP`] after it no conversation starts
+/// before the password is in, so the next box cancelled untouched costs nothing. A password that
+/// succeeds ends that; a finger's success does not, as it ends the stack before `pam_faillock`
+/// clears its count. A wrong password does not start it: the reader stays on for the retry.
 struct Failures(Mutex<Counted>);
 
 struct Counted {
@@ -604,8 +597,7 @@ fn run(
                     return;
                 }
             };
-            // Ends a read blocked on the helper; the helper sees the
-            // hang-up on its next write.
+            // Ends a read blocked on the helper; the helper sees the hang-up on its next write.
             stop.on_stop(Box::new(move || {
                 let _ = hangup.shutdown(std::net::Shutdown::Both);
             }));
@@ -764,10 +756,9 @@ mod tests {
         }
     }
 
-    /// A helper that goes with no verdict line spends no attempt while no answer of the
-    /// conversation went out (a login name is not one); once one did, PAM may have judged it.
     #[test]
     fn a_helper_gone_without_a_verdict_spends_an_attempt_once_an_answer_went_out() {
+        // A login name is no such answer; once a password or code went out, PAM may have judged it.
         const PASSWORD: &str = "PAM_PROMPT_ECHO_OFF Password: ";
         const CODE: &str = "PAM_PROMPT_ECHO_OFF Verification code: ";
         const SHOWN_CODE: &str = "PAM_PROMPT_ECHO_ON Verification code: ";
@@ -844,10 +835,9 @@ mod tests {
         }
     }
 
-    /// Any write error that left no byte of an answer out spends no attempt, the login name's
-    /// included; one that left part of an answer out may have reached PAM.
     #[test]
     fn a_failed_write_spends_an_attempt_only_once_part_of_an_answer_went_out() {
+        // The part of an answer that went out may have reached PAM.
         use std::io::ErrorKind::{BrokenPipe, Other};
         let login = "PAM_PROMPT_ECHO_ON login: \nPAM_PROMPT_ECHO_OFF Password: \n";
         let password = "PAM_PROMPT_ECHO_OFF Password: \n";
@@ -879,10 +869,9 @@ mod tests {
         }
     }
 
-    /// A helper that judged and printed its verdict before it went is heard, though our write
-    /// to it failed.
     #[test]
     fn a_verdict_printed_before_the_hang_up_wins() {
+        // Our write to the helper fails, yet its verdict is already there to read.
         for (said, verdict) in [("FAILURE", Verdict::Failed), ("SUCCESS", Verdict::Success)] {
             let (ours, theirs) = UnixStream::pair().unwrap();
             let mut w = theirs;
@@ -901,10 +890,9 @@ mod tests {
         }
     }
 
-    /// The helper reads an answer with `fgets` into PAM_MAX_RESP_SIZE (512) bytes: a longer line
-    /// would leave its rest to answer the next prompt.
     #[test]
     fn an_answer_goes_out_cut_to_what_the_helper_reads_as_one_line() {
+        // It reads 512 bytes (PAM_MAX_RESP_SIZE) with fgets: the rest would answer the next prompt.
         let mut written = Vec::new();
         converse(
             std::io::Cursor::new("PAM_PROMPT_ECHO_OFF Password: \n"),
@@ -918,10 +906,9 @@ mod tests {
         assert!(written[..510].iter().all(|&b| b == b'a') && written[510] == b'\n');
     }
 
-    /// Dropping the session ends a conversation blocked on a helper
-    /// that says nothing (one waiting on the fingerprint reader).
     #[test]
     fn dropping_the_session_hangs_up_on_a_silent_helper() {
+        // As one waiting on the fingerprint reader is.
         let dir = scratch("stop");
         let sock = dir.join("agent-helper.socket");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
@@ -963,11 +950,9 @@ mod tests {
         assert_eq!(reports(&stop), []);
     }
 
-    /// Without a finger the helper is reached only with the password in
-    /// hand: a session dropped before OK never connects, so PAM never
-    /// sees a hung-up conversation.
     #[test]
     fn without_a_finger_the_helper_waits_for_the_password() {
+        // A box closed before OK never connects, so PAM sees no conversation hung up on.
         let dir = scratch("late");
         let sock = dir.join("agent-helper.socket");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
@@ -1145,12 +1130,9 @@ mod tests {
         (helper, go_tx)
     }
 
-    /// With a code asked before the password, shown or hidden, the password typed into the
-    /// box's own field never goes to the code prompt: the code prompt is asked, then the
-    /// password, each with what was typed under it. With or without a finger the password is
-    /// typed before PAM asks anything.
     #[test]
     fn a_password_typed_before_another_first_prompt_never_answers_it() {
+        // With or without a finger the password is typed before PAM asks anything.
         for (echo, finger) in [(true, false), (true, true), (false, false), (false, true)] {
             let dir = scratch(&format!("code-{echo}-{finger}"));
             let prompts: &[&str] = if echo {
@@ -1189,10 +1171,9 @@ mod tests {
         }
     }
 
-    /// A code typed under a remembered code label before PAM asks anything goes to the code
-    /// prompt, hidden or shown.
     #[test]
     fn text_typed_under_the_first_prompt_pam_asks_answers_it() {
+        // The box opened on a remembered code label, before PAM asked anything.
         for (echo, line) in [
             (false, &["PAM_PROMPT_ECHO_OFF Verification code: "]),
             (true, &["PAM_PROMPT_ECHO_ON Verification code: "]),
@@ -1216,10 +1197,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// At a later prompt an answer is dropped when its place is right but its text is not, or
-    /// its text is right but its place is an earlier prompt's.
     #[test]
     fn a_stale_tag_at_a_later_prompt_is_dropped() {
+        // Stale is an earlier prompt's place, or the right place with another text or echo.
         let dir = scratch("stale");
         let (helper, go) = prompting_helper(
             dir.join("agent-helper.socket"),

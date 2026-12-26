@@ -647,8 +647,7 @@ impl Walk {
                 _ => false,
             };
         if remove {
-            // By name: whoever could have swapped another entry in since could remove that one
-            // too.
+            // By name: whoever could have swapped another entry in since could remove that one too.
             // SAFETY: `name` is NUL-terminated and `dir` open.
             cvt(unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) })?;
             return Ok(Done::Removed);

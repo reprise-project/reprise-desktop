@@ -982,7 +982,6 @@ pub fn authenticate(
     }
 }
 
-/// The connection an event is for.
 pub fn event_conn(event: &FrontEvent) -> Option<u64> {
     match event {
         FrontEvent::Verified { conn }

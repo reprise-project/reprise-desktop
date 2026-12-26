@@ -40,9 +40,8 @@ pub fn crypt(password: &str) -> Result<String, String> {
     let mut phrase = Zeroizing::new(Vec::with_capacity(password.len() + 1));
     phrase.extend_from_slice(password.as_bytes());
     phrase.push(0);
-    // SAFETY: a null prefix picks the default method and null random
-    // bytes make libcrypt draw its own; the result is malloc'd (or null)
-    // and freed below.
+    // SAFETY: a null prefix picks the default method and null random bytes make libcrypt draw its
+    // own; the result is malloc'd (or null) and freed below.
     let setting = unsafe { crypt_gensalt_ra(std::ptr::null(), 0, std::ptr::null(), 0) };
     if setting.is_null() {
         return Err(not_set("libcrypt has no method"));

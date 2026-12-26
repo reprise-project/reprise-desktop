@@ -50,8 +50,7 @@ type Conns = Rc<RefCell<HashMap<u64, Conn>>>;
 /// an attacker can crack offline.
 const CREDSSP_LOGS: [&str; 2] = ["ironrdp", "sspi"];
 
-/// Kept at error: rustls warns here on every client that names an address as SNI, as FreeRDP
-/// does.
+/// Kept at error: rustls warns here on every client that names an address as SNI, as FreeRDP does.
 const SNI_LOGS: &str = "rustls::msgs::handshake";
 
 fn logger(default_filter: &str, prefixed: bool) -> journal::Builder {
