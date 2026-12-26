@@ -1,7 +1,8 @@
-//! The box for a program that ended with an error right after its start and showed no window, and
-//! the notice for one that crashed with a window open. Only starts the user made say so
+//! The box for a program that the user started and that ended with an error right after, without a
+//! window, and the notice for one that crashed with a window open, reopened at log-on too
 //! ([`Launch::tells`]).
 
+use crate::activation::LOGIN_TURNS;
 use crate::compositor::State;
 use crate::dialog::Dialog;
 use crate::notifyview::{Own, OwnAction};
@@ -46,7 +47,7 @@ const CANCELLED: i32 = 126;
 /// The exit code of a Rust program that panicked.
 const PANICKED: i32 = 101;
 
-/// What the user is told of a start of theirs.
+/// What the user is told of a start.
 #[derive(Clone, Debug)]
 pub struct Told {
     pub name: String,
@@ -194,7 +195,7 @@ fn failed(watched: &mut Vec<Watched>, ended: &[Ended], now: Instant) -> Vec<Watc
         .filter(|w| {
             end(w).is_some_and(|e| e.crashed() || e.code.is_some_and(|c| c != 0 && c != CANCELLED))
         })
-        .filter(|w| !w.shown && now.duration_since(w.at) < SOON)
+        .filter(|w| !w.shown && w.turns != LOGIN_TURNS && now.duration_since(w.at) < SOON)
         .cloned()
         .collect();
     watched.retain(|w| end(w).is_none());
@@ -393,7 +394,7 @@ mod tests {
             scope: None,
             at,
             since: SystemTime::now(),
-            turns: 0,
+            turns: 1,
             shown: false,
             windows: Vec::new(),
         }
@@ -427,6 +428,7 @@ mod tests {
             watched(6, now),
             watched(7, now),
             watched(8, late),
+            Watched { turns: LOGIN_TURNS, ..watched(10, now) },
         ];
         let ended = [
             exited(1, 127),
@@ -437,6 +439,7 @@ mod tests {
             exited(5, 0),
             exited(6, CANCELLED),
             exited(9, 1),
+            exited(10, 1),
         ];
         let pids = |v: &[Watched]| v.iter().map(|w| w.pid).collect::<Vec<_>>();
         assert_eq!(pids(&failed(&mut all, &ended, now)), [1, 7]);
@@ -495,7 +498,7 @@ mod tests {
         for ends in [false, true] {
             let mut program = sleeping();
             let pid = program.id();
-            start(pid, "Tool", 0);
+            start(pid, "Tool", 1);
             let w = h.map_x11(&x, "tool", 300, 200);
             showed(pid as i32, Some(w));
             if ends {
@@ -519,8 +522,10 @@ mod tests {
         const PID: i32 = 172_000_051;
         let notice = (tr!("start-crashed", name = "Tool"), String::new());
         type Act = fn(&mut Harness, &mut TestClient, Toplevel, &mut Child);
-        let acts: [(&str, Act, bool); 5] = [
+        const REOPENED: &str = "nothing, after the log-on reopened it";
+        let acts: [(&str, Act, bool); 6] = [
             ("nothing before", |_, _, _, _| {}, true),
+            (REOPENED, |_, _, _, _| {}, true),
             ("the user closes its window", |h, _, t, _| h.state.close(t.id), false),
             ("it closes its window", |h, c, t, _| (c.destroy(t), h.roundtrip(c)).1, false),
             (
@@ -549,7 +554,13 @@ mod tests {
             let entry = crate::harness::app("tool.desktop", "Tool", "tool %f");
             h.state.app_index = vec![entry.clone()];
             crate::spawn::record_as(PID);
-            h.state.spawn_app_activated(&["tool", "/t/a.txt"], &entry.id.app_id(), None);
+            let (argv, app) = (["tool", "/t/a.txt"], entry.id.app_id());
+            if case == REOPENED {
+                let (argv, login) = (argv.map(OsString::from), Launch::at_login());
+                h.state.spawn_in_folder(&argv, Some(&app), None, &login, |_, _| {});
+            } else {
+                h.state.spawn_app_activated(&argv, &app, None);
+            }
             let mut program = sleeping();
             let pidfd = crate::hang::process_pidfd(program.id() as i32).unwrap();
             let mut c = h.connect_held(PID, pidfd);
@@ -563,8 +574,9 @@ mod tests {
             assert_eq!(said, tells.then(|| notice.clone()), "{case}");
             if tells {
                 let id = crate::notifyview::last_own(&h.state);
+                crate::spawn::record();
                 crate::notifyview::invoke(&mut h.state, id, "again");
-                assert_eq!(crate::spawn::recorded(), ["tool", "tool"]);
+                assert_eq!(crate::spawn::recorded(), ["tool"]);
             }
         }
     }
@@ -682,6 +694,8 @@ mod tests {
     fn the_box_takes_the_keyboard_only_while_the_user_turned_to_nothing_else() {
         let (mut h, _c, editor) =
             crate::harness::Harness::new().screen_and_window("editor", 400, 300);
+        // The click that starts it.
+        h.state.turns.input_to(None);
         start(172_000_041, "Slow", h.state.turns.count());
         h.tap_key(30);
         h.state.starts_ended(&[exited(172_000_041, 1)]);
@@ -755,7 +769,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let fail = |h: &mut crate::harness::Harness, pid: u32, name: &str| {
-            start(pid, name, 0);
+            start(pid, name, 1);
             h.state.starts_ended(&[exited(pid, 1)]);
         };
         fail(&mut h, 172_000_011, "One");

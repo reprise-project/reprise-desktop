@@ -1456,9 +1456,9 @@ impl State {
         // A start with no token is the session's own: nobody waits for it.
         let (by_hand, turns) = (launch.token.is_some(), launch.turns);
         let program = argv.first().and_then(|p| crate::spawn::program_app(p));
-        let told = by_hand.then(|| self.told(app.or(program.as_ref()), argv, dir));
-        let name = told.as_ref().map(|t| t.name.clone());
-        let launch = crate::spawn::Launch { tells: told, ..launch.clone() };
+        let told = self.told(app.or(program.as_ref()), argv, dir);
+        let name = by_hand.then(|| told.name.clone());
+        let launch = crate::spawn::Launch { tells: Some(told), ..launch.clone() };
         let tell = move |state: &mut State, text: &dyn Fn(&str) -> String| {
             if let Some(name) = name {
                 state.tell_start_failed(&name, text(&name), turns);
