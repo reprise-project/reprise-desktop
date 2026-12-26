@@ -3685,6 +3685,21 @@ fn kept_password(secret: &str) -> Stored {
     }
 }
 
+#[test]
+fn a_key_kept_while_shared_goes_to_no_other_target_once_the_profile_is_this_users() {
+    let mut another = tls_kept();
+    another.get_mut(EAP).unwrap().remove("identity");
+    let vpn = (kept_password("hunter22"), "vpn", ovpn("1"), ovpn_at("evil.example.com", "1"));
+    let tls = (stored_key_password("hunter22"), EAP, tls_kept(), another);
+    for (kept, setting, as_kept, repointed) in [tls, vpn] {
+        let w = world_with(Some(State::with(&[kept], false)));
+        let auto = rules::ALLOW_INTERACTION;
+        let ask = |d| reply(&get_setting(&w, &w.nm, anns(d), setting, &[], auto));
+        assert_eq!(ask(repointed), error("NoSecrets"), "{setting}");
+        assert!(ask(as_kept).is_ok(), "{setting}");
+    }
+}
+
 /// The plugin's hints when the server refused the password.
 const REFUSED: [&str; 2] = ["password", "x-vpn-message:A password is required."];
 

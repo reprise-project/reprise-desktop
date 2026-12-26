@@ -32,6 +32,7 @@ impl Agent {
             (super::profile_id(&settings).to_owned(), super::network_name(&settings));
         let service = settings.text(SETTING, "service-type").to_owned();
         let bound = keyring::binding(&settings, self.owns(&settings));
+        let now = keyring::binding(&settings, false);
         let none = HashMap::new();
         let data = settings.map(SETTING, "data").unwrap_or(&none);
         let kept = vpn::kept(data);
@@ -76,7 +77,7 @@ impl Agent {
         }
         if !kept.is_empty() {
             let (found, locked) =
-                self.read_keyring(&watch, (&uuid, &bound), &slots, interactive, end).await?;
+                self.read_keyring(&watch, (&uuid, &bound, &now), &slots, interactive, end).await?;
             for (k, v) in kept.iter().zip(found.values) {
                 match v {
                     Some(v) if refused.contains(k) => stale.set(k, v),

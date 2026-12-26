@@ -791,7 +791,7 @@ Each session runs `reprise-netagent`, a secret agent for NetworkManager. When a 
 
 **Profiles that someone else may change.** NetworkManager hands back the key of a profile's last connect, whoever gave it. So the agent takes care with every profile that is or was shared:
 
-- A kept key is bound to what it is for: the network's name and security type, the 802.1X identities, certificates and server names, the MACsec, PPPoE or DSL line with its user name and how PPP may send the password, the device it is limited to, or the VPN's plugin, user name and settings. Once any of that changes, the keyring answers nothing and the box asks again.
+- A kept key is bound to what it is for: the network's name and security type, the 802.1X identities, certificates and server names, the MACsec, PPPoE or DSL line with its user name and how PPP may send the password, the device it is limited to, or the VPN's plugin, user name and settings. Once any of that changes, the keyring answers nothing and the box asks again, also when the profile is yours alone by then. A key kept while the profile was yours alone is bound to nothing, and answers only while the profile is yours alone.
 - Only a key typed in Network Connections is kept. Network Connections gives the agents of your sessions a digest of it, which counts for one save within 150 s. A key set elsewhere, as with `nmcli`, is not kept, and one that Saved Network Keys removed stays removed.
 - The agent notes such a profile in `~/.local/state/reprise/netagent-shared-<machine id>`, so the rule holds after the profile becomes yours alone. While it cannot read the note, every profile counts as shared.
 
