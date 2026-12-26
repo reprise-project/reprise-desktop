@@ -1144,7 +1144,7 @@ impl FileDlg {
         if let navrow::Hit::Field(fh) = h {
             let edit = &mut self.chrome.nav.crumbs.edit;
             let al = crate::controls::addressbar::field_layout(edit, lay.nav.address, cm);
-            return match edit.click(fh, x, extend, &al, text, px, 1) {
+            return match edit.click(fh, x, extend, &al, text, px) {
                 crate::controls::addressbar::Event::Navigate(t) => self.go_typed(t),
                 crate::controls::addressbar::Event::None => Event::None,
                 _ => Event::Redraw,

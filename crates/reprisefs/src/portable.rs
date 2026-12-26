@@ -105,7 +105,9 @@ pub fn mount_holding(dir: &Path) -> Option<(PathBuf, String)> {
         return None;
     }
     let root = crate::ops::gvfs_root(dir)?;
-    named_in(dir, &root, &[])
+    let share = share_holding(dir, &root)?;
+    let name = mount_name(&share);
+    Some((share.path, name))
 }
 
 /// The monitors' name for the device mounted at `folder`; None when none answers for it. Waits on
@@ -117,14 +119,6 @@ pub fn device_name(folder: &Path) -> Option<String> {
 fn listed_name(folder: &Path, devices: &[Device]) -> Option<String> {
     let share = share_holding(folder, folder.parent()?)?;
     (devices.iter().find(|d| d.is_mounted_as(&share))).map(|d| d.name.clone())
-}
-
-/// [`mount_holding`] in gvfs's mount at `root`, named after its device in `devices`.
-fn named_in(dir: &Path, root: &Path, devices: &[Device]) -> Option<(PathBuf, String)> {
-    let mut share = [share_holding(dir, root)?];
-    dress(&mut share, devices);
-    let [s] = share;
-    Some((s.path, s.name))
 }
 
 /// `gphoto2:host=%5Busb%3A001%2C005%5D` as `gphoto2` and `[usb:001,005]`, for a phone or camera.
@@ -524,14 +518,13 @@ mod tests {
             "gphoto2://%5Busb%3A001%2C005%5D/",
             "",
         )]);
-        let named = |dir: &str, plugged: &[Device]| {
-            let (path, name) = named_in(Path::new(dir), root, plugged)?;
-            Some((path.display().to_string(), name))
+        let named = |dir: &str| {
+            let share = share_holding(Path::new(dir), root)?;
+            Some((share.path.display().to_string(), mount_name(&share)))
         };
         let folder = "/run/user/1000/gvfs/gphoto2:host=%5Busb%3A001%2C005%5D";
-        let want = Some((folder.to_string(), "Test Camera".to_string()));
-        assert_eq!(named(&format!("{folder}/DCIM/100CANON"), &plugged), want);
-        assert_eq!(named(folder, &plugged), want);
+        let held = share_holding(Path::new(&format!("{folder}/DCIM/100CANON")), root);
+        assert_eq!(held.unwrap().path, Path::new(folder));
         assert_eq!(
             listed_name(Path::new(folder), &plugged).as_deref(),
             Some("Test Camera"),
@@ -543,15 +536,15 @@ mod tests {
             "no monitor lists it, so no name stands in for the monitor's"
         );
         assert_eq!(
-            named("/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F/Music", &[]),
+            named("/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F/Music"),
             Some((
                 "/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F".to_string(),
                 "Google Pixel 7 2A0F".to_string()
             )),
             "a phone no monitor lists is named after its host"
         );
-        assert_eq!(named("/run/user/1000/gvfs/smb-share:server=nas,share=public", &[]), None);
-        assert_eq!(named("/home/u/mtp:host=Pixel", &[]), None);
+        assert_eq!(named("/run/user/1000/gvfs/smb-share:server=nas,share=public"), None);
+        assert_eq!(named("/home/u/mtp:host=Pixel"), None);
     }
 
     #[test]

@@ -127,7 +127,7 @@ impl Notepad {
 
     fn drop_pos(&self, x: i32, y: i32, ctx: &Ctx) -> Pos {
         let lay = self.edit_layout(ctx);
-        multiedit::pos_at(self.mono.get(), &self.metrics, &self.edit, &lay, self.view, x, y, 1)
+        multiedit::pos_at(self.mono.get(), &self.metrics, &self.edit, &lay, self.view, x, y)
     }
 
     fn scroll_step(&self, ctx: &Ctx) -> Option<View> {
@@ -141,7 +141,6 @@ impl Notepad {
             self.view,
             h.xy.0,
             h.xy.1,
-            1,
         )
     }
 

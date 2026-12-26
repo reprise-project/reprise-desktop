@@ -58,9 +58,8 @@ pub async fn activate(
     addr: &Address,
     id: &str,
     terms: &[String],
-    timestamp: u32,
 ) -> zbus::Result<()> {
-    call(conn, addr, "ActivateResult", &(id, terms, timestamp)).await?;
+    call(conn, addr, "ActivateResult", &(id, terms, 0u32)).await?;
     Ok(())
 }
 
@@ -68,9 +67,8 @@ pub async fn launch_search(
     conn: &Connection,
     addr: &Address,
     terms: &[String],
-    timestamp: u32,
 ) -> zbus::Result<()> {
-    call(conn, addr, "LaunchSearch", &(terms, timestamp)).await?;
+    call(conn, addr, "LaunchSearch", &(terms, 0u32)).await?;
     Ok(())
 }
 
@@ -262,8 +260,8 @@ mod tests {
     fn opening_a_result_or_the_search_hands_the_provider_the_words() {
         let (_server, client, seen) = provider(&["a"], false);
         let words = terms("note");
-        crate::wait(activate(&client, &addr(), "a", &words, 0)).unwrap();
-        crate::wait(launch_search(&client, &addr(), &words, 0)).unwrap();
+        crate::wait(activate(&client, &addr(), "a", &words)).unwrap();
+        crate::wait(launch_search(&client, &addr(), &words)).unwrap();
         let seen = seen.lock().unwrap();
         assert_eq!(seen.activated, [("a".to_string(), words.clone())]);
         assert_eq!(seen.launched, [words]);

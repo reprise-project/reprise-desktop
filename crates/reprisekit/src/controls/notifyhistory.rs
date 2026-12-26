@@ -2320,7 +2320,7 @@ mod tests {
                 assert_eq!(b.height, cm.text.len(BUTTON_H), "{look:?} {size}%");
                 let row = h.row_rect(1, &cm).unwrap();
                 assert!(b.y > row.y && b.bottom() < row.bottom(), "inside its row");
-                let bottom = text.line_bottom(b, false, px).expect("a line");
+                let bottom = text.line_bottom(b, px).expect("a line");
                 let top = bottom - text.line_box(Rect::new(0, 0, 1, 1), false, px).height;
                 assert!(
                     top >= b.y + 2 && bottom <= b.bottom() - 2,

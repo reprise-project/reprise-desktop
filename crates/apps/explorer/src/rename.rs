@@ -254,7 +254,7 @@ impl Explorer {
         let px = ctx.theme.fonts.size_px;
         if let Some(al) = self.address_layout(ctx) {
             let hit = addressbar::hit(&self.address, &al, x, y);
-            if self.address.press_middle(hit, x, &al, &ctx.text, px, 1) {
+            if self.address.press_middle(hit, x, &al, &ctx.text, px) {
                 return Some(Focus::Address);
             }
         }

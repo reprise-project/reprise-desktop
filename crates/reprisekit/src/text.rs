@@ -1867,9 +1867,9 @@ impl TextRenderer {
     }
 
     /// The width a left-aligned `text` needs so neither its advances nor its ink are cut.
-    pub fn ink_reach(&self, text: &str, bold: bool, size_px: u32) -> i32 {
-        let ink = self.ink_before(text, bold, size_px) + self.ink_after(text, bold, size_px);
-        self.measure(text, bold, size_px) + ink
+    pub fn ink_reach(&self, text: &str, size_px: u32) -> i32 {
+        let ink = self.ink_before(text, false, size_px) + self.ink_after(text, false, size_px);
+        self.measure(text, false, size_px) + ink
     }
 
     pub fn advance(&self, ch: char, bold: bool, size_px: u32) -> i32 {
@@ -1882,9 +1882,9 @@ impl TextRenderer {
     }
 
     /// Where a line's descent ends in `rect` at `size_px`, under [`TextRenderer::baseline`].
-    pub fn line_bottom(&self, rect: Rect, bold: bool, size_px: u32) -> Option<i32> {
-        let (_, descent, _) = self.line_metrics(bold, size_px)?;
-        Some(self.baseline(rect, bold, size_px)? - descent)
+    pub fn line_bottom(&self, rect: Rect, size_px: u32) -> Option<i32> {
+        let (_, descent, _) = self.line_metrics(false, size_px)?;
+        Some(self.baseline(rect, false, size_px)? - descent)
     }
 
     /// `rect` grown to a line's ascent and descent where it is shorter, its baseline kept, so a row
@@ -1903,10 +1903,10 @@ impl TextRenderer {
     }
 
     /// How many rows under the baseline `text`'s ink reaches at `size_px`.
-    pub fn ink_below(&self, text: &str, bold: bool, size_px: u32) -> i32 {
-        (self.pieces(text, bold))
+    pub fn ink_below(&self, text: &str, size_px: u32) -> i32 {
+        (self.pieces(text, false))
             .filter_map(|(_, _, piece)| {
-                self.with_piece(piece, bold, size_px, 1, |g| {
+                self.with_piece(piece, false, size_px, 1, |g| {
                     g.ink_rows().map(|(_, bottom)| bottom - g.top)
                 })
                 .flatten()
@@ -2190,22 +2190,16 @@ impl TextRenderer {
 
     /// Cuts in the middle: the extension and as much of the end as half the room holds stay, so
     /// names that differ at their end (a time) stay told apart.
-    pub fn ellipsize_name<'t>(
-        &self,
-        name: &'t str,
-        width: i32,
-        bold: bool,
-        size_px: u32,
-    ) -> Cut<'t> {
-        if !self.cuts(name, width, bold, size_px) {
-            return self.ellipsize(name, width, bold, size_px);
+    pub fn ellipsize_name<'t>(&self, name: &'t str, width: i32, size_px: u32) -> Cut<'t> {
+        if !self.cuts(name, width, false, size_px) {
+            return self.ellipsize(name, width, false, size_px);
         }
         let r = self.pinned(self.lang_for(name));
-        let half = (width - r.measure("...", bold, size_px)) / 2;
+        let half = (width - r.measure("...", false, size_px)) / 2;
         let (mut used, mut from) = (0, name.len());
-        let pieces: Vec<_> = r.pieces(name, bold).collect();
+        let pieces: Vec<_> = r.pieces(name, false).collect();
         for &(at, _, piece) in pieces.iter().rev() {
-            used += r.piece_advance(piece, bold, size_px);
+            used += r.piece_advance(piece, false, size_px);
             if used > half {
                 break;
             }
@@ -2223,7 +2217,7 @@ impl TextRenderer {
         let stem_end = name[..ext].grapheme_indices(true).next_back().map_or(ext, |(i, _)| i);
         let from = from.min(if ext < name.len() { stem_end } else { ext });
         let from = from + (name[from..].len() - name[from..].trim_start().len());
-        self.ellipsize_keeping(name, name.len() - from, width, bold, size_px)
+        self.ellipsize_keeping(name, name.len() - from, width, false, size_px)
     }
 
     /// Cuts each in its middle ([`TextRenderer::ellipsize_name`]): the shorter keeps what it needs
@@ -2232,14 +2226,13 @@ impl TextRenderer {
         &self,
         (first, mark, second): (&str, &str, &str),
         width: i32,
-        bold: bool,
         size_px: u32,
     ) -> Cut<'static> {
         let whole = [first, mark, second].concat();
         let lang = self.lang_for(&whole);
         let r = self.pinned(lang);
-        let wide = |s: &str| r.measure(s, bold, size_px);
-        if !r.cuts(&whole, width, bold, size_px) {
+        let wide = |s: &str| r.measure(s, false, size_px);
+        if !r.cuts(&whole, width, false, size_px) {
             return Cut { text: whole.into(), lang };
         }
         let room = (width - wide(mark)).max(0);
@@ -2248,7 +2241,7 @@ impl TextRenderer {
             (_, b) if b <= room / 2 => room - b,
             _ => room / 2,
         };
-        let cut = |s, w| r.ellipsize_name(s, w, bold, size_px).text.into_owned();
+        let cut = |s, w| r.ellipsize_name(s, w, size_px).text.into_owned();
         let text = [&cut(first, first_w), mark, &cut(second, room - first_w)].concat();
         Cut { text: text.into(), lang }
     }
@@ -2602,10 +2595,10 @@ impl TextRenderer {
 
     /// The width of what stands before byte `at` as it draws in `text`, a shaped run in its joined
     /// forms.
-    pub(crate) fn measure_to(&self, text: &str, at: usize, bold: bool, size_px: u32) -> i32 {
-        (self.pieces(text, bold))
+    pub(crate) fn measure_to(&self, text: &str, at: usize, size_px: u32) -> i32 {
+        (self.pieces(text, false))
             .take_while(|(b, ..)| *b < at)
-            .map(|(.., p)| self.piece_advance(p, bold, size_px))
+            .map(|(.., p)| self.piece_advance(p, false, size_px))
             .sum()
     }
 

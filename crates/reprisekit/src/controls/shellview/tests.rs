@@ -695,7 +695,7 @@ fn an_overrunning_label_is_ellipsized_to_the_fixed_column() {
         text.measure(long, false, px) > EXPECTED_LABEL_W,
         "the name must not already fit, or this test proves nothing"
     );
-    let shown = text.ellipsize_name(long, EXPECTED_LABEL_W, false, px);
+    let shown = text.ellipsize_name(long, EXPECTED_LABEL_W, px);
     assert!(shown.text.len() < long.len(), "the shown text is trimmed");
     let (start, end) = shown.text.split_once("...").expect("an ellipsis");
     assert!(

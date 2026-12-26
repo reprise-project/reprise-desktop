@@ -209,7 +209,7 @@ impl Form {
             let (r, plain) = (r.scaled(s), crate::text::split_mnemonic(line).0);
             let text = text.lang_of(line);
             (text.baseline(r, false, px))
-                .map_or(r.bottom(), |b| b + text.ink_below(&plain, false, px))
+                .map_or(r.bottom(), |b| b + text.ink_below(&plain, px))
                 .max(r.bottom())
         };
         let bottom = match &it.control {
@@ -218,7 +218,7 @@ impl Form {
                 let text = item_text(text, it);
                 let line = text.line_box(placed, false, px).bottom();
                 (text.baseline(placed, false, px))
-                    .map_or(line, |b| line.max(b + text.ink_below(label, false, px)))
+                    .map_or(line, |b| line.max(b + text.ink_below(label, px)))
             }
             Control::Radio { label, .. } => choice(radio_label_rect(self.at(it), cm, 0), label),
             Control::Check { label, .. } => {

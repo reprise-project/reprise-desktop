@@ -202,7 +202,7 @@ impl NavRow {
             Hit::Crumbs(breadcrumb::Hit::Icon | breadcrumb::Hit::Empty) => Event::EditAddress,
             Hit::Crumbs(h) => {
                 let bl = self.crumbs_layout(lay, text, px, cm);
-                Event::Crumb(self.crumbs.press(h, x, extend, &bl, text, px, 1))
+                Event::Crumb(self.crumbs.press(h, x, extend, &bl, text, px))
             }
             Hit::Field(_) | Hit::Splitter | Hit::Row => Event::None,
         }
@@ -369,7 +369,7 @@ pub fn press_middle(
     match hit {
         Hit::Field(h) => {
             let al = addressbar::field_layout(field, lay.address, cm);
-            (field.press_middle(h, x, &al, text, px, 1)).then_some(Focus::Address)
+            (field.press_middle(h, x, &al, text, px)).then_some(Focus::Address)
         }
         Hit::Search(searchfield::Hit::Field) => {
             let at = search.caret_at(searchfield::nav_text(lay.search, cm.text), x, text, px);

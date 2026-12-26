@@ -750,7 +750,7 @@ fn listing(argv: &[OsString], cpu_secs: u64, m: &Meter) -> Result<Listed, Failur
     })?;
     let out = child.stdout.take().ok_or_else(no_pipe)?;
     let mut err = child.stderr.take().ok_or_else(no_pipe)?;
-    let drain = std::thread::spawn(move || tail(&mut err, STDERR_TAIL));
+    let drain = std::thread::spawn(move || tail(&mut err));
     let mut got = Listed::default();
     let mut climbs = None;
     let mut unread = false;
@@ -1488,10 +1488,10 @@ pub(crate) fn no_pipe() -> Failure {
 }
 
 /// The bytes of a tool's stderr kept for [`said`], which reads only its last line.
-pub(crate) const STDERR_TAIL: usize = 4096;
+const STDERR_TAIL: usize = 4096;
 
 /// Reads `r` to its end, keeping only its last `cap` bytes.
-pub(crate) fn tail(r: &mut impl Read, cap: usize) -> Vec<u8> {
+pub(crate) fn tail(r: &mut impl Read) -> Vec<u8> {
     let mut kept = Vec::new();
     let mut buf = [0; 8192];
     loop {
@@ -1502,11 +1502,11 @@ pub(crate) fn tail(r: &mut impl Read, cap: usize) -> Vec<u8> {
             Err(_) => break,
         };
         kept.extend_from_slice(&buf[..n]);
-        if kept.len() > 2 * cap {
-            kept.drain(..kept.len() - cap);
+        if kept.len() > 2 * STDERR_TAIL {
+            kept.drain(..kept.len() - STDERR_TAIL);
         }
     }
-    kept.drain(..kept.len().saturating_sub(cap));
+    kept.drain(..kept.len().saturating_sub(STDERR_TAIL));
     kept
 }
 

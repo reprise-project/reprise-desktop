@@ -308,8 +308,8 @@ fn clicks_drops_and_the_wheel_go_by_the_frame_that_shows_composed_text() {
             for (x, y) in (0..r.width).step_by(5).flat_map(|x| [(x, 9), (x, 22), (x, 35), (x, 48)])
             {
                 if full.inner.contains(x, y) {
-                    let at = pos_at(&text, &m, &t, &lay, view, x, y, 1);
-                    let want = own(pos_at(&text, &m, &typed, &full, shown, x, y, 1));
+                    let at = pos_at(&text, &m, &t, &lay, view, x, y);
+                    let want = own(pos_at(&text, &m, &typed, &full, shown, x, y));
                     assert_eq!(at, want, "{wrap} {line} {step}: a click at {x}, {y}");
                 }
             }
@@ -331,7 +331,7 @@ fn clicks_drops_and_the_wheel_go_by_the_frame_that_shows_composed_text() {
         shot(&t, &lay, view, Some(pre), None);
         shows(view, shown, "composed");
         if let (None, Some(bar)) = (lay.hscroll, full.hscroll) {
-            let at = pos_at(&text, &m, &t, &lay, view, 5, bar.y + 3, 1);
+            let at = pos_at(&text, &m, &t, &lay, view, 5, bar.y + 3);
             assert_eq!(at, caret, "the scrollbar that came with the composed text");
         }
 
@@ -352,7 +352,7 @@ fn clicks_drops_and_the_wheel_go_by_the_frame_that_shows_composed_text() {
         let picks = |t: &MultiEdit| {
             let (mut dragged, mut clicked, mut extended) = (t.clone(), t.clone(), t.clone());
             let mut view = view;
-            select_drag(&text, &m, &mut dragged, &lay, &mut view, 5, 9, 1, false);
+            select_drag(&text, &m, &mut dragged, &lay, &mut view, 5, 9, false);
             clicked.select_word_at(p(0, 1));
             extended.place(p(0, 1), true);
             [dragged, clicked, extended].map(|t| t.has_selection())
@@ -515,7 +515,7 @@ fn zero_metrics_do_not_divide_by_zero() {
     assert_eq!(expand("a\tb", 0), "a b");
     assert_eq!(raw_col("a\tb", 2, 0), 2);
     let lay = layout(&text, &m, &t, Rect::new(0, 0, 200, 60), 1);
-    assert_eq!(pos_at(&text, &m, &t, &lay, View::default(), 3, 4, 1).line, 1);
+    assert_eq!(pos_at(&text, &m, &t, &lay, View::default(), 3, 4).line, 1);
 }
 
 #[test]
@@ -602,7 +602,7 @@ fn view_follows_the_caret_and_clicks_land() {
     k(&mut t, MultiKey::DocEnd { select: false });
     v.follow(&text, &m, &t, &lay, 1);
     assert_eq!(v.top, 7 - lay.rows);
-    let q = pos_at(&text, &m, &t, &lay, v, 4, lay.inner.y + 1 + 13 + 3, 1);
+    let q = pos_at(&text, &m, &t, &lay, v, 4, lay.inner.y + 1 + 13 + 3);
     assert_eq!(q, p(v.top + 1, 0));
     // Caret on the last row.
     let mut c = Canvas::new(200, 60);
@@ -631,7 +631,7 @@ fn a_tiny_multiedit_survives_caret_draw_and_drag() {
         let paint = classic_paint(&theme.colors, 1);
         draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Shown, None);
         for (x, y) in [(-5, -5), (5, 5), (200, 200)] {
-            select_drag(&text, &m, &mut t, &lay, &mut v, x, y, 1, true);
+            select_drag(&text, &m, &mut t, &lay, &mut v, x, y, true);
         }
         draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Shown, None);
     }
@@ -647,7 +647,7 @@ fn a_drag_resting_in_an_edge_row_or_band_scrolls_one_step() {
     let i = lay.inner;
     let (mid_x, mid_y) = (i.x + i.width / 2, i.y + 1 + 13 + 6);
     let last_row = i.y + 1 + (lay.rows as i32 - 1) * 13;
-    let step = |v: View, x, y| drag_scroll(&text, &m, &t, &lay, v, x, y, 1);
+    let step = |v: View, x, y| drag_scroll(&text, &m, &t, &lay, v, x, y);
     let at = |top, left| View { top, left, ..View::default() };
     assert_eq!(step(at(5, 0), mid_x, mid_y), None);
     let bar = lay.vscroll.unwrap();
@@ -678,7 +678,7 @@ fn a_selection_drag_past_an_edge_scrolls_on_ticks_and_extends_to_the_edge_row() 
     let rows = lay.rows;
     let mut v = View::default();
     let drag = |t: &mut MultiEdit, v: &mut View, x, y, tick| {
-        select_drag(&text, &m, t, &lay, v, x, y, 1, tick)
+        select_drag(&text, &m, t, &lay, v, x, y, tick)
     };
     t.place(Pos { line: 1, col: 2 }, false);
     let below = i.bottom() + 40;
@@ -1697,7 +1697,7 @@ fn the_caret_on_a_one_mib_line_follows_and_clicks_through_a_bounded_slice() {
     v.follow(&text, &m, &t, &lay, 1);
     let followed = crate::text::take_scanned();
     assert!(followed < 1 << 16, "a follow lays out {followed} bytes");
-    let at = pos_at(&text, &m, &t, &lay, v, 100, 10, 1);
+    let at = pos_at(&text, &m, &t, &lay, v, 100, 10);
     assert_eq!(at.line, 0);
     let clicked = crate::text::take_scanned();
     assert!(clicked < 1 << 16, "a click lays out {clicked} bytes");
@@ -1809,7 +1809,7 @@ fn passes_at_two_font_sizes_keep_each_one_s_widths() {
         let lay = layout(&text, &m1, t, r, 1);
         let mut tree = Tree::window("T", (400, 120));
         access(t, View::default(), &lay, &m1, &text, &mut tree, ROOT, "edit");
-        pos_at(&text, &m1, t, &lay, View::default(), 100, 10, 1);
+        pos_at(&text, &m1, t, &lay, View::default(), 100, 10);
         (drawn, crate::text::take_scanned())
     };
     crate::text::take_scanned();

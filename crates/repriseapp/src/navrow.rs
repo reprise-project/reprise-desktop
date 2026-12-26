@@ -231,7 +231,7 @@ impl Nav {
         if let Hit::Field(h) = hit {
             let edit = &mut self.row.crumbs.edit;
             let al = addressbar::field_layout(edit, l.address, &cm);
-            return match edit.click(h, x, extend, &al, text, px, 1) {
+            return match edit.click(h, x, extend, &al, text, px) {
                 addressbar::Event::Navigate(t) => {
                     self.blur();
                     Out::Go(t)

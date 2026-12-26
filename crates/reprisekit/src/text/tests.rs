@@ -163,7 +163,7 @@ fn ellipsize_name_keeps_the_extension_and_the_end_that_tells_names_apart() {
     let names = ["Screenshot 2026-12-20 03-04-05.png", "Screenshot 2026-12-20 03-04-17.png"];
     let width = w("Screenshot 2026...");
     let cuts: Vec<String> =
-        (names.iter()).map(|n| r.ellipsize_name(n, width, false, 11).text.into_owned()).collect();
+        (names.iter()).map(|n| r.ellipsize_name(n, width, 11).text.into_owned()).collect();
     for (name, cut) in names.iter().zip(&cuts) {
         assert!(cut.ends_with(".png") && cut.contains("..."), "{name}: {cut}");
         assert!(w(cut) <= width, "{cut} fits {width}");
@@ -171,12 +171,12 @@ fn ellipsize_name_keeps_the_extension_and_the_end_that_tells_names_apart() {
         assert!(name.starts_with(head) && name.ends_with(tail), "{name}: {cut}");
     }
     assert_ne!(cuts[0], cuts[1], "the seconds stay");
-    assert_eq!(r.ellipsize_name(names[0], w(names[0]), false, 11), names[0]);
+    assert_eq!(r.ellipsize_name(names[0], w(names[0]), 11), names[0]);
     let long_ext = "notes.a-very-long-extension";
-    let cut = r.ellipsize_name(long_ext, w(long_ext) - 20, false, 11);
+    let cut = r.ellipsize_name(long_ext, w(long_ext) - 20, 11);
     assert!(cut.text.ends_with("extension"), "{cut:?}");
     for width in w("...") + 1..w(names[0]) {
-        let cut = r.ellipsize_name(names[0], width, false, 11);
+        let cut = r.ellipsize_name(names[0], width, 11);
         assert!(w(&cut.text) <= width, "{width}: {cut:?}");
     }
 }
@@ -187,7 +187,7 @@ fn ellipsize_name_keeps_a_combining_mark_with_its_letter() {
     let w = |s: &str| r.measure(s, false, 11);
     let name = format!("Cafe\u{301} {}.txt", "e\u{301}".repeat(12));
     for width in w("...") + 1..w(&name) {
-        let cut = r.ellipsize_name(&name, width, false, 11);
+        let cut = r.ellipsize_name(&name, width, 11);
         let Some((_, tail)) = cut.text.split_once("...") else {
             continue;
         };
@@ -544,7 +544,7 @@ fn the_cjk_chars_of_a_string_with_kana_or_hangul_take_its_language() {
 fn a_caret_in_cjk_text_measures_its_prefix_in_the_whole_text_s_language() {
     let r = TextRenderer::cjk_stub(9, 12);
     let text = "漢字の";
-    let drawn = r.measure_to(text, 6, false, 11);
+    let drawn = r.measure_to(text, 6, 11);
     assert_eq!(drawn, 24, "the line draws its Han in Japanese");
     assert_eq!(r.pen_at(text, 6, false, 11), drawn);
     assert_eq!(r.selection_boxes(text, 3..6, false, 11), [(3..6, 12, 24)]);
@@ -1226,8 +1226,11 @@ fn a_run_as_wide_as_its_ink_reach_keeps_its_ink_at_scale_1_and_2() {
     assert_eq!(tahoma.ink_after("only io", false, 17), 0);
     let mut cut = Vec::new();
     each_end_glyph(|r, run, bold, px, what| {
+        if bold {
+            return;
+        }
         let h = 3 * px as i32;
-        let rect = Rect::new(4, 0, r.ink_reach(&run, bold, px), h);
+        let rect = Rect::new(4, 0, r.ink_reach(&run, px), h);
         for s in [1, 2] {
             let mut c = Canvas::with_scale(40 + h as u32, h as u32, s);
             let ((), cuts) = crate::pins::clipped_ink(|| {

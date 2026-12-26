@@ -4,7 +4,7 @@
 //! run in the C.UTF-8 locale (names and dates read back exactly) under CPU and memory limits, and
 //! die with the thread that started them. docs/security.md "Extracting archives" has the rules.
 
-use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, MAX_ENTRIES, STDERR_TAIL};
+use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, MAX_ENTRIES};
 use crate::flock::Locked;
 use crate::progress::Meter;
 use reprisebus::mutex::lock;
@@ -414,7 +414,7 @@ fn seconds(archive: &Path, m: &Meter) -> Option<Vec<(PathBuf, i64)>> {
     let mut child = spawn(&argv, cpu_secs(archive_bytes(archive)), &[]).ok()?;
     let out = child.stdout.take()?;
     let mut err = child.stderr.take()?;
-    let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
+    let drain = std::thread::spawn(move || extract::tail(&mut err));
     let mut times = Vec::new();
     let read = extract::lines(&mut child, out, m, |line| {
         if let Some((path, t)) = mtree_line(line).and_then(|(n, t)| Some((clean(&n)?, t))) {
@@ -469,7 +469,7 @@ fn list_within(
     let mut child = spawn(&extract::list_argv(archive), budget, &[]).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
-    let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
+    let drain = std::thread::spawn(move || extract::tail(&mut err));
     let now = now();
     let mut entries = Vec::new();
     let mut seen = 0u64;
@@ -1007,7 +1007,7 @@ fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<bool
     let mut child = spawn(argv, budget, std::slice::from_ref(key)).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
-    let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
+    let drain = std::thread::spawn(move || extract::tail(&mut err));
     let mut out_bytes = 0u64;
     let read = extract::chunks(
         &mut child,
@@ -1059,7 +1059,7 @@ pub(crate) fn decrypts_whole(
     let mut child = spawn_on(&argv, zip, cpu, std::slice::from_ref(key)).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
-    let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
+    let drain = std::thread::spawn(move || extract::tail(&mut err));
     let mut bytes = 0u64;
     let chunked = |chunk: &[u8]| {
         bytes = bytes.saturating_add(chunk.len() as u64);
@@ -2240,7 +2240,7 @@ pub fn read_head(
     let no_pipe = || extract::no_pipe().why();
     let out = child.stdout.take().ok_or_else(no_pipe)?;
     let mut err = child.stderr.take().ok_or_else(no_pipe)?;
-    let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
+    let drain = std::thread::spawn(move || extract::tail(&mut err));
     let (m, mut head) = (Meter::default(), Vec::new());
     let read = extract::chunks(
         &mut child,
@@ -2331,7 +2331,7 @@ fn write_entries(
     let mut child = spawn(&argv, budget, keys).map_err(tool)?;
     let out = child.stdout.take().ok_or_else(|| tool(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| tool(extract::no_pipe()))?;
-    let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
+    let drain = std::thread::spawn(move || extract::tail(&mut err));
     let mut wrong = None;
     let read = extract::chunks(
         &mut child,

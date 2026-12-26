@@ -463,12 +463,12 @@ mod tests {
         assert!(list.detail_right, "the reason has a column of its own");
         assert_eq!(list.tips, [format!("{old}{ARROW}{new}\nname in use")]);
         let text = TextRenderer::load(&Theme::default().fonts);
-        let cut = text.ellipsize_names((old, ARROW, new), 240, false, 11);
+        let cut = text.ellipsize_names((old, ARROW, new), 240, 11);
         let (a, b) = cut.text.split_once(ARROW).expect("the arrow stays");
         assert!(a.starts_with("Let") && a.ends_with("45.txt"), "{a}");
         assert!(b.starts_with("Let") && b.ends_with("44.txt"), "{b}");
         assert!(text.measure(&cut.text, false, 11) <= 240);
-        let cut = text.ellipsize_names(("a.txt", ARROW, new), 240, false, 11);
+        let cut = text.ellipsize_names(("a.txt", ARROW, new), 240, 11);
         assert!(cut.text.starts_with(&format!("a.txt{ARROW}Letter to the")), "{}", cut.text);
     }
 

@@ -347,7 +347,7 @@ impl Explorer {
             let hit = addressbar::hit(&self.address, &al, x, y);
             if hit != addressbar::Hit::Nothing {
                 self.focus = Focus::Address;
-                let ev = (self.address).click(hit, x, mods.shift, &al, &ctx.text, px, 1);
+                let ev = (self.address).click(hit, x, mods.shift, &al, &ctx.text, px);
                 return self.address_event(ev, ctx);
             }
             if r.contains(x, y) {
@@ -633,7 +633,7 @@ impl Explorer {
         if let Some(r) = lay.address {
             let al = addressbar::layout(&self.address, &ctx.text, px, r, &ctx.theme.controls());
             let hit = addressbar::hit(&self.address, &al, x, y);
-            if self.address.right_press(hit, x, &al, &ctx.text, px, 1) != addressbar::Event::None {
+            if self.address.right_press(hit, x, &al, &ctx.text, px) != addressbar::Event::None {
                 self.focus = Focus::Address;
                 return Reply::redraw();
             }
@@ -1093,7 +1093,7 @@ impl Explorer {
         let hit = addressbar::hit(&self.address, &al, x, y);
         if let addressbar::Hit::Completion(_) = hit {
             self.focus = Focus::Address;
-            let ev = self.address.click(hit, x, false, &al, &ctx.text, ctx.theme.fonts.size_px, 1);
+            let ev = self.address.click(hit, x, false, &al, &ctx.text, ctx.theme.fonts.size_px);
             return Some(self.address_event(ev, ctx));
         }
         self.address.press_outside(hit).then(Reply::redraw)

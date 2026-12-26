@@ -118,10 +118,8 @@ impl AddressBar {
         }
     }
 
-    /// A click on what [`hit`] returned. `x` is the pointer's, for the
-    /// caret, and `extend` (Shift held) keeps the field's selection's other
-    /// end; `px` and `s` are the ones the band was drawn with.
-    #[expect(clippy::too_many_arguments)]
+    /// A click on what [`hit`] returned. `x` is the pointer's, for the caret; `extend` (Shift held)
+    /// keeps the selection's other end; `px` is the one the band was drawn with.
     pub fn click(
         &mut self,
         hit: Hit,
@@ -130,11 +128,10 @@ impl AddressBar {
         lay: &Layout,
         text: &TextRenderer,
         px: u32,
-        s: i32,
     ) -> Event {
         match hit {
             Hit::Combo(combo::Hit::Field) => {
-                let i = self.combo.edit_index(text, px, x * s - lay.combo.text.scaled(s).x);
+                let i = self.combo.edit_index(text, px, x - lay.combo.text.x);
                 if let Some(edit) = self.combo.edit.as_mut() {
                     edit.place(i, extend);
                 }
@@ -172,12 +169,11 @@ impl AddressBar {
         lay: &Layout,
         text: &TextRenderer,
         px: u32,
-        s: i32,
     ) -> bool {
         if hit != Hit::Combo(combo::Hit::Field) {
             return false;
         }
-        let i = self.combo.edit_index(text, px, x * s - lay.combo.text.scaled(s).x);
+        let i = self.combo.edit_index(text, px, x - lay.combo.text.x);
         self.combo.edit.as_mut().is_some_and(|e| e.press_middle(i))
     }
 
@@ -233,12 +229,11 @@ impl AddressBar {
         lay: &Layout,
         text: &TextRenderer,
         px: u32,
-        s: i32,
     ) -> Event {
         if hit != Hit::Combo(combo::Hit::Field) {
             return Event::None;
         }
-        let i = self.combo.edit_index(text, px, x * s - lay.combo.text.scaled(s).x);
+        let i = self.combo.edit_index(text, px, x - lay.combo.text.x);
         match self.combo.edit.as_mut() {
             Some(edit) => {
                 edit.press_for_menu(i);
@@ -718,7 +713,7 @@ mod tests {
         assert!(ab.combo.completing(), "the list stays open under the press");
         let text = TextRenderer::load(&FontConfig::default());
         let lay = layout(&ab, &text, 11, BAND, &ControlMetrics::CLASSIC);
-        ab.click(Hit::Completion(1), 0, false, &lay, &text, 11, 1);
+        ab.click(Hit::Completion(1), 0, false, &lay, &text, 11);
         assert_eq!(ab.text(), "~/Documents/");
     }
 
@@ -932,13 +927,10 @@ mod tests {
         ab.key(EditKey::Insert("/tmp".into()));
         assert_eq!(ab.enter(), Event::Navigate("/tmp".into()));
         let lay = layout(&ab, &text, 11, BAND, &ControlMetrics::CLASSIC);
-        assert_eq!(
-            ab.click(Hit::Go, 745, false, &lay, &text, 11, 1),
-            Event::Navigate("/tmp".into())
-        );
+        assert_eq!(ab.click(Hit::Go, 745, false, &lay, &text, 11), Event::Navigate("/tmp".into()));
         ab.combo.toggle();
         assert_eq!(
-            ab.click(Hit::Combo(combo::Hit::Row(4)), 200, false, &lay, &text, 11, 1),
+            ab.click(Hit::Combo(combo::Hit::Row(4)), 200, false, &lay, &text, 11),
             Event::Pick(4)
         );
         assert_eq!(ab.text(), "CD Drive (/media)");
@@ -957,10 +949,10 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut ab = bar();
         let lay = layout(&ab, &text, 11, BAND, &ControlMetrics::CLASSIC);
-        ab.click(Hit::Combo(combo::Hit::Field), 72, false, &lay, &text, 11, 1);
+        ab.click(Hit::Combo(combo::Hit::Field), 72, false, &lay, &text, 11);
         assert_eq!(ab.combo.edit.as_ref().unwrap().caret(), 0);
         let w = text.measure("My Documents", false, 11);
-        ab.click(Hit::Combo(combo::Hit::Field), 72 + w, false, &lay, &text, 11, 1);
+        ab.click(Hit::Combo(combo::Hit::Field), 72 + w, false, &lay, &text, 11);
         assert_eq!(ab.combo.edit.as_ref().unwrap().caret(), "My Documents".len());
     }
 

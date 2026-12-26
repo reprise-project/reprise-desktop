@@ -556,7 +556,7 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, max: i32) ->
     }
     let dir = f.folder.as_ref().map(|_| dots);
     let room = max - text.measure(&line(dir, ""), false, px);
-    shortened(line(dir, &text.ellipsize_name(&f.name, room, false, px).text))
+    shortened(line(dir, &text.ellipsize_name(&f.name, room, px).text))
 }
 
 fn side_text_x(tall: bool) -> i32 {

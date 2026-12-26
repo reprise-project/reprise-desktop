@@ -1927,7 +1927,6 @@ fn join(mut parts: Vec<Part>) -> Vec<Part> {
 
 /// The text position under (`x`, `y`), for a click: in the space `lay` was laid out in at scale
 /// `s`, with `m.font_px` the size at that scale.
-#[expect(clippy::too_many_arguments)]
 pub fn pos_at(
     text: &TextRenderer,
     m: &Metrics,
@@ -1936,11 +1935,10 @@ pub fn pos_at(
     view: View,
     x: i32,
     y: i32,
-    s: i32,
 ) -> Pos {
     let composed = edit.composing();
     let (lay, view) = match &composed {
-        Some(c) => c.placed(text, m, edit, (lay, view), s, c.seen.get()),
+        Some(c) => c.placed(text, m, edit, (lay, view), 1, c.seen.get()),
         None => (*lay, view),
     };
     // A scrollbar that only the composed text needs is no place in the text: the caret stays.
@@ -1949,11 +1947,11 @@ pub fn pos_at(
         return edit.caret;
     }
     let body = Body { own: edit, composed: composed.as_deref() };
-    let row = ((y - lay.inner.y - s) / (m.line_h.max(1) * s)).max(0) as usize;
+    let row = ((y - lay.inner.y - 1) / m.line_h.max(1)).max(0) as usize;
     let (of, row) = body.row(text, m, lay.wrap, view.top + row);
     let shown = of.map_or(edit, |c| &c.edit);
     let row = shown.row(text, m, lay.wrap, row);
-    let tx = x - lay.inner.x - s + view.left;
+    let tx = x - lay.inner.x - 1 + view.left;
     let at = Pos { line: row.line, col: row_col(text, m, shown, row, tx) };
     of.map_or(at, |c| c.own_pos(at))
 }
@@ -1961,7 +1959,6 @@ pub fn pos_at(
 /// The view one step on for a drag resting at (`x`, `y`), None when it stays: a line up in the top
 /// row, a line down in the bottom row (and the slack), a line height sideways in a band at the left
 /// or right side, never past the text's ends. The host calls it on a tick while the drag rests.
-#[expect(clippy::too_many_arguments)]
 pub fn drag_scroll(
     text: &TextRenderer,
     m: &Metrics,
@@ -1970,21 +1967,20 @@ pub fn drag_scroll(
     view: View,
     x: i32,
     y: i32,
-    s: i32,
 ) -> Option<View> {
     let i = lay.inner;
     if !i.contains(x, y) {
         return None;
     }
-    let line_h = m.line_h.max(1) * s;
+    let line_h = m.line_h.max(1);
     let mut v = view;
     let (rows, lines) = vextent(text, m, edit.into(), lay);
-    if y < i.y + s + line_h {
+    if y < i.y + 1 + line_h {
         v.top = v.top.saturating_sub(1);
-    } else if y >= i.y + s + (rows as i32 - 1) * line_h && v.top + rows < lines {
+    } else if y >= i.y + 1 + (rows as i32 - 1) * line_h && v.top + rows < lines {
         v.top += 1;
     }
-    let (visible, total) = hextent(text, m, edit.into(), lay, s);
+    let (visible, total) = hextent(text, m, edit.into(), lay, 1);
     let max_left = total.saturating_sub(visible) as i32;
     if x < i.x + line_h {
         v.left = (v.left - line_h).max(0);
@@ -2014,25 +2010,24 @@ pub fn select_drag(
     view: &mut View,
     x: i32,
     y: i32,
-    s: i32,
     tick: bool,
 ) -> SelectStep {
     if edit.composing().is_some() {
         return SelectStep::default();
     }
     let i = lay.inner;
-    let full = i.y + s + lay.rows.max(1) as i32 * m.line_h.max(1) * s - 1;
+    let full = i.y + 1 + lay.rows.max(1) as i32 * m.line_h.max(1) - 1;
     let (x, y) = (x.min(i.right() - 1).max(i.x), y.min(full).min(i.bottom() - 1).max(i.y));
     let before = *view;
-    if tick && let Some(v) = drag_scroll(text, m, edit, lay, *view, x, y, s) {
+    if tick && let Some(v) = drag_scroll(text, m, edit, lay, *view, x, y) {
         *view = v;
     }
-    let pos = pos_at(text, m, edit, lay, *view, x, y, s);
+    let pos = pos_at(text, m, edit, lay, *view, x, y);
     let placed = edit.place(pos, true);
-    view.follow(text, m, edit, lay, s);
+    view.follow(text, m, edit, lay, 1);
     SelectStep {
         changed: placed || *view != before,
-        scrolling: drag_scroll(text, m, edit, lay, *view, x, y, s).is_some(),
+        scrolling: drag_scroll(text, m, edit, lay, *view, x, y).is_some(),
     }
 }
 

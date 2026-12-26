@@ -393,7 +393,7 @@ impl Form {
                             Part::MemoBar { to: self.memo_view_device(memo, to), hit, span }
                         }
                         None => {
-                            let at = multiedit::pos_at(text, &m, &memo.edit, &lay, view, x, y, 1);
+                            let at = multiedit::pos_at(text, &m, &memo.edit, &lay, view, x, y);
                             Part::Memo(at)
                         }
                     }

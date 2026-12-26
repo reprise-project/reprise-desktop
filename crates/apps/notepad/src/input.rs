@@ -141,7 +141,6 @@ impl Notepad {
                         self.view,
                         x,
                         y,
-                        1,
                     );
                     if self.text_clicks.press((), m.metrics.click(x, y, time)) {
                         self.edit.select_word_at(pos);
@@ -188,7 +187,6 @@ impl Notepad {
                     self.view,
                     x,
                     y,
-                    1,
                 );
                 Reply { redraw: true, paste_primary: self.edit.press_middle(pos), ..Reply::none() }
             }
@@ -206,7 +204,6 @@ impl Notepad {
                     self.view,
                     x,
                     y,
-                    1,
                 );
                 let (start, end) = self.edit.selection();
                 if !(self.edit.has_selection() && (start..=end).contains(&pos)) {
@@ -324,7 +321,6 @@ impl Notepad {
             &mut self.view,
             x,
             y,
-            1,
             tick,
         );
         Reply { redraw: step.changed, tick: step.scrolling, ..Reply::none() }
