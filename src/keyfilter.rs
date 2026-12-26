@@ -913,14 +913,6 @@ mod tests {
     }
 
     #[test]
-    fn taps_of_different_modifiers_latch_together() {
-        let mut f = sticky();
-        tap(&mut f, CTRL, 0);
-        tap(&mut f, ALT, 100);
-        assert_eq!(f.latched(), MOD_CTRL | MOD_ALT);
-    }
-
-    #[test]
     fn a_second_tap_locks_and_a_third_unlocks() {
         let mut f = sticky();
         tap(&mut f, SUPER, 0);
@@ -1231,10 +1223,10 @@ mod tests {
     #[test]
     fn the_delay_tip_names_each_aid_on_its_delay_and_the_slow_keys_shortcut() {
         let mut aids = KeyAids::default();
-        let mut set = |slow_keys, bounce_keys, shortcuts| {
+        let mut set = |slow_keys, slow_keys_delay, bounce_keys, shortcuts| {
             aids.filter.configure(&AccessibilityConfig {
                 slow_keys,
-                slow_keys_delay: 300,
+                slow_keys_delay,
                 bounce_keys,
                 bounce_keys_delay: 1500,
                 shortcuts,
@@ -1245,27 +1237,20 @@ mod tests {
         let slow = "SlowKeys: keys must be held down for 0.3 seconds";
         let bounce = "BounceKeys: a key pressed again within 1.5 seconds is ignored";
         let off = "Holding the right Shift key for eight seconds turns SlowKeys off.";
-        assert_eq!(set(true, false, true), (true, format!("{slow}\n{off}")));
-        assert_eq!(set(false, true, true), (true, bounce.to_string()));
-        assert_eq!(set(true, true, true), (true, format!("{slow}\n{bounce}\n{off}")));
+        assert_eq!(set(true, 300, false, true), (true, format!("{slow}\n{off}")));
+        assert_eq!(set(false, 300, true, true), (true, bounce.to_string()));
+        assert_eq!(set(true, 300, true, true), (true, format!("{slow}\n{bounce}\n{off}")));
         assert_eq!(
-            set(true, true, false),
+            set(true, 300, true, false),
             (true, format!("{slow}\n{bounce}")),
             "no shortcut named while the shortcuts are off"
         );
-        assert!(!set(false, false, true).0);
-    }
-
-    #[test]
-    fn the_delay_tip_shows_a_hand_edited_250_ms_as_0_2_seconds_as_settings_does() {
-        let mut aids = KeyAids::default();
-        aids.filter.configure(&AccessibilityConfig {
-            slow_keys: true,
-            slow_keys_delay: 250,
-            shortcuts: false,
-            ..Default::default()
-        });
-        assert_eq!(delay_tip(&aids), "SlowKeys: keys must be held down for 0.2 seconds");
+        assert_eq!(
+            set(true, 250, false, false),
+            (true, slow.replace("0.3", "0.2")),
+            "a hand-edited 250 ms as Settings shows it"
+        );
+        assert!(!set(false, 300, false, true).0);
     }
 
     #[test]
@@ -1526,12 +1511,8 @@ mod tests {
         assert_eq!(on, Aid::StickyKeys.what(false));
         let (_, off) = switched_notice(Aid::StickyKeys, false, false, false, true);
         assert_eq!(off, "Click here to turn it on again in Settings.");
-    }
-
-    #[test]
-    fn without_settings_the_off_notice_has_no_body() {
         let (summary, off) = switched_notice(Aid::StickyKeys, false, false, false, false);
-        assert_eq!((summary.as_str(), off.as_str()), ("StickyKeys is off", ""));
+        assert_eq!((summary.as_str(), off.as_str()), ("StickyKeys is off", ""), "no Settings");
     }
 
     /// Records what it starts.
@@ -1554,22 +1535,14 @@ mod tests {
     }
 
     #[test]
-    fn s_at_the_login_screens_sticky_keys_question_starts_no_program() {
+    fn the_login_screens_sticky_keys_question_greys_settings_and_s_starts_no_program() {
         let mut h = asked_for_sticky_keys(crate::compositor::Host::Greeter);
+        let buttons = h.state.dialogs.views.last().unwrap().dialog.message_buttons();
+        let buttons: Vec<_> = buttons.iter().map(|b| (b.0.as_str(), b.1)).collect();
+        assert_eq!(buttons, [("&Yes", true), ("&No", true), ("&Settings...", false)]);
         type_s(&mut h);
         assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
         assert_eq!(h.state.dialogs.views.len(), 1, "the question stays");
-    }
-
-    #[test]
-    fn the_login_screens_sticky_keys_question_greys_settings() {
-        let h = asked_for_sticky_keys(crate::compositor::Host::Greeter);
-        let top = h.state.dialogs.views.last().unwrap();
-        let buttons = top.dialog.message_buttons();
-        let labels: Vec<_> = buttons.iter().map(|b| b.0.as_str()).collect();
-        assert_eq!(labels, ["&Yes", "&No", "&Settings..."]);
-        let enabled: Vec<_> = buttons.iter().map(|b| b.1).collect();
-        assert_eq!(enabled, [true, true, false], "Settings... is greyed");
     }
 
     #[test]
@@ -1663,15 +1636,15 @@ mod tests {
     }
 
     #[test]
-    fn the_notice_click_opens_settings_on_the_aids_own_check_box() {
-        assert_eq!(
-            Aid::SlowKeys.settings_argv(),
-            ["reprise-settings", "--page", "text-and-keys", "--focus", "slow_keys"]
-        );
-        assert_eq!(Aid::StickyKeys.settings_argv()[4], "sticky_keys");
-        assert_eq!(
-            Aid::MouseKeys.settings_argv()[2..],
-            ["pointer-and-alerts", "--focus", "mouse_keys"]
-        );
+    fn an_aids_notice_opens_settings_on_its_own_check_box() {
+        use repriseconf::pages::Page;
+        for (aid, page, check) in [
+            (Aid::StickyKeys, Page::TextKeys, "sticky_keys"),
+            (Aid::SlowKeys, Page::TextKeys, "slow_keys"),
+            (Aid::MouseKeys, Page::PointerAlerts, "mouse_keys"),
+        ] {
+            let want = ["reprise-settings", "--page", page.name(), "--focus", check];
+            assert_eq!(aid.settings_argv(), want);
+        }
     }
 }

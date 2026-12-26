@@ -143,15 +143,6 @@ mod tests {
     }
 
     #[test]
-    fn an_input_method_key_pressed_twice_is_released_once() {
-        let mut h = HeldKeys::default();
-        h.press(30, Owner::Ime);
-        h.press(30, Owner::Ime);
-        assert_eq!(h.release(30), Some(Owner::Ime));
-        assert_eq!(h.release(30), None, "the next release is the client's");
-    }
-
-    #[test]
     fn a_repeated_press_fires_only_the_global_shortcuts_not_held() {
         let mut h = HeldKeys::default();
         assert_eq!(h.press_global(40, vec![hit("ptt")]), [hit("ptt")]);

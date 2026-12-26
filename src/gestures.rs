@@ -132,29 +132,24 @@ mod tests {
     }
 
     #[test]
-    fn under_natural_scrolling_fingers_moving_left_head_for_the_next_desktop() {
-        let t = swipe(&[(-200.0, 0.0)]);
-        assert_eq!(t.progress(), Some((Axis::Horizontal, 0.5)));
-        let t = swipe(&[(80.0, 0.0)]);
-        assert_eq!(t.progress(), Some((Axis::Horizontal, -0.2)));
-        let t = swipe(&[(0.0, 400.0)]);
-        assert_eq!(t.progress(), Some((Axis::Vertical, -1.0)));
-    }
-
-    #[test]
-    fn without_natural_scrolling_fingers_moving_right_head_for_the_next_desktop() {
+    fn a_swipe_heads_for_the_next_desktop_the_way_the_content_moves() {
+        for (natural, dx, dy, want) in [
+            (true, -200.0, 0.0, (Axis::Horizontal, 0.5)),
+            (true, 80.0, 0.0, (Axis::Horizontal, -0.2)),
+            (true, 0.0, 400.0, (Axis::Vertical, -1.0)),
+            (false, -200.0, 0.0, (Axis::Horizontal, -0.5)),
+            (false, 0.0, -400.0, (Axis::Vertical, 1.0)),
+        ] {
+            let mut t = Tracker::new(GesturesConfig::default(), natural);
+            t.update(dx, dy, 0);
+            assert_eq!(t.progress(), Some(want), "natural {natural}, {dx} {dy}");
+        }
         let mut t = Tracker::new(GesturesConfig::default(), false);
-        for (i, step) in [(8.0, 0.0); 10].into_iter().enumerate() {
-            t.update(step.0, step.1, i as u64 * 10);
+        for i in 0..10 {
+            t.update(8.0, 0.0, i * 10);
         }
         assert_eq!(t.progress(), Some((Axis::Horizontal, 0.2)));
         assert_eq!(t.release(100, false), Some((Axis::Horizontal, 0.2, true)));
-        let mut t = Tracker::new(GesturesConfig::default(), false);
-        t.update(-200.0, 0.0, 0);
-        assert_eq!(t.progress(), Some((Axis::Horizontal, -0.5)));
-        let mut t = Tracker::new(GesturesConfig::default(), false);
-        t.update(0.0, -400.0, 0);
-        assert_eq!(t.progress(), Some((Axis::Vertical, 1.0)), "up opens the overview either way");
     }
 
     #[test]

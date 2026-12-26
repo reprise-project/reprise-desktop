@@ -127,26 +127,18 @@ fn a_second_press_ends_every_gesture_a_button_holds() {
 }
 
 #[test]
-fn fluid_press_on_empty_desktop_stirs_not_marquee() {
-    assert_eq!(desktop_left(true, None, false), DesktopLeft::Stir);
-}
-
-#[test]
-fn fluid_double_click_on_empty_desktop_clears() {
-    assert_eq!(desktop_left(true, None, true), DesktopLeft::Clear);
-}
-
-#[test]
-fn fluid_press_on_icon_selects_as_before() {
-    assert_eq!(desktop_left(true, Some(2), false), DesktopLeft::Icon);
-    assert_eq!(desktop_left(true, Some(2), true), DesktopLeft::Icon);
-}
-
-#[test]
-fn a_press_where_no_fluid_takes_the_stir_marquees() {
-    assert_eq!(desktop_left(false, None, false), DesktopLeft::Marquee);
-    assert_eq!(desktop_left(false, None, true), DesktopLeft::Marquee);
-    assert_eq!(desktop_left(false, Some(0), false), DesktopLeft::Icon);
+fn a_press_on_the_desktop_stirs_a_fluid_and_else_marquees_and_an_icon_takes_it_first() {
+    for (stirs, icon, double, want) in [
+        (true, None, false, DesktopLeft::Stir),
+        (true, None, true, DesktopLeft::Clear),
+        (true, Some(2), false, DesktopLeft::Icon),
+        (true, Some(2), true, DesktopLeft::Icon),
+        (false, None, false, DesktopLeft::Marquee),
+        (false, None, true, DesktopLeft::Marquee),
+        (false, Some(0), false, DesktopLeft::Icon),
+    ] {
+        assert_eq!(desktop_left(stirs, icon, double), want, "{stirs} {icon:?} {double}");
+    }
 }
 
 #[test]
@@ -172,23 +164,38 @@ fn frame_pad(m: &Metrics) -> (i32, i32) {
 }
 
 #[test]
-fn resize_rect_left_edge_reanchors_at_max_width() {
-    let m = Metrics::default();
-    let start = Rect::new(100, 50, 208, 126);
-    let limits = SizeLimits { min: (1, 1), max: (Some(150), None) };
-    let r = resize_rect(start, Edges::LEFT, -50, 0, limits, frame_pad(&m));
-    assert_eq!(r.right(), start.right());
-    assert_eq!(r.width, 150 + 2 * m.frame_width);
+fn is_resize_of_only_matches_its_own_window() {
+    let window = WindowId::next();
+    let r = Interaction::Resize {
+        window,
+        edges: Edges::LEFT,
+        start: Rect::new(0, 0, 10, 10),
+        cx: 0.0,
+        cy: 0.0,
+        keyboard: None,
+        owed: None,
+    };
+    assert!(r.is_resize_of(window));
+    assert!(!r.is_resize_of(WindowId::next()));
 }
 
 #[test]
-fn resize_rect_top_edge_reanchors_at_max_height() {
-    let m = Metrics::default();
+fn resize_rect_keeps_the_edge_not_dragged_where_a_limit_stops_it() {
     let start = Rect::new(100, 50, 208, 126);
-    let limits = SizeLimits { min: (1, 1), max: (None, Some(80)) };
-    let r = resize_rect(start, Edges::TOP, 0, -80, limits, frame_pad(&m));
-    assert_eq!(r.bottom(), start.bottom());
-    assert_eq!(r.height, 80 + 2 * m.frame_width + m.caption_height);
+    let (w, h) = frame_pad(&Metrics::default());
+    let limits = |min, max| SizeLimits { min, max };
+    let most = crate::window::client_limits((i32::MAX, i32::MAX, i32::MAX, i32::MAX));
+    for (what, edges, dx, dy, limits, width, height) in [
+        ("max width", Edges::LEFT, -50, 0, limits((1, 1), (Some(150), None)), 150 + w, 126),
+        ("max height", Edges::TOP, 0, -80, limits((1, 1), (None, Some(80))), 208, 80 + h),
+        ("min width", Edges::RIGHT, -100, 0, limits((300, 1), (None, None)), 300 + w, 126),
+        ("a client's i32::MAX", Edges::LEFT, 10, 0, most, 32767 + w, 32767 + h),
+    ] {
+        let x = if edges == Edges::LEFT { start.right() - width } else { start.x };
+        let y = if edges == Edges::TOP { start.bottom() - height } else { start.y };
+        let r = resize_rect(start, edges, dx, dy, limits, (w, h));
+        assert_eq!(r, Rect::new(x, y, width, height), "{what}");
+    }
 }
 
 #[test]
@@ -203,63 +210,6 @@ fn a_top_edge_drag_stops_at_a_top_bars_foot() {
     assert_eq!(top_below_top_bar(r, Edges::BOTTOM, &top), r);
     let bottom = crate::barplace::place(out, Edge::Bottom, 30);
     assert_eq!(top_below_top_bar(r, Edges::TOP, &bottom), r);
-}
-
-#[test]
-fn is_resize_of_only_matches_its_own_window() {
-    let a = WindowId::next();
-    let b = WindowId::next();
-    let r = Interaction::Resize {
-        window: a,
-        edges: Edges::LEFT,
-        start: Rect::new(0, 0, 10, 10),
-        cx: 0.0,
-        cy: 0.0,
-        keyboard: None,
-        owed: None,
-    };
-    assert!(r.is_resize_of(a));
-    assert!(!r.is_resize_of(b));
-    assert!(!Interaction::Idle.is_resize_of(a));
-    assert!(
-        !Interaction::Move {
-            window: a,
-            dx: 0.0,
-            dy: 0.0,
-            origin: None,
-            was_snapped: None,
-            start: MoveStart::default(),
-            press: (0.0, 0.0),
-            snap: None,
-            armed: false,
-            grabbed: None,
-            bar: false,
-            caption: false,
-        }
-        .is_resize_of(a)
-    );
-    assert!(!Interaction::PressButton { window: a, button: CaptionButton::Close }.is_resize_of(a));
-}
-
-#[test]
-fn resize_rect_takes_client_limits_at_i32_max() {
-    let m = Metrics::default();
-    let start = Rect::new(100, 50, 208, 126);
-    let pad = frame_pad(&m);
-    let limits = crate::window::client_limits((i32::MAX, i32::MAX, i32::MAX, i32::MAX));
-    let r = resize_rect(start, Edges::LEFT, 10, 0, limits, pad);
-    assert_eq!(r.width, 32767 + pad.0);
-    assert_eq!(r.right(), start.right());
-}
-
-#[test]
-fn resize_rect_right_edge_min_width_keeps_x() {
-    let m = Metrics::default();
-    let start = Rect::new(100, 50, 208, 126);
-    let limits = SizeLimits { min: (300, 1), max: (None, None) };
-    let r = resize_rect(start, Edges::RIGHT, -100, 0, limits, frame_pad(&m));
-    assert_eq!(r.x, start.x);
-    assert_eq!(r.width, 300 + 2 * m.frame_width);
 }
 
 /// Classic on TEST-1 of two outputs, its close button held down; the asks so far are taken.

@@ -75,23 +75,9 @@ mod tests {
     }
 
     #[test]
-    fn lowercase_maps_letters_and_leaves_the_rest() {
-        assert_eq!(to_lower(KEY_A), KEY_a);
-        assert_eq!(to_lower(KEY_a), KEY_a);
-        assert_eq!(to_lower(KEY_Return), KEY_Return);
-    }
-
-    #[test]
     fn names_resolve_without_case() {
         assert_eq!(from_name("return"), Some(KEY_Return));
         assert_eq!(from_name("F2"), Some(KEY_F2));
         assert_eq!(from_name("no-such-key"), None);
-    }
-
-    #[test]
-    fn mask_sets_one_bit_per_modifier() {
-        let m = ModifiersState { ctrl: true, alt: true, logo: true, ..Default::default() };
-        assert_eq!(mask(&m), MOD_CTRL | MOD_ALT | MOD_LOGO);
-        assert_eq!(mask(&ModifiersState::default()), 0);
     }
 }

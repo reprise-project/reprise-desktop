@@ -1491,23 +1491,6 @@ mod tests {
     }
 
     #[test]
-    fn a_box_on_another_screen_leaves_its_owners_screen_to_a_fullscreen_window() {
-        let mut two = TwoScreens::new();
-        let main = two.open_on(0);
-        two.set_owner(two.work, main);
-        for owns_show in [false, true] {
-            if owns_show {
-                two.set_owner(two.show, main);
-            }
-            two.h.state.focus_window(two.show.id);
-            two.h.state.focus_window(two.work.id);
-            two.h.roundtrip(&mut two.c);
-            assert_eq!(two.h.state.focused, Some(two.work.id));
-            assert_eq!(two.bars_reached(), [false, true], "{owns_show}");
-        }
-    }
-
-    #[test]
     fn closing_a_box_on_another_screen_leaves_its_owners_screen_to_a_fullscreen_window() {
         for owns_show in [false, true] {
             let mut two = TwoScreens::new();
@@ -1518,6 +1501,9 @@ mod tests {
             }
             two.h.state.focus_window(two.show.id);
             two.h.state.focus_window(two.work.id);
+            two.h.roundtrip(&mut two.c);
+            assert_eq!(two.h.state.focused, Some(two.work.id), "{owns_show}");
+            assert_eq!(two.bars_reached(), [false, true], "{owns_show}: the box is up");
             two.c.destroy(two.work);
             two.h.roundtrip(&mut two.c);
             assert_eq!(two.h.state.focused, Some(two.show.id), "{owns_show}");

@@ -391,26 +391,20 @@ mod tests {
     }
 
     #[test]
-    fn a_focus_heard_before_the_keys_moved_to_another_window_of_the_program_is_dropped() {
-        let (mut h, mut c, _frame, pid) = zoomed_window(false);
-        let frame_b = second_window_takes_the_keys(&mut h, &mut c);
-        let late = heard_at(pid, 500, 400, 80, 24);
-        let late = heard_before_the_keys(&h, late, HEARD_EARLY + Duration::from_millis(1));
-        crate::focusproto::heard(&mut h.state, late);
-        assert_eq!(held(&h), Some(frame_b), "the first window's focus came late");
+    fn a_focus_heard_too_long_before_the_keys_moved_to_another_window_of_the_program_is_dropped() {
+        for (before, holds) in
+            [(HEARD_EARLY, true), (HEARD_EARLY + Duration::from_millis(1), false)]
+        {
+            let (mut h, mut c, _frame, pid) = zoomed_window(false);
+            let frame_b = second_window_takes_the_keys(&mut h, &mut c);
+            let heard = heard_before_the_keys(&h, heard_at(pid, 20, 30, 90, 22), before);
+            crate::focusproto::heard(&mut h.state, heard);
+            let want = if holds { on_screen(&h, 20, 30, 90, 22) } else { Some(frame_b) };
+            assert_eq!(held(&h), want, "heard {before:?} before");
 
-        crate::focusproto::heard(&mut h.state, heard_at(pid, 20, 30, 90, 22));
-        assert_eq!(held(&h), on_screen(&h, 20, 30, 90, 22), "the second window's");
-    }
-
-    #[test]
-    fn a_focus_heard_just_before_the_program_moved_the_keys_is_held() {
-        let (mut h, mut c, _frame, pid) = zoomed_window(false);
-        second_window_takes_the_keys(&mut h, &mut c);
-        let early = heard_at(pid, 20, 30, 90, 22);
-        let early = heard_before_the_keys(&h, early, HEARD_EARLY);
-        crate::focusproto::heard(&mut h.state, early);
-        assert_eq!(held(&h), on_screen(&h, 20, 30, 90, 22));
+            crate::focusproto::heard(&mut h.state, heard_at(pid, 200, 130, 80, 24));
+            assert_eq!(held(&h), on_screen(&h, 200, 130, 80, 24), "the second window's");
+        }
     }
 
     #[test]

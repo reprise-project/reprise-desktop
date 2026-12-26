@@ -236,120 +236,40 @@ fn a_desktop_rename_takes_text_and_editing_keys_but_not_binds() {
 }
 
 #[test]
-fn typing_reaches_a_rename_unless_a_switcher_menu_or_key_taking_popup_is_up() {
-    let base = Modes { renaming: true, desktop_has_keyboard: true, ..Modes::default() };
-    assert_eq!(letter_route(&base), KeyRoute::Rename);
+fn typing_reaches_a_field_unless_a_switcher_menu_or_key_taking_popup_is_up() {
+    let rename = Modes { renaming: true, desktop_has_keyboard: true, ..Modes::default() };
+    let dialog = Modes { dialog_has_keyboard: true, ..rename.clone() };
+    let reply = Modes { notify_reply_focused: true, ..dialog.clone() };
+    let fields =
+        [(reply, KeyRoute::NotifyReply), (dialog, KeyRoute::Dialog), (rename, KeyRoute::Rename)];
     type Set = fn(&mut Modes);
-    let over: [(&str, Set); 11] = [
-        ("a layer surface", |m| m.desktop_has_keyboard = false),
-        ("the switcher", |m| m.switcher_open = true),
-        ("a menu", |m| m.menus_open = true),
-        ("the overview", |m| m.overview_open = true),
-        ("the display switcher", |m| m.projector_open = true),
-        ("the notification history", |m| m.notify_center_open = true),
-        ("the displays panel", |m| m.displays_open = true),
-        ("the clock's popup", |m| m.calendar_open = true),
-        ("the taskbar's keys", |m| m.taskbar_keys = true),
-        ("a dialog", |m| m.dialog_has_keyboard = true),
-        ("a drag", |m| m.dragging = true),
+    // Beside each: how many of `fields`, from the first, still hear the letter.
+    let over: [(&str, Set, usize); 18] = [
+        ("nothing", |_| (), 3),
+        ("the hidden icons flyout", |m| m.tray_flyout_open = true, 3),
+        ("a layer surface", |m| m.desktop_has_keyboard = false, 2),
+        ("a dialog", |m| m.dialog_has_keyboard = true, 2),
+        ("the taskbar's keys", |m| m.taskbar_keys = true, 1),
+        ("the notification history", |m| m.notify_center_open = true, 1),
+        ("a balloon's reply field", |m| m.notify_reply_focused = true, 1),
+        ("the emoji picker", |m| m.emojiview_open = true, 0),
+        ("the clipboard history", |m| m.clipview_open = true, 0),
+        ("the launcher", |m| m.launcher_open = true, 0),
+        ("the Start menu", |m| m.start_panel_open = true, 0),
+        ("the displays panel", |m| m.displays_open = true, 0),
+        ("the clock's popup", |m| m.calendar_open = true, 0),
+        ("the display switcher", |m| m.projector_open = true, 0),
+        ("the overview", |m| m.overview_open = true, 0),
+        ("a menu", |m| m.menus_open = true, 0),
+        ("the switcher", |m| m.switcher_open = true, 0),
+        ("a drag", |m| m.dragging = true, 0),
     ];
-    for (what, set) in over {
-        let mut m = base.clone();
-        set(&mut m);
-        assert_ne!(letter_route(&m), KeyRoute::Rename, "{what} takes the letter");
-    }
-    let escape_only: [(&str, Set); 1] =
-        [("the hidden icons flyout", |m| m.tray_flyout_open = true)];
-    for (what, set) in escape_only {
-        let mut m = base.clone();
-        set(&mut m);
-        assert_eq!(letter_route(&m), KeyRoute::Rename, "under {what} the letter edits the name");
-    }
-}
-
-#[test]
-fn typing_reaches_a_dialog_unless_a_switcher_menu_or_key_taking_popup_is_up() {
-    let base = Modes {
-        dialog_has_keyboard: true,
-        renaming: true,
-        desktop_has_keyboard: true,
-        ..Modes::default()
-    };
-    assert_eq!(letter_route(&base), KeyRoute::Dialog);
-    type Set = fn(&mut Modes);
-    let over: [(&str, Set); 14] = [
-        ("the switcher", |m| m.switcher_open = true),
-        ("a menu", |m| m.menus_open = true),
-        ("the overview", |m| m.overview_open = true),
-        ("the display switcher", |m| m.projector_open = true),
-        ("the launcher", |m| m.launcher_open = true),
-        ("the Start menu", |m| m.start_panel_open = true),
-        ("the clipboard history", |m| m.clipview_open = true),
-        ("the emoji picker", |m| m.emojiview_open = true),
-        ("a balloon's reply field", |m| m.notify_reply_focused = true),
-        ("the notification history", |m| m.notify_center_open = true),
-        ("the displays panel", |m| m.displays_open = true),
-        ("the clock's popup", |m| m.calendar_open = true),
-        ("the taskbar's keys", |m| m.taskbar_keys = true),
-        ("a drag", |m| m.dragging = true),
-    ];
-    for (what, set) in over {
-        let mut m = base.clone();
-        set(&mut m);
-        assert_ne!(letter_route(&m), KeyRoute::Dialog, "{what} takes the letter");
-    }
-    let escape_only: [(&str, Set); 1] =
-        [("the hidden icons flyout", |m| m.tray_flyout_open = true)];
-    for (what, set) in escape_only {
-        let mut m = base.clone();
-        set(&mut m);
-        assert_eq!(
-            letter_route(&m),
-            KeyRoute::Dialog,
-            "under {what} the letter goes to the dialog"
-        );
-    }
-}
-
-#[test]
-fn typing_reaches_a_reply_field_unless_a_switcher_menu_or_key_taking_popup_is_up() {
-    let base = Modes {
-        notify_reply_focused: true,
-        dialog_has_keyboard: true,
-        renaming: true,
-        desktop_has_keyboard: true,
-        ..Modes::default()
-    };
-    assert_eq!(letter_route(&base), KeyRoute::NotifyReply);
-    type Set = fn(&mut Modes);
-    let over: [(&str, Set); 11] = [
-        ("the switcher", |m| m.switcher_open = true),
-        ("a menu", |m| m.menus_open = true),
-        ("the overview", |m| m.overview_open = true),
-        ("the display switcher", |m| m.projector_open = true),
-        ("the launcher", |m| m.launcher_open = true),
-        ("the Start menu", |m| m.start_panel_open = true),
-        ("the clipboard history", |m| m.clipview_open = true),
-        ("the emoji picker", |m| m.emojiview_open = true),
-        ("the displays panel", |m| m.displays_open = true),
-        ("the clock's popup", |m| m.calendar_open = true),
-        ("a drag", |m| m.dragging = true),
-    ];
-    for (what, set) in over {
-        let mut m = base.clone();
-        set(&mut m);
-        assert_ne!(letter_route(&m), KeyRoute::NotifyReply, "{what} takes the letter");
-    }
-    let escape_only: [(&str, Set); 1] =
-        [("the hidden icons flyout", |m| m.tray_flyout_open = true)];
-    for (what, set) in escape_only {
-        let mut m = base.clone();
-        set(&mut m);
-        assert_eq!(
-            letter_route(&m),
-            KeyRoute::NotifyReply,
-            "under {what} the letter goes to the reply"
-        );
+    for (what, set, hearing) in over {
+        for (i, (base, own)) in fields.iter().enumerate() {
+            let mut m = base.clone();
+            set(&mut m);
+            assert_eq!(letter_route(&m) == *own, i < hearing, "{own:?} under {what}");
+        }
     }
 }
 
@@ -434,35 +354,6 @@ fn zoom_lock_screenshot_and_volume_binds_pass_a_dialog_but_window_binds_do_not()
 }
 
 #[test]
-fn the_switcher_binds_pass_an_open_start_menu_menu_or_popup() {
-    let open = [
-        Modes { menus_open: true, ..Modes::default() },
-        Modes { start_panel_open: true, ..Modes::default() },
-        Modes { start_panel_open: true, menus_open: true, ..Modes::default() },
-        Modes { launcher_open: true, ..Modes::default() },
-        Modes { clipview_open: true, ..Modes::default() },
-        Modes { emojiview_open: true, ..Modes::default() },
-        Modes { menus_open: true, dragging: true, ..Modes::default() },
-    ];
-    for m in open {
-        assert_eq!(r(&m, &press(KEY_Tab, MOD_ALT)), KeyRoute::Binds(vec![Action::Cycle]), "{m:?}");
-        assert_eq!(r(&m, &press(KEY_Tab, MOD_LOGO)), KeyRoute::Binds(vec![Action::Flip]), "{m:?}");
-        assert_eq!(
-            r(&m, &press(KEY_r, MOD_LOGO)),
-            KeyRoute::Binds(vec![Action::Run]),
-            "other binds pass too: {m:?}"
-        );
-    }
-    let welcome = Modes {
-        menus_open: true,
-        dialog_has_keyboard: true,
-        dialog_modal: true,
-        ..Modes::default()
-    };
-    assert_eq!(r(&welcome, &press(KEY_Tab, MOD_ALT)), KeyRoute::Menu(KEY_Tab));
-}
-
-#[test]
 fn a_capture_takes_every_key_after_the_lock_and_before_everything_else() {
     let mut m = Modes {
         can_switch_vt: true,
@@ -510,29 +401,20 @@ fn releases_pass_through_except_under_the_lock_and_the_switcher() {
 }
 
 #[test]
-fn switcher_keys() {
+fn both_switchers_step_with_their_bind_and_not_the_arrows() {
     let m = Modes { switcher_open: true, ..Modes::default() };
-    assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::SwitcherCancel);
-    assert_eq!(r(&m, &press(KEY_Tab, MOD_ALT)), KeyRoute::SwitcherStep { backwards: false });
-    assert_eq!(
-        r(&m, &press(KEY_ISO_Left_Tab, MOD_ALT | MOD_SHIFT)),
-        KeyRoute::SwitcherStep { backwards: true }
-    );
-    assert_eq!(r(&m, &press(KEY_a, 0)), KeyRoute::Swallow);
-    assert_eq!(r(&m, &press(KEY_Right, MOD_ALT)), KeyRoute::Swallow);
-}
-
-#[test]
-fn the_3d_switcher_steps_with_its_bind_and_not_the_arrows() {
-    let m = Modes { switcher_open: true, ..Modes::default() };
-    assert_eq!(r(&m, &press(KEY_Escape, MOD_LOGO)), KeyRoute::SwitcherCancel);
     let step = |backwards| KeyRoute::SwitcherStep { backwards };
-    assert_eq!(r(&m, &press(KEY_Tab, MOD_LOGO)), step(false));
-    assert_eq!(r(&m, &press(KEY_ISO_Left_Tab, MOD_LOGO | MOD_SHIFT)), step(true));
-    for arrow in [KEY_Right, KEY_Down, KEY_Left, KEY_Up] {
-        assert_eq!(r(&m, &press(arrow, MOD_LOGO)), KeyRoute::Swallow);
+    for bind in [MOD_ALT, MOD_LOGO] {
+        assert_eq!(r(&m, &press(KEY_Tab, bind)), step(false), "{bind:#x}");
+        assert_eq!(r(&m, &press(KEY_ISO_Left_Tab, bind | MOD_SHIFT)), step(true), "{bind:#x}");
+        for arrow in [KEY_Right, KEY_Down, KEY_Left, KEY_Up] {
+            assert_eq!(r(&m, &press(arrow, bind)), KeyRoute::Swallow, "{bind:#x}");
+        }
     }
-    assert_eq!(r(&m, &press(KEY_a, MOD_LOGO)), KeyRoute::Swallow);
+    for held in [0, MOD_LOGO] {
+        assert_eq!(r(&m, &press(KEY_Escape, held)), KeyRoute::SwitcherCancel, "{held:#x}");
+        assert_eq!(r(&m, &press(KEY_a, held)), KeyRoute::Swallow, "{held:#x}");
+    }
 }
 
 #[test]
@@ -614,16 +496,17 @@ fn the_close_bind_on_the_desktop_opens_turn_off() {
 
 #[test]
 fn a_modified_bind_runs_over_an_open_menu() {
-    let m = Modes { menus_open: true, ..Modes::default() };
-    let rm = |k: &KeyPress| route(&m, k, &menu_binds(), &[]).route;
-    for (sym, mods, a) in [
-        (KEY_l, MOD_LOGO, Action::Lock),
-        (KEY_d, MOD_LOGO, Action::ShowDesktop),
-        (KEY_Left, MOD_LOGO, Action::Snap(crate::snap::Dir::Left)),
-        (KEY_Escape, MOD_CTRL, Action::StartMenu),
-        (KEY_F4, MOD_ALT, Action::Close),
-    ] {
-        assert_eq!(rm(&press(sym, mods)), KeyRoute::Binds(vec![a]));
+    let menu = Modes { menus_open: true, ..Modes::default() };
+    let over_start = Modes { start_panel_open: true, ..menu.clone() };
+    let binds = [binds(), menu_binds()].concat();
+    for m in [menu, over_start] {
+        for b in &binds {
+            let Trigger::Key(sym) = b.trigger else { continue };
+            if b.mods != 0 {
+                let routed = route(&m, &press(sym, b.mods), &binds, &[]).route;
+                assert_eq!(routed, KeyRoute::Binds(vec![b.action.clone()]), "{m:?}");
+            }
+        }
     }
 }
 
@@ -743,8 +626,11 @@ fn a_letter_under_ctrl_or_super_is_no_access_key() {
 #[test]
 fn during_a_drag_only_drag_binds_pass_a_menu() {
     let m = Modes { menus_open: true, dragging: true, ..Modes::default() };
-    let rm = |k: &KeyPress| route(&m, k, &menu_binds(), &[]).route;
+    let rm = |k: &KeyPress| route(&m, k, &[binds(), menu_binds()].concat(), &[]).route;
     assert_eq!(rm(&press(KEY_d, MOD_LOGO)), KeyRoute::Binds(vec![Action::ShowDesktop]));
+    assert_eq!(rm(&press(KEY_Tab, MOD_ALT)), KeyRoute::Binds(vec![Action::Cycle]));
+    assert_eq!(rm(&press(KEY_Tab, MOD_LOGO)), KeyRoute::Binds(vec![Action::Flip]));
+    assert_eq!(rm(&press(KEY_r, MOD_LOGO)), KeyRoute::Binds(vec![Action::Run]));
     assert_eq!(rm(&press(KEY_l, MOD_LOGO)), KeyRoute::Swallow);
     assert_eq!(rm(&press(KEY_F4, MOD_ALT)), KeyRoute::Menu(KEY_F4));
 }
@@ -760,6 +646,7 @@ fn a_welcome_panel_keeps_the_binds_from_a_menu() {
     let rm = |k: &KeyPress| route(&m, k, &menu_binds(), &[]).route;
     assert_eq!(rm(&press(KEY_l, MOD_LOGO)), KeyRoute::Swallow);
     assert_eq!(rm(&press(KEY_Left, MOD_LOGO)), KeyRoute::Menu(KEY_Left));
+    assert_eq!(rm(&press(KEY_Tab, MOD_ALT)), KeyRoute::Menu(KEY_Tab));
 }
 
 #[test]
@@ -819,8 +706,16 @@ fn a_capture_leaves_the_keys_of_this_machines_hardware() {
         (KEY_XF86TouchpadToggle, Action::Touchpad(None)),
         (KEY_XF86ROTATION_LOCK_TOGGLE, Action::RotationLock),
     ] {
-        assert_eq!(r(&m, &press(sym, 0)), KeyRoute::Media(a), "{sym:#x}");
+        let media = KeyRoute::Media(a.clone());
+        assert_eq!(r(&m, &press(sym, 0)), media, "{sym:#x}");
+        if !matches!(a, Action::Wifi | Action::Airplane) {
+            let locked = Modes { locked: true, ..Modes::default() };
+            assert_eq!(r(&locked, &press(sym, 0)), media, "{sym:#x} at the lock");
+        }
     }
+    let rotation = press(KEY_XF86ROTATION_LOCK_TOGGLE, 0);
+    assert_eq!(r(&Modes::default(), &rotation), KeyRoute::Media(Action::RotationLock));
+    assert!(machine_key(&rotation.syms));
 }
 
 #[test]
@@ -857,18 +752,6 @@ fn the_touchpad_keys_work_bare_and_with_the_firmwares_ctrl_super() {
         "only the touchpad key takes Ctrl+Super"
     );
     assert!(machine_key(&[KEY_XF86TouchpadToggle]));
-}
-
-#[test]
-fn the_rotation_lock_key_is_the_machines_and_works_at_the_lock() {
-    let locked = Modes { locked: true, ..Modes::default() };
-    for m in [Modes::default(), locked] {
-        assert_eq!(
-            r(&m, &press(KEY_XF86ROTATION_LOCK_TOGGLE, 0)),
-            KeyRoute::Media(Action::RotationLock)
-        );
-    }
-    assert!(machine_key(&[KEY_XF86ROTATION_LOCK_TOGGLE]));
 }
 
 #[test]
@@ -912,15 +795,6 @@ fn a_bare_touchpad_bind_takes_the_key_the_firmware_sends_with_ctrl_super() {
 }
 
 #[test]
-fn an_open_start_panel_takes_every_press_but_a_menu_over_it_comes_first() {
-    let m = Modes { start_panel_open: true, ..Modes::default() };
-    assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::StartPanel);
-    assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::StartPanel);
-    let m = Modes { start_panel_open: true, menus_open: true, ..Modes::default() };
-    assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::Menu(KEY_Escape));
-}
-
-#[test]
 fn binds_with_ctrl_alt_or_super_run_past_a_key_taking_popup_and_typing_stays_with_it() {
     type Set = fn(&mut Modes);
     let popups: [(Set, KeyRoute); 5] = [
@@ -930,23 +804,41 @@ fn binds_with_ctrl_alt_or_super_run_past_a_key_taking_popup_and_typing_stays_wit
         (|m| m.clipview_open = true, KeyRoute::ClipView),
         (|m| m.emojiview_open = true, KeyRoute::EmojiView),
     ];
-    let mut binds = menu_binds();
+    let mut binds = [binds(), menu_binds()].concat();
     binds.push(Keybind { mods: 0, trigger: Trigger::Key(KEY_F1), action: Action::Run });
+    let over_a_dialog = Modes {
+        dialog_has_keyboard: true,
+        renaming: true,
+        desktop_has_keyboard: true,
+        ..Modes::default()
+    };
     for (set, own) in popups {
-        let mut m = Modes::default();
-        set(&mut m);
-        let rp = |k: &KeyPress| route(&m, k, &binds, &[]).route;
-        assert_eq!(
-            rp(&press(KEY_l, MOD_LOGO)),
-            KeyRoute::Binds(vec![Action::Lock]),
-            "Super+L locks over {own:?}"
-        );
-        assert_eq!(rp(&press(KEY_d, MOD_LOGO)), KeyRoute::Binds(vec![Action::ShowDesktop]));
-        assert_eq!(rp(&press(KEY_F4, MOD_ALT)), KeyRoute::Binds(vec![Action::Close]));
-        assert_eq!(rp(&press(KEY_l, 0)), own, "a plain letter types");
-        assert_eq!(rp(&press(KEY_L, MOD_SHIFT)), own, "so does a capital");
-        assert_eq!(rp(&press(KEY_e, MOD_LOGO)), own, "an unbound chord stays");
-        assert_eq!(rp(&press(KEY_F1, 0)), own, "a bare-key bind stays");
+        for base in [Modes::default(), over_a_dialog.clone()] {
+            let mut m = base;
+            set(&mut m);
+            let rp = |k: &KeyPress| route(&m, k, &binds, &[]).route;
+            for b in binds.iter().filter(|b| b.mods != 0) {
+                let Trigger::Key(sym) = b.trigger else { continue };
+                let runs = KeyRoute::Binds(vec![b.action.clone()]);
+                assert_eq!(rp(&press(sym, b.mods)), runs, "over {own:?}");
+            }
+            for sym in [KEY_l, KEY_n, KEY_Return, KEY_Delete, KEY_Escape, KEY_Left] {
+                assert_eq!(rp(&press(sym, 0)), own, "{sym:#x} stays");
+            }
+            assert_eq!(rp(&press(KEY_L, MOD_SHIFT)), own, "so does a capital");
+            assert_eq!(rp(&press(KEY_e, MOD_LOGO)), own, "an unbound chord stays");
+            assert_eq!(rp(&press(KEY_F1, 0)), own, "a bare-key bind stays");
+            assert_eq!(rp(&release(KEY_n)), KeyRoute::Client, "a release goes on");
+            if own != KeyRoute::StartRename {
+                let menu = Modes { menus_open: true, ..m.clone() };
+                for sym in [KEY_Escape, KEY_Return] {
+                    assert_eq!(r(&menu, &press(sym, 0)), KeyRoute::Menu(sym), "over {own:?}");
+                }
+            }
+        }
+    }
+    for (sym, opens) in [(KEY_v, Action::ClipboardHistory), (KEY_period, Action::EmojiPicker)] {
+        assert_eq!(r(&Modes::default(), &press(sym, MOD_LOGO)), KeyRoute::Binds(vec![opens]));
     }
 }
 
@@ -961,58 +853,28 @@ fn the_super_tap_still_fires_over_an_open_start_panel() {
 }
 
 #[test]
-fn an_open_launcher_takes_every_press_except_its_own_bind() {
-    let m = Modes {
-        launcher_open: true,
-        dialog_has_keyboard: true,
-        renaming: true,
-        desktop_has_keyboard: true,
-        ..Modes::default()
-    };
-    assert_eq!(r(&m, &press(KEY_Return, 0)), KeyRoute::Launcher);
-    assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::Launcher);
-    assert_eq!(r(&m, &press(KEY_space, MOD_LOGO)), KeyRoute::Binds(vec![Action::Launcher]));
-    let menus = Modes { menus_open: true, ..m.clone() };
-    assert_eq!(r(&menus, &press(KEY_Return, 0)), KeyRoute::Menu(KEY_Return));
-    assert_eq!(r(&m, &release(KEY_n)), KeyRoute::Client);
-}
-
-#[test]
-fn the_open_clipboard_history_takes_every_press_except_its_own_bind() {
-    let m = Modes {
-        clipview_open: true,
-        dialog_has_keyboard: true,
-        desktop_has_keyboard: true,
-        ..Modes::default()
-    };
-    assert_eq!(r(&m, &press(KEY_Return, 0)), KeyRoute::ClipView);
-    assert_eq!(r(&m, &press(KEY_Delete, 0)), KeyRoute::ClipView);
-    assert_eq!(r(&m, &press(KEY_space, MOD_LOGO)), KeyRoute::Binds(vec![Action::Launcher]));
-    assert_eq!(r(&m, &press(KEY_v, MOD_LOGO)), KeyRoute::Binds(vec![Action::ClipboardHistory]));
-    assert_eq!(r(&m, &release(KEY_v)), KeyRoute::Client);
-    assert_eq!(
-        r(&Modes::default(), &press(KEY_v, MOD_LOGO)),
-        KeyRoute::Binds(vec![Action::ClipboardHistory])
-    );
-}
-
-#[test]
 fn a_bind_then_a_global_shortcut_run_past_each_surface_that_types_nothing_and_a_rename() {
     type Set = fn(&mut Modes);
-    let surfaces: [(Set, KeyRoute); 6] = [
-        (|m| m.calendar_open = true, KeyRoute::Calendar(KEY_Right)),
-        (|m| m.tray_flyout_keys = true, KeyRoute::TrayFlyout(KEY_Right)),
-        (|m| m.displays_open = true, KeyRoute::Displays),
-        (|m| m.notify_center_open = true, KeyRoute::NotifyCenter(KEY_Right)),
-        (|m| m.taskbar_keys = true, KeyRoute::Taskbar(KEY_Right)),
-        (|m| (m.renaming, m.desktop_has_keyboard) = (true, true), KeyRoute::Rename),
+    type Own = fn(u32) -> KeyRoute;
+    let surfaces: [(Set, Own); 6] = [
+        (|m| m.calendar_open = true, KeyRoute::Calendar),
+        (|m| m.tray_flyout_keys = true, KeyRoute::TrayFlyout),
+        (|m| m.displays_open = true, |_| KeyRoute::Displays),
+        (|m| m.notify_center_open = true, KeyRoute::NotifyCenter),
+        (|m| m.taskbar_keys = true, KeyRoute::Taskbar),
+        (|m| (m.renaming, m.desktop_has_keyboard) = (true, true), |_| KeyRoute::Rename),
     ];
     let mut both = talk();
     both.push(GlobalBind { mods: MOD_LOGO, keysym: KEY_l, app: "t".into(), id: "lock".into() });
     for (set, own) in surfaces {
         let mut m = Modes::default();
         set(&mut m);
-        let at = |k: &KeyPress| route(&m, k, &menu_binds(), &both).route;
+        let at = |k: &KeyPress| route(&m, k, &[binds(), menu_binds()].concat(), &both).route;
+        for sym in [KEY_Right, KEY_Return, KEY_Tab, KEY_Escape, KEY_Left] {
+            assert_eq!(at(&press(sym, 0)), own(sym));
+        }
+        assert_eq!(at(&release(KEY_Left)), KeyRoute::Client, "a release goes on");
+        let own = own(KEY_Right);
         assert_eq!(
             at(&press(KEY_l, MOD_LOGO)),
             KeyRoute::Binds(vec![Action::Lock]),
@@ -1024,36 +886,8 @@ fn a_bind_then_a_global_shortcut_run_past_each_surface_that_types_nothing_and_a_
             "a bare-key bind runs over {own:?}"
         );
         assert_eq!(at(&press(KEY_Pause, 0)), hit(), "over {own:?}");
-        assert_eq!(at(&press(KEY_Right, 0)), own);
+        assert_eq!(at(&press(KEY_Tab, MOD_ALT)), KeyRoute::Binds(vec![Action::Cycle]), "{own:?}");
     }
-}
-
-#[test]
-fn the_displays_panel_takes_the_keys_but_not_the_switcher() {
-    let m = Modes { displays_open: true, ..Modes::default() };
-    for sym in [KEY_Return, KEY_Tab, KEY_Escape, KEY_Left] {
-        assert_eq!(r(&m, &press(sym, 0)), KeyRoute::Displays, "{sym:#x}");
-    }
-    assert_eq!(
-        r(&m, &press(KEY_Tab, MOD_ALT)),
-        KeyRoute::Binds(vec![Action::Cycle]),
-        "Alt+Tab still switches"
-    );
-    assert_eq!(r(&m, &release(KEY_Left)), KeyRoute::Client);
-}
-
-#[test]
-fn the_open_emoji_picker_takes_every_press_except_its_own_bind() {
-    let m = Modes { emojiview_open: true, desktop_has_keyboard: true, ..Modes::default() };
-    assert_eq!(r(&m, &press(KEY_Return, 0)), KeyRoute::EmojiView);
-    assert_eq!(r(&m, &press(KEY_Left, 0)), KeyRoute::EmojiView);
-    assert_eq!(r(&m, &press(KEY_v, MOD_LOGO)), KeyRoute::Binds(vec![Action::ClipboardHistory]));
-    assert_eq!(r(&m, &press(KEY_period, MOD_LOGO)), KeyRoute::Binds(vec![Action::EmojiPicker]));
-    assert_eq!(r(&m, &release(KEY_period)), KeyRoute::Client);
-    assert_eq!(
-        r(&Modes::default(), &press(KEY_period, MOD_LOGO)),
-        KeyRoute::Binds(vec![Action::EmojiPicker])
-    );
 }
 
 #[test]
@@ -1114,25 +948,22 @@ fn the_region_overlay_takes_every_press_after_the_lock_and_a_capture() {
 }
 
 #[test]
-fn escape_cancels_a_bar_drag_or_a_marquee_and_other_keys_pass() {
-    let m = Modes { bar_drag: true, ..Modes::default() };
-    assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::BarDragCancel);
-    assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::Client);
-    assert_eq!(r(&m, &release(KEY_Escape)), KeyRoute::Client);
-    let menu = Modes { bar_drag: true, menus_open: true, ..Modes::default() };
-    assert_ne!(r(&menu, &press(KEY_Escape, 0)), KeyRoute::BarDragCancel);
-    let marquee = Modes { marquee: true, ..Modes::default() };
-    assert_eq!(r(&marquee, &press(KEY_Escape, 0)), KeyRoute::MarqueeCancel);
-}
-
-#[test]
-fn escape_cancels_a_pointer_move_and_other_keys_pass() {
-    let m = Modes { pointer_move: true, ..Modes::default() };
-    assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::MoveCancel);
-    assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::Client);
-    assert_eq!(r(&m, &release(KEY_Escape)), KeyRoute::Client);
-    let menu = Modes { pointer_move: true, menus_open: true, ..Modes::default() };
-    assert_ne!(r(&menu, &press(KEY_Escape, 0)), KeyRoute::MoveCancel);
+fn escape_cancels_a_bar_drag_a_marquee_or_a_pointer_move_and_other_keys_pass() {
+    type Set = fn(&mut Modes);
+    let held: [(Set, KeyRoute); 3] = [
+        (|m| m.bar_drag = true, KeyRoute::BarDragCancel),
+        (|m| m.marquee = true, KeyRoute::MarqueeCancel),
+        (|m| m.pointer_move = true, KeyRoute::MoveCancel),
+    ];
+    for (set, cancel) in held {
+        let mut m = Modes::default();
+        set(&mut m);
+        assert_eq!(r(&m, &press(KEY_Escape, 0)), cancel);
+        assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::Client, "{cancel:?}");
+        assert_eq!(r(&m, &release(KEY_Escape)), KeyRoute::Client, "{cancel:?}");
+        let menu = Modes { menus_open: true, ..m };
+        assert_eq!(r(&menu, &press(KEY_Escape, 0)), KeyRoute::Menu(KEY_Escape), "{cancel:?}");
+    }
 }
 
 #[test]
@@ -1497,22 +1328,6 @@ fn left_alt_and_shift_fire_on_the_first_release_in_either_order() {
         ],
     );
     assert_eq!(fired, vec![NEXT], "once, on the Shift release");
-    // Shift first: the Alt key then gives Meta_L, and the Alt release fires.
-    let fired = feed(
-        &mut st,
-        &[
-            (RSHIFT, KEY_Shift_R, true),
-            (ALT, KEY_Meta_L, true),
-            (ALT, KEY_Meta_L, false),
-            (RSHIFT, KEY_Shift_R, false),
-        ],
-    );
-    assert_eq!(fired, vec![NEXT]);
-}
-
-#[test]
-fn each_shift_tap_under_a_held_alt_fires_again() {
-    let mut st = ChordState::default();
     let fired = feed(
         &mut st,
         &[
@@ -1524,7 +1339,18 @@ fn each_shift_tap_under_a_held_alt_fires_again() {
             (ALT, KEY_Alt_L, false),
         ],
     );
-    assert_eq!(fired, vec![NEXT, NEXT]);
+    assert_eq!(fired, vec![NEXT, NEXT], "again at each Shift tap under a held Alt");
+    // Shift first: the Alt key then gives Meta_L, and the Alt release fires.
+    let fired = feed(
+        &mut st,
+        &[
+            (RSHIFT, KEY_Shift_R, true),
+            (ALT, KEY_Meta_L, true),
+            (ALT, KEY_Meta_L, false),
+            (RSHIFT, KEY_Shift_R, false),
+        ],
+    );
+    assert_eq!(fired, vec![NEXT]);
 }
 
 #[test]
@@ -1845,32 +1671,23 @@ fn hit() -> KeyRoute {
 }
 
 #[test]
-fn a_live_global_chord_goes_to_its_program() {
-    let m = Modes::default();
-    assert_eq!(route(&m, &press(KEY_Pause, 0), &binds(), &talk()).route, hit());
-    assert_eq!(route(&m, &press(KEY_Pause, MOD_CTRL), &binds(), &talk()).route, KeyRoute::Client);
-    assert_eq!(
-        route(&m, &release(KEY_Pause), &binds(), &talk()).route,
-        KeyRoute::Client,
-        "releases are the held list's"
-    );
-}
-
-#[test]
-fn a_keybind_beats_a_global_chord() {
-    let g = vec![GlobalBind { mods: MOD_ALT, keysym: KEY_Tab, app: "t".into(), id: "x".into() }];
-    assert_eq!(
-        route(&Modes::default(), &press(KEY_Tab, MOD_ALT), &binds(), &g).route,
-        KeyRoute::Binds(vec![Action::Cycle])
-    );
-}
-
-#[test]
-fn an_inhibitor_and_the_lock_come_before_a_global_chord() {
+fn a_live_global_chord_goes_to_its_program_after_a_bind_an_inhibitor_and_the_lock() {
+    let mut globals = talk();
+    globals.push(GlobalBind { mods: MOD_ALT, keysym: KEY_Tab, app: "t".into(), id: "x".into() });
+    let free = Modes::default();
     let inhibited = Modes { shortcuts_inhibited: true, ..Modes::default() };
-    assert_eq!(route(&inhibited, &press(KEY_Pause, 0), &binds(), &talk()).route, KeyRoute::Client);
     let locked = Modes { locked: true, ..Modes::default() };
-    assert_eq!(route(&locked, &press(KEY_Pause, 0), &binds(), &talk()).route, KeyRoute::Lock);
+    let cycle = KeyRoute::Binds(vec![Action::Cycle]);
+    for (what, m, key, want) in [
+        ("the chord", &free, press(KEY_Pause, 0), hit()),
+        ("another chord on its key", &free, press(KEY_Pause, MOD_CTRL), KeyRoute::Client),
+        ("its release, the held list's", &free, release(KEY_Pause), KeyRoute::Client),
+        ("a bind on its chord", &free, press(KEY_Tab, MOD_ALT), cycle),
+        ("under an inhibitor", &inhibited, press(KEY_Pause, 0), KeyRoute::Client),
+        ("under the lock", &locked, press(KEY_Pause, 0), KeyRoute::Lock),
+    ] {
+        assert_eq!(route(m, &key, &binds(), &globals).route, want, "{what}");
+    }
 }
 
 #[test]

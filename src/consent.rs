@@ -1282,13 +1282,15 @@ pub(crate) mod tests {
 
     #[test]
     fn the_keyring_prompt_a_grant_focused_ignores_typing_right_after_it_opens() {
+        const FIRST_OF_A_MADE_KEYMAP: u32 = 1;
+        const KEY_V: u32 = 47;
         type Way = fn(&mut Harness);
-        let ways: [(&str, Way); 3] = [
-            ("a key", |h| tap(h, InputSource::Physical, KEY_A)),
-            ("text", |h| h.state.type_text("é")),
-            ("a clipboard history paste", |h| h.state.send_paste()),
+        let ways: [(&str, u32, Way); 3] = [
+            ("a key", KEY_A, |h| tap(h, InputSource::Physical, KEY_A)),
+            ("text", FIRST_OF_A_MADE_KEYMAP, |h| h.state.type_text("é")),
+            ("a clipboard history paste", KEY_V, |h| h.state.send_paste()),
         ];
-        for (what, enter) in ways {
+        for (what, key, enter) in ways {
             let mut h = Harness::new();
             let (mut gcr, prompt) = granted_prompt(&mut h);
             enter(&mut h);
@@ -1297,7 +1299,7 @@ pub(crate) mod tests {
             age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
             enter(&mut h);
             h.roundtrip(&mut gcr);
-            assert!(!gcr.side.keys.is_empty(), "{what} after the arm types");
+            assert_eq!(gcr.side.keys, [(key, true), (key, false)], "{what} after the arm types");
         }
     }
 
