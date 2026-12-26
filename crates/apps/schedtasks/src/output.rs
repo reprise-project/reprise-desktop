@@ -133,14 +133,9 @@ impl Output {
 
 /// The entries as `journalctl --output=json` writes them.
 pub fn journal(source: &Source) -> Result<String, String> {
-    journalctl(|c| {
-        c.args(source.filter()).arg(format!("--lines={LINES}")).args(reprisefs::journal::JSON_ARGS)
-    })
-}
-
-pub fn journalctl(ask: impl FnOnce(&mut Command) -> &mut Command) -> Result<String, String> {
     let mut journalctl = Command::new("journalctl");
-    ask(&mut journalctl).args(["--no-pager", "--quiet"]);
+    journalctl.args(source.filter()).arg(format!("--lines={LINES}"));
+    journalctl.args(reprisefs::journal::JSON_ARGS).args(["--no-pager", "--quiet"]);
     printed(&mut journalctl, LIMIT)
 }
 

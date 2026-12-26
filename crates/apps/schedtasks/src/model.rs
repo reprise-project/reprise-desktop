@@ -52,8 +52,6 @@ pub struct Task {
     /// Its `ExecStartPre` stamps the run ([`crate::units::stamp_run`]) and its condition skips a
     /// start once stamped.
     pub once_per_boot: bool,
-    /// The manager forgot the last run and the journal's answer is still to come.
-    pub run_unread: bool,
     /// The service's `ConditionResult`: false when its conditions skipped the last start.
     pub condition_met: bool,
 }
@@ -129,8 +127,6 @@ impl Task {
             tr!("status-disabled")
         } else if self.waiting() {
             tr!("status-waiting")
-        } else if self.run_unread {
-            String::new()
         } else if self.failed() && self.result == "signal" {
             tr!("status-stopped")
         } else if self.failed() {
@@ -171,8 +167,8 @@ impl Task {
     pub fn last_text(&self, is_12h: bool) -> String {
         match self.last {
             Some(us) => when(us, is_12h),
-            None if self.run_unread => String::new(),
-            None => tr!("when-never"),
+            None if self.ours => tr!("when-never"),
+            None => tr!("when-unknown"),
         }
     }
 
@@ -208,11 +204,12 @@ impl Task {
 
     pub fn result_text(&self) -> String {
         match self.result.as_str() {
-            _ if self.run_unread => String::new(),
             // A service that stays active has its result once its program ended.
             _ if self.running() && self.exit_code == 0 => tr!("result-running"),
-            _ if self.last.is_none() && self.exit_code == 0 => tr!("result-not-run"),
+            _ if self.ours && self.last.is_none() && self.exit_code == 0 => tr!("result-not-run"),
             _ if self.once_per_boot && !self.condition_met => tr!("result-skipped"),
+            // systemd's word before a run as well.
+            "success" if self.exit_code == 0 => tr!("result-unknown"),
             "success" => tr!("result-success"),
             "exit-code" if self.exit_code == libc::CLD_EXITED => {
                 tr!("result-exit", status = self.exit_status)
@@ -508,6 +505,7 @@ mod tests {
             once_per_boot: true,
             condition_met: true,
             last: Some(1),
+            exit_code: libc::CLD_EXITED,
             ..task()
         };
         assert_eq!(t.schedule(false), "Once per startup, 30 s after logging on");
@@ -515,7 +513,8 @@ mod tests {
         assert_eq!(t.result_text(), "Succeeded", "its conditions were met");
         let skipped = Task { condition_met: false, ..t.clone() };
         assert_eq!(skipped.result_text(), "Skipped, as it already ran since startup");
-        let stamp_failed = Task { service_state: "failed".into(), result: "exit-code".into(), ..t };
+        let stamp_failed =
+            Task { service_state: "failed".into(), result: "exit-code".into(), exit_code: 0, ..t };
         assert_eq!(stamp_failed.status(), "Failed");
         assert_eq!(stamp_failed.result_text(), "Failed before the program started");
     }
@@ -538,6 +537,7 @@ mod tests {
             file_state: "enabled".into(),
             service_state: "inactive".into(),
             run_missed: true,
+            ours: true,
             ..Task::default()
         };
         let texts = |t: &Task| [t.next_text(false), t.last_text(false), t.status()];
@@ -616,11 +616,7 @@ mod tests {
         let ran = Task { next: None, last: Some(2_000 * S), ..once };
         assert_eq!(ran.status(), "Ended");
         let next_log_on = Task { last: None, ..ran.clone() };
-        assert_eq!(
-            next_log_on.status(),
-            "Ended",
-            "neither the manager nor the journal knows the run"
-        );
+        assert_eq!(next_log_on.status(), "Ended", "the manager forgot the run");
         let failed = Task { service_state: "failed".into(), ..ran.clone() };
         assert_eq!(failed.status(), "Failed");
         let daily = Task { calendar: vec![("OnCalendar".into(), "*-*-* 03:00:00".into())], ..ran };
@@ -629,14 +625,19 @@ mod tests {
 
     #[test]
     fn the_last_result_reads_how_the_run_ended() {
-        assert_eq!(task().last_text(false), "Never");
-        assert_eq!(task().result_text(), "Not run yet");
-        let ran = Task { last: Some(1_000 * S), ..task() };
+        let no_run = |ours| {
+            let t = Task { ours, ..task() };
+            [t.last_text(false), t.result_text()]
+        };
+        assert_eq!(no_run(true), ["Never", "Not run yet"]);
+        assert_eq!(no_run(false), ["Unknown", "No result was recorded"]);
+        let stamped = Task { last: Some(1_000 * S), ..task() };
+        assert_eq!(stamped.result_text(), "No result was recorded", "only the timer kept its time");
+        let ran = Task { exit_code: libc::CLD_EXITED, ..stamped };
         assert_eq!(ran.result_text(), "Succeeded");
-        let running = Task { service_state: "activating".into(), ..ran.clone() };
+        let running = Task { service_state: "activating".into(), exit_code: 0, ..ran.clone() };
         assert_eq!(running.result_text(), "Not finished yet");
-        let stays_active =
-            Task { service_state: "active".into(), exit_code: libc::CLD_EXITED, ..ran.clone() };
+        let stays_active = Task { service_state: "active".into(), ..ran.clone() };
         assert_eq!(stays_active.result_text(), "Succeeded");
         let exited = Task {
             result: "exit-code".into(),

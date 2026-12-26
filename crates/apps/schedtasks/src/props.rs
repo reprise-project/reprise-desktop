@@ -165,6 +165,7 @@ mod tests {
             next: None,
             last: Some(1_900_000 * S),
             result: "success".into(),
+            exit_code: libc::CLD_EXITED,
             command: "/usr/bin/rsync -a /home/u/Photos /mnt\n/usr/bin/true".into(),
             file: "/home/u/.config/systemd/user/backup.timer".into(),
             ..Task::default()
