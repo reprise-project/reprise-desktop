@@ -954,7 +954,7 @@ impl TaskMgr {
         self.net.list.fit(0, self.net.list.view.beside_bar(near(net_list), &cm), ctx);
         self.apps.follow(lay.apps_list, ctx);
         self.procs.follow(r, ctx);
-        self.svc.list.follow(svc_list, ctx);
+        self.svc.list.settle(svc_list, ctx);
         self.users.list.follow(r, ctx);
         self.net.list.follow(net_list, ctx);
         self.refit = false;

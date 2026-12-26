@@ -14,6 +14,10 @@ use reprisekit::textedit::{TextEdit, keysym};
 pub struct List<R: Rows = Vec<Row>> {
     pub view: ListView<R>,
     box_paste: BoxPaste,
+    /// [`List::reselect`] moved the selected row, which no [`List::settle`] has shown yet.
+    moved: bool,
+    /// The list's and a row's height at the last [`List::settle`].
+    settled: (i32, i32),
 }
 
 /// None for what no list takes: another button, a finger, the pointer leaving.
@@ -63,6 +67,8 @@ impl<R: Rows + Default> List<R> {
         List {
             view: ListView { columns, frame: false, ..Default::default() },
             box_paste: BoxPaste::default(),
+            moved: false,
+            settled: (0, 0),
         }
     }
 
@@ -359,6 +365,23 @@ impl<R: Rows + Default> List<R> {
         self.view.follow(&lay);
     }
 
+    /// The rows were read again and the selected one is at `i` now.
+    pub fn reselect(&mut self, i: Option<usize>) {
+        self.moved |= self.selected() != i;
+        self.view.selection.set_only(i);
+    }
+
+    /// Before a draw: shows the selected row if it moved or the list's height or text size changed,
+    /// else leaves the list where it was scrolled.
+    pub fn settle(&mut self, r: Rect, ctx: &Ctx) {
+        let lay = self.layout(r, ctx);
+        let sizes = (r.height, lay.row_h());
+        if std::mem::take(&mut self.moved) | (self.settled != sizes) {
+            self.settled = sizes;
+            self.view.follow(&lay);
+        }
+    }
+
     pub fn draw(&self, c: &mut Canvas, r: Rect, ctx: &Ctx) {
         let lay = self.layout(r, ctx);
         listview::draw(
@@ -413,6 +436,25 @@ mod tests {
             (tall.body.x + 20, tall.body.y + 40 * tall.row_h()),
             "under the last row, drawn from the first"
         );
+    }
+
+    #[test]
+    fn a_list_scrolled_away_stays_until_its_selected_row_moves_or_the_list_is_resized() {
+        let ctx = ctx();
+        let (r, low) = (Rect::new(0, 0, 200, 100), Rect::new(0, 0, 200, 60));
+        for (to, at, stays) in
+            [(Some(0), r, true), (None, r, true), (Some(1), r, false), (Some(0), low, false)]
+        {
+            let mut l: List = List::new(vec![Column::new("Name", 120)]);
+            l.view.rows = (0..40).map(|i| Row::new(None, vec![format!("row {i}")])).collect();
+            l.view.selection.set_only(Some(0));
+            l.settle(r, &ctx);
+            l.wheel(30, r, &ctx);
+            let away = l.view.top;
+            l.reselect(to);
+            l.settle(at, &ctx);
+            assert_eq!(l.view.top == away, stays, "row 0 is {to:?} in {at:?}");
+        }
     }
 
     #[test]

@@ -521,12 +521,12 @@ impl Folder {
         }
         let at =
             |key: Option<String>| key.and_then(|k| self.rows.iter().position(|r| r.key() == k));
-        view.selection.set_only(at(keep));
         view.top = view.top.min(view.rows.len().saturating_sub(1));
         match (at(edit), view.edit.as_mut()) {
             (Some(j), Some((i, _))) => *i = j,
             _ => view.edit = None,
         }
+        self.list.reselect(at(keep));
         self.set_details(s);
     }
 

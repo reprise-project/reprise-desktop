@@ -204,7 +204,7 @@ impl TaskMgr {
         self.svc.list.view.rows =
             shown().map(|s| listview::Row::new(None, self.svc.cells(s))).collect();
         let at = keep.and_then(|(m, n)| shown().position(|s| s.key() == (m, &n)));
-        self.svc.list.view.selection.set_only(at);
+        self.svc.list.reselect(at);
         let n = self.svc.shown.len();
         self.svc.list.view.clamp_top(n.saturating_sub(1));
         // The filling column takes what is left beside the vertical bar, which comes and goes

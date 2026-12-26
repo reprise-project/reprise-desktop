@@ -498,12 +498,12 @@ impl Folder {
         };
         let missed = s.running && !want.is_empty() && view.rows.is_empty();
         view.note = missed.then(shellview::no_match);
-        view.selection.set_only(sel);
         view.top = view.top.min(view.rows.len().saturating_sub(1));
         match (edit_at, view.edit.as_mut()) {
             (Some(j), Some((i, _))) => *i = j,
             _ => view.edit = None,
         }
+        self.list.reselect(sel);
         self.set_pane(s);
     }
 

@@ -1530,6 +1530,23 @@ mod tests {
     }
 
     #[test]
+    fn the_printers_stay_where_they_were_scrolled_when_the_state_is_read() {
+        let (ctx, mut c) = (test_ctx((420, 200)), Canvas::new(420, 200));
+        let mut app = two_printers();
+        let mut s = app.snapshot.clone();
+        let more = |i| cups::Printer { name: format!("P{i}"), ..Default::default() };
+        s.printers.extend((0..40).map(more));
+        app.snapshot_in(s.clone());
+        app.draw(repriseapp::MAIN, &mut c, &ctx);
+        app.folder.list.view.selection.set_only(Some(0));
+        app.folder.list.view.top = 25;
+        s.printers[3].message = "Low on toner".into();
+        app.snapshot_in(s);
+        app.draw(repriseapp::MAIN, &mut c, &ctx);
+        assert_eq!(app.folder.list.view.top, 25);
+    }
+
+    #[test]
     fn a_balloon_goes_out_after_the_tray_shows_the_job_and_opens_its_queue() {
         use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
