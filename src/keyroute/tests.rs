@@ -1430,18 +1430,28 @@ fn a_dialog_with_the_keyboard_passes_a_chord_only_what_it_passes_a_bind() {
 }
 
 #[test]
-fn ctrl_alt_delete_leaves_a_dialog_or_popup_but_reaches_a_client_inhibiting_shortcuts() {
-    let binds = [crate::config::keybinds::bind("Ctrl+Alt+Delete", Action::Security)];
+fn ctrl_alt_delete_and_the_lock_key_pass_what_is_open_but_an_inhibitor_keeps_the_first() {
+    let bind = crate::config::keybinds::bind;
+    let binds = [bind("Ctrl+Alt+Delete", Action::Security), bind("Super+L", Action::Lock)];
     let cad = press(KEY_Delete, MOD_CTRL | MOD_ALT);
     let at = |m: Modes| route(&m, &cad, &binds, &[]).route;
+    let lock = |m: Modes| route(&m, &press(KEY_l, MOD_LOGO), &binds, &[]).route;
     let open = [
         Modes { dialog_has_keyboard: true, ..Modes::default() },
         Modes { popups: vec![Popup::Overview], ..Modes::default() },
         Modes { snap_picker_keys: true, ..Modes::default() },
         Modes { popups: vec![Popup::Projector], ..Modes::default() },
     ];
-    for m in open {
+    for m in &open {
         assert_eq!(at(m.clone()), KeyRoute::Binds(vec![Action::Security]), "{m:?}");
+    }
+    let keeping = [
+        Modes { region_open: true, ..Modes::default() },
+        Modes { keyboard_interaction: true, ..Modes::default() },
+        Modes { notify_reply_focused: true, ..Modes::default() },
+    ];
+    for m in open.into_iter().chain(keeping) {
+        assert_eq!(lock(m.clone()), KeyRoute::Binds(vec![Action::Lock]), "{m:?}");
     }
     let inhibited = Modes { shortcuts_inhibited: true, ..Modes::default() };
     assert_eq!(at(inhibited), KeyRoute::Client);
