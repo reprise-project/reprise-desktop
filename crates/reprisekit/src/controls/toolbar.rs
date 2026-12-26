@@ -449,10 +449,15 @@ pub fn draw(
             Some(_) => crate::look::GREYED_ICON_ON_GLASS,
             None => (1, 2),
         };
-        // Glass is as dark as the look's faces, but for a band whose ink would not read on them.
-        let (face, ink) = (p.cs.button_face, glass_ink.unwrap_or(p.cs.button_text));
+        let face = p.cs.button_face;
+        let ink = match glass_ink {
+            Some(ink) if matches!(state, State::Normal | State::Disabled) => ink,
+            Some(_) => look::arrow_ink(p, state),
+            None => p.cs.button_text,
+        };
+        // Glass is as dark as the look's faces, but under an ink that would not read on them.
         let ground = match glass_ink {
-            Some(ink) if ink.contrast(face) < GLASS_INK_CONTRAST => ink.inverted(),
+            Some(_) if ink.contrast(face) < GLASS_INK_CONTRAST => ink.inverted(),
             _ => face,
         };
         let grounded = icon.map(|i| crate::icon::on_ground(i, ground, ink, s));
@@ -873,6 +878,37 @@ mod tests {
             "the glyph's solid pixels are the glass ink"
         );
         assert!(c.pixels.contains(&want), "the glyph draws");
+    }
+
+    #[test]
+    fn a_lit_buttons_dark_icon_reads_on_its_own_face_under_high_contrast() {
+        use crate::glass::{Settings, contrast::Contrast};
+        use crate::icon::testing::dark_glyph;
+        let (text, r) = (renderer(), Rect::new(0, 0, 100, HEIGHT));
+        for contrast in Contrast::ALL {
+            let glass = Settings { contrast: Some(contrast), ..Settings::default() };
+            for (active, held) in [(true, false), (true, true), (false, false), (false, true)] {
+                let theme = Theme { active, ..crate::interfaces::glass(&glass) };
+                let ink = crate::look::ink_on_glass(&theme);
+                let mut tb = small(vec![Item::Button {
+                    id: "find",
+                    icon: Some(dark_glyph(16, 1)),
+                    label: None,
+                    enabled: true,
+                }]);
+                (tb.hot, tb.pressed) = (Some(0), held.then_some(0));
+                let px = theme.fonts.size_px;
+                let f = fit(&tb, &text, px, r, &theme.look.controls_at_100());
+                let mut c = Canvas::new(r.width as u32, r.height as u32);
+                crate::look::draw_client_glass(&mut c, &theme, r, 100, false);
+                draw_fit(&mut c, &text, &theme.paint(), &tb, r, &f, false, ink, px);
+                let b = f.rects[0];
+                let at = |x| crate::theme::packed(c.get(x, b.y + b.height / 2));
+                let ratio = at(b.x + b.width / 2).contrast(at(b.x + 3));
+                let name = contrast.name();
+                assert!(ratio >= 3.0, "{name} active={active} held={held}: {ratio:.2}:1");
+            }
+        }
     }
 
     #[test]
