@@ -105,19 +105,20 @@ mod tests {
     }
 
     #[test]
-    fn the_link_name_picks_the_program() {
-        let a = args(&["/usr/bin/reprise-notepad", "notes.txt"]);
-        assert_eq!(split(&a), Some(("reprise-notepad", &a[1..])));
-        let a = args(&["reprise-sound", "--tray"]);
-        assert_eq!(split(&a), Some(("reprise-sound", &a[1..])));
-    }
-
-    #[test]
-    fn the_binary_by_its_own_name_takes_the_program_from_the_first_argument() {
-        let a = args(&["/usr/bin/reprise-apps", "reprise-settings", "--page", "taskbar"]);
-        assert_eq!(split(&a), Some(("reprise-settings", &a[2..])));
-        let a = args(&["/proc/self/exe", "reprise-explorer"]);
-        assert_eq!(split(&a), Some(("reprise-explorer", &a[2..])));
+    fn the_link_name_picks_the_program_and_the_binarys_own_name_the_first_argument() {
+        for (line, program, rest) in [
+            (&["/usr/bin/reprise-notepad", "notes.txt"][..], "reprise-notepad", 1),
+            (&["reprise-sound", "--tray"], "reprise-sound", 1),
+            (
+                &["/usr/bin/reprise-apps", "reprise-settings", "--page", "taskbar"],
+                "reprise-settings",
+                2,
+            ),
+            (&["/proc/self/exe", "reprise-explorer"], "reprise-explorer", 2),
+        ] {
+            let a = args(line);
+            assert_eq!(split(&a), Some((program, &a[rest..])), "{line:?}");
+        }
     }
 
     #[test]

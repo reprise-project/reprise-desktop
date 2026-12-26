@@ -532,30 +532,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_argv_writes_a_verbose_zip_to_the_temp_name() {
-        let argv = compress_argv(&["/d/-x".into(), "/d/b c".into()], Path::new("/d/.b.zip.1.tmp"));
-        assert_eq!(
-            argv,
-            [
-                "bsdtar",
-                "-c",
-                "-v",
-                "--format",
-                "zip",
-                "-s",
-                ",^\\./,,S",
-                "-f",
-                "/d/.b.zip.1.tmp",
-                "-C",
-                "/d",
-                "--",
-                "./-x",
-                "b c"
-            ]
-        );
-    }
-
-    #[test]
     fn a_folder_and_a_file_land_in_one_zip_numbered_past_a_taken_name() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
@@ -575,6 +551,7 @@ pub(crate) mod tests {
         let s = m.snapshot();
         assert_eq!((s.items, s.total_items), (4, 4), "Docs, sub, b.txt, a.txt");
         assert_eq!(s.total_bytes, 2, "the files' bytes");
+        assert!(std::fs::read(&zip).unwrap().starts_with(b"PK"), "a zip, not a tar");
         let listed = std::process::Command::new("bsdtar").arg("-tf").arg(&zip).output().unwrap();
         assert_eq!(
             String::from_utf8_lossy(&listed.stdout),

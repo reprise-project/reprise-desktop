@@ -2358,29 +2358,17 @@ pub(crate) mod tests {
         }
 
         #[test]
-        fn an_iso_is_set_up_read_only_and_its_file_system_mounted() {
-            let f = fake(Image::Iso, false);
-            let at = f.udisks.mount_image(&f.file, None).expect("mounted");
-            assert_eq!(at, PathBuf::from("/run/media/u/loop0"));
-            assert_eq!(
-                calls(&f),
-                ["LoopSetup read-only=Some(true)", "Mount loop0 options=Some(\"ro\")"]
-            );
-        }
-
-        #[test]
-        fn a_partitioned_image_mounts_each_partition_and_goes_to_the_first() {
-            let f = fake(Image::Partitioned, false);
-            let at = f.udisks.mount_image(&f.file, None).expect("mounted");
-            assert_eq!(at, PathBuf::from("/run/media/u/loop0p1"));
-            assert_eq!(
-                calls(&f),
-                [
-                    "LoopSetup read-only=Some(true)",
-                    "Mount loop0p1 options=Some(\"ro\")",
-                    "Mount loop0p2 options=Some(\"ro\")"
-                ]
-            );
+        fn an_image_is_set_up_read_only_and_each_of_its_file_systems_mounted() {
+            for (image, mounts) in
+                [(Image::Iso, &["loop0"][..]), (Image::Partitioned, &["loop0p1", "loop0p2"])]
+            {
+                let f = fake(image, false);
+                let at = f.udisks.mount_image(&f.file, None).expect("mounted");
+                assert_eq!(at, Path::new("/run/media/u").join(mounts[0]));
+                let mut want = vec!["LoopSetup read-only=Some(true)".to_string()];
+                want.extend(mounts.iter().map(|m| format!("Mount {m} options=Some(\"ro\")")));
+                assert_eq!(calls(&f), want);
+            }
         }
 
         #[test]
@@ -2768,33 +2756,19 @@ pub(crate) mod tests {
         }
 
         #[test]
-        fn a_stick_unmounts_each_partition_then_powers_off() {
-            let f = fake(State::default());
-            f.remove("Stick").expect("removed");
-            assert_eq!(f.calls(), ["Unmount sdb1", "Unmount sdb2", "PowerOff Stick"]);
-        }
-
-        #[test]
-        fn an_optical_drive_ejects_its_disc_rather_than_powering_off() {
-            let f = fake(State::default());
-            f.remove("Cd").expect("ejected");
-            assert_eq!(f.calls(), ["Unmount sr0", "Eject Cd"]);
-        }
-
-        #[test]
-        fn a_drive_that_cannot_power_off_is_ejected_and_one_that_does_neither_is_left_unmounted() {
-            let f = fake(State::default());
-            f.remove("Reader").expect("ejected");
-            f.remove("Bay").expect("unmounted");
-            assert_eq!(f.calls(), ["Unmount mmcblk0p1", "Eject Reader", "Unmount sdd1"]);
-        }
-
-        #[test]
-        fn an_encrypted_stick_unmounts_its_cleartext_then_locks_then_powers_off() {
-            let f = fake(State::default());
-            f.hold("sdc", "dm-0");
-            f.remove("Vault").expect("removed");
-            assert_eq!(f.calls(), ["Unmount dm_2d0", "Lock sdc", "PowerOff Vault"]);
+        fn a_removed_drive_is_unmounted_then_powered_off_or_ejected_where_it_can_be() {
+            for (drive, calls) in [
+                ("Stick", &["Unmount sdb1", "Unmount sdb2", "PowerOff Stick"][..]),
+                ("Cd", &["Unmount sr0", "Eject Cd"]),
+                ("Vault", &["Unmount dm_2d0", "Lock sdc", "PowerOff Vault"]),
+                ("Reader", &["Unmount mmcblk0p1", "Eject Reader"]),
+                ("Bay", &["Unmount sdd1"]),
+            ] {
+                let f = fake(State::default());
+                f.hold("sdc", "dm-0");
+                f.remove(drive).expect("removed");
+                assert_eq!(f.calls(), calls, "{drive}");
+            }
         }
 
         #[test]
