@@ -1,5 +1,5 @@
 use super::{Entry, ICON_PX, Layout, ShellView, list_icon, size_text};
-use crate::controls::listview;
+use crate::controls::listview::{self, ListView};
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
@@ -280,18 +280,16 @@ impl listview::Rows for DetailsRows<'_> {
 }
 
 /// Borrows the columns, selection and groups, so a layout, hit or draw copies nothing large.
-type DetailsView<'a> = listview::ListView<
-    DetailsRows<'a>,
-    &'a [listview::Column],
-    &'a Selection,
-    &'a [listview::Group],
->;
+type DetailsView<'a> =
+    ListView<DetailsRows<'a>, &'a [listview::Column], &'a Selection, &'a [listview::Group]>;
 
-pub(super) fn details_listview(sv: &ShellView) -> DetailsView<'_> {
-    listview::ListView {
-        columns: &sv.columns,
-        rows: DetailsRows(&sv.entries, &sv.fields),
-        selection: &sv.selection,
+fn view_of<C, S, G>(
+    sv: &ShellView,
+    columns: C,
+    selection: S,
+    groups: G,
+) -> ListView<DetailsRows<'_>, C, S, G> {
+    ListView {
         top: sv.top,
         left: sv.left,
         sort: sv.sort,
@@ -299,27 +297,19 @@ pub(super) fn details_listview(sv: &ShellView) -> DetailsView<'_> {
         focus_ring: sv.focus_ring,
         edit: sv.edit.clone(),
         drop_row: sv.drop_target,
-        full_row: false,
-        checks: None,
-        held_check: Default::default(),
-        groups: &sv.groups,
-        frame: true,
         bars: sv.bars,
         header: sv.header,
         hot: sv.hot,
         inactive: sv.inactive,
-        clicks: Default::default(),
-        thumb: Default::default(),
-        typed: Default::default(),
-        dotted: false,
-        note: None,
         reorder: sv.reorder,
         sorts: true,
         moving: sv.moving,
-        resizing: None,
-        tip: None,
-        cell_tips: true,
+        ..ListView::over(columns, DetailsRows(&sv.entries, &sv.fields), selection, groups)
     }
+}
+
+pub(super) fn details_listview(sv: &ShellView) -> DetailsView<'_> {
+    view_of(sv, &sv.columns, &sv.selection, &sv.groups)
 }
 
 pub(super) fn details_in<'a>(
@@ -336,71 +326,22 @@ pub(super) fn details_in<'a>(
 pub(super) fn with_details<T>(
     sv: &mut ShellView,
     lay: &Layout,
-    f: impl FnOnce(&mut listview::ListView<DetailsRows<'_>>, &listview::Layout) -> T,
+    f: impl FnOnce(&mut ListView<DetailsRows<'_>>, &listview::Layout) -> T,
 ) -> T {
-    let ShellView {
-        entries,
-        selection,
-        sort,
-        left,
-        top,
-        focus_ring,
-        edit,
-        drop_target,
-        columns,
-        fields,
-        bars,
-        header,
-        reorder,
-        moving,
-        groups,
-        ..
-    } = sv;
-    let mut lv = listview::ListView {
-        columns: std::mem::take(columns),
-        rows: DetailsRows(entries, fields),
-        selection: std::mem::take(selection),
-        top: *top,
-        left: *left,
-        sort: *sort,
-        sort_tint: true,
-        focus_ring: *focus_ring,
-        edit: edit.take(),
-        drop_row: *drop_target,
-        full_row: false,
-        checks: None,
-        held_check: Default::default(),
-        groups: std::mem::take(groups),
-        frame: true,
-        bars: *bars,
-        header: *header,
-        hot: None,
-        inactive: false,
-        clicks: Default::default(),
-        thumb: Default::default(),
-        typed: Default::default(),
-        dotted: false,
-        note: None,
-        reorder: *reorder,
-        sorts: true,
-        moving: *moving,
-        resizing: None,
-        tip: None,
-        cell_tips: true,
-    };
+    let columns = std::mem::take(&mut sv.columns);
+    let selection = std::mem::take(&mut sv.selection);
+    let groups = std::mem::take(&mut sv.groups);
+    let edit = sv.edit.take();
+    let mut lv = ListView { edit, ..view_of(sv, columns, selection, groups) };
     let lv_lay = listview::layout(&lv, lay.frame, &lay.controls);
     let out = f(&mut lv, &lv_lay);
-    *columns = lv.columns;
-    *selection = lv.selection;
-    *groups = lv.groups;
-    *top = lv.top;
-    *left = lv.left;
-    *focus_ring = lv.focus_ring;
-    *edit = lv.edit;
+    let ListView { columns, selection, groups, top, left, focus_ring, edit, .. } = lv;
+    (sv.columns, sv.selection, sv.groups) = (columns, selection, groups);
+    (sv.top, sv.left, sv.focus_ring, sv.edit) = (top, left, focus_ring, edit);
     out
 }
 
-/// [`listview::ListView::press_header`] on title `i`.
+/// [`ListView::press_header`] on title `i`.
 pub fn press_header(sv: &mut ShellView, i: usize, x: i32) {
     let mut lv = details_listview(sv);
     lv.press_header(i, x);
@@ -408,7 +349,7 @@ pub fn press_header(sv: &mut ShellView, i: usize, x: i32) {
     sv.moving = moving;
 }
 
-/// True when what draws changed ([`listview::ListView::drag_header`]).
+/// True when what draws changed ([`ListView::drag_header`]).
 pub fn drag_header(sv: &mut ShellView, lay: &Layout, x: i32) -> bool {
     let (mut lv, lv_lay) = details_in(sv, lay);
     let changed = lv.drag_header(&lv_lay, x);
@@ -417,7 +358,7 @@ pub fn drag_header(sv: &mut ShellView, lay: &Layout, x: i32) -> bool {
     changed
 }
 
-/// The column's old and new index when a held title moves it ([`listview::ListView::drop_header`]);
+/// The column's old and new index when a held title moves it ([`ListView::drop_header`]);
 /// the host applies it with [`move_column`].
 pub fn drop_header(sv: &mut ShellView) -> Option<(usize, usize)> {
     let mut lv = details_listview(sv);
@@ -427,7 +368,7 @@ pub fn drop_header(sv: &mut ShellView) -> Option<(usize, usize)> {
     moved
 }
 
-/// True when a title was held ([`listview::ListView::cancel_move`]).
+/// True when a title was held ([`ListView::cancel_move`]).
 pub fn cancel_move(sv: &mut ShellView) -> bool {
     let mut lv = details_listview(sv);
     let held = lv.cancel_move();

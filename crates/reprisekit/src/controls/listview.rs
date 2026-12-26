@@ -494,10 +494,17 @@ pub fn moved_index(i: usize, from: usize, to: usize) -> usize {
 
 impl<R: Rows + Default> Default for ListView<R> {
     fn default() -> ListView<R> {
+        ListView::over(Vec::new(), R::default(), Selection::default(), Vec::new())
+    }
+}
+
+impl<R: Rows, C, S, G> ListView<R, C, S, G> {
+    /// A list at rest over what a host has, owned or borrowed.
+    pub fn over(columns: C, rows: R, selection: S, groups: G) -> Self {
         ListView {
-            columns: Vec::new(),
-            rows: R::default(),
-            selection: Selection::default(),
+            columns,
+            rows,
+            selection,
             top: 0,
             left: 0,
             sort: None,
@@ -508,7 +515,7 @@ impl<R: Rows + Default> Default for ListView<R> {
             full_row: false,
             checks: None,
             held_check: Pointer::new(),
-            groups: Vec::new(),
+            groups,
             frame: true,
             bars: Pointer::new(),
             header: Pointer::new(),
