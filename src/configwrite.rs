@@ -2,15 +2,18 @@
 //! stays byte-identical (`toml_edit` via `repriseconf`). The config watch reloads the write; for a
 //! setting already live it finds nothing to apply.
 
+use crate::compositor::State;
+use reprisebus::mutex::lock;
 use reprisekit::trayart::SystemIcon;
 use reprisexdg::worker::Queue;
+use smithay::reexports::calloop::channel::Sender;
 use std::path::Path;
-use std::sync::LazyLock;
-use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Value, value};
+use std::sync::{LazyLock, Mutex};
+use toml_edit::{Array, Item, Value, value};
 
 /// Err when `text` is not TOML or `table` is not a table.
 pub fn set_value(text: &str, key: repriseconf::Key, v: Value) -> Result<String, String> {
-    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let mut doc = repriseconf::parse(text)?;
     repriseconf::set(&mut doc, &key, v)?;
     Ok(doc.to_string())
 }
@@ -26,19 +29,30 @@ type Save = Box<dyn FnOnce() + Send>;
 static WRITER: LazyLock<Queue<Save>> =
     LazyLock::new(|| Queue::new("configwrite", |save: Save| save()));
 
-/// On the writer thread, as the file's lock and the sync block. The live config has the setting
-/// already, so a failure is only logged.
+/// Takes the text of a notice for each save that fails, once [`setup`] ran.
+static FAILED: Mutex<Option<Sender<String>>> = Mutex::new(None);
+
+pub fn setup(state: &State) {
+    let tx = crate::fsjobs::on_loop(&state.handle, "configwrite", |state, body| {
+        crate::configwatch::show(state, crate::config::Notice { body, edit: true });
+    });
+    *lock(&FAILED) = Some(tx);
+}
+
+/// On the writer thread, as the file's lock and the sync block.
 fn save(
     path: &Path,
     what: String,
     edit: impl FnOnce(&str) -> Result<String, String> + Send + 'static,
 ) {
     let path = path.to_path_buf();
-    queue(Box::new(move || {
-        let saved = repriseconf::edit(&path, edit).map_err(|e| e.to_string()).and_then(|r| r);
-        match saved {
-            Ok(_) => log::info!("config {}: saved {what}", path.display()),
-            Err(e) => log::error!("config {}: {e}; {what} not saved", path.display()),
+    queue(Box::new(move || match repriseconf::edit_config(&path, edit) {
+        Ok(_) => log::info!("config {}: saved {what}", path.display()),
+        Err(e) => {
+            log::error!("config {}: {e}; {what} not saved", path.display());
+            if let Some(tx) = &*lock(&FAILED) {
+                let _ = tx.send(e);
+            }
         }
     }));
 }
@@ -56,7 +70,7 @@ pub fn set_values(
     text: &str,
     edits: &[(repriseconf::Key, Option<Value>)],
 ) -> Result<String, String> {
-    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let mut doc = repriseconf::parse(text)?;
     for (key, v) in edits {
         match v {
             Some(v) => repriseconf::set(&mut doc, key, v.clone())?,
@@ -80,7 +94,7 @@ pub fn save_values(path: &Path, edits: Vec<(repriseconf::Key, Option<Value>)>) {
 /// Keeps the old array's names this build does not know, so a later build's choices survive an OK
 /// here.
 pub fn set_icons_off(text: &str, off: &[SystemIcon]) -> Result<String, String> {
-    let doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let doc = repriseconf::parse(text)?;
     let old = (doc.get("taskbar").and_then(|t| t.get("icons_off"))).and_then(Item::as_array);
     let mut unknown: Vec<&str> = Vec::new();
     for name in (old.into_iter().flatten()).filter_map(Value::as_str) {
@@ -98,7 +112,7 @@ pub fn save_icons_off(path: &Path, off: Vec<SystemIcon>) {
 
 /// Placed before the first table. Err when `text` is not TOML.
 pub fn set_system_icons(text: &str, icons: &[String]) -> Result<String, String> {
-    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let mut doc = repriseconf::parse(text)?;
     let mut new = value(icons.iter().map(String::as_str).collect::<Array>());
     // Keep the old value's spacing and trailing comment.
     if let (Some(old), Some(v)) =
@@ -122,11 +136,11 @@ pub fn save_start_edit(path: &Path, edit: repriseconf::startmenu::RowEdit) {
 
 /// Only when `text` has no `[recycle_bin]` yet.
 pub fn set_recycle_bin(text: &str, policy: &reprisefs::bincap::Policy) -> Result<String, String> {
-    let has = text.parse::<DocumentMut>().is_ok_and(|d| d.contains_key("recycle_bin"));
-    match has {
-        true => Ok(text.to_string()),
-        false => reprisefs::bincap::write(policy, text),
+    let mut doc = repriseconf::parse(text)?;
+    if !doc.contains_key("recycle_bin") {
+        reprisefs::bincap::write(policy, &mut doc)?;
     }
+    Ok(doc.to_string())
 }
 
 /// An older session's setting moves out of the state file.
@@ -141,20 +155,22 @@ pub fn set_open_here(
     app_id: &str,
     rule: Option<&crate::windowrules::WindowRule>,
 ) -> Result<String, String> {
-    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-    repriseconf::startmenu::in_blocks(&mut doc, &repriseconf::key("", "window_rules"))?;
-    let listed = doc.get("window_rules").is_some_and(Item::is_array_of_tables);
+    let mut doc = repriseconf::parse(text)?;
+    let key = repriseconf::key("", "window_rules");
+    repriseconf::startmenu::in_blocks(&mut doc, &key)?;
+    let listed = doc.get(key.name).is_some_and(Item::is_array_of_tables);
     if !listed && rule.is_none() {
         return Ok(text.to_string());
     }
-    if !listed {
-        doc.insert("window_rules", Item::ArrayOfTables(ArrayOfTables::new()));
+    if let Some(rules) = doc.get_mut(key.name).and_then(Item::as_array_of_tables_mut) {
+        rules.retain(|t| {
+            !(t.get("from_menu").and_then(Item::as_bool) == Some(true)
+                && t.get("app_id").and_then(Item::as_str) == Some(app_id))
+        });
+        if rules.is_empty() && rule.is_none() {
+            doc.remove(key.name);
+        }
     }
-    let rules = doc["window_rules"].as_array_of_tables_mut().expect("made above");
-    rules.retain(|t| {
-        !(t.get("from_menu").and_then(Item::as_bool) == Some(true)
-            && t.get("app_id").and_then(Item::as_str) == Some(app_id))
-    });
     if let Some(r) = rule.cloned() {
         let pair = |(a, b): (i32, i32)| [i64::from(a), i64::from(b)];
         let rule = repriseconf::config::file::FileWindowRule {
@@ -168,10 +184,7 @@ pub fn set_open_here(
             from_menu: true,
             ..Default::default()
         };
-        rules.push(rule.table());
-    }
-    if rules.is_empty() {
-        doc.remove("window_rules");
+        repriseconf::startmenu::push(&mut doc, &key, rule.table());
     }
     Ok(doc.to_string())
 }
@@ -306,6 +319,19 @@ mod tests {
     }
 
     #[test]
+    fn a_save_that_fails_goes_up_as_a_notice() {
+        let mut h = crate::harness::Harness::new();
+        setup(&h.state);
+        let path = crate::harness::scratch().join("configwrite-broken.toml");
+        std::fs::write(&path, "[idle\n").unwrap();
+        save_flag(&path, repriseconf::key("accessibility", "sticky_keys"), true);
+        h.until("the notice", |s| {
+            s.notify.log.entries.iter().any(|e| e.n.body.contains("mistake in line 1"))
+        });
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[idle\n");
+    }
+
+    #[test]
     fn open_here_rules_round_trip_and_leave_comments_and_other_rules() {
         use crate::windowrules::{Remembered, WindowRule, put_open_here};
         let text = "# mine\nterminal = \"foot\"\n\n# shells\n[[window_rules]]\napp_id = \"foot\" # hand\n\
@@ -351,6 +377,10 @@ mod tests {
         let line = "window_rules = [{ app_id = \"foot\", sticky = true }]\n";
         let out = set_open_here(line, "foot", Some(&mine(10, false))).unwrap();
         assert_eq!(Config::parse(&out).unwrap().window_rules.len(), 2, "{out}");
+        let empty = "# mine\nwindow_rules = [\n  # { app_id = \"foot\" },\n]\n";
+        let out = set_open_here(empty, "foot", Some(&mine(10, false))).unwrap();
+        let head = "# mine\n# { app_id = \"foot\" },\n[[window_rules]]\napp_id = \"foot\"\n";
+        assert!(out.starts_with(head), "{out}");
     }
 
     #[test]

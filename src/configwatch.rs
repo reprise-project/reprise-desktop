@@ -200,10 +200,13 @@ pub(crate) fn read(path: &Path, base: &toml::Table) -> Read {
 }
 
 pub fn announce(state: &mut State, notice: Option<Notice>) {
+    if let Some(n) = fresh(&mut state.config_notice, notice) {
+        show(state, n);
+    }
+}
+
+pub fn show(state: &mut State, n: Notice) {
     use crate::notifyview::Own;
-    let Some(n) = fresh(&mut state.config_notice, notice) else {
-        return;
-    };
     if n.edit {
         let editor = state.default_program("text/plain");
         let path = std::path::absolute(&state.config_path).unwrap_or(state.config_path.clone());
