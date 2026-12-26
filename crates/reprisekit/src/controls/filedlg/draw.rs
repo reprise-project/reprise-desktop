@@ -2,7 +2,6 @@ use super::chrome::Menu;
 use super::{CLIENT, FileDlg, Focus, MARGIN, TOOLBAR_VIEWS, cancel_label, lookin_icon};
 use crate::classic::widgets::edit_first_visible;
 use crate::controls::combo;
-use crate::controls::droplist;
 use crate::controls::form;
 use crate::controls::placesbar;
 use crate::controls::shellview;
@@ -14,7 +13,6 @@ use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::Caret;
-use crate::theme::Theme;
 
 /// The narrowest a field reads at 100% text.
 const FIELD_LEAST: i32 = 60;
@@ -193,35 +191,8 @@ impl FileDlg {
             form::draw(c, text, p, &shifted, true, px);
             f.note_draw(&shifted);
         }
-        if self.lookin.open.is_some() && !self.hosted && lay.chrome.is_none() {
-            combo::draw_list(c, text, p, &self.lookin, &lay.lookin, None, px);
-        }
-        if self.filetype.open.is_some() && !self.hosted {
-            combo::draw_list(c, text, p, &self.filetype, &lay.filetype, None, px);
-        }
-
         if let Some(ch) = &lay.chrome {
             self.draw_chrome_lists(c, text, p, ch, px);
-        }
-        let complete = self.completion_layout(lay, Some(r));
-        droplist::draw_owned(&self.complete.list, c, text, p, &complete, px);
-
-        let underline = p.access_keys || self.context.as_ref().is_some_and(|m| m.keys);
-        for l in self.context_levels(text, px, r, self.drawn.controls.get().text) {
-            if self.hosted {
-                break;
-            }
-            crate::controls::menu::draw_menu_at(
-                c,
-                (l.rect.x * s, l.rect.y * s),
-                &Theme::for_draw(p, px),
-                text,
-                &l.layout.scaled(s),
-                &l.items,
-                l.hot,
-                "",
-                underline,
-            );
         }
     }
 

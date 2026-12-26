@@ -953,7 +953,7 @@ fn the_chrome_is_drawn_as_pinned() {
     for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
         for pct in [100, 200] {
             let theme = glass_theme(mode).with_form_text(pct);
-            let text = TextRenderer::load(&theme.fonts);
+            let text = Rc::new(TextRenderer::load(&theme.fonts));
             for (name, dm, setup) in &states {
                 if pct == 200 && *name != "open" {
                     continue;
@@ -965,7 +965,8 @@ fn the_chrome_is_drawn_as_pinned() {
                 shot(&d, &theme, &text, 1);
                 setup(&mut d, &text);
                 for s in [1, 2] {
-                    let c = shot(&d, &theme, &text, s);
+                    let mut c = shot(&d, &theme, &text, s);
+                    draw_popup(&mut d, &mut c, &text, &theme);
                     got.push((format!("{mode:?} {pct}% {name} @{s}"), crate::pins::fnv(&c)));
                 }
             }

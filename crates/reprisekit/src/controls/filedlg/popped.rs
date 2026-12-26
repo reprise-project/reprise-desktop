@@ -98,7 +98,7 @@ impl Hosted for Popped<'_> {
         let lay = self.layout();
         let spot = match open {
             Open::Complete => Spot {
-                rect: self.dlg.completion_layout(&lay, None).list,
+                rect: self.dlg.completion_layout(&lay).list,
                 anchor: Anchor::Below(lay.filename),
             },
             Open::LookIn => Spot { rect: lay.lookin.list, anchor: Anchor::Below(lay.lookin.field) },
@@ -186,7 +186,7 @@ impl Hosted for Popped<'_> {
         };
         match open {
             Open::Complete => {
-                let mut l = self.dlg.completion_layout(&lay, None);
+                let mut l = self.dlg.completion_layout(&lay);
                 l.list = moved(l.list);
                 droplist::draw(&self.dlg.complete.list, c, text, &p, &l, self.px);
             }
@@ -197,8 +197,6 @@ impl Hosted for Popped<'_> {
     }
 
     fn host(&mut self) {
-        self.dlg.hosted = true;
-        self.dlg.complete.list.hosted = true;
         if let Some((f, _)) = &mut self.dlg.extra {
             f.host();
         }

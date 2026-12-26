@@ -544,9 +544,6 @@ pub struct FileDlg {
     /// The background menu's View > Hidden Items, or Ctrl+H: the host lists dot names and those
     /// a folder's `.hidden` lists.
     show_hidden: bool,
-    /// A host shows the Look in and Files of type lists and the menus on popups ([`Popped`]):
-    /// `draw` leaves them out.
-    hosted: bool,
     /// [`FileDlg::set_menu_room`]; the client while None.
     menu_room: Option<(i32, i32)>,
     extra: Option<(form::Form, i32)>,
@@ -687,8 +684,8 @@ impl FileDlg {
         (&mut self.complete, &mut self.filename)
     }
 
-    fn completion_layout(&self, lay: &Layout, room: Option<Rect>) -> droplist::Layout {
-        droplist::layout(&self.complete.list, lay.filename, room, &self.drawn.controls.get())
+    fn completion_layout(&self, lay: &Layout) -> droplist::Layout {
+        droplist::layout(&self.complete.list, lay.filename, None, &self.drawn.controls.get())
     }
 }
 
@@ -701,8 +698,7 @@ impl FileDlg {
     /// The host calls `set_listing` before the first draw.
     pub fn new(fields: Fields, places: Vec<Place>) -> FileDlg {
         let filter_items: Vec<&str> = fields.filters.iter().map(String::as_str).collect();
-        // The list opens above the field (see `layout`): show no more rows than
-        // fit between the field and the client's top, and scroll past them.
+        // The list shows no more rows than fit over the field, and scrolls past them.
         let mut filetype = Combo::new(&filter_items, 0, filter_items.len().max(1));
         let fit = ((FILETYPE_Y - 2) / combo::SHELL_ROW_H).max(1) as usize;
         filetype.rows = filetype.rows.min(fit);
@@ -771,7 +767,6 @@ impl FileDlg {
             keyboard: true,
             toolbar_at: TOOLBAR_UP,
             show_hidden: false,
-            hosted: false,
             menu_room: None,
             extra: None,
             extra_widths: Vec::new(),

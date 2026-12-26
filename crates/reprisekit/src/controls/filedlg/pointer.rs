@@ -40,7 +40,7 @@ impl FileDlg {
             return Some(h);
         }
         let lay = self.layout(text, px, r, &lay_cm);
-        let complete = self.completion_layout(&lay, (!self.hosted).then_some(r));
+        let complete = self.completion_layout(&lay);
         if let Some(row) = droplist::list_hit(&self.complete.list, &complete, x, y) {
             return row.map(Hit::Completion);
         }

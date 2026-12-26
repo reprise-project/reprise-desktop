@@ -95,6 +95,12 @@ fn multi(mode: DlgMode, multiple: bool) -> FileDlg {
 const CTRL: Mods = Mods { ctrl: true, shift: false };
 const SHIFT: Mods = Mods { ctrl: false, shift: true };
 
+/// The open list or menu, over the dialog drawn at (0, 0) of `c`.
+fn draw_popup(d: &mut FileDlg, c: &mut Canvas, text: &Rc<TextRenderer>, theme: &Theme) {
+    let p = Popped { dlg: d, text: text.clone(), px: theme.fonts.size_px };
+    (0..p.spots().len()).for_each(|level| p.draw_level(level, c, (0, 0), theme, text));
+}
+
 /// The history, the farthest folder ahead first, each with the steps to it.
 fn walked(d: &FileDlg) -> Vec<(isize, FolderId)> {
     d.history.iter().flat_map(|h| h.around(9)).map(|(n, &id)| (n, id)).collect()

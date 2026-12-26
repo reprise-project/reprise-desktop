@@ -72,7 +72,7 @@ impl FileDlg {
             "filename",
         );
         labelled(tree, filename, l);
-        let complete = self.completion_layout(&lay, (!self.hosted).then_some(r));
+        let complete = self.completion_layout(&lay);
         droplist::access(&self.complete.list, &complete, tree, filename);
         let accept =
             tree.push(root, "accept", access::button(lay.accept, &labels.accept, true, true));
