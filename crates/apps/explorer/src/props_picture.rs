@@ -78,21 +78,20 @@ fn filters() -> Vec<String> {
 }
 
 impl Explorer {
-    pub(crate) fn choose_picture(&mut self, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn choose_picture(&mut self) -> Reply {
         match self.props.as_ref().map(|p| p.info.path.clone()) {
-            Some(dir) => self.browse_pictures(&dir, ctx),
+            Some(dir) => self.browse_pictures(&dir),
             None => Reply::none(),
         }
     }
 
-    pub(crate) fn choose_icon_picture(&mut self, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn choose_icon_picture(&mut self) -> Reply {
         let pictures = crate::place::user_dirs().dir("PICTURES", "Pictures");
-        self.browse_pictures(&pictures.unwrap_or_else(|| "/".into()), ctx)
+        self.browse_pictures(&pictures.unwrap_or_else(|| "/".into()))
     }
 
-    fn browse_pictures(&mut self, dir: &Path, ctx: &mut Ctx) -> Reply {
+    fn browse_pictures(&mut self, dir: &Path) -> Reply {
         let mut host = self.dialog_host();
-        host.icons.prime(&mut ctx.icons);
         let fields = Fields {
             title: tr!("browse"),
             accept_label: tr!("open"),

@@ -161,7 +161,6 @@ struct WelcomeApp {
     closing: bool,
     browse: Option<(BrowseFor, FileDlg)>,
     browse_host: Host,
-    primed: bool,
     face_asked: bool,
     /// A picture was picked or browsed, so the account's own landing late stays behind it.
     face_picked: bool,
@@ -234,7 +233,6 @@ impl WelcomeApp {
             closing: false,
             browse: None,
             browse_host: Host::default(),
-            primed: false,
             face_asked: false,
             face_picked: false,
             wallpaper_paths: Vec::new(),
@@ -905,9 +903,6 @@ impl App for WelcomeApp {
         }
         if self.error.owns(win) {
             return self.error.event(win, &ev, &ctx.text, &ctx.forms());
-        }
-        if !std::mem::replace(&mut self.primed, true) {
-            self.browse_host.icons.prime(&mut ctx.icons);
         }
         self.load_row_icons(ctx);
         if win == BROWSE {

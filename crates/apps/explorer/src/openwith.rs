@@ -59,7 +59,6 @@ impl Explorer {
             openwith::Event::Cancel => self.dismiss_up(ctx),
             openwith::Event::Browse => {
                 let mut host = self.dialog_host();
-                host.icons.prime(&mut ctx.icons);
                 let dlg = host.open(Path::new(PROGRAMS_DIR), browse_fields(), self.forms.text);
                 if let Some(Dialog::ChooseProgram(cp)) = self.dialogs.up_mut() {
                     cp.browse = Some(ProgramBrowse { host, dlg });

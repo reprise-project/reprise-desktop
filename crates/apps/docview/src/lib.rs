@@ -584,7 +584,6 @@ impl App for Viewer {
         if let Event::Handoff(h) = &ev {
             self.printing.handoff(h.clone());
         }
-        self.host.icons.prime(&mut ctx.icons);
         if win == MAIN {
             self.fit_field(ctx);
         }

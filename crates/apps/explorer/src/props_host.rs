@@ -963,7 +963,7 @@ impl Explorer {
                         closed.and(self.restore_items(vec![item], ctx))
                     }
                     form::Event::Pressed(filesheet::CHANGE_ICON) => self.change_icon(ctx),
-                    form::Event::Pressed(filesheet::CHOOSE_PICTURE) => self.choose_picture(ctx),
+                    form::Event::Pressed(filesheet::CHOOSE_PICTURE) => self.choose_picture(),
                     form::Event::Pressed(filesheet::RESTORE_PICTURE) => {
                         self.picture_chosen(None, ctx)
                     }

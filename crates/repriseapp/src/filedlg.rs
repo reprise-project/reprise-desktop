@@ -102,30 +102,25 @@ const LINK_ICONS: [&str; 11] = [
     "multimedia-player",
 ];
 
+/// The dialog's own icons, grown with the text.
 #[derive(Default)]
-pub struct Icons {
-    pub places: [Option<Canvas>; 6],
+struct Icons {
+    places: [Option<Canvas>; 6],
     /// A pinned folder's tile icon.
-    pub pinned: Option<Canvas>,
-    pub toolbar: [Option<Canvas>; 4],
-    /// The Look in field's folder, grown with the text like the toolbar's.
-    pub folder: Option<Canvas>,
-    /// Look in's Recent Items, Home, Computer and drive rows ([`LINK_ICONS`]), grown like `folder`.
+    pinned: Option<Canvas>,
+    toolbar: [Option<Canvas>; 4],
+    /// Of the Look in field and of a pinned folder's row in the navigation pane.
+    folder: Option<Canvas>,
+    /// [`LINK_ICONS`].
     links: [Option<Canvas>; 11],
-    /// The navigation pane's place rows, a pinned folder's and its Favorites heading, grown like
-    /// `folder`.
+    /// The navigation pane's place rows.
     pane: [Option<Canvas>; 6],
-    pane_pinned: Option<Canvas>,
     favorites: Option<Canvas>,
-    /// The cache's scale and theme and the text size when they were fetched.
     scale: i32,
     theme: Option<Arc<IconTheme>>,
     text: TextUnits,
-    /// One wears a blank stand-in until its icon lands ([`Host::icons_landed`]).
-    waiting: bool,
-    /// A stand-in gave way to its icon since the dialog last took them: the program's own
-    /// [`Icons::prime`] may be what fetched it.
-    landed: bool,
+    /// How many are blank stand-ins until they decoded ([`crate::iconjobs`]).
+    waiting: usize,
 }
 
 /// The drawn Views icon `px` logical px across on a canvas at `scale`, as the cache's are.
@@ -134,83 +129,35 @@ fn views_icon(px: i32, scale: i32) -> Canvas {
 }
 
 impl Icons {
-    /// Fetches the icons not yet held, at the text size they were last fetched at.
-    pub fn prime(&mut self, icons: &mut IconCache) {
-        self.prime_at(icons, self.text);
-    }
-
-    /// Fetches the icons not yet held, grown by `u` as the dialog's places bar and toolbar are;
-    /// all of them again when `icons` is at another scale or theme, `u` is another size, or one
-    /// wore a stand-in. A cold SVG wears a blank one until it lands ([`crate::iconjobs`]).
-    fn prime_at(&mut self, icons: &mut IconCache, u: TextUnits) {
-        let worn = self.waiting.then(|| self.worn());
-        if !self.fetched_from(icons, u) || self.waiting {
-            *self = Icons {
-                scale: icons.scale(),
-                theme: Some(icons.theme()),
-                text: u,
-                landed: self.landed,
-                ..Icons::default()
-            };
-        }
-        let mut waiting = false;
-        let mut get = |icons: &mut IconCache, name: &str, px: i32| match icons.get_unread(name, px)
-        {
+    fn fetch(icons: &mut IconCache, u: TextUnits) -> Icons {
+        use reprisefs::places::DIALOG_PLACE_ICONS;
+        let (scale, theme) = (icons.scale(), icons.theme());
+        let mut waiting = 0;
+        let mut get = |name: &str, px: i32| match icons.get_unread(name, px) {
             Some(icon) => icon.map(|c| icontheme::grown_icon(Arc::unwrap_or_clone(c), px, u)),
             None => {
-                waiting = true;
-                let s = icons.scale();
-                Some(Canvas::new((px * s) as u32, (px * s) as u32).at_scale(s))
+                waiting += 1;
+                let side = (px * scale) as u32;
+                Some(Canvas::new(side, side).at_scale(scale))
             }
         };
-        let place_px = u.len(placesbar::ICON_PX);
-        let place_icons = reprisefs::places::DIALOG_PLACE_ICONS;
-        for (icon, name) in self.places.iter_mut().zip(place_icons) {
-            if icon.is_none() {
-                *icon = get(icons, name, place_px);
-            }
-        }
-        if self.pinned.is_none() {
-            self.pinned = get(icons, "folder", place_px);
-        }
-        let px = u.len(TOOLBAR_PX);
-        for (i, (icon, name)) in self.toolbar.iter_mut().zip(TOOLBAR_ICONS).enumerate() {
-            if icon.is_none() {
-                *icon = get(icons, name, px)
-                    .or_else(|| (i == TOOLBAR_VIEWS).then(|| views_icon(px, icons.scale())));
-            }
-        }
-        if self.folder.is_none() {
-            self.folder = get(icons, "folder", px);
-        }
-        for (icon, name) in self.links.iter_mut().zip(LINK_ICONS) {
-            if icon.is_none() {
-                *icon = get(icons, name, px);
-            }
-        }
-        for (icon, name) in self.pane.iter_mut().zip(reprisefs::places::DIALOG_PLACE_ICONS) {
-            if icon.is_none() {
-                *icon = get(icons, name, px);
-            }
-        }
-        if self.pane_pinned.is_none() {
-            self.pane_pinned = get(icons, "folder", px);
-        }
-        if self.favorites.is_none() {
-            self.favorites = get(icons, FAVORITES_ICON, px);
-        }
-        self.waiting = waiting;
-        self.landed |= worn.is_some_and(|w| w != self.worn());
-    }
-
-    fn worn(&self) -> (Vec<Option<Canvas>>, Option<Canvas>) {
-        let mut worn: Vec<_> = (self.places.iter().chain(&self.toolbar).chain(&self.links))
-            .chain(&self.pane)
-            .cloned()
-            .collect();
-        worn.extend([self.pinned.clone(), self.pane_pinned.clone()]);
-        worn.push(self.favorites.clone());
-        (worn, self.folder.clone())
+        let (tile, row) = (u.len(placesbar::ICON_PX), u.len(TOOLBAR_PX));
+        let mut toolbar = TOOLBAR_ICONS.map(|n| get(n, row));
+        toolbar[TOOLBAR_VIEWS].get_or_insert_with(|| views_icon(row, scale));
+        let fetched = Icons {
+            places: DIALOG_PLACE_ICONS.map(|n| get(n, tile)),
+            pinned: get("folder", tile),
+            toolbar,
+            folder: get("folder", row),
+            links: LINK_ICONS.map(|n| get(n, row)),
+            pane: DIALOG_PLACE_ICONS.map(|n| get(n, row)),
+            favorites: get(FAVORITES_ICON, row),
+            scale,
+            theme: Some(theme),
+            text: u,
+            waiting: 0,
+        };
+        Icons { waiting, ..fetched }
     }
 
     fn fetched_from(&self, icons: &IconCache, u: TextUnits) -> bool {
@@ -244,7 +191,7 @@ impl Icons {
     /// The navigation pane's icon for each of `places`.
     fn pane_icons(&self, places: &[DialogPlace]) -> Vec<Option<Canvas>> {
         let icon = |(i, p): (usize, &DialogPlace)| match p.pin {
-            Some(_) => self.pane_pinned.clone(),
+            Some(_) => self.folder.clone(),
             None => self.pane.get(i).cloned().flatten(),
         };
         places.iter().enumerate().map(icon).collect()
@@ -702,7 +649,7 @@ struct Dropped {
 pub struct Host {
     pub folders: FolderTable,
     pub folder: Option<FolderId>,
-    pub icons: Icons,
+    icons: Icons,
     clicks: DoubleClick<Option<Hit>>,
     aliases: HashMap<String, OsString>,
     thumbs: Option<Thumbs>,
@@ -1294,7 +1241,7 @@ impl Host {
     ) {
         let rescaled = std::mem::replace(&mut self.icons_scale, scale) != scale;
         if rescaled || !self.icons.fetched_from(icons, dlg.text()) {
-            self.icons.prime_at(icons, dlg.text());
+            self.icons = Icons::fetch(icons, dlg.text());
             self.wear_chrome(dlg);
         }
         let theme = icons.theme();
@@ -1394,17 +1341,17 @@ impl Host {
         self.icons.set_toolbar(dlg);
         dlg.set_folder_icon(self.icons.folder.clone());
         dlg.set_crumb_icons(self.chain.iter().map(|k| self.icons.link(*k)).collect());
-        self.icons.landed = false;
     }
 
     /// Theme icons that landed in `cache` ([`crate::iconjobs`]): the places, toolbar, Look in
     /// folder and entries wearing a stand-in take theirs, and a listing whose name decodes at no
     /// size is read again for the next name. True when one changed.
     fn icons_landed(&mut self, dlg: &mut FileDlg, cache: &mut IconCache) -> bool {
-        if self.icons.waiting {
-            self.icons.prime_at(cache, dlg.text());
+        let waited = self.icons.waiting;
+        if waited > 0 {
+            self.icons = Icons::fetch(cache, dlg.text());
         }
-        let chrome = self.icons.landed;
+        let chrome = self.icons.waiting < waited;
         if chrome {
             self.wear_chrome(dlg);
         }

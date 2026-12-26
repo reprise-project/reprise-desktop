@@ -352,7 +352,6 @@ impl Paint {
 
     fn prime(&mut self, ctx: &mut Ctx) {
         self.screen = ctx.output_size;
-        self.host.icons.prime(&mut ctx.icons);
         if ribbon::shown(&ctx.theme) {
             self.ribbon_icons.load(&mut ctx.icons);
             self.sync_ribbon(ctx, None);

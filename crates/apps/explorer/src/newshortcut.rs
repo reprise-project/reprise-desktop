@@ -94,7 +94,6 @@ impl Explorer {
             Outcome::Browse => {
                 let dir = w.dir.clone();
                 let mut host = self.dialog_host();
-                host.icons.prime(&mut ctx.icons);
                 let fields = Fields {
                     title: tr!("browse"),
                     accept_label: tr!("open"),

@@ -1557,7 +1557,7 @@ impl Explorer {
         if matches!(self.dialogs.up(), Some(Dialog::ChangeIcon { .. }))
             && out == form::Event::Pressed(reprisekit::controls::filesheet::CHANGE_ICON_BROWSE)
         {
-            return self.choose_icon_picture(ctx);
+            return self.choose_icon_picture();
         }
         if out == form::Event::Cancel {
             return self.dismiss_up(ctx);

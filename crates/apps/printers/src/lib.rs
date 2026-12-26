@@ -904,7 +904,6 @@ impl PrintersApp {
             }
             addwiz::Outcome::HaveDisk => {
                 let mut host = Host::default();
-                host.icons.prime(&mut ctx.icons);
                 let dlg = host.open_last(
                     || {
                         std::env::var_os("HOME")

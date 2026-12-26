@@ -866,7 +866,6 @@ impl App for Viewer {
             self.suspended = *on;
             self.arm();
         }
-        self.host.icons.prime(&mut ctx.icons);
         if self.saving.is_some() && repriseapp::jobbox::is_input(&ev) {
             if (win, &ev) == (MAIN, &Event::CloseRequest) {
                 self.then = Some(save::Leave::Quit);

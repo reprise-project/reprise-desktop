@@ -309,7 +309,6 @@ fn pick(input: Input, out: Arc<Mutex<Output>>) -> Pick {
     repriseapp::filedlg::remember_as(&input.app_id);
     let mut host = Host::default();
     host.exec_icon = input.exec_icon;
-    host.icons.prime(&mut dialog::icons());
     let mode = if input.folder_mode {
         DlgMode::Folder
     } else if kind == Kind::Open {
