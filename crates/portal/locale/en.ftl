@@ -170,6 +170,11 @@ shortcut-line-no-key = { $what } (no key)
 # config.toml, as in "config.toml could not be saved: The disk is full."
 shortcuts-not-saved = Keyboard shortcuts were not saved
 shortcuts-not-saved-body = { $who } gets no new shortcuts. { $why }
+# The same after a Deny.
+shortcuts-refusal-not-saved = Your answer was not saved
+shortcuts-refusal-not-saved-body = { $who } gets no shortcuts now, but it will ask again. { $why }
+# Stands for $why above. Its own $why is a sentence, as in "You do not have permission."
+shortcuts-config-unread = config.toml could not be read: { $why }
 
 ##
 

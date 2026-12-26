@@ -205,6 +205,7 @@ const RULES: &[Rule] = &[
         right: &[
             // They only read.
             ("crates/apps/settings/src/lib.rs", "parse(&text).err()"),
+            ("crates/portal/src/shortcutconf.rs", "Ok(text) =>"),
             ("src/configwrite.rs", "let doc"),
         ],
         instead: "repriseconf::change, which keeps what the edit leaves alone",

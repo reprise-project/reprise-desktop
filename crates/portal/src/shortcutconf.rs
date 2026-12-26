@@ -269,11 +269,18 @@ pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Result<Vec<E
     Ok(wanted.iter().filter_map(|w| all.iter().find(|e| e.id == w.id).cloned()).collect())
 }
 
-pub fn read() -> DocumentMut {
-    std::fs::read_to_string(repriseconf::config_path())
-        .ok()
-        .and_then(|t| t.parse().ok())
-        .unwrap_or_default()
+/// An absent file is an empty document. Err, worded for a box, for one that cannot be read or has a
+/// mistake: who was allowed or denied is then not known.
+pub fn read() -> Result<DocumentMut, String> {
+    read_from(&repriseconf::config_path())
+}
+
+fn read_from(path: &std::path::Path) -> Result<DocumentMut, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => repriseconf::parse(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(DocumentMut::new()),
+        Err(e) => Err(tr!("shortcuts-config-unread", why = reprisekit::ioerr::why_ended(&e))),
+    }
 }
 
 /// Applies `f` to the config under the shared edit lock. Err, worded for a box, leaves the file as
@@ -304,6 +311,20 @@ mod tests {
     }
     fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted], all: bool) -> Vec<String> {
         super::preview(doc, app, wanted, all).unwrap()
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_is_no_empty_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        assert_eq!(read_from(&config).unwrap().to_string(), "", "no file yet");
+        let write = |text: &[u8]| std::fs::write(&config, text).unwrap();
+        write(b"[portal]\nshortcuts_denied = [\"t\"]\n");
+        assert!(is_denied(&read_from(&config).unwrap(), "t"));
+        write(b"[portal\nshortcuts_denied = [\"t\"]\n");
+        assert!(read_from(&config).unwrap_err().contains("line 1"));
+        write(b"# caf\xe9\n");
+        assert!(read_from(&config).is_err(), "not UTF-8");
     }
 
     #[test]
