@@ -30,6 +30,7 @@ pub const CONNECT: &str = "connect";
 pub const PROPS: &str = "props";
 const POWER: &str = "power";
 const DISCOVERABLE: &str = "discoverable";
+const DISCOVERY_NOTE: &str = "discovery_note";
 const BATTERY: &str = "battery_warning";
 const RECEIVE: &str = "receive_files";
 const RECEIVE_NOTE: &str = "receive_note";
@@ -116,13 +117,7 @@ fn options_page() -> Form {
         Item::check(POWER, 26, 58, &tr!("options-power")),
         Item::group("discovery_group", Rect::new(14, 96, 370, 78), &tr!("options-discovery-group")),
         Item::check(DISCOVERABLE, 26, 118, &tr!("options-discoverable")),
-        Item::lines_at(
-            "discovery_note",
-            44,
-            138,
-            330,
-            &crate::lines(&tr!("options-discovery-note")),
-        ),
+        Item::lines_at(DISCOVERY_NOTE, 44, 138, 330, &crate::lines(&tr!("options-discovery-note"))),
         Item::group("battery_group", Rect::new(14, 184, 370, 70), &tr!("options-battery-group")),
         Item::label_at("battery_label", 26, 210, 210, &tr!("options-battery-label")),
         Item::new(
@@ -257,6 +252,12 @@ impl Devices {
         self.list.clamp(self.list_rect(), self.sheet.open().units());
         self.adapter = s.adapter.is_some();
         self.no_bluez = s.no_bluez;
+        let note = match s.adapter.as_ref().map_or(0, |a| a.discoverable_for) {
+            0 => tr!("options-discovery-note"),
+            seconds => tr!("options-discovery-note-timed", minutes = seconds.div_ceil(60)),
+        };
+        let lines: Vec<String> = note.lines().map(String::from).collect();
+        self.sheet.pages[TAB_OPTIONS].set_lines(DISCOVERY_NOTE, &lines);
         let now = Options {
             powered: s.adapter.as_ref().is_some_and(|a| a.powered),
             discoverable: s.adapter.as_ref().is_some_and(|a| a.discoverable),
@@ -572,12 +573,26 @@ mod tests {
             for obex in [true, false] {
                 let mut d = Devices::new(15, true);
                 d.set_obex(obex);
-                d.refresh(&four());
+                let mut s = four();
+                s.adapter.as_mut().unwrap().discoverable_for = if obex { 180 } else { 0 };
+                d.refresh(&s);
                 out.extend(d.sheet.tabs.labels.into_iter().zip(d.sheet.pages));
             }
             out
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn the_note_says_when_bluez_hides_the_computer_again() {
+        let mut d = Devices::new(15, true);
+        for (seconds, says) in [(0, "While this is on"), (60, "For 1 minute,"), (90, "For 2 min")] {
+            let mut s = four();
+            s.adapter.as_mut().unwrap().discoverable_for = seconds;
+            d.refresh(&s);
+            let line = &d.sheet.pages[TAB_OPTIONS].lines(DISCOVERY_NOTE).unwrap()[0];
+            assert!(line.starts_with(says), "{seconds}: {line}");
+        }
     }
 
     fn label(d: &Devices, id: &str) -> String {

@@ -54,6 +54,8 @@ pub struct Adapter {
     pub path: String,
     pub powered: bool,
     pub discoverable: bool,
+    /// Seconds after which BlueZ ends `discoverable`; 0 is never.
+    pub discoverable_for: u32,
     pub discovering: bool,
 }
 
@@ -188,7 +190,7 @@ impl Kind {
 }
 
 /// What [`fold`] reads; RSSI only for whether BlueZ reports one.
-const ADAPTER_KEYS: &[&str] = &["Powered", "Discoverable", "Discovering"];
+const ADAPTER_KEYS: &[&str] = &["Powered", "Discoverable", "DiscoverableTimeout", "Discovering"];
 const DEVICE_KEYS: &[&str] =
     &["Address", "Name", "Alias", "Icon", "Class", "Paired", "Trusted", "Connected"];
 const BATTERY_KEYS: &[&str] = &["Percentage"];
@@ -239,6 +241,7 @@ fn adapter_of(path: &str, p: &Props) -> Adapter {
         path: path.to_string(),
         powered: flag(p, "Powered"),
         discoverable: flag(p, "Discoverable"),
+        discoverable_for: prop(p, "DiscoverableTimeout").unwrap_or_default(),
         discovering: flag(p, "Discovering"),
     }
 }
