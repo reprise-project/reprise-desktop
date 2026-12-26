@@ -18,7 +18,7 @@ use smithay::{
 
 use crate::compositor::State;
 use crate::offscreen::Target;
-use crate::render::{OutputElement, Parts};
+use crate::render::OutputElement;
 
 /// `places` are the outputs' top-lefts, in the scene's order. Outputs sharing one copy the
 /// `primary` when it is there, else the first.
@@ -88,6 +88,12 @@ impl State {
             }
         }
         self.copy_frames.0.retain(|name, _| copies.iter().any(|(c, _)| c.name() == *name));
+        // A copy shows its source's zoom; one of its own would still slow the pointer.
+        if copies.iter().any(|(copy, _)| self.magnifier.zooms(copy)) {
+            self.magnifier.retain(&self.own_outputs());
+            self.sync_focus_reports();
+            self.sync_grey_text();
+        }
         self.copies = copies;
     }
 
@@ -116,16 +122,14 @@ impl State {
     }
 }
 
-/// `source`'s frame, with its pointer when `with_cursor`, drawn into a texture at its own size and
-/// scale without its night light, then fitted onto `target`'s from `origin` under `target`'s night
-/// light.
+/// `picture`, `source`'s frame without its night light, drawn into a texture at its own size and
+/// scale, then fitted onto `target`'s from `origin` under `target`'s night light.
 pub fn elements(
     renderer: &mut GlesRenderer,
     frames: &mut CopyFrames,
-    parts: Parts<'_>,
+    picture: Vec<OutputElement>,
     (source, target): (&Output, &Output),
     origin: Point<i32, Physical>,
-    with_cursor: bool,
     clear: Color32F,
 ) -> Vec<OutputElement> {
     let (size, own) = (reprisescene::shown_size(source), reprisescene::shown_size(target));
@@ -149,13 +153,11 @@ pub fn elements(
         },
     };
     let frame = frames.0.entry(name).or_insert(frame);
-    let inner =
-        crate::render::untinted_elements(renderer, parts, source, (0, 0).into(), with_cursor);
-    match frame.target.render(renderer, &inner) {
+    match frame.target.render(renderer, &picture) {
         Ok(damage) => frame.damage.add(damage),
         Err(e) => log::warn!("{}: copy of {}: {e}", target.name(), source.name()),
     }
-    drop(inner);
+    drop(picture);
     let at = fit(size, own);
     let target_scale = target.current_scale().fractional_scale();
     let shown: Size<f64, Logical> =
@@ -189,6 +191,7 @@ mod tests {
 
     use crate::harness::Harness;
     use crate::output::HeadRequest;
+    use crate::render::Parts;
 
     fn at(h: &mut Harness, o: &Output, place: (i32, i32)) {
         scaled(h, o, place, 1.0);
@@ -381,16 +384,11 @@ mod tests {
                 pointer: Point::default(),
                 scanout: false,
             };
-            let shown = (&a, &b);
-            let elements = super::elements(
-                &mut renderer,
-                &mut s.copy_frames,
-                parts,
-                shown,
-                (0, 0).into(),
-                false,
-                Color32F::BLACK,
-            );
+            let start = (0, 0).into();
+            let picture = crate::render::untinted_elements(&mut renderer, parts, &a, start, false);
+            let frames = &mut s.copy_frames;
+            let black = Color32F::BLACK;
+            let elements = super::elements(&mut renderer, frames, picture, (&a, &b), start, black);
             let ids: Vec<_> = elements.iter().map(|e| e.id().clone()).collect();
             drop(elements);
             let f = s.copy_frames.0.get_mut("DP-2").unwrap();
@@ -407,6 +405,50 @@ mod tests {
         let (ids, _) = frame(&mut h);
         assert_eq!(ids.len(), 2);
         assert_eq!(&ids[0], own.id(), "the copy's own night light in front");
+    }
+
+    #[test]
+    fn a_copy_shows_its_sources_zoom_and_the_colour_filter() {
+        use reprisekit::colorfilter::Filter;
+        let mut renderer = reprisefx::headless::renderer();
+        let mut shows = |h: &mut Harness, a: &Output, b: &Output, at: (i32, i32)| {
+            let s = &mut h.state;
+            let parts = Parts {
+                scene: &s.scene,
+                cursor: &s.cursor,
+                cursors: &mut s.cursors,
+                pointer: Point::from((-1.0, -1.0)),
+                scanout: false,
+            };
+            let fitted = (reprisescene::own_size(b) != reprisescene::own_size(a)).then_some(a);
+            let (view, black) = (s.magnifier.zoom_of(a), Color32F::BLACK);
+            let filter = crate::magnifier::filter_matrix(&s.config.accessibility);
+            let of = (b, fitted.unwrap_or(b));
+            let m = &mut s.magnifier;
+            let mut elements =
+                crate::magnifier::output_elements(m, &mut renderer, parts, of, view, black, filter);
+            if fitted.is_some() {
+                let (frames, start) = (&mut s.copy_frames, (0, 0).into());
+                elements = super::elements(&mut renderer, frames, elements, (a, b), start, black);
+            }
+            let mut screen = Target::new(&mut renderer, reprisescene::shown_size(b), 1.0).unwrap();
+            screen.render(&mut renderer, &elements).unwrap();
+            screen.read(&mut renderer).unwrap().get(at.0, at.1)
+        };
+        // Both are where the source shows its 590,490, which at 2x is its 495,395.
+        for (size, at) in [((1920, 1080), (590, 490)), ((1280, 1024), (393, 478))] {
+            let (mut h, a, b) = copied(size);
+            let root = h.state.scene.root();
+            let red = h.state.scene.rect_create(root, (100, 100), [1.0, 0.0, 0.0, 1.0]);
+            h.state.scene.set_position(red, 400, 300);
+            h.pointer_to(400.0, 300.0);
+            assert_ne!(shows(&mut h, &a, &b, at), 0xffff_0000, "{size:?}");
+            h.state.zoom(crate::magnifier::ZoomStep::Toggle);
+            assert_eq!(shows(&mut h, &a, &b, at), 0xffff_0000, "{size:?} zoomed");
+            assert!(!h.state.magnifier.zooms(&b), "the copy keeps no zoom of its own");
+            h.state.config.accessibility.color_filter = Filter::Invert;
+            assert_eq!(shows(&mut h, &a, &b, at), 0xff00_ffff, "{size:?} zoomed and inverted");
+        }
     }
 
     /// DP-1, connected first, copies the primary DP-2.
@@ -454,6 +496,11 @@ mod tests {
         assert_eq!(h.state.own_outputs(), [a, b.clone()]);
         assert_eq!(h.state.bars.len(), 2);
         assert_eq!(h.state.layout_box(Some(&b)).width, 1280);
+        h.pointer_to(2500.0, 100.0);
+        h.state.zoom(crate::magnifier::ZoomStep::In);
+        assert!(h.state.magnifier.zooms(&b));
+        at(&mut h, &b, (0, 0));
+        assert!(!h.state.magnifier.any_zoomed());
     }
 
     #[test]
