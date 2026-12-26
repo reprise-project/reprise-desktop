@@ -123,8 +123,8 @@ serde = "1"
 serde_json = "1"
 # Our fork's `patches` branch: upstream master (far ahead of the last release)
 # plus the fixes and APIs listed in `git log upstream/master..patches` there.
-smithay = { git = "https://github.com/reprise-project/smithay.git", rev = "663ac9f9c1eb5263a39f81d206a09fc7c9d01709", default-features = false }
-smithay-drm-extras = { git = "https://github.com/reprise-project/smithay.git", rev = "663ac9f9c1eb5263a39f81d206a09fc7c9d01709" }
+smithay = { git = "https://github.com/reprise-project/smithay.git", rev = "467a45a368e53deecb9115794afc10de66e448a0", default-features = false }
+smithay-drm-extras = { git = "https://github.com/reprise-project/smithay.git", rev = "467a45a368e53deecb9115794afc10de66e448a0" }
 tempfile = "3"
 tokio = "1"
 tokio-rustls = "0.26.6"
