@@ -99,19 +99,11 @@ fn on_arrow(state: &State, tree: TreeId) -> bool {
 /// The run moves the arrow, so it goes to rest once it slid out from under a still pointer. While
 /// it is held, `press_moved` owns its look.
 fn relight(state: &mut State, tree: TreeId) {
-    let Some(hot) = state.bar(tree).map(|b| b.chevron_hot) else {
+    if matches!(state.interaction, Interaction::ArrowPress { bar } if bar == tree) {
         return;
-    };
-    let held = matches!(state.interaction, Interaction::ArrowPress { bar } if bar == tree);
-    let lit = lit_after_slide(held, hot, on_arrow(state, tree));
-    if lit != hot {
-        let held = state.bar(tree).is_some_and(|b| b.chevron_held);
-        set_look(state, tree, lit, held);
     }
-}
-
-fn lit_after_slide(held: bool, hot: bool, on: bool) -> bool {
-    if held { hot } else { on }
+    let held = state.bar(tree).is_some_and(|b| b.chevron_held);
+    set_look(state, tree, on_arrow(state, tree), held);
 }
 
 pub fn set_held(state: &mut State, tree: TreeId, held: bool) {
@@ -183,44 +175,20 @@ pub fn follow_layout(state: &mut State, bar: &mut Bar, now: Instant) {
     }
 }
 
-/// What the idle timers do as the pointer goes from bar `was`'s notification area to bar `now`'s.
-/// Each bar has its own: going straight from one area to another neither restarts nor stops the
-/// first one's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct IdleStep<T> {
-    cancel: Option<T>,
-    arm: Option<T>,
-}
-
-fn idle_step<T: Copy + PartialEq>(
-    was: Option<T>,
-    now: Option<T>,
-    pending: impl Fn(T) -> bool,
-    open: impl Fn(T) -> bool,
-) -> IdleStep<T> {
-    if was == now {
-        return IdleStep { cancel: None, arm: None };
-    }
-    IdleStep { cancel: now.filter(|&t| pending(t)), arm: was.filter(|&t| open(t)) }
-}
-
-/// The pointer moved onto bar `area`'s notification area, or off every one. An access click's
-/// stand-in press moves nothing.
+/// Each bar has its own idle timer: going straight from one's notification area to another's
+/// leaves the first one's running. An access click's stand-in press moves nothing.
 pub fn hover(state: &mut State, area: Option<TreeId>) {
     if state.access.click_at.is_some() {
         return;
     }
     let was = std::mem::replace(&mut state.bar_shared.tray_pointer, area);
-    let step = {
-        let idle = &state.bar_shared.reveal_idle;
-        let pending = |t: TreeId| idle.iter().any(|&(b, _)| b == t);
-        let open = |t: TreeId| state.bar(t).is_some_and(|b| b.tray_open);
-        idle_step(was, area, pending, open)
-    };
-    if let Some(tree) = step.cancel {
+    if was == area {
+        return;
+    }
+    if let Some(tree) = area {
         disarm_idle(state, tree);
     }
-    if let Some(tree) = step.arm {
+    if let Some(tree) = was.filter(|&t| state.bar(t).is_some_and(|b| b.tray_open)) {
         arm_idle(state, tree);
     }
 }
@@ -233,70 +201,37 @@ fn disarm_idle(state: &mut State, tree: TreeId) {
     }
 }
 
-/// What a bar's idle timer does when it fires.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Fire {
-    /// The run is shut already, or the pointer is back on its area: stop.
-    Done,
-    /// A menu or tray popup holds the run: look again in `HELD_POLL_MS`.
-    Wait,
-    /// That popup closed: the whole `IDLE_MS` again.
-    Rearm,
-    Shut,
-}
-
-/// `on`: the pointer is on the run's area. `was_held`, `held`: a popup held it at the last look,
-/// holds it now.
-fn idle_fire(open: bool, on: bool, was_held: bool, held: bool) -> Fire {
-    match (was_held, held) {
-        _ if !open || on => Fire::Done,
-        (_, true) => Fire::Wait,
-        (true, false) => Fire::Rearm,
-        (false, false) => Fire::Shut,
-    }
-}
-
 /// A menu or client popup on the bar's output (`autohideview::popup_on`) holds it; its time starts
 /// again once that closes.
 fn arm_idle(state: &mut State, tree: TreeId) {
     disarm_idle(state, tree);
     let mut held = false;
     let token = crate::timers::every(&state.handle, Duration::from_millis(IDLE_MS), move |state| {
-        let bar = state.bar(tree);
-        let open = bar.is_some_and(|b| b.tray_open);
-        let on = state.bar_shared.tray_pointer == Some(tree);
-        let now_held = bar.is_some_and(|b| crate::autohideview::popup_on(state, &b.output));
-        match idle_fire(open, on, held, now_held) {
-            Fire::Wait => {
-                held = true;
-                TimeoutAction::ToDuration(Duration::from_millis(HELD_POLL_MS))
+        let open = state.bar(tree).filter(|b| b.tray_open).map(|b| b.output.clone());
+        if let Some(output) = &open {
+            let now_held = crate::autohideview::popup_on(state, output);
+            let was_held = std::mem::replace(&mut held, now_held);
+            if now_held {
+                return TimeoutAction::ToDuration(Duration::from_millis(HELD_POLL_MS));
             }
-            Fire::Rearm => {
-                held = false;
-                TimeoutAction::ToDuration(Duration::from_millis(IDLE_MS))
-            }
-            fire @ (Fire::Done | Fire::Shut) => {
-                (state.bar_shared.reveal_idle).retain(|&(b, _)| b != tree);
-                if fire == Fire::Shut {
-                    set(state, tree, false);
-                }
-                TimeoutAction::Drop
+            if was_held {
+                return TimeoutAction::ToDuration(Duration::from_millis(IDLE_MS));
             }
         }
+        state.bar_shared.reveal_idle.retain(|&(b, _)| b != tree);
+        if open.is_some() {
+            set(state, tree, false);
+        }
+        TimeoutAction::Drop
     });
     state.bar_shared.reveal_idle.push((tree, token));
 }
 
-/// Under auto-hide a run opened from the keyboard would hold the bar shown until the pointer passed
-/// over its area. With auto-hide off it stays out.
-fn keys_arm(auto_hide: bool, open: bool, on: bool) -> bool {
-    auto_hide && open && !on
-}
-
+/// An open run holds an auto-hidden bar shown, and only the pointer leaving its area would shut it.
 pub fn keys_gone(state: &mut State, tree: TreeId) {
     let open = state.bar(tree).is_some_and(|b| b.tray_open);
     let on = state.bar_shared.tray_pointer == Some(tree);
-    if keys_arm(state.config.taskbar.auto_hide, open, on) {
+    if state.config.taskbar.auto_hide && open && !on {
         arm_idle(state, tree);
     }
 }
@@ -306,15 +241,10 @@ pub fn holds(bar: &Bar) -> bool {
     bar.tray_open || !bar.tray_reveal.settled(crate::animclock::now())
 }
 
-/// True while the run moves, and once more at its end: `drawn` is the px it was last drawn at.
-fn step_redraws(slide: &Tween, drawn: i32, now: Instant) -> bool {
-    !slide.settled(now) || drawn != slide.x(now)
-}
-
 /// Redraws the bar of each moving run, and once more at its end. True while any still moves.
 pub fn step(state: &mut State, now: Instant) -> bool {
     let due: Vec<TreeId> = (state.bars.iter())
-        .filter(|b| step_redraws(&b.tray_reveal, b.tray_reveal_drawn, now))
+        .filter(|b| !b.tray_reveal.settled(now) || b.tray_reveal_drawn != b.tray_reveal.x(now))
         .map(|b| b.tree)
         .collect();
     for t in due {
@@ -423,81 +353,6 @@ mod tests {
         assert_eq!(slide.x(now), 60);
     }
 
-    /// `pending`: the bars with an armed timer; `open`: those with an open run.
-    fn step(was: Option<u8>, now: Option<u8>, pending: &[u8], open: &[u8]) -> IdleStep<u8> {
-        idle_step(was, now, |t| pending.contains(&t), |t| open.contains(&t))
-    }
-
-    const KEEP: IdleStep<u8> = IdleStep { cancel: None, arm: None };
-
-    fn arm(t: u8) -> IdleStep<u8> {
-        IdleStep { cancel: None, arm: Some(t) }
-    }
-
-    #[test]
-    fn going_straight_between_two_open_runs_areas_leaves_the_first_ones_timer_be() {
-        // On 1, then onto 2: 1's timer starts.
-        assert_eq!(step(Some(1), Some(2), &[], &[1, 2]), arm(1));
-        // Off 2: only 2's starts; 1's runs on from when the pointer left 1.
-        assert_eq!(step(Some(2), None, &[1], &[1, 2]), arm(2));
-        // Straight back onto 1: its timer stops and 2's starts.
-        assert_eq!(
-            step(Some(2), Some(1), &[1], &[1, 2]),
-            IdleStep { cancel: Some(1), arm: Some(2) }
-        );
-    }
-
-    #[test]
-    fn a_move_inside_an_area_or_off_every_one_changes_nothing() {
-        for (from, to, armed, open, what) in [
-            (Some(1), Some(1), &[][..], &[1][..], "inside the area"),
-            (None, None, &[1], &[1], "off every area"),
-            (Some(1), None, &[], &[], "off a shut run's area"),
-            (None, Some(2), &[1], &[1], "onto another bar's area"),
-        ] {
-            assert_eq!(step(from, to, armed, open), KEEP, "{what}");
-        }
-    }
-
-    #[test]
-    fn a_step_redraws_a_moving_run_and_a_settled_one_once_more() {
-        let now = Instant::now();
-        let moving = Tween::new(0.0, 60.0, now, SLIDE_MS, Ease::Out);
-        assert!(step_redraws(&moving, 0, now), "a moving run");
-        let settled = opened(60, now);
-        assert!(step_redraws(&settled, 40, now), "settled since its last draw");
-        assert!(!step_redraws(&settled, 60, now), "drawn at its end");
-    }
-
-    #[test]
-    fn an_arrow_that_slid_from_under_the_pointer_goes_to_rest() {
-        assert!(!lit_after_slide(false, true, false), "slid away: at rest");
-        assert!(lit_after_slide(false, false, true), "slid under: lit");
-        assert!(lit_after_slide(false, true, true), "still under: lit");
-        assert!(lit_after_slide(true, true, false), "held: it keeps its look");
-        assert!(!lit_after_slide(true, false, true), "held: it keeps its look");
-    }
-
-    #[test]
-    fn keys_leaving_arm_nothing_without_auto_hide_or_with_the_pointer_on_the_area() {
-        assert!(keys_arm(true, true, false), "an open run under auto-hide");
-        assert!(!keys_arm(false, true, false), "auto-hide off: the run stays out");
-        assert!(!keys_arm(true, true, true), "the pointer on the area holds it");
-        assert!(!keys_arm(true, false, false), "a shut run has nothing to shut");
-    }
-
-    #[test]
-    fn a_popup_holds_the_idle_timer_and_its_closing_restarts_it() {
-        assert_eq!(idle_fire(true, false, false, false), Fire::Shut);
-        assert_eq!(idle_fire(true, false, false, true), Fire::Wait);
-        assert_eq!(idle_fire(true, false, true, true), Fire::Wait);
-        assert_eq!(idle_fire(true, false, true, false), Fire::Rearm);
-        for held in [false, true] {
-            assert_eq!(idle_fire(false, false, held, held), Fire::Done, "a shut run");
-            assert_eq!(idle_fire(true, true, held, held), Fire::Done, "the pointer is on it");
-        }
-    }
-
     #[test]
     fn a_shut_run_ignores_the_hidden_items() {
         let now = Instant::now();
@@ -563,6 +418,10 @@ mod tests {
         h.state.bar(tree).is_some_and(|b| b.tray_open)
     }
 
+    fn armed(h: &Harness, tree: TreeId) -> bool {
+        h.state.bar_shared.reveal_idle.iter().any(|&(b, _)| b == tree)
+    }
+
     fn look(h: &Harness, tree: TreeId) -> (bool, bool) {
         let b = h.state.bar(tree).expect("bar");
         (b.chevron_hot, b.chevron_held)
@@ -577,6 +436,7 @@ mod tests {
         h.run_for(u64::from(SLIDE_MS) + 50);
         let (x2, y) = arrow(&h, tree);
         assert!(x2 < x, "the run opened between the arrow and the shown icons");
+        assert_eq!(look(&h, tree), (false, false), "the arrow slid from under the pointer");
         h.click(x2, y);
         assert!(!open(&h, tree));
     }
@@ -641,6 +501,10 @@ mod tests {
         h.pointer_to(x, y - 200.0);
         h.button(LEFT, false);
         assert!(!open(&h, tree), "a release off the arrow opens nothing");
+        h.click(x, y);
+        h.button(LEFT, true);
+        h.run_for(u64::from(SLIDE_MS) + 50);
+        assert_eq!(look(&h, tree), (true, true), "held, it slides off under its own look");
     }
 
     #[test]
@@ -672,6 +536,17 @@ mod tests {
         assert!(open(&h, tree));
         let keys = h.state.bar_shared.keys.expect("the bar keeps the keyboard");
         assert_eq!(keys.at, TaskbarHit::Chevron);
+        assert!(!armed(&h, tree), "the keys hold it open");
+        h.state.leave_bar_keys();
+        assert!(armed(&h, tree), "without them its idle time runs");
+        for (auto_hide, on) in [(false, None), (true, Some(tree))] {
+            disarm_idle(&mut h.state, tree);
+            h.state.config.taskbar.auto_hide = auto_hide;
+            h.state.bar_shared.tray_pointer = on;
+            keys_gone(&mut h.state, tree);
+            assert!(!armed(&h, tree), "auto-hide {auto_hide}, the pointer on {on:?}: it stays");
+        }
+        h.state.focus_bar_item(tree, TaskbarHit::Chevron);
         h.key(KEY_ENTER, true);
         h.key(KEY_ENTER, false);
         assert!(!open(&h, tree));
@@ -683,16 +558,31 @@ mod tests {
         let (x, y) = arrow(&h, tree);
         h.click(x, y);
         assert!(open(&h, tree));
-        let armed = |h: &Harness| h.state.bar_shared.reveal_idle.iter().any(|&(b, _)| b == tree);
         h.pointer_to(x, y - 200.0);
-        assert!(armed(&h), "off the area: the idle timer runs");
+        assert!(armed(&h, tree), "off the area: the idle timer runs");
         h.pointer_to(x, y);
-        assert!(!armed(&h), "back on the area: it stops");
+        assert!(!armed(&h, tree), "back on the area: it stops");
         h.run_for(IDLE_MS + 100);
         assert!(open(&h, tree), "the pointer on the area holds the run");
         h.pointer_to(x, y - 200.0);
         h.run_for(IDLE_MS + 100);
         assert!(!open(&h, tree), "the idle time shut it");
-        assert!(!armed(&h));
+        assert!(!armed(&h, tree));
+    }
+
+    #[test]
+    fn a_menu_holds_an_open_run_and_its_whole_idle_time_starts_again_once_it_closes() {
+        let (mut h, tree) = hidden_two();
+        let (x, y) = arrow(&h, tree);
+        h.click(x, y);
+        h.pointer_to(x, y - 200.0);
+        h.state.open_taskbar_menu((512, 760), None);
+        h.run_for(IDLE_MS + 2 * HELD_POLL_MS);
+        assert!(open(&h, tree));
+        h.state.close_menu();
+        h.run_for(IDLE_MS - 100);
+        assert!(open(&h, tree));
+        h.run_for(HELD_POLL_MS + 200);
+        assert!(!open(&h, tree));
     }
 }
