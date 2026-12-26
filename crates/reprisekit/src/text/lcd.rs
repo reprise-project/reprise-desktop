@@ -7,18 +7,6 @@ use super::{Face, SHEAR_RISE, coverage};
 use freetype::face::LoadFlag;
 use freetype::freetype_sys::{FT_GLYPH_FORMAT_OUTLINE, FT_Matrix, FT_Vector};
 
-/// What [`crate::raster::Canvas::blit_mask_lcd`] reads coverage through when text takes it as
-/// drawn.
-pub(super) const LINEAR: [u8; 256] = {
-    let mut t = [0; 256];
-    let mut i = 0;
-    while i < 256 {
-        t[i] = i as u8;
-        i += 1;
-    }
-    t
-};
-
 /// Summing to 256: each subpixel's ink spreads to its neighbours, so a stem's colour fringes stay
 /// faint.
 const FIR: [u32; 5] = [0x08, 0x4D, 0x56, 0x4D, 0x08];

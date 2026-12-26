@@ -5,6 +5,17 @@ use crate::theme::Color;
 /// by far more.
 const EDGE_SLACK: f64 = 1e-9;
 
+/// The map that takes coverage as it is.
+pub(crate) const LINEAR: [u8; 256] = {
+    let mut t = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        t[i] = i as u8;
+        i += 1;
+    }
+    t
+};
+
 impl Canvas {
     /// To `w` x `h` logical px at the same scale: down by box average, up by nearest neighbour. An
     /// empty source or target gives a transparent canvas.
@@ -237,23 +248,14 @@ impl Canvas {
             w * h,
             mask.len()
         );
+        if antialias {
+            return self.blit_mask_mapped(x, y, w, h, mask, color, &LINEAR, clip);
+        }
         let solid = color.argb();
         self.mask_pixels(x, y, w, h, mask, clip, |d, cov| {
-            if !antialias {
-                if cov >= 0x60 {
-                    *d = solid;
-                }
-                return;
+            if cov >= 0x60 {
+                *d = solid;
             }
-            let dst = *d;
-            let lerp = |dc: u32, s: u8| -> u32 {
-                ((dc * (255 - cov as u32) + s as u32 * cov as u32) / 255) & 0xFF
-            };
-            let r = lerp((dst >> 16) & 0xFF, color.r);
-            let g = lerp((dst >> 8) & 0xFF, color.g);
-            let b = lerp(dst & 0xFF, color.b);
-            let a = lerp(dst >> 24, 0xFF);
-            *d = a << 24 | r << 16 | g << 8 | b;
         });
     }
 
