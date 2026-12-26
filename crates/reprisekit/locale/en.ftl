@@ -1796,6 +1796,7 @@ write-why =
         [long-name] the name is too long.
         [busy] the file is in use.
         [silent] { $folder } is not responding.
+        [not-a-folder] { $folder } is not a folder.
        *[missing] { $folder } no longer exists.
     }
 
@@ -1812,6 +1813,7 @@ io-why =
         [busy] The file or folder is in use
         [silent] The location is not responding
         [device] The drive cannot be read or written
+        [not-a-folder] A file is where a folder should be
        *[missing] The file or folder no longer exists
     }
 # io-why or a failure's own words, less their full stop, where a message ends on them.

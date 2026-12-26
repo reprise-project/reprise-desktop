@@ -8,7 +8,8 @@ fn kind_of(e: &io::Error) -> Option<&'static str> {
     Some(match e.kind() {
         _ if e.raw_os_error() == Some(libc::EIO) => "device",
         K::PermissionDenied => "denied",
-        K::NotFound | K::NotADirectory => "missing",
+        K::NotFound => "missing",
+        K::NotADirectory => "not-a-folder",
         K::ReadOnlyFilesystem => "read-only",
         K::StorageFull => "full",
         K::QuotaExceeded => "quota",
@@ -75,7 +76,7 @@ mod tests {
         assert_eq!(os(libc::ENOSPC), "the drive is full.");
         assert_eq!(os(libc::EDQUOT), "you have used all the space you are allowed on this drive.");
         assert_eq!(os(libc::ENOENT), "/srv/pics/ro no longer exists.");
-        assert_eq!(os(libc::ENOTDIR), os(libc::ENOENT));
+        assert_eq!(os(libc::ENOTDIR), "/srv/pics/ro is not a folder.");
         assert_eq!(os(libc::EAGAIN), "the file changed while it was being saved. Try again.");
     }
 
@@ -108,6 +109,7 @@ mod tests {
         assert_eq!(os(libc::EACCES), "Access is denied");
         assert_eq!(os(libc::EPERM), "Access is denied");
         assert_eq!(os(libc::ENOENT), "The file or folder no longer exists");
+        assert_eq!(os(libc::ENOTDIR), "A file is where a folder should be");
         assert_eq!(os(libc::EFBIG), "The file is too large for the drive");
         assert_eq!(os(libc::EIO), "The drive cannot be read or written");
         assert_eq!(os(libc::ESTALE), "The location is not responding");

@@ -262,7 +262,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let laid = Laid::new(text_doc(), crate::print::locale_setup(), "report.txt");
         let failed = write(&laid, Range::All, &dir.path().join("new.pdf")).unwrap_err();
-        let why = "The file or folder no longer exists.";
+        let why = "A file is where a folder should be.";
         assert_eq!(failed.text(), format!("The PDF was not written: {why}"));
     }
 

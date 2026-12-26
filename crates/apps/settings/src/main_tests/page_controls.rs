@@ -2009,8 +2009,8 @@ fn an_apply_startup_refuses_names_the_entries_and_why() {
     assert_eq!(
         a.error.shown().map(|b| b.fields.text.clone()).as_deref(),
         Some(
-            "The autostart entry of Backup and Sync could not be written: The file or folder no \
-             longer exists."
+            "The autostart entry of Backup and Sync could not be written: A file is where a folder \
+             should be."
         )
     );
 }
