@@ -10,8 +10,8 @@ Blue ScrollTrackV 3fa8a0f150ada7b3 aef65726e0e3d6d8
 Blue ScrollTrackH d1ee51f361f37073 55f853b9c8e42d0c
 Olive ScrollArrowUp ad423e227e2d75eb f21dd222e1dcf952
 Olive ScrollArrowDown 5ae8f3fb59cdc5db 6fa429ac091a2a8a
-Olive ScrollArrowLeft ce476b0d13caca7e 7b41f64ff5e47ed7
-Olive ScrollArrowRight 9886b8413336b653 a7327712230d770e
+Olive ScrollArrowLeft d65eddcf97c0ac8e e26304a252a5f3d2
+Olive ScrollArrowRight 147f49b2e0d1ebb3 abe5f8a0324525c8
 Olive ScrollThumbV b1094223adae16ed 89bc4822cceace22
 Olive ScrollThumbH ce4db86add78275e bd3235f0815c3880
 Olive ScrollGripV 1981c0bbf8606323 c14befa9ad793eea
@@ -110,8 +110,8 @@ Blue dark ScrollTrackV 5169e7973cd43ade e2c1eaa3d3531690
 Blue dark ScrollTrackH be7a1e01d9abaa1e 4fd5d623e70d7ae8
 Olive dark ScrollArrowUp 6fdee9e7d742f90c fb46b768f9762a4d
 Olive dark ScrollArrowDown 788b9ee43d489483 7a46a0af99304a2a
-Olive dark ScrollArrowLeft 245da9440ca700f3 6651a0bec843d3b9
-Olive dark ScrollArrowRight a0645915d17df47e ad08613c6dc3723b
+Olive dark ScrollArrowLeft 4aa8d86c29b5e040 2e6b126539e7aa71
+Olive dark ScrollArrowRight 35fa2e0b49c8d049 55858f11db61e1dc
 Olive dark ScrollThumbV a1a23153bbca4d6d ca5d3807dfe996be
 Olive dark ScrollThumbH fd6ecd7ebdcee946 3c0f4452e1b6f498
 Olive dark ScrollGripV 146e6f13ea045173 3967695c28b09c2a

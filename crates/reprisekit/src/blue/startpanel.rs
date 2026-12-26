@@ -180,7 +180,10 @@ pub fn draw(
                     key_mark(canvas, text, x, y, clip, (&all_programs(), 0), true, ink, size, d);
                 }
                 let ay = r.y + (r.height - ah) / 2;
-                canvas.blit_over(x + w + gap, ay, &arrow(s, ad));
+                let mark = arrow(s, ad);
+                let (column, ink) = (s.system.window, s.system.menu_text);
+                let mark = &*crate::icon::on_ground_once(&mark, column, ink, ad);
+                canvas.blit_over(x + w + gap, ay, mark);
             }
             Spot::Place(i) => {
                 let Some(place) = p.places.get(i) else {
@@ -355,7 +358,7 @@ fn arrow(s: &Scheme, d: i32) -> Canvas {
     let k = f64::from(d);
     let (w, h) = (f64::from(ARROW.0), f64::from(ARROW.1));
     let pts = [(1.0 * k, 1.0 * k), ((w - 1.0) * k, h / 2.0 * k), (1.0 * k, (h - 1.0) * k)];
-    let edge = shape::premul(Color::rgb(0x2E, 0x6E, 0x32), 255);
+    let edge = shape::premul(f.rim.toward(Color::rgb(0, 0, 0), 0x24), 255);
     shape::draw(ARROW.0, ARROW.1, d, |x, y| {
         let outer = shape::polygon(x, y, &pts);
         if outer == 0.0 {
@@ -481,6 +484,30 @@ mod tests {
             })
             .collect();
         crate::pins::check("blue/start_panel", &keyed);
+    }
+
+    #[test]
+    fn the_all_programs_arrow_wears_the_start_buttons_colours_and_reads() {
+        use crate::icon::testing::{READABLE_ICON_PIXELS, readable_pixels};
+        for tone in Tone::ALL {
+            let (c, l) = render(tone, &sample(None), 1, None);
+            let column = tone.scheme().system.window;
+            let row = l.rect(Spot::AllPrograms).expect("the row is there");
+            let inked = |x| (row.y..row.bottom()).any(|y| c.get(x, y) != column.argb());
+            let end = (row.x..row.right()).rev().find(|&x| inked(x)).expect("the arrow draws");
+            let arrow = Rect::new(end + 1 - ARROW.0, row.y, ARROW.0, row.height);
+            let drawn = c.copy_rect(arrow);
+            let bare = Canvas::new(drawn.width, drawn.height).filled(column);
+            let readable = readable_pixels(&bare, &drawn);
+            assert!(readable > READABLE_ICON_PIXELS, "{tone:?}: {readable} pixels read");
+            if matches!(tone.variant, Variant::Blue | Variant::Olive | Variant::Silver) {
+                continue;
+            }
+            for p in drawn.pixels {
+                let [r, g, b] = [16, 8, 0].map(|s| (p >> s & 0xFF) as i32);
+                assert!(g - r.max(b) < 0x18, "{tone:?}: {p:08X} is green");
+            }
+        }
     }
 
     #[test]
