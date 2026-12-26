@@ -73,18 +73,32 @@ impl PartialEq<&str> for AppId {
     }
 }
 
-/// A file [`AppId::desktop_ids`] names exactly, else one whose app id or `StartupWMClass`
-/// [`AppId::is_like`] it. Only entries `want` takes count.
+/// [`entry_of_app_id`], else one whose app id or `StartupWMClass` [`AppId::is_like`] it. Only
+/// entries `want` takes count.
 pub fn entry_for_app_id<'a>(
     entries: &'a [AppEntry],
     app_id: &AppId,
     want: impl Fn(&AppEntry) -> bool,
 ) -> Option<&'a AppEntry> {
     let take = |f: &dyn Fn(&AppEntry) -> bool| entries.iter().find(|e| want(e) && f(e));
-    (app_id.desktop_ids().iter())
-        .find_map(|id| take(&|e| e.id == *id))
+    entry_of_app_id(entries, app_id, &want)
         .or_else(|| take(&|e| app_id.is_like(e.id.stem())))
         .or_else(|| take(&|e| e.startup_wm_class.as_deref().is_some_and(|c| app_id.is_like(c))))
+}
+
+/// For an app id the portal or a sandbox vouches for, the portals' `snap.<instance>` too: its own
+/// file and none that is only like it, as an app may pick an id like another program's.
+pub fn entry_of_app_id<'a>(
+    entries: &'a [AppEntry],
+    app_id: &AppId,
+    want: impl Fn(&AppEntry) -> bool,
+) -> Option<&'a AppEntry> {
+    let take = |f: &dyn Fn(&AppEntry) -> bool| entries.iter().find(|e| want(e) && f(e));
+    (app_id.desktop_ids().iter()).find_map(|id| take(&|e| e.id == *id)).or_else(|| {
+        let snap = app_id.0.strip_prefix("snap.")?;
+        // A snap's files are `<instance>_<app>.desktop`, and an instance name can hold a `_`.
+        take(&|e| e.id.stem().rsplit_once('_').is_some_and(|(s, _)| s == snap))
+    })
 }
 
 /// [`entry_for_app_id`] for an id not checked yet; None for no app id.
@@ -139,6 +153,37 @@ mod tests {
         assert_eq!(ids("firefox"), ["firefox.desktop"]);
         for none in ["../etc/passwd", ".desktop", ".x"] {
             assert!(ids(none).is_empty(), "{none:?}");
+        }
+    }
+
+    #[test]
+    fn a_vouched_for_app_id_finds_its_own_file_or_snap_and_none_like_it() {
+        let entries = [
+            entry("org.example.Paint.desktop", None),
+            entry("code.desktop", Some("org.example.Code")),
+            entry("chat_beta_chat.desktop", None),
+            entry("chat_chat.desktop", None),
+        ];
+        for (app, own, any) in [
+            ("org.example.Paint", Some("org.example.Paint"), Some("org.example.Paint")),
+            ("org.example.paint", None, Some("org.example.Paint")),
+            ("org.example.Code", None, Some("code")),
+            ("snap.chat", Some("chat_chat"), Some("chat_chat")),
+            ("snap.chat_beta", Some("chat_beta_chat"), Some("chat_beta_chat")),
+            ("snap.cha", None, None),
+        ] {
+            let found = |e: Option<&AppEntry>| e.map(|e| e.id.stem().to_string());
+            let app_id = id(app);
+            assert_eq!(
+                found(entry_of_app_id(&entries, &app_id, |_| true)).as_deref(),
+                own,
+                "{app}"
+            );
+            assert_eq!(
+                found(entry_for_app_id(&entries, &app_id, |_| true)).as_deref(),
+                any,
+                "{app}"
+            );
         }
     }
 

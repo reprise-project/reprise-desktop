@@ -67,7 +67,7 @@ pub fn open(state: &mut State, output: &Output, cell: Rect) {
         (Vec::new(), vec![MenuItem::entry(line).enabled(false)])
     } else {
         let unnamed = crate::privacy::unnamed_app(state, &shares);
-        menu(shares, |id| crate::privacy::app_name(state, id), unnamed)
+        menu(shares, |id| crate::privacy::app_name(&state.app_index, id), unnamed)
     };
     state.push_cell_menu(output, cell, items, MenuKind::Sharing(shares));
 }

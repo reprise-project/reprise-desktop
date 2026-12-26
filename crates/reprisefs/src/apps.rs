@@ -2699,7 +2699,7 @@ mod linked;
 mod plan;
 mod terminal;
 mod trust;
-pub use appid::{AppId, app_name, entry_for_app_id, entry_named};
+pub use appid::{AppId, app_name, entry_for_app_id, entry_named, entry_of_app_id};
 pub use busstart::{BusStart, bus_entry, bus_start};
 pub use desktopid::DesktopId;
 pub(crate) use gone::own_entry_text;
