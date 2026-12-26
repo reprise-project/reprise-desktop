@@ -1,14 +1,14 @@
 use super::*;
 use crate::zipkey::Unlocks;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::copyprogress::Rekey;
 
 /// `pack.zip` in a fresh folder, holding `top.txt` and `docs/a.txt`.
 fn pack() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("a temp dir");
     let d = dir.path();
-    std::fs::create_dir_all(d.join("src/docs")).expect("mkdir");
-    std::fs::write(d.join("src/docs/a.txt"), "inside").expect("write");
-    std::fs::write(d.join("src/top.txt"), "top").expect("write");
+    d.file("src/docs/a.txt", "inside");
+    d.file("src/top.txt", "top");
     let made = std::process::Command::new("bsdtar")
         .current_dir(d.join("src"))
         .args(["-a", "-cf", "../pack.zip", "top.txt", "docs"])
@@ -122,8 +122,8 @@ fn thumbnails_are_asked_for_a_zips_pictures_but_not_a_tars_nor_a_huge_ones() {
     use crate::commands::Command;
     use reprisekit::controls::shellview::Mode;
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.png"), "a").expect("write");
-    std::fs::write(dir.path().join("notes.txt"), "a").expect("write");
+    dir.file("a.png", "a");
+    dir.file("notes.txt", "a");
     let huge = std::fs::File::create(dir.path().join("huge.png")).expect("create");
     huge.set_len(repriseapp::thumbs::HELD_MAX + 1).expect("a sparse file");
     for (name, asked) in [("album.zip", true), ("album.tar", false)] {
@@ -205,10 +205,8 @@ fn inside_a_compressed_folder_the_tree_picks_its_node() {
 fn a_folder_inside_a_compressed_folder_has_a_plus_box_only_when_it_holds_a_folder() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let d = dir.path();
-    std::fs::create_dir_all(d.join("src/docs")).expect("mkdir");
-    std::fs::write(d.join("src/docs/a.txt"), "inside").expect("write");
-    std::fs::create_dir_all(d.join("src/code/lib")).expect("mkdir");
-    std::fs::write(d.join("src/code/lib/x.rs"), "x").expect("write");
+    d.file("src/docs/a.txt", "inside");
+    d.file("src/code/lib/x.rs", "x");
     let made = std::process::Command::new("bsdtar")
         .current_dir(d.join("src"))
         .args(["-a", "-cf", "../pack.zip", "docs", "code"])
@@ -410,8 +408,7 @@ fn a_file_in_a_compressed_folder_opens_as_a_read_only_copy() {
 #[test]
 fn a_damaged_archive_says_why_it_does_not_open() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let zip = dir.path().join("broken.zip");
-    std::fs::write(&zip, "not a zip").expect("write");
+    let zip = dir.file("broken.zip", "not a zip");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     assert!(names(&ex).is_empty());
@@ -425,8 +422,7 @@ fn a_damaged_archive_says_why_it_does_not_open() {
 #[test]
 fn extract_all_picks_a_folder_and_shows_the_archives_folder_made_in_it() {
     let (dir, zip) = pack();
-    let to = dir.path().join("to");
-    std::fs::create_dir(&to).expect("mkdir");
+    let to = dir.folder("to");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), "docs".into()));
     ex.run(Command::ExtractAll, &mut ctx);
     assert!(
@@ -443,8 +439,7 @@ fn extract_all_picks_a_folder_and_shows_the_archives_folder_made_in_it() {
 #[test]
 fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
     let (dir, zip) = pack();
-    let to = dir.path().join("to");
-    std::fs::create_dir(&to).expect("mkdir");
+    let to = dir.folder("to");
     let bad = ["bad1.zip", "bad2.zip", "bad3.zip"].map(|n| dir.path().join(n));
     for p in &bad {
         std::fs::write(p, "not a zip").expect("write");
@@ -471,8 +466,7 @@ fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
 fn a_zip_asks_about_what_cannot_be_read_and_names_what_it_left_out() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let docs = dir.path().join("Docs");
-    std::fs::create_dir(&docs).expect("mkdir");
+    let docs = dir.folder("Docs");
     for name in ["a.txt", "shut1.txt", "shut2.txt"] {
         std::fs::write(docs.join(name), name).expect("write");
     }
@@ -514,8 +508,7 @@ fn a_zip_asks_about_what_cannot_be_read_and_names_what_it_left_out() {
 #[test]
 fn an_extract_tells_of_the_first_archive_that_came_out() {
     let (dir, zip) = pack();
-    let to = dir.path().join("to");
-    std::fs::create_dir(&to).expect("mkdir");
+    let to = dir.folder("to");
     let bad = ["bad1.zip", "bad2.zip"].map(|n| dir.path().join(n));
     for p in &bad {
         std::fs::write(p, "not a zip").expect("write");
@@ -541,9 +534,8 @@ fn an_extract_tells_of_the_first_archive_that_came_out() {
 fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_else() {
     let _guard = reprisebus::mutex::lock(&TRASH_ENV);
     let (dir, zip) = pack();
-    let to = dir.path().join("to");
-    std::fs::create_dir(&to).expect("mkdir");
-    std::fs::write(to.join("kept.txt"), "kept").expect("write");
+    let to = dir.folder("to");
+    to.file("kept.txt", "kept");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.extract_into(vec![zip.clone()], to.clone(), &ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
@@ -572,8 +564,7 @@ fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_el
 #[test]
 fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
     let (dir, zip) = pack();
-    let made = dir.path().join("made");
-    std::fs::create_dir(&made).expect("mkdir");
+    let made = dir.folder("made");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let entry = reprisefs::undo::Undoable::New(made.clone(), reprisefs::undo::item_id(&made));
     ex.record_undos(&ctx, move |u| u.push(entry));
@@ -594,8 +585,7 @@ fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
 fn an_extract_here_names_the_files_it_left_as_they_were() {
     let (dir, zip) = pack();
     let d = dir.path();
-    std::fs::create_dir(d.join("docs")).expect("mkdir");
-    std::fs::write(d.join("docs/a.txt"), "mine").expect("write");
+    d.file("docs/a.txt", "mine");
     let (mut ctx, mut ex) = folder_window(d);
     ex.select_paths(std::slice::from_ref(&zip));
     ex.extract(true, &mut ctx);
@@ -699,7 +689,7 @@ fn a_script_in_a_compressed_folder_opens_only_to_be_read_in_notepad() {
 fn a_compressed_folder_says_how_many_links_it_leaves_out() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let d = dir.path();
-    std::fs::write(d.join("a.txt"), "a").expect("write");
+    d.file("a.txt", "a");
     for link in ["one", ".two"] {
         std::os::unix::fs::symlink("a.txt", d.join(link)).expect("symlink");
     }
@@ -866,8 +856,7 @@ fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder(
     }
 
     let picks = ex.archive_picks(&[zip.join("top.txt")]).expect("picked");
-    let dest = to.path().join("dest");
-    std::fs::create_dir(&dest).expect("mkdir");
+    let dest = to.folder("dest");
     ex.copy_out(picks, crate::extracting::Then::Into(dest.clone()), &mut ctx);
     let staged = copying_into(&ex);
     assert_eq!(staged.parent(), Some(&*dest), "memory may be too small");
@@ -901,9 +890,8 @@ fn a_window_lets_go_of_the_copies_on_the_clipboard_once_their_drive_went() {
 #[test]
 fn copy_to_folder_out_of_a_compressed_folder_asks_before_replacing_as_a_copy_does() {
     let (dir, zip) = pack();
-    let to = dir.path().join("to");
-    std::fs::create_dir(&to).expect("mkdir");
-    std::fs::write(to.join("top.txt"), "old").expect("write");
+    let to = dir.folder("to");
+    to.file("top.txt", "old");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     // The temp folders' names start with a dot.
     ex.folders.show_hidden = true;
@@ -981,8 +969,7 @@ fn a_second_copy_out_onto_the_clipboard_lets_go_of_the_first_ones_copies() {
 #[test]
 fn a_copy_onto_the_clipboard_during_a_paste_of_the_last_ones_leaves_the_paste_its_copies() {
     let (dir, zip) = pack();
-    let to = dir.path().join("to");
-    std::fs::create_dir(&to).expect("mkdir");
+    let to = dir.folder("to");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     ex.select_paths(&[zip.join("docs")]);
     ex.run(Command::Copy, &mut ctx);
@@ -1000,8 +987,7 @@ fn a_copy_onto_the_clipboard_during_a_paste_of_the_last_ones_leaves_the_paste_it
 #[test]
 fn copy_to_folder_out_of_a_compressed_folder_lets_go_of_its_copies_once_put() {
     let (dir, zip) = pack();
-    let to = dir.path().join("to");
-    std::fs::create_dir(&to).expect("mkdir");
+    let to = dir.folder("to");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     let picks = ex.archive_picks(&[zip.join("docs")]).expect("picked");
     ex.copy_out(picks, crate::extracting::Then::Into(to.clone()), &mut ctx);
@@ -1026,7 +1012,7 @@ fn a_copy_out_of_a_compressed_folder_says_how_many_links_it_left_out() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let d = dir.path();
     std::fs::create_dir_all(d.join("docs/deep")).expect("mkdir");
-    std::fs::write(d.join("docs/a.txt"), "a").expect("write");
+    d.file("docs/a.txt", "a");
     for link in ["docs/one", "docs/deep/two"] {
         std::os::unix::fs::symlink("a.txt", d.join(link)).expect("symlink");
     }
@@ -1122,7 +1108,7 @@ fn closing_explorer_hands_the_copies_on_its_clipboard_to_the_day_old_sweep() {
 fn locked() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("a temp dir");
     let d = dir.path();
-    std::fs::write(d.join("a.txt"), "secret").expect("write");
+    d.file("a.txt", "secret");
     let made = std::process::Command::new("bsdtar")
         .current_dir(d)
         .args(["--options", "zip:encryption=zipcrypt", "--passphrase", "pw"])
@@ -1354,8 +1340,7 @@ fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
 #[test]
 fn extract_all_of_an_encrypted_zip_asks_its_password_until_one_opens_it() {
     let (dir, zip) = locked();
-    let to = dir.path().join("to");
-    std::fs::create_dir(&to).expect("mkdir");
+    let to = dir.folder("to");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.extract_into(vec![zip], to.clone(), &ctx);
     let asked = |ex: &Explorer, status: &str| matches!(password_box(ex), Some((s, Unlocks::Extract(_))) if s == status);
@@ -1376,7 +1361,7 @@ fn the_close_box_of_a_password_box_leaves_out_that_zip_alone() {
     let (dir, zip) = locked();
     let (to, plain) = (dir.path().join("to"), dir.path().join("plain.zip"));
     std::fs::create_dir(&to).expect("mkdir");
-    std::fs::write(dir.path().join("b.txt"), "open").expect("write");
+    dir.file("b.txt", "open");
     let mut pack = std::process::Command::new("bsdtar");
     pack.current_dir(dir.path()).args(["-a", "-cf", "plain.zip", "b.txt"]);
     assert!(pack.status().expect("bsdtar runs").success());
@@ -1499,8 +1484,7 @@ fn a_cancelled_add_a_password_writes_nothing_and_a_zip_with_one_says_so() {
 #[test]
 fn add_a_password_refuses_a_zip_with_nothing_to_protect_before_asking_for_one() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let empty = dir.path().join("Empty.zip");
-    std::fs::write(&empty, reprisefs::zipwrite::EMPTY_ZIP).expect("write");
+    let empty = dir.file("Empty.zip", reprisefs::zipwrite::EMPTY_ZIP);
     let mut ctx = test_ctx();
     let mut ex = rekeying(&empty, Rekey::Add, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());

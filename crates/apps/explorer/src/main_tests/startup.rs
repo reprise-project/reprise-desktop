@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn the_command_line_takes_a_place() {
@@ -41,7 +42,7 @@ fn a_start_naming_a_place_raises_its_window_and_a_new_window_does_not() {
 fn select_opens_the_folder_on_the_entry() {
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..60 {
-        std::fs::write(dir.path().join(format!("f{i:02}.txt")), "x").expect("write");
+        dir.file(format!("f{i:02}.txt"), "x");
     }
     let last = dir.path().join("f59.txt");
     let args = |a: &[&std::ffi::OsStr]| parse_args(a.iter().map(|s| s.to_os_string()));
@@ -105,8 +106,7 @@ fn a_start_folder_answering_late_opens_the_window_at_once() {
 #[test]
 fn a_start_folder_that_answers_opens_there_and_selects_its_entry() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("a.txt");
-    std::fs::write(&file, "x").expect("write");
+    let file = dir.file("a.txt", "x");
     let mut ctx = test_ctx();
     let open = |a: &[&std::ffi::OsStr], ctx: &mut Ctx| {
         let start = parse_args(a.iter().map(|s| s.to_os_string()));
@@ -189,8 +189,7 @@ fn select_takes_every_entry_in_the_first_ones_folder() {
 #[test]
 fn a_box_asked_for_alone_shows_without_a_folder_window_and_ends_with_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("a.txt");
-    std::fs::write(&file, "x").expect("write");
+    let file = dir.file("a.txt", "x");
     for (flag, alone, shown) in [
         ("--properties", Alone::Properties(vec![file.clone()]), PROPS),
         ("--open-with", Alone::OpenWith(file.clone()), crate::dialogs::DIALOG),
@@ -276,8 +275,7 @@ fn appimage_in(dir: &std::path::Path, magic: &[u8; 4], mode: u32) -> PathBuf {
     bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
     bytes[0x28] = 64;
     bytes.extend(magic);
-    let file = dir.join("tool.AppImage");
-    std::fs::write(&file, bytes).expect("write");
+    let file = dir.file("tool.AppImage", bytes);
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).expect("chmod");
     file
 }
@@ -330,9 +328,7 @@ fn an_appimage_goes_to_the_start_menu_with_no_folder_window_and_no_other_file_do
 fn a_start_menu_entrys_file_is_named_and_drawn_as_its_entry() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let apps_dir = dir.path().join("applications");
-    std::fs::create_dir_all(apps_dir.join("org")).expect("mkdir");
-    let calc = apps_dir.join("org/calc.desktop");
-    std::fs::write(&calc, "[Desktop Entry]\nName=Calculator\nExec=calc\n").expect("write");
+    let calc = apps_dir.file("org/calc.desktop", "[Desktop Entry]\nName=Calculator\nExec=calc\n");
     let entry = |id: &str, name: &str| reprisefs::apps::AppEntry {
         plain_name: None,
         name: name.into(),
@@ -354,8 +350,7 @@ fn a_start_menu_entrys_file_is_named_and_drawn_as_its_entry() {
     let dirs = [apps_dir.clone()];
     let found = crate::props_host::menu_entry_in(&calc, &apps, &dirs).map(|e| e.name.as_str());
     assert_eq!(found, Some("Calculator"));
-    let elsewhere = dir.path().join("calc.desktop");
-    std::fs::write(&elsewhere, "x").expect("write");
+    let elsewhere = dir.file("calc.desktop", "x");
     assert!(crate::props_host::menu_entry_in(&elsewhere, &apps, &dirs).is_none());
 }
 
@@ -597,12 +592,12 @@ fn tabs_past_1024_bytes_drop_from_the_end_and_the_shown_one_stays() {
 #[test]
 fn globs_taken_in_the_first_windows_wait_list_its_start_folder_once() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     until("the globs read lands", place::globs_landed);
     // A process's first window asks whether the read landed before its wait takes it.
     (ex.globs, ex.globs_landed) = (place::globs(), false);
-    std::fs::write(dir.path().join("b.txt"), "1").expect("write");
+    dir.file("b.txt", "1");
     assert!(!ex.land_globs(&mut ctx), "the window holds the read");
     assert!(ex.globs_landed, "the read is taken");
     assert!(ex.reading.is_none(), "no read starts");

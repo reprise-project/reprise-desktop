@@ -1,11 +1,12 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use reprisefs::itemmenu::Verb;
 use reprisekit::textedit::{TextEdit, keysym};
 
 #[test]
 fn a_rename_writes_the_file_and_keeps_it_selected() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("one.txt"), "1").expect("write");
+    dir.file("one.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
@@ -67,8 +68,8 @@ fn a_rename_whose_relist_lands_late_keeps_the_renamed_item_selected() {
 #[test]
 fn a_resort_under_the_rename_box_keeps_it_on_its_item() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1234").expect("write");
-    std::fs::write(dir.path().join("b.txt"), "1").expect("write");
+    dir.file("a.txt", "1234");
+    dir.file("b.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let a = dir.path().join("a.txt");
     ex.sv.selection.set_only(ex.index_of(&a));
@@ -84,7 +85,7 @@ fn a_resort_under_the_rename_box_keeps_it_on_its_item() {
 #[test]
 fn enter_on_a_rename_whose_write_is_out_takes_the_box_down_at_once() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("one.txt"), "1").expect("write");
+    dir.file("one.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Rename, &mut ctx);
@@ -146,7 +147,7 @@ fn asked(ex: &Explorer) -> Option<&str> {
 #[test]
 fn a_new_name_with_a_dot_in_its_text_keeps_the_files_ending() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("Beach 1.jpg"), "x").expect("write");
+    dir.file("Beach 1.jpg", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs = known_types();
 
@@ -159,7 +160,7 @@ fn a_new_name_with_a_dot_in_its_text_keeps_the_files_ending() {
 #[test]
 fn a_new_name_of_another_type_is_asked_about_before_the_file_takes_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("Sunset.png"), "x").expect("write");
+    dir.file("Sunset.png", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs = known_types();
     let type_name = |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -195,13 +196,13 @@ fn a_new_name_of_another_type_is_asked_about_before_the_file_takes_it() {
 #[test]
 fn a_rename_onto_a_name_taken_since_the_listing_is_refused() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "mine").expect("write");
+    dir.file("a.txt", "mine");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("b.txt", false)));
 
     // Something else lands under the new name while the box is open;
     // the view has not re-listed, so the name still looks free.
-    std::fs::write(dir.path().join("b.txt"), "someone else").expect("write");
+    dir.file("b.txt", "someone else");
     ex.commit_rename(&mut ctx);
 
     match ex.dialog().expect("the box is up") {
@@ -372,8 +373,7 @@ fn known_folders(top: &Path, names: &[&str], ctx: &mut Ctx) -> Explorer {
         ex.run(Command::Back, ctx);
         pins += &format!("file://{} Mine\n", top.join(name).display());
     }
-    let file = top.join(".bookmarks");
-    std::fs::write(&file, pins).expect("write");
+    let file = top.file(".bookmarks", pins);
     let pins = reprisefs::pins::Pins::start_at(file, || {});
     pins.wait_first(std::time::Duration::from_secs(60));
     ex.pins = Some(pins);
@@ -451,8 +451,7 @@ fn undo_and_redo_of_a_folder_rename_take_what_knew_the_folder_with_it() {
 fn only_an_undo_renaming_a_folders_node_holds_the_tree_refills() {
     use crate::removing::renames_a_node;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let work = dir.path().join("Work");
-    std::fs::create_dir(&work).expect("mkdir");
+    let work = dir.folder("Work");
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), &mut ctx);
@@ -474,8 +473,7 @@ fn only_an_undo_renaming_a_folders_node_holds_the_tree_refills() {
 #[test]
 fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let a = dir.path().join("A");
-    std::fs::create_dir(&a).expect("mkdir");
+    let a = dir.folder("A");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
@@ -484,8 +482,7 @@ fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
     press(&mut ex, keysym::F2, &mut ctx);
     assert!(ex.tree.edit.is_some(), "the tree's box is open");
     type_text(&mut ex, "B", &mut ctx);
-    let made = dir.path().join("New folder");
-    std::fs::create_dir(&made).expect("mkdir");
+    let made = dir.folder("New folder");
 
     ex.item_made("New folder", Ok(made), true, &mut ctx);
     assert!(ex.sv.edit.is_none(), "no box on the list");
@@ -500,9 +497,8 @@ fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
 #[test]
 fn the_menu_bars_rename_leaves_the_open_tree_rename_box_alone() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let a = dir.path().join("A");
-    std::fs::create_dir(&a).expect("mkdir");
-    std::fs::write(dir.path().join("b.txt"), "b").expect("write");
+    let a = dir.folder("A");
+    dir.file("b.txt", "b");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
@@ -560,7 +556,7 @@ fn a_key_that_arms_the_menu_bar_commits_the_rename_box_instead() {
     for name in ["F10", "Alt+F", "Alt"] {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::create_dir(dir.path().join("A")).expect("mkdir");
-        std::fs::write(dir.path().join("a.txt"), "a").expect("write");
+        dir.file("a.txt", "a");
         let (mut ctx, mut ex) = folder_window(dir.path());
         ex.folders.show_hidden = true;
         ex.build_tree(&mut ctx);

@@ -646,6 +646,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::commands::Command;
     use crate::tests::{test_ctx, test_explorer, wake_until};
+    use reprisebus::testsession::TestDir as _;
     use reprisefs::jobs::{PutEvent, PutJob};
     use reprisekit::controls::form::Control;
     use reprisekit::controls::replacebox;
@@ -820,7 +821,7 @@ pub(crate) mod tests {
             ["2023-01", "2024-07", "2024-12", "link.jpg", "notes.txt", "undated.jpg"]
         );
         assert_eq!(listed(&t.path().join("2024-12")), ["b.jpg"]);
-        std::fs::write(t.path().join("2024-07/kept.txt"), "kept").unwrap();
+        t.file("2024-07/kept.txt", "kept");
         ex.run(Command::Undo, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         let mut after = vec!["2024-07"];
@@ -886,8 +887,7 @@ pub(crate) mod tests {
     fn a_name_taken_in_its_folder_asks_and_keep_both_numbers_it() {
         let mut ctx = test_ctx();
         let (t, mut ex) = folder(&mut ctx);
-        std::fs::create_dir(t.path().join("2024")).unwrap();
-        std::fs::write(t.path().join("2024/b.jpg"), "other").unwrap();
+        t.file("2024/b.jpg", "other");
         pick(&mut ex, &["a.jpg", "b.jpg"]);
         assert!(ex.offers_sort_photos());
         ex.run(Command::SortPhotos, &mut ctx);
@@ -998,9 +998,8 @@ pub(crate) mod tests {
     fn with_a_folder_picked_its_own_menu_sorts_it_and_the_others_the_folder_shown() {
         let mut ctx = test_ctx();
         let (t, _) = folder(&mut ctx);
-        let holiday = t.path().join("Holiday");
-        std::fs::create_dir(&holiday).unwrap();
-        std::fs::write(holiday.join("d.jpg"), photo("2022:08:01 12:00:00")).unwrap();
+        let holiday = t.folder("Holiday");
+        holiday.file("d.jpg", photo("2022:08:01 12:00:00"));
         let mut ex = opened(t.path(), &mut ctx);
         ex.roots.pictures = vec![t.path().into()];
         pick(&mut ex, &["Holiday"]);
@@ -1112,7 +1111,7 @@ pub(crate) mod tests {
         for n in ["a.jpg", "b.jpg", "c.jpg", "undated.jpg"] {
             changed_in(&t.path().join(n), 2022);
         }
-        std::fs::write(t.path().join("a.xmp"), "edits").unwrap();
+        t.file("a.xmp", "edits");
         changed_in(&t.path().join("a.xmp"), 2019);
         ex.run(Command::SortPhotosHere, &mut ctx);
         let filled = |ex: &Explorer| shown(ex).is_some_and(|r| !r.is_empty());
@@ -1151,7 +1150,7 @@ pub(crate) mod tests {
     fn a_file_with_a_folders_name_keeps_its_photos_here_and_the_dialog_says_so() {
         let mut ctx = test_ctx();
         let (t, mut ex) = folder(&mut ctx);
-        std::fs::write(t.path().join("2024"), "a file").unwrap();
+        t.file("2024", "a file");
         for edits in ["a.xmp", "c.xmp"] {
             std::fs::write(t.path().join(edits), "edits").unwrap();
         }
@@ -1386,8 +1385,7 @@ pub(crate) mod tests {
         let pending = PendingPut::sorting(vec![item], t.path().into(), None);
         let items = pending.items();
         ex.start_put(pending, items, &ctx);
-        std::fs::create_dir(&sub).unwrap();
-        std::fs::write(sub.join("late.jpg"), "late").unwrap();
+        sub.file("late.jpg", "late");
         let id = |p: &Path| reprisefs::undo::item_id(p);
         let events = vec![
             PutEvent::Finished,

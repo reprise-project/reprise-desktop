@@ -8,12 +8,13 @@ use crate::tests::{Held, folder_window, test_ctx, wake_until};
 use repriseapp::Mods as SeatMods;
 use repriseapp::PointerInput;
 use reprisebus::testbus::until;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::addressbar;
 
 /// A folder with a file and two subfolders, shown in Icons.
 fn explorer(mut ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "hello").expect("write");
+    dir.file("a.txt", "hello");
     std::fs::create_dir(dir.path().join("Box")).expect("mkdir");
     std::fs::create_dir(dir.path().join("Crate")).expect("mkdir");
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -256,8 +257,7 @@ fn what_a_drag_drops_as() {
 #[test]
 fn a_plain_drop_moves_only_when_every_file_is_on_the_drive() {
     let home = tempfile::tempdir().expect("a temp dir");
-    let here = home.path().join("x");
-    std::fs::write(&here, "x").expect("write");
+    let here = home.file("x", "x");
     let dir = home.path();
     assert!(all_on_device(std::slice::from_ref(&here), dir));
     let near = Facts { on_device: true, ..Facts::default() };
@@ -322,8 +322,7 @@ fn a_drop_beside_the_folders_lands_in_the_folder_shown_selected() {
     for (name, action) in [("the background", DragAction::Copy), ("a.txt", DragAction::Move)] {
         let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let other = tempfile::tempdir().expect("a temp dir");
-        let src = other.path().join("far.txt");
-        std::fs::write(&src, "x").expect("write");
+        let src = other.file("far.txt", "x");
         let at = match name {
             "a.txt" => centre(&ex, &ctx, index_of(&ex, name)),
             _ => background(&ex, &ctx),
@@ -350,7 +349,7 @@ fn launchers(ctx: &mut Ctx) -> (tempfile::TempDir, tempfile::TempDir, PathBuf, E
             .expect("write");
     }
     let paint = "[Desktop Entry]\nType=Application\nName=Paint\nExec=paint %f\n";
-    std::fs::write(dir.path().join("paint.desktop"), paint).expect("write");
+    dir.file("paint.desktop", paint);
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
     ex.sv.mode = Mode::Icons;
     ex.draw_list_icons(ctx);
@@ -364,8 +363,7 @@ fn files_dropped_on_a_launcher_open_in_its_program() {
     let mut ctx = test_ctx();
     let (dir, _bin, editor, mut ex) = launchers(&mut ctx);
     let other = tempfile::tempdir().expect("a temp dir");
-    let src = other.path().join("far.txt");
-    std::fs::write(&src, "x").expect("write");
+    let src = other.file("far.txt", "x");
     let launcher = index_of(&ex, "editor.desktop");
     let at = centre(&ex, &ctx, launcher);
 
@@ -414,8 +412,7 @@ fn a_launcher_takes_neither_itself_nor_web_addresses() {
 fn a_file_dropped_on_an_appimages_start_menu_entry_asks_to_open_in_it() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let image = dir.path().join("cad.AppImage");
-    std::fs::write(&image, b"\x7fELF").expect("write");
+    let image = dir.file("cad.AppImage", b"\x7fELF");
     std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let entry = reprisefs::appimage::entry_path(&image).expect("a data home");
     let name = entry.file_name().unwrap().to_str().unwrap();
@@ -427,8 +424,7 @@ fn a_file_dropped_on_an_appimages_start_menu_entry_asks_to_open_in_it() {
     ex.draw_list_icons(&mut ctx);
 
     let other = tempfile::tempdir().expect("a temp dir");
-    let src = other.path().join("clip.scad");
-    std::fs::write(&src, "x").expect("write");
+    let src = other.file("clip.scad", "x");
     let at = centre(&ex, &ctx, index_of(&ex, name));
     let reply = drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Copy);
     assert!(reply.spawn.is_empty(), "{reply:?}");
@@ -446,8 +442,7 @@ fn a_launcher_dropped_on_itself_through_a_link_opens_only_the_other_files() {
     let other = tempfile::tempdir().expect("a temp dir");
     let via = other.path().join("via");
     std::os::unix::fs::symlink(dir.path(), &via).expect("symlink");
-    let src = other.path().join("far.txt");
-    std::fs::write(&src, "x").expect("write");
+    let src = other.file("far.txt", "x");
     let own = via.join("editor.desktop");
 
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
@@ -467,7 +462,7 @@ fn a_launcher_dropped_on_itself_through_a_link_opens_only_the_other_files() {
 #[test]
 fn a_drop_onto_a_name_already_taken_asks_to_replace() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
-    std::fs::write(dir.path().join("Box/a.txt"), "older").expect("write");
+    dir.file("Box/a.txt", "older");
 
     drag_onto(&mut ex, &mut ctx, "a.txt", "Box", DragAction::Copy);
 
@@ -481,8 +476,7 @@ fn a_drop_onto_a_name_already_taken_asks_to_replace() {
 fn the_replace_prompt_of_a_drop_asks_to_come_up() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
-    let src = other.path().join("a.txt");
-    std::fs::write(&src, "newer").expect("write");
+    let src = other.file("a.txt", "newer");
 
     let bg = background(&ex, &ctx);
     ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
@@ -507,8 +501,7 @@ fn the_replace_prompt_of_a_drop_asks_to_come_up() {
 fn dropping_a_folder_into_its_own_subtree_is_refused_with_an_ok_box() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let box_ = dir.path().join("Box");
-    let inner = box_.join("Inner");
-    std::fs::create_dir(&inner).expect("mkdir");
+    let inner = box_.folder("Inner");
 
     ex.drop_into(std::slice::from_ref(&box_), &inner, DropOp::Move, &mut ctx);
 
@@ -605,7 +598,7 @@ fn nothing_is_selected_once_a_drag_took_the_selection_away() {
     ex.refresh(&mut ctx);
     assert_eq!(selected(&ex), [""; 0], "a drag to another window");
 
-    std::fs::write(dir.path().join("e.txt"), "x").expect("write");
+    dir.file("e.txt", "x");
     ex.refresh(&mut ctx);
     let r = start(&mut ex, &mut ctx, "c.txt", BTN_LEFT);
     assert!(r.start_drag.is_some());
@@ -801,8 +794,7 @@ fn the_drop_menus_rows() {
 fn a_dropped_link_becomes_a_link_file() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
-    let far = other.path().join("far.txt");
-    std::fs::write(&far, "x").expect("write");
+    let far = other.file("far.txt", "x");
     let link =
         Uri::Url { url: "https://example.org/page".into(), title: Some("Example Page".into()) };
     let bg = background(&ex, &ctx);
@@ -838,8 +830,7 @@ fn a_dropped_link_becomes_a_link_file() {
 fn a_browsers_link_to_a_file_is_only_copied() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir_in(dir.path()).expect("a temp dir");
-    let far = other.path().join("far.txt");
-    std::fs::write(&far, "x").expect("write");
+    let far = other.file("far.txt", "x");
     let link = Offered { files: true, link: true, text: true };
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, link, false, &ctx);
@@ -888,7 +879,7 @@ fn another_drag_does_not_take_our_dropped_drags_files() {
 #[test]
 fn a_browsers_picture_becomes_a_file_and_a_drop_of_nothing_says_so() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
-    std::fs::write(dir.path().join("cat.png"), "mine").expect("write");
+    dir.file("cat.png", "mine");
     let bg = background(&ex, &ctx);
     let mut drop = |ex: &mut Explorer, items: Vec<Uri>| {
         ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
@@ -1109,7 +1100,7 @@ fn the_drag_image_draws_again_at_another_scale() {
         let png = reprisekit::raster::to_png(&c);
         std::fs::write(theme.join(&dir).join("folder.png"), png).expect("png");
     }
-    std::fs::write(theme.join("index.theme"), index).expect("index");
+    theme.file("index.theme", index);
     let mut ctx = test_ctx();
     ctx.icons = reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
         "flat",
@@ -1165,10 +1156,9 @@ fn a_dragged_icon_file_is_decoded_again_at_another_scale() {
     }
     std::fs::write(&pic, reprisekit::raster::to_png(&checks)).expect("png");
     let dir = tempfile::tempdir().expect("a temp dir");
-    let folder = dir.path().join("Pic");
-    std::fs::create_dir(&folder).expect("mkdir");
+    let folder = dir.folder("Pic");
     let entry = format!("[Desktop Entry]\nIcon={}\n", pic.display());
-    std::fs::write(folder.join(".directory"), entry).expect("write");
+    folder.file(".directory", entry);
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.mode = Mode::Icons;
     let i = index_of(&ex, "Pic");
@@ -1769,8 +1759,7 @@ fn a_details_drag_with_the_name_column_scrolled_out_still_carries_its_rows() {
 fn a_drag_whose_files_answer_late_offers_copy_until_they_do() {
     let (ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir_in(dir.path()).expect("a temp dir");
-    let far = other.path().join("far.txt");
-    std::fs::write(&far, "x").expect("write");
+    let far = other.file("far.txt", "x");
     let closed = Held::reads(&mut ex);
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
@@ -1893,7 +1882,7 @@ fn left_press_at(ex: &mut Explorer, ctx: &mut Ctx, at: (i32, i32), time: u32, sh
 #[test]
 fn a_left_press_in_the_rename_box_places_the_caret_and_a_drag_or_double_click_selects() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("old notes.txt"), "").expect("write");
+    dir.file("old notes.txt", "");
     let (mut ctx, mut ex) = folder_window(dir.path());
     for mode in [Mode::Icons, Mode::List, Mode::Details, Mode::Tiles] {
         ex.sv.mode = mode;
@@ -2167,8 +2156,7 @@ fn a_move_onto_the_files_own_folder_before_their_facts_answer_moves_nothing() {
 fn a_folder_on_the_files_disk_moves_while_another_folders_facts_are_out() {
     let (ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir_in(dir.path()).expect("a temp dir");
-    let far = other.path().join("far.txt");
-    std::fs::write(&far, "x").expect("write");
+    let far = other.file("far.txt", "x");
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
@@ -2269,10 +2257,9 @@ fn a_rows_dragged_icon_file_is_decoded_at_the_grown_column() {
             ctx.theme = reprisekit::theme::Theme::default().with_text_size(pct);
             ctx.size = (1600, 900);
             let dir = tempfile::tempdir().expect("a temp dir");
-            let folder = dir.path().join("Pic");
-            std::fs::create_dir(&folder).expect("mkdir");
+            let folder = dir.folder("Pic");
             let entry = format!("[Desktop Entry]\nIcon={}\n", pic.display());
-            std::fs::write(folder.join(".directory"), entry).expect("write");
+            folder.file(".directory", entry);
             let mut ex =
                 crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
             ex.sv.mode = mode;
@@ -2493,8 +2480,7 @@ fn a_folder_opens_in_a_window_of_its_own_under_new_window() {
 fn a_slow_drop_lands_in_the_folder_under_the_drop() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
-    let far = other.path().join("far.txt");
-    std::fs::write(&far, "x").expect("write");
+    let far = other.file("far.txt", "x");
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
     ex.drag_files(vec![far.clone()], &ctx);
@@ -2520,8 +2506,7 @@ fn a_slow_drop_lands_in_the_folder_under_the_drop() {
 fn a_slow_drop_on_a_folder_follows_it_through_a_relist() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
-    let far = other.path().join("far.txt");
-    std::fs::write(&far, "x").expect("write");
+    let far = other.file("far.txt", "x");
     let on_box = centre(&ex, &ctx, index_of(&ex, "Box"));
     ex.drag_enter(on_box.0, on_box.1, FILES, false, &ctx);
     ex.drag_files(vec![far.clone()], &ctx);
@@ -2594,8 +2579,7 @@ fn overlapping_slow_drops_each_land_where_they_were_dropped() {
 fn a_drop_whose_data_failed_is_forgotten() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
-    let far = other.path().join("far.txt");
-    std::fs::write(&far, "x").expect("write");
+    let far = other.file("far.txt", "x");
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
     ex.drag_files(vec![far.clone()], &ctx);
@@ -2615,8 +2599,7 @@ fn a_drop_whose_data_failed_is_forgotten() {
 /// at the middle of its one entry.
 fn archive_view(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer, (i32, i32)) {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::create_dir(dir.path().join("src")).expect("mkdir");
-    std::fs::write(dir.path().join("src/a.txt"), "inside").expect("write");
+    dir.file("src/a.txt", "inside");
     let made = std::process::Command::new("bsdtar")
         .current_dir(dir.path().join("src"))
         .args(["-czf", "../pack.tar.gz", "a.txt"])

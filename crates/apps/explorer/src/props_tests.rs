@@ -5,6 +5,7 @@ use super::*;
 use crate::props_dialog::facts;
 use crate::tests::folder_window;
 use reprisebus::mutex::lock;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::filesheet::{
     ATTR_ONLY, ATTR_TREE, HIDDEN, NAME, SUMMARY_IDS, attr_labels,
 };
@@ -291,8 +292,7 @@ fn a_folders_totals_arrive_after_the_sheet_opens() {
     use reprisefs::props::{format_contains, format_size};
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("sub");
-    std::fs::create_dir_all(sub.join("inner")).expect("mkdir");
-    std::fs::write(sub.join("inner/a.txt"), "hello").expect("write");
+    sub.file("inner/a.txt", "hello");
     let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.open_properties(&sub, "sub", "sub", &mut ctx);
@@ -346,7 +346,7 @@ fn a_folders_hidden_asks_first_and_lists_its_tree() {
     let full = dir.path().join("Reports");
     std::fs::create_dir_all(full.join("sub")).expect("mkdir");
     std::fs::create_dir_all(full.join(".git")).expect("mkdir");
-    std::fs::write(full.join("a.txt"), "a").expect("write");
+    full.file("a.txt", "a");
     std::fs::write(full.join(".git").join("HEAD"), "ref").expect("write");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let tick = |ex: &mut crate::Explorer, on: bool, ctx: &mut repriseapp::Ctx| {
@@ -462,9 +462,8 @@ fn read_only_and_hidden_land_together_down_a_tree() {
 #[test]
 fn the_sheets_rename_refuses_a_taken_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let notes = dir.path().join("notes.txt");
-    std::fs::write(&notes, "notes").expect("write");
-    std::fs::write(dir.path().join("report.txt"), "report").expect("write");
+    let notes = dir.file("notes.txt", "notes");
+    dir.file("report.txt", "report");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&notes, "notes", "notes", &mut ctx);
     if let Some(Item { control: Control::Edit { edit, .. }, .. }) =
@@ -496,8 +495,7 @@ fn the_sheets_rename_keeps_a_files_type() {
     use crate::place::Place;
     use reprisekit::controls::propsheet::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let desk = dir.path().join("Desk 1.jpg");
-    std::fs::write(&desk, "desk").expect("write");
+    let desk = dir.file("Desk 1.jpg", "desk");
     let mut ctx = crate::tests::test_ctx();
     // The sheet of a desktop file: the window behind it lists another place.
     let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
@@ -537,8 +535,7 @@ fn the_sheets_rename_keeps_a_files_type() {
 #[test]
 fn the_sheets_rename_keeps_the_type_of_a_file_it_hides_and_lets_a_folders_link_go_free() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let list = dir.path().join("list.txt");
-    std::fs::write(&list, "list").expect("write");
+    let list = dir.file("list.txt", "list");
     let link = dir.path().join("node.js");
     std::os::unix::fs::symlink(dir.path(), &link).expect("symlink");
     let globs = reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n50:text/javascript:*.js\n"]);
@@ -784,8 +781,7 @@ fn render_the_sheets() {
 #[test]
 fn read_only_on_an_empty_folder_is_written_without_a_question() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let empty = dir.path().join("Empty");
-    std::fs::create_dir(&empty).expect("mkdir");
+    let empty = dir.folder("Empty");
     let mut ctx = crate::tests::test_ctx();
     let here = crate::place::Place::Folder(dir.path().to_path_buf());
     let mut ex = crate::tests::test_explorer(here, &mut ctx);
@@ -804,8 +800,7 @@ fn change_opens_the_chooser_with_always_checked_and_greyed() {
     use crate::dialogs::Dialog;
     use reprisekit::controls::openwith;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let path = dir.path().join("notes.txt");
-    std::fs::write(&path, "notes").expect("write");
+    let path = dir.file("notes.txt", "notes");
     let (mut ctx, mut ex) = folder_window(dir.path());
     sheet_up(&mut ex, &path, &mut ctx);
     let sheet = ex.props.as_ref().map(|p| p.id);
@@ -927,10 +922,9 @@ fn properties_over_a_multi_selection_opens_the_combined_sheet() {
     use reprisekit::classic::widgets::CheckState;
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "aa").expect("write");
-    std::fs::write(dir.path().join("b.txt"), "bbb").expect("write");
-    std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
-    std::fs::write(dir.path().join("sub/c.txt"), "c").expect("write");
+    dir.file("a.txt", "aa");
+    dir.file("b.txt", "bbb");
+    dir.file("sub/c.txt", "c");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let at = |ex: &crate::Explorer, name: &str| {
         ex.items.iter().position(|i| i.path.file_name().is_some_and(|n| n == name)).expect(name)
@@ -974,8 +968,8 @@ fn properties_over_a_multi_selection_opens_the_combined_sheet() {
 fn hidden_over_a_set_renames_each_item() {
     use reprisekit::classic::widgets::CheckState;
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "a").expect("write");
-    std::fs::write(dir.path().join("b.txt"), "b").expect("write");
+    dir.file("a.txt", "a");
+    dir.file("b.txt", "b");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.folders.show_hidden = true;
     let n = ex.items.len();
@@ -1000,7 +994,7 @@ fn hidden_over_a_set_renames_each_item() {
 fn folder_and_shortcut_set_sheets_get_their_tabs() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
-    std::fs::write(dir.path().join("a.txt"), "a").expect("write");
+    dir.file("a.txt", "a");
     let app = "[Desktop Entry]\nType=Application\nName=App\nExec=app\n";
     reprisefs::apps::write_launcher(&dir.path().join("app.desktop"), app).expect("write");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -1027,8 +1021,7 @@ fn folder_and_shortcut_set_sheets_get_their_tabs() {
 fn advanced_attributes_hands_the_archive_box_to_apply() {
     use reprisekit::controls::filesheet::{ADV_ARCHIVE, ADVANCED, robots_chosen};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let f = dir.path().join("a.txt");
-    std::fs::write(&f, "a").expect("write");
+    let f = dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
     ex.props_outcome(
@@ -1059,8 +1052,7 @@ fn advanced_attributes_hands_the_archive_box_to_apply() {
 #[test]
 fn a_files_summary_writes_its_fields() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let f = dir.path().join("a.txt");
-    std::fs::write(&f, "a").expect("write");
+    let f = dir.file("a.txt", "a");
     reprisefs::meta::set_summary(&f, reprisefs::meta::AUTHOR, "Ann").expect("xattr");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
@@ -1088,8 +1080,7 @@ fn a_files_summary_writes_its_fields() {
 fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let f = dir.path().join("a.txt");
-    std::fs::write(&f, "a").expect("write");
+    let f = dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
     let p = ex.props.as_mut().expect("the sheet");
@@ -1116,8 +1107,7 @@ fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
 fn the_sheets_fields_take_the_clipboard() {
     use reprisekit::textedit::{EditKey, keysym};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let f = dir.path().join("a.txt");
-    std::fs::write(&f, "a").expect("write");
+    let f = dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
     let p = ex.props.as_mut().expect("the sheet");
@@ -1164,8 +1154,7 @@ fn a_late_paste_lands_in_the_name_field_its_ctrl_v_was_pressed_in_after_a_tab() 
     use reprisekit::controls::filesheet::NAME;
     use reprisekit::textedit::keysym;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let f = dir.path().join("a.txt");
-    std::fs::write(&f, "a").expect("write");
+    let f = dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
     let p = ex.props.as_mut().expect("the sheet");
@@ -1195,8 +1184,7 @@ fn change_icon_gives_a_folder_its_own_icon() {
     use reprisekit::controls::filesheet::{CHANGE_ICON, CHANGE_ICON_OK, CHANGE_ICON_RESTORE};
     use reprisekit::controls::form;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sub = dir.path().join("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
+    let sub = dir.folder("sub");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&sub, "sub", "sub", &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1234,8 +1222,7 @@ fn the_wheel_scrolls_the_change_icon_list() {
     use reprisekit::controls::iconlist::IconList;
     use reprisekit::pointer::WHEEL_ROWS;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sub = dir.path().join("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
+    let sub = dir.folder("sub");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&sub, "sub", "sub", &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1570,7 +1557,7 @@ fn change_reads_a_links_target_off_the_loop() {
     use crate::dialogs::Dialog;
     let dir = tempfile::tempdir().expect("a temp dir");
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
-    std::fs::write(real.join("notes.txt"), "notes").expect("write");
+    real.file("notes.txt", "notes");
     let link = real.join("link.txt");
     std::os::unix::fs::symlink("notes.txt", &link).expect("symlink");
     let (mut ctx, mut ex) = folder_window(&real);
@@ -1633,9 +1620,8 @@ fn find_target_answering_late_selects_it_on_a_later_wake() {
 #[test]
 fn closing_the_sheet_under_its_attribute_question_writes_nothing_and_leaves_no_box() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let full = dir.path().join("Reports");
-    std::fs::create_dir_all(&full).expect("mkdir");
-    std::fs::write(full.join("a.txt"), "a").expect("write");
+    let full = dir.folder("Reports");
+    full.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&full, "Reports", "Reports", &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1656,8 +1642,7 @@ fn closing_the_sheet_takes_its_boxes_and_leaves_the_folder_windows() {
     use crate::dialogs::Dialog;
     for name in ["its chooser in front, closed", "its box waiting behind, Cancel"] {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let path = dir.path().join("notes.txt");
-        std::fs::write(&path, "notes").expect("write");
+        let path = dir.file("notes.txt", "notes");
         let (mut ctx, mut ex) = folder_window(dir.path());
         ex.open_properties(&path, "notes.txt", "notes.txt", &mut ctx);
         let sheet = ex.props.as_ref().map(|p| p.id);
@@ -1733,8 +1718,7 @@ fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
 fn a_sheets_box_covers_the_sheet_and_a_plain_box_the_folder_window() {
     use repriseapp::MAIN;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let f = dir.path().join("a.txt");
-    std::fs::write(&f, "a").expect("write");
+    let f = dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
     ex.advanced_attributes(FOLDER, None, &mut ctx);
@@ -1795,8 +1779,7 @@ fn a_refusal_the_sheet_raises_covers_the_sheet_and_leaves_with_it() {
 fn a_failed_attribute_write_covers_the_sheet_read_again_after_it() {
     use crate::dialogs::Dialog;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let f = dir.path().join("a.txt");
-    std::fs::write(&f, "a").expect("write");
+    let f = dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1816,8 +1799,7 @@ fn a_failed_attribute_write_covers_the_sheet_read_again_after_it() {
 #[test]
 fn a_sheets_apply_past_its_deadline_gives_up_over_the_sheet() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let f = dir.path().join("a.txt");
-    std::fs::write(&f, "a").expect("write");
+    let f = dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.open_properties(&f, "a", "a", &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -2320,8 +2302,7 @@ fn choose_picture_gives_a_folder_its_picture_and_restore_default_clears_it() {
     use reprisekit::controls::filesheet::{CHOOSE_PICTURE, RESTORE_PICTURE};
     use reprisekit::controls::form;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sub = dir.path().join("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
+    let sub = dir.folder("sub");
     let (mut ctx, mut ex) = folder_window(dir.path());
     sheet_up(&mut ex, &sub, &mut ctx);
     let enabled = |ex: &crate::Explorer, id: &str| {
@@ -2363,10 +2344,9 @@ fn choose_picture_gives_a_folder_its_picture_and_restore_default_clears_it() {
 fn a_folder_without_write_access_says_so_and_keeps_its_picture() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sub = dir.path().join("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
+    let sub = dir.folder("sub");
     let entry = "[Desktop Entry]\nX-Reprise-Picture=a.png\n";
-    std::fs::write(sub.join(".directory"), entry).expect("write");
+    sub.file(".directory", entry);
     std::fs::set_permissions(&sub, PermissionsExt::from_mode(0o555)).expect("chmod");
     let (mut ctx, mut ex) = folder_window(dir.path());
     sheet_up(&mut ex, &sub, &mut ctx);
@@ -2391,12 +2371,11 @@ fn a_folder_without_write_access_says_so_and_keeps_its_picture() {
 #[test]
 fn a_folder_whose_picture_never_answers_opens_its_sheet_at_once() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sub = dir.path().join("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
+    let sub = dir.folder("sub");
     let fifo = dir.path().join("pipe.png");
     reprisebus::testbus::mkfifo(&fifo);
     let entry = format!("[Desktop Entry]\nX-Reprise-Picture={}\n", fifo.display());
-    std::fs::write(sub.join(".directory"), entry).expect("write");
+    sub.file(".directory", entry);
     let (mut ctx, mut ex) = folder_window(dir.path());
     sheet_up(&mut ex, &sub, &mut ctx);
     let p = ex.props.as_ref().expect("the sheet");
@@ -2648,8 +2627,7 @@ fn at_200_percent_the_general_pages_icon_is_drawn_at_its_grown_size() {
     use reprisekit::controls::filesheet::ICON_PX;
     use reprisekit::controls::form::Control;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let f = dir.path().join("a.txt");
-    std::fs::write(&f, "a").expect("write");
+    let f = dir.file("a.txt", "a");
     let mut ctx = crate::tests::test_ctx();
     ctx.theme = ctx.theme.with_text_size(200);
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -2669,7 +2647,7 @@ fn at_200_percent_the_general_pages_icon_is_drawn_at_its_grown_size() {
 fn a_broken_links_sheet_marks_its_icon_and_finds_no_target() {
     use reprisekit::controls::form::Control;
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("there.txt"), "a").expect("write");
+    dir.file("there.txt", "a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let mut sheet = |name: &str, to: &str| {
         let link = dir.path().join(name);
@@ -2725,8 +2703,7 @@ fn rights_sheet(path: &Path) -> Props {
 fn the_choices_and_read_only_show_one_truth() {
     use reprisekit::controls::filesheet::{ALLOW_GROUP, ALLOW_OTHERS, set_read_only};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("Budget.txt");
-    std::fs::write(&file, "1").expect("write");
+    let file = dir.file("Budget.txt", "1");
     with_mode(&file, 0o664);
     let shown = |p: &Props| {
         let row = |id| p.general().combo_selected(id).expect("a choice");
@@ -2865,9 +2842,8 @@ fn a_file_that_took_the_name_while_the_sheet_was_up_gets_no_choice() {
 fn a_change_undo_has_no_room_for_asks_first_and_then_goes_without() {
     use reprisekit::controls::{dlgtemplate, form};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let full = dir.path().join("Reports");
-    std::fs::create_dir(&full).expect("mkdir");
-    std::fs::write(full.join("plan.txt"), "1").expect("write");
+    let full = dir.folder("Reports");
+    full.file("plan.txt", "1");
     let modes = || [&full, &full.join("plan.txt")].map(|p| mode_of(p));
     with_mode(&full, 0o700);
     with_mode(&full.join("plan.txt"), 0o600);
@@ -2955,6 +2931,6 @@ fn a_folder_opened_some_other_way_passes_its_choice_on_once_that_is_picked_again
     let moves = p.attrs();
     assert!(moves.allow.is_some(), "the shown choice, picked again");
     reprisefs::props::write_item(dir.path(), &moves, None, false).expect("written");
-    std::fs::write(dir.path().join("list"), "milk").expect("a new file");
+    dir.file("list", "milk");
     assert_eq!(mode_of(&dir.path().join("list")) & 0o007, 0o006);
 }

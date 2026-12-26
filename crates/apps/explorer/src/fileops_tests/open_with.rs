@@ -1,11 +1,12 @@
 use super::*;
 use crate::pane::Plays;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    std::fs::write(dir.path().join("b.txt"), "2").expect("write");
+    dir.file("a.txt", "1");
+    dir.file("b.txt", "2");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
     for it in &mut ex.items {
@@ -43,7 +44,7 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
     for it in &mut ex.items {
@@ -78,8 +79,7 @@ fn open_with_builds_while_the_programs_scan_has_not_landed() {
     use std::time::{Duration, Instant};
     const HANG: Duration = Duration::from_secs(30);
     let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("a.txt");
-    std::fs::write(&file, "1").expect("write");
+    let file = dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
@@ -106,8 +106,7 @@ fn open_with_builds_while_the_programs_scan_has_not_landed() {
 fn open_with_at_the_start_lists_the_installed_programs() {
     use reprisekit::controls::grouplist::Row;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("a.txt");
-    std::fs::write(&file, "1").expect("write");
+    let file = dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = crate::AppIndex::scanning(&ctx.wake, || {
         // A scan parses every desktop file it finds.
@@ -143,8 +142,7 @@ fn a_read_of_the_lists_that_panicked_lets_the_next_ask_read_again() {
 fn a_chooser_opened_by_key_shows_its_cues() {
     use reprisekit::cues::Cues;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let path = dir.path().join("a.txt");
-    std::fs::write(&path, "1").expect("write");
+    let path = dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let cues = |ex: &crate::Explorer| match ex.dialog() {
         Some(Dialog::ChooseProgram(c)) => c.input.cues(),
@@ -161,8 +159,7 @@ fn a_chooser_opened_by_key_shows_its_cues() {
 #[test]
 fn chooser_ok_runs_the_program_on_release() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let path = dir.path().join("a.txt");
-    std::fs::write(&path, "1").expect("write");
+    let path = dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
     ex.choose_program_for(&path, None, &mut ctx);
@@ -187,7 +184,7 @@ fn chooser_ok_runs_the_program_on_release() {
 #[test]
 fn ok_on_a_browsed_program_runs_it_on_the_file() {
     let dir = OwnBin::new();
-    std::fs::write(dir.path().join("b.txt"), "").unwrap();
+    dir.file("b.txt", "");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
     let c = match ex.take_up() {
@@ -214,8 +211,7 @@ fn ok_on_a_browsed_program_runs_it_on_the_file() {
 #[test]
 fn a_program_that_cannot_be_kept_says_so_before_the_file_opens() {
     let dir = OwnBin::new();
-    let file = dir.path().join("b.txt");
-    std::fs::write(&file, "").unwrap();
+    let file = dir.file("b.txt", "");
     std::fs::create_dir_all(dir.path().join("config/mimeapps.list")).unwrap();
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
@@ -241,7 +237,7 @@ fn a_program_that_cannot_be_kept_says_so_before_the_file_opens() {
 #[test]
 fn browse_opens_the_program_picker_over_the_chooser() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("b.txt"), "").unwrap();
+    dir.file("b.txt", "");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
     ex.chooser_event(alt('b'), &mut ctx);
@@ -258,7 +254,7 @@ fn browse_opens_the_program_picker_over_the_chooser() {
 #[test]
 fn open_with_a_program_whose_folder_is_gone_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let gone = dir.path().join("gone");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index =
@@ -288,8 +284,8 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
-    std::fs::write(real.join("setup.exe"), "MZ").expect("write");
-    std::fs::write(real.join("tool"), b"\x7fELF\x02\x01\x01").expect("write");
+    real.file("setup.exe", "MZ");
+    real.file("tool", b"\x7fELF\x02\x01\x01");
     reprisebus::testbus::script(&real, "Holiday.jpg", "");
     std::os::unix::fs::symlink(real.join("Holiday.jpg"), real.join("link")).expect("link");
     let mut ctx = test_ctx();
@@ -353,8 +349,7 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
     let dir = tempfile::tempdir().expect("a temp dir");
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
     // What xdg-open reads `file://x/usr` as in this folder.
-    std::fs::create_dir(real.join("x")).expect("mkdir");
-    std::fs::write(real.join("x/usr"), "MZ").expect("write");
+    real.file("x/usr", "MZ");
     let text = |exec: &str| {
         format!("[Desktop Entry]\nType=Application\nName=T\nPath={}\nExec={exec}\n", real.display())
     };
@@ -408,8 +403,8 @@ fn rotate_turns_the_picked_jpegs_and_names_the_other_picture() {
     for name in ["a.jpe", "b.jpg"] {
         std::fs::write(dir.path().join(name), jpeg).expect("write");
     }
-    std::fs::write(dir.path().join("c.svg"), "x").expect("write");
-    std::fs::write(dir.path().join("d.txt"), "x").expect("write");
+    dir.file("c.svg", "x");
+    dir.file("d.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     for it in &mut ex.items {
         it.mime = match it.name.as_str() {
@@ -521,8 +516,7 @@ fn cancel_drops_the_undo_waiting_for_a_rotate() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let mut ex = renamed_picture(dir.path(), &mut ctx);
-    let gone = dir.path().join("gone.txt");
-    std::fs::write(&gone, "text").expect("write");
+    let gone = dir.file("gone.txt", "text");
     let plan = vec![(gone, reprisefs::bincap::Plan::Erase)];
     let erase = crate::removing::PendingRemoval::delete(plan, None, String::new());
     ex.remove(erase, &ctx);
@@ -547,8 +541,7 @@ fn cancel_puts_an_undo_or_redo_waiting_for_a_delete_back_on_its_list() {
             wake_until(&mut ex, &mut ctx, |ex| ex.redo.is_some() && !ex.busy());
         }
         let (heads, there) = (ex.undos.heads(), dir.path().join("a.jpg").exists());
-        let gone = dir.path().join("gone.txt");
-        std::fs::write(&gone, "text").expect("write");
+        let gone = dir.file("gone.txt", "text");
         let plan = vec![(gone, reprisefs::bincap::Plan::Erase)];
         ex.remove(crate::removing::PendingRemoval::delete(plan, None, String::new()), &ctx);
         ex.run(command, &mut ctx);
@@ -603,8 +596,7 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
         other.sync_undo();
         assert_eq!(other.undo, Some(Label::Rename));
 
-        let gone = dir.path().join("gone.txt");
-        std::fs::write(&gone, "text").expect("write");
+        let gone = dir.file("gone.txt", "text");
         let plan = vec![(gone, reprisefs::bincap::Plan::Erase)];
         ex.remove(crate::removing::PendingRemoval::delete(plan, None, String::new()), &ctx);
         rotate_one(&mut ex, "a.jpg", &mut ctx);
@@ -634,7 +626,7 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
 #[test]
 fn set_as_background_writes_the_config_and_a_failure_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("shot.png"), "x").expect("write");
+    dir.file("shot.png", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     let config = dir.path().join("reprise.toml");
@@ -655,7 +647,7 @@ fn set_as_background_writes_the_config_and_a_failure_says_so() {
 #[test]
 fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("shot.png"), "x").expect("write");
+    dir.file("shot.png", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.action_deadline = std::time::Duration::from_millis(20);
     ex.held = Some(std::sync::Arc::new(std::sync::RwLock::new(())));
@@ -728,7 +720,7 @@ fn edit_leaves_out_a_picked_file_without_an_editor() {
 #[test]
 fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("b.txt"), "").unwrap();
+    dir.file("b.txt", "");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
     let (_, h) = reprisekit::controls::openwith::client(&ex.forms.controls());
@@ -799,9 +791,8 @@ fn the_player_starts_once_on_the_folders_or_the_picked_songs_in_the_shown_order(
 fn a_play_that_looks_for_the_songs_while_the_window_closes_starts_the_player() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = music_folder(&mut ctx);
-    let album = dir.path().join("album");
-    std::fs::create_dir(&album).expect("mkdir");
-    std::fs::write(album.join("one.mp3"), "x").expect("write");
+    let album = dir.folder("album");
+    album.file("one.mp3", "x");
     let mut player = app("Player", "player", &["audio/mpeg"]);
     player.exec_line = "/bin/sh %U".into();
     ex.app_index = vec![player].into();
@@ -1033,9 +1024,8 @@ fn a_videos_folder_of_folders_plays_the_videos_below() {
 fn songs_below_leave_out_links_to_folders() {
     let (dir, elsewhere) =
         (tempfile::tempdir().expect("a temp dir"), tempfile::tempdir().expect("a temp dir"));
-    std::fs::create_dir(dir.path().join("Album")).expect("mkdir");
-    std::fs::write(dir.path().join("Album/01.mp3"), "x").expect("write");
-    std::fs::write(elsewhere.path().join("02.mp3"), "x").expect("write");
+    dir.file("Album/01.mp3", "x");
+    elsewhere.file("02.mp3", "x");
     std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("Linked")).expect("link");
     let globs = reprisefs::apps::MimeDb::parse(["50:audio/mpeg:*.mp3\n"]);
     let below = crate::fileops::playable_below(Plays::Songs, dir.path(), &globs);
@@ -1047,16 +1037,15 @@ fn songs_below_leave_out_links_to_folders() {
 #[test]
 fn songs_below_stop_at_their_caps_keeping_the_first_by_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let album = dir.path().join("Album");
-    std::fs::create_dir(&album).expect("mkdir");
+    let album = dir.folder("Album");
     for n in 0..crate::fileops::PLAYED_BELOW {
-        std::fs::write(album.join(format!("{n}.mp3")), "x").expect("write");
+        album.file(format!("{n}.mp3"), "x");
     }
-    std::fs::write(album.join("z cover.jpg"), "x").expect("write");
+    album.file("z cover.jpg", "x");
     let globs = reprisefs::apps::MimeDb::parse(["50:audio/mpeg:*.mp3\n"]);
     let below = || crate::fileops::playable_below(Plays::Songs, dir.path(), &globs);
     assert!(!below().more, "every song is taken");
-    std::fs::write(album.join("1000.mp3"), "x").expect("write");
+    album.file("1000.mp3", "x");
     assert!(below().more, "one is left out");
     let (mime, songs) = below().files.expect("songs");
     assert_eq!(mime, "audio/mpeg");
@@ -1065,9 +1054,8 @@ fn songs_below_stop_at_their_caps_keeping_the_first_by_name() {
 
     let notes = dir.path().join("Notes");
     std::fs::remove_dir_all(&album).expect("rm");
-    std::fs::create_dir(&notes).expect("mkdir");
-    std::fs::write(notes.join("0.mp3"), "x").expect("write");
-    std::fs::write(notes.join("z.mp3"), "x").expect("write");
+    notes.file("0.mp3", "x");
+    notes.file("z.mp3", "x");
     for n in 0..crate::fileops::ENTRIES_BELOW {
         std::fs::File::create(notes.join(format!("n{n}.txt"))).expect("write");
     }
@@ -1220,7 +1208,7 @@ fn watching_apps_scanned(
     ctx: &mut Ctx,
 ) -> (tempfile::TempDir, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
@@ -1240,11 +1228,7 @@ fn offers(ex: &mut Explorer, ctx: &mut Ctx, want: usize) {
 
 fn install_editor(dir: &Path, name: &str) {
     std::fs::create_dir_all(dir).expect("mkdir");
-    std::fs::write(
-        dir.join(format!("{name}.desktop")),
-        format!("[Desktop Entry]\nType=Application\nName={name}\nExec=/bin/sh %f\nMimeType=text/plain;\n"),
-    )
-    .expect("write");
+    dir.file(format!("{name}.desktop"), format!("[Desktop Entry]\nType=Application\nName={name}\nExec=/bin/sh %f\nMimeType=text/plain;\n"));
 }
 
 #[test]
@@ -1381,17 +1365,8 @@ fn a_user_folder_scanned_last_still_overrides_and_masks_the_system_s_programs() 
     install_editor(&system, "Firefox");
     install_editor(&system, "Gedit");
     std::fs::rename(system.join("Firefox.desktop"), system.join("firefox.desktop")).expect("mv");
-    std::fs::create_dir_all(&user).expect("mkdir");
-    std::fs::write(
-        user.join("firefox.desktop"),
-        "[Desktop Entry]\nType=Application\nName=My Firefox\nExec=/bin/sh %f\nMimeType=text/plain;\n",
-    )
-    .expect("write");
-    std::fs::write(
-        user.join("Gedit.desktop"),
-        "[Desktop Entry]\nType=Application\nName=Gedit\nHidden=true\n",
-    )
-    .expect("write");
+    user.file("firefox.desktop", "[Desktop Entry]\nType=Application\nName=My Firefox\nExec=/bin/sh %f\nMimeType=text/plain;\n");
+    user.file("Gedit.desktop", "[Desktop Entry]\nType=Application\nName=Gedit\nHidden=true\n");
     let hold = USER_SCAN.lock().expect("the user scan's lock");
     let mut ctx = test_ctx();
     let (_dir, mut ex) = watching_apps_scanned(vec![user, system], scan_user_last, &mut ctx);
@@ -1624,8 +1599,7 @@ fn a_sheet_open_before_the_lists_names_the_program_kept_for_its_ending() {
     let list = home.path().join("config/mimeapps.list");
     let text = "[Default Applications]\napplication/x-extension-zzq=mail.desktop\n";
     std::fs::write(&list, text).expect("write the list");
-    let file = home.path().join("a.zzq");
-    std::fs::write(&file, "x").expect("write");
+    let file = home.file("a.zzq", "x");
     let (mut ctx, mut ex) = folder_window(home.path());
     ex.app_index = vec![app("Mail", "mail", &[])].into();
     let (hold, held) = std::sync::mpsc::channel::<()>();

@@ -984,14 +984,15 @@ pub(crate) mod tests {
     use crate::tests::{folder_window, test_ctx};
     use repriseapp::thumbs::Done;
     use reprisebus::testbus::until;
+    use reprisebus::testsession::TestDir as _;
     use reprisekit::raster::Canvas;
     use std::sync::atomic::Ordering;
 
     /// One image (by name; nothing decodes it), one text file and one subfolder, in Thumbnails.
     fn explorer(mut ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer) {
         let dir = tempfile::tempdir().expect("a temp dir");
-        std::fs::write(dir.path().join("a.png"), "not really a png").expect("write");
-        std::fs::write(dir.path().join("b.txt"), "text").expect("write");
+        dir.file("a.png", "not really a png");
+        dir.file("b.txt", "text");
         std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.sv.mode = Mode::Thumbnails;
@@ -1177,7 +1178,7 @@ pub(crate) mod tests {
     /// An explorer on a folder holding [`LONG`] next to the usual files.
     fn with_long_name() -> (Ctx, tempfile::TempDir, Explorer) {
         let (mut ctx, dir, _) = explorer(test_ctx());
-        std::fs::write(dir.path().join(LONG), "text").expect("write");
+        dir.file(LONG, "text");
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.keyboard = true;
         (ctx, dir, ex)
@@ -1246,8 +1247,7 @@ pub(crate) mod tests {
     fn the_shell_layout_s_picture_buttons_show_their_tips() {
         use reprisekit::interface::Interface;
         let dir = tempfile::tempdir().expect("a temp dir");
-        let sub = dir.path().join("Reports");
-        std::fs::create_dir(&sub).expect("mkdir");
+        let sub = dir.folder("Reports");
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(Interface::Glass);
         let here = Place::Folder(dir.path().to_path_buf());
@@ -1381,7 +1381,7 @@ pub(crate) mod tests {
         let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
         png.extend(800u32.to_be_bytes());
         png.extend(600u32.to_be_bytes());
-        std::fs::write(dir.path().join("a.png"), png).expect("write");
+        dir.file("a.png", png);
         ex.settings.folders = false;
         ex.refresh(&mut ctx);
         ex.finish_puts(&mut ctx);
@@ -1484,7 +1484,7 @@ pub(crate) mod tests {
         let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let sub = dir.path().join("sub");
         for n in 0..50 {
-            std::fs::write(sub.join(format!("{n}.txt")), "x").expect("write");
+            sub.file(format!("{n}.txt"), "x");
         }
         let i = index_of(&ex, "sub");
         ex.sv.selection.clear();
@@ -1529,8 +1529,7 @@ pub(crate) mod tests {
     #[test]
     fn a_folders_picture_is_its_thumbnail_and_stays_through_a_relisting() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let trip = dir.path().join("trip");
-        std::fs::create_dir(&trip).expect("mkdir");
+        let trip = dir.folder("trip");
         std::fs::create_dir(dir.path().join("plain")).expect("mkdir");
         let picture = trip.join("cover.png");
         reprisefs::meta::set_folder_look(
@@ -1838,7 +1837,7 @@ pub(crate) mod tests {
                 std::fs::write(theme.join(d).join(format!("{name}.png")), &png).expect("write");
             }
         }
-        std::fs::write(theme.join("index.theme"), index).expect("write");
+        theme.file("index.theme", index);
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
             "flat",
             &[root.to_path_buf()],
@@ -1879,11 +1878,10 @@ pub(crate) mod tests {
     fn an_icon_installed_while_listed_shows_once_the_theme_reloads() {
         let art = tempfile::tempdir().expect("a temp dir");
         let (root, folder) = (art.path().join("icons"), art.path().join("folder"));
-        let apps = root.join("flat/16x16/apps");
-        std::fs::create_dir_all(&apps).expect("mkdir");
+        let apps = root.folder("flat/16x16/apps");
         std::fs::create_dir_all(&folder).expect("mkdir");
         let index = "[Icon Theme]\nName=flat\nDirectories=16x16/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\n";
-        std::fs::write(root.join("flat/index.theme"), index).expect("write");
+        root.file("flat/index.theme", index);
         reprisefs::apps::write_launcher(
             &folder.join("app.desktop"),
             "[Desktop Entry]\nType=Application\nName=App\nExec=true\nIcon=reprise-test-app\n",
@@ -1909,7 +1907,7 @@ pub(crate) mod tests {
         let mut c = Canvas::new(16, 16);
         c.pixels.fill(0xffff_00ff);
         let png = reprisekit::raster::to_png(&c);
-        std::fs::write(apps.join("reprise-test-app.png"), png).expect("write");
+        apps.file("reprise-test-app.png", png);
         ctx.icons.reload();
         ex.follow_scale(1, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, installed);
@@ -1926,7 +1924,7 @@ pub(crate) mod tests {
         let (root, folder) = (art.path().join("icons"), art.path().join("folder"));
         std::fs::create_dir_all(folder.join("music")).expect("mkdir");
         // No glob knows the name, so the file wears text-x-generic and no parent type's icon.
-        std::fs::write(folder.join("notes.zzq"), "x").expect("write");
+        folder.file("notes.zzq", "x");
         reprisefs::meta::set_folder_icon(&folder.join("music"), Some("folder-music"))
             .expect("own icon");
         let mut ctx = test_ctx();
@@ -1967,19 +1965,18 @@ pub(crate) mod tests {
         drawn: &[(&str, u32)],
         broken: &[&str],
     ) -> reprisekit::icontheme::IconCache {
-        let dir = root.join("svg/scalable/places");
-        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dir = root.folder("svg/scalable/places");
         let index = "[Icon Theme]\nName=svg\nDirectories=scalable/places\n\n[scalable/places]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n";
-        std::fs::write(root.join("svg/index.theme"), index).expect("write");
+        root.file("svg/index.theme", index);
         for (name, argb) in drawn {
             let svg = format!(
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"48\"><rect width=\"48\" height=\"48\" fill=\"#{:06x}\"/></svg>",
                 argb & 0xff_ffff
             );
-            std::fs::write(dir.join(format!("{name}.svg")), svg).expect("write");
+            dir.file(format!("{name}.svg"), svg);
         }
         for name in broken {
-            std::fs::write(dir.join(format!("{name}.svg")), "<svg").expect("write");
+            dir.file(format!("{name}.svg"), "<svg");
         }
         let theme = reprisekit::icontheme::IconTheme::load("svg", &[root.to_path_buf()]);
         reprisekit::icontheme::IconCache::new(theme)
@@ -1991,7 +1988,7 @@ pub(crate) mod tests {
         c.pixels.fill(argb);
         std::fs::write(png, reprisekit::raster::to_png(&c)).expect("write");
         let entry = format!("[Desktop Entry]\nIcon={}\n", png.display());
-        std::fs::write(folder.join(".directory"), entry).expect("write");
+        folder.file(".directory", entry);
     }
 
     /// The middle pixel of `icon`.
@@ -2051,8 +2048,7 @@ pub(crate) mod tests {
         const FOLDER: u32 = 0xff20_40c0;
         let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
         let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
-        let music = dir.path().join("music");
-        std::fs::create_dir(&music).expect("mkdir");
+        let music = dir.folder("music");
         reprisefs::meta::set_folder_icon(&music, Some("folder-music")).expect("own icon");
         let mut ctx = test_ctx();
         let broken = ["folder-music", "folder-pictures"];
@@ -2100,8 +2096,7 @@ pub(crate) mod tests {
         use reprisekit::controls::{filesheet, propsheet};
         const FOLDER: u32 = 0xff20_40c0;
         let [art, cold, dir] = [(); 3].map(|_| tempfile::tempdir().expect("a temp dir"));
-        let music = dir.path().join("music");
-        std::fs::create_dir(&music).expect("mkdir");
+        let music = dir.folder("music");
         let mut ctx = test_ctx();
         ctx.icons = svg_theme(art.path(), &[("folder", FOLDER)], &[]);
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().into()), &mut ctx);
@@ -2152,7 +2147,7 @@ pub(crate) mod tests {
     fn a_late_listing_lands_and_the_one_before_stays_until_then() {
         let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let sub = dir.path().join("sub");
-        std::fs::write(sub.join("inner.txt"), "x").expect("write");
+        sub.file("inner.txt", "x");
         let place = Place::Folder(sub);
         let read = ex.reader(place.clone(), &ctx);
         let (answer, gate) = std::sync::mpsc::channel::<()>();
@@ -2205,7 +2200,7 @@ pub(crate) mod tests {
         assert!(ex.reading.is_none());
         assert_eq!(ex.left.len(), 1, "the read left behind is kept");
 
-        std::fs::write(dir.path().join("sub/late.txt"), "x").expect("write");
+        dir.file("sub/late.txt", "x");
         answer.send(()).expect("send");
         ex.go(place.clone(), &mut ctx);
         assert_eq!(ex.place, place);
@@ -2232,7 +2227,7 @@ pub(crate) mod tests {
             fresh: false,
             asked: true,
         });
-        std::fs::write(dir.path().join("late.txt"), "x").expect("write");
+        dir.file("late.txt", "x");
 
         ex.refresh(&mut ctx);
         assert!(
@@ -2249,8 +2244,7 @@ pub(crate) mod tests {
     fn a_new_draw_scale_swaps_the_icons_of_list_and_tree_and_keeps_the_selection() {
         const OWN: u32 = 0xff80_20a0;
         let dir = crate::tests::shown_dir();
-        let sub = dir.path().join("sub");
-        std::fs::create_dir(&sub).expect("mkdir");
+        let sub = dir.folder("sub");
         own_icon(&dir.path().join("own.png"), &sub, OWN);
         let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.mode = Mode::Thumbnails;
@@ -2280,8 +2274,7 @@ pub(crate) mod tests {
     fn a_text_size_change_fetches_the_icons_of_list_and_tree_at_the_grown_column() {
         const OWN: u32 = 0xff20_80a0;
         let dir = crate::tests::shown_dir();
-        let sub = dir.path().join("sub");
-        std::fs::create_dir(&sub).expect("mkdir");
+        let sub = dir.folder("sub");
         own_icon(&dir.path().join("own.png"), &sub, OWN);
         let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.mode = Mode::Thumbnails;
@@ -2310,18 +2303,16 @@ pub(crate) mod tests {
         let dir = crate::tests::shown_dir();
         let theme = dir.path().join("icons/t");
         for side in [16, 32] {
-            let places = theme.join(format!("{side}x{side}/places"));
-            std::fs::create_dir_all(&places).expect("mkdir");
+            let places = theme.folder(format!("{side}x{side}/places"));
             let mut c = Canvas::new(side, side);
             c.pixels.fill(MUSIC);
             let png = reprisekit::raster::to_png(&c);
-            std::fs::write(places.join("folder-music.png"), png).expect("write");
+            places.file("folder-music.png", png);
         }
         let index = "[Icon Theme]\nName=T\nDirectories=16x16/places,32x32/places\n\n\
             [16x16/places]\nSize=16\nType=Fixed\n\n[32x32/places]\nSize=32\nType=Fixed\n";
-        std::fs::write(theme.join("index.theme"), index).expect("write");
-        let music = dir.path().join("Music");
-        std::fs::create_dir(&music).expect("mkdir");
+        theme.file("index.theme", index);
+        let music = dir.folder("Music");
         let mut ctx = test_ctx();
         ctx.icons = reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
             "t",
@@ -2348,7 +2339,7 @@ pub(crate) mod tests {
     #[test]
     fn a_refresh_keeps_the_thumbnails_of_unchanged_images() {
         let (mut ctx, dir, mut ex) = explorer(test_ctx());
-        std::fs::write(dir.path().join("c.png"), "not a png either").expect("write");
+        dir.file("c.png", "not a png either");
         ex.refresh(&mut ctx);
         for name in ["a.png", "c.png"] {
             ex.thumbs.deliver(Done {
@@ -2362,8 +2353,8 @@ pub(crate) mod tests {
         }
         ex.wake(&mut ctx);
 
-        std::fs::write(dir.path().join("c.png"), "a longer body than before").expect("write");
-        std::fs::write(dir.path().join("d.txt"), "new").expect("write");
+        dir.file("c.png", "a longer body than before");
+        dir.file("d.txt", "new");
         ex.refresh(&mut ctx);
 
         let a = index_of(&ex, "a.png");
@@ -2387,8 +2378,7 @@ pub(crate) mod tests {
         assert!(thumb(&ex));
 
         let was = std::fs::metadata(&path).expect("stat");
-        let beside = dir.path().join("a.tmp");
-        std::fs::write(&beside, vec![b'#'; was.len() as usize]).expect("write");
+        let beside = dir.file("a.tmp", vec![b'#'; was.len() as usize]);
         let f = std::fs::File::options().write(true).open(&beside);
         (f.expect("open").set_modified(was.modified().expect("date"))).expect("date it");
         std::fs::rename(&beside, &path).expect("rename");
@@ -2419,7 +2409,7 @@ pub(crate) mod tests {
     fn thumbnail_requests_follow_the_view() {
         let dir = tempfile::tempdir().expect("a temp dir");
         for i in 0..5000 {
-            std::fs::write(dir.path().join(format!("{i:04}.png")), "x").expect("write");
+            dir.file(format!("{i:04}.png"), "x");
         }
         let (mut ctx, mut ex) = folder_window(dir.path());
         ex.show_mode(Mode::Thumbnails, &mut ctx);
@@ -2497,11 +2487,10 @@ pub(crate) mod tests {
         let folder = reprisexdg::data_home().unwrap().join("thumbnailers");
         std::fs::create_dir_all(&folder).unwrap();
         let entry = "[Thumbnailer Entry]\nExec=/bin/true\nMimeType=application/vnd.appimage;\n";
-        std::fs::write(folder.join("reprise-appimage.thumbnailer"), entry).unwrap();
+        folder.file("reprise-appimage.thumbnailer", entry);
         let dir = tempfile::tempdir().unwrap();
-        let tool = dir.path().join("tool.AppImage");
-        std::fs::write(&tool, "x").unwrap();
-        std::fs::write(dir.path().join("b.txt"), "text").unwrap();
+        let tool = dir.file("tool.AppImage", "x");
+        dir.file("b.txt", "text");
         let (mut ctx, mut ex) = folder_window(dir.path());
         ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
             "60:application/vnd.appimage:*.AppImage\n50:text/plain:*.txt\n",

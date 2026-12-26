@@ -278,6 +278,7 @@ mod tests {
     use super::*;
     use crate::place::Place;
     use crate::tests::{TRASH_ENV, test_ctx, test_explorer, wake_until, window_at};
+    use reprisebus::testsession::TestDir as _;
     use reprisekit::textedit::keysym;
 
     fn key(sym: u32) -> Event {
@@ -337,8 +338,7 @@ mod tests {
     #[test]
     fn settings_that_cannot_be_written_say_so_in_a_box() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let config = dir.path().join("config.toml");
-        std::fs::write(&config, "[recycle_bin\n").expect("write");
+        let config = dir.file("config.toml", "[recycle_bin\n");
         let mut ctx = test_ctx();
         let mut ex = sheet_up(&config, &mut ctx);
         ex.bin_props_event(key(keysym::RETURN), &mut ctx);
@@ -356,8 +356,7 @@ mod tests {
     #[test]
     fn an_apply_that_cannot_be_written_says_so_over_the_sheet_and_leaves_with_it() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let config = dir.path().join("config.toml");
-        std::fs::write(&config, "[recycle_bin\n").expect("write");
+        let config = dir.file("config.toml", "[recycle_bin\n");
         let mut ctx = test_ctx();
         let mut ex = sheet_up(&config, &mut ctx);
         ex.save_bin_settings(&Policy::default(), false, &mut ctx);
@@ -382,8 +381,7 @@ mod tests {
     #[test]
     fn an_apply_failing_after_its_sheet_was_opened_again_covers_the_folder_window() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let config = dir.path().join("config.toml");
-        std::fs::write(&config, "[recycle_bin\n").expect("write");
+        let config = dir.file("config.toml", "[recycle_bin\n");
         let mut ctx = test_ctx();
         let mut ex = sheet_up(&config, &mut ctx);
         let writing = crate::tests::Held::reads(&mut ex);

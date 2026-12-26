@@ -642,6 +642,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::Focus;
     use crate::tests::{test_ctx, test_explorer, window_at};
+    use reprisebus::testsession::TestDir as _;
     use std::sync::mpsc::Sender;
 
     /// An Explorer with a connection to `uri` under way whose steps the test sends.
@@ -837,8 +838,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let gvfs = dir.path().join("gvfs");
         let share = gvfs.join("smb-share:server=nas,share=public");
-        let letters = share.join("Letters");
-        std::fs::create_dir_all(&letters).expect("mkdir");
+        let letters = share.folder("Letters");
         let (mut ex, tx) = connecting("smb://nas/public/Letters", &mut ctx);
         tx.send(Step::Done(Ok(Some(letters.clone())))).unwrap();
         ex.poll_connection(&mut ctx);
@@ -899,8 +899,7 @@ pub(crate) mod tests {
     fn a_pinned_share_opens_while_connected_and_connects_after() {
         let mut ctx = test_ctx();
         let dir = tempfile::tempdir().expect("tempdir");
-        let share = dir.path().join("gvfs/smb-share:server=nas,share=public");
-        std::fs::create_dir_all(&share).expect("mkdir");
+        let share = dir.folder("gvfs/smb-share:server=nas,share=public");
         let file = dir.path().join("bookmarks");
         let mut ex = test_explorer(Place::Computer, &mut ctx);
         let pins = reprisefs::pins::Pins::start_at(file.clone(), || {});
@@ -976,8 +975,7 @@ pub(crate) mod tests {
         use crate::commands::Command;
         let mut ctx = test_ctx();
         let dir = tempfile::tempdir().expect("tempdir");
-        let at = dir.path().join("gvfs/smb-share:server=nas,share=public");
-        std::fs::create_dir_all(&at).expect("mkdir");
+        let at = dir.folder("gvfs/smb-share:server=nas,share=public");
         let usage = vec!["reprise-diskusage".into(), at.clone().into_os_string()];
         let mut ex = listing_a_share(&mut ctx);
         let answered = |ex: &mut Explorer, ctx: &mut Ctx, done| {

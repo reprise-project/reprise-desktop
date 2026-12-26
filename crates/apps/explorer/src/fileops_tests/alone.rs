@@ -1,6 +1,7 @@
 use super::*;
 use crate::{Lazy, MAIN, parse_args};
 use repriseapp::App;
+use reprisebus::testsession::TestDir as _;
 
 fn started(args: &[&std::ffi::OsStr]) -> Lazy {
     let app = Lazy {
@@ -121,8 +122,7 @@ fn delete_asks_then_trashes_and_erase_asks_then_removes() {
     assert!(!home.path().join("Trash/files/b.txt").exists(), "erased, not trashed");
 
     home.recycle_bin("max_percent = 1\n");
-    let big = dir.join("big");
-    std::fs::create_dir(&big).expect("mkdir");
+    let big = dir.folder("big");
     let cap = reprisefs::bincap::drive_size(home.path()) / 100;
     let inside = std::fs::File::create(big.join("big.iso"));
     inside.and_then(|f| f.set_len(cap + 1)).expect("a sparse file");
@@ -144,8 +144,7 @@ fn delete_asks_then_trashes_and_erase_asks_then_removes() {
 #[test]
 fn a_cancelled_delete_question_ends_the_process_and_keeps_the_file() {
     let home = OwnBin::new();
-    let a = home.path().join("a.txt");
-    std::fs::write(&a, "x").expect("write");
+    let a = home.file("a.txt", "x");
     let mut ctx = test_ctx();
     let mut app = started(&["--delete".as_ref(), a.as_os_str()]);
     assert!(!run(&mut app, &mut ctx, |ex| ex.dialog().is_some()));
@@ -165,16 +164,14 @@ fn empty_bin_counts_every_bin_asks_and_empties_them() {
         "an empty bin asks nothing"
     );
 
-    let a = home.path().join("Quarterly report.txt");
-    std::fs::write(&a, "x").expect("write");
+    let a = home.file("Quarterly report.txt", "x");
     reprisefs::trash::trash(&a).expect("trash");
     let mut app = started(&["--empty-bin".as_ref()]);
     assert!(!run(&mut app, &mut ctx, |ex| ex.dialog().is_some()));
     let text = confirm_text(&app).expect("Confirm File Delete");
     assert!(text.contains("Quarterly report.txt"), "names the item: {text}");
     assert_eq!(box_caption(&app), repriseapp::Caption::Prompt);
-    let late = home.path().join("late.txt");
-    std::fs::write(&late, "x").expect("write");
+    let late = home.file("late.txt", "x");
     reprisefs::trash::trash(&late).expect("trash");
     yes(&mut app, &mut ctx);
     run_out(&mut app, &mut ctx);
@@ -188,10 +185,9 @@ fn empty_bin_counts_every_bin_asks_and_empties_them() {
 #[test]
 fn zip_of_several_lands_one_archive_named_after_their_folder_past_its_names() {
     let t = tempfile::tempdir().expect("a temp dir");
-    let dir = t.path().join("P");
-    std::fs::create_dir(&dir).expect("mkdir");
-    std::fs::write(dir.join("a.txt"), "a").expect("write");
-    std::fs::write(dir.join("P.zip"), "taken").expect("write");
+    let dir = t.folder("P");
+    dir.file("a.txt", "a");
+    dir.file("P.zip", "taken");
     std::fs::create_dir(dir.join("b")).expect("mkdir");
     let (a, b) = (dir.join("a.txt"), dir.join("b"));
     let mut ctx = test_ctx();
@@ -208,7 +204,7 @@ fn zip_of_several_lands_one_archive_named_after_their_folder_past_its_names() {
 #[test]
 fn extract_here_and_to_bring_an_archive_out_beside_it() {
     let t = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(t.path().join("a.txt"), "a").expect("write");
+    t.file("a.txt", "a");
     let made = std::process::Command::new("bsdtar")
         .current_dir(t.path())
         .args(["-a", "-cf", "Docs.zip", "a.txt"])
@@ -284,7 +280,7 @@ fn zip_of_items_of_two_folders_makes_no_zip() {
         std::fs::create_dir(dir).expect("mkdir");
         std::fs::write(dir.join(file), file).expect("write");
     }
-    std::fs::write(a.join("y"), "a's own y").expect("write");
+    a.file("y", "a's own y");
     let (x, y) = (a.join("x"), b.join("y"));
     let mut ctx = test_ctx();
     let mut app = started(&["--zip".as_ref(), x.as_os_str(), y.as_os_str()]);
@@ -382,8 +378,7 @@ fn undo_of_a_named_entry_runs_only_while_it_is_on_top() {
 fn undo_of_a_copy_asks_first_and_the_process_ends_when_the_box_closes() {
     use reprisefs::undo::{SharedUndo, Undoable, landed};
     let home = OwnBin::new();
-    let copy = home.path().join("a.txt");
-    std::fs::write(&copy, "1").expect("write");
+    let copy = home.file("a.txt", "1");
     let undos = SharedUndo::at(home.path().join("reprise-undo"));
     undos.push(Undoable::Landed(copy.clone(), landed(&copy), reprisefs::undo::Label::Copy));
     let entry = undos.top(|id, _| id).expect("on top").to_string();

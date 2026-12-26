@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn a_paste_leaves_out_only_a_file_cut_in_the_folder_it_goes_to() {
@@ -92,8 +93,8 @@ fn a_cut_queued_behind_another_is_cleared_at_its_own_end() {
     for d in [&one, &two, &dest] {
         std::fs::create_dir(d).expect("mkdir");
     }
-    std::fs::write(one.join("a.txt"), "a").expect("write");
-    std::fs::write(two.join("b.txt"), "b").expect("write");
+    one.file("a.txt", "a");
+    two.file("b.txt", "b");
     let (mut ctx, mut ex) = folder_window(&dest);
     paste_cut(&mut ex, vec![one.join("a.txt")], 1, &mut ctx);
     paste_cut(&mut ex, vec![two.join("b.txt")], 2, &mut ctx);
@@ -109,7 +110,7 @@ fn a_cut_is_used_up_when_its_move_lands_and_a_copy_or_a_cut_left_in_place_is_not
     for d in [&src, &copies, &dest] {
         std::fs::create_dir(d).expect("mkdir");
     }
-    std::fs::write(src.join("a.txt"), "1").expect("write");
+    src.file("a.txt", "1");
     let mut ctx = test_ctx();
     let mut paste = |into: &Path, cut: bool| {
         let mut ex = crate::tests::test_explorer(Place::Folder(into.to_path_buf()), &mut ctx);
@@ -161,10 +162,9 @@ fn a_cut_cancelled_at_the_replace_box_stays_and_a_skip_takes_only_the_moved_item
         let t = tempfile::tempdir().expect("a temp dir");
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         for d in [&src, &dest] {
-            std::fs::create_dir(d).expect("mkdir");
-            std::fs::write(d.join("a.txt"), d.to_string_lossy().as_bytes()).expect("write");
+            d.file("a.txt", d.to_string_lossy().as_bytes());
         }
-        std::fs::write(src.join("b.txt"), "b").expect("write");
+        src.file("b.txt", "b");
         let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
         let paths = vec![src.join("a.txt"), src.join("b.txt")];
         let key = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
@@ -211,7 +211,7 @@ fn a_cut_whose_every_item_fails_or_is_refused_stays_on_the_clipboard() {
 #[test]
 fn a_paste_into_the_same_folder_lands_as_a_copy() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
@@ -229,8 +229,7 @@ fn a_paste_into_the_same_folder_lands_as_a_copy() {
 #[test]
 fn a_cut_pasted_as_a_shortcut_stays_where_it_is() {
     let (from, to) = (tempfile::tempdir().expect("temp"), tempfile::tempdir().expect("temp"));
-    let file = from.path().join("a.txt");
-    std::fs::write(&file, "1").expect("write");
+    let file = from.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(to.path());
     ex.paste = Some(PasteTo::Place { dir: to.path().to_path_buf(), shortcut: true });
     ex.pasted(FileClip { cut: true, paths: vec![file.clone()] }, &mut ctx);
@@ -242,8 +241,8 @@ fn a_cut_pasted_as_a_shortcut_stays_where_it_is() {
 #[test]
 fn a_put_selects_no_landing_another_client_overtook() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    std::fs::write(dir.path().join("theirs.txt"), "theirs").expect("write");
+    dir.file("a.txt", "1");
+    dir.file("theirs.txt", "theirs");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::Paste, &mut ctx);
     let clip = FileClip { cut: false, paths: vec![dir.path().join("a.txt")] };
@@ -263,7 +262,7 @@ fn a_put_selects_no_landing_another_client_overtook() {
 #[test]
 fn cut_marks_its_entries_and_copy_does_not() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
@@ -274,7 +273,7 @@ fn cut_marks_its_entries_and_copy_does_not() {
     );
     assert!(ex.sv.entries[0].cut);
 
-    std::fs::write(dir.path().join("b.txt"), "2").expect("write");
+    dir.file("b.txt", "2");
     ex.refresh(&mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 2);
     let cuts = |ex: &Explorer| [ex.sv.entries[0].cut, ex.sv.entries[1].cut];
@@ -297,7 +296,7 @@ fn cut_marks_its_entries_and_copy_does_not() {
 #[test]
 fn a_paste_that_arrives_after_navigating_away_is_dropped() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.run(Command::Paste, &mut ctx);
@@ -312,9 +311,8 @@ fn a_paste_that_arrives_after_navigating_away_is_dropped() {
 #[test]
 fn pasting_a_folder_into_itself_is_refused_before_any_job_with_an_ok_box() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let reports = dir.path().join("Reports");
-    std::fs::create_dir(&reports).expect("mkdir");
-    std::fs::write(reports.join("x.txt"), "1").expect("write");
+    let reports = dir.folder("Reports");
+    reports.file("x.txt", "1");
     let (mut ctx, mut ex) = folder_window(&reports);
 
     ex.run(Command::Paste, &mut ctx);
@@ -440,7 +438,7 @@ fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
         std::fs::create_dir(d).expect("mkdir");
     }
     for n in 0..12 {
-        std::fs::write(from.join(format!("f{n:02}")), "x").expect("write");
+        from.file(format!("f{n:02}"), "x");
     }
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.run(Command::Paste, &mut ctx);
@@ -603,8 +601,8 @@ fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
     let (from, dir) = (home.path().join("from"), home.path().join("to"));
     std::fs::create_dir_all(&from).expect("mkdir");
     std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(from.join("a.txt"), "a").expect("write");
-    std::fs::write(dir.join("b.txt"), "b").expect("write");
+    from.file("a.txt", "a");
+    dir.file("b.txt", "b");
     let history = home.path().join("reprise-undo");
     let (mut ctx, mut copier) = crate::tests::folder_window(dir.clone());
     let mut renamer = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
@@ -909,8 +907,8 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
 #[test]
 fn cancel_drops_the_pastes_waiting_behind_the_running_one() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    std::fs::write(dir.path().join("b.txt"), "2").expect("write");
+    dir.file("a.txt", "1");
+    dir.file("b.txt", "2");
     let (mut ctx, mut ex) = folder_window(dir.path());
     for name in ["a.txt", "b.txt"] {
         ex.run(Command::Paste, &mut ctx);
@@ -930,10 +928,9 @@ fn cancel_drops_the_pastes_waiting_behind_the_running_one() {
 #[test]
 fn paste_on_a_folder_lands_the_clipboards_files_inside_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sub = dir.path().join("Sub");
-    std::fs::create_dir(&sub).expect("mkdir");
-    std::fs::write(dir.path().join("a.txt"), "a").expect("write");
-    std::fs::write(dir.path().join("b.txt"), "b").expect("write");
+    let sub = dir.folder("Sub");
+    dir.file("a.txt", "a");
+    dir.file("b.txt", "b");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let folder = ex.items.iter().position(|it| it.is_dir).expect("Sub is listed");
 
@@ -967,7 +964,7 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
         &format!("[Desktop Entry]\nType=Application\nName=Editor\nExec={} %f\n", editor.display()),
     )
     .expect("write");
-    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let launcher =
         ex.items.iter().position(|it| it.shortcut.is_some()).expect("the launcher is listed");
@@ -1062,8 +1059,7 @@ fn jobs_landing_in_one_wake_keep_every_reply() {
 fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
     let dir = crate::tests::shown_dir();
     let src = tempfile::tempdir().expect("a temp dir");
-    std::fs::create_dir(src.path().join("Reports")).expect("mkdir");
-    std::fs::write(src.path().join("Reports/r.txt"), "x").expect("write");
+    src.file("Reports/r.txt", "x");
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = crate::tests::test_explorer(here.clone(), &mut ctx);
@@ -1124,9 +1120,8 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
 fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().expect("a temp dir");
-    let dest = t.path().join("dest");
-    std::fs::create_dir(&dest).expect("mkdir");
-    std::fs::write(t.path().join("a.txt"), "a").expect("write");
+    let dest = t.folder("dest");
+    t.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(t.path());
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let pending = PendingPut {
@@ -1209,10 +1204,9 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
 fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
     use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
-    let menu = home.path().join("applications");
-    std::fs::create_dir(&menu).expect("mkdir");
+    let menu = home.path().folder("applications");
     let entry = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";
-    std::fs::write(menu.join("calc.desktop"), entry).expect("write");
+    menu.file("calc.desktop", entry);
     let dir = home.folder();
     let (mut ctx, mut ex) = folder_window(&dir);
 
@@ -1228,12 +1222,11 @@ fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
 #[test]
 fn a_start_menu_program_dropped_in_a_folder_is_named_apart_from_its_twin() {
     let home = OwnBin::new();
-    let menu = home.path().join("applications");
-    std::fs::create_dir(&menu).expect("mkdir");
+    let menu = home.path().folder("applications");
     let entry = "[Desktop Entry]\nType=Application\nName=Calculator\nName[de]=Rechner\nExec=calc\n";
-    std::fs::write(menu.join("calc.desktop"), entry).expect("write");
+    menu.file("calc.desktop", entry);
     let snap = format!("{entry}X-SnapInstanceName=calc\n");
-    std::fs::write(menu.join("calc_calc.desktop"), snap).expect("write");
+    menu.file("calc_calc.desktop", snap);
     let dir = home.folder();
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.app_index = reprisefs::apps::scan(std::slice::from_ref(&menu)).into();
@@ -1280,9 +1273,8 @@ fn a_move_that_left_part_of_its_source_does_not_take_it_off_the_cut() {
 /// Starts a copy of `a.txt` into `dest` and has its job end with `events`; returns the box shown.
 fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
     let t = tempfile::tempdir().expect("a temp dir");
-    let dest = t.path().join("dest");
-    std::fs::create_dir(&dest).expect("mkdir");
-    std::fs::write(t.path().join("a.txt"), "a").expect("write");
+    let dest = t.folder("dest");
+    t.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(t.path());
     let pending = PendingPut {
         label: None,
@@ -1415,8 +1407,7 @@ fn a_look_for_taken_names_that_steps_past_the_deadline_brings_the_prompt_up() {
     let t = tempfile::tempdir().expect("a temp dir");
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     for d in [&src, &dest] {
-        std::fs::create_dir_all(d.join("Photos")).expect("mkdir");
-        std::fs::write(d.join("Photos/a.jpg"), "x").expect("write");
+        d.file("Photos/a.jpg", "x");
     }
     let (mut ctx, mut ex) = folder_window(&dest);
     ex.action_deadline = std::time::Duration::from_millis(800);
@@ -1439,8 +1430,7 @@ fn a_look_for_taken_names_given_up_shows_the_box_and_ends() {
     let t = tempfile::tempdir().expect("a temp dir");
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     for d in [&src, &dest] {
-        std::fs::create_dir_all(d.join("Photos")).expect("mkdir");
-        std::fs::write(d.join("Photos/a.jpg"), "x").expect("write");
+        d.file("Photos/a.jpg", "x");
     }
     let (mut ctx, mut ex) = folder_window(&dest);
     ex.action_deadline = std::time::Duration::from_millis(20);

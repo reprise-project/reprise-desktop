@@ -1,6 +1,7 @@
 use super::*;
 use crate::place::Place;
 use crate::tests::{png, test_ctx};
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::shellview::Mode;
 use reprisekit::textedit::keysym;
 
@@ -33,8 +34,7 @@ fn fake_helper(dir: &Path, sample: &Path) -> Jailed {
 #[test]
 fn a_font_sample_is_drawn_by_the_helper_and_none_without_a_jail() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sample = dir.path().join("sample.png");
-    std::fs::write(&sample, png(120, 80)).expect("write");
+    let sample = dir.file("sample.png", png(120, 80));
     let mut jailed = fake_helper(dir.path(), &sample);
     let at = |jailed: &Jailed| {
         jailed
@@ -49,8 +49,7 @@ fn a_font_sample_is_drawn_by_the_helper_and_none_without_a_jail() {
 #[test]
 fn a_jpeg_xl_or_avif_is_drawn_by_the_helper_and_none_without_a_jail() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sample = dir.path().join("sample.png");
-    std::fs::write(&sample, png(120, 80)).expect("write");
+    let sample = dir.file("sample.png", png(120, 80));
     let red_2x2_jxl = [
         0xff, 0x0a, 0x08, 0x10, 0xb0, 0x12, 0x08, 0x00, 0x10, 0x00, 0x30, 0x00, 0x4b, 0x18, 0x8b,
         0x15, 0xc2, 0x49, 0x41, 0x4e, 0x7f, 0x00, 0xf4, 0x07,
@@ -81,8 +80,7 @@ fn the_font_sample_helper_writes_the_sample_inside_the_max() {
         .expect("a PNG");
     assert!(c.width <= 400 && c.height <= 300, "{}x{}", c.width, c.height);
     assert!(c.height > 200, "the sample's rows down to the 72 px pangram");
-    let broken = dir.path().join("broken.ttf");
-    std::fs::write(&broken, "not a font").expect("write");
+    let broken = dir.file("broken.ttf", "not a font");
     let args = ["400", "300", "1"].map(std::ffi::OsString::from);
     let args = [&args[..], &[broken.into(), out.into()]].concat();
     assert!(serve_font_sample(&args).is_err(), "a broken font has no face");

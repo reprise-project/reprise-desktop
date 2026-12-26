@@ -200,6 +200,7 @@ impl Explorer {
 mod tests {
     use crate::place::Place;
     use crate::tests::{folder_window, test_ctx, test_explorer, wake_until, window_at};
+    use reprisebus::testsession::TestDir as _;
     use reprisefs::listing::Item;
     use reprisefs::places::DriveKind;
     use reprisekit::controls::detailspane;
@@ -229,8 +230,7 @@ mod tests {
     #[test]
     fn the_details_pane_shows_item_count_with_nothing_selected() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let reports = dir.path().join("reports");
-        std::fs::create_dir(&reports).expect("mkdir");
+        let reports = dir.folder("reports");
         let (mut ctx, mut ex) = folder_window(reports);
         ex.items = vec![item("a.txt", false, 10, None), item("b", true, 0, None)];
         ex.sv.selection.set.clear();
@@ -492,8 +492,7 @@ mod tests {
     /// no folder watch, so only what the window does itself reads the tree again.
     fn on_i16(ctx: &mut repriseapp::Ctx) -> (tempfile::TempDir, PathBuf, crate::Explorer) {
         let dir = crate::tests::shown_dir();
-        let i16 = dir.path().join("i16");
-        std::fs::create_dir(&i16).expect("mkdir");
+        let i16 = dir.folder("i16");
         let mut ex = test_explorer(Place::Folder(i16.clone()), ctx);
         ex.watch = None;
         ex.build_tree(ctx);
@@ -578,8 +577,7 @@ mod tests {
     fn the_nav_pane_follows_into_a_folder_made_after_its_parent_was_read() {
         let mut ctx = glass_ctx();
         let (_dir, i16, mut ex) = on_i16(&mut ctx);
-        let deep = i16.join("deep/er");
-        std::fs::create_dir_all(&deep).expect("folders made outside");
+        let deep = i16.folder("deep/er");
         let there = Place::Folder(deep);
         ex.go(there.clone(), &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
@@ -613,7 +611,7 @@ mod tests {
         let (_dir, i16, mut ex) = on_i16(&mut ctx);
         std::fs::create_dir_all(i16.join("other/sub")).expect("mkdir");
         std::fs::create_dir(i16.join("secret")).expect("mkdir");
-        std::fs::write(i16.join(".hidden"), "secret\n").expect("write");
+        i16.file(".hidden", "secret\n");
         let secret = Place::Folder(i16.join("secret"));
         ex.go(secret.clone(), &mut ctx);
         settle(&mut ex, &mut ctx);

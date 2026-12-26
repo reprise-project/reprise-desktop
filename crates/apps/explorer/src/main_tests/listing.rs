@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
@@ -12,7 +13,7 @@ fn a_refresh_keeps_the_selection_when_its_index_moves() {
     let c = ex.items.iter().position(|it| it.name == "c.txt").expect("c.txt");
     ex.sv.selection.set_only(Some(c));
 
-    std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+    dir.file("a.txt", "x");
     ex.refresh(&mut ctx);
 
     let c = ex.items.iter().position(|it| it.name == "c.txt").expect("c.txt");
@@ -107,8 +108,7 @@ fn an_entry_this_window_removed_hands_its_selection_on_whichever_report_comes_fi
                 let late = (order == "late listing").then(|| Held::listings(&mut ex));
                 match moved {
                     true => {
-                        let to = top.path().join("elsewhere");
-                        std::fs::create_dir(&to).expect("mkdir");
+                        let to = top.folder("elsewhere");
                         ex.put_all(&paths, &to, DropOp::Move, true, &mut ctx);
                         wake_until(&mut ex, &mut ctx, |ex| {
                             ex.put.is_some() || !dir.join(gone[1]).exists()
@@ -184,7 +184,7 @@ fn a_search_result_another_program_removed_leaves_nothing_selected() {
     let (dir, mut ex, _gate) = folder_with_searches_held(&mut ctx);
     ex.held = None;
     let sub = dir.path().join("sub");
-    std::fs::write(sub.join("inner b.txt"), "x").expect("write");
+    sub.file("inner b.txt", "x");
     ex.search_run = |q, _| {
         let found = ["inner b.txt", "inner.txt"].map(|n| q.root.join("sub").join(n));
         Some(found.into_iter().filter(|p| p.exists()).collect::<Vec<_>>().into())
@@ -255,8 +255,7 @@ fn a_folders_node_read_late_fills_on_a_later_wake() {
 #[test]
 fn a_walk_down_the_tree_waits_once_for_all_the_nodes_on_the_way() {
     let dir = shown_dir();
-    let deep = dir.path().join("a/b/c/d");
-    std::fs::create_dir_all(&deep).expect("mkdir");
+    let deep = dir.folder("a/b/c/d");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let waits = ex.waits.get();
     ex.tree_follow(&Place::Folder(deep), &mut ctx);
@@ -458,8 +457,7 @@ fn a_new_folder_refills_every_opened_node_of_its_parent() {
 fn a_window_on_a_share_that_went_shows_computer_and_one_on_a_deleted_folder_its_parent() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let share = dir.path().join("gvfs/sftp:host=nas");
-    let shown = share.join("Backup/2026");
-    std::fs::create_dir_all(&shown).expect("mkdir");
+    let shown = share.folder("Backup/2026");
     let (mut ctx, mut ex) = folder_window(&shown);
     ex.watch = None;
     ex.gvfs_dir = dir.path().join("gvfs");
@@ -514,8 +512,7 @@ fn a_window_on_a_drive_no_longer_mounted_shows_computer_while_the_mount_folder_i
 #[test]
 fn a_tab_whose_drive_went_leaves_the_folders_pane_as_it_was() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let shown = dir.path().join("media/usb/photos");
-    std::fs::create_dir_all(&shown).expect("mkdir");
+    let shown = dir.folder("media/usb/photos");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     ex.watch = None;
     let open = |ex: &Explorer| crate::foldertree::expanded_dirs(&ex.tree, &ex.tree_places);
@@ -537,8 +534,7 @@ fn a_tab_whose_drive_went_leaves_the_folders_pane_as_it_was() {
 #[test]
 fn a_gone_folder_whose_check_answers_late_is_followed_on_a_later_wake() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let shown = dir.path().join("a/b");
-    std::fs::create_dir_all(&shown).expect("mkdir");
+    let shown = dir.folder("a/b");
     let mut ctx = test_ctx();
     let here = Place::Folder(shown.clone());
     let mut ex = test_explorer(here.clone(), &mut ctx);
@@ -578,13 +574,13 @@ fn deleting_the_shown_folder_goes_to_the_folder_above() {
 fn a_refresh_keeps_the_scroll_position() {
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..80 {
-        std::fs::write(dir.path().join(format!("f{i:03}.txt")), "x").expect("write");
+        dir.file(format!("f{i:03}.txt"), "x");
     }
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.mode = reprisekit::controls::shellview::Mode::Details;
     ex.sv.top = 20;
 
-    std::fs::write(dir.path().join("f999.txt"), "x").expect("write");
+    dir.file("f999.txt", "x");
     ex.refresh(&mut ctx);
     assert_eq!(ex.items.len(), 81, "the new file is listed");
     assert_eq!(ex.sv.top, 20, "the view stayed where it was");
@@ -606,7 +602,7 @@ fn watched(ex: &Explorer) -> bool {
 fn a_change_from_outside_waits_for_no_read_and_keeps_the_view_until_it_lands() {
     let dir = shown_dir();
     for i in 0..200 {
-        std::fs::write(dir.path().join(format!("f{i:03}.txt")), "x").expect("write");
+        dir.file(format!("f{i:03}.txt"), "x");
     }
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.show_mode(shellview::Mode::Details, &mut ctx);
@@ -645,8 +641,7 @@ fn left(ex: &mut Explorer, ctx: &mut Ctx, from: &Path) {
 fn the_shown_folder_is_followed_when_renamed_and_left_for_its_parent_when_deleted() {
     let top = tempfile::tempdir().expect("a temp dir");
     let (old, new) = (top.path().join("old"), top.path().join("new"));
-    std::fs::create_dir(&old).expect("mkdir");
-    std::fs::write(old.join("a.txt"), "1").expect("write");
+    old.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(&old);
     wake_until(&mut ex, &mut ctx, watched);
 
@@ -666,8 +661,7 @@ fn the_shown_folder_is_followed_when_renamed_and_left_for_its_parent_when_delete
 fn a_folder_above_the_shown_one_renamed_is_followed_and_moved_away_is_left_for_the_nearest() {
     let top = tempfile::tempdir().expect("a temp dir");
     let shown = top.path().join("a").join("shown");
-    std::fs::create_dir_all(&shown).expect("mkdir");
-    std::fs::write(shown.join("a.txt"), "1").expect("write");
+    shown.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(&shown);
     // `tempdir` names start with a dot, which the tree hides by default.
     ex.folders.show_hidden = true;
@@ -779,8 +773,7 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
     for i in 0..60 {
         std::fs::create_dir(top.path().join(format!(".h{i:02}"))).expect("mkdir");
     }
-    let shown = top.path().join("shown");
-    std::fs::create_dir(&shown).expect("mkdir");
+    let shown = top.folder("shown");
     // Rows past the shown folder keep its pick out of the scrolled view, so a follow of the pick
     // would move the view off the end.
     for i in 0..30 {
@@ -856,8 +849,7 @@ fn turning_the_folders_pane_on_scrolls_the_tree_to_the_folder_shown() {
 #[test]
 fn a_folder_made_in_the_shown_folder_gives_its_tree_node_a_plus() {
     let top = shown_dir();
-    let sub = top.path().join("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
+    let sub = top.folder("sub");
     let mut ctx = test_ctx();
     let here = Place::Folder(sub.clone());
     let mut ex = test_explorer(here.clone(), &mut ctx);
@@ -880,8 +872,7 @@ fn a_folder_made_in_the_shown_folder_gives_its_tree_node_a_plus() {
 #[test]
 fn refresh_gives_an_unopened_subfolder_its_plus_when_it_gains_a_folder_and_takes_it_back() {
     let top = shown_dir();
-    let many = top.path().join("many");
-    std::fs::create_dir(&many).expect("mkdir");
+    let many = top.folder("many");
     let mut ctx = test_ctx();
     let here = Place::Folder(top.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), &mut ctx);
@@ -949,7 +940,7 @@ fn a_subfolder_or_compressed_folder_made_outside_shows_under_its_expanded_tree_n
     woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new", "old"]);
     std::fs::remove_dir(a.join("old")).expect("rmdir");
     woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new"]);
-    std::fs::write(a.join("pack.zip"), "zip").expect("write");
+    a.file("pack.zip", "zip");
     woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new", "pack.zip"]);
 
     let at = ex.tree_path_of(&Place::Folder(a.clone())).expect("a's node");
@@ -1058,7 +1049,7 @@ fn the_search_field_narrows_the_folder_as_it_is_typed_in() {
         "2 objects in this folder; press Enter to search its subfolders too"
     );
 
-    std::fs::write(dir.path().join("report2.txt"), "x").expect("write");
+    dir.file("report2.txt", "x");
     ex.refresh(&mut ctx);
     assert_eq!(names(&ex), ["Reports", "report.txt", "report2.txt"]);
 
@@ -1150,7 +1141,7 @@ fn typing_while_the_folder_read_hangs_starts_no_other_read() {
 fn new_folder_in_a_narrowed_folder_takes_a_free_name_and_opens_its_edit() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("New Folder")).expect("mkdir");
-    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
+    dir.file("report.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     narrow_to(&mut ex, "rep", &mut ctx);
     assert_eq!(shown(&ex), ["report.txt"]);
@@ -1174,7 +1165,7 @@ fn new_folder_in_a_narrowed_folder_takes_a_free_name_and_opens_its_edit() {
 #[test]
 fn a_narrowing_that_matches_nothing_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
+    dir.file("report.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     assert_eq!(ex.sv.note, None);
 
@@ -1197,8 +1188,8 @@ fn a_narrowing_that_matches_nothing_says_so() {
 fn folder_with_searches_held(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer, Arc<RwLock<()>>) {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
-    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
-    std::fs::write(dir.path().join("sub/inner.txt"), "x").expect("write");
+    dir.file("report.txt", "x");
+    dir.file("sub/inner.txt", "x");
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
     ex.search_run = |q, _| Some(vec![q.root.join("sub/inner.txt")].into());
     let gate = Arc::new(RwLock::new(()));
@@ -1214,7 +1205,7 @@ fn a_search_result_that_is_renamed_stays_selected_once_a_slow_search_lands() {
         let mut ctx = test_ctx();
         let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
         let sub = dir.path().join("sub");
-        std::fs::write(sub.join("inner b.txt"), "x").expect("write");
+        sub.file("inner b.txt", "x");
         ex.search_run = |q, _| {
             let found = std::fs::read_dir(q.root.join("sub")).expect("the folder");
             let found = found.map(|e| e.expect("an entry").path());
@@ -1284,7 +1275,7 @@ fn a_search_started_over_the_whole_folder_says_it_searches() {
 fn a_deleted_result_leaves_before_the_search_that_looks_again_answers() {
     let mut ctx = test_ctx();
     let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
-    std::fs::write(dir.path().join("sub/inner-2.txt"), "x").expect("write");
+    dir.file("sub/inner-2.txt", "x");
     ex.search_run = |q, _| {
         Some(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).to_vec().into())
     };
@@ -1306,7 +1297,7 @@ fn renamed_results_show_their_names_before_the_search_that_looks_again_answers()
     let mut ctx = test_ctx();
     let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
     let sub = dir.path().join("sub");
-    std::fs::write(sub.join("inner-2.txt"), "x").expect("write");
+    sub.file("inner-2.txt", "x");
     ex.search_run = |q, _| {
         Some(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).to_vec().into())
     };
@@ -1366,7 +1357,7 @@ fn escape_after_a_change_and_a_refresh_during_a_search_relists() {
     narrow_to(&mut ex, "inner", &mut ctx);
     let closed = gate.write().expect("lock");
     press(&mut ex, keysym::RETURN, &mut ctx);
-    std::fs::write(dir.path().join("new.txt"), "x").expect("write");
+    dir.file("new.txt", "x");
     assert!(ex.search.hold_change(), "the watch's change is held for the run");
     ex.run(Command::Refresh, &mut ctx);
     assert!(ex.search.running(), "the refresh searches again");
@@ -1385,7 +1376,7 @@ fn escape_after_a_search_dropped_a_relist_relists() {
     ex.watch = None;
     narrow_to(&mut ex, "inner", &mut ctx);
     let held = Held::listings(&mut ex);
-    std::fs::write(dir.path().join("new.txt"), "x").expect("write");
+    dir.file("new.txt", "x");
     ex.refresh(&mut ctx);
     assert!(ex.reading.is_some(), "the relist is out");
     let closed = gate.write().expect("lock");
@@ -1417,8 +1408,7 @@ pub(super) fn typed(c: char, ctrl: bool) -> repriseapp::KeyInput {
 #[test]
 fn enter_right_after_typing_searches_the_subfolders() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::create_dir(dir.path().join("week 1")).expect("mkdir");
-    std::fs::write(dir.path().join("week 1/lecture-01.txt"), "x").expect("write");
+    dir.file("week 1/lecture-01.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = |q, _| Some(vec![q.root.join("week 1/lecture-01.txt")].into());
     ex.search_focus();
@@ -1438,7 +1428,7 @@ fn enter_right_after_typing_searches_the_subfolders() {
 #[test]
 fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("shopping.txt"), "milk").expect("write");
+    dir.file("shopping.txt", "milk");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = |_, _| Some(Vec::new().into());
     ex.search_focus();
@@ -1459,7 +1449,7 @@ fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
 #[test]
 fn enter_keeps_the_caret_in_the_search_field_to_refine_the_query() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("shopping.txt"), "x").expect("write");
+    dir.file("shopping.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = |q, _| Some(vec![q.root.join("shopping.txt")].into());
     ex.search_focus();
@@ -1483,7 +1473,7 @@ fn enter_keeps_the_caret_in_the_search_field_to_refine_the_query() {
 /// `<text>.txt` under the folder searched.
 fn missed(ctx: &mut Ctx) -> (tempfile::TempDir, Place, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
+    dir.file("report.txt", "x");
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), ctx);
     ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))].into());
@@ -1582,7 +1572,7 @@ fn a_folder_with_only_hidden_items_says_how_many() {
     let ex = test_explorer(place.clone(), &mut ctx);
     let note = |ex: &Explorer| ex.sv.note.as_ref().map(|n| n.text.clone());
     assert_eq!(note(&ex).as_deref(), Some("This folder holds only 1 hidden item."));
-    std::fs::write(dir.path().join(".env"), "").unwrap();
+    dir.file(".env", "");
     let ex = test_explorer(place, &mut ctx);
     assert_eq!(note(&ex).as_deref(), Some("This folder holds only 2 hidden items."));
 
@@ -1600,9 +1590,8 @@ fn a_folder_with_only_hidden_items_says_how_many() {
 #[test]
 fn a_selected_folder_leaves_the_size_panel_blank() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::create_dir(dir.path().join("letters")).unwrap();
-    std::fs::write(dir.path().join("letters/a.txt"), "abc").unwrap();
-    std::fs::write(dir.path().join("b.txt"), "abcd").unwrap();
+    dir.file("letters/a.txt", "abc");
+    dir.file("b.txt", "abcd");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let mut size = |names: &[&str]| {
         let paths: Vec<_> = names.iter().map(|n| dir.path().join(n)).collect();
@@ -1622,7 +1611,7 @@ fn an_empty_folder_says_so() {
     assert_eq!(ex.sv.note.as_ref().map(|n| n.text.as_str()), Some("This folder is empty."));
     assert!(ex.sv.note.as_ref().is_some_and(|n| n.labels.is_empty()), "no button");
 
-    std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+    dir.file("a.txt", "x");
     ex.refresh(&mut ctx);
     assert_eq!(ex.items.len(), 1);
     assert_eq!(ex.sv.note, None);
@@ -1650,9 +1639,8 @@ fn a_folder_that_cannot_be_read_does_not_say_it_is_empty() {
     empty.refresh_chrome(&mut ctx);
     assert_eq!(empty.facts_for(&mut ctx.icons, u).subtitle, "0 items");
 
-    let locked = dir.path().join("locked");
-    std::fs::create_dir(&locked).expect("mkdir");
-    std::fs::write(locked.join("a.txt"), "x").expect("write");
+    let locked = dir.folder("locked");
+    locked.file("a.txt", "x");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
     let ex = test_explorer(Place::Folder(locked.clone()), &mut ctx);
     assert_eq!(

@@ -1,5 +1,6 @@
 use super::*;
 use crate::copydlg::TOLD;
+use reprisebus::testsession::TestDir as _;
 use std::os::unix::fs::PermissionsExt;
 
 /// [`unread_zip_beside`] once the window read the mime-apps lists, as a menu or a drag entering
@@ -221,9 +222,8 @@ fn a_file_the_zip_got_while_the_prompt_was_up_stays_and_the_box_names_it() {
     let paths = mine.map(|(name, _)| zip.with_file_name(name));
     ex.drop_into(&paths, &zip, DropOp::Copy, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    let other = t.path().join("other");
-    std::fs::create_dir(&other).expect("mkdir");
-    std::fs::write(other.join("b.txt"), "theirs").expect("write");
+    let other = t.folder("other");
+    other.file("b.txt", "theirs");
     add_meanwhile(&zip, (&other, "b.txt"), "");
     let held = zip_holds(&zip);
 
@@ -592,8 +592,7 @@ fn undo_after_a_paste_into_a_compressed_folder_takes_out_what_it_added_and_nothi
     let mut ctx = test_ctx();
     let (t, zip, _) = zip_beside(&[("docs/old.txt", "old")], &[("new.txt", "new")], &mut ctx);
     let sub = zip.with_file_name("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
-    std::fs::write(sub.join("in.txt"), "in").expect("write");
+    sub.file("in.txt", "in");
     let before = zip_holds(&zip);
     let mut ex = zip_view(&zip, "docs", &mut ctx);
     let earlier = t.path().join("earlier");
@@ -636,8 +635,7 @@ fn undo_of_a_paste_into_a_zip_refuses_a_folder_that_took_an_entry_since() {
     let mut ctx = test_ctx();
     let (_t, zip, _) = zip_beside(&[("a.txt", "a")], &[("later.txt", "later")], &mut ctx);
     let sub = zip.with_file_name("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
-    std::fs::write(sub.join("in.txt"), "in").expect("write");
+    sub.file("in.txt", "in");
     let mut ex = zip_view(&zip, "", &mut ctx);
     paste_into(&mut ex, vec![sub], &mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
@@ -664,8 +662,7 @@ fn undo_of_a_paste_into_a_zip_refuses_a_folder_that_took_an_entry_since() {
 #[test]
 fn undo_of_new_in_an_empty_zip_writes_it_empty_again() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let zip = dir.path().join("e.zip");
-    std::fs::write(&zip, reprisefs::zipwrite::EMPTY_ZIP).expect("write");
+    let zip = dir.file("e.zip", reprisefs::zipwrite::EMPTY_ZIP);
     let mut ctx = test_ctx();
     let mut ex = zip_view(&zip, "", &mut ctx);
     ex.run(Command::NewFolder, &mut ctx);

@@ -1,5 +1,6 @@
 use super::*;
 use repriseapp::KeyInput;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::classic::widgets::FIELD_PAD;
 use reprisekit::interface::Interface;
 use reprisekit::raster::Rect;
@@ -23,8 +24,7 @@ fn key(sym: u32, utf8: Option<&str>, alt: bool) -> KeyInput {
 fn a_disconnected_share_in_the_navigation_pane_connects_on_enter_and_not_on_an_arrow() {
     let mut ctx = glass(false);
     let (dir, mut ex) = in_folder(&mut ctx);
-    let file = dir.path().join("bookmarks");
-    std::fs::write(&file, "smb://nas/public\nsftp://bob@box/srv\nsmb://den\n").expect("write");
+    let file = dir.file("bookmarks", "smb://nas/public\nsftp://bob@box/srv\nsmb://den\n");
     let pins = reprisefs::pins::Pins::start_at(file, || {});
     pins.wait_first(std::time::Duration::from_secs(10));
     ex.pins = Some(pins);
@@ -193,7 +193,7 @@ fn every_control_in_the_window_has_a_name() {
         ctx.theme = reprisekit::interfaces::theme_for(i);
         ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
         let (dir, ex) = in_folder(&mut ctx);
-        std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+        dir.file("a.txt", "x");
         let mut tree = reprisekit::access::Tree::window("", ctx.size);
         window::access(&ex, &mut tree, &ctx);
         // Crumbs and chevrons of a path that repeats a folder name ("/tmp/.../tmp") rightly
@@ -351,8 +351,7 @@ fn glass_layout_keys_do_not_follow_blue_folders_or_status_bar() {
 #[test]
 fn the_search_cue_names_the_folder() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let reports = dir.path().join("Reports");
-    std::fs::create_dir(&reports).expect("mkdir");
+    let reports = dir.folder("Reports");
     let (mut ctx, mut ex) = window_at(glass(false), Place::Folder(reports.clone()));
     assert_eq!(ex.navrow.search.cue_label(), "Search Reports");
     ex.run(Command::GoTo(Place::Folder(dir.path().to_path_buf())), &mut ctx);
@@ -363,8 +362,8 @@ fn the_search_cue_names_the_folder() {
 #[test]
 fn the_clear_button_empties_search_and_restores_the_folder() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
-    std::fs::write(dir.path().join("other.txt"), "x").expect("write");
+    dir.file("report.txt", "x");
+    dir.file("other.txt", "x");
     let mut ctx = glass(false);
     let place = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(place.clone(), &mut ctx);
@@ -446,8 +445,7 @@ fn the_nav_row_pins_light_and_dark_at_scale_1_and_2() {
     for dark in [false, true] {
         let mut ctx = glass(dark);
         let dir = tempfile::tempdir().expect("a temp dir");
-        let docs = dir.path().join("Documents");
-        std::fs::create_dir(&docs).expect("mkdir");
+        let docs = dir.folder("Documents");
         let mut ex = test_explorer(Place::Folder(docs), &mut ctx);
         let look = if dark { "dark" } else { "light" };
         for state in ["rest", "hot", "typed"] {
@@ -515,8 +513,7 @@ fn the_onyx_shell_pins_light_and_dark_at_scale_1_and_2() {
     for dark in [false, true] {
         let mut ctx = glass_in(reprisekit::glass::Style::Onyx, dark);
         let dir = tempfile::tempdir().expect("a temp dir");
-        let docs = dir.path().join("Documents");
-        std::fs::create_dir(&docs).expect("mkdir");
+        let docs = dir.folder("Documents");
         let ex = test_explorer(Place::Folder(docs), &mut ctx);
         let look = if dark { "dark" } else { "light" };
         let sl = shell(&ex, &ctx);
@@ -584,9 +581,7 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
     use reprisekit::controls::breadcrumb;
     let dir = tempfile::tempdir().expect("a temp dir");
     let (a, deep) = (dir.path().join("a"), dir.path().join("a").join("b"));
-    std::fs::create_dir_all(&deep).expect("mkdir");
-    let file = deep.join("f.txt");
-    std::fs::write(&file, "x").expect("write");
+    let file = deep.file("f.txt", "x");
     let mut ctx = glass(false);
     ctx.size = (1200, 573);
     let mut ex = test_explorer(Place::Folder(deep.clone()), &mut ctx);
@@ -627,8 +622,7 @@ fn a_crumb_inside_a_read_only_compressed_folder_refuses_a_drop() {
     use repriseapp::Offered;
     use reprisekit::controls::breadcrumb;
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::create_dir_all(dir.path().join("src/docs")).expect("mkdir");
-    std::fs::write(dir.path().join("src/docs/a.txt"), "a").expect("write");
+    dir.file("src/docs/a.txt", "a");
     let tar = dir.path().join("pack.tar");
     let made = std::process::Command::new("bsdtar")
         .arg("-cf")
@@ -639,8 +633,7 @@ fn a_crumb_inside_a_read_only_compressed_folder_refuses_a_drop() {
         .status()
         .expect("bsdtar runs");
     assert!(made.success());
-    let file = dir.path().join("f.txt");
-    std::fs::write(&file, "x").expect("write");
+    let file = dir.file("f.txt", "x");
     let mut ctx = glass(false);
     ctx.size = (1200, 573);
     let here = Place::Archive(tar.clone(), PathBuf::from("docs"));
@@ -946,7 +939,7 @@ fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
 #[test]
 fn a_classic_file_list_greys_its_selection_without_the_keyboard() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "a").expect("write");
+    dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     ex.sv.selection.set_only(Some(0));
@@ -1017,8 +1010,7 @@ fn a_letter_in_a_folder_just_opened_finds_its_first_match() {
 fn the_error_box_and_the_delete_prompt_are_alert_dialogs() {
     use reprisekit::access::accesskit::Role;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let a = dir.path().join("a.txt");
-    std::fs::write(&a, "x").expect("write");
+    let a = dir.file("a.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let role = |ex: &mut Explorer, ctx: &Ctx| {
         let mut tree = reprisekit::access::Tree::window("", ctx.size);
@@ -1056,7 +1048,7 @@ fn sweep(mut ctx: Ctx, mode: reprisekit::controls::shellview::Mode, pct: u32) ->
     use repriseapp::{Frame, FrameCheck, PointerInput};
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..30 {
-        std::fs::write(dir.path().join(format!("Report {i} gj.txt")), "x").expect("write");
+        dir.file(format!("Report {i} gj.txt"), "x");
     }
     ctx.theme = ctx.theme.with_text_size(pct);
     ctx.size = (620, 430);
@@ -1123,7 +1115,7 @@ fn typing(mut ctx: Ctx, pct: u32, hosted: bool) -> i32 {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("deep")).expect("a folder");
     for i in 0..30 {
-        std::fs::write(dir.path().join(format!("Report {i} gj.txt")), "x").expect("write");
+        dir.file(format!("Report {i} gj.txt"), "x");
     }
     ctx.theme = ctx.theme.with_text_size(pct);
     ctx.size = (900, 600);
@@ -1233,7 +1225,7 @@ fn scroll_through(
     use reprisekit::controls::shellview::Mode;
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..150 {
-        std::fs::write(dir.path().join(format!("Report {i} gj.txt")), "x").expect("write");
+        dir.file(format!("Report {i} gj.txt"), "x");
     }
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
     ex.settings.folders = !tasks;
@@ -1328,7 +1320,7 @@ fn a_scroll_asks_for_the_thumbnails_of_what_came_near() {
     use repriseapp::PointerInput;
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..90 {
-        std::fs::write(dir.path().join(format!("{i}.png")), "x").expect("write");
+        dir.file(format!("{i}.png"), "x");
     }
     let mut ctx = glass_in(reprisekit::glass::Style::Glass, false);
     ctx.size = (620, 430);
