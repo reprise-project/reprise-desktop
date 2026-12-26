@@ -392,7 +392,7 @@ impl FileDlg {
             _ => return Event::None,
         };
         let act = match self.drawn.menu.borrow().get(depth) {
-            Some(l) => key_act_in(&items, l, c.hot[depth], key, KeyStops::Enabled),
+            Some(l) => key_act_in(&items, l, c.hot[depth], key, KeyStops::Enabled, depth > 0),
             None => key_act(&items, c.hot[depth], key, KeyStops::Enabled),
         };
         match act {

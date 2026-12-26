@@ -1377,8 +1377,11 @@ fn a_click_on_a_folder_whose_submenu_the_hover_opened_keeps_it_open_and_gives_it
     h.click(x, y);
     assert_eq!(h.state.menus.len(), 3, "Accessories stays open");
     assert_eq!(h.state.menus[2].parent_row, Some(0));
-    h.state.menu_key(keys::KEY_Down);
-    assert_eq!(h.state.menus[2].hovered, Some(0), "Down lights Notepad");
+    for key in [keys::KEY_Right, keys::KEY_Return, keys::KEY_Down] {
+        h.state.set_menu_hover(2, None);
+        h.state.menu_key(key);
+        assert_eq!(h.state.menus[2].hovered, Some(0), "{key:#x} lights Notepad");
+    }
 
     let (x, y) = row_middle(&h, 0, programs);
     h.click(x, y);

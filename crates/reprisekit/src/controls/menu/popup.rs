@@ -417,7 +417,7 @@ impl PopupMenu {
         let last = self.levels.len() - 1;
         let level = &self.levels[last];
         let stops = KeyStops::of(cx.theme);
-        match key_act_in(&level.items, &level.layout, level.hovered, key, stops) {
+        match key_act_in(&level.items, &level.layout, level.hovered, key, stops, last > 0) {
             // Enter is the menu's even with no row to run.
             KeyAct::Nothing if key == MenuKey::Enter => MenuAction::Redraw,
             act => self.apply_key(tree, last, act, cx),

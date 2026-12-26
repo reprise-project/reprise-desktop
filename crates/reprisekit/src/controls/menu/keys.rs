@@ -96,28 +96,33 @@ pub fn key_act(
     }
 }
 
-/// [`key_act`] for a menu laid out as `layout`: across its columns Left and Right step to the row
-/// level with the highlight, except Right on a submenu row and Left in the first column.
+/// [`key_act`] for a menu laid out as `layout`: Left and Right go across its columns first. In a
+/// submenu (`sub`), which the pointer opens with no row lit, Right and Enter light the first.
 pub fn key_act_in(
     items: &[MenuItem],
     layout: &MenuLayout,
     current: Option<usize>,
     key: MenuKey,
     stops: KeyStops,
+    sub: bool,
 ) -> KeyAct {
     let beside = |row: usize, column: usize| {
         layout.level_in(row, column, |i| items.get(i).is_some_and(|it| stops.stops_on(it)))
     };
-    let across = match (key, current) {
+    let row = match (key, current) {
         (MenuKey::Right, Some(row)) if !row_has_submenu(items, row) => {
             beside(row, layout.column_of(row) + 1)
         }
         (MenuKey::Left, Some(row)) => {
             (layout.column_of(row).checked_sub(1)).and_then(|column| beside(row, column))
         }
+        (MenuKey::Right, None) if sub => step_selection(items, None, 1, stops),
+        (MenuKey::Enter, None) if sub && enter_row(items, None).is_none() => {
+            step_selection(items, None, 1, stops)
+        }
         _ => None,
     };
-    match across {
+    match row {
         Some(row) => KeyAct::Select(Some(row)),
         None => key_act(items, current, key, stops),
     }
