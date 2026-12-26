@@ -2099,6 +2099,7 @@ async fn serve(
                 link: link.clone(),
                 frontend: frontend(),
                 config: shortcutconf::read,
+                balloons: Default::default(),
             },
         )
         .serve_at(
