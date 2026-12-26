@@ -204,7 +204,6 @@ new-bad-date = Type the date as 2026-12-31.
 new-past = That time has passed.
 # $day is 29, 30 or 31.
 new-short-months = Months with no day { $day } are skipped. Last day runs every month.
-new-logon-now = The task also runs once now, when it is made.
 browse-title = Browse
 browse-all = All Files (*.*)
 copy-from-title = Choose the Folder to Copy

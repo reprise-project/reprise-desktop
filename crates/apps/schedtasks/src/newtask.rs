@@ -404,7 +404,6 @@ impl NewTaskBox {
         let task = self.task();
         let hint = match &task {
             Err(why) => why.clone(),
-            Ok(_) if at_log_on && self.editing.is_none() => tr!("new-logon-now"),
             Ok(NewTask { schedule: Schedule::Monthly { day, .. }, .. }) if *day > 28 => {
                 tr!("new-short-months", day = *day as i64)
             }
@@ -800,7 +799,7 @@ mod tests {
         let at_log_on = "Tasks that run at log on are not run later.";
         assert_eq!(why(&b).as_deref(), Some(at_log_on));
         assert_eq!(label(&b, SETTING), "30 s after logging on");
-        assert_eq!(label(&b, HINT), "The task also runs once now, when it is made.");
+        assert_eq!(label(&b, HINT), "", "the setting says when it runs");
         assert_eq!(
             b.event(form::Event::Pressed(CREATE)),
             Outcome::Create(NewTask {
@@ -814,7 +813,7 @@ mod tests {
         pick(&mut b, Kind::AtStartup);
         assert!(!enabled(&b, TIME) && !enabled(&b, DATE) && !enabled(&b, MISSED));
         assert_eq!(label(&b, SETTING), "Once per startup, 30 s after logging on");
-        assert_eq!(label(&b, HINT), "The task also runs once now, when it is made.");
+        assert_eq!(label(&b, HINT), "");
         assert_eq!(b.schedule(), Ok(Schedule::AtStartup));
     }
 
