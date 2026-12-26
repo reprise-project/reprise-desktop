@@ -580,20 +580,12 @@ fn contents(query: &str, max: usize, cancel: &AtomicBool) -> Vec<PathBuf> {
         reprisebus::localsearch::search(&conn, query, max, CONTENTS_TIMEOUT, cancel)
     });
     match found {
-        Ok(urls) => urls.iter().filter_map(|u| file_path(u)).collect(),
+        Ok(urls) => urls.iter().filter_map(|u| reprisefs::dropdata::file_uri_path(u)).collect(),
         Err(e) => {
             log::debug!("content search: {e}");
             Vec::new()
         }
     }
-}
-
-fn file_path(url: &str) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStringExt;
-    let rest = url.strip_prefix("file://")?;
-    let path = std::ffi::OsString::from_vec(reprisefs::trash::percent_decode(rest));
-    let path = PathBuf::from(path);
-    path.is_absolute().then_some(path)
 }
 
 /// A note picks nothing.
@@ -1872,15 +1864,5 @@ mod tests {
         assert!(!Source::Names.searches("a", true));
         assert!(Source::Names.searches("ab", true));
         assert!(!Source::Contents.searches("ab", false));
-    }
-
-    #[test]
-    fn a_found_url_names_a_local_path() {
-        assert_eq!(
-            file_path("file:///home/u/Q3%20report.pdf"),
-            Some(PathBuf::from("/home/u/Q3 report.pdf"))
-        );
-        assert_eq!(file_path("https://example.com/a"), None);
-        assert_eq!(file_path("file://host/a"), None);
     }
 }

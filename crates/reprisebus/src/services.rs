@@ -64,7 +64,7 @@ pub fn is_service_name(name: &str) -> bool {
         && (stem.bytes()).all(|b| b.is_ascii_alphanumeric() || b":-_.\\@".contains(&b))
 }
 
-/// `systemd-escape`'s `\xNN` back to bytes; a `-` stays, as it may be a dash or an escaped `/`.
+/// The `\xNN` of `systemd-escape` and udev back to bytes; a `-` stays, as it may be a dash or an escaped `/`.
 pub fn unescape(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());

@@ -163,9 +163,8 @@ pub fn gicon_names(gicon: &str) -> Vec<String> {
     if let Some(names) = gicon.strip_prefix(". GThemedIcon ") {
         return names.split_whitespace().map(str::to_string).collect();
     }
-    if let Some(rest) = gicon.strip_prefix("file://") {
-        let path = String::from_utf8_lossy(&reprisefs::trash::percent_decode(rest)).into_owned();
-        return path.starts_with('/').then_some(path).into_iter().collect();
+    if let Some(path) = reprisefs::dropdata::file_uri_path(gicon) {
+        return vec![path.to_string_lossy().into_owned()];
     }
     let themed = !gicon.is_empty() && !gicon.contains(['/', ' ', ':']);
     match gicon.starts_with('/') || themed {

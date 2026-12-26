@@ -399,8 +399,8 @@ fn download(url: &str, to: &Path, most: u64) -> Result<(), String> {
 }
 
 fn fetch(location: &str, scratch: &Scratch, most: u64) -> Result<File, String> {
-    let path = match location.strip_prefix("file://") {
-        Some(p) => PathBuf::from(p),
+    let path = match reprisefs::dropdata::file_uri_path(location) {
+        Some(p) => p,
         None => {
             download(location, &scratch.0, most)?;
             scratch.0.clone()

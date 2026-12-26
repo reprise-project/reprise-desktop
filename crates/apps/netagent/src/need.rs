@@ -448,27 +448,8 @@ fn card_name(s: &Settings, secret: Secret) -> String {
     let path = (uri.trim_end_matches('\0').split(['?', '#']).next()).unwrap_or_default();
     (path.split(';'))
         .find_map(|attr| attr.strip_prefix("token="))
-        .map(percent_decoded)
+        .map(|s| String::from_utf8_lossy(&reprisefs::trash::percent_decode(s)).into_owned())
         .unwrap_or_default()
-}
-
-fn percent_decoded(s: &str) -> String {
-    let mut out = Vec::new();
-    let mut bytes = s.bytes();
-    while let Some(b) = bytes.next() {
-        let hex = |c: Option<u8>| (c? as char).to_digit(16);
-        match b {
-            b'%' => {
-                let (hi, lo) = (bytes.next(), bytes.next());
-                match (hex(hi), hex(lo)) {
-                    (Some(h), Some(l)) => out.push((h * 16 + l) as u8),
-                    _ => out.extend([Some(b), hi, lo].into_iter().flatten()),
-                }
-            }
-            b => out.push(b),
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// None when it wants nothing this agent asks for. A TLS method that uses a smart card asks all its
@@ -823,7 +804,6 @@ mod tests {
         };
         let cards: Vec<Option<&str>> = secrets.iter().map(|(_, c)| c.as_deref()).collect();
         assert_eq!(cards, [None, Some("Card A"), Some("System Trust")]);
-        assert_eq!(percent_decoded("a%2"), "a%2", "a cut escape stays");
     }
 
     #[test]

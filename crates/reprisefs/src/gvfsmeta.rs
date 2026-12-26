@@ -239,10 +239,7 @@ fn file_of(
 
 /// The path a `file://` URI names, when it is UTF-8.
 fn file_path(uri: &str) -> Option<String> {
-    let rest = uri.strip_prefix("file://")?;
-    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
-    let bytes = crate::trash::percent_decode(rest);
-    String::from_utf8(bytes).ok().filter(|p| p.starts_with('/'))
+    crate::dropdata::file_uri_path(uri)?.into_os_string().into_string().ok()
 }
 
 /// The database's tree holding `file`, and `file`'s path in it. The home tree holds only files on
