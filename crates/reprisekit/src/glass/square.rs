@@ -77,7 +77,7 @@ fn with_buttons(st: Style, ink: Ink, max_ink: Ink, n: i32) -> Style {
         .with_part(Part::CloseButton, lone(&ink, Glyph::Close, 0, n))
         .with_part(Part::HelpButton, lone(&ink, Glyph::Help, 0, n))
         .with_part(Part::MinCloseGroup, min_close(&ink, 0, n))
-        .with_button_side(move |side| sided(&ink, n, side))
+        .with_button_side(move |side| sided(&ink, &max_ink, n, side))
 }
 
 #[derive(Clone, Copy)]
@@ -295,11 +295,11 @@ fn strip(
 }
 
 /// `side` is the height of the caption's restored row.
-fn sided(ink: &Ink, n: i32, side: i32) -> Vec<(Part, PartImage)> {
+fn sided(ink: &Ink, max_ink: &Ink, n: i32, side: i32) -> Vec<(Part, PartImage)> {
     let grow = side - CAPTION_GROUP.restored.height;
     vec![
         (Part::CaptionGroup, group(ink, false, grow, n)),
-        (Part::MaxCaptionGroup, group(ink, true, grow, n)),
+        (Part::MaxCaptionGroup, group(max_ink, true, grow, n)),
         (Part::CloseButton, lone(ink, Glyph::Close, grow, n)),
         (Part::HelpButton, lone(ink, Glyph::Help, grow, n)),
         (Part::MinCloseGroup, min_close(ink, grow, n)),

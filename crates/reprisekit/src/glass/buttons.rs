@@ -703,7 +703,7 @@ pub fn sided(s: &Settings, n: i32, side: i32) -> Vec<(Part, PartImage)> {
     let at = (side - ROWS, n);
     vec![
         (Part::CaptionGroup, frames(s, GROUP, &GROUP_FRAMES, false, at)),
-        (Part::MaxCaptionGroup, frames(s, MAX_GROUP, &GROUP_FRAMES, true, at)),
+        (Part::MaxCaptionGroup, frames(&frame::maximized(s), MAX_GROUP, &GROUP_FRAMES, true, at)),
         (Part::CloseButton, frames(s, DIALOG_CLOSE, &CLOSE_FRAMES, false, at)),
         (Part::HelpButton, frames(s, HELP, &HELP_FRAMES, false, at)),
         (Part::MinCloseGroup, frames(s, MIN_CLOSE, &HELP_FRAMES, false, at)),
