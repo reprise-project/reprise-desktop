@@ -306,9 +306,9 @@ pub fn device_at(objects: &Objects, adapter: &str, address: &str) -> Option<Devi
     })
 }
 
-/// The alias on one line, since the device chose it, with the address when they differ.
+/// The alias on one short line, since the device chose it, with the address when they differ.
 pub fn label(alias: &str, address: &str) -> String {
-    let alias = one_line(alias);
+    let alias = reprisefs::names::said_name(&one_line(alias));
     if alias.is_empty() || alias == address {
         address.to_string()
     } else {

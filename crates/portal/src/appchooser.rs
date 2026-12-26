@@ -306,13 +306,7 @@ const LINK_CHARS: usize = 240;
 const LINK_END: usize = 80;
 
 pub(crate) fn middle_cut(link: &str) -> String {
-    let n = link.chars().count();
-    if n <= LINK_CHARS {
-        return link.into();
-    }
-    let start: String = link.chars().take(LINK_CHARS - LINK_END - 3).collect();
-    let end: String = link.chars().skip(n - LINK_END).collect();
-    format!("{start}...{end}")
+    reprisekit::elide::cut_middle(link, LINK_CHARS, LINK_END).into()
 }
 
 /// The file line for a URI: its path's last segment, unescaped, without the query or fragment;
