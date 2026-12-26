@@ -300,6 +300,24 @@ const RULES: &[Rule] = &[
         instead: "tr! or kit_tr!, as this is the title of a box",
     },
     Rule {
+        banned: &["{argv:?}", "{argv:#?}", "{:?}*argv)", "{:?}*argv,", "argv.join(", "{cmd:?}"],
+        part: Part::Product,
+        under: "",
+        home: "",
+        right: &[
+            // Paths, and the only trace of a file job.
+            ("crates/apps/explorer/src/filemanager.rs", "file manager: spawn"),
+            ("src/filejobs.rs", "desktop:"),
+            // The user manager's and the bus's own commands.
+            ("src/spawn.rs", "log::warn!(\"{argv:?}"),
+            // An enum that prints no password.
+            ("crates/apps/bluetooth/src/bz/bus.rs", "log::warn!("),
+            ("crates/apps/printers/src/worker.rs", "log::warn!("),
+            ("src/desktopview/commands.rs", "acts on no icon"),
+        ],
+        instead: "the program's name alone in a log: an argument may be a typed password",
+    },
+    Rule {
         banned: &["while *.is_char_boundary("],
         part: Part::Code,
         under: "",

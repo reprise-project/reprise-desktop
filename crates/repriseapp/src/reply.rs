@@ -94,9 +94,15 @@ pub fn opening(path: &std::path::Path) -> reprisefs::props::Opening {
     reprisefs::props::open_command(path, found)
 }
 
-/// A failure is only logged.
-pub fn spawn_opening(open: &reprisefs::props::Opening, handoff: &Handoff) {
-    spawn_handing(&open.argv, open.dir.as_deref(), Some(&opening_app(open)), handoff);
+/// Off the loop; `report` gets the title and text of a failure's box, and is dropped uncalled once
+/// the program runs.
+pub fn spawn_opening(
+    open: reprisefs::props::Opening,
+    handoff: Handoff,
+    report: impl FnOnce(String, String) + Send + 'static,
+) {
+    let app = opening_app(&open);
+    spawn_reported(open.argv, open.dir, Some(app), handoff, report);
 }
 
 /// [`spawn_in`] with `handoff`'s token, for a program that starts a process itself in place of
@@ -110,7 +116,7 @@ pub fn spawn_handed(
     spawn_then(argv, dir, scope, handoff, |_| {})
 }
 
-/// A [`Reply::spawn`]'s process; a failure is only logged.
+/// A [`Reply::spawn`]'s process as the program quits; a failure is only logged.
 pub(crate) fn spawn_handing(
     argv: &[OsString],
     dir: Option<&Path>,
@@ -118,16 +124,26 @@ pub(crate) fn spawn_handing(
     handoff: &Handoff,
 ) {
     if let Err(e) = spawn_handed(argv, dir, scope, handoff) {
-        log::warn!("spawn {argv:?}: {e}");
+        log_failed(argv, &e);
     }
 }
 
-/// [`spawn_handed`] for a tray program, whose loop must not wait for the session bus. A failure is
-/// only logged.
+/// The arguments stay out of the log: they may hold a password that the user typed.
+fn log_failed(argv: &[OsString], e: &std::io::Error) {
+    log::warn!("start {}: {e}", program_name(argv));
+}
+
+/// [`spawn_handed`] for a tray program, whose loop must not wait for the session bus. A balloon
+/// tells of a failure.
 pub fn spawn_off_loop(argv: Vec<OsString>, scope: Option<AppId>, handoff: Handoff) {
-    reprisebus::thread::start("reprise-start", move || {
-        spawn_handing(&argv, None, scope.as_ref(), &handoff);
-    });
+    spawn_reported(argv, None, scope, handoff, |title, text| tell(&title, &text));
+}
+
+/// Shows a failed start's box as a balloon, for a program without a window. Blocks.
+pub(crate) fn tell(title: &str, text: &str) {
+    if let Err(e) = reprisebus::notify::notify(title, "dialog-error", title, text) {
+        log::warn!("no balloon for the failed start of {title}: {e}");
+    }
 }
 
 /// On a thread, as a dead mount's chdir never returns; `report` gets a failure's box, or a
@@ -135,7 +151,7 @@ pub fn spawn_off_loop(argv: Vec<OsString>, scope: Option<AppId>, handoff: Handof
 pub(crate) fn spawn_reported(
     argv: Vec<OsString>,
     dir: Option<PathBuf>,
-    apps: [Option<AppId>; 2],
+    app: Option<AppId>,
     handoff: Handoff,
     report: impl FnOnce(String, String) + Send + 'static,
 ) {
@@ -149,9 +165,9 @@ pub(crate) fn spawn_reported(
     };
     let hung = (name, hung);
     let start = move || {
-        let e = start_handed(&argv, dir.as_deref(), apps[0].as_ref(), &handoff).err()?;
-        log::warn!("spawn {argv:?} in {dir:?}: {e}");
-        let name = started_name(&apps, &argv);
+        let e = start_handed(&argv, dir.as_deref(), app.as_ref(), &handoff).err()?;
+        log_failed(&argv, &e);
+        let name = started_name(app, &argv);
         // After a time-out `is_dir` could hang on the same mount.
         let gone = dir.filter(|d| e.kind() != std::io::ErrorKind::TimedOut && !d.is_dir());
         let text = match gone {
@@ -189,12 +205,11 @@ pub(crate) fn report_within<F: Send + 'static>(
     });
 }
 
-/// By the first app's desktop entry, else the program `argv` runs: an app whose entry is gone does
-/// not go by the name of the one after it.
-fn started_name(apps: &[Option<AppId>], argv: &[OsString]) -> String {
-    let named = apps.iter().flatten().next().and_then(|app| {
+/// By the desktop entry of `app`, else of the program `argv` runs, else that program's file name.
+fn started_name(app: Option<AppId>, argv: &[OsString]) -> String {
+    let named = app.or_else(|| AppId::new(&program_name(argv))).and_then(|app| {
         let entries = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-        reprisefs::apps::entry_for_app_id(&entries, app, |_| true).map(|e| e.name.clone())
+        reprisefs::apps::entry_for_app_id(&entries, &app, |_| true).map(|e| e.name.clone())
     });
     named.unwrap_or_else(|| program_name(argv))
 }
@@ -270,8 +285,7 @@ pub struct Reply {
     pub handoffs: usize,
     /// Each `spawn` starts in this app's scope (`reprisefs::scope`).
     pub spawn_app: Option<AppId>,
-    /// A desktop entry's `Path=`; the program's own when None. Such a start runs off the loop, and
-    /// one that fails arrives as `Event::StartFailed`.
+    /// A desktop entry's `Path=`; the program's own when None.
     pub spawn_dir: Option<PathBuf>,
     /// Spawns [`Reply::and`] kept apart because they asked for different folders or apps.
     pub spawn_each: Vec<(Vec<OsString>, Option<PathBuf>, Option<AppId>)>,

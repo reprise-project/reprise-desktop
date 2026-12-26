@@ -2,7 +2,7 @@
 
 use crate::changed::Due;
 use crate::hands::LIFE;
-use crate::reply::{by_reprise, spawn_handing, spawn_reported};
+use crate::reply::{spawn_handing, spawn_reported};
 use crate::runloop::NoEvents;
 use crate::sizing::{Fit, bounded, opening_size, sane_side, sane_size};
 use crate::windowproto::reprise_window_v1::{Caption as CaptionShows, RepriseWindowV1};
@@ -74,7 +74,7 @@ impl Host {
     }
 
     /// Runs `argv` in `app`'s scope with a token asked for as [`Host::raise`] does, through
-    /// Reprise first ([`crate::reply::by_reprise`]); a start there or in `dir` that fails tells `win`.
+    /// Reprise first ([`crate::reply::by_reprise`]); a start that fails tells `win`.
     pub(crate) fn start(
         &self,
         win: WinId,
@@ -94,12 +94,11 @@ impl Host {
         let Starting { win, argv, dir, app, by_key } = start;
         let handoff = Handoff { token, by_key };
         // A quitting program's exit would end the thread before the child starts.
-        if self.exit || dir.is_none() && !by_reprise() {
+        if self.exit {
             return spawn_handing(&argv, dir.as_deref(), app.as_ref(), &handoff);
         }
-        let own = AppId::new(&self.app.app_id());
         let done = self.portal_done.clone();
-        spawn_reported(argv, dir, [app, own], handoff, move |title, text| {
+        spawn_reported(argv, dir, app, handoff, move |title, text| {
             let _ = done.send(Box::new(move |host: &mut Host| {
                 let live: Vec<_> = host.slots.iter().map(|s| (s.id, s.parent)).collect();
                 match failure_window(win, host.focus_last, &live) {

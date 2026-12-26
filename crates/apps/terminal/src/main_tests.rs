@@ -2394,7 +2394,11 @@ fn ctrl_click_opens_a_link_whose_scheme_opens_and_ignores_any_other() {
         (0, 1),
         "a file link starts off the loop with its token"
     );
-    assert_eq!(t.files, [Path::new("/tmp/x.jar")]);
+    assert_eq!(t.files, [(MAIN, "/tmp/x.jar".into())]);
+
+    t.unopened.0.post((MAIN, "Viewer".into(), "Cannot run Viewer.".into()));
+    t.event(MAIN, Event::Wake, &mut ctx);
+    assert_eq!(box_text(&t), "Cannot run Viewer.");
 }
 
 #[test]

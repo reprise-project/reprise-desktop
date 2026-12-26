@@ -188,21 +188,25 @@ pub fn follow_saved(app: &str, name: &str, path: &Path, shown: impl FnOnce()) {
         actions: &[(OPEN, open.as_str()), (FOLDER, folder.as_str())],
         ..Balloon::default()
     };
-    let pressed = |key: &str, token| run(key, path, &Handoff { token, by_key: false });
+    let pressed = |key: &str, token| run(key, path, Handoff { token, by_key: false });
     if let Err(e) = notify::follow(&b, shown, pressed) {
         log::warn!("save as pdf: balloon: {e}");
     }
 }
 
 /// What button `key` of the balloon opens for `path`: the PDF in its type's program, or Explorer
-/// with it selected.
-fn run(key: &str, path: &Path, handoff: &Handoff) {
+/// with it selected. Blocks until it runs or a balloon says why not: the process may end next.
+fn run(key: &str, path: &Path, handoff: Handoff) {
     let opening = match key {
         OPEN => crate::opening(path),
         FOLDER => reprisefs::props::shown_in_folder(path),
         _ => return,
     };
-    crate::spawn_opening(&opening, handoff);
+    let (tx, failed) = std::sync::mpsc::channel();
+    crate::spawn_opening(opening, handoff, move |title, text| drop(tx.send((title, text))));
+    if let Ok((title, text)) = failed.recv() {
+        crate::reply::tell(&title, &text);
+    }
 }
 
 #[cfg(test)]

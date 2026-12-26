@@ -210,7 +210,7 @@ fn a_start_in_a_gone_folder_reports_the_folder_and_one_that_cannot_run_why() {
         spawn_reported(
             vec![argv.into()],
             dir.map(std::path::Path::to_path_buf),
-            [None, None],
+            None,
             reprisebus::instance::Handoff::default(),
             move |title, text| tx.send((title, text)).unwrap(),
         );
@@ -223,6 +223,15 @@ fn a_start_in_a_gone_folder_reports_the_folder_and_one_that_cannot_run_why() {
         let (_, text) = report("/nonexistent/reprise-program", dir);
         assert!(text.starts_with("Cannot run reprise-program"), "in {dir:?}: {text}");
     }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let open = reprisefs::props::Opening {
+        argv: vec!["/nonexistent/reprise-program".into()],
+        app: Some("no-such-viewer.desktop".parse().unwrap()),
+        dir: None,
+    };
+    crate::spawn_opening(open, Default::default(), move |_, text| tx.send(text).unwrap());
+    let text = rx.recv_timeout(Duration::from_secs(60)).expect("from inside its app scope");
+    assert!(text.starts_with("Cannot run reprise-program"), "{text}");
 }
 
 #[test]
