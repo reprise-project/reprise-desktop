@@ -2,6 +2,7 @@
 //! text login after a login manager's, a login manager's after a newer login manager's.
 
 use reprisebus::mutex::lock;
+use reprisebus::units;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -338,17 +339,8 @@ fn start(state: &State, done: &Sender<Msg>, holders: &mut Holders) -> bool {
     }
 }
 
-fn manager_display() -> std::io::Result<Option<String>> {
-    let mut c = std::process::Command::new("systemctl");
-    c.args(["--user", "show-environment"]);
-    crate::spawn::detach(&mut c);
-    let out = c.stderr(std::process::Stdio::null()).output()?;
-    if !out.status.success() {
-        return Err(std::io::Error::other(format!("systemctl {}", out.status)));
-    }
-    let listing = String::from_utf8_lossy(&out.stdout);
-    let display = listing.lines().find_map(|l| l.strip_prefix("WAYLAND_DISPLAY="));
-    Ok(display.map(String::from))
+fn manager_display() -> zbus::Result<Option<String>> {
+    Ok(units::variable(&units::user_environment()?, "WAYLAND_DISPLAY"))
 }
 
 /// None in a test build.

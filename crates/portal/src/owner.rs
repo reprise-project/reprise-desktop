@@ -9,6 +9,8 @@
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
+use reprisebus::units;
+
 const FRONTEND: &str = "org.freedesktop.portal.Desktop";
 
 /// The exit status that ends an activation with an error and that the unit does not restart on.
@@ -52,13 +54,6 @@ fn names_reprise(desktops: &str) -> bool {
     desktops.split(':').any(|d| d.eq_ignore_ascii_case("reprise"))
 }
 
-fn manager_desktop(show_environment: &str) -> Option<String> {
-    show_environment
-        .lines()
-        .find_map(|l| l.strip_prefix("XDG_CURRENT_DESKTOP="))
-        .map(str::to_string)
-}
-
 /// Whether to restart the frontend: it was started for Reprise (`frontend`)
 /// and the user manager, which a restarted frontend reads, now names another
 /// desktop or none. A manager still naming Reprise would start the same frontend again.
@@ -79,11 +74,8 @@ fn frontend_desktop() -> Option<String> {
 /// Best effort.
 pub fn release_frontend() {
     let frontend = frontend_desktop();
-    let manager = std::process::Command::new("systemctl")
-        .args(["--user", "show-environment"])
-        .output()
-        .ok()
-        .and_then(|o| manager_desktop(&String::from_utf8_lossy(&o.stdout)));
+    let manager = units::user_environment().ok();
+    let manager = manager.and_then(|env| units::variable(&env, "XDG_CURRENT_DESKTOP"));
     if !frontend_needs_restart(frontend.as_deref(), manager.as_deref()) {
         return;
     }
@@ -144,13 +136,6 @@ mod tests {
         assert!(!names_reprise("KDE"));
         assert!(!names_reprise("reprise-dev"));
         assert!(!names_reprise(""));
-    }
-
-    #[test]
-    fn show_environment_gives_the_desktop() {
-        let shown = "HOME=/home/u\nXDG_CURRENT_DESKTOP=KDE\nXDG_SESSION_TYPE=wayland\n";
-        assert_eq!(manager_desktop(shown), Some("KDE".into()));
-        assert_eq!(manager_desktop("HOME=/home/u\n"), None);
     }
 
     #[test]
