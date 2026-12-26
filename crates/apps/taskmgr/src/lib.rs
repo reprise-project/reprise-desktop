@@ -945,6 +945,7 @@ impl TaskMgr {
         let pid = pid_width(ctx);
         self.app_cols.set_least(TreeCol::Pid, pid, &mut self.apps.view);
         self.columns.set_least(ProcColumn::Pid, pid, &mut self.procs.view);
+        self.net.cols.set_least(netpage::Col::Pid, pid, &mut self.net.list.view);
         self.apps.fit(0, self.apps.view.beside_bar(near(lay.apps_list), &cm), ctx);
         self.procs.fit(0, self.procs.view.beside_bar(near(r), &cm), ctx);
         self.svc.fit(near(svc_list), svc_list, ctx);
@@ -1067,20 +1068,7 @@ impl TaskMgr {
             }
             (AllDetails::Starting, Err(e)) => {
                 self.all_details = AllDetails::Off;
-                let text = match e {
-                    elevated::Failure::Dismissed => None,
-                    elevated::Failure::NotAllowed => {
-                        Some(reprisekit::kit_tr!("polkit-not-allowed"))
-                    }
-                    elevated::Failure::NotRun(why) | elevated::Failure::Other(why) => {
-                        log::warn!("no details helper: {why}");
-                        Some(tr!("all-details-failed"))
-                    }
-                };
-                if let Some(text) = text {
-                    let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
-                    self.errors.show(&tr!("title"), text, icon);
-                }
+                self.helper_failed(e, tr!("all-details-failed"));
             }
             (_, Ok(h)) => {
                 std::thread::spawn(move || drop(h));
@@ -1088,6 +1076,20 @@ impl TaskMgr {
             (_, Err(_)) => {}
         }
         self.set_menus();
+    }
+
+    /// `failed` is said when the helper itself did not work.
+    fn helper_failed(&mut self, e: elevated::Failure, failed: String) {
+        let text = match e {
+            elevated::Failure::Dismissed => return,
+            elevated::Failure::NotAllowed => reprisekit::kit_tr!("polkit-not-allowed"),
+            elevated::Failure::NotRun(why) | elevated::Failure::Other(why) => {
+                log::warn!("the administrator's helper: {why}");
+                failed
+            }
+        };
+        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+        self.errors.show(&tr!("title"), text, icon);
     }
 
     fn take(&mut self, s: Snapshot, ctx: &mut Ctx) {
@@ -1669,7 +1671,10 @@ impl TaskMgr {
     /// End's own, so it offers one End Now.
     fn take_signalled(&mut self) {
         let told: Vec<elevated::Signalled> = self.signalled.1.try_iter().collect();
-        for (call, keys) in told {
+        for (call, keys, failure) in told {
+            if let Some(e) = failure {
+                self.helper_failed(e, tr!("end-failed"));
+            }
             let Some(i) = self.ending_elevated.iter().position(|e| e.call == call) else {
                 continue;
             };

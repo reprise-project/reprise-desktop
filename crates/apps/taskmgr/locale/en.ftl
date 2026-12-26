@@ -258,6 +258,7 @@ end-now-hung =
 
     To end it now, click End Now. Anything it has not saved is lost.
 end-now = &End Now
+end-failed = The process could not be ended. If Reprise was updated while Task Manager was open, close Task Manager and start it again.
 
 ## Performance device list
 device-memory = Memory
