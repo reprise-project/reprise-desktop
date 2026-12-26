@@ -260,6 +260,18 @@ const RULES: &[Rule] = &[
         instead: "repriselogin::users::by_uid or lookup",
     },
     Rule {
+        banned: &["rc == libc::ERANGE"],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisebus/src/nss.rs",
+        right: &[
+            // Neither links reprisebus.
+            ("crates/apps/accounts-helper/src/remote.rs", "rc == libc::ERANGE"),
+            ("crates/repriselogin/src/users.rs", "rc == libc::ERANGE"),
+        ],
+        instead: "reprisebus::nss::look_up",
+    },
+    Rule {
         banned: &["'\\u{202a}'..=", "'\\u{202A}'..=", "'\\u{2066}'..=", "'\\u{2028}'..="],
         part: Part::Product,
         under: "",
