@@ -241,6 +241,7 @@ const KEYS: &[(&str, &str, &[&str])] = &[
     ("clipboard", "trusted_apps = ['me.proton.Pass']", &["'me.proton.Pass'"]),
     ("sounds", "theme = 'ocean'", &["''", "'../x'", "'.x'"]),
     ("sounds", "on_connect = 'keep'", &["'always'"]),
+    ("drives", "on_insert = 'nothing'", &["'none'"]),
     ("remote_desktop", "port = 3390", &["0", "70000"]),
     ("remote_desktop", "quality = 'sharp'", &["'ultra'"]),
     ("remote_desktop", "frame_rate = 144", &["45", "240"]),
@@ -647,9 +648,14 @@ fn a_bad_key_in_a_table_drops_that_key_alone() {
 #[test]
 fn a_bad_key_on_reload_keeps_its_running_value() {
     let good = "terminal = \"foot\"\n[taskbar]\nposition = \"top\"\nside_width = 300\n";
-    let (c, dropped, base) =
-        super::lenient_over(good, &toml::Table::new(), Config::from_file).unwrap();
+    let builds = std::cell::Cell::new(0);
+    let build = |file| {
+        builds.set(builds.get() + 1);
+        Config::from_file(file)
+    };
+    let (c, dropped, base) = super::lenient_over(good, &toml::Table::new(), build).unwrap();
     assert!(dropped.is_empty());
+    assert_eq!(builds.get(), 1, "a good file is read whole");
     assert_eq!(c.taskbar.position, reprisekit::taskbar::Edge::Top);
     let bad = "terminal = 5\n[taskbar]\nposition = \"botom\"\nauto_hide = true\n";
     let (c, dropped, _) = super::lenient_over(bad, &base, Config::from_file).unwrap();
@@ -699,6 +705,16 @@ fn a_bad_array_entry_on_reload_takes_back_its_running_entry_alone() {
     );
     let kept: Vec<(&str, bool)> = dropped.iter().map(|d| (d.key.as_str(), d.kept)).collect();
     assert_eq!(kept, [("tablets[1]", true), ("tablets[2]", false)]);
+
+    let bind = |keys: &str| format!("[[keybinds]]\nkeys = {keys}\naction = \"lock\"\n");
+    let (a, b, bad) = (bind("\"Super+F9\""), bind("\"Super+F10\""), bind("9"));
+    let good = format!("{a}{b}");
+    let (_, _, base) = super::lenient_over(&good, &toml::Table::new(), Config::from_file).unwrap();
+    for (text, len, back) in [(format!("{a}{bad}"), 2, true), (format!("{bad}{a}{b}"), 2, false)] {
+        let (_, dropped, table) = super::lenient_over(&text, &base, Config::from_file).unwrap();
+        assert_eq!(table["keybinds"].as_array().unwrap().len(), len, "{text}");
+        assert_eq!(dropped[0].kept, back, "{text}");
+    }
 }
 
 #[test]

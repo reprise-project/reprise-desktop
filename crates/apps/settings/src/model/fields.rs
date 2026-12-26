@@ -201,7 +201,7 @@ settings! {
         reprisekit::interfaces::default_wallpaper(interface).map(|b| b.uri()).unwrap_or_default();
     wallpaper_position: Text("wallpaper", "position") = c.wallpaper.position.name();
     wallpaper_water: Text("wallpaper", "water") = c.wallpaper.water.name();
-    drive_insert: Text("drives", "on_insert") = repriseconf::DRIVES_ON_INSERT;
+    drive_insert: Text("drives", "on_insert") = c.drives_on_insert.name();
     /// A folder; empty shows `wallpaper` alone.
     slideshow: Text("wallpaper", "slideshow") = String::new();
     /// Entry n is desktop n's own picture, spelled as `wallpaper` is; empty for `wallpaper`.

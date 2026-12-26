@@ -400,7 +400,7 @@ pub const WATER_STYLES: &Choices = &[
 pub const EXTENSION_CHOICES: &Choices =
     &[("show", || tr!("choices-extensions-show")), ("hide", || tr!("choices-extensions-hide"))];
 
-/// Default Programs' plugged-in drive combo. Mirrors `OnInsert::name` in reprise-drives.
+/// Default Programs' plugged-in drive combo.
 pub const DRIVE_INSERTS: &Choices = &[
     ("ask", || tr!("choices-drive-inserts-ask")),
     ("mount", || tr!("choices-drive-inserts-mount")),

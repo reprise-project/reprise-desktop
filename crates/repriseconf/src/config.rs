@@ -86,7 +86,7 @@ pub struct Config {
     pub remote_desktop: crate::remote::RemoteDesktop,
     pub recording: crate::recording::Recording,
     pub restart_notice: bool,
-    pub drives_on_insert: String,
+    pub drives_on_insert: OnInsert,
     /// `[storage] low_space_percent`, clamped to 0..=[`crate::LOW_SPACE_MAX`].
     pub low_space_percent: u8,
     pub bluetooth: BluetoothConfig,
@@ -196,7 +196,7 @@ impl Default for Config {
             remote_desktop: crate::remote::RemoteDesktop::default(),
             recording: crate::recording::Recording::default(),
             restart_notice: true,
-            drives_on_insert: crate::DRIVES_ON_INSERT.into(),
+            drives_on_insert: OnInsert::default(),
             low_space_percent: crate::LOW_SPACE_PERCENT,
             bluetooth: BluetoothConfig::default(),
             thumbnail_cache: crate::ThumbnailCache::DEFAULT,

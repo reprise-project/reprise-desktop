@@ -164,7 +164,8 @@ struct FileStamp {
     dev: u64,
     ino: u64,
     len: u64,
-    mtime: (i64, i64),
+    /// Moves with the rights too, which can make a file readable.
+    ctime: (i64, i64),
 }
 
 impl FileStamp {
@@ -175,12 +176,10 @@ impl FileStamp {
             dev: m.dev(),
             ino: m.ino(),
             len: m.len(),
-            mtime: (m.mtime(), m.mtime_nsec()),
+            ctime: (m.ctime(), m.ctime_nsec()),
         })
     }
 }
-
-pub const DRIVES_ON_INSERT: &str = "ask";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -736,7 +735,7 @@ external_thumbnailers = false
         assert_eq!(c.accessibility.text_size, 100);
         assert_eq!(c.theme.metrics.double_click_ms, 500);
         assert_eq!(c.taskbar.position, reprisekit::taskbar::Edge::Bottom);
-        assert_eq!(c.drives_on_insert, "open");
+        assert_eq!(c.drives_on_insert, config::OnInsert::Open);
         assert!(c.power.locker.trim().is_empty());
         assert_eq!(c.low_space_percent, LOW_SPACE_MAX);
         assert_eq!(c.bluetooth.battery_warning, 0);
@@ -767,6 +766,18 @@ external_thumbnailers = false
         assert!(std::rc::Rc::ptr_eq(&first, &read_at(path.clone())));
         write_atomic(&path, "terminal = \"st\"\n").unwrap();
         assert_eq!(read_at(path.clone()).terminal, "st");
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let set_mode = |mode| {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            let m = std::fs::metadata(&path).unwrap();
+            (m.ctime(), m.ctime_nsec())
+        };
+        std::fs::write(&path, "terminal = \"vt\"\n").unwrap();
+        let closed = set_mode(0o000);
+        read_at(path.clone());
+        // The clock that stamps a file moves in steps.
+        while set_mode(0o600) == closed {}
+        assert_eq!(read_at(path.clone()).terminal, "vt", "its rights came back");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

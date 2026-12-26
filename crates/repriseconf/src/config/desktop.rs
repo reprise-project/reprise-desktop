@@ -466,6 +466,18 @@ reprisexdg::names! {
     }
 }
 
+reprisexdg::names! {
+    /// `[drives] on_insert`: what a plugged-in drive does.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum OnInsert {
+        #[default]
+        Ask = "ask",
+        Mount = "mount",
+        Open = "open",
+        Nothing = "nothing",
+    }
+}
+
 pub const WORKSPACES_DEFAULT: usize = 4;
 
 pub const WORKSPACES_MAX: usize = 16;

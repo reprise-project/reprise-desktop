@@ -179,6 +179,9 @@ pub fn lenient_over<T>(
     let read = table.clone();
     let from_table =
         |t: toml::Table| build(t.try_into().map_err(|e: toml::de::Error| e.to_string())?);
+    if let Ok(built) = from_table(table.clone()) {
+        return Ok((built, Vec::new(), table));
+    }
     let alone = |key: &str, value: toml::Value| toml::Table::from_iter([(key.to_string(), value)]);
     let mut dropped = Vec::new();
     for (key, value) in table.iter_mut() {
@@ -332,22 +335,22 @@ fn array_entry(key: &str) -> Option<(&str, usize)> {
     Some((name, rest.strip_suffix(']')?.parse().ok()?))
 }
 
-/// The entry of `base`'s array `a` that entry `i` of `read`'s stands for: the one with the
-/// same `name`, or the one at `i` when the entry has no name. None for `startmenu_changes`,
-/// whose entries act by their place among the others, so the one at `i` is another change.
+/// The entry of `base`'s array `a` for entry `i` of `read`'s: of its `name`, or without one the
+/// `i`th. None for a menu's rows: an edit in the open Start menu counts them in the file.
 fn running_entry<'a>(
     read: &toml::Table,
     base: &'a toml::Table,
     a: &str,
     i: usize,
 ) -> Option<&'a toml::Value> {
-    if a == "startmenu_changes" {
+    if a == "startmenu" || a == "startmenu_changes" {
         return None;
     }
     let running = base.get(a)?.as_array()?;
-    match read.get(a)?.as_array()?.get(i)?.get("name") {
+    let entries = read.get(a)?.as_array()?;
+    match entries.get(i)?.get("name") {
         Some(name) => running.iter().find(|e| e.get("name") == Some(name)),
-        None => running.get(i),
+        None => running.get(i).filter(|e| !entries.contains(e)),
     }
 }
 
