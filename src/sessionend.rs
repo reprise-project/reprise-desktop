@@ -1096,7 +1096,7 @@ fn go_on(
             let program = crate::spawn::line_program(&cmd);
             log::info!("{goal:?} runs {program:?} before the fade, for its password");
             // Nobody may be there to type it, and it needs none once the hold is gone.
-            if password == Password::OverInhibitors && state.power.on_battery {
+            if password == Password::OverInhibitors {
                 state.powering.critical_waits = Some(Act::of(goal));
             }
             crate::screenshot::when_saved(
@@ -1257,14 +1257,16 @@ pub fn sleep_by(state: &mut State, act: Act, cmd: String, by: SleepBy) {
 }
 
 /// logind's inhibitors are now `list`: what one of them refused with nobody there runs again once
-/// none is left, a critical battery's action before the lid's sleep and that before idle's.
+/// none is left, what a battery still critical asked for before the lid's sleep, then idle's.
 pub fn holds_changed(state: &mut State, list: &[Inhibitor]) {
     let free = |verb: Verb, over_own| blocks(list, verb.inhibited_by(), over_own).is_empty();
     let critical = state.powering.critical_waits.take_if(|act| match act {
         Act::StandBy | Act::Hibernate => free(Verb::Suspend, true),
         Act::TurnOff | Act::Restart => free(Verb::PowerOff, false),
     });
-    if let Some(act) = critical {
+    // Asked here alone, not as the hold refuses: a charger may come or go before the hold ends, and
+    // UPower says that the battery empties some 50 ms before it says that the charger went.
+    if let Some(act) = critical.filter(|_| crate::power::battery_critical(state)) {
         begin_critical(state, act);
     } else if free(Verb::Suspend, true) {
         crate::power::lid_sleep_free(state);
@@ -1305,7 +1307,7 @@ pub struct Powering {
     /// A refusal held back while the session ended ([`turned_down`]).
     untold: Option<(Act, Refused)>,
     /// What a hold refused a critical battery, or has it wait for a password: it runs again
-    /// without the hold ([`holds_changed`]) unless the charger or a sleep comes first.
+    /// without the hold if the battery is critical then ([`holds_changed`]) and did not sleep.
     pub(crate) critical_waits: Option<Act>,
     /// A session end went on past its programs ([`go_on`]) and the desktop has not come back.
     pub(crate) went_on: bool,
@@ -1605,7 +1607,7 @@ fn answered(state: &mut State, id: u64, act: Act, how: Run, failed: Option<Faile
     }
     let held = matches!(failed, Some(Failed::Refused(Refused::Held(_))));
     if how.override_inhibitors || how.by == SleepBy::CriticalBattery {
-        state.powering.critical_waits = (held && state.power.on_battery).then_some(act);
+        state.powering.critical_waits = held.then_some(act);
     }
     match failed {
         None => {
@@ -6179,31 +6181,55 @@ mod tests {
         let player = inhibitor("sleep", "player", "Playing", "block-weak", own());
         let turn_off = Run { override_inhibitors: true, ..PLAIN };
         let to_sleep = Run { by: SleepBy::CriticalBattery, ..PLAIN };
-        type Meanwhile = fn(&mut State);
-        let nothing: Meanwhile = |_| {};
-        let charger: Meanwhile = |s| {
-            power::report(s, power::Report::OnBattery(false));
-            power::report(s, power::Report::OnBattery(true));
-        };
-        let sleep: Meanwhile = |s| {
+        type Step = fn(&mut State);
+        let plugged: Step = |s| power::report(s, power::Report::OnBattery(false));
+        let pulled: Step = |s| power::report(s, power::Report::OnBattery(true));
+        let charged: Step = |s| power::report(s, power::Report::Charge(80.0));
+        let sleep: Step = |s| {
             power::report(s, power::Report::Sleeping);
             power::report(s, power::Report::Resumed);
         };
-        let cancel: Meanwhile = |s| {
+        fn answer(s: &mut State, failed: Failed) {
             let id = s.powering.under_way.unwrap();
             let how = ATTEMPTED.with_borrow(|a| a[0]);
-            answered(s, id, Act::TurnOff, how, Some(Failed::Dismissed));
+            answered(s, id, Act::TurnOff, how, Some(failed));
+        }
+        let cancel: Step = |s| answer(s, Failed::Dismissed);
+        let unanswered: Step = |s| answer(s, Failed::Refused(Refused::Held(Vec::new())));
+        let lower_line: Step = |s| s.config.power.battery_critical = 4;
+        let no_line: Step = |s| {
+            s.config.power.battery_critical = 0;
+            power::report(s, power::Report::Charge(0.0));
         };
-        for (row, act, prompted, meanwhile, again) in [
-            ("refused", Act::TurnOff, false, nothing, true),
-            ("refused, then the charger", Act::TurnOff, false, charger, false),
-            ("refused, then a sleep", Act::TurnOff, false, sleep, false),
-            ("under the password prompt", Act::TurnOff, true, nothing, true),
-            ("under the prompt, then its Cancel", Act::TurnOff, true, cancel, false),
-            ("a Stand By", Act::StandBy, false, nothing, true),
-            ("a Hibernate", Act::Hibernate, false, nothing, true),
-            ("a Hibernate, then the charger", Act::Hibernate, false, charger, false),
-        ] {
+        let no_action: Step =
+            |s| s.config.power.critical_action = crate::config::PowerAction::Nothing;
+        /// Whether it is on battery as the hold refuses, what is refused, whether under a password
+        /// prompt, what comes before the hold ends, whether it runs again then.
+        type Row<'a> = (&'a str, bool, Act, bool, &'a [Step], bool);
+        let (off, nap, deep) = (Act::TurnOff, Act::StandBy, Act::Hibernate);
+        let rows: &[Row] = &[
+            ("refused", true, off, false, &[], true),
+            ("then a charger for a second", true, off, false, &[plugged, pulled], false),
+            ("then a sleep", true, off, false, &[sleep], false),
+            ("then a lower line", true, off, false, &[lower_line], false),
+            ("then no line, at 0 %", true, off, false, &[no_line], false),
+            ("then no action", true, off, false, &[no_action], false),
+            ("the prompt", true, off, true, &[], true),
+            ("the prompt, its Cancel", true, off, true, &[cancel], false),
+            ("a second at the prompt", true, off, true, &[plugged, pulled, unanswered], true),
+            ("an hour", true, off, true, &[plugged, unanswered, charged, pulled], false),
+            ("a charge in a sleep", true, off, true, &[sleep, charged, unanswered], false),
+            ("a Stand By", true, nap, false, &[], true),
+            ("a Hibernate", true, deep, false, &[], true),
+            ("a Hibernate, then the charger", true, deep, false, &[plugged, pulled], false),
+            ("just before the plug counts as pulled", false, nap, false, &[pulled], true),
+            ("the prompt before that", false, off, true, &[pulled], true),
+            ("a charger too weak", false, nap, false, &[], false),
+            ("a charger too weak at first", false, nap, false, &[charged, pulled], false),
+            ("a second as the programs close", false, off, false, &[pulled], true),
+            ("an hour as they close", false, off, false, &[charged, pulled], false),
+        ];
+        for &(row, on_battery, act, prompted, meanwhile, again) in rows {
             let (critical, again_as) = match act {
                 Act::TurnOff => (turn_off, Run { faded: true, ..turn_off }),
                 _ => (to_sleep, to_sleep),
@@ -6212,7 +6238,9 @@ mod tests {
             // The command's own answer comes after what the row does.
             crate::fsjobs::setup(&mut h.state);
             h.state.config.power.poweroff = "false".into();
-            power::report(&mut h.state, power::Report::OnBattery(true));
+            h.state.config.power.battery_critical = 5;
+            power::report(&mut h.state, power::Report::OnBattery(on_battery));
+            power::report(&mut h.state, power::Report::Charge(5.4));
             ATTEMPTED.with_borrow_mut(Vec::clear);
             if prompted {
                 crate::lockview::unlock(&mut h.state);
@@ -6226,7 +6254,9 @@ mod tests {
                 let shown = h.state.dialogs.views.last().unwrap().dialog.text.clone();
                 assert!(shown.contains(&critical_waits(act != Act::TurnOff)), "{shown}");
             }
-            meanwhile(&mut h.state);
+            for step in meanwhile {
+                step(&mut h.state);
+            }
             ATTEMPTED.with_borrow_mut(Vec::clear);
             let ran = || ATTEMPTED.with_borrow(|a| a.first().copied());
             let begun = |s: &State| s.ending.is_some() || s.leaving.is_some() || ran().is_some();
