@@ -41,8 +41,8 @@ fn read_rule(t: &dyn TableLike) -> Rule {
     }
 }
 
-/// `want`, edited from `base`, over what the file reads now (`have`).
-pub fn merge(want: &[Rule], base: &[Rule], have: &[Rule]) -> Vec<Rule> {
+/// `want`, edited from `base`, over what the file reads now (`have`), as [`merged`].
+pub fn merge(want: &[Rule], base: &[Rule], have: &[Rule]) -> Option<Vec<Rule>> {
     merged([base, want, have], alike, mine_first)
 }
 
@@ -67,6 +67,10 @@ pub fn write(doc: &mut DocumentMut, want: &[Rule], have: &[Rule]) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn merge(want: &[Rule], base: &[Rule], have: &[Rule]) -> Vec<Rule> {
+        super::merge(want, base, have).expect("not two new orders")
+    }
 
     fn saved(text: &str, want: &[Rule]) -> String {
         let have = read(&text.parse().unwrap());

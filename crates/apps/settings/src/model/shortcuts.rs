@@ -290,15 +290,15 @@ fn one_bind(pass: usize, r: &Shortcut, w: &Shortcut) -> bool {
     }
 }
 
-/// `want`'s edits since `base` over `have`, what the file holds now.
+/// `want`'s edits since `base` over `have`, what the file holds now, as [`merged`].
 pub(super) fn merge_shortcuts(
     want: &[Shortcut],
     base: &[Shortcut],
     have: &[Shortcut],
-) -> Vec<Shortcut> {
-    let mut binds = merged([base, want, have], one_bind, mine_first);
+) -> Option<Vec<Shortcut>> {
+    let mut binds = merged([base, want, have], one_bind, mine_first)?;
     drop_void(&mut binds);
-    binds
+    Some(binds)
 }
 
 /// Whether a comment is above `t`'s header, beside it or among its keys.
