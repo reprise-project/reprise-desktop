@@ -442,7 +442,7 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
         "{got:?}"
     );
     assert!(got.contains(&Sent::Gpu(true)), "GPU read while a sheet is open");
-    assert!(got.contains(&Sent::Now), "read at once");
+    assert!(got.contains(&Sent::Now));
     let kids = t.children(&ctx);
     let kid = kids.iter().find(|c| c.id == win).expect("a window");
     assert_eq!(kid.title, format!("{} ({}) Details", p.name, p.pid));
@@ -465,7 +465,7 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     let watch =
         |sockets, memory| Sent::Watch(vec![Watch { key: (p.pid, p.start), sockets, memory }]);
     assert!(got.contains(&watch(true, true)), "sockets read for Files and network: {got:?}");
-    assert!(got.contains(&Sent::Now), "read at once");
+    assert!(got.contains(&Sent::Now));
 
     let mut snap = crate::tests::snapshot();
     snap.details.insert((p.pid, p.start), Some(reading()));
@@ -482,7 +482,7 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     t.event(win, ctrl_tab(false), &mut ctx);
     let got = sent(&cmds);
     assert!(got.contains(&watch(false, true)), "read for Performance: {got:?}");
-    assert!(got.contains(&Sent::Now), "read at once");
+    assert!(got.contains(&Sent::Now));
     let mut snap = crate::tests::snapshot();
     snap.details.insert((p.pid, p.start), None);
     t.take(snap, &mut ctx);
