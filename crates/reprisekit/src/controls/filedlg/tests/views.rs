@@ -511,34 +511,34 @@ fn the_wheel_scrolls_the_view_and_an_open_list() {
     d.shell.set_mode(Mode::Icons);
     let view = Some(Hit::Shell(shellview::Hit::Background));
     d.shell.hot = Some(3);
-    assert!(matches!(d.wheel(R, view, WHEEL_ROWS), Event::Redraw));
+    assert!(matches!(d.wheel(&text(), 11, R, view, WHEEL_ROWS), Event::Redraw));
     assert!(d.shell.top > 0, "the view scrolled down");
     assert_eq!(d.shell.hot, None, "the file under the pointer moved away");
-    assert!(matches!(d.wheel(R, view, -WHEEL_ROWS), Event::Redraw));
+    assert!(matches!(d.wheel(&text(), 11, R, view, -WHEEL_ROWS), Event::Redraw));
     assert_eq!(d.shell.top, 0, "and back up");
     d.shell.hot = Some(3);
-    assert!(matches!(d.wheel(R, view, -WHEEL_ROWS), Event::None));
+    assert!(matches!(d.wheel(&text(), 11, R, view, -WHEEL_ROWS), Event::None));
     assert_eq!(d.shell.hot, Some(3), "no scroll keeps it");
-    assert!(matches!(d.wheel(R, Some(Hit::Accept), WHEEL_ROWS), Event::None));
-    assert!(matches!(d.wheel(R, None, WHEEL_ROWS), Event::None));
+    assert!(matches!(d.wheel(&text(), 11, R, Some(Hit::Accept), WHEEL_ROWS), Event::None));
+    assert!(matches!(d.wheel(&text(), 11, R, None, WHEEL_ROWS), Event::None));
 
     let on_type = Some(Hit::FileType(combo::Hit::Field));
     assert!(
-        matches!(d.wheel(R, on_type, WHEEL_ROWS), Event::None),
+        matches!(d.wheel(&text(), 11, R, on_type, WHEEL_ROWS), Event::None),
         "an unfocused Files of type ignores the wheel"
     );
     d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
-    assert!(matches!(d.wheel(R, view, WHEEL_ROWS), Event::Redraw));
+    assert!(matches!(d.wheel(&text(), 11, R, view, WHEEL_ROWS), Event::Redraw));
     assert_eq!(d.filetype.top, WHEEL_ROWS as usize, "the open list scrolled");
     assert_eq!(d.shell.top, 0, "the view under the pointer stayed");
     assert_eq!(d.filetype.selected, 0, "scrolling picks nothing");
 
     d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
     assert!(d.filetype.open.is_none());
-    assert!(matches!(d.wheel(R, on_type, WHEEL_ROWS), Event::FilterChanged(1)));
-    assert!(matches!(d.wheel(R, on_type, -1), Event::None));
-    assert!(matches!(d.wheel(R, on_type, 1), Event::None));
-    assert!(matches!(d.wheel(R, on_type, -2 * WHEEL_ROWS), Event::FilterChanged(0)));
+    assert!(matches!(d.wheel(&text(), 11, R, on_type, WHEEL_ROWS), Event::FilterChanged(1)));
+    assert!(matches!(d.wheel(&text(), 11, R, on_type, -1), Event::None));
+    assert!(matches!(d.wheel(&text(), 11, R, on_type, 1), Event::None));
+    assert!(matches!(d.wheel(&text(), 11, R, on_type, -2 * WHEEL_ROWS), Event::FilterChanged(0)));
 }
 
 #[test]
@@ -547,10 +547,10 @@ fn the_rows_of_a_notch_over_look_in_do_not_count_over_files_of_type() {
     let on_type = Some(Hit::FileType(combo::Hit::Field));
     let look_in = Some(Hit::LookIn(combo::Hit::Field));
     d.focus = Focus::LookIn;
-    assert!(matches!(d.wheel(R, look_in, 2), Event::None));
+    assert!(matches!(d.wheel(&text(), 11, R, look_in, 2), Event::None));
     d.focus = Focus::FileType;
-    assert!(matches!(d.wheel(R, on_type, 1), Event::None));
-    assert!(matches!(d.wheel(R, on_type, 2), Event::FilterChanged(1)));
+    assert!(matches!(d.wheel(&text(), 11, R, on_type, 1), Event::None));
+    assert!(matches!(d.wheel(&text(), 11, R, on_type, 2), Event::FilterChanged(1)));
 }
 
 #[test]

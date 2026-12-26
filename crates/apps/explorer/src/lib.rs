@@ -4395,12 +4395,14 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             let tip = ex.tip_tick(now, ctx);
             let (closed, waits) = ex.drop_left_tick(now);
             let rested = ex.rest_tick(now, ctx);
+            let banded = ex.marquee_tick(ctx).unwrap_or_else(Reply::none);
             Reply {
                 redraw: field.redraw || tip.redraw || closed,
                 tick: field.tick || tip.tick || waits,
                 ..tip
             }
             .and(rested)
+            .and(banded)
         }
         Event::Focus(false) => {
             ex.keyboard = false;

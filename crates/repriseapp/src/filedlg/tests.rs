@@ -1390,6 +1390,7 @@ fn thumbnail_requests_follow_the_dialogs_view() {
     h.take_thumbs(&mut dlg, &mut icons);
     assert_eq!(asked(&h).len(), first, "asked again once the drive answers");
 
+    let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let (w, ht) = dlg.client();
     let r = Rect::new(0, 0, w, ht);
     let held = |dlg: &FileDlg| -> usize {
@@ -1413,7 +1414,8 @@ fn thumbnail_requests_follow_the_dialogs_view() {
         h.take_thumbs(&mut dlg, &mut icons);
         held_most = held_most.max(held(&dlg));
         let hit = Some(Hit::Shell(shellview::Hit::Background));
-        if matches!(dlg.wheel(r, hit, 4 * reprisekit::pointer::WHEEL_ROWS), E::None) {
+        let rows = 4 * reprisekit::pointer::WHEEL_ROWS;
+        if matches!(dlg.wheel(&text, 11, r, hit, rows), E::None) {
             break;
         }
         h.ask_thumbs(&dlg);

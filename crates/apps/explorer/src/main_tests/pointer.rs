@@ -51,6 +51,35 @@ fn a_marquee_counts_its_entries_in_the_status_bar() {
 }
 
 #[test]
+fn a_held_marquee_takes_in_what_the_wheel_and_a_rest_past_the_edge_scroll_in() {
+    use repriseapp::{Event, PointerInput};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for i in 0..300 {
+        std::fs::write(dir.path().join(format!("{i:03}.txt")), "x").expect("write");
+    }
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.sv.set_mode(reprisekit::controls::shellview::Mode::Icons);
+    let body = ex.view_layout(ex.layout(&ctx).view, &ctx).body;
+    let picked = |ex: &Explorer| ex.sv.selection.set.len();
+    ex.pointer(press_input(body.x + 1, body.y + 1, 5000), &mut ctx);
+    let (x, y) = (body.right() - 2, body.y + 100);
+    assert!(!ex.pointer(PointerInput::Motion { x, y }, &mut ctx).tick);
+    let first = picked(&ex);
+    ex.pointer(PointerInput::Scroll { x, y, rows: 3 }, &mut ctx);
+    let wheeled = picked(&ex);
+    assert!(first < wheeled, "{first} files, then {wheeled}");
+    let below = ex.pointer(PointerInput::Motion { x, y: body.bottom() + 40 }, &mut ctx);
+    assert!(below.tick);
+    let rested = picked(&ex);
+    assert!(ex.event(MAIN, Event::Tick, &mut ctx).tick);
+    assert!(rested < picked(&ex));
+    assert_eq!(ex.status.panels[0].text, format!("{} objects selected", picked(&ex)));
+    let (button, mods) = (crate::BTN_LEFT, Default::default());
+    ex.pointer(PointerInput::Release { x, y, button, mods }, &mut ctx);
+    assert!(!ex.event(MAIN, Event::Tick, &mut ctx).tick);
+}
+
+#[test]
 fn the_first_down_leaves_a_focus_the_user_left_and_selects_one_the_list_placed() {
     let dir = tempfile::tempdir().expect("a temp dir");
     for name in ["a.txt", "b.txt", "c.txt"] {
