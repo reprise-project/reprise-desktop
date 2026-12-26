@@ -158,12 +158,9 @@ pub fn caption_button(s: &Scheme, g: Glyph, d: i32) -> PartImage {
 
 /// [`caption_button`] `side` design px square, for a caption grown with the text size.
 pub fn caption_button_sized(s: &Scheme, g: Glyph, d: i32, side: i32) -> PartImage {
-    let px = side * d;
-    let mut a = Canvas::new(px as u32, (px * STATES.len() as i32) as u32);
-    for i in 0..STATES.len() {
-        a.blit_over(0, i as i32 * px, &frame(&look(s, g, i), g, d, side));
-    }
-    let mut img = PartImage::new(a, &STATES, d);
+    let frames: Vec<Canvas> =
+        (0..STATES.len()).map(|i| frame(&look(s, g, i), g, d, side)).collect();
+    let mut img = PartImage::new(Canvas::stacked(&frames), &STATES, d);
     img.true_size = true;
     img
 }

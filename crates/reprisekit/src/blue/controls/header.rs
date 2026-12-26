@@ -53,12 +53,9 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
 
     let states = [State::Normal, State::Hot, State::Pressed];
     let frames = [normal(v, &faces.normal, d), hot(v, &faces.hot, d), pressed(&faces.pressed, d)];
-    let mut a = Canvas::new((ITEM_W * d) as u32, (ITEM_H * d * 3) as u32);
-    for (i, f) in frames.iter().enumerate() {
-        a.blit_over(0, i as i32 * ITEM_H * d, f);
-    }
-    let mut item =
-        PartImage::new(a, &states, d).sizing(Insets::new(END, TOP, END, BOTTOM)).content(title(v));
+    let mut item = PartImage::new(Canvas::stacked(&frames), &states, d)
+        .sizing(Insets::new(END, TOP, END, BOTTOM))
+        .content(title(v));
     item.fill = Fill::Tile;
 
     let down = rows(s.header_filler.down);

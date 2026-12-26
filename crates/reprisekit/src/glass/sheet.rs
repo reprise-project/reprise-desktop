@@ -147,21 +147,21 @@ pub const GROUP_LABEL: GroupLabel = GroupLabel { nudge: (-1, -1), before: 2, aft
 
 pub fn parts(d: i32) -> [(Part, PartImage); 4] {
     let button = PartImage::new(
-        stack(BUTTON_W, BUTTON_H, d, BUTTON_STATES.map(|(_, i)| button(i, d))),
+        Canvas::stacked(&BUTTON_STATES.map(|(_, i)| button(i, d))),
         &BUTTON_STATES.map(|(s, _)| s),
         d,
     )
     .sizing(BUTTON_SIZING)
     .content(BUTTON_CONTENT);
     let mut group = PartImage::new(
-        stack(GROUP, GROUP, d, [group_box(d), group_box(d)]),
+        Canvas::stacked(&[group_box(d), group_box(d)]),
         &[State::Normal, State::Disabled],
         d,
     )
     .sizing(GROUP_SIZING);
     group.border_only = true;
     let tab = PartImage::new(
-        stack(TAB_W, TAB_H, d, [tab(Some(&TAB_CLOSED), d), tab(Some(&HOT), d), tab(None, d)]),
+        Canvas::stacked(&[tab(Some(&TAB_CLOSED), d), tab(Some(&HOT), d), tab(None, d)]),
         &TAB_STATES,
         d,
     )
@@ -262,14 +262,6 @@ fn page(d: i32) -> Canvas {
         let border = col < PAGE_BORDER && row < PAGE_BORDER && (col, row) != (1, 1);
         solid(if border { TAB_LINE } else { WHITE })
     })
-}
-
-fn stack<const N: usize>(w: i32, h: i32, d: i32, frames: [Canvas; N]) -> Canvas {
-    let mut a = Canvas::new((w * d) as u32, (h * d * N as i32) as u32);
-    for (i, f) in frames.iter().enumerate() {
-        a.blit_over(0, i as i32 * h * d, f);
-    }
-    a
 }
 
 #[cfg(test)]

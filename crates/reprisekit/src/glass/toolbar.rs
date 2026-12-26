@@ -112,14 +112,11 @@ impl Kind {
 fn frames(kind: Kind, d: i32) -> Canvas {
     let w = kind.width();
     let order = [None, Some(false), Some(true), None, Some(true), Some(true)];
-    let mut a = Canvas::new((w * d) as u32, (H * d * order.len() as i32) as u32);
-    for (i, held) in order.into_iter().enumerate() {
-        let Some(held) = held else { continue };
+    Canvas::stacked(&order.map(|held| {
+        let Some(held) = held else { return Canvas::new((w * d) as u32, (H * d) as u32) };
         let px = frame(kind, held, d);
-        let f = draw(w, H, d, |x, y| px[(y as i32 * w * d + x as i32) as usize]);
-        a.blit_over(0, i as i32 * H * d, &f);
-    }
-    a
+        draw(w, H, d, |x, y| px[(y as i32 * w * d + x as i32) as usize])
+    }))
 }
 
 /// One lit or `held` frame, row by row in device px. A drop part is the right end of a box starting

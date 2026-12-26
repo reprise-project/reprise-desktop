@@ -73,10 +73,9 @@ impl Band {
 fn band(s: &Scheme, faces: [&Face; 2], h: i32, radius: Option<f64>, d: i32) -> PartImage {
     let m = s.metrics;
     let w = m.caption_left + BAND_MIDDLE + m.caption_right;
-    let mut a = Canvas::new((w * d) as u32, (2 * h * d) as u32);
-    for (i, f) in faces.into_iter().enumerate() {
+    let frames = faces.map(|f| {
         let b = Band::new(f, w, h, m.caption_left, m.caption_right);
-        let frame = match radius {
+        match radius {
             None => shape::draw(w, h, d, |x, y| {
                 b.body(shape::centre(x as i32, d), shape::centre(y as i32, d))
             }),
@@ -91,15 +90,10 @@ fn band(s: &Scheme, faces: [&Face; 2], h: i32, radius: Option<f64>, d: i32) -> P
                 });
                 shape::draw(w, h, d, |x, y| px[(y as i32 * w * d + x as i32) as usize])
             }
-        };
-        a.blit_over(0, i as i32 * h * d, &frame);
-    }
-    PartImage::new(a, &[State::Normal, State::Inactive], d).sizing(Insets::new(
-        m.caption_left,
-        0,
-        m.caption_right,
-        0,
-    ))
+        }
+    });
+    PartImage::new(Canvas::stacked(&frames), &[State::Normal, State::Inactive], d)
+        .sizing(Insets::new(m.caption_left, 0, m.caption_right, 0))
 }
 
 /// Sizing margins along an axis `n` px long that leave out pixel `drop` at `n - 1` px: the
@@ -163,14 +157,13 @@ pub fn frame_bottom(s: &Scheme, d: i32) -> PartImage {
     let m = s.metrics;
     let (n, corner) = (m.frame, m.bottom_corner);
     let w = corner + BOTTOM_MIDDLE + corner;
-    let mut a = Canvas::new((w * d) as u32, (2 * n * d) as u32);
     let states = [
         (&s.frame_bottom.normal, &s.frame_left.normal, &s.frame_right.normal),
         (&s.frame_bottom.inactive, &s.frame_left.inactive, &s.frame_right.inactive),
     ];
-    for (i, (bottom, left, right)) in states.into_iter().enumerate() {
+    let frames = states.map(|(bottom, left, right)| {
         let rows = stops(bottom.down);
-        let frame = shape::draw(w, n, d, |x, y| {
+        shape::draw(w, n, d, |x, y| {
             let k = f64::from(d);
             let (cx, cy) = ((x + 0.5) / k, (y + 0.5) / k);
             let to_bottom = f64::from(n) - cy;
@@ -186,11 +179,10 @@ pub fn frame_bottom(s: &Scheme, d: i32) -> PartImage {
             } else {
                 flat
             }
-        });
-        a.blit_over(0, i as i32 * n * d, &frame);
-    }
+        })
+    });
     let (top, bottom) = dropping(m.dialog_drop.bottom, n);
-    PartImage::new(a, &[State::Normal, State::Inactive], d)
+    PartImage::new(Canvas::stacked(&frames), &[State::Normal, State::Inactive], d)
         .sizing(Insets::new(corner, top, corner, bottom))
         .fill(Fill::StretchCentred)
 }

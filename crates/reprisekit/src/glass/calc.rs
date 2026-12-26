@@ -94,11 +94,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 5] {
     ));
     let key = |rest: &Inks| {
         let frames = [rest, &super::sheet::HOT, &super::sheet::PRESSED, &super::sheet::DISABLED];
-        let mut atlas = Canvas::new((KEY_W * d) as u32, (KEY_H * d * 4) as u32);
-        for (i, inks) in frames.into_iter().enumerate() {
-            atlas.blit_over(0, i as i32 * KEY_H * d, &key(inks, d));
-        }
-        PartImage::new(atlas, &KEY_STATES, d)
+        PartImage::new(Canvas::stacked(&frames.map(|inks| key(inks, d))), &KEY_STATES, d)
             .sizing(Insets::new(KEY_SIDE, 3, KEY_SIDE, 3))
             .content(Insets::new(2, 1, 2, 0))
     };

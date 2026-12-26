@@ -134,16 +134,13 @@ impl Inks {
 
 /// The three states stacked, `h` rows each.
 fn frames(h: i32, d: i32, px: impl Fn(State, Lift, f64, f64) -> Px) -> PartImage {
-    let mut atlas = Canvas::new((WIDTH * d) as u32, (3 * h * d) as u32);
-    for (i, &(state, lift)) in LIFTS.iter().enumerate() {
-        let f = draw(WIDTH, h, d, |x, y| {
+    let frames = LIFTS.map(|(state, lift)| {
+        draw(WIDTH, h, d, |x, y| {
             let p = px(state, lift, x, y);
             if p.0 <= 0.0 { CLEAR } else { p }
-        });
-        atlas.blit_over(0, i as i32 * h * d, &f);
-    }
-    let states = LIFTS.map(|(st, _)| st);
-    PartImage::new(atlas, &states, d)
+        })
+    });
+    PartImage::new(Canvas::stacked(&frames), &LIFTS.map(|(st, _)| st), d)
 }
 
 /// `st` with its orb drawn flat in a High Contrast scheme.

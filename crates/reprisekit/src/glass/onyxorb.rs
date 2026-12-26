@@ -151,16 +151,13 @@ fn flat_px(cs: &ColorScheme, state: State, top: i32, x: f64, y: f64, d: i32) -> 
 
 /// The three looks stacked, `h` rows each, `top` as in [`px`].
 fn frames(scheme: Option<&ColorScheme>, top: i32, h: i32, d: i32) -> PartImage {
-    let mut atlas = Canvas::new((WIDTH * d) as u32, (3 * h * d) as u32);
-    for (i, &(state, look)) in LOOKS.iter().enumerate() {
-        let f = draw(WIDTH, h, d, |x, y| match scheme {
+    let frames = LOOKS.each_ref().map(|&(state, look)| {
+        draw(WIDTH, h, d, |x, y| match scheme {
             Some(cs) => flat_px(cs, state, top, x, y, d),
             None => px(look, top, x, y, d),
-        });
-        atlas.blit_over(0, i as i32 * h * d, &f);
-    }
-    let states = LOOKS.map(|(st, _)| st);
-    PartImage::new(atlas, &states, d)
+        })
+    });
+    PartImage::new(Canvas::stacked(&frames), &LOOKS.map(|(st, _)| st), d)
 }
 
 /// The rows inside the bar.
