@@ -27,7 +27,7 @@ pub use grid::{plane_format, surface_elements};
 pub use node::{
     BufferId, CustomElement, CustomId, CustomNode, Input, NodeId, RectId, SurfaceId, TreeId,
 };
-pub use query::{Hit, copied, mode, output_rect, set_copied, shown_size};
+pub use query::{Hit, copied, mode, output_rect, own_size, set_copied, shown_size};
 pub use render::{BufferElement, SceneElement, View};
 pub use scene::{Prepared, Scene};
 pub use surface::SurfacePass;

@@ -60,7 +60,7 @@ pub fn motion(state: &mut State, w: WindowId, x: f64, y: f64) -> Option<Rect> {
         && matches!(state.interaction, Interaction::Move { window, bar: true, .. } if window == w)
         && state.win(w).is_some_and(|x| x.snappable());
     let (px, py) = (x.floor() as i32, y.floor() as i32);
-    let out = state.output_exactly_at(x, y).filter(|_| on);
+    let out = state.output_under(x, y).filter(|_| on);
     let now = Instant::now();
     if (state.snap_bar.shown.as_ref())
         .is_some_and(|b| b.window != w || Some(&b.output) != out.as_ref())

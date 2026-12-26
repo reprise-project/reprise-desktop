@@ -261,13 +261,8 @@ pub fn drop_gone_sync_sources(state: &mut State) {
 /// The scale under the pointer, until the surface shows somewhere.
 impl FractionalScaleHandler for State {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        let pointer = self.pointer_location();
-        let outputs = self.scene.outputs();
-        let output = outputs
-            .iter()
-            .find(|o| reprisescene::output_rect(o).to_f64().contains(pointer))
-            .or(outputs.first());
-        let Some(scale) = output.map(|o| o.current_scale().fractional_scale()) else {
+        let Some(scale) = self.pointer_output().map(|o| o.current_scale().fractional_scale())
+        else {
             return;
         };
         with_states(&surface, |data| {

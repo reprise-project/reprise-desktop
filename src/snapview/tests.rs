@@ -1967,11 +1967,7 @@ fn a_window_centred_on_no_output_snaps_on_the_output_most_under_it() {
     h.roundtrip(&mut c);
     let r = h.state.win(w).expect("window").frame_rect();
     let centre = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
-    assert_eq!(
-        h.state.output_exactly_at(centre.0, centre.1),
-        None,
-        "its centre is on no output: {r:?}"
-    );
+    assert_eq!(h.state.output_under(centre.0, centre.1), None, "its centre is on no output: {r:?}");
     assert_eq!(h.state.output_for_frame(r), Some(short.clone()));
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let work = h.state.usable_area(Some(&short));

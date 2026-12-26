@@ -970,16 +970,20 @@ impl State {
         self.output_at(p.x, p.y)
     }
 
-    /// One that copies none before its copies, falling back to the first output.
-    pub fn output_at(&self, lx: f64, ly: f64) -> Option<Output> {
+    /// One that copies none before its copies.
+    pub fn output_under(&self, lx: f64, ly: f64) -> Option<Output> {
         let outputs = self.scene.outputs();
         let under = |o: &&Output| reprisescene::output_rect(o).to_f64().contains((lx, ly));
         (outputs.iter())
             .filter(|o| reprisescene::copied(o).is_none())
             .find(under)
             .or_else(|| outputs.iter().find(under))
-            .or(outputs.first())
             .cloned()
+    }
+
+    /// [`State::output_under`], falling back to the first output.
+    pub fn output_at(&self, lx: f64, ly: f64) -> Option<Output> {
+        self.output_under(lx, ly).or_else(|| self.scene.outputs().first().cloned())
     }
 
     /// `layer::arrange`'s last record, else the output's box less its taskbar and its panels' zones

@@ -521,7 +521,7 @@ impl State {
         };
         // Over a bar tile nothing drops.
         let hot = crate::snapbarview::motion(self, w, pos.x, pos.y);
-        let out = self.output_exactly_at(pos.x, pos.y);
+        let out = self.output_under(pos.x, pos.y);
         let bar = (out.as_ref()).and_then(|o| crate::snapbarview::bar_rect(self, o));
         let target = match hot {
             Some(_) => None,
@@ -547,7 +547,7 @@ impl State {
         if !self.config.window_snapping.enabled || !self.win(w).is_some_and(|x| x.snappable()) {
             return None;
         }
-        let out = self.output_exactly_at(cx, cy)?;
+        let out = self.output_under(cx, cy)?;
         let work = self.usable_area(Some(&out));
         if work.width <= 0 || work.height <= 0 {
             return None;
@@ -556,9 +556,7 @@ impl State {
         let live = self.snap_live();
         let live = |m| live.contains(&m);
         let shift = self.keyboard().modifier_state().shift;
-        let outputs: Vec<Rect> =
-            (self.scene.outputs().iter()).map(|o| self.layout_box(Some(o))).collect();
-        let outer = crate::snap::outer_sides(self.layout_box(Some(&out)), &outputs, x, y);
+        let outer = self.outer_sides_at(&out, x, y);
         let here = output_key(&out);
         let grabbed = grabbed.filter(|&(k, _)| k == here).map(|(_, t)| t);
         let band = self.config.window_snapping.distance;
@@ -617,7 +615,7 @@ impl State {
     /// output.
     fn restore_on_landing(&self, restore: Rect, at: Rect) -> Rect {
         let p = self.pointer_location();
-        let to = self.output_exactly_at(p.x, p.y);
+        let to = self.output_under(p.x, p.y);
         let Some(tw) = to.and_then(|to| self.landing_area(restore, &to)) else {
             return restore;
         };
@@ -679,7 +677,7 @@ impl State {
     /// The output under the frame's centre, else the one most over it.
     pub(crate) fn output_for_frame(&self, r: Rect) -> Option<Output> {
         let (cx, cy) = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
-        match self.output_exactly_at(cx, cy) {
+        match self.output_under(cx, cy) {
             Some(_) => self.output_at(cx, cy),
             None => self.output_most_over(r).or_else(|| self.output_at(cx, cy)),
         }
@@ -689,7 +687,7 @@ impl State {
     /// top row lies on an output above to grab it there.
     fn keep_caption_in_work_area(&mut self, w: WindowId) {
         let p = self.pointer_location();
-        let Some(out) = self.output_exactly_at(p.x, p.y) else {
+        let Some(out) = self.output_under(p.x, p.y) else {
             return;
         };
         let Some(win) = self.win(w).filter(|x| !x.maximized && !x.fullscreen) else {
@@ -705,7 +703,7 @@ impl State {
             i.height > 0 && i.width >= grab
         };
         let on_another = r.y < self.layout_box(Some(&out)).y
-            && (self.scene.outputs().iter()).any(|o| o != &out && held(o));
+            && self.carry_outputs().iter().any(|o| o != &out && held(o));
         if r.y < work.y && !on_another {
             self.move_to(w, f.x, f.y + work.y - r.y);
         }
@@ -713,7 +711,7 @@ impl State {
 
     fn release_on(&mut self, w: WindowId, target: Target) {
         let p = self.pointer_location();
-        let Some(out) = self.output_exactly_at(p.x, p.y) else {
+        let Some(out) = self.output_under(p.x, p.y) else {
             return;
         };
         if target == Target::Maximize {
@@ -736,27 +734,23 @@ impl State {
         }
     }
 
+    /// The sides of `out` no other output of the desk continues past, at the row and column of
+    /// (`x`, `y`).
+    pub(crate) fn outer_sides_at(&self, out: &Output, x: i32, y: i32) -> Edges {
+        crate::snap::outer_sides(self.layout_box(Some(out)), &self.desk_boxes(), x, y)
+    }
+
     /// As a drag would find it there, with its output's [`output_key`].
     pub(crate) fn band_drop(&self, x: f64, y: f64) -> Option<(u64, Target)> {
-        let out = self.output_exactly_at(x, y)?;
+        let out = self.output_under(x, y)?;
         let work = self.usable_area(Some(&out));
         let (x, y) = (x.floor() as i32, y.floor() as i32);
-        let outputs: Vec<Rect> =
-            (self.scene.outputs().iter()).map(|o| self.layout_box(Some(o))).collect();
-        let outer = crate::snap::outer_sides(self.layout_box(Some(&out)), &outputs, x, y);
+        let outer = self.outer_sides_at(&out, x, y);
         let live = self.snap_live();
         let live = |m| live.contains(&m);
         let band = self.config.window_snapping.distance;
         let drop = (self.wm.snap).band_drop(&out.name(), work, band, outer, x, y, &live)?;
         Some((output_key(&out), drop))
-    }
-
-    pub(crate) fn output_exactly_at(&self, x: f64, y: f64) -> Option<Output> {
-        self.scene
-            .outputs()
-            .iter()
-            .find(|o| reprisescene::output_rect(o).to_f64().contains((x, y)))
-            .cloned()
     }
 
     /// Over its usable area; true when a pick set them.
@@ -954,7 +948,7 @@ impl State {
             }
             KeyStep::NextOutput => {
                 let b = self.layout_box(Some(&out));
-                let outs = self.scene.outputs().to_vec();
+                let outs = self.carry_outputs();
                 let boxes: Vec<Rect> = outs.iter().map(|o| self.layout_box(Some(o))).collect();
                 let Some(next) = crate::snap::beside(b, &boxes, dir == Dir::Right, r, cy)
                     .map(|i| outs[i].clone())
