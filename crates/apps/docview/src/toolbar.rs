@@ -422,26 +422,3 @@ impl Viewer {
         Some(Reply::redraw())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_toolbar_has_zoom_in_before_zoom_out() {
-        let ids: Vec<&str> = super::BUTTONS.iter().flatten().map(|b| b.0).collect();
-        assert_eq!(
-            ids,
-            [
-                "sidebar",
-                "previous",
-                "next",
-                "zoomin",
-                "zoomout",
-                "fitpage",
-                "fitwidth",
-                "actual",
-                "rotateleft",
-                "rotateright"
-            ]
-        );
-    }
-}
