@@ -1365,12 +1365,8 @@ mod tests {
         w.page.form.set_check("ready", true);
         w.event(form::Event::Changed("ready"), &text, &forms);
         assert_eq!(w.event(form::Event::Default, &text, &forms), addwiz::Outcome::StartDiscovery);
-        let (done, wait) = async_channel::bounded(1);
-        a.agent(bz::AgentRequest {
-            device: "/a/other".into(),
-            ask: Ask::Authorize,
-            done: Some(done),
-        });
+        let (req, wait) = bz::AgentRequest::waiting("/a/other", Ask::Authorize);
+        a.agent(req);
         assert!(a.pair.is_some());
         a.snapshot_in(bz::Snapshot::default());
         assert!(a.props.is_none());
@@ -1412,15 +1408,11 @@ mod tests {
     fn agent_requests_route_to_the_wizard_or_the_dialog() {
         let mut a = app();
         a.snapshot_in(snap(true));
-        let (d1, w1) = async_channel::bounded(1);
-        a.agent(bz::AgentRequest { device: "/a/cans".into(), ask: Ask::Authorize, done: Some(d1) });
+        let (req, w1) = bz::AgentRequest::waiting("/a/cans", Ask::Authorize);
+        a.agent(req);
         assert!(a.pair.is_some(), "no wizard: the dialog opens");
-        let (d2, _w2) = async_channel::bounded(1);
-        a.agent(bz::AgentRequest {
-            device: "/a/other".into(),
-            ask: Ask::Confirm(1),
-            done: Some(d2),
-        });
+        let (req, _w2) = bz::AgentRequest::waiting("/a/other", Ask::Confirm(1));
+        a.agent(req);
         assert!(!w1.is_closed(), "the open box keeps its request");
         let shown = |a: &BtApp| a.pair.as_ref().map(|d| d.req.ask.clone());
         assert_eq!(shown(&a), Some(Ask::Authorize));
@@ -1434,42 +1426,17 @@ mod tests {
     }
 
     #[test]
-    fn the_box_names_the_device_by_alias_and_address() {
-        let mut a = app();
-        let mut s = snap(true);
-        s.devices[0].address = "AA:BB:CC:DD:EE:FF".into();
-        a.snapshot_in(s);
-        let (done, _wait) = async_channel::bounded(1);
-        a.agent(bz::AgentRequest {
-            device: "/a/cans".into(),
-            ask: Ask::Authorize,
-            done: Some(done),
-        });
-        let f = &a.pair.as_ref().unwrap().form;
-        let said = match &f.item("sentence").unwrap().control {
-            form::Control::Lines(l) => l.join(" "),
-            other => panic!("sentence is {other:?}"),
-        };
-        assert!(said.contains("Cans") && said.contains("AA:BB:CC:DD:EE:FF"), "{said}");
-    }
-
-    #[test]
-    fn a_line_break_in_the_device_name_adds_no_line_to_the_box() {
+    fn the_box_names_the_device_by_address_and_alias_whose_line_break_adds_no_line() {
         let mut a = app();
         let mut s = snap(true);
         s.devices[0].address = "AA:BB:CC:DD:EE:FF".into();
         s.devices[0].alias = "Cans\n999999\u{202e}".into();
         a.snapshot_in(s);
-        let (done, _wait) = async_channel::bounded(1);
-        a.agent(bz::AgentRequest {
-            device: "/a/cans".into(),
-            ask: Ask::Authorize,
-            done: Some(done),
-        });
+        let (req, _wait) = bz::AgentRequest::waiting("/a/cans", Ask::Authorize);
+        a.agent(req);
         let f = &a.pair.as_ref().unwrap().form;
-        let lines = match &f.item("sentence").unwrap().control {
-            form::Control::Lines(l) => l.clone(),
-            other => panic!("sentence is {other:?}"),
+        let form::Control::Lines(lines) = &f.item("sentence").unwrap().control else {
+            panic!("the sentence is lines of text");
         };
         assert!(lines[0].starts_with("Cans 999999 (AA:BB:CC:DD:EE:FF)"), "{lines:?}");
     }
@@ -1478,29 +1445,17 @@ mod tests {
     fn bluez_cancel_closes_a_waiting_prompt_only() {
         let mut a = app();
         a.snapshot_in(snap(true));
-        a.agent(bz::AgentRequest {
-            device: "/a/cans".into(),
-            ask: Ask::ShowPasskey(123456),
-            done: None,
-        });
+        a.agent(bz::AgentRequest::shown("/a/cans", Ask::ShowPasskey(123456)));
         a.agent_cancel();
         assert!(a.pair.is_some(), "a shown code stays up");
-        let (done, wait) = async_channel::bounded(1);
-        a.agent(bz::AgentRequest {
-            device: "/a/cans".into(),
-            ask: Ask::Authorize,
-            done: Some(done),
-        });
+        let (req, wait) = bz::AgentRequest::waiting("/a/cans", Ask::Authorize);
+        a.agent(req);
         a.agent_cancel();
         assert!(wait.is_closed(), "the queued request is dropped");
         a.pair_outcome(pairdlg::Outcome::Done);
         assert!(a.pair.is_none(), "nothing left to show");
-        let (done, _wait) = async_channel::bounded(1);
-        a.agent(bz::AgentRequest {
-            device: "/a/cans".into(),
-            ask: Ask::Authorize,
-            done: Some(done),
-        });
+        let (req, _wait) = bz::AgentRequest::waiting("/a/cans", Ask::Authorize);
+        a.agent(req);
         a.agent_cancel();
         assert!(a.pair.is_none());
     }
@@ -1509,7 +1464,7 @@ mod tests {
     fn refusing_an_unsolicited_shown_code_cancels_it_then_ends_the_link() {
         for ask in [Ask::ShowPasskey(123_456), Ask::ShowPin("0000".into())] {
             let (mut a, rx) = wired();
-            a.agent(bz::AgentRequest { device: "/a/cans".into(), ask: ask.clone(), done: None });
+            a.agent(bz::AgentRequest::shown("/a/cans", ask.clone()));
             let out = a.pair.as_ref().unwrap().close();
             a.pair_outcome(out);
             assert!(a.pair.is_none());
@@ -1526,11 +1481,7 @@ mod tests {
     fn closing_a_shown_code_started_here_keeps_the_link() {
         let (mut a, rx) = wired();
         a.connecting.insert("/a/cans".into());
-        a.agent(bz::AgentRequest {
-            device: "/a/cans".into(),
-            ask: Ask::ShowPasskey(123_456),
-            done: None,
-        });
+        a.agent(bz::AgentRequest::shown("/a/cans", Ask::ShowPasskey(123_456)));
         let out = a.pair.as_ref().unwrap().close();
         a.pair_outcome(out);
         assert!(a.pair.is_none());
@@ -1542,8 +1493,8 @@ mod tests {
     fn the_pairing_box_holds_back_a_paste_until_its_wait_passes() {
         let mut a = app();
         a.snapshot_in(snap(true));
-        let (done, _wait) = async_channel::bounded(1);
-        a.agent(bz::AgentRequest { device: "/a/cans".into(), ask: Ask::PinCode, done: Some(done) });
+        let (req, _wait) = bz::AgentRequest::waiting("/a/cans", Ask::PinCode);
+        a.agent(req);
         let paste = Event::Pasted("1234".into());
         assert!(!a.holds_back(PAIR, &Event::Focus(true)), "getting the keyboard starts the wait");
         assert!(a.holds_back(PAIR, &paste));
@@ -1938,12 +1889,8 @@ mod tests {
                 .count()
         };
         let confirm = |a: &mut BtApp| {
-            let (done, wait) = async_channel::bounded(1);
-            a.agent(bz::AgentRequest {
-                device: "/a/cans".into(),
-                ask: Ask::Confirm(7),
-                done: Some(done),
-            });
+            let (req, wait) = bz::AgentRequest::waiting("/a/cans", Ask::Confirm(7));
+            a.agent(req);
             wait
         };
         let _wait = confirm(&mut a);
@@ -2258,7 +2205,7 @@ mod tests {
         a.snapshot_in(snap(true));
         a.open_props("/a/cans");
         a.open_wizard();
-        a.agent(bz::AgentRequest { device: "/a/other".into(), ask: Ask::Authorize, done: None });
+        a.agent(bz::AgentRequest::shown("/a/other", Ask::Authorize));
         let (o, _wait) = offer("/t/0");
         a.offer_in(o);
         let prompts: Vec<_> = (a.children(&ctx).into_iter())
