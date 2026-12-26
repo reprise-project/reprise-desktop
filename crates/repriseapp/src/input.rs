@@ -355,6 +355,7 @@ impl KeyboardHandler for Host {
             return;
         };
         self.kb_on = Some((surface.clone(), id));
+        self.offer_landed();
         // From a window to its menu or back: the window keeps the keyboard.
         if self.focus == Some(id) {
             return;

@@ -3,13 +3,14 @@
 
 use crate::acting::{Action, Entries};
 use crate::dialogs::{ChooseProgram, ConfirmKind, Dialog, ReplaceAsk, SheetId, TRASH_ICON};
+use crate::extracting::Then;
 use crate::icons::IconSlot;
 use crate::pane::Plays;
 use crate::place::Place;
 use crate::{AfterRead, Explorer, Focus};
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::openwith::ChooserInput;
-use repriseapp::{Ctx, CutId, CutMoved, FileClip, Reply};
+use repriseapp::{CopyLater, Ctx, CutId, CutMoved, FileClip, Reply};
 use reprisefs::apps::{self, Launch};
 use reprisefs::bincap::{BinLack, DeleteMode};
 use reprisefs::deadline::Gate;
@@ -497,7 +498,7 @@ impl Explorer {
             return match cut {
                 true => Reply::none(),
                 false => match self.archive_picks(&self.selection_paths()) {
-                    Some(picks) => self.copy_out(picks, crate::extracting::Then::Clipboard, ctx),
+                    Some(picks) => self.copy_out(picks, Then::Clipboard(CopyLater::default()), ctx),
                     None => Reply::none(),
                 },
             };
@@ -1129,10 +1130,10 @@ impl Explorer {
             return Reply::none();
         }
         for src in paths {
-            if !self.put_holds.iter().any(|h| src.starts_with(h.path()))
+            if !self.put_holds.iter().any(|(h, _)| src.starts_with(h.path()))
                 && let Some(held) = reprisefs::archive::Scratch::hold(src)
             {
-                self.put_holds.push(held);
+                self.put_holds.push((held, false));
             }
         }
         let title = op.failure_title();
@@ -1508,7 +1509,10 @@ impl Explorer {
             DropOp::Move => Kind::Move,
             DropOp::Shortcut => Kind::Shortcut,
         };
-        let progress = crate::copydlg::Progress::new(job.meter().clone(), kind, from, to);
+        let mut progress = crate::copydlg::Progress::new(job.meter().clone(), kind, from, to);
+        progress.follows_unwatched = (items.first()).is_some_and(|(src, ..)| {
+            (self.put_holds.iter()).any(|(h, unwatched)| *unwatched && src.starts_with(h.path()))
+        });
         wake_to_show(ctx);
         self.put = Some(Put {
             job,

@@ -358,6 +358,9 @@ impl Host {
         for done in reply.cut_moved {
             self.cut_moved(done);
         }
+        if let Some(copy) = reply.copy_later {
+            self.copy_later(copy);
+        }
         if let Some(clip) = reply.copy_files {
             self.copy_files(clip);
         }

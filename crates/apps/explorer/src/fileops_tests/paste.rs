@@ -525,12 +525,7 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
                 (ex.dialogs.iter()).any(|d| matches!(d, Dialog::Confirm(c) if c.job.is_some()))
             };
             wake_until(&mut ex, &mut ctx, holds);
-            let p = &mut ex.put.as_mut().expect("the paste").progress;
-            let accent = reprisekit::theme::Color::rgb(0, 0, 128);
-            let cp = reprisekit::controls::copyprogress::CopyProgress::new(
-                p.kind, &p.from, &p.to, accent,
-            );
-            p.shown = Some(crate::copydlg::Shown { cp, focused: false });
+            ex.put.as_mut().expect("the paste").progress.show_unwatched();
 
             ex.event(crate::copydlg::COPY, cancel.clone(), &mut ctx);
             wake_until(&mut ex, &mut ctx, |ex| !ex.busy());

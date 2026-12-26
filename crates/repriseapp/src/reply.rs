@@ -257,7 +257,10 @@ pub struct Reply {
     pub spawn_dir: Option<PathBuf>,
     /// Spawns [`Reply::and`] kept apart because they asked for different folders or apps.
     pub spawn_each: Vec<(Vec<OsString>, Option<PathBuf>, Option<AppId>)>,
+    /// Those a `copy_later` waited for are offered once the program has the keyboard.
     pub copy_files: Option<FileClip>,
+    /// Empties the clipboard for files that a later `copy_files` brings.
+    pub copy_later: Option<crate::CopyLater>,
     /// Pastes of cuts moved these of their files ([`crate::CutMoved`]).
     pub cut_moved: Vec<crate::CutMoved>,
     /// Arrives as `Event::PastedFiles`, as `paste` does.
@@ -375,6 +378,7 @@ impl Reply {
             spawn_each: then_each,
             handoffs,
             copy_files,
+            copy_later,
             cut_moved,
             paste_files,
             copy_image,
@@ -433,6 +437,7 @@ impl Reply {
             spawn_each,
             handoffs: self.handoffs + handoffs,
             copy_files: self.copy_files.or(copy_files),
+            copy_later: self.copy_later.or(copy_later),
             cut_moved: [self.cut_moved, cut_moved].concat(),
             paste_files: self.paste_files || paste_files,
             copy_image: self.copy_image.or(copy_image),

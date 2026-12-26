@@ -527,6 +527,15 @@ favorites-take-favorites-failed-explorer-cannot-save-your-favorites-e =
     { $e }
 
 extracting-to-clipboard = Clipboard
+# The balloon once the items copied in a compressed folder are out, while another window was in front.
+extracting-copied =
+    { $count ->
+        [one] Copied 1 item
+       *[other] Copied { $count } items
+    }
+extracting-copied-ready = Ready to paste once the Explorer window that you copied from is in front
+extracting-not-copied = Nothing was copied
+extracting-not-copied-closed = The Explorer window that you copied from is closed. Open the compressed folder and copy again.
 # Where a file of a compressed folder is copied to be opened, after "to" in its progress dialog.
 extracting-to-open = Temporary files
 

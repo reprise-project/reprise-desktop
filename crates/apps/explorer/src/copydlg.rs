@@ -38,6 +38,8 @@ pub(crate) struct Progress {
     /// The job's thread was parked when its counts were last read, so they stand until this
     /// process pauses, answers or cancels it ([`Meter::parked`]).
     parked: bool,
+    /// Its files came out of an archive with nobody watching, so its balloon tells of both.
+    pub follows_unwatched: bool,
 }
 
 pub(crate) use repriseapp::jobbox::status;
@@ -49,7 +51,26 @@ fn accent() -> Color {
 
 impl Progress {
     pub fn new(meter: Arc<Meter>, kind: Kind, from: String, to: String) -> Progress {
-        Progress { meter, kind, from, to, started: Instant::now(), shown: None, parked: false }
+        Progress {
+            meter,
+            kind,
+            from,
+            to,
+            started: Instant::now(),
+            shown: None,
+            parked: false,
+            follows_unwatched: false,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn show_unwatched(&mut self) {
+        let cp = CopyProgress::new(self.kind, &self.from, &self.to, accent());
+        self.shown = Some(Shown { cp, focused: false });
+    }
+
+    pub fn unwatched(&self) -> bool {
+        self.shown.as_ref().map_or(self.follows_unwatched, |s| !s.focused)
     }
 
     /// A job held on a failure box waits for the answer, so the dialog never maps over the box.
@@ -85,11 +106,10 @@ impl Progress {
         Some((fraction, cp.status.paused))
     }
 
-    /// The job is over, having dealt with `done` items, `first` the first of them: a job whose
-    /// dialog was up but not focused leaves a balloon with what was done or why it stopped. A
-    /// cancelled job, or one that did nothing after its failure box, says nothing.
-    pub fn ended(&self, first: &str, done: usize, failed: Option<(&str, &str)>) {
-        let Some((summary, body)) = self.end_note(first, done, failed) else {
+    /// The job is over: an unwatched one leaves a balloon that says `told`, else what was done to
+    /// `done` items from `first` on. A cancelled one, or one that did nothing, says nothing.
+    pub fn ended(&self, first: &str, done: usize, told: Option<(&str, &str)>) {
+        let Some((summary, body)) = self.end_note(first, done, told) else {
             return;
         };
         std::thread::spawn(move || {
@@ -100,17 +120,16 @@ impl Progress {
         });
     }
 
-    fn end_note(
+    pub(crate) fn end_note(
         &self,
         first: &str,
         done: usize,
-        failed: Option<(&str, &str)>,
+        told: Option<(&str, &str)>,
     ) -> Option<(String, String)> {
-        self.shown.as_ref().filter(|s| !s.focused)?;
-        if self.meter.cancelled() {
+        if !self.unwatched() || self.meter.cancelled() {
             return None;
         }
-        match failed {
+        match told {
             Some((title, text)) => Some((title.to_string(), text.to_string())),
             None => copyprogress::ended_note(self.kind, first, &self.from, &self.to, done),
         }
@@ -342,11 +361,11 @@ pub(crate) fn combined(jobs: &[(f64, bool)]) -> Option<(f64, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{COPY, Color, Progress, Shown, combined};
+    use super::{COPY, Progress, combined};
     use crate::commands::Command;
     use crate::tests::alt;
     use repriseapp::{Event, FileClip};
-    use reprisekit::controls::copyprogress::{CopyProgress, Kind, Status};
+    use reprisekit::controls::copyprogress::{Kind, Status};
     use reprisekit::textedit::keysym;
 
     /// The bytes in the file [`held_on_its_failure_box`] fails on.
@@ -373,8 +392,7 @@ mod tests {
         ex.finish_puts(&mut ctx);
         assert!(ex.holds_a_job(), "the paste holds on the failure box");
         let p = &mut ex.put.as_mut().expect("the paste").progress;
-        let cp = CopyProgress::new(p.kind, &p.from, &p.to, Color::rgb(0, 0, 128));
-        p.shown = Some(Shown { cp, focused: false });
+        p.show_unwatched();
         while !p.meter.parked() {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
@@ -385,8 +403,8 @@ mod tests {
     fn a_job_whose_window_was_up_and_that_dealt_with_nothing_leaves_no_balloon() {
         let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
         let mut p = Progress::new(meter, Kind::Copy, "Sub".into(), "Sub".into());
-        let cp = CopyProgress::new(p.kind, &p.from, &p.to, Color::rgb(0, 0, 128));
-        p.shown = Some(Shown { cp, focused: false });
+        assert_eq!(p.end_note("a.txt", 2, None), None, "its window never came up");
+        p.show_unwatched();
         assert_eq!(p.end_note("", 0, None), None, "nothing was copied");
         let failed = ("Can't copy".to_string(), "Sub".to_string());
         assert_eq!(p.end_note("", 0, Some((&failed.0, &failed.1))), Some(failed.clone()));

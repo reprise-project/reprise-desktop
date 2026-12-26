@@ -8,7 +8,7 @@
 use crate::copydlg::Progress;
 use crate::place::Place;
 use crate::{AfterRead, Explorer};
-use repriseapp::{Ctx, Reply};
+use repriseapp::{CopyLater, Ctx, Reply};
 use reprisefs::archive::{self, Scratch, Store};
 use reprisefs::compress::{self, Compress};
 use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, ForUndo};
@@ -85,7 +85,7 @@ pub(crate) struct Picks {
 /// Where the entries a compressed folder's Copy or Copy To Folder... copied out go.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Then {
-    Clipboard,
+    Clipboard(CopyLater),
     Into(PathBuf),
 }
 
@@ -306,9 +306,12 @@ impl Explorer {
             Ok(s) => s,
             Err(e) => return self.copy_out_failed(&picks.archive, e.to_string(), ctx),
         };
-        let batch = Batch::CopyOut { picks, scratch, then };
-        self.queue_archive_job(batch, ctx);
-        Reply::none()
+        let copy_later = match &then {
+            Then::Clipboard(copy) => Some(copy.clone()),
+            Then::Into(_) => None,
+        };
+        self.queue_archive_job(Batch::CopyOut { picks, scratch, then }, ctx);
+        Reply { copy_later, ..Reply::none() }
     }
 
     /// A box saying the entries of `archive` did not copy out, and `why`.
@@ -451,7 +454,7 @@ impl Explorer {
             Batch::CopyOut { picks, scratch, then } => {
                 let from = name(Some(&picks.archive));
                 let (to, dest) = match then {
-                    Then::Clipboard => (tr!("extracting-to-clipboard"), None),
+                    Then::Clipboard(_) => (tr!("extracting-to-clipboard"), None),
                     Then::Into(dest) => (name(Some(&dest)), Some(dest)),
                 };
                 let Picks { archive, entries, picked, links: _ } = picks;
@@ -649,12 +652,31 @@ impl Explorer {
             self.record_undos(ctx, move |u| u.push_all(undos));
         }
         if let Some(then) = ex.then {
-            (ex.progress).ended("", ex.job.meter().snapshot().items as usize, balloon);
+            let lost = matches!(&then, Then::Clipboard(copy) if copy.lost());
+            // The files are offered by a window with the keyboard.
+            let closed = self.closing && matches!(&then, Then::Clipboard(_));
+            let copied = failed.is_none() && !ex.landed.is_empty() && !lost;
+            let out = copied && !ex.job.meter().cancelled() && !closed;
+            match &then {
+                Then::Clipboard(_) if out => {
+                    let count = ex.job.meter().snapshot().items as i64;
+                    let copied = tr!("extracting-copied", count = count);
+                    let ready = tr!("extracting-copied-ready");
+                    ex.progress.ended("", 0, Some((&copied, &ready)));
+                }
+                Then::Clipboard(_) if copied && closed => {
+                    let (title, why) =
+                        (tr!("extracting-not-copied"), tr!("extracting-not-copied-closed"));
+                    ex.progress.ended("", 0, Some((&title, &why)));
+                }
+                // The end of the put tells of both.
+                Then::Into(_) if out => {}
+                _ => ex.progress.ended("", 0, balloon),
+            }
             self.publish_task_progress();
             if let Some(next) = self.extract_queue.pop_front() {
                 self.start_archive_job(next, ctx);
             }
-            let out = failed.is_none() && !ex.job.meter().cancelled() && !ex.landed.is_empty();
             let boxed = boxed.or_else(|| {
                 let (title, text) = ex.links_left.filter(|_| out)?;
                 Some(self.warning_over(None, &title, text, ctx))
@@ -662,14 +684,15 @@ impl Explorer {
             let landed = ex.landed.concat();
             let reply = match then {
                 _ if !out => Reply::none(),
-                Then::Clipboard => {
+                Then::Clipboard(_) => {
                     let reply = self.clipboard_paths(false, landed, ctx);
                     self.clip_scratch.0 = ex.scratch;
                     reply
                 }
                 // The put holds the copies until it has read them.
                 Then::Into(dir) => {
-                    self.put_holds.extend(ex.scratch);
+                    let unwatched = ex.progress.unwatched();
+                    self.put_holds.extend(ex.scratch.map(|scratch| (scratch, unwatched)));
                     self.put_all(&landed, &dir, DropOp::Copy, true, ctx)
                 }
             };
