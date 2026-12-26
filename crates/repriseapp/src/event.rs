@@ -26,10 +26,8 @@ impl KeyInput {
         matches!(self.sym, keysym::RETURN | keysym::KP_ENTER)
     }
 
-    /// Delete or keypad Delete without Ctrl or Alt (Shift may be held).
     pub fn is_delete(&self) -> bool {
-        use reprisekit::textedit::keysym;
-        matches!(self.sym, keysym::DELETE | keysym::KP_DELETE) && !self.mods.ctrl && !self.mods.alt
+        reprisekit::textedit::keysym::is_delete(self.sym, self.mods.ctrl, self.mods.alt)
     }
 }
 

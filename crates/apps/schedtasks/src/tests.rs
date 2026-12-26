@@ -929,9 +929,15 @@ fn the_delete_key_in_the_list_asks_to_delete_a_task_new_task_made() {
     w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx());
     assert!(w.app.children(&ctx()).is_empty(), "a button has the keyboard");
     w.app.form.set_focus(None);
-    w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx());
-    let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
-    assert_eq!(titles, ["Delete Task"]);
+    for shift in [false, true] {
+        let mods = repriseapp::Mods { shift, ..Default::default() };
+        w.app.event(MAIN, Event::Key(KeyInput::pressed(keysym::DELETE, None, mods)), &mut ctx());
+        let asked = w.app.children(&ctx());
+        let titles: Vec<_> = asked.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Delete Task"], "Shift {shift}");
+        w.app.event(asked[0].id, key(keysym::ESCAPE, None), &mut ctx());
+        assert!(w.app.children(&ctx()).is_empty(), "Escape closes the question");
+    }
     assert_eq!(w.sent(), [], "only asked");
     let (mut w, mut ctx) = in_glass(vec![made()]);
     w.pick("reprise-task-back-up.timer");

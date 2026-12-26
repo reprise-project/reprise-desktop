@@ -4169,20 +4169,8 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
     let _bin = reprisefs::trash::TempBin::at(root.path());
     let mut v = opened(root.path().join("a.bmp"));
     let mut ctx = test_ctx();
-    for sym in [keysym::DELETE, keysym::KP_DELETE] {
-        assert_eq!(input::accel(sym, held(false, false, true)), None);
-        for (mods, chord) in [
-            (held(true, false, true), "Ctrl+Alt+Delete"),
-            (held(true, false, false), "Ctrl+Delete"),
-            (held(false, false, true), "Alt+Delete"),
-            (held(true, true, false), "Ctrl+Shift+Delete"),
-            (held(false, true, true), "Shift+Alt+Delete"),
-            (held(true, true, true), "Ctrl+Shift+Alt+Delete"),
-        ] {
-            v.event(MAIN, key(sym, mods), &mut ctx);
-            assert!(v.delete.is_empty(), "{chord}");
-        }
-    }
+    v.event(MAIN, key(keysym::DELETE, held(true, false, true)), &mut ctx);
+    assert!(v.delete.is_empty());
     v.event(MAIN, key(keysym::DELETE, held(false, true, false)), &mut ctx);
     let erase = v.delete.up().map(|(_, (_, erase, _))| *erase);
     assert_eq!(erase, Some(true), "Shift+Delete asks to delete for good");

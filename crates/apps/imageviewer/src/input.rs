@@ -32,7 +32,7 @@ pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
         });
     }
     Some(match sym {
-        keysym::DELETE | keysym::KP_DELETE if !held.alt => (title::EDIT, row::DELETE),
+        _ if keysym::is_delete(sym, held.ctrl, held.alt) => (title::EDIT, row::DELETE),
         keysym::LEFT
         | keysym::KP_LEFT
         | keysym::PAGE_UP
