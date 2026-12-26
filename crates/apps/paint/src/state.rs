@@ -207,11 +207,7 @@ pub(crate) mod tests {
         assert!(p.hidden(), "the window is hidden");
         assert!(p.children(&ctx).is_empty(), "the About box is hidden");
         go.send(()).unwrap();
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while !p.event(MAIN, Event::Wake, &mut ctx).quit {
-            assert!(std::time::Instant::now() < until, "it never quit");
-            std::thread::yield_now();
-        }
+        reprisebus::testbus::until("the end", || p.event(MAIN, Event::Wake, &mut ctx).quit);
         assert_eq!(custom_colors(&path)[0], red);
     }
 }
