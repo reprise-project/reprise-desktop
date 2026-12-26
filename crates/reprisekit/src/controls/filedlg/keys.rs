@@ -540,9 +540,7 @@ impl FileDlg {
         let mods = self.sel_mods(mods);
         if shellview::step(&mut self.shell, dir, lay, mods) {
             self.sync_name_field();
-            Event::Redraw
-        } else {
-            Event::None
         }
+        Event::Redraw
     }
 }

@@ -4,7 +4,7 @@
 use crate::keys::{self, BoxPaste};
 use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply};
 use reprisekit::classic::widgets::{Axis, ScrollHit};
-use reprisekit::controls::listview::{self, Column, ListView, Row, Rows};
+use reprisekit::controls::listview::{self, Column, ListView, NUDGE, Row, Rows};
 use reprisekit::look::widgets::item;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
@@ -343,6 +343,12 @@ impl<R: Rows + Default> List<R> {
         }
         let page = lay.rows.max(1) as i64;
         let step = match k.sym {
+            keysym::LEFT | keysym::KP_LEFT if lay.hscroll.is_some() => {
+                return Some(self.view.hscroll(-NUDGE, &lay));
+            }
+            keysym::RIGHT | keysym::KP_RIGHT if lay.hscroll.is_some() => {
+                return Some(self.view.hscroll(NUDGE, &lay));
+            }
             keysym::UP | keysym::KP_UP => -1,
             keysym::DOWN | keysym::KP_DOWN => 1,
             keysym::HOME | keysym::KP_HOME => i64::MIN / 2,
@@ -454,6 +460,20 @@ mod tests {
         let mut c = Canvas::new(300, 200);
         l.draw(&mut c, r, &ctx);
         assert_eq!(c.take_across(), [l.layout(r, &ctx).hscroll.expect("a bar")]);
+    }
+
+    #[test]
+    fn left_and_right_scroll_columns_wider_than_the_list() {
+        let ctx = ctx();
+        let mut l: List = List::new(vec![Column::new("Name", 300)]);
+        let mut key = |sym, width| {
+            let k = KeyInput::pressed(sym, None, crate::Mods::default());
+            (l.key(&k, Rect::new(0, 0, width, 100), &ctx), l.view.left)
+        };
+        assert_eq!(key(keysym::RIGHT, 400), (None, 0), "every column shows");
+        assert_eq!(key(keysym::KP_RIGHT, 200), (Some(true), NUDGE));
+        assert_eq!(key(keysym::LEFT, 200), (Some(true), 0));
+        assert_eq!(key(keysym::LEFT, 200), (Some(false), 0));
     }
 
     #[test]
