@@ -200,7 +200,8 @@ fn the_meter_samples_only_while_its_desktop_shows() {
 #[test]
 fn a_covered_desktop_ticks_each_minute_and_a_relayout_keeps_the_timer() {
     let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
+    let o = h.output("TEST-1", 1024, 768);
+    h.state.test_power.push((o, true));
     h.state.config.desktop_widgets = vec![Kind::Clock, Kind::Meter];
     h.state.relayout_desktop();
     let timer = h.state.widgets.timer;
@@ -210,10 +211,95 @@ fn a_covered_desktop_ticks_each_minute_and_a_relayout_keeps_the_timer() {
     crate::lockview::lock(&mut h.state);
     assert_eq!(h.state.widgets.timer.map(|t| t.1), Some(false), "locked, it ticks each minute");
     crate::lockview::unlock(&mut h.state);
-    assert_eq!(h.state.widgets.timer.map(|t| t.1), Some(true), "unlocked, each second again");
+    let each_second = |h: &Harness| h.state.widgets.timer.map(|t| t.1) == Some(true);
+    assert!(each_second(&h), "unlocked, each second again");
+    crate::idle::set_outputs_powered(&mut h.state, false);
+    assert!(!each_second(&h), "the screen is off");
+    crate::idle::set_outputs_powered(&mut h.state, true);
+    assert!(each_second(&h));
+    crate::backend::session::pause(&mut h.state);
+    assert!(!each_second(&h), "another session has the seat");
+    crate::backend::session::activate(&mut h.state);
+    assert!(each_second(&h));
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "one", 300, 200);
+    assert!(each_second(&h), "a window beside the meter");
+    h.state.set_maximized(w.id, true);
+    h.roundtrip(&mut c);
+    h.draw_opaque(&mut c, w, 0xFF80_8080);
+    h.until("a maximized window hides them", |s| {
+        s.widgets.timer.is_some_and(|(_, each_second)| !each_second)
+    });
+    h.state.set_maximized(w.id, false);
+    assert!(each_second(&h), "restored, at once");
     h.state.config.desktop_widgets.clear();
     h.state.relayout_desktop();
     assert!(h.state.widgets.timer.is_none(), "no widget, no timer");
+}
+
+#[test]
+fn a_resume_and_a_new_time_zone_draw_the_clock_and_set_its_timer_again() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.config.desktop_widgets = vec![Kind::Clock];
+    h.state.relayout_desktop();
+    let moved: [fn(&mut State); 2] =
+        [|s| crate::power::report(s, crate::power::Report::Resumed), crate::etcwatch::zone_changed];
+    for clock_moved in moved {
+        let timer = h.state.widgets.timer;
+        let face = &mut h.state.widgets.store.clock.face;
+        *face = if *face == Face::Analog { Face::Digital } else { Face::Analog };
+        clock_moved(&mut h.state);
+        assert_ne!(h.state.widgets.timer, timer);
+        let drawn = h.state.widgets.shown[0].drawn.as_ref().map(|d| d.0.clone());
+        assert_eq!(drawn, Some(h.state.widget_content(Kind::Clock)));
+    }
+}
+
+#[test]
+fn widgets_stand_on_the_remote_screen_in_a_remote_session_and_go_back_after_it() {
+    store::OWN_PATH.set(Some(crate::harness::scratch().join("widgets-remote.toml")));
+    let mut h = Harness::new();
+    let own = h.output("eDP-1", 1920, 1080);
+    h.state.setup_widgets();
+    h.state.config.desktop_widgets = vec![Kind::Clock];
+    let id = h.state.widget_home(&own);
+    h.state.widgets.store.of_mut(Kind::Clock).monitor = id;
+    h.state.relayout_desktop();
+    let cells = h.state.widgets.store.of(Kind::Clock).cells.clone();
+    let mut portal = h.connect_portal();
+    let lock = portal.lock_screen();
+    lock.set_layout(&[(0, 0, 1600, 900, 100)]);
+    h.roundtrip(&mut portal);
+    let remote = crate::virtualout::remote_outputs(&h.state)[0].clone();
+    assert_eq!(h.state.widgets.shown[0].output, remote);
+    assert_eq!(h.state.widgets.store.of(Kind::Clock).cells, cells, "no cell of its grid is kept");
+    drop(portal);
+    h.until("the remote session ends", |s| crate::virtualout::remote_outputs(s).is_empty());
+    assert_eq!(h.state.widgets.shown[0].output, own);
+}
+
+#[test]
+fn widgets_of_two_screens_that_show_the_same_picture_do_not_overlap() {
+    store::OWN_PATH.set(Some(crate::harness::scratch().join("widgets-copies.toml")));
+    let mut h = Harness::new();
+    h.head("DP-1", 1920, 1080);
+    h.head("DP-2", 1920, 1080);
+    h.state.setup_widgets();
+    h.state.config.desktop_widgets = vec![Kind::Clock, Kind::Calendar];
+    let outputs = h.state.scene.outputs().to_vec();
+    for (kind, out) in [Kind::Clock, Kind::Calendar].into_iter().zip(&outputs) {
+        h.state.widgets.store.of_mut(kind).monitor = h.state.widget_home(out);
+    }
+    h.state.relayout_desktop();
+    assert_ne!(h.state.widgets.shown[0].output, h.state.widgets.shown[1].output);
+    h.state.project(reprisekit::projection::Projection::Duplicate);
+    h.dispatch();
+    let shown = &h.state.widgets.shown;
+    assert_eq!(shown[0].output, shown[1].output);
+    assert!(!shown[0].panel.intersects(shown[1].panel));
+    let blocked = h.state.icon_blocked_on(&shown[0].output);
+    assert!(shown.iter().all(|s| s.spot.cells().all(|c| blocked.contains(&c))));
 }
 
 #[test]

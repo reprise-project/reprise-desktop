@@ -81,9 +81,10 @@ pub fn setup(state: &mut State) {
     }
 }
 
-fn zone_changed(state: &mut State) {
+pub(crate) fn zone_changed(state: &mut State) {
     reprisefs::locale::refresh_zone();
     state.redraw_taskbars();
+    state.widgets_clock_moved();
     crate::nightlight::update(state);
     crate::darkmode::clock_moved(state);
 }

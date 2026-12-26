@@ -848,6 +848,7 @@ fn set_output_powered(state: &mut State, output: &Output, on: bool) {
             state.redraw_top_dialog();
         }
     }
+    state.widgets_cover_changed();
 }
 
 /// Switch the desktop's outputs (`console::on_desk`) off (or back on) for the idle timer. Only

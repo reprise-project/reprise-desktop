@@ -631,7 +631,9 @@ pub(crate) fn report(state: &mut State, r: Report) {
             crate::darkmode::clock_moved(state);
             crate::displays::reread(state);
             crate::autozone::resumed(state);
+            reprisefs::locale::refresh_zone();
             state.clock_resumed();
+            state.widgets_clock_moved();
             if state.power.lid_closed {
                 arm_lid_check(state);
             }
