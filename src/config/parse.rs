@@ -31,9 +31,13 @@ impl Notice {
 }
 
 impl Config {
-    #[cfg(test)]
     pub fn parse(text: &str) -> Result<Config, String> {
         Config::from_file(toml::from_str(text).map_err(|e| e.to_string())?)
+    }
+
+    /// While no config.toml could be read ([`repriseconf::config::UNREAD`]).
+    pub fn unread() -> Config {
+        Config::parse(repriseconf::config::UNREAD).expect("it parses")
     }
 
     /// Keys that fail take their default; see [`repriseconf::config::lenient`].
@@ -134,8 +138,8 @@ impl Config {
         notice.is_none() && !table.is_empty()
     }
 
-    /// For startup. A key that does not parse takes its default, and a non-TOML file yields all
-    /// defaults. The table is the base of the first reload.
+    /// For startup. A key that does not parse takes its default, and a non-TOML file yields
+    /// [`Config::unread`]. The table is the base of the first reload.
     pub fn load(path: &Path) -> (Config, Option<Notice>, toml::Table) {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
@@ -146,7 +150,7 @@ impl Config {
             Err(e) => {
                 log::error!("config {}: {e}; using defaults", path.display());
                 let notice = unreadable_notice(path, &e, tr!("misc-config-started-defaults"));
-                return (Config::default(), Some(notice), toml::Table::new());
+                return (Config::unread(), Some(notice), toml::Table::new());
             }
         };
         match Config::parse_over(&text, &toml::Table::new()) {
@@ -159,7 +163,7 @@ impl Config {
             Err(e) => {
                 log::error!("config {}: {e}; using defaults", path.display());
                 let notice = broken_notice(path, &e, &tr!("misc-config-started-defaults"));
-                (Config::default(), Some(notice), toml::Table::new())
+                (Config::unread(), Some(notice), toml::Table::new())
             }
         }
     }

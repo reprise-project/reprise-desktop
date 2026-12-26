@@ -10,7 +10,7 @@ Run `reprise --config FILE` to use another file. Programs get its path in `REPRI
 
 - A value that is not valid keeps the one in force, and a notice names the key. A Start menu row with a mistake is left out.
 - A file that is not valid TOML changes nothing. The notice gives the line and column; click it to open the file.
-- If the file is broken when you log in, Reprise starts with the defaults.
+- If the file is broken when you log in, Reprise starts with the defaults. Until you repair it, Log Off ends no program that is left, and recent files, a clipboard history and thumbnails are not kept.
 
 ## Wallpaper
 

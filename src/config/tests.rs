@@ -269,7 +269,8 @@ fn load_malformed_file_falls_back() {
     std::fs::write(&path, "terminal = \n[colors]\nactive_title = \"zzz\"\n").unwrap();
     let (c, notice, _) = Config::load(&path);
     std::fs::remove_file(&path).unwrap();
-    assert_eq!(c, Config::default());
+    assert_eq!((c.session.end_processes, c.recent_files, c.clipboard.history), Default::default());
+    assert_eq!(c.terminal, Config::default().terminal);
     let notice = notice.expect("a file that is not TOML gets a notice");
     let name = path.file_name().unwrap().to_string_lossy();
     assert_eq!(
@@ -303,7 +304,7 @@ fn only_a_file_that_is_there_and_loads_without_a_notice_is_read_whole() {
 fn load_unreadable_file_gives_defaults_and_a_notice() {
     let dir = std::env::temp_dir();
     let (c, notice, _) = Config::load(&dir);
-    assert_eq!(c, Config::default());
+    assert_eq!(c, Config::unread());
     assert!(notice.is_some());
 }
 
