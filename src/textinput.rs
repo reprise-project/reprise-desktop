@@ -2252,6 +2252,10 @@ mod harness_tests {
         assert!(kb.pressed_keys().is_empty(), "no key is held");
         let (mask, _) = h.state.xkb_mask();
         assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, 0), "no modifier is set");
+        v.vk_key(keys, KEY_A, true);
+        h.roundtrip(&mut v);
+        let lock = h.state.lock.console.as_ref().expect("locked");
+        assert_eq!(lock.input(), "", "its keys type nothing into the password box");
     }
 }
 
