@@ -163,7 +163,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh).ok();
     let tab_groups: Option<reprise_tabs_v1::RepriseTabsV1> = offered(&globals, &qh, NoEvents);
     TAB_GROUPS.store(tab_groups.is_some(), std::sync::atomic::Ordering::Relaxed);
-    let window_manager: Option<RepriseWindowV1> = offered(&globals, &qh, OwnWindows);
+    let window_manager: Option<RepriseWindowV1> = globals.bind(&qh, 1..=2, OwnWindows).ok();
     // Only Reprise offers reprise_window_v1.
     BY_REPRISE.store(
         app.starts_by_reprise() && window_manager.is_some(),
@@ -578,8 +578,10 @@ impl Dispatch2<RepriseWindowV1, Host> for OwnWindows {
         _: &Connection,
         _: &QueueHandle<Host>,
     ) {
-        use reprise_window_v1::Event::{OnTopChanged, ToolFrame};
-        let (OnTopChanged { toplevel, .. } | ToolFrame { toplevel, .. }) = &event;
+        use reprise_window_v1::Event::{KeyboardKept, OnTopChanged, ToolFrame};
+        let (OnTopChanged { toplevel, .. }
+        | ToolFrame { toplevel, .. }
+        | KeyboardKept { toplevel }) = &event;
         let Some(id) = (host.slots.iter())
             .find(|s| s.window.toplevel().is_some_and(|w| w.xdg_toplevel() == toplevel))
             .map(|s| s.id)
@@ -599,6 +601,7 @@ impl Dispatch2<RepriseWindowV1, Host> for OwnWindows {
                 }
             }
             OnTopChanged { .. } => {}
+            KeyboardKept { .. } => host.send(id, Event::FocusKept),
         }
     }
 }

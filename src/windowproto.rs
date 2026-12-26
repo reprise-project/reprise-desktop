@@ -20,7 +20,7 @@ crate::protocol::server_protocol!(
     wayland_protocols::xdg::shell::server
 );
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 pub fn advertise(dh: &DisplayHandle) {
     dh.create_global::<State, RepriseWindowV1, _>(VERSION, WindowGlobal);
@@ -132,21 +132,30 @@ impl State {
         self.windows.iter().find(|w| w.xdg().is_some_and(|x| x.xdg_toplevel() == t)).map(|w| w.id)
     }
 
-    /// Tell `w`'s client whether `w` is on top, through each manager it bound.
-    pub fn on_top_changed(&mut self, w: WindowId) {
-        let Some(win) = self.win(w) else {
+    /// Tells `w`'s client something of `w` through each manager it bound.
+    fn tell_client(&self, w: WindowId, tell: impl Fn(&RepriseWindowV1, &XdgToplevel)) {
+        let Some(t) = self.win(w).and_then(|x| x.xdg()).map(|t| t.xdg_toplevel()) else {
             return;
         };
-        let (Some(t), on) = (win.xdg(), win.on_top) else {
-            return;
-        };
-        let toplevel = t.xdg_toplevel().clone();
-        let client = toplevel.client().map(|c| c.id());
+        let client = t.client().map(|c| c.id());
         for (m, _) in &self.window_managers.bound {
             if m.client().map(|c| c.id()) == client {
-                m.on_top_changed(&toplevel, u32::from(on));
+                tell(m, t);
             }
         }
+    }
+
+    pub fn on_top_changed(&self, w: WindowId) {
+        let on = self.win(w).is_some_and(|x| x.on_top);
+        self.tell_client(w, |m, t| m.on_top_changed(t, u32::from(on)));
+    }
+
+    pub(crate) fn tell_keyboard_kept(&self, w: WindowId) {
+        self.tell_client(w, |m, t| {
+            if m.version() >= reprise_window_v1::EVT_KEYBOARD_KEPT_SINCE {
+                m.keyboard_kept(t);
+            }
+        });
     }
 
     /// Relative to its owner's client area. None for an owner of another client (an xdg-foreign

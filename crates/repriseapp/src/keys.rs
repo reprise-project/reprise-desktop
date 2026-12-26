@@ -346,17 +346,24 @@ pub fn hotkey_pointer(form: &mut Form, ev: &Event, logo: bool) -> Option<form::E
     form.hotkey_mouse(input, held, at)
 }
 
-/// Whether `ev` may reach a prompt `arm` holds back: getting the keyboard starts the wait again,
-/// and keys, presses, pastes and drops count only once it has passed ([`form::Arm`]), except the
-/// click that gave it the keyboard ([`Event::FocusClick`]).
+/// Whether `ev` may reach a prompt `arm` holds back. Getting the keyboard starts the wait again,
+/// but for the click that gave it ([`Event::FocusClick`]) and a pick ([`Event::FocusKept`]).
 pub fn armed(arm: &mut form::Arm, ev: &Event, now: std::time::Instant) -> bool {
     match ev {
         Event::Focus(true) => {
             arm.focused(now);
             true
         }
+        Event::Focus(false) => {
+            arm.left(now);
+            true
+        }
         Event::FocusClick => {
             arm.clicked_in(now);
+            true
+        }
+        Event::FocusKept => {
+            arm.kept(now);
             true
         }
         Event::Key(k) | Event::SuperKey(k) if is_modifier(k.sym) => arm.modifier(k.sym, now),
@@ -474,7 +481,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
     Some(match ev {
         Event::Focus(true) => return None,
         Event::Pointer(PointerInput::Scroll { .. }) if form.hotkey_focused() => return None,
-        Event::Tick if form.consent_settle(now) => form::Event::Redraw,
+        Event::Tick | Event::FocusKept if form.consent_settle(now) => form::Event::Redraw,
         Event::Focus(false) | Event::ShortcutsInactive => {
             form.blur_hotkey().then_some(form::Event::Redraw)?
         }
@@ -787,6 +794,26 @@ mod tests {
         assert!(armed(&mut arm, &Event::Focus(true), again));
         assert!(!armed(&mut arm, &press, again + form::CONSENT_ARM / 2));
         assert!(armed(&mut arm, &press, again + form::CONSENT_ARM));
+    }
+
+    #[test]
+    fn a_picker_over_a_box_leaves_a_wait_that_was_over_as_it_was() {
+        let v = KeyInput { sym: 'v' as u32, utf8: None, mods: crate::Mods::default(), edit: None };
+        for (had, back, types) in [
+            (form::CONSENT_ARM, Some(Event::FocusKept), true),
+            (form::CONSENT_ARM / 2, Some(Event::FocusKept), false),
+            (form::CONSENT_ARM, None, false),
+        ] {
+            let t0 = std::time::Instant::now();
+            let mut arm = form::Arm::prompt(t0);
+            let (left, later) = (t0 + had, t0 + form::CONSENT_ARM * 9);
+            let _ = armed(&mut arm, &Event::Focus(true), t0);
+            let _ = armed(&mut arm, &Event::Focus(false), left);
+            for ev in [Some(Event::Focus(true)), back.clone()].into_iter().flatten() {
+                let _ = armed(&mut arm, &ev, later);
+            }
+            assert_eq!(armed(&mut arm, &Event::Key(v.clone()), later), types, "{had:?} {back:?}");
+        }
     }
 
     /// The field records Super from a Super key and, for a wheel turn, from the seat's modifiers.

@@ -193,6 +193,9 @@ pub enum Event {
     /// Sent just before the press that gave the window the keyboard: its last `Focus(true)` came
     /// with a click on it ([`crate::keys::armed`]).
     FocusClick,
+    /// Sent just after a `Focus(true)`: the clipboard history or the emoji panel had the keyboard
+    /// and gave it back ([`crate::keys::armed`]).
+    FocusKept,
     /// The window menu, a key or a window rule put the main window on top or took it off, for a
     /// program whose [`Extended::on_top`](crate::Extended::on_top) is `Some`.
     OnTop(bool),
