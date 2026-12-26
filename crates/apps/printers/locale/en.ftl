@@ -28,6 +28,7 @@ folder-tasks = Printer Tasks
 folder-details = Details
 
 ## Printers folder: details
+folder-reading = Reading the list of printers...
 folder-cups-not-running = The printing service (CUPS) is not running
 folder-cups-install = Install cups and enable cups.socket to manage printers.
 folder-default-printer = Default printer
