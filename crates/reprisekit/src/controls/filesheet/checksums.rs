@@ -60,7 +60,7 @@ pub fn checksums_page() -> Form {
         sep("sums_sep", SEP_Y, X + W),
         Item::label_at("sums_l2", X, COMPARE_Y, W, &tr!("filesheet-checksums-compare-with")),
         Item::edit(SUMS_COMPARE, Rect::new(X, COMPARE_Y + FIELD_DY, W, FIELD_H), "", true),
-        Item::label_at(SUMS_VERDICT, X, COMPARE_Y + FIELD_DY + VERDICT_DY, W, ""),
+        Item::label_at(SUMS_VERDICT, X, COMPARE_Y + FIELD_DY + VERDICT_DY, W, "").live(),
     ])
 }
 

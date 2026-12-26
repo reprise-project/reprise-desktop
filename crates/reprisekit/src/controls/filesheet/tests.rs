@@ -1007,6 +1007,8 @@ fn the_checksums_page_greys_copy_until_done_and_calculate_while_working() {
     show_sums(&mut page, &SumsState::Failed("Cannot read the file.".into()));
     assert_eq!(label_of(&page, "sums_status"), "Cannot read the file.");
     assert!(enabled_of(&page, SUMS_CALCULATE), "a failed read can be tried again");
+    show_verdict(&mut page, "Matches SHA-256");
+    assert_eq!(crate::interfaces::read_out(&page), ["Matches SHA-256"]);
 }
 
 #[test]

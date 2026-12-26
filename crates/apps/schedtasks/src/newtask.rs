@@ -202,7 +202,7 @@ impl NewTaskBox {
             Item::check(MISSED, FIELD_X, my, &tr!("run-missed")),
             label("setting_label", my + CHECK_PITCH, &tr!("props-schedule")),
             Item::label_at(SETTING, FIELD_X, my + CHECK_PITCH + 4, FIELD_W, ""),
-            Item::label(HINT, Rect::new(X, by - 22, CLIENT.0 - 2 * X, 13), ""),
+            Item::label(HINT, Rect::new(X, by - 22, CLIENT.0 - 2 * X, 13), "").live(),
             Item::push_button(CREATE, CLIENT.0 - X - 2 * BUTTON_W - 6, by, &tr!("new-create"))
                 .enabled(false)
                 .default(),
@@ -684,17 +684,18 @@ mod tests {
     #[test]
     fn create_greys_until_the_fields_make_a_task() {
         let mut b = NewTaskBox::new(|| NOW, false);
+        let hint = |b: &NewTaskBox| reprisekit::interfaces::read_out(&b.form).concat();
         assert!(!enabled(&b, CREATE));
-        assert_eq!(label(&b, HINT), "Type a name for the task.");
+        assert_eq!(hint(&b), "Type a name for the task.");
         typed(&mut b, NAME, "Back up");
-        assert_eq!(label(&b, HINT), "Type the program to run, or Browse for it.");
+        assert_eq!(hint(&b), "Type the program to run, or Browse for it.");
         typed(&mut b, PROGRAM, "/no/such/program");
-        assert_eq!(label(&b, HINT), "Cannot find the program /no/such/program.");
+        assert_eq!(hint(&b), "Cannot find the program /no/such/program.");
         typed(&mut b, PROGRAM, "sh");
         typed(&mut b, ARGS, "\"open");
-        assert_eq!(label(&b, HINT), "An argument opens a quote it never closes, or ends in \\.");
+        assert_eq!(hint(&b), "An argument opens a quote it never closes, or ends in \\.");
         typed(&mut b, ARGS, "-c true");
-        assert_eq!(label(&b, HINT), "");
+        assert_eq!(hint(&b), "");
         assert!(enabled(&b, CREATE));
         let t = b.task().unwrap();
         assert!(t.program.is_absolute(), "a bare name found on PATH");
@@ -705,7 +706,7 @@ mod tests {
         typed(&mut b, PROGRAM, &program.to_string_lossy());
         std::fs::remove_file(&program).unwrap();
         assert_eq!(b.event(form::Event::None), Outcome::None);
-        assert_eq!(label(&b, HINT), "", "a pointer move looks nothing up");
+        assert_eq!(hint(&b), "", "a pointer move looks nothing up");
     }
 
     #[test]

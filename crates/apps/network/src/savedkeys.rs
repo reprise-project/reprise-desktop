@@ -90,7 +90,7 @@ impl SavedKeys {
             ),
             Item::new(LIST, list, Control::ListBox { list: ListBox::default(), icons: Vec::new() })
                 .named(tr!("savedkeys-list")),
-            Item::lines(NOTE, Rect::new(MARGIN, BELOW_Y, NOTE_W, NOTE_H), &[]),
+            Item::lines(NOTE, Rect::new(MARGIN, BELOW_Y, NOTE_W, NOTE_H), &[]).live(),
             Item::push_button(REMOVE, W - MARGIN - BUTTON_W, BELOW_Y, &tr!("savedkeys-remove"))
                 .enabled(false),
             Item::push_button(CLOSE, W - MARGIN - BUTTON_W, CLOSE_Y, &kit_tr!("close")).default(),
@@ -221,7 +221,7 @@ mod tests {
     }
 
     fn note(d: &SavedKeys) -> String {
-        d.form.lines(NOTE).unwrap().join(" ")
+        reprisekit::interfaces::read_out(&d.form).concat()
     }
 
     fn pick(d: &mut SavedKeys, i: usize) {

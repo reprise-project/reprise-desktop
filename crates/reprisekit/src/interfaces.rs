@@ -203,6 +203,16 @@ pub fn form_overflows(
     found
 }
 
+/// What a screen reader says of `form` as it changes, without going there: the texts of its live
+/// nodes.
+pub fn read_out(form: &controls::form::Form) -> Vec<String> {
+    let fonts = FontConfig::default();
+    let mut tree = Tree::window("", (0, 0));
+    form.access(&mut tree, ROOT, &TextRenderer::load(&fonts), fonts.size_px);
+    let live = tree.nodes().filter(|(_, n)| n.live().is_some());
+    live.filter_map(|(_, n)| tree.name_of(n)).collect()
+}
+
 /// The labels in `pairs` (a label's id, the id of the control after it on its row) whose ink comes
 /// nearer that control than the fit gap, as `"<face>, <interface>@<scale>: <label>"`.
 #[cfg(test)]

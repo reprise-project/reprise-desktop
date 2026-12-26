@@ -65,6 +65,7 @@ fn each_passed_scan_moves_the_bar_and_a_bad_one_says_what_to_do() {
     d.scanned(Scanned::NotCentred);
     assert_eq!(count(&d), "2 of 5 scans");
     assert_eq!(lines(&d, HINT), "Put your finger in the middle of the reader.");
+    assert_eq!(interfaces::read_out(&d.form), [lines(&d, TEXT), lines(&d, HINT)]);
     assert!(matches!(
         d.form.control(BAR),
         Some(Control::Progress { done: 2, of: 5, running: false })

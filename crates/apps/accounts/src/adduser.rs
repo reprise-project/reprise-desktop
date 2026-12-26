@@ -145,7 +145,7 @@ impl AddUser {
             Item::secret(CONFIRM, Rect::new(FIELD_X, py + 44, FIELD_W - 12, FIELD_H)),
             Item::label_at(CAPS, FIELD_X, py + 68, FIELD_W - 12, "").live(),
             Item::check(AT_LOGIN, X + 12, py + 86, &tr!("add-account-at-login")),
-            Item::label(HINT, Rect::new(X, HINT_Y, CLIENT.0 - 2 * X, HINT_H), ""),
+            Item::label(HINT, Rect::new(X, HINT_Y, CLIENT.0 - 2 * X, HINT_H), "").live(),
             Item::push_button(CREATE, CREATE_X, by, &tr!("add-account-create"))
                 .enabled(false)
                 .default(),
@@ -312,7 +312,8 @@ mod tests {
         let mut said = |id: &str, on| {
             d.form.focus_id(id);
             d.show_caps_lock(on);
-            assert_eq!(d.form.label(HINT), Some("Type a password for the account."));
+            let read = reprisekit::interfaces::read_out(&d.form);
+            assert_eq!(read.last().unwrap(), "Type a password for the account.");
             d.form.label(CAPS).unwrap_or_default().to_string()
         };
         assert_eq!(said(LOGIN, true), "");

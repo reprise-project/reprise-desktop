@@ -107,7 +107,7 @@ impl EapDialog {
             Item::check("no_ca", FIELD_X, NO_CA_Y, &tr!("eap-no-ca")),
             label("domain_l", DOMAIN_Y, &tr!("eap-domain")),
             Item::edit("domain", field_r(DOMAIN_Y, FIELD_W), "", true),
-            Item::lines("warning", Rect::new(MARGIN, WARNING_Y, TEXT_W, 2 * LINE_H), &[]),
+            Item::lines("warning", Rect::new(MARGIN, WARNING_Y, TEXT_W, 2 * LINE_H), &[]).live(),
             label("inner_l", INNER_Y, &tr!("eap-inner")),
             Item::combo("inner", FIELD_X, INNER_Y, FIELD_W, &[], 3),
             label("user_l", USER_Y, &tr!("eap-user")),
@@ -514,7 +514,7 @@ mod tests {
     }
 
     fn warning(d: &EapDialog) -> String {
-        d.form.lines("warning").unwrap().join(" ")
+        reprisekit::interfaces::read_out(&d.form).concat()
     }
 
     #[test]

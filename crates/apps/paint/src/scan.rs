@@ -370,7 +370,7 @@ pub fn form() -> Form {
         combo(MODE, 70),
         Item::label_at("dpi-label", 10, 104, 80, &tr!("scan-resolution")),
         combo(DPI, 100),
-        Item::new(NOTE, Rect::new(10, 136, 252, 58), Control::Lines(Vec::new())),
+        Item::new(NOTE, Rect::new(10, 136, 252, 58), Control::Lines(Vec::new())).live(),
         Item::new(PICTURE, PICTURE_AT, picture),
         button(PREVIEW, 2, &tr!("scan-preview"), false),
         button(SCAN, 1, &tr!("scan-scan"), true),
@@ -671,7 +671,7 @@ mod tests {
             let p = opened(Backend { list, ..FAKE }, &mut ctx);
             let f = form(&p);
             assert!(!enabled(f, SCAN) && !enabled(f, PREVIEW) && !enabled(f, DEVICE));
-            assert_eq!(f.lines(NOTE).unwrap(), [note]);
+            assert_eq!(reprisekit::interfaces::read_out(f), [note]);
         }
     }
 
