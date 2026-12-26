@@ -413,7 +413,7 @@ impl State {
         if parent.layout.rows.get(row).is_none() {
             return;
         }
-        let parent_rect = menu_rect(parent);
+        let parent_rect = parent.rect();
         let output = parent.output.clone();
         // A Start panel popup's submenu keeps its parent's look.
         let skin = match parent.skin {
@@ -476,7 +476,7 @@ impl State {
         let Some(parent) = depth.checked_sub(1).and_then(|p| self.menus.get(p)) else {
             return;
         };
-        let room = self.documents_room(menu_rect(parent), usable);
+        let room = self.documents_room(parent.rect(), usable);
         if let Some(MenuKind::Documents { widest, .. }) =
             self.menus.get_mut(depth).map(|m| &mut m.kind)
         {
@@ -549,10 +549,6 @@ pub(super) fn control_panel_rows(index: &[AppEntry], shown: Option<&[String]>) -
     AppRows { apps: Rc::from(apps), rows, names, programs: index.len(), pages }
 }
 
-fn menu_rect(m: &Menu) -> Rect {
-    Rect::new(m.x, m.y, m.layout.width, m.layout.height)
-}
-
 /// Inside `usable`; None when `parent` has no row `row`.
 pub(super) fn place_beside(
     parent: &Menu,
@@ -564,7 +560,7 @@ pub(super) fn place_beside(
     let r = parent.layout.rows.get(row)?;
     let row_rect = Rect::new(parent.x + r.x, parent.y + r.y, r.width, r.height);
     let size = (layout.width, layout.height);
-    let parent_rect = menu_rect(parent);
+    let parent_rect = parent.rect();
     Some(match skin {
         Skin::BlueStart => {
             place_submenu_beside(parent_rect, row_rect, size, usable, layout.style.inset)

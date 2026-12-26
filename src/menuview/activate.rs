@@ -41,7 +41,7 @@ impl State {
             return;
         }
         // The field the menu edits stays open under it.
-        if let MenuPick::Edit { editor, command } = pick {
+        if let Some(MenuPick::Edit { editor, command }) = pick {
             self.close_menu();
             self.edit_menu_pick(editor, command);
             return;
@@ -49,7 +49,7 @@ impl State {
         // A row that opens nothing leaves the menus under it open: the recent files without the
         // removed one, the program list a program was pinned from.
         if depth > 0
-            && let MenuPick::StartPanel(row) = &pick
+            && let Some(MenuPick::StartPanel(row)) = &pick
             && row.opens_nothing()
         {
             let row = row.clone();
@@ -57,14 +57,16 @@ impl State {
             self.start_row(row);
             return;
         }
-        if pick_closes_start_panel(&pick) {
+        if pick.as_ref().is_none_or(pick_closes_start_panel) {
             self.close_start_panel();
         }
         // A menu open with the launcher is one of its rows'.
         self.close_launcher();
         self.close_menu();
+        let Some(pick) = pick else {
+            return;
+        };
         match pick {
-            MenuPick::Nothing => {}
             MenuPick::Run(a) => self.run_action(&a, 0),
             MenuPick::App(a) => self.launch_app(&a),
             MenuPick::Document(d) => {
@@ -106,11 +108,6 @@ impl State {
             MenuPick::RestartInto(t) => crate::restartinto::pick(self, t),
             MenuPick::Dnd(row) => crate::notifydnd::pick(self, row),
             MenuPick::StartPanel(row) => self.start_row(row),
-            MenuPick::QuickOverflow(file) => {
-                if let Some(k) = self.quicklaunch.iter().position(|q| q.file == file) {
-                    self.run_quick(k);
-                }
-            }
             MenuPick::Edit { .. } => {}
             MenuPick::TaskOverflow { bar, key } => {
                 let button =

@@ -1320,7 +1320,7 @@ fn recent_items_narrows_to_the_room_beside_its_row() {
                     _ => None,
                 })
                 .collect();
-            (Rect::new(m.x, m.y, m.layout.width, m.layout.height), labels)
+            (m.rect(), labels)
         };
         let (r, labels) = menu(&h);
         assert_eq!(labels.len(), 3, "{at}: {labels:?}");
@@ -1669,7 +1669,7 @@ fn by_a_right_edge_taskbar_recent_items_stands_left_of_the_panel() {
             assert!(usable.right() - row.right() < least, "{at}: {row:?} by the edge");
             let menu = |h: &crate::harness::Harness| {
                 let m = h.state.menus.first().expect("Recent Items is open");
-                (Rect::new(m.x, m.y, m.layout.width, m.layout.height), m.items.len())
+                (m.rect(), m.items.len())
             };
             let (r, n) = menu(&h);
             assert_eq!(n, 4, "{at}");
@@ -1729,7 +1729,7 @@ fn on_short_screens_blues_all_programs_stands_right_of_its_row() {
             let usable = h.state.usable_area(None);
             let m = &h.state.menus[0];
             assert_eq!(m.items.len(), categories.len(), "{at}");
-            let r = Rect::new(m.x, m.y, m.layout.width, m.layout.height);
+            let r = m.rect();
             assert_eq!(r.x, row.right(), "{at}: {r:?} beside {row:?}");
             assert!(r.right() <= usable.right(), "{at}: {r:?} in {usable:?}");
         }
@@ -1775,7 +1775,7 @@ fn short_screen(interface: &str, (w, h): (i32, i32), scale: i32) -> crate::harne
 /// Menu `depth` lies inside the work area; returns how many columns it took.
 fn menu_in_work_area(h: &crate::harness::Harness, depth: usize, at: &str) -> usize {
     let m = &h.state.menus[depth];
-    let r = Rect::new(m.x, m.y, m.layout.width, m.layout.height);
+    let r = m.rect();
     let usable = h.state.usable_area(None);
     assert!(
         r.x >= usable.x
@@ -1936,7 +1936,7 @@ fn on_short_screens_glass_recent_items_stays_in_the_work_area() {
             assert!(h.state.menus[0].layout.scroll.is_some(), "{at}: it scrolls");
             let row = h.state.start_spot_rect(Spot::Place(i)).unwrap();
             let m = &h.state.menus[0];
-            let r = Rect::new(m.x, m.y, m.layout.width, m.layout.height);
+            let r = m.rect();
             assert!(
                 r.right() <= row.x || r.x >= row.right(),
                 "{at}: {r:?} clear of its row {row:?}"

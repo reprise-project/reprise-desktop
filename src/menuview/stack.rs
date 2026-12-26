@@ -236,10 +236,7 @@ impl State {
             MenuAnimation::None => None,
             MenuAnimation::Fade => Some(Opening::Fade),
             MenuAnimation::Slide => Some(Opening::Unroll(match self.menus.last() {
-                Some(parent) if depth > 0 => Unroll::beside(
-                    rect,
-                    Rect::new(parent.x, parent.y, parent.layout.width, parent.layout.height),
-                ),
+                Some(parent) if depth > 0 => Unroll::beside(rect, parent.rect()),
                 _ if from == MenuFrom::Bar => self.bar_placement(&output).edge,
                 _ => {
                     let p = self.pointer_location();
@@ -367,7 +364,7 @@ impl State {
                 continue;
             }
             let usable = self.usable_area(Some(&m.output));
-            let old = Rect::new(m.x, m.y, m.layout.width, m.layout.height);
+            let old = m.rect();
             let submenu = depth > 0 && m.parent_row.is_some();
             if submenu {
                 self.rewiden_documents(depth, usable);
@@ -449,17 +446,18 @@ impl State {
                 | MenuKind::JumpList { .. }
                 | MenuKind::WindowList { .. }),
             ) => match kind.pick(idx) {
-                MenuPick::Desktop { command, .. } | MenuPick::File { command, .. } => {
+                Some(MenuPick::Desktop { command, .. } | MenuPick::File { command, .. }) => {
                     command.opens_submenu()
                 }
-                MenuPick::Taskbar(c) => c == TaskbarCommand::Toolbars,
-                MenuPick::Window { row, .. } => row.opens_submenu(),
-                MenuPick::Jump { row, .. } => row == JumpRow::MoveToMenu,
-                MenuPick::WindowList { row, .. } => row.opens_submenu(),
+                Some(MenuPick::Taskbar(c)) => c == TaskbarCommand::Toolbars,
+                Some(MenuPick::Window { row, .. }) => row.opens_submenu(),
+                Some(MenuPick::Jump { row, .. }) => row == JumpRow::MoveToMenu,
+                Some(MenuPick::WindowList { row, .. }) => row.opens_submenu(),
                 _ => false,
             },
             Some(kind @ MenuKind::StartPanel { .. }) => {
-                kind.pick(idx) == MenuPick::StartPanel(crate::startmenu::StartRow::RestartInto)
+                kind.pick(idx)
+                    == Some(MenuPick::StartPanel(crate::startmenu::StartRow::RestartInto))
             }
             _ => false,
         }

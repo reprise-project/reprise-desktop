@@ -474,8 +474,8 @@ fn an_overflow_rows_pick_names_its_bar_and_button() {
         bar,
         keys: vec![TaskKey::Pin(2), TaskKey::Window(w), TaskKey::Dialog(9)],
     };
-    assert_eq!(kind.pick(1), MenuPick::TaskOverflow { bar, key: TaskKey::Window(w) });
-    assert_eq!(kind.pick(3), MenuPick::Nothing);
+    assert_eq!(kind.pick(1), Some(MenuPick::TaskOverflow { bar, key: TaskKey::Window(w) }));
+    assert_eq!(kind.pick(3), None);
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn an_overflow_row_finds_its_button_after_the_row_changes() {
     let opened = row(&[a, b, c]);
     let kind =
         MenuKind::TaskOverflow { bar, keys: (1..3).filter_map(|i| task_key(&opened, i)).collect() };
-    let MenuPick::TaskOverflow { key, .. } = kind.pick(1) else {
+    let Some(MenuPick::TaskOverflow { key, .. }) = kind.pick(1) else {
         panic!("row 1 is c's button");
     };
     let a_closed = row(&[b, c]);
@@ -505,8 +505,9 @@ fn a_quick_overflow_row_launches_its_own_file() {
     let mut scene = crate::compositor::DeskScene::new();
     let bar = scene.tree_create(scene.root());
     let kind = MenuKind::QuickOverflow { bar, files: vec!["c.desktop".into(), "d.desktop".into()] };
-    assert_eq!(kind.pick(1), MenuPick::QuickOverflow("d.desktop".into()));
-    assert_eq!(kind.pick(2), MenuPick::Nothing);
+    let run = MenuPick::Quick { file: "d.desktop".into(), command: QuickCommand::Open };
+    assert_eq!(kind.pick(1), Some(run));
+    assert_eq!(kind.pick(2), None);
 }
 
 fn quick_item(file: &str, extra: &str) -> crate::quicklaunch::QuickItem {
@@ -704,7 +705,7 @@ fn escape_in_a_start_panel_popup_closes_the_popup_only() {
     );
     assert_eq!(key_act(&items, Some(0), MenuKey::Escape, KeyStops::Enabled), KeyAct::CloseTopmost);
     let kind = MenuKind::StartPanel { rows };
-    assert!(!pick_closes_start_panel(&kind.pick(0)), "Log off is the panel's");
+    assert!(!pick_closes_start_panel(&kind.pick(0).expect("Log off")), "Log off is the panel's");
     assert!(pick_closes_start_panel(&MenuPick::Taskbar(TaskbarCommand::Cascade)));
 }
 
@@ -782,9 +783,9 @@ fn a_hidden_bars_start_menu_stands_on_its_reveal_line() {
 fn the_tray_cells_menus_pick_their_rows() {
     use crate::nightlight::Row;
     let night = MenuKind::NightLight(vec![Some(Row::Resume), None, Some(Row::Settings)]);
-    assert_eq!(night.pick(0), MenuPick::NightLight(Row::Resume));
-    assert_eq!(night.pick(1), MenuPick::Nothing);
-    assert_eq!(night.pick(2), MenuPick::NightLight(Row::Settings));
+    assert_eq!(night.pick(0), Some(MenuPick::NightLight(Row::Resume)));
+    assert_eq!(night.pick(1), None);
+    assert_eq!(night.pick(2), Some(MenuPick::NightLight(Row::Settings)));
 }
 
 #[test]
@@ -1190,7 +1191,7 @@ fn a_documents_submenu_narrows_to_the_room_beside_its_parent() {
                     _ => None,
                 })
                 .collect();
-            (Rect::new(m.x, m.y, m.layout.width, m.layout.height), labels)
+            (m.rect(), labels)
         };
         let start = Rect::new(
             h.state.menus[0].x,

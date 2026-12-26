@@ -75,12 +75,12 @@ impl State {
             return false;
         };
         let menu = match (&m.kind, m.kind.pick(row)) {
-            (MenuKind::Documents { .. }, MenuPick::Document(path))
+            (MenuKind::Documents { .. }, Some(MenuPick::Document(path)))
                 if !self.recent.is_document_dir(&path) =>
             {
                 Some(crate::startmenu::recent_file_menu(&path))
             }
-            (MenuKind::Programs(apps), MenuPick::App(_)) => match apps.program(row) {
+            (MenuKind::Programs(apps), Some(MenuPick::App(_))) => match apps.program(row) {
                 Some(a) => (self.app_index.iter().position(|e| e.id == a.id))
                     .and_then(|app| self.program_menu_of(app, false)),
                 None => {
