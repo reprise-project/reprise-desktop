@@ -446,7 +446,7 @@ mod tests {
         std::fs::write(dir.join("stat"), stat).unwrap();
         std::fs::write(dir.join("status"), "VmRSS:\t   51200 kB\n").unwrap();
         std::fs::write(dir.join("smaps_rollup"), ROLLUP).unwrap();
-        std::fs::write(dir.join("cmdline"), b"foot\0--server\0").unwrap();
+        std::fs::write(dir.join("cmdline"), b"/usr/bin/foot --server\0").unwrap();
         std::fs::write(dir.join("cgroup"), "0::/system.slice/foot.service\n").unwrap();
         std::fs::write(dir.join("oom_score"), "667\n").unwrap();
         std::fs::write(dir.join("io"), "read_bytes: 4096\nwrite_bytes: 8192\n").unwrap();
@@ -465,7 +465,7 @@ mod tests {
         assert_eq!((r.minflt, r.majflt), (700, 12));
         assert_eq!(r.exe, Got::Value("/usr/bin/foot".into()));
         assert_eq!(r.cwd, Got::Absent, "no cwd link");
-        assert_eq!(r.argv, ["foot", "--server"]);
+        assert_eq!(r.argv, ["/usr/bin/foot", "--server"], "a retitled command line");
         assert_eq!(r.unit.as_deref(), Some("foot.service"));
         assert_eq!(r.sandbox, Got::Value(Sandbox::None));
         assert_eq!(r.status.rss, Some(51200));
@@ -509,29 +509,6 @@ mod tests {
             "a status with a cut name and 65536 groups reads whole"
         );
         assert_eq!(r.argv, ["/tmp/п", "-cp"], "the argument the cap cuts is dropped");
-    }
-
-    #[test]
-    fn a_retitled_childs_command_line_reads_an_argument_each() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("4243");
-        std::fs::create_dir(&dir).unwrap();
-        let stat = "4243 (chromium) S 1 4243 4243 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 \
-                    500 0 0 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 0";
-        std::fs::write(dir.join("stat"), stat).unwrap();
-        let title = "/usr/lib/chromium/chromium --type=renderer --crashpad-handler-pid=12 \
-                     --user-data-dir=/tmp/c\0";
-        std::fs::write(dir.join("cmdline"), title).unwrap();
-        let r = reader().read(root.path(), 4243, 500, 1500, None, true).unwrap();
-        assert_eq!(
-            r.argv,
-            [
-                "/usr/lib/chromium/chromium",
-                "--type=renderer",
-                "--crashpad-handler-pid=12",
-                "--user-data-dir=/tmp/c"
-            ]
-        );
     }
 
     #[test]

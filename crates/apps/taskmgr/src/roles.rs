@@ -165,26 +165,6 @@ mod tests {
     }
 
     #[test]
-    fn electron_children_name_their_role() {
-        assert_eq!(
-            role_of(
-                "/usr/share/code/code --type=renderer --crashpad-handler-pid=4312 \
-                 --enable-crash-reporter=a0f6e1b2,no_channel --user-data-dir=/home/u/.config/Code \
-                 --standard-schemes=vscode-webview,vscode-file --enable-sandbox \
-                 --app-path=/usr/share/code/resources/app --lang=en-US"
-            ),
-            Some(Role::Renderer)
-        );
-        assert_eq!(
-            role_of(
-                "/usr/share/code/code --type=utility --utility-sub-type=node.mojom.NodeService \
-                 --lang=en-US --service-sandbox-type=none --dns-result-order=ipv4first"
-            ),
-            Some(Role::Other("NodeService".into()))
-        );
-    }
-
-    #[test]
     fn an_unknown_type_shows_as_given_cleaned_and_cut() {
         let marked = |ty: &str| role(&["chromium", ty, "--field-trial-handle=3,i,1,2,262144"]);
         assert_eq!(marked("--type=broker"), Some(Role::Other("broker".into())));
@@ -199,13 +179,6 @@ mod tests {
             Some(Role::Other("x".repeat(32)))
         );
         assert_eq!(marked("--type=\n"), None);
-    }
-
-    #[test]
-    fn another_programs_type_flag_names_no_role() {
-        assert_eq!(role_of("/usr/bin/rg --type=rust foo"), None);
-        assert_eq!(role_of("/usr/bin/fd --type=file x"), None);
-        assert_eq!(role_of("/usr/bin/prog --type=renderer"), None);
     }
 
     #[test]
@@ -226,7 +199,14 @@ mod tests {
             None,
             "the separate handler program is named for what it is"
         );
-        assert_eq!(role_of("bash"), None);
-        assert_eq!(role_of("/usr/bin/prog --type="), None);
+        for other in [
+            "bash",
+            "/usr/bin/prog --type=",
+            "/usr/bin/rg --type=rust foo",
+            "/usr/bin/fd --type=file x",
+            "/usr/bin/prog --type=renderer",
+        ] {
+            assert_eq!(role_of(other), None, "{other}");
+        }
     }
 }

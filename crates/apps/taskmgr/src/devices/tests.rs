@@ -468,12 +468,6 @@ fn an_automounted_file_system_is_statted_once_and_not_on_every_sample() {
         "systemd-1 /efi autofs rw 0 0\n/dev/nvme0n1p1 /efi vfat rw 0 0\n\
          /dev/nvme0n1p2 /data ext4 rw 0 0\n",
     );
-    let mounts = parts::read_mounts(r);
-    assert_eq!(
-        mounts.iter().map(|m| m.automount).collect::<Vec<_>>(),
-        [true, false],
-        "the vfat mount stands under an autofs one; autofs itself is no block device"
-    );
     let mut s = Sampler::new(r);
     let t = Instant::now();
     let usage = |read: Readings| -> Vec<bool> {

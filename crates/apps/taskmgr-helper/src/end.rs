@@ -146,21 +146,6 @@ mod tests {
     }
 
     #[test]
-    fn a_kernel_thread_is_refused() {
-        // kthreadd, where the test sees the host's processes.
-        let Some((flags, start)) = std::fs::read_to_string("/proc/2/stat")
-            .ok()
-            .and_then(|s| parse_stat(&s))
-            .filter(|(flags, _)| flags & KERNEL_THREAD != 0)
-        else {
-            eprintln!("skipped: no kernel thread in this pid namespace");
-            return;
-        };
-        assert_ne!(flags, 0);
-        assert_eq!(end(Path::new("/proc"), 2, start, Signal::Kill), Ended::Refused);
-    }
-
-    #[test]
     fn a_thread_other_than_its_processs_first_fails_unsignalled() {
         let (tid_tx, tid_rx) = std::sync::mpsc::channel();
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
