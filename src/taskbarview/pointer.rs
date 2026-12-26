@@ -861,6 +861,8 @@ impl State {
     fn task_button_launch(&mut self, tree: TreeId, i: usize) {
         if let Some(k) = self.bar(tree).and_then(|b| b.slots.get(i).and_then(|s| s.pin)) {
             self.run_quick(k);
+        } else if let Some(launch) = self.jump_target(tree, i).and_then(|t| t.launch) {
+            self.run_action(&launch, 0);
         }
     }
 
