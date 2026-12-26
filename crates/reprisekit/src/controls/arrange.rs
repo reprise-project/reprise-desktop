@@ -493,7 +493,13 @@ impl Arrange {
             return None;
         }
         let picked = std::iter::once(self.selected).filter(|&k| k < self.tiles.len());
-        picked.chain((0..self.tiles.len()).rev()).find(|&k| self.tile_rect(lay, k).contains(x, y))
+        let k = (picked.chain((0..self.tiles.len()).rev()))
+            .find(|&k| self.tile_rect(lay, k).contains(x, y))?;
+        // Copies draw as one tile: each has the part of it that its number stands in.
+        let copies = self.copies_of(k);
+        let r = self.group_rect(lay, &copies);
+        let part = (x - r.x) * copies.len() as i32 / r.width;
+        copies.get(part as usize).copied()
     }
 
     pub fn press(&mut self, lay: &Layout, k: usize, x: i32, y: i32) {
@@ -1255,6 +1261,11 @@ mod tests {
             assert_eq!(a.selected, k);
             assert_eq!(a.copies(), [vec![0, 1]], "click on {k}");
             assert_eq!((a.tiles[0].pos, a.tiles[1].pos), ((0, 0), (0, 0)));
+            let lay = layout(Rect::new(0, 0, 358, 108), &a);
+            let r = a.group_rect(&lay, &[0, 1]);
+            let hit = |x| a.hit(&lay, x, r.y + r.height / 2);
+            let halves = [r.x, r.x + r.width / 2 - 1, r.x + r.width / 2, r.right() - 1].map(hit);
+            assert_eq!(halves, [Some(0), Some(0), Some(1), Some(1)], "with {k} picked");
         }
     }
 
