@@ -171,6 +171,15 @@ fn root_cannot_be_the_administrator() {
 }
 
 #[test]
+fn an_expired_password_turns_nothing_off_and_is_told_before_any_group_look_up() {
+    let mut run = answered_as("anna");
+    let expired = FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: true };
+    let told = Effect::Reply(error(ErrorKind::Expired, "the password has expired".into()));
+    assert_eq!(run.worker(2, expired), [Effect::Kill(CHECK), told]);
+    assert_eq!(run.on(looked(ANNA_ADMIN)), []);
+}
+
+#[test]
 fn a_quick_wrong_password_is_answered_at_the_refuse_delay() {
     let mut run = answered_as("anna");
     let wrong = FromWorker::Failed { kind: ErrorKind::Auth, text: AUTH_FAILED.into() };

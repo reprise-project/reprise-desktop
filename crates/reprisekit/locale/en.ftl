@@ -387,6 +387,7 @@ logon-later-users = More users
 logon-logged-on = Logged on
 logon-password-cue = Password
 logon-incorrect = The user name or password is incorrect.
+logon-expired = This password has expired. Log on with it and change it, then try again.
 logon-now-playing = Now playing
 logon-power-failed = The computer could not be shut down or restarted.
 logon-failed = Reprise could not log you on. The reason is in the system journal.

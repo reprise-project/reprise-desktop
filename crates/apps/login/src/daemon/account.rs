@@ -46,9 +46,9 @@ pub(super) fn hear(
             out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(secret.take()) });
             return Heard::Waiting;
         }
-        FromWorker::Prompt { .. } => "PAM asked for more than the password".into(),
-        // Its first question ends the check.
-        FromWorker::Changing => return Heard::Waiting,
+        FromWorker::Prompt { .. } | FromWorker::Changing => {
+            "PAM asked for more than the password".into()
+        }
         FromWorker::Authenticated { .. } if secret.is_some() => {
             "PAM passed the login without asking for its password".into()
         }
