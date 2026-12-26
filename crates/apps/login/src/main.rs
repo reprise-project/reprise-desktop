@@ -35,7 +35,7 @@ use reprise_login::{accountwatch, pidfd, users};
 use repriselogin::account::ACCOUNT_SOCKET;
 use repriselogin::frame::{self, FrameError};
 use repriselogin::front::{FRONT_SOCKET, FRONT_USER};
-use repriselogin::greeter::{ErrorKind, GreeterReply, GreeterRequest, UserEntry};
+use repriselogin::greeter::{ErrorKind, GreeterReply, GreeterRequest, Keyboard, UserEntry};
 use repriselogin::machine::MACHINE_CONFIG;
 use repriselogin::machine::firstlayout::{self, FIRST_LAYOUT};
 use repriselogin::session::SessionRequest;
@@ -71,6 +71,8 @@ const LOOKUP_THREADS: usize = 8;
 const USERS_WAIT: Duration = Duration::from_secs(1);
 /// The wait until a first read finishes: autologin and the greeter's tiles need the whole list.
 const BOOT_USERS_WAIT: Duration = Duration::from_secs(60);
+/// Under the time a login screen waits for its greeting, which this read holds up.
+const KEYBOARD_WAIT: Duration = Duration::from_secs(1);
 /// Listings at start while logind fails to describe a session, and the wait between them.
 const BOOT_TRIES: u32 = 3;
 const BOOT_RETRY: Duration = Duration::from_millis(200);
@@ -180,9 +182,12 @@ async fn run() -> Result<(), String> {
     let config = config::load(Path::new(MACHINE_CONFIG));
     let remembered = Remembered::load(Path::new(STATE_PATH));
     // The daemon starts from no first layout; its first greeting writes the one it runs.
-    match std::fs::remove_file(FIRST_LAYOUT) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => log::warn!("{FIRST_LAYOUT}: {e}"),
-        _ => {}
+    // The second path is an older version's.
+    for path in [FIRST_LAYOUT, "/var/lib/reprise-login/displays.toml"] {
+        match std::fs::remove_file(path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => log::warn!("{path}: {e}"),
+            _ => {}
+        }
     }
     let greeter = match users::lookup(GREETER_USER) {
         Ok(Some(account)) => account,
@@ -218,7 +223,7 @@ async fn run() -> Result<(), String> {
         Ok(loaded) => {
             let stored = loaded.len();
             let uid_of = |user: &str| users::lookup(user).map(|e| e.map(|e| e.uid));
-            let passwords = remotepw::current(loaded, uid_of);
+            let passwords = remotepw::current(loaded, LOOKUP_WAIT, uid_of).await;
             let dropped = passwords.len() < stored;
             (passwords, dropped)
         }
@@ -244,6 +249,7 @@ async fn run() -> Result<(), String> {
         events: events.clone(),
         world: WorldCache::default(),
         users: UserList::default(),
+        keyboard: logind::keyboard_from(None),
         listing_jobs: Running::default(),
         name_job: Running::default(),
         front: front.clone(),
@@ -257,7 +263,8 @@ async fn run() -> Result<(), String> {
             Box::pin(async move { l.inhibit(what, why).await })
         })),
     };
-    let world = read_world(&logind, &mut rt.users).await;
+    keep_keyboard(&mut rt.keyboard, logind.keyboard().await);
+    let world = read_world(&logind, &mut rt.users, &rt.keyboard).await;
     // No event may come in between: a removal handled before `start` could leave VT 1 empty.
     let mut effects = rt.daemon.recover(found, seat_active.as_deref());
     effects.extend(rt.daemon.link_served(intake::serving));
@@ -589,6 +596,7 @@ struct Runtime {
     events: Events,
     world: WorldCache,
     users: UserList,
+    keyboard: Keyboard,
     /// By uid.
     listing_jobs: Running<u32>,
     name_job: Running<()>,
@@ -645,9 +653,13 @@ fn reads_world(input: &Input, daemon: &Daemon) -> bool {
 
 impl Runtime {
     async fn input(&mut self, input: Input) {
-        let (logind, users) = (&self.logind, &mut self.users);
+        if matches!(input, Input::GreeterRequest(_, GreeterRequest::Hello)) {
+            let read = reprisebus::within(KEYBOARD_WAIT, self.logind.keyboard()).await;
+            keep_keyboard(&mut self.keyboard, read);
+        }
+        let (logind, users, keyboard) = (&self.logind, &mut self.users, &self.keyboard);
         let world = (self.world)
-            .for_input(&input, &self.daemon, async || read_world(logind, users).await)
+            .for_input(&input, &self.daemon, async || read_world(logind, users, keyboard).await)
             .await;
         let effects = self.daemon.handle(Instant::now(), world, input);
         self.run_effects(effects);
@@ -801,7 +813,7 @@ impl Runtime {
             Effect::FirstLayout(first) => {
                 let text = firstlayout::render(&first);
                 let path = Path::new(FIRST_LAYOUT);
-                if let Err(e) = atomic::replace(path, text.as_bytes(), 0o711, 0o644) {
+                if let Err(e) = atomic::replace(path, text.as_bytes(), 0o755, 0o644) {
                     log::warn!("{FIRST_LAYOUT}: {e}; removed");
                     // An older layout must not stay behind for a seed.
                     let _ = std::fs::remove_file(path);
@@ -927,7 +939,7 @@ impl Timers {
     }
 }
 
-async fn read_world(logind: &Logind, users: &mut UserList) -> World {
+async fn read_world(logind: &Logind, users: &mut UserList, keyboard: &Keyboard) -> World {
     let (user_sessions, undescribed, login_sessions) = match logind.listing().await {
         Ok(listing) => (user_sessions(&listing), !listing.unread.is_empty(), listing.found),
         Err(e) => {
@@ -942,12 +954,22 @@ async fn read_world(logind: &Logind, users: &mut UserList) -> World {
     });
     World {
         users: users.read().await,
-        keyboard: logind.keyboard().await,
+        keyboard: keyboard.clone(),
         kernel_open,
         active_vt,
         user_sessions,
         undescribed,
         login_sessions,
+    }
+}
+
+/// A failed read leaves the last keyboard: on another layout a right password types as a wrong one.
+fn keep_keyboard(kept: &mut Keyboard, read: zbus::Result<Keyboard>) {
+    match read {
+        Ok(read) => *kept = read,
+        Err(e) => {
+            log::warn!("localed's keyboard: {e}; the login screen types as {}", kept.layout)
+        }
     }
 }
 
@@ -1982,6 +2004,27 @@ mod tests {
             Input::Resolved { id: 8, uid: Some(1001), failed: false }
         );
         drop(release);
+    }
+
+    #[tokio::test]
+    async fn a_keyboard_that_cannot_be_read_stays_the_last_one_read() {
+        let mut kept = logind::keyboard_from(None);
+        let named = |layout: &str, variant: &str| Keyboard {
+            layout: layout.into(),
+            variant: variant.into(),
+            ..Keyboard::default()
+        };
+        let hung = reprisebus::within(Duration::from_millis(20), std::future::pending());
+        for (read, want) in [
+            (Err(zbus::Error::InvalidReply), named("us", "")),
+            (Ok(named("de", "nodeadkeys")), named("de", "nodeadkeys")),
+            (Err(zbus::Error::InvalidReply), named("de", "nodeadkeys")),
+            (hung.await, named("de", "nodeadkeys")),
+            (Ok(named("fr", "")), named("fr", "")),
+        ] {
+            keep_keyboard(&mut kept, read);
+            assert_eq!(kept, want);
+        }
     }
 
     fn entry(name: &str) -> UserEntry {

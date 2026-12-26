@@ -3,11 +3,13 @@
 
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use zeroize::Zeroizing;
 
 use crate::atomic;
 use crate::daemon::StoredPassword;
+use crate::users;
 
 pub const STORE: &str = "/var/lib/reprise-login/remote-passwords";
 /// The minimum of a line that has no MIN, written before the store kept one.
@@ -64,13 +66,24 @@ pub fn save(path: &Path, all: &[StoredPassword]) -> io::Result<()> {
     atomic::replace(path, text.as_bytes(), 0o700, 0o600)
 }
 
-/// The entries of `all` but those whose name `uid_of` finds on another uid; one it misses or
-/// fails for is kept, and the daemon drops it once the account stays missing.
-pub fn current(
+/// `all` without those whose name `uid_of` finds on another uid. One it misses or fails for is
+/// kept, as are all after `wait`: the daemon drops one once its account stays missing.
+pub async fn current(
     all: Vec<StoredPassword>,
-    uid_of: impl Fn(&str) -> io::Result<Option<u32>>,
+    wait: Duration,
+    uid_of: impl Fn(&str) -> io::Result<Option<u32>> + Send + 'static,
 ) -> Vec<StoredPassword> {
-    let keep = |p: &StoredPassword| match uid_of(&p.user) {
+    // Only names go to the look-up's thread, which may hang for good.
+    let names: Vec<String> = all.iter().map(|p| p.user.clone()).collect();
+    let job = move || Ok(names.iter().map(|user| uid_of(user)).collect::<Vec<_>>());
+    let found = match users::timed(wait, job).await {
+        Ok(found) => found,
+        Err(why) => {
+            log::warn!("looking up who has a Remote Desktop password: {why}; keeping them all");
+            return all;
+        }
+    };
+    let keep = |p: &StoredPassword, found| match found {
         Ok(None) => true,
         Ok(uid) if uid == Some(p.uid) => true,
         Ok(_) => {
@@ -86,7 +99,7 @@ pub fn current(
             true
         }
     };
-    all.into_iter().filter(keep).collect()
+    all.into_iter().zip(found).filter_map(|(p, found)| keep(&p, found).then_some(p)).collect()
 }
 
 #[cfg(test)]
@@ -182,24 +195,32 @@ mod tests {
         assert!(load(&path).is_err(), "a non-UTF-8 byte fails the read");
     }
 
-    #[test]
-    fn only_entries_whose_name_now_has_another_uid_are_dropped() {
+    #[tokio::test]
+    async fn only_entries_whose_name_now_has_another_uid_are_dropped() {
         let all = vec![
             stored("anna", 1001, "a"),
             stored("bert", 1002, "b"),
             stored("carl", 1003, "c"),
             stored("dora", 1004, "d"),
         ];
-        let kept = current(all.clone(), |user| match user {
+        let wait = Duration::from_secs(60);
+        let kept = current(all.clone(), wait, |user| match user {
             "anna" => Ok(Some(1001)),
             "bert" => Ok(Some(1010)),
             "carl" => Ok(None),
             _ => Err(io::Error::other("NSS is down")),
         });
         assert_eq!(
-            kept,
+            kept.await,
             vec![all[0].clone(), all[2].clone(), all[3].clone()],
             "an account not found may be one NSS cannot reach for now"
         );
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let hung = move |_: &str| {
+            let _ = held.recv();
+            Ok(Some(1))
+        };
+        assert_eq!(current(all.clone(), Duration::from_millis(20), hung).await, all);
+        drop(release);
     }
 }
