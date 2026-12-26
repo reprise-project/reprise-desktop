@@ -172,22 +172,6 @@ mod tests {
     use super::*;
     use crate::backgroundpage;
 
-    struct Tmp(PathBuf);
-
-    impl Drop for Tmp {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn tmp(tag: &str) -> Tmp {
-        let p = std::env::temp_dir()
-            .join(format!("reprise-settings-wallpapers-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).expect("temp dir");
-        Tmp(p)
-    }
-
     fn touch(root: &Path, rel: &str) {
         let p = root.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).expect("mkdir");
@@ -196,8 +180,8 @@ mod tests {
 
     #[test]
     fn the_scan_finds_pictures_three_folders_down_sorted_by_name() {
-        let dir = tmp("scan");
-        let root = &dir.0;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
         for f in [
             "b.PNG",
             "notes.txt",
@@ -216,7 +200,7 @@ mod tests {
         }
         let bytes = std::os::unix::ffi::OsStrExt::from_bytes(b"caf\xe9.png");
         std::fs::write(root.join::<&std::ffi::OsStr>(bytes), b"").expect("write");
-        let found = scan_up_to(std::slice::from_ref(root), &[root.join("Screenshots")], MOST, &[]);
+        let found = scan_up_to(&[root.to_path_buf()], &[root.join("Screenshots")], MOST, &[]);
         let names: Vec<String> =
             found.iter().map(|p| p.strip_prefix(root).unwrap().display().to_string()).collect();
         assert_eq!(names, ["sub/a.jpg", "b.PNG", "x/C.dib", "1/2/3/deep.bmp"]);
@@ -228,8 +212,8 @@ mod tests {
 
     #[test]
     fn a_full_pictures_folder_leaves_the_system_wallpapers_listed() {
-        let dir = tmp("system");
-        let (system, pictures) = (dir.0.join("system"), dir.0.join("Pictures"));
+        let dir = tempfile::tempdir().unwrap();
+        let (system, pictures) = (dir.path().join("system"), dir.path().join("Pictures"));
         for f in ["zebra.png", "zinnia.jpg"] {
             touch(&system, f);
         }
@@ -271,12 +255,12 @@ mod tests {
 
     #[test]
     fn a_picture_reached_through_a_symlink_is_one_row() {
-        let dir = tmp("symlink");
-        let root = &dir.0;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
         touch(root, "real/a.png");
         touch(root, "real/b.png");
         std::os::unix::fs::symlink(root.join("real"), root.join("link")).expect("symlink");
-        let found = scan_up_to(std::slice::from_ref(root), &[], MOST, &[]);
+        let found = scan_up_to(&[root.to_path_buf()], &[], MOST, &[]);
         assert_eq!(found, [root.join("link/a.png"), root.join("link/b.png")]);
         let had = [root.join("real/b.png"), root.join("real/../real/a.png")];
         assert_eq!(
