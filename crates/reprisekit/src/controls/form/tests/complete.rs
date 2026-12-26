@@ -14,12 +14,12 @@ fn run_form(history: &[&str]) -> Form {
         buttons: &buttons,
         ..Default::default()
     };
-    let lay = dlgtemplate::layout(Template::Run, &tr(), PX, &f, TextUnits::ONE).client();
+    let lay = dlgtemplate::layout(Template::Run, &tr(), PX, &f, TextUnits::ONE, 1);
     let mut combo = Combo::new(history, 0, 8);
     let first = history.first().copied().unwrap_or_default();
     combo.edit = Some(TextEdit::new(first.to_string(), !history.is_empty()));
     let field = Field { label: "&Open:".into(), combo };
-    let mut form = dlgtemplate::field_form(&lay, field, &buttons, 0);
+    let mut form = dlgtemplate::form(&lay, None, Some(field), &buttons, 0);
     form.set_completion(FIELD, PathComplete::new(Scope::Shell));
     form
 }

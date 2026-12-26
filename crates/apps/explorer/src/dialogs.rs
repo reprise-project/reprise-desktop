@@ -170,8 +170,8 @@ impl Confirm {
                 },
             },
             u,
+            1,
         )
-        .client()
     }
 
     fn too_big_answer(&self, out: &form::Event) -> Option<reprisefs::bincap::Answer> {
@@ -1173,7 +1173,7 @@ impl Explorer {
             Dialog::Confirm(c) => {
                 let lay = self.confirm_layout(c);
                 let mut f =
-                    dlgtemplate::form(&lay, c.icon.icon(), &c.buttons(), c.default_button());
+                    dlgtemplate::form(&lay, c.icon.icon(), None, &c.buttons(), c.default_button());
                 if c.consent.is_some() {
                     f.set_consent();
                 }

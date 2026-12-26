@@ -189,15 +189,15 @@ fn built(
                 max_h,
             },
             u,
+            1,
         )
-        .client()
     };
     let fits = |body: &str| max_h == 0 || u.len(layout(body, 0).size.1) <= max_h;
     let lay = match msgbox::cut(&f.text, &f.lists, fits) {
         Some(fewer) => layout(&fewer, max_h),
         None => layout(&f.text, max_h),
     };
-    let form = dlgtemplate::form(&lay, f.icon.clone(), &f.buttons, f.default);
+    let form = dlgtemplate::form(&lay, f.icon.clone(), None, &f.buttons, f.default);
     (lay.size, form)
 }
 

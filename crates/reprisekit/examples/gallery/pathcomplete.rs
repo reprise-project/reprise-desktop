@@ -104,12 +104,11 @@ pub fn render_run(scale: i32) -> Canvas {
             let loaded = TextRenderer::load(&base.fonts);
             let text = loaded.for_output(scale);
             let px = base.fonts.size_px;
-            let lay =
-                dlgtemplate::layout_at(Template::Run, text, px, &fields, base.text, scale).client();
+            let lay = dlgtemplate::layout(Template::Run, text, px, &fields, base.text, scale);
             let mut combo = Combo::new(&["notepad"], 0, 8);
             combo.edit = Some(TextEdit::new("", true));
             let field = Field { label: "&Open:".into(), combo };
-            let mut f = dlgtemplate::field_form(&lay, field, &buttons, 0);
+            let mut f = dlgtemplate::form(&lay, None, Some(field), &buttons, 0);
             f.set_completion(FIELD_IDS[1], PathComplete::new(Scope::Shell));
             for ch in "~/Do".chars() {
                 f.key(FormKey::Edit(EditKey::Insert(ch.to_string())));

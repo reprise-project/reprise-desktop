@@ -39,9 +39,9 @@ pub enum DialogHit {
 
 /// The frame every dialog is built for, a pixel thinner than a sizable window's. A look whose frame
 /// differs moves the body by `client_shift`.
-pub(super) const DIALOG_FRAME: i32 = dlgtemplate::FRAME;
+pub(super) const DIALOG_FRAME: i32 = 3;
 
-pub(super) const CAPTION_H: i32 = dlgtemplate::CAPTION_H;
+pub(super) const CAPTION_H: i32 = 18;
 
 /// Where a form dialog's client area starts: inside the frame, under the caption.
 pub(crate) const FORM_CLIENT: (i32, i32) = (DIALOG_FRAME, DIALOG_FRAME + CAPTION_H);

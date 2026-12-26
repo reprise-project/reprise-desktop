@@ -81,7 +81,7 @@ pub struct TemplateField {
     pub complete: Option<PathComplete>,
 }
 
-/// The id of a template box's field ([`dlgtemplate::field_form`]).
+/// The id of a template box's field ([`dlgtemplate::form`]).
 pub(crate) const FIELD: &str = reprisekit::controls::dlgtemplate::FIELD_IDS[1];
 
 impl Measured {
@@ -106,28 +106,17 @@ impl Measured {
                     max_w: t.max_w,
                     max_h: 0,
                 };
-                let lay = dlgtemplate::layout_at(
-                    t.template,
-                    text.for_output(scale),
-                    px,
-                    &fields,
-                    u,
-                    scale,
-                )
-                .client();
-                let mut form = match &t.field {
-                    Some(f) => {
-                        let mut form =
-                            dlgtemplate::field_form(&lay, f.field.clone(), &t.buttons, t.default);
-                        if let Some(pc) = &f.complete {
-                            form.set_completion(FIELD, pc.clone());
-                        }
-                        // Its drop list shows on a node of its own, past the dialog's edges.
-                        reprisekit::controls::hosted::Hosted::host(&mut form);
-                        form
+                let lay =
+                    dlgtemplate::layout(t.template, text.for_output(scale), px, &fields, u, scale);
+                let field = t.field.as_ref().map(|f| f.field.clone());
+                let mut form = dlgtemplate::form(&lay, None, field, &t.buttons, t.default);
+                if let Some(f) = &t.field {
+                    if let Some(pc) = &f.complete {
+                        form.set_completion(FIELD, pc.clone());
                     }
-                    None => dlgtemplate::form(&lay, None, &t.buttons, t.default),
-                };
+                    // Its drop list shows on a node of its own, past the dialog's edges.
+                    reprisekit::controls::hosted::Hosted::host(&mut form);
+                }
                 for &i in &t.greyed {
                     form.set_enabled(dlgtemplate::BUTTON_IDS[i], false);
                 }
