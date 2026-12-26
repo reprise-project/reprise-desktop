@@ -708,4 +708,19 @@ mod tests {
             "a goes inactive on TEST-1, b comes up on TEST-2"
         );
     }
+
+    #[test]
+    fn a_taskbars_close_asks_the_windows_program_to_close() {
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "app", 200, 100);
+        let mut dock = h.connect();
+        let _manager = dock.watch_toplevels();
+        h.roundtrip(&mut dock);
+        dock.listed("app").close();
+        h.roundtrip(&mut dock);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.closes, [t.shell]);
+    }
 }
