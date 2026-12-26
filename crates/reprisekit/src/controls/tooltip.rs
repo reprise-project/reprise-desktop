@@ -1030,19 +1030,14 @@ pub struct NotifySays<'a> {
 impl NotifySays<'_> {
     /// "App: title. body", then "Answer with" `answer_key`.
     pub fn spoken(&self) -> String {
-        let text: Vec<&str> = [self.shown_title(), self.body]
-            .into_iter()
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-            .collect();
-        let text = text.join(". ");
+        let text = sentences(&[self.shown_title(), self.body]);
         let said = match (self.app.is_empty(), text.is_empty()) {
             (true, _) => text,
             (false, true) => self.app.to_string(),
             (false, false) => tr!("tooltip-app-said", app = self.app, text = text.as_str()),
         };
         match self.answer_key {
-            Some(key) => tr!("tooltip-answer-with", said = said.as_str(), key = key.to_string()),
+            Some(key) => sentences(&[&said, &tr!("tooltip-answer-with", key = key.to_string())]),
             None => said,
         }
     }
@@ -1052,6 +1047,18 @@ impl NotifySays<'_> {
         let title = self.title.trim();
         if title == self.app.trim() { "" } else { title }
     }
+}
+
+/// One after the other, with a full stop after each that has no end of its own but the last.
+fn sentences(texts: &[&str]) -> String {
+    let mut said = String::new();
+    for text in texts.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+        if !said.is_empty() {
+            said.push_str(if said.ends_with(['.', '!', '?', '…']) { " " } else { ". " });
+        }
+        said.push_str(text);
+    }
+    said
 }
 
 /// `p` is at scale 1. A live alert, announced when it is added under a new `key` or renamed.

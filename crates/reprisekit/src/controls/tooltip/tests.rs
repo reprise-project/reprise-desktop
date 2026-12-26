@@ -782,6 +782,8 @@ fn an_urgent_balloon_is_assertive_and_follows_the_bubble() {
     assert_eq!(only_app.spoken(), "Mail");
     let answers = NotifySays { answer_key: Some("Super+Shift+N"), ..only_app };
     assert_eq!(answers.spoken(), "Mail. Answer with Super+Shift+N");
+    let ended = NotifySays { title: "Lunch?", body: "At noon.", ..answers };
+    assert_eq!(ended.spoken(), "Mail: Lunch? At noon. Answer with Super+Shift+N");
 }
 
 #[test]
