@@ -155,6 +155,11 @@ use reprisekit::taskbar::Edge;
 use smithay::desktop::{PopupKind, PopupManager};
 use smithay::output::{Mode, Output};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as Xdg;
+use wayland_client::WEnum;
+use wayland_protocols::xdg::decoration::zv1::client::{
+    zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
+    zxdg_toplevel_decoration_v1::Mode as DecorationMode,
+};
 use wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1;
 use wayland_protocols::xdg::shell::client::xdg_positioner::{
     Anchor, ConstraintAdjustment, Gravity,
@@ -2232,16 +2237,13 @@ fn a_menu_draws_and_takes_the_pointer_over_a_window_its_own_window_owns() {
 
 #[test]
 fn a_client_destroying_its_decoration_takes_its_own_frame_at_the_next_commit() {
-    use wayland_protocols::xdg::decoration::zv1::client::{
-        zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, zxdg_toplevel_decoration_v1::Mode,
-    };
     let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let manager: ZxdgDecorationManagerV1 = c.bind("zxdg_decoration_manager_v1", 2);
     let mut decoration = None;
     let t = h.map_toplevel_after(&mut c, "app", 300, 200, |h, c, t| {
         let toplevel = &c.side.shells[t.shell].toplevel;
         let d = manager.get_toplevel_decoration(toplevel, &c.qh(), ());
-        d.set_mode(Mode::ServerSide);
+        d.set_mode(DecorationMode::ServerSide);
         h.roundtrip(c);
         decoration = Some(d);
     });
@@ -2280,15 +2282,12 @@ fn a_toplevel_that_negotiates_nothing_and_draws_its_own_shadow_maps_unframed() {
 
 #[test]
 fn a_toplevel_asking_for_the_frame_keeps_it_though_its_geometry_is_inset() {
-    use wayland_protocols::xdg::decoration::zv1::client::{
-        zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, zxdg_toplevel_decoration_v1::Mode,
-    };
     let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let manager: ZxdgDecorationManagerV1 = c.bind("zxdg_decoration_manager_v1", 2);
     let t = h.map_toplevel_after(&mut c, "app", 350, 250, |h, c, t| {
         let shell = &c.side.shells[t.shell];
         let d = manager.get_toplevel_decoration(&shell.toplevel, &c.qh(), ());
-        d.set_mode(Mode::ServerSide);
+        d.set_mode(DecorationMode::ServerSide);
         shell.xdg.set_window_geometry(25, 25, 300, 200);
         h.roundtrip(c);
     });
@@ -2296,11 +2295,30 @@ fn a_toplevel_asking_for_the_frame_keeps_it_though_its_geometry_is_inset() {
 }
 
 #[test]
+fn a_decoration_request_that_changes_nothing_is_answered() {
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("app", 300, 200);
+    let manager: ZxdgDecorationManagerV1 = c.bind("zxdg_decoration_manager_v1", 2);
+    let toplevel = &c.side.shells[t.shell].toplevel;
+    let decoration = manager.get_toplevel_decoration(toplevel, &c.qh(), ());
+    h.roundtrip(&mut c);
+    assert_eq!(
+        c.side.decoration_modes,
+        [WEnum::Value(DecorationMode::ServerSide)],
+        "made after the map"
+    );
+    for unset in [true, false] {
+        let before = c.side.shells[t.shell].configures;
+        match unset {
+            true => decoration.unset_mode(),
+            false => decoration.set_mode(DecorationMode::ServerSide),
+        }
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.shells[t.shell].configures, before + 1);
+    }
+}
+
+#[test]
 fn a_decoration_made_again_without_a_mode_hands_the_frame_back_to_reprise() {
-    use wayland_client::WEnum;
-    use wayland_protocols::xdg::decoration::zv1::client::{
-        zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, zxdg_toplevel_decoration_v1::Mode,
-    };
     let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let manager: ZxdgDecorationManagerV1 = c.bind("zxdg_decoration_manager_v1", 2);
     let mut decoration = None;
@@ -2318,7 +2336,7 @@ fn a_decoration_made_again_without_a_mode_hands_the_frame_back_to_reprise() {
     let toplevel = &c.side.shells[t.shell].toplevel;
     let _again = manager.get_toplevel_decoration(toplevel, &c.qh(), ());
     h.roundtrip(&mut c);
-    assert_eq!(c.side.decoration_modes, [WEnum::Value(Mode::ServerSide)]);
+    assert_eq!(c.side.decoration_modes, [WEnum::Value(DecorationMode::ServerSide)]);
     c.side.shells[t.shell].surface.commit();
     h.roundtrip(&mut c);
     assert!(!csd(&h), "the window wears Reprise's frame again");

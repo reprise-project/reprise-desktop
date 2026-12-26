@@ -559,6 +559,12 @@ mod tests {
         assert!(c.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));
         assert_eq!(other.side.keyboard_focus, None);
         assert!(other.side.keys.is_empty(), "{:?}", other.side.keys);
+
+        h.state.focus_window(behind.id);
+        h.roundtrip(&mut other);
+        crate::lockview::lock(&mut h.state);
+        let menu = h.map_popup(&mut other, behind, 100, 80);
+        assert_eq!(other.side.popups_done.last(), Some(&menu.popup), "asked for under the lock");
     }
 
     #[test]

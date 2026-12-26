@@ -1142,6 +1142,23 @@ impl Harness {
         surface
     }
 
+    /// The interface and code of the protocol error `c` caused, once the compositor read it; `on`
+    /// is any object of `c`.
+    pub fn protocol_error(
+        &mut self,
+        c: &mut TestClient,
+        on: &impl wc::Proxy,
+    ) -> Option<(String, u32)> {
+        c.queue.flush().expect("client flush");
+        self.dispatch();
+        if let Some(guard) = c.queue.prepare_read() {
+            let _ = guard.read();
+        }
+        let _ = c.queue.dispatch_pending(&mut c.side);
+        let error = wc::Connection::from_backend(on.backend().upgrade()?).protocol_error()?;
+        Some((error.object_interface, error.code))
+    }
+
     /// The compositor's side of `theirs`, an object of client `c`.
     pub fn server_object<R>(&self, c: &TestClient, theirs: &impl wc::Proxy) -> R
     where

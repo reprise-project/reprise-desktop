@@ -683,6 +683,7 @@ mod tests {
         "wl_data_device_manager",
         "wl_output",
         "wl_seat",
+        "wl_fixes",
         "wl_shm",
         "wl_subcompositor",
         "wp_alpha_modifier_v1",

@@ -561,15 +561,7 @@ mod tests {
         timer.set_timestamp(hi, lo, nsec);
         surface.set_buffer_scale(2);
         surface.commit();
-        c.queue.flush().expect("client flush");
-        h.dispatch();
-        if let Some(guard) = c.queue.prepare_read() {
-            let _ = guard.read();
-        }
-        let _ = c.queue.dispatch_pending(&mut c.side);
-        let error = wayland_client::Connection::from_backend(timer.backend().upgrade()?)
-            .protocol_error()?;
-        Some((error.object_interface, error.code))
+        h.protocol_error(c, &timer)
     }
 
     #[test]

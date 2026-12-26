@@ -380,24 +380,17 @@ impl XdgShellHandler for State {
 
     /// During a drag the menu's grabs wait for the drag's end (`dnd`).
     fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, serial: Serial) {
-        // No client takes the keyboard under the desktop's lock.
-        if self.desktop_locked() {
-            return;
-        }
         let kind = PopupKind::Xdg(surface.clone());
         let Ok(root) = find_popup_root_surface(&kind) else {
             return;
         };
-        if crate::layer::under_console_lock(self, &root) {
-            return;
-        }
-        if self.prompt_bars_menu(&root) {
-            log::debug!("popup grab refused: a prompt of another program has the keyboard");
-            surface.send_popup_done();
-            return;
-        }
-        if !self.popup_grab_heard(&root, serial) {
-            log::debug!("popup grab refused: its client holds no input under {serial:?}");
+        // `popup_grab_heard` uses up a drop, so it is asked last.
+        if self.desktop_locked()
+            || crate::layer::under_console_lock(self, &root)
+            || self.prompt_bars_menu(&root)
+            || !self.popup_grab_heard(&root, serial)
+        {
+            log::debug!("popup grab under {serial:?} refused: a lock, a prompt or no input");
             surface.send_popup_done();
             return;
         }
@@ -627,7 +620,7 @@ impl XdgDecorationHandler for State {
     /// A decoration made again after a destroy hands the frame back to Reprise.
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
         negotiate(toplevel.wl_surface());
-        server_side(&toplevel);
+        answer_mode(&toplevel, DecorationMode::ServerSide);
         if let Some(w) = self.window_for_surface(toplevel.wl_surface()) {
             self.set_csd(w, false);
         }
@@ -635,17 +628,14 @@ impl XdgDecorationHandler for State {
 
     fn request_mode(&mut self, toplevel: ToplevelSurface, mode: DecorationMode) {
         let csd = mode == DecorationMode::ClientSide;
-        toplevel.with_pending_state(|s| s.decoration_mode = Some(mode));
-        if toplevel.is_initial_configure_sent() {
-            toplevel.send_pending_configure();
-        }
+        answer_mode(&toplevel, mode);
         if let Some(w) = self.window_for_surface(toplevel.wl_surface()) {
             self.set_csd(w, csd);
         }
     }
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        server_side(&toplevel);
+        answer_mode(&toplevel, DecorationMode::ServerSide);
         if let Some(w) = self.window_for_surface(toplevel.wl_surface()) {
             self.set_csd(w, false);
         }
@@ -713,10 +703,12 @@ impl KdeDecorationHandler for State {
     }
 }
 
-fn server_side(toplevel: &ToplevelSurface) {
-    toplevel.with_pending_state(|s| s.decoration_mode = Some(DecorationMode::ServerSide));
+/// Sent also when nothing changed: a decoration object that hears no mode has its client draw a
+/// frame of its own.
+fn answer_mode(toplevel: &ToplevelSurface, mode: DecorationMode) {
+    toplevel.with_pending_state(|s| s.decoration_mode = Some(mode));
     if toplevel.is_initial_configure_sent() {
-        toplevel.send_pending_configure();
+        toplevel.send_configure();
     }
 }
 
@@ -786,23 +778,9 @@ mod tests {
     use super::MAX_NESTING;
     use crate::harness::{Harness, TestClient};
     use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface as ServerSurface;
-    use wayland_client::Proxy;
     use wayland_client::protocol::wl_subcompositor::{self, WlSubcompositor};
     use wayland_client::protocol::wl_surface::WlSurface;
     use wayland_protocols::xdg::shell::client::xdg_wm_base;
-
-    /// The interface and code of the protocol error `c` caused, once the compositor read it.
-    fn error_of(h: &mut Harness, c: &mut TestClient, on: &impl Proxy) -> Option<(String, u32)> {
-        c.queue.flush().expect("client flush");
-        h.dispatch();
-        if let Some(guard) = c.queue.prepare_read() {
-            let _ = guard.read();
-        }
-        let _ = c.queue.dispatch_pending(&mut c.side);
-        let error =
-            wayland_client::Connection::from_backend(on.backend().upgrade()?).protocol_error()?;
-        Some((error.object_interface, error.code))
-    }
 
     /// `n` fresh surfaces from `c`.
     fn surfaces(h: &mut Harness, c: &mut TestClient, n: usize) -> Vec<WlSurface> {
@@ -830,7 +808,7 @@ mod tests {
             nest(&c, &chain);
             chain[0].commit();
             let expected = (levels > MAX_NESTING).then(bad_parent).flatten();
-            assert_eq!(error_of(&mut h, &mut c, &chain[0]), expected, "{levels} levels");
+            assert_eq!(h.protocol_error(&mut c, &chain[0]), expected, "{levels} levels");
             let (_other, _) = h.client("other", 100, 100);
         }
     }
@@ -842,9 +820,9 @@ mod tests {
         let lower = surfaces(&mut h, &mut c, 20);
         nest(&c, &upper);
         nest(&c, &lower);
-        assert_eq!(error_of(&mut h, &mut c, &upper[0]), None, "two trees of 19 levels");
+        assert_eq!(h.protocol_error(&mut c, &upper[0]), None, "two trees of 19 levels");
         nest(&c, &[upper[19].clone(), lower[0].clone()]);
-        assert_eq!(error_of(&mut h, &mut c, &upper[0]), bad_parent(), "39 levels in one tree");
+        assert_eq!(h.protocol_error(&mut c, &upper[0]), bad_parent(), "39 levels in one tree");
     }
 
     #[test]
@@ -862,7 +840,7 @@ mod tests {
                 ("xdg_wm_base".to_string(), xdg_wm_base::Error::InvalidPopupParent as u32)
             });
             let top = c.side.shells[t.shell].surface.clone();
-            assert_eq!(error_of(&mut h, &mut c, &top), expected, "{levels} levels");
+            assert_eq!(h.protocol_error(&mut c, &top), expected, "{levels} levels");
             if levels <= MAX_NESTING {
                 for (depth, p) in (1..).zip(&chain) {
                     let server: ServerSurface = h.server_object(&c, &p.surface);

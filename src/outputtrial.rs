@@ -760,23 +760,6 @@ mod tests {
         assert!(!saved(&mut h).contains("1280x720"));
     }
 
-    /// The interface and code of the protocol error `c` caused.
-    fn error_of(
-        h: &mut Harness,
-        c: &mut TestClient,
-        on: &impl wayland_client::Proxy,
-    ) -> Option<(String, u32)> {
-        c.queue.flush().expect("client flush");
-        h.dispatch();
-        if let Some(guard) = c.queue.prepare_read() {
-            let _ = guard.read();
-        }
-        let _ = c.queue.dispatch_pending(&mut c.side);
-        let backend = on.backend().upgrade()?;
-        let error = wayland_client::Connection::from_backend(backend).protocol_error()?;
-        Some((error.object_interface, error.code))
-    }
-
     #[test]
     fn covering_a_configuration_applied_or_covered_already_is_a_protocol_error() {
         // A configuration of another client cannot be named: object ids are per client.
@@ -792,7 +775,7 @@ mod tests {
             }
             t.object.cover(&conf);
             assert_eq!(
-                error_of(&mut h, &mut c, &t.object),
+                h.protocol_error(&mut c, &t.object),
                 Some(("reprise_output_trial_v1".to_string(), 0)),
                 "applied first: {applied}"
             );

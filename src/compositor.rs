@@ -34,6 +34,7 @@ use smithay::{
     utils::{Clock, Logical, Monotonic, Point, Rectangle},
     wayland::{
         compositor::{CompositorClientState, CompositorState},
+        fixes::FixesState,
         image_capture_source::OutputCaptureSourceState,
         image_copy_capture::ImageCopyCaptureState,
         output::OutputManagerState,
@@ -737,6 +738,7 @@ impl State {
         crate::toplevelsdrag::advertise(&dh);
         // The display keeps a global whose state is dropped.
         XdgDecorationState::new::<State>(&dh);
+        FixesState::new::<State>(&dh);
         OutputManagerState::new_with_xdg_output::<State>(&dh);
         crate::screencopy::advertise::<State>(&dh);
         PresentationState::new::<State>(&dh, libc::CLOCK_MONOTONIC as u32);
