@@ -200,6 +200,7 @@ fn is_running_image(p: &Path) -> bool {
 /// Execs with `argv` and this environment. Returns only when the exec failed.
 fn restart(argv: Vec<OsString>) {
     crate::state::flush_within(Duration::from_secs(1));
+    crate::configwrite::flush_within(Duration::from_secs(1));
     // Every descriptor but stdio closes at the exec, whoever opened it.
     // SAFETY: close_range only sets a flag on this process's own descriptors.
     unsafe { libc::close_range(3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC as libc::c_int) };

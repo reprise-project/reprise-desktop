@@ -598,10 +598,8 @@ fn run(
     ran.map_err(Into::into)
 }
 
-/// After the loop stopped: clients go with the display, the session's variables leave the user
-/// manager, the state file lands unless [`state::flush`] gives up on it, and leftovers still
-/// running after their grace are killed. `[session] end_processes = false` leaves the login session
-/// and the app scopes alone.
+/// After the loop stopped. `[session] end_processes = false` leaves the login session and the app
+/// scopes alone.
 fn shutdown(state: State, event_loop: EventLoop<'static, State>) {
     let env = state.env.clone();
     let end_processes = state.config.session.end_processes;
@@ -610,6 +608,7 @@ fn shutdown(state: State, event_loop: EventLoop<'static, State>) {
     takeback::finish();
     let leftovers = spawn::end_session_env(&env, end_processes);
     state::flush();
+    configwrite::flush_within(std::time::Duration::from_secs(3));
     if let Some(leftovers) = leftovers {
         leftovers.finish();
     }
