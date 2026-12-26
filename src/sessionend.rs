@@ -2710,7 +2710,7 @@ mod tests {
         use reprisekit::controls::form::Control;
         let i = prompt_index(&h.state).expect("the prompt");
         let page = h.state.dialogs.views[i].dialog.form()?.open_page();
-        match &page.item("icon")?.control {
+        match page.control("icon")? {
             Control::Picture { canvas, .. } => canvas.clone(),
             _ => None,
         }
@@ -4478,10 +4478,7 @@ mod tests {
     fn outro(h: &crate::harness::Harness) -> String {
         let i = prompt_index(&h.state).expect("the prompt");
         let form = h.state.dialogs.views[i].dialog.form().unwrap().open_page();
-        match form.item("outro").map(|i| &i.control) {
-            Some(reprisekit::controls::form::Control::Lines(lines)) => lines.join(" "),
-            other => panic!("{other:?}"),
-        }
+        form.lines("outro").unwrap().join(" ")
     }
 
     #[test]

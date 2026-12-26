@@ -1529,7 +1529,7 @@ fn save_as_writes_the_encoding_picked_and_the_document_keeps_it() {
     };
     assert_eq!(encoding(&np), Some(0), "Save As starts on UTF-8");
     let form = np.saveas.as_mut().and_then(FileDlg::extra_mut).expect("row");
-    if let Some(Control::Combo(c)) = form.item_mut("encoding").map(|i| &mut i.control) {
+    if let Some(c) = form.combo_mut("encoding") {
         c.selected = 3;
     }
     let out = tmp.path().join("be.txt");
@@ -1548,7 +1548,7 @@ fn save_as_writes_the_encoding_picked_and_the_document_keeps_it() {
 
 fn pick_encoding(dlg: Option<&mut FileDlg>, row: usize) {
     let form = dlg.and_then(FileDlg::extra_mut).expect("the Encoding row");
-    if let Some(Control::Combo(c)) = form.item_mut("encoding").map(|i| &mut i.control) {
+    if let Some(c) = form.combo_mut("encoding") {
         c.selected = row;
     }
 }

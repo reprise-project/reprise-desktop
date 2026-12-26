@@ -2,7 +2,7 @@
 
 use super::*;
 use reprisefs::netshare::mount::{self, Step};
-use reprisekit::controls::{form, msgbox};
+use reprisekit::controls::msgbox;
 use reprisekit::textedit::keysym;
 
 fn tab(back: bool) -> repriseapp::Event {
@@ -242,9 +242,7 @@ fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every
     let f = ex.box_form(ctx.size).expect("the box");
     let ok = f.rect(msgbox::OK).expect("OK");
     assert!(ok.bottom() <= height(&ex), "{ok:?}");
-    let form::Control::Lines(lines) = &f.item("text").unwrap().control else {
-        panic!("lines");
-    };
+    let lines = f.lines("text").unwrap();
     let at = |line: &str| lines.iter().position(|l| l == line).expect(line);
     let (denied, gone) =
         (at("Cannot copy 90 items: Access is denied."), at("Cannot copy 10 items: It is gone."));

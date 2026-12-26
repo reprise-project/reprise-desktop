@@ -430,7 +430,6 @@ pub fn main() {
 #[cfg(test)]
 mod tests {
     use repriseapp::BTN_LEFT;
-    use reprisekit::controls::form::Control;
     use reprisekit::interface::Interface;
     use reprisekit::textedit::keysym;
     use reprisekit::theme::Theme;
@@ -574,8 +573,7 @@ mod tests {
             let unread = unread.into_iter().collect();
             app.found = Some(posted(Listed { programs, unread }));
             app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-            let label = &app.form.item("more").unwrap().control;
-            assert!(matches!(label, Control::Label { text, .. } if text == line), "{label:?}");
+            assert_eq!(app.form.label("more").unwrap(), line);
             assert_eq!(app.list.note.as_deref(), note);
         }
     }

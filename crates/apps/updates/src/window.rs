@@ -648,7 +648,7 @@ mod tests {
     }
 
     fn label(w: &Window, id: &str) -> String {
-        match w.form.item(id).map(|i| &i.control) {
+        match w.form.control(id) {
             Some(Control::Label { text, .. }) => text.clone(),
             Some(Control::Button { label, .. }) => label.clone(),
             other => panic!("{id} is {other:?}"),
@@ -656,14 +656,7 @@ mod tests {
     }
 
     fn message(w: &Window) -> String {
-        match w.form.item("message").map(|i| &i.control) {
-            Some(Control::Lines(lines)) => lines.join(" "),
-            other => panic!("message is {other:?}"),
-        }
-    }
-
-    fn enabled(w: &Window, id: &str) -> bool {
-        matches!(w.form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
+        w.form.lines("message").unwrap().join(" ")
     }
 
     struct Env {
@@ -768,10 +761,10 @@ mod tests {
         let ups = [update("bash"), update("zlib")];
         w.brought = BTreeSet::from([ups[1].key()]);
         env.sync(&mut w, &Phase::Ready, &ups);
-        assert!(enabled(&w, "act"));
+        assert_eq!(w.form.enabled("act"), Some(true));
         w.list_key(&form::Key::Space, &cm);
         env.sync(&mut w, &Phase::Ready, &ups);
-        assert!(!enabled(&w, "act"));
+        assert_eq!(w.form.enabled("act"), Some(false));
     }
 
     #[test]
@@ -780,12 +773,12 @@ mod tests {
         let cm = env.theme.look.controls_at_100();
         let mut w = Window::new(None, Family::Debian);
         env.sync(&mut w, &Phase::Ready, &[]);
-        assert!(!enabled(&w, "act"));
+        assert_eq!(w.form.enabled("act"), Some(false));
         assert_eq!(w.event(form::Event::Default), Outcome::None);
 
         let ups = [update("bash"), update("zlib")];
         env.sync(&mut w, &Phase::Ready, &ups);
-        assert!(enabled(&w, "act"));
+        assert_eq!(w.form.enabled("act"), Some(true));
         assert_eq!(label(&w, "about"), "Update: the bash package");
         assert_eq!(w.event(form::Event::Pressed("act")), Outcome::Install);
 
@@ -794,13 +787,13 @@ mod tests {
         w.list_key(&form::Key::Space, &cm);
         env.sync(&mut w, &Phase::Ready, &ups);
         assert!(message(&w).starts_with("1 of 2 updates selected."));
-        assert!(enabled(&w, "act"));
+        assert_eq!(w.form.enabled("act"), Some(true));
         w.list_key(&form::Key::Down, &cm);
         w.list_key(&form::Key::Space, &cm);
         env.sync(&mut w, &Phase::Ready, &ups);
         assert!(w.checked().is_empty());
         assert!(message(&w).starts_with("0 of 2 updates selected."));
-        assert!(!enabled(&w, "act"));
+        assert_eq!(w.form.enabled("act"), Some(false));
 
         let installing = Phase::Installing {
             fraction: Some(0.5),
@@ -808,8 +801,8 @@ mod tests {
             request: None,
         };
         env.sync(&mut w, &installing, &ups);
-        assert!(!enabled(&w, "act"));
-        assert!(!enabled(&w, "check"));
+        assert_eq!(w.form.enabled("act"), Some(false));
+        assert_eq!(w.form.enabled("check"), Some(false));
         assert_eq!(label(&w, "progress"), "Installing bash (50%)");
     }
 
@@ -830,7 +823,7 @@ mod tests {
         assert_eq!(w.list.checks, Some(vec![false, true]));
         assert!(w.list.rows.greyed(0) && !w.list.rows.greyed(1));
         assert_eq!(w.checked(), [runtime]);
-        assert!(enabled(&w, "act"));
+        assert_eq!(w.form.enabled("act"), Some(true));
         assert!(message(&w).starts_with("1 of 2 updates selected."));
 
         w.list_key(&form::Key::Space, &cm);
@@ -839,10 +832,10 @@ mod tests {
         w.list_key(&form::Key::Down, &cm);
         w.list_key(&form::Key::Space, &cm);
         env.sync(&mut w, &Phase::Ready, &ups);
-        assert!(!enabled(&w, "act"));
+        assert_eq!(w.form.enabled("act"), Some(false));
 
         env.sync(&mut w, &Phase::Ready, &ups[..1]);
-        assert!(!enabled(&w, "act"));
+        assert_eq!(w.form.enabled("act"), Some(false));
         assert_eq!(w.event(form::Event::Default), Outcome::None);
         assert_eq!(
             message(&w),
@@ -861,7 +854,7 @@ mod tests {
             env.sync(&mut w, &phase, &[update("bash")]);
             assert_eq!(label(&w, "act"), "&Install");
             assert_eq!(label(&w, "restart"), "&Restart Now");
-            assert!(enabled(&w, "restart"));
+            assert_eq!(w.form.enabled("restart"), Some(true));
             assert!(message(&w).contains("1 update selected"), "{}", message(&w));
             assert_eq!(w.event(form::Event::Default), Outcome::Install);
             assert_eq!(w.event(form::Event::Pressed("restart")), Outcome::Restart);
@@ -869,7 +862,7 @@ mod tests {
             w.list_key(&form::Key::Space, &cm);
             env.sync(&mut w, &phase, &[update("bash")]);
             assert_eq!(label(&w, "act"), "&Restart Now");
-            assert_eq!(w.form.item("restart").map(|i| &i.control), Some(&Control::Blank));
+            assert_eq!(w.form.control("restart"), Some(&Control::Blank));
             assert_eq!(w.event(form::Event::Pressed("restart")), Outcome::None);
             assert_eq!(w.event(form::Event::Default), Outcome::Restart);
         }

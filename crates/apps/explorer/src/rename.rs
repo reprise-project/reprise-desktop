@@ -1206,17 +1206,14 @@ pub(crate) mod tests {
     }
 
     fn type_into(ex: &mut Explorer, id: &'static str, text: &str, ctx: &mut Ctx) -> Reply {
-        if let Some(Control::Edit { edit, .. }) = form_of(ex).item_mut(id).map(|i| &mut i.control) {
+        if let Some(edit) = form_of(ex).edit_mut(id) {
             *edit = TextEdit::new(text, false);
         }
         ex.dialog_outcome(form::Event::Changed(id), ctx)
     }
 
     fn preview(ex: &mut Explorer) -> Vec<String> {
-        match &form_of(ex).item(renamebox::PREVIEW).expect("the list").control {
-            Control::ListBox { list, .. } => list.items.clone(),
-            _ => unreachable!(),
-        }
+        form_of(ex).list(renamebox::PREVIEW).unwrap().items.clone()
     }
 
     #[test]
@@ -1498,11 +1495,7 @@ pub(crate) mod tests {
         wake_until(&mut ex, &mut ctx, read);
         let shown = preview(&mut ex);
         assert!(shown[3].ends_with("2024-07-15 20.05.00 (2).jpg"), "{shown:?}");
-        let Some(Control::ListBox { list, .. }) =
-            form_of(&mut ex).item(renamebox::PREVIEW).map(|i| &i.control)
-        else {
-            unreachable!()
-        };
+        let list = form_of(&mut ex).list(renamebox::PREVIEW).unwrap();
         let noted: Vec<&str> = (list.items.iter().zip(&list.detail))
             .filter(|(_, note)| *note == "no date")
             .filter_map(|(row, _)| row.split(' ').next())
@@ -1591,11 +1584,7 @@ pub(crate) mod tests {
         check(&mut ex, renamebox::KEEP_EXT, false, &mut ctx);
         let alone = ["a.jpg  \u{2192}  a (1)", "b.xmp  \u{2192}  a (2)"];
         assert_eq!(preview(&mut ex), alone, "without extensions, only what is picked");
-        let Control::Label { text, .. } =
-            &form_of(&mut ex).item(renamebox::STATUS).unwrap().control
-        else {
-            unreachable!()
-        };
+        let text = form_of(&mut ex).label(renamebox::STATUS).unwrap();
         assert_eq!(text, "3 files named after another one keep their names.");
         check(&mut ex, renamebox::NUMBER, false, &mut ctx);
         check(&mut ex, renamebox::DATE, true, &mut ctx);
@@ -1686,13 +1675,6 @@ pub(crate) mod tests {
             (0..ex.items.len()).filter(|&i| names.contains(&ex.items[i].name.as_str())).collect();
     }
 
-    fn enabled(ex: &mut Explorer, id: &'static str) -> bool {
-        match form_of(ex).item(id).map(|i| &i.control) {
-            Some(Control::Button { enabled, .. } | Control::Label { enabled, .. }) => *enabled,
-            _ => panic!("{id}"),
-        }
-    }
-
     fn says(ex: &mut Explorer, text: &str) -> bool {
         let mut items = form_of(ex).items.iter().map(|it| &it.control);
         items.any(|c| matches!(c, Control::Label { text: t, .. } if t == text))
@@ -1724,7 +1706,7 @@ pub(crate) mod tests {
         form_of(&mut ex).set_check(renamebox::KEEP_EXT, false);
         type_into(&mut ex, renamebox::FIND, "txt", &mut ctx);
         assert_eq!(preview(&mut ex).len(), 2);
-        assert!(enabled(&mut ex, form::OK));
+        assert_eq!(form_of(&mut ex).enabled(form::OK), Some(true));
     }
 
     #[test]
@@ -1738,11 +1720,8 @@ pub(crate) mod tests {
         picks(&mut ex, &["film.en.srt", "song.lrc"]);
         ex.run(Command::Rename, &mut ctx);
         folders_read(&mut ex, &mut ctx);
-        let notes = |ex: &mut Explorer| match &form_of(ex).item(renamebox::PREVIEW).unwrap().control
-        {
-            Control::ListBox { list, .. } => list.detail.clone(),
-            _ => unreachable!(),
-        };
+        let notes =
+            |ex: &mut Explorer| form_of(ex).list(renamebox::PREVIEW).unwrap().detail.clone();
         type_into(&mut ex, renamebox::FIND, ".en", &mut ctx);
         assert_eq!(notes(&mut ex), ["not picked", "", ""]);
         assert_eq!(preview(&mut ex)[1], "film.en.srt  \u{2192}  film.srt");
@@ -1784,10 +1763,8 @@ pub(crate) mod tests {
             b.picky.insert(dir.path().to_path_buf(), Picky::Strict);
         }
         type_into(&mut ex, renamebox::FRONT_TEXT, "10:15 ", &mut ctx);
-        let why = |ex: &mut Explorer| match &form_of(ex).item(renamebox::PREVIEW).unwrap().control {
-            Control::ListBox { list, .. } => list.detail[0].clone(),
-            _ => unreachable!(),
-        };
+        let why =
+            |ex: &mut Explorer| form_of(ex).list(renamebox::PREVIEW).unwrap().detail[0].clone();
         assert_eq!(why(&mut ex), "drive refuses :");
         type_into(&mut ex, renamebox::FRONT_TEXT, "2024 ", &mut ctx);
         ex.undos.push(Undoable::New(dir.path().join("older"), None));
@@ -1860,11 +1837,7 @@ pub(crate) mod tests {
         b.replan();
         let date = reprisefs::bydate::stem(reprisefs::bydate::changed(&at("a.jpg")).unwrap());
         assert!(date.starts_with("2020-09-13"), "{date}");
-        let Control::ListBox { list, .. } =
-            &form_of(&mut ex).item(renamebox::PREVIEW).unwrap().control
-        else {
-            unreachable!()
-        };
+        let list = form_of(&mut ex).list(renamebox::PREVIEW).unwrap();
         let rows: Vec<_> = list.items.iter().map(String::as_str).zip(&list.detail).collect();
         let row = |old: &str, new: &str| format!("{old}  \u{2192}  {new}");
         let want = [
@@ -1896,17 +1869,14 @@ pub(crate) mod tests {
         folders_read(&mut ex, &mut ctx);
         type_into(&mut ex, renamebox::FIND, "x", &mut ctx);
         type_into(&mut ex, renamebox::WITH, "y", &mut ctx);
-        let enabled = |ex: &mut Explorer| match &form_of(ex).item(form::OK).unwrap().control {
-            Control::Button { enabled, .. } => *enabled,
-            _ => unreachable!(),
-        };
-        assert!(!enabled(&mut ex), "y1.txt is kept by the item not picked");
+        let ok = form_of(&mut ex).enabled(form::OK);
+        assert_eq!(ok, Some(false), "y1.txt is kept by the item not picked");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         assert!(ex.dialog().is_some(), "Enter does nothing while a name clashes");
         assert_eq!(names(dir.path()), ["x1 (2).txt", "x1.txt", "x2.txt", "y1.txt"]);
         // x1.txt is x1 (3).txt in between.
         type_into(&mut ex, renamebox::WITH, "X", &mut ctx);
-        assert!(enabled(&mut ex));
+        assert_eq!(form_of(&mut ex).enabled(form::OK), Some(true));
         ex.dialog_outcome(form::Event::Pressed(form::OK), &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(names(dir.path()), ["X1.txt", "X2.txt", "x1 (2).txt", "y1.txt"]);

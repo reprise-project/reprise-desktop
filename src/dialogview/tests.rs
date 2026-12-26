@@ -145,10 +145,7 @@ fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
     let d = Dialog::confirm_hide(crate::desktop::Place::Documents, "Documents");
     let lines = |d: &Dialog| {
         let form = d.form().unwrap().open_page();
-        match &form.item("text").unwrap().control {
-            Control::Lines(l) => l.clone(),
-            other => panic!("{other:?}"),
-        }
+        form.lines("text").unwrap().to_vec()
     };
     let at = |h: &Harness, s| {
         let mut d = d.clone();
@@ -883,17 +880,8 @@ fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_tak
     let v = &h.state.dialogs.views[0];
     let (vx, vy) = (v.x, v.y);
     let field = v.dialog.field_rect().expect("a field");
-    let combo = |d: &Dialog| match &d
-        .form()
-        .unwrap()
-        .form
-        .item(reprisekit::controls::dlgtemplate::FIELD_IDS[1])
-        .unwrap()
-        .control
-    {
-        reprisekit::controls::form::Control::Combo(c) => c.clone(),
-        _ => unreachable!("the field is a combo"),
-    };
+    let id = reprisekit::controls::dlgtemplate::FIELD_IDS[1];
+    let combo = |d: &Dialog| d.form().unwrap().form.combo(id).unwrap().clone();
     let theme = &h.state.config.theme;
     let cm = theme.look.controls_at_100().grown(theme.text);
     let drop = reprisekit::controls::combo::layout(&combo(&v.dialog), field, &cm).drop;

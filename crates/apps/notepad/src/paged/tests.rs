@@ -519,10 +519,8 @@ fn save_as_copies_the_file_and_the_view_goes_on_from_the_copy() {
     np.turn_to(3, At::Line(2));
     np.finish_walk();
     np.saveas_dialog();
-    let encoding = np.saveas.as_ref().and_then(|d| d.extra()).and_then(|f| f.item("encoding"));
-    assert!(
-        matches!(encoding.map(|i| &i.control), Some(reprisekit::controls::form::Control::Combo(c)) if !c.enabled)
-    );
+    let encoding = np.saveas.as_ref().and_then(|d| d.extra()).and_then(|f| f.enabled("encoding"));
+    assert_eq!(encoding, Some(false));
     let copy = tmp.path().join("copy.log");
     np.saveas_write(copy.clone());
     np.finish_walk();

@@ -534,17 +534,11 @@ mod tests {
     }
 
     fn rows(f: &Form) -> Vec<String> {
-        match &f.item(DEVICE).unwrap().control {
-            Control::Combo(c) => c.items.iter().map(|i| i.text.clone()).collect(),
-            _ => unreachable!(),
-        }
+        f.combo(DEVICE).unwrap().items.iter().map(|i| i.text.clone()).collect()
     }
 
     fn note(f: &Form) -> String {
-        match &f.item(NOTE).unwrap().control {
-            Control::Lines(l) => l.concat(),
-            _ => unreachable!(),
-        }
+        f.lines(NOTE).unwrap().concat()
     }
 
     fn label(f: &Form, id: &str) -> String {
@@ -577,11 +571,7 @@ mod tests {
     }
 
     fn enabled(f: &Form, id: &str) -> bool {
-        match &f.item(id).unwrap().control {
-            Control::Combo(c) => c.enabled,
-            Control::Button { enabled, .. } => *enabled,
-            _ => unreachable!(),
-        }
+        f.enabled(id).unwrap()
     }
 
     #[test]
@@ -681,10 +671,7 @@ mod tests {
             let p = opened(Backend { list, ..FAKE }, &mut ctx);
             let f = form(&p);
             assert!(!enabled(f, SCAN) && !enabled(f, PREVIEW) && !enabled(f, DEVICE));
-            match &f.item(NOTE).unwrap().control {
-                Control::Lines(l) => assert_eq!(l, &[note]),
-                _ => unreachable!(),
-            }
+            assert_eq!(f.lines(NOTE).unwrap(), [note]);
         }
     }
 

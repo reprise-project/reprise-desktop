@@ -91,7 +91,7 @@ fn drag(p: &mut Paint, ctx: &mut Ctx, from: (i32, i32), to: (i32, i32), button: 
 }
 
 fn set_edit(f: &mut Form, id: &str, s: &str) {
-    if let Some(form::Control::Edit { edit, .. }) = f.item_mut(id).map(|i| &mut i.control) {
+    if let Some(edit) = f.edit_mut(id) {
         *edit = reprisekit::textedit::TextEdit::new(s, false);
     }
 }
@@ -840,10 +840,7 @@ fn a_size_typed_in_the_fonts_bar_sets_the_text_and_a_bad_one_goes_back() {
     let tall = (0..450).filter(|&y| inked(y)).count();
     assert!(tall > 200, "an H of size 300 is {tall} px tall");
 
-    let shown = |p: &Paint| match &p.fonts.as_ref().unwrap().item("size").unwrap().control {
-        form::Control::Combo(c) => c.text().to_string(),
-        _ => unreachable!(),
-    };
+    let shown = |p: &Paint| p.fonts.as_ref().unwrap().combo("size").unwrap().text().to_string();
     for (typed, px) in [("0", 300), ("1200", 999), ("x", 999)] {
         p.fonts.as_mut().unwrap().focus_id("size");
         for ch in typed.chars() {
@@ -896,7 +893,7 @@ fn a_long_font_name_leaves_the_size_whole() {
         f.drawn_with(&theme.paint());
         f.overflows(text, px);
         let [family, size, bold] = ["family", "size", "bold"].map(|id| f.rect(id).unwrap());
-        let form::Control::Combo(c) = &f.item("size").unwrap().control else { unreachable!() };
+        let c = f.combo("size").unwrap();
         let field = combo::layout(c, size, &theme.controls()).text;
         let digits = text.measure(c.text(), false, px);
         [

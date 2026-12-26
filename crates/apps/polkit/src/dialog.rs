@@ -288,8 +288,7 @@ impl RunAs {
     /// the field.
     fn show(&mut self, label: &str, echo: bool) {
         self.form.set_text("password_l", label);
-        if let Some(Control::Edit { edit, .. }) =
-            self.form.item_mut("password").map(|i| &mut i.control)
+        if let Some(edit) = self.form.edit_mut("password")
             && edit.is_secret() == echo
         {
             edit.wipe();
@@ -301,19 +300,9 @@ impl RunAs {
         self.busy
     }
 
-    #[cfg(test)]
-    pub fn label(&self) -> &str {
-        match self.form.item("password_l").map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text,
-            _ => "",
-        }
-    }
-
     /// Wipe the password field in place, for a request that ends without a submit.
     pub fn wipe(&mut self) {
-        if let Some(Control::Edit { edit, .. }) =
-            self.form.item_mut("password").map(|i| &mut i.control)
-        {
+        if let Some(edit) = self.form.edit_mut("password") {
             edit.wipe();
         }
     }
@@ -359,14 +348,6 @@ impl RunAs {
         &self.status
     }
 
-    #[cfg(test)]
-    fn status_lines(&self) -> &[String] {
-        match self.form.item("status").map(|i| &i.control) {
-            Some(Control::Lines(lines)) => lines,
-            _ => &[],
-        }
-    }
-
     pub fn password(&self) -> &str {
         self.form.edit_text("password")
     }
@@ -377,9 +358,7 @@ impl RunAs {
 
     fn take_password(&mut self) -> Zeroizing<String> {
         let out = Zeroizing::new(self.password().to_string());
-        if let Some(Control::Edit { edit, .. }) =
-            self.form.item_mut("password").map(|i| &mut i.control)
-        {
+        if let Some(edit) = self.form.edit_mut("password") {
             edit.wipe();
         }
         self.sync_ok();
@@ -426,38 +405,24 @@ mod tests {
         d.form.item(id).unwrap_or_else(|| panic!("no {id}")).rect
     }
 
-    fn button_enabled(d: &RunAs, id: &str) -> bool {
-        match d.form.item(id).unwrap().control {
-            Control::Button { enabled, .. } => enabled,
-            _ => panic!("{id} is no button"),
-        }
-    }
-
     #[test]
     fn the_password_field_is_secret_and_takes_the_first_key() {
         let d = dialog(&["root"]);
         assert_eq!(rect(&d, "cancel").right(), CLIENT.0 - 16);
         assert_eq!(rect(&d, "status").bottom(), BTN_Y, "two status lines end at the buttons");
         assert_eq!(rect(&d, "ok").bottom(), CLIENT.1 - 12);
-        assert!(matches!(
-            &d.form.item("password").unwrap().control,
-            Control::Edit { edit, .. } if edit.is_secret()
-        ));
+        assert!(d.form.edit("password").unwrap().is_secret());
         assert_eq!(d.form.focus(), d.form.index_of("password"));
     }
 
     #[test]
     fn one_identity_greys_the_combo_and_several_do_not() {
         let one = dialog(&["root"]);
-        let Control::Combo(c) = &one.form.item("user").unwrap().control else {
-            panic!("no combo");
-        };
+        let c = one.form.combo("user").unwrap();
         assert!(!c.enabled);
         assert_eq!(c.items.len(), 1);
         let two = dialog(&["root", "alice"]);
-        let Control::Combo(c) = &two.form.item("user").unwrap().control else {
-            panic!("no combo");
-        };
+        let c = two.form.combo("user").unwrap();
         assert!(c.enabled);
         assert_eq!(c.items[1].text, "alice");
 
@@ -469,9 +434,7 @@ mod tests {
             None,
             Some(Canvas::new(16, 16)),
         );
-        let Control::Combo(c) = &iconed.form.item("user").unwrap().control else {
-            panic!("no combo");
-        };
+        let c = iconed.form.combo("user").unwrap();
         assert!(c.icon.is_some());
         assert!(c.items[0].icon.is_some());
     }
@@ -479,10 +442,10 @@ mod tests {
     #[test]
     fn ok_waits_for_a_password_and_submits_the_picked_user() {
         let mut d = dialog(&["root", "alice"]);
-        assert!(!button_enabled(&d, "ok"));
+        assert_eq!(d.form.enabled("ok"), Some(false));
         assert!(matches!(d.event(form::Event::Default), Outcome::None));
         type_into(&mut d, "password", "hunter2");
-        assert!(button_enabled(&d, "ok"));
+        assert_eq!(d.form.enabled("ok"), Some(true));
         d.form.set_combo("user", 1);
         let submit = d.event(form::Event::Default);
         assert!(!format!("{submit:?}").contains("hunter2"));
@@ -499,18 +462,12 @@ mod tests {
     fn the_box_shows_full_names_and_submits_the_user_name() {
         let mia = User { login: "mia".into(), shown: person::named("Mia Long", "mia") };
         let users = [User::from("root"), mia.clone()];
-        let caption = |d: &RunAs| match d.form.item("following").map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text.clone(),
-            _ => panic!("a caption"),
-        };
         for (users, asked) in
             [(&users[..], "The following user:"), (&users[1..], "Type the password of this user:")]
         {
             let mut d = RunAs::new(&[], users, users.len() - 1, None, None);
-            assert_eq!(caption(&d), asked);
-            let Some(Control::Combo(c)) = d.form.item("user").map(|i| &i.control) else {
-                panic!("a combo")
-            };
+            assert_eq!(d.form.label("following"), Some(asked));
+            let c = d.form.combo("user").unwrap();
             let row = &c.items[c.selected];
             assert_eq!(row.text, "Mia Long (mia)");
             assert_eq!(row.keep, " (mia)".len(), "a narrow box cuts the full name");
@@ -525,32 +482,28 @@ mod tests {
     #[test]
     fn the_own_password_field_is_pams_password_prompt() {
         // The own field stands for PAM's "Password: ", trimmed.
-        let label = |d: &RunAs| match d.form.item("password_l").map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text.clone(),
-            _ => String::new(),
-        };
         let mut d = dialog(&["root"]);
-        assert_eq!(label(&d), "&Password:");
+        assert_eq!(d.form.label("password_l"), Some("&Password:"));
         assert_eq!(reprisekit::text::split_mnemonic(&password_label()).0, Prompt::password().text);
         let code = Prompt { text: "Code & PIN:".into(), echo: true };
         d.open(&code);
-        assert_eq!(label(&d), "Code && PIN:");
+        assert_eq!(d.form.label("password_l"), Some("Code && PIN:"));
         assert_eq!(*d.tag(), Tag { n: 1, prompt: code });
         d.open(&Prompt::password());
-        assert_eq!(label(&d), "&Password:");
+        assert_eq!(d.form.label("password_l"), Some("&Password:"));
     }
 
     #[test]
     fn caps_lock_puts_its_notice_above_the_status() {
         let mut d = dialog(&["root"]);
         d.set_caps_lock(true);
-        assert_eq!(d.status_lines(), [caps_lock()]);
+        assert_eq!(d.form.lines("status").unwrap(), [caps_lock()]);
         d.fail(None);
-        assert_eq!(d.status_lines(), [caps_lock(), failed()]);
+        assert_eq!(d.form.lines("status").unwrap(), [caps_lock(), failed()]);
         d.set_caps_lock(false);
-        assert_eq!(d.status_lines(), [failed()]);
+        assert_eq!(d.form.lines("status").unwrap(), [failed()]);
         d.set_status("");
-        assert_eq!(d.status_lines(), [""]);
+        assert_eq!(d.form.lines("status").unwrap(), [""]);
     }
 
     #[test]
@@ -558,10 +511,10 @@ mod tests {
         let mut d = dialog(&["root"]);
         type_into(&mut d, "password", "wrong");
         d.set_busy(true);
-        assert!(!button_enabled(&d, "ok"));
+        assert_eq!(d.form.enabled("ok"), Some(false));
         d.fail(None);
         assert_eq!(d.password(), "");
-        assert!(!button_enabled(&d, "ok"));
+        assert_eq!(d.form.enabled("ok"), Some(false));
         assert_eq!(d.status(), failed());
         assert_eq!(d.form.focus(), d.form.index_of("password"));
         d.set_status("Try again");
