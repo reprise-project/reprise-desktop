@@ -537,11 +537,8 @@ impl Explorer {
         dirty |= !due.is_empty() || !regrown.is_empty();
         let shown = self.place.path();
         let watched = self.watch.as_mut().is_some_and(|w| w.take_changed());
-        let timed = self.archives.take_timed();
-        let retimed = matches!(&self.place, Place::Archive(file, _) if timed.contains(file));
         let homes = self.place == Place::Computer && self.late_homes.take();
-        let relisted =
-            broken || retimed || homes || shown.as_ref().is_some_and(|p| due.contains(p));
+        let relisted = broken || homes || shown.as_ref().is_some_and(|p| due.contains(p));
         // A folder made or removed here gives or takes its Folders node's +; the refresh reads
         // the node again itself.
         if (watched || relisted) && !self.search.hold_change() {

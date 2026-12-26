@@ -1466,7 +1466,7 @@ impl Explorer {
             look_generation: 0,
             generation: 0,
             selected_thumb: None,
-            archives: reprisefs::archive::Listings::waking(ctx.wake.waking()),
+            archives: Default::default(),
             zip_writes: false,
             extract_to: None,
             hidden_count: 0,
