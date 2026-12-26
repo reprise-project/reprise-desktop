@@ -14,7 +14,7 @@ fn every_default_the_sheet_shows_reads_back_as_the_compositors() {
         let shown = Settings::for_look(interface.name(), style.name());
         let mut doc = toml_edit::DocumentMut::new();
         for f in FIELDS {
-            let v = f.value(&shown).expect("the sheet leaves no key out");
+            let v = f.value(&shown);
             // Empty text is the key left out.
             if v.as_str() != Some("") {
                 repriseconf::set(&mut doc, f.key(), v).unwrap();
@@ -615,7 +615,6 @@ fn save_round_trips_every_field() {
             Field::Flag(_, at) => *at.get_mut(&mut s) ^= true,
             Field::Names(_, at) => at.get_mut(&mut s).retain(|n| n != "home"),
             Field::Strings(_, at) => at.get_mut(&mut s).push("more".into()),
-            Field::OptInt(k, _) => unreachable!("{k:?}"),
         }
     }
     s.glass_custom = s.glass_color.clone();

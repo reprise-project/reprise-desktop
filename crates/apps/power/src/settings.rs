@@ -6,9 +6,8 @@ pub struct Settings {
     /// Seconds; 0 disables.
     pub screen_off_after: i64,
     pub suspend_after: i64,
-    /// `[idle.battery]` overrides; None inherits the key above.
-    pub battery_screen_off_after: Option<i64>,
-    pub battery_suspend_after: Option<i64>,
+    pub battery_screen_off_after: i64,
+    pub battery_suspend_after: i64,
     /// Percent; 0 is an alarm that is off.
     pub battery_low: i64,
     pub battery_critical: i64,
@@ -24,11 +23,12 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let c = repriseconf::config::Config::default();
+        let on_battery = c.idle_for(true);
         Settings {
             screen_off_after: c.idle.screen_off_after.into(),
             suspend_after: c.idle.suspend_after.into(),
-            battery_screen_off_after: c.idle.battery.screen_off_after.map(i64::from),
-            battery_suspend_after: c.idle.battery.suspend_after.map(i64::from),
+            battery_screen_off_after: on_battery.screen_off_after.into(),
+            battery_suspend_after: on_battery.suspend_after.into(),
             battery_low: c.power.battery_low.into(),
             battery_critical: c.power.battery_critical.into(),
             critical_action: c.power.critical_action.name().into(),
@@ -38,16 +38,6 @@ impl Default for Settings {
             sleep_button: c.power.sleep_button.name().into(),
             always_show_icon: c.power.always_show_icon,
         }
-    }
-}
-
-impl Settings {
-    pub fn battery_screen_off(&self) -> i64 {
-        self.battery_screen_off_after.unwrap_or(self.screen_off_after)
-    }
-
-    pub fn battery_suspend(&self) -> i64 {
-        self.battery_suspend_after.unwrap_or(self.suspend_after)
     }
 }
 
@@ -175,8 +165,8 @@ fn fields() -> Vec<Field> {
     vec![
         Field::Int(k("idle", "screen_off_after"), lens!(screen_off_after)),
         Field::Int(k("idle", "suspend_after"), lens!(suspend_after)),
-        Field::OptInt(k("idle.battery", "screen_off_after"), lens!(battery_screen_off_after)),
-        Field::OptInt(k("idle.battery", "suspend_after"), lens!(battery_suspend_after)),
+        Field::Int(k("idle.battery", "screen_off_after"), lens!(battery_screen_off_after)),
+        Field::Int(k("idle.battery", "suspend_after"), lens!(battery_suspend_after)),
         Field::Int(k("power", "battery_low"), lens!(battery_low)),
         Field::Int(k("power", "battery_critical"), lens!(battery_critical)),
         Field::Text(k("power", "critical_action"), lens!(critical_action)),
@@ -188,8 +178,18 @@ fn fields() -> Vec<Field> {
     ]
 }
 
+/// What the battery takes from `[idle]` where `[idle.battery]` leaves the key out, as
+/// `IdleConfig` reads them.
+fn shared() -> [Field; 2] {
+    [
+        Field::Int(k("idle", "screen_off_after"), lens!(battery_screen_off_after)),
+        Field::Int(k("idle", "suspend_after"), lens!(battery_suspend_after)),
+    ]
+}
+
 fn settings(doc: &DocumentMut) -> Settings {
     let mut s = Settings::default();
+    repriseconf::fields::load(doc, &shared(), &mut s);
     repriseconf::fields::load(doc, &fields(), &mut s);
     s
 }
@@ -198,7 +198,18 @@ fn settings(doc: &DocumentMut) -> Settings {
 /// have changed it. `Err` when `text` does not parse, rather than replace a
 /// file the user is editing.
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
-    repriseconf::fields::save_text(text, &fields(), want, base, &Settings::default())
+    repriseconf::change(text, |doc| {
+        let (fields, have) = (fields(), settings(doc));
+        repriseconf::fields::save(doc, &fields, want, base, &have, &Settings::default())?;
+        // An `[idle]` time that came or went changes what a battery key left out means.
+        for f in fields.iter().filter(|f| f.key().table == "idle.battery") {
+            let meant = if f.same(want, base) { &have } else { want };
+            if !f.same(&settings(doc), meant) {
+                repriseconf::set(doc, f.key(), f.value(meant))?;
+            }
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -258,10 +269,8 @@ mod tests {
         );
         assert_eq!(s.screen_off_after, 60);
         assert_eq!(s.suspend_after, 120);
-        assert_eq!(s.battery_screen_off_after, Some(30));
-        assert_eq!(s.battery_suspend_after, None);
-        assert_eq!(s.battery_screen_off(), 30);
-        assert_eq!(s.battery_suspend(), 120);
+        assert_eq!(s.battery_screen_off_after, 30);
+        assert_eq!(s.battery_suspend_after, 120);
         assert_eq!(s.battery_low, 20);
         assert_eq!(s.critical_action, "standby");
         assert!(s.always_show_icon);
@@ -274,7 +283,7 @@ mod tests {
         let mut want = load(text);
         want.battery_low = 10;
         want.lid_close = "lock".into();
-        want.battery_suspend_after = Some(600);
+        want.battery_suspend_after = 600;
         let out = save(text, &want, &load(text)).unwrap();
         assert!(out.starts_with("# mine\nterminal = \"foot\"\n"), "{out}");
         assert!(!has(&out, &k("power", "battery_low")), "{out}");
@@ -284,12 +293,41 @@ mod tests {
     }
 
     #[test]
-    fn save_removes_a_battery_override_set_back_to_inherit() {
-        let text = "[idle.battery]\nscreen_off_after = 30\n";
-        let mut want = load(text);
-        want.battery_screen_off_after = None;
-        let out = save(text, &want, &load(text)).unwrap();
-        assert!(!has(&out, &k("idle.battery", "screen_off_after")), "{out}");
+    fn a_picked_time_holds_and_moves_no_other() {
+        // Screen off and suspend, plugged in and then on battery.
+        let times = |s: &Settings| {
+            [
+                s.screen_off_after,
+                s.suspend_after,
+                s.battery_screen_off_after,
+                s.battery_suspend_after,
+            ]
+        };
+        const BATTERY_SLEEP: &str = "[idle.battery]\nsuspend_after = 0\n";
+        for (text, at, pick, after, file) in [
+            ("", 3, 0, [900, 0, 300, 0], BATTERY_SLEEP),
+            (BATTERY_SLEEP, 3, 1200, [900, 0, 300, 1200], ""),
+            ("", 1, 1800, [900, 1800, 300, 1200], "suspend_after = 1800\n"),
+            ("[idle]\nsuspend_after = 1800\n", 3, 1200, [900, 1800, 300, 1200], "= 1200\n"),
+            ("[idle]\nsuspend_after = 1800\n", 1, 0, [900, 0, 300, 1800], "= 1800\n"),
+            ("[idle]\nscreen_off_after = 0\n", 1, 60, [0, 60, 0, 1200], "= 60\n"),
+        ] {
+            let base = load(text);
+            let mut want = base.clone();
+            *[
+                &mut want.screen_off_after,
+                &mut want.suspend_after,
+                &mut want.battery_screen_off_after,
+                &mut want.battery_suspend_after,
+            ][at] = pick;
+            let out = save(text, &want, &base).unwrap();
+            assert_eq!(times(&load(&out)), after, "{text} -> {out}");
+            assert!(out.contains(file), "{text} -> {out}");
+            let c = repriseconf::config::Config::parse(&out).unwrap();
+            let (ac, battery) = (c.idle_for(false), c.idle_for(true));
+            let read = [ac, battery].map(|i| [i.screen_off_after, i.suspend_after]);
+            assert_eq!(read.concat(), after.map(|t| t as u32), "the desktop reads the same: {out}");
+        }
     }
 
     #[test]

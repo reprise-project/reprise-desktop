@@ -141,7 +141,7 @@ fn object_path_ok(v: &str) -> bool {
 
 /// Idle timeouts in seconds; zero disables the step. All pause while a client holds an idle inhibitor.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(from = "FileIdle")]
 pub struct IdleConfig {
     pub lock_after: u32,
     pub screen_off_after: u32,
@@ -151,7 +151,6 @@ pub struct IdleConfig {
     /// without a dim; meaningless with `lock_after` 0.
     pub lock_fade: u32,
     /// These in place of the above while on battery.
-    #[serde(deserialize_with = "section")]
     pub battery: IdleOverrides,
 }
 
@@ -163,7 +162,46 @@ impl Default for IdleConfig {
             blank_after: 0,
             suspend_after: 0,
             lock_fade: 0,
-            battery: IdleOverrides::default(),
+            battery: IdleOverrides {
+                screen_off_after: Some(300),
+                suspend_after: Some(1200),
+                ..IdleOverrides::default()
+            },
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct FileIdle {
+    lock_after: Option<u32>,
+    screen_off_after: Option<u32>,
+    blank_after: Option<u32>,
+    suspend_after: Option<u32>,
+    lock_fade: Option<u32>,
+    #[serde(deserialize_with = "section")]
+    battery: IdleOverrides,
+}
+
+impl From<FileIdle> for IdleConfig {
+    /// A time that `[idle]` sets holds on battery too, before the battery's own default.
+    fn from(file: FileIdle) -> Self {
+        let default = IdleConfig::default();
+        let (own, battery) = (default.battery, file.battery);
+        IdleConfig {
+            lock_after: file.lock_after.unwrap_or(default.lock_after),
+            screen_off_after: file.screen_off_after.unwrap_or(default.screen_off_after),
+            blank_after: file.blank_after.unwrap_or(default.blank_after),
+            suspend_after: file.suspend_after.unwrap_or(default.suspend_after),
+            lock_fade: file.lock_fade.unwrap_or(default.lock_fade),
+            battery: IdleOverrides {
+                screen_off_after: battery
+                    .screen_off_after
+                    .or(file.screen_off_after)
+                    .or(own.screen_off_after),
+                suspend_after: battery.suspend_after.or(file.suspend_after).or(own.suspend_after),
+                ..battery
+            },
         }
     }
 }

@@ -511,8 +511,8 @@ fn arm_console(state: &mut State) {
         }));
 }
 
-/// The machine woke from sleep or the session got the seat back. The countdown starts again, but
-/// that is no activity: the outputs, the lock and idle-notify clients stay as they are until input.
+/// After a sleep, time off the seat or a pulled cable the countdown starts again. That is no
+/// activity: the outputs, the lock and idle-notify clients stay as they are until input.
 pub fn resumed(state: &mut State) {
     let now = Instant::now();
     state.idle.since_activity = now;
@@ -1301,9 +1301,11 @@ mod tests {
     }
 
     mod remote {
+        use crate::compositor::State;
         use crate::config::Config;
         use crate::eis::Kind;
         use crate::harness::Harness;
+        use crate::power::{Report, report};
 
         /// As if no input came for `ms`: the last activity backdated, the idle timer armed
         /// again and the loop turned until a timer due now fires.
@@ -1324,6 +1326,31 @@ mod tests {
             let mut h = Harness::with_config(config);
             h.output("eDP-1", 800, 600);
             h
+        }
+
+        #[test]
+        fn only_a_battery_in_use_sleeps_the_computer_by_default() {
+            // None: a computer without a battery.
+            for (on_battery, off_by_6, asleep_by_21) in
+                [(None, false, false), (Some(false), false, false), (Some(true), true, true)]
+            {
+                let mut config = Config::default();
+                config.idle.lock_after = 0;
+                config.power.standby = String::new();
+                let mut h = Harness::with_config(config);
+                h.output("eDP-1", 800, 600);
+                if let Some(v) = on_battery {
+                    report(&mut h.state, Report::OnBattery(v));
+                }
+                crate::idle::notify_activity(&mut h.state);
+                idle(&mut h, 6 * 60_000);
+                let steps = |h: &Harness| h.state.idle.steps;
+                assert_eq!(steps(&h).screen_off, off_by_6, "{on_battery:?}");
+                assert!(!steps(&h).suspended, "{on_battery:?}");
+                idle(&mut h, 15 * 60_000);
+                assert_eq!(steps(&h).suspended, asleep_by_21, "{on_battery:?}");
+                assert!(steps(&h).screen_off, "{on_battery:?}");
+            }
         }
 
         #[test]
@@ -1348,18 +1375,36 @@ mod tests {
         }
 
         #[test]
-        fn a_return_to_the_seat_restarts_the_idle_countdown() {
-            let mut h = laptop(0);
-            crate::idle::notify_activity(&mut h.state);
-            crate::backend::pause_session(&mut h.state);
-            idle(&mut h, 3500);
-            assert!(!h.state.idle.steps.suspended, "no standby off the seat");
-            crate::backend::activate_session(&mut h.state);
-            crate::idle::config_changed(&mut h.state);
-            h.run_for(100);
-            assert!(!h.state.idle.steps.suspended, "no standby right after the return");
-            idle(&mut h, 3000);
-            assert!(h.state.idle.steps.suspended, "standby 3 s after the return");
+        fn a_return_to_the_seat_and_a_pulled_cable_restart_the_idle_countdown() {
+            type Does = fn(&mut State);
+            let rows: [(&str, Does, Does); 2] = [
+                ("the seat", crate::backend::pause_session, |s| {
+                    crate::backend::activate_session(s);
+                    crate::idle::config_changed(s);
+                }),
+                (
+                    "the cable",
+                    |s| {
+                        let idle = &mut s.config.idle;
+                        idle.battery.suspend_after = Some(std::mem::take(&mut idle.suspend_after));
+                    },
+                    |s| report(s, Report::OnBattery(true)),
+                ),
+            ];
+            for (row, away, back) in rows {
+                let mut h = laptop(0);
+                crate::idle::notify_activity(&mut h.state);
+                away(&mut h.state);
+                idle(&mut h, 3500);
+                let dark = h.state.idle.steps.screen_off;
+                assert!(!h.state.idle.steps.suspended, "{row}: no standby before");
+                back(&mut h.state);
+                h.run_for(100);
+                assert!(!h.state.idle.steps.suspended, "{row}: no standby right after");
+                assert_eq!(h.state.idle.steps.screen_off, dark, "{row}: the screens stay");
+                idle(&mut h, 3000);
+                assert!(h.state.idle.steps.suspended, "{row}: standby 3 s after");
+            }
         }
 
         #[test]
