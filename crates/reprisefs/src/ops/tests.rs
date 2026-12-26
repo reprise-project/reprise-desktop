@@ -3440,6 +3440,12 @@ fn write_document_keeps_mode_and_symlinks() {
             .flatten()
             .all(|e| { !e.file_name().to_string_lossy().ends_with(".tmp") })
     );
+
+    let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
+    let (probe, fresh) = (dir.join("probe"), dir.join("fresh.txt"));
+    std::fs::File::create(&probe).expect("create");
+    write_document(&fresh, b"new").expect("save");
+    assert_eq!(mode(&fresh), mode(&probe), "a new document gets the mode any new file gets");
 }
 
 /// A temp dir whose `doc` is this thread's document portal root, with `doc/id/dir` made in it.
