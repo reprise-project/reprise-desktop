@@ -107,21 +107,9 @@ mod tests {
 
     fn entry(file: &str, class: Option<&str>) -> AppEntry {
         AppEntry {
-            plain_name: None,
-            name: file.into(),
             exec_line: "x".into(),
-            terminal: false,
-            id: file.parse().unwrap(),
-            icon: None,
             startup_wm_class: class.map(Into::into),
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..crate::apps::tests::typed_entry(file, file, &[])
         }
     }
 

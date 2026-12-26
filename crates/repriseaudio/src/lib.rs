@@ -150,7 +150,7 @@ pub struct Route {
     pub card_device: u32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stream {
     pub id: u32,
     /// `object.serial`, which unlike `id` is never reused.
@@ -190,7 +190,7 @@ pub struct Card {
 
 /// A program's playback streams together, one volume per program or, split [`Snapshot::by_media`],
 /// per media name.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct App {
     /// [`App::program`]; split by media, the media name lowercased follows a U+001F.
     pub key: String,
@@ -2664,27 +2664,17 @@ mod tests {
     fn streams_on_different_sinks_are_not_settled() {
         let stream = |id, target: Option<&str>| Stream {
             id,
-            serial: None,
-            channels: Default::default(),
             target: target.map(String::from),
-            target_serial: None,
-            named_target: false,
-            media: None,
             volume: 1.0,
-            mute: false,
-            running: false,
+            ..Default::default()
         };
         let app = |streams| App {
             key: "game".into(),
             program: "game".into(),
             label: "Game".into(),
-            media: None,
-            icon_hints: Vec::new(),
-            binary: None,
-            pids: Vec::new(),
             streams,
             volume: 1.0,
-            mute: false,
+            ..Default::default()
         };
         let one = app(vec![stream(90, Some("a")), stream(91, Some("a"))]);
         assert!(one.settled());

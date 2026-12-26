@@ -363,11 +363,7 @@ mod tests {
             name: name.into(),
             scale: Some(1.0),
             mode: Some(OutputMode::parse(mode).unwrap()),
-            adaptive_sync: None,
-            transform: Default::default(),
-            position: None,
-            primary: false,
-            icc_profile: None,
+            ..Default::default()
         };
         vec![pin("Virtual-1", "1920x1080"), pin("Virtual-2", "1440x900")]
     }

@@ -1082,21 +1082,9 @@ fn a_linked_listing_in_another_order_and_numbering_runs_no_hooks() {
 #[test]
 fn group_files_apps_by_first_matching_category() {
     let app = |name: &str, cats: &[&str]| AppEntry {
-        plain_name: None,
-        name: name.into(),
         exec_line: name.to_lowercase(),
-        terminal: false,
-        id: format!("{name}.desktop").parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
         categories: cats.iter().map(|c| c.to_string()).collect(),
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..typed_entry(&format!("{name}.desktop"), name, &[])
     };
     let apps = [
         app("Zed", &["Development", "Utility"]),
@@ -1117,21 +1105,9 @@ fn group_files_apps_by_first_matching_category() {
 #[test]
 fn reprise_s_own_paint_files_in_accessories_and_a_third_party_graphics_utility_app_in_graphics() {
     let app = |name: &str, id: &str, cats: &[&str]| AppEntry {
-        plain_name: None,
-        name: name.into(),
         exec_line: name.to_lowercase(),
-        terminal: false,
-        id: id.parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
         categories: cats.iter().map(|c| c.to_string()).collect(),
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..typed_entry(id, name, &[])
     };
     let apps = [
         app("Paint", "reprise-paint.desktop", &["Utility", "Graphics", "RasterGraphics"]),
@@ -1313,21 +1289,9 @@ fn control_panel_lists_settings_entries_only_and_every_one_of_a_name() {
 
 fn control_panel_apps() -> Vec<AppEntry> {
     let app = |name: &str, id: &str, categories: &str| AppEntry {
-        plain_name: None,
-        name: name.into(),
         exec_line: name.to_lowercase(),
-        terminal: false,
-        id: id.parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
         categories: split_list(Some(categories)),
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..typed_entry(id, name, &[])
     };
     vec![
         app("Bluetooth Devices", "reprise-bluetooth.desktop", "Settings;HardwareSettings;"),
@@ -1514,21 +1478,9 @@ fn mime_globs_parse_again_only_when_a_file_changes() {
 #[test]
 fn open_with_lists_the_handlers_by_name_and_text_editors_for_text() {
     let app = |name: &str, mimes: &[&str]| AppEntry {
-        plain_name: None,
-        name: name.into(),
         exec_line: format!("{} %f", name.to_lowercase()),
         terminal: name == "Vim",
-        id: format!("{name}.desktop").parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
-        mime_types: mimes.iter().map(|m| m.to_string()).collect(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..typed_entry(&format!("{name}.desktop"), name, mimes)
     };
     let apps = vec![
         app("Vim", &["text/plain", "text/x-c"]),
@@ -1556,7 +1508,7 @@ fn open_with_lists_the_handlers_by_name_and_text_editors_for_text() {
     );
 }
 
-fn typed_entry(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
+pub(crate) fn typed_entry(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
     AppEntry {
         plain_name: None,
         name: name.into(),
@@ -1949,21 +1901,8 @@ fn open_with_lists_a_browsed_program_for_its_types_only() {
 #[test]
 fn chooser_groups_put_the_type_s_programs_and_default_first_and_the_rest_by_name() {
     let e = |name: &str, id: &str, mimes: &[&str]| AppEntry {
-        plain_name: None,
-        name: name.into(),
         exec_line: String::new(),
-        terminal: false,
-        id: id.parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
-        mime_types: mimes.iter().map(|m| m.to_string()).collect(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..typed_entry(id, name, mimes)
     };
     let apps = vec![
         e("Zed", "zed.desktop", &[]),

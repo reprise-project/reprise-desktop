@@ -2,7 +2,7 @@ pub use repriselogin::machine::Transform;
 
 use crate::hz_string;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct OutputConfig {
     pub name: String,
     /// As the entry has it; [`OutputConfig::set_scale`] is what it means.
