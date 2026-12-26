@@ -93,6 +93,9 @@ pub(super) fn set_mode(state: &mut State, output: &Output, index: usize) -> bool
     let Some(&mode) = output.modes().get(index) else {
         return false;
     };
+    if state.test_heads.contains(output) && output.current_mode() == Some(mode) {
+        return true;
+    }
     if !state.test_heads.contains(output)
         || !matches!(state.test_modes, Modes::Taken | Modes::TakenOnce)
     {
