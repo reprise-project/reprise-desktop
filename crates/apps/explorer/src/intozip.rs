@@ -73,8 +73,8 @@ impl Explorer {
             let inner = dir.strip_prefix(zip).ok()?;
             return Some((zip.to_path_buf(), inner.to_path_buf()));
         }
-        (self.items.iter())
-            .any(|it| it.path == dir && self.takes_into_zip(it))
+        (self.index_of(dir).and_then(|i| self.items.get(i)))
+            .is_some_and(|it| self.takes_into_zip(it))
             .then(|| (dir.to_path_buf(), PathBuf::new()))
     }
 

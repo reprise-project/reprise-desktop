@@ -841,6 +841,8 @@ pub struct Explorer {
     pub(crate) tab_press: Option<tabs::TabPress>,
     /// What a drag rests on, and since when ([`drag::TAB_OPENS_AFTER`]).
     pub(crate) resting: Option<(drag::Rest, std::time::Instant)>,
+    /// The end the drag rests near, and when its next row scrolls ([`Explorer::edge_tick`]).
+    pub(crate) drop_edge: Option<(drag::DropEdge, std::time::Instant)>,
     /// The selection and scroll a tab that opened gets back once its folder is listed.
     tab_view: Option<(Place, Vec<PathBuf>, (usize, i32))>,
 }
@@ -1532,6 +1534,7 @@ impl Explorer {
             },
             tab_press: None,
             resting: None,
+            drop_edge: None,
             tab_view: None,
         }
     }
@@ -4401,7 +4404,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             let field = ex.address_tick(ctx);
             let tip = ex.tip_tick(now, ctx);
             let (closed, waits) = ex.drop_left_tick(now);
-            let rested = ex.rest_tick(now, ctx);
+            let rested = ex.rest_tick(now, ctx).and(ex.edge_tick(now, ctx));
             let banded = ex.marquee_tick(ctx).unwrap_or_else(Reply::none);
             Reply {
                 redraw: field.redraw || tip.redraw || closed,

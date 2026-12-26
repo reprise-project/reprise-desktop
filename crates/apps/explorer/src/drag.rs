@@ -23,7 +23,9 @@ use reprisekit::controls::treeview;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::selection::Mods;
 use reprisekit::tr;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub const THRESHOLD: i32 = DRAG_SLOP;
@@ -63,14 +65,14 @@ pub struct Drag {
 pub struct Incoming {
     pub offered: Offered,
     pub own: bool,
-    pub paths: Option<Vec<PathBuf>>,
+    pub paths: Option<Rc<[PathBuf]>>,
     pub at: (i32, i32),
 }
 
 impl Incoming {
     /// The drag names files a compressed folder is still copying out.
     fn out_of_a_zip(&self) -> bool {
-        (self.paths.iter().flatten()).any(|p| reprisefs::archive::is_copy(p))
+        (self.paths.iter().flat_map(|p| p.iter())).any(|p| reprisefs::archive::is_copy(p))
     }
 }
 
@@ -104,6 +106,18 @@ pub(crate) const DROP_MENU_GRACE: std::time::Duration = std::time::Duration::fro
 /// How long a drag rests on a closed tab before the tab opens, or on a collapsed Folders node
 /// before it expands.
 pub(crate) const TAB_OPENS_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// How long a drag rests near an end of the view or the tree before that scrolls, and between its
+/// rows from then on.
+pub(crate) const SCROLLS_AFTER: Duration = Duration::from_millis(300);
+const SCROLLS_EVERY: Duration = Duration::from_millis(100);
+
+/// What scrolls under a drag that rests near its end, and which way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DropEdge {
+    View(i32),
+    Tree(i32),
+}
 
 /// What opens under a drag that rests on it.
 #[derive(Clone, Debug, PartialEq)]
@@ -574,11 +588,31 @@ impl Explorer {
             .filter(|(_, c)| !flat || !c.intersect(&sl.body).is_empty())
             .map(|(i, c)| (i, (c.x, c.y)))
             .collect();
+        let theme = ctx.theme.scaled(s);
+        let cell = iconview::Cell::folder(ctx.theme.text);
+        // A large selection makes no icons that the image's cut leaves out.
+        let cut = match self.sv.mode {
+            Mode::List | Mode::Details => None,
+            Mode::Icons => {
+                let cells: Vec<Rect> =
+                    shown.iter().map(|&(_, (x, y))| Rect::new(x, y, cell.w, cell.h)).collect();
+                Some(iconview::drag_cut(theme.text, &cells, d.origin)?.0)
+            }
+            _ => {
+                let cells: Vec<Rect> = shown.iter().map(|&(i, _)| sl.cells[i]).collect();
+                Some(shellview::grid_drag_cut(theme.text, &cells, d.origin)?.0)
+            }
+        };
+        let cut: Option<HashSet<usize>> = cut.map(|held| held.into_iter().collect());
         let drawn = ctx.icons.scale();
         ctx.icons.set_scale(s);
         let icons: Vec<Option<Canvas>> = shown
             .iter()
-            .map(|&(i, _)| {
+            .enumerate()
+            .map(|(at, &(i, _))| {
+                if cut.as_ref().is_some_and(|held| !held.contains(&at)) {
+                    return None;
+                }
                 let e = self.sv.entries.get(i)?;
                 let thumb = e.thumb.as_ref().filter(|_| self.sv.mode.frames());
                 let mut icon = match thumb {
@@ -600,7 +634,6 @@ impl Explorer {
             .collect();
         ctx.icons.set_scale(drawn);
         (self.list_icons).decode_misses(s, ctx.icons.theme(), &ctx.wake);
-        let theme = ctx.theme.scaled(s);
         if self.sv.mode != Mode::Icons {
             let rows: Vec<shellview::DragRow> = shown
                 .iter()
@@ -619,7 +652,6 @@ impl Explorer {
                 Some(Ghost { at, name: &e.name, icon: icon.as_ref(), shortcut: e.link })
             })
             .collect();
-        let cell = iconview::Cell::folder(ctx.theme.text);
         let ground = iconview::Ground::Window;
         let (image, grab) =
             iconview::drag_image(&theme, &ctx.text, &ghosts, cell, d.origin, ground)?;
@@ -796,7 +828,8 @@ impl Explorer {
         if self.items.iter().any(|it| it.mime.as_deref() == Some("application/zip")) {
             self.defaults(ctx);
         }
-        let paths = self.drag.as_ref().filter(|d| own && d.started).map(|d| d.paths.clone());
+        let paths =
+            self.drag.as_ref().filter(|d| own && d.started).map(|d| d.paths.as_slice().into());
         self.drop_facts.clear();
         self.incoming = Some(Incoming { offered, own, paths, at: (x, y) });
         self.drag_answer(x, y, ctx)
@@ -807,7 +840,7 @@ impl Explorer {
             return Reply::none();
         };
         if inc.paths.is_none() {
-            inc.paths = Some(paths);
+            inc.paths = Some(paths.into());
         }
         let (x, y) = inc.at;
         self.drag_answer(x, y, ctx)
@@ -828,6 +861,7 @@ impl Explorer {
         self.tree.drop_hilight = None;
         self.light_crumb(None);
         self.resting = None;
+        self.drop_edge = None;
         if self.tab_press.is_none() {
             self.tabs.strip.hover(None);
         }
@@ -875,7 +909,7 @@ impl Explorer {
             return Some(LandedOn::Address(at));
         }
         let paths = self.incoming.as_ref().and_then(|i| i.paths.clone());
-        let over = self.drag_target(x, y, &paths.unwrap_or_default(), ctx)?;
+        let over = self.drag_target(x, y, paths.as_deref().unwrap_or(&[]), ctx)?;
         if let Target::TreeBin(_) = over {
             return Some(LandedOn::Bin);
         }
@@ -951,6 +985,54 @@ impl Explorer {
         opened.and(self.drag_answer(x, y, ctx))
     }
 
+    /// Starts the wait for a scroll near an end of the view or the tree; true while one runs.
+    fn near_edge(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
+        let lay = self.layout(ctx);
+        let edge = if lay.view.contains(x, y) {
+            let sl = self.view_layout(lay.view, ctx);
+            shellview::drop_edge(&self.sv, &sl, (x, y)).map(DropEdge::View)
+        } else if lay.bar.is_some_and(|bl| bl.body.contains(x, y)) {
+            let dir = (self.tree_layout(ctx))
+                .and_then(|tl| self.tree.drop_edge(&tl, (x, y), ctx.theme.text));
+            dir.map(DropEdge::Tree)
+        } else {
+            None
+        };
+        if self.drop_edge.map(|(e, _)| e) != edge {
+            self.drop_edge = edge.map(|e| (e, Instant::now() + SCROLLS_AFTER));
+        }
+        edge.is_some()
+    }
+
+    /// A tick at `now` while a drag rests near an end: a row further once that is due, and the drag
+    /// answered for what is under it then. The wait ends where nothing is left to scroll.
+    pub(crate) fn edge_tick(&mut self, now: Instant, ctx: &mut Ctx) -> Reply {
+        let Some(((edge, due), (x, y))) = self.drop_edge.zip(self.incoming.as_ref().map(|i| i.at))
+        else {
+            return Reply::none();
+        };
+        if now < due {
+            return Reply { tick: true, ..Reply::none() };
+        }
+        let scrolled = match edge {
+            DropEdge::View(dir) => {
+                let sl = self.view_layout(self.layout(ctx).view, ctx);
+                shellview::scroll(&mut self.sv, dir, &sl)
+            }
+            DropEdge::Tree(dir) => {
+                let tl = self.tree_layout(ctx);
+                tl.is_some_and(|tl| self.tree.scroll(i64::from(dir), &tl))
+            }
+        };
+        if !scrolled {
+            self.drop_edge = None;
+            return Reply::none();
+        }
+        self.drop_edge = Some((edge, now + SCROLLS_EVERY));
+        self.request_thumbs(ctx);
+        Reply::redraw().and(self.drag_answer(x, y, ctx))
+    }
+
     /// The Folders row under (`x`, `y`), its expander included.
     fn tree_row_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
         let lay = self.layout(ctx);
@@ -968,6 +1050,7 @@ impl Explorer {
             return Reply::none();
         };
         let (tab_lit, waits) = self.rest_on(x, y, ctx);
+        let waits = self.near_edge(x, y, ctx) || waits;
         // A crumb takes the drop as a folder, so the field's caret from a pass over it goes.
         let on_crumb = self.crumb_at(x, y, ctx).is_some();
         if on_crumb {

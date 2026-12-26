@@ -1597,6 +1597,45 @@ fn a_drop_on_a_closed_tab_lands_in_its_folder() {
 }
 
 #[test]
+fn a_drag_resting_near_the_end_scrolls_to_a_folder_out_of_view() {
+    use crate::drag::SCROLLS_AFTER;
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for i in 0..100 {
+        std::fs::create_dir(dir.path().join(format!("f{i:02}"))).expect("mkdir");
+    }
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().into()), &mut ctx);
+    ex.sv.set_mode(Mode::Details);
+    let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
+    let last = (0..100).rfind(|&i| sl.cells[i].bottom() <= sl.body.bottom()).expect("in view");
+    let (x, y) = (sl.cells[last].x + 20, sl.body.bottom() - 22);
+    let r = ex.drag_enter(x, y, FILES, false, &ctx);
+    assert!(r.tick, "the view waits to scroll");
+    let due = |ex: &Explorer| ex.drop_edge.expect("near the end").1;
+    let passed = due(&ex) - Duration::from_millis(1);
+    assert!(ex.edge_tick(passed, &mut ctx).tick);
+    assert_eq!(ex.sv.top, 0, "a drag that passes the end scrolls nothing");
+    assert!(due(&ex) <= Instant::now() + SCROLLS_AFTER);
+    for _ in 0..500 {
+        let Some((_, due)) = ex.drop_edge else {
+            break;
+        };
+        ex.edge_tick(due, &mut ctx);
+    }
+    assert!(ex.drop_edge.is_none(), "at the end no tick is asked for");
+    let lit = ex.sv.drop_target.expect("the folder under the pointer lights");
+    assert!(lit > last + 50, "{lit}");
+    let lands = ex.items[lit].path.clone();
+    match ex.landing(x, y, &ctx) {
+        Some(LandedOn::Folder(dir)) => assert_eq!(dir, lands),
+        _ => panic!("a drop lands in it"),
+    }
+    ex.drag_enter(x, y, FILES, false, &ctx);
+    ex.drag_leave();
+    assert!(ex.drop_edge.is_none());
+}
+
+#[test]
 fn a_drag_resting_on_a_closed_tab_opens_it() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);

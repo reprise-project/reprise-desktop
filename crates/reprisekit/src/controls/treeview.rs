@@ -859,6 +859,11 @@ impl TreeView {
         self.set_top(top)
     }
 
+    /// The way a drag of files at `at` scrolls the tree by resting near its top or bottom.
+    pub fn drop_edge(&self, lay: &Layout, at: (i32, i32), u: TextUnits) -> Option<i32> {
+        super::shellview::drop_edge_of(lay.body, at, false, u)
+    }
+
     /// `by` is in logical px, clamped to what overflows the body.
     pub fn hscroll(&mut self, by: i32, lay: &Layout) -> bool {
         let from = self.left_in(lay);
