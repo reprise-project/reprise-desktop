@@ -422,20 +422,21 @@ fn only_a_hotplug_uevent_asks_for_a_connector_scan() {
 
 #[test]
 fn a_changed_mode_list_refreshes_the_output_holding_the_crtc() {
-    assert_eq!(scan_action(true, false, Scan::Changed, true), ScanAction::Refresh);
-    assert_eq!(scan_action(false, true, Scan::Changed, true), ScanAction::Refresh);
-    assert_eq!(scan_action(true, false, Scan::Changed, false), ScanAction::Refresh);
+    assert_eq!(scan_action(true, false, Scan::Changed, true, true), ScanAction::Refresh);
+    assert_eq!(scan_action(false, true, Scan::Changed, true, true), ScanAction::Refresh);
+    assert_eq!(scan_action(true, false, Scan::Changed, false, true), ScanAction::Refresh);
 }
 
 #[test]
 fn a_changed_mode_list_on_an_unheld_crtc_connects_it() {
-    assert_eq!(scan_action(false, false, Scan::Changed, true), ScanAction::Connect);
+    assert_eq!(scan_action(false, false, Scan::Changed, true, true), ScanAction::Connect);
 }
 
 #[test]
-fn a_connector_without_modes_is_parked_out_of_the_layout() {
-    assert_eq!(scan_action(false, false, Scan::Connected, false), ScanAction::Park);
-    assert_eq!(scan_action(false, false, Scan::Connected, true), ScanAction::Connect);
+fn a_connector_without_modes_is_parked_and_a_headset_is_left_out() {
+    assert_eq!(scan_action(false, false, Scan::Connected, false, true), ScanAction::Park);
+    assert_eq!(scan_action(false, false, Scan::Connected, true, true), ScanAction::Connect);
+    assert_eq!(scan_action(false, false, Scan::Connected, true, false), ScanAction::Ignore);
 }
 
 #[test]
@@ -509,10 +510,10 @@ fn a_replug_puts_every_unplug_before_every_plug_in_place_of_its_change() {
 
 #[test]
 fn a_connect_on_a_held_crtc_is_ignored_and_a_disconnect_always_applies() {
-    assert_eq!(scan_action(true, false, Scan::Connected, true), ScanAction::Ignore);
-    assert_eq!(scan_action(false, true, Scan::Connected, true), ScanAction::Ignore);
-    assert_eq!(scan_action(true, false, Scan::Disconnected, true), ScanAction::Disconnect);
-    assert_eq!(scan_action(false, false, Scan::Disconnected, true), ScanAction::Disconnect);
+    assert_eq!(scan_action(true, false, Scan::Connected, true, true), ScanAction::Ignore);
+    assert_eq!(scan_action(false, true, Scan::Connected, true, true), ScanAction::Ignore);
+    assert_eq!(scan_action(true, false, Scan::Disconnected, true, true), ScanAction::Disconnect);
+    assert_eq!(scan_action(false, false, Scan::Disconnected, true, true), ScanAction::Disconnect);
 }
 
 #[test]
