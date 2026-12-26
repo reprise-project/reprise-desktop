@@ -1,4 +1,5 @@
 use super::*;
+use crate::zipkey::Unlocks;
 use reprisekit::controls::copyprogress::Rekey;
 
 /// `pack.zip` in a fresh folder, holding `top.txt` and `docs/a.txt`.
@@ -1150,7 +1151,7 @@ fn type_in(ex: &mut Explorer, typed: &str, ctx: &mut Ctx) {
 }
 
 /// The status line of the password box up, and what it opens.
-fn password_box(ex: &Explorer) -> Option<(String, &crate::zipkey::Unlocks)> {
+fn password_box(ex: &Explorer) -> Option<(String, &Unlocks)> {
     let Some(Dialog::Unlock(u, unlocks)) = ex.dialog() else {
         return None;
     };
@@ -1159,6 +1160,33 @@ fn password_box(ex: &Explorer) -> Option<(String, &crate::zipkey::Unlocks)> {
         _ => String::new(),
     };
     Some((status, unlocks))
+}
+
+#[test]
+fn a_wrong_passphrase_of_a_disk_image_keeps_its_box_and_cancel_tells_the_job() {
+    use reprisefs::udisks::{Error, ErrorKind, Mounting};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut ctx = glass(false);
+    let mut ex = test_explorer(Place::Home, &mut ctx);
+    let cancelled = std::sync::Arc::new(AtomicBool::new(false));
+    let u = repriseapp::unlock::Unlock::open("/d/a.img".into(), "a.img", &mut ctx);
+    let unlocks = Unlocks::Image("/d/a.img".into(), Some(cancelled.clone()));
+    ex.raise(Dialog::Unlock(Box::new(u), unlocks));
+    let refused = Error {
+        kind: ErrorKind::Locked,
+        message: "Failed to activate device: Incorrect passphrase".into(),
+        came_off: Vec::new(),
+        stuck: None,
+    };
+    ex.unlocked("/d/a.img", ("a.img", Mounting::Image), Err(refused), &mut ctx);
+    assert!(
+        matches!(password_box(&ex), Some((s, Unlocks::Image(_, None))) if s == "The passphrase is not correct.")
+    );
+    if let Some(Dialog::Unlock(_, Unlocks::Image(_, running))) = ex.dialogs.up_mut() {
+        *running = Some(cancelled.clone());
+    }
+    ex.dismiss_up(&mut ctx);
+    assert!(ex.dialog().is_none() && cancelled.load(Ordering::Relaxed));
 }
 
 /// The box up and the extract job's state, for a wait that ran out.
@@ -1175,7 +1203,6 @@ fn up(ex: &Explorer) -> String {
 
 #[test]
 fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_window() {
-    use crate::zipkey::Unlocks;
     let (dir, zip) = locked();
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
@@ -1322,7 +1349,6 @@ fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
 
 #[test]
 fn extract_all_of_an_encrypted_zip_asks_its_password_until_one_opens_it() {
-    use crate::zipkey::Unlocks;
     let (dir, zip) = locked();
     let to = dir.path().join("to");
     std::fs::create_dir(&to).expect("mkdir");
@@ -1375,7 +1401,6 @@ fn give_twice(ex: &mut Explorer, first: &str, again: &str, ctx: &mut Ctx) {
 
 /// Add a Password... on `zip`, in a window on its folder, until its box is up.
 fn adding_password(zip: &std::path::Path, ctx: &mut Ctx) -> Explorer {
-    use crate::zipkey::Unlocks;
     let mut ex = rekeying(zip, Rekey::Add, ctx);
     wake_until(
         &mut ex,
@@ -1398,7 +1423,6 @@ fn rekeying(zip: &std::path::Path, rekey: Rekey, ctx: &mut Ctx) -> Explorer {
 
 /// Waits for the box asking the old password of `zip`, its status line saying `status`.
 fn old_key_box(ex: &mut Explorer, zip: &std::path::Path, status: &str, ctx: &mut Ctx) {
-    use crate::zipkey::Unlocks;
     wake_until(
         ex,
         ctx,
@@ -1546,7 +1570,6 @@ fn a_password_added_or_removed_leaves_undo_nothing_from_before_it_to_reach() {
 
 #[test]
 fn change_password_asks_the_old_one_then_the_new_one_twice() {
-    use crate::zipkey::Unlocks;
     let (_dir, zip) = locked();
     let mut ctx = test_ctx();
     let mut ex = rekeying(&zip, Rekey::Change, &mut ctx);
@@ -1564,7 +1587,6 @@ fn change_password_asks_the_old_one_then_the_new_one_twice() {
 
 #[test]
 fn a_change_password_job_that_fails_says_so_in_a_box_titled_for_changing_it() {
-    use crate::zipkey::Unlocks;
     let (_dir, zip) = locked();
     let mut ctx = test_ctx();
     let mut ex = rekeying(&zip, Rekey::Change, &mut ctx);

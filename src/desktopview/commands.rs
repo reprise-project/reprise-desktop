@@ -455,7 +455,7 @@ impl State {
         let path = path.to_path_buf();
         self.spawn_job(move || {
             let mounted = match udisks::Udisks::system() {
-                Some(udisks) => udisks.mount_image(&path),
+                Some(udisks) => udisks.mount_image(&path, None),
                 None => Err(udisks::Error::no_service()),
             };
             Box::new(move |state: &mut State| match mounted {

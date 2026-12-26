@@ -218,6 +218,10 @@ impl Volume {
         self.encrypted && self.cleartext.is_none()
     }
 
+    fn on_loop(&self, loop_path: &str) -> bool {
+        self.image.as_ref().is_some_and(|i| i.loop_path == loop_path)
+    }
+
     pub fn name(&self, disk: Option<&Disk>) -> String {
         let image = self.image.as_ref().and_then(|i| i.file.file_name());
         match &self.label {
@@ -337,21 +341,20 @@ impl Snapshot {
             .map(|i| i.loop_path.as_str())
     }
 
-    /// The file systems on loop device `loop_path`: its own, or else each partition's.
+    /// The file systems on loop device `loop_path`, its own, or else each partition's, those
+    /// unlocked from one of them, and the containers still locked.
     pub fn image_volumes(&self, loop_path: &str) -> Vec<&Volume> {
-        self.volumes
-            .iter()
-            .filter(|v| v.filesystem && !v.ignore)
-            .filter(|v| v.image.as_ref().is_some_and(|i| i.loop_path == loop_path))
+        (self.volumes.iter())
+            .filter(|v| v.on_loop(loop_path) && (v.filesystem || v.locked()) && !v.ignore)
             .collect()
     }
 
     /// A drive for every mounted disk image volume, which `/proc/mounts` alone leaves out with
-    /// every other loop device.
+    /// every other loop device. It lists one unlocked from an image itself.
     pub fn image_drives(&self) -> Vec<crate::places::Drive> {
         self.volumes
             .iter()
-            .filter(|v| v.image.is_some() && !v.ignore)
+            .filter(|v| v.image.is_some() && v.backing.is_none() && !v.ignore)
             .filter_map(|v| {
                 Some(crate::places::Drive {
                     mount: v.mounts.first()?.clone(),
@@ -498,13 +501,8 @@ fn own_loop(lp: &Props, uid: u32) -> Option<PathBuf> {
     (uid != 0 && by == Some(uid) && !file.is_empty()).then(|| PathBuf::from(file))
 }
 
-/// Every drive and block device in `objects`. A cleartext volume takes
-/// the drive and the hints of the container it was unlocked from: UDisks2
-/// gives it no drive, so it would otherwise read as the system's.
-///
-/// A loop device `uid` set up carries its [`Image`], and so do its partitions, none of them nor
-/// a volume unlocked from one the system's; when the image's whole device holds a file system (a hybrid ISO), its partitions
-/// are ignored.
+/// What is on a loop device that this user set up carries its [`Image`] and is not the system's.
+/// The partitions of one that is a file system itself (a hybrid ISO) are ignored.
 pub fn fold(objects: &Objects) -> Snapshot {
     // SAFETY: getuid cannot fail and touches no memory.
     fold_for(objects, unsafe { libc::getuid() })
@@ -545,8 +543,10 @@ fn fold_for(objects: &Objects, uid: u32) -> Snapshot {
     let containers: HashMap<String, Volume> =
         volumes.iter().filter(|v| v.encrypted).map(|v| (v.path.clone(), v.clone())).collect();
     for v in &mut volumes {
+        // UDisks2 gives a cleartext volume no drive, so it would read as the system's.
         if let Some(c) = v.backing.as_ref().and_then(|b| containers.get(b)) {
             v.disk = v.disk.take().or_else(|| c.disk.clone());
+            v.image = c.image.clone();
             v.ignore = c.ignore;
             v.system = c.system;
             v.auto = c.auto;
@@ -580,6 +580,8 @@ pub enum ErrorKind {
     NoService,
     /// Nothing on the disk image can be mounted.
     NoFileSystem,
+    /// The disk image is encrypted, and was given no passphrase or one that did not unlock it.
+    Locked,
     Other,
 }
 
@@ -839,9 +841,9 @@ impl Udisks {
         self.call(volume, ENCRYPTED_IFACE, "Lock", &(no_options(),)).map(|_| ())
     }
 
-    /// Mount disk image `file` read-only, or else its partitions; where the first went. This user's
-    /// loop device on that file is reused, and one with nothing to mount on it removed.
-    pub fn mount_image(&self, file: &Path) -> Result<PathBuf, Error> {
+    /// Mount what disk image `file` holds read-only, `passphrase` unlocking the first container
+    /// when all is encrypted; where the first went. A failure leaves no loop device on it.
+    pub fn mount_image(&self, file: &Path, passphrase: Option<&str>) -> Result<PathBuf, Error> {
         let file = std::fs::canonicalize(file).map_err(io_error)?;
         let holds =
             |device: &str| crate::places::loop_file(&self.sys, device.strip_prefix("/dev/")?);
@@ -849,9 +851,37 @@ impl Udisks {
             Some(l) => l.to_string(),
             None => self.loop_setup(&file)?,
         };
-        let volumes = self.probed(&loop_path)?;
-        let mut first: Option<Result<PathBuf, Error>> = None;
-        for v in &volumes {
+        let mounted = self.mount_loop(&file, &loop_path, passphrase);
+        if mounted.is_err()
+            && let Err(e) = self.snapshot().and_then(|now| self.eject_image(&now, &loop_path))
+        {
+            log::info!("{loop_path} stayed set up: {e}");
+        }
+        mounted
+    }
+
+    fn mount_loop(
+        &self,
+        file: &Path,
+        loop_path: &str,
+        passphrase: Option<&str>,
+    ) -> Result<PathBuf, Error> {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let mut volumes = self.probed(loop_path)?;
+        if let Some(container) = volumes.first().filter(|_| volumes.iter().all(Volume::locked)) {
+            let message = tr!("mount-image-locked", name = &*name);
+            let passphrase = passphrase.ok_or(Error { message, ..bare(ErrorKind::Locked) })?;
+            self.unlock(&container.path, passphrase).map_err(|e| match e.kind {
+                ErrorKind::Cancelled => e,
+                _ => Error { kind: ErrorKind::Locked, ..e },
+            })?;
+            volumes = self.probed(loop_path)?;
+        }
+        let mut first = Err(Error {
+            message: tr!("mount-image-empty", name = name),
+            ..bare(ErrorKind::NoFileSystem)
+        });
+        for v in volumes.iter().filter(|v| v.filesystem) {
             let at = match v.mounts.first() {
                 Some(m) => Ok(m.clone()),
                 None => self.mount_read_only(&v.path),
@@ -859,26 +889,11 @@ impl Udisks {
             if let Err(e) = &at {
                 log::info!("mounting {} of {}: {e}", v.device, file.display());
             }
-            first = match first {
-                Some(Ok(at)) => Some(Ok(at)),
-                _ => Some(at),
-            };
-        }
-        let failed = match first {
-            Some(Ok(at)) => return Ok(at),
-            Some(Err(e)) => e,
-            None => {
-                let name = file.file_name().unwrap_or_default().to_string_lossy();
-                Error {
-                    message: tr!("mount-image-empty", name = name),
-                    ..bare(ErrorKind::NoFileSystem)
-                }
+            if first.is_err() {
+                first = at;
             }
-        };
-        if let Err(e) = self.delete_loop(&loop_path) {
-            log::info!("{loop_path} stayed set up: {e}");
         }
-        Err(failed)
+        first
     }
 
     fn loop_setup(&self, file: &Path) -> Result<String, Error> {
@@ -890,8 +905,8 @@ impl Udisks {
         Ok(o.as_str().to_string())
     }
 
-    /// The file systems on a new loop device once probed: UDisks2 announces its partitions and
-    /// their file systems a moment after the setup returns.
+    /// The [`Snapshot::image_volumes`] of a loop device once probed: UDisks2 announces them a
+    /// moment after the setup or an unlock returns.
     fn probed(&self, loop_path: &str) -> Result<Vec<Volume>, Error> {
         let end = std::time::Instant::now() + PROBE_WAIT;
         loop {
@@ -912,15 +927,11 @@ impl Udisks {
         self.call(loop_path, LOOP_IFACE, "Delete", &(no_options(),)).map(|_| ())
     }
 
-    /// Eject a disk image: unmount every file system on loop device `loop_path`, partitions
-    /// first, then remove the loop device. A refusal names the volume it stopped at and those
-    /// that had come off.
+    /// Unmount every file system on loop device `loop_path`, partitions first, lock its containers
+    /// and remove it. A refusal names the volume it stopped at and those that had come off.
     pub fn eject_image(&self, snap: &Snapshot, loop_path: &str) -> Result<(), Error> {
-        let mut on: Vec<&Volume> = snap
-            .volumes
-            .iter()
-            .filter(|v| v.image.as_ref().is_some_and(|i| i.loop_path == loop_path))
-            .filter(|v| !v.mounts.is_empty())
+        let mut on: Vec<&Volume> = (snap.volumes.iter())
+            .filter(|v| v.on_loop(loop_path) && !v.mounts.is_empty())
             .collect();
         on.sort_by_key(|v| v.path == loop_path);
         // The image is only read, so a call without an answer leaves no data to wait for.
@@ -937,7 +948,10 @@ impl Udisks {
             })?;
             came_off.push(name);
         }
-        (self.delete_loop(loop_path)).map_err(|e| unsure(e, tr!("no-answer")))
+        (snap.volumes.iter().filter(|v| v.on_loop(loop_path) && v.cleartext.is_some()))
+            .try_for_each(|v| self.lock(&v.path))
+            .and_then(|()| self.delete_loop(loop_path))
+            .map_err(|e| unsure(e, tr!("no-answer")))
     }
 
     /// Make removable drive `disk` safe to pull out: unmount its file systems (cleartext first)
@@ -1172,7 +1186,7 @@ pub fn mount_failed_text(what: Mounting, e: &Error) -> Option<String> {
         ErrorKind::NotAuthorized => tr!("mount-denied", what = what),
         ErrorKind::TimedOut => tr!("mount-late", what = what),
         ErrorKind::GaveUp => tr!("mount-unsure", what = what),
-        ErrorKind::NoService | ErrorKind::NoFileSystem => e.message.clone(),
+        ErrorKind::NoService | ErrorKind::NoFileSystem | ErrorKind::Locked => e.message.clone(),
         ErrorKind::Busy | ErrorKind::Changed | ErrorKind::Other => {
             let said = e.message.to_lowercase();
             // "Error mounting /dev/sdb1 at /run/media/ann/STICK: " comes before the reason.
@@ -1204,6 +1218,7 @@ pub fn eject_failed_text(volume: &str, e: &Error) -> Option<String> {
         ErrorKind::GaveUp
         | ErrorKind::NoService
         | ErrorKind::NoFileSystem
+        | ErrorKind::Locked
         | ErrorKind::Other
         | ErrorKind::Changed => e.message.clone(),
     };
@@ -1723,33 +1738,36 @@ pub(crate) mod tests {
         }
     }
 
-    #[test]
-    fn a_volume_unlocked_from_this_users_image_is_not_the_systems() {
+    /// An encrypted image set up on loop0, and its cleartext volume mounted at `mounts` once it is
+    /// `unlocked`.
+    fn vault(file: &str, unlocked: bool, mounts: OwnedVariant) -> Objects {
         let path = |p: &str| OwnedObjectPath::try_from(p.to_string()).unwrap();
-        let mut m = Objects::new();
-        let mut luks = loop_dev("loop0", "/home/u/vault.img", uid(), false);
+        let mut luks = loop_dev("loop0", file, uid(), false);
         luks.get_mut(BLOCK_IFACE).unwrap().insert("IdType".into(), s("crypto_LUKS"));
-        luks.insert(
-            ENCRYPTED_IFACE.to_string(),
-            props(vec![("CleartextDevice", o(&format!("{BD}/dm_2d0")))]),
-        );
-        m.insert(path(&format!("{BD}/loop0")), luks);
-        let mut clear = block("/dev/dm-0", "/", "VAULT", "ext4", true);
-        clear.insert("CryptoBackingDevice".into(), o(&format!("{BD}/loop0")));
-        m.insert(
-            path(&format!("{BD}/dm_2d0")),
-            HashMap::from([
+        let inside = if unlocked { format!("{BD}/dm_2d0") } else { "/".into() };
+        luks.insert(ENCRYPTED_IFACE.to_string(), props(vec![("CleartextDevice", o(&inside))]));
+        let mut m = Objects::from([(path(&format!("{BD}/loop0")), luks)]);
+        if unlocked {
+            let mut clear = block("/dev/dm-0", "/", "VAULT", "ext4", true);
+            clear.insert("CryptoBackingDevice".into(), o(&format!("{BD}/loop0")));
+            let clear = HashMap::from([
                 (BLOCK_IFACE.to_string(), clear),
-                (
-                    FILESYSTEM_IFACE.to_string(),
-                    props(vec![("MountPoints", aay(&["/run/media/u/VAULT"]))]),
-                ),
-            ]),
-        );
-        let snap = fold(&m);
+                (FILESYSTEM_IFACE.to_string(), props(vec![("MountPoints", mounts)])),
+            ]);
+            m.insert(path(&inside), clear);
+        }
+        m
+    }
+
+    #[test]
+    fn a_volume_unlocked_from_this_users_image_is_not_the_systems_and_ejects_with_it() {
+        let snap = fold(&vault("/home/u/vault.img", true, aay(&["/run/media/u/VAULT"])));
         let vault = snap.volume_by_device("/dev/dm-0").unwrap();
         assert_eq!(vault.backing, Some(format!("{BD}/loop0")));
         assert!(!vault.holds_system(), "its container is the user's image");
+        assert!(snap.removable(vault));
+        assert_eq!(vault.image.as_ref().unwrap().loop_path, format!("{BD}/loop0"));
+        assert!(snap.image_drives().is_empty(), "the mount table lists it");
     }
 
     #[test]
@@ -2023,12 +2041,17 @@ pub(crate) mod tests {
             Iso,
             Partitioned,
             Blank,
+            /// Encrypted, its passphrase "secret".
+            Vault,
+            /// The same, with nothing to mount inside.
+            BlankVault,
         }
 
         struct State {
             image: Image,
             file: String,
             set_up: bool,
+            unlocked: bool,
             mounted: Vec<String>,
             /// The volume whose unmount UDisks2 refuses as busy.
             busy: Option<&'static str>,
@@ -2054,6 +2077,15 @@ pub(crate) mod tests {
             let path = |p: &str| OwnedObjectPath::try_from(p.to_string()).unwrap();
             let mut m = Objects::new();
             if !st.set_up {
+                return m;
+            }
+            if matches!(st.image, Image::Vault | Image::BlankVault) {
+                let mut m = vault(&st.file, st.unlocked, mounts_of(st, "dm_2d0"));
+                if st.image == Image::BlankVault
+                    && let Some(clear) = m.get_mut(&path(&format!("{BD}/dm_2d0")))
+                {
+                    clear.remove(FILESYSTEM_IFACE);
+                }
                 return m;
             }
             let mut whole = loop_dev("loop0", &st.file, uid(), st.image == Image::Iso);
@@ -2230,6 +2262,35 @@ pub(crate) mod tests {
             f.state.lock().unwrap().unlock_prompt = Some(false);
         }
 
+        struct Container(Shared);
+
+        #[zbus::interface(name = "org.freedesktop.UDisks2.Encrypted")]
+        impl Container {
+            fn unlock(
+                &self,
+                passphrase: String,
+                _options: HashMap<String, OwnedVariant>,
+            ) -> Result<OwnedObjectPath, FakeError> {
+                let mut st = self.0.lock().unwrap();
+                st.calls.push(format!("Unlock loop0 {passphrase}"));
+                st.unlocked = passphrase == "secret";
+                match st.unlocked {
+                    true => Ok(OwnedObjectPath::try_from(format!("{BD}/dm_2d0")).unwrap()),
+                    false => Err(FakeError::Failed(
+                        "Error unlocking /dev/loop0: Failed to activate device: \
+                         Incorrect passphrase"
+                            .into(),
+                    )),
+                }
+            }
+
+            fn lock(&self, _options: HashMap<String, OwnedVariant>) {
+                let mut st = self.0.lock().unwrap();
+                st.calls.push("Lock loop0".into());
+                st.unlocked = false;
+            }
+        }
+
         struct Loop(Shared);
 
         #[zbus::interface(name = "org.freedesktop.UDisks2.Loop")]
@@ -2261,6 +2322,7 @@ pub(crate) mod tests {
                 image,
                 file: file.to_string_lossy().into_owned(),
                 set_up,
+                unlocked: false,
                 mounted: Vec::new(),
                 busy: None,
                 swapped: false,
@@ -2273,8 +2335,9 @@ pub(crate) mod tests {
                     .serve_at(ROOT, ObjectManager(state.clone()))
                     .serve_at(MANAGER, Manager(state.clone()))
                     .serve_at(format!("{BD}/vault"), Encrypted(state.clone()))
+                    .serve_at(format!("{BD}/loop0"), Container(state.clone()))
                     .serve_at(format!("{BD}/loop0"), Loop(state.clone()));
-                for name in ["loop0", "loop0p1", "loop0p2"] {
+                for name in ["loop0", "loop0p1", "loop0p2", "dm_2d0"] {
                     b = b.serve_at(format!("{BD}/{name}"), Filesystem(state.clone(), name));
                 }
                 b.build().await.expect("serve")
@@ -2299,7 +2362,7 @@ pub(crate) mod tests {
         #[test]
         fn an_iso_is_set_up_read_only_and_its_file_system_mounted() {
             let f = fake(Image::Iso, false);
-            let at = f.udisks.mount_image(&f.file).expect("mounted");
+            let at = f.udisks.mount_image(&f.file, None).expect("mounted");
             assert_eq!(at, PathBuf::from("/run/media/u/loop0"));
             assert_eq!(
                 calls(&f),
@@ -2310,7 +2373,7 @@ pub(crate) mod tests {
         #[test]
         fn a_partitioned_image_mounts_each_partition_and_goes_to_the_first() {
             let f = fake(Image::Partitioned, false);
-            let at = f.udisks.mount_image(&f.file).expect("mounted");
+            let at = f.udisks.mount_image(&f.file, None).expect("mounted");
             assert_eq!(at, PathBuf::from("/run/media/u/loop0p1"));
             assert_eq!(
                 calls(&f),
@@ -2325,7 +2388,7 @@ pub(crate) mod tests {
         #[test]
         fn an_image_already_set_up_gets_a_second_loop_device_only_once_it_was_replaced() {
             let f = fake(Image::Iso, true);
-            f.udisks.mount_image(&f.file).expect("mounted");
+            f.udisks.mount_image(&f.file, None).expect("mounted");
             let mounted = "Mount loop0 options=Some(\"ro\")";
             assert_eq!(calls(&f), [mounted]);
 
@@ -2334,19 +2397,53 @@ pub(crate) mod tests {
             let gone = format!("{} (deleted)\n", f.file.display());
             std::fs::write(held.join("backing_file"), gone).unwrap();
             f.state.lock().unwrap().mounted.clear();
-            f.udisks.mount_image(&f.file).expect("mounted");
+            f.udisks.mount_image(&f.file, None).expect("mounted");
             assert_eq!(calls(&f), [mounted, "LoopSetup read-only=Some(true)", mounted]);
         }
 
         #[test]
         fn an_image_with_no_file_system_is_refused_and_its_loop_device_removed() {
             let f = fake(Image::Blank, false);
-            let e = f.udisks.mount_image(&f.file).expect_err("nothing to mount");
+            let e = f.udisks.mount_image(&f.file, None).expect_err("nothing to mount");
             assert_eq!(
                 mount_failed_text(Mounting::Image, &e).as_deref(),
                 Some("disk.img holds no file system that can be opened.")
             );
             assert_eq!(calls(&f), ["LoopSetup read-only=Some(true)", "Delete loop0"]);
+        }
+
+        #[test]
+        fn an_encrypted_image_opens_with_its_passphrase_alone_and_leaves_no_loop_device_without() {
+            let set_up = "LoopSetup read-only=Some(true)";
+            let f = fake(Image::Vault, false);
+            for (typed, message) in [
+                (None, "disk.img is encrypted. Open it in Explorer and type its passphrase there."),
+                (
+                    Some("guess"),
+                    "Error unlocking /dev/loop0: Failed to activate device: Incorrect passphrase",
+                ),
+            ] {
+                let e = f.udisks.mount_image(&f.file, typed).expect_err("locked");
+                assert_eq!((e.kind, e.message.as_str()), (ErrorKind::Locked, message));
+                assert!(!f.state.lock().unwrap().set_up, "{typed:?}");
+            }
+            f.state.lock().unwrap().calls.clear();
+            let at = f.udisks.mount_image(&f.file, Some("secret")).expect("mounted");
+            assert_eq!(at, PathBuf::from("/run/media/u/dm_2d0"));
+            let opened = [set_up, "Unlock loop0 secret", "Mount dm_2d0 options=Some(\"ro\")"];
+            assert_eq!(calls(&f), opened);
+            assert_eq!(f.udisks.mount_image(&f.file, None).expect("open already"), at);
+            assert_eq!(calls(&f), opened);
+
+            f.state.lock().unwrap().calls.clear();
+            let snap = f.udisks.snapshot().unwrap();
+            f.udisks.eject_image(&snap, &format!("{BD}/loop0")).expect("ejected");
+            assert_eq!(calls(&f), ["Unmount dm_2d0", "Lock loop0", "Delete loop0"]);
+
+            let f = fake(Image::BlankVault, false);
+            let e = f.udisks.mount_image(&f.file, Some("secret")).expect_err("nothing to mount");
+            assert_eq!(e.kind, ErrorKind::NoFileSystem);
+            assert_eq!(calls(&f), [set_up, "Unlock loop0 secret", "Lock loop0", "Delete loop0"]);
         }
 
         #[test]
@@ -2378,7 +2475,7 @@ pub(crate) mod tests {
         #[test]
         fn eject_unmounts_the_partitions_then_removes_the_loop_device() {
             let f = fake(Image::Partitioned, false);
-            f.udisks.mount_image(&f.file).expect("mounted");
+            f.udisks.mount_image(&f.file, None).expect("mounted");
             f.state.lock().unwrap().calls.clear();
             let snap = f.udisks.snapshot().unwrap();
             f.udisks.eject_image(&snap, &format!("{BD}/loop0")).expect("ejected");
@@ -2388,7 +2485,7 @@ pub(crate) mod tests {
         #[test]
         fn a_busy_partition_stops_the_eject_and_is_named_after_those_that_came_off() {
             let f = fake(Image::Partitioned, false);
-            f.udisks.mount_image(&f.file).expect("mounted");
+            f.udisks.mount_image(&f.file, None).expect("mounted");
             f.state.lock().unwrap().calls.clear();
             f.state.lock().unwrap().busy = Some("loop0p2");
             let snap = f.udisks.snapshot().unwrap();
