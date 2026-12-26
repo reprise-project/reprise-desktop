@@ -149,7 +149,7 @@ fn only_a_smoothed_outline_glyph_has_a_subpixel_plane() {
     assert_eq!(has(&noto(false), 'M'), Some(false), "a monochrome glyph");
     assert_eq!(has(&smooth, '😀'), Some(false), "a colour glyph");
 
-    let (path, face) = super::tests::block_strike_face(22);
+    let (path, face) = super::tests::block_strike_face(22, '中');
     let index = face.get_char_index('中' as usize).expect("中");
     let strike = (smooth.rasterize(&face, index, 22, Some(22), true)).expect("the strike");
     assert!(strike.source.is_none(), "a strike");
