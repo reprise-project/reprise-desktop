@@ -465,10 +465,12 @@ impl Wallpaper {
     }
 
     fn fade_due(&self) -> bool {
-        !self.fading.is_empty()
-            && self.fade.is_none()
-            && !self.unready
-            && self.nodes.iter().all(|(_, n)| n.composing.is_none())
+        !self.fading.is_empty() && self.fade.is_none() && !self.coming()
+    }
+
+    /// An output waits for its picture.
+    fn coming(&self) -> bool {
+        self.unready || self.nodes.iter().any(|(_, n)| n.composing.is_some())
     }
 
     /// Where the lock screen's backdrop on `out`, at the output's current `fit`, comes from.
@@ -944,10 +946,26 @@ impl State {
         }
     }
 
+    pub(crate) fn wallpaper_coming(&self) -> bool {
+        self.wallpaper.as_ref().is_some_and(Wallpaper::coming)
+    }
+
+    /// Once every output has its picture; one that a slide to another desktop is about to show is
+    /// there whole at once.
     fn start_fade(&mut self) {
-        if let Some(w) = self.wallpaper.as_mut() {
-            w.fade = Some(Instant::now());
-            self.animate(crate::animclock::Anim::Wallpaper);
+        let slides = self.slide_ahead();
+        if let Some(w) = self.wallpaper.as_mut().filter(|w| w.fade_due()) {
+            let now = Instant::now();
+            w.fade = Some(now);
+            if slides {
+                let whole = now + w.fade_for;
+                self.wallpaper_fade_step(whole);
+            } else {
+                self.animate(crate::animclock::Anim::Wallpaper);
+            }
+        }
+        if !self.wallpaper_coming() {
+            self.slide_waited();
         }
     }
 
@@ -1478,7 +1496,6 @@ impl State {
                 (w.nodes[i].0.clone(), fit, size, image, fading_in)
             })
             .collect();
-        let starts_fade = w.fade_due();
         self.wallpaper = Some(w);
         for (path, position, cut) in loads {
             self.load_wallpaper(path, position, cut);
@@ -1489,9 +1506,7 @@ impl State {
         for (out, fit, size, image, fading_in) in compose {
             self.compose_wallpaper(out, fit, size, image, fading_in);
         }
-        if starts_fade {
-            self.start_fade();
-        }
+        self.start_fade();
         if changed {
             self.redraw_all();
         }
@@ -1574,11 +1589,8 @@ impl State {
                     fit.px,
                 );
                 node.shown(fit, texture.clone());
-                let fade_due = w.fade_due();
                 state.water_wallpaper(&out, Pane::Desktop, &canvas, texture, fading_in);
-                if fade_due {
-                    state.start_fade();
-                }
+                state.start_fade();
                 state.release_wallpaper();
                 crate::lockview::repaint_wall(state, &out);
                 crate::securityview::repaint_wall(state, &out);
