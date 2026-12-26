@@ -1,7 +1,8 @@
-//! The resolution a picture file states for itself. Only the across resolution is read; pictures
-//! with unequal ones are rare and print with square pixels.
+//! The resolution a picture file states for itself, read and put into a copy. Only the across
+//! resolution is read; pictures with unequal ones are rare and print with square pixels.
 
 use reprisefs::orient::{exif_dpi, is_jpeg, segment_bodies};
+use reprisefs::pngturn::{chunk, is_png, with_chunks};
 
 /// A file that says 1 dpi means none.
 const PLAUSIBLE: std::ops::RangeInclusive<u32> = 24..=9600;
@@ -10,13 +11,39 @@ const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// `None` when `bytes` says nothing usable.
 pub fn dpi(bytes: &[u8]) -> Option<u32> {
-    if bytes.starts_with(PNG_SIGNATURE) {
+    if is_png(bytes) {
         png(&bytes[PNG_SIGNATURE.len()..]).filter(plausible)
     } else if is_jpeg(bytes) {
         jpeg(bytes)
+    } else if bytes.starts_with(b"BM") {
+        bmp(bytes).filter(plausible)
     } else {
         exif_dpi(bytes).filter(plausible)
     }
+}
+
+/// `file`, as [`reprisefs::stillfile`] coded it, stating what [`dpi`] read of its source. A JPEG XL
+/// has no field for it.
+pub fn with_dpi(mut file: Vec<u8>, dpi: Option<u32>) -> Vec<u8> {
+    let Some(dpi) = dpi else {
+        return file;
+    };
+    let per_metre = (dpi * 10_000 + 127) / 254;
+    if is_png(&file) {
+        let across = per_metre.to_be_bytes();
+        let phys = chunk(*b"pHYs", &[&across[..], &across, &[1]].concat());
+        return phys.and_then(|phys| with_chunks(&file, &[phys])).unwrap_or(file);
+    }
+    if is_jpeg(&file) {
+        // The unit, X and Y of the JFIF header the encoder starts every file with.
+        let [high, low] = (dpi as u16).to_be_bytes();
+        file[13..18].copy_from_slice(&[1, high, low, high, low]);
+    } else if file.starts_with(b"BM") {
+        for axis in [BMP_ACROSS, BMP_ACROSS + 4] {
+            file[axis..axis + 4].copy_from_slice(&per_metre.to_le_bytes());
+        }
+    }
+    file
 }
 
 fn plausible(dpi: &u32) -> bool {
@@ -39,13 +66,26 @@ fn png(mut b: &[u8]) -> Option<u32> {
         let data = b.get(8..8usize.checked_add(len)?)?;
         match kind {
             b"pHYs" if data.len() == 9 && data[8] == 1 => {
-                let per_metre = be32(data, 0)? as u64;
-                return u32::try_from((per_metre * 254 + 5000) / 10000).ok();
+                return of_metre(be32(data, 0)?);
             }
             b"IDAT" | b"IEND" => return None,
             _ => b = b.get(len.checked_add(12)?..)?,
         }
     }
+}
+
+fn of_metre(pixels: u32) -> Option<u32> {
+    u32::try_from((u64::from(pixels) * 254 + 5000) / 10_000).ok()
+}
+
+/// Where a BMP states its pixels per metre across, and down after that.
+const BMP_ACROSS: usize = 38;
+
+fn bmp(b: &[u8]) -> Option<u32> {
+    let le32 = |at: usize| Some(u32::from_le_bytes(*b.get(at..)?.first_chunk()?));
+    // OS/2's header of 12 bytes states none.
+    let states = le32(14)? >= 40;
+    states.then(|| le32(BMP_ACROSS)).flatten().and_then(of_metre)
 }
 
 /// The first of JFIF and EXIF, in file order, that states a plausible resolution.
@@ -176,6 +216,31 @@ mod tests {
         assert_eq!(dpi(&filled), Some(150), "fill bytes before a marker");
         let tiff = exif_res(600, 1, 2)[6..].to_vec();
         assert_eq!(dpi(&tiff), Some(600));
+    }
+
+    /// 6x4 at 300 dpi, `magick -density 300` of ImageMagick 7.1.2-38.
+    const MAGICK: [&[u8]; 3] = [
+        include_bytes!("magick-300dpi.png"),
+        include_bytes!("magick-300dpi.jpg"),
+        include_bytes!("magick-300dpi.bmp"),
+    ];
+
+    #[test]
+    fn a_copy_states_the_dpi_of_a_file_of_any_type_where_its_own_has_a_place() {
+        use reprisefs::stillfile::{Pixels, PngLevel, Still, encode};
+        // Its palette starts where a later header states a resolution.
+        let dark = [0x23, 0x2e, 0, 0].repeat(10);
+        let os2 = [b"BM", &[0; 12][..], &12u32.to_le_bytes(), &dark].concat();
+        for (file, want) in MAGICK.map(|f| (f, Some(300))).into_iter().chain([(&os2[..], None)]) {
+            assert_eq!(dpi(file), want);
+            for how in [Still::Png(PngLevel::Fast), Still::Jpg(90), Still::Bmp] {
+                let plain = encode(Pixels::Rgb(&[0; 12]), 2, 2, &how).unwrap();
+                assert_eq!(dpi(&plain), None);
+                let copy = with_dpi(plain, dpi(file));
+                assert_eq!(dpi(&copy), want, "{how:?}");
+                assert!(image::load_from_memory(&copy).is_ok(), "{how:?}");
+            }
+        }
     }
 
     #[test]

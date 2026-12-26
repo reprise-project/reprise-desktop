@@ -84,7 +84,7 @@ replace-shown =
         [animated] Saving over it keeps only the frame shown.
         [jpeg] Saving it again as a JPEG lowers its quality.
         [white] Saving over it as a BMP draws its transparency on white.
-       *[other] Saving over it keeps 8 bits a channel and drops details such as its print size.
+       *[other] Saving over it keeps 8 bits a channel and drops some details.
     }{ $lost ->
         [profile] { " " }Its color profile is dropped.
         [exif] { " " }Its Exif is dropped.

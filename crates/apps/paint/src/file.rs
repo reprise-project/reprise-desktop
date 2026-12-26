@@ -35,9 +35,8 @@ fn unread(why: Unread) -> String {
     }
 }
 
-/// The picture in the regular file `path`, to edit: a save of it carries the file's color profile,
-/// its Exif but for what can hold the picture as it was ([`orient::without_pictures`]) and its
-/// words. With the file's stamp.
+/// The picture in the regular file `path`, to edit, and the file's stamp. A save carries what the
+/// file says about it, but for what can hold the picture as it was ([`orient::without_pictures`]).
 pub fn open(path: &Path) -> Result<(Doc, Option<Stamp>), String> {
     open_with(&Decoders::viewer_set(), path)
 }
@@ -50,6 +49,7 @@ pub fn open_with(decoders: &Decoders, path: &Path) -> Result<(Doc, Option<Stamp>
     doc.profile = d.profile;
     doc.exif = exif::tiff_of(&bytes).and_then(|tiff| orient::without_pictures(&tiff));
     doc.text = PhotoText::of(&bytes);
+    doc.dpi = decode::dpi(&bytes);
     doc.untold = Some(Untold {
         exif: exif::Fate::of(&bytes),
         profile: decode::profile_lost(&bytes, &doc.profile),
@@ -99,11 +99,13 @@ pub struct Said {
     exif: Option<Vec<u8>>,
     text: PhotoText,
     profile: Embedded,
+    dpi: Option<u32>,
 }
 
 impl Said {
     pub fn of(doc: &Doc) -> Said {
-        Said { exif: doc.exif.clone(), text: doc.text.clone(), profile: doc.profile.clone() }
+        let Doc { exif, text, profile, dpi, .. } = doc;
+        Said { exif: exif.clone(), text: text.clone(), profile: profile.clone(), dpi: *dpi }
     }
 }
 
@@ -115,9 +117,9 @@ pub fn encode_with(
     encode: Encoder,
 ) -> Result<Coded, String> {
     let size = (img.w as u32, img.h as u32);
-    encode(img, how, said.profile.rgb()).map(|coded| Coded {
-        bytes: exif::carried(said.text.carried(coded.bytes, how), how, said.exif.as_deref(), size),
-        ..coded
+    encode(img, how, said.profile.rgb()).map(|coded| {
+        let bytes = said.text.carried(decode::with_dpi(coded.bytes, said.dpi), how);
+        Coded { bytes: exif::carried(bytes, how, said.exif.as_deref(), size), ..coded }
     })
 }
 

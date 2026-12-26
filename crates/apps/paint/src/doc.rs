@@ -197,6 +197,8 @@ pub struct Doc {
     pub untold: Option<Untold>,
     /// The opened file's color profile, which what is drawn or pasted takes on.
     pub profile: Embedded,
+    /// The opened file's resolution.
+    pub dpi: Option<u32>,
     pub hist: History,
     pub primary: u32,
     pub secondary: u32,
@@ -247,6 +249,7 @@ impl Doc {
             text: PhotoText::default(),
             untold: None,
             profile: Embedded::None,
+            dpi: None,
             hist: History::default(),
             primary: crate::bitmap::BLACK,
             secondary: crate::bitmap::WHITE,
