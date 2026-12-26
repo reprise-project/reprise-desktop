@@ -34,21 +34,20 @@ impl Svg {
         Ok(Svg { tree, built, images })
     }
 
-    /// `px` square, row-major premultiplied ARGB. Refused past [`MAX_SIDE`]; the work, the pixmaps
-    /// and the time are bounded at the drawn size, which is smaller for a costly SVG.
+    /// `px` square, row-major premultiplied ARGB, clear beside an SVG that is not square. Refused
+    /// past [`MAX_SIDE`]; the work, the pixmaps and the time are bounded at the drawn size, which is
+    /// smaller for a costly SVG.
     pub fn draw(&self, px: u32) -> Result<Vec<u32>, String> {
         if px == 0 || px > MAX_SIDE {
             return Err(format!("refusing to draw an svg at {px} px"));
         }
-        let size = self.tree.size();
         let side = svg_side(&self.tree, self.images, px, SVG_MAX_WORK - self.built)
             .map_err(|why| format!("svg refused at {px} px: {why}"))?;
         let no_pixmap = || format!("no {px} px pixmap");
-        let mut pixmap = tiny_skia::Pixmap::new(side, side).ok_or_else(no_pixmap)?;
-        let sx = side as f32 / size.width();
-        let sy = side as f32 / size.height();
-        resvg::render(&self.tree, tiny_skia::Transform::from_scale(sx, sy), &mut pixmap.as_mut());
-        if side < px {
+        let ((w, h), ts) = fitted(self.tree.size(), side);
+        let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or_else(no_pixmap)?;
+        resvg::render(&self.tree, ts, &mut pixmap.as_mut());
+        if w < px || h < px {
             let mut full = tiny_skia::Pixmap::new(px, px).ok_or_else(no_pixmap)?;
             let paint = tiny_skia::PixmapPaint {
                 quality: tiny_skia::FilterQuality::Bilinear,
@@ -56,7 +55,8 @@ impl Svg {
             };
             let grow = px as f32 / side as f32;
             let grow = tiny_skia::Transform::from_scale(grow, grow);
-            full.draw_pixmap(0, 0, pixmap.as_ref(), &paint, grow, None);
+            let (x, y) = ((side - w) / 2, (side - h) / 2);
+            full.draw_pixmap(x as i32, y as i32, pixmap.as_ref(), &paint, grow, None);
             pixmap = full;
         }
         let pixels = pixmap.pixels().iter().map(|p| {
@@ -227,6 +227,14 @@ fn raster_size(kind: &ImageKind) -> Option<(u32, u32)> {
     }
 }
 
+/// The pixels of an SVG of `size` in a `side` square, its shape kept, and the scale to them.
+fn fitted(size: Size, side: u32) -> ((u32, u32), Transform) {
+    let scale = side as f32 / size.width().max(size.height());
+    let pixels = |len: f32| ((len * scale).round() as u32).clamp(1, side);
+    let (w, h) = (pixels(size.width()), pixels(size.height()));
+    ((w, h), Transform::from_scale(w as f32 / size.width(), h as f32 / size.height()))
+}
+
 /// Why `tree` is refused at `px` square, or `None` within the limits; the walk stops once over.
 pub(crate) fn svg_over_budget(
     tree: &usvg::Tree,
@@ -234,11 +242,9 @@ pub(crate) fn svg_over_budget(
     px: u32,
     budget: f64,
 ) -> Option<&'static str> {
-    let side = px as f32;
-    let size = tree.size();
-    let ts = Transform::from_scale(side / size.width(), side / size.height());
+    let ((w, h), ts) = fitted(tree.size(), px);
     let mut cost = Cost { no_images: !images, budget, ..Cost::default() };
-    let canvas = (side, side);
+    let canvas = (w as f32, h as f32);
     cost.pixmap(canvas, BYTES_PIXMAP);
     cost.children(tree.root(), ts, canvas, layer_bound(canvas));
     cost.over
