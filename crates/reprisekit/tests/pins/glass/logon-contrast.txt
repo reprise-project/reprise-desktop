@@ -12,13 +12,13 @@ black shutting down 3fc132817dc4ab20 b583c3643e140c6f
 black more tiles both ways e17929a4e8618118 8a7420e8c0c1d6d4
 black remote note 730541a8b5465076 6f67b7ee8f6f9b7e
 black locked dd0e87c3e8e13bc9 cb71191391ec3d93
-black locked arrow focused 9f67bff6110ad621 d178825b17cb5a63
 black locked remote 58528201ca1cd5af 8a56f672b4a9ab59
 black locked remote on another day with caps lock 371122178bbcc11c ca74a623373a8dd6
 black locked remote from three computers with caps lock 3fc10423e9a23b32 1dfb67857094cade
 black locked typed with caps lock and badge d08c90a9cb02fdcd 871607a7b3093084
 black locked failed 2bcb7d2cfa4b973f 2cb27f18517fda41
 black locked busy e3e014d68d16e3b1 0347480fab677b6d
+black locked arrow focused 9f67bff6110ad621 d178825b17cb5a63
 black locked without power 3131d86b26a5a6e1 75ddff88bc399d23
 black locked without switch user 3d2da30cc7e2bb70 7ffab56abc18cc4c
 black tile after ok 42e9f4b3e8797a84 99914c0aaa7b2910
@@ -39,13 +39,13 @@ white shutting down 2d40fcf4244cec98 888ae17ec362a587
 white more tiles both ways 4177fb7d6a7eba60 4d553eb8d3e8cc00
 white remote note 896d48529bca2126 c32ab572e3dcafea
 white locked f555ab4a2183d253 5cec4f7dbce28b8d
-white locked arrow focused 0a7b3c11ce00141b f389a1a55fe7847d
 white locked remote e275ccd00b750e35 d23df5620c61fa3f
 white locked remote on another day with caps lock eb6e5ba6b9cdb1b2 8f48171627a17b04
 white locked remote from three computers with caps lock 0131a7caeeb0723c 62272850e4d73c0c
 white locked typed with caps lock and badge 8c5b2431a299b31d d161d630d60c01c0
 white locked failed 3b4ed0b0ddd5e657 f025541aee116ecd
 white locked busy bb249a17ea1d9bb9 5a3794b60ff5851d
+white locked arrow focused 0a7b3c11ce00141b f389a1a55fe7847d
 white locked without power 1af4858265131753 dfa756b5d53d6cbd
 white locked without switch user 977cd5f53201afde 9fe36afaa60bfbc6
 white tile after ok 3976a824647558aa de97cae5f9e1ac7a

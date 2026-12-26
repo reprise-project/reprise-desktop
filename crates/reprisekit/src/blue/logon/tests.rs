@@ -3,6 +3,7 @@ use crate::blue::powerpanel::TILE_STATES;
 use crate::blue::{Tone, Variant};
 use crate::interface::Interface;
 use crate::interfaces::blue_theme;
+use crate::logon::tests::{LockState, remote_since};
 use crate::logon::{LogonKey, LogonUser, PowerAction, hit};
 use crate::style::TextSpec;
 
@@ -498,60 +499,18 @@ fn the_backdrop_is_kept_for_each_output_size() {
 }
 
 fn locked_states() -> Vec<(&'static str, Logon)> {
-    let user = users().remove(0);
-    let rest = Logon::locked(Interface::Blue, user.clone(), true, true);
-    let mut typed = rest.clone();
-    typed.key(LogonKey::Text("hunter2"));
-    typed.caps_lock = true;
-    typed.layout = Some("EN".into());
-    let mut failed = rest.clone();
-    failed.key(LogonKey::Text("x"));
-    failed.fail(tr!("logon-incorrect"));
-    let mut busy = rest.clone();
-    busy.key(LogonKey::Text("hunter2"));
-    busy.set_busy(true);
-    let mut switch_hot = rest.clone();
-    switch_hot.lit = Some((Part::SwitchUser, Interaction::Hot));
-    let mut arrow = rest.clone();
-    arrow.focus = Part::Submit;
-    let alone = Logon::locked(Interface::Blue, user.clone(), false, true);
-    let powerless = Logon::locked(Interface::Blue, user, true, false);
-    let mut remote = rest.clone();
-    remote.remote_since = Some(remote_since(false, &[]));
-    let mut remote_caps = remote.clone();
-    remote_caps.remote_since = Some(remote_since(true, &[]));
-    remote_caps.caps_lock = true;
-    let mut remote_from = remote_caps.clone();
-    remote_from.remote_since = Some(remote_since(true, &crate::logon::tests::LONGEST_CLIENTS));
-    vec![
-        ("locked", rest),
-        ("locked arrow focused", arrow),
-        ("locked remote", remote),
-        ("locked remote on another day with caps lock", remote_caps),
-        ("locked remote from three computers with caps lock", remote_from),
-        ("locked typed with caps lock and badge", typed),
-        ("locked failed", failed),
-        ("locked busy", busy),
-        ("locked switch user hot", switch_hot),
-        ("locked without power", powerless),
-        ("locked without switch user", alone),
-    ]
+    let own: [LockState; 2] = [
+        ("locked arrow focused", |m| m.focus = Part::Submit),
+        ("locked switch user hot", |m| m.lit = Some((Part::SwitchUser, Interaction::Hot))),
+    ];
+    crate::logon::tests::locked_states(Interface::Blue, users().remove(0), &own)
 }
 
 /// At 125% the longest IPv6 address is wider than the area and breaks inside itself.
 fn assert_whole(m: &Logon, lines: &[String], what: &str) {
-    let got: Vec<&str> = lines.iter().map(|l| l.as_str()).collect();
-    let bare = |s: String| s.replace(' ', "");
+    let bare = |s: &str| s.replace(' ', "");
     let want = crate::logon::tests::whole(m);
-    assert_eq!(bare(got.concat()), bare(want), "{what}: {got:?}");
-}
-
-fn remote_since(dated: bool, clients: &[&str]) -> crate::logon::RemoteSince {
-    crate::logon::RemoteSince {
-        time: "18:27".into(),
-        date: dated.then(|| "12/15/2026".into()),
-        clients: clients.iter().map(|c| c.to_string()).collect(),
-    }
+    assert_eq!(bare(&lines.concat()), bare(&want), "{what}: {lines:?}");
 }
 
 #[test]
