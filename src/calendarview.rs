@@ -854,16 +854,6 @@ mod tests {
         assert_eq!(m.popup_activate(), Some(PopupHit::Settings), "Enter clicks the link");
     }
 
-    fn tap(h: &mut crate::harness::Harness, code: u32) {
-        use crate::inputproto::InputSource;
-        use smithay::backend::input::InputTime;
-        for down in [true, false] {
-            h.from(InputSource::Physical, |s| {
-                s.handle_key((code + 8).into(), down, InputTime::now())
-            });
-        }
-    }
-
     #[test]
     fn a_dialog_that_takes_the_keyboard_closes_the_popup_and_gets_the_keys() {
         let mut h = crate::harness::Harness::new();
@@ -873,7 +863,7 @@ mod tests {
         crate::consent::tests::open_location_prompt(&mut h);
         assert!(!is_open(&h.state), "the prompt closed the popup");
         crate::consent::tests::arm(&mut h);
-        tap(&mut h, KEY_ESC);
+        h.tap_key(KEY_ESC);
         assert!(h.state.dialogs.views.is_empty(), "Escape reached the prompt");
     }
 
@@ -887,7 +877,7 @@ mod tests {
         let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
         assert_eq!(h.state.focused, Some(prompt.id));
         assert!(!is_open(&h.state), "the prompt closed the popup");
-        tap(&mut h, KEY_A);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut p);
         assert_eq!(p.side.keys, [(KEY_A, true), (KEY_A, false)]);
     }

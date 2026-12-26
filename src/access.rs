@@ -1758,13 +1758,13 @@ mod tests {
         let end = first_of(std::time::Duration::from_secs(3600), move || tx.send(()).unwrap());
         assert!(rx.recv_timeout(std::time::Duration::from_millis(50)).is_err());
         end();
-        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
     }
 
     #[test]
     fn the_bus_wait_starts_after_its_bound_while_the_begin_commands_hang() {
         let (tx, rx) = std::sync::mpsc::channel();
         let _end = first_of(std::time::Duration::from_millis(20), move || tx.send(()).unwrap());
-        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
     }
 }

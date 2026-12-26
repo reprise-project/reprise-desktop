@@ -1,4 +1,3 @@
-use crate::harness::keys::*;
 #[test]
 fn a_batch_draws_each_frame_once_at_the_outer_end() {
     use super::{FrameBatch, WindowId};
@@ -154,11 +153,12 @@ fn client_limits_keep_zero_max_unbounded_and_cap_at_32767() {
 use super::draw::{client_glass_rects, client_holes};
 use super::owners::{owner_chain_has, walk_owned};
 use super::*;
+use crate::harness::keys::*;
 use crate::harness::{Harness, TestClient, Toplevel};
 use crate::raster::Rect;
 use crate::theme::Metrics;
 use reprisekit::classic::frame::Edges;
-use smithay::output::Output;
+use smithay::output::{Mode, Output};
 
 #[test]
 fn the_frames_glass_leaves_clear_only_the_client_outside_its_blur_region() {
@@ -941,7 +941,6 @@ fn a_window_filling_its_bounds_is_asked_to_fit_them_when_the_taskbar_or_text_gro
 
 #[test]
 fn a_window_hears_new_bounds_when_its_output_changes_mode_or_scale() {
-    use smithay::output::Mode;
     let mut h = crate::harness::Harness::new();
     let o = h.output("TEST-1", 1024, 768);
     let (mut c, t) = h.client("test.app", 300, 200);
@@ -1457,7 +1456,6 @@ fn a_maximized_window_hidden_on_a_larger_output_that_goes_restores_to_a_frame_th
 
 #[test]
 fn a_maximized_window_hidden_while_its_output_shrinks_restores_to_a_frame_that_fits() {
-    use smithay::output::Mode;
     let mut h = forgetful();
     let o = h.state.scene.outputs()[0].clone();
     let mode = |w: i32, h: i32| Mode { size: (w, h).into(), refresh: 60_000 };
@@ -1602,7 +1600,7 @@ fn set_scale(h: &mut Harness, c: &mut TestClient, o: &Output, scale: f64) {
 }
 
 fn set_height(h: &mut Harness, c: &mut TestClient, o: &Output, height: i32) {
-    let mode = smithay::output::Mode { size: (1920, height).into(), refresh: 60_000 };
+    let mode = Mode { size: (1920, height).into(), refresh: 60_000 };
     o.change_current_state(Some(mode), None, None, None);
     h.state.update_layout();
     h.roundtrip(c);
@@ -1704,7 +1702,6 @@ fn a_window_moved_since_a_scale_change_moved_it_stays_there() {
 
 #[test]
 fn a_maximized_window_on_a_shrunk_rightmost_screen_stays_on_it() {
-    use smithay::output::Mode;
     let mut h = crate::harness::Harness::new();
     h.output("A-1", 1920, 1080);
     let b = h.output("B-1", 1920, 1080);

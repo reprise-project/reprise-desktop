@@ -902,6 +902,8 @@ impl State {
 mod tests {
     use super::*;
     use dropdata::{BIN_FILES, MOZ_URL, URI_LIST};
+    use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+    use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
 
     const ALL: WlDndAction = WlDndAction::Copy.union(WlDndAction::Move).union(WlDndAction::Ask);
     const W_COPY: WlDndAction = WlDndAction::Copy;
@@ -1207,8 +1209,6 @@ mod tests {
 
     #[test]
     fn a_drop_on_a_reprise_target_is_input_to_reprise() {
-        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-
         let (mut h, mut c, files) =
             crate::harness::Harness::new().screen_and_window("test.files", 300, 200);
         h.click_into(&mut c, files);
@@ -1225,8 +1225,6 @@ mod tests {
 
     #[test]
     fn a_sandboxed_programs_uri_list_drops_only_documents_lent_to_it_and_its_portal_key_wins() {
-        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -1301,8 +1299,6 @@ mod tests {
     #[test]
     fn a_sandboxed_programs_link_and_picture_are_taken_on_the_desktop_and_its_link_to_a_file_refused()
      {
-        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -1623,10 +1619,28 @@ mod tests {
         assert!(x11_drag_sandboxed(None), "no X11 window has focus");
     }
 
+    /// `c` drags `text` as `mimes`, in this order, and drops it on the open Run box's field.
+    fn drop_on_the_run_field(
+        h: &mut crate::harness::Harness,
+        c: &mut crate::harness::TestClient,
+        mimes: &[&str],
+        text: &[u8],
+    ) {
+        let theirs = c.data_source(mimes, text);
+        theirs.set_actions(WcAction::Copy);
+        h.roundtrip(c);
+        let ours: WlDataSource = h.server_object(c, &theirs);
+        let source = SeatSource::new(crate::dnd::Origin::Client(ours));
+        let v = &h.state.dialogs.views[0];
+        let r = v.dialog.field_rect().expect("the Run field");
+        let at = ((v.x + r.x + r.width / 2) as f64, (v.y + r.y + r.height / 2) as f64);
+        assert!(over(&mut h.state, &source, at.into()).is_some(), "the field takes it");
+        h.roundtrip(c);
+        assert!(h.state.field_drag_ended(&source, true));
+    }
+
     #[test]
     fn a_sandboxed_programs_list_drops_its_text_in_a_dialog_field() {
-        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
         for list in ["https://a.test/", "file:///home/u/notes.txt"] {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
@@ -1636,18 +1650,9 @@ mod tests {
             h.run_for(11_000);
             assert!(h.state.caret.on, "the caret rests");
             let mut c = h.connect_sandboxed();
-            let theirs = c.data_source(&[dropdata::URI_LIST, "text/plain"], list.as_bytes());
-            theirs.set_actions(WcAction::Copy);
-            h.roundtrip(&mut c);
-            let ours: WlDataSource = h.server_object(&c, &theirs);
-            let source = SeatSource::new(crate::dnd::Origin::Client(ours));
-            let v = &h.state.dialogs.views[0];
-            let r = v.dialog.field_rect().expect("the Run field");
-            let at = ((v.x + r.x + r.width / 2) as f64, (v.y + r.y + r.height / 2) as f64);
-            assert!(over(&mut h.state, &source, at.into()).is_some(), "{list}: the field takes it");
-            h.roundtrip(&mut c);
+            let mimes = [dropdata::URI_LIST, "text/plain"];
+            drop_on_the_run_field(&mut h, &mut c, &mimes, list.as_bytes());
             assert_eq!(c.side.source_targets, [Some(dropdata::URI_LIST.to_string())], "{list}");
-            assert!(h.state.field_drag_ended(&source, true));
             h.until_heard(&mut c, &format!("{list}: the drop ends"), |_, c| {
                 !c.side.source_ends.is_empty()
             });
@@ -1730,29 +1735,6 @@ mod tests {
         );
     }
 
-    fn drop_text_on_the_run_box(
-        h: &mut crate::harness::Harness,
-        text: &[u8],
-    ) -> crate::harness::TestClient {
-        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
-        h.pointer_to(500.0, 400.0);
-        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
-        let mut c = h.connect();
-        let theirs = c.data_source(&["text/plain"], text);
-        theirs.set_actions(WcAction::Copy);
-        h.roundtrip(&mut c);
-        let ours: WlDataSource = h.server_object(&c, &theirs);
-        let source = SeatSource::new(crate::dnd::Origin::Client(ours));
-        let v = &h.state.dialogs.views[0];
-        let r = v.dialog.field_rect().expect("the Run field");
-        let at = ((v.x + r.x + r.width / 2) as f64, (v.y + r.y + r.height / 2) as f64);
-        assert!(over(&mut h.state, &source, at.into()).is_some());
-        h.roundtrip(&mut c);
-        assert!(h.state.field_drag_ended(&source, true));
-        c
-    }
-
     fn run_box_text(h: &crate::harness::Harness) -> String {
         let d = &h.state.dialogs.views[0].dialog;
         d.field_edit().expect("the Run field").text().to_string()
@@ -1775,7 +1757,10 @@ mod tests {
         h.state.drop_released(source, over, None);
         assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 1, "the staged read waits");
 
-        let mut c = drop_text_on_the_run_box(&mut h, b"notepad");
+        h.pointer_to(500.0, 400.0);
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        let mut c = h.connect();
+        drop_on_the_run_field(&mut h, &mut c, &["text/plain"], b"notepad");
         h.until("the field read to queue", |s| s.fsjobs.waiting(Queue::Drops) == 2);
         assert_eq!(run_box_text(&h), "", "nothing read yet");
 
@@ -1818,7 +1803,10 @@ mod tests {
         crate::fsjobs::setup(&mut h.state);
         h.state.fsjobs.drop_wait = Some(Duration::from_millis(100));
         h.state.fsjobs.hold(Queue::Drops, true);
-        let mut c = drop_text_on_the_run_box(&mut h, b"notepad");
+        h.pointer_to(500.0, 400.0);
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        let mut c = h.connect();
+        drop_on_the_run_field(&mut h, &mut c, &["text/plain"], b"notepad");
         h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
         assert_eq!(c.side.source_ends, [false], "the source hears a refusal");
         assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 0, "it left the queue");

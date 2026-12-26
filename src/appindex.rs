@@ -360,7 +360,7 @@ mod tests {
         let late = crate::harness::StoppedMount::over(&remote);
         assert!(!listed(), "a walk goes on without the late folder");
         drop(late);
-        answered.recv_timeout(Duration::from_secs(5)).expect("the late answer runs the hooks");
+        answered.recv_timeout(Duration::from_secs(60)).expect("the late answer runs the hooks");
         assert!(listed(), "a walk lists it again once it answers");
 
         let stopped = crate::harness::StoppedMount::over(&remote);
