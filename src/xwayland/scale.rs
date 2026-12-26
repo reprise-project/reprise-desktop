@@ -1414,8 +1414,8 @@ mod tests {
     }
 
     #[test]
-    fn an_x11_cursor_takes_its_buffer_size_and_odd_hotspot_in_layout_pixels_at_either_client_scale()
-    {
+    fn gl_an_x11_cursor_takes_its_buffer_size_and_odd_hotspot_in_layout_pixels_at_either_client_scale()
+     {
         for on in [false, true] {
             let mut renderer = reprisefx::headless::renderer();
             let mut h = at_scale_2(on);

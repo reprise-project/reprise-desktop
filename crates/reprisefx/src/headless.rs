@@ -9,6 +9,9 @@ use smithay::backend::renderer::gles::GlesRenderer;
 /// On the first hardware EGL device, or on Mesa's software device when `LIBGL_ALWAYS_SOFTWARE` is
 /// set or no other is found.
 pub fn renderer() -> GlesRenderer {
+    if let Ok(group) = std::env::var("NEXTEST_TEST_GROUP") {
+        assert_eq!(group, "headless-gl", "see this test group in .config/nextest.toml");
+    }
     let context = EGLContext::new(display()).expect("an EGL context on the headless display");
     // SAFETY: the context was just made and is used by this renderer only.
     unsafe { GlesRenderer::new(context) }.expect("a GLES renderer on the headless display")
