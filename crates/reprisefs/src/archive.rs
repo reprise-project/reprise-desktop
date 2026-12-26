@@ -274,10 +274,8 @@ pub fn list(archive: &Path, m: &Meter) -> Result<Vec<Entry>, String> {
     list_keyed(archive, None, m)
 }
 
-/// [`list`]. An encrypted zip is refused unless a `key` is given; its names are not encrypted,
-/// so listing does not check the key ([`try_key`] does). A zip's entries take their times to the
-/// second from its central directory; any other archive's keep `-tv`'s, which
-/// [`Listings`] fills in later for a compressed tar ([`seconds`]).
+/// An encrypted zip is refused unless a `key` is given, which [`try_key`] checks and this does
+/// not. A zip's entries take their times to the second from its central directory.
 pub(crate) fn list_keyed(
     archive: &Path,
     key: Option<&Key>,
@@ -346,101 +344,6 @@ fn set_each<T: Copy>(entries: &mut [Entry], values: Vec<(PathBuf, T)>, set: fn(&
     for (i, v) in found {
         set(&mut entries[i], v);
     }
-}
-
-/// Whether `file` starts as a gzip, xz, zstd, bzip2 or lzip stream, by its magic bytes.
-fn compressed(file: &Path) -> bool {
-    const MAGIC: [&[u8]; 5] = [b"\x1f\x8b", b"\xfd7zXZ\x00", b"\x28\xb5\x2f\xfd", b"BZh", b"LZIP"];
-    let mut head = [0u8; 6];
-    let n = crate::ops::open_regular(file).and_then(|mut f| f.read(&mut head));
-    n.is_ok_and(|n| MAGIC.iter().any(|m| head[..n].starts_with(m)))
-}
-
-/// Whether `archive` is a compressed tar: a [`compressed`] stream whose first 512 bytes, as
-/// `bsdcat` decompresses them, are a ustar header with its checksum. libarchive bids that
-/// above an mtree text, so the mtree pass of [`seconds`] reads it as a tar and opens none of
-/// the files an mtree text names. Cancelling `m` stops bsdcat's read, as on a mount that stopped
-/// answering; the magic read before it has no such stop.
-fn tar_inside(archive: &Path, m: &Meter) -> bool {
-    if !compressed(archive) {
-        return false;
-    }
-    let argv = [OsString::from("bsdcat"), "--".into(), archive.into()];
-    let Ok(mut child) = spawn(&argv, BASE_CPU_SECS, &[], None) else {
-        return false;
-    };
-    drop(child.stderr.take());
-    let mut head = Vec::with_capacity(512);
-    if let Some(out) = child.stdout.take() {
-        let _ = extract::chunks(
-            &mut child,
-            out,
-            m,
-            |chunk| {
-                let room = 512 - head.len();
-                head.extend_from_slice(&chunk[..chunk.len().min(room)]);
-                head.len() < 512
-            },
-            || {},
-        );
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    <[u8; 512]>::try_from(head).is_ok_and(|block| ustar_header(&block))
-}
-
-/// Whether `block` is a ustar or GNU tar header: its magic at 257 and its checksum at 148, the
-/// sum of its bytes with the checksum's own read as spaces.
-fn ustar_header(block: &[u8; 512]) -> bool {
-    let sum: u32 = (block.iter().enumerate())
-        .map(|(i, &b)| u32::from(if (148..156).contains(&i) { b' ' } else { b }))
-        .sum();
-    let field = String::from_utf8_lossy(&block[148..156]);
-    let held = u32::from_str_radix(field.trim_matches([' ', '\0']), 8);
-    block[257..262] == *b"ustar" && held == Ok(sum)
-}
-
-/// The path and time to the second of each entry of the compressed tar `archive`
-/// ([`tar_inside`]), as Extract sets it, from bsdtar's mtree listing of it, which decompresses
-/// the whole stream again. None for any other archive, or when the pass fails or `m` stops it.
-fn seconds(archive: &Path, m: &Meter) -> Option<Vec<(PathBuf, i64)>> {
-    if !tar_inside(archive, m) {
-        return None;
-    }
-    let mut at = OsString::from("@");
-    at.push(archive);
-    let argv = ["bsdtar", "-cf", "-", "--format=mtree", "--options=!all,time"]
-        .map(OsString::from)
-        .into_iter()
-        .chain([at])
-        .collect::<Vec<_>>();
-    let mut child = spawn(&argv, cpu_secs(archive_bytes(archive)), &[], None).ok()?;
-    let out = child.stdout.take()?;
-    let mut err = child.stderr.take()?;
-    let drain = std::thread::spawn(move || extract::tail(&mut err));
-    let mut times = Vec::new();
-    let read = extract::lines(&mut child, out, m, |line| {
-        if let Some((path, t)) = mtree_line(line).and_then(|(n, t)| Some((clean(&n)?, t))) {
-            times.push((path, t));
-        }
-        true
-    });
-    let done = extract::finish(child, &read);
-    let _ = drain.join();
-    done.ok()?.then_some(times)
-}
-
-/// The name and whole seconds of an mtree line `name time=S.N`, its name's `\ooo` escapes read
-/// back to bytes ([`unescape`]).
-fn mtree_line(line: &[u8]) -> Option<(Vec<u8>, i64)> {
-    let (name, rest) = line.split_at(line.iter().position(|&b| b == b' ')?);
-    if name.starts_with(b"#") || name.starts_with(b"/") {
-        return None;
-    }
-    let time = (rest.split(|&b| b == b' ')).find_map(|w| w.strip_prefix(b"time="))?;
-    let secs = time.split(|&b| b == b'.').next()?;
-    let secs = std::str::from_utf8(secs).ok()?.parse().ok()?;
-    Some((unescape(name), secs))
 }
 
 /// [`list`], and the count of every entry the archive holds, links and others `list` leaves out
@@ -1263,8 +1166,7 @@ impl Stamp {
 }
 
 /// One window's archive listings: each archive's entries, kept while it is unchanged, so moving
-/// around inside it lists it once. Clones share them. Made [`Listings::waking`], they fill a
-/// compressed tar's times in to the second after it lists ([`seconds`]).
+/// around inside it lists it once. Clones share them.
 #[derive(Clone, Default)]
 pub struct Listings(Arc<Mutex<ListingsInner>>);
 
@@ -1294,23 +1196,11 @@ struct ListingsInner {
     /// Runs on a listing's thread before bsdtar starts, for tests to hold one there.
     #[cfg(test)]
     before_list: Option<BeforeList>,
-    /// Runs on the times pass's thread before it keeps the times it filled in.
-    #[cfg(test)]
-    before_timed: Option<Arc<dyn Fn() + Send + Sync>>,
     /// The password checks running ([`Listings::check_key`]).
     checking: Vec<Arc<Meter>>,
     /// The passwords [`Listings::keep`] was given, kept while the window lasts and the zip is
     /// unchanged.
     keys: Vec<(PathBuf, Stamp, Key)>,
-    /// Compressed tars listed with `-tv`'s times, which [`Listings::fill_times`] has yet to
-    /// fill in.
-    untimed: Vec<(PathBuf, Stamp)>,
-    /// The pass filling an archive's times in, one at a time.
-    timing: Option<(PathBuf, Stamp, Arc<Meter>)>,
-    /// The archives whose times were filled in since [`Listings::take_timed`].
-    timed: Vec<PathBuf>,
-    /// Runs on the pass's thread once it filled an archive's times in.
-    wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl ListingsInner {
@@ -1322,17 +1212,12 @@ impl ListingsInner {
         held.map(|(_, _, k)| k.clone())
     }
 
-    /// Keeps the view's `listed` of `archive` as `stamp`, in place of one kept beside it;
-    /// `packed` when [`lists_minutes`] says so.
-    fn keep_listed(&mut self, archive: &Path, stamp: Stamp, listed: Listed, packed: bool) {
+    /// Keeps the view's `listed` of `archive` as `stamp`, in place of one kept beside it.
+    fn keep_listed(&mut self, archive: &Path, stamp: Stamp, listed: Listed) {
         self.beside.retain(|(p, ..)| p != archive);
         self.listed.retain(|(p, ..)| p != archive);
         if self.listed.len() >= KEPT_LISTINGS {
             self.listed.pop_front();
-        }
-        self.untimed.retain(|(p, _)| p != archive);
-        if packed {
-            self.untimed.push((archive.to_path_buf(), stamp));
         }
         (self.listed).push_back((archive.to_path_buf(), stamp, listed));
     }
@@ -1346,12 +1231,6 @@ impl ListingsInner {
             f.wake();
         }
     }
-}
-
-/// Whether `listed` holds the times of `archive` to the minute only. It reads the file, so not
-/// under the lock of [`Listings`], which the window's thread takes too.
-fn lists_minutes(archive: &Path, listed: &Listed) -> bool {
-    listed.is_ok() && compressed(archive)
 }
 
 #[cfg(test)]
@@ -1396,14 +1275,6 @@ impl Flight {
 pub struct Opened(PathBuf, Stamp, Key);
 
 impl Listings {
-    /// Listings that fill each compressed tar's times in on a thread after it lists, calling
-    /// `wake` there when they land: [`Listings::take_timed`] names the archive, which lists
-    /// again with them.
-    pub fn waking(wake: impl Fn() + Send + Sync + 'static) -> Listings {
-        let inner = ListingsInner { wake: Some(Arc::new(wake)), ..Default::default() };
-        Listings(Arc::new(Mutex::new(inner)))
-    }
-
     /// `archive`'s entries, listed again only when it changed. A listing started here cancels
     /// the one running, which [`Listings::cancel`] also stops.
     pub fn entries(&self, archive: &Path) -> Listed {
@@ -1505,18 +1376,12 @@ impl Listings {
             if let Some((_, _, listed)) =
                 (inner.listed.iter()).find(|(p, s, _)| p == archive && *s == stamp)
             {
-                let listed = listed.clone();
-                drop(inner);
-                self.fill_times(archive, stamp);
-                return Some(listed);
+                return Some(listed.clone());
             }
             let kept = (inner.beside.iter()).find(|(p, s, _)| p == archive && *s == stamp);
             if let Some((.., listed)) = kept {
                 let listed = listed.clone();
-                drop(inner);
-                let packed = lists_minutes(archive, &listed);
-                lock(&self.0).keep_listed(archive, stamp, listed.clone(), packed);
-                self.fill_times(archive, stamp);
+                inner.keep_listed(archive, stamp, listed.clone());
                 return Some(listed);
             }
             inner.stop_running();
@@ -1536,7 +1401,6 @@ impl Listings {
                 self.list(archive, key.as_ref(), &flight.meter)
             }
         };
-        let packed = lists_minutes(archive, &listed);
         let mut inner = lock(&self.0);
         if (inner.running.as_ref()).is_some_and(|(.., r)| Arc::ptr_eq(r, &flight)) {
             inner.running = None;
@@ -1546,10 +1410,9 @@ impl Listings {
             flight.land(Err(Failure::Cancelled.why()));
             return None;
         }
-        inner.keep_listed(archive, stamp, listed.clone(), packed);
+        inner.keep_listed(archive, stamp, listed.clone());
         drop(inner);
         flight.land(listed.clone());
-        self.fill_times(archive, stamp);
         Some(listed)
     }
 
@@ -1607,72 +1470,6 @@ impl Listings {
 
     #[cfg(not(test))]
     fn before_list(&self, _: &Path, _: &Meter) {}
-
-    /// Starts the pass filling in the times of `archive`, listed as `stamp`, when it is a
-    /// compressed tar not yet filled in and no pass for it runs; it stops the pass of another
-    /// archive. A pass [`Listings::cancel`] stops starts again at the next listing.
-    fn fill_times(&self, archive: &Path, stamp: Stamp) {
-        let mut inner = lock(&self.0);
-        let this = (archive.to_path_buf(), stamp);
-        let Some(wake) = inner.wake.clone() else {
-            return;
-        };
-        let running = (inner.timing.as_ref())
-            .is_some_and(|(p, s, m)| (p, s) == (&this.0, &this.1) && !m.cancelled());
-        if running || !inner.untimed.contains(&this) {
-            return;
-        }
-        let meter = Arc::new(Meter::default());
-        let old = inner.timing.replace((this.0.clone(), stamp, meter.clone()));
-        if let Some((_, _, m)) = old {
-            m.cancel();
-        }
-        drop(inner);
-        let listings = self.clone();
-        std::thread::spawn(move || {
-            let times = seconds(&this.0, &meter);
-            let mut inner = lock(&listings.0);
-            if (inner.timing.as_ref()).is_some_and(|(_, _, m)| Arc::ptr_eq(m, &meter)) {
-                inner.timing = None;
-            }
-            if meter.cancelled() {
-                return;
-            }
-            inner.untimed.retain(|u| *u != this);
-            let held = (inner.listed.iter())
-                .find(|(p, s, _)| (p, s) == (&this.0, &this.1))
-                .and_then(|(_, _, l)| l.as_ref().ok().cloned());
-            #[cfg(test)]
-            let before_timed = inner.before_timed.clone();
-            drop(inner);
-            let (Some(entries), Some(times)) = (held, times) else {
-                return;
-            };
-            let mut timed = Vec::clone(&entries);
-            set_times(&mut timed, times);
-            #[cfg(test)]
-            if let Some(before) = before_timed {
-                before();
-            }
-            let mut inner = lock(&listings.0);
-            let kept = (inner.listed.iter_mut())
-                .filter_map(|(.., l)| l.as_mut().ok())
-                .find(|l| Arc::ptr_eq(l, &entries));
-            let Some(kept) = kept else {
-                return;
-            };
-            *kept = Arc::new(timed);
-            inner.timed.push(this.0);
-            drop(inner);
-            wake();
-        });
-    }
-
-    /// The archives whose times were filled in since the last take.
-    pub fn take_timed(&self) -> Vec<PathBuf> {
-        let mut inner = lock(&self.0);
-        std::mem::take(&mut inner.timed)
-    }
 
     /// The entries `archive` was last listed with, without asking whether it changed since: what
     /// a compressed folder on view shows.
@@ -1740,13 +1537,12 @@ impl Listings {
         inner.keys.push((archive, stamp, key));
     }
 
-    /// Stops the listing, the password checks and the times pass running: the window has left
-    /// the archive, or closes.
+    /// Stops the listing and the password checks running: the window has left the archive, or
+    /// closes.
     pub fn cancel(&self) {
         let inner = lock(&self.0);
         inner.stop_running();
-        let timing = inner.timing.iter().map(|(_, _, m)| m);
-        for m in inner.checking.iter().chain(timing) {
+        for m in &inner.checking {
             m.cancel();
         }
     }
@@ -2824,17 +2620,13 @@ pub(crate) mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
     thread_local! {
-        /// The argv of every bsdtar or bsdcat this thread started ([`spawn`]).
+        /// The argv of every bsdtar this thread started ([`spawn`]).
         pub(super) static RUNS: std::cell::RefCell<Vec<Vec<OsString>>> = Default::default();
     }
 
     /// The runs this thread started since the last call.
     fn runs() -> Vec<Vec<OsString>> {
         RUNS.with(|r| std::mem::take(&mut *r.borrow_mut()))
-    }
-
-    fn mtree_pass(argv: &[OsString]) -> bool {
-        argv.iter().any(|a| a == "--format=mtree")
     }
 
     fn bsdtar(dir: &Path, args: &[&str]) {
@@ -4163,153 +3955,26 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_compressed_tars_seconds_are_sorted_in_while_the_window_may_ask_its_listings() {
-        let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "a").unwrap();
-        bsdtar(t.path(), &["-czf", "a.tar.gz", "a.txt"]);
-        let l = Listings::waking(|| {});
-        let (tell, sorted) = std::sync::mpsc::channel();
-        let (go, gate) = std::sync::mpsc::channel::<()>();
-        let held = Mutex::new((tell, gate));
-        l.0.lock().unwrap().before_timed = Some(Arc::new(move || {
-            let held = held.lock().unwrap();
-            let _ = held.0.send(());
-            let _ = held.1.recv();
-        }));
-        l.entries(&t.path().join("a.tar.gz")).expect("listed");
-        sorted.recv_timeout(std::time::Duration::from_secs(60)).expect("the times are sorted in");
-        assert!(l.0.try_lock().is_ok());
-        drop(go);
-    }
-
-    #[test]
-    fn an_entry_a_year_back_lists_and_copies_with_its_seconds() {
+    fn a_zip_entry_a_year_back_lists_and_copies_with_its_seconds() {
         use std::os::unix::fs::MetadataExt;
         let t = tempfile::tempdir().unwrap();
-        let work = t.path().join("work");
-        std::fs::create_dir(&work).unwrap();
         let old = (now() - 400 * 24 * 60 * 60) | 1;
-        let f = std::fs::File::create(work.join("old.txt")).unwrap();
+        let f = std::fs::File::create(t.path().join("old.txt")).unwrap();
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(old as u64);
         f.set_times(std::fs::FileTimes::new().set_modified(at)).unwrap();
-        for name in ["old.zip", "old.tar.gz"] {
-            bsdtar(&work, &["-a", "-cf", &format!("../{name}"), "old.txt"]);
-            let archive = t.path().join(name);
-            let (tx, rx) = std::sync::mpsc::channel();
-            let tx = Mutex::new(tx);
-            let l = Listings::waking(move || {
-                let _ = tx.lock().unwrap().send(());
-            });
-            runs();
-            let entries = l.entries(&archive).expect("listed");
-            assert_eq!(runs().len(), 1, "{name} lists in one bsdtar run");
-            let entries = match name.ends_with(".zip") {
-                true => entries,
-                false => {
-                    let day = entries[0].modified.expect("a date");
-                    assert_eq!(day % 60, 0, "the tar lists -tv's date at once");
-                    rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the seconds land");
-                    assert_eq!(l.take_timed(), std::slice::from_ref(&archive));
-                    l.entries(&archive).expect("listed")
-                }
-            };
-            assert_eq!(entries[0].modified, Some(old), "{name} lists the second");
-            let into = tempfile::tempdir().unwrap();
-            let got = copy_out((&archive, None), &entries[0], into.path(), &Meter::default())
-                .expect("copied");
-            let copied = std::fs::metadata(&got).unwrap().mtime();
-            assert_eq!(copied, old, "{name}'s copy keeps the second");
-            bsdtar(into.path(), &["-xf", archive.to_str().unwrap()]);
-            let extracted = std::fs::metadata(into.path().join("old.txt")).unwrap();
-            assert_eq!(extracted.mtime(), old, "{name} extracts with the same second");
-        }
-    }
-
-    #[test]
-    fn a_compressed_tar_entry_with_a_non_ascii_name_gets_its_seconds() {
-        let t = tempfile::tempdir().unwrap();
-        let work = t.path().join("work");
-        std::fs::create_dir(&work).unwrap();
-        let old = (now() - 400 * 24 * 60 * 60) | 1;
-        let name = "ä ñ€\u{1f600}.txt";
-        let f = std::fs::File::create(work.join(name)).unwrap();
-        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(old as u64);
-        f.set_times(std::fs::FileTimes::new().set_modified(at)).unwrap();
-        bsdtar(&work, &["-czf", "../old.tar.gz", name]);
-        let archive = t.path().join("old.tar.gz");
-        let (tx, rx) = std::sync::mpsc::channel();
-        let tx = Mutex::new(tx);
-        let l = Listings::waking(move || {
-            let _ = tx.lock().unwrap().send(());
-        });
-        assert_eq!(l.entries(&archive).expect("listed")[0].path, Path::new(name));
-        rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the seconds land");
-        let entries = l.entries(&archive).expect("listed");
-        assert_eq!(entries[0].modified, Some(old), "the name matched its mtree line");
-    }
-
-    #[test]
-    fn a_big_plain_tar_lists_in_one_bsdtar_run_and_starts_no_times_pass() {
-        let t = tempfile::tempdir().unwrap();
-        let work = t.path().join("work");
-        std::fs::create_dir(&work).unwrap();
-        std::fs::write(work.join("big.bin"), vec![1u8; 32 << 20]).unwrap();
-        std::fs::write(work.join("a.txt"), "a").unwrap();
-        bsdtar(&work, &["-cf", "../big.tar", "big.bin", "a.txt"]);
-        let archive = t.path().join("big.tar");
-        let l = Listings::waking(|| {});
+        bsdtar(t.path(), &["-a", "-cf", "old.zip", "old.txt"]);
+        let archive = t.path().join("old.zip");
         runs();
-        assert_eq!(l.entries(&archive).expect("listed").len(), 2);
-        assert_eq!(runs().len(), 1, "one bsdtar -tv run");
-        let inner = l.0.lock().unwrap();
-        assert!(inner.timing.is_none() && inner.untimed.is_empty());
-    }
-
-    #[test]
-    fn the_tar_check_reads_nothing_once_cancelled() {
-        let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "a").unwrap();
-        bsdtar(t.path(), &["-czf", "real.tar.gz", "a.txt"]);
-        let real = t.path().join("real.tar.gz");
-        assert!(tar_inside(&real, &Meter::default()));
-        let cancelled = Meter::default();
-        cancelled.cancel();
-        assert!(!tar_inside(&real, &cancelled), "a cancelled check reads nothing");
-    }
-
-    #[test]
-    fn an_mtree_text_never_reaches_the_mtree_pass() {
-        let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "a").unwrap();
-        let text = t.path().join("text.tar");
-        std::fs::write(&text, "#mtree\n./a.txt type=file contents=/dev/zero\n").unwrap();
-        bsdtar(t.path(), &["--format=mtree", "-czf", "text.tar.gz", "a.txt"]);
-        bsdtar(t.path(), &["-czf", "real.tar.gz", "a.txt"]);
-        let (gz_text, real) = (t.path().join("text.tar.gz"), t.path().join("real.tar.gz"));
-        runs();
-        assert!(!compressed(&text), "plain mtree text is no compressed tar");
-        assert_eq!(seconds(&text, &Meter::default()), None);
-        assert!(compressed(&gz_text) && !tar_inside(&gz_text, &Meter::default()));
-        assert_eq!(seconds(&gz_text, &Meter::default()), None);
-        assert!(!runs().iter().any(|a| mtree_pass(a)), "no mtree pass ran");
-        let times = seconds(&real, &Meter::default()).expect("a tar.gz's seconds");
-        assert_eq!(times.len(), 1);
-        assert!(runs().iter().any(|a| mtree_pass(a)), "a real tar.gz takes the pass");
-    }
-
-    #[test]
-    fn a_ustar_header_holds_its_magic_and_checksum() {
-        let mut block = [0u8; 512];
-        block[..5].copy_from_slice(b"a.txt");
-        block[257..263].copy_from_slice(b"ustar\0");
-        let sum: u32 = block.iter().map(|&b| u32::from(b)).sum::<u32>() + 8 * u32::from(b' ');
-        block[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
-        assert!(ustar_header(&block));
-        block[0] = b'b';
-        assert!(!ustar_header(&block), "a wrong checksum");
-        block[148..155].copy_from_slice(format!("{:06o}\0", sum + 1).as_bytes());
-        block[257] = b'x';
-        assert!(!ustar_header(&block), "no magic");
+        let entries = listed(&archive);
+        assert_eq!(runs().len(), 1, "one bsdtar run");
+        assert_eq!(entries[0].modified, Some(old));
+        let into = tempfile::tempdir().unwrap();
+        let got = copy_out((&archive, None), &entries[0], into.path(), &Meter::default())
+            .expect("copied");
+        assert_eq!(std::fs::metadata(&got).unwrap().mtime(), old, "the copy keeps the second");
+        bsdtar(into.path(), &["-xf", archive.to_str().unwrap()]);
+        let extracted = std::fs::metadata(into.path().join("old.txt")).unwrap();
+        assert_eq!(extracted.mtime(), old, "Extract sets the same second");
     }
 
     #[test]
@@ -4379,7 +4044,7 @@ pub(crate) mod tests {
             std::fs::create_dir(&into).unwrap();
             bsdtar(&into, &["-xf", archive.to_str().unwrap()]);
             let want = std::fs::metadata(into.join("f.txt")).unwrap().mtime();
-            let l = Listings::waking(|| {});
+            let l = Listings::default();
             let entries = l.entries(&archive).expect("listed");
             assert_eq!(entries[0].modified, Some(want), "{what}: listed");
             let out = tempfile::tempdir().unwrap();
@@ -4388,17 +4053,6 @@ pub(crate) mod tests {
             let copied = std::fs::metadata(&got).unwrap().mtime();
             assert_eq!(copied, want, "{what}: copied out");
         }
-    }
-
-    #[test]
-    fn an_mtree_line_gives_its_name_and_seconds() {
-        assert_eq!(
-            mtree_line(b"./d/sp\\040ace\\134tb time=1577930645.250000000 type=file"),
-            Some((b"./d/sp ace\\tb".to_vec(), 1_577_930_645))
-        );
-        assert_eq!(mtree_line(b"#mtree"), None);
-        assert_eq!(mtree_line(b"/set type=file"), None);
-        assert_eq!(mtree_line(b"./a type=file"), None);
     }
 
     fn copies_out_dated_under(umask: u32) {
