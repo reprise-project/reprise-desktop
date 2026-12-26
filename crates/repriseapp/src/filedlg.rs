@@ -687,9 +687,6 @@ enum Then {
 /// entries with the `bool`.
 type StartRead = Box<dyn Fn(&Path, bool) -> Job<Read>>;
 
-/// Runs a search as the last [`Host::search`] ran, keeping what it kept: its serial and text.
-type Rerun = Box<dyn Fn(&mut Host, &mut FileDlg, u64, &str)>;
-
 /// The folder a drop on the file list leads to, and the files dropped, the first of which is in it.
 struct Dropped {
     dir: PathBuf,
@@ -789,7 +786,6 @@ pub struct Host {
     /// The search Enter in the dialog's search field runs ([`Host::search`]).
     searching: Option<Searching>,
     search_run: Option<Runner>,
-    rerun: Option<Rerun>,
     /// The names the volume monitors gave phones and cameras, by their FUSE folder.
     device_names: HashMap<PathBuf, String>,
     /// The device folder whose name the monitors are asked for, off the listing.
@@ -1567,7 +1563,7 @@ impl Host {
         }
         // A look switch the program did not pass on relays the dialog out; the window then
         // refits to its new least size.
-        let relaid = self.follow_look(dlg, &forms.paint());
+        let relaid = dlg.follow_look(&forms.paint());
         let mut step = self.event_inner(dlg, ev, text, forms.fonts.size_px, size, metrics);
         if dlg.hold_list_keys() && matches!(step, Step::None) {
             step = Step::Redraw;
@@ -2435,10 +2431,6 @@ impl Host {
             dlg.stop_search();
             return;
         };
-        let again = keep.clone();
-        self.rerun = Some(Box::new(move |host, dlg, serial, text| {
-            host.search(dlg, serial, text, scale, again.clone());
-        }));
         let mut query = Query::folder(text, &root);
         query.filter.hidden = dlg.show_hidden();
         let folders_only = dlg.mode() == DlgMode::Folder;
@@ -2461,19 +2453,6 @@ impl Host {
             Found { serial, read }
         });
         self.searching = Some(Searching { serial, _cancel: cancel, job });
-    }
-
-    /// [`FileDlg::follow_look`], then Enter's search a look switch brought back runs again as
-    /// [`Host::search`] last ran it.
-    pub fn follow_look(&mut self, dlg: &mut FileDlg, p: &Paint) -> bool {
-        let relaid = dlg.follow_look(p);
-        if let Some((serial, text)) = dlg.take_rerun() {
-            match self.rerun.take() {
-                Some(run) => run(self, dlg, serial, &text),
-                None => dlg.stop_search(),
-            }
-        }
-        relaid
     }
 
     /// The search's answer: the dialog shows it when it still waits for that search.

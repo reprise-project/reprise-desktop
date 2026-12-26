@@ -274,14 +274,10 @@ impl FileDlg {
             self.chrome.nav.crumbs.focus_lost();
             // Blue and Classic have no search field to clear a filter with.
             if !self.glass() && !self.chrome.nav.search.text().is_empty() {
-                self.set_search_aside();
                 let kept = self.kept_view();
                 self.chrome.nav.search.clear();
                 self.searched();
                 self.restore_view(kept);
-            }
-            if self.glass() {
-                self.bring_search_back();
             }
             if matches!(
                 self.focus,
