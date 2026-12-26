@@ -384,6 +384,7 @@ impl State {
         self.finish_window_anims();
         self.magnifier.retain(self.scene.outputs());
         self.sync_focus_reports();
+        self.sync_grey_text();
         self.glass.output_removed(output);
         crate::popupfade::output_gone(self, output);
         spot(output).laid_out.set(None);
@@ -1252,6 +1253,21 @@ pub fn pick_mode(modes: &[ModeInfo], want: Option<&OutputMode>) -> Option<usize>
 mod tests {
     use super::*;
     use reprisekit::raster::Subpixel as Setting;
+
+    #[test]
+    fn a_screen_that_was_magnified_as_it_left_draws_per_subpixel_when_it_is_back() {
+        let (mut h, _one) = crate::harness::Harness::subpixel_rgb();
+        let two = h.head("TEST-2", 1024, 768);
+        set_panel_order(&two, Order::Rgb);
+        h.pointer_to(1500.0, 400.0);
+        h.state.zoom(crate::magnifier::ZoomStep::In);
+        assert_eq!(h.state.target_at(Some(&two)).lcd(), None, "grey while it is zoomed");
+        for on in [false, true] {
+            h.state.set_in_layout(&two, on);
+            h.dispatch();
+        }
+        assert!(h.state.target_at(Some(&two)).lcd().is_some());
+    }
 
     #[test]
     fn toolkits_are_told_the_primary_outputs_order_across_its_turn() {
