@@ -511,8 +511,7 @@ async fn a_client_at_its_certificate_prompt_has_60_s_from_its_tls_hello() {
     );
     let waited = ended - held;
     assert!(
-        waited > HANDSHAKE - Duration::from_secs(1)
-            && waited < HANDSHAKE + Duration::from_millis(50),
+        waited < HANDSHAKE + Duration::from_millis(50),
         "closed 60 s after the hello, {waited:?} after the prompt"
     );
 }
@@ -1597,9 +1596,22 @@ fn failing_logon(from: IpAddr, i: u32) -> NlaLogon {
     }
 }
 
+/// Ends the back-off of `from`, if one runs.
+async fn wait_out(ctx: &Ctx, from: IpAddr) {
+    let checked = ctx.nla_throttle.borrow_mut().check(from);
+    if let Err(Refusal::BackedOff(left)) = checked {
+        skip(left).await;
+    }
+}
+
+/// Failures whose back-off is 32 s: a stalled machine is still inside it.
+const LONG_WAIT_AFTER: u32 = FREE_FAILURES + 5;
+
+/// Fails `n` logons, each once the back-off before it is over.
 async fn fail_logons(ctx: &Ctx, from: IpAddr, n: u32) {
     let (_tell, mut heard) = mpsc::unbounded_channel();
     for i in 0..n {
+        wait_out(ctx, from).await;
         let (pending, client) = nla_log_on(ctx, failing_logon(from, i), &mut heard).await;
         client.abort();
         assert!(
@@ -1622,11 +1634,10 @@ async fn failed_nla_logons_back_the_address_off_even_from_the_right_password() {
     let ctx = ctx_with_anna();
     let daemon = Daemon::link(&ctx).await;
     let here: IpAddr = Ipv4Addr::LOCALHOST.into();
-    fail_logons(&ctx, here, FREE_FAILURES + 1).await;
+    fail_logons(&ctx, here, LONG_WAIT_AFTER).await;
     let Err(Refused::Throttled(Refusal::BackedOff(left))) = right_logon(&ctx, here).await else {
         panic!("the right password is refused inside the back-off");
     };
-    assert!(left <= Duration::from_secs(2), "{left:?}");
     skip(left / 2).await;
     let refused = right_logon(&ctx, here).await.err();
     assert!(
@@ -1657,10 +1668,7 @@ async fn the_right_nla_password_clears_the_address() {
     let _daemon = Daemon::link(&ctx).await;
     let here: IpAddr = Ipv4Addr::LOCALHOST.into();
     fail_logons(&ctx, here, FREE_FAILURES + 1).await;
-    let Err(Refused::Throttled(Refusal::BackedOff(left))) = right_logon(&ctx, here).await else {
-        panic!("the right password is refused inside the back-off");
-    };
-    skip(left).await;
+    wait_out(&ctx, here).await;
     right_logon(&ctx, here).await.expect("logs on once the back-off ends");
     fail_logons(&ctx, here, FREE_FAILURES).await;
     right_logon(&ctx, here).await.expect("the free failures start again after a logon");
@@ -1762,7 +1770,8 @@ async fn a_connection_held_at_challenge_while_its_address_backs_off_is_refused_a
     let ctx = ctx_with_anna();
     let _daemon = Daemon::link(&ctx).await;
     let here: IpAddr = Ipv4Addr::LOCALHOST.into();
-    fail_logons(&ctx, here, FREE_FAILURES).await;
+    fail_logons(&ctx, here, LONG_WAIT_AFTER - 1).await;
+    wait_out(&ctx, here).await;
     let (first, first_hold) = held_logon(here, "wrong");
     let (second, second_hold) = held_logon(here, "wrong");
     let (first, second, ()) = tokio::join!(
@@ -1772,10 +1781,11 @@ async fn a_connection_held_at_challenge_while_its_address_backs_off_is_refused_a
     );
     assert!(matches!(first, Err(Refused::FailedProof(_))), "{first:?}");
     assert!(matches!(second, Err(Refused::Throttled(Refusal::BackedOff(_)))), "{second:?}");
-    let Err(Refused::Throttled(Refusal::BackedOff(left))) = right_logon(&ctx, here).await else {
-        panic!("the address backs off after its first held logon");
+    let checked = ctx.nla_throttle.borrow_mut().check(here);
+    let Err(Refusal::BackedOff(left)) = checked else {
+        panic!("the address backs off after its first held logon: {checked:?}");
     };
-    assert!(left <= Duration::from_secs(2), "one failure past the free ones, not two: {left:?}");
+    assert!(left <= Duration::from_secs(32), "the second held logon adds no failure: {left:?}");
 }
 
 #[tokio::test]

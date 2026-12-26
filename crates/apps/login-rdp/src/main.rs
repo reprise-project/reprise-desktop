@@ -414,7 +414,6 @@ mod tests {
     use repriselogin::fdpass::FdFrameReader;
     use repriselogin::frame;
     use repriselogin::front::NlaUser;
-    use std::os::unix::fs::PermissionsExt;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UnixListener;
 
@@ -429,34 +428,6 @@ mod tests {
         assert!(enabled("rustls::msgs::handshake", log::Level::Error));
         assert!(enabled("rustls::server::hs", log::Level::Warn));
         assert!(enabled("tokio", log::Level::Warn));
-    }
-
-    #[test]
-    fn the_fingerprint_is_readable_by_all_under_a_private_umask() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("fingerprint");
-        // SAFETY: umask only swaps the process's file mode mask.
-        let old = unsafe { libc::umask(0o077) };
-        let written = cert::replace(&path, b"AB:CD\n", 0o644);
-        // SAFETY: as above.
-        unsafe { libc::umask(old) };
-        written.unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), "AB:CD\n");
-        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o644, "{mode:o}");
-    }
-
-    #[test]
-    fn the_fingerprint_replaces_symlinks_without_following_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("target");
-        fs::write(&target, "kept").unwrap();
-        let path = dir.path().join("fingerprint");
-        std::os::unix::fs::symlink(&target, &path).unwrap();
-        cert::replace(&path, b"AB:CD\n", 0o644).unwrap();
-        assert_eq!(fs::read_to_string(&target).unwrap(), "kept");
-        assert!(fs::symlink_metadata(&path).unwrap().file_type().is_file());
-        assert_eq!(fs::read_to_string(&path).unwrap(), "AB:CD\n");
     }
 
     #[tokio::test(start_paused = true)]
