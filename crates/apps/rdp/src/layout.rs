@@ -141,20 +141,25 @@ impl Layout {
         }
     }
 
-    /// The screen under client point `p` and the point in its stream pixels; `None` outside
-    /// every target.
+    /// The screen under client point `p` and the point in its stream pixels; `None` outside every
+    /// target. A pixel beside one is its edge, as targets are rounded down to even sides.
     pub fn to_screen(&self, p: (u16, u16)) -> Option<(usize, (u16, u16))> {
-        let placed = self.placed.iter().find(|placed| {
-            let t = placed.target;
-            let inside = |p: u16, at: u16, len: u16| {
-                (u32::from(at)..u32::from(at) + u32::from(len)).contains(&u32::from(p))
-            };
-            inside(p.0, t.x, t.w) && inside(p.1, t.y, t.h)
-        })?;
+        let within = |reach: u32| {
+            self.placed.iter().find(|placed| {
+                let t = placed.target;
+                let inside = |p: u16, at: u16, len: u16| {
+                    let at = u32::from(at);
+                    (at..at + u32::from(len) + 2 * reach).contains(&(u32::from(p) + reach))
+                };
+                inside(p.0, t.x, t.w) && inside(p.1, t.y, t.h)
+            })
+        };
+        let placed = within(0).or_else(|| within(1))?;
         let t = placed.target;
         let pixels = self.pixels[placed.screen];
         let axis = |p: u16, origin: u16, target: u16, pixels: u32| {
-            u16::try_from(muldiv(u32::from(p - origin), pixels, u32::from(target))).ok()
+            let at = muldiv(u32::from(p.saturating_sub(origin)), pixels, u32::from(target));
+            u16::try_from(at.min(pixels.saturating_sub(1))).ok()
         };
         Some((placed.screen, (axis(p.0, t.x, t.w, pixels.0)?, axis(p.1, t.y, t.h, pixels.1)?)))
     }
@@ -895,7 +900,7 @@ mod tests {
     }
 
     #[test]
-    fn odd_targets_round_down_to_even() {
+    fn odd_targets_round_down_to_even_and_the_pixel_beside_one_is_its_edge() {
         let whole = Layout::new(&[screen(0, 0, 1365, 767)], &[]);
         assert_eq!(whole.desktop, (1365, 767));
         assert_eq!(targets(&whole), vec![(0, rect(0, 0, 1364, 766))]);
@@ -905,6 +910,29 @@ mod tests {
             &[monitor(0, 0, 1919, 1079, true), monitor(1920, 0, 3839, 1079, false)],
         );
         assert_eq!(targets(&paired), vec![(0, rect(0, 1, 1920, 1078))]);
+
+        let tall = Layout::new(
+            &[screen(0, 0, 768, 1366)],
+            &[monitor(0, 0, 1079, 1919, true), monitor(1080, 0, 2159, 1919, false)],
+        );
+        assert_eq!(targets(&tall), vec![(0, rect(1, 0, 1078, 1920))]);
+        let wide = |x| screen(x, 0, 3840, 2160);
+        let three = Layout::new(&[wide(0), wide(3840), wide(7680)], &[]);
+        for (row, layout, p, at) in [
+            ("bottom", &whole, (0, 766), Some((0, (0, 766)))),
+            ("right", &whole, (1364, 0), Some((0, (1364, 0)))),
+            ("corner", &whole, (1364, 766), Some((0, (1364, 766)))),
+            ("top", &paired, (0, 0), Some((0, (0, 0)))),
+            ("bottom of two", &paired, (0, 1079), Some((0, (0, 767)))),
+            ("left", &tall, (0, 0), Some((0, (0, 0)))),
+            ("right of two", &tall, (1079, 0), Some((0, (767, 0)))),
+            ("a pixel further", &tall, (1080, 0), None),
+            ("the last before a neighbour", &three, (2729, 0), Some((0, (3838, 0)))),
+            ("the neighbour's first", &three, (2730, 0), Some((1, (0, 0)))),
+            ("between two", &three, (5460, 0), Some((1, (3839, 0)))),
+        ] {
+            assert_eq!(layout.to_screen(p), at, "{row}");
+        }
     }
 
     #[test]
