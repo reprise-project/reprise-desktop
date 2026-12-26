@@ -536,7 +536,7 @@ impl AddWizard {
         if self.step == Step::Search {
             let lay = tilelist::layout(&self.list, self.list_rect(), &ctx.theme.controls());
             let from = tree.pushed();
-            focus = Some(tilelist::access(
+            let list = tilelist::access(
                 &self.list,
                 &lay,
                 |i| (self.found[i].alias.clone(), self.found[i].kind.name().to_string()),
@@ -544,7 +544,12 @@ impl AddWizard {
                 view.unwrap_or(ROOT),
                 "found",
                 &tr!("wizard-found-list"),
-            ));
+            );
+            // The arrow keys always go to the list, so at rest on Next it is what they move.
+            let form = &self.page.form;
+            if form.focus().is_none() || form.focus() == form.index_of(wizard::NEXT) {
+                focus = Some(list);
+            }
             if let Some(clip) = self.list_clip() {
                 tree.clip(from, clip);
             }
@@ -750,6 +755,22 @@ mod tests {
             cut += usize::from(inside);
         }
         assert!(cut > 0, "rows show in the view");
+    }
+
+    #[test]
+    fn a_reader_hears_the_found_list_until_tab_goes_to_a_button() {
+        let t = t();
+        let mut w = at_search(&t);
+        pick_first(&mut w, &t);
+        let ctx = crate::tests::test_ctx().with_size(w.page.fit.client());
+        let focus = |w: &AddWizard| {
+            let mut tree = Tree::window("wizard", ctx.size);
+            w.access(&mut tree, &ctx);
+            tree.get(tree.focus()).unwrap().label().map(str::to_owned)
+        };
+        assert_eq!(focus(&w).as_deref(), Some("Pad"), "the picked row");
+        w.page.form.key(form::Key::Tab { back: false });
+        assert_eq!(focus(&w).as_deref(), Some("Cancel"));
     }
 
     fn pick_first(w: &mut AddWizard, t: &T) {
