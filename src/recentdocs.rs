@@ -682,6 +682,9 @@ mod tests {
         if files.is_empty() {
             items.push(MenuItem::entry("(Empty)").enabled(false));
             paths.push(None);
+        } else {
+            items.extend([MenuItem::Separator, MenuItem::entry("Clear Recent Items")]);
+            paths.extend([None, None]);
         }
         let tips = vec![None; paths.len()];
         let kind = MenuKind::Documents {
@@ -724,7 +727,7 @@ mod tests {
         };
         let listed = |menu: &Menu| -> Vec<Option<PathBuf>> {
             let MenuKind::Documents { paths, .. } = &menu.kind else { unreachable!() };
-            paths[2..].to_vec()
+            paths[2..].iter().filter(|p| p.is_some()).cloned().collect()
         };
 
         std::fs::write(&xbel_path, xbel(&[&c, &a, &b])).unwrap();
@@ -745,7 +748,8 @@ mod tests {
             [Some(d.clone()), Some(c.clone()), Some(a.clone())],
             "b.txt pushed past the limit"
         );
-        assert_eq!(menu.hovered, Some(4), "the hover took a.txt above");
+        assert_eq!(menu.hovered, Some(6), "the hover took the row below");
+        menu.hovered = Some(4);
 
         std::fs::remove_file(&c).unwrap();
         checked(&mut docs);
@@ -761,6 +765,11 @@ mod tests {
         assert_eq!(menu.items[2], MenuItem::entry("(Empty)").enabled(false));
         assert_eq!(menu.items.len(), 3);
         assert_eq!(menu.hovered, Some(0), "(Empty) takes no hover");
+
+        std::fs::write(&a, "").unwrap();
+        checked(&mut docs);
+        assert!(relist(&mut menu, &docs));
+        assert_eq!(menu.items, documents(&dir, &[a]).0, "Clear Recent Items in place of (Empty)");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
