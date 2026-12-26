@@ -61,6 +61,11 @@ impl Departures {
         self.removed.insert(path, self.begun);
     }
 
+    /// An item took the name of one reported as removed.
+    pub(crate) fn taken_again(&mut self, path: &Path) {
+        self.removed.remove(path);
+    }
+
     /// Whether this window's own operation removed the item at `path` or a folder it was in, and no
     /// listing begun since is shown.
     pub(crate) fn took(&self, path: &Path) -> bool {

@@ -94,6 +94,7 @@ impl Explorer {
             self.refill_tree_node(&Place::from_path(holder), ctx);
         }
         self.favorites_follow_renames(steps);
+        self.results_follow_renames(steps);
         Some(self.show(shown?, ctx))
     }
 
