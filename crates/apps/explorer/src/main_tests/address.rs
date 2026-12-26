@@ -339,7 +339,6 @@ fn completing(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
 
 #[test]
 fn a_press_on_a_file_closes_the_address_completion_and_selects_the_file() {
-    use repriseapp::PointerInput;
     let mut ctx = test_ctx();
     let (_dir, mut ex) = completing(&mut ctx);
     let a = ex.items.iter().position(|it| it.name == "a.txt").expect("a.txt");
@@ -353,13 +352,7 @@ fn a_press_on_a_file_closes_the_address_completion_and_selects_the_file() {
         !al.complete.is_some_and(|l| l.list.contains(x, y)),
         "the press lands clear of the list"
     );
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: crate::BTN_LEFT,
-        time: 0,
-        mods: repriseapp::Mods::default(),
-    };
+    let press = press_input(x, y, 0);
     assert!(ex.pointer(press, &mut ctx).redraw);
     assert!(!ex.address.combo.completing(), "the list closed");
     assert_eq!(ex.sv.selection.single(), Some(a), "the press selected a.txt");
@@ -398,7 +391,7 @@ fn pointer_at(
 #[test]
 fn a_left_or_middle_click_on_a_completion_row_takes_it_and_nothing_under_the_list_acts() {
     for button in [crate::BTN_LEFT, crate::tabs::BTN_MIDDLE] {
-        for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", super::shell::glass(false))] {
+        for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", glass(false))] {
             let name = format!("{name}, button {button:#x}");
             let (dir, mut ex) = completing(&mut ctx);
             let at = completion_row_at(&ex, &ctx, 0);
@@ -431,7 +424,7 @@ fn a_left_or_middle_click_on_a_completion_row_takes_it_and_nothing_under_the_lis
 #[test]
 fn enter_after_the_pointer_crossed_the_completion_goes_to_the_typed_text() {
     use reprisekit::textedit::keysym;
-    for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", super::shell::glass(false))] {
+    for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", glass(false))] {
         let (dir, mut ex) = completing(&mut ctx);
         let (x, y) = completion_row_at(&ex, &ctx, 0);
         let hot = |ex: &Explorer| ex.address.combo.complete.as_ref().and_then(|pc| pc.list.hot());
@@ -450,7 +443,7 @@ fn enter_after_the_pointer_crossed_the_completion_goes_to_the_typed_text() {
 
 #[test]
 fn the_window_losing_the_keyboard_closes_the_address_completion() {
-    for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", super::shell::glass(false))] {
+    for (name, mut ctx) in [("Classic", test_ctx()), ("Glass", glass(false))] {
         let (_dir, mut ex) = completing(&mut ctx);
         let reply = ex.event(crate::MAIN, Event::Focus(false), &mut ctx);
         assert!(reply.redraw, "{name}: the list has to be painted out");
@@ -474,7 +467,6 @@ fn a_key_moving_the_focus_off_the_address_field_closes_its_completion() {
 
 #[test]
 fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut() {
-    use repriseapp::PointerInput;
     use reprisekit::controls::pathcomplete::Entry;
     use reprisekit::textedit::EditKey;
     let mut ctx = test_ctx();
@@ -492,13 +484,7 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
     let a = ex.items.iter().position(|it| it.name == "a.txt").expect("a.txt");
     let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
     let c = sl.cells[a];
-    let press = PointerInput::Press {
-        x: c.x + c.width / 2,
-        y: c.y + c.height / 2,
-        button: crate::BTN_LEFT,
-        time: 0,
-        mods: repriseapp::Mods::default(),
-    };
+    let press = press_input(c.x + c.width / 2, c.y + c.height / 2, 0);
     ex.pointer(press, &mut ctx);
     assert_ne!(ex.focus, Focus::Address, "the press takes the focus");
 

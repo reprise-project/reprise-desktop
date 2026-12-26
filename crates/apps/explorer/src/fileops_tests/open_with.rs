@@ -164,7 +164,6 @@ fn a_chooser_opened_by_key_shows_its_cues() {
 
 #[test]
 fn chooser_ok_runs_the_program_on_release() {
-    use repriseapp::{Event, Mods, PointerInput};
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("a.txt");
     std::fs::write(&path, "1").expect("write");
@@ -178,21 +177,10 @@ fn chooser_ok_runs_the_program_on_release() {
         other => panic!("expected the chooser, got {:?}", other.is_some()),
     };
     let (x, y) = (ok.x + ok.width / 2, ok.y + ok.height / 2);
-    let press = Event::Pointer(PointerInput::Press {
-        x,
-        y,
-        button: crate::BTN_LEFT,
-        time: 1000,
-        mods: Mods::default(),
-    });
+    let press = press_at(x, y, 1000);
     let reply = ex.dialog_event(press, &mut ctx);
     assert!(reply.spawn.is_empty(), "the press only arms OK");
-    let release = Event::Pointer(PointerInput::Release {
-        x,
-        y,
-        button: crate::BTN_LEFT,
-        mods: Mods::default(),
-    });
+    let release = release_at(x, y);
     let reply = ex.dialog_event(release, &mut ctx);
     let argv = reply.spawn.first().expect("the release runs the program");
     assert_eq!(argv.last(), Some(&path.clone().into_os_string()));

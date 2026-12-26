@@ -107,11 +107,7 @@ fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("two.txt", false)));
     ex.commit_rename(&mut ctx);
     ex.held = None;
-    let mut app = crate::Lazy {
-        start: crate::parse_args([dir.path().as_os_str().to_os_string()]),
-        inner: Some(ex),
-        units: reprisekit::theme::TextUnits::ONE,
-    };
+    let mut app = crate::tests::window(ex);
     let ex = app.inner.as_mut().expect("the window");
     assert!(!ex.close(&mut ctx).quit, "the rename is still out");
     std::fs::remove_file(&one).expect("rm");
@@ -140,11 +136,7 @@ fn closed_with_sheet(
     ex.open_properties(path, &name, &name, ctx);
     ex.finish_puts(ctx);
     assert!(ex.props.is_some(), "the sheet is up");
-    let mut app = crate::Lazy {
-        start: crate::parse_args([dir.as_os_str().to_os_string()]),
-        inner: Some(ex),
-        units: reprisekit::theme::TextUnits::ONE,
-    };
+    let mut app = crate::tests::window(ex);
     let closed = app.event(crate::MAIN, repriseapp::Event::CloseRequest, ctx);
     assert!(!closed.quit, "the sheet keeps the process");
     app

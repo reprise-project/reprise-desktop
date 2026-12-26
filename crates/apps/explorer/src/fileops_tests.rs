@@ -2,7 +2,10 @@ use super::*;
 use crate::commands::Command;
 use crate::dialogs::Dialog;
 use crate::place::Place;
-use crate::tests::{Held, TRASH_ENV, alt, folder_window, test_ctx, two_folders, wake_until};
+use crate::tests::{
+    Held, TRASH_ENV, alt, folder_window, press_at, release_at, release_input, test_ctx,
+    two_folders, wake_until,
+};
 use reprisebus::mutex::lock;
 use reprisebus::testbus::until;
 use reprisefs::apps::AppEntry;
@@ -167,22 +170,11 @@ fn enter() -> repriseapp::Event {
 }
 
 fn pointer_press((x, y): (i32, i32)) -> repriseapp::Event {
-    repriseapp::Event::Pointer(repriseapp::PointerInput::Press {
-        x,
-        y,
-        button: crate::BTN_LEFT,
-        time: 0,
-        mods: repriseapp::Mods::default(),
-    })
+    crate::tests::press_at(x, y, 0)
 }
 
 fn pointer_release((x, y): (i32, i32)) -> repriseapp::Event {
-    repriseapp::Event::Pointer(repriseapp::PointerInput::Release {
-        x,
-        y,
-        button: crate::BTN_LEFT,
-        mods: repriseapp::Mods::default(),
-    })
+    crate::tests::release_at(x, y)
 }
 
 fn asked(ex: &Explorer) -> Option<(String, String)> {

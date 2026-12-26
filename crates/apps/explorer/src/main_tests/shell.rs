@@ -9,25 +9,6 @@ mod bare_caption;
 #[path = "search_crumb.rs"]
 mod search_crumb;
 
-pub(super) fn glass(dark: bool) -> Ctx {
-    glass_in(reprisekit::glass::Style::Glass, dark)
-}
-
-fn glass_in(style: reprisekit::glass::Style, dark: bool) -> Ctx {
-    let mut ctx = test_ctx();
-    let g = reprisekit::glass::Settings {
-        mode: match dark {
-            true => reprisekit::glass::Mode::Dark,
-            false => reprisekit::glass::Mode::Light,
-        },
-        style,
-        ..Default::default()
-    };
-    ctx.theme = reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-    ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-    ctx
-}
-
 fn in_folder(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
     let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
@@ -202,11 +183,8 @@ fn the_bar_hides_when_its_menu_closes_and_focus_returns_to_the_view() {
 }
 
 fn press_at(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) {
-    ex.pointer(
-        PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() },
-        ctx,
-    );
-    ex.pointer(PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() }, ctx);
+    ex.pointer(press_input(x, y, 0), ctx);
+    ex.pointer(release_input(x, y), ctx);
 }
 
 #[test]
@@ -392,11 +370,7 @@ fn the_clear_button_empties_search_and_restores_the_folder() {
     let mut ctx = glass(false);
     let place = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(place.clone(), &mut ctx);
-    ex.search_run = |q, cancel| {
-        let mut find = std::process::Command::new("find");
-        find.arg(&q.root).arg("-print0");
-        Some(reprisefs::search::collect(find, q, cancel))
-    };
+    ex.search_run = find_search;
     let sl = shell(&ex, &ctx);
     let clear = reprisekit::controls::searchfield::clear_rect(sl.row.search, ctx.theme.text);
     let (cx, cy) = (clear.x + clear.width / 2, clear.y + clear.height / 2);
@@ -708,11 +682,10 @@ fn a_crumb_inside_a_read_only_compressed_folder_refuses_a_drop() {
 }
 
 fn drag(ex: &mut Explorer, from: i32, to: i32, y: i32, ctx: &mut Ctx) {
-    let press =
-        PointerInput::Press { x: from, y, button: BTN_LEFT, time: 0, mods: Default::default() };
+    let press = press_input(from, y, 0);
     ex.pointer(press, ctx);
     ex.pointer(PointerInput::Motion { x: to, y }, ctx);
-    let release = PointerInput::Release { x: to, y, button: BTN_LEFT, mods: Default::default() };
+    let release = release_input(to, y);
     ex.pointer(release, ctx);
 }
 
@@ -826,10 +799,7 @@ fn the_command_bar_draws_the_keyboards_command_only_while_it_holds_the_keyboard(
         into_bar(&mut ex, &mut ctx);
         let view = shell(&ex, &ctx).common.view;
         let (x, y) = (view.x + view.width / 2, view.bottom() - 10);
-        for input in [
-            PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() },
-            PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() },
-        ] {
+        for input in [press_input(x, y, 0), release_input(x, y)] {
             ex.event(MAIN, Event::Pointer(input), &mut ctx);
         }
         assert_eq!(ex.focus, Focus::View, "{style:?}");
@@ -845,15 +815,9 @@ fn the_command_bar_draws_the_keyboards_command_only_while_it_holds_the_keyboard(
 
 #[test]
 fn the_file_list_keys_from_its_first_item_and_rings_it_once_a_key_comes() {
-    let blue = || {
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(Interface::Blue);
-        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-        ctx
-    };
     for (look, mut ctx) in [
         ("classic", test_ctx()),
-        ("blue", blue()),
+        ("blue", plain(Interface::Blue)),
         ("glass", glass(false)),
         ("glass dark", glass(true)),
     ] {
@@ -862,19 +826,7 @@ fn the_file_list_keys_from_its_first_item_and_rings_it_once_a_key_comes() {
             std::fs::write(dir.path().join(name), "x").expect("write");
         }
         let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-        let mut app = Lazy {
-            start: Start {
-                place: ex.place.clone(),
-                dir: None,
-                select: Vec::new(),
-                alone: None,
-                connect: None,
-                search: None,
-                tabs: None,
-            },
-            inner: Some(ex),
-            units: TextUnits::ONE,
-        };
+        let mut app = window(ex);
         let drawn = |app: &mut Lazy, ctx: &Ctx| {
             let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
             app.draw(MAIN, &mut c, ctx);
@@ -941,13 +893,9 @@ fn space_selects_the_focused_item_before_it_previews_it() {
 
 #[test]
 fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
-    let blue = || {
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(Interface::Blue);
-        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-        ctx
-    };
-    for (look, mut ctx) in [("classic", test_ctx()), ("blue", blue()), ("glass", glass(false))] {
+    for (look, mut ctx) in
+        [("classic", test_ctx()), ("blue", plain(Interface::Blue)), ("glass", glass(false))]
+    {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -955,19 +903,7 @@ fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
             ex.tree.selected = Some(vec![0]);
         }
         let frame = ex.layout(&ctx).tree.expect("the tree shows");
-        let mut app = Lazy {
-            start: Start {
-                place: ex.place.clone(),
-                dir: None,
-                select: Vec::new(),
-                alone: None,
-                connect: None,
-                search: None,
-                tabs: None,
-            },
-            inner: Some(ex),
-            units: TextUnits::ONE,
-        };
+        let mut app = window(ex);
         let tree_pixels = |app: &mut Lazy, ctx: &Ctx| {
             let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
             app.draw(MAIN, &mut c, ctx);
@@ -1045,19 +981,7 @@ fn a_file_list_opened_from_the_keyboard_rings_its_first_item_at_once() {
     }
     for by_key in [true, false] {
         let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-        let mut app = Lazy {
-            start: Start {
-                place: ex.place.clone(),
-                dir: None,
-                select: Vec::new(),
-                alone: None,
-                connect: None,
-                search: None,
-                tabs: None,
-            },
-            inner: Some(ex),
-            units: TextUnits::ONE,
-        };
+        let mut app = window(ex);
         repriseapp::fake_focus_cues(by_key);
         app.event(MAIN, Event::Focus(true), &mut ctx);
         let ex = app.inner.as_ref().expect("the window");
@@ -1167,13 +1091,6 @@ fn sweep(mut ctx: Ctx, mode: reprisekit::controls::shellview::Mode, pct: u32) ->
         }
     }
     parts
-}
-
-fn plain(look: Interface) -> Ctx {
-    let mut ctx = test_ctx();
-    ctx.theme = reprisekit::interfaces::theme_for(look);
-    ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-    ctx
 }
 
 #[test]

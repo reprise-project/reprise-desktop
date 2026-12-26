@@ -15,26 +15,8 @@ fn fixture(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
     ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([GLOBS]));
     ex.run(Command::Refresh, ctx);
-    ex.search_run = |q, cancel| {
-        let mut find = std::process::Command::new("find");
-        find.arg(&q.root).arg("-print0");
-        Some(reprisefs::search::collect(find, q, cancel))
-    };
+    ex.search_run = find_search;
     (dir, ex)
-}
-
-fn names(ex: &Explorer) -> Vec<String> {
-    let mut n: Vec<String> = ex.items.iter().map(|it| it.name.clone()).collect();
-    n.sort();
-    n
-}
-
-fn narrow_to(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
-    ex.navrow.search.clear();
-    ex.navrow.search.key(EditKey::Insert(text.into()));
-    let t0 = std::time::Instant::now();
-    ex.follow_search_text(t0, ctx);
-    ex.follow_search_text(t0 + crate::search::NARROW_AFTER, ctx);
 }
 
 #[test]
@@ -43,15 +25,15 @@ fn typed_terms_narrow_the_folder_by_kind_size_and_name() {
     let (_dir, mut ex) = fixture(&mut ctx);
     ex.search_focus();
     narrow_to(&mut ex, "kind:picture", &mut ctx);
-    assert_eq!(names(&ex), ["large.png", "small.png"]);
+    assert_eq!(shown(&ex), ["large.png", "small.png"]);
     narrow_to(&mut ex, "kind:picture size:>1KB", &mut ctx);
-    assert_eq!(names(&ex), ["large.png"]);
+    assert_eq!(shown(&ex), ["large.png"]);
     narrow_to(&mut ex, "sm kind:picture", &mut ctx);
-    assert_eq!(names(&ex), ["small.png"]);
+    assert_eq!(shown(&ex), ["small.png"]);
     narrow_to(&mut ex, "kind:folder", &mut ctx);
-    assert_eq!(names(&ex), ["sub"]);
+    assert_eq!(shown(&ex), ["sub"]);
     narrow_to(&mut ex, "modified:today kind:document", &mut ctx);
-    assert_eq!(names(&ex), ["notes.txt"]);
+    assert_eq!(shown(&ex), ["notes.txt"]);
 }
 
 #[test]
@@ -62,14 +44,14 @@ fn enter_searches_the_subfolders_for_what_the_terms_admit() {
     ex.navrow.search.key(EditKey::Insert("kind:picture".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
-    assert_eq!(names(&ex), ["deep.png", "large.png", "small.png"]);
+    assert_eq!(shown(&ex), ["deep.png", "large.png", "small.png"]);
     ex.navrow.search.clear();
     ex.navrow.search.key(EditKey::Insert("size:<1KB kind:picture".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
         ex.search.shown().is_some_and(|a| a.text.starts_with("size"))
     });
-    assert_eq!(names(&ex), ["deep.png", "small.png"]);
+    assert_eq!(shown(&ex), ["deep.png", "small.png"]);
 }
 
 #[test]
@@ -104,7 +86,7 @@ fn the_terms_list_shows_in_the_empty_field_and_types_a_term_by_keyboard_alone() 
     );
     key(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
-    assert_eq!(names(&ex), ["deep.png", "large.png", "notes.txt", "small.png", "sub"]);
+    assert_eq!(shown(&ex), ["deep.png", "large.png", "notes.txt", "small.png", "sub"]);
 
     key(&mut ex, keysym::TAB, &mut ctx);
     assert!(!ex.terms.list.is_open(), "the field let go of the keyboard");

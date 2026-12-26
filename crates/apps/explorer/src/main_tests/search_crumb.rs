@@ -34,11 +34,7 @@ fn searching_docs() -> (tempfile::TempDir, Explorer, Ctx) {
     let mut ctx = glass(false);
     ctx.size = (1200, 573);
     let mut ex = test_explorer(Place::Folder(docs), &mut ctx);
-    ex.search_run = |q, cancel| {
-        let mut find = std::process::Command::new("find");
-        find.arg(&q.root).arg("-print0");
-        Some(reprisefs::search::collect(find, q, cancel))
-    };
+    ex.search_run = find_search;
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     ex.focus = Focus::Search;
     ex.event(MAIN, Event::Key(key(keysym::RETURN, None, false)), &mut ctx);

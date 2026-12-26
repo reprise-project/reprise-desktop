@@ -27,13 +27,7 @@ fn the_status_bars_grip_resizes_the_window() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let (w, h) = ctx.size;
-    let press = |x, y| repriseapp::PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: repriseapp::Mods::default(),
-    };
+    let press = |x, y| press_input(x, y, 0);
     assert!(ex.pointer(press(w - 4, h - 4), &mut ctx).resize, "on the grip");
     assert!(!ex.pointer(press(w - 60, h - 4), &mut ctx).resize, "on the panel beside it");
     ctx.maximized = true;

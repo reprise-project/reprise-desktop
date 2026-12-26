@@ -1012,19 +1012,6 @@ fn a_drive_opened_empty_has_its_plus_back_once_it_is_shown_with_a_folder() {
     wake_until(&mut ex, &mut ctx, |ex| plus(ex) == Some(true));
 }
 
-fn space_drive(mount: &str, device: &str, removable: bool) -> reprisefs::places::Drive {
-    reprisefs::places::Drive {
-        mount: PathBuf::from(mount),
-        device: device.into(),
-        fs: "ext4".into(),
-        label: None,
-        removable,
-        optical: false,
-        space: Default::default(),
-        twin: false,
-    }
-}
-
 /// `/` holds 100 GB with 25 free; `/run/media/u/NOREAD` cannot be read.
 fn fake_statvfs(at: &Path) -> Option<(u64, u64)> {
     (at == Path::new("/")).then_some((100 << 30, 25 << 30))

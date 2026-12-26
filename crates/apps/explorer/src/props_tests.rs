@@ -864,25 +864,8 @@ fn a_blue_attribute_box_picks_a_radio_by_its_label_16_px_in() {
     }));
     let mut c = Canvas::new(ATTR_SIZE.0 as u32, ATTR_SIZE.1 as u32);
     ex.draw_dialog(&mut c, &ctx);
-    ex.dialog_event(
-        repriseapp::Event::Pointer(repriseapp::PointerInput::Press {
-            x: only.x + 16,
-            y: only.y + 5,
-            button: crate::BTN_LEFT,
-            time: 0,
-            mods: Default::default(),
-        }),
-        &mut ctx,
-    );
-    ex.dialog_event(
-        repriseapp::Event::Pointer(repriseapp::PointerInput::Release {
-            x: only.x + 16,
-            y: only.y + 5,
-            button: crate::BTN_LEFT,
-            mods: Default::default(),
-        }),
-        &mut ctx,
-    );
+    ex.dialog_event(crate::tests::press_at(only.x + 16, only.y + 5, 0), &mut ctx);
+    ex.dialog_event(crate::tests::release_at(only.x + 16, only.y + 5), &mut ctx);
     let Some(crate::dialogs::Dialog::AttrConfirm(a)) = ex.dialog() else {
         panic!("the box stays up");
     };
@@ -921,23 +904,8 @@ fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
     };
     use repriseapp::{Event, PointerInput};
     let (x, y) = (r.x + 16, r.y + 5);
-    let press = |x, y| {
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: crate::BTN_LEFT,
-            time: 0,
-            mods: Default::default(),
-        })
-    };
-    let release = |x, y| {
-        Event::Pointer(PointerInput::Release {
-            x,
-            y,
-            button: crate::BTN_LEFT,
-            mods: Default::default(),
-        })
-    };
+    let press = |x, y| crate::tests::press_at(x, y, 0);
+    let release = |x, y| crate::tests::release_at(x, y);
     assert!(ex.dialog_event(Event::Pointer(PointerInput::Motion { x, y }), &mut ctx).redraw);
     assert_eq!(form(&ex).lit(only, Light::Body), Interaction::Hot);
     ex.dialog_event(press(x, y), &mut ctx);
@@ -2390,14 +2358,9 @@ fn a_folder_whose_picture_never_answers_opens_its_sheet_at_once() {
 fn a_drives_facts_are_its_kind_file_system_and_space() {
     use reprisefs::props::format_size;
     let d = reprisefs::places::Drive {
-        mount: PathBuf::from("/run/media/u/STICK"),
-        device: "/dev/sdb1".into(),
         fs: "vfat".into(),
-        label: Some("STICK".into()),
-        removable: true,
-        optical: false,
         space: reprisefs::places::Space { total: 64 << 20, free: 44 << 20, used: 16 << 20 },
-        twin: false,
+        ..crate::tests::space_drive("/run/media/u/STICK", "/dev/sdb1", true)
     };
     let f = crate::props_dialog::drive_facts(&d);
     assert_eq!(f.type_name, "Removable Disk");
@@ -2536,14 +2499,8 @@ fn a_mounted_images_sheet_is_named_as_its_row_in_computer() {
     let snap = Snapshot { volumes: vec![image], ..Default::default() };
     ex.volumes_changed(snap, &mut ctx);
     let read = reprisefs::places::Drive {
-        mount: "/run/media/u/K6C".into(),
-        device: "/dev/loop0".into(),
-        fs: "vfat".into(),
-        label: None,
-        removable: true,
-        optical: false,
         space: reprisefs::places::Space { total: 64 << 20, free: 60 << 20, used: 4 << 20 },
-        twin: false,
+        ..crate::tests::space_drive("/run/media/u/K6C", "/dev/loop0", true)
     };
 
     ex.open_drive_sheet(dir.path(), read, &mut ctx);
@@ -2584,14 +2541,8 @@ pub(crate) fn drive_sheet(volume: reprisefs::udisks::Volume, label: &str) -> Pro
     let page = drive_page(&facts, "USB Drive", None);
     p.sheet = PropSheet::new(&["General"], vec![page], (SHEET_W, DRIVE_SHEET_H));
     let drive = reprisefs::places::Drive {
-        mount: PathBuf::from("/run/media/u/STICK"),
-        device: "/dev/sdz1".into(),
-        fs: "vfat".into(),
         label: Some(label.into()),
-        removable: true,
-        optical: false,
-        space: Default::default(),
-        twin: false,
+        ..crate::tests::space_drive("/run/media/u/STICK", "/dev/sdz1", true)
     };
     p.caption = drive.name();
     p.drive = Some(drive);

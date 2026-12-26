@@ -1,15 +1,5 @@
 use super::*;
 
-/// A search through `find`, which every system has, in place of plocate or fd.
-fn find_search(
-    q: &reprisefs::search::Query,
-    cancel: &std::sync::atomic::AtomicBool,
-) -> Option<Vec<PathBuf>> {
-    let mut find = std::process::Command::new("find");
-    find.arg(&q.root).arg("-print0");
-    Some(reprisefs::search::collect(find, q, cancel))
-}
-
 #[test]
 fn a_search_with_no_tool_says_what_it_needs_in_the_status_bar() {
     let dir = tempfile::tempdir().expect("a temp dir");

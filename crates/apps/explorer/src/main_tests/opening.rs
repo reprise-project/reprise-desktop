@@ -630,7 +630,7 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
         "no status bar to say it in, and no error"
     );
 
-    let mut ctx = super::shell::glass(false);
+    let mut ctx = glass(false);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.globs =
         Arc::new(reprisefs::apps::MimeDb::parse(["60:application/vnd.appimage:*.AppImage\n"]));
@@ -1013,7 +1013,7 @@ fn a_disk_image_being_mounted_says_so_until_it_is_done() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let image = dir.path().join("stick.img");
     std::fs::write(&image, b"image").expect("write");
-    let mut ctx = super::shell::glass(false);
+    let mut ctx = glass(false);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.udisks = Some(reprisefs::udisks::Udisks::on(client));
     ex.sv.selection.set_only(Some(0));
