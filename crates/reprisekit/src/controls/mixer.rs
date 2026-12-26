@@ -844,7 +844,7 @@ pub fn hit(m: &Mixer, lay: &Layout, x: i32, y: i32) -> Hit {
 pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, m: &Mixer, lay: &Layout) {
     m.hover.styled.set(theme.look.lights_pointer());
     let text = text.dialog(DialogFont::ShellDlg);
-    let p = &Paint { s: 1, ..theme.paint() };
+    let p = &theme.paint();
     let cs = p.cs;
     let px = theme.fonts.size_px;
     let b = lay.body;

@@ -31,18 +31,11 @@ pub fn draw(
 ) {
     let text = text.dialog(DialogFont::ShellDlg);
     vp.hover.styled.set(theme.look.lights_pointer());
-    let p = &Paint { s: 1, ..theme.paint() };
+    let p = &theme.paint();
     let cs = p.cs;
     let px = theme.fonts.size_px;
-    let one;
-    let at_1 = if theme.scale == 1 {
-        theme
-    } else {
-        one = Theme { scale: 1, ..theme.clone() };
-        &one
-    };
-    flyout::draw_shadow(at_1, c, lay.panel);
-    flyout::draw_panel(at_1, c, lay.panel, cs.button_face, under);
+    flyout::draw_shadow(theme, c, lay.panel);
+    flyout::draw_panel(theme, c, lay.panel, cs.button_face, under);
     for (dir, label, r) in
         [(Dir::Output, &output(), lay.output_label), (Dir::Input, &input(), lay.input_label)]
     {
@@ -255,7 +248,7 @@ pub fn draw_meters(c: &mut Canvas, theme: &Theme, vp: &VolumePopup, lay: &Layout
     if vp.open_list().is_some() {
         return false;
     }
-    let p = &Paint { s: 1, ..theme.paint() };
+    let p = &theme.paint();
     for (col, cl) in vp.columns.iter().zip(&lay.columns) {
         let (Some(m), Some(r)) = (&col.meter, cl.as_ref().and_then(|cl| cl.meter)) else {
             continue;
