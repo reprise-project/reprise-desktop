@@ -461,9 +461,9 @@ pub struct Window {
     pub x11_pid: Option<i32>,
     /// The process `x11_pid` named as the window was tied to its surface.
     pub x11_pidfd: Option<std::os::fd::OwnedFd>,
-    /// The Flatpak or snap app an X11 window's client ran in as the window was tied to its
-    /// surface ([`crate::sandbox::x11_sandbox_app`]); None on an override-redirect window.
-    pub x11_sandbox: Option<reprisefs::apps::AppId>,
+    /// The Flatpak or snap app its client runs in, an X11 window's as it was tied to its surface;
+    /// None on an override-redirect window.
+    pub sandbox_app: Option<reprisefs::apps::AppId>,
     /// The startup id an X11 window's program was started with, once it told it
     /// ([`crate::mapfocus::Launch::token`]).
     pub x11_startup: Option<String>,
@@ -697,18 +697,18 @@ impl Window {
         }
     }
 
-    /// The app id its entry goes by: its own, or its sandbox's when only that has an entry (an
-    /// X11 class often names the engine of a game). The window's names and entry lookups go by it;
-    /// buttons group by [`Window::app_id`].
+    /// The app id its names, icon, entry and task button go by: a sandboxed program may state any,
+    /// so its own counts only for an entry its sandbox brought.
     pub fn entry_app(&self, index: &[reprisefs::apps::AppEntry]) -> String {
         use reprisefs::apps::{AppId, entry_for_app_id};
         let own = self.app_id();
-        let known = |id: &AppId| entry_for_app_id(index, id, |_| true).is_some();
-        match &self.x11_sandbox {
-            Some(app) if !AppId::new(&own).is_some_and(|id| known(&id)) && known(app) => {
-                app.to_string()
-            }
-            _ => own,
+        let Some(app) = &self.sandbox_app else {
+            return own;
+        };
+        let entry = AppId::new(&own).and_then(|id| entry_for_app_id(index, &id, |_| true));
+        match entry.is_some_and(|e| crate::sandbox::brought(app, &e.id)) {
+            true => own,
+            false => app.to_string(),
         }
     }
 

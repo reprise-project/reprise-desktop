@@ -112,7 +112,11 @@ impl TaskWindows {
         let windows: Vec<WindowId> = (state.task_windows().into_iter())
             .filter(|&w| state.win(w).is_some_and(|x| here(x.frame_rect())))
             .collect();
-        let apps = windows.iter().filter_map(|&w| state.win(w)).map(|w| w.app_id()).collect();
+        let apps = windows
+            .iter()
+            .filter_map(|&w| state.win(w))
+            .map(|w| w.entry_app(&state.app_index))
+            .collect();
         let places = windows
             .iter()
             .filter_map(|&w| state.win(w))

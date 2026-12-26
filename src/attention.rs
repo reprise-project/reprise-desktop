@@ -76,7 +76,8 @@ impl State {
         let asks: Vec<WindowId> = (self.windows.iter())
             .filter(|w| w.mapped && self.focused != Some(w.id))
             .filter(|w| {
-                crate::launcherentry::app_keys(&w.app_id(), None, index).iter().any(|k| k == app)
+                let own = w.entry_app(index);
+                crate::launcherentry::app_keys(&own, None, index).iter().any(|k| k == app)
             })
             .map(|w| w.id)
             .collect();

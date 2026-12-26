@@ -688,7 +688,7 @@ mod tests {
         let id = "giraffe_giraffe.desktop".parse().unwrap();
         let text = "[Desktop Entry]\nType=Application\nName=Giraffe\nExec=giraffe\n";
         h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).unwrap()];
-        h.state.win_mut(w).unwrap().x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+        h.state.win_mut(w).unwrap().sandbox_app = reprisefs::apps::AppId::new("giraffe_giraffe");
         h.state.toggle_launcher();
         typed(&mut h, "giraffe");
         assert_eq!(h.state.launcher.as_ref().unwrap().windows, [w]);

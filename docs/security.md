@@ -38,6 +38,8 @@ Sandboxed clients see none of the globals above, nor `wp_security_context_manage
 
 **Their own windows.** They can drag a window out of another (`xdg_toplevel_drag_manager_v1`) and group windows into tabs (`reprise_tabs_v1`), with their own windows only. A window that joins a group showing another program's tab goes behind that tab and gets no keyboard, unless it opens with the keyboard. One that has the keyboard already cannot join such a group.
 
+The app ID that a sandboxed window states gives it an entry's name and icon, a pin or a task button only when its own Flatpak or snap installed that entry. Else the window goes by its Flatpak app ID or snap name. The title and the picture that a program sends itself are its own choice.
+
 **D-Bus.** These refuse sandboxed callers with `AccessDenied`: `org.reprise.Tray`, a Reprise app's `org.freedesktop.Application`, Explorer's `org.freedesktop.FileManager1`, Scheduled Tasks' `org.reprise.FailedTasks`, and the portal's `org.reprise.Grants` and `org.reprise.SavedPdf`. `org.reprise.RemoteDesktop` refuses their calls and hides its clients and the last refused client from them. Anyone can read its address and port, the certificate's fingerprint, the encoders, the viewer's monitor layout and whether the desktop is locked.
 
 Every key of the Settings portal is open to them, Reprise's look too (`org.reprise.appearance`). It holds only the settings a program draws by, nothing else of `config.toml`, and names a font file without its folder.

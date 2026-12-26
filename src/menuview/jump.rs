@@ -25,10 +25,8 @@ impl State {
         let mut windows = bar.slots.get(i)?.windows.clone();
         windows.retain(|w| live.contains(w));
         let pin = (bar.slots.get(i)).and_then(|s| s.pin).and_then(|k| self.quicklaunch.get(k));
-        let app_id = (!windows.is_empty()).then(|| {
-            let windows = windows.iter().filter_map(|&w| self.win(w));
-            crate::taskbar::group_app(&self.app_index, windows)
-        });
+        let app_id =
+            windows.first().and_then(|&w| self.win(w)).map(|w| w.entry_app(&self.app_index));
         if pin.is_none() && app_id.is_none() {
             return None;
         }

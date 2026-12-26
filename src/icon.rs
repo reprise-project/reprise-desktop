@@ -564,7 +564,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_sandboxed_x11_window_goes_by_its_apps_entry_while_its_class_has_none() {
+    fn a_sandboxed_window_goes_by_its_own_programs_entry() {
         let entry = |id: &str, name: &str, icon: &str| reprisefs::apps::AppEntry {
             icon: Some(icon.into()),
             ..crate::harness::app(id, name, "x")
@@ -583,15 +583,11 @@ pub(crate) mod tests {
         };
         assert_eq!(shown(&mut h, &index), ("love".into(), None));
         let win = h.state.win_mut(id).unwrap();
-        win.x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+        win.sandbox_app = reprisefs::apps::AppId::new("giraffe_giraffe");
         let own = ("Giraffe".to_string(), Some(giraffe.to_string()));
         assert_eq!(shown(&mut h, &index), own);
         index.push(entry("love.desktop", "Engine", "/srv/icons/engine.png"));
-        assert_eq!(
-            shown(&mut h, &index),
-            ("Engine".into(), Some("/srv/icons/engine.png".into())),
-            "the class's own entry wins"
-        );
+        assert_eq!(shown(&mut h, &index), own, "another program has the class's entry");
         index.pop();
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("none", &[]));
         let theme = icons.theme();

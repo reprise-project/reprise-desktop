@@ -1130,7 +1130,7 @@ impl XWaylandShellHandler for State {
             win.csd = csd;
             win.x11_pid = pid;
             win.x11_pidfd = pidfd;
-            win.x11_sandbox = sandbox;
+            win.sandbox_app = sandbox;
         }
         let kept = self.xwayland.startups.iter().position(|(x, _)| *x == id);
         let startup = kept.map(|i| self.xwayland.startups.swap_remove(i).1);
@@ -1734,7 +1734,7 @@ mod tests {
         let x = h.connect_x11();
         let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
         h.state.xwayland.proc = crate::sandbox::test_proc(snap, None);
-        let app = |h: &crate::harness::Harness, w| h.state.win(w).unwrap().x11_sandbox.clone();
+        let app = |h: &crate::harness::Harness, w| h.state.win(w).unwrap().sandbox_app.clone();
         let w = h.map_x11(&x, "love", 300, 200);
         let shown = app(&h, w).map(|a| a.to_string());
         assert_eq!(shown.as_deref(), Some("giraffe_giraffe"));
