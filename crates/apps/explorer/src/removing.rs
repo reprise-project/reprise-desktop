@@ -726,7 +726,9 @@ impl Explorer {
         if let Some((read, moved)) = &mut r.cut
             && !moved.is_empty()
         {
-            self.bin_cut.retain(|(p, _)| !moved.contains(p));
+            for path in &*moved {
+                self.cut_here.remove(path);
+            }
             reply.cut_moved.push(CutMoved { read: *read, moved: take(moved) });
         }
         reply

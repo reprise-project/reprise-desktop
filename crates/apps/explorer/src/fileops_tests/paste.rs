@@ -272,9 +272,22 @@ fn cut_marks_its_entries_and_copy_does_not() {
     );
     assert!(ex.sv.entries[0].cut);
 
+    std::fs::write(dir.path().join("b.txt"), "2").expect("write");
+    ex.refresh(&mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 2);
+    let cuts = |ex: &Explorer| [ex.sv.entries[0].cut, ex.sv.entries[1].cut];
+    assert_eq!(cuts(&ex), [true, false], "a new listing");
+    for (own, still) in [(false, true), (true, true), (false, false)] {
+        repriseapp::fake_clipboard(|c| c.own_files = own);
+        let drawn = ex.event(repriseapp::MAIN, repriseapp::Event::Wake, &mut ctx).redraw;
+        assert_eq!(cuts(&ex), [still, false], "own files: {own}");
+        assert!(still || drawn);
+    }
+
+    ex.run(Command::Cut, &mut ctx);
     let reply = ex.run(Command::Copy, &mut ctx);
     assert_eq!(reply.copy_files.map(|c| c.cut), Some(false));
-    assert!(!ex.sv.entries[0].cut);
+    assert_eq!(cuts(&ex), [false, false]);
 }
 
 /// The clipboard answers after Paste asked, so the window may have walked off in between. The Recycle

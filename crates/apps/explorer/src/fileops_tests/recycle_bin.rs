@@ -100,7 +100,7 @@ fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
     let end = ex.finish_puts(&mut ctx);
     let moved = CutMoved { read: CutId(1), moved: clip.paths };
     assert_eq!(end.cut_moved, [moved], "the restored cut leaves the clipboard");
-    assert!(ex.bin_cut.is_empty(), "its record goes with it");
+    assert!(ex.cut_here.is_empty(), "its record goes with it");
     assert_eq!(read(&letters.join("a.txt")), "a");
     assert!(!dir.join("a.txt").exists());
     assert!(bin_bodies(home.path()).is_empty());
@@ -195,7 +195,7 @@ fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
     std::fs::rename(dir.join("a.txt"), other.join("a.txt")).expect("move");
     ex.delete_now(&[other.join("a.txt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.bin_cut.len(), 1, "the window still holds its cut's record");
+    assert_eq!(ex.cut_here.len(), 1, "the window still holds its cut's record");
 
     ex.run(Command::GoTo(Place::Folder(letters.clone())), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
