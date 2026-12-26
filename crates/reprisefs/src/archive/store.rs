@@ -495,12 +495,7 @@ mod tests {
         let _bin = crate::trash::TempBin::at(t.path());
         let (base, drive) = (t.path().join("archives"), t.path().join("drive"));
         fs::create_dir(&drive).unwrap();
-        let run = |args: &[&str]| {
-            let mut run = std::process::Command::new(args[0]);
-            let done = run.args(&args[1..]).arg(&drive).status();
-            assert!(done.unwrap().success(), "{args:?}");
-        };
-        run(&["mount", "-t", "tmpfs", "none"]);
+        crate::testfs::mount_tmpfs(&drive);
         let dir = opened(&base, &there(&drive));
         let (swept, sweeps) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -513,7 +508,7 @@ mod tests {
         let wait = std::time::Duration::from_secs(10);
         sweeps.recv_timeout(wait).unwrap();
         assert!(dir.join("a.txt").exists(), "its drive is there");
-        run(&["umount"]);
+        crate::testfs::unmount(&drive);
         while dir.exists() {
             sweeps.recv_timeout(wait).expect("a sweep at the unmount");
         }
