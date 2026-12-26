@@ -416,7 +416,7 @@ impl Expected {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::need::Secret;
 
@@ -424,7 +424,7 @@ mod tests {
         Key { path: path.into(), setting: "802-11-wireless-security".into() }
     }
 
-    fn ask(id: Id, path: &str) -> Ask {
+    pub(crate) fn ask(id: Id, path: &str) -> Ask {
         Ask {
             id,
             key: key(path),

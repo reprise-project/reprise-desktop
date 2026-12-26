@@ -385,18 +385,9 @@ mod tests {
         let now = Instant::now();
         assert!(e.expects("u-1", now) && !e.expects("u-2", now));
         let ask = crate::model::Ask {
-            id: 1,
-            key: crate::model::Key { path: home.path, setting: "802-11-wireless-security".into() },
-            uuid: "u-1".into(),
-            network: "Home".into(),
-            identity: String::new(),
-            asked: crate::need::Asked::One(crate::need::Secret::Psk),
-            again: false,
-            wps: false,
-            wired: false,
-            remember: Default::default(),
             expected: e.request("u-1", now),
             at: now,
+            ..crate::model::tests::ask(1, &home.path)
         };
         assert!(e.tags(&ask, now), "the box that follows takes the focus");
     }
