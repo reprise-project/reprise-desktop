@@ -3315,7 +3315,7 @@ fn while_pictures_rotate_ctrl_z_says_so_and_the_undo_row_greys() {
     assert!(!offers_undo(&mut h));
     ctrl_z(&mut h);
     let text = &h.state.dialogs.views.last().expect("a box").dialog.text;
-    assert_eq!(text, "Pictures are still being rotated.");
+    assert_eq!(text, "Files are still being renamed or rotated.");
     assert!(desk.join("New Folder").is_dir());
     drop(turning);
     let clearing = std::fs::File::create(runtime.join("reprise-undo.putting")).unwrap();
