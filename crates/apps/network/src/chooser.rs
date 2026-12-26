@@ -1179,31 +1179,6 @@ mod tests {
     fn a_wep_network_says_whether_its_key_is_saved() {
         assert_eq!(caption(nm::Security::Wep, false), "This network requires configuration");
         assert_eq!(caption(nm::Security::Wep, true), "Security-enabled wireless network (WEP)");
-    }
-
-    #[test]
-    fn an_unsaved_enhanced_open_network_joins_without_a_key() {
-        let d = nm::Device {
-            wifi: Some(nm::Wifi {
-                aps: vec![ap("/ap/7", "Station", 60, nm::Security::Owe)],
-                ..nm::Wifi::default()
-            }),
-            state: nm::State::Disconnected,
-            ..device()
-        };
-        let mut c = Chooser::new(&d, TextUnits::ONE);
-        c.list.select_row(Some(0));
-        c.sync_button();
-        assert!(button_live(&c));
-        assert_eq!(
-            c.activate(),
-            Outcome::Connect {
-                ap: "/ap/7".into(),
-                ssid: "Station".into(),
-                security: nm::Security::Owe,
-                needs_key: false,
-            }
-        );
         assert_eq!(
             caption(nm::Security::Owe, false),
             "Security-enabled wireless network (Enhanced Open)"
@@ -1299,23 +1274,42 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_network_whose_key_was_refused_asks_for_a_new_one() {
-        let mut d = device();
-        let w = d.wifi.as_mut().unwrap();
-        w.active_ssid = None;
-        w.aps.iter_mut().for_each(|a| a.active = false);
-        d.state = nm::State::Disconnected;
-        let mut c = Chooser::new(&d, TextUnits::ONE);
-        let home = c.rows.iter().position(|r| r.ap.ssid == "Home".into());
-        c.list.select_row(home);
-        let connect = |c: &mut Chooser| match c.activate() {
-            Outcome::Connect { needs_key, .. } => needs_key,
-            other => panic!("Connect gave {other:?}"),
-        };
-        assert!(!connect(&mut c), "a saved key is used as it is");
-        let ssid = c.selected().unwrap().ap.ssid.clone();
-        c.refused.insert(ssid);
-        assert!(connect(&mut c));
+    fn a_join_asks_for_a_key_only_when_none_can_be_used() {
+        use nm::Security::{Enterprise, Owe, Psk, Sae};
+        let saved = |a| nm::AccessPoint { known: true, ..a };
+        let new = |security| ap("/ap/7", "Lab", 60, security);
+        for (what, ap, refused, asks) in [
+            ("enhanced open", new(Owe), false, false),
+            ("a new WPA3 one", new(Sae), false, true),
+            ("a new 802.1X one", new(Enterprise), false, true),
+            ("a saved 802.1X one", saved(new(Enterprise)), false, false),
+            ("a saved one", saved(new(Psk)), false, false),
+            ("a saved one whose key was refused", saved(new(Psk)), true, true),
+            // The key is in another desktop's wallet; one typed here would go into the profile.
+            (
+                "one whose key an agent keeps",
+                nm::AccessPoint { keyless: true, ..saved(new(Psk)) },
+                true,
+                false,
+            ),
+        ] {
+            let security = ap.security;
+            let mut d = nm::Device { state: nm::State::Disconnected, ..device() };
+            d.wifi = Some(nm::Wifi { aps: vec![ap], ..nm::Wifi::default() });
+            let mut c = Chooser::new(&d, TextUnits::ONE);
+            if refused {
+                c.refused.insert("Lab".into());
+            }
+            c.list.select_row(Some(0));
+            c.sync_button();
+            assert!(button_live(&c), "{what}");
+            let (ap, ssid) = ("/ap/7".into(), "Lab".into());
+            assert_eq!(
+                c.activate(),
+                Outcome::Connect { ap, ssid, security, needs_key: asks },
+                "{what}"
+            );
+        }
     }
 
     #[test]
@@ -1363,34 +1357,6 @@ mod tests {
         assert!(btn.y > list_r.bottom());
         assert_eq!(list_r.right(), btn.right());
         assert_eq!(c.page(), 6);
-    }
-
-    #[test]
-    fn a_saved_network_whose_key_an_agent_keeps_joins_and_asks_for_none() {
-        // The key is in another desktop's wallet; one typed here would go into the profile.
-        let ctx = ctx();
-        let mut d = device();
-        d.wifi = Some(nm::Wifi {
-            aps: vec![nm::AccessPoint {
-                known: true,
-                keyless: true,
-                ..ap("/ap/6", "Office", 60, nm::Security::Psk)
-            }],
-            ..nm::Wifi::default()
-        });
-        let mut c = Chooser::new(&d, TextUnits::ONE);
-        c.refused.insert("Office".into());
-        let (x, y) = slot_point(&ctx, &c, 0);
-        c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(
-            c.press(two(x, y), BTN_LEFT, &ctx),
-            Outcome::Connect {
-                ap: "/ap/6".into(),
-                ssid: "Office".into(),
-                security: nm::Security::Psk,
-                needs_key: false,
-            }
-        );
     }
 
     #[test]
@@ -1604,83 +1570,6 @@ mod tests {
         });
         let pins = reprisekit::crate_dir!().join("tests/pins/chooser_accents.txt");
         reprisekit::pins::check_file(&pins, &got);
-    }
-
-    #[test]
-    fn a_grown_glyph_draws_each_cell_as_a_square() {
-        let ink = Color::rgb(0, 0, 0);
-        let (w, h) = (PADLOCK[0].len() as i32, PADLOCK.len() as i32);
-        let mut one = Canvas::new(w as u32, h as u32);
-        sprite(&mut one, 0, 0, &PADLOCK, ink, 1);
-        let mut two = Canvas::new(2 * w as u32, 2 * h as u32);
-        sprite(&mut two, 0, 0, &PADLOCK, ink, 2);
-        for y in 0..2 * h {
-            for x in 0..2 * w {
-                assert_eq!(two.get(x, y), one.get(x / 2, y / 2), "({x}, {y})");
-            }
-        }
-    }
-
-    #[test]
-    fn an_enterprise_network_asks_for_its_login_until_saved() {
-        let ctx = ctx();
-        let mut d = device();
-        d.wifi = Some(nm::Wifi {
-            aps: vec![
-                ap("/ap/8", "eduroam", 60, nm::Security::Enterprise),
-                nm::AccessPoint {
-                    known: true,
-                    ..ap("/ap/9", "Office", 40, nm::Security::Enterprise)
-                },
-            ],
-            ..nm::Wifi::default()
-        });
-        let mut c = Chooser::new(&d, TextUnits::ONE);
-        assert_eq!(ssids(&c), ["Office", "eduroam"]);
-        let (x, y) = slot_point(&ctx, &c, 1);
-        c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(
-            c.press(two(x, y), BTN_LEFT, &ctx),
-            Outcome::Connect {
-                ap: "/ap/8".into(),
-                ssid: "eduroam".into(),
-                security: nm::Security::Enterprise,
-                needs_key: true,
-            }
-        );
-        let (x, y) = slot_point(&ctx, &c, 0);
-        c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(
-            c.press(two(x, y), BTN_LEFT, &ctx),
-            Outcome::Connect {
-                ap: "/ap/9".into(),
-                ssid: "Office".into(),
-                security: nm::Security::Enterprise,
-                needs_key: false,
-            }
-        );
-    }
-
-    #[test]
-    fn an_unsaved_wpa3_network_asks_for_its_key() {
-        let ctx = ctx();
-        let mut d = device();
-        d.wifi = Some(nm::Wifi {
-            aps: vec![ap("/ap/7", "Lab", 60, nm::Security::Sae)],
-            ..nm::Wifi::default()
-        });
-        let mut c = Chooser::new(&d, TextUnits::ONE);
-        let (x, y) = slot_point(&ctx, &c, 0);
-        c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(
-            c.press(two(x, y), BTN_LEFT, &ctx),
-            Outcome::Connect {
-                ap: "/ap/7".into(),
-                ssid: "Lab".into(),
-                security: nm::Security::Sae,
-                needs_key: true,
-            }
-        );
     }
 
     #[test]

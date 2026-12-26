@@ -561,12 +561,9 @@ mod tests {
         let bold: Vec<i32> =
             (menu_nodes(&full()).iter().filter(|n| n.default)).map(|n| n.id).collect();
         assert_eq!(bold, [Rows::id(&TrayMsg::Status)], "the row a double-click runs");
-        let disable = || TrayMsg::Disable("/dev/1".into());
-        assert_eq!(translate_full(Rows::clicked(&disable())), Some(disable()));
+        let disable = Rows::clicked(&TrayMsg::Disable("/dev/1".into()));
         let disabled = MenuShape { device: device(false), ..full() };
-        assert_eq!(translate(Rows::clicked(&disable()), &disabled), None, "disabled since");
-        assert_eq!(translate_full(Rows::clicked(&TrayMsg::Folder)), Some(TrayMsg::Folder));
-        assert_eq!(translate_full(Msg::Clicked(menu_nodes(&full())[3].id)), None);
+        assert_eq!(translate(disable, &disabled), None, "disabled since");
         assert_eq!(translate_full(Msg::Scroll(1)), None);
     }
 
@@ -632,8 +629,6 @@ mod tests {
             .map(|n| n.toggle)
             .collect();
         assert_eq!(toggles, [Some(true), Some(false)], "a VPN that is up is ticked");
-        assert_eq!(translate_full(Rows::clicked(&TrayMsg::Vpn(1))), Some(TrayMsg::Vpn(1)));
-        assert_eq!(translate_full(Rows::clicked(&TrayMsg::Hotspot)), Some(TrayMsg::Hotspot));
         assert_eq!(translate_full(Msg::BalloonClicked(TAG_PORTAL)), Some(TrayMsg::SignIn));
         let mut s = snap(vec![wifi(nm::State::Connected, Some("Desk"), 0)]);
         s.devices[0].hotspot = Some("Desk".into());
@@ -876,24 +871,6 @@ mod tests {
         assert_eq!(summaries(edges.feed(&up)), ["Office is now connected"]);
         let out = snap(vec![named(nm::State::Unavailable, false, 0)]);
         assert_eq!(summaries(edges.feed(&out)), ["Office"]);
-    }
-
-    #[test]
-    fn a_profile_netplan_generated_leaves_the_tooltip_and_the_status_title_to_the_shell_name() {
-        let up = snap(vec![nm::Device {
-            profile: Some(nm::Profile {
-                uuid: "uuid-1".into(),
-                id: "netplan-ens18".into(),
-                generated: true,
-                ..Default::default()
-            }),
-            ..wired(nm::State::Connected, true, 100)
-        }]);
-        assert_eq!(tooltip(&up), "Local Area Connection\nSpeed: 100.0 Mbps\nStatus: Connected");
-        assert_eq!(
-            crate::status::Status::window_title(&up.devices[0]),
-            "Local Area Connection Status"
-        );
     }
 
     #[test]

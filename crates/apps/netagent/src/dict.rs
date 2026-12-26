@@ -510,159 +510,66 @@ mod tests {
     }
 
     #[test]
-    fn the_read_keys_come_out_and_the_rest_is_skipped() {
-        let d = dict(&[
-            (
-                "connection",
-                vec![
-                    ("id", V::from("Home")),
-                    ("uuid", V::from("u-1")),
-                    ("type", V::from("802-11-wireless")),
-                    ("permissions", V::from(vec!["user:ann:"])),
-                    ("timestamp", V::from(17u64)),
-                ],
-            ),
-            (
-                "802-11-wireless-security",
-                vec![
-                    ("key-mgmt", V::from("wpa-psk")),
-                    ("psk", V::from("hunter22")),
-                    ("psk-flags", V::from(2u32)),
-                    ("proto", V::from(vec!["rsn"])),
-                ],
-            ),
-            (
-                "802-11-wireless",
-                vec![("ssid", V::from(b"Home\n".to_vec())), ("mode", V::from("infrastructure"))],
-            ),
-            ("ipv4", vec![("method", V::from("auto"))]),
-        ]);
-        let s = read(&d).unwrap();
-        assert_eq!(s.text("connection", "id"), "Home");
-        assert_eq!(s.text("connection", "uuid"), "u-1");
-        assert_eq!(s.text("802-11-wireless-security", "key-mgmt"), "wpa-psk");
-        assert_eq!(s.text("802-11-wireless-security", "psk"), "hunter22");
-        assert_eq!(s.uint("802-11-wireless-security", "psk-flags"), 2);
-        assert!(matches!(
-            s.get("connection", "permissions"),
-            Some(Value::List(l)) if l == &["user:ann:"]
-        ));
-        assert!(s.get("connection", "timestamp").is_none());
-        assert!(s.get("802-11-wireless-security", "proto").is_none());
-        assert_eq!(s.bytes("802-11-wireless", "ssid"), b"Home\n");
-        assert!(s.get("802-11-wireless", "mode").is_none());
-        assert!(!s.0.contains_key("ipv4"));
-    }
-
-    #[test]
-    fn an_8021x_cert_password_is_read_as_a_secret() {
-        let d = dict(&[("802-1x", vec![("phase2-client-cert-password", V::from("1234"))])]);
-        let s = read(&d).unwrap();
-        assert!(matches!(
-            s.get("802-1x", "phase2-client-cert-password"),
-            Some(Value::Secret(v)) if v.as_str() == "1234"
-        ));
-    }
-
-    #[test]
-    fn a_macsec_setting_is_read_with_its_key_as_a_secret() {
-        let d = dict(&[(
-            "macsec",
+    fn the_read_keys_come_out_as_their_kind_and_the_rest_is_skipped() {
+        let shown = |v: Option<&Value>| match v {
+            None => "skipped".to_owned(),
+            Some(Value::Str(s)) => format!("text {s}"),
+            Some(Value::Secret(s)) => format!("secret {}", s.as_str()),
+            Some(Value::U32(n)) => format!("{n}"),
+            Some(Value::List(l)) => format!("{l:?}"),
+            Some(Value::Bytes(b)) => format!("{:?}", b.as_slice()),
+            Some(_) => "another kind".to_owned(),
+        };
+        let sent = [
             vec![
-                ("parent", V::from("eth0")),
-                ("mode", V::from(0i32)),
-                ("encrypt", V::from(true)),
-                ("mka-cak", V::from("00112233445566778899aabbccddeeff")),
-                ("mka-cak-flags", V::from(1u32)),
-                ("mka-ckn", V::from("ab")),
-                ("port", V::from(1i32)),
-                ("validation", V::from(2i32)),
-                ("send-sci", V::from(true)),
-                ("offload", V::from(-1i32)),
+                ("connection", "id", V::from("Home"), "text Home"),
+                ("connection", "uuid", V::from("u-1"), "text u-1"),
+                ("connection", "type", V::from("802-11-wireless"), "text 802-11-wireless"),
+                ("connection", "interface-name", V::from("ppp0"), "text ppp0"),
+                ("connection", "permissions", V::from(vec!["user:ann:"]), r#"["user:ann:"]"#),
+                ("connection", "timestamp", V::from(17u64), "skipped"),
+                ("802-11-wireless-security", "key-mgmt", V::from("wpa-psk"), "text wpa-psk"),
+                ("802-11-wireless-security", "psk", V::from("hunter22"), "secret hunter22"),
+                ("802-11-wireless-security", "psk-flags", V::from(2u32), "2"),
+                ("802-11-wireless-security", "proto", V::from(vec!["rsn"]), "skipped"),
+                ("802-11-wireless", "ssid", V::from(b"Hi\n".to_vec()), "[72, 105, 10]"),
+                ("802-11-wireless", "mode", V::from("infrastructure"), "skipped"),
+                ("802-3-ethernet", "mac-address", V::from(vec![2u8, 0, 1]), "[2, 0, 1]"),
+                ("802-3-ethernet", "mtu", V::from(1500u32), "skipped"),
+                ("match", "path", V::from(vec!["pci-0000:01:00.0"]), r#"["pci-0000:01:00.0"]"#),
+                ("802-1x", "phase2-client-cert-password", V::from("1234"), "secret 1234"),
+                ("802-1x", "system-ca-certs", V::from(true), "1"),
+                ("802-1x", "auth-timeout", V::from(60i32), "60"),
+                ("macsec", "parent", V::from("eth0"), "text eth0"),
+                ("macsec", "mode", V::from(0i32), "0"),
+                ("macsec", "encrypt", V::from(true), "1"),
+                ("macsec", "mka-cak", V::from("0011"), "secret 0011"),
+                ("macsec", "mka-cak-flags", V::from(1u32), "1"),
+                ("macsec", "mka-ckn", V::from("ab"), "text ab"),
+                ("macsec", "validation", V::from(2i32), "2"),
+                ("pppoe", "parent", V::from("eth0"), "text eth0"),
+                ("pppoe", "service", V::from("isp"), "text isp"),
+                ("pppoe", "password", V::from("pw"), "secret pw"),
+                ("ppp", "refuse-pap", V::from(false), "0"),
+                ("ppp", "mtu", V::from(1492u32), "skipped"),
+                ("vpn", "timeout", V::from(120u32), "120"),
+                ("ipv4", "method", V::from("auto"), "skipped"),
             ],
-        )]);
-        let s = read(&d).unwrap();
-        assert!(matches!(s.get("macsec", "mka-cak"), Some(Value::Secret(_))));
-        assert_eq!(s.text("macsec", "mka-ckn"), "ab");
-        assert_eq!(s.text("macsec", "parent"), "eth0");
-        assert_eq!(s.uint("macsec", "mka-cak-flags"), 1);
-        assert_eq!(s.uint("macsec", "encrypt"), 1);
-        assert_eq!(s.uint("macsec", "validation"), 2);
-    }
-
-    #[test]
-    fn a_pppoe_profile_is_read_with_its_interface_and_ppp_authentication() {
-        let d = dict(&[
-            ("connection", vec![("interface-name", V::from("ppp0"))]),
-            (
-                "pppoe",
-                vec![
-                    ("parent", V::from("eth0")),
-                    ("service", V::from("isp")),
-                    ("username", V::from("ann")),
-                    ("password", V::from("pw")),
-                ],
-            ),
-            ("ppp", vec![("refuse-pap", V::from(false)), ("mtu", V::from(1492u32))]),
-        ]);
-        let s = read(&d).unwrap();
-        assert_eq!(s.text("connection", "interface-name"), "ppp0");
-        assert_eq!(s.text("pppoe", "parent"), "eth0");
-        assert_eq!(s.text("pppoe", "service"), "isp");
-        assert!(matches!(s.get("pppoe", "password"), Some(Value::Secret(_))));
-        assert_eq!(s.get("ppp", "refuse-pap").map(|_| ()), Some(()));
-        assert!(s.get("ppp", "mtu").is_none(), "a key not read is skipped");
-    }
-
-    #[test]
-    fn the_card_and_match_rules_a_profile_may_use_are_read() {
-        let d = dict(&[
-            (
-                "802-3-ethernet",
-                vec![("mac-address", V::from(vec![2u8, 0, 0, 0, 0, 1])), ("mtu", V::from(1500u32))],
-            ),
-            ("match", vec![("path", V::from(vec!["pci-0000:01:00.0"]))]),
-        ]);
-        let s = read(&d).unwrap();
-        assert_eq!(s.bytes("802-3-ethernet", "mac-address"), [2, 0, 0, 0, 0, 1]);
-        assert!(s.get("802-3-ethernet", "mtu").is_none());
-        assert_eq!(s.list("match", "path"), ["pci-0000:01:00.0"]);
-    }
-
-    #[test]
-    fn the_system_ca_switch_is_read_as_0_or_1() {
-        let read_ca = |on: bool| {
-            let d = dict(&[("802-1x", vec![("system-ca-certs", V::from(on))])]);
-            read(&d).unwrap().uint("802-1x", "system-ca-certs")
-        };
-        assert_eq!((read_ca(false), read_ca(true)), (0, 1));
-    }
-
-    #[test]
-    fn the_authentication_timeout_is_read_as_a_count_of_seconds() {
-        let timeout = |t: i32| {
-            let d = dict(&[("802-1x", vec![("auth-timeout", V::from(t))])]);
-            read(&d).unwrap().uint("802-1x", "auth-timeout")
-        };
-        assert_eq!(timeout(60), 60);
-        assert_eq!(timeout(-1), 0);
-    }
-
-    #[test]
-    fn the_vpn_timeout_is_read_as_a_uint32_count_of_seconds() {
-        let d = dict(&[("vpn", vec![("timeout", V::from(120u32))])]);
-        assert_eq!(read(&d).map(|s| s.uint("vpn", "timeout")), Ok(120));
-    }
-
-    #[test]
-    fn a_600_kib_key_blob_is_read_whole() {
-        let blob = vec![1u8; 600 * 1024];
-        let d = dict(&[("802-1x", vec![("private-key", V::from(blob.clone()))])]);
-        let s = read(&d).unwrap();
-        assert!(matches!(
-            s.get("802-1x", "private-key"),
-            Some(Value::Bytes(b)) if b.len() == blob.len()
-        ));
+            vec![
+                ("802-1x", "system-ca-certs", V::from(false), "0"),
+                ("802-1x", "auth-timeout", V::from(-1i32), "0"),
+            ],
+        ];
+        for rows in sent {
+            let mut d = Dict::new();
+            for (group, key, v, _) in &rows {
+                d.entry(group).or_default().insert(key, v.try_clone().unwrap());
+            }
+            let s = read(&d).unwrap();
+            for (group, key, _, want) in rows {
+                assert_eq!(shown(s.get(group, key)), want, "{group}.{key}");
+            }
+        }
     }
 
     #[test]
@@ -690,7 +597,9 @@ mod tests {
             ("connection", vec![("id", V::from("x".repeat(STR_MAX)))]),
             ("802-1x", vec![("private-key", V::from(vec![0u8; BYTES_MAX]))]),
         ]);
-        assert!(read(&at_limit).is_ok());
+        let s = read(&at_limit).unwrap();
+        assert_eq!(s.text("connection", "id").len(), STR_MAX);
+        assert_eq!(s.bytes("802-1x", "private-key").len(), BYTES_MAX);
     }
 
     #[test]

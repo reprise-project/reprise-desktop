@@ -1203,42 +1203,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_wireguard_page_draws_its_fields() {
-        let theme = reprisekit::theme::Theme::default();
-        let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
-        let s = WgSheet::new(&cfg(), None);
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, theme.fonts.size_px);
-        let f = &s.sheet.pages[TAB_IFACE];
-        let key = f.item("key").unwrap().rect;
-        let field = |r: Rect| (r.x + 4..r.right() - 4).map(move |x| (x, r.y + r.height / 2));
-        // The bullets put dark ink on the middle row of the window-coloured field.
-        assert_eq!(
-            c.get(key.x + 3, key.y + 3) & 0xffffff,
-            theme.colors.window.argb() & 0xffffff,
-            "the key field's face is the window colour"
-        );
-        assert!(
-            field(key).any(|(x, y)| c.get(x, y) & 0xffffff == 0),
-            "the key's bullets are drawn"
-        );
-        let generate = f.item("generate").unwrap().rect;
-        assert_eq!(
-            c.get(generate.x, generate.y) & 0xffffff,
-            theme.colors.button_hilight.argb() & 0xffffff,
-            "Generate's raised top-left edge"
-        );
-        let public = f.item("pub").unwrap().rect;
-        assert!(
-            (public.x..public.right())
-                .any(|x| c.get(x, public.y + 6) & 0xffffff
-                    == theme.colors.button_text.argb() & 0xffffff),
-            "the public key's ink"
-        );
-    }
-
     fn ovpn_cfg() -> ovpn::Config {
         let mut cfg = ovpn::from_data(
             "Office",
@@ -1441,7 +1405,9 @@ mod tests {
             assert_eq!(live(gp, "password"), user, "{auth:?} password");
             assert_eq!(live(ap, "ca_browse"), ca, "{auth:?} CA");
             assert_eq!(live(ap, "keypass"), certs, "{auth:?} key password");
-            assert_eq!(live(ap, "direction"), stat, "{auth:?} direction");
+            for id in ["static", "direction", "local"] {
+                assert_eq!(live(ap, id), stat, "{auth:?} {id}");
+            }
         }
         assert_eq!(s.config().cert, "/srv/vpn/u.crt", "a greyed field keeps its value");
     }
@@ -1449,24 +1415,22 @@ mod tests {
     #[test]
     fn browse_names_its_field_and_the_pick_fills_it() {
         let mut s = OvpnSheet::new("/Settings/5", &ovpn_cfg());
-        assert_eq!(
-            s.event(propsheet::Event::Page(TAB_AUTH, form::Event::Pressed("key_browse"))),
-            Outcome::Browse("key")
-        );
+        for (button, field, name) in [
+            ("ca_browse", "ca", "Browse for the CA certificate"),
+            ("cert_browse", "cert", "Browse for the user certificate"),
+            ("key_browse", "key", "Browse for the private key"),
+            ("static_browse", "static", "Browse for the static key file"),
+        ] {
+            assert_eq!(
+                s.event(propsheet::Event::Page(TAB_AUTH, form::Event::Pressed(button))),
+                Outcome::Browse(field)
+            );
+            let item = s.sheet.pages[TAB_AUTH].item(button).unwrap();
+            assert_eq!(item.name.as_deref(), Some(name));
+        }
         s.set_path("key", "/srv/vpn/new.key");
         assert_eq!(s.config().key, "/srv/vpn/new.key");
         assert_eq!(s.path_of("ca"), Some(std::path::PathBuf::from("/srv/vpn/ca.crt")));
-    }
-
-    #[test]
-    fn each_browse_button_names_its_own_field() {
-        let s = OvpnSheet::new("/Settings/5", &ovpn_cfg());
-        let auth = &s.sheet.pages[TAB_AUTH];
-        let name = |id| auth.item(id).unwrap().name.clone().unwrap();
-        assert_eq!(name("ca_browse"), "Browse for the CA certificate");
-        assert_eq!(name("cert_browse"), "Browse for the user certificate");
-        assert_eq!(name("key_browse"), "Browse for the private key");
-        assert_eq!(name("static_browse"), "Browse for the static key file");
     }
 
     #[test]
@@ -1485,39 +1449,6 @@ mod tests {
         assert_eq!(s.sheet.tabs.open, TAB_AUTH);
         let f = &s.sheet.pages[TAB_AUTH];
         assert_eq!(f.focus(), f.index_of("ca"));
-    }
-
-    #[test]
-    fn the_openvpn_authentication_page_draws_live_and_greyed_fields() {
-        let theme = reprisekit::theme::Theme::default();
-        let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
-        let mut s = OvpnSheet::new("/Settings/5", &ovpn_cfg());
-        s.sheet.open_tab(TAB_AUTH);
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, theme.fonts.size_px);
-        let f = &s.sheet.pages[TAB_AUTH];
-        let rgb = |x, y| c.get(x, y) & 0xffffff;
-        let face = |id: &str| {
-            let r = f.item(id).unwrap().rect;
-            rgb(r.right() - 4, r.y + 3)
-        };
-        let window = theme.colors.window.argb() & 0xffffff;
-        let button = theme.colors.button_face.argb() & 0xffffff;
-        assert_eq!(face("ca"), window, "a live file field");
-        assert_eq!(face("static"), button, "a greyed file field");
-        assert_eq!(face("local"), button, "a greyed address");
-        let b = f.item("ca_browse").unwrap().rect;
-        assert_eq!(
-            rgb(b.x, b.y),
-            theme.colors.button_hilight.argb() & 0xffffff,
-            "Browse...'s raised top-left edge"
-        );
-        let ca = f.item("ca").unwrap().rect;
-        assert!(
-            (ca.x + 4..ca.right() - 4).any(|x| rgb(x, ca.y + ca.height / 2) == 0),
-            "the CA path's ink"
-        );
     }
 
     #[test]

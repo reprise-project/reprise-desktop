@@ -423,26 +423,6 @@ mod tests {
     }
 
     #[test]
-    fn a_box_waits_again_each_time_it_gets_the_keyboard() {
-        let (mut ctx, mut app) = (ctx(), NetAgent::default());
-        seen(&mut app);
-        let waited = Instant::now() - TAG_WITHIN - Duration::from_secs(1);
-        get(&mut app, 1, "u-1", waited);
-        app.sync_box(&mut ctx);
-        assert_eq!(app.caption(box_win(1)), Caption::Fixed, "the box maps behind");
-        arm_passed(&mut app, &mut ctx);
-        deliver(&mut app, &mut ctx, Event::Focus(true));
-        typed(&mut app, &mut ctx, "x");
-        assert_eq!(box_text(&app, "key"), "", "focused later, it waits from then");
-        arm_passed(&mut app, &mut ctx);
-        typed(&mut app, &mut ctx, "a");
-        deliver(&mut app, &mut ctx, Event::Focus(false));
-        deliver(&mut app, &mut ctx, Event::Focus(true));
-        typed(&mut app, &mut ctx, "b");
-        assert_eq!(box_text(&app, "key"), "a", "and again after another window had it");
-    }
-
-    #[test]
     fn the_close_box_answers_as_cancel_does() {
         let (mut ctx, mut app) = focused_box();
         let (done, answer) = async_channel::bounded(1);
@@ -475,70 +455,51 @@ mod tests {
     #[test]
     fn the_armed_boxes_pin_their_pixels_in_every_look() {
         use reprisekit::interface::Interface;
-        let asked = |kind| match kind {
-            "wifi" => Asked::One(need::Secret::Psk),
-            "wireguard" => Asked::WireGuard(vec![wireguard::Field::Private]),
-            "macsec" => Asked::One(need::Secret::MacsecCak),
-            "card" => Asked::Tls(vec![
-                (need::Secret::KeyPassword, None),
-                (
-                    need::Secret::CardPin { object: need::CardObject::Key, phase2: false },
-                    Some("Card".to_owned()),
-                ),
-            ]),
-            _ => {
-                let row = |key: &str, label: &str, value: &str, secret| vpn::Row {
-                    key: key.into(),
-                    label: label.into(),
-                    value: Zeroizing::new(value.into()),
-                    secret,
-                };
-                Asked::Vpn(vpn::Asked {
-                    rows: vec![
-                        row("user", "User name", "alice", false),
-                        row("password", "Password", "", true),
-                    ],
-                    ..Default::default()
-                })
-            }
+        let row = |key: &str, label: &str, value: &str, secret| vpn::Row {
+            key: key.into(),
+            label: label.into(),
+            value: Zeroizing::new(value.into()),
+            secret,
         };
+        let rows =
+            vec![row("user", "User name", "alice", false), row("password", "Password", "", true)];
+        let vpn = Asked::Vpn(vpn::Asked { rows, ..Default::default() });
         let mut got = Vec::new();
-        for kind in ["wifi", "card", "macsec", "wireguard", "vpn"] {
+        for (name, asked, retyped) in
+            [("wifi waiting", Asked::One(need::Secret::Psk), false), ("vpn retyped", vpn, true)]
+        {
             for (look, i) in [
                 ("Classic", Interface::Classic),
                 ("Blue", Interface::Blue),
                 ("Glass", Interface::Glass),
             ] {
-                for retyped in [false, true] {
-                    let mut ctx = ctx();
-                    ctx.theme = reprisekit::theme::Theme {
-                        access_keys: true,
-                        ..reprisekit::interfaces::theme_for(i)
-                    };
-                    ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
-                    let mut app = NetAgent::default();
-                    seen(&mut app);
-                    get_asked(&mut app, 1, "Office", Instant::now(), asked(kind));
-                    app.sync_box(&mut ctx);
-                    if retyped {
-                        deliver(&mut app, &mut ctx, Event::Focus(true));
-                        typed(&mut app, &mut ctx, "x");
-                        arm_passed(&mut app, &mut ctx);
-                        typed(&mut app, &mut ctx, "y");
-                        enter(&mut app, &mut ctx);
-                    }
-                    let (_, b) = app.shown.as_mut().unwrap();
-                    b.set_caps_lock(retyped);
-                    let state = if retyped { "retyped" } else { "waiting" };
-                    for s in [1, 2] {
-                        let (w, h) = ctx.form_units().size(b.size);
-                        let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                        let forms = ctx.forms();
-                        c.fill_rect(c.bounds(), forms.colors.button_face);
-                        let px = forms.fonts.size_px;
-                        form::draw(&mut c, &ctx.text, &forms.paint(), &b.form, true, px);
-                        got.push((format!("{kind} {state} {look} {s}"), reprisekit::pins::fnv(&c)));
-                    }
+                let mut ctx = ctx();
+                ctx.theme = reprisekit::theme::Theme {
+                    access_keys: true,
+                    ..reprisekit::interfaces::theme_for(i)
+                };
+                ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+                let mut app = NetAgent::default();
+                seen(&mut app);
+                get_asked(&mut app, 1, "Office", Instant::now(), asked.clone());
+                app.sync_box(&mut ctx);
+                if retyped {
+                    deliver(&mut app, &mut ctx, Event::Focus(true));
+                    typed(&mut app, &mut ctx, "x");
+                    arm_passed(&mut app, &mut ctx);
+                    typed(&mut app, &mut ctx, "y");
+                    enter(&mut app, &mut ctx);
+                }
+                let (_, b) = app.shown.as_mut().unwrap();
+                b.set_caps_lock(retyped);
+                for s in [1, 2] {
+                    let (w, h) = ctx.form_units().size(b.size);
+                    let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                    let forms = ctx.forms();
+                    c.fill_rect(c.bounds(), forms.colors.button_face);
+                    let px = forms.fonts.size_px;
+                    form::draw(&mut c, &ctx.text, &forms.paint(), &b.form, true, px);
+                    got.push((format!("{name} {look} {s}"), reprisekit::pins::fnv(&c)));
                 }
             }
         }

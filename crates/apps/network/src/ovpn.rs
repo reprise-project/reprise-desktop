@@ -228,14 +228,18 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_password_is_a_secret_with_its_flags_set_to_stored() {
-        let mut cfg = from_data("Work", &pairs(&[("connection-type", "password")]));
-        cfg.password = Psk::new("hunter2");
-        assert_eq!(
-            to_data(&cfg),
-            pairs(&[("connection-type", "password"), ("password-flags", "0")])
-        );
-        assert_eq!(secrets(&cfg), vec![("password".to_string(), Psk::new("hunter2"))]);
+    fn a_typed_password_is_a_secret_stored_where_its_flags_say() {
+        for (loaded, saved) in [(None, "0"), (Some("1"), "1")] {
+            let mut data = pairs(&[("connection-type", "password")]);
+            data.extend(loaded.map(|f| pairs(&[("password-flags", f)])).unwrap_or_default());
+            let mut cfg = from_data("Work", &data);
+            cfg.password = Psk::new("hunter2");
+            assert_eq!(
+                to_data(&cfg),
+                pairs(&[("connection-type", "password"), ("password-flags", saved)])
+            );
+            assert_eq!(secrets(&cfg), vec![("password".to_string(), Psk::new("hunter2"))]);
+        }
     }
 
     #[test]
@@ -252,15 +256,6 @@ mod tests {
             assert_eq!(to_data(&cfg), data, "flags {flags} stay as they were");
             assert_eq!(secrets(&cfg), vec![], "flags {flags}: no secret goes out");
         }
-    }
-
-    #[test]
-    fn a_password_the_agent_keeps_goes_to_its_save_and_keeps_its_flags() {
-        let data = pairs(&[("connection-type", "password"), ("password-flags", "1")]);
-        let mut cfg = from_data("Work", &data);
-        cfg.password = Psk::new("hunter2");
-        assert_eq!(to_data(&cfg), data);
-        assert_eq!(secrets(&cfg), vec![("password".to_string(), Psk::new("hunter2"))]);
     }
 
     #[test]
