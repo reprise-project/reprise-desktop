@@ -137,8 +137,8 @@ pub(crate) trait Strip {
     /// `None` for one off the columns.
     fn pick_column(p: Self::Pick) -> Option<usize>;
     fn picked(&self, p: Self::Pick, row: usize) -> Self::Event;
-    /// The Tab order; a greyed part is no stop.
-    fn focus_order(&self) -> Vec<Self::Focus>;
+    /// The Tab order; a greyed part is no stop, nor is one that `lay` leaves out.
+    fn focus_order(&self, lay: &Self::Layout) -> Vec<Self::Focus>;
     /// `None` for a focus off the columns.
     fn focus_column(f: Self::Focus) -> Option<usize>;
     fn bar(&self, lay: &Self::Layout) -> Option<ScrollParts>;
@@ -195,7 +195,7 @@ pub(crate) trait Strip {
 
     /// Scrolls the focused column into view.
     fn walk(&mut self, lay: &Self::Layout, back: bool) {
-        let order = self.focus_order();
+        let order = self.focus_order(lay);
         let n = order.len();
         if n == 0 {
             return;
@@ -297,8 +297,8 @@ pub(crate) trait Strip {
 
     /// A reader's Focus on `f`: it takes the keyboard as Tab gives it, with its focus ring
     /// shown. A part off the focus order takes nothing.
-    fn focus_to(&mut self, f: Self::Focus) -> Self::Event {
-        if !self.focus_order().contains(&f) {
+    fn focus_to(&mut self, lay: &Self::Layout, f: Self::Focus) -> Self::Event {
+        if !self.focus_order(lay).contains(&f) {
             return Self::Event::NONE;
         }
         let cued = !*self.cues_mut();

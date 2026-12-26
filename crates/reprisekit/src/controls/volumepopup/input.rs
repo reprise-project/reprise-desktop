@@ -127,7 +127,7 @@ impl Strip for VolumePopup {
         }
     }
 
-    fn focus_order(&self) -> Vec<Focus> {
+    fn focus_order(&self, lay: &Layout) -> Vec<Focus> {
         let mut v = Vec::new();
         for (f, c) in [
             (Focus::Combo(Pick::Device(Dir::Output)), &self.output),
@@ -145,7 +145,9 @@ impl Strip for VolumePopup {
                 v.push(Focus::Combo(Pick::App(i)));
             }
         }
-        v.extend(Transport::ALL.into_iter().filter(|&t| self.can(t)).map(Focus::Media));
+        if lay.strip.is_some() {
+            v.extend(Transport::ALL.into_iter().filter(|&t| self.can(t)).map(Focus::Media));
+        }
         v.push(Focus::Settings);
         v
     }
@@ -202,7 +204,7 @@ impl VolumePopup {
             Hit::Combo(p, combo::Hit::Field | combo::Hit::Drop) => Focus::Combo(p),
             _ => return Event::None,
         };
-        self.focus_to(f)
+        self.focus_to(lay, f)
     }
 
     /// The thumb is where the volume puts it now; a press on the channel steps it one position.
@@ -330,8 +332,10 @@ impl VolumePopup {
                 Event::Redraw
             }
             (K::Escape, _) => Event::Close,
-            (K::Space, Focus::Mute(i)) => vp.flip(i),
-            (K::Space | K::Enter, Focus::Media(t)) if vp.can(t) => Event::Media(t),
+            (K::Space | K::Enter, Focus::Mute(i)) => vp.flip(i),
+            (K::Space | K::Enter, Focus::Media(t)) if vp.can(t) && lay.strip.is_some() => {
+                Event::Media(t)
+            }
             (K::Space | K::Enter, Focus::Settings) => Event::Settings,
             (k, Focus::Combo(p)) => vp.on_combo(p, |c| c.key(k)),
             (k, Focus::Thumb(i)) => match k {
