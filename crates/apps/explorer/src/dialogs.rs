@@ -320,10 +320,17 @@ impl Dialog {
     fn held(&self) -> bool {
         match self {
             Dialog::Replace(_) | Dialog::Login(_) | Dialog::Paste(_) | Dialog::Reading(_) => true,
-            Dialog::Unlock(_, unlocks) => unlocks.holds_a_job(),
-            Dialog::Confirm(c) => c.job.is_some(),
             Dialog::Question { about, .. } => matches!(about, crate::shares::Asking::Connection),
-            _ => false,
+            _ => self.job().is_some(),
+        }
+    }
+
+    /// The running job that holds for the answer.
+    pub(crate) fn job(&self) -> Option<&reprisefs::progress::Asked> {
+        match self {
+            Dialog::Confirm(c) => c.job.as_ref(),
+            Dialog::Unlock(_, crate::zipkey::Unlocks::Extract(asked)) => Some(asked),
+            _ => None,
         }
     }
 
@@ -543,10 +550,15 @@ impl Explorer {
         None
     }
 
-    /// Whether the box up stands over no window of this program: the folder window never shows
+    /// Whether the box up stands over no window but a job's progress: the folder window never shows
     /// ([`Explorer::alone`]) or has closed, and no sheet holds the box.
     fn box_stands_alone(&self) -> bool {
-        (self.alone || self.closing) && self.parent_of(self.dialog_win()) == repriseapp::MAIN
+        (self.alone || self.closing) && self.box_sheet().is_none()
+    }
+
+    /// The open sheet the box up covers.
+    fn box_sheet(&self) -> Option<WinId> {
+        self.dialog().and_then(Dialog::sheet).filter(|&sheet| self.sheet_open(sheet))
     }
 
     /// Puts back a box the event leaves up, in the window it had.
@@ -594,10 +606,9 @@ impl Explorer {
                 Some(Dialog::ChangeIcon { .. }) => self.dialog_win(),
                 _ => crate::props_dialog::PROPS,
             },
-            w if is_dialog(w) => match self.dialog().and_then(Dialog::sheet) {
-                Some(sheet) if self.sheet_open(sheet) => sheet,
-                _ => repriseapp::MAIN,
-            },
+            w if is_dialog(w) => (self.box_sheet())
+                .or_else(|| self.progress_of(self.dialog()?.job()?))
+                .unwrap_or(repriseapp::MAIN),
             _ => repriseapp::MAIN,
         }
     }
