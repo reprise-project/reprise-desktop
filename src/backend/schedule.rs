@@ -8,7 +8,7 @@ use crate::compositor::State;
 use crate::glass::{Drawn, Under};
 
 use super::render::render;
-use super::{Head, Screen, Surface, screen_of, surface_mut};
+use super::{Head, Screen, screen_of, surface_mut};
 
 pub fn schedule(state: &mut State, output: &Output) {
     state.toplevels.dirty = true;
@@ -65,32 +65,12 @@ impl Asked {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Pending {
     pub(super) asked: Asked,
+    /// The next frame shows captures the scene: a scene frame was lost on its way to the screen, or
+    /// a capture waits (`schedule_capture`).
     pub(super) captures_owed: bool,
 }
 
 impl Pending {
-    fn of(s: &Surface) -> Self {
-        Pending {
-            asked: Asked {
-                redraw: s.needs_redraw,
-                pointer_only: s.pointer_only,
-                catch_up: s.catch_up,
-                scene: s.scene_changed,
-                backdrop: s.backdrop_changed,
-            },
-            captures_owed: s.captures_owed,
-        }
-    }
-
-    fn store(self, s: &mut Surface) {
-        s.needs_redraw = self.asked.redraw;
-        s.pointer_only = self.asked.pointer_only;
-        s.catch_up = self.asked.catch_up;
-        s.scene_changed = self.asked.scene;
-        s.backdrop_changed = self.asked.backdrop;
-        s.captures_owed = self.captures_owed;
-    }
-
     /// Unless something else asks, a pointer frame that shows captures the scene and draws nothing
     /// new for the screen.
     pub(super) fn capture(&mut self) {
@@ -158,12 +138,10 @@ fn ask_frame(state: &mut State, output: &Output, ask: Ask, change: impl FnOnce(&
     let Some(s) = surface_mut(state, head) else {
         return;
     };
-    if !s.needs_redraw {
+    if !s.pending.asked.redraw {
         s.asked_at = Some(std::time::Instant::now());
     }
-    let mut pending = Pending::of(s);
-    change(&mut pending);
-    pending.store(s);
+    change(&mut s.pending);
     queue_render(state, head);
 }
 

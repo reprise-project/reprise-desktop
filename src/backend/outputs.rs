@@ -582,6 +582,8 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
         output.current_scale().fractional_scale(),
         output.current_transform()
     );
+    let mut pending = super::schedule::Pending::default();
+    pending.asked.add(super::Ask::Scene);
     b.surfaces.insert(
         head,
         Surface {
@@ -595,14 +597,9 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
             track: commit::Track::default(),
             flight: None,
             presenting: None,
-            needs_redraw: true,
-            scene_changed: true,
-            backdrop_changed: crate::glass::Under::Anywhere,
-            pointer_only: false,
-            catch_up: false,
             pointer_shown: false,
             scene_seen: 0,
-            captures_owed: false,
+            pending,
             last_blur: None,
             asked_at: None,
             idle_scheduled: false,
