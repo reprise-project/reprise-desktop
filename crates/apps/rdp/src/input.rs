@@ -137,6 +137,10 @@ impl Moves {
     pub fn sent(&mut self) {
         self.0.clear();
     }
+
+    fn last(&self) -> Option<(u16, u16)> {
+        self.0.back().map(|&(_, at)| at)
+    }
 }
 
 fn near(p: (u16, u16), q: (u16, u16)) -> bool {
@@ -150,15 +154,18 @@ pub fn now() -> Instant {
     tokio::time::Instant::now().into_std()
 }
 
+/// Where the client has its pointer, in its own pixels; None when only the session knows.
+type At = Option<(u16, u16)>;
+
 #[derive(Debug, PartialEq)]
 pub enum Event {
     Key(u32, bool),
     Keysym(u32, bool),
-    Button(u32, bool),
+    Button(u32, bool, At),
     /// A point on the picture, in the client's pixels.
     Move(u16, u16),
     /// libei discrete scroll, 120 per notch.
-    Wheel(i32, i32),
+    Wheel(i32, i32, At),
     Sync(Locks),
 }
 
@@ -194,7 +201,6 @@ pub struct Input {
     wheel_x: AinputWheel,
     wheel_y: AinputWheel,
     moves: SharedMoves,
-    last_move: Option<(u16, u16)>,
 }
 
 /// The receiving side of an [`Input`], for the display that opens the portal session.
@@ -218,7 +224,6 @@ impl Input {
             wheel_x: AinputWheel::default(),
             wheel_y: AinputWheel::default(),
             moves: moves.clone(),
-            last_move: None,
         };
         (input, Feed { events: rx, moves })
     }
@@ -229,19 +234,34 @@ impl Input {
 
     fn move_to(&mut self, x: u16, y: u16) {
         self.moves.lock().unwrap().moved((x, y), now());
-        self.last_move = Some((x, y));
         self.send(Event::Move(x, y));
+    }
+
+    fn at(&self) -> At {
+        self.moves.lock().unwrap().last()
+    }
+
+    fn wheel(&self, dx: i32, dy: i32) {
+        self.send(Event::Wheel(dx, dy, self.at()));
+    }
+
+    fn send_held(&self, what: Release, pressed: bool) {
+        self.send(match what {
+            Release::Key(k) => Event::Key(k, pressed),
+            Release::Button(b) => Event::Button(b, pressed, self.at()),
+            Release::Keysym(s) => Event::Keysym(s, pressed),
+        });
     }
 
     fn press(&mut self, what: Release) {
         if self.held.press(what) {
-            self.send(as_event(what, true));
+            self.send_held(what, true);
         }
     }
 
     fn release(&mut self, what: Release) {
         self.held.release(what);
-        self.send(as_event(what, false));
+        self.send_held(what, false);
     }
 
     fn button(&mut self, button: u32, pressed: bool) {
@@ -252,19 +272,11 @@ impl Input {
     }
 }
 
-fn as_event(what: Release, pressed: bool) -> Event {
-    match what {
-        Release::Key(k) => Event::Key(k, pressed),
-        Release::Button(b) => Event::Button(b, pressed),
-        Release::Keysym(s) => Event::Keysym(s, pressed),
-    }
-}
-
 impl Drop for Input {
     fn drop(&mut self) {
         self.owner.release(self.id);
         for what in self.held.release_all() {
-            self.send(as_event(what, false));
+            self.send_held(what, false);
         }
     }
 }
@@ -310,7 +322,7 @@ impl RdpServerInputHandler for Input {
             MouseEvent::Move { x, y } => self.move_to(x, y),
             MouseEvent::Button { x, y, button, pressed } => match evdev_button(button) {
                 Some(code) => {
-                    if self.last_move != Some((x, y)) {
+                    if self.at() != Some((x, y)) {
                         self.move_to(x, y);
                     }
                     self.button(code, pressed);
@@ -321,14 +333,14 @@ impl RdpServerInputHandler for Input {
                 Some(code) => self.button(code, pressed),
                 None => log::debug!("{button:?} is not sent"),
             },
-            MouseEvent::VerticalScroll { value } => self.send(Event::Wheel(0, wheel(value))),
+            MouseEvent::VerticalScroll { value } => self.wheel(0, wheel(value)),
             MouseEvent::Scroll { x, y } => {
                 let (dx, dy) = (self.wheel_x.add(x), -self.wheel_y.add(y));
                 if (dx, dy) != (0, 0) {
-                    self.send(Event::Wheel(dx, dy));
+                    self.wheel(dx, dy);
                 }
             }
-            MouseEvent::HorizontalScroll { value } => self.send(Event::Wheel(i32::from(value), 0)),
+            MouseEvent::HorizontalScroll { value } => self.wheel(i32::from(value), 0),
             MouseEvent::RelMove { .. } => log::debug!("relative pointer motion is not sent"),
             other => log::debug!("{other:?} is not sent"),
         }
@@ -521,7 +533,10 @@ impl<'a> Sender<'a> {
         match event {
             Event::Key(key, pressed) => self.key(key, pressed),
             Event::Keysym(sym, pressed) => self.keysym(sym, pressed),
-            Event::Button(button, pressed) => self.on_pointer(|d| {
+            // The session's pointer still lies on the last window that the client pointed at.
+            Event::Button(_, true, Some(at)) | Event::Wheel(_, _, Some(at))
+                if self.logical(at).is_none() => {}
+            Event::Button(button, pressed, _) => self.on_pointer(|d| {
                 let state = match pressed {
                     true => ei::button::ButtonState::Press,
                     false => ei::button::ButtonState::Released,
@@ -529,13 +544,7 @@ impl<'a> Sender<'a> {
                 d.interface::<ei::Button>().map(|b| b.button(button, state))
             }),
             Event::Move(x, y) => {
-                let Some(pointer) = &self.pointer else {
-                    return;
-                };
-                let desk = self.desk.lock().unwrap();
-                let at = to_logical(desk.layout(), (x, y), |screen| self.region(pointer, screen));
-                drop(desk);
-                let Some((x, y)) = at else {
+                let Some((x, y)) = self.logical((x, y)) else {
                     return;
                 };
                 self.on_pointer(|d| {
@@ -543,7 +552,7 @@ impl<'a> Sender<'a> {
                         .map(|p| p.motion_absolute(x as f32, y as f32))
                 });
             }
-            Event::Wheel(dx, dy) => {
+            Event::Wheel(dx, dy, _) => {
                 self.on_pointer(|d| d.interface::<ei::Scroll>().map(|s| s.scroll_discrete(dx, dy)))
             }
             Event::Sync(wanted) => self.sync(wanted),
@@ -598,6 +607,13 @@ impl<'a> Sender<'a> {
         device.device().frame(serial, now_us());
     }
 
+    /// [`to_logical`] on the screens as they lie now.
+    fn logical(&self, p: (u16, u16)) -> Option<(f64, f64)> {
+        let pointer = self.pointer.as_ref()?;
+        let desk = self.desk.lock().unwrap();
+        to_logical(desk.layout(), p, |screen| self.region(pointer, screen))
+    }
+
     /// Shared screen `screen`'s region on `pointer`, or where the portal said it was.
     fn region(&self, pointer: &reis::event::Device, screen: usize) -> Region {
         let screen = &self.grant.screens[screen];
@@ -646,19 +662,27 @@ fn now_us() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::{Desk, Pairing, ScreenRect};
+    use crate::portal::{Screen, tests::screen};
     use ironrdp_ainput::MouseEventFlags as A;
+    use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
     use ironrdp_pdu::input::fast_path::KeyboardFlags;
     use ironrdp_pdu::input::mouse::PointerFlags;
     use ironrdp_pdu::input::mouse_x::PointerXFlags;
     use ironrdp_pdu::input::{MousePdu, MouseXPdu};
+    use reis::eis;
+    use reis::handshake::EisHandshaker;
+    use reis::request::{EisRequest, EisRequestConverter};
+    use std::io::ErrorKind;
+    use tokio::task::LocalSet;
 
     #[test]
     fn an_advanced_input_notch_down_is_120_down() {
         let (mut input, mut feed) = Input::new(SyncOwner::default());
         input.mouse(MouseEvent::Scroll { x: 0, y: -120 << 16 });
         input.mouse(MouseEvent::Scroll { x: 120 << 16, y: 0 });
-        assert_eq!(feed.events.try_recv(), Ok(Event::Wheel(0, 120)));
-        assert_eq!(feed.events.try_recv(), Ok(Event::Wheel(120, 0)), "right");
+        assert_eq!(feed.events.try_recv(), Ok(Event::Wheel(0, 120, None)));
+        assert_eq!(feed.events.try_recv(), Ok(Event::Wheel(120, 0, None)), "right");
     }
 
     fn sent(feed: &mut Feed) -> Vec<Event> {
@@ -701,8 +725,8 @@ mod tests {
                 [
                     Event::Move(10, 10),
                     Event::Move(50, 60),
-                    Event::Button(BTN_LEFT, true),
-                    Event::Button(BTN_LEFT, false)
+                    Event::Button(BTN_LEFT, true, Some((50, 60))),
+                    Event::Button(BTN_LEFT, false, Some((50, 60)))
                 ],
                 "{what}"
             );
@@ -725,7 +749,11 @@ mod tests {
         input.mouse(left(A::empty()));
         assert_eq!(
             sent(&mut feed),
-            [Event::Move(10, 10), Event::Button(BTN_LEFT, true), Event::Button(BTN_LEFT, false)]
+            [
+                Event::Move(10, 10),
+                Event::Button(BTN_LEFT, true, Some((10, 10))),
+                Event::Button(BTN_LEFT, false, Some((10, 10)))
+            ]
         );
     }
 
@@ -746,20 +774,21 @@ mod tests {
         input.mouse(advanced(A::XBUTTON1));
         input.mouse(advanced(A::XBUTTON2 | A::DOWN));
         input.mouse(advanced(A::XBUTTON2));
+        let at = Some((5, 6));
         assert_eq!(
             sent(&mut feed),
             [
                 Event::Move(5, 6),
-                Event::Button(BTN_MIDDLE, true),
-                Event::Button(BTN_MIDDLE, false),
-                Event::Button(BTN_SIDE, true),
-                Event::Button(BTN_SIDE, false),
-                Event::Button(BTN_EXTRA, true),
-                Event::Button(BTN_EXTRA, false),
-                Event::Button(BTN_SIDE, true),
-                Event::Button(BTN_SIDE, false),
-                Event::Button(BTN_EXTRA, true),
-                Event::Button(BTN_EXTRA, false),
+                Event::Button(BTN_MIDDLE, true, at),
+                Event::Button(BTN_MIDDLE, false, at),
+                Event::Button(BTN_SIDE, true, at),
+                Event::Button(BTN_SIDE, false, at),
+                Event::Button(BTN_EXTRA, true, at),
+                Event::Button(BTN_EXTRA, false, at),
+                Event::Button(BTN_SIDE, true, at),
+                Event::Button(BTN_SIDE, false, at),
+                Event::Button(BTN_EXTRA, true, at),
+                Event::Button(BTN_EXTRA, false, at),
             ]
         );
     }
@@ -767,10 +796,10 @@ mod tests {
     #[test]
     fn a_wheel_turn_scrolls_its_way_in_120ths() {
         for (what, flags, scroll) in [
-            ("up", 0x0200 | 120, Event::Wheel(0, -120)),
-            ("down", 0x0200 | 0x0100 | 0x88, Event::Wheel(0, 120)),
-            ("right", 0x0400 | 120, Event::Wheel(120, 0)),
-            ("left", 0x0400 | 0x0100 | 0x88, Event::Wheel(-120, 0)),
+            ("up", 0x0200 | 120, Event::Wheel(0, -120, None)),
+            ("down", 0x0200 | 0x0100 | 0x88, Event::Wheel(0, 120, None)),
+            ("right", 0x0400 | 120, Event::Wheel(120, 0, None)),
+            ("left", 0x0400 | 0x0100 | 0x88, Event::Wheel(-120, 0, None)),
         ] {
             let (mut input, mut feed) = Input::new(SyncOwner::default());
             let bytes = [u16::to_le_bytes(flags), [0, 0], [0, 0]].concat();
@@ -800,7 +829,7 @@ mod tests {
         input.mouse(MouseEvent::Scroll { x: 0, y: -(1 << 15) });
         assert!(feed.events.try_recv().is_err(), "half a 120th sends nothing");
         input.mouse(MouseEvent::Scroll { x: 0, y: -(1 << 15) });
-        assert_eq!(feed.events.try_recv(), Ok(Event::Wheel(0, 1)));
+        assert_eq!(feed.events.try_recv(), Ok(Event::Wheel(0, 1, None)));
     }
 
     fn caps(on: bool) -> KeyboardEvent {
@@ -870,10 +899,10 @@ mod tests {
                 Event::Key(15, true),
                 Event::Key(15, false),
                 Event::Move(0, 0),
-                Event::Button(BTN_LEFT, true),
+                Event::Button(BTN_LEFT, true, Some((0, 0))),
                 Event::Keysym(0xE9, true),
                 Event::Key(56, false),
-                Event::Button(BTN_LEFT, false),
+                Event::Button(BTN_LEFT, false, Some((0, 0))),
                 Event::Keysym(0xE9, false),
             ]
         );
@@ -937,8 +966,6 @@ mod tests {
 
     #[test]
     fn input_on_the_second_monitor_lands_on_the_second_screen() {
-        use crate::layout::ScreenRect;
-        use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
         let screen = |x, w, h| ScreenRect { position: (x, 0), logical: (w, h), pixels: (w, h) };
         let monitor = |left, right, bottom, flags| Monitor { left, top: 0, right, bottom, flags };
         let layout = Layout::new(
@@ -961,5 +988,118 @@ mod tests {
         );
         assert_eq!(to_logical(&layout, (10, 10), region), None, "a letterbox bar");
         assert_eq!(to_logical(&layout, (3000, 1200), region), None, "below the second monitor");
+    }
+
+    /// The session's end of an EIS socket, telling `heard` what input reaches it until it closes.
+    async fn session(socket: UnixStream, heard: UnboundedSender<Event>) {
+        let context = eis::Context::new(socket.try_clone().unwrap()).unwrap();
+        let watched = tokio::net::UnixStream::from_std(socket).unwrap();
+        let mut handshaker = EisHandshaker::new(&context, 1);
+        let mut requests: Option<EisRequestConverter> = None;
+        loop {
+            watched.readable().await.unwrap();
+            let read = watched.try_io(Interest::READABLE, || match context.read() {
+                Ok(0) => Err(ErrorKind::WouldBlock.into()),
+                read => read,
+            });
+            if read.is_err_and(|e| e.kind() != ErrorKind::WouldBlock) {
+                return;
+            }
+            while let Some(PendingRequestResult::Request(request)) = context.pending_request() {
+                let Some(requests) = &mut requests else {
+                    if let Some(resp) = handshaker.handle_request(request).unwrap() {
+                        let all = DeviceCapability::Keyboard
+                            | DeviceCapability::PointerAbsolute
+                            | DeviceCapability::Button
+                            | DeviceCapability::Scroll;
+                        let converter = EisRequestConverter::new(&context, resp, 1);
+                        let _ = converter.handle().add_seat(None, all);
+                        requests = Some(converter);
+                    }
+                    continue;
+                };
+                requests.handle_request(request).unwrap();
+                while let Some(request) = requests.next_request() {
+                    let event = match request {
+                        EisRequest::Bind(b) => {
+                            let kind = eis::device::DeviceType::Virtual;
+                            b.seat.add_device(None, kind, b.capabilities, |_| {}).resumed();
+                            continue;
+                        }
+                        EisRequest::PointerMotionAbsolute(m) => {
+                            Event::Move(m.dx_absolute as u16, m.dy_absolute as u16)
+                        }
+                        EisRequest::Button(b) => {
+                            let pressed = b.state == eis::button::ButtonState::Press;
+                            Event::Button(b.button, pressed, None)
+                        }
+                        EisRequest::ScrollDiscrete(s) => {
+                            Event::Wheel(s.discrete_dx, s.discrete_dy, None)
+                        }
+                        _ => continue,
+                    };
+                    let _ = heard.send(event);
+                }
+            }
+            let _ = context.flush();
+        }
+    }
+
+    /// A grant of a [`session`] that shares `screens`.
+    fn granted(screens: &[ScreenRect], heard: &UnboundedSender<Event>) -> Arc<Grant> {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        tokio::task::spawn_local(session(ours, heard.clone()));
+        let mut grant = crate::portal::tests::grant();
+        grant.eis_fd = theirs.into();
+        grant.screens = (screens.iter())
+            .map(|s| Screen { position: s.position, ..screen(s.logical, false) })
+            .collect();
+        Arc::new(grant)
+    }
+
+    #[tokio::test]
+    async fn a_press_or_a_wheel_turn_beside_the_screens_reaches_no_window() {
+        let shared = [ScreenRect { position: (0, 0), logical: (640, 480), pixels: (640, 480) }];
+        let monitor = |left, flags| Monitor { left, top: 0, right: left + 639, bottom: 479, flags };
+        let client = [monitor(0, MonitorFlags::PRIMARY), monitor(640, MonitorFlags::empty())];
+        let desk = Arc::new(Mutex::new(Desk::new(shared.to_vec(), &client, Pairing::ByPlace)));
+        let (mut input, feed) = Input::new(SyncOwner::default());
+        let left = |x, pressed| MouseEvent::Button { x, y: 5, button: MouseButton::Left, pressed };
+        LocalSet::new()
+            .run_until(async {
+                let (tx, mut heard) = unbounded_channel();
+                let grant = watch::channel(granted(&shared, &tx)).1;
+                drop(tx);
+                tokio::task::spawn_local(serve(grant, feed.events, desk));
+                input.mouse(MouseEvent::Move { x: 630, y: 5 });
+                assert_eq!(heard.recv().await, Some(Event::Move(630, 5)));
+
+                input.mouse(left(700, true));
+                input.mouse(left(700, false));
+                input.mouse(MouseEvent::VerticalScroll { value: -120 });
+                input.mouse(left(20, true));
+                input.mouse(MouseEvent::Move { x: 700, y: 5 });
+                input.mouse(left(700, false));
+                feed.moves.lock().unwrap().sent();
+                input.mouse(MouseEvent::VerticalScroll { value: 120 });
+                drop(input);
+                let mut rest = Vec::new();
+                while let Some(event) = heard.recv().await {
+                    rest.push(event);
+                }
+                assert_eq!(
+                    rest,
+                    [
+                        // The session passes no release of a button that is not down.
+                        Event::Button(BTN_LEFT, false, None),
+                        Event::Move(20, 5),
+                        Event::Button(BTN_LEFT, true, None),
+                        Event::Button(BTN_LEFT, false, None),
+                        // The session moved its pointer itself.
+                        Event::Wheel(0, -120, None),
+                    ]
+                );
+            })
+            .await;
     }
 }
