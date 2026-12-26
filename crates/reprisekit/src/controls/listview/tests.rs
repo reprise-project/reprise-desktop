@@ -1007,6 +1007,47 @@ fn group_headers_take_a_taller_row() {
 }
 
 #[test]
+fn a_grouped_lists_height_ends_under_its_last_row() {
+    for firsts in [&[][..], &[0], &[2], &[0, 2, 3]] {
+        let mut lv = view(4);
+        lv.groups = firsts.iter().map(|&first| Group { title: "G".into(), first }).collect();
+        for pct in [100, 150] {
+            let cm = ControlMetrics::CLASSIC.grown(TextUnits::new(11 * pct / 100, 11));
+            let lay = layout(&lv, Rect::new(0, 0, 300, 400), &cm);
+            let end = lv.slot_rects(&lay).0[3].bottom() - lay.body.y;
+            assert_eq!(lv.content_h(lay.text), end, "{firsts:?} at {pct}%");
+        }
+    }
+}
+
+#[test]
+fn a_reader_hears_each_group_around_its_rows() {
+    use crate::access::{Published, ROOT, Tree, heard_place};
+    let mut lv = grouped();
+    lv.rows = view(40).rows;
+    let r = Rect::new(0, 0, 200, 4 + HEADER_H + 2 * GROUP_H + 6 * ROW_H);
+    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
+    let mut tree = Tree::window("", (r.width, r.height));
+    lv.access(&lay, &mut tree, ROOT, "list", "List");
+    let list = tree.find(Role::ListBox, "List").unwrap();
+    let heads = tree.get(list).unwrap().children().to_vec();
+    let of = |id| {
+        let n = tree.get(id).unwrap();
+        (n.role(), n.label().unwrap().to_string(), n.children().len())
+    };
+    let titles: Vec<&str> = lv.groups.iter().map(|g| g.title.as_str()).collect();
+    assert_eq!(
+        heads.iter().map(|&id| of(id)).collect::<Vec<_>>(),
+        [(Role::Group, titles[0].into(), 2), (Role::Group, titles[1].into(), 7)]
+    );
+    let row = tree.get(heads[1]).unwrap().children()[4];
+    assert_eq!(heard_place(&tree, row), (Some(7), Some(40)));
+    let mut p = Published::default();
+    p.update(tree);
+    assert_eq!(p.reveal(row).map(|r| r.row), Some(6));
+}
+
+#[test]
 fn a_borderless_list_lays_out_on_the_rect() {
     let mut lv = view(4);
     lv.frame = false;
