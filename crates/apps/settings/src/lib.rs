@@ -606,7 +606,7 @@ struct SettingsApp {
     thumbs: Vec<(Builtin, Rc<Canvas>)>,
     thumbing: Option<Receiver<Vec<(Builtin, Canvas)>>>,
     /// What `thumbs` were drawn for, None before the first.
-    thumbs_for: Option<(reprisekit::glass::Mode, Vec<Builtin>)>,
+    thumbs_for: Option<(Color, reprisekit::glass::Mode, Vec<Builtin>)>,
     /// For the Background list's own pictures, started with the first ask.
     picture_thumbs: Option<repriseapp::thumbs::Thumbs>,
     /// At `picture_icons_at`'s list icon size and scale.
@@ -1328,7 +1328,7 @@ impl App for SettingsApp {
         if !self.face_picked {
             appearancepage::follow_session(&mut self.sheet, &self.want);
         }
-        self.thumbs_follow_mode(ctx);
+        self.thumbs_follow_glass(ctx);
         if win == repriseapp::MAIN {
             let moved = self.fit_window(ctx.size);
             self.ask_picture_thumbs(ctx);

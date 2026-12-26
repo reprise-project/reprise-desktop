@@ -116,7 +116,6 @@ impl SettingsApp {
             if let Some(found) = found {
                 self.listed = Some((folder.clone(), found));
                 self.listing = None;
-                self.want_preview();
                 self.show_monitor();
                 changed = true;
             }
@@ -188,7 +187,6 @@ impl SettingsApp {
                 log::warn!("{}: not a picture this can decode", picture.path);
             }
             self.picture = Some(picture);
-            self.want_preview();
             self.show_monitor();
             changed = true;
         }
