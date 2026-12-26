@@ -77,6 +77,6 @@ fn drawn(s: &PropSheet, theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&theme.fonts);
     let mut c = Canvas::new(s.size.0 as u32, s.size.1 as u32);
     c.fill_rect(c.bounds(), theme.colors.button_face);
-    draw(&mut c, &text, &theme.paint(), s, false, theme.fonts.size_px);
+    draw(&mut c, &text, &theme.paint(), s, theme.fonts.size_px);
     c
 }

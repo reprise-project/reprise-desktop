@@ -282,7 +282,7 @@ pub fn sheets_unfit_without_tahoma(
                         let mut c = Canvas::with_scale(w as u32, h as u32, s);
                         c.fill_rect(c.bounds(), theme.colors.button_face);
                         let p = theme.paint();
-                        controls::propsheet::draw(&mut c, &text, &p, &sheet, true, px);
+                        controls::propsheet::draw(&mut c, &text, &p, &sheet, px);
                         let tab = sheet.tabs.labels.get(k).cloned().unwrap_or_default();
                         crate::pins::surface_drawn(&format!("{}@{s} {name}, {tab}", i.name()));
                     }

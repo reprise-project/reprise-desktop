@@ -7,7 +7,6 @@ use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{self, Control, Item};
 use crate::controls::listbox::ListBox;
 use crate::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
-use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
@@ -340,10 +339,6 @@ fn name_problem(name: &str) -> String {
     }
 }
 
-pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, w: &NewShortcut, cues: bool, px: u32) {
-    wizard::draw(c, text, p, &w.wizard, cues, px);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,7 +492,7 @@ mod tests {
                 pick(&mut w, 1, &theme);
                 let mut draw_page = |w: &NewShortcut, page: &str| {
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-                    draw(&mut c, &text, &theme.paint(), w, true, theme.fonts.size_px);
+                    wizard::draw(&mut c, &text, &theme.paint(), &w.wizard, theme.fonts.size_px);
                     got.push((format!("{name} {page} {s}"), fnv(&c)));
                 };
                 draw_page(&w, "Target");
@@ -519,7 +514,7 @@ mod tests {
         pick(&mut w, 1, &theme);
         for page in ["target", "name"] {
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-            draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
+            wizard::draw(&mut c, &text, &theme.paint(), &w.wizard, theme.fonts.size_px);
             crate::raster::write_preview(&c, &format!("newshortcut-{page}.png"));
             w.named("Notepad", &theme);
         }

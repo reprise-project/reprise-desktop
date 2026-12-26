@@ -1230,7 +1230,7 @@ mod tests {
         let s = WgSheet::new(&cfg(), None);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, theme.fonts.size_px);
+        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, theme.fonts.size_px);
         let f = &s.sheet.pages[TAB_IFACE];
         let key = f.item("key").unwrap().rect;
         let field = |r: Rect| (r.x + 4..r.right() - 4).map(move |x| (x, r.y + r.height / 2));
@@ -1518,7 +1518,7 @@ mod tests {
         s.sheet.open_tab(TAB_AUTH);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, theme.fonts.size_px);
+        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, theme.fonts.size_px);
         let f = &s.sheet.pages[TAB_AUTH];
         let rgb = |x, y| c.get(x, y) & 0xffffff;
         let face = |id: &str| {
@@ -1555,7 +1555,7 @@ mod tests {
             s.sheet.open_tab(i);
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, theme.fonts.size_px);
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, theme.fonts.size_px);
             reprisekit::raster::write_preview(&c, name);
         }
         let p = PluginSheet::new(
@@ -1566,7 +1566,7 @@ mod tests {
         );
         let mut c = Canvas::new(PLUGIN_CLIENT.0 as u32, PLUGIN_CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(&mut c, &text, &theme.paint(), &p.sheet, true, theme.fonts.size_px);
+        propsheet::draw(&mut c, &text, &theme.paint(), &p.sheet, theme.fonts.size_px);
         reprisekit::raster::write_preview(&c, "vpn-sheet-plugin.png");
         let mut o = OvpnSheet::new("/Settings/5", &ovpn_cfg());
         for (i, name) in ["vpn-sheet-openvpn.png", "vpn-sheet-openvpn-auth.png"].iter().enumerate()
@@ -1574,7 +1574,7 @@ mod tests {
             o.sheet.open_tab(i);
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut c, &text, &theme.paint(), &o.sheet, true, theme.fonts.size_px);
+            propsheet::draw(&mut c, &text, &theme.paint(), &o.sheet, theme.fonts.size_px);
             reprisekit::raster::write_preview(&c, name);
         }
     }

@@ -155,7 +155,7 @@ fn render_propsheet_folder() {
     let (w, h) = s.size;
     let mut c = Canvas::new(w as u32, h as u32);
     c.fill_rect(c.bounds(), theme.colors.button_face);
-    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &s, true, theme.fonts.size_px);
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &s, theme.fonts.size_px);
     crate::raster::write_preview(&c, "propsheet-folder.png");
 }
 
@@ -168,7 +168,7 @@ fn render_propsheet() {
     let (w, h) = s.size;
     let mut c = Canvas::new(w as u32, h as u32);
     c.fill_rect(c.bounds(), theme.colors.button_face);
-    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &s, true, theme.fonts.size_px);
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &s, theme.fonts.size_px);
     crate::raster::write_preview(&c, "propsheet.png");
 }
 

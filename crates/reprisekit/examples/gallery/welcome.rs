@@ -5,6 +5,7 @@ use crate::layout::{dialog, named_rows};
 use reprisekit::art::userpic;
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::controls::welcome::{self, Face, Link, Page, Picks, Wallpapers, Welcome};
+use reprisekit::controls::wizard;
 use reprisekit::interface::Interface;
 use reprisekit::raster::Canvas;
 
@@ -36,7 +37,7 @@ pub fn render(s: i32) -> Canvas {
                 page => wiz.go(page, text, theme),
             }
             dialog(theme, theme.text.size(welcome::CLIENT), |c, p, px| {
-                welcome::draw(c, text, p, &wiz, true, px)
+                wizard::draw(c, text, p, &wiz.wizard, px);
             })
         };
         pages.into_iter().map(one).collect()

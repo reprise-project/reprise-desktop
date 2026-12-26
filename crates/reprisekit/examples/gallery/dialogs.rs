@@ -382,7 +382,7 @@ pub fn render_wizard_cut_short() -> Canvas {
             w.form.drawn_with(&theme.paint());
             w.fit.fit(&mut w.form, client, text, theme.fonts.size_px);
             dialog(theme, client, |c, p, px| {
-                wizard::draw(c, text, p, &w, true, px);
+                wizard::draw(c, text, p, &w, px);
             })
         };
         [false, true].map(one).into()

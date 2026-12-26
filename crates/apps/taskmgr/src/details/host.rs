@@ -159,7 +159,7 @@ impl TaskMgr {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
         let p = forms.paint();
-        propsheet::draw(c, &ctx.text, &p, &s.sheet, true, forms.fonts.size_px);
+        propsheet::draw(c, &ctx.text, &p, &s.sheet, forms.fonts.size_px);
         s.draw_list(c, ctx, &p, forms.fonts.size_px);
         true
     }

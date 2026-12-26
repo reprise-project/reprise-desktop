@@ -1663,7 +1663,7 @@ mod tests {
             let sheet =
                 PropSheet::with_list(groups, vec![page(&d, Area::MIN)], crate::pages::CLIENT);
             let mut c = Canvas::new(sheet.size.0 as u32, sheet.size.1 as u32);
-            propsheet::draw(&mut c, &text, &p, &sheet, false, px);
+            propsheet::draw(&mut c, &text, &p, &sheet, px);
             let f = &sheet.pages[0];
             let combo = f.rect(PROFILE).unwrap();
             let column = f.rect(SCALE).unwrap();

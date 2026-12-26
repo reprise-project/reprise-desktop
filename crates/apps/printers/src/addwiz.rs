@@ -834,7 +834,7 @@ impl AddWizard {
     }
 
     pub fn draw(&self, c: &mut Canvas, p: &Paint, text: &reprisekit::text::TextRenderer, px: u32) {
-        wizard::draw(c, text, p, &self.page, true, px);
+        wizard::draw(c, text, p, &self.page, px);
     }
 
     pub fn access(&self, tree: &mut Tree, text: &reprisekit::text::TextRenderer, px: u32) {

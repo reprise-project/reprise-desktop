@@ -2008,7 +2008,7 @@ mod tests {
             for scale in [1, 2] {
                 let mut c = Canvas::with_scale(CLIENT.0 as u32, CLIENT.1 as u32, scale);
                 c.fill_rect(c.bounds(), theme.colors.button_face);
-                propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, 11);
+                propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, 11);
                 let hash = reprisekit::pins::fnv(&c);
                 got.push((format!("{name} {scale}"), hash));
             }
@@ -2048,7 +2048,7 @@ mod tests {
             let (w, h) = u.size(shown);
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, px);
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, px);
             let hash = reprisekit::pins::fnv(&c);
             got.push((name.to_string(), hash));
         }
@@ -2257,7 +2257,7 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let tip = |s: &Sheet| {
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, 11);
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, 11);
             c.take_tip().map(|t| t.text)
         };
         tip(&s);
@@ -2432,7 +2432,7 @@ mod tests {
         s.open(APPS);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, px);
+        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, px);
         reprisekit::raster::write_preview(&c, "reprise-sound-apps.png");
     }
 
@@ -2448,7 +2448,7 @@ mod tests {
         s.set_levels(Some(HashMap::from([(speaker, 0.6)])));
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, px);
+        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, px);
         reprisekit::raster::write_preview(&c, "reprise-sound.png");
     }
 }

@@ -118,5 +118,5 @@ pub fn form_box(theme: &Theme, text: &TextRenderer, size: (i32, i32), f: &Form) 
 }
 
 pub fn property_sheet(theme: &Theme, text: &TextRenderer, sheet: &PropSheet) -> Canvas {
-    dialog(theme, sheet.size, |c, p, px| propsheet::draw(c, text, p, sheet, true, px))
+    dialog(theme, sheet.size, |c, p, px| propsheet::draw(c, text, p, sheet, px))
 }

@@ -565,8 +565,7 @@ impl AddWizard {
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx, icons: &Icons) {
         let forms = ctx.forms();
-        let back =
-            wizard::draw(c, &ctx.text, &forms.paint(), &self.page, true, forms.fonts.size_px).back;
+        let back = wizard::draw(c, &ctx.text, &forms.paint(), &self.page, forms.fonts.size_px).back;
         if self.step != Step::Search {
             return;
         }

@@ -951,7 +951,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
         wiz.arrange(&p);
         let (cw, ch) = wizard::CLIENT;
         let mut c = Canvas::with_scale(cw as u32, ch as u32, n);
-        wizard::draw(&mut c, &text, &p, &wiz, true, px);
+        wizard::draw(&mut c, &text, &p, &wiz, px);
         all.blit_canvas(10, y0 + 10, &c);
 
         let f = msgbox::Fields {

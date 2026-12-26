@@ -15,14 +15,7 @@ const PANE_PAST: i32 = 3;
 pub(super) const HEADING_IN: i32 = 14;
 
 /// `c` is already filled with face.
-pub fn draw(
-    c: &mut Canvas,
-    text: &TextRenderer,
-    p: &Paint,
-    sheet: &PropSheet,
-    cues: bool,
-    px: u32,
-) {
+pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, sheet: &PropSheet, px: u32) {
     let s = p.s;
     // The layout reads the look's scrollbar width off the open page, so every page keeps the look.
     for page in &sheet.pages {
@@ -62,7 +55,7 @@ pub fn draw(
                 let caret = Caret::new(focused, sheet.open().caret);
                 searchfield::draw(c, nav_text, p, &sheet.row.search, field, focused, caret, px);
             }
-            pagelist::draw(c, nav_text, p, list, &sheet.tabs, lay, cues, px);
+            pagelist::draw(c, nav_text, p, list, &sheet.tabs, lay, true, px);
             let resting = (sheet.resting_link()).and_then(|k| list.links.get(k));
             let name = match resting {
                 Some(link) => Some(&link.name),
@@ -85,7 +78,7 @@ pub fn draw(
                 }
             }
         }
-        _ => tabstrip::draw(c, nav_text, p, &sheet.tabs, &l.tabs, l.page, cues, px),
+        _ => tabstrip::draw(c, nav_text, p, &sheet.tabs, &l.tabs, l.page, true, px),
     }
     let on = if inks.is_some() { *p } else { p.on_page(page) };
     if sheet.resting_link().is_some() {
@@ -95,10 +88,10 @@ pub fn draw(
             let lr = Rect::new(r.x, r.y + k as i32 * line_h, r.width, line_h).scaled(s);
             nav_text.draw(c, lr, line, false, on.cs.button_text, Align::Left, px);
         }
-        form::draw_only(c, text, &on, sheet.open(), cues, px, &super::kept_cleared);
+        form::draw_only(c, text, &on, sheet.open(), true, px, &super::kept_cleared);
         return;
     }
-    form::draw(c, text, &on, sheet.open(), cues, px);
+    form::draw(c, text, &on, sheet.open(), true, px);
     sheet.scroll.draw(c, p, &sheet.view_frame(), &sheet.page_view(l.page));
 }
 

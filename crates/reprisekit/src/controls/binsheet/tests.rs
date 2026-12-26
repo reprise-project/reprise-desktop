@@ -349,7 +349,7 @@ fn the_sheet_draws_its_pins() {
                 let (w, h) = s.sheet.size;
                 let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
                 c.fill_rect(c.bounds(), p.cs.button_face);
-                propsheet::draw(&mut c, &text, &p, &s.sheet, true, theme.fonts.size_px);
+                propsheet::draw(&mut c, &text, &p, &s.sheet, theme.fonts.size_px);
                 got.push((format!("{look:?} {name} {scale}"), crate::pins::fnv(&c)));
             }
         }

@@ -441,7 +441,7 @@ impl Devices {
         let cs = &ctx.theme.colors;
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), cs.button_face);
-        propsheet::draw(c, &ctx.text, &forms.paint(), &self.sheet, true, forms.fonts.size_px);
+        propsheet::draw(c, &ctx.text, &forms.paint(), &self.sheet, forms.fonts.size_px);
         if self.sheet.tabs.open != TAB_DEVICES {
             return;
         }
