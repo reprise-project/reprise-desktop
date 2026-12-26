@@ -14,10 +14,9 @@ use reprisefs::listing::Item;
 use reprisekit::controls::form::FocusedEdit;
 use reprisekit::controls::shellview::{self, Mode};
 use reprisekit::controls::{taskpane, toolbar, treeview};
+use reprisexdg::worker::StopOnDrop;
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -38,14 +37,8 @@ pub(crate) struct Gone {
 /// Dropping it sets the stop flag; the window does not wait for it on close.
 pub struct TipWalk {
     pub(crate) path: PathBuf,
-    pub(crate) stop: Arc<AtomicBool>,
+    pub(crate) _stop: StopOnDrop,
     rx: Option<Receiver<Vec<String>>>,
-}
-
-impl Drop for TipWalk {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
 }
 
 impl Explorer {
@@ -813,10 +806,10 @@ impl Explorer {
         }
         let path = it.path.clone();
         let show_hidden = self.folders.show_hidden;
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = StopOnDrop::default();
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.wake.clone();
-        let (dir, flag) = (path.clone(), stop.clone());
+        let (dir, flag) = (path.clone(), stop.flag());
         if !reprisebus::thread::start("reprise-explorer-tip", move || {
             if let Some(lines) = window::folder_tip_lines(&dir, show_hidden, &flag)
                 && tx.send(lines).is_ok()
@@ -826,7 +819,7 @@ impl Explorer {
         }) {
             return;
         }
-        self.tip_walk = Some(TipWalk { path, stop, rx: Some(rx) });
+        self.tip_walk = Some(TipWalk { path, _stop: stop, rx: Some(rx) });
     }
 
     /// Takes the walk's lines if it has answered, showing them if the hover
@@ -1001,6 +994,7 @@ pub(crate) mod tests {
     use repriseapp::KeyInput;
     use repriseapp::thumbs::Done;
     use reprisekit::raster::Canvas;
+    use std::sync::atomic::Ordering;
 
     /// One image (by name; nothing decodes it), one text file and one subfolder, in Thumbnails.
     fn explorer(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
@@ -1355,7 +1349,7 @@ pub(crate) mod tests {
         assert!(ex.tip_walk.is_none(), "too soon to walk");
         settle(&mut ex, &mut ctx);
         let walk = ex.tip_walk.as_ref().expect("the rest starts the walk");
-        let stop = walk.stop.clone();
+        let stop = walk._stop.flag();
         assert!(!ex.busy(), "a tip walk is no work to wait for");
 
         hover(&mut ex, &ctx, txt);
@@ -1364,7 +1358,7 @@ pub(crate) mod tests {
 
         hover(&mut ex, &ctx, sub);
         settle(&mut ex, &mut ctx);
-        let stop = ex.tip_walk.as_ref().expect("walking again").stop.clone();
+        let stop = ex.tip_walk.as_ref().expect("walking again")._stop.flag();
         ex.hide_tip();
         assert!(stop.load(Ordering::Relaxed), "a dropped tip stops its walk");
 

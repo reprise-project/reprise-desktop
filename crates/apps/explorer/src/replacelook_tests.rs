@@ -102,7 +102,7 @@ fn an_answer_stops_the_reading() {
     let mut ctx = test_ctx();
     let (_t, mut ex) = asked("a.txt", b"one", b"one", &mut ctx);
     let stop = match ex.dialog() {
-        Some(Dialog::Replace(r)) => r.look.as_ref().expect("two files").stop.clone(),
+        Some(Dialog::Replace(r)) => r.look.as_ref().expect("two files").stop.flag(),
         _ => panic!("the replace prompt is up"),
     };
     assert!(!stop.load(Ordering::Relaxed));

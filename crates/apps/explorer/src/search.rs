@@ -26,9 +26,10 @@ use reprisekit::controls::searchterms::{TermKey, TermValue};
 use reprisekit::controls::shellview;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
+use reprisexdg::worker::StopOnDrop;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 /// A folder change re-runs the search no sooner than this after the last run started.
@@ -86,13 +87,7 @@ pub(crate) struct Asked {
 struct Running {
     serial: u64,
     asked: Asked,
-    cancel: Arc<AtomicBool>,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
+    _cancel: StopOnDrop,
 }
 
 /// A search just started, for its thread.
@@ -163,11 +158,12 @@ impl Search {
         let mut query = Query::folder(&terms.name, &root);
         terms.narrow(&mut query.filter, globs);
         query.filter.hidden = hidden;
-        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = StopOnDrop::default();
+        let cancel = stop.flag();
         self.running = Some(Running {
             serial: self.serial,
             asked: Asked { place: place.clone(), text: text.to_string() },
-            cancel: cancel.clone(),
+            _cancel: stop,
         });
         Some(Started { serial: self.serial, query, cancel })
     }
@@ -681,6 +677,7 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     fn folder(p: &str) -> Place {
         Place::Folder(PathBuf::from(p))

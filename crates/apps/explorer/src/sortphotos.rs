@@ -21,6 +21,7 @@ use reprisefs::replace::{self, Asker, Clashes, Found};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::sortphotos as sortbox;
 use reprisekit::tr;
+use reprisexdg::worker::StopOnDrop;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -40,7 +41,7 @@ pub struct SortPhotos {
     /// By the date taken and by the date changed, each read once it is chosen.
     read: [Read; 2],
     /// Ends the reads once the dialog goes.
-    stop: Arc<AtomicBool>,
+    stop: StopOnDrop,
 }
 
 #[derive(Default)]
@@ -49,12 +50,6 @@ enum Read {
     Not,
     Reading,
     Done(Box<(Vec<Photo>, Beside)>),
-}
-
-impl Drop for SortPhotos {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
 }
 
 impl SortPhotos {
@@ -494,7 +489,7 @@ impl Explorer {
             picked,
             photos,
             read: Default::default(),
-            stop: Arc::new(AtomicBool::new(false)),
+            stop: StopOnDrop::default(),
         })));
         self.read_sort_dates(ctx);
         reply
@@ -510,7 +505,7 @@ impl Explorer {
             return;
         }
         *state = Read::Reading;
-        let (dir, picked, stop) = (s.dir.clone(), s.picked.clone(), s.stop.clone());
+        let (dir, picked, stop) = (s.dir.clone(), s.picked.clone(), s.stop.flag());
         let globs = self.globs.clone();
         self.spawn_read_job(ctx, move || {
             let read = read(&dir, picked, changed, globs, &stop);
@@ -532,7 +527,7 @@ impl Explorer {
         let Some(Dialog::SortPhotos(s)) = self.dialogs.up_mut() else {
             return Reply::none();
         };
-        if !Arc::ptr_eq(&s.stop, stop) {
+        if !s.stop.is(stop) {
             return Reply::none();
         }
         match read {

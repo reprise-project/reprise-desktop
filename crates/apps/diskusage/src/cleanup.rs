@@ -1,6 +1,7 @@
 //! The Clean Up box over [`reprisefs::cleanup`]'s parts. Program caches, the last one, gets a row
 //! per cache once it is counted: its check sets theirs, and is set while all of theirs are.
 
+use repriseapp::listjob::StopOnDrop;
 use repriseapp::{Poster, Waker};
 use reprisefs::cleanup::{Cache, Found, JOURNAL_DAYS, Packages, Part, Places, Uncleaned};
 use reprisefs::props::short_size;
@@ -13,8 +14,7 @@ use reprisekit::raster::Rect;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 
 pub const CLIENT_W: i32 = 380;
@@ -145,13 +145,7 @@ pub struct Cleanup {
     seen_row: Option<usize>,
     pub icon_px: i32,
     /// Set when the box goes, so its count stops.
-    pub stop: Arc<AtomicBool>,
-}
-
-impl Drop for Cleanup {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
+    pub stop: StopOnDrop,
 }
 
 /// What is checked as Clean Up opens.
@@ -240,7 +234,7 @@ impl Cleanup {
             described,
             seen_row: None,
             icon_px: 0,
-            stop: Arc::new(AtomicBool::new(false)),
+            stop: StopOnDrop::default(),
         };
         c.sync();
         c
@@ -310,7 +304,7 @@ impl Cleanup {
     pub fn count(&mut self, waker: Waker) {
         let (post, counts) = Poster::channel(waker);
         self.counts = Some(counts);
-        let (places, stop) = (self.places.clone(), self.stop.clone());
+        let (places, stop) = (self.places.clone(), self.stop.flag());
         std::thread::spawn(move || {
             for p in places.parts() {
                 if stop.load(Ordering::Relaxed) {

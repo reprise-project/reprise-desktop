@@ -44,6 +44,7 @@ use reprisekit::look::Paint;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::{Metrics, TextUnits, Theme};
+use reprisexdg::worker::StopOnDrop;
 
 fn dialog_places(dirs: &UserDirs, pins: &[Pin], shares: &[Share]) -> Vec<DialogPlace> {
     let recent = repriseconf::current().recent_files;
@@ -490,14 +491,8 @@ type Runner = Arc<dyn Fn(&Query, &AtomicBool) -> Option<Vec<PathBuf>> + Send + S
 /// A search Enter asked for, read on a listing thread; dropping it stops the tool.
 struct Searching {
     serial: u64,
-    cancel: Arc<AtomicBool>,
+    _cancel: StopOnDrop,
     job: Job<Found>,
-}
-
-impl Drop for Searching {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
 }
 
 /// What search `serial` found, read as a listing is ([`read`]).
@@ -2456,8 +2451,8 @@ impl Host {
         let folders_only = dlg.mode() == DlgMode::Folder;
         let keep = picks(folders_only, dlg.wildcard().map(str::to_string), keep);
         let sizes = shellview::listing_px(dlg.view(), dlg.text());
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (stop, run) = (cancel.clone(), self.search_run.clone());
+        let cancel = StopOnDrop::default();
+        let (stop, run) = (cancel.flag(), self.search_run.clone());
         let job = Job::spawn(self.wake.as_ref(), move || {
             let paths = match run {
                 Some(run) => run(&query, &stop),
@@ -2472,7 +2467,7 @@ impl Host {
             let read = Read { path: query.root, rows, unread: None, icons, sizes, device: None };
             Found { serial, read }
         });
-        self.searching = Some(Searching { serial, cancel, job });
+        self.searching = Some(Searching { serial, _cancel: cancel, job });
     }
 
     /// [`FileDlg::follow_look`], then Enter's search a look switch brought back runs again as

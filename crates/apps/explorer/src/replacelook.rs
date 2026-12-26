@@ -12,6 +12,7 @@ use reprisebus::mutex::lock;
 use reprisefs::replace::{FileAt, PartRead, same_bytes};
 use reprisekit::controls::form;
 use reprisekit::controls::{replacebox, shellview};
+use reprisexdg::worker::StopOnDrop;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::io;
@@ -27,7 +28,7 @@ pub(crate) struct Look {
     paths: [PathBuf; 2],
     same: Option<Job<bool>>,
     dims: Option<Job<[Dims; 2]>>,
-    stop: Arc<AtomicBool>,
+    stop: StopOnDrop,
 }
 
 /// The later files of a put that hold the same contents as the files there.
@@ -39,23 +40,11 @@ pub(crate) struct Comparing {
     job: Job<Sames>,
     done: Arc<AtomicUsize>,
     of: usize,
-    stop: Arc<AtomicBool>,
-}
-
-impl Drop for Comparing {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
+    _stop: StopOnDrop,
 }
 
 /// How often the comparison of the later files wakes the window to show how far it is.
 const SHOWN_EVERY: Duration = Duration::from_millis(200);
-
-impl Drop for Look {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
-}
 
 impl Explorer {
     /// The bool says whether either side may have a picture.
@@ -87,8 +76,8 @@ impl Explorer {
         let paths = sides.each_ref().map(|s| s.path.clone());
         let measured = (sides.each_ref())
             .map(|s| (s.held.is_none() && self.is_image(s)).then(|| s.path.clone()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopped = stop.clone();
+        let stop = StopOnDrop::default();
+        let stopped = stop.flag();
         let dims = measured.iter().any(Option::is_some).then(|| {
             self.spawn_read(ctx, move || {
                 measured.map(|path| {
@@ -105,7 +94,7 @@ impl Explorer {
             })
         });
         let same = (sides[0].size == sides[1].size && sides.iter().all(|s| s.held.is_none()))
-            .then(|| compare(paths.clone(), stop.clone(), ctx))
+            .then(|| compare(paths.clone(), stop.flag(), ctx))
             .flatten();
         let look = Look { paths, same, dims, stop };
         (Some(look), !wanted.is_empty())
@@ -213,14 +202,14 @@ impl Explorer {
             return Reply::none();
         };
         if let Some(look) = &r.look {
-            look.stop.store(true, Ordering::Relaxed);
+            look.stop.flag().store(true, Ordering::Relaxed);
         }
         let files: Vec<_> =
             (r.asker.later_files().into_iter()).map(|at| (r.pending.files(&at), at)).collect();
         let of = files.len();
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = StopOnDrop::default();
         let done = Arc::new(AtomicUsize::new(0));
-        let (stopped, count, wake) = (stop.clone(), done.clone(), ctx.wake.clone());
+        let (stopped, count, wake) = (stop.flag(), done.clone(), ctx.wake.clone());
         let job = self.spawn_read(ctx, move || {
             // On a drive that answers no more, one read waits for its turn, not every one.
             let within = Cell::new(TURN_WITHIN);
@@ -254,7 +243,7 @@ impl Explorer {
         if let Some(Dialog::Replace(r)) = self.dialogs.up_mut() {
             r.fields.comparing = Some((0, of));
             r.focus = None;
-            r.comparing = Some(Comparing { choice: c, job, done, of, stop });
+            r.comparing = Some(Comparing { choice: c, job, done, of, _stop: stop });
         }
         Reply::redraw_all()
     }
