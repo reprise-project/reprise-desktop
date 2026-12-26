@@ -4,23 +4,8 @@
 //!
 //! Each state is four fixed corners and four one-pixel edge profiles stretched along their side.
 
-use std::sync::LazyLock;
-
 use crate::backdrop::corner_radius;
 use crate::raster::{Canvas, Insets, Rect};
-
-#[derive(Clone, Debug)]
-pub struct Alpha {
-    pub w: i32,
-    pub h: i32,
-    pub a: Vec<u8>,
-}
-
-impl Alpha {
-    pub fn get(&self, x: i32, y: i32) -> u8 {
-        self.a[(y * self.w + x) as usize]
-    }
-}
 
 pub const TOP_LEFT: usize = 0;
 pub const TOP_RIGHT: usize = 1;
@@ -48,42 +33,13 @@ const FALLOFF: f64 = 2.0;
 /// How far a corner piece runs on past the frame's corner, so the corner's curve lies inside it.
 pub const CORNER_RUN: i32 = 12;
 
-/// The pieces at scale 1. A corner runs on over the frame's corner, clear there but for the pixels
-/// outside the frame's rounded corner.
-#[derive(Clone, Debug)]
-pub struct Shadow {
-    pub margins: Insets,
-    pub pieces: [Alpha; 8],
-}
-
-impl Shadow {
-    fn new(design: Design) -> Shadow {
-        Shadow {
-            margins: design.margins,
-            pieces: std::array::from_fn(|i| {
-                let c = draw(&design, i, 1);
-                Alpha {
-                    w: c.width as i32,
-                    h: c.height as i32,
-                    a: c.pixels.iter().map(|&p| (p >> 24) as u8).collect(),
-                }
-            }),
-        }
-    }
-}
-
-pub static ACTIVE: LazyLock<Shadow> = LazyLock::new(|| Shadow::new(ACTIVE_DESIGN));
-pub static INACTIVE: LazyLock<Shadow> = LazyLock::new(|| Shadow::new(INACTIVE_DESIGN));
-
-pub fn shadow(active: bool) -> &'static Shadow {
-    if active { &ACTIVE } else { &INACTIVE }
-}
-
 pub(super) fn design(active: bool) -> &'static Design {
     if active { &ACTIVE_DESIGN } else { &INACTIVE_DESIGN }
 }
 
-fn size(d: &Design, i: usize) -> (i32, i32) {
+/// At scale 1. A corner runs on over the frame's corner, clear there but for the pixels outside the
+/// frame's rounded corner.
+pub(super) fn size(d: &Design, i: usize) -> (i32, i32) {
     let m = d.margins;
     let (left, top) = (i == TOP_LEFT || i == BOTTOM_LEFT, i < BOTTOM_LEFT);
     let mx = if left { m.left } else { m.right };
@@ -112,9 +68,8 @@ pub fn place(frame: Rect, active: bool, maximized: bool) -> [Placed; 8] {
     if maximized || frame.is_empty() {
         return out;
     }
-    let s = shadow(active);
-    let m = s.margins;
-    let p = &s.pieces;
+    let d = design(active);
+    let m = d.margins;
     let (x0, x1) = (frame.x - m.left, frame.x + frame.width + m.right);
     let (y0, y1) = (frame.y - m.top, frame.y + frame.height + m.bottom);
     let (mx, my) = (frame.x + frame.width / 2, frame.y + frame.height / 2);
@@ -128,34 +83,36 @@ pub fn place(frame: Rect, active: bool, maximized: bool) -> [Placed; 8] {
         dest: Rect::new(xa, ya, xb - xa, yb - ya),
         src: Rect::new(sx, sy, xb - xa, yb - ya),
     };
-    let whole = |a: &Alpha| Rect::new(0, 0, a.w, a.h);
+    let whole = |i: usize| {
+        let (w, h) = size(d, i);
+        Rect::new(0, 0, w, h)
+    };
     let span = |a: i32, b: i32| (b - a).max(0);
 
-    let tl = corner(near(x0, p[TOP_LEFT].w, mx), near(y0, p[TOP_LEFT].h, my));
-    let tr = corner(far(x1, p[TOP_RIGHT].w, mx), near(y0, p[TOP_RIGHT].h, my));
-    let bl = corner(near(x0, p[BOTTOM_LEFT].w, mx), far(y1, p[BOTTOM_LEFT].h, my));
-    let br = corner(far(x1, p[BOTTOM_RIGHT].w, mx), far(y1, p[BOTTOM_RIGHT].h, my));
+    let ((lw, th), (rw, bh)) = (size(d, TOP_LEFT), size(d, BOTTOM_RIGHT));
+    let tl = corner(near(x0, lw, mx), near(y0, th, my));
+    let tr = corner(far(x1, rw, mx), near(y0, th, my));
+    let bl = corner(near(x0, lw, mx), far(y1, bh, my));
+    let br = corner(far(x1, rw, mx), far(y1, bh, my));
     out[TOP_LEFT] = tl;
     out[TOP_RIGHT] = tr;
     out[BOTTOM_LEFT] = bl;
     out[BOTTOM_RIGHT] = br;
     let top_x = tl.dest.x + tl.dest.width;
     out[TOP] =
-        Placed { dest: Rect::new(top_x, y0, span(top_x, tr.dest.x), m.top), src: whole(&p[TOP]) };
+        Placed { dest: Rect::new(top_x, y0, span(top_x, tr.dest.x), m.top), src: whole(TOP) };
     let bottom_x = bl.dest.x + bl.dest.width;
     out[BOTTOM] = Placed {
         dest: Rect::new(bottom_x, y1 - m.bottom, span(bottom_x, br.dest.x), m.bottom),
-        src: whole(&p[BOTTOM]),
+        src: whole(BOTTOM),
     };
     let left_y = tl.dest.y + tl.dest.height;
-    out[LEFT] = Placed {
-        dest: Rect::new(x0, left_y, m.left, span(left_y, bl.dest.y)),
-        src: whole(&p[LEFT]),
-    };
+    out[LEFT] =
+        Placed { dest: Rect::new(x0, left_y, m.left, span(left_y, bl.dest.y)), src: whole(LEFT) };
     let right_y = tr.dest.y + tr.dest.height;
     out[RIGHT] = Placed {
         dest: Rect::new(x1 - m.right, right_y, m.right, span(right_y, br.dest.y)),
-        src: whole(&p[RIGHT]),
+        src: whole(RIGHT),
     };
     out
 }
@@ -256,15 +213,21 @@ fn round_shade(qx: f64, qy: f64, r: f64, x: (f64, f64), y: (f64, f64)) -> f64 {
 mod tests {
     use super::*;
 
+    /// Piece `i` at scale 1 and the shade of each of its pixels.
+    fn shades(active: bool, i: usize) -> (i32, i32, Vec<u8>) {
+        let c = piece(active, i, 1);
+        (c.width as i32, c.height as i32, c.pixels.iter().map(|&p| (p >> 24) as u8).collect())
+    }
+
     fn at(frame: Rect, active: bool, x: i32, y: i32) -> Option<u8> {
         let placed = place(frame, active, false);
         placed.iter().enumerate().find_map(|(i, p)| {
             p.dest.contains(x, y).then(|| {
-                let a = &shadow(active).pieces[i];
+                let a = piece(active, i, 1);
                 // An edge's 1 px run reads its only pixel.
                 let sx = p.src.x + (x - p.dest.x) * p.src.width / p.dest.width;
                 let sy = p.src.y + (y - p.dest.y) * p.src.height / p.dest.height;
-                a.get(sx, sy)
+                (a.get(sx, sy) >> 24) as u8
             })
         })
     }
@@ -290,7 +253,8 @@ mod tests {
             ],
             "corners at the frame's corners, edges between them"
         );
-        let whole: Vec<Rect> = ACTIVE.pieces.iter().map(|a| Rect::new(0, 0, a.w, a.h)).collect();
+        let sizes = (0..8).map(|i| size(&ACTIVE_DESIGN, i));
+        let whole: Vec<Rect> = sizes.map(|(w, h)| Rect::new(0, 0, w, h)).collect();
         let src: Vec<Rect> = p.iter().map(|p| p.src).collect();
         assert_eq!(src, whole, "every piece shows whole");
         let inactive = place(frame, false, false);
@@ -334,9 +298,8 @@ mod tests {
     #[test]
     fn each_side_fades_to_nothing_at_its_reach() {
         for active in [true, false] {
-            let sh = shadow(active);
-            let m = sh.margins;
-            let profile = |i: usize| -> Vec<u8> { sh.pieces[i].a.clone() };
+            let m = design(active).margins;
+            let profile = |i: usize| shades(active, i).2;
             let mut top = profile(TOP);
             top.reverse();
             let mut left = profile(LEFT);
@@ -387,23 +350,20 @@ mod tests {
     #[test]
     fn each_corner_meets_its_edges_without_a_seam() {
         for active in [true, false] {
-            let sh = shadow(active);
-            let m = sh.margins;
-            let p = &sh.pieces;
-            for (i, col, row) in [
-                (TOP_LEFT, p[TOP_LEFT].w - 1, p[TOP_LEFT].h - 1),
-                (TOP_RIGHT, 0, p[TOP_RIGHT].h - 1),
-                (BOTTOM_LEFT, p[BOTTOM_LEFT].w - 1, 0),
-                (BOTTOM_RIGHT, 0, 0),
-            ] {
-                let c = &p[i];
+            let m = design(active).margins;
+            for i in [TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT] {
+                let c = piece(active, i, 1);
+                let (w, h) = (c.width as i32, c.height as i32);
                 let (top, left) = (i < BOTTOM_LEFT, i == TOP_LEFT || i == BOTTOM_LEFT);
-                let (edge, y0) = if top { (&p[TOP], 0) } else { (&p[BOTTOM], c.h - m.bottom) };
-                for y in 0..edge.h {
+                let (col, row) = (if left { w - 1 } else { 0 }, if top { h - 1 } else { 0 });
+                let (edge, y0) = if top { (TOP, 0) } else { (BOTTOM, h - m.bottom) };
+                let edge = piece(active, edge, 1);
+                for y in 0..edge.height as i32 {
                     assert_eq!(c.get(col, y0 + y), edge.get(0, y), "{i} column, row {y}");
                 }
-                let (side, x0) = if left { (&p[LEFT], 0) } else { (&p[RIGHT], c.w - m.right) };
-                for x in 0..side.w {
+                let (side, x0) = if left { (LEFT, 0) } else { (RIGHT, w - m.right) };
+                let side = piece(active, side, 1);
+                for x in 0..side.width as i32 {
                     assert_eq!(c.get(x0 + x, row), side.get(x, 0), "{i} row, column {x}");
                 }
             }
@@ -414,17 +374,16 @@ mod tests {
     fn a_corner_at_scale_2_shades_all_the_round_frame_leaves_open() {
         let r = 14.0;
         for active in [true, false] {
-            let sh = shadow(active);
-            let m = sh.margins;
+            let m = design(active).margins;
             for i in [TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT] {
-                let a = &sh.pieces[i];
+                let (w, h) = size(design(active), i);
                 let c = piece(active, i, 2);
-                assert_eq!((c.width, c.height), (2 * a.w as u32, 2 * a.h as u32));
+                assert_eq!((c.width, c.height), (2 * w as u32, 2 * h as u32));
                 let (left, top) = (i == TOP_LEFT || i == BOTTOM_LEFT, i < BOTTOM_LEFT);
-                for y in 0..2 * a.h {
-                    for x in 0..2 * a.w {
-                        let fx = if left { x - 2 * m.left } else { 2 * (a.w - m.right) - 1 - x };
-                        let fy = if top { y - 2 * m.top } else { 2 * (a.h - m.bottom) - 1 - y };
+                for y in 0..2 * h {
+                    for x in 0..2 * w {
+                        let fx = if left { x - 2 * m.left } else { 2 * (w - m.right) - 1 - x };
+                        let fy = if top { y - 2 * m.top } else { 2 * (h - m.bottom) - 1 - y };
                         if !(0..14).contains(&fx) || !(0..14).contains(&fy) {
                             continue;
                         }

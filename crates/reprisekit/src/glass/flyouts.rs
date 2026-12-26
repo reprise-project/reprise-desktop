@@ -45,13 +45,10 @@ pub fn shadow_part(d: i32) -> PartImage {
             }
         }
     }
-    let corners = &shadow::ACTIVE.pieces;
-    let mut img = PartImage::new(c, &[State::Normal], d).sizing(Insets::new(
-        corners[shadow::TOP_LEFT].w,
-        corners[shadow::TOP_LEFT].h,
-        corners[shadow::BOTTOM_RIGHT].w,
-        corners[shadow::BOTTOM_RIGHT].h,
-    ));
+    let size = |i| shadow::size(&shadow::ACTIVE_DESIGN, i);
+    let ((left, top), (right, bottom)) = (size(shadow::TOP_LEFT), size(shadow::BOTTOM_RIGHT));
+    let sizing = Insets::new(left, top, right, bottom);
+    let mut img = PartImage::new(c, &[State::Normal], d).sizing(sizing);
     img.border_only = true;
     img
 }
@@ -133,8 +130,8 @@ mod tests {
         let (w, h) = (p.atlas.width as i32, p.atlas.height as i32);
         assert_eq!((w, h), (13 + 40 + 18, 12 + 40 + 19));
         assert_eq!(p.atlas.get(13 + 20, 12 + 20), 0, "clear over the frame");
-        let left = shadow::ACTIVE.pieces[shadow::LEFT].get(12, 0);
-        assert_eq!(p.atlas.get(12, 12 + 20) >> 24, u32::from(left), "the left edge");
+        let left = shadow::piece(true, shadow::LEFT, 1).get(12, 0) >> 24;
+        assert_eq!(p.atlas.get(12, 12 + 20) >> 24, left, "the left edge");
         assert!(p.atlas.get(13 + 20, 12 + 40) >> 24 > 0, "shade under the frame");
     }
 }

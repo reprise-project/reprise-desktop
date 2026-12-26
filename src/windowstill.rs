@@ -17,7 +17,7 @@ pub struct Still {
 }
 
 pub fn still_rect(f: Rect) -> Rect {
-    f.outset(reprisekit::glass::shadow::shadow(true).margins)
+    f.outset(reprisekit::glass::shadow::ACTIVE_DESIGN.margins)
 }
 
 /// `rect` cut to the `outputs` it touches, each with room for a shadow, once it is larger than they

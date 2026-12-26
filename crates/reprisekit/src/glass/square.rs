@@ -332,8 +332,7 @@ pub fn shadow_piece(active: bool, i: usize, scale: i32) -> Canvas {
     }
     let d = shadow::design(active);
     let m = d.margins;
-    let piece = &shadow::shadow(active).pieces[i];
-    let (w, h) = (piece.w, piece.h);
+    let (w, h) = shadow::size(d, i);
     let left = i == shadow::TOP_LEFT || i == shadow::BOTTOM_LEFT;
     let top = i == shadow::TOP_LEFT || i == shadow::TOP_RIGHT;
     let (ex, mx) = if left { (d.edge[0], m.left) } else { (d.edge[2], m.right) };
@@ -620,15 +619,14 @@ mod tests {
     #[test]
     fn the_square_shadow_is_clear_over_the_frame_and_meets_its_edges() {
         for active in [true, false] {
-            let sh = shadow::shadow(active);
-            let m = sh.margins;
+            let m = shadow::design(active).margins;
             let tl = shadow_piece(active, shadow::TOP_LEFT, 1);
             assert_eq!(tl.get(m.left, m.top), 0, "clear over the frame's corner");
             assert!(tl.get(m.left - 1, m.top - 1) >> 24 > 0, "shaded outside it");
-            let top = &sh.pieces[shadow::TOP];
+            let top = shadow::piece(active, shadow::TOP, 1);
             for y in 0..m.top {
                 let got = tl.get(tl.width as i32 - 1, y) >> 24;
-                let want = u32::from(top.get(0, y));
+                let want = top.get(0, y) >> 24;
                 assert!(got.abs_diff(want) <= 1, "active {active} row {y}: {got} vs {want}");
             }
             let br = shadow_piece(active, shadow::BOTTOM_RIGHT, 1);
