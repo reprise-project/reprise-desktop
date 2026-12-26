@@ -332,14 +332,7 @@ impl LaunchPlan {
             if std::mem::replace(&mut used, true) {
                 return None;
             }
-            Some(
-                (paths.iter().map(AsRef::as_ref))
-                    .map(|path| match code {
-                        'f' | 'F' => path.as_os_str().to_owned(),
-                        _ => format!("file://{}", crate::trash::percent_encode(path)).into(),
-                    })
-                    .collect(),
-            )
+            Some(super::file_args(code, paths))
         });
         self.wrap(argv)
     }

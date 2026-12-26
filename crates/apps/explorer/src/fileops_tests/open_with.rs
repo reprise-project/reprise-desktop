@@ -699,15 +699,16 @@ fn wait_for_flock_waiter(lock: &Path) {
 #[test]
 fn edit_leaves_out_a_picked_file_without_an_editor() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    for name in ["shot.png", "notes.txt", "anim.gif"] {
+    for name in ["shot.png", "list.txt", "notes.txt", "anim.gif"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
+    let editor = app("Editor", "editor", &["text/plain"]);
+    ex.app_index = vec![AppEntry { exec_line: "editor %F".into(), ..editor }].into();
     for it in &mut ex.items {
         let mime = match it.name.as_str() {
             "shot.png" => "image/png",
-            "notes.txt" => "text/plain",
+            "list.txt" | "notes.txt" => "text/plain",
             _ => "image/gif",
         };
         it.mime = Some(mime.into());
@@ -716,18 +717,12 @@ fn edit_leaves_out_a_picked_file_without_an_editor() {
     ex.sv.selection.set = (0..ex.items.len()).collect();
     assert!(ex.offers_edit(shot));
     let reply = ex.run(Command::Edit, &mut ctx);
-    let mut opened: Vec<_> = (reply.spawn.iter())
-        .chain(reply.spawn_each.iter().map(|(argv, ..)| argv))
-        .filter_map(|argv| argv.last().cloned())
-        .collect();
+    let at = |name: &str| dir.path().join(name).into_os_string();
+    let each = reply.spawn_each.into_iter().map(|(argv, ..)| argv);
+    let mut opened: Vec<_> = reply.spawn.into_iter().chain(each).collect();
     opened.sort();
-    assert_eq!(
-        opened,
-        [
-            dir.path().join("notes.txt").into_os_string(),
-            dir.path().join("shot.png").into_os_string(),
-        ]
-    );
+    let texts = vec!["editor".into(), at("list.txt"), at("notes.txt")];
+    assert_eq!(opened, [texts, vec!["reprise-paint".into(), at("shot.png")]]);
     assert!(ex.dialog().is_none(), "no chooser for the GIF");
 }
 

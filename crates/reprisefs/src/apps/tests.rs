@@ -504,6 +504,12 @@ fn open_args_argv_puts_the_arguments_in_the_first_file_slot() {
     );
     assert_eq!(open("mail", &["-compose"]), ["mail"], "no file slot");
     assert!(open_args_argv(&entry("mail \"%u\""), "", Vec::new()).is_err());
+
+    let paths = ["/d/a b", "/d/c"].map(PathBuf::from);
+    let starts = |exec| open_argvs(&entry(exec), "", &paths).unwrap();
+    assert_eq!(starts("ed %F"), [["ed", "/d/a b", "/d/c"]]);
+    assert_eq!(starts("web %U"), [["web", "file:///d/a%20b", "file:///d/c"]]);
+    assert_eq!(starts("ed %f"), [["ed", "/d/a b"], ["ed", "/d/c"]]);
 }
 
 #[test]

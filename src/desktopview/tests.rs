@@ -1900,6 +1900,32 @@ fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
 }
 
 #[test]
+fn open_with_and_edit_start_a_program_that_takes_a_list_once_for_all_files() {
+    crate::spawn::record();
+    let (mut h, desk) = desktop_in("open-list", &["a.txt", "b.txt"]);
+    let docs = ["a.txt", "b.txt"].map(|n| desk.join(n));
+    let types = apps::MimeDb::parse(["50:text/plain:*.txt\n"]);
+    h.state.desktop.as_mut().unwrap().mime = types.into();
+    let id: apps::DesktopId = "ed.desktop".parse().unwrap();
+    let mut starts = |exec: &str, edit: bool| {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=Ed\nExec={exec}\nMimeType=text/plain;\n"
+        );
+        h.state.app_index = vec![apps::parse_desktop(&text, &id).unwrap()];
+        let before = crate::spawn::recorded().len();
+        match edit {
+            true => h.state.print_or_edit(docs.to_vec(), false),
+            false => h.state.open_files_with(docs.to_vec(), &id),
+        }
+        crate::spawn::recorded().split_off(before)
+    };
+    for edit in [false, true] {
+        assert_eq!(starts("ed %F", edit), ["ed"], "edit {edit}");
+        assert_eq!(starts("ed %f", edit), ["ed", "ed"], "edit {edit}");
+    }
+}
+
+#[test]
 fn edit_as_text_and_add_to_start_menu_are_for_launchers_only() {
     let names = ["photo.jpg", "stuff.zip"];
     let entry = "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n";
