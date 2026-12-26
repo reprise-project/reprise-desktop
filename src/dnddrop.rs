@@ -228,6 +228,8 @@ fn heard(mime: Option<&'static str>, answer: Option<Answer>) -> (Option<&'static
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Over {
+    /// Where the pointer or finger that holds the drag was last.
+    at: (i32, i32),
     target: DropTarget,
     mime: Option<&'static str>,
     answer: Option<Answer>,
@@ -521,7 +523,8 @@ impl State {
             source.choose_action(now.1);
         }
         self.drop_hilite(answer.is_some().then_some(&target));
-        self.dnd.drops.over = Some(Over { target, mime, answer, allowed });
+        let at = (pos.x as i32, pos.y as i32);
+        self.dnd.drops.over = Some(Over { at, target, mime, answer, allowed });
         answer.map(|a| a.cursor())
     }
 
@@ -640,7 +643,6 @@ impl State {
             return;
         }
         let offered = source.metadata().unwrap_or_default().mime_types;
-        let pos = self.pointer_location();
         let id = self.dnd.drops.next;
         self.dnd.drops.next += 1;
         source.drop_performed();
@@ -653,7 +655,7 @@ impl State {
             target: over.target,
             answer,
             allowed: over.allowed,
-            at: (pos.x as i32, pos.y as i32),
+            at: over.at,
             waiting: None,
             links: Vec::new(),
             in_place: false,
@@ -1650,9 +1652,7 @@ mod tests {
         h.roundtrip(c);
         let ours: WlDataSource = h.server_object(c, &theirs);
         let source = SeatSource::new(crate::dnd::Origin::Client(ours));
-        let v = &h.state.dialogs.views[0];
-        let r = v.dialog.field_rect().expect("the Run field");
-        let at = ((v.x + r.x + r.width / 2) as f64, (v.y + r.y + r.height / 2) as f64);
+        let at = h.dialog_field();
         assert!(over(&mut h.state, &source, at.into()).is_some(), "the field takes it");
         h.roundtrip(c);
         assert!(h.state.field_drag_ended(&source, true));
@@ -1729,6 +1729,7 @@ mod tests {
         let stall = std::sync::Arc::new(Stall::default());
         let source = SeatSource::new(crate::dnd::Origin::Own(stall.clone()));
         let over = Over {
+            at: (0, 0),
             target: DropTarget::Folder("/srv/share".into()),
             mime: Some(dropdata::URI_LIST),
             answer: Some(Answer { action: DndAction::Move, plan: Plan::Put(Some(DropOp::Move)) }),
@@ -1768,6 +1769,7 @@ mod tests {
         let stall = std::sync::Arc::new(Stall { staged: true, ..Default::default() });
         let source = SeatSource::new(crate::dnd::Origin::Own(stall.clone()));
         let over = Over {
+            at: (0, 0),
             target: DropTarget::Folder("/srv/share".into()),
             mime: Some(dropdata::URI_LIST),
             answer: Some(Answer { action: DndAction::Move, plan: Plan::Put(Some(DropOp::Move)) }),
@@ -1800,6 +1802,7 @@ mod tests {
         let stall = std::sync::Arc::new(Stall { staged: true, ..Default::default() });
         let source = SeatSource::new(crate::dnd::Origin::Own(stall.clone()));
         let over = Over {
+            at: (0, 0),
             target: DropTarget::Folder("/srv/share".into()),
             mime: Some(dropdata::URI_LIST),
             answer: Some(Answer { action: DndAction::Move, plan: Plan::Put(Some(DropOp::Move)) }),

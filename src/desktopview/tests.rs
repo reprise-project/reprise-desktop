@@ -3241,21 +3241,37 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
     let at = (f64::from(cell.x + cell.width / 2), f64::from(cell.y + cell.height / 2));
     let lit = |h: &crate::harness::Harness| h.state.desktop.as_ref().unwrap().drop_hilite;
     let (mut c, from) = h.client("test.links", 300, 200);
+    h.add_touchscreen();
+    c.bind_touch();
+    h.roundtrip(&mut c);
     h.state.move_to(from.id, 500, 300);
     let cases: [(&[&str], &str, Option<bool>); 3] = [
         (&[URI_LIST, MOZ_URL], "https://a.test/", Some(false)),
         (&[URI_LIST, MOZ_URL], "file:///d/a.txt", Some(true)),
         (&[URI_LIST], "https://a.test/", None),
     ];
-    for (mimes, list, files) in cases {
-        h.pointer_to(600.0, 400.0);
-        h.button(crate::input::BTN_LEFT, true);
-        h.roundtrip(&mut c);
-        c.start_drag_of(from.shell, mimes, format!("{list}\r\n").as_bytes());
+    let fingers = [false, true].into_iter().flat_map(|finger| cases.map(|case| (finger, case)));
+    for (finger, (mimes, list, files)) in fingers {
+        let bytes = format!("{list}\r\n");
+        if finger {
+            h.pointer_to(5.0, 5.0);
+            h.finger_down(0, 600.0, 400.0);
+            h.roundtrip(&mut c);
+            c.start_touch_drag_of(from.shell, mimes, bytes.as_bytes());
+        } else {
+            h.pointer_to(600.0, 400.0);
+            h.button(crate::input::BTN_LEFT, true);
+            h.roundtrip(&mut c);
+            c.start_drag_of(from.shell, mimes, bytes.as_bytes());
+        }
         h.roundtrip(&mut c);
         assert!(h.state.drag_running(), "{list}: the drag started");
         c.side.source_sends.clear();
-        h.pointer_to(at.0, at.1);
+        if finger {
+            h.finger_to(0, at.0, at.1);
+        } else {
+            h.pointer_to(at.0, at.1);
+        }
         h.roundtrip(&mut c);
         if files.is_some() {
             h.until("the list is read", |s| s.peeked_files().is_some());
@@ -3269,7 +3285,11 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
             takes,
             "{mimes:?} {list}: what the source heard"
         );
-        h.button(crate::input::BTN_LEFT, false);
+        if finger {
+            h.finger_up(0);
+        } else {
+            h.button(crate::input::BTN_LEFT, false);
+        }
         h.roundtrip(&mut c);
         h.until("the drag ends", |s| !s.drag_running());
         if files == Some(true) {

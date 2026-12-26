@@ -564,7 +564,7 @@ struct Drag {
     source: DragSource,
     /// The button that holds the drag; a touch drag's is the left.
     button: u32,
-    touch: Option<(TouchSlot, Point<f64, Logical>)>,
+    touch: Option<TouchSlot>,
     /// The finger's or pointer's latest point, set before the seat's pointer moves there.
     at: Point<f64, Logical>,
     icon: Option<Icon>,
@@ -682,6 +682,10 @@ impl DndGrabHandler for State {
     fn cancelled(&mut self, _seat: Seat<Self>, _location: Point<f64, Logical>) {
         if let Some(d) = self.dnd.drag.as_ref() {
             d.source.cancel_carried();
+            // [`DragSource::cancel`] kept the grab's cancel back.
+            if d.source.reprise_target() {
+                d.source.refuse();
+            }
         }
         self.drag_ended(false);
     }
@@ -802,7 +806,7 @@ impl State {
         self.dnd.drag = Some(Drag {
             source,
             button,
-            touch,
+            touch: touch.map(|(slot, _)| slot),
             at,
             icon,
             focus: None,
@@ -832,7 +836,7 @@ impl State {
     }
 
     pub(crate) fn drag_finger(&self) -> Option<TouchSlot> {
-        self.dnd.drag.as_ref().and_then(|d| d.touch).map(|(s, _)| s)
+        self.dnd.drag.as_ref().and_then(|d| d.touch)
     }
 
     /// Finger `slot` moved to `pos`: during a touch drag held by it, the drag's focus, the
@@ -847,30 +851,7 @@ impl State {
         if self.drag_finger() != Some(slot) {
             return false;
         }
-        if let Some(d) = self.dnd.drag.as_mut() {
-            d.touch = Some((slot, pos));
-            d.at = pos;
-        }
-        let hit = self.scene_hit(pos);
-        self.drag_hover(&hit);
-        let focus = self.drag_focus(&hit, pos);
-        let surface = focus.as_ref().map(|(s, _)| s.clone());
-        if let Some(d) = self.dnd.drag.as_mut() {
-            if d.focus != surface {
-                d.source.forget_target();
-            }
-            d.focus = surface;
-        }
-        if let Some(touch) = self.seat.get_touch() {
-            touch.motion(
-                self,
-                focus.map(|(s, origin)| (s.into(), origin)),
-                &TouchMotion { slot, location: pos, time },
-            );
-            touch.frame(self);
-        }
-        self.place_drag_icon(pos);
-        self.carry_to(pos);
+        self.drag_moved(pos, time);
         true
     }
 
@@ -1008,16 +989,15 @@ impl State {
         );
     }
 
-    /// The pointer moved to `pos` during the drag: the surface under it gets the drag's focus. Over
-    /// the compositor's own drawing the focus clears, and a desktop or taskbar target answers for
-    /// itself; a task button lights and starts the spring-load rest, a group's button opens its
-    /// preview panel after the same delay as a resting pointer does, a thumbnail on it starts a
-    /// rest of its own, and Printers' button hands the drag to its window ([`BUTTON_DROP_APP`]). No
-    /// other hover of the compositor's own reacts.
     pub fn drag_motion(&mut self, pos: Point<f64, Logical>, time: InputTime) {
-        if !self.drag_running() || self.drag_finger().is_some() {
-            return;
+        if self.drag_running() && self.drag_finger().is_none() {
+            self.drag_moved(pos, time);
         }
+    }
+
+    /// The pointer or finger that holds the drag moved to `pos`: the surface there gets the drag's
+    /// focus, and over the compositor's own drawing a target of Reprise's answers.
+    fn drag_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         if let Some(d) = self.dnd.drag.as_mut() {
             d.at = pos;
         }
@@ -1038,7 +1018,7 @@ impl State {
             Some((surface, origin)) => {
                 self.own_left();
                 self.drop_left();
-                self.drag_pointer_motion(Some((surface.into(), origin)), pos, time);
+                self.drag_seat_motion(Some((surface.into(), origin)), pos, time);
                 None
             }
             None => {
@@ -1049,7 +1029,7 @@ impl State {
                     .as_ref()
                     .filter(|d| d.source.is_x11())
                     .map(|_| (PointerFocus::Reprise, pos));
-                self.drag_pointer_motion(reprise, pos, time);
+                self.drag_seat_motion(reprise, pos, time);
                 self.reprise_over(&hit, pos)
             }
         };
@@ -1142,14 +1122,8 @@ impl State {
     /// nowhere.
     pub fn drag_refocus_before_drop(&mut self, time: InputTime) {
         let focus = self.dnd.drag.as_ref().and_then(|d| d.focus.clone());
-        if !focus.is_some_and(|s| self.keyring_refuses_drop(&s)) {
-            return;
-        }
-        match self.dnd.drag.as_ref().and_then(|d| d.touch) {
-            Some((slot, at)) => {
-                self.drag_touch_motion(slot, at, time);
-            }
-            None => self.drag_motion(self.pointer_location(), time),
+        if focus.is_some_and(|s| self.keyring_refuses_drop(&s)) {
+            self.drag_moved(self.drag_point(), time);
         }
     }
 
@@ -1178,12 +1152,19 @@ impl State {
         Some((w.wl_surface().clone(), pos - Point::from((f64::from(x), f64::from(y)))))
     }
 
-    fn drag_pointer_motion(
+    fn drag_seat_motion(
         &mut self,
         focus: Option<(PointerFocus, Point<f64, Logical>)>,
         pos: Point<f64, Logical>,
         time: InputTime,
     ) {
+        if let Some(slot) = self.drag_finger() {
+            if let Some(touch) = self.seat.get_touch() {
+                touch.motion(self, focus, &TouchMotion { slot, location: pos, time });
+                touch.frame(self);
+            }
+            return;
+        }
         let pointer = self.pointer();
         pointer.motion(
             self,
@@ -1304,34 +1285,14 @@ impl State {
         d.shortcut = shortcut;
         let changed = d.action != action;
         d.action = action;
-        let over_client = d.focus.is_some();
-        let touch = d.touch;
-        let pos = self.pointer_location();
-        let time = InputTime::now();
-        if let Some((slot, at)) = touch {
-            if changed && over_client {
-                if let Some(d) = self.dnd.drag.as_mut() {
-                    d.focus = None;
-                }
-                if let Some(touch) = self.seat.get_touch() {
-                    let ev = TouchMotion { slot, location: at, time };
-                    touch.motion(self, None, &ev);
-                }
-            }
-            self.drag_touch_motion(slot, at, time);
-            return;
+        if d.focus.is_some() && !changed {
+            return self.update_drag_cursor();
         }
-        if !over_client {
-            self.drag_motion(pos, time);
-        } else if changed {
-            if let Some(d) = self.dnd.drag.as_mut() {
-                d.focus = None;
-            }
-            self.drag_pointer_motion(None, pos, time);
-            self.drag_motion(pos, time);
-        } else {
-            self.update_drag_cursor();
+        let (pos, time) = (d.at, InputTime::now());
+        if d.focus.take().is_some() {
+            self.drag_seat_motion(None, pos, time);
         }
+        self.drag_moved(pos, time);
     }
 
     fn drag_icon_committed(&mut self, surface: &WlSurface) {
@@ -1422,17 +1383,14 @@ impl State {
             (Hit::Taskbar { bar, hit: TaskbarHit::Task(i) }, Some(f)) => {
                 self.button_drop(*bar, *i, &hit, pos).is_some_and(|(s, _)| s == f)
             }
-            (_, f) => f.is_none() && self.drag_finger().is_some(),
+            // No motion goes to the source's program from a finger that rests.
+            (_, None) if self.drag_finger().is_some() => return self.reprise_over_again(),
+            _ => false,
         };
         if still {
             return;
         }
-        match self.drag_finger() {
-            Some(slot) => {
-                self.drag_touch_motion(slot, pos, InputTime::now());
-            }
-            None => self.drag_motion(pos, InputTime::now()),
-        }
+        self.drag_moved(pos, InputTime::now());
     }
 
     fn spring(&mut self) {
@@ -1877,7 +1835,10 @@ mod tests {
 #[cfg(test)]
 mod spring_tests {
     use super::*;
-    use crate::harness::{Harness, TestClient, Toplevel, TouchHeard};
+    use crate::harness::{
+        Harness, TestClient, Toplevel, TouchHeard,
+        keys::{KEY_ESC, KEY_LEFTALT},
+    };
     use crate::taskbar::TaskKey;
 
     /// A text drag held from `source`'s window, which has the keyboard.
@@ -1981,7 +1942,7 @@ mod spring_tests {
             h.finger_down(0, sx, sy);
             h.finger_to(0, sx + 20.0, sy);
             h.roundtrip(&mut a);
-            a.start_touch_drag_offering(source.shell, mime);
+            a.start_touch_drag_of(source.shell, &["text/plain", mime], b"x");
             h.roundtrip(&mut a);
             assert!(h.state.drag_finger().is_some(), "drag {n} started");
             h.finger_to(0, tx, ty);
@@ -2012,18 +1973,89 @@ mod spring_tests {
     }
 
     #[test]
-    fn a_cancelled_touch_drag_cancels_the_clients_touch() {
-        let (mut h, mut c, [_, over]) = covered("", "test.under", "test.over");
-        touch_drag_from(&mut h, &mut c, &over);
-        h.finger_cancel(0);
+    fn a_finger_drops_text_in_the_run_box_and_files_where_it_lifts() {
+        use reprisebus::testsession::TestDir as _;
+        use reprisefs::dropdata::URI_LIST;
+        crate::spawn::record();
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        crate::fsjobs::setup(&mut h.state);
+        let dir = crate::harness::scratch_dir("finger-drop");
+        let file = crate::harness::scratch_dir("finger-dragged").file("notes.txt", "notes");
+        crate::desktopview::create(&mut h.state, dir, Default::default(), None);
+        let (mut c, source) = h.client("source.app", 300, 200);
+        h.state.move_to(source.id, 40, 40);
+        h.add_touchscreen();
+        c.bind_touch();
         h.roundtrip(&mut c);
-        assert!(!h.state.drag_running());
-        let heard = &c.side.touch_heard;
-        assert_eq!(
-            heard.last(),
-            Some(&crate::harness::TouchHeard::Cancel),
-            "the client's touch is cancelled: {heard:?}"
-        );
+        let (sx, sy) = h.centre(source.id);
+        h.pointer_to(5.0, 5.0);
+        let drop_at = |h: &mut Harness,
+                       c: &mut TestClient,
+                       mimes: &[&str],
+                       text: &str,
+                       (x, y): (f64, f64)| {
+            h.finger_down(0, sx, sy);
+            h.roundtrip(c);
+            c.start_touch_drag_of(source.shell, mimes, text.as_bytes());
+            h.roundtrip(c);
+            assert!(h.state.drag_finger().is_some(), "{mimes:?}: the finger's drag started");
+            c.side.source_ends.clear();
+            h.key(KEY_LEFTALT, mimes == [URI_LIST]);
+            let moves = |c: &mut TestClient| {
+                let heard = std::mem::take(&mut c.side.touch_heard);
+                heard.iter().any(|t| matches!(t, TouchHeard::Motion(..)))
+            };
+            h.finger_to(0, x, y);
+            h.roundtrip(c);
+            assert!(moves(c), "{mimes:?}");
+            h.run_for(4 * CURSOR_TICK.as_millis() as u64);
+            h.roundtrip(c);
+            assert!(!moves(c), "{mimes:?}: a finger that rests sends its program nothing");
+            h.finger_up(0);
+            h.key(KEY_LEFTALT, false);
+        };
+
+        let list = format!("file://{}\r\n", file.display());
+        drop_at(&mut h, &mut c, &[URI_LIST], &list, (700.0, 500.0));
+        h.until_heard(&mut c, "the drop's menu opens", |s, _| !s.menus.is_empty());
+        let menu = h.state.menus.first().expect("the menu").rect();
+        assert_eq!((menu.x, menu.y), (700, 500), "the menu opens at the finger");
+        h.tap_key(KEY_ESC);
+
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        let field = h.dialog_field();
+        drop_at(&mut h, &mut c, &["text/plain"], "hello", field);
+        h.until_heard(&mut c, "the field takes the text", |s, _| {
+            let field = s.dialogs.views[0].dialog.field_edit().expect("the Run field");
+            field.text() == "hello"
+        });
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.source_ends, [true]);
+    }
+
+    #[test]
+    fn a_cancelled_touch_drag_cancels_the_clients_touch() {
+        for on_field in [false, true] {
+            let (mut h, mut c, [_, over]) = covered("", "test.under", "test.over");
+            touch_drag_from(&mut h, &mut c, &over);
+            if on_field {
+                h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+                let (x, y) = h.dialog_field();
+                h.finger_to(0, x, y);
+            }
+            assert_eq!(h.state.drag_source().unwrap().reprise_target(), on_field);
+            h.finger_cancel(0);
+            h.roundtrip(&mut c);
+            assert!(!h.state.drag_running());
+            assert_eq!(c.side.source_ends, [false], "on a field: {on_field}");
+            let heard = &c.side.touch_heard;
+            assert_eq!(
+                heard.last(),
+                Some(&crate::harness::TouchHeard::Cancel),
+                "the client's touch is cancelled: {heard:?}"
+            );
+        }
     }
 
     #[test]
