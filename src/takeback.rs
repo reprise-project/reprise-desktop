@@ -79,16 +79,15 @@ pub fn take_back(
         return Outcome::Names;
     }
     let owner = SessionEnv { defers_user_units: false, ..env.clone() };
-    crate::spawn::unset_unpublished(&owner).iter().for_each(|argv| w.run(argv));
-    let mut cmds = crate::spawn::begin_commands(&owner, || w.desktop_beside()).into_iter();
-    // The publish comes first; a session that started since then publishes after it.
-    cmds.by_ref().take(1).for_each(|argv| w.run(&argv));
+    let cmds = crate::spawn::begin_commands(&owner, || w.desktop_beside());
+    // A session that started since then publishes after it.
+    crate::spawn::publish_commands(&owner).iter().for_each(|argv| w.run(argv));
     if w.gives_way(meanwhile) {
         return Outcome::Yields;
     }
     // Before the stop, so the target's restart of the GTK portal reads the drop-in.
     w.retheme(&owner);
-    cmds.for_each(|argv| w.run(&argv));
+    cmds.iter().for_each(|argv| w.run(argv));
     Outcome::Takes
 }
 

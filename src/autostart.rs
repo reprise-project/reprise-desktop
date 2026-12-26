@@ -48,14 +48,18 @@ fn on_path(program: &str) -> bool {
 
 /// Runs once `WAYLAND_DISPLAY` is exported. The session's units are read after `session_begun`,
 /// which queues their start jobs, or after [`crate::access::BUS_WAIT_AT_MOST`].
-pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, after_crash: bool) {
+pub fn start(
+    state: &mut State,
+    session_begun: Option<std::thread::JoinHandle<()>>,
+    after_crash: bool,
+) {
     let at_most = crate::access::BUS_WAIT_AT_MOST;
     start_within(state, session_begun, at_most, after_crash);
 }
 
 fn start_within(
     state: &mut State,
-    session_begun: std::thread::JoinHandle<()>,
+    session_begun: Option<std::thread::JoinHandle<()>>,
     at_most: Duration,
     after_crash: bool,
 ) {
@@ -68,7 +72,7 @@ fn start_within(
     let (read, launch) = (state.helpers.reread, state.helpers.start);
     let state_file = crate::state::path();
     state.spawn_job(move || {
-        if crate::backend::join_until(vec![session_begun], at_most) > 0 {
+        if crate::backend::join_until(Vec::from_iter(session_begun), at_most) > 0 {
             log::warn!(
                 "autostart: the session's units have not begun after {at_most:?}; going on without them"
             );
@@ -566,7 +570,7 @@ mod tests {
                 std::thread::park();
             }
         });
-        start_within(&mut h.state, stuck, Duration::from_millis(20), false);
+        start_within(&mut h.state, Some(stuck), Duration::from_millis(20), false);
         h.until("the restore", |s| s.session.started || s.session.held.is_some());
         assert_eq!(STARTED.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
