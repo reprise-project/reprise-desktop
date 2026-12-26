@@ -1,6 +1,6 @@
-Classic turn off c757665d8474e688 99bf0f40edd84118
+Classic turn off 68d603b63c5d1c54 0c298c506e50b830
 Classic turn off focused c6a24e3b1d929c28 d3e8f617cded2fb8
-Classic cancel hot c757665d8474e688 99bf0f40edd84118
+Classic cancel hot 68d603b63c5d1c54 0c298c506e50b830
 Classic cancel focused 074bfa16d549b565 a2c86bc081bb64e9
 Classic cancel pressed 80e20fa1c2769b28 a1781a141d807739
 Classic restart into dfbbbde9a4d540b8 e26282d518bbf319

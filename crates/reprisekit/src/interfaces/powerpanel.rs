@@ -41,8 +41,8 @@ pub fn draw_power_panel(
         access_keys: cues.keys,
         maximized: false,
     };
-    if cues.focus
-        && let Part::Big(i) = p.focus
+    // Before any key too: the tile's lighter face alone hardly shows what Enter presses.
+    if let Part::Big(i) = p.focus
         && let Some((choice, true)) = p.shown(i)
     {
         let (_, label) = lay.cell_parts(lay.cells[i]);
@@ -210,10 +210,8 @@ mod tests {
                     "turn off pressed",
                     drawn(v, &t, Some((Part::Big(1), Interaction::Pressed)), all, s),
                 );
-                let dots = Cues { focus: true, keys: false };
-                add("turn off focused", drawn(v, &t, None, dots, s));
                 t.focus = Part::Big(2);
-                add("restart focused", drawn(v, &t, None, dots, s));
+                add("restart focused", drawn(v, &t, None, Cues::NONE, s));
                 t.focus = Part::Big(1);
                 t.set_shift(true);
                 add("hibernate", drawn(v, &t, None, all, s));
@@ -225,7 +223,6 @@ mod tests {
                 );
                 let l = untitled(Panel::log_off(Leave::SwitchUser { live: false }));
                 add("log off", drawn(v, &l, None, Cues::NONE, s));
-                add("log off focused", drawn(v, &l, None, dots, s));
                 add("log off hot", drawn(v, &l, Some((Part::Big(1), Interaction::Hot)), all, s));
                 let d = untitled(Panel::log_off(Leave::Disconnect));
                 add("disconnect log off", drawn(v, &d, None, all, s));
@@ -322,39 +319,29 @@ mod tests {
     }
 
     #[test]
-    fn the_focused_choice_wears_a_white_dotted_rectangle_while_cues_show_it() {
-        let dots = Cues { focus: true, keys: false };
+    fn the_focused_choice_wears_a_white_dotted_rectangle_before_any_key() {
         let mut p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         let lay = layout(&p, TextUnits::ONE);
-        let label = |i: usize| lay.cell_parts(lay.cells[i]).1;
-        let white_in = |c: &Canvas, r: Rect| {
+        let white_in = |c: &Canvas, i: usize| {
+            let (_, r) = lay.cell_parts(lay.cells[i]);
             (r.y..r.bottom())
                 .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
                 .filter(|&(x, y)| c.get(x, y) & 0xFF_FFFF == 0xFF_FFFF)
                 .count()
         };
+        p.focus = Part::Cancel;
+        let elsewhere = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
         for focus in [0, 1, 2] {
             p.focus = Part::Big(focus);
-            let hidden = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
-            let shown = drawn(Variant::Blue, &p, None, dots, 1);
+            let c = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
             for i in 0..3 {
-                let r = label(i);
-                let (before, after) = (white_in(&hidden, r), white_in(&shown, r));
+                let (before, after) = (white_in(&elsewhere, i), white_in(&c, i));
                 if i == focus {
                     assert!(after > before + 30, "{i}: dots round the label");
                 } else {
                     assert_eq!(after, before, "{i}: no dots");
                 }
             }
-        }
-        p.focus = Part::Cancel;
-        let (hidden, shown) = (
-            drawn(Variant::Blue, &p, None, Cues::NONE, 1),
-            drawn(Variant::Blue, &p, None, dots, 1),
-        );
-        for i in 0..3 {
-            let r = label(i);
-            assert_eq!(white_in(&shown, r), white_in(&hidden, r), "{i}: Cancel has the focus");
         }
     }
 

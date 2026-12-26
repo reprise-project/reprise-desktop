@@ -32,7 +32,7 @@ clip-pictures 5437d92946f99877 9ccc4e57a5e58322
 launcher-windows 25f724d3f1832683 20d1b3fa3746b660
 key-sheet ff38562c5ad05e5a 55379ea8b0c02bd9
 glass-panes daae507d62b72a72 4cac8840ae79c223
-power 596afd1dd88a2c14 4647cb48810813de
+power a1c33a3b3a8ed8e4 37ed25ac5ded9a6e
 stand-ins 89a6194a26a2e200 9aee881453661644
 logon 43c09162de9ffd3d 423020fc6361dfbe
 logon-motion 7e6e5daa390643f2 155e243ef59cb25d
