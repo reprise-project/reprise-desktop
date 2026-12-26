@@ -16,10 +16,10 @@ use repriseapp::cmdbar::{self, Bar};
 use repriseapp::ctxmenu::{self, Menu, Popup, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host};
-use repriseapp::oneshot::{self, MsgBox, NoticeBox};
+use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Ctx, EnterHeld, Event, KeyInput, MAIN, PointerInput, Poster, Reply,
-    WinId,
+    App, BTN_LEFT, BTN_RIGHT, Ctx, DropForm, EnterHeld, Event, KeyInput, MAIN, PointerInput,
+    Poster, ReaderForm, Reply, WinId,
 };
 use reprisefs::apps::MimeDb;
 use reprisefs::bincap::{self, BinLack, ConfirmKind, DeleteMode};
@@ -1048,11 +1048,7 @@ impl App for DiskUsage {
             w if self.note.owns(w) => self.note.draw(c, &forms, &ctx.text),
             w if self.cleaned_box.owns(w) => self.cleaned_box.draw(c, &forms, &ctx.text),
             w if self.clean_ask.owns(w) => self.clean_ask.draw(c, &forms, &ctx.text),
-            CLEANUP => {
-                if let Some(cl) = &self.cleanup {
-                    oneshot::draw_form(c, &cl.form, ctx);
-                }
-            }
+            CLEANUP => repriseapp::draw_form_of(self, win, c, ctx),
             _ => {
                 self.flow(ctx);
                 self.draw_main(c, ctx);
@@ -1068,6 +1064,14 @@ impl repriseapp::Extended for DiskUsage {
             PICK => self.pick.as_ref().map(FileDlg::min_client),
             _ => None,
         }
+    }
+
+    fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
+        let form = match win {
+            CLEANUP => &mut self.cleanup.as_mut()?.form,
+            _ => return None,
+        };
+        Some(ReaderForm::Form(DropForm { form, px: None }))
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<repriseapp::FileDrop<'_>> {
@@ -1096,11 +1100,7 @@ impl repriseapp::Extended for DiskUsage {
             w if self.note.owns(w) => self.note.access(tree, &ctx.text, &forms),
             w if self.cleaned_box.owns(w) => self.cleaned_box.access(tree, &ctx.text, &forms),
             w if self.clean_ask.owns(w) => self.clean_ask.access(tree, &ctx.text, &forms),
-            CLEANUP => {
-                if let Some(c) = &self.cleanup {
-                    oneshot::access_form(&c.form, tree, &ctx.text, forms.fonts.size_px);
-                }
-            }
+            CLEANUP => repriseapp::access_form_of(self, win, tree, ctx),
             _ => {
                 self.adopt(&forms);
                 self.flow(ctx);

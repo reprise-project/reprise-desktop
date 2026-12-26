@@ -24,8 +24,10 @@ use repriseapp::ctxmenu::{self, Menu, Popup, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host, path_text};
 use repriseapp::keys::{dialog_input, sheet_dialog_input};
-use repriseapp::oneshot::{self, MsgBox, NoticeBox};
-use repriseapp::{App, BTN_RIGHT, Child, Ctx, Event, KeyInput, MAIN, PointerInput, Reply, WinId};
+use repriseapp::oneshot::{MsgBox, NoticeBox};
+use repriseapp::{
+    App, BTN_RIGHT, Child, Ctx, Event, KeyInput, MAIN, PointerInput, ReaderForm, Reply, WinId,
+};
 use reprisekit::access::{ROOT as ACCESS_ROOT, Tree};
 use reprisekit::classic::widgets::BUTTON_H;
 use reprisekit::controls::editmenu;
@@ -997,15 +999,6 @@ impl SchedTasks {
             p.draw(c, ctx);
         }
     }
-
-    fn form_of(&self, win: WinId) -> Option<&Form> {
-        match win {
-            NEW_TASK => self.new_task.as_ref().map(|d| &d.form),
-            DATE => self.date.as_ref().map(|d| &d.form),
-            OUTPUT => self.output.as_ref().map(|o| &o.form),
-            _ => None,
-        }
-    }
 }
 
 const ICON: &str = "appointment-soon";
@@ -1084,16 +1077,7 @@ impl App for SchedTasks {
         let forms = ctx.forms();
         self.adopt(&forms);
         match win {
-            PROPS => {
-                if let Some(p) = &self.props {
-                    oneshot::draw_sheet(c, &p.sheet, ctx);
-                }
-            }
-            NEW_TASK | DATE | OUTPUT => {
-                if let Some(f) = self.form_of(win) {
-                    oneshot::draw_form(c, f, ctx);
-                }
-            }
+            PROPS | NEW_TASK | DATE | OUTPUT => repriseapp::draw_form_of(self, win, c, ctx),
             w if self.asking.owns(w) => self.asking.draw(c, &forms, &ctx.text),
             w if self.note.owns(w) => self.note.draw(c, &forms, &ctx.text),
             _ => {
@@ -1135,6 +1119,16 @@ impl repriseapp::Extended for SchedTasks {
         Some(repriseapp::DropForm { form, px: None })
     }
 
+    fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
+        let form = match win {
+            PROPS => return Some(ReaderForm::Sheet(&mut self.props.as_mut()?.sheet)),
+            DATE => &mut self.date.as_mut()?.form,
+            OUTPUT => &mut self.output.as_mut()?.form,
+            _ => return self.drop_form(win).map(ReaderForm::Form),
+        };
+        Some(ReaderForm::Form(repriseapp::DropForm { form, px: None }))
+    }
+
     fn drop_file_dialog(&mut self, win: WinId) -> Option<repriseapp::FileDrop<'_>> {
         (win == BROWSE).then_some(repriseapp::FileDrop {
             dlg: self.browse.as_mut()?,
@@ -1153,16 +1147,7 @@ impl repriseapp::Extended for SchedTasks {
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
         let forms = ctx.forms();
         match win {
-            PROPS => {
-                if let Some(p) = &self.props {
-                    oneshot::access_sheet(&p.sheet, tree, &ctx.text, forms.fonts.size_px);
-                }
-            }
-            NEW_TASK | DATE | OUTPUT => {
-                if let Some(f) = self.form_of(win) {
-                    oneshot::access_form(f, tree, &ctx.text, forms.fonts.size_px);
-                }
-            }
+            PROPS | NEW_TASK | DATE | OUTPUT => repriseapp::access_form_of(self, win, tree, ctx),
             w if self.asking.owns(w) => self.asking.access(tree, &ctx.text, &forms),
             w if self.note.owns(w) => self.note.access(tree, &ctx.text, &forms),
             _ => {
