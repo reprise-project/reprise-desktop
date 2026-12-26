@@ -8,6 +8,9 @@ pub const WHEEL_ROWS: i32 = 3;
 /// Px per column of sideways scroll in a list or tree.
 pub const COLUMN_PX: i32 = 16;
 
+/// The most notches one event turns, however far a program that controls the pointer sends it.
+const MOST_NOTCHES: i32 = 20;
+
 /// Surface px of travel that make one notch from a source without notches (a touchpad).
 pub const TOUCH_STEP: f64 = 15.0;
 
@@ -32,6 +35,7 @@ impl WheelCarry {
     }
 
     fn steps(&mut self, v120: i32, travel: f64, per_notch: i32) -> i32 {
+        let most = MOST_NOTCHES * per_notch;
         if v120 != 0 {
             let v = v120.saturating_mul(per_notch);
             if v.signum() != self.v120.signum() {
@@ -40,7 +44,7 @@ impl WheelCarry {
             self.travel = 0.0;
             let total = self.v120.saturating_add(v);
             self.v120 = total % 120;
-            return total / 120;
+            return (total / 120).clamp(-most, most);
         }
         if travel == 0.0 || !travel.is_finite() {
             return 0;
@@ -52,7 +56,7 @@ impl WheelCarry {
         self.travel += t;
         let steps = (self.travel / TOUCH_STEP).trunc();
         self.travel -= steps * TOUCH_STEP;
-        steps as i32
+        (steps as i32).clamp(-most, most)
     }
 }
 
@@ -646,9 +650,12 @@ mod tests {
     }
 
     #[test]
-    fn an_extreme_value_saturates() {
+    fn an_extreme_value_turns_a_bounded_number_of_steps() {
         let mut c = WheelCarry::default();
-        assert_eq!(c.notches(i32::MAX, 1.0), i32::MAX / 120);
+        assert_eq!(c.notches(i32::MAX, 1.0), 20);
+        assert_eq!(c.lines(i32::MIN, 1.0), -60);
+        assert_eq!(c.notches(0, 1e12), 20);
+        c = WheelCarry::default();
         assert_eq!(c.notches(0, f64::INFINITY), 0);
         assert_eq!(c.notches(0, 15.0), 1, "an infinite travel leaves the carry usable");
     }
