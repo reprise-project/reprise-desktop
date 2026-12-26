@@ -172,11 +172,7 @@ fn the_buttons_follow_the_task_picked() {
     let running = Task { service_state: "active".into(), ..cleanup() };
     w.tell(Update::Tasks(Ok(vec![backup(), running])));
     assert!(!enabled(&w.app, RUN), "a running task does not start twice");
-    assert_eq!(
-        w.app.picked().map(|t| t.timer.as_str()),
-        Some("cleanup.timer"),
-        "the pick stays on its timer"
-    );
+    assert_eq!(w.app.picked().map(|t| t.timer.as_str()), Some("cleanup.timer"));
     w.press(STOP);
     assert_eq!(w.sent(), [Cmd::Stop("cleanup.service".into())]);
 }
@@ -249,7 +245,7 @@ fn a_button_lights_under_the_pointer_in_blue() {
     assert_eq!(lit(&w), Interaction::Hot);
     let gone = w.app.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
     assert!(gone.redraw);
-    assert_eq!(lit(&w), Interaction::Idle, "nothing stays lit");
+    assert_eq!(lit(&w), Interaction::Idle);
 }
 
 fn in_glass(tasks: Vec<Task>) -> (Window, Ctx) {
@@ -335,7 +331,7 @@ fn tab_reaches_the_command_bar_and_alt_letters_still_work() {
     });
     w.app.event(MAIN, alt_d, &mut ctx);
     let off = Cmd::Turn { timer: "backup.timer".into(), file_state: "enabled".into(), on: false };
-    assert_eq!(w.sent(), [off], "Alt+D disables");
+    assert_eq!(w.sent(), [off]);
 }
 
 #[test]
@@ -356,7 +352,7 @@ fn properties_opens_a_sheet_that_closes_with_its_timer() {
     assert_eq!(titles, ["Copy the photos Properties"]);
     repriseapp::check_bar_room_for_tests(&mut w.app, PROPS, &mut ctx());
     w.tell(Update::Tasks(Ok(vec![cleanup()])));
-    assert!(w.app.props.is_none(), "the timer is gone");
+    assert!(w.app.props.is_none());
 }
 
 #[test]
@@ -659,11 +655,7 @@ fn new_task_sends_the_task_and_picks_it_once_listed() {
     assert!(w.app.new_task.is_none());
     w.tell(Update::Created("reprise-task-back-up.timer".into()));
     w.tell(Update::Tasks(Ok(vec![backup(), made()])));
-    assert_eq!(
-        w.app.picked().map(|t| t.timer.as_str()),
-        Some("reprise-task-back-up.timer"),
-        "the new task is picked"
-    );
+    assert_eq!(w.app.picked().map(|t| t.timer.as_str()), Some("reprise-task-back-up.timer"));
 }
 
 #[test]
@@ -691,7 +683,7 @@ fn the_calendar_box_covers_new_task_and_ok_fills_its_date() {
     }
     focus(&mut w, newtask::CALENDAR);
     w.app.event(NEW_TASK, key(keysym::RETURN, None), &mut ctx());
-    assert!(w.app.date.is_some(), "Calendar... opens the box");
+    assert!(w.app.date.is_some());
     assert_eq!(w.app.parent(DATE), Some(NEW_TASK));
     w.app.event(DATE, key(keysym::ESCAPE, None), &mut ctx());
     assert!(w.app.date.is_none());
@@ -836,7 +828,7 @@ fn the_delete_key_in_the_list_asks_to_delete_a_task_new_task_made() {
         w.app.event(asked[0].id, key(keysym::ESCAPE, None), &mut ctx());
         assert!(w.app.children(&ctx()).is_empty(), "Escape closes the question");
     }
-    assert_eq!(w.sent(), [], "only asked");
+    assert_eq!(w.sent(), []);
     let (mut w, mut ctx) = in_glass(vec![made()]);
     w.pick("reprise-task-back-up.timer");
     let lay = w.app.bar_layout(&ctx);
@@ -1179,7 +1171,7 @@ fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_a_but
     );
     w.app.event(MAIN, key(keysym::TAB, None), &mut ctx);
     assert!(w.app.form.focus().is_some(), "Tab reaches a button");
-    assert!(!w.app.list.view.focus_ring, "the list's rectangle goes");
+    assert!(!w.app.list.view.focus_ring);
 }
 
 #[test]

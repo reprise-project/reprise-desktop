@@ -2,6 +2,7 @@ use super::*;
 use crate::cups::{Job, JobState};
 use crate::folder::tests::printer;
 use repriseapp::Mods;
+use reprisekit::access::accesskit::Role;
 use reprisekit::controls::commandbar::Hit as BarHit;
 use reprisekit::controls::navrow::Focus;
 use reprisekit::glass::Mode;
@@ -394,12 +395,13 @@ fn a_name_with_a_newline_and_a_direction_override_stays_in_its_row_and_pane() {
     let mut f = folder_for(&s, &ctx);
     f.list.view.selection.set_only(Some(3));
     f.set_pane(&s);
-    assert_eq!(f.shell.details.facts.title, odd);
-    let crumbs: Vec<&str> =
-        (f.shell.nav.row.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
-    assert!(crumbs.iter().all(|c| !c.contains("Work")));
-    let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-    f.draw(&mut c, &ctx);
+    let mut tree = Tree::window("Printers", CLIENT);
+    f.access(&mut tree, &ctx);
+    let named: Vec<_> = (tree.nodes())
+        .filter_map(|(_, n)| Some((n.role(), n.label().or(n.value())?)))
+        .filter(|(_, text)| text.contains("nip"))
+        .collect();
+    assert_eq!(named, [(Role::ListBoxOption, odd), (Role::Label, odd)]);
     f.shell.nav.row.search.edit = TextEdit::new("work", false);
     f.filter(&s);
     assert_eq!(f.names, [odd], "the search finds it by its name");
