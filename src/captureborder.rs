@@ -75,13 +75,6 @@ pub enum Captured<O, W> {
     Region(O, Rectangle<i32, Logical>),
 }
 
-pub struct WindowView {
-    pub frame: Rectangle<i32, Logical>,
-    pub mapped: bool,
-    pub minimized: bool,
-    pub on_current_desktop: bool,
-}
-
 /// The border goes just inside or just outside the rect's edge. Global logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Edge {
@@ -140,19 +133,17 @@ pub fn last_recorded(state: &State) -> Option<Instant> {
     tracks.iter().filter(|t| t.sustained).map(|t| t.last).max()
 }
 
-/// Deduplicated. A whole output's border goes inside its edge, a window's and an area's outside.
+/// Deduplicated; `window` is the frame of one that shows. A whole output's border goes inside its edge, a window's and an area's outside.
 fn edges<O, W: Copy>(
     targets: &[Captured<O, W>],
     output_rect: impl Fn(&O) -> Rectangle<i32, Logical>,
-    window: impl Fn(W) -> Option<WindowView>,
+    window: impl Fn(W) -> Option<Rectangle<i32, Logical>>,
 ) -> Vec<Edge> {
     let mut out: Vec<Edge> = Vec::new();
     for t in targets {
         let edge = match t {
             Captured::Output(o) => Some(Edge { rect: output_rect(o), outside: false }),
-            Captured::Window(w) => window(*w)
-                .filter(|v| v.mapped && !v.minimized && v.on_current_desktop)
-                .map(|v| Edge { rect: v.frame, outside: true }),
+            Captured::Window(w) => window(*w).map(|rect| Edge { rect, outside: true }),
             Captured::Region(o, r) => {
                 let geo = output_rect(o);
                 (Rectangle::new(geo.loc + r.loc, r.size).intersection(geo))
@@ -239,14 +230,12 @@ fn current_edges(state: &State) -> Vec<Edge> {
         return Vec::new();
     }
     edges(&targets, reprisescene::output_rect, |w| {
-        let win = state.win(w)?;
+        let win = state.win(w).filter(|win| win.mapped)?;
+        let shows = !state.window_locked(w)
+            && !state.minimized_along_chain(w)
+            && state.on_current_desktop(w);
         let f = win.frame_rect();
-        Some(WindowView {
-            frame: Rectangle::new((f.x, f.y).into(), (f.width, f.height).into()),
-            mapped: win.mapped && !state.window_locked(w),
-            minimized: state.minimized_along_chain(w),
-            on_current_desktop: state.on_current_desktop(w),
-        })
+        shows.then(|| Rectangle::new((f.x, f.y).into(), (f.width, f.height).into()))
     })
 }
 
@@ -384,10 +373,6 @@ mod tests {
         }
     }
 
-    fn view(frame: Rectangle<i32, Logical>) -> WindowView {
-        WindowView { frame, mapped: true, minimized: false, on_current_desktop: true }
-    }
-
     #[test]
     fn each_captured_target_has_one_border() {
         type Target = Captured<u8, u8>;
@@ -416,21 +401,33 @@ mod tests {
             ),
         ];
         for (target, captured, edge) in rows {
-            assert_eq!(edges(captured, output, |_| Some(view(frame))), [edge], "{target}");
+            assert_eq!(edges(captured, output, |_| Some(frame)), [edge], "{target}");
         }
     }
 
     #[test]
-    fn a_minimized_or_other_desktop_or_unmapped_window_has_no_border() {
-        let hidden = [
-            WindowView { minimized: true, ..view(rect(0, 0, 10, 10)) },
-            WindowView { on_current_desktop: false, ..view(rect(0, 0, 10, 10)) },
-            WindowView { mapped: false, ..view(rect(0, 0, 10, 10)) },
-        ];
-        for v in hidden {
-            let one = std::cell::Cell::new(Some(v));
-            assert!(edges(&[Captured::<u8, u8>::Window(1)], output, |_| one.take()).is_empty());
-        }
+    fn a_captured_window_has_its_border_only_while_it_shows() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 640, 480);
+        h.state.set_desktop_count(2);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 200, 100).id;
+        let mut viewer = h.connect_app_capture((640, 480), "test.viewer");
+        let _cast = viewer.window_session(&mut h);
+        let f = h.state.win(t).unwrap().frame_rect();
+        let border = Edge { rect: rect(f.x, f.y, f.width, f.height), outside: true };
+        assert_eq!(current_edges(&h.state), [border]);
+        h.state.set_minimized(t, true);
+        assert_eq!(current_edges(&h.state), [], "minimized");
+        h.state.set_minimized(t, false);
+        assert_eq!(current_edges(&h.state), [border], "back");
+        h.state.switch_desktop(1);
+        assert_eq!(current_edges(&h.state), [], "on another desktop");
+        h.state.switch_desktop(0);
+        assert_eq!(current_edges(&h.state), [border], "its desktop again");
+        h.state.lock.helpers.finger = |_| None;
+        crate::lockview::lock(&mut h.state);
+        assert_eq!(current_edges(&h.state), [], "under the lock");
     }
 
     #[test]
