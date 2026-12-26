@@ -260,17 +260,9 @@ pub fn place(
 
 /// The widget at `theme`'s scale: [`size`] plus [`panel::margin`] on each side.
 pub fn draw(theme: &Theme, text: &TextRenderer, content: &Content) -> Canvas {
-    let p = &theme.paint();
-    let cs = p.cs;
-    let s = p.s;
-    let (w, h) = size(content, &theme.controls());
-    if let Some((style, spec)) = panel::glass(theme) {
-        return panel::draw(style, spec, w, h, s, |c| body(c, theme, p, text, content, true));
-    }
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(cs.button_face);
-    c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
-    body(&mut c, theme, p, text, content, false);
-    c
+    panel::canvas(theme, size(content, &theme.controls()), false, |c, glass| {
+        body(c, theme, &theme.paint(), text, content, glass)
+    })
 }
 
 /// `r` is in device px. Under glass the text is run over a clear canvas.

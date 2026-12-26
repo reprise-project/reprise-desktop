@@ -18,7 +18,7 @@ use crate::controls::listbox::{self, ListBox, RULE_GAP};
 use crate::controls::scrollbar::{RowBar, RowScroll};
 use crate::look::panel;
 use crate::look::widgets::{Interaction, draw_edit, draw_edit_field, draw_scrollbar};
-use crate::raster::{Canvas, EdgeStyle, Rect};
+use crate::raster::{Canvas, Rect};
 use crate::startpanel::layout::{GROUP_GAP, HEADER_H, RESULT_H};
 use crate::startpanel::no_results;
 use crate::startpanel::search;
@@ -742,26 +742,19 @@ pub fn draw(
     caret: bool,
     preedit: Option<&Preedit>,
 ) -> Canvas {
-    let p = &theme.paint();
-    let (cs, s) = (p.cs, p.s);
     let lay = layout(l, theme);
-    if let Some((style, spec)) = panel::glass(theme) {
-        let g = search::Grow { s, u: theme.text };
-        return panel::draw(style, spec, lay.width, lay.height, s, |c| {
-            c.set_preedit(preedit.cloned());
-            glass_body(c, style, l, &lay, icon, caret, g);
-            if let Some(sb) = lay.bar {
-                let rows = glass_scroll(l, theme);
-                draw_scrollbar(c, p, sb.scaled(s), rows.top, rows.visible, rows.total, None);
-            }
-        });
-    }
-    let mut c = Canvas::new((lay.width * s) as u32, (lay.height * s) as u32);
-    c.set_preedit(preedit.cloned());
-    c.fill_rect(c.bounds(), cs.button_face);
-    c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
-    body(&mut c, theme, text, l, &lay, icon, caret);
-    c
+    panel::canvas(theme, (lay.width, lay.height), false, |c, glass| {
+        c.set_preedit(preedit.cloned());
+        let Some(style) = theme.look.style().filter(|_| glass) else {
+            return body(c, theme, text, l, &lay, icon, caret);
+        };
+        let p = &theme.paint();
+        glass_body(c, style, l, &lay, icon, caret, search::Grow { s: p.s, u: theme.text });
+        if let Some(sb) = lay.bar {
+            let rows = glass_scroll(l, theme);
+            draw_scrollbar(c, p, sb.scaled(p.s), rows.top, rows.visible, rows.total, None);
+        }
+    })
 }
 
 /// Drawn as the Start menu's search mode; `g` grows the parts.

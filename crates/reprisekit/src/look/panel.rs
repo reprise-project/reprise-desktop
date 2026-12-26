@@ -2,7 +2,7 @@
 //! The host puts the blurred backdrop under its rect, corners cut by [`PanelSpec::corner`].
 
 use super::Paint;
-use crate::raster::{Canvas, Insets};
+use crate::raster::{Canvas, EdgeStyle, Insets};
 use crate::style::{PanelSpec, Part, State, Style};
 use crate::theme::{Color, Theme};
 
@@ -37,49 +37,31 @@ pub fn margin(theme: &Theme) -> Insets {
     glass(theme).map_or(Insets::ZERO, |(_, p)| p.shadow)
 }
 
-/// `w` and `h` are logical; `body` draws in panel coordinates on a clear canvas. The result reaches
-/// `spec.shadow` past the panel on each side.
-pub fn draw(
-    style: &Style,
-    spec: PanelSpec,
-    w: i32,
-    h: i32,
-    s: i32,
-    body: impl FnOnce(&mut Canvas),
-) -> Canvas {
-    paint(style, spec, (w, h), s, Part::PreviewFrame, false, body)
-}
-
-/// [`draw`] for a panel that is all text: denser glass ([`Part::InkPanel`]) and the style's
-/// [`Style::panel_halo`] under `body`, so it reads over any backdrop.
-pub fn draw_inked(
-    style: &Style,
-    spec: PanelSpec,
-    w: i32,
-    h: i32,
-    s: i32,
-    body: impl FnOnce(&mut Canvas),
-) -> Canvas {
-    paint(style, spec, (w, h), s, Part::InkPanel, true, body)
-}
-
-fn paint(
-    style: &Style,
-    spec: PanelSpec,
+/// `w` and `h` are logical; `body` hears whether it stands on glass. `inked` is for a panel that
+/// is all text: denser glass and [`Style::panel_halo`], to read over any backdrop.
+pub fn canvas(
+    theme: &Theme,
     (w, h): (i32, i32),
-    s: i32,
-    part: Part,
-    halo: bool,
-    body: impl FnOnce(&mut Canvas),
+    inked: bool,
+    body: impl FnOnce(&mut Canvas, bool),
 ) -> Canvas {
+    let p = theme.paint();
+    let s = p.s;
+    let Some((style, spec)) = glass(theme) else {
+        let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(p.cs.button_face);
+        c.edge_t(c.bounds(), EdgeStyle::WindowRaised, p.cs, s);
+        body(&mut c, false);
+        return c;
+    };
+    let part = if inked { Part::InkPanel } else { Part::PreviewFrame };
     let m = spec.shadow;
     let mut c =
         Canvas::new(((w + m.left + m.right) * s) as u32, ((h + m.top + m.bottom) * s) as u32);
     let all = c.bounds();
     style.draw(&mut c, all, part, State::Normal, s);
     let mut inner = Canvas::new((w * s) as u32, (h * s) as u32);
-    body(&mut inner);
-    if let Some(halo) = style.panel_halo.filter(|_| halo) {
+    body(&mut inner, true);
+    if let Some(halo) = style.panel_halo.filter(|_| inked) {
         let all = inner.bounds();
         super::lay_glow(&mut inner, all, halo, true, s);
     }
@@ -110,11 +92,11 @@ mod tests {
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
             for s in [1, 2] {
                 let theme = glass_theme(mode).scaled(s);
-                let (style, spec) = glass(&theme).unwrap();
-                let ink =
-                    |c: &mut Canvas| c.fill_rect(Rect::new(40 * s, 20 * s, 4 * s, 4 * s), INK);
-                let plain = draw(style, spec, 100, 60, s, ink);
-                let inked = draw_inked(style, spec, 100, 60, s, ink);
+                let ink = |c: &mut Canvas, _| {
+                    c.fill_rect(Rect::new(40 * s, 20 * s, 4 * s, 4 * s), INK);
+                };
+                let plain = canvas(&theme, (100, 60), false, ink);
+                let inked = canvas(&theme, (100, 60), true, ink);
                 let (l, t) = (12 * s, 11 * s);
                 let at = |c: &Canvas, x: i32, y: i32| over_white(c.get(l + x * s, t + y * s));
                 let what = format!("{mode:?}@{s}");

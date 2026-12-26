@@ -4,7 +4,7 @@
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
 use crate::look::{panel, widgets};
-use crate::raster::{Canvas, EdgeStyle, Insets, Rect};
+use crate::raster::{Canvas, Insets, Rect};
 use crate::style::{Part as StylePart, State as StyleState};
 use crate::theme::{Color, Theme};
 
@@ -141,17 +141,11 @@ pub fn hit(l: &Layout, hot: bool, x: i32, y: i32) -> Option<Part> {
 /// At the theme's scale. The glass runs on under the picture, as under a window's translucent
 /// client.
 pub fn draw_frame(theme: &Theme, l: &Layout) -> Canvas {
-    let p = theme.paint();
-    let s = p.s;
-    let (w, h) = l.size;
-    let pic = l.picture.scaled(s);
-    if let Some((style, spec)) = panel::glass(theme) {
-        return panel::draw(style, spec, w, h, s, |_| {});
-    }
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(p.cs.button_face);
-    c.edge_t(c.bounds(), EdgeStyle::WindowRaised, p.cs, s);
-    c.fill_rect(pic, LETTERBOX);
-    c
+    panel::canvas(theme, l.size, false, |c, glass| {
+        if !glass {
+            c.fill_rect(l.picture.scaled(theme.paint().s), LETTERBOX);
+        }
+    })
 }
 
 /// The close box on a clear canvas the frame's size.

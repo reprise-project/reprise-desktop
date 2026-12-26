@@ -3,7 +3,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::{Paint, panel};
-use crate::raster::{Canvas, EdgeStyle, Rect};
+use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits, Theme};
 use accesskit::{NodeId, Role};
@@ -162,16 +162,9 @@ pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)
 /// Under glass the canvas reaches [`panel::margin`] past the sheet for its shadow.
 pub fn draw(theme: &Theme, text: &TextRenderer, k: &KeySheet, lay: &Layout) -> Canvas {
     let paint = &theme.paint();
-    let (cs, s) = (paint.cs, paint.s);
-    if let Some((style, spec)) = panel::glass(theme) {
-        return panel::draw_inked(style, spec, lay.width, lay.height, s, |c| {
-            body(c, paint, text, theme.fonts.size_px, k, lay, Some(panel::ink(paint)))
-        });
-    }
-    let mut c = Canvas::new((lay.width * s) as u32, (lay.height * s) as u32).filled(cs.button_face);
-    c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
-    body(&mut c, paint, text, theme.fonts.size_px, k, lay, None);
-    c
+    panel::canvas(theme, (lay.width, lay.height), true, |c, glass| {
+        body(c, paint, text, theme.fonts.size_px, k, lay, glass.then(|| panel::ink(paint)))
+    })
 }
 
 /// The text and rules; `ink` is the glass panel's, None for the face colours.

@@ -3,7 +3,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::{Paint, panel};
-use crate::raster::{Canvas, EdgeStyle, Rect};
+use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits, Theme};
 use accesskit::{NodeId, Role};
@@ -61,18 +61,9 @@ pub fn layout(p: &StatsPanel, (x, y): (i32, i32), u: TextUnits) -> Layout {
 
 pub fn draw(theme: &Theme, text: &TextRenderer, p: &StatsPanel) -> Canvas {
     let paint = &theme.paint();
-    let (cs, s) = (paint.cs, paint.s);
-    let u = theme.text;
-    let (w, h) = size(p.rows.len(), u);
-    if let Some((style, spec)) = panel::glass(theme) {
-        return panel::draw_inked(style, spec, w, h, s, |c| {
-            body(c, paint, text, theme.fonts.size_px, p, Some(panel::ink(paint)))
-        });
-    }
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(cs.button_face);
-    c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
-    body(&mut c, paint, text, theme.fonts.size_px, p, None);
-    c
+    panel::canvas(theme, size(p.rows.len(), theme.text), true, |c, glass| {
+        body(c, paint, text, theme.fonts.size_px, p, glass.then(|| panel::ink(paint)))
+    })
 }
 
 fn body(
