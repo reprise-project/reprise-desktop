@@ -1348,7 +1348,7 @@ impl Explorer {
                             let size = held.as_ref().map(|c| c.size);
                             ReadSide {
                                 path,
-                                size: size.map(replace::size_text).unwrap_or_default(),
+                                size: size.map(reprisefs::props::short_size).unwrap_or_default(),
                                 modified: modified
                                     .map(|t| reprisefs::props::format_time(t, is_12h))
                                     .unwrap_or_default(),

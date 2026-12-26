@@ -849,14 +849,6 @@ impl Asker {
     }
 }
 
-pub fn size_text(bytes: u64) -> String {
-    let full = crate::props::format_size(bytes);
-    match full.split_once(" (") {
-        Some((short, _)) => short.to_string(),
-        None => full,
-    }
-}
-
 /// The folder the file `under` the merged folder `item` sits in, as the prompt names it: the
 /// merged folder's name and the folders below it (`Reports/2024`).
 pub fn merge_folder(item: &Path, under: &Path) -> String {
@@ -870,7 +862,7 @@ pub fn merge_folder(item: &Path, under: &Path) -> String {
 pub fn facts(path: &Path, is_12h: bool) -> (String, String) {
     use std::os::unix::fs::MetadataExt;
     match std::fs::symlink_metadata(path) {
-        Ok(m) => (size_text(m.len()), crate::props::format_time(m.mtime(), is_12h)),
+        Ok(m) => (crate::props::short_size(m.len()), crate::props::format_time(m.mtime(), is_12h)),
         Err(_) => (String::new(), String::new()),
     }
 }
@@ -1719,11 +1711,5 @@ mod tests {
         let mut a = batch();
         a.folders = Some(Answer::No);
         assert_eq!(a.later_files(), [file(1), file(3)], "no merge asks nothing");
-    }
-
-    #[test]
-    fn the_size_line_is_short() {
-        assert_eq!(size_text(512), "512 bytes");
-        assert_eq!(size_text(1260), "1.24 KB");
     }
 }

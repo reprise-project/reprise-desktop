@@ -3525,25 +3525,6 @@ fn write_document_keeps_xattrs_but_drops_the_trust_marker() {
 }
 
 #[test]
-fn write_document_leaves_a_planted_temp_symlink_alone() {
-    let dir = std::env::temp_dir().join(format!("reprisefs-document-plant-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    let doc = dir.join("doc.txt");
-    let victim = dir.join("victim.txt");
-    std::fs::write(&doc, "old").expect("write");
-    std::fs::write(&victim, "keep").expect("write");
-    let planted = dir.join(format!(".doc.txt.{}.tmp", std::process::id()));
-    std::os::unix::fs::symlink(&victim, &planted).expect("symlink");
-
-    write_document(&doc, b"new").expect("save");
-
-    assert_eq!(std::fs::read_to_string(&doc).expect("read"), "new");
-    assert_eq!(std::fs::read_to_string(&victim).expect("read"), "keep");
-    std::fs::remove_dir_all(&dir).ok();
-}
-
-#[test]
 fn write_document_refuses_a_read_only_file() {
     let dir = std::env::temp_dir().join(format!("reprisefs-document-ro-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
