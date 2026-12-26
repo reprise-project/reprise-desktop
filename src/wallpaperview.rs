@@ -1781,6 +1781,8 @@ impl State {
             return;
         }
         let Some(src) = wp.pixels(&still) else {
+            // Once they land, `warm_switcher_still_soon` comes here again.
+            self.recall_wallpaper(&still);
             return;
         };
         wp.warming += 1;
@@ -2354,6 +2356,25 @@ mod tests {
         assert_eq!(node_of(&h, "A-1"), buffer);
         let c = h.state.wallpaper_canvas(&a).expect("the decode held again");
         assert!(c.pixels.iter().all(|&p| p == 0xFF28_5078));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_look_that_shows_the_desktop_in_alt_tab_gets_its_still_before_the_first_one() {
+        let (mut h, dir) = file_shown("look");
+        h.state.wallpaper_warm();
+        let a = dir.join("a.png");
+        let glass = format!(
+            "[appearance]\ninterface = \"glass\"\n[wallpaper]\nimage = \"{}\"\n",
+            a.display()
+        );
+        crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&glass).unwrap());
+        assert!(!first_picture(&h).recall.is_empty(), "the look asks for the pixels let go");
+        h.until("decoded again", |s| {
+            settled(s) && s.wallpaper.as_ref().is_some_and(|w| w.pictures[0].image.held().is_some())
+        });
+        h.state.wallpaper_warm();
+        h.until("the still", |s| s.wallpaper.as_ref().is_some_and(|w| !w.stills.is_empty()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

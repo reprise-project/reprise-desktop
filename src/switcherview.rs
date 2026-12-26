@@ -209,7 +209,7 @@ impl State {
     }
 
     /// Composes each output's desktop entry picture on a job, so the first Alt+Tab after a new
-    /// wallpaper finds it kept.
+    /// wallpaper or look finds it kept.
     pub fn warm_switcher_still(&mut self) {
         let c = &self.config.switcher;
         let thumbnails = c.style == SwitcherStyle::Thumbnails;
