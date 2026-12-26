@@ -131,6 +131,80 @@ const RULES: &[Rule] = &[
         instead: "reprisefs::pkexec::command, as pkexec refuses a SHELL that is not in /etc/shells",
     },
     Rule {
+        banned: &["fs::rename("],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisefs/src/ops/fileio.rs",
+        right: &[
+            // What moves is a person's file or folder, a link, or a file set aside.
+            ("crates/reprisefs/src/archive.rs", "fs::rename(&self.path"),
+            ("crates/reprisefs/src/launcher.rs", "fs::rename(&tmp, link)"),
+            ("crates/reprisefs/src/ops.rs", "fs::rename(from"),
+            ("crates/reprisefs/src/ops/put.rs", "fs::rename(new"),
+            ("crates/reprisefs/src/ops/put.rs", "fs::rename(aside"),
+            ("crates/reprisefs/src/trash.rs", "fs::rename(from"),
+            ("src/startread.rs", "fs::rename(path"),
+            // A crash may tear it: it is made again, or only Undo is lost.
+            ("crates/reprisefs/src/thumbnails.rs", "fs::rename(&tmp"),
+            ("crates/reprisefs/src/undo/store.rs", "fs::rename(&new"),
+            ("crates/reprisekit/src/fontcache.rs", "fs::rename(&tmp"),
+            // Two steps, a folder of its own, or a crate that reprisefs links.
+            ("crates/apps/login/src/atomic.rs", "fs::rename(tmp"),
+            ("crates/reprisebus/src/airplane.rs", "fs::rename(&new"),
+            ("crates/reprisetls/src/cert.rs", "fs::rename(tmp"),
+            ("src/xwayland/auth.rs", "fs::rename(&tmp"),
+        ],
+        instead: "ops::write_atomic, locked_edit, write_document or write_beside",
+    },
+    Rule {
+        banned: &["strip_prefix(\"file://\")"],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisefs/src/dropdata.rs",
+        right: &[
+            // The shell may be on another computer of that name.
+            ("crates/apps/terminal/src/cwd.rs", "uri.strip_prefix"),
+            ("crates/portal/src/wallpaper.rs", "uri.strip_prefix"),
+            ("crates/reprisefs/src/netshare/mod.rs", "folder.strip_prefix"),
+            ("crates/reprisefs/src/pins.rs", "uri.strip_prefix"),
+        ],
+        instead: "reprisefs::dropdata::file_uri_path",
+    },
+    Rule {
+        banned: &["split_paths("],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisexdg/src/program.rs",
+        right: &[
+            ("crates/apps/drives/src/space.rs", "split_paths(&v)"),
+            // A folder with a `..` is passed over.
+            ("crates/apps/schedtasks/src/units.rs", "split_paths(path?)"),
+            ("crates/apps/settings/src/lib.rs", "qt6ct"),
+            // A folder that does not answer is not a program that is gone.
+            ("crates/reprisefs/src/apps/gone.rs", "file_gone"),
+            ("crates/reprisefs/src/props.rs", "\"lp\""),
+            ("crates/reprisefs/src/thumbnailers.rs", "let outside"),
+            ("crates/reprisefs/src/wine.rs", "split_paths(path_var)"),
+            ("src/spawn.rs", "let dirs"),
+        ],
+        instead: "reprisexdg::program::find or find_on",
+    },
+    Rule {
+        banned: &["PR_SET_PDEATHSIG"],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisefs/src/subprocess.rs",
+        right: &[
+            ("crates/portal/src/dialog.rs", "SIGTERM"),
+            ("crates/reprisefs/src/extract.rs", "SIGKILL"),
+            ("src/screenreader.rs", "SIGTERM"),
+            // More than the signal is asked for between fork and exec.
+            ("crates/repriseconfine/src/helper.rs", "SIGKILL"),
+            ("src/lockfinger.rs", "SIGKILL"),
+        ],
+        instead: "reprisefs::subprocess::die_with_thread",
+    },
+    Rule {
         banned: &["libc::getpw"],
         part: Part::Product,
         under: "",
