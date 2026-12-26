@@ -81,6 +81,8 @@ pub struct Program {
 
 pub struct Ending {
     pub goal: Goal,
+    /// Nobody but a critical battery asked for it, so a charger stops it ([`charger_came`]).
+    by_battery: bool,
     cmd: Option<String>,
     /// Where a Restart Into goes.
     into: Option<BootTarget>,
@@ -366,6 +368,7 @@ fn start(
             e.updates = updates;
             e.password = e.password.or(password);
         }
+        e.by_battery &= critical;
         feed(state, Event::Start { critical });
         // The box may lie under the window the user turned to.
         if let Some(i) = prompt_index(state) {
@@ -407,6 +410,7 @@ fn start(
     };
     state.ending = Some(Ending {
         goal,
+        by_battery: critical,
         cmd,
         into,
         updates,
@@ -1028,6 +1032,19 @@ fn cancel(state: &mut State) {
     state.session.returning = returning;
     state.powering.going.extend(going);
     come_back(state);
+}
+
+/// A charger came: what waits for a critical battery is dropped, and a Turn Off that only the
+/// battery asked for stops while it still closes programs.
+pub fn charger_came(state: &mut State) {
+    state.powering.critical_waits = None;
+    if !state.ending.as_ref().is_some_and(|e| e.by_battery) {
+        return;
+    }
+    log::info!("the charger stops the critical battery's Turn Off");
+    cancel(state);
+    let (title, body) = (tr!("pow-stays-on"), tr!("pow-stays-on-plugged-in"));
+    crate::notifyview::notice(state, crate::notifyview::Own::Session, &title, &body);
 }
 
 /// Start the programs an end that did not happen closed again, once their processes are gone.
@@ -2750,6 +2767,7 @@ mod tests {
     fn ending(goal: Goal, stage: Stage) -> Ending {
         Ending {
             goal,
+            by_battery: false,
             cmd: None,
             into: None,
             updates: Updates::Leave,
@@ -3269,6 +3287,33 @@ mod tests {
         let critical = h.state.powering.begin();
         answered(&mut h.state, id, Act::Restart, PLAIN, None);
         assert!(h.state.powering.busy(), "the old answer leaves the critical attempt {critical}");
+    }
+
+    #[test]
+    fn a_charger_stops_a_turn_off_that_only_the_critical_battery_asked_for() {
+        type Begin = fn(&mut State);
+        let battery: Begin = |s| begin_critical(s, Act::TurnOff);
+        let person: Begin = |s| begin(s, Goal::TurnOff, Some("false".into()), Origin::Desktop);
+        let rows: [(&str, &[Begin], bool); 4] = [
+            ("the battery's", &[battery], true),
+            ("a person's", &[person], false),
+            ("a person's, then the battery's", &[person, battery], false),
+            ("the battery's, then a person's", &[battery, person], false),
+        ];
+        for (row, begun, stops) in rows {
+            let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
+            crate::fsjobs::setup(&mut h.state);
+            h.map_titled(&mut c, "org.example.Writer", "Report", (400, 300));
+            h.state.config.power.poweroff = "false".into();
+            power::report(&mut h.state, power::Report::OnBattery(true));
+            begun.iter().for_each(|b| b(&mut h.state));
+            assert!(h.state.ending.is_some(), "{row}");
+            power::report(&mut h.state, power::Report::OnBattery(false));
+            assert_eq!(h.state.ending.is_none(), stops, "{row}");
+            let told = crate::notifyview::last_own_text(&h.state).map(|(title, _)| title);
+            assert_eq!(told, stops.then(|| tr!("pow-stays-on")), "{row}");
+            assert_eq!(open_windows(&h.state).count(), 1, "{row}");
+        }
     }
 
     #[test]

@@ -144,7 +144,7 @@ They first ask the programs, and close nothing while one holds them off: Notepad
 - **End Now** (`Alt+N`) ends the listed programs, unsaved work included. `Enter` answers Cancel.
 - A double click on a listed program brings up its window or its question. Once the text is saved or the job is done, the end goes on by itself.
 - A backup or an update that holds off the shutdown through logind is listed too, and End Now cannot end it.
-- With a critical battery, whatever is left after 5 s is ended. If a backup or an update still holds off Turn Off and nobody answers the password prompt, the computer turns off once that ends, unless it was plugged in or went to sleep first.
+- With a critical battery, whatever is left after 5 s is ended. If you plug in the charger before that, the computer stays on and the programs that are still open stay open. If a backup or an update still holds off Turn Off and nobody answers the password prompt, the computer turns off once that ends, unless it was plugged in or went to sleep first.
 
 `[session] restore` (on by default) reopens the apps at the next login, each window in its place, with the files of Notepad and Document Viewer, Explorer's tabs and Terminal's folders. When the last start did not finish, a notice offers `Open Them` instead.
 
