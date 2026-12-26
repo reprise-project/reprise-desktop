@@ -437,9 +437,11 @@ impl State {
         self.output_added(output);
     }
 
-    /// The saved layout's place, else `Places::back`.
+    /// The saved layout's place, else `Places::back`. A monitor that the layout has off takes the
+    /// saved place last, and only where no other shows by now.
     fn back_place(&self, output: &Output) -> Option<(i32, i32)> {
-        if let Some(m) = self.saved_layout_of(output) {
+        let saved = self.saved_layout_of(output);
+        if let Some(m) = saved.filter(|m| m.enabled) {
             return Some(m.position);
         }
         let name = output.name();
@@ -447,7 +449,17 @@ impl State {
             .filter(|o| *o != output && !crate::backend::is_virtual(o))
             .map(reprisescene::output_rect)
             .collect();
-        (self.output_places).back(&name, self.config.position_for_output_name(&name), &others)
+        let configured = match saved {
+            Some(_) => None,
+            None => self.config.position_for_output_name(&name),
+        };
+        self.output_places.back(&name, configured, &others).or_else(|| {
+            let at = saved?.position;
+            // One that was not lit yet has no size.
+            let size = reprisescene::output_rect(output).size;
+            let there = Rectangle::new(at.into(), (size.w.max(1), size.h.max(1)).into());
+            (!others.iter().any(|o| o.overlaps(there))).then_some(at)
+        })
     }
 
     /// The mode `output` comes on in when none is asked: the saved layout's, else the
@@ -549,11 +561,12 @@ impl State {
             }
             return Enable::Driven;
         }
-        self.saved_layouts.asked_on(&name);
         let scale = Scale::Fractional(f64::from(quarter_scale(req.scale as f32)));
         self.set_transform_scale(output, asked_transform(output, req.transform), scale);
+        // Before `asked_on`, which has the layout say that the monitor is on.
         let at = req.position.or_else(|| self.back_place(output));
         set_placement(output, at.map(Point::from));
+        self.saved_layouts.asked_on(&name);
         if driven {
             if let Some(i) = req.mode {
                 if !crate::backend::set_mode(self, output, i) {

@@ -614,7 +614,7 @@ impl State {
                 // returns to.
                 let lid_held = !h.enabled && crate::power::lid_took(self, &name);
                 let on = h.enabled || lid_held;
-                // An output off keeps the mode saved for it: it comes back on in that one.
+                // An output off keeps the mode and the place saved for it: it comes back in them.
                 let mode = (h.current.and_then(|i| h.modes.get(i)))
                     .filter(|_| on)
                     .map(|m| repriseconf::config::OutputMode {
@@ -629,7 +629,7 @@ impl State {
                 } else if lid_held {
                     (self.output_places.back(&name, None, &shown)).unwrap_or(right)
                 } else {
-                    (0, 0)
+                    self.saved_layouts.get(&name).map_or((0, 0), |m| m.position)
                 };
                 let m = MonitorLayout {
                     enabled: on,
@@ -1471,6 +1471,57 @@ mod tests {
         turn(&mut h, "DP-1", Some(0));
         assert!(h.state.scene.outputs().contains(&a));
         assert_eq!(running(&a), (1280, 720));
+    }
+
+    #[test]
+    fn an_output_turned_on_with_no_place_comes_back_where_it_was() {
+        for (what, off, on, at) in [
+            ("the left one", "DP-1", "DP-2", (0, 0)),
+            ("the right one", "DP-2", "DP-1", (1920, 0)),
+            ("one below", "DP-2", "DP-1", (0, 1080)),
+        ] {
+            let (mut h, a, b) = saved_pair();
+            let there = if off == "DP-1" { (1920, 0) } else { (0, 0) };
+            let place = |h: &mut crate::harness::Harness, req: HeadRequest| {
+                let both =
+                    vec![(on.into(), crate::harness::head_at(there, 1.0)), (off.into(), req)];
+                assert!(crate::outputmgmt::apply(&mut h.state, both), "{what}");
+                h.dispatch();
+                crate::state::flush();
+            };
+            let back = crate::harness::head_at(at, 1.0);
+            place(&mut h, back.clone());
+            place(&mut h, HeadRequest { enabled: false, ..back.clone() });
+            // As in a session that began with it off.
+            h.state.output_places = Default::default();
+            place(&mut h, HeadRequest { position: None, ..back });
+            let o = if off == "DP-1" { a } else { b };
+            assert_eq!(o.current_location(), at.into(), "{what}");
+            assert_eq!(h.state.own_outputs().len(), 2, "{what}: no copy");
+        }
+    }
+
+    #[test]
+    fn an_output_saved_off_at_the_place_of_another_comes_on_beside_it() {
+        let (mut h, _, _) = saved_pair();
+        turn(&mut h, "DP-2", None);
+        let mut layouts =
+            Layouts::parse(&std::fs::read_to_string(&h.state.saved_layouts.path).unwrap());
+        for (_, m) in &mut layouts.list[0].monitors {
+            m.position = (0, 0);
+        }
+        std::fs::write(&h.state.saved_layouts.path, layouts.render()).unwrap();
+        h.state.saved_layouts.set.clear();
+        h.state.output_places = Default::default();
+        assert!(h.state.monitors_changed(), "the saved layout is taken");
+        let back = crate::harness::head_at((0, 0), 1.0);
+        let both = vec![
+            ("DP-1".into(), back.clone()),
+            ("DP-2".into(), HeadRequest { position: None, ..back }),
+        ];
+        assert!(crate::outputmgmt::apply(&mut h.state, both));
+        h.dispatch();
+        assert_eq!(h.state.own_outputs().len(), 2, "no copy");
     }
 
     #[test]
