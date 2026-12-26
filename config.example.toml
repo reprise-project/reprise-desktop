@@ -1009,370 +1009,86 @@ suspend_after = 1200
 #   System: lock security logoff turnoff exit do-not-disturb notifications night-light
 #     display-switcher focus-taskbar focus-tray next-layout
 
-[[keybinds]]
-keys = "Super+Return"
-action = "terminal"
-
-[[keybinds]]
-keys = "Super+q"
-action = "close"
-
-[[keybinds]]
-keys = "Alt+F4"
-action = "close"             # on the desktop, with no window focused, opens Turn Off
-
-[[keybinds]]
-keys = "Alt+Tab"
-action = "cycle"
-
-[[keybinds]]                 # Alt+Tab over the focused app's windows alone; Shift goes back.
-keys = "Alt+grave"           # "grave" is the key above Tab on any layout
-action = "cycle-app"
-
-[[keybinds]]                 # the 3D switcher under Glass ([switcher] flip), else as Alt+Tab
-keys = "Super+Tab"
-action = "flip"
-
-[[keybinds]]
-keys = "Super+Shift+e"       # opens the Log Off box; "exit" logs off without asking
-action = "logoff"
-
-[[keybinds]]
-keys = "Super+l"
-action = "lock"
-
-[[keybinds]]                 # a tap on Super alone does the same
-keys = "Ctrl+Escape"
-action = "startmenu"
-
-[[keybinds]]
-keys = "Super+r"
-action = "run"
-
-[[keybinds]]                 # the focused window's menu
-keys = "Alt+space"
-action = "windowmenu"
-
-[[keybinds]]                 # hide or show the focused window's border and caption
-keys = "Super+Shift+b"
-action = "toggleframe"
-
-[[keybinds]]                 # the application launcher: type to find, Enter to start
-keys = "Super+space"
-action = "launcher"
-
-[[keybinds]]                 # every window down, or back up; the Show Desktop button does the same
-keys = "Super+d"
-action = "showdesktop"
-
-[[keybinds]]                 # the other windows on the focused one's screen down, or back up, as
-keys = "Super+Home"          # shaking its title bar does; only while [windows] shake is on
-action = "minimize-others"
-
-[[keybinds]]                 # every window down, as Show Desktop's first press
-keys = "Super+m"
-action = "minimize-all"
-
-[[keybinds]]                 # back up, where they stood: the windows the last Super+m or
-keys = "Super+Shift+m"       # Show Desktop took down that nothing brought back since
-action = "restore-minimized"
-
-[[keybinds]]                 # held, every window goes see-through as on the Show desktop
-keys = "Super+comma"         # strip; letting go brings them back ([taskbar] peek)
-action = "peek-desktop"
-
-[[keybinds]]                 # an Explorer window on the home folder
-keys = "Super+e"
-action = "explorer"
-
-[[keybinds]]                 # Reprise Settings
-keys = "Super+i"
-action = "settings"
-
-[[keybinds]]                 # the task manager (`task_manager`)
-keys = "Ctrl+Shift+Escape"
-action = "task-manager"
-
-[[keybinds]]                 # the security page: Lock, Switch User, Log Off, Change a password, Task Manager
-keys = "Ctrl+Alt+Delete"
-action = "security"
-
-[[keybinds]]                 # centre the focused window on the screen under the pointer
-keys = "Super+c"
-action = "center"
-
-# Super and an arrow move the focused window across its screen's snap
-# layout: halves until a layout is picked, then the picked one, at the
-# splits a shared edge was dragged to. Left and Right step to the next
-# zone and on to the next screen; Up steps up or maximizes; Down steps
-# down, restores a maximized window, gives a snapped one its size from
-# before the snap back, then minimizes it. A window whose title bar has
-# no Minimize (a dialog) and a fullscreen window stay put.
-[[keybinds]]
-keys = "Super+Left"
-action = "snap-left"
-
-[[keybinds]]
-keys = "Super+Right"
-action = "snap-right"
-
-[[keybinds]]
-keys = "Super+Up"
-action = "snap-up"
-
-[[keybinds]]
-keys = "Super+Down"
-action = "snap-down"
-
-# Super+Shift and an arrow carry the focused window to the screen on that side
-# of its own, wrapping round to the far one in its row or column past the end.
-# It keeps its size where that fits there, else shrinks in proportion to the
-# work area, and keeps its place in proportion; a maximized or snapped window
-# stays maximized or snapped there.
-[[keybinds]]
-keys = "Super+Shift+Left"
-action = "move-output-left"
-
-[[keybinds]]
-keys = "Super+Shift+Right"
-action = "move-output-right"
-
-[[keybinds]]
-keys = "Super+Shift+Up"
-action = "move-output-up"
-
-[[keybinds]]
-keys = "Super+Shift+Down"
-action = "move-output-down"
-
-# Super+Ctrl and an arrow show the desktop before or after this one
-# ([workspaces]); there is nothing past the first or the last. With Shift
-# too, the focused window comes along.
-[[keybinds]]
-keys = "Super+Ctrl+Left"
-action = "desktop-prev"
-
-[[keybinds]]
-keys = "Super+Ctrl+Right"
-action = "desktop-next"
-
-[[keybinds]]                 # each notch of a mouse wheel; a touchpad's scroll never fires one
-keys = "Super+Ctrl+WheelUp"
-action = "desktop-prev"
-
-[[keybinds]]
-keys = "Super+Ctrl+WheelDown"
-action = "desktop-next"
-
-[[keybinds]]
-keys = "Super+Ctrl+Shift+Left"
-action = "desktop-carry-prev"
-
-[[keybinds]]
-keys = "Super+Ctrl+Shift+Right"
-action = "desktop-carry-next"
-
-# desktop-1 to desktop-9 show that desktop, desktop-carry-1 to
-# desktop-carry-9 take the focused window there too. Not bound by default.
-#[[keybinds]]
-#keys = "Super+Ctrl+1"
-#action = "desktop-1"
-
-# Show the focused window on every desktop, or only on this one; the window
-# menu's Show on All Desktops row does the same. Not bound by default.
-#[[keybinds]]
-#keys = "Super+Ctrl+a"
-#action = "all-desktops"
-
-# Keep the focused window above the others, or stop; the window menu's
-# Always on Top row does the same. Not bound by default.
-#[[keybinds]]
-#keys = "Super+Ctrl+t"
-#action = "alwaysontop"
-
-# Open a mini view of the focused window, or close it; the window menu's
-# Mini View row does the same. Not bound by default.
-#[[keybinds]]
-#keys = "Super+Alt+m"
-#action = "mini-view"
-
-# Turn Do Not Disturb on or off: only critical notifications raise a
-# balloon, the rest still go into the history behind the tray's bell. The
-# history's check box does the same; the bell's right-click menu also turns it
-# on for an hour or until tomorrow. Not bound by default.
-#[[keybinds]]
-#keys = "Super+n"
-#action = "do-not-disturb"
-
-[[keybinds]]                 # copy the whole screen to the clipboard as a PNG
-keys = "Print"
-action = "screenshot"
-
-[[keybinds]]                 # copy the focused window, frame and all; Alt+PrtSc reads as Sys_Req
-keys = "Alt+Sys_Req"
-action = "screenshot-window"
-
-[[keybinds]]                 # the same, for keyboards without PrtSc
-keys = "Super+Shift+w"
-action = "screenshot-window"
-
-[[keybinds]]                 # drag out a rectangle, or click a window; Esc cancels
-keys = "Shift+Print"
-action = "screenshot-region"
-
-[[keybinds]]                 # the same, for keyboards without PrtSc
-keys = "Super+Shift+s"
-action = "screenshot-region"
-
-[[keybinds]]                 # the focused window's content, without its frame
-keys = "Ctrl+Alt+Sys_Req"
-action = "screenshot-content"
-
-[[keybinds]]                 # start a recording of the screen under the pointer; again stops it
-keys = "Ctrl+Shift+Alt+r"
-action = "record-screen"
-
-#[[keybinds]]                # the region picker in Record mode (V switches it in the picker too)
-#keys = "Super+Shift+r"
-#action = "record-region"
-
-[[keybinds]]                 # pick a colour on screen: a loupe follows the pointer, a click
-keys = "Super+Shift+c"       # copies #rrggbb; arrows nudge, Enter picks, Esc or right-click cancels
-action = "color-picker"
-
-[[keybinds]]                 # the clipboard history: type to filter, Enter pastes, Del forgets
-keys = "Super+v"
-action = "clipboard-history"
-
-[[keybinds]]                 # the emoji picker: type to search, arrows move, Enter types it
-keys = "Super+period"
-action = "emoji-picker"
-
-# The magnifier zooms the screen under the pointer from 1x to 8x in steps
-# of 0.5x; the view pans when the pointer pushes against its edge, and
-# to the text cursor or keyboard focus when typing moves it
-# ([accessibility] magnifier_follow). The cursor keeps its size, and
-# screenshots and screen sharing see the screen unzoomed.
-[[keybinds]]
-keys = "Super+equal"
-action = "zoom-in"
-
-[[keybinds]]
-keys = "Super+minus"
-action = "zoom-out"
-
-[[keybinds]]
-keys = "Super+0"
-action = "zoom-reset"
-
-[[keybinds]]                 # turn [accessibility] color_filter off, and back on
-keys = "Super+Ctrl+c"
-action = "color-filter"
-
-[[keybinds]]                 # start the screen reader (Orca), or stop it; a sound and an
-keys = "Super+Alt+s"         # on-screen line say which
-action = "screen-reader"
-
-[[keybinds]]                 # every window of this desktop side by side: arrows pick, Enter shows,
-keys = "Super+w"             # typing searches the launcher; [overview] hot_corner opens it too
-action = "overview"
-
-[[keybinds]]                 # the snap layouts under the focused window's maximize button:
-keys = "Super+z"             # arrows pick a zone, Enter snaps the window there
-action = "snap-layouts"
-
-[[keybinds]]                 # the display switcher: Extend, Duplicate, Only 1, Only 2; each press
-keys = "Super+p"             # moves to the next, letting go of Super or Enter picks it
-action = "display-switcher"
-
-[[keybinds]]                 # the keyboard to the taskbar, on Start: arrows walk it, Enter
-keys = "Super+t"             # clicks, the Menu key or Shift+F10 opens a menu, Esc goes back;
-action = "focus-taskbar"     # pressed again, the next task button (Shift: the one before)
-
-[[keybinds]]                 # the same, on the notification area
-keys = "Super+b"
-action = "focus-tray"
-
-# Super and a digit act on that task button of the taskbar under the
-# pointer, pinned programs first: a pinned program with no window starts,
-# a window comes up, or goes down when it already has the keyboard, and a
-# group brings up its windows in turn. taskbar-item-10 is unbound, as
-# Super+0 resets the zoom.
-[[keybinds]]
-keys = "Super+1"
-action = "taskbar-item-1"
-
-[[keybinds]]
-keys = "Super+2"
-action = "taskbar-item-2"
-
-[[keybinds]]
-keys = "Super+3"
-action = "taskbar-item-3"
-
-[[keybinds]]
-keys = "Super+4"
-action = "taskbar-item-4"
-
-[[keybinds]]
-keys = "Super+5"
-action = "taskbar-item-5"
-
-[[keybinds]]
-keys = "Super+6"
-action = "taskbar-item-6"
-
-[[keybinds]]
-keys = "Super+7"
-action = "taskbar-item-7"
-
-[[keybinds]]
-keys = "Super+8"
-action = "taskbar-item-8"
-
-[[keybinds]]
-keys = "Super+9"
-action = "taskbar-item-9"
-
-[[keybinds]]                 # the notification history on the newest notification with an
-keys = "Super+Shift+n"       # action left: Enter runs it, the Menu key lists its actions; a
-action = "notifications"     # balloon with actions ends what a screen reader says with this
-                             # key. Shift, as Super+n is the Do Not Disturb example above
-
-# A bind whose key is itself a modifier (Alt_L, Shift_R, Control_L,
-# Super_L, ...) is a modifier-only chord: it fires when one of its keys is
-# released and nothing else was pressed in between, in either order. This
-# one is the left Alt with either Shift: the next [keyboard] layout. A bind
-# with the key and a modifier swapped on the same side ("Alt+Shift_L")
-# counts as this chord and replaces it; "Alt+Shift_R" is a chord of its own.
-[[keybinds]]
-keys = "Shift+Alt_L"
-action = "next-layout"
-
-# A window dragged by its title bar and held on another's title bar until a
-# ghost tab shows there joins that window's tab group on the release; the
-# window menu's "Add to Tabs of" does the same. These show the focused
-# group's next tab and the one before (Ctrl+Tab stays the program's own).
-[[keybinds]]
-keys = "Super+grave"
-action = "tab-next"
-
-[[keybinds]]
-keys = "Super+Page_Down"
-action = "tab-next"
-
-[[keybinds]]
-keys = "Super+Page_Up"
-action = "tab-prev"
-
-# The media keys (volume, mute, brightness, play/pause, ...) act on their
-# own, ahead of the lock screen. A bind on one of them replaces its
-# built-in action and makes it an ordinary bind, so it no longer works
-# while the screen is locked. The Media actions in the list above bind to
-# any key; touchpad turns the touchpad on or off.
-#[[keybinds]]
-#keys = "Super+F10"
-#action = "mute"
+# The defaults:
+#   Super+Return           terminal
+#   Super+q                close
+#   Alt+F4                 close
+#   Alt+Tab                cycle
+#   Super+Tab              flip
+#   Super+Shift+e          logoff
+#   Super+l                lock
+#   Ctrl+Escape            startmenu
+#   Super+r                run
+#   Alt+space              windowmenu
+#   Super+Shift+b          toggleframe
+#   Super+space            launcher
+#   Ctrl+Shift+Escape      task-manager
+#   Ctrl+Alt+Delete        security
+#   Super+c                center
+#   Super+Left             snap-left
+#   Super+Right            snap-right
+#   Super+Up               snap-up
+#   Super+Down             snap-down
+#   Super+Shift+Left       move-output-left
+#   Super+Shift+Right      move-output-right
+#   Super+Shift+Up         move-output-up
+#   Super+Shift+Down       move-output-down
+#   Super+Ctrl+Left        desktop-prev
+#   Super+Ctrl+Right       desktop-next
+#   Super+Ctrl+WheelUp     desktop-prev
+#   Super+Ctrl+WheelDown   desktop-next
+#   Super+Ctrl+Shift+Left  desktop-carry-prev
+#   Super+Ctrl+Shift+Right desktop-carry-next
+#   Print                  screenshot
+#   Alt+Sys_Req            screenshot-window
+#   Super+Shift+w          screenshot-window
+#   Shift+Print            screenshot-region
+#   Super+Shift+s          screenshot-region
+#   Ctrl+Alt+Sys_Req       screenshot-content
+#   Ctrl+Shift+Alt+r       record-screen
+#   Super+Shift+c          color-picker
+#   Super+v                clipboard-history
+#   Super+period           emoji-picker
+#   Super+equal            zoom-in
+#   Super+minus            zoom-out
+#   Super+0                zoom-reset
+#   Super+1                taskbar-item-1
+#   Super+2                taskbar-item-2
+#   Super+3                taskbar-item-3
+#   Super+4                taskbar-item-4
+#   Super+5                taskbar-item-5
+#   Super+6                taskbar-item-6
+#   Super+7                taskbar-item-7
+#   Super+8                taskbar-item-8
+#   Super+9                taskbar-item-9
+#   Super+d                showdesktop
+#   Super+Home             minimize-others
+#   Super+m                minimize-all
+#   Super+Shift+m          restore-minimized
+#   Super+comma            peek-desktop
+#   Super+e                explorer
+#   Super+i                settings
+#   Super+Ctrl+c           color-filter
+#   Super+Alt+s            screen-reader
+#   Super+w                overview
+#   Super+z                snap-layouts
+#   Super+p                display-switcher
+#   Super+t                focus-taskbar
+#   Super+b                focus-tray
+#   Super+Shift+n          notifications
+#   Shift+Alt_L            next-layout
+#   Super+grave            tab-next
+#   Super+Page_Down        tab-next
+#   Super+Page_Up          tab-prev
+#   Alt+grave              cycle-app
+#
+# grave is the key above Tab on any layout, and Sys_Req is what Alt+PrtSc sends. A bind whose key is a
+# modifier (Shift+Alt_L) runs when the keys are let go with nothing else pressed; "Alt+Shift_L" is the
+# same bind, "Alt+Shift_R" another one. The wheel binds take a mouse's notches, never a touchpad.
+# minimize-others does nothing with [windows] shake off, nor peek-desktop with [taskbar] peek off.
+# taskbar-item-10 has no keys, as Super+0 resets the zoom. exit logs off without asking.
+# Media keys (volume, mute, brightness, play/pause, ...) work without a bind, over the lock screen too.
+# A bind on one replaces that and does not work while the screen is locked.
 
 # The shortcuts that programs ask for through the GlobalShortcuts portal. Its
 # prompt writes both blocks, and Settings > Shortcuts changes them. A program

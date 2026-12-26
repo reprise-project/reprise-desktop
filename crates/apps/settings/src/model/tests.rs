@@ -787,12 +787,17 @@ fn a_changed_shortcut_leaves_the_files_comments_and_every_other_row_in_its_place
         row("Super+F8", "none"),
         row("Super+F11", "lock"),
     );
-    let example = include_str!("../../../../../config.example.toml");
+    let two = format!(
+        "# my keys\n\n[[keybinds]]\n{}\n[[keybinds]]\n{}\n[[keybinds]]\n{}",
+        row("Super+Return", "terminal"),
+        row("Super+Down", "snap-down"),
+        row("Super+F11", "lock"),
+    );
     for (text, was, now, noted) in [
         (mine.as_str(), ("Super+F11", "lock"), ("Super+F12", "lock"), true),
         (&mine, ("Super+e", "explorer"), ("Super+e", "lock"), true),
-        (example, ("Super+Return", "terminal"), ("Super+Return", "lock"), true),
-        (example, ("Super+Down", "snap-down"), ("Super+Down", "lock"), false),
+        (&two, ("Super+Return", "terminal"), ("Super+Return", "lock"), true),
+        (&two, ("Super+Down", "snap-down"), ("Super+Down", "lock"), false),
     ] {
         let base = load(text);
         let mut want = base.clone();
