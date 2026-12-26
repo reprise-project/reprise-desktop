@@ -53,8 +53,8 @@ const LETTER: usize = 0;
 const A4: usize = 4;
 
 /// Territories that print on Letter; the rest of the world prints on A4.
-const LETTER_TERRITORIES: [&str; 12] =
-    ["US", "CA", "MX", "PR", "PH", "CO", "VE", "CL", "CR", "GT", "PA", "SV"];
+const LETTER_TERRITORIES: [&str; 15] =
+    ["US", "CA", "MX", "PR", "PH", "CO", "VE", "CL", "CR", "GT", "PA", "SV", "NI", "BO", "BZ"];
 
 /// `locale` is LC_PAPER's or LANG's form (`en_US.UTF-8`).
 pub fn paper_for_locale(locale: &str) -> &'static Paper {
