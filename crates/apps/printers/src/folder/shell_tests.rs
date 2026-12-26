@@ -556,7 +556,10 @@ fn states() -> Vec<(String, Canvas)> {
 #[test]
 fn the_glass_folder_pins_per_state() {
     reprisekit::pins::fonts();
-    let got: Vec<(String, u64)> = states().iter().map(|(k, c)| (k.clone(), fnv(c))).collect();
+    // What the folder lays out or draws itself; the kit pins its own controls' states.
+    let own = ["selected Light", "folded Light", "cups down Light", "cups down Dark"];
+    let mut got: Vec<(String, u64)> = states().iter().map(|(k, c)| (k.clone(), fnv(c))).collect();
+    got.retain(|(k, _)| own.iter().any(|o| k.starts_with(o)));
     let dir = reprisekit::crate_dir!().join("tests/pins");
     reprisekit::pins::check_file(&dir.join("shell.txt"), &got);
 }

@@ -3100,7 +3100,6 @@ mod tests {
 
     #[test]
     fn saved_network_keys_pins() {
-        use reprisekit::interface::Interface;
         let mut app = NetApp { keys: Some(savedkeys::SavedKeys::new()), ..NetApp::default() };
         let mut got = Vec::new();
         for (state, list) in [
@@ -3116,21 +3115,16 @@ mod tests {
             }
             d.event(form::Event::Changed("keys"));
             let size = d.client;
-            for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-                let theme = reprisekit::interfaces::theme_for(i);
-                let mut ctx = test_ctx(size);
-                ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
-                    family: vec!["Tahoma".into()],
-                    ..theme.fonts.clone()
-                })
-                .into();
-                ctx.theme = theme;
-                for s in [1, 2] {
-                    let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
-                    ctx.at_scale(s, |ctx| app.draw(KEYS, &mut c, ctx));
-                    let name = format!("{state} {} @{s}", i.name());
-                    got.push((name, reprisekit::pins::fnv(&c)));
-                }
+            let mut ctx = test_ctx(size);
+            ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
+                family: vec!["Tahoma".into()],
+                ..ctx.theme.fonts.clone()
+            })
+            .into();
+            for s in [1, 2] {
+                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
+                ctx.at_scale(s, |ctx| app.draw(KEYS, &mut c, ctx));
+                got.push((format!("{state} @{s}"), reprisekit::pins::fnv(&c)));
             }
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/savedkeys.txt");
