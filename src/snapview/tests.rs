@@ -1740,40 +1740,25 @@ fn a_drop_on_the_top_edge_beside_the_bars_tiles_maximizes() {
 }
 
 #[test]
-fn a_plain_drop_above_the_work_area_keeps_the_title_bar_on_screen() {
+fn a_window_dropped_above_the_work_area_keeps_its_title_bar_on_screen() {
     let text = "[window_snapping]\nenabled = false\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.state.move_to(t.id, 300, 300);
-    caption_drag(&mut h, &mut c, t.id, &[(512.0, 100.0), (512.0, 0.0)]);
-    let w = h.state.win(t.id).expect("window");
-    assert!(!w.maximized, "no snap with snapping off");
-    assert_eq!(
-        w.frame_rect().y,
-        h.state.usable_area(Some(&out)).y,
-        "the title bar's top is the work area's top"
-    );
-}
-
-#[test]
-fn a_maximized_window_dragged_out_above_the_work_area_keeps_its_title_bar_on_screen() {
-    let text = "[window_snapping]\nenabled = false\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    h.state.set_maximized(t.id, true);
-    h.roundtrip(&mut c);
-    caption_drag(&mut h, &mut c, t.id, &[(512.0, 300.0), (512.0, 2.0)]);
-    let w = h.state.win(t.id).expect("window");
-    assert!(!w.maximized, "the drag restored it");
-    assert_eq!(
-        w.frame_rect().y,
-        h.state.usable_area(Some(&out)).y,
-        "the title bar's top is the work area's top"
-    );
+    for (maximized, drag) in
+        [(false, [(512.0, 100.0), (512.0, 0.0)]), (true, [(512.0, 300.0), (512.0, 2.0)])]
+    {
+        let config = crate::config::Config::parse(text).unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        let out = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.state.move_to(t.id, 300, 300);
+        h.state.set_maximized(t.id, maximized);
+        h.roundtrip(&mut c);
+        caption_drag(&mut h, &mut c, t.id, &drag);
+        let w = h.state.win(t.id).expect("window");
+        assert!(!w.maximized, "neither snapped nor maximized still, begun maximized: {maximized}");
+        let top = h.state.usable_area(Some(&out)).y;
+        assert_eq!(w.frame_rect().y, top, "begun maximized: {maximized}");
+    }
 }
 
 #[test]
@@ -2731,47 +2716,34 @@ fn over_quarters_a_corner_drop_made_super_right_takes_a_floating_window_to_the_r
 }
 
 #[test]
-fn over_quarters_picked_from_the_picker_super_left_takes_a_floating_window_to_a_quarter() {
+fn beside_two_quarters_super_left_takes_a_floating_window_to_a_quarter() {
     use crate::snappickerview::{PickCell, pick};
     let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let [a, b, t] = ["a.app", "b.app", "c.app"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
-    let work = h.state.usable_area(Some(&out));
-    let quad = crate::snap::quarters().zones(work);
-    h.state.focus_window(a);
-    caption_drag(&mut h, &mut c, a, &[(700.0, 300.0), (1022.0, 766.0)]);
-    h.state.close_overview();
-    assert_eq!(h.state.win(a).expect("window").frame_rect(), quad[3]);
-    pick(&mut h.state, b, &out, &PickCell::Layout(crate::snap::quarters()), 2);
-    h.state.close_overview();
-    h.state.move_to(t, 300, 60);
-    h.state.focus_window(t);
-    super_arrow(&mut h, &mut c, KEY_LEFT);
-    assert_eq!(h.state.win(t).expect("window").frame_rect(), quad[0], "the top left quarter");
-}
-
-#[test]
-fn a_corner_drop_into_picked_quarters_keeps_super_left_taking_a_quarter() {
-    use crate::snappickerview::{PickCell, pick};
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let [a, b, t] = ["a.app", "b.app", "c.app"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
-    let work = h.state.usable_area(Some(&out));
-    let quad = crate::snap::quarters().zones(work);
-    pick(&mut h.state, a, &out, &PickCell::Layout(crate::snap::quarters()), 3);
-    h.state.close_overview();
-    h.state.focus_window(b);
-    caption_drag(&mut h, &mut c, b, &[(700.0, 300.0), (1022.0, 2.0)]);
-    h.state.close_overview();
-    assert_eq!(h.state.win(b).expect("window").frame_rect(), quad[2]);
-    h.state.move_to(t, 300, 60);
-    h.state.focus_window(t);
-    super_arrow(&mut h, &mut c, KEY_LEFT);
-    assert_eq!(h.state.win(t).expect("window").frame_rect(), quad[0], "the top left quarter");
+    for order in [["drop", "pick"], ["pick", "drop"]] {
+        let config = crate::config::Config::parse(text).unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        let out = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let [a, b, t] =
+            ["a.app", "b.app", "c.app"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+        let work = h.state.usable_area(Some(&out));
+        let quad = crate::snap::quarters().zones(work);
+        for step in order {
+            if step == "drop" {
+                h.state.focus_window(a);
+                caption_drag(&mut h, &mut c, a, &[(700.0, 300.0), (1022.0, 766.0)]);
+            } else {
+                pick(&mut h.state, b, &out, &PickCell::Layout(crate::snap::quarters()), 2);
+            }
+            h.state.close_overview();
+        }
+        assert_eq!(h.state.win(a).expect("window").frame_rect(), quad[3], "{order:?}");
+        h.state.move_to(t, 300, 60);
+        h.state.focus_window(t);
+        super_arrow(&mut h, &mut c, KEY_LEFT);
+        let at = h.state.win(t).expect("window").frame_rect();
+        assert_eq!(at, quad[0], "the top left quarter, {order:?}");
+    }
 }
 
 #[test]

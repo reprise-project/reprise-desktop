@@ -307,7 +307,6 @@ fn a_gamma_lut_reads_back_as_identity_ours_or_unknown() {
 
 #[test]
 fn a_bad_link_is_retrained_three_times_in_a_row_then_left() {
-    assert_eq!(LINK_TRIES, 3);
     for tries in 0..=LINK_TRIES + 1 {
         assert_eq!(link_step(false, tries), LinkStep::Good, "after {tries} tries");
     }

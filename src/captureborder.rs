@@ -485,26 +485,21 @@ mod tests {
     }
 
     #[test]
-    fn strips_at_scale_1_inside_an_output() {
+    fn strips_are_three_px_wide_at_scale_1_and_six_at_scale_2_inside_or_outside() {
+        let p = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
         let geo = rect(1920, 0, 1280, 1024);
         let edge = Edge { rect: geo, outside: false };
         let s = strips(edge, rect(0, 0, 3200, 1080), geo, 1.0).unwrap();
-        let p = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
         assert_eq!(
             s,
-            [p(0, 0, 1280, 3), p(0, 1021, 1280, 3), p(0, 3, 3, 1018), p(1277, 3, 3, 1018),]
+            [p(0, 0, 1280, 3), p(0, 1021, 1280, 3), p(0, 3, 3, 1018), p(1277, 3, 3, 1018)]
         );
-    }
-
-    #[test]
-    fn strips_at_scale_2_are_six_pixels_outside_the_window() {
         let geo = rect(0, 0, 960, 540);
         let edge = Edge { rect: rect(100, 50, 200, 100), outside: true };
         let s = strips(edge, geo, geo, 2.0).unwrap();
-        let p = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
         assert_eq!(
             s,
-            [p(194, 94, 412, 6), p(194, 300, 412, 6), p(194, 100, 6, 200), p(600, 100, 6, 200),]
+            [p(194, 94, 412, 6), p(194, 300, 412, 6), p(194, 100, 6, 200), p(600, 100, 6, 200)]
         );
     }
 
