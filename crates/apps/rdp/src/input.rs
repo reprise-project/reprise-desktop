@@ -439,6 +439,9 @@ impl<'a> Sender<'a> {
         let mut waiting = Vec::new();
         loop {
             tokio::select! {
+                // First: the desk already has the new grant's screens.
+                biased;
+                Ok(()) = grants.changed() => return Ok(Ran::Moved),
                 readable = socket.readable() => {
                     let mut guard = readable.map_err(|e| e.to_string())?;
                     match context.read() {
@@ -479,7 +482,6 @@ impl<'a> Sender<'a> {
                         return Ok(Ran::FeedEnded);
                     }
                 },
-                Ok(()) = grants.changed() => return Ok(Ran::Moved),
             }
             let _ = context.flush();
         }
@@ -1146,6 +1148,38 @@ mod tests {
                         Event::Wheel(0, -120, None),
                     ]
                 );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_move_that_waits_with_a_new_grant_lands_on_the_new_screen() {
+        let side = 64;
+        let row = |n| -> Vec<ScreenRect> {
+            let size = (side as u32, side as u32);
+            let at = |i| ScreenRect { position: (i * side, 0), logical: size, pixels: size };
+            (0..n).map(at).collect()
+        };
+        let desk = Arc::new(Mutex::new(Desk::new(row(1), &[], Pairing::ByPlace)));
+        let (mut input, feed) = Input::new(SyncOwner::default());
+        LocalSet::new()
+            .run_until(async {
+                let (tx, mut heard) = unbounded_channel();
+                let (grants, grant) = watch::channel(granted(&row(1), &tx));
+                let plugged = async {
+                    // Each round is one more chance for the move to go first.
+                    for n in 1..=16 {
+                        let newest = ((n - 1) * side) as u16;
+                        input.mouse(MouseEvent::Move { x: newest, y: 5 });
+                        assert_eq!(heard.recv().await, Some(Event::Move(newest, 5)));
+                        desk.lock().unwrap().set_screens(row(n + 1));
+                        grants.send_replace(granted(&row(n + 1), &tx));
+                    }
+                };
+                tokio::select! {
+                    () = serve(grant, feed.events, desk.clone()) => panic!("input ended"),
+                    () = plugged => {}
+                }
             })
             .await;
     }
