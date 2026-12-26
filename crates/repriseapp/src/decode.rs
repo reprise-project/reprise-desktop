@@ -2,6 +2,7 @@
 //! decodes from a thread.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use reprisefs::icc::Embedded;
 use reprisefs::{pictures, pngturn};
@@ -12,7 +13,7 @@ use reprisekit::raster::Canvas;
 mod dpi;
 pub(crate) mod helper;
 pub use dpi::dpi;
-pub use helper::HelperDecoder;
+pub use helper::{HelperDecoder, Stop};
 pub use reprise_decode_protocol::Format;
 
 /// Has every SVG icon this process loads drawn in a confined reprise-decode of its own; a
@@ -64,8 +65,17 @@ impl Decoders {
     /// HEIC too, for a program that opens pictures to look at: its decoder is a library that may be
     /// missing ([`Unread::NoDecoder`]).
     pub fn viewer_set() -> Decoders {
-        let mut d = Decoders::default_set();
-        d.register(Box::new(HelperDecoder::installed(Format::Heic, HELPER_TIME_LIMIT)));
+        Decoders::viewer_set_until(Arc::new(|| false))
+    }
+
+    /// [`Decoders::viewer_set`] that gives a picture up once `stop` is true, but one that this
+    /// program decodes itself.
+    pub fn viewer_set_until(stop: Stop) -> Decoders {
+        let mut d = Decoders::built_in();
+        for format in [Format::Jxl, Format::Avif, Format::Heic] {
+            let helper = HelperDecoder::installed(format, HELPER_TIME_LIMIT);
+            d.register(Box::new(helper.until(stop.clone())));
+        }
         d
     }
 

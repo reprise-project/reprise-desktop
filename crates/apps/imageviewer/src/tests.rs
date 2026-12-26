@@ -376,7 +376,7 @@ fn a_slideshow_holds_while_the_picture_is_still_opening() {
     press(&mut v, keysym::F5, &mut ctx);
     let due = v.slide_due.expect("a slide is due");
     v.picture = None;
-    v.blank = Blank::Loading { refused: false };
+    v.blank = Blank::Loading { refused: false, slow: false };
     due_at(&mut v, due);
     assert_eq!(name(&v), "1.bmp");
     assert_eq!(v.slide_due, Some(due + SLIDE));
@@ -683,7 +683,10 @@ fn the_picture_before_stays_in_the_box_until_the_next_opens_or_half_a_second_pas
             let (jobs, queued) = std::sync::mpsc::channel();
             v.jobs = Some(jobs);
             v.go(Step::Next);
+            let passed = v.generation.passed(v.generation.get());
+            assert!(!passed());
             v.go(Step::Next);
+            assert!(passed(), "the open under way ends");
             v.sync_menus();
             assert!(drawn(&mut v) == before, "{first} stays");
             assert!(!v.row_live(menu::title::FILE, menu::row::SAVE_AS));
@@ -702,17 +705,21 @@ fn the_picture_before_stays_in_the_box_until_the_next_opens_or_half_a_second_pas
             match ends {
                 "opens" => {
                     let last = queued.try_iter().last().expect("an open");
-                    v.handle(load::run(last));
+                    v.handle(load::run(last, &v.generation));
                     assert!(v.picture.is_some());
                 }
                 "fails" => {
                     v.handle(Msg::Opened {
-                        generation: v.generation,
+                        generation: v.generation.get(),
                         picture: Err(unopened("broken")),
                         copied: None,
                     });
                 }
-                _ => due_at(&mut v, start + LINGER),
+                _ => {
+                    assert_eq!(v.blank_text(), "");
+                    due_at(&mut v, start + LINGER);
+                    assert_eq!(v.blank_text(), "The picture is still opening.");
+                }
             }
             let after = drawn(&mut v);
             assert!(after != before, "{first} goes when the next {ends}");
@@ -755,7 +762,10 @@ fn a_slideshow_shows_a_slow_picture_for_three_seconds_once_it_opens() {
     assert_eq!(name(&v), "2.bmp", "it holds while the picture opens");
     let opened_at = start + Duration::from_secs(5);
     v.clock = Some(opened_at);
-    v.handle(load::run(Job::Open { generation: v.generation, path: dir.path().join("2.bmp") }));
+    v.handle(load::run(
+        Job::Open { generation: v.generation.get(), path: dir.path().join("2.bmp") },
+        &v.generation,
+    ));
     assert!(v.picture.is_some());
     assert_eq!(v.slide_due, Some(opened_at + SLIDE));
     due_at(&mut v, start + SLIDE * 2);
@@ -771,7 +781,7 @@ fn a_slideshow_steps_on_one_second_after_a_picture_fails_to_open() {
     let failed_at = start + Duration::from_secs(5);
     v.clock = Some(failed_at);
     v.handle(Msg::Opened {
-        generation: v.generation,
+        generation: v.generation.get(),
         picture: Err(unopened("broken")),
         copied: None,
     });
@@ -785,7 +795,7 @@ fn a_slideshow_steps_on_one_second_after_a_picture_fails_to_open() {
 fn a_moving_picture_steps_its_frames_as_they_come_due() {
     let mut v = Viewer::new(None);
     let frame = |ms| (Arc::new(Canvas::new(2, 2)), ms);
-    v.generation = 1;
+    v.generation.next();
     v.handle(Msg::Opened {
         copied: None,
         generation: 1,
@@ -916,14 +926,14 @@ fn delete_that_asks_nothing_takes_the_picture_on_screen_and_no_other() {
     v.jobs = Some(jobs);
     let land = |v: &mut Viewer| {
         while let Ok(job) = queued.try_recv() {
-            v.handle(load::run(job));
+            v.handle(load::run(job, &v.generation));
             v.sync_menus();
         }
     };
 
     press(&mut v, keysym::DELETE, ctx);
     press(&mut v, keysym::DELETE, ctx);
-    v.handle(load::run(queued.try_recv().expect("whether it asks")));
+    v.handle(load::run(queued.try_recv().expect("whether it asks"), &v.generation));
     press(&mut v, keysym::DELETE, ctx);
     press(&mut v, keysym::RIGHT, ctx);
     for mods in [Mods::default(), held(false, true, false)] {
@@ -974,7 +984,7 @@ fn delete_of_a_picture_left_before_the_drive_answered_says_that_nothing_went() {
         assert_eq!(name(&v), "a.bmp", "a slideshow waits for the answer");
         press(&mut v, keysym::RIGHT, &mut ctx);
         while let Ok(job) = queued.try_recv() {
-            v.handle(load::run(job));
+            v.handle(load::run(job, &v.generation));
         }
         assert!(v.delete.is_empty() && dir.path().join("a.bmp").exists());
         let boxed = v.error.shown().map(|b| b.fields.text.as_str());
@@ -984,7 +994,7 @@ fn delete_of_a_picture_left_before_the_drive_answered_says_that_nothing_went() {
         }
         press(&mut v, keysym::LEFT, &mut ctx);
         while let Ok(job) = queued.try_recv() {
-            v.handle(load::run(job));
+            v.handle(load::run(job, &v.generation));
         }
         press(&mut v, keysym::DELETE, &mut ctx);
         assert!(queued.try_recv().is_ok(), "the next Delete is a new one");
@@ -1491,11 +1501,11 @@ fn a_title_follows_the_name_in_the_status_bar_and_gives_way_to_the_other_panels(
     assert!(said.starts_with("a.bmp - Boats on the very"), "{said}");
     let (bar, _) = v.status(&ctx).unwrap();
     assert_eq!(bar.panels.len(), 5, "the title is cut, not the panels");
-    let shown = v.generation;
+    let shown = v.generation.get();
     reprisefs::meta::set(&path, reprisefs::meta::TITLE, Some("Lake")).unwrap();
     assert!(v.event(MAIN, Event::Focus(true), &mut ctx).redraw);
     assert_eq!(v.status_texts(&ctx)[0], "a.bmp - Lake", "typed since");
-    assert_eq!(v.generation, shown, "the picture is not shown again");
+    assert_eq!(v.generation.get(), shown, "the picture is not shown again");
     v.note = Some("A note".into());
     assert_eq!(v.status_texts(&ctx)[0], "A note");
     press(&mut v, keysym::PAGE_DOWN, &mut ctx);
@@ -1892,7 +1902,7 @@ fn a_picture_copied_out_of_a_compressed_folder_can_be_pasted_once_another_shows(
     }
     v.jobs = None;
     for job in queued.try_iter() {
-        v.handle(load::run(job));
+        v.handle(load::run(job, &v.generation));
     }
     v.sync_menus();
     let r = v.command(menu::title::EDIT, menu::row::COPY, &ctx);
@@ -2650,7 +2660,8 @@ mod saving {
     fn save_as_onto_an_animated_png_shown_as_a_still_says_the_other_frames_go() {
         let small =
             repriseapp::decode::Budget { pixels: 60, ..repriseapp::decode::Budget::viewer() };
-        let p = crate::load::picture(&apng(), small).unwrap();
+        let p =
+            crate::load::picture(&apng(), small, load::Generation::default().passed(0)).unwrap();
         assert_eq!(p.frames.len(), 1, "two 6x2 frames pass the budget");
         assert!(p.animated_file);
         let dir = tempfile::tempdir().unwrap();
@@ -4345,9 +4356,9 @@ fn a_picture_saved_by_another_program_shows_as_it_is_now_at_the_same_zoom() {
     v.event(MAIN, Event::Focus(true), &mut ctx);
     assert_eq!(size(&v), Some((20, 10)));
     assert_eq!(v.view.zoom, reprisekit::controls::imageview::Zoom::Scale(2.0));
-    let shown = v.generation;
+    let shown = v.generation.get();
     v.event(MAIN, Event::Focus(true), &mut ctx);
-    assert_eq!(v.generation, shown, "the same file is not shown again");
+    assert_eq!(v.generation.get(), shown, "the same file is not shown again");
 
     std::fs::remove_file(&path).unwrap();
     v.event(MAIN, Event::Focus(true), &mut ctx);
@@ -4356,9 +4367,9 @@ fn a_picture_saved_by_another_program_shows_as_it_is_now_at_the_same_zoom() {
     std::fs::write(&path, b"half").unwrap();
     v.event(MAIN, Event::Focus(true), &mut ctx);
     assert_eq!(size(&v), Some((20, 10)), "one that no longer reads too");
-    let job = |was| load::Job::Reread { generation: v.generation, path: path.clone(), was };
-    assert!(matches!(load::run(job(None)), load::Msg::Unread { .. }));
-    let again = load::run(job(v.read));
+    let job = |was| load::Job::Reread { generation: v.generation.get(), path: path.clone(), was };
+    assert!(matches!(load::run(job(None), &v.generation), load::Msg::Unread { .. }));
+    let again = load::run(job(v.read), &v.generation);
     assert!(matches!(again, load::Msg::Unchanged), "it is read once");
 
     let late = dir.path().join("late.png");

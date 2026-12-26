@@ -4,7 +4,7 @@
 use crate::save::{Over, Rewrite, Why, fingerprint};
 use repriseapp::Poster;
 use repriseapp::decode::{
-    Budget, Decoders, Unread, animated, dpi, frames, profile, profile_lost, read_capped_from,
+    Budget, Decoders, Stop, Unread, animated, dpi, frames, profile, profile_lost, read_capped_from,
 };
 use reprisefs::icc::Embedded;
 use reprisefs::owners::Others;
@@ -15,6 +15,7 @@ use reprisekit::tr;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Instant;
 
@@ -195,6 +196,26 @@ pub enum Msg {
     Due,
 }
 
+/// The viewer's count of opens, which its worker reads too.
+#[derive(Clone, Default)]
+pub struct Generation(Arc<AtomicU64>);
+
+impl Generation {
+    pub fn get(&self) -> u64 {
+        self.0.load(Ordering::Acquire)
+    }
+
+    pub fn next(&self) {
+        self.0.fetch_add(1, Ordering::Release);
+    }
+
+    /// True once the viewer waits for another picture than the one opened at `generation`.
+    pub fn passed(&self, generation: u64) -> Stop {
+        let newest = self.clone();
+        Arc::new(move || newest.get() != generation)
+    }
+}
+
 pub fn cannot_open() -> String {
     tr!("cannot-open")
 }
@@ -222,20 +243,21 @@ fn open_stamped(path: &std::path::Path) -> (std::io::Result<std::fs::File>, Opti
     (file, stat.as_ref().map(stamp))
 }
 
-fn open(path: &std::path::Path) -> Result<Picture, Unopened> {
+fn open(path: &std::path::Path, stop: Stop) -> Result<Picture, Unopened> {
     let (file, stamp) = open_stamped(path);
-    read(path, file, stamp).map_err(|why| Unopened { why, stamp })
+    read(path, file, stamp, stop).map_err(|why| Unopened { why, stamp })
 }
 
 fn read(
     path: &std::path::Path,
     file: std::io::Result<std::fs::File>,
     stamp: Option<Stamp>,
+    stop: Stop,
 ) -> Result<Picture, String> {
     let budget = Budget::viewer();
     let bytes =
         file.and_then(|f| read_capped_from(f, budget.file)).map_err(|e| read_error(path, e))?;
-    let mut p = picture(&bytes, budget)?;
+    let mut p = picture(&bytes, budget, stop)?;
     p.path = path.to_path_buf();
     p.stamp = stamp;
     p.title = reprisefs::meta::get(path, reprisefs::meta::TITLE)
@@ -251,7 +273,7 @@ fn read(
     Ok(p)
 }
 
-pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
+pub(crate) fn picture(bytes: &[u8], budget: Budget, stop: Stop) -> Result<Picture, String> {
     let len = bytes.len() as u64;
     let over = Over::of(bytes);
     if let Some(f) = frames(bytes, budget) {
@@ -274,11 +296,12 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             title: None,
         });
     }
-    let d = Decoders::viewer_set().decode_to_save(bytes, budget).map_err(|e| match e {
-        Unread::TooLarge => too_large(),
-        Unread::Unreadable => cannot_open(),
-        Unread::NoDecoder => reprisekit::kit_tr!("no-heic-decoder"),
-    })?;
+    let d =
+        Decoders::viewer_set_until(stop).decode_to_save(bytes, budget).map_err(|e| match e {
+            Unread::TooLarge => too_large(),
+            Unread::Unreadable => cannot_open(),
+            Unread::NoDecoder => reprisekit::kit_tr!("no-heic-decoder"),
+        })?;
     Ok(Picture {
         path: PathBuf::new(),
         rewrite: Rewrite::of(bytes),
@@ -352,16 +375,16 @@ fn delete(path: &std::path::Path, erase: bool) -> Result<(), String> {
 
 /// Starts the worker. Jobs run in order, less those [`replaces`] drops. A listing that reads each
 /// picture runs on a thread of its own and posts the folder in name order first.
-pub fn spawn(post: Poster<Msg>) -> Sender<Job> {
+pub fn spawn(post: Poster<Msg>, newest: Generation) -> Sender<Job> {
     let (tx, rx) = channel::<Job>();
     std::thread::Builder::new()
         .name("imageviewer-load".into())
-        .spawn(move || work(rx, post))
+        .spawn(move || work(rx, post, newest))
         .expect("spawn the picture loader");
     tx
 }
 
-fn work(rx: Receiver<Job>, post: Poster<Msg>) {
+fn work(rx: Receiver<Job>, post: Poster<Msg>, newest: Generation) {
     let mut queue = VecDeque::new();
     loop {
         if queue.is_empty() {
@@ -379,19 +402,19 @@ fn work(rx: Receiver<Job>, post: Poster<Msg>) {
         }
         match job {
             Job::List(ref dir, order) if crate::folder::reads_pictures(order.0) => {
-                let own = post.clone();
+                let (own, newest) = (post.clone(), newest.clone());
                 let dir = dir.clone();
                 let listing = std::thread::Builder::new().name("imageviewer-list".into());
                 if let Err(e) = listing.spawn(move || {
                     if let Ok(pictures) = crate::folder::list(&dir, crate::folder::BY_NAME) {
                         own.post(Msg::Listed { dir, order, early: true, pictures });
                     }
-                    own.post(run(job));
+                    own.post(run(job, &newest));
                 }) {
                     log::warn!("imageviewer: list the folder: {e}");
                 }
             }
-            job => post.post(run(job)),
+            job => post.post(run(job, &newest)),
         }
     }
 }
@@ -410,16 +433,21 @@ fn replaces(later: &Job, job: &Job) -> bool {
     )
 }
 
-pub fn run(job: Job) -> Msg {
+/// An open ends early once `newest` has passed the job's.
+pub fn run(job: Job, newest: &Generation) -> Msg {
     match job {
-        Job::Open { generation, path } => {
-            Msg::Opened { generation, picture: open(&path), copied: None }
-        }
+        Job::Open { generation, path } => Msg::Opened {
+            generation,
+            picture: open(&path, newest.passed(generation)),
+            copied: None,
+        },
         Job::OpenEntry { generation, zip, entry } => {
             match crate::walk::copy_out(&zip, &entry, Budget::viewer().file) {
-                Ok(copied) => {
-                    Msg::Opened { generation, picture: open(&copied.path), copied: Some(copied) }
-                }
+                Ok(copied) => Msg::Opened {
+                    generation,
+                    picture: open(&copied.path, newest.passed(generation)),
+                    copied: Some(copied),
+                },
                 Err(why) => Msg::Opened {
                     generation,
                     picture: Err(Unopened { why, stamp: None }),
@@ -432,7 +460,7 @@ pub fn run(job: Job) -> Msg {
             if now.is_none() || now == was {
                 return Msg::Unchanged;
             }
-            match open(&path) {
+            match open(&path, newest.passed(generation)) {
                 Ok(picture) => Msg::Reread { generation, picture },
                 Err(file) => Msg::Unread { generation, file },
             }
@@ -503,6 +531,10 @@ impl Timer {
 mod tests {
     use super::*;
 
+    fn never() -> Stop {
+        Generation::default().passed(0)
+    }
+
     #[test]
     fn queued_opens_and_listings_post_one_answer_each() {
         let dir = tempfile::tempdir().unwrap();
@@ -518,7 +550,7 @@ mod tests {
         tx.send(open(3)).unwrap();
         drop(tx);
         let (post, posted) = Poster::channel(repriseapp::waker());
-        work(rx, post);
+        work(rx, post, Generation::default());
         let posted: Vec<_> = posted
             .try_iter()
             .map(|m| match m {
@@ -544,7 +576,7 @@ mod tests {
         tx.send(Job::List(dir.path().into(), by_size)).unwrap();
         drop(tx);
         let (post, posted) = Poster::channel(repriseapp::waker());
-        work(rx, post);
+        work(rx, post, Generation::default());
         let listed: Vec<_> = (posted.iter())
             .map(|m| match m {
                 Msg::Listed { order, early, pictures, .. } => (order, early, pictures),
@@ -565,11 +597,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("broken.png");
         std::fs::write(&p, b"not a picture").unwrap();
-        assert_eq!(open(&p).err().map(|e| e.why), Some(cannot_open()));
-        assert!(open(&dir.path().join("gone.png")).is_err());
+        assert_eq!(open(&p, never()).err().map(|e| e.why), Some(cannot_open()));
+        assert!(open(&dir.path().join("gone.png"), never()).is_err());
         let denied = std::io::ErrorKind::PermissionDenied.into();
         let why = "Image Viewer can't read this picture: Access is denied.";
-        assert_eq!(read(&p, Err(denied), None).err().as_deref(), Some(why));
+        assert_eq!(read(&p, Err(denied), None, never()).err().as_deref(), Some(why));
     }
 
     #[test]
@@ -579,7 +611,7 @@ mod tests {
         let made = std::process::Command::new("mkfifo").arg(&p).status();
         assert!(made.is_ok_and(|s| s.success()), "mkfifo");
         let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || tx.send(open(&p).err().map(|e| e.why)));
+        std::thread::spawn(move || tx.send(open(&p, never()).err().map(|e| e.why)));
         let opened = rx.recv_timeout(std::time::Duration::from_secs(60));
         assert_eq!(
             opened.expect("the open returns without a writer").as_deref(),
@@ -599,13 +631,13 @@ mod tests {
             Some(Unread::TooLarge)
         );
         let viewer = Budget { file: 1 << 30, pixels: 4 * Budget::THUMBNAIL.pixels };
-        let p = picture(&pam, viewer).unwrap();
+        let p = picture(&pam, viewer, never()).unwrap();
         assert_eq!(p.size(), (w, h));
         drop(p);
         let huge =
             "P7\nWIDTH 65535\nHEIGHT 65535\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
         assert_eq!(
-            picture(huge.as_bytes(), Budget::viewer()).err().as_deref(),
+            picture(huge.as_bytes(), Budget::viewer(), never()).err().as_deref(),
             Some(too_large().as_str())
         );
     }

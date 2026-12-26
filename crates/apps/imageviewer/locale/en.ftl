@@ -130,6 +130,8 @@ title-about = About Image Viewer
 ## The picture area and the status bar
 no-picture = No picture is open.
 cannot-open = This picture cannot be shown.
+# In the empty box, once a picture takes longer than half a second to open.
+opening = The picture is still opening.
 too-large = This picture is too large to show.
 # why has no full stop, as in "Access is denied".
 unread = Image Viewer can't read this picture: { $why }.

@@ -4,6 +4,7 @@
 
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use reprise_decode_protocol::client::{self, NoPicture, SLACK};
@@ -21,7 +22,11 @@ pub struct HelperDecoder {
     deadline: Duration,
     /// How long past `deadline` reprise-decode is killed.
     slack: Duration,
+    stop: Stop,
 }
+
+/// Asked while reprise-decode runs: true ends it, and the picture reads as unreadable.
+pub type Stop = Arc<dyn Fn() -> bool + Send + Sync>;
 
 impl HelperDecoder {
     /// Uses the reprise-decode beside this program or in /usr/bin.
@@ -38,7 +43,11 @@ impl HelperDecoder {
         helper: Result<PathBuf, String>,
         deadline: Duration,
     ) -> HelperDecoder {
-        HelperDecoder { format, helper, deadline, slack: SLACK }
+        HelperDecoder { format, helper, deadline, slack: SLACK, stop: Arc::new(|| false) }
+    }
+
+    pub(super) fn until(self, stop: Stop) -> HelperDecoder {
+        HelperDecoder { stop, ..self }
     }
 
     fn name(&self) -> &'static str {
@@ -80,7 +89,7 @@ impl HelperDecoder {
         let request =
             Request { format: self.format, len, pixels: budget.pixels, deadline: self.deadline };
         let kill_after = self.deadline + self.slack;
-        client::decode(path, request, file, kill_after, &|| false).map_err(|no| match no {
+        client::decode(path, request, file, kill_after, &*self.stop).map_err(|no| match no {
             NoPicture::NoDecoder => Unread::NoDecoder,
             NoPicture::TooLarge(why) => {
                 log::debug!("{name}: {why}");
@@ -284,6 +293,15 @@ pub(crate) mod tests {
         let start = std::time::Instant::now();
         assert_eq!(decode(&d).err(), Some(Unread::Unreadable));
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_helper_whose_picture_is_no_longer_wanted_is_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let began = std::time::Instant::now();
+        let d = fake(dir.path(), "exec sleep 25").until(Arc::new(|| true));
+        assert_eq!(decode(&d).err(), Some(Unread::Unreadable));
+        assert!(began.elapsed() < Duration::from_secs(20), "{:?}", began.elapsed());
     }
 
     #[test]

@@ -110,8 +110,11 @@ impl Viewer {
         if p.animated() || lay.scale >= 1.0 {
             return;
         }
-        let key =
-            RenderKey { generation: self.generation, turns: self.view.turns, size: lay.content };
+        let key = RenderKey {
+            generation: self.generation.get(),
+            turns: self.view.turns,
+            size: lay.content,
+        };
         if self.asked == Some(key) {
             return;
         }
@@ -138,8 +141,11 @@ impl Viewer {
                 rendered: old.scaled.map(|_| &*old.canvas),
             });
         };
-        let key =
-            RenderKey { generation: self.generation, turns: self.view.turns, size: lay.content };
+        let key = RenderKey {
+            generation: self.generation.get(),
+            turns: self.view.turns,
+            size: lay.content,
+        };
         let rendered = (self.rendered.as_ref()).filter(|(k, _)| *k == key).map(|(_, r)| r);
         Some(Source { picture: &p.frames[self.frame.min(p.frames.len() - 1)].0, rendered })
     }
@@ -166,7 +172,12 @@ impl Viewer {
         let src = self.source(&lay);
         let v = lay.view;
         let mut h = std::hash::DefaultHasher::new();
-        (self.generation, self.picture.is_some(), self.frame, src.map(|s| s.rendered.is_some()))
+        (
+            self.generation.get(),
+            self.picture.is_some(),
+            self.frame,
+            src.map(|s| s.rendered.is_some()),
+        )
             .hash(&mut h);
         (self.view.turns, self.view.origin(&lay), lay.content).hash(&mut h);
         (v.x, v.y, v.width, v.height, lay.scale.to_bits(), lay.d.to_bits()).hash(&mut h);
@@ -233,6 +244,7 @@ impl Viewer {
     pub(crate) fn blank_text(&self) -> String {
         match &self.blank {
             Blank::Nothing => tr!("no-picture"),
+            Blank::Loading { slow: true, .. } => tr!("opening"),
             Blank::Loading { .. } => String::new(),
             Blank::Failed(e) => e.clone(),
         }
@@ -240,7 +252,8 @@ impl Viewer {
 
     /// The file's name, or what there is to say instead.
     fn status_name(&self) -> String {
-        let refused = self.picture.is_none() && self.blank == Blank::Loading { refused: true };
+        let refused =
+            self.picture.is_none() && matches!(self.blank, Blank::Loading { refused: true, .. });
         match (&self.saving, &self.note) {
             (Some(_), _) => tr!("saving"),
             _ if refused => tr!("still-opening"),
