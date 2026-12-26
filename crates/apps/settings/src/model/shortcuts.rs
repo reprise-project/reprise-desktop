@@ -290,21 +290,33 @@ fn one_bind(pass: usize, r: &Shortcut, w: &Shortcut) -> bool {
     }
 }
 
-/// `want`'s edits since `base` over `have`, what the file holds now, as [`merged`] and
-/// [`one_each`].
+/// `want`'s edits since `base` over `have`, what the file holds now, as [`merged`]: the binds and
+/// the programs' own. None too where both gave one chord something to do, in one list or in two.
 pub(super) fn merge_shortcuts(
-    want: &[Shortcut],
-    base: &[Shortcut],
-    have: &[Shortcut],
-) -> Option<Vec<Shortcut>> {
-    let mut binds = merged([base, want, have], one_bind, |[b, w, h]| {
+    want: &Settings,
+    base: &Settings,
+    have: &Settings,
+) -> Option<(Vec<Shortcut>, Vec<ProgramShortcut>)> {
+    let lists = [base, want, have].map(|s| s.shortcuts.as_slice());
+    let mut binds = merged(lists, one_bind, |[b, w, h]| {
         // Another entry decides what one stands for, so that is no change to it.
         let bare = |s: &Shortcut| Shortcut::new(&s.keys, &s.action, &s.command);
         let met = one_side([&bare(b), &bare(w), &bare(h)])?;
         [h, w].into_iter().find(|s| bare(s) == met).cloned()
     })?;
     drop_void(&mut binds);
-    one_each(binds, [want, have], |a, b| one_bind(1, a, b))
+    let programs = merge_programs(&want.programs, &base.programs, &have.programs)?;
+    let sides = [want, have].map(|s| bound(&s.shortcuts, &s.programs));
+    let sides = sides.each_ref().map(Vec::as_slice);
+    one_each(bound(&binds, &programs), sides, |a, b| repriseconf::keybind::same(a, b))?;
+    Some((binds, programs))
+}
+
+/// The chord of each row that does something.
+fn bound<'a>(binds: &'a [Shortcut], programs: &'a [ProgramShortcut]) -> Vec<&'a str> {
+    let binds = binds.iter().filter(|b| b.action != repriseconf::keybind::NONE).map(|b| &b.keys);
+    let programs = programs.iter().map(|p| &p.keys).filter(|keys| !keys.is_empty());
+    binds.chain(programs).map(String::as_str).collect()
 }
 
 /// Whether a comment is above `t`'s header, beside it or among its keys.
@@ -371,7 +383,7 @@ pub(super) fn write_programs(
 
 /// Applies `want`'s edits since `base` to `have`, what the file holds now: the portal may have
 /// added programs while the sheet was open. None where both gave one other keys.
-pub(super) fn merge_programs(
+fn merge_programs(
     want: &[ProgramShortcut],
     base: &[ProgramShortcut],
     have: &[ProgramShortcut],
