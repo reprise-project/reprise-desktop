@@ -21,7 +21,11 @@ use smithay::{
 };
 use smithay_drm_extras::{display_info, drm_scanner::DrmScanEvent};
 
-use crate::{compositor::State, output::ModeInfo, outputlayouts::ConnectorChanges};
+use crate::{
+    compositor::State,
+    output::ModeInfo,
+    outputlayouts::{ConnectorChanges, entry_of},
+};
 
 use super::gamma::{Gamma, find_gamma, flush_gamma, read_lut};
 use super::render::send_job;
@@ -451,7 +455,7 @@ fn connector_changed(
         set_preferred(&output, &connector);
         let modes = mode_infos(&connector);
         s.connector = connector;
-        let want = state.config.mode_for_output_name(&output.name());
+        let want = entry_of(&state.config.outputs, &output).and_then(|o| o.mode);
         let switch = output.current_mode().and_then(|m| {
             let current = ModeInfo {
                 width: m.size.w,

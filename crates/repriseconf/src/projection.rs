@@ -3,7 +3,7 @@
 
 pub use reprisekit::projection::Projection;
 
-use crate::config::{OfferedMode, OutputConfig, OutputMode};
+use crate::config::{OfferedMode, OutputConfig, OutputMode, output_entry};
 use crate::displays::MonitorLayout;
 
 /// One mode a display lists: width and height in pixels, refresh in mHz.
@@ -54,7 +54,7 @@ pub fn homes(
                     primary: m.primary,
                 };
             }
-            let pin = outputs.iter().find(|o| o.name == *c);
+            let pin = output_entry(outputs, c, id);
             Home {
                 mode: pin.and_then(|o| o.mode),
                 position: pin.and_then(|o| o.position),

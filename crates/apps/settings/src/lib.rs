@@ -695,10 +695,7 @@ impl SettingsApp {
     }
 
     fn saved_display_from_config(&mut self) {
-        let text = &self.config_text;
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-        (self.display.model).set_profiles_saved(outputwrite::read_profiles(text, home.as_deref()));
-        self.display.model.set_vrr_saved(outputwrite::read_vrr(text));
+        self.display.model.set_outputs_saved(outputwrite::outputs_in(&self.config_text));
     }
 
     fn area(&self) -> Area {

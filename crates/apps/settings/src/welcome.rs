@@ -3,6 +3,8 @@
 use crate::appearancepage;
 use crate::backgroundpage::{self, Row, Target};
 use crate::model::{self, Settings};
+pub use crate::outputwrite::plugs;
+use repriseconf::displays::Plug;
 use reprisefs::apps::AppEntry;
 use reprisekit::controls::form::Screen;
 use reprisekit::controls::listbox::ListBox;
@@ -37,7 +39,7 @@ pub fn read(text: &str) -> Picks {
 /// `text`'s settings, and the same with each pick that differs laid over. A "night" or "hours" mode
 /// stays as [`set_dark`] says. A picked wallpaper goes to every monitor, `screens` being the
 /// connected ones.
-fn with(text: &str, picks: &Picks, screens: &[String]) -> (Settings, Settings) {
+fn with(text: &str, picks: &Picks, screens: &[Plug]) -> (Settings, Settings) {
     let base = model::load(text);
     let mut s = base.clone();
     let i = picks.interface;
@@ -57,13 +59,13 @@ fn with(text: &str, picks: &Picks, screens: &[String]) -> (Settings, Settings) {
 pub struct Shown(Settings);
 
 impl Shown {
-    /// `on` is a connector name; its own picture wins over the one for all.
-    pub fn new(text: &str, picks: &Picks, on: Option<&str>) -> Shown {
-        let Some(name) = on else {
+    /// The own picture of the monitor `on` wins over the one for all.
+    pub fn new(text: &str, picks: &Picks, on: Option<&Plug>) -> Shown {
+        let Some(plug) = on else {
             return Shown(with(text, picks, &[]).1);
         };
-        let s = with(text, picks, &[name.to_string()]).1;
-        Shown(backgroundpage::view(&s, &Target::Monitor(name.to_string())).into_owned())
+        let s = with(text, picks, std::slice::from_ref(plug)).1;
+        Shown(backgroundpage::view(&s, &Target::Monitor(plug.clone())).into_owned())
     }
 
     pub fn theme(&self) -> Theme {
@@ -246,14 +248,13 @@ impl Touched {
     }
 }
 
-/// As Apply writes: merged into the file as it is now, since another Welcome or Settings may have
-/// written it. A wallpaper goes to every monitor, `screens` being the connected connectors. Returns
-/// the file's text once written.
+/// Merged into the file as it is now, since another Welcome or Settings may have written it, and
+/// returned. A wallpaper goes to each of the connected `screens`.
 pub fn write(
     path: &Path,
     wanted: &Picks,
     touched: Touched,
-    screens: &[String],
+    screens: &[Plug],
 ) -> Result<String, String> {
     repriseconf::edit_config(path, |text| {
         let (base, want) = with(text, &touched.over(read(text), wanted), screens);
@@ -319,7 +320,7 @@ mod tests {
         Picks { interface, dark, text_size, wallpaper: None }
     }
 
-    fn wallpaper(text: &str, picks: &Picks, on: Option<&str>) -> String {
+    fn wallpaper(text: &str, picks: &Picks, on: Option<&Plug>) -> String {
         Shown::new(text, picks, on).wallpaper().to_string()
     }
 
@@ -448,13 +449,14 @@ mod tests {
             ..picks(Interface::Classic, false, 100)
         };
         let none = picks(Interface::Classic, false, 100);
-        assert_eq!(wallpaper(text, &none, Some("DP-1")), "/own.png", "DP-1 wears its own");
-        assert_eq!(wallpaper(text, &flow, Some("DP-1")), "reprise:flow");
-        assert_ne!(Shown::new(text, &flow, Some("DP-1")).monitor_file(), "");
+        let dp_1 = crate::outputwrite::plug(&[], "DP-1");
+        assert_eq!(wallpaper(text, &none, Some(&dp_1)), "/own.png", "DP-1 wears its own");
+        assert_eq!(wallpaper(text, &flow, Some(&dp_1)), "reprise:flow");
+        assert_ne!(Shown::new(text, &flow, Some(&dp_1)).monitor_file(), "");
         let path = std::env::temp_dir().join(format!("welcome-all-{}.toml", std::process::id()));
         std::fs::write(&path, text).unwrap();
         let touched = Touched { wallpaper: true, ..Touched::default() };
-        let out = write(&path, &flow, touched, &["DP-1".into()]);
+        let out = write(&path, &flow, touched, &[dp_1]);
         let _ = std::fs::remove_file(&path);
         let s = model::load(&out.unwrap());
         assert_eq!(s.wallpaper, "reprise:flow");

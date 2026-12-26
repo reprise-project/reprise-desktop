@@ -7,11 +7,13 @@ use std::time::SystemTime;
 
 use inotify::WatchMask;
 use reprisekit::tr;
+use smithay::output::Output;
 
 use crate::compositor::State;
-use crate::config::{Config, Notice, keeps_settings};
+use crate::config::{Config, Notice, keeps_settings, primary_output};
 use crate::dirwatch::{DirWatch, Want, coming};
 use crate::fsjobs::on_ping;
+use crate::outputlayouts::entry_of;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Redraw {
@@ -35,8 +37,14 @@ fn redraw(old: &Config, new: &Config) -> Redraw {
 
 /// Whether an outputs-only reload moves anything. The primary output holds the desktop icons,
 /// balloons and media panel.
-fn lays_out(old: &Config, new: &Config, geometry_changed: bool) -> bool {
-    geometry_changed || old.primary_output_name() != new.primary_output_name()
+fn lays_out(
+    old: &Config,
+    new: &Config,
+    connected: &[repriseconf::displays::Plug],
+    geometry_changed: bool,
+) -> bool {
+    let primary = |c| primary_output(c, connected);
+    geometry_changed || primary(&old.outputs) != primary(&new.outputs)
 }
 
 /// What a reload changed of one output. Only that is committed, so a mode set through output
@@ -56,14 +64,16 @@ impl OutputChange {
     }
 }
 
-pub fn output_change(old: &Config, new: &Config, name: &str) -> OutputChange {
+pub fn output_change(old: &Config, new: &Config, output: &Output) -> OutputChange {
+    let entry = |c: &Config| entry_of(&c.outputs, output).cloned().unwrap_or_default();
+    let (old, new) = (entry(old), entry(new));
     OutputChange {
-        mode: old.mode_for_output_name(name) != new.mode_for_output_name(name),
-        transform: old.transform_for_output_name(name) != new.transform_for_output_name(name),
-        scale: old.scale_for_output_name(name) != new.scale_for_output_name(name),
-        adaptive_sync: old.adaptive_sync_for_output_name(name)
-            != new.adaptive_sync_for_output_name(name),
-        position: old.position_for_output_name(name) != new.position_for_output_name(name),
+        mode: old.mode != new.mode,
+        transform: old.transform != new.transform,
+        scale: old.set_scale() != new.set_scale(),
+        adaptive_sync: old.adaptive_sync.unwrap_or_default()
+            != new.adaptive_sync.unwrap_or_default(),
+        position: old.position != new.position,
     }
 }
 
@@ -492,7 +502,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     }
     if redraw == Redraw::Layout {
         // Only the outputs changed, which a scale warm's end lays out.
-        if lays_out(&old, &state.config, geometry_changed) {
+        if lays_out(&old, &state.config, state.connected_monitors(), geometry_changed) {
             state.update_layout();
             redraw_for_scale(state);
         }
@@ -881,10 +891,10 @@ mod tests {
         primary.outputs[0].primary = true;
         assert_eq!(redraw(&scaled, &primary), Redraw::Layout, "a new primary");
         assert!(
-            lays_out(&scaled, &primary, false),
+            lays_out(&scaled, &primary, &[], false),
             "a new primary moves the desktop with no geometry change"
         );
-        assert!(!lays_out(&old, &scaled, false), "nothing moved");
+        assert!(!lays_out(&old, &scaled, &[], false), "nothing moved");
         let mut both = scaled.clone();
         both.taskbar.auto_hide = !old.taskbar.auto_hide;
         assert_eq!(redraw(&old, &both), Redraw::All, "a scale change with a taskbar key");
@@ -1007,11 +1017,13 @@ mod tests {
     #[test]
     fn a_reload_commits_only_the_output_keys_that_changed() {
         let parse = |s: &str| Config::parse(s).unwrap();
+        let mut h = crate::harness::Harness::new();
+        let [dp_1, dp_2] = ["DP-1", "DP-2"].map(|name| h.output(name, 1920, 1080));
         let old = parse("[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@60\"\n");
         let vrr =
             parse("[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@60\"\nadaptive_sync = true\n");
         assert_eq!(
-            output_change(&old, &vrr, "DP-1"),
+            output_change(&old, &vrr, &dp_1),
             OutputChange { adaptive_sync: true, ..OutputChange::default() }
         );
         let other = parse(
@@ -1019,21 +1031,26 @@ mod tests {
              [[outputs]]\nname = \"DP-2\"\nscale = 2\n",
         );
         assert_eq!(
-            output_change(&old, &other, "DP-1"),
+            output_change(&old, &other, &dp_1),
             OutputChange::default(),
             "another output's entry leaves DP-1 alone"
         );
-        assert!(output_change(&old, &other, "DP-2").scale);
+        assert!(output_change(&old, &other, &dp_2).scale);
         let mode = parse("[[outputs]]\nname = \"DP-1\"\nmode = \"1280x720@60\"\n");
-        let change = output_change(&old, &mode, "DP-1");
+        let change = output_change(&old, &mode, &dp_1);
         assert_eq!(change, OutputChange { mode: true, ..OutputChange::default() });
         assert!(change.any() && !OutputChange::default().any());
         let placed =
             parse("[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@60\"\nposition = [0, 1080]\n");
         assert_eq!(
-            output_change(&old, &placed, "DP-1"),
+            output_change(&old, &placed, &dp_1),
             OutputChange { position: true, ..OutputChange::default() }
         );
+        let mut named = old.clone();
+        named.outputs[0].monitor = Some("Reprise|Test|0".into());
+        assert!(!output_change(&old, &named, &dp_1).any());
+        named.outputs[0].monitor = Some("Reprise|Test|1".into());
+        assert!(output_change(&old, &named, &dp_1).mode);
     }
 
     #[test]

@@ -26,12 +26,13 @@ impl SettingsApp {
             return Vec::new();
         }
         let names = displaypage::head_names(heads);
-        (heads.iter().zip(&names).enumerate())
-            .map(|(i, (h, name))| {
+        let plugs = crate::outputwrite::plugs(heads);
+        (heads.iter().zip(plugs).zip(&names).enumerate())
+            .map(|(i, ((h, plug), name))| {
                 let (w, ht) = displaypage::logical_size(h.current_mode(), h.transform, h.scale);
                 let label = displaypage::head_label(i + 1, name);
                 backgroundpage::Monitor {
-                    name: h.name.clone(),
+                    plug,
                     keep: match label.ends_with(name.as_str()) {
                         true => displaypage::head_telling_end(h, name),
                         false => 0,
@@ -70,19 +71,19 @@ impl SettingsApp {
     fn set_wallpaper(&mut self, picked: String) {
         match self.bg_target() {
             Target::Desktop(n) => backgroundpage::set_for_desktop(&mut self.want, n, picked),
-            Target::Monitor(name) => {
-                backgroundpage::set_for_monitor(&mut self.want, &name, OwnKey::Wallpaper, picked)
+            Target::Monitor(plug) => {
+                backgroundpage::set_for_monitor(&mut self.want, &plug, OwnKey::Wallpaper, picked)
             }
             Target::All => {
-                let names = self.display.model.connected_names();
-                backgroundpage::set_for_all(&mut self.want, &names, picked);
+                let plugs = crate::outputwrite::plugs(self.display.model.connected());
+                backgroundpage::set_for_all(&mut self.want, &plugs, picked);
             }
         }
     }
 
     fn for_all_monitors(&mut self, key: OwnKey) {
-        let names = self.display.model.connected_names();
-        backgroundpage::clear_for_monitors(&mut self.want, &names, key);
+        let plugs = crate::outputwrite::plugs(self.display.model.connected());
+        backgroundpage::clear_for_monitors(&mut self.want, &plugs, key);
     }
 
     /// The monitor Use for picks takes it as its own, else every connected monitor does.
@@ -95,8 +96,8 @@ impl SettingsApp {
             return;
         };
         match self.bg_target() {
-            Target::Monitor(name) => {
-                backgroundpage::set_for_monitor(&mut self.want, &name, OwnKey::Position, value)
+            Target::Monitor(plug) => {
+                backgroundpage::set_for_monitor(&mut self.want, &plug, OwnKey::Position, value)
             }
             _ => {
                 self.want.wallpaper_position = value;

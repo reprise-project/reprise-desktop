@@ -27,11 +27,12 @@ use smithay::{
 
 use crate::{
     compositor::State,
-    config::WallpaperConfig,
+    config::{OutputWallpaper, WallpaperConfig, wallpaper_entry},
     dmaupload::{Staged, Uploads},
     fsjobs::on_loop,
     offscreen::physical_size,
     output::upload_scaled,
+    outputlayouts::plug,
     raster::{Canvas, Rect},
     theme::Color,
     wallpaper::{Cut, Drawn, Loaded, Position},
@@ -42,8 +43,7 @@ use crate::{
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Paths {
     pub shared: Option<PathBuf>,
-    /// By connector name, as `[[outputs]]` names them.
-    pub own: Vec<(String, Option<PathBuf>)>,
+    pub own: Vec<OutputWallpaper>,
 }
 
 impl Paths {
@@ -53,15 +53,13 @@ impl Paths {
 
     /// `shared` on every output without a picture of its own in `config`.
     pub fn with_own(shared: Option<PathBuf>, config: &WallpaperConfig) -> Paths {
-        let own = (config.own_pictures())
-            .map(|(name, p)| (name.to_string(), p.map(Path::to_path_buf)))
-            .collect();
-        Paths { shared, own }
+        Paths { shared, own: config.own_pictures().cloned().collect() }
     }
 
-    pub fn of(&self, output: &str) -> Option<&Path> {
-        match self.own.iter().find(|(n, _)| n == output) {
-            Some((_, own)) => own.as_deref(),
+    pub fn of(&self, output: &Output) -> Option<&Path> {
+        let (id, connector) = plug(output);
+        match wallpaper_entry(&self.own, &connector, &id) {
+            Some(own) => own.image.as_deref(),
             None => self.shared.as_deref(),
         }
     }
@@ -72,7 +70,7 @@ impl Paths {
 
     fn all(&self) -> impl Iterator<Item = &Path> {
         (self.shared.iter())
-            .chain(self.own.iter().filter_map(|(_, p)| p.as_ref()))
+            .chain(self.own.iter().filter_map(|o| o.image.as_ref()))
             .map(PathBuf::as_path)
     }
 }
@@ -346,8 +344,8 @@ impl Wallpaper {
         }
     }
 
-    fn picture_at(&self, name: &str, position: Position) -> Option<&Picture> {
-        let path = self.paths.of(name)?;
+    fn picture_at(&self, output: &Output, position: Position) -> Option<&Picture> {
+        let path = self.paths.of(output)?;
         let key = placing(path, position);
         self.pictures.iter().find(|p| p.is(path, key))
     }
@@ -389,7 +387,7 @@ impl Wallpaper {
 
     fn shows(&self, still: &DeskStill) -> bool {
         let (path, position) = &still.picture;
-        self.paths.of(&still.out.name()) == Some(path.as_path())
+        self.paths.of(&still.out) == Some(path.as_path())
             && (self.pictures.iter()).any(|p| p.is(path, *position))
     }
 
@@ -445,13 +443,13 @@ impl Wallpaper {
     }
 
     /// No picture of its own or shared, none decoded or drawn yet, and none of its own fading out.
-    pub(crate) fn shows_nothing_on(&self, name: &str, position: Position) -> bool {
-        self.fading.iter().all(|(o, _)| o.name() != name)
-            && self.picture_at(name, position).is_none_or(|p| p.failed || !p.shows_something())
+    pub(crate) fn shows_nothing_on(&self, output: &Output, position: Position) -> bool {
+        self.fading.iter().all(|(o, _)| o != output)
+            && self.picture_at(output, position).is_none_or(|p| p.failed || !p.shows_something())
     }
 
-    fn source(&self, name: &str, position: Position, size: (u32, u32)) -> Option<&Canvas> {
-        self.picture_at(name, position)?.source(size)
+    fn source(&self, output: &Output, position: Position, size: (u32, u32)) -> Option<&Canvas> {
+        self.picture_at(output, position)?.source(size)
     }
 
     /// The decoded or drawn picture `still` is composed from; None once let go, and when no output
@@ -476,7 +474,7 @@ impl Wallpaper {
     /// Where the lock screen's backdrop on `out`, at the output's current `fit`, comes from.
     fn lock_source(&self, out: &Output, fit: Fit) -> LockSource {
         let node = self.nodes.iter().find(|(o, _)| o == out).map(|(_, n)| n);
-        let p = self.picture_at(&out.name(), fit.position);
+        let p = self.picture_at(out, fit.position);
         // A picture whose file went missing stays as its outputs show it, stretched.
         let stretched = p.is_some_and(|p| p.missing.is_some());
         match node {
@@ -766,10 +764,9 @@ impl State {
                     self.scene.set_opacity(n.buffer, 1.0);
                     n.fades = false;
                 }
-                let name = o.name();
-                if old.paths.of(&name) == next.paths.of(&name) {
+                if old.paths.of(&o) == next.paths.of(&o) {
                     next.nodes.push((o, n));
-                } else if fade.is_some() && !n.fades && next.paths.of(&name).is_some() {
+                } else if fade.is_some() && !n.fades && next.paths.of(&o).is_some() {
                     self.scene.set_opacity(n.buffer, 1.0);
                     next.fading.push((o, n.buffer));
                 } else {
@@ -783,7 +780,7 @@ impl State {
             } else {
                 // An output with no picture now shows the desktop colour at once.
                 let (gone, kept): (Vec<_>, Vec<_>) =
-                    (old.fading.into_iter()).partition(|(o, _)| next.paths.of(&o.name()).is_none());
+                    (old.fading.into_iter()).partition(|(o, _)| next.paths.of(o).is_none());
                 cut |= !gone.is_empty();
                 self.end_fade(gone);
                 next.fading.extend(kept);
@@ -860,7 +857,7 @@ impl State {
                 }
                 if !w.land_image(path, position, l) {
                     let mine: Vec<Output> = (w.nodes.iter())
-                        .filter(|(o, _)| w.paths.of(&o.name()) == Some(path))
+                        .filter(|(o, _)| w.paths.of(o) == Some(path))
                         .map(|(o, _)| o.clone())
                         .collect();
                     for (o, node) in &mut w.nodes {
@@ -1159,12 +1156,11 @@ impl State {
             return false;
         }
         let out = self.copy_source(out).unwrap_or(out);
-        let name = out.name();
-        let position = self.config.wallpaper.position_for(&name);
+        let position = self.position_on(out);
         self.wallpaper.as_ref().is_none_or(|w| {
             w.nodes.iter().any(|(o, n)| o == out && n.fit.is_some())
-                || w.paths.of(&name).is_none()
-                || (w.picture_at(&name, position))
+                || w.paths.of(out).is_none()
+                || (w.picture_at(out, position))
                     .is_some_and(|p| p.failed || (p.missing.is_some() && p.loading.is_none()))
         })
     }
@@ -1256,23 +1252,24 @@ impl State {
         }));
     }
 
-    fn placement(&self, paths: &Paths, name: &str) -> Position {
-        placed(paths.of(name), self.config.wallpaper.position_for(name))
+    fn position_on(&self, out: &Output) -> Position {
+        let (id, connector) = plug(out);
+        self.config.wallpaper.position_for(&connector, &id)
+    }
+
+    fn placement(&self, paths: &Paths, out: &Output) -> Position {
+        placed(paths.of(out), self.position_on(out))
     }
 
     /// Under Span the box of every output spanning the same picture, else `out`'s own.
     fn placed_box(&self, paths: &Paths, out: &Output) -> Rect {
         let own = self.layout_box(Some(out));
-        let name = out.name();
-        if self.placement(paths, &name) != Position::Span {
+        if self.placement(paths, out) != Position::Span {
             return own;
         }
-        let path = paths.of(&name);
+        let path = paths.of(out);
         (self.own_outputs().iter())
-            .filter(|o| {
-                let n = o.name();
-                paths.of(&n) == path && self.placement(paths, &n) == Position::Span
-            })
+            .filter(|o| paths.of(o) == path && self.placement(paths, o) == Position::Span)
             .map(|o| self.layout_box(Some(o)))
             .filter(|r| r.width > 0)
             .fold(own, |a, b| a.union(&b))
@@ -1302,7 +1299,7 @@ impl State {
             whole: self.placed_box(paths, out),
             scale: self.draw_scale_at(Some(out)),
             px: (0, 0),
-            position: self.placement(paths, &out.name()),
+            position: self.placement(paths, out),
             bg: self.config.theme.colors.background,
         };
         fit.px = self.shown_px(out, rect, fit.size());
@@ -1332,9 +1329,8 @@ impl State {
             let Some(fit) = self.fit(&w.paths, &out) else {
                 continue;
             };
-            let name = out.name();
-            let configured = self.config.wallpaper.position_for(&name);
-            let key = (w.paths.of(&name)).map(|p| (p.to_path_buf(), placing(p, configured)));
+            let configured = self.position_on(&out);
+            let key = (w.paths.of(&out)).map(|p| (p.to_path_buf(), placing(p, configured)));
             let s = Shown { out, fit, picture: None };
             shown.push((s, key));
         }
@@ -1652,7 +1648,7 @@ impl State {
                 let Some(w) = state.wallpaper.as_mut() else {
                     return;
                 };
-                let current = (w.picture_at(&out.name(), fit.position))
+                let current = (w.picture_at(&out, fit.position))
                     .and_then(|p| p.image.held())
                     .is_some_and(|l| Arc::ptr_eq(l, &image));
                 if !current {
@@ -1700,10 +1696,8 @@ impl State {
 
     /// Whether `out` shows the desktop colour alone, with no picture to fade from.
     pub(crate) fn wallpaper_shows_nothing(&self, out: &Output) -> bool {
-        self.wallpaper.as_ref().is_none_or(|w| {
-            let name = out.name();
-            w.shows_nothing_on(&name, self.placement(&w.paths, &name))
-        })
+        (self.wallpaper.as_ref())
+            .is_none_or(|w| w.shows_nothing_on(out, self.placement(&w.paths, out)))
     }
 
     /// The desktop's picture when it is composed for the output's current box and scale.
@@ -1728,11 +1722,10 @@ impl State {
     /// from the decode; None once the pixels were let go and the buffer cannot stand in.
     pub fn wallpaper_canvas(&self, out: &Output) -> Option<Canvas> {
         let w = self.wallpaper.as_ref()?;
-        let name = out.name();
         let fit = self.fit(&w.paths, out)?;
         let size = fit.size();
         // A missing file's outputs show what they hold, stretched.
-        let stretched = (w.picture_at(&name, fit.position)).is_some_and(|p| p.missing.is_some());
+        let stretched = (w.picture_at(out, fit.position)).is_some_and(|p| p.missing.is_some());
         let node = (w.nodes.iter())
             .find(|(o, n)| o == out && (n.fit == Some(fit) || (stretched && n.fit.is_some())));
         if let Some((_, n)) = node
@@ -1748,7 +1741,7 @@ impl State {
                 });
             }
         }
-        let source = w.source(&name, fit.position, size)?;
+        let source = w.source(out, fit.position, size)?;
         Some(fit.compose(source, size, None).into_owned())
     }
 
@@ -1828,20 +1821,19 @@ impl State {
 
     /// `out`'s part of `paths`.
     fn placed_still(&self, paths: &Paths, out: &Output, w: i32, h: i32) -> Option<DeskStill> {
-        let name = out.name();
-        let path = paths.of(&name)?;
+        let path = paths.of(out)?;
         let layout = self.layout_box(Some(out));
         if layout.width <= 0 || layout.height <= 0 || w <= 0 || h <= 0 {
             return None;
         }
         Some(DeskStill {
-            picture: (path.to_path_buf(), placing(path, self.config.wallpaper.position_for(&name))),
+            picture: (path.to_path_buf(), placing(path, self.position_on(out))),
             out: out.clone(),
             size: (w as u32, h as u32),
             layout: seen_from(layout, layout),
             whole: seen_from(self.placed_box(paths, out), layout),
             scale: self.draw_scale_at(Some(out)),
-            position: self.placement(paths, &name),
+            position: self.placement(paths, out),
             bg: self.config.theme.colors.background,
         })
     }
@@ -2879,7 +2871,8 @@ mod tests {
         let mut config = crate::config::Config::parse(
             "[workspaces]\ncount = 2\n[wallpaper]\nimage = \"reprise:tarn/blue\"\n\
              desktops = [\"\", \"reprise:tarn/dusk\"]\n\
-             [[outputs]]\nname = \"B-1\"\nwallpaper = \"reprise:fold/sand\"\n",
+             [[outputs]]\nname = \"B-1\"\nwallpaper = \"reprise:fold/sand\"\n\
+             [[outputs]]\nname = \"A-1\"\nmonitor = \"Not|here|\"\nwallpaper = \"none\"\n",
         )
         .unwrap();
         config.workspace_animation.ms = 0;
@@ -2915,8 +2908,8 @@ mod tests {
         h.state.apply_wallpaper_config();
         let w = h.state.wallpaper.as_ref().unwrap();
         assert!(node_of(&h, "B-1").is_none() && !w.buffers().1.contains(&shown));
-        assert_eq!(w.paths.of("B-1"), None);
-        assert_eq!(w.paths.of("A-1"), Some(Path::new("reprise:tarn/blue")));
+        assert_eq!(w.paths.of(&out(&h, "B-1")), None);
+        assert_eq!(w.paths.of(&out(&h, "A-1")), Some(Path::new("reprise:tarn/blue")));
         let b = out(&h, "B-1");
         assert!(h.state.wallpaper_ready(&b), "nothing to wait for");
         assert!(h.state.wallpaper_canvas(&b).is_none());
@@ -2999,8 +2992,8 @@ mod tests {
     fn an_output_with_its_own_picture_shows_it_and_the_rest_share_the_main_one() {
         let h = own_picture_on_b();
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert_eq!(w.paths.of("B-1"), Some(Path::new("reprise:fold/sand")));
-        assert_eq!(w.paths.of("A-1"), Some(Path::new("reprise:tarn/blue")));
+        assert_eq!(w.paths.of(&out(&h, "B-1")), Some(Path::new("reprise:fold/sand")));
+        assert_eq!(w.paths.of(&out(&h, "A-1")), Some(Path::new("reprise:tarn/blue")));
         assert_eq!(w.pictures.len(), 2, "one picture for A-1 and C-1, one for B-1");
         assert_eq!(canvas(&h, "A-1"), canvas(&h, "C-1"));
         assert_ne!(canvas(&h, "A-1"), canvas(&h, "B-1"));
@@ -3156,7 +3149,7 @@ mod tests {
         let (a, b) = (node_of(&h, "A-1").unwrap(), node_of(&h, "B-1").unwrap());
         h.state.switch_desktop(1);
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert_eq!(w.paths.of("A-1"), Some(Path::new("reprise:tarn/dusk")));
+        assert_eq!(w.paths.of(&out(&h, "A-1")), Some(Path::new("reprise:tarn/dusk")));
         assert_eq!(node_of(&h, "B-1"), Some(b));
         assert_eq!(h.state.scene.opacity(b), Some(1.0));
         assert!(w.buffers().1.contains(&a), "A-1's picture fades out");

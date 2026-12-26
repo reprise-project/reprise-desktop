@@ -1,10 +1,14 @@
 pub use repriselogin::machine::Transform;
 
+use crate::displays::Plug;
 use crate::hz_string;
+use crate::outputs::entry_for;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OutputConfig {
     pub name: String,
+    /// As [`crate::displays::monitor_ids`] names it; None counts for any monitor on `name`.
+    pub monitor: Option<String>,
     /// As the entry has it; [`OutputConfig::set_scale`] is what it means.
     pub scale: Option<f32>,
     pub mode: Option<OutputMode>,
@@ -29,6 +33,26 @@ impl OutputConfig {
     pub fn set_scale(&self) -> Option<f32> {
         self.scale.or(self.arranges().then_some(1.0))
     }
+}
+
+/// The one of `outputs` that counts for the monitor `id` on `connector` ([`entry_for`]).
+pub fn output_entry<'a>(
+    outputs: &'a [OutputConfig],
+    connector: &str,
+    id: &str,
+) -> Option<&'a OutputConfig> {
+    let keys = outputs.iter().map(|o| (o.name.as_str(), o.monitor.as_deref()));
+    entry_for(keys, connector, id).map(|i| &outputs[i])
+}
+
+/// The connector of the first of `outputs` marked primary. An entry that another one beats for the
+/// `connected` monitor, or whose own monitor is not there, is passed over.
+pub fn primary_output<'a>(outputs: &'a [OutputConfig], connected: &[Plug]) -> Option<&'a str> {
+    let counts = |o: &&OutputConfig| match connected.iter().find(|(_, c)| *c == o.name) {
+        Some((id, c)) => output_entry(outputs, c, id).is_some_and(|e| e.monitor == o.monitor),
+        None => o.monitor.is_none(),
+    };
+    outputs.iter().filter(|o| o.primary).find(counts).map(|o| o.name.as_str())
 }
 
 /// `adaptive_sync`: `Fullscreen` turns it on while the focused window fills the output.

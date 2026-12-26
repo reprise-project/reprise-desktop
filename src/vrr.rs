@@ -7,6 +7,7 @@ use smithay::output::Output;
 use crate::backend::VrrSet;
 use crate::compositor::State;
 use crate::config::VrrPolicy;
+use crate::outputlayouts::entry_of;
 
 /// `fullscreen`: the focused window is fullscreen on the output.
 pub fn wanted(policy: VrrPolicy, fullscreen: bool) -> bool {
@@ -18,16 +19,17 @@ pub fn wanted(policy: VrrPolicy, fullscreen: bool) -> bool {
 }
 
 impl State {
-    pub fn vrr_policy(&self, name: &str) -> VrrPolicy {
-        (self.vrr_policy.get(name).copied())
-            .unwrap_or_else(|| self.config.adaptive_sync_for_output_name(name))
+    pub fn vrr_policy(&self, output: &Output) -> VrrPolicy {
+        (self.vrr_policy.get(&output.name()).copied())
+            .or_else(|| entry_of(&self.config.outputs, output)?.adaptive_sync)
+            .unwrap_or_default()
     }
 
     fn vrr_wanted(&self, output: &Output) -> bool {
         let b = self.layout_box(Some(output));
         let fullscreen = (self.bind_window().and_then(|w| self.win(w)))
             .is_some_and(|w| w.fullscreen && !w.frame_rect().intersect(&b).is_empty());
-        wanted(self.vrr_policy(&output.name()), fullscreen)
+        wanted(self.vrr_policy(output), fullscreen)
     }
 
     /// A change the busy display refuses sets `vrr_stale`, and `backend::on_quiet` runs this again.

@@ -25,6 +25,12 @@ Run `reprise --config FILE` to use another file. Programs get its path in `REPRI
 - Drag on the empty desktop with the left button or fingers to stir. This takes the place of selecting icons by dragging.
 - Tap for a burst, hold to pour, flick for a jet, twist two fingers for a whirlpool, and double-click or double-tap to clear.
 
+## Monitors
+
+An `[[outputs]]` entry sets up the connector `name`. With `monitor` it counts for that one monitor alone and wins over an entry without it, so each monitor that you plug in there can have its own. Monitors of one model that send no serial number count as one.
+
+Settings adds `monitor` to the entry that it changes. To have that entry for every monitor on the connector, take the line out.
+
 ## Screen saver
 
 `[screensaver] name` sets what `[idle] blank_after` starts: `blank` (default), `starfield`, `mystify`, `logo` or `photos`. `photos` shows the pictures in `folder` (default Pictures) and its subfolders.

@@ -292,7 +292,7 @@ impl Shell {
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
-    ) -> zbus::fdo::Result<(Vec<String>, u32)> {
+    ) -> zbus::fdo::Result<(Vec<(String, String)>, u32)> {
         let order = |s: &mut State| {
             let seen = s.background_seen();
             (seen.screens, seen.desktop.unwrap_or_default() as u32)

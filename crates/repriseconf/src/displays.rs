@@ -94,6 +94,9 @@ pub fn telling_end(m: &Monitor, name: &str) -> usize {
     }
 }
 
+/// A connected monitor's id ([`monitor_ids`]) and its connector.
+pub type Plug = (String, String);
+
 /// Each monitor's id, in `monitors`' order: make, model and serial from the EDID, else the
 /// connector name; monitors that would share an id each get their connector appended.
 pub fn monitor_ids(monitors: &[Monitor]) -> Vec<String> {
@@ -122,6 +125,11 @@ pub fn monitor_ids(monitors: &[Monitor]) -> Vec<String> {
         .collect()
 }
 
+/// `id` without the connector that [`monitor_ids`] appends to one two connected monitors share.
+pub fn bare_id<'a>(id: &'a str, connector: &str) -> &'a str {
+    id.strip_suffix(connector).and_then(|s| s.strip_suffix('|')).unwrap_or(id)
+}
+
 /// The id a place on a monitor (a desktop icon, a widget) is saved under: an EDID id from
 /// [`monitor_ids`] with its connector appended when it has none, so one of two identical monitors
 /// is told apart whether or not the other was connected when it was saved.
@@ -146,8 +154,7 @@ pub fn find_saved(saved: &str, connected: &[(&str, &str)]) -> Option<usize> {
     let same: Vec<usize> = (0..connected.len())
         .filter(|&i| {
             let (id, connector) = connected[i];
-            let bare = id.strip_suffix(connector).and_then(|s| s.strip_suffix('|'));
-            bare.unwrap_or(id) == monitor
+            bare_id(id, connector) == monitor
         })
         .collect();
     (same.iter().copied())
@@ -362,8 +369,10 @@ pub fn outputs_fingerprint(outputs: &[OutputConfig]) -> String {
         };
         // As above: a missing transform once read as "normal".
         let transform = o.transform.unwrap_or_default().name();
+        // Nothing for an entry without the key, so a file saved before it came matches.
+        let monitor = o.monitor.as_ref().map(|m| format!("|{m}")).unwrap_or_default();
         text += &format!(
-            "{}|{scale}|{mode}|{vrr}|{transform}|{:?}|{}\n",
+            "{}|{scale}|{mode}|{vrr}|{transform}|{:?}|{}{monitor}\n",
             o.name, o.position, o.primary
         );
     }
@@ -670,6 +679,8 @@ transform = "normal"
         assert_eq!(f, outputs_fingerprint(std::slice::from_ref(&base.clone())));
         let moved = OutputConfig { position: Some((1920, 0)), ..base.clone() };
         assert_ne!(f, outputs_fingerprint(&[moved]));
+        let named = OutputConfig { monitor: Some("Dell||".into()), ..base.clone() };
+        assert_ne!(f, outputs_fingerprint(&[named]));
         assert_ne!(f, outputs_fingerprint(&[]));
     }
 

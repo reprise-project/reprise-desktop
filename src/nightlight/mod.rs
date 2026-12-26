@@ -19,6 +19,7 @@ use crate::compositor::State;
 use crate::config::{NightLightConfig, NightSchedule};
 use crate::gammacontrol::GammaControlState;
 use crate::menuview::{MenuKind, Rows, split};
+use crate::outputlayouts::entry_of;
 use crate::raster::Rect;
 use crate::startmenu::MenuItem;
 use schedule::{LocalClock, Plan};
@@ -246,7 +247,7 @@ fn apply_now(state: &mut State, output: &Output) {
             nl.outputs.len() - 1
         }
     };
-    let wanted = (state.config.icc_profile_for_output_name(&output.name())).map(PathBuf::from);
+    let wanted = entry_of(&state.config.outputs, output).and_then(|o| o.icc_profile.clone());
     let o = &mut nl.outputs[i];
     let moved = o.profile != wanted;
     if moved {
@@ -686,12 +687,14 @@ mod tests {
         let output = h.output("DP-1", 1920, 1080);
         let path = crate::harness::scratch().join("calibrated.icc");
         std::fs::write(&path, calibrated()).unwrap();
-        h.state.config.outputs.push(crate::config::OutputConfig {
+        let entry = |monitor: &str, icc_profile| crate::config::OutputConfig {
             name: output.name(),
-            scale: Some(1.0),
-            icc_profile: Some(path),
+            monitor: Some(monitor.into()),
+            icc_profile: Some(icc_profile),
             ..Default::default()
-        });
+        };
+        let other = entry("Reprise|Test|1", "/another/monitors.icc".into());
+        h.state.config.outputs = vec![other, entry("Reprise|Test|0", path)];
         update(&mut h.state);
         h.state.night.kelvin = None;
         assert_eq!(
@@ -715,7 +718,7 @@ mod tests {
         let mut flat = calibrated();
         let end = flat.len() - 2;
         flat[end..].copy_from_slice(&65535u16.to_be_bytes());
-        let path = h.state.config.outputs[0].icc_profile.clone().unwrap();
+        let path = h.state.config.outputs[1].icc_profile.clone().unwrap();
         let was = std::fs::metadata(&path).unwrap().modified().unwrap();
         std::fs::write(&path, &flat).unwrap();
         let file = std::fs::File::options().write(true).open(&path).unwrap();

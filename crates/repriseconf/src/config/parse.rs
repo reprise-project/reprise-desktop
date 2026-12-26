@@ -137,6 +137,7 @@ fn output_wallpaper(
         });
     (image.is_some() || plain || position.is_some()).then(|| super::OutputWallpaper {
         name: o.name.clone(),
+        monitor: o.monitor.clone(),
         image,
         plain,
         position,
@@ -1108,6 +1109,7 @@ impl Config {
                         o.adaptive_sync.map(|v| vrr_policy(v, &o.name)).transpose()?;
                     Ok(OutputConfig {
                         name: o.name,
+                        monitor: o.monitor,
                         scale,
                         mode,
                         adaptive_sync,

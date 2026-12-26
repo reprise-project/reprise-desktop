@@ -8,6 +8,8 @@ use std::rc::Rc;
 
 use repriseapp::decode::Decoders;
 use repriseconf::config::PLAIN_WALLPAPER;
+use repriseconf::displays::Plug;
+use repriseconf::outputs::{entry_for, monitor_key};
 use reprisekit::classic::assets::MONITOR_SCREEN;
 use reprisekit::classic::widgets::BUTTON_W;
 use reprisekit::controls::colorbutton::ColorButton;
@@ -284,7 +286,7 @@ pub fn slideshow(s: &Settings) -> bool {
 /// `rect` is its box in the layout, empty while it is off.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Monitor {
-    pub name: String,
+    pub plug: Plug,
     pub label: String,
     /// The bytes at the end of `label` a cut row keeps, which tell it from the other monitors.
     pub keep: usize,
@@ -295,8 +297,7 @@ pub struct Monitor {
 pub enum Target {
     All,
     Desktop(usize),
-    /// By connector name.
-    Monitor(String),
+    Monitor(Plug),
 }
 
 fn desktop_rows(s: &Settings) -> usize {
@@ -312,7 +313,7 @@ pub fn target(form: &Form, s: &Settings, monitors: &[Monitor]) -> Target {
     if i < n {
         return Target::Desktop(i);
     }
-    (monitors.get(i - n)).map_or(Target::All, |m| Target::Monitor(m.name.clone()))
+    (monitors.get(i - n)).map_or(Target::All, |m| Target::Monitor(m.plug.clone()))
 }
 
 /// Everywhere, then the `s.desktops` by name, then `monitors`, listed from two on.
@@ -329,16 +330,24 @@ pub fn use_for_rows(s: &Settings, monitors: &[Monitor]) -> Vec<String> {
         .collect()
 }
 
+/// Where `s` lists the entry that the monitor takes its picture and position from.
+fn own_at(s: &Settings, (id, connector): &Plug) -> Option<usize> {
+    let keys = s.output_wallpapers.iter().map(|o| (o.name.as_str(), o.monitor.as_deref()));
+    entry_for(keys, connector, id)
+}
+
+/// "" for what it does not set.
+pub fn own<'a>(s: &'a Settings, plug: &Plug, key: OwnKey) -> &'a str {
+    own_at(s, plug).map_or("", |i| key.of(&s.output_wallpapers[i]))
+}
+
 /// "" without one of its own, [`PLAIN_WALLPAPER`] for a monitor showing the colour alone.
 pub fn picked<'a>(s: &'a Settings, target: &Target) -> &'a str {
-    let own = match target {
-        Target::All => Some(&s.wallpaper),
-        Target::Desktop(n) => s.wallpaper_desktops.get(*n),
-        Target::Monitor(name) => {
-            (s.output_wallpapers.iter()).find(|o| o.name == *name).map(|o| &o.wallpaper)
-        }
-    };
-    own.map_or("", String::as_str)
+    match target {
+        Target::All => &s.wallpaper,
+        Target::Desktop(n) => s.wallpaper_desktops.get(*n).map_or("", String::as_str),
+        Target::Monitor(plug) => own(s, plug, OwnKey::Wallpaper),
+    }
 }
 
 /// Its own picture and position, else the ones for all; never a slideshow ([`preview`]).
@@ -353,14 +362,15 @@ pub fn view<'a>(s: &'a Settings, target: &Target) -> Cow<'a, Settings> {
         own => own,
     };
     let position = match target {
-        Target::Monitor(name) => (s.output_wallpapers.iter())
-            .find(|o| o.name == *name && !o.position.is_empty())
-            .map(|o| &o.position),
-        _ => None,
+        Target::Monitor(plug) => own(s, plug, OwnKey::Position),
+        _ => "",
     };
     Cow::Owned(Settings {
         wallpaper: wallpaper.to_string(),
-        wallpaper_position: position.unwrap_or(&s.wallpaper_position).clone(),
+        wallpaper_position: match position {
+            "" => s.wallpaper_position.clone(),
+            own => own.to_string(),
+        },
         slideshow: String::new(),
         ..s.clone()
     })
@@ -417,36 +427,54 @@ impl OwnKey {
             OwnKey::Position => &o.position,
         }
     }
+
+    fn of_mut(self, o: &mut crate::model::OutputWallpaper) -> &mut String {
+        match self {
+            OwnKey::Wallpaper => &mut o.wallpaper,
+            OwnKey::Position => &mut o.position,
+        }
+    }
 }
 
-/// None, or the position for all, leaves it without one; an entry with neither is dropped.
-pub fn set_for_monitor(s: &mut Settings, name: &str, key: OwnKey, value: String) {
+/// None, or the position for all, takes it from each entry that may count for the monitor, and an
+/// entry with neither is dropped. Else the entry that counts names the monitor from here on.
+pub fn set_for_monitor(s: &mut Settings, plug: &Plug, key: OwnKey, value: String) {
     let shared = match key {
         OwnKey::Wallpaper => value.is_empty(),
         OwnKey::Position => value.is_empty() || value == s.wallpaper_position,
     };
+    let (id, name) = plug;
+    let at = own_at(s, plug);
     let list = &mut s.output_wallpapers;
-    let i = (list.iter().position(|o| o.name == name)).unwrap_or_else(|| {
-        list.push(crate::model::OutputWallpaper { name: name.to_string(), ..Default::default() });
-        list.len() - 1
-    });
-    let field = match key {
-        OwnKey::Wallpaper => &mut list[i].wallpaper,
-        OwnKey::Position => &mut list[i].position,
-    };
-    *field = if shared { String::new() } else { value };
+    if shared {
+        for o in list.iter_mut() {
+            if entry_for([(o.name.as_str(), o.monitor.as_deref())], name, id).is_some() {
+                key.of_mut(o).clear();
+            }
+        }
+    } else {
+        let i = at.unwrap_or_else(|| {
+            list.push(crate::model::OutputWallpaper { name: name.clone(), ..Default::default() });
+            list.len() - 1
+        });
+        let o = &mut list[i];
+        if o.monitor.is_none() {
+            o.monitor = monitor_key(id, name).map(str::to_string);
+        }
+        *key.of_mut(o) = value;
+    }
     list.retain(|o| !o.wallpaper.is_empty() || !o.position.is_empty());
 }
 
 /// A monitor not connected keeps its own.
-pub fn clear_for_monitors(s: &mut Settings, connected: &[String], key: OwnKey) {
-    for name in connected {
-        set_for_monitor(s, name, key, String::new());
+pub fn clear_for_monitors(s: &mut Settings, connected: &[Plug], key: OwnKey) {
+    for plug in connected {
+        set_for_monitor(s, plug, key, String::new());
     }
 }
 
 /// As a row picked for All displays: each of `connected` gives up a picture of its own.
-pub fn set_for_all(s: &mut Settings, connected: &[String], picked: String) {
+pub fn set_for_all(s: &mut Settings, connected: &[Plug], picked: String) {
     s.slideshow.clear();
     s.wallpaper = picked;
     clear_for_monitors(s, connected, OwnKey::Wallpaper);
@@ -745,24 +773,20 @@ pub struct Spread {
 /// Those placing the picture `s` shows for `target` with Span; None unless two or more do and
 /// `target` is all or one of them.
 pub fn spread(s: &Settings, target: &Target, monitors: &[Monitor]) -> Option<Spread> {
-    let own = |name: &str| {
-        (s.output_wallpapers.iter())
-            .find(|o| o.name == name)
-            .filter(|o| !is_shared(s, &o.wallpaper))
-            .map(|o| expand(&o.wallpaper))
+    let picture = |plug: &Plug| {
+        Some(own(s, plug, OwnKey::Wallpaper)).filter(|p| !is_shared(s, p)).map(expand)
     };
-    let position = |name: &str| {
-        (s.output_wallpapers.iter())
-            .find(|o| o.name == name && !o.position.is_empty())
-            .map_or(&s.wallpaper_position, |o| &o.position)
+    let position = |plug: &Plug| match own(s, plug, OwnKey::Position) {
+        "" => s.wallpaper_position.as_str(),
+        own => own,
     };
     let shown = match target {
-        Target::Monitor(name) => own(name),
+        Target::Monitor(plug) => picture(plug),
         _ => None,
     };
     let spanning: Vec<&Monitor> = (monitors.iter())
-        .filter(|m| !m.rect.is_empty() && own(&m.name) == shown)
-        .filter(|m| Position::parse(position(&m.name)) == Some(Position::Span))
+        .filter(|m| !m.rect.is_empty() && picture(&m.plug) == shown)
+        .filter(|m| Position::parse(position(&m.plug)) == Some(Position::Span))
         .collect();
     let [first, rest @ ..] = spanning.as_slice() else {
         return None;
@@ -772,7 +796,7 @@ pub fn spread(s: &Settings, target: &Target, monitors: &[Monitor]) -> Option<Spr
     }
     let whole = rest.iter().fold(first.rect, |a, m| a.union(&m.rect));
     let parts = match target {
-        Target::Monitor(name) => vec![spanning.iter().find(|m| m.name == *name)?.rect],
+        Target::Monitor(plug) => vec![spanning.iter().find(|m| m.plug == *plug)?.rect],
         _ => spanning.iter().map(|m| m.rect).collect(),
     };
     Some(Spread { whole, parts })
@@ -894,8 +918,8 @@ pub fn follow_use_for(form: &mut Form, s: &Settings, monitors: &[Monitor], t: &T
     let (desktops, firsts) = (desktop_rows(s), rows.len() - monitors.len());
     let at = match t {
         Target::Desktop(i) if *i < desktops => i + 1,
-        Target::Monitor(name) => {
-            monitors.iter().position(|m| m.name == *name).map_or(0, |i| firsts + i)
+        Target::Monitor(plug) => {
+            monitors.iter().position(|m| m.plug == *plug).map_or(0, |i| firsts + i)
         }
         _ => 0,
     };
@@ -941,6 +965,10 @@ fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plug(name: &str) -> Plug {
+        crate::outputwrite::plug(&[], name)
+    }
 
     #[test]
     fn a_desktop_shows_its_own_picture_else_the_one_for_all() {
@@ -1014,7 +1042,7 @@ mod tests {
     #[test]
     fn span_is_greyed_while_use_for_picks_one_monitor() {
         let monitors = ["DP-1", "HDMI-A-1"].map(|n| Monitor {
-            name: n.into(),
+            plug: plug(n),
             label: n.into(),
             ..Monitor::default()
         });
@@ -1030,7 +1058,7 @@ mod tests {
         follow_use_for(&mut f, &s, &monitors, &Target::All);
         assert_eq!(f.combo_selected(POSITION), Some(span));
         assert!(!greyed(&f), "for all monitors");
-        follow_use_for(&mut f, &s, &monitors, &Target::Monitor("HDMI-A-1".into()));
+        follow_use_for(&mut f, &s, &monitors, &Target::Monitor(plug("HDMI-A-1")));
         assert!(greyed(&f), "for HDMI-A-1 alone");
         assert_eq!(f.combo_selected(POSITION), Some(span), "taken from all");
     }
@@ -1041,7 +1069,7 @@ mod tests {
             .into_iter()
             .enumerate()
             .map(|(i, n)| Monitor {
-                name: n.into(),
+                plug: plug(n),
                 label: n.into(),
                 keep: n.len(),
                 rect: match i {
@@ -1062,7 +1090,7 @@ mod tests {
         };
         let (l, r) = (monitors[0].rect, monitors[1].rect);
         let both = l.union(&r);
-        let one = |name: &str| Target::Monitor(name.into());
+        let one = |name: &str| Target::Monitor(plug(name));
         assert_eq!(
             spread(&s, &Target::All, &monitors),
             Some(Spread { whole: both, parts: vec![l, r] }),
@@ -1075,6 +1103,7 @@ mod tests {
         assert_eq!(spread(&s, &one("DP-3"), &monitors), None, "DP-3 is off");
         s.output_wallpapers = vec![crate::model::OutputWallpaper {
             name: "DP-2".into(),
+            monitor: None,
             wallpaper: "/w/b.png".into(),
             position: String::new(),
         }];
@@ -1115,9 +1144,9 @@ mod tests {
                 other => panic!("a picture, not {other:?}"),
             }
         };
-        let dp1 = shown(&Target::Monitor("DP-1".into()));
+        let dp1 = shown(&Target::Monitor(plug("DP-1")));
         assert!(dp1.pixels.iter().all(|&p| p == red), "DP-1 shows the left half");
-        let dp2 = shown(&Target::Monitor("DP-2".into()));
+        let dp2 = shown(&Target::Monitor(plug("DP-2")));
         assert!(dp2.pixels.iter().all(|&p| p == green), "DP-2 shows the right half");
         // 3840x1080 fit into 152x112 is 152x42, rows 35 to 76, on the colour.
         let all = shown(&Target::All);
@@ -1133,9 +1162,9 @@ mod tests {
     #[test]
     fn a_monitor_shows_its_own_picture_and_position_else_the_ones_for_all() {
         let monitors = vec![
-            Monitor { name: "DP-1".into(), label: "1. DP-1".into(), ..Monitor::default() },
+            Monitor { plug: plug("DP-1"), label: "1. DP-1".into(), ..Monitor::default() },
             Monitor {
-                name: "HDMI-A-1".into(),
+                plug: plug("HDMI-A-1"),
                 label: "2. Dell U2412M on HDMI-A-1".into(),
                 ..Monitor::default()
             },
@@ -1160,20 +1189,21 @@ mod tests {
         let mut f = page(Area::MIN);
         follow_use_for(&mut f, &s, &monitors, &Target::All);
         f.set_combo(USE_FOR, 4);
-        let hdmi = Target::Monitor("HDMI-A-1".into());
+        let hdmi = Target::Monitor(plug("HDMI-A-1"));
         assert_eq!(target(&f, &s, &monitors), hdmi);
         f.set_combo(USE_FOR, 2);
         assert_eq!(target(&f, &s, &monitors), Target::Desktop(1));
         assert_eq!(view(&s, &hdmi).wallpaper, "");
         assert_eq!(view(&s, &hdmi).slideshow, "", "a monitor picks one picture");
         assert_eq!(preview(&s, &hdmi).slideshow, "~/Slides");
-        set_for_monitor(&mut s, "HDMI-A-1", OwnKey::Wallpaper, "reprise:tarn/dusk".into());
-        set_for_monitor(&mut s, "HDMI-A-1", OwnKey::Position, "center".into());
-        set_for_monitor(&mut s, "DP-1", OwnKey::Position, "fill".into());
+        set_for_monitor(&mut s, &plug("HDMI-A-1"), OwnKey::Wallpaper, "reprise:tarn/dusk".into());
+        set_for_monitor(&mut s, &plug("HDMI-A-1"), OwnKey::Position, "center".into());
+        set_for_monitor(&mut s, &plug("DP-1"), OwnKey::Position, "fill".into());
         assert_eq!(
             s.output_wallpapers,
             [crate::model::OutputWallpaper {
                 name: "HDMI-A-1".into(),
+                monitor: None,
                 wallpaper: "reprise:tarn/dusk".into(),
                 position: "center".into(),
             }],
@@ -1181,8 +1211,8 @@ mod tests {
         );
         assert_eq!(view(&s, &hdmi).wallpaper, "reprise:tarn/dusk");
         assert_eq!(view(&s, &hdmi).wallpaper_position, "center");
-        assert_eq!(view(&s, &Target::Monitor("DP-1".into())).wallpaper_position, "fill");
-        set_for_monitor(&mut s, "HDMI-A-1", OwnKey::Wallpaper, PLAIN_WALLPAPER.into());
+        assert_eq!(view(&s, &Target::Monitor(plug("DP-1"))).wallpaper_position, "fill");
+        set_for_monitor(&mut s, &plug("HDMI-A-1"), OwnKey::Wallpaper, PLAIN_WALLPAPER.into());
         assert_eq!(picked(&s, &hdmi), "none");
         let shown = preview(&s, &hdmi);
         assert_eq!(
@@ -1190,9 +1220,9 @@ mod tests {
             ("", ""),
             "the desktop colour alone, whatever the others show"
         );
-        set_for_monitor(&mut s, "HDMI-A-1", OwnKey::Wallpaper, String::new());
+        set_for_monitor(&mut s, &plug("HDMI-A-1"), OwnKey::Wallpaper, String::new());
         assert_eq!(s.output_wallpapers[0].wallpaper, "", "the shared row drops it");
-        clear_for_monitors(&mut s, &["HDMI-A-1".into()], OwnKey::Position);
+        clear_for_monitors(&mut s, &[plug("HDMI-A-1")], OwnKey::Position);
         assert!(s.output_wallpapers.is_empty(), "an entry left with neither goes");
         let one = Settings { desktops: 1, ..Settings::default() };
         assert_eq!(use_for_rows(&one, &monitors[..0]), [all_desktops()]);
@@ -1209,7 +1239,7 @@ mod tests {
     #[test]
     fn a_monitor_lists_the_shared_picture_and_none_above_the_builtins() {
         let mut f = page(Area::MIN);
-        let hdmi = Target::Monitor("HDMI-A-1".into());
+        let hdmi = Target::Monitor(plug("HDMI-A-1"));
         for (target, picked, want) in [
             (Target::All, "", Row::None),
             (Target::Desktop(0), "", Row::Shared),
@@ -1225,34 +1255,42 @@ mod tests {
 
     #[test]
     fn all_monitors_keeps_a_disconnected_monitors_own_picture() {
-        let mut s = Settings {
-            output_wallpapers: ["DP-1", "DP-2"]
-                .map(|n| crate::model::OutputWallpaper {
-                    name: n.into(),
-                    wallpaper: "/w/own.png".into(),
-                    position: "tile".into(),
-                })
-                .to_vec(),
-            ..Settings::default()
+        let entry = |(name, monitor): (&str, Option<&str>)| crate::model::OutputWallpaper {
+            name: name.into(),
+            monitor: monitor.map(Into::into),
+            wallpaper: "/w/own.png".into(),
+            position: "tile".into(),
         };
-        clear_for_monitors(&mut s, &["DP-1".into()], OwnKey::Wallpaper);
-        let names: Vec<(&str, &str, &str)> = (s.output_wallpapers.iter())
-            .map(|o| (o.name.as_str(), o.wallpaper.as_str(), o.position.as_str()))
-            .collect();
-        assert_eq!(names, [("DP-1", "", "tile"), ("DP-2", "/w/own.png", "tile")]);
+        let entries =
+            [("DP-1", None), ("DP-1", Some("Dell||")), ("DP-1", Some("LG||")), ("DP-2", None)];
+        let mut s =
+            Settings { output_wallpapers: entries.map(entry).to_vec(), ..Settings::default() };
+        let on_dp_1 = |id: &str| (id.to_string(), "DP-1".to_string());
+        clear_for_monitors(&mut s, &[on_dp_1("Dell||")], OwnKey::Wallpaper);
+        let own = |s: &Settings| -> Vec<String> {
+            s.output_wallpapers.iter().map(|o| o.wallpaper.clone()).collect()
+        };
+        assert_eq!(own(&s), ["", "", "/w/own.png", "/w/own.png"]);
+        assert!(s.output_wallpapers.iter().all(|o| o.position == "tile"));
+        set_for_monitor(&mut s, &on_dp_1("LG||"), OwnKey::Wallpaper, "/w/lg.png".into());
+        assert_eq!(own(&s), ["", "", "/w/lg.png", "/w/own.png"]);
+        set_for_monitor(&mut s, &on_dp_1("Acer||"), OwnKey::Wallpaper, "/w/any.png".into());
+        assert_eq!(own(&s), ["/w/any.png", "", "/w/lg.png", "/w/own.png"]);
+        assert_eq!(s.output_wallpapers[0].monitor.as_deref(), Some("Acer||"));
     }
 
     #[test]
     fn a_monitor_picked_greys_the_mode_and_shows_its_position() {
         let monitors = vec![
-            Monitor { name: "DP-1".into(), label: "1. DP-1".into(), ..Monitor::default() },
-            Monitor { name: "DP-2".into(), label: "2. DP-2".into(), ..Monitor::default() },
+            Monitor { plug: plug("DP-1"), label: "1. DP-1".into(), ..Monitor::default() },
+            Monitor { plug: plug("DP-2"), label: "2. DP-2".into(), ..Monitor::default() },
         ];
         let s = Settings {
             wallpaper: "/w/a.jpg".into(),
             wallpaper_position: "fill".into(),
             output_wallpapers: vec![crate::model::OutputWallpaper {
                 name: "DP-2".into(),
+                monitor: None,
                 wallpaper: String::new(),
                 position: "tile".into(),
             }],
@@ -1260,7 +1298,7 @@ mod tests {
             ..Settings::default()
         };
         let mut f = page(Area::MIN);
-        let dp_2 = Target::Monitor("DP-2".into());
+        let dp_2 = Target::Monitor(plug("DP-2"));
         follow_use_for(&mut f, &s, &monitors, &dp_2);
         let combo = |f: &Form, id: &str| {
             let c = f.combo(id).unwrap();
@@ -1507,14 +1545,15 @@ mod tests {
         let own = Settings {
             output_wallpapers: vec![crate::model::OutputWallpaper {
                 name: "HDMI-A-1".into(),
+                monitor: None,
                 wallpaper: "/w/b/dunes.jpg".into(),
                 position: String::new(),
             }],
             ..applied.clone()
         };
-        let hdmi = preview(&own, &Target::Monitor("HDMI-A-1".into()));
+        let hdmi = preview(&own, &Target::Monitor(plug("HDMI-A-1")));
         assert_eq!(monitor_file(&hdmi, &listed, live), "/w/b/dunes.jpg");
-        let dp = preview(&own, &Target::Monitor("DP-1".into()));
+        let dp = preview(&own, &Target::Monitor(plug("DP-1")));
         assert_eq!(
             monitor_file(&dp, &listed, live),
             "/far/Trips/hut.png",
