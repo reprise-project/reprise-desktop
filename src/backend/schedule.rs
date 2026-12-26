@@ -136,8 +136,14 @@ pub fn take_scene_outputs() -> Vec<String> {
     on
 }
 
+/// An animation asks only the output it runs on, whose copies show it too.
 pub(super) fn request(state: &mut State, output: &Output, ask: Ask) {
     ask_frame(state, output, ask, |p| p.asked.add(ask));
+    if matches!(ask, Ask::Scene | Ask::Content) {
+        for copy in state.copies_of(output) {
+            ask_frame(state, &copy, ask, |p| p.asked.add(ask));
+        }
+    }
 }
 
 /// A virtual screen takes `ask` as is; a monitor's pending frame changes as `change` says.

@@ -2427,6 +2427,9 @@ mod tests {
     #[test]
     fn the_unlock_fade_takes_no_input_and_the_lock_is_off_at_once() {
         let mut h = locked_glass();
+        let shown = h.state.scene.outputs()[0].clone();
+        let copy = Output::new("COPY".into(), shown.physical_properties());
+        h.state.copies = vec![(copy, shown)];
         crate::animclock::hold_clock();
         check(&mut h, "hunter2");
         assert!(!h.state.console_locked(), "unlocked at once");
@@ -2436,14 +2439,14 @@ mod tests {
             "a press reaches the desktop through the fading cover"
         );
         let tree = h.state.lock.leaving[0].tree;
-        assert_eq!(next_frame(&mut h), ["TEST-1"]);
+        assert!(next_frame(&mut h).contains(&"TEST-1".to_string()));
         h.state.lock.leaving[0].since = Some(crate::animclock::now() - Duration::from_millis(100));
         next_frame(&mut h);
         let half = h.state.scene.opacity(tree).unwrap();
         assert!(half > 0.3 && half < 0.7, "half way it is half faded: {half}");
         h.state.lock.leaving[0].since =
             Some(crate::animclock::now() - Duration::from_millis(UNLOCK_MS + 1));
-        assert_eq!(next_frame(&mut h), Vec::<String>::new());
+        assert_eq!(next_frame(&mut h), ["COPY"], "a screen that copies this one draws the end too");
         assert!(h.state.lock.leaving.is_empty());
         assert_eq!(h.state.scene.opacity(tree), None, "the cover is gone");
     }
