@@ -366,16 +366,17 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
             );
         }
     }
-    if let Some(tasks) = lay.tasks {
+    // Carries the pane's background over the view's left ring.
+    let gap_to = lay.view.inset(FIELD_PAD).x;
+    let with_gap = |t: &Rect| Rect::new(t.x, t.y, gap_to - t.x, t.height);
+    if let Some(tasks) = lay.tasks.filter(|t| c.reaches(with_gap(t))) {
         let tl = taskpane::layout(&ex.taskpane, &ctx.text, px, tasks, &ctx.theme.controls());
         taskpane::draw(c, &ctx.text, &Paint { s: 1, ..ctx.theme.paint() }, &ex.taskpane, &tl, px);
-        // Carries the pane's background over the view's left ring.
-        let body = lay.view.inset(FIELD_PAD);
         taskpane::draw_gap(
             c,
             &Paint { s: 1, ..ctx.theme.paint() },
             &tl,
-            Rect::new(tasks.right(), tasks.y, body.x - tasks.right(), tasks.height),
+            Rect::new(tasks.right(), tasks.y, gap_to - tasks.right(), tasks.height),
         );
     }
 
