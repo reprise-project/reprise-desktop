@@ -103,6 +103,24 @@ fn a_route_that_panics_answers_no_preview_and_the_reader_goes_on() {
 }
 
 #[test]
+fn a_png_past_the_cap_is_shown_from_its_file() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("big.png");
+    let pixels = &[9; 320 * 160 * 4];
+    let picture = reprisefs::thumbnails::Rgba { width: 320, height: 160, pixels };
+    std::fs::write(&path, reprisefs::thumbnails::encode(&picture, &[]).expect("a PNG"))
+        .expect("write");
+    let file = std::fs::File::options().write(true).open(&path).expect("open");
+    file.set_len(THUMBNAIL.file + 1).expect("grow");
+    let mut req = request(&path, Route::Picture);
+    req.key.1 = THUMBNAIL.file + 1;
+    match read(&Parts { cache: false, ..Parts::unhurried() }, &req) {
+        Loaded::Picture(c) => assert_eq!(c.device_size(), (64, 32)),
+        _ => panic!("a picture"),
+    }
+}
+
+#[test]
 fn a_font_is_sampled_from_the_bytes_read() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("face.ttf");

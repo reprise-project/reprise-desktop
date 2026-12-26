@@ -3,12 +3,13 @@
 //!
 //! Every route opens the file (`open_regular`, which refuses anything but a regular file) and reads
 //! up to its byte cap in one call, inside [`repriseapp::thumbs::named_read`]'s deadline; a
-//! compressed folder's entry does so on its archive ([`reprisefs::archive::read_head`]). Everything
-//! after works from those bytes: a font's sampler and a picture helper never get the path on the
-//! mount.
+//! compressed folder's entry does so on its archive ([`reprisefs::archive::read_head`]). A PNG past
+//! the cap decodes as it is read, inside a deadline of its own. Everything after works from those
+//! bytes: a font's sampler and a picture helper never get the path on the mount.
 
 use crate::preview::{self, Loaded};
 use repriseapp::Waker;
+use repriseapp::decode::{Budget, png_fitted};
 use reprisekit::controls::filepreview::{self, Route, SNIFF_BYTES, TEXT_BYTES};
 use reprisekit::raster::Canvas;
 use std::io::{self, Read};
@@ -20,6 +21,8 @@ use std::time::Instant;
 /// A file as the pane tells it apart: its path, size, time and
 /// [`changed`](reprisefs::listing::Item::changed), so a changed file is read again.
 pub(crate) type Key = (PathBuf, u64, Option<i64>, Option<(i64, i64)>);
+
+const THUMBNAIL: Budget = Budget::THUMBNAIL;
 
 /// A font file larger than this has no preview.
 const FONT_BYTES: u64 = 32 << 20;
@@ -139,9 +142,11 @@ impl Reader {
 pub(crate) fn read(parts: &Parts, req: &Request) -> Loaded {
     let path = &req.key.0;
     let opens = req.entry.as_ref().map_or(path, |h| &h.archive);
+    let large = req.entry.is_none() && req.key.1 > THUMBNAIL.file;
     let cap = match req.route {
         Route::Text | Route::Other => TEXT_BYTES as u64,
-        Route::Picture => repriseapp::decode::Budget::THUMBNAIL.file,
+        Route::Picture if large => 0,
+        Route::Picture => THUMBNAIL.file,
         Route::Font => FONT_BYTES,
     };
     let call: Call = match &req.entry {
@@ -162,6 +167,7 @@ pub(crate) fn read(parts: &Parts, req: &Request) -> Loaded {
     let whole = meta.as_ref().map_or(req.key.1, |m| m.len()) <= cap;
     let found = match req.route {
         Route::Text | Route::Other => text(&bytes, req.route).map(Loaded::Text),
+        Route::Picture if large => large_png(parts, req).map(Loaded::Picture),
         Route::Picture if whole => picture(parts, &bytes, req).map(Loaded::Picture),
         Route::Font if whole => (parts.sample)(&bytes, req.max, req.scale).map(Loaded::Picture),
         Route::Picture | Route::Font => None,
@@ -181,11 +187,23 @@ fn text(bytes: &[u8], route: Route) -> Option<String> {
     shows.then(|| filepreview::text_of(bytes))
 }
 
+/// Read as it decodes, under the guard too.
+fn large_png(parts: &Parts, req: &Request) -> Option<Canvas> {
+    let (path, max) = (req.key.0.clone(), req.max);
+    let (tell, told) = channel();
+    let call: Call = Box::new(move || {
+        let file = io::BufReader::new(reprisefs::ops::open_regular(&path)?);
+        let _ = tell.send(png_fitted(file, max, THUMBNAIL.pixels));
+        Ok((None, Vec::new()))
+    });
+    (parts.guard)(&req.key.0, call).ok()?;
+    Some(told.recv().ok()??.canvas.at_scale(req.scale))
+}
+
 /// A picture decoded here, or by the helper for a format of its own.
 fn picture(parts: &Parts, bytes: &[u8], req: &Request) -> Option<Canvas> {
     if repriseapp::decode::helper_format(bytes).is_none() {
-        let budget = repriseapp::decode::Budget::THUMBNAIL;
-        let d = repriseapp::decode::Decoders::built_in().decode(bytes, req.max, budget);
+        let d = repriseapp::decode::Decoders::built_in().decode(bytes, req.max, THUMBNAIL);
         return d.ok().map(|d| d.canvas.at_scale(req.scale));
     }
     (parts.helper_picture)(bytes, req.max, req.scale)

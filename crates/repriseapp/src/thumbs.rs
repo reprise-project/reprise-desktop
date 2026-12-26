@@ -7,7 +7,7 @@
 
 use crate::Waker;
 use crate::ctx::WakeOnDrop;
-use crate::decode::Decoders;
+use crate::decode::{Decoders, png_fitted};
 use reprisebus::mutex::lock;
 use reprisefs::apps::MimeGlobs;
 use reprisefs::thumbnailers::{RunError, Runner, Thumbnailer, Thumbnailers};
@@ -405,7 +405,7 @@ pub fn clear_cache() -> Cleared {
 const PROGRAM_PREFIX: &str = "reprise-";
 /// Its last number goes up when files that the decoders here failed at can now be read, so that
 /// their marks no longer count.
-const PROGRAM: &str = concat!("reprise-", env!("CARGO_PKG_VERSION"), "-2");
+const PROGRAM: &str = concat!("reprise-", env!("CARGO_PKG_VERSION"), "-3");
 
 struct Make<'a> {
     decoders: &'a Decoders,
@@ -623,18 +623,22 @@ fn thumbnail(
     let mut helper = None;
     let mut image = None;
     if picture {
+        let budget = crate::decode::Budget::THUMBNAIL;
         let unread = |e: &io::Error| log::debug!("thumbnail {}: {e}", path.display());
         let head = fs.run(path, move || Ok((crate::decode::head_of(&mut file)?, file)));
         let (head, file) = head.inspect_err(unread).ok()?;
         if crate::decode::helper_format(&head).is_some() {
             // JPEG XL and AVIF decode only in the jail; no jail, no thumbnail.
             helper = Some(make.runner.as_ref().and_then(|_| make.decoder())?);
+        } else if make.decoders.claim(&head) && meta.len() > budget.file {
+            // Past the wait, as on a slow drive, a thumbnailer may still read it.
+            let fit =
+                move || Ok(png_fitted(std::io::BufReader::new(file), (edge, edge), budget.pixels));
+            image = fs.run(path, fit).inspect_err(unread).ok().flatten();
         } else if make.decoders.claim(&head) {
-            let most = crate::decode::Budget::THUMBNAIL.file;
-            match fs.run(path, move || crate::decode::read_capped_from(file, most)) {
+            match fs.run(path, move || crate::decode::read_capped_from(file, budget.file)) {
                 // A decoder that panics counts as one that failed, so the file is marked failed.
                 Ok(b) => image = decoded(make.decoders, &b, edge, path),
-                Err(e) if e.kind() == io::ErrorKind::FileTooLarge => {}
                 Err(e) => {
                     unread(&e);
                     return None;
@@ -1785,6 +1789,20 @@ mod tests {
     /// Signatures and nothing a decoder could read.
     const JXL_BYTES: &[u8] = &[0xff, 0x0a, 0, 0];
     const AVIF_BYTES: &[u8] = b"\0\0\0\x14ftypavif\0\0\0\0avif\0\0\0\x08mdat";
+
+    #[test]
+    fn a_png_past_the_file_limit_is_read_as_it_decodes() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big.png");
+        image::RgbImage::new(300, 200).save(&big).unwrap();
+        let file = std::fs::File::options().write(true).open(&big).unwrap();
+        file.set_len(crate::decode::Budget::THUMBNAIL.file + 1).unwrap();
+        let decoders = Decoders::default_set();
+        let mut make = Make { runner: None, ..Make::new(&decoders, false) };
+        let made = thumbnail(&mut make, 96, None, &big, &fs()).expect("made");
+        assert_eq!((made.thumb.device_size(), made.dims), ((96, 64), (300, 200)));
+        assert!(decoders.decode_file(&big, (96, 96)).is_some());
+    }
 
     #[test]
     fn a_jpeg_xl_is_decoded_by_the_jailed_helper_and_cached_with_its_size() {
