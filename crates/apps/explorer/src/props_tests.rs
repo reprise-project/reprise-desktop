@@ -2010,6 +2010,51 @@ fn a_sheets_apply_past_its_deadline_gives_up_over_the_sheet() {
     ex.held = None;
 }
 
+#[test]
+fn a_sheet_edited_since_its_ok_stays_up_when_the_late_answer_comes() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "a").expect("write");
+    let mut ctx = crate::tests::test_ctx();
+    let mut ex = crate::tests::test_explorer(
+        crate::place::Place::Folder(dir.path().to_path_buf()),
+        &mut ctx,
+    );
+    ex.open_properties(&file, "a.txt", "a.txt", &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let sheet = ex.props.as_ref().expect("the sheet").id;
+    type_sheet_name(&mut ex, "typed since.txt");
+    let then = move |ex: &mut crate::Explorer, ctx: &mut repriseapp::Ctx| {
+        ex.attrs_written(Ok(()), &file, &file, true, sheet, ctx)
+    };
+    let action = crate::acting::Action::changes("Properties").of(sheet);
+    crate::acting::tests::answered_late(&mut ex, &mut ctx, (action, dir.path()), Vec::new, then);
+    let name = ex.props.as_ref().map(|p| p.name());
+    assert_eq!(name.as_deref(), Some("typed since.txt"));
+}
+
+#[test]
+fn a_first_write_that_answers_late_leaves_the_name_to_the_next_ok() {
+    use reprisekit::controls::propsheet::Event;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (file, renamed) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+    std::fs::write(&file, "a").expect("write");
+    let mut ctx = crate::tests::test_ctx();
+    let place = crate::place::Place::Folder(dir.path().to_path_buf());
+    let mut ex = crate::tests::test_explorer(place, &mut ctx);
+    ex.open_properties(&file, "a.txt", "a.txt", &mut ctx);
+    ex.finish_puts(&mut ctx);
+    type_sheet_name(&mut ex, "b.txt");
+    for late in [true, false] {
+        ex.late = late;
+        ex.props_outcome(Event::Ok, &mut ctx);
+        ex.late = false;
+        ex.finish_puts(&mut ctx);
+        assert_eq!((file.exists(), renamed.exists()), (late, !late));
+        assert_eq!(ex.props.is_some(), late, "the sheet stays with what is left to write");
+    }
+}
+
 /// Opens `path`'s sheet and waits till it is up.
 fn sheet_up(ex: &mut crate::Explorer, path: &Path, ctx: &mut repriseapp::Ctx) {
     let name = path.file_name().expect("a name").to_string_lossy();

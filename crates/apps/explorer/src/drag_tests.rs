@@ -1904,18 +1904,6 @@ fn a_link_drop_past_its_deadline_writes_nothing() {
 }
 
 #[test]
-fn a_link_drop_is_in_the_history_before_the_window_takes_its_answer() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let undos = reprisefs::undo::SharedUndo::default();
-    let link =
-        Uri::Url { url: "https://example.org/page".into(), title: Some("Example Page".into()) };
-    let (made, result) = write_links_undoably(&[link], dir.path(), &undos);
-    assert_eq!(result, Ok(()));
-    assert_eq!(made, [dir.path().join("Example Page.desktop")]);
-    assert_eq!(undos.label(), Some(reprisefs::undo::Label::New));
-}
-
-#[test]
 fn a_right_press_on_the_rename_boxs_frame_keeps_it_in_every_mode() {
     let mut ctx = test_ctx();
     let (_dir, mut ex) = explorer(&mut ctx);

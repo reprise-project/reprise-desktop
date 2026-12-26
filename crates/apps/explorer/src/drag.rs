@@ -293,22 +293,6 @@ pub fn write_links(links: &[Uri], dir: &Path) -> Written {
     (files, failed.map_or(Ok(()), Err))
 }
 
-/// [`write_links`], with the files in `undos` as one entry; recorded here, since the answer of a
-/// drop past its deadline is dropped. The files' paths.
-fn write_links_undoably(
-    links: &[Uri],
-    dir: &Path,
-    undos: &reprisefs::undo::SharedUndo,
-) -> (Vec<PathBuf>, Result<(), String>) {
-    let (files, result) = write_links(links, dir);
-    let made = files.iter().map(|(path, _)| path.clone()).collect();
-    if !files.is_empty() {
-        let news = files.into_iter().map(|(path, id)| Undoable::New(path, id));
-        undos.push_all(news.collect());
-    }
-    (made, result)
-}
-
 /// The most bytes a drag out of a compressed folder copies out; more takes Copy To Folder... or
 /// Extract All..., whose progress dialogs show how far they are.
 pub(crate) const DRAG_MOST: u64 = 1 << 30;
@@ -1269,17 +1253,20 @@ impl Explorer {
         let dir = dir.to_path_buf();
         let at = dir.clone();
         let title = reprisefs::dropdata::made_by(&links).failure_title();
-        let undos = self.undos.clone();
-        let work = move |gate: &Gate| match gate.change(&at) {
-            true => write_links_undoably(&links, &at, &undos),
-            false => (Vec::new(), Ok(())),
+        let work = move |gate: &Gate| {
+            if !gate.change(&at) {
+                return ((Vec::new(), Ok(())), Vec::new());
+            }
+            let (files, result) = write_links(&links, &at);
+            let made = files.iter().map(|(path, _)| path.clone()).collect();
+            let news = files.into_iter().map(|(path, id)| Undoable::New(path, id)).collect();
+            ((made, result), vec![news])
         };
-        let acted = self.act(
+        let acted = self.act_undoably(
             ctx,
             crate::acting::Action::changes(&title),
             work,
             move |ex, (made, result), ctx| {
-                ex.sync_undo();
                 let reply = if ex.place.path().as_deref() == Some(&*dir) {
                     let reply = ex.refresh(ctx);
                     ex.select_once_listed(ex.place.clone(), made, ctx);
