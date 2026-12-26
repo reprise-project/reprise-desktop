@@ -41,6 +41,7 @@ pub mod logind;
 pub mod mpris;
 pub mod netagent;
 pub mod notify;
+pub mod nss;
 pub mod offline;
 pub mod passwordbox;
 pub mod peer;
