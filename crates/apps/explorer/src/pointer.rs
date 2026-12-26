@@ -664,9 +664,11 @@ impl Explorer {
         {
             self.focus = Focus::Tree;
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
-            if let treeview::Hit::Row(i) = self.tree.hit(&tl, x, y) {
-                self.tree.select(i, &tl);
-            }
+            let (treeview::Hit::Row(i) | treeview::Hit::Expander(i)) = self.tree.hit(&tl, x, y)
+            else {
+                return Reply::redraw();
+            };
+            self.tree.select(i, &tl);
             return self.open_node_menu((x, y), false, ctx);
         }
         Reply::none()

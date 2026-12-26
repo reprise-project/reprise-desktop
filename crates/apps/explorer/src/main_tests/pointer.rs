@@ -238,8 +238,15 @@ fn a_right_press_moves_the_keyboard_to_the_pane_it_lands_in() {
         .find(|&x| ex.tree.hit(&tl, x, y) == treeview::Hit::Row(i))
         .expect("the row's icon");
     right(&mut ex, &mut ctx, (x + 2, y));
-    assert!(ex.popup.is_some(), "the node's menu is up");
+    assert!(ex.popup.take().is_some(), "the node's menu is up");
     assert_eq!(ex.focus, Focus::Tree);
+
+    ex.tree.toggle(0, &tl);
+    let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());
+    let bottom = tl.body.bottom() - 2;
+    assert_eq!(ex.tree.hit(&tl, x + 2, bottom), treeview::Hit::Nothing);
+    right(&mut ex, &mut ctx, (x + 2, bottom));
+    assert!(ex.popup.is_none(), "the strip under the tree is no folder");
 }
 
 #[test]
