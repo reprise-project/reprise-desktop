@@ -91,26 +91,66 @@ Ubuntu 24.04 and Debian 13 have no package: their FFmpeg and other libraries, or
 
 ### Install by hand
 
-On other distributions, [build](#build-and-run) the workspace and copy the files that `package()` in `packaging/arch/PKGBUILD` lists, from `target/release/` and `data/`, to the same paths. Keep the `/usr` prefix, which the units, the polkit action and the portal expect.
+On other distributions, [build](#build-and-run) the workspace, then collect the files of the Arch package in a staging folder:
 
-Then run the post-install commands:
+    rm -rf target/stage
+    cargo fetch --locked
+    packaging/third-party-notices >THIRD-PARTY-NOTICES
+    bash -ec 'srcdir=$PWD pkgdir=$PWD/target/stage REPRISE_REPO=$PWD; . packaging/arch/PKGBUILD; package'
 
+The PAM files among them include `system-auth`, `system-login` and `system-local-login`. Only Arch has all three, and a service with a missing one refuses every password. Point them to the stacks of your distribution before you copy anything:
+
+- **Debian and its derivatives:** `packaging/deb/pam.sh target/stage`. Never run it on `/`, as it edits every file in `etc/pam.d`.
+- **Fedora:** `sed -Ei 's/system-(local-)?login/login/' target/stage/etc/pam.d/reprise*`
+- **openSUSE:** `sed -Ei 's/system-(local-)?login/login/; s/(auth|account)( +include +)system-auth/\1\2common-\1/' target/stage/etc/pam.d/reprise*`
+- **Others:** `login` in place of `system-login` and `system-local-login`, and in place of `system-auth` the stack that your `/etc/pam.d/login` includes.
+
+If you do not use Reprise's login manager, you can delete `reprise` and `reprise-fingerprint` from `target/stage/etc/pam.d` instead: the lock screen then uses `login`, which every distribution has. Keep the other PAM files: without one, PAM falls back to its `other` service and says nothing.
+
+Copy the files and run the post-install commands:
+
+    sudo cp -r target/stage/. /
+    sudo ln -sf /usr/share/fontconfig/conf.avail/*-reprise-*.conf /etc/fonts/conf.d/
     sudo systemd-sysusers reprise-login.conf
     sudo systemd-tmpfiles --create reprise-login.conf
     sudo update-mime-database /usr/share/mime
+    sudo update-desktop-database
+    sudo gtk-update-icon-cache -f /usr/share/icons/hicolor
     sudo systemctl daemon-reload
 
-Install every PAM file: without one, PAM falls back to its `other` service and says nothing. Leave `reprise-login-rdp.socket` disabled, as `reprise-login` manages it.
+Leave `reprise-login-rdp.socket` disabled, as `reprise-login` manages it.
+
+Before you lock the screen for the first time, check the PAM files. Each name that this command prints must be a file in `/etc/pam.d` or `/usr/lib/pam.d`:
+
+    sed -nE 's/^-?[a-z]+ +include +//p' /etc/pam.d/reprise* | sort -u
+
+Then see that your password passes and a wrong one does not (openSUSE has no `pamtester` package):
+
+    pamtester reprise $USER authenticate
+    sudo pamtester reprise-login $USER authenticate acct_mgmt
+
+If the lock screen still refuses your password, log in on a text console (Ctrl+Alt+F3) and run `sudo rm /etc/pam.d/reprise`. The lock screen uses `login` from the next try on.
 
 ## Use the login manager
 
-The package installs `reprise-login` disabled. Switch to it and reboot:
+The package installs `reprise-login` disabled. On Ubuntu and Debian, first write it into the file that GDM's updates follow, or the next one takes the login screen back:
+
+    echo /usr/bin/reprise-login | sudo tee /etc/X11/default-display-manager
+
+SDDM and LightDM take it back there in spite of the file. Keep the one you have from updating, for example with `sudo apt-mark hold sddm`.
+
+Switch to `reprise-login` and reboot:
 
     sudo systemctl enable reprise-login --force
 
 To switch back (for example, to SDDM), run this and reboot:
 
     sudo systemctl enable sddm --force
+
+On Ubuntu and Debian, switch back this way instead, and reboot:
+
+- **GDM:** `echo /usr/sbin/gdm3 | sudo tee /etc/X11/default-display-manager`, then `sudo dpkg-reconfigure gdm3`.
+- **SDDM or LightDM:** `sudo apt-mark unhold sddm`, then `sudo apt install --reinstall sddm`.
 
 Before switching away or removing the package, turn off remote logins or run `sudo systemctl disable --now reprise-login-rdp.socket` to free the Remote Desktop port.
 
