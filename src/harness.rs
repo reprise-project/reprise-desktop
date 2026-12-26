@@ -156,6 +156,7 @@ macro_rules! client_protocol {
 }
 
 mod capture;
+mod chaos;
 pub mod clock;
 mod gamma;
 mod lockscreen;
@@ -2268,6 +2269,18 @@ fn attach_filled(
     attach_damaged(shm, qh, surface, (w, h), argb, (0, 0, w, h));
 }
 
+/// `size` zero bytes to share with the compositor.
+fn memfd(size: u64) -> std::fs::File {
+    // SAFETY: plain syscall; the name is a valid C string.
+    let raw = unsafe { libc::memfd_create(c"reprise-test".as_ptr(), libc::MFD_CLOEXEC) };
+    assert!(raw >= 0, "memfd");
+    // SAFETY: `raw` is a fresh fd nothing else owns.
+    let fd = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(raw) };
+    let file = std::fs::File::from(fd);
+    file.set_len(size).expect("memfd size");
+    file
+}
+
 /// A `w`x`h` buffer, every pixel `argb`, committed with only `(x, y, dw, dh)` damaged.
 fn attach_damaged(
     shm: &wl_shm::WlShm,
@@ -2278,13 +2291,7 @@ fn attach_damaged(
     (x, y, dw, dh): (i32, i32, i32, i32),
 ) {
     let size = w * h * 4;
-    // SAFETY: plain syscall; the name is a valid C string.
-    let raw = unsafe { libc::memfd_create(c"reprise-test".as_ptr(), libc::MFD_CLOEXEC) };
-    assert!(raw >= 0, "memfd");
-    // SAFETY: `raw` is a fresh fd nothing else owns.
-    let fd = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(raw) };
-    let file = std::fs::File::from(fd);
-    file.set_len(size as u64).expect("memfd size");
+    let file = memfd(size as u64);
     if argb != 0 {
         let px: Vec<u8> = (0..w * h).flat_map(|_| argb.to_le_bytes()).collect();
         std::io::Write::write_all(&mut &file, &px).expect("memfd pixels");
