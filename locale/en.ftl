@@ -808,3 +808,12 @@ misc-xwayland-down-title = X11 programs cannot run
 misc-xwayland-down-body = Xwayland would not start. Programs that need X11 will not open until you log on again.
 misc-xwayland-ended-title = X11 programs were closed
 misc-xwayland-ended-body = One of them kept the X server busy and the desktop could not go on. You can start them again.
+
+# The notice when the Remote Desktop server is off because it failed.
+remote-desktop = Remote Desktop
+remote-desktop-failed = Remote Desktop could not start
+remote-desktop-failed-why = { $why ->
+    [library] A library it needs did not load. The journal has the details.
+    [crashing] It kept crashing. The journal has the details.
+   *[status] It stopped with status { $status }. The journal has the details.
+}

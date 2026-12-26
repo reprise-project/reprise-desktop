@@ -4,7 +4,7 @@
 use crate::registry::Page;
 use crate::wake::landed;
 use crate::{Reply, SettingsApp, loginhost, pages, registry};
-use reprisebus::remote::{self, Status};
+use reprisebus::remote::{self, Status, Stopped};
 use reprisekit::controls::form::Form;
 use reprisekit::tr;
 use std::net::UdpSocket;
@@ -19,7 +19,7 @@ const START_WAIT: Duration = Duration::from_secs(2);
 pub(crate) struct Remote {
     pub(crate) enabled: bool,
     pub(crate) status: Option<Status>,
-    pub(crate) stopped: Option<String>,
+    pub(crate) stopped: Option<Stopped>,
     pub(crate) address: Option<String>,
     pub(crate) manager: bool,
     pub(crate) machine_fingerprint: Option<pages::Prints>,
@@ -203,7 +203,7 @@ impl SettingsApp {
             machine.as_ref(),
         );
         pages::show_logins(&mut self.sheet.pages[at], r.logins, r.address.as_deref());
-        if let (Some(why), None) = (&r.stopped, &machine) {
+        if let (Some(why), None) = (r.stopped, &machine) {
             pages::show_remote_stopped(&mut self.sheet.pages[at], why);
         }
     }

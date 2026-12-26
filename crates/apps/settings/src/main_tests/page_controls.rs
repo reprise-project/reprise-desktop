@@ -67,7 +67,7 @@ fn a_remote_desktop_server_whose_unit_failed_says_why_on_the_page() {
     let mut a = app("remote");
     let failed = remotehost::Remote {
         enabled: true,
-        stopped: Some("A library it needs did not load.".into()),
+        stopped: Some(reprisebus::remote::Stopped::Library),
         ..remotehost::Remote::default()
     };
     remote_read(&mut a, failed, None);
@@ -82,6 +82,7 @@ fn the_remote_desktop_page_follows_what_the_server_says() {
     let mut a = app("remote");
     let status = reprisebus::remote::Status {
         listening: "0.0.0.0:3389".into(),
+        port_error: None,
         clients: vec![reprisebus::remote::Client {
             address: "192.168.1.30:51234".into(),
             user: "user".into(),

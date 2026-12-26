@@ -420,8 +420,22 @@ pages-system-not-answering = Not answering
 pages-system-clipboard-history-keys = Keep a &clipboard history ({ $keys } opens it)
 pages-system-video = Video: { $encoder }
 pages-system-client-since = { $user }, since { $since }
-pages-system-not-running = Not running. { $why }
-pages-system-not-listening = Not listening: { $why }
+pages-system-not-running = { $why ->
+    [library] Not running. A library it needs did not load.
+    [crashing] Not running. It kept crashing.
+   *[status] Not running. It stopped with status { $status }.
+}
+pages-system-not-listening = { $why ->
+    [in-use] Another program uses port { $port }. Close it or choose another port.
+    [denied] Port { $port } is for the system's own services. Choose 1024 or above.
+   *[other] Not listening on port { $port }: { $reason }
+}
+# A move to { $port } failed; { $old } is the port from before.
+pages-system-still-listening = { $why ->
+    [in-use] Still listening on port { $old }. Another program uses port { $port }.
+    [denied] Still listening on port { $old }. Port { $port } is for the system's services.
+   *[other] Still listening on port { $old }. Port { $port }: { $reason }
+}
 pages-system-listening-at = Listening on port { $port } at { $at }
 pages-system-listening = Listening on port { $port }
 

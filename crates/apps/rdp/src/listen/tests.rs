@@ -2,6 +2,7 @@ use super::*;
 use crate::auth::{self, PasswordCheck, PasswordLogins, Throttle};
 use crate::intake::{Admission, TcpIntake};
 use ironrdp_server::{CredentialDecision, CredentialValidator};
+use reprisebus::remote::PortError;
 use repriseconf::remote::SecondClient;
 use repriselogin::throttle::{PAUSE, PAUSE_AFTER};
 use std::net::{IpAddr, Ipv4Addr};
@@ -172,7 +173,7 @@ where
         }
     };
     let served = local.spawn_local(serve(server, intake, logins, handlers, stopped));
-    let reported = status_rx.wait_for(|s| !s.listening.is_empty());
+    let reported = status_rx.wait_for(|s| !s.listening.is_empty() || s.port_error.is_some());
     let listening = (tokio::time::timeout(Duration::from_secs(5), reported).await)
         .expect("where it listens is reported")
         .unwrap()
@@ -231,7 +232,7 @@ fn free_port() -> u16 {
 
 async fn listening_at(status: &mut watch::Receiver<Status>, want: &str) {
     let waited =
-        tokio::time::timeout(Duration::from_secs(5), status.wait_for(|s| s.listening == want))
+        tokio::time::timeout(Duration::from_secs(60), status.wait_for(|s| s.listening == want))
             .await
             .is_ok();
     let now = status.borrow().listening.clone();
@@ -837,21 +838,23 @@ async fn a_check_in_flight_when_the_login_time_ends_is_finished_and_counted() {
     assert_eq!(throttle.lock().unwrap().failures(peer.ip()), 1);
 }
 
-#[tokio::test]
-async fn listening_reports_a_bind_error() {
+#[tokio::test(start_paused = true)]
+async fn a_port_that_is_taken_is_reported_and_bound_once_it_is_free() {
     let local = LocalSet::new();
     local
         .run_until(async {
             let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let port = taken.local_addr().unwrap().port();
             let mut s = start_on(&local, port).await;
-            let listening = s.status.borrow().listening.clone();
-            assert!(listening.starts_with("error: Address already in use"), "{listening}");
+            let in_use = PortError { port, errno: libc::EADDRINUSE };
+            assert_eq!(s.status.borrow().port_error, Some(in_use));
+            assert_eq!(s.status.borrow().listening, "");
             drop(taken);
-            s.config.send_modify(|_| {});
             listening_at(&mut s.status, &format!("127.0.0.1:{port}")).await;
+            assert_eq!(s.status.borrow().port_error, None);
+            tokio::time::resume();
             let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-            assert!(confirmed(&mut c).await, "the next write binds the port");
+            assert!(confirmed(&mut c).await, "the port is served");
         })
         .await;
 }
@@ -887,10 +890,12 @@ async fn a_port_move_that_cannot_bind_keeps_the_old_port_and_its_client() {
             let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let port = taken.local_addr().unwrap().port();
             s.config.send_modify(|c| c.port = port);
-            let error = s.status.wait_for(|s| s.listening.starts_with("error: "));
-            (tokio::time::timeout(Duration::from_secs(5), error).await)
+            let in_use = PortError { port, errno: libc::EADDRINUSE };
+            let error = s.status.wait_for(|s| s.port_error == Some(in_use));
+            (tokio::time::timeout(Duration::from_secs(60), error).await)
                 .expect("the bind error is reported")
                 .unwrap();
+            assert_eq!(s.status.borrow().listening, s.addr.to_string());
             assert!(still_open(&mut client).await, "the first client is kept");
             let mut second = TcpStream::connect(s.addr).await.unwrap();
             assert!(confirmed(&mut second).await, "the old port still serves");

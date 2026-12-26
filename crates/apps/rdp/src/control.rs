@@ -12,8 +12,9 @@ pub const PATH: &str = "/org/reprise/RemoteDesktop";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
-    /// The listening address, or `error: ` and why it cannot listen.
+    /// The listening address; empty while there is none.
     pub listening: String,
+    pub port_error: Option<remote::PortError>,
     pub clients: Vec<Client>,
     /// The encoder the latest connection to change it uses, or the configured one with none.
     pub encoder: String,
@@ -115,6 +116,9 @@ async fn serve(
         if now.listening != sent.listening {
             signalled(server.listening_changed(emitter).await);
         }
+        if now.port_error != sent.port_error {
+            signalled(server.port_error_changed(emitter).await);
+        }
         if now.clients != sent.clients {
             signalled(server.clients_invalidate(emitter).await);
         }
@@ -165,6 +169,12 @@ impl RemoteDesktop {
     #[zbus(property)]
     fn listening(&self) -> String {
         self.status.borrow().listening.clone()
+    }
+
+    /// The configured port when it cannot be listened on and why, as an errno; 0 and 0 else.
+    #[zbus(property)]
+    fn port_error(&self) -> (u16, i32) {
+        self.status.borrow().port_error.map_or((0, 0), |e| (e.port, e.errno))
     }
 
     /// Address, user and Unix seconds since the login, for each connected client. A change is
@@ -411,13 +421,16 @@ pub(crate) mod tests {
                 [("192.0.2.7:50123".to_string(), "user".to_string(), 1_762_000_000)]
             );
 
-            status.send_modify(|s| s.listening = "error: Address already in use".into());
+            let taken = remote::PortError { port: 443, errno: libc::EADDRINUSE };
+            status.send_modify(|s| s.port_error = Some(taken));
             let change = next_change().await;
             let args = change.args().unwrap();
             assert_eq!(
                 args.changed_properties().keys().copied().collect::<Vec<_>>(),
-                ["Listening"]
+                ["PortError"]
             );
+            let all = props.get_all(iface.clone()).await.unwrap();
+            assert_eq!(remote::from_props(&all).port_error, Some(taken));
 
             let layout = vec![(0, 0, 2560, 1440, 150), (2560, 0, 1920, 1080, 100)];
             status.send_modify(|s| s.console_layout = layout.clone());

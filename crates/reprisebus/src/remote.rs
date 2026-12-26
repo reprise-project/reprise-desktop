@@ -22,7 +22,6 @@ pub const NO_DISPLAY: u8 = 76;
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 /// The dynamic loader's exit status when a library does not load.
 const LIBRARY_MISSING: i32 = 127;
-const FAILED_SUMMARY: &str = "Remote Desktop could not start";
 pub const NO_CLIENT: &str = "org.reprise.RemoteDesktop.Error.NoClient";
 
 #[derive(Debug, zbus::DBusError)]
@@ -34,8 +33,9 @@ pub enum Error {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
-    /// Where it listens (`0.0.0.0:3389`), or `error: ` and why it cannot.
+    /// Where it listens (`0.0.0.0:3389`); empty while it does not.
     pub listening: String,
+    pub port_error: Option<PortError>,
     pub clients: Vec<Client>,
     pub encoder: String,
     /// The `[remote_desktop] encoder` values that work there besides `auto`.
@@ -47,6 +47,13 @@ pub struct Status {
     /// Whether the desktop its clients are shown is locked.
     pub locked: bool,
     pub last_refused: Option<Refused>,
+}
+
+/// The configured port cannot be listened on. After a failed move the old port still is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortError {
+    pub port: u16,
+    pub errno: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +119,9 @@ pub fn from_props(props: &Props) -> Status {
         .collect();
     Status {
         listening: text("Listening"),
+        port_error: prop::<(u16, i32)>(props, "PortError")
+            .filter(|&(port, _)| port != 0)
+            .map(|(port, errno)| PortError { port, errno }),
         clients,
         encoder: text("Encoder"),
         encoders: prop(props, "Encoders").unwrap_or_default(),
@@ -127,6 +137,15 @@ pub struct Ended {
     /// The service's `Result`: `success`, `exit-code`, `signal`, `start-limit-hit`, ...
     pub result: String,
     pub exit: Exit,
+}
+
+/// Why the server is off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stopped {
+    /// A library it needs did not load.
+    Library,
+    Status(i32),
+    Crashing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,15 +181,14 @@ impl Ended {
         Ended { result, exit }
     }
 
-    /// Why the server is off, in plain words; None for an end not to tell of: a clean stop, or
-    /// [`NAME_HELD`].
-    pub fn why(&self) -> Option<String> {
+    /// None for an end not to tell of: a clean stop, or [`NAME_HELD`].
+    pub fn why(&self) -> Option<Stopped> {
         match self.exit {
             _ if self.result == "success" => None,
             Exit::Status(s) if s == i32::from(NAME_HELD) => None,
-            Exit::Status(LIBRARY_MISSING) => Some("A library it needs did not load.".into()),
-            Exit::Status(s) => Some(format!("It stopped with status {s}.")),
-            Exit::Signal | Exit::Unknown => Some("It kept crashing.".into()),
+            Exit::Status(LIBRARY_MISSING) => Some(Stopped::Library),
+            Exit::Status(s) => Some(Stopped::Status(s)),
+            Exit::Signal | Exit::Unknown => Some(Stopped::Crashing),
         }
     }
 }
@@ -199,33 +217,26 @@ pub fn failed() -> Option<Ended> {
     })
 }
 
-/// The body of the notice for `ended`, unless the user turned the server off (`enabled` false),
-/// the session is ending (`session` false) or [`Ended::why`] has nothing to tell.
-pub fn failed_notice(ended: &Ended, enabled: bool, session: bool) -> Option<String> {
-    let why = ended.why().filter(|_| enabled && session)?;
-    Some(format!("{why} The journal has the details."))
-}
-
-/// The `OnFailure=` handler of [`UNIT`] (data/systemd/user/reprise-rdp-failed.service): a notice
-/// saying why the server is off, per [`failed_notice`]. The process's exit status.
-pub fn tell_failed() -> i32 {
+/// For [`UNIT`]'s `OnFailure=` handler. None when the user turned the server off, the session is
+/// ending or [`Ended::why`] has nothing to tell.
+pub fn failed_to_tell() -> Option<Stopped> {
     let ended = Ended::from_monitor(|k| std::env::var(k).ok());
     let enabled = enabled();
     let session = crate::units::session_running();
-    let Some(body) = failed_notice(&ended, enabled, session) else {
-        log::info!(
+    let why = to_tell(&ended, enabled, session);
+    match why {
+        Some(_) => log::warn!(
+            "{UNIT} could not start ({ended:?}); `journalctl --user -u {UNIT}` has its output"
+        ),
+        None => log::info!(
             "{UNIT} stopped ({ended:?}); no notice (enabled: {enabled}, session running: {session})"
-        );
-        return 0;
-    };
-    log::warn!("{UNIT} could not start ({ended:?}); `journalctl --user -u {UNIT}` has its output");
-    match crate::notify::notify("Remote Desktop", "reprise", FAILED_SUMMARY, &body) {
-        Ok(()) => 0,
-        Err(e) => {
-            log::warn!("{FAILED_SUMMARY}: no notice: {e}");
-            1
-        }
+        ),
     }
+    why
+}
+
+fn to_tell(ended: &Ended, enabled: bool, session: bool) -> Option<Stopped> {
+    ended.why().filter(|_| enabled && session)
 }
 
 /// The unique name of the server on `conn`: [`NAME`]'s owner, unless sandboxed: a Flatpak may own
@@ -411,35 +422,27 @@ mod tests {
         Ended::from_monitor(|k| env.get(k).map(|v| v.to_string()))
     }
 
-    fn notice(ended: &Ended) -> Option<String> {
-        failed_notice(ended, true, true)
-    }
-
     #[test]
     fn the_notice_names_why_the_server_ended() {
-        let library = "A library it needs did not load. The journal has the details.";
-        for (ended, text) in [
-            (monitor("start-limit-hit", "exited", "127"), library),
-            (Ended::from_main("exit-code".into(), libc::CLD_EXITED, 127), library),
-            (
-                monitor("start-limit-hit", "exited", "1"),
-                "It stopped with status 1. The journal has the details.",
-            ),
+        for (ended, why) in [
+            (monitor("start-limit-hit", "exited", "127"), Stopped::Library),
+            (Ended::from_main("exit-code".into(), libc::CLD_EXITED, 127), Stopped::Library),
+            (monitor("start-limit-hit", "exited", "1"), Stopped::Status(1)),
         ] {
-            assert_eq!(notice(&ended).as_deref(), Some(text));
+            assert_eq!(to_tell(&ended, true, true), Some(why));
         }
     }
 
     #[test]
     fn a_signal_or_a_start_limit_without_an_exit_reads_as_crashing() {
-        let crashing = Some("It kept crashing. The journal has the details.");
-        assert_eq!(notice(&monitor("start-limit-hit", "dumped", "SEGV")).as_deref(), crashing);
-        assert_eq!(notice(&monitor("signal", "killed", "KILL")).as_deref(), crashing);
+        let crashing = Some(Stopped::Crashing);
+        assert_eq!(monitor("start-limit-hit", "dumped", "SEGV").why(), crashing);
+        assert_eq!(monitor("signal", "killed", "KILL").why(), crashing);
         let limit = Ended::from_monitor(|k| {
             (k == "MONITOR_SERVICE_RESULT").then(|| "start-limit-hit".to_string())
         });
         assert_eq!(limit.exit, Exit::Unknown);
-        assert_eq!(notice(&limit).as_deref(), crashing);
+        assert_eq!(limit.why(), crashing);
         assert_eq!(
             Ended::from_main("signal".into(), libc::CLD_KILLED, libc::SIGSEGV).exit,
             Exit::Signal
@@ -448,11 +451,11 @@ mod tests {
 
     #[test]
     fn no_notice_for_a_held_name_a_clean_stop_a_server_turned_off_or_an_ending_session() {
-        assert_eq!(notice(&monitor("exit-code", "exited", "75")), None);
-        assert_eq!(notice(&Ended::from_main("success".into(), 0, 0)), None);
+        assert_eq!(monitor("exit-code", "exited", "75").why(), None);
+        assert_eq!(Ended::from_main("success".into(), 0, 0).why(), None);
         let library = monitor("start-limit-hit", "exited", "127");
-        assert_eq!(failed_notice(&library, false, true), None);
-        assert_eq!(failed_notice(&library, true, false), None);
+        assert_eq!(to_tell(&library, false, true), None);
+        assert_eq!(to_tell(&library, true, false), None);
     }
 
     #[test]
@@ -473,6 +476,7 @@ mod tests {
             from_props(&props),
             Status {
                 listening: "0.0.0.0:3389".into(),
+                port_error: None,
                 clients: vec![Client {
                     address: "192.168.1.30:51234".into(),
                     user: "user".into(),
