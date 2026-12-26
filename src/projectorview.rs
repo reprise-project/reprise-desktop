@@ -151,6 +151,13 @@ pub fn hover(state: &mut State, tile: Option<usize>) {
     }
 }
 
+pub fn light(state: &mut State, tile: usize) {
+    let e = state.projector.shown.as_mut().map(|s| s.model.light(tile));
+    if let Some(e) = e {
+        act(state, e);
+    }
+}
+
 pub fn press(state: &mut State, tile: Option<usize>, button: u32) {
     if button != BTN_LEFT {
         return;

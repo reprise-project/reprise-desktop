@@ -50,7 +50,7 @@ pub enum Surface {
     MiniView(u64),
     /// While a balloon is up; its first tree is staged ([`staged`]) so the alert is announced.
     Balloons,
-    /// While it names a keyboard layout; staged as the balloons are.
+    /// While it is [`crate::osdview::OsdView::spoken`]; staged as the balloons are.
     Osd,
     /// The balloon at a prompt that ignored an app's session, staged as the balloons are.
     PromptNotice,
@@ -429,7 +429,7 @@ fn surface_of(p: Popup) -> Surface {
 
 /// Under the console's lock, and in lock mode, only that lock's own: its screen while it shows (a
 /// locker client publishes its own) and the power menu it opens.
-fn surfaces(state: &State) -> Vec<Surface> {
+pub(crate) fn surfaces(state: &State) -> Vec<Surface> {
     if console_lock_only(state) {
         let shown = [
             crate::lockview::screen_shows(state, Side::Console).then_some(Surface::Lock),
@@ -444,7 +444,7 @@ fn surfaces(state: &State) -> Vec<Surface> {
         (state.panels.colorpick.is_some(), Surface::ColorPick),
         (state.panels.region.is_some(), Surface::Region),
         (crate::notifyview::balloon_up(state), Surface::Balloons),
-        (state.osd.layout().is_some(), Surface::Osd),
+        (state.osd.spoken().is_some(), Surface::Osd),
         (crate::promptnotice::is_up(state), Surface::PromptNotice),
         (state.widgets_shown(), Surface::Widgets),
         (state.desktop_access_shown(), Surface::Desktop),
@@ -630,31 +630,37 @@ const BTN_RIGHT: u32 = 0x111;
 
 /// A reader's click goes nowhere else, not to a surface over the node it asked about.
 fn lands_on(state: &State, surface: Surface, hit: &Hit) -> bool {
-    match (surface, hit) {
-        (Surface::Taskbar(t), Hit::Taskbar { bar, .. }) => *bar == t,
-        (Surface::Dialog(id), Hit::Dialog { index, .. }) => {
-            state.dialogs.views.get(*index).is_some_and(|v| v.id == id)
-        }
-        (Surface::Frame(w), Hit::Frame { window, .. }) => *window == w,
-        (Surface::MiniView(m), Hit::MiniView { id, .. }) => *id == m,
-        (Surface::Menus, Hit::Menu { .. })
-        | (Surface::Switcher, Hit::Switcher { .. })
-        | (Surface::Overview, Hit::Overview { .. })
-        | (Surface::Security, Hit::Security { .. })
-        | (Surface::Launcher, Hit::Launcher { .. })
-        | (Surface::StartPanel, Hit::StartPanel { .. })
-        | (Surface::ClipView, Hit::ClipView { .. })
-        | (Surface::EmojiView, Hit::EmojiView { .. })
-        | (Surface::Calendar, Hit::Calendar { .. })
-        | (Surface::Displays, Hit::Displays { .. })
-        | (Surface::TrayFlyout, Hit::TrayFlyout { .. })
-        | (Surface::TaskPreview, Hit::TaskPreview { .. })
-        | (Surface::Balloons, Hit::Notification)
-        | (Surface::Osd, Hit::Osd)
-        | (Surface::NotifyCenter, Hit::NotifyCenter)
-        | (Surface::Widgets, Hit::DeskWidget { .. })
-        | (Surface::Desktop, Hit::Desktop { .. }) => true,
-        _ => false,
+    match surface {
+        Surface::Taskbar(t) => matches!(hit, Hit::Taskbar { bar, .. } if *bar == t),
+        Surface::Dialog(id) => matches!(hit, Hit::Dialog { index, .. }
+            if state.dialogs.views.get(*index).is_some_and(|v| v.id == id)),
+        Surface::Frame(w) => matches!(hit, Hit::Frame { window, .. } if *window == w),
+        Surface::MiniView(m) => matches!(hit, Hit::MiniView { id, .. } if *id == m),
+        Surface::Menus => matches!(hit, Hit::Menu { .. }),
+        Surface::Switcher => matches!(hit, Hit::Switcher { .. }),
+        Surface::Overview => matches!(hit, Hit::Overview { .. }),
+        Surface::Security => matches!(hit, Hit::Security { .. }),
+        Surface::Launcher => matches!(hit, Hit::Launcher { .. }),
+        Surface::StartPanel => matches!(hit, Hit::StartPanel { .. }),
+        Surface::ClipView => matches!(hit, Hit::ClipView { .. }),
+        Surface::EmojiView => matches!(hit, Hit::EmojiView { .. }),
+        Surface::Calendar => matches!(hit, Hit::Calendar { .. }),
+        Surface::Displays => matches!(hit, Hit::Displays { .. }),
+        Surface::TrayFlyout => matches!(hit, Hit::TrayFlyout { .. }),
+        Surface::TaskPreview => matches!(hit, Hit::TaskPreview { .. }),
+        Surface::SnapPicker => matches!(hit, Hit::SnapPicker { .. }),
+        Surface::Projector => matches!(hit, Hit::Projector { .. }),
+        Surface::Balloons => matches!(hit, Hit::Notification),
+        Surface::Osd => matches!(hit, Hit::Osd),
+        Surface::NotifyCenter => matches!(hit, Hit::NotifyCenter),
+        Surface::Widgets => matches!(hit, Hit::DeskWidget { .. }),
+        Surface::Desktop => matches!(hit, Hit::Desktop { .. }),
+        Surface::KeySheet
+        | Surface::ColorPick
+        | Surface::Region
+        | Surface::PromptNotice
+        | Surface::Lock
+        | Surface::Greeter => false,
     }
 }
 
@@ -788,6 +794,8 @@ fn select(state: &mut State, hit: &Hit) -> bool {
         Hit::Launcher { hit: reprisekit::controls::launcher::Hit::Row(p) } => {
             state.launcher_highlight(p)
         }
+        Hit::Projector { tile: Some(i) } => crate::projectorview::light(state, i),
+        Hit::SnapPicker { zone: Some(z) } => crate::snappickerview::hover_panel(state, Some(z)),
         _ => return false,
     }
     true
@@ -1136,6 +1144,36 @@ mod tests {
             !select(&mut h.state, &Hit::Desktop { index: None }),
             "another hit takes the click"
         );
+    }
+
+    #[test]
+    fn a_reader_lights_and_presses_a_display_switcher_tile_and_a_snap_picker_zone() {
+        use reprisekit::projection::Projection;
+        let mut h = crate::harness::Harness::new();
+        h.head("DP-1", 1024, 768);
+        h.head("DP-2", 1024, 768);
+        let tile = |of: Projection| {
+            let i = Projection::ALL.iter().position(|&p| p == of);
+            move |_: &State, hit: &Hit| matches!(hit, Hit::Projector { tile } if *tile == i)
+        };
+        crate::projectorview::bind(&mut h.state, 0);
+        let hit = h.state.scene_hit(find(&h.state, tile(Projection::Duplicate)).into());
+        assert!(lands_on(&h.state, Surface::Projector, &hit) && select(&mut h.state, &hit));
+        assert_eq!(h.state.projection().0, Projection::Extend, "the focus only lights it");
+        crate::projectorview::key(&mut h.state, crate::keys::KEY_Return);
+        h.dispatch();
+        assert_eq!(h.state.projection().0, Projection::Duplicate);
+
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_toplevel(&mut c, "one", 300, 200).id;
+        let zone = |_: &State, hit: &Hit| matches!(hit, Hit::SnapPicker { zone: Some((0, 1)) });
+        crate::snappickerview::toggle(&mut h.state);
+        let hit = h.state.scene_hit(find(&h.state, zone).into());
+        assert!(lands_on(&h.state, Surface::SnapPicker, &hit) && select(&mut h.state, &hit));
+        crate::snappickerview::key(&mut h.state, crate::keys::KEY_Return);
+        assert_eq!(h.state.win(w).expect("the window").frame_rect().x, 512, "the right half");
     }
 
     #[test]

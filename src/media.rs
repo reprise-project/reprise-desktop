@@ -46,6 +46,8 @@ pub enum Report {
     Volume {
         level: f64,
         muted: bool,
+        /// The key turned the mute on or off.
+        turned: bool,
         device: Option<String>,
     },
     /// Of the default input, which `device` names.
@@ -573,21 +575,23 @@ fn player_name(identity: &str) -> String {
     reprisefs::names::shown_line(identity, PLAYER_NAME_MAX)
 }
 
+async fn sink_volume() -> Option<(f64, bool)> {
+    parse_wpctl_volume(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SINK@"]).await?)
+}
+
 async fn perform(buses: &mut Buses, job: Job) -> Option<Report> {
     match job {
         Job::VolumeStep(n, top) => {
             let arg = format!("{}%{}", (n.abs() * STEP_PCT), if n < 0 { "-" } else { "+" });
             let limit = format!("{top:.2}");
             wpctl(&["set-volume", "@DEFAULT_AUDIO_SINK@", &arg, "-l", &limit]).await?;
-            let (level, muted) =
-                parse_wpctl_volume(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SINK@"]).await?)?;
-            Some(Report::Volume { level, muted, device: None })
+            let (level, muted) = sink_volume().await?;
+            Some(Report::Volume { level, muted, turned: false, device: None })
         }
         Job::Mute => {
             wpctl(&["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]).await?;
-            let (level, muted) =
-                parse_wpctl_volume(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SINK@"]).await?)?;
-            Some(Report::Volume { level, muted, device: None })
+            let (level, muted) = sink_volume().await?;
+            Some(Report::Volume { level, muted, turned: true, device: None })
         }
         Job::MicMute(Some(monitor)) => {
             // Jobs run one at a time, so this reads the mute the press before wrote.

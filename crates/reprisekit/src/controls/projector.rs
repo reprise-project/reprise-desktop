@@ -69,6 +69,15 @@ impl Projector {
         }
     }
 
+    /// The keyboard goes on from `tile`; a greyed one is not lit.
+    pub fn light(&mut self, tile: usize) -> Event {
+        if tile == self.lit || !self.enabled[tile] {
+            return Event::None;
+        }
+        self.lit = tile;
+        Event::Redraw
+    }
+
     /// `None` is off every tile; a greyed tile takes no hot frame.
     pub fn hover(&mut self, tile: Option<usize>) -> Event {
         let tile = tile.filter(|&i| self.enabled[i]);

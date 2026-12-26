@@ -477,21 +477,4 @@ mod tests {
             assert_eq!(h.state.osd.layout(), None);
         }
     }
-
-    #[test]
-    fn a_reader_hears_the_layout_as_an_alert_while_its_panel_shows() {
-        use reprisekit::access::accesskit::{Live, Role};
-        let mut h = desk("layout = \"us,de\"");
-        assert!(crate::osdview::access(&h.state).is_none());
-        h.state.next_layout();
-        let t = crate::osdview::access(&h.state).expect("a tree with the panel");
-        let mut published = reprisekit::access::Published::default();
-        let u = published.update(t);
-        let alert =
-            (u.nodes.iter().map(|(_, n)| n)).find(|n| n.role() == Role::Alert).expect("the alert");
-        assert_eq!(alert.label(), Some("Keyboard layout: German"));
-        assert_eq!(alert.live(), Some(Live::Polite));
-        h.state.show_osd(&crate::media::Report::Touchpad { on: true });
-        assert!(crate::osdview::access(&h.state).is_none());
-    }
 }

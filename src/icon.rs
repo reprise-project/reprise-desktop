@@ -157,6 +157,7 @@ pub enum IconWaiter {
     Location,
     SessionEnd,
     Drag,
+    Osd,
 }
 
 #[derive(Default)]
@@ -402,6 +403,7 @@ impl State {
                 IconWaiter::Location => crate::location::icons_landed(self),
                 IconWaiter::SessionEnd => crate::sessionend::icons_landed(self),
                 IconWaiter::Drag => self.drag_icons_landed(),
+                IconWaiter::Osd => self.redraw_osd(),
             }
         }
     }
