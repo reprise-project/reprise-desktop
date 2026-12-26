@@ -4,8 +4,11 @@
 use std::collections::BTreeSet;
 use std::ffi::CString;
 use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::time::Duration;
 
+use reprisefs::subprocess;
 use reprisekit::controls::installsheet::Verb;
 use reprisekit::tr;
 
@@ -308,12 +311,10 @@ pub fn essential(set: &[&str], native: &str) -> BTreeSet<String> {
     }
 }
 
-fn run(cmd: &str, args: &[&str]) -> std::io::Result<String> {
-    std::process::Command::new(cmd)
-        .args(args)
-        .stderr(std::process::Stdio::null())
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+fn run(cmd: &str, args: &[&str]) -> Result<String, subprocess::Error> {
+    let mut cmd = Command::new(cmd);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    subprocess::run(&mut cmd, Duration::from_secs(60)).map(|ran| ran.stdout)
 }
 
 /// Kept once read. Empty on a pacman system or when dpkg names none, and asked again then.
