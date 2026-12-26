@@ -90,7 +90,7 @@ fn run_on(
 fn install_triggers_just_before_the_power_action_and_takes_it_back_when_that_fails() {
     let fake = Fake::new(false, Ok(()));
     assert_eq!(run(&fake, Updates::Install, &|| true, false), (Ok(None), true));
-    assert_eq!(fake.calls(), ["status", "reboot"], "restarts after the install");
+    assert_eq!(fake.calls(), ["status", "reboot"]);
     let fake = Fake::new(false, Ok(()));
     let failed = run(&fake, Updates::Install, &|| true, true);
     assert_eq!(failed, (Ok(Some("refused")), true));
@@ -271,7 +271,7 @@ fn nothing_prepared_leaves_the_panel_and_the_log_off_panel_alone() {
     h.state.offline.known.prepared = true;
     h.state.blue_turn_off();
     h.until("the answer", |s| !s.offline.known.prepared);
-    assert_eq!(panel_updates(&h), None, "hidden once PackageKit says nothing is prepared");
+    assert_eq!(panel_updates(&h), None);
     h.state.close_dialog_at(0);
     h.state.offline.known.prepared = true;
     h.state.run_action(&crate::config::Action::LogOff, 0);
@@ -291,7 +291,7 @@ fn a_turn_off_that_installs_triggers_at_its_power_action_and_runs_the_poweroff_c
     let install = Updates::Install;
     crate::sessionend::begin_updates(&mut h.state, Goal::TurnOff, "false".into(), install);
     answered(&mut h);
-    assert_eq!(fake.calls(), ["status", "reboot", "down", "cancel"], "taken back");
+    assert_eq!(fake.calls(), ["status", "reboot", "down", "cancel"]);
     let d = &h.state.dialogs.views.last().unwrap().dialog;
     assert_eq!(d.title, "Turn Off Computer", "the poweroff command's refusal");
 }
@@ -347,7 +347,7 @@ fn a_turn_off_whose_prepared_update_went_stale_powers_off_plainly() {
     crate::sessionend::begin_updates(&mut h.state, Goal::TurnOff, "true".into(), install);
     answered(&mut h);
     assert_eq!(fake.calls(), ["status"]);
-    assert!(h.state.dialogs.views.is_empty(), "no refusal");
+    assert!(h.state.dialogs.views.is_empty());
 }
 
 #[test]

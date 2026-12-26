@@ -270,7 +270,7 @@ mod tests {
         assert_eq!(to, A);
         assert_eq!(last.location, (49.0, 10.0).into());
         assert_eq!(last.time, InputTime::from_millis(49));
-        assert!(m.take(Instant::now()).is_none(), "expected nothing left");
+        assert!(m.take(Instant::now()).is_none());
     }
 
     #[test]
@@ -330,7 +330,7 @@ mod tests {
             panic!("expected one held drag motion for A through offer 7");
         };
         assert_eq!((at, time), ((49.0, 4.0).into(), InputTime::from_millis(49)));
-        assert!(m.take(Instant::now()).is_none(), "expected nothing left");
+        assert!(m.take(Instant::now()).is_none());
     }
 
     #[test]

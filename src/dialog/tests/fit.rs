@@ -403,7 +403,7 @@ fn prompts_and_form_dialogs_grow_with_the_text_size() {
     let (_, one, one_deny) = at(&Theme::default());
     let (prompt, l, deny) = at(&theme);
     assert_eq!(l.size.0, 6 + u.len(one.size.0 - 6));
-    assert!(deny.width > one_deny.width, "the buttons grow");
+    assert!(deny.width > one_deny.width);
     assert!(deny.right() <= l.size.0 && deny.bottom() <= l.size.1);
     let c = render(&theme, &text, &l, &prompt);
     assert_eq!((c.width as i32, c.height as i32), l.size);

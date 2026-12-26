@@ -761,8 +761,8 @@ mod tests {
         let (wanted, at) = drawn_tip(&h.state, target, &tip, &output, at);
         assert_eq!(after.size.w, wanted.width as i32, "drawn in the new face");
         assert!(after.size.w > before.size.w, "DejaVu Sans runs wider than Tahoma");
-        assert_eq!((after.loc.x, after.loc.y), at, "placed from where it opened");
-        assert!(h.state.scene.extents(old).is_none(), "the old picture is gone");
+        assert_eq!((after.loc.x, after.loc.y), at);
+        assert!(h.state.scene.extents(old).is_none());
     }
 
     #[test]
@@ -973,11 +973,11 @@ mod tests {
         let start = Instant::now();
         hide(&mut h.state);
         let hidden_at = Instant::now();
-        assert!(h.state.tooltip.shown.is_none(), "it is down at once");
+        assert!(h.state.tooltip.shown.is_none());
         assert!(h.state.scene.extents(tree).is_some(), "and still drawn");
         let (from, end) = (start + out_ms / 2, hidden_at + out_ms);
         assert_steps_until(&mut h.state, Anim::TipFade, &["TEST-1"], from, end);
-        assert!(h.state.scene.extents(tree).is_none(), "gone once faded");
+        assert!(h.state.scene.extents(tree).is_none());
         assert!(h.state.tooltip.leaving.is_empty());
     }
 
@@ -1008,7 +1008,7 @@ mod tests {
         };
         assert!(!running(&h));
         hide(&mut h.state);
-        assert!(h.state.scene.extents(tree).is_none(), "gone at once");
+        assert!(h.state.scene.extents(tree).is_none());
         assert!(!running(&h));
     }
 }

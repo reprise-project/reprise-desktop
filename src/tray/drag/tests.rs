@@ -181,7 +181,7 @@ fn a_drag_past_the_last_icon_moves_it_there_and_keeps_the_order() {
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.shown(), ["b", "c", "a"]);
     assert_eq!(r.drawn(), None, "the line goes");
-    assert!(r.clicks().is_empty(), "a drag never activates");
+    assert!(r.clicks().is_empty());
     crate::state::flush();
     let saved = crate::state::load_from(&own);
     assert_eq!(saved.tray_row, ["b", "c", "a"]);
@@ -380,7 +380,7 @@ fn an_icon_dragged_from_the_flyout_to_a_gap_shows_there_and_keeps_both() {
     assert_eq!(r.shown(), ["a", "p", "b"]);
     assert!(r.hidden().is_empty());
     assert_eq!(r.choice("p"), Some(Behaviour::Show));
-    assert!(r.clicks().is_empty(), "a drag never activates");
+    assert!(r.clicks().is_empty());
     crate::state::flush();
     let saved = crate::state::load_from(&own);
     assert_eq!(saved.tray_row, ["a", "p", "b"]);
@@ -393,7 +393,7 @@ fn a_click_in_the_flyout_activates_on_the_release() {
     let mut r = overflow("glass", &[("a", false), ("p", true)]);
     r.open_flyout();
     r.press_in_flyout(0);
-    assert!(r.clicks().is_empty(), "nothing on the press");
+    assert!(r.clicks().is_empty());
     assert!(crate::trayflyout::open_on(&r.h.state).is_some());
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.clicks(), [("p".to_string(), ClickKind::Activate)]);
@@ -428,7 +428,7 @@ fn escape_or_a_release_off_the_row_leaves_a_flyout_icon_hidden() {
     r.h.pointer_to(ax, ay - 300.0);
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.hidden(), ["p"]);
-    assert_eq!(r.choice("p"), None, "nothing kept");
+    assert_eq!(r.choice("p"), None);
     assert!(r.clicks().is_empty());
 }
 
@@ -491,7 +491,7 @@ fn a_drop_while_customize_is_open_survives_its_ok() {
     assert_eq!(r.choice("b"), Some(Behaviour::Hide));
     let view = r.h.state.dialogs.views.last_mut().expect("Customize");
     let picked = view.dialog.tray_mut().expect("Customize").choices();
-    assert!(picked.behaviours.contains(&("b".into(), Behaviour::Hide)), "the row shows the drop");
+    assert!(picked.behaviours.contains(&("b".into(), Behaviour::Hide)));
     r.h.state.apply_dialog(Outcome::TrayChoices(picked));
     assert_eq!(r.choice("b"), Some(Behaviour::Hide));
     assert_eq!(r.hidden(), ["b", "p"]);
@@ -504,7 +504,7 @@ fn the_classic_run_hides_on_its_cells_shows_out_of_them_and_clicks_on_the_releas
     let (px, py) = r.cell(0);
     r.h.pointer_to(px, py);
     r.h.button(BTN_LEFT, true);
-    assert!(r.clicks().is_empty(), "nothing on the press");
+    assert!(r.clicks().is_empty());
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.clicks(), [("p".to_string(), ClickKind::Activate)]);
 
@@ -532,7 +532,7 @@ fn the_classic_run_hides_on_its_cells_shows_out_of_them_and_clicks_on_the_releas
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.shown(), ["b", "p"]);
     assert_eq!(r.choice("p"), Some(Behaviour::Show));
-    assert!(r.clicks().is_empty(), "a drag never activates");
+    assert!(r.clicks().is_empty());
 }
 
 #[test]
@@ -571,15 +571,11 @@ fn on_a_glass_side_bar_a_short_drag_of_the_first_icon_hides_it_only_on_the_offer
     r.drag(0, (ax, ay - 6.0));
     let l = &r.h.state.bars[0].layout;
     assert!(l.chevron.is_some(), "offered");
-    assert_eq!(
-        (&l.tray, &l.tasks, l.clock),
-        (&before.tray, &before.tasks, before.clock),
-        "the icons, the task band and the clock stay put"
-    );
+    assert_eq!((&l.tray, &l.tasks, l.clock), (&before.tray, &before.tasks, before.clock));
     assert!(!r.h.state.bars[0].tray_drop_hides, "not over the ^ cell");
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.shown(), ["a", "b"]);
-    assert_eq!(r.choice("a"), None, "nothing kept");
+    assert_eq!(r.choice("a"), None);
     assert_eq!(r.h.state.bars[0].layout.chevron, None, "gone with the drag");
 
     r.drag(0, (ax, ay - 6.0));
@@ -699,7 +695,7 @@ fn an_icon_left_on_a_short_bar_takes_its_own_click_and_a_folded_one_drops_beside
     let (x, y) = r.at(7 - folded);
     r.h.pointer_to(x + 6.0, y);
     r.h.button(BTN_LEFT, false);
-    assert_eq!(r.shown().last(), Some(&"a"), "a moves past the last icon");
+    assert_eq!(r.shown().last(), Some(&"a"));
     assert_eq!(r.choice("a"), None, "a move alone picks nothing");
 }
 

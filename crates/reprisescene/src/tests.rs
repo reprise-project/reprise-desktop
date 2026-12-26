@@ -259,9 +259,9 @@ fn changes_count_edits_and_not_reads() {
     let before = s.changes();
     let _ =
         (s.position(r), s.children(root).len(), s.extents(r), s.node_at(root, (1.0, 1.0).into()));
-    assert_eq!(s.changes(), before, "reading the scene changes nothing");
+    assert_eq!(s.changes(), before);
     s.set_position(r, 2, 0);
-    assert!(s.changes() > before, "a move counts");
+    assert!(s.changes() > before);
     let moved = s.changes();
     s.destroy(r);
     assert!(s.changes() > moved);
@@ -497,13 +497,13 @@ fn raise_lower_and_place_reorder_siblings() {
     let root = s.root();
     let [a, b, c] = [0; 3].map(|_| s.tree_create(root).node());
     s.raise_to_top(a);
-    assert_eq!(s.children(root), &[b, c, a], "raise_to_top puts a last");
+    assert_eq!(s.children(root), &[b, c, a]);
     s.lower_to_bottom(a);
-    assert_eq!(s.children(root), &[a, b, c], "lower_to_bottom puts a first");
+    assert_eq!(s.children(root), &[a, b, c]);
     s.place_above(a, b);
-    assert_eq!(s.children(root), &[b, a, c], "a right above b");
+    assert_eq!(s.children(root), &[b, a, c]);
     s.place_below(c, b);
-    assert_eq!(s.children(root), &[c, b, a], "c right below b");
+    assert_eq!(s.children(root), &[c, b, a]);
     s.place_above(c, a);
     assert_eq!(s.children(root), &[b, a, c], "c right above the top node");
     s.place_below(a, a);
@@ -556,7 +556,7 @@ fn reparent_moves_to_the_top_and_keeps_the_relative_position() {
     assert_eq!(s.coords(leaf), Some(((103, 54).into(), true)));
     let b2 = s.tree_create(b);
     s.reparent(a1, b);
-    assert_eq!(s.children(b), &[leaf.node(), b2.node(), a1.node()], "reparented on top");
+    assert_eq!(s.children(b), &[leaf.node(), b2.node(), a1.node()]);
 }
 
 #[test]
@@ -581,7 +581,7 @@ fn destroy_takes_the_subtree_and_stale_handles_do_nothing() {
     let keep = s.tree_create(root);
     s.destroy(a);
     assert!(!s.is_alive(a));
-    assert!(!s.is_alive(b), "the child goes with its tree");
+    assert!(!s.is_alive(b));
     assert_eq!(s.children(root), &[keep.node()]);
     // The slot is reused; the old handle still names nothing.
     let fresh = s.tree_create(root);
@@ -817,7 +817,7 @@ fn outputs_of_lists_the_outputs_a_node_overlaps() {
     assert!(s.outputs_of(r).is_empty(), "the 2x output is 1000x800 logical");
     s.set_enabled(r, false);
     s.set_position(r, 10, 10);
-    assert!(s.outputs_of(r).is_empty(), "a hidden node is on no output");
+    assert!(s.outputs_of(r).is_empty());
     s.remove_output(&left);
     s.set_enabled(r, true);
     assert!(s.outputs_of(r).is_empty());
@@ -873,7 +873,7 @@ fn a_move_changes_the_outputs_a_node_left_and_those_it_reached() {
     assert_eq!(s.move_on_outputs(t, 1300, 10), vec![right.clone()]);
     assert_eq!(s.position(t), Some((1300, 10).into()));
     s.set_enabled(t, false);
-    assert!(s.move_on_outputs(t, 10, 10).is_empty(), "a hidden node changes no output");
+    assert!(s.move_on_outputs(t, 10, 10).is_empty());
 }
 
 #[test]
@@ -943,7 +943,7 @@ fn a_hoisted_node_draws_above_its_tree_and_nowhere_else() {
 
     let changes = s.changes();
     s.set_hoist(on_top, vec![low.into()]);
-    assert!(s.changes() > changes, "a new hoist counts as a change");
+    assert!(s.changes() > changes);
     let changes = s.changes();
     s.set_hoist(on_top, vec![low.into()]);
     assert_eq!(s.changes(), changes);
@@ -970,7 +970,7 @@ fn a_hoisted_node_draws_above_its_tree_and_nowhere_else() {
     assert_eq!(ids(&s, &v), vec![b.clone(), p.clone()], "a hidden ancestor hides it");
     s.set_enabled(windows, true);
     s.set_hoist(on_top, vec![]);
-    assert_eq!(ids(&s, &v), before, "back in place");
+    assert_eq!(ids(&s, &v), before);
 }
 
 #[test]
@@ -1327,7 +1327,7 @@ fn the_backdrop_leaves_out_the_marked_subtrees_and_custom_nodes() {
         els.iter().map(|e| e.id().clone()).collect()
     };
     let full = ids(s.render_elements(&mut TestRenderer, &view(100, 100)));
-    assert_eq!(full.len(), 3, "the screen draws all three");
+    assert_eq!(full.len(), 3);
     let back = ids(s.backdrop_elements(&mut TestRenderer, &view(100, 100)));
     assert_eq!(back.len(), 1, "only the wallpaper: {back:?}");
     assert_eq!(back[0], full[2], "with the screen's Id");
@@ -1389,7 +1389,7 @@ fn what_lies_below_a_subtree_keeps_the_chrome_and_leaves_out_the_glass() {
         vec![lower_client, lower_frame, wall.clone()],
         "the lower window with its frame and without its glass; nothing of the upper or above"
     );
-    assert_eq!(below(lower), vec![wall], "only the wallpaper under the lower");
+    assert_eq!(below(lower), vec![wall]);
 }
 
 #[test]
@@ -1883,7 +1883,7 @@ fn at_a_fractional_scale_each_device_pixel_hits_the_leaf_drawn_there_at_a_point_
     let view = View::of(&o);
     let elements = s.render_elements(&mut TestRenderer, &view);
     let leaves = s.leaves_in(view.area);
-    assert_eq!(leaves.len(), elements.len(), "one element a leaf");
+    assert_eq!(leaves.len(), elements.len());
     for k in 10..40 {
         let drawn = (elements.iter().zip(&leaves))
             .find(|(e, _)| e.geometry(view.scale).contains((k, 10)))

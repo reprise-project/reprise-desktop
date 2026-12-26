@@ -417,7 +417,7 @@ mod tests {
         chord(&mut h, KEY_2);
         assert_eq!(h.state.focused, Some(app.id), "the pinned app's window");
         chord(&mut h, KEY_2);
-        assert!(h.state.win(app.id).is_some_and(|w| w.minimized), "pressed again, it goes down");
+        assert!(h.state.win(app.id).is_some_and(|w| w.minimized));
         chord(&mut h, KEY_2);
         assert!(h.state.win(app.id).is_some_and(|w| !w.minimized));
         assert_eq!(h.state.focused, Some(app.id), "and comes back up");
@@ -443,7 +443,7 @@ mod tests {
         let focused = h.state.focused;
         h.tap_key(KEY_ENTER);
         assert_eq!(h.state.menu_root(), Some(crate::menuview::MenuRoot::WindowList(tree, i)));
-        assert_eq!(h.state.focused, focused, "no window is brought up yet");
+        assert_eq!(h.state.focused, focused);
         assert!([a, b].iter().all(|t| h.state.win(t.id).is_some_and(|w| !w.minimized)));
     }
 
@@ -485,7 +485,7 @@ mod tests {
         c.destroy(a);
         h.roundtrip(&mut c);
         let moved = at(&h).expect("its button");
-        assert_eq!(moved, i - 1, "the button moved up a slot");
+        assert_eq!(moved, i - 1);
         assert_eq!(h.state.bar_shared.keys.map(|k| k.at), Some(TaskbarHit::Task(moved)));
     }
 
@@ -666,7 +666,7 @@ mod tests {
         };
         h.state.menu_activate(0, close.expect("the jump list's Close"));
         assert!(h.state.bar_shared.keys.is_none(), "the bar lets go");
-        assert_eq!(h.state.focused, Some(a.id), "the closing window has the keys");
+        assert_eq!(h.state.focused, Some(a.id));
     }
 
     fn shift_f10(h: &mut crate::harness::Harness) {
@@ -721,7 +721,7 @@ mod tests {
         shift_f10(&mut h);
         let asked = std::iter::from_fn(|| heard.try_recv().ok())
             .any(|c| matches!(c, TrayCommand::GetLayout { parent: 0, .. }));
-        assert!(asked, "the item's menu is asked for");
+        assert!(asked);
         let node = |id, label: &str, default| MenuNode {
             id,
             label: label.into(),

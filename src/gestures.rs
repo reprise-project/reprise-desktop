@@ -178,7 +178,7 @@ mod tests {
         steps.extend([(8.0, 0.0); 10]);
         let (_, p, commit) = end(&steps).unwrap();
         assert!(p > COMMIT_AT);
-        assert!(!commit, "a flick back springs back");
+        assert!(!commit);
         assert_eq!(end(&[(0.0, -8.0); 10]), Some((Axis::Vertical, 0.2, true)));
     }
 

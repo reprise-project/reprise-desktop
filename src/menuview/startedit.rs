@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(h.state.menus[0].drop_mark, Some(documents));
         h.tap_key(KEY_ESC);
         assert_eq!(h.state.menus[0].drop_mark, None);
-        assert!(h.state.start_drag.is_none(), "no move is held");
+        assert!(h.state.start_drag.is_none());
         h.button(LEFT, false);
         assert_eq!(h.state.menus.len(), 1, "the release picks nothing");
     }
@@ -810,7 +810,7 @@ mod tests {
         let bar = h.state.bars[0].tree;
         h.state.open_start_menu(bar);
         h.state.open_submenu(0, 0);
-        assert!(h.state.menus[1].layout.scroll.is_some(), "the folder scrolls");
+        assert!(h.state.menus[1].layout.scroll.is_some());
         h.state.open_submenu(1, 0);
         h.state.begin_start_rename(2, 0);
         assert_eq!(h.state.start_renaming(), Some(2));
@@ -1027,6 +1027,6 @@ mod tests {
             h.state.menus.iter().all(|m| m.opening.is_none()),
             "the menus stand where they stood"
         );
-        assert!(h.state.popup_fades.leaving().is_empty(), "the old menus do not fade");
+        assert!(h.state.popup_fades.leaving().is_empty());
     }
 }

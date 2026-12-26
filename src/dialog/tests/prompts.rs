@@ -37,7 +37,7 @@ fn the_run_text_wraps_beside_its_icon_and_each_button_takes_its_own_hits() {
     let mut d = Dialog::run(&[]);
     let l = laid(&theme, &text, &mut d);
     assert_eq!(l.lines.len(), 2);
-    assert!(l.lines.iter().all(|line| line.0.x > l.icon.unwrap().right()), "beside the icon");
+    assert!(l.lines.iter().all(|line| line.0.x > l.icon.unwrap().right()));
     assert_eq!(l.buttons.len(), 3);
     assert!(l.buttons.is_sorted_by_key(|b| b.x), "left to right: {:?}", l.buttons);
     let b = l.buttons[1];

@@ -1010,7 +1010,7 @@ mod tests {
         let mut c = h.connect();
         take_asked_outputs();
         h.map_flyout(&mut c);
-        assert_eq!(take_asked_outputs(), ["TEST-1"], "it maps on TEST-1");
+        assert_eq!(take_asked_outputs(), ["TEST-1"]);
         c.hang_up();
         h.dispatch();
         assert!(h.state.layers_shell.surfaces.is_empty());
@@ -1025,7 +1025,7 @@ mod tests {
         let menu = h.map_layer_popup(&mut c, 120, 90);
         let shown = h.state.layers_shell.surfaces.iter().map(|l| l.popups.len());
         assert_eq!(shown.sum::<usize>(), 1);
-        assert_eq!(take_asked_outputs(), ["TEST-1"], "the panel and menu map on TEST-1");
+        assert_eq!(take_asked_outputs(), ["TEST-1"]);
         c.hide_popup(&menu);
         h.roundtrip(&mut c);
         let shown = h.state.layers_shell.surfaces.iter().map(|l| l.popups.len());

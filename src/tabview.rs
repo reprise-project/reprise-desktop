@@ -1254,8 +1254,8 @@ mod tests {
         assert!(!h.state.tab_drop_armed(dragged), "no tab drop at the top row");
         h.button(crate::harness::LEFT, false);
         h.roundtrip(&mut c);
-        assert!(h.state.win(dragged).expect("dragged").maximized, "maximized");
-        assert!(h.state.tabs.groups.group_of(target).is_none(), "no group");
+        assert!(h.state.win(dragged).expect("dragged").maximized);
+        assert!(h.state.tabs.groups.group_of(target).is_none());
     }
 
     #[test]
@@ -1266,7 +1266,7 @@ mod tests {
             f64::from(win.y + win.geom.caption.y + win.geom.caption.height / 2)
         };
         let (mut h, mut c, target, dragged) = held_over_a_maximized_caption(caption);
-        assert!(h.state.tab_drop_armed(dragged), "armed over the caption");
+        assert!(h.state.tab_drop_armed(dragged));
         h.button(crate::harness::LEFT, false);
         h.roundtrip(&mut c);
         let joined = h.state.tabs.groups.members_of(target);
@@ -1306,7 +1306,7 @@ mod tests {
         h.roundtrip(&mut b);
         assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id, b2.id]);
         assert_eq!(h.state.tabs.groups.shown_of(t), t);
-        assert_eq!(h.state.focused, Some(t), "t keeps the focus");
+        assert_eq!(h.state.focused, Some(t));
     }
 
     #[test]
@@ -1320,7 +1320,7 @@ mod tests {
         h.roundtrip(&mut b);
         assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id]);
         assert_eq!(h.state.tabs.groups.shown_of(t), t);
-        assert_eq!(h.state.focused, Some(b2.id), "b2 keeps the focus");
+        assert_eq!(h.state.focused, Some(b2.id));
     }
 
     #[test]
@@ -1335,7 +1335,7 @@ mod tests {
         h.roundtrip(&mut b);
         assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id, b2.id]);
         assert_eq!(h.state.tabs.groups.shown_of(t), t);
-        assert_eq!(h.state.focused, Some(t), "t keeps the focus");
+        assert_eq!(h.state.focused, Some(t));
     }
 
     #[test]
@@ -1373,10 +1373,10 @@ mod tests {
         h.roundtrip(&mut c);
         let groups = &h.state.tabs.groups;
         assert_eq!(groups.members_of(one.id), vec![one.id, three.id, two.id]);
-        assert_eq!(groups.shown_of(one.id), three.id, "the new tab shows");
+        assert_eq!(groups.shown_of(one.id), three.id);
         let tree = h.state.win(three.id).unwrap().tree;
         assert!(h.state.scene.enabled(tree), "it is drawn on the group's desktop");
-        assert_eq!(h.state.focused, Some(three.id), "with the focus");
+        assert_eq!(h.state.focused, Some(three.id));
     }
 
     #[test]
@@ -1394,7 +1394,7 @@ mod tests {
         assert!(suspended(&h, a));
         assert!(!suspended(&h, b));
         h.state.select_tab(a);
-        assert!(!suspended(&h, a), "a shows again");
+        assert!(!suspended(&h, a));
         assert!(suspended(&h, b));
     }
 
@@ -1415,7 +1415,7 @@ mod tests {
             s.select_tab(a);
             take_asked_outputs()
         });
-        assert_eq!(h.state.tabs.groups.shown_of(a), a, "a shows");
+        assert_eq!(h.state.tabs.groups.shown_of(a), a);
         assert_eq!(asked, ["TEST-1"]);
     }
 
@@ -1575,6 +1575,6 @@ mod tests {
         crate::access::click(&mut h.state, (x, y), crate::input::BTN_LEFT);
         h.roundtrip(&mut c);
         let shell = [a, b].into_iter().find(|t| t.id == member).expect("a tab").shell;
-        assert_eq!(c.side.closes, [shell], "the tab's window was asked to close");
+        assert_eq!(c.side.closes, [shell]);
     }
 }

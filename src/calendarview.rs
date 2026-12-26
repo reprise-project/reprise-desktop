@@ -759,7 +759,7 @@ mod tests {
         let bar = h.state.bars[0].tree;
         open(&mut h.state, bar);
         let v = h.state.calendar.view.as_ref().expect("the popup");
-        assert!(v.model.agenda.is_none(), "no event list");
+        assert!(v.model.agenda.is_none());
         let (at, before) = (v.at, v.model.clone());
         let grid = calendar::popup_layout(&h.state.config.theme.controls(), false).grid;
         let cell = grid.cell(v.model.cell_of(12));

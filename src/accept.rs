@@ -435,8 +435,8 @@ mod tests {
             (0..6).map(|_| UnixStream::connect(&path).expect("connect")).collect();
         h.dispatch();
         assert_eq!(h.state.census.live(&us()), 4);
-        assert!(streams[..4].iter().all(|s| !closed(s)), "the first 4 stay open");
-        assert!(streams[4..].iter().all(closed), "the 5th and 6th are closed");
+        assert!(streams[..4].iter().all(|s| !closed(s)));
+        assert!(streams[4..].iter().all(closed));
 
         drop(streams.remove(0));
         h.until("a closed client gives back its place", |s| s.census.live(&us()) == 3);

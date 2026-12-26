@@ -77,7 +77,7 @@ mod tests {
         // SAFETY: as in `raise`.
         let r = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &low) };
         assert_eq!(r, 0);
-        assert_eq!(raise().unwrap(), hard, "the soft limit rises to the hard one");
+        assert_eq!(raise().unwrap(), hard);
         assert_eq!(nofile().rlim_cur, hard);
         assert_eq!(raise().unwrap(), hard, "a second raise keeps the soft limit at the hard one");
         assert_eq!(nofile().rlim_max, hard);

@@ -426,7 +426,7 @@ mod tests {
         let (key, x) = row(h.state.bar(tree).unwrap())[0];
         h.pointer_to(f64::from(x + 200), 768.0 - 15.0);
         h.state.slide_follow(tree, key, 0);
-        assert!(h.state.bar(tree).unwrap().task_float.is_some(), "it floats");
+        assert!(h.state.bar(tree).unwrap().task_float.is_some());
         let from = Instant::now();
         h.state.slide_release(tree);
         let end = Instant::now() + std::time::Duration::from_millis(u64::from(GLIDE_MS));
@@ -458,7 +458,7 @@ mod tests {
             listed: false,
         };
         h.state.slide_follow(tree, key, 0);
-        assert!(h.state.bar(tree).unwrap().task_float.is_some(), "it floats");
+        assert!(h.state.bar(tree).unwrap().task_float.is_some());
 
         h.map_titled(&mut c, "app12", "w12", (300, 200));
         h.dispatch();

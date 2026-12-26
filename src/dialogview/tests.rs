@@ -64,7 +64,7 @@ fn a_glass_dialogs_backdrop_covers_its_frame_only() {
     assert_eq!(pane.shapes[0].rect, Rect::new(0, 0, f.total.0, f.total.1));
     assert_eq!(pane.shapes[0].corner, reprisekit::glass::CORNER, "the rounded corners");
     assert_eq!(pane.holes, vec![f.client], "the client stays clear");
-    assert_eq!(f.total, run.size, "the frame is the whole dialog");
+    assert_eq!(f.total, run.size);
     assert!(glass_pane(&glass, false, &run).is_none(), "opaque glass");
     let classic = crate::theme::Theme::default();
     let cl = DialogLayout::compute(&classic, &Dialog::run(&[]));
@@ -292,7 +292,7 @@ fn create_new_task_opens_centred_on_its_window_on_that_windows_output() {
     assert_eq!(v.output, two, "the window's output, not the pointer's");
     let (w, ht) = v.layout.size;
     let centred = (x + (600 - w) / 2, 100 + (500 - ht) / 2);
-    assert_eq!((v.x, v.y), centred, "centred on the frame");
+    assert_eq!((v.x, v.y), centred);
     h.state.close_all_dialogs();
     h.state.open_dialog(Dialog::run(&[]));
     assert_eq!(h.state.dialogs.views[0].output, one, "Run opens by the pointer");
@@ -358,7 +358,7 @@ fn a_welcome_panels_still_fades_in_on_its_outputs_frames_over_its_time() {
     h.state.fade_in_stills(id, vec![node]);
     let start = (h.state.dialogs.views[0].fade.as_ref()).expect("the still fades").1;
     crate::animclock::step(&mut h.state, start + super::FADE / 2);
-    assert_eq!(h.state.scene.opacity(node), Some(0.5), "half way, half shown");
+    assert_eq!(h.state.scene.opacity(node), Some(0.5));
     crate::animclock::assert_steps_until(
         &mut h.state,
         crate::animclock::Anim::DialogFade,
@@ -389,7 +389,7 @@ fn a_welcome_panel_greys_every_output_behind_it() {
         });
         let stills = (h.state.dialogs.views[0].fade.as_ref()).expect("the stills fade").0.clone();
         let outputs = h.state.scene.outputs().to_vec();
-        assert_eq!(stills.len(), outputs.len(), "one still per output");
+        assert_eq!(stills.len(), outputs.len());
         for (o, node) in outputs.iter().zip(stills) {
             let b = h.state.layout_box(Some(o));
             let p = h.state.scene.position(node).expect("the still is on the scene");
@@ -864,7 +864,7 @@ fn the_switcher_unlights_the_run_field_until_it_closes_and_a_picked_window_keeps
     h.key(KEY_LEFTALT, true);
     h.tap_key(KEY_TAB);
     h.key(KEY_LEFTALT, false);
-    assert!(h.state.focused.is_some(), "the release picks a window");
+    assert!(h.state.focused.is_some());
     h.until("drawn unlit under the window", |s| !keyed(s));
     assert!(!lit(&h.state));
     assert_eq!(selected(&h.state), "a", "the selection waits");
@@ -904,11 +904,7 @@ fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_tak
     let text = reprisekit::text::TextRenderer::load(&theme.fonts);
     let (_, list) = crate::dialog::draw_drop(&theme, &text, &v.dialog).expect("a list");
     let high = 8 * row + 2;
-    assert_eq!(
-        list,
-        Rect::new(field.x, field.y - high, field.width, high),
-        "eight rows over the field"
-    );
+    assert_eq!(list, Rect::new(field.x, field.y - high, field.width, high));
     assert!(list.y < 0, "the list reaches past the box's top");
     let (x, y) = (f64::from(vx + list.x + 10), f64::from(vy + list.y + 1 + row + row / 2));
     let hit = h.state.scene_hit((x, y).into());
@@ -949,7 +945,7 @@ fn runs_list_widened_for_a_long_command_stays_on_the_output_at_its_right_edge() 
     let theme = reprisekit::theme::Theme::default();
     let text = reprisekit::text::TextRenderer::load(&theme.fonts);
     let (_, list) = crate::dialog::draw_drop(&theme, &text, &v.dialog).expect("a list");
-    assert!(list.width > field.width, "the long command widens the list");
+    assert!(list.width > field.width);
     let on_screen = Rect::new(v.x + list.x, v.y + list.y, list.width, list.height);
     assert_eq!(
         on_screen.intersect(&area),

@@ -129,7 +129,7 @@ mod tests {
         sync(&mut h.state);
         assert!(h.state.netspeed.timer.is_none() && h.state.netspeed.rate.is_none());
         h.run_for(2500);
-        assert_eq!(h.state.netspeed.reads, reads, "no reads once off");
+        assert_eq!(h.state.netspeed.reads, reads);
     }
 
     #[test]

@@ -250,7 +250,7 @@ mod tests {
         yes(&mut h, "Turn on High Contrast?");
         assert!(is_on(&h.state.config));
         let kept = &h.state.config.accessibility;
-        assert_eq!(kept.high_contrast_restore, Some(Interface::Classic), "the look before is kept");
+        assert_eq!(kept.high_contrast_restore, Some(Interface::Classic));
         assert_eq!(kept.high_contrast_restore_scheme.as_deref(), Some("Brick"));
         chord(&mut h);
         yes(&mut h, "Turn off High Contrast?");

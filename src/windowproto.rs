@@ -231,7 +231,7 @@ mod tests {
         assert_eq!(c.side.on_top, [false], "the map tells the state");
         m.set_on_top(&c.side.shells[t.shell].toplevel, 1);
         h.roundtrip(&mut c);
-        assert!(h.state.win(t.id).is_some_and(|w| w.on_top), "the ask puts it on top");
+        assert!(h.state.win(t.id).is_some_and(|w| w.on_top));
         assert_eq!(c.side.on_top, [false, true]);
         h.state.set_on_top(t.id, false);
         h.roundtrip(&mut c);
@@ -280,7 +280,7 @@ mod tests {
         );
         let root = h.state.scene.children(h.state.scene.root());
         let at = |t| root.iter().position(|&n| n == NodeId::from(t));
-        assert!(at(l.prompts) > at(l.on_top), "prompts sit over on-top windows");
+        assert!(at(l.prompts) > at(l.on_top));
     }
 
     #[test]
@@ -406,7 +406,7 @@ mod tests {
         assert_eq!(last(&c), Some(relative(&h, tool, owner)), "a maximize of the owner");
         let heard = c.side.tool_frames.len();
         h.roundtrip(&mut c);
-        assert_eq!(c.side.tool_frames.len(), heard, "nothing again unchanged");
+        assert_eq!(c.side.tool_frames.len(), heard);
     }
 
     #[test]

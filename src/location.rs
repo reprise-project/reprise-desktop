@@ -655,7 +655,7 @@ mod tests {
         let again = ask(&mut h, id);
         h.until("the remembered answer", |_| !again.is_empty());
         assert_eq!(again.try_recv(), Ok(true));
-        assert!(prompts(&h.state).is_empty(), "nothing is asked");
+        assert!(prompts(&h.state).is_empty());
         repriseconf::location::forget(id).unwrap();
     }
 

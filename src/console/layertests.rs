@@ -153,7 +153,7 @@ fn a_console_panels_menu_never_takes_the_remote_keyboard_with_its_grab() {
 
     console.hide_popup(&menu);
     h.roundtrip(&mut console);
-    assert_eq!(keyboard(&h), Some(window), "the menu closing hands its panel nothing");
+    assert_eq!(keyboard(&h), Some(window));
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn a_console_layer_surface_from_before_lock_mode_gets_the_keyboard_back_when_it_
     tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!remote_side(&h.state), "the console unlock ends lock mode");
-    assert!(console.side.layers_closed.is_empty(), "it stays open");
+    assert!(console.side.layers_closed.is_empty());
     assert_eq!(last_layer(&h).0, "eDP-1");
     assert_eq!(keyboard(&h), Some(held));
 }

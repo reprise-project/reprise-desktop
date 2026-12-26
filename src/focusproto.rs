@@ -317,7 +317,7 @@ mod tests {
 
         let server: WlSurface = h.server_object(&c, &popup.surface);
         assert_eq!(h.state.client_hearing_keys(), Some(server));
-        assert_eq!(held(&h), reported, "the toplevel's reported control");
+        assert_eq!(held(&h), reported);
     }
 
     /// `binds`: the client binds `reprise_focus_v1`. Returns the window's frame and its program's

@@ -92,7 +92,7 @@ fn lock_mode_moves_each_window_to_the_same_relative_place_on_a_remote_screen() {
     on(&h, b, &r[1], rb);
     on(&h, hidden, &r[0], rh);
     on(&h, away, &r[1], rw);
-    assert_eq!(frame(&h, a.id).width, width, "the size stays");
+    assert_eq!(frame(&h, a.id).width, width);
     near(ra, (0.25, 0.25), area(&h, &r[0]));
     end(&mut h, s, &mut c);
 }
@@ -187,20 +187,12 @@ fn leaving_lock_mode_brings_each_window_back_where_it_was() {
     for w in ws {
         assert!(centre_on(frame(&h, w), rbox), "{:?} is on the remote", frame(&h, w));
     }
-    assert_eq!(frame(&h, max.id), area(&h, &r), "maximized on the remote");
-    assert_eq!(frame(&h, full.id), rbox, "full screen on the remote");
+    assert_eq!(frame(&h, max.id), area(&h, &r));
+    assert_eq!(frame(&h, full.id), rbox);
     let ra = area(&h, &r);
-    assert_eq!(
-        frame(&h, left.id),
-        Rect::new(ra.x, ra.y, ra.width / 2, ra.height),
-        "the left zone of the remote"
-    );
+    assert_eq!(frame(&h, left.id), Rect::new(ra.x, ra.y, ra.width / 2, ra.height));
     assert!(h.state.wm.snap.shares_group(left.id, right.id));
-    assert_eq!(
-        frame(&h, zoned.id),
-        Rect::new(ra.x + ra.width / 2, ra.y, ra.width / 2, ra.height),
-        "the same zone of the remote"
-    );
+    assert_eq!(frame(&h, zoned.id), Rect::new(ra.x + ra.width / 2, ra.y, ra.width / 2, ra.height));
     assert!(h.state.win(max.id).is_some_and(|w| w.maximized));
 
     end(&mut h, s, &mut c);
@@ -268,7 +260,7 @@ fn resizing_the_remote_screen_keeps_a_zoned_window_filling_its_zone() {
     s.lock.set_layout(&[(0, 0, 2560, 1440, 100)]);
     h.roundtrip(&mut s.portal);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), right(area(&h, &r)), "the right half of the remote's work area");
+    assert_eq!(frame(&h, t.id), right(area(&h, &r)));
 }
 
 #[test]
@@ -295,7 +287,7 @@ fn a_remote_screen_going_away_keeps_its_maximized_window_on_the_remote_side_and_
     let first = area(&h, &r[0]);
     near(rel(frame(&h, normal.id), first), on_second, first);
     end(&mut h, s, &mut c);
-    assert_eq!(frame(&h, max.id), area(&h, &dp), "maximized on DP-2 again");
+    assert_eq!(frame(&h, max.id), area(&h, &dp));
     near(rel(frame(&h, normal.id), area(&h, &dp)), (0.25, 0.25), area(&h, &dp));
 }
 
@@ -387,7 +379,7 @@ fn resizing_the_remote_screen_keeps_a_window_in_the_taskbar_corner() {
         );
     }
     resize_remote(&mut h, &mut s, &mut c, (1600, 1000));
-    assert_eq!(frame(&h, t.id), put, "back at its first place");
+    assert_eq!(frame(&h, t.id), put);
 }
 
 #[test]
@@ -404,9 +396,9 @@ fn shrinking_and_growing_the_remote_screen_keeps_windows_against_a_top_panel_and
     let put = [t, u].map(|w| frame(&h, w.id));
     resize_remote(&mut h, &mut s, &mut c, (1280, 720));
     let a = area(&h, &r);
-    assert_eq!(a.width, 1280, "the remote screen took the new size");
-    assert_eq!(frame(&h, t.id).y, a.y, "a still rests below the panel");
-    assert_eq!(frame(&h, u.id).bottom(), a.bottom(), "b still rests on the taskbar");
+    assert_eq!(a.width, 1280);
+    assert_eq!(frame(&h, t.id).y, a.y);
+    assert_eq!(frame(&h, u.id).bottom(), a.bottom());
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     assert_eq!(
         [t, u].map(|w| frame(&h, w.id)),
@@ -427,7 +419,7 @@ fn shrinking_and_growing_the_remote_screen_keeps_a_window_in_the_middle_at_its_r
     let was = rel(put, area(&h, &r));
     resize_remote(&mut h, &mut s, &mut c, (1280, 720));
     let a = area(&h, &r);
-    assert_eq!(a.width, 1280, "the remote screen took the new size");
+    assert_eq!(a.width, 1280);
     near(rel(frame(&h, t.id), a), was, a);
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     let a = area(&h, &r);
@@ -452,7 +444,7 @@ fn a_window_maximized_on_the_taskbar_restores_onto_it_after_a_shrink_and_a_grow(
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     h.state.set_maximized(t.id, false);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), put, "restored onto the taskbar at its place");
+    assert_eq!(frame(&h, t.id), put);
 }
 
 #[test]
@@ -476,7 +468,7 @@ fn a_shrink_cuts_a_window_too_large_for_the_remote_screen_and_a_grow_gives_its_s
     );
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), put, "its place and size back");
+    assert_eq!(frame(&h, t.id), put);
 }
 
 #[test]
@@ -491,7 +483,7 @@ fn a_tab_shown_after_its_group_moved_stays_with_the_group_through_a_resize() {
     h.roundtrip(&mut c);
     h.state.select_tab(u.id);
     h.roundtrip(&mut c);
-    assert!(h.state.tabs.groups.is_hidden(t.id), "a is the hidden tab");
+    assert!(h.state.tabs.groups.is_hidden(t.id));
     let a = area(&h, &r);
     let f = frame(&h, u.id);
     h.state.move_to(u.id, a.x + 600, a.bottom() - f.height - 100);
@@ -523,15 +515,15 @@ fn a_resize_moves_a_hidden_tab_with_its_shown_tab_once() {
     h.roundtrip(&mut c);
     h.state.select_tab(t.id);
     h.roundtrip(&mut c);
-    assert!(h.state.tabs.groups.is_hidden(u.id), "b is the hidden tab");
+    assert!(h.state.tabs.groups.is_hidden(u.id));
     let a = area(&h, &r);
     let f = frame(&h, t.id);
     h.state.move_to(t.id, a.x + 600, a.bottom() - f.height);
     h.roundtrip(&mut c);
     resize_remote(&mut h, &mut s, &mut c, (1280, 720));
     let (g, b) = (frame(&h, t.id), frame(&h, u.id));
-    assert_eq!(g.bottom(), area(&h, &r).bottom(), "the shown tab rests on the taskbar");
-    assert_eq!((b.x, b.y), (g.x, g.y), "the hidden tab is at the shown tab's place");
+    assert_eq!(g.bottom(), area(&h, &r).bottom());
+    assert_eq!((b.x, b.y), (g.x, g.y));
 }
 
 /// Tabs on the one 1920x1080 Remote output, `a` shown 100 px above the taskbar at the frame
@@ -560,11 +552,7 @@ fn a_tab_shown_after_a_shrink_pressed_its_group_goes_back_with_the_group_on_a_gr
     let mut h = Harness::new();
     let (mut c, mut s, r, [t, u], put) = group_above_the_taskbar(&mut h);
     resize_remote(&mut h, &mut s, &mut c, (1280, 720));
-    assert_eq!(
-        frame(&h, t.id).bottom(),
-        area(&h, &r).bottom(),
-        "the shrink pressed the group onto the taskbar"
-    );
+    assert_eq!(frame(&h, t.id).bottom(), area(&h, &r).bottom());
     h.state.select_tab(u.id);
     h.roundtrip(&mut c);
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
@@ -655,18 +643,11 @@ fn a_window_a_shrink_pressed_that_fits_again_at_a_middle_size_goes_back_to_its_e
     h.state.move_to(t.id, a.x + 601, a.y + 601);
     h.roundtrip(&mut c);
     let put = frame(&h, t.id);
-    assert_eq!(put.height, 349, "a 349 px frame");
+    assert_eq!(put.height, 349);
     resize_remote(&mut h, &mut s, &mut c, (1280, 720));
-    assert_eq!(
-        frame(&h, t.id).bottom(),
-        area(&h, &r).bottom(),
-        "the shrink pressed the window onto the taskbar"
-    );
+    assert_eq!(frame(&h, t.id).bottom(), area(&h, &r).bottom());
     resize_remote(&mut h, &mut s, &mut c, (1600, 900));
-    assert!(
-        frame(&h, t.id).bottom() < area(&h, &r).bottom(),
-        "at 1600x900 the window fits above the taskbar"
-    );
+    assert!(frame(&h, t.id).bottom() < area(&h, &r).bottom());
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     assert_eq!(frame(&h, t.id), put, "back at y 601");
 }
@@ -685,7 +666,7 @@ fn a_fullscreen_tab_shown_after_a_shrink_leaves_fullscreen_at_the_groups_place()
     resize_remote(&mut h, &mut s, &mut c, (1280, 720));
     h.state.select_tab(u.id);
     h.roundtrip(&mut c);
-    assert!(full(&h, u.id), "b is full screen again");
+    assert!(full(&h, u.id));
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     h.state.set_fullscreen(u.id, false);
     h.roundtrip(&mut c);
@@ -712,7 +693,7 @@ fn a_tab_shown_for_a_fullscreen_one_after_a_shrink_has_the_groups_place_on_a_gro
     assert_eq!(frame(&h, u.id), put, "grown back, b is 100 px above the taskbar");
     h.state.select_tab(t.id);
     h.roundtrip(&mut c);
-    assert!(full(&h, t.id), "a is full screen again");
+    assert!(full(&h, t.id));
     h.state.set_fullscreen(t.id, false);
     h.roundtrip(&mut c);
     assert_eq!(frame(&h, t.id), put);
@@ -744,7 +725,7 @@ fn a_tab_that_cannot_take_a_cut_groups_size_goes_back_with_the_group_on_a_grow()
     h.roundtrip(&mut c);
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, u.id), put, "the group's place and size back");
+    assert_eq!(frame(&h, u.id), put);
 }
 
 #[test]
@@ -754,7 +735,7 @@ fn closing_the_shown_tab_of_a_pressed_group_leaves_the_next_one_the_groups_place
     resize_remote(&mut h, &mut s, &mut c, (1280, 720));
     c.destroy(t);
     h.roundtrip(&mut c);
-    assert!(!h.state.tabs.groups.is_hidden(u.id), "b shows in a's place");
+    assert!(!h.state.tabs.groups.is_hidden(u.id));
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     assert_eq!(frame(&h, u.id), put, "grown back, b is 100 px above the taskbar");
 }
@@ -768,15 +749,15 @@ fn each_tab_of_three_shown_after_a_shrink_has_the_groups_place_on_a_grow() {
     h.roundtrip(&mut c);
     h.state.select_tab(t.id);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), put, "a shows at the group's place");
+    assert_eq!(frame(&h, t.id), put);
     resize_remote(&mut h, &mut s, &mut c, (1280, 720));
     h.state.select_tab(v.id);
     h.roundtrip(&mut c);
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
-    assert_eq!(frame(&h, v.id), put, "c is back at the group's place");
+    assert_eq!(frame(&h, v.id), put);
     h.state.select_tab(u.id);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, u.id), put, "and so is b once picked");
+    assert_eq!(frame(&h, u.id), put);
 }
 
 #[test]
@@ -823,11 +804,7 @@ fn a_fullscreen_window_leaves_fullscreen_at_its_place_above_the_taskbar_after_a_
     h.roundtrip(&mut c);
     resize_remote(&mut h, &mut s, &mut c, (1280, 720));
     let saved = (h.state.win(t.id)).and_then(|w| w.saved_fullscreen).expect("a restore rect");
-    assert_eq!(
-        saved.bottom(),
-        area(&h, &r).bottom(),
-        "the shrink pressed the restore rect onto the taskbar"
-    );
+    assert_eq!(saved.bottom(), area(&h, &r).bottom());
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     h.state.set_fullscreen(t.id, false);
     h.roundtrip(&mut c);
@@ -858,7 +835,7 @@ fn a_maximized_window_too_large_for_a_shrunk_remote_screen_restores_to_its_place
     h.state.set_maximized(t.id, false);
     h.roundtrip(&mut c);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), put, "its place and size back");
+    assert_eq!(frame(&h, t.id), put);
 }
 
 #[test]
@@ -903,13 +880,9 @@ fn lock_mode_keeps_a_window_in_the_taskbar_corner_on_a_smaller_remote_screen_and
     let r = remotes(&h)[0].clone();
     let a = area(&h, &r);
     let f = frame(&h, t.id);
-    assert_eq!(
-        (f.right(), f.bottom()),
-        (a.right(), a.bottom()),
-        "on the remote screen it rests on the taskbar at the right edge"
-    );
+    assert_eq!((f.right(), f.bottom()), (a.right(), a.bottom()));
     end(&mut h, s, &mut c);
-    assert_eq!(frame(&h, t.id), put, "back at its place here");
+    assert_eq!(frame(&h, t.id), put);
 }
 
 #[test]
@@ -926,12 +899,12 @@ fn a_window_a_remote_panel_pushed_down_goes_back_up_when_the_panel_goes_after_a_
     let mut bar = h.connect();
     h.map_reserving_panel(&mut bar, 40);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id).y, b.y + 40, "below the panel");
+    assert_eq!(frame(&h, t.id).y, b.y + 40);
     s.lock.set_layout(&[(0, 0, 1280, 720, 100)]);
     h.roundtrip(&mut s.portal);
     h.roundtrip(&mut c);
     let b = h.state.layout_box(Some(&r));
-    assert_eq!(b.width, 1280, "the remote screen took the new size");
+    assert_eq!(b.width, 1280);
     assert_eq!(frame(&h, t.id).y, b.y + 40, "still below the panel");
     drop(bar);
     h.dispatch();
@@ -975,7 +948,7 @@ fn resizing_the_remote_screen_keeps_a_window_put_below_its_panel_below_it() {
     h.roundtrip(&mut s.portal);
     h.roundtrip(&mut c);
     let b = h.state.layout_box(Some(&r));
-    assert_eq!(b.width, 1280, "the remote screen took the new size");
+    assert_eq!(b.width, 1280);
     assert_eq!(area(&h, &r).y, b.y + 40, "the panel still reserves 40 px");
     assert_eq!(frame(&h, t.id).y, b.y + 40, "still just below the panel");
 }
@@ -1022,7 +995,7 @@ fn resizing_the_remote_screen_keeps_a_rolled_up_window_resting_on_the_taskbar_wh
     h.roundtrip(&mut s.portal);
     h.roundtrip(&mut c);
     let a = area(&h, &r);
-    assert_eq!(a.width, 1280, "the remote screen took the new size");
+    assert_eq!(a.width, 1280);
     h.state.set_shaded(t.id, false);
     h.roundtrip(&mut c);
     assert_eq!(frame(&h, t.id).bottom(), a.bottom());
@@ -1040,7 +1013,7 @@ fn a_window_moved_in_lock_mode_goes_back_to_its_place_from_before_the_session() 
     place(&mut h, &mut c, t, &r, (0.05, 0.05));
     near(rel(frame(&h, t.id), area(&h, &r)), (0.05, 0.05), area(&h, &r));
     end(&mut h, s, &mut c);
-    assert_eq!(frame(&h, t.id), home, "back at its place from before the session");
+    assert_eq!(frame(&h, t.id), home);
 }
 
 #[test]
@@ -1123,7 +1096,7 @@ fn a_session_with_no_monitor_yet_takes_its_windows_to_the_first_monitor_at_their
     let monitor = h.output("Virtual-1", 1920, 1080);
     h.roundtrip(&mut c);
     near(rel(frame(&h, t.id), area(&h, &monitor)), from, area(&h, &monitor));
-    assert_eq!(frame(&h, t.id).width, width, "the size stays");
+    assert_eq!(frame(&h, t.id).width, width);
 }
 
 /// No monitor; lock mode left `t` on a 1024x768 client screen at (0.25, 0.25) of its work area.
@@ -1175,11 +1148,7 @@ fn a_snap_group_waiting_for_a_monitor_fills_its_zones_there() {
     let monitor = h.output("HDMI-A-1", 1920, 1080);
     h.roundtrip(&mut c);
     let a = area(&h, &monitor);
-    assert_eq!(
-        frame(&h, left.id),
-        Rect::new(a.x, a.y, a.width / 2, a.height),
-        "the left half of the monitor"
-    );
+    assert_eq!(frame(&h, left.id), Rect::new(a.x, a.y, a.width / 2, a.height));
     assert!(centre_on(
         frame(&h, right.id),
         Rect::new(a.x + a.width / 2, a.y, a.width / 2, a.height)
@@ -1328,7 +1297,7 @@ fn a_window_opened_while_another_waits_for_a_monitor_keeps_its_way_back_when_tha
     h.roundtrip(&mut c);
     assert!(!crate::console::homes::is_held(&h.state, t.id), "landed");
     set_scale(&mut h, &mut c, &dp, 1.0);
-    assert_eq!(frame(&h, u.id), before, "back at its place at 100%");
+    assert_eq!(frame(&h, u.id), before);
 }
 
 #[test]
@@ -1348,7 +1317,7 @@ fn a_window_whose_monitor_left_in_lock_mode_goes_home_when_it_comes_back() {
 
     h.output("eDP-1", 1920, 1080);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), home, "back at its home");
+    assert_eq!(frame(&h, t.id), home);
 }
 
 #[test]
@@ -1370,7 +1339,7 @@ fn a_window_waiting_for_its_monitor_keeps_its_home_through_a_reconnect() {
     h.output("eDP-1", 1920, 1080);
     h.roundtrip(&mut c);
     end(&mut h, s, &mut c);
-    assert_eq!(frame(&h, t.id), home, "back at its home");
+    assert_eq!(frame(&h, t.id), home);
 }
 
 #[test]
@@ -1511,7 +1480,7 @@ fn a_window_larger_than_the_remote_screen_goes_home_after_two_sessions_in_a_row(
     crate::lockview::unlock(&mut h.state);
     let back = c.side.shells[t.shell].asked();
     h.resize_self(&mut c, t, back.0, back.1);
-    assert_eq!(frame(&h, t.id), home, "back at its place and size");
+    assert_eq!(frame(&h, t.id), home);
 }
 
 #[test]

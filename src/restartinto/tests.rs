@@ -301,7 +301,7 @@ fn restart_into_lists_the_targets_and_a_pick_restarts_into_one() {
         let r = v.dialog.restart_into_at(&v.layout).unwrap();
         (v.x + r.x, v.y + r.bottom())
     };
-    assert_eq!((m.x, m.y), button, "the menu drops from the button");
+    assert_eq!((m.x, m.y), button);
     h.state.config.power.reboot = "true".into();
     h.state.menu_activate(0, 2);
     assert!(h.state.menus.is_empty());
@@ -321,6 +321,6 @@ fn the_shut_down_options_open_restart_into_as_a_submenu() {
     let at = (rows.iter())
         .position(|r| *r == Some(crate::startmenu::StartRow::RestartInto))
         .expect("Restart into");
-    assert_eq!(rows[at - 1], Some(crate::startmenu::StartRow::Restart), "under Restart");
+    assert_eq!(rows[at - 1], Some(crate::startmenu::StartRow::Restart));
     assert!(matches!(items[at], MenuItem::Entry { submenu: true, .. }));
 }

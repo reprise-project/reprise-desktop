@@ -1105,7 +1105,7 @@ mod tests {
         });
         let r = &h.state.panels.history;
         assert_eq!(r.history.entries().count(), MAX_ENTRIES);
-        assert_eq!(r.thumbs_in_flight_peak, 1, "decodes never overlapped");
+        assert_eq!(r.thumbs_in_flight_peak, 1);
     }
 
     #[test]

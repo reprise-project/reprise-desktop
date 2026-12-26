@@ -946,7 +946,7 @@ mod tests {
         h.state.stop_recording();
         assert!(h.state.recording.is_some(), "it has time to finish");
         h.state.stop_overdue(pid);
-        assert!(h.state.recording.is_none(), "forgotten");
+        assert!(h.state.recording.is_none());
         assert!(killed.load(Ordering::SeqCst), "its file is kept");
         assert_eq!(deaf.wait().unwrap().signal(), Some(libc::SIGKILL));
     }
@@ -1017,7 +1017,7 @@ mod tests {
         assert!(finishing(&h.state));
         h.state.recording.as_mut().unwrap().stopped = Instant::now().checked_sub(STOP_GRACE);
         h.state.stop_recording();
-        assert!(h.state.recording.is_none(), "forgotten");
+        assert!(h.state.recording.is_none());
         assert!(killed.load(Ordering::SeqCst));
         assert_eq!(busy.wait().unwrap().signal(), Some(libc::SIGKILL));
     }

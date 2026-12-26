@@ -655,7 +655,7 @@ pub(crate) mod tests {
         let blank = help_icon(&h).expect("a stand-in in the icon's place");
         assert!(blank.pixels.iter().all(|&p| p == 0));
         h.dispatch();
-        assert!(h.state.icon_jobs.decoding.contains_key("help-browser"), "a job decodes it");
+        assert!(h.state.icon_jobs.decoding.contains_key("help-browser"));
         crate::backend::take_asks();
         land(&mut h);
         assert!(help_icon(&h).is_some_and(|c| red(&c)), "the row took the icon");
@@ -744,7 +744,7 @@ pub(crate) mod tests {
         let opened = draws(&h).expect("the flyout opened");
         crate::backend::take_asks();
         land(&mut h);
-        assert!(draws(&h) > Some(opened), "the flyout drew again");
+        assert!(draws(&h) > Some(opened));
         assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
         let px = reprisekit::icon::ICON_SIZE;
         let icon = crate::tray::item_icon(&mut h.state, &item, px);
@@ -839,7 +839,7 @@ pub(crate) mod tests {
             [("/srv/a.png".to_string(), vec![16, 32]), ("/srv/b.png".to_string(), vec![16])]
         );
         let again = plan_decodes(&mut decoding, vec![w("/srv/a.png", 48), w("/srv/a.png", 16)]);
-        assert!(again.is_empty(), "a decoding file starts no second job");
+        assert!(again.is_empty());
         assert_eq!(decoding["/srv/a.png"], [16, 32, 48], "the late size waits for the first job");
     }
 }

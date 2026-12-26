@@ -742,7 +742,7 @@ mod tests {
             Err(std::io::Error::other("disk gone"))
         });
         assert_eq!(failed.unwrap_err().to_string(), "disk gone");
-        assert!(names_in(&dir).is_empty(), "no file under any name");
+        assert!(names_in(&dir).is_empty());
         for _ in 0..2 {
             write_numbered(&path, |f| f.write_all(b"whole")).unwrap();
         }
@@ -792,7 +792,7 @@ mod tests {
             cell,
             crate::input::BTN_LEFT,
         );
-        assert!(h.state.shots.waiting.is_none(), "a click cancels it");
+        assert!(h.state.shots.waiting.is_none());
         assert!(!shown(&h.state).contains(&Builtin::Countdown));
         assert_eq!(h.state.shots.taken, []);
     }

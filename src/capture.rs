@@ -2537,10 +2537,7 @@ mod tests {
         }
         buffer.destroy();
         client.roundtrip(&mut h);
-        assert!(
-            super::kept(&session).damage.borrow().buffers.is_empty(),
-            "a destroyed buffer is let go"
-        );
+        assert!(super::kept(&session).damage.borrow().buffers.is_empty());
         client.ext_end(&mut h, s);
         assert!(
             h.state.image_copy_capture_state.sessions().is_empty(),
@@ -2716,7 +2713,7 @@ mod tests {
         client.ext_frame(&mut h, &mut s);
         land(&mut h);
         client.ext_frame(&mut h, &mut s);
-        assert_eq!(h.state.captures.waiting.len(), 1, "the next frame waits");
+        assert_eq!(h.state.captures.waiting.len(), 1);
         let (_c, _) = h.client("test.app", 20, 20);
         let owed = frame_ended(&mut h.state, &output, false, Ended::Lost(Drew::Scene));
         assert!(owed);
@@ -2843,10 +2840,7 @@ mod tests {
             waits.destroy();
             client.roundtrip(&mut h);
         }
-        assert!(
-            h.state.captures.waiting.is_empty(),
-            "a copy whose frame is destroyed stops waiting, and lets go of its buffer"
-        );
+        assert!(h.state.captures.waiting.is_empty());
         let _last = client.wlr_copy_with_damage_into(&mut h, &buffer);
         let Some(super::Waiting::Wlr(s)) = h.state.captures.waiting.first() else {
             panic!("the copy waits");
@@ -3191,13 +3185,13 @@ mod tests {
         let mut s = client.window_session(&mut h);
         let session = h.state.captures.sessions[0].as_ref();
         client.ext_frame(&mut h, &mut s);
-        assert!(h.state.captures.waiting.is_empty(), "the first frame is filled");
+        assert!(h.state.captures.waiting.is_empty());
         assert!(super::kept(&session).shown.get(), "and the next waits for a change");
 
         h.draw_self(&mut c, t, 0xff20_4060);
         let buffer = client.buffer();
         client.ext_frame_dropped(&mut h, &mut s, &buffer);
-        assert!(h.state.captures.drawing.is_empty(), "the frame drawn is forgotten once destroyed");
+        assert!(h.state.captures.drawing.is_empty());
         client.ext_frame(&mut h, &mut s);
         assert!(
             h.state.captures.waiting.is_empty(),
@@ -3230,7 +3224,7 @@ mod tests {
         let mut s = client.ext_session(&mut h);
         let session = h.state.captures.sessions[0].as_ref();
         client.ext_frame(&mut h, &mut s);
-        assert_eq!(h.state.captures.effects.len(), 1, "a copied session has glass caches");
+        assert_eq!(h.state.captures.effects.len(), 1);
         super::kept(&session).shown.set(true);
         client.ext_frame(&mut h, &mut s);
         let Some(super::Waiting::Ext { frame, .. }) = h.state.captures.waiting.first() else {

@@ -281,7 +281,7 @@ mod tests {
         assert!(!env.contains("WAYLAND_DISPLAY="), "{env}");
 
         h.state.toggle_greeter_reader(&reader);
-        assert!(h.state.greeter.reader.is_none(), "stopped");
+        assert!(h.state.greeter.reader.is_none());
         reprisebus::testbus::until("the reader quits", || {
             crate::spawn::reap_children();
             // SAFETY: kill with signal 0 only checks; the adopted pid is reaped above.

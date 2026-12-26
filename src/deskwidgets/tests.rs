@@ -174,7 +174,7 @@ fn widgets_stand_clear_of_icons_move_by_drag_and_come_back_after_a_restart() {
     again.state.relayout_desktop();
     let after: Vec<(Kind, Spot)> =
         again.state.widgets.shown.iter().map(|s| (s.kind, s.spot)).collect();
-    assert_eq!(after, before, "every widget back where it stood");
+    assert_eq!(after, before);
     let _ = std::fs::remove_file(store::path());
 }
 
@@ -352,7 +352,7 @@ fn a_widget_on_one_of_two_alike_monitors_stays_on_it_as_the_other_comes_and_goes
     h.unplug(&a);
     assert_eq!(stands(&mut h), there, "unplugging the other one leaves it in its cell");
     h.monitor("TEST-2", "", 1024, 768);
-    assert_eq!(stands(&mut h), there, "plugging it back too");
+    assert_eq!(stands(&mut h), there);
 }
 
 #[test]

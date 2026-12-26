@@ -986,7 +986,7 @@ mod tests {
         assert!(f.configure(&AccessibilityConfig::default()));
         assert_eq!((f.latched(), f.locked()), (0, 0));
         tap(&mut f, CTRL, 300);
-        assert_eq!(f.latched(), 0, "off means off");
+        assert_eq!(f.latched(), 0);
     }
 
     #[test]

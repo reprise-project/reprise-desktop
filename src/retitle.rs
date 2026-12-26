@@ -245,7 +245,7 @@ mod tests {
         h.state.config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
         let other = h.map_titled(&mut c, "editor", "three", (300, 200));
         h.until("the titles drawn", |s| s.title_draws_at_once(other.id));
-        assert_eq!(h.state.bars[0].slots.len(), 1, "one button holds both");
+        assert_eq!(h.state.bars[0].slots.len(), 1);
         // As a full bar's groups, which keep their label.
         h.state.bars[0].layout.icons_only = false;
         let grouped = draws(&h);

@@ -263,7 +263,7 @@ fn two_entries_of_one_name_both_list_in_the_tree_with_their_ids_and_in_search() 
         .collect();
     assert_eq!(names, ["Accessories", "Notepad", "Paint (a-paint)", "Graphics", "Paint (z-paint)"]);
     assert_eq!(map, [None, Some(1), Some(2), None, Some(0)]);
-    assert!(rows.iter().all(|r| !matches!(r, TreeRow::Folder { open: true, .. })), "all shut");
+    assert!(rows.iter().all(|r| !matches!(r, TreeRow::Folder { open: true, .. })));
     let mut found = panel_matches("pa", &apps, &HashMap::new(), 8);
     found.sort_unstable();
     assert_eq!(found, [0, 2]);
@@ -822,7 +822,7 @@ fn opening_and_closing_start_redraws_only_its_own_bar() {
     assert!(!h.state.bar(own).unwrap().start_pressed);
     let (own_after, other_after) = draws(&h);
     assert_eq!(own_after - own_before, 2, "Start's bar is drawn on open and on close");
-    assert_eq!(other_after, other_before, "the other output's bar is not drawn");
+    assert_eq!(other_after, other_before);
 }
 
 #[test]
@@ -900,11 +900,7 @@ fn the_blue_menu_hangs_all_programs_off_its_row_and_drops_it_on_another_row() {
     assert_eq!(h.state.start_flyout(), Some(Spot::AllPrograms));
     let row = h.state.start_spot_rect(Spot::AllPrograms).unwrap();
     let m = &h.state.menus[0];
-    assert_eq!(
-        (m.x, m.y + m.layout.height),
-        (row.right(), row.bottom()),
-        "beside the row, level with its bottom"
-    );
+    assert_eq!((m.x, m.y + m.layout.height), (row.right(), row.bottom()));
     h.state.start_panel_pointer(Some(Spot::AllPrograms));
     assert_eq!(h.state.menus.len(), 1, "back on its row it stays");
     h.state.start_panel_pointer(Some(Spot::Place(0)));
@@ -1397,7 +1393,7 @@ fn the_glass_start_popups_share_one_look_with_22_px_rows() {
         ]
     );
     let look = |skin| h.state.menu_theme(skin, 1).look.style().and_then(|s| s.menu);
-    assert_eq!(look(Skin::StartPopup), look(Skin::Options), "one look");
+    assert_eq!(look(Skin::StartPopup), look(Skin::Options));
     assert_ne!(look(Skin::StartPopup), look(Skin::Theme), "not the shared menu's");
 }
 
@@ -1502,10 +1498,10 @@ fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
 
     h.state.set_menu_hover(0, Some(0));
     h.state.menu_key(keys::KEY_Menu);
-    assert_eq!(h.state.menus.len(), 2, "the Menu key opens the lit file's menu");
+    assert_eq!(h.state.menus.len(), 2);
     assert_eq!(h.state.menus[1].hovered, Some(0), "Open is lit");
     h.state.menu_key(keys::KEY_Escape);
-    assert_eq!(h.state.menus.len(), 1, "Escape goes back to Recent Items");
+    assert_eq!(h.state.menus.len(), 1);
     assert_eq!(h.state.menus[0].hovered, Some(0));
     let clear = h.state.menus[0].items.len() - 1;
     h.state.set_menu_hover(0, Some(clear));
@@ -1924,7 +1920,7 @@ fn a_programs_tasks_list_in_its_start_jump_list_and_enter_runs_one() {
         h.state.start_panel_key(&press(sym, 0));
     }
     assert_eq!(crate::spawn::recorded(), ["mail-book"]);
-    assert!(h.state.start_panel.is_none(), "the menu closed");
+    assert!(h.state.start_panel.is_none());
 }
 
 /// The labels of the open menu's entries.
@@ -2168,7 +2164,7 @@ fn enter_on_see_more_results_opens_explorer_and_closes_the_panel() {
         tap(&mut h, KEY_DOWN);
     }
     let v = h.state.start_panel.as_ref().expect("the panel is open");
-    assert_eq!(v.model.lit(), Some(Spot::SeeMore), "Down ends on See more results");
+    assert_eq!(v.model.lit(), Some(Spot::SeeMore));
     crate::spawn::record();
     tap(&mut h, KEY_ENTER);
     assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
@@ -2519,7 +2515,7 @@ fn unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder() {
     let id: reprisefs::apps::DesktopId = "writer.desktop".parse().expect("an id");
     let row = || "writer.desktop".to_string();
     h.state.start_row(crate::startmenu::StartRow::PinTaskbar(row()));
-    assert!(h.state.quick_file_of(&id).is_some(), "pinned");
+    assert!(h.state.quick_file_of(&id).is_some());
     let quick = reprisefs::quicklaunch::dir().expect("a config home");
 
     crate::fsjobs::setup(&mut h.state);

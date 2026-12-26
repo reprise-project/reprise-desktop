@@ -16,7 +16,7 @@ fn the_edit_menu_over_the_start_panel_unrolls_facing_the_press() {
     h.pointer_to(512.0, 400.0);
     h.state.toggle_start_from_keys();
     h.dispatch();
-    assert!(h.state.start_panel.is_some(), "the Start panel is open");
+    assert!(h.state.start_panel.is_some());
     h.pointer_to(600.0, 100.0);
     assert!(h.state.open_edit_menu(Some((600, 100))));
     let menu = h.state.menus.first().expect("the edit menu is open");
@@ -121,7 +121,7 @@ fn a_rows_own_icon_ends_its_wait_on_the_stand_in() {
     let mut items = vec![MenuItem::entry("Aaa")];
     let mut w = waits();
     assert!(!land_icon(&mut items, &mut w, file, 16, &own).is_empty());
-    assert!(w.is_empty(), "the stand-in is no longer waited on");
+    assert!(w.is_empty());
     assert!(land_icon(&mut items, &mut w, stand_in, 16, &shown).is_empty());
     assert_eq!(width(&items), Some(16), "the late stand-in leaves the icon");
 
@@ -195,16 +195,16 @@ fn show_desktop_and_back_gives_the_keyboard_back_to_the_window_that_had_it() {
     h.state.set_on_top(clock.id, true);
     let save = h.map_modal(&mut c, "notepad", notepad, (200, 100));
     h.state.focus_window(notepad.id);
-    assert_eq!(h.state.focused, Some(save.id), "the box has the keyboard");
+    assert_eq!(h.state.focused, Some(save.id));
     let before = stacking(&h);
     let all = [notepad, explorer, settings, terminal, clock].map(|t| t.id);
     h.state.toggle_show_desktop();
-    assert!(all.iter().all(|&w| minimized(&h, w)), "the first press minimizes every window");
+    assert!(all.iter().all(|&w| minimized(&h, w)));
     h.state.toggle_show_desktop();
-    assert!(all.iter().all(|&w| !minimized(&h, w)), "the second press restores every window");
+    assert!(all.iter().all(|&w| !minimized(&h, w)));
     assert_eq!(h.state.focused, Some(save.id), "Notepad's box has the focus again");
     assert_eq!(keyboard(&h), Some(save.id), "and the seat's keyboard");
-    assert_eq!(stacking(&h), before, "stacked as before");
+    assert_eq!(stacking(&h), before);
     let clock_tree = h.state.win(clock.id).expect("window").tree.node();
     assert!(h.state.scene.children(h.state.layers.on_top).contains(&clock_tree));
 }
@@ -226,7 +226,7 @@ fn show_desktop_a_press_on_the_desktop_and_back_restores_the_stack_and_the_activ
     h.roundtrip(&mut c);
     assert!(h.state.desktop_holds());
     h.state.toggle_show_desktop();
-    assert_eq!(stacking(&h), before, "stacked as before");
+    assert_eq!(stacking(&h), before);
     assert_eq!(h.state.focused, Some(left), "the left Explorer is active again");
     assert_eq!(keyboard(&h), Some(left), "and has the seat's keyboard");
 }
@@ -288,8 +288,8 @@ fn minimize_all_then_restore_brings_back_only_what_it_minimized_stacked_and_focu
     };
     let mut was = before;
     was.retain(|w| [notepad, settings, terminal].contains(w));
-    assert_eq!(order(&h), was, "stacked as before");
-    assert_eq!(h.state.focused, Some(terminal), "Terminal has the keyboard again");
+    assert_eq!(order(&h), was);
+    assert_eq!(h.state.focused, Some(terminal));
     h.state.run_action(&Action::RestoreMinimized, 0);
     assert!(
         minimized(&h, explorer) && minimized(&h, clock),
@@ -305,9 +305,9 @@ fn show_desktop_and_back_leaves_a_window_minimized_before_it_minimized() {
     h.state.set_minimized(explorer, true);
     h.state.focus_window(notepad);
     h.state.toggle_show_desktop();
-    assert!(minimized(&h, notepad), "the first press minimizes Notepad");
+    assert!(minimized(&h, notepad));
     h.state.toggle_show_desktop();
-    assert!(!minimized(&h, notepad), "the second press restores it");
+    assert!(!minimized(&h, notepad));
     assert!(minimized(&h, explorer));
     assert_eq!(h.state.focused, Some(notepad));
 }
@@ -323,7 +323,7 @@ fn a_window_restored_on_its_own_between_the_presses_makes_the_second_restore_eve
     h.state.set_minimized(notepad, false);
     h.state.set_minimized(notepad, true);
     h.state.toggle_show_desktop();
-    assert!(!minimized(&h, notepad) && !minimized(&h, explorer), "both come back");
+    assert!(!minimized(&h, notepad) && !minimized(&h, explorer));
 }
 
 #[test]
@@ -1513,7 +1513,7 @@ fn a_submenu_goes_beside_its_widened_parent_when_the_face_changes() {
     cfg.theme.fonts.family = vec!["DejaVu Sans".into()];
     crate::configwatch::reload(&mut h.state, cfg);
     let (parent, sub) = (&h.state.menus[0], &h.state.menus[1]);
-    assert!(parent.x + parent.layout.width > parent_right, "the parent widened");
+    assert!(parent.x + parent.layout.width > parent_right);
     let usable = h.state.usable_area(Some(&sub.output));
     let beside = super::submenu::place_beside(parent, 0, &sub.layout, usable, sub.skin);
     assert_eq!(Some((sub.x, sub.y)), beside, "beside the parent's row as it stands now");
@@ -1572,9 +1572,9 @@ fn an_open_menu_moves_up_with_a_usable_area_whose_bottom_moved_up() {
     h.state.update_layout();
     let m = &h.state.menus[0];
     let usable = h.state.usable_area(Some(&output));
-    assert!(m.y + height <= usable.bottom(), "the whole menu above the bottom");
+    assert!(m.y + height <= usable.bottom());
     let (pos, _) = h.state.scene.coords(m.buffer).expect("placed");
-    assert_eq!(pos.y, m.y, "drawn where it stands");
+    assert_eq!(pos.y, m.y);
 }
 
 fn fading(menu_animation: &str, reduce_motion: bool) -> crate::harness::Harness {
@@ -1635,7 +1635,7 @@ fn the_log_off_box_greys_the_screen_without_the_menu_that_opened_it() {
     settle(&mut h);
     h.state.close_menu();
     h.state.run_action(&crate::config::Action::LogOff, 0);
-    assert_eq!(h.state.dialogs.views.len(), 1, "the Log Off box");
+    assert_eq!(h.state.dialogs.views.len(), 1);
     assert!(h.state.popup_fades.leaving().is_empty());
     assert_eq!(h.state.scene.opacity(tree), None);
 }
@@ -1654,7 +1654,7 @@ fn a_menu_opened_again_during_its_fade_out_fades_back_in_from_where_it_got() {
     assert_eq!(h.state.scene.opacity(old), None, "the fading tree gave way");
     assert!(h.state.popup_fades.leaving().is_empty());
     let m = &h.state.menus[0];
-    assert_eq!(m.opening, Some(Opening::Fade), "it fades back in, not unrolls");
+    assert_eq!(m.opening, Some(Opening::Fade));
     let now = h.state.scene.opacity(m.tree).unwrap();
     assert!((now - at).abs() < 0.02, "it starts at {at}, got {now}");
     let tree = m.tree;
@@ -1690,12 +1690,12 @@ fn a_submenu_closing_under_its_open_parent_fades_alone() {
     h.state.close_menus_above(0);
     assert_eq!(h.state.popup_fades.leaving(), [sub]);
     settle(&mut h);
-    assert_eq!(h.state.scene.opacity(parent), Some(1.0), "the parent stays whole");
+    assert_eq!(h.state.scene.opacity(parent), Some(1.0));
     h.state.open_submenu(0, 0);
     settle(&mut h);
     let sub = h.state.menus[1].tree;
     h.state.close_menu();
-    assert_eq!(h.state.popup_fades.leaving(), [parent, sub], "the whole stack fades together");
+    assert_eq!(h.state.popup_fades.leaving(), [parent, sub]);
 }
 
 #[test]

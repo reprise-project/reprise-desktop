@@ -360,7 +360,7 @@ fn the_console_lock_names_the_addresses_the_portal_sets() {
     late.object.destroy();
     lock.object.destroy();
     h.roundtrip(&mut portal);
-    assert!(h.state.console.clients.is_empty(), "lock mode over, forgotten");
+    assert!(h.state.console.clients.is_empty());
 }
 
 #[test]
@@ -482,7 +482,7 @@ fn the_console_password_ends_lock_mode_and_the_remote_lock_with_it() {
     tap(&mut h, &HUNTER2);
     tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
-    assert!(!h.state.console_locked(), "the console unlocks");
+    assert!(!h.state.console_locked());
     assert!(!super::remote_side(&h.state));
     assert!(h.state.lock.remote.is_none());
     assert!(!h.state.desktop_locked());
@@ -507,9 +507,9 @@ fn a_key_let_go_in_lock_mode_leaves_the_ctrl_tap_ringing_after() {
     tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!super::remote_side(&h.state));
-    assert!(!h.state.console_locked(), "the console unlocks");
+    assert!(!h.state.console_locked());
     tap(&mut h, &[KEY_LEFTCTRL]);
-    assert!(h.state.locate_rings.showing(), "a lone Ctrl tap rings");
+    assert!(h.state.locate_rings.showing());
 }
 
 /// The file both sides' checks wait for before they answer.
@@ -620,7 +620,7 @@ fn a_key_slow_keys_holds_back_when_lock_mode_begins_never_reaches_the_console() 
     let (_portal, _) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     h.key(KEY_X, false);
     h.run_for(200);
-    assert_eq!(field(&h, Side::Console), "", "no x typed");
+    assert_eq!(field(&h, Side::Console), "");
 }
 
 #[test]

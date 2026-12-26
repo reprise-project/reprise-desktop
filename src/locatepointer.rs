@@ -255,7 +255,7 @@ mod tests {
         let since = h.state.locate_rings.since.unwrap();
         let first = h.state.locate_rings.drawn;
         frame_at(&mut h.state, since + LENGTH / 2);
-        assert_eq!(h.state.locate_rings.drawn, first, "the same picture");
+        assert_eq!(h.state.locate_rings.drawn, first);
         assert_eq!(first.map(|d| d.0), Some((STILL_AT * 1000.0) as u32));
     }
 }

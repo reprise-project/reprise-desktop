@@ -2012,7 +2012,7 @@ mod tests {
             [Some("/a"), Some("/b"), Some("/a"), None],
             "a start per named window, one plain"
         );
-        assert_eq!(got[1].starts(), [None], "one plain start");
+        assert_eq!(got[1].starts(), [None]);
     }
 
     #[test]
@@ -2813,8 +2813,8 @@ mod tests {
         after(&mut h, SAVE_EVERY);
         let passes = h.state.session.passes;
         after(&mut h, TITLES_EVERY);
-        assert_eq!(h.state.session.passes, passes, "idle turns take no pass");
-        assert!(h.state.session.save_timer.is_none(), "nothing is armed");
+        assert_eq!(h.state.session.passes, passes);
+        assert!(h.state.session.save_timer.is_none());
 
         let (_c, _) = h.client("foot", 300, 200);
         after(&mut h, SAVE_EVERY);
@@ -2878,12 +2878,12 @@ mod tests {
         h.state.session.lists.apps = vec![saved("foot", "foot.desktop", 0)];
         crate::spawn::record();
         restore(&mut h.state, &[]);
-        assert!(crate::spawn::recorded().is_empty(), "nothing starts yet");
+        assert!(crate::spawn::recorded().is_empty());
         assert!(!h.state.session.started, "the save timer takes nothing");
         end(&mut h.state);
         assert_eq!(h.state.session.lists.apps.len(), 1, "a log off keeps the list");
         crate::appindex::indexed(&mut h.state, vec![app("foot", "foot", None)]);
-        assert_eq!(crate::spawn::recorded().len(), 1, "foot starts");
+        assert_eq!(crate::spawn::recorded().len(), 1);
         assert!(h.state.session.started);
     }
 
@@ -2970,7 +2970,7 @@ mod tests {
         crate::appindex::indexed(&mut h.state, vec![app("foot", "foot", None)]);
         assert!(crate::spawn::recorded().is_empty());
         restore(&mut h.state, &[]);
-        assert_eq!(crate::spawn::recorded().len(), 1, "foot starts");
+        assert_eq!(crate::spawn::recorded().len(), 1);
         assert!(h.state.session.started);
     }
 

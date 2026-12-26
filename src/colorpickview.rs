@@ -572,7 +572,7 @@ mod tests {
                 s.handle_button(BTN_RIGHT, b, InputTime::now())
             });
         }
-        assert!(h.state.panels.colorpick.is_none(), "the picker is cancelled");
+        assert!(h.state.panels.colorpick.is_none());
         assert_eq!(lock_input(&h), "secret", "the lock heard nothing");
     }
 

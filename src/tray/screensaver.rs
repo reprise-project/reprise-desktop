@@ -194,7 +194,7 @@ mod tests {
     fn a_cookie_is_released_only_by_its_holder() {
         let mut h = Inhibits::default();
         let a = h.add(":1.5", ":1.5", "deskflow").unwrap();
-        assert_eq!(h.remove(":1.6", a), None, "another peer cannot release it");
+        assert_eq!(h.remove(":1.6", a), None);
         assert!(!h.is_empty());
         assert_eq!(h.remove(":1.5", a), Some("deskflow".to_string()));
         assert!(h.is_empty());

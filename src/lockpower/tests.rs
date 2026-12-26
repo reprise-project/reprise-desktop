@@ -88,7 +88,7 @@ fn the_lock_offers_restart_and_turn_off_only_while_the_session_is_alone() {
     let (mut h, _daemon) = locked(|| false);
     press(&mut h, Part::Power);
     assert_eq!(menu_rows(&mut h), [StandBy], "another session or autologin");
-    assert_eq!(message(&h.state), Some(kit_tr!("logon-unlock-to-power")), "the lock says why");
+    assert_eq!(message(&h.state), Some(kit_tr!("logon-unlock-to-power")));
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn lock_mode_closes_the_power_menu_and_refuses_its_rows() {
     menu_rows(&mut h);
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     assert!(!menu_open(&h.state));
-    assert_eq!(part(&h, Part::Power), None, "the button goes");
+    assert_eq!(part(&h, Part::Power), None);
     pick_from(&mut h, InputSource::Physical, LockPower::TurnOff);
     h.run_for(20);
     assert!(!ending(&h.state));

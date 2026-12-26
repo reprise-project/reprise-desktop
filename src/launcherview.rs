@@ -676,7 +676,7 @@ mod tests {
         h.state.apply_launcher(Event::Launch(Pick::Window(0)));
         assert!(h.state.launcher.is_none());
         let win = h.state.win(editor).unwrap();
-        assert!(!win.minimized, "the window comes back");
+        assert!(!win.minimized);
         assert_eq!(h.state.desktops.current, 1, "on its own desktop");
         assert_eq!(h.state.focused, Some(editor));
     }

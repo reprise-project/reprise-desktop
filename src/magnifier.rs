@@ -744,7 +744,7 @@ mod tests {
         let z = track(at(8, 400.0, 200.0), &mut t, ptr, caret(600.0), SIZE, t0, Duration::ZERO);
         let z = track(z, &mut t, ptr, caret(950.0), SIZE, t0 + SETTLE, Duration::ZERO);
         assert_eq!(z.x, 532.0, "the caret 60 in from the right edge at once");
-        assert!(t.pan.is_none(), "no pan left running");
+        assert!(t.pan.is_none());
     }
 
     #[test]
@@ -759,7 +759,7 @@ mod tests {
         assert!(t.pan.is_some());
         let z = track(z, &mut t, ptr, caret(950.0), SIZE, t1 + PAN / 4, Duration::ZERO);
         assert_eq!(z.x, 532.0, "the view is where the pan was going");
-        assert!(t.pan.is_none(), "no pan left running");
+        assert!(t.pan.is_none());
     }
 
     #[test]
@@ -799,7 +799,7 @@ mod tests {
         let first = t.pan.unwrap();
         // A quarter into the pan, a caret that fits the view the pan ends at.
         z = track(z, &mut t, ptr, caret(940.0), SIZE, t1 + PAN / 4, PAN);
-        assert_eq!(t.pan, Some(first), "the same pan");
+        assert_eq!(t.pan, Some(first));
         // One past it.
         track(z, &mut t, ptr, caret(1100.0), SIZE, t1 + PAN / 2, PAN);
         let next = t.pan.unwrap();

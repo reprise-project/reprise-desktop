@@ -711,7 +711,7 @@ mod tests {
         assert!(pointer_surface(&held.h).is_some());
         held.h.button(crate::harness::LEFT, false);
         held.h.roundtrip(&mut held.window);
-        assert_eq!(held.window.side.buttons, [], "the window hears no button");
+        assert_eq!(held.window.side.buttons, []);
         held.h.click(held.at.0, held.at.1);
         held.h.roundtrip(&mut held.window);
         assert_eq!(

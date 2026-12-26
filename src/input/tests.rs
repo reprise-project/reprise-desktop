@@ -63,9 +63,9 @@ fn a_drop_restores_to_the_rect_from_before_the_drag() {
     // Dropped at the left edge, the frame starts at -700.
     let found = Rect::new(400, 300, 800, 600);
     let free = MoveStart { rect: found, maximized: false, restore: None, free: true };
-    assert_eq!(free.restore_rect(None), found, "the rect the drag found");
+    assert_eq!(free.restore_rect(None), found);
     let pre_snap = Rect::new(100, 120, 640, 480);
-    assert_eq!(free.restore_rect(Some(pre_snap)), pre_snap, "the size from before the snap");
+    assert_eq!(free.restore_rect(Some(pre_snap)), pre_snap);
     let maximized = MoveStart {
         rect: Rect::new(0, 0, 1920, 1032),
         maximized: true,
@@ -90,7 +90,7 @@ fn a_right_press_ends_the_move_the_left_button_holds_before_its_menu_opens() {
     h.button(BTN_RIGHT, true);
     assert_eq!(h.state.interaction, Interaction::Idle);
     h.button(BTN_RIGHT, false);
-    assert!(!h.state.menus.is_empty(), "the window menu is up");
+    assert!(!h.state.menus.is_empty());
     h.pointer_to(900.0, 600.0);
     assert_eq!(frame(&h), left, "the window stays where the press left it");
 }
@@ -316,7 +316,7 @@ fn a_click_on_a_window_asks_only_the_outputs_it_changes() {
     h.state.finish_window_anims();
     crate::backend::take_asks();
     h.click(x, y);
-    assert_eq!(h.state.focused, Some(a.id), "the click focuses a");
+    assert_eq!(h.state.focused, Some(a.id));
     assert_eq!(crate::backend::take_scene_outputs(), ["TEST-1"], "both windows lie on TEST-1");
     h.click(x, y);
     assert!(
@@ -439,10 +439,7 @@ fn the_window_menu_spells_a_rebound_close_as_the_key_sheet_does() {
     });
     assert_eq!(close.as_deref(), Some("Super+Shift+Page Up"));
     let sheet = crate::keysheetview::sheet(&h.state.config.keybinds, &[]);
-    assert!(
-        (sheet.groups.iter().flat_map(|g| &g.rows)).any(|r| r.keys == "Super+Shift+Page Up"),
-        "the key sheet lists Super+Shift+Page Up"
-    );
+    assert!((sheet.groups.iter().flat_map(|g| &g.rows)).any(|r| r.keys == "Super+Shift+Page Up"));
 }
 
 fn click_window_menu_row(
@@ -490,10 +487,10 @@ fn a_move_picked_from_the_window_menu_follows_the_pointer_until_the_next_click()
     h.button(BTN_LEFT, false);
     h.state.settle_moves();
     assert_eq!(h.state.interaction, Interaction::Idle, "the click commits");
-    assert_eq!(h.state.win(a.id).expect("a").frame_rect(), moved, "a stays where it was dropped");
-    assert_eq!(h.state.buttons_down, 0, "no button is counted down");
+    assert_eq!(h.state.win(a.id).expect("a").frame_rect(), moved);
+    assert_eq!(h.state.buttons_down, 0);
     h.roundtrip(&mut c);
-    assert_eq!(c.side.buttons, [], "no client hears a button");
+    assert_eq!(c.side.buttons, []);
 }
 
 #[test]
@@ -918,7 +915,7 @@ fn a_window_menu_opened_under_a_resting_pointer_takes_the_click_from_the_window_
     h.roundtrip(&mut c);
     assert!(h.state.menus.is_empty(), "the press picks and closes the menu");
     assert!(h.state.win(a.id).expect("a").maximized, "the press maximizes a");
-    assert_eq!(c.side.buttons, [], "a hears neither the press nor the release");
+    assert_eq!(c.side.buttons, []);
 }
 
 /// A captured virtual screen drawn only by `tick_now`, with a window whose left or right edge a

@@ -936,7 +936,7 @@ mod tests {
         applet.hang_up();
         h.dispatch();
         assert!(h.state.layers_shell.surfaces.is_empty());
-        assert!(h.state.focused.is_none(), "no window takes the keyboard");
+        assert!(h.state.focused.is_none());
         let held = h.state.keyboard().current_focus();
         assert!(held.is_none(), "the desktop holds the keyboard");
         h.until("drawn with it once the flyout goes", keyed);

@@ -562,7 +562,7 @@ mod tests {
         let outcome = (h.state.dialogs.views.last_mut().unwrap().dialog).press(0);
         assert_eq!(outcome, crate::dialog::Outcome::SwitchUser);
         h.state.apply_dialog(outcome);
-        assert!(h.state.dialogs.views.is_empty(), "the panel closes");
+        assert!(h.state.dialogs.views.is_empty());
         assert!(h.state.console_locked());
         assert_eq!(heard(&mut theirs), SessionRequest::SwitchUser);
     }
@@ -780,7 +780,7 @@ mod tests {
         let (mut h, theirs) = linked();
         hang_up(theirs);
         h.dispatch();
-        assert!(!connected(&h.state), "the daemon went");
+        assert!(!connected(&h.state));
         crate::backend::pause_session(&mut h.state);
         assert!(h.state.console_locked());
     }
@@ -936,7 +936,7 @@ mod tests {
         drop(listener);
         std::fs::remove_file(&path).unwrap();
         h.dispatch();
-        assert!(!connected(&h.state), "the daemon went");
+        assert!(!connected(&h.state));
         crate::lockview::unlock(&mut h.state);
         assert!(!h.state.console_locked(), "unlocked while unlinked");
         let _listener = UnixListener::bind(&path).unwrap();
@@ -959,7 +959,7 @@ mod tests {
         assert!(!h.state.console_locked(), "unlocked for a resume");
         hang_up(theirs);
         h.dispatch();
-        assert!(!connected(&h.state), "the daemon went");
+        assert!(!connected(&h.state));
         assert!(h.state.console_locked());
     }
 
@@ -971,7 +971,7 @@ mod tests {
         crate::lockview::seat_away(&mut h.state, true);
         hang_up(theirs);
         h.dispatch();
-        assert!(!connected(&h.state), "the daemon went");
+        assert!(!connected(&h.state));
         assert!(h.state.console_locked());
         assert!(!h.state.desktop_locked(), "the connected client keeps its desktop");
     }
@@ -981,7 +981,7 @@ mod tests {
         let (mut h, theirs) = linked();
         hang_up(theirs);
         h.dispatch();
-        assert!(!connected(&h.state), "the daemon went");
+        assert!(!connected(&h.state));
         assert!(!h.state.console_locked());
     }
 
@@ -991,7 +991,7 @@ mod tests {
         crate::backend::pause_session(&mut h.state);
         hang_up(theirs);
         h.dispatch();
-        assert!(!connected(&h.state), "the daemon went");
+        assert!(!connected(&h.state));
         crate::power::report(&mut h.state, crate::power::Report::Unlock);
         assert!(h.state.console_locked(), "no daemon is resuming the session");
 
@@ -1016,7 +1016,7 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         let gone = std::time::Instant::now();
         h.dispatch();
-        assert!(!connected(&h.state), "the link sees the daemon go");
+        assert!(!connected(&h.state));
 
         let listener = UnixListener::bind(&path).unwrap();
         h.run_for(1000);

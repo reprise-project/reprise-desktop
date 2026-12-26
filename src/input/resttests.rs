@@ -309,9 +309,9 @@ fn a_caption_button_that_comes_under_a_resting_pointer_lights_and_shows_its_tip_
     r.h.state.move_to(a, AT.0 as i32 - dx, AT.1 as i32 - dy);
     r.h.dispatch();
     assert!(r.h.state.win(a).unwrap().hot.is_some());
-    assert!(!r.h.state.tooltip.up_or_waiting(), "no tip by itself");
+    assert!(!r.h.state.tooltip.up_or_waiting());
     r.h.pointer_to(AT.0 + 1.0, AT.1);
-    assert!(r.h.state.tooltip.up_or_waiting(), "a motion brings it");
+    assert!(r.h.state.tooltip.up_or_waiting());
 }
 
 #[test]

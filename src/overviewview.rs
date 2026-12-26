@@ -2057,13 +2057,13 @@ mod tests {
         h.pointer_to(x + 20.0, y);
         assert!(h.state.overview_dragging());
         let v = h.state.overview.view.as_ref().unwrap();
-        assert!(v.drag_icon.is_some(), "its icon follows the pointer");
+        assert!(v.drag_icon.is_some());
         h.pointer_to(dx, dy);
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.desktop_of(one), Some(3));
         assert_eq!(h.state.desktops.current, 0);
         let v = h.state.overview.view.as_ref().expect("the overview stays open");
-        assert!(!v.windows.contains(&one), "it left this desktop's grid");
+        assert!(!v.windows.contains(&one));
         assert!(v.drag_icon.is_none());
     }
 
@@ -2091,7 +2091,7 @@ mod tests {
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.desktop_of(one), Some(0));
         assert!(h.state.overview.view.is_some());
-        assert_eq!(h.state.cursor, cursor("default"), "the drag's cursor goes");
+        assert_eq!(h.state.cursor, cursor("default"));
         press_cell(&mut h, one);
         h.pointer_to(x, 2.0);
         h.pointer_to(x, y);
@@ -2127,9 +2127,9 @@ mod tests {
         let before = thumbs(&h);
         h.state.update_layout();
         assert!(h.state.snap_assist_open());
-        assert_eq!(thumbs(&h), before, "the pictures kept");
+        assert_eq!(thumbs(&h), before);
         h.rescale(&o, 2.0);
-        assert!(!h.state.snap_assist_open(), "a new scale closes it");
+        assert!(!h.state.snap_assist_open());
     }
 
     #[test]
@@ -2203,7 +2203,7 @@ mod tests {
         let v = h.state.overview.view.as_ref().unwrap();
         assert!(v.windows.contains(&three));
         let held = v.model.dragging().map(|i| v.windows[i]);
-        assert_eq!(held, Some(one), "still dragging the same window");
+        assert_eq!(held, Some(one));
         c.destroy(t);
         h.roundtrip(&mut c);
         h.dispatch();

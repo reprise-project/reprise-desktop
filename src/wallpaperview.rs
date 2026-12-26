@@ -2011,7 +2011,7 @@ mod tests {
             h.state.scene.opacity(w.nodes[0].1.buffer)
         };
         crate::animclock::step(&mut h.state, start + DESKTOP_FADE / 2);
-        assert_eq!(shown(&h), Some(0.5), "half way, half shown");
+        assert_eq!(shown(&h), Some(0.5));
         crate::animclock::assert_steps_until(
             &mut h.state,
             crate::animclock::Anim::Wallpaper,
@@ -2021,7 +2021,7 @@ mod tests {
         );
         assert_eq!(shown(&h), Some(1.0), "shown whole at its end");
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert!(w.fading.is_empty(), "the picture before is gone");
+        assert!(w.fading.is_empty());
     }
 
     #[test]
@@ -2048,7 +2048,7 @@ mod tests {
         h.state.switch_desktop(1);
         assert_eq!(shown(&h), Some(Path::new("reprise:tarn/dusk")));
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert_eq!(w.fade_for, Duration::ZERO, "no crossfade");
+        assert_eq!(w.fade_for, Duration::ZERO);
     }
 
     #[test]
@@ -2212,7 +2212,7 @@ mod tests {
         };
         assert!(node.takes(fit(1280)));
         node.shown(fit(960), None);
-        assert!(!node.takes(fit(1280)), "the job for the older fit lands stale");
+        assert!(!node.takes(fit(1280)));
         assert!(node.fit == Some(fit(960)));
     }
 
@@ -2348,7 +2348,7 @@ mod tests {
         assert!(picture(&h).loading.is_none(), "the fit shown needs no decode again");
         let a = out(&h, "A-1");
         h.rescale(&a, 2.0);
-        assert!(picture(&h).loading.is_some(), "a new scale decodes the file again");
+        assert!(picture(&h).loading.is_some());
         assert!(
             matches!(h.state.lock_wallpaper(&a), LockWall::Composing),
             "the lock screen keeps what it shows meanwhile"
@@ -2396,7 +2396,7 @@ mod tests {
         h.state.update_layout();
         assert_eq!(h.state.layout_box(Some(&a)).x, 320);
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert!(w.pictures[0].loading.is_none(), "no decode again");
+        assert!(w.pictures[0].loading.is_none());
         assert_eq!(node_of(&h, "A-1"), buffer);
         let placed = |o: &Output| w.nodes.iter().find(|(n, _)| n == o).and_then(|(_, n)| n.placed);
         assert_eq!(placed(&a), Some(Rect::new(320, 0, 320, 200)));
@@ -2464,7 +2464,7 @@ mod tests {
         let water = h.state.wallpaper_canvas(&b).expect("B-1's picture");
         assert!(water.pixels.iter().all(|&p| p == 0xFF28_5078));
         h.state.refit_wallpaper();
-        assert!(first_picture(&h).loading.is_none(), "not tried again");
+        assert!(first_picture(&h).loading.is_none());
         std::fs::write(&file, png).unwrap();
         h.unplug(&b);
         let b = h.output("B-1", 240, 200);
@@ -2472,11 +2472,7 @@ mod tests {
         assert!(first_picture(&h).missing.is_none());
         let w = h.state.wallpaper.as_ref().unwrap();
         let (_, node) = w.nodes.iter().find(|(o, _)| *o == b).unwrap();
-        assert_eq!(
-            node.fit.map(|f| f.rect),
-            Some(h.state.layout_box(Some(&b))),
-            "B-1 composed at its own box"
-        );
+        assert_eq!(node.fit.map(|f| f.rect), Some(h.state.layout_box(Some(&b))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2565,10 +2561,7 @@ mod tests {
         h.state.refit_wallpaper();
         assert_eq!(node_of(&h, "A-1"), buffer, "the picture shown stays up");
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert!(
-            w.nodes[0].1.fit.is_some_and(|f| f.bg == Color::rgb(32, 64, 96)),
-            "shown at the new background's fit"
-        );
+        assert!(w.nodes[0].1.fit.is_some_and(|f| f.bg == Color::rgb(32, 64, 96)));
         assert!(!drawing(&h, 0), "an opaque built-in is not drawn again");
     }
 
@@ -2707,8 +2700,7 @@ mod tests {
         });
         let w = h.state.wallpaper.as_ref().unwrap();
         assert!(
-            w.pictures.iter().all(|p| p.builtin.as_ref().is_some_and(|(_, d)| d.any_released())),
-            "every drawing let go"
+            w.pictures.iter().all(|p| p.builtin.as_ref().is_some_and(|(_, d)| d.any_released()))
         );
         let stills: Vec<(DeskStill, Rc<Canvas>)> =
             (w.stills.iter()).map(|s| (s.of.clone(), s.canvas.clone())).collect();
@@ -3165,7 +3157,7 @@ mod tests {
         h.state.switch_desktop(1);
         let w = h.state.wallpaper.as_ref().unwrap();
         assert_eq!(w.paths.of("A-1"), Some(Path::new("reprise:tarn/dusk")));
-        assert_eq!(node_of(&h, "B-1"), Some(b), "B-1 keeps its buffer");
+        assert_eq!(node_of(&h, "B-1"), Some(b));
         assert_eq!(h.state.scene.opacity(b), Some(1.0));
         assert!(w.buffers().1.contains(&a), "A-1's picture fades out");
         assert!(!w.buffers().1.contains(&b));

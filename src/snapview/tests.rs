@@ -756,8 +756,8 @@ fn a_snapped_window_held_within_the_slop_keeps_its_zone_and_group() {
     h.roundtrip(&mut c);
     let w = h.state.win(t.id).expect("window");
     assert_eq!(w.frame_rect(), zone, "a jitter moves nothing");
-    assert!(w.snapped.is_some(), "still snapped");
-    assert!(h.state.wm.snap.group_of(t.id).is_some(), "still grouped");
+    assert!(w.snapped.is_some());
+    assert!(h.state.wm.snap.group_of(t.id).is_some());
     h.pointer_to(x + 40.0, y + 40.0);
     h.roundtrip(&mut c);
     assert!(h.state.wm.snap.group_of(t.id).is_none(), "a real move leaves the group");
@@ -795,14 +795,14 @@ fn super_arrows_step_through_the_zones_to_the_next_output_and_back_out() {
     super_arrow(&mut h, &mut c, KEY_RIGHT);
     assert_eq!(frame(&h), (second, 512), "the next output's left half");
     super_arrow(&mut h, &mut c, KEY_UP);
-    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
+    assert!(h.state.win(t.id).expect("window").maximized);
     super_arrow(&mut h, &mut c, KEY_DOWN);
     let w = h.state.win(t.id).expect("window");
     assert!(!w.maximized && w.snapped.is_some(), "back in its zone");
     assert_eq!(frame(&h), (second, 512));
     super_arrow(&mut h, &mut c, KEY_DOWN);
     let w = h.state.win(t.id).expect("window");
-    assert!(w.snapped.is_none(), "unsnapped");
+    assert!(w.snapped.is_none());
     assert_eq!(
         (w.frame_rect().width, w.frame_rect().height),
         (before.width, before.height),
@@ -816,7 +816,7 @@ fn the_window_menus_restore_takes_a_snapped_window_back_to_its_size_from_before(
     let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     let before = h.state.win(t.id).expect("window").frame_rect();
     super_arrow(&mut h, &mut c, KEY_LEFT);
-    assert!(h.state.win(t.id).expect("window").snapped.is_some(), "snapped");
+    assert!(h.state.win(t.id).expect("window").snapped.is_some());
     h.state.open_window_menu(t.id, (100, 100), false);
     let restore = (h.state.menus[0].items.iter())
         .position(
@@ -826,8 +826,8 @@ fn the_window_menus_restore_takes_a_snapped_window_back_to_its_size_from_before(
     h.state.menu_activate(0, restore);
     h.roundtrip(&mut c);
     let w = h.state.win(t.id).expect("window");
-    assert!(w.snapped.is_none() && !w.maximized, "unsnapped");
-    assert!(h.state.wm.snap.group_of(t.id).is_none(), "out of its group");
+    assert!(w.snapped.is_none() && !w.maximized);
+    assert!(h.state.wm.snap.group_of(t.id).is_none());
     assert_eq!(
         (w.frame_rect().width, w.frame_rect().height),
         (before.width, before.height),
@@ -839,7 +839,7 @@ fn the_window_menus_restore_takes_a_snapped_window_back_to_its_size_from_before(
 fn a_keyboard_size_of_a_snapped_windows_outer_edge_takes_it_out_of_its_group() {
     let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
-    assert!(h.state.wm.snap.group_of(t.id).is_some(), "snapped into the left half");
+    assert!(h.state.wm.snap.group_of(t.id).is_some());
     h.state.begin_key_size(t.id);
     for key in [KEY_LEFT, KEY_RIGHT, KEY_ENTER] {
         h.tap_key(key);
@@ -870,7 +870,7 @@ fn a_lone_snapped_window_sized_from_its_inner_edge_stays_snapped() {
     let r = w.frame_rect();
     assert!(r.width < half.width, "the right edge moved in");
     assert_eq!((r.x, r.y, r.height), (half.x, half.y, half.height));
-    assert!(w.snapped.is_some(), "still snapped");
+    assert!(w.snapped.is_some());
     let work = h.state.usable_area(None);
     assert_eq!(h.state.wm.snap.member_rect(t.id, work), Some(r), "its zone took the moved split");
     super_arrow(&mut h, &mut c, KEY_DOWN);
@@ -903,7 +903,7 @@ fn a_lone_snapped_windows_inner_edge_stops_short_of_the_screen_and_its_next_zone
         1024 - crate::snap::OPEN_ZONE_MIN,
         "the empty right zone keeps its floor"
     );
-    assert!(w.snapped.is_some(), "still snapped");
+    assert!(w.snapped.is_some());
     super_arrow(&mut h, &mut c, KEY_RIGHT);
     let r = h.state.win(t.id).expect("window").frame_rect();
     assert_eq!((r.x, r.width), (512, 512), "the right half, not what the drag left");
@@ -998,7 +998,7 @@ fn an_inner_edge_facing_a_zone_narrower_than_its_floor_stays_put() {
     drag_frame(&mut h, &mut c, (r.right() - 1, mid), (250, mid));
     let w = h.state.win(t.id).expect("window");
     assert_eq!(w.frame_rect().right(), 150, "held at its own zone's side");
-    assert!(w.snapped.is_some(), "still snapped");
+    assert!(w.snapped.is_some());
 }
 
 #[test]
@@ -1013,7 +1013,7 @@ fn a_corner_drag_off_the_screen_edge_unsnaps_with_its_inner_edge_unheld() {
         "the right side goes past the open zone's floor: {:?}",
         w.frame_rect()
     );
-    assert!(h.state.wm.snap.group_of(t.id).is_none(), "out of its group");
+    assert!(h.state.wm.snap.group_of(t.id).is_none());
 }
 
 #[test]
@@ -1030,7 +1030,7 @@ fn a_shadow_margin_on_a_tiled_side_leaves_the_neighbours_border_to_the_pointer()
     h.state.settle_moves();
     let left = h.state.win(framed).expect("window").frame_rect();
     let right = h.state.win(shadowed.id).expect("window").frame_rect();
-    assert_eq!(left.right(), right.x, "snapped side by side");
+    assert_eq!(left.right(), right.x);
     let border = (f64::from(left.right() - 2), f64::from(right.y + right.height / 2));
     assert!(
         matches!(
@@ -1104,14 +1104,10 @@ fn the_glass_snap_preview_lies_just_under_the_dragged_window() {
     );
     let order = h.state.scene.children(parent);
     let at = |n: reprisescene::NodeId| order.iter().position(|&c| c == n);
-    assert_eq!(
-        at(preview.into()).map(|i| i + 1),
-        at(window.into()),
-        "the preview is directly under the dragged window"
-    );
+    assert_eq!(at(preview.into()).map(|i| i + 1), at(window.into()));
     h.button(crate::harness::LEFT, false);
     h.roundtrip(&mut c);
-    assert!(h.state.wm.snap.tree.is_none(), "the release clears it");
+    assert!(h.state.wm.snap.tree.is_none());
 }
 
 #[test]
@@ -1192,7 +1188,7 @@ fn a_drag_to_the_side_of_an_output_with_no_work_area_left_snaps_nothing() {
     h.button(crate::harness::LEFT, true);
     h.pointer_to(0.0, 1300.0);
     h.button(crate::harness::LEFT, false);
-    assert_eq!(h.state.interaction, Interaction::Idle, "the drop ends the move");
+    assert_eq!(h.state.interaction, Interaction::Idle);
     assert!(h.state.win(t.id).is_some_and(|w| w.snapped.is_none()));
 }
 
@@ -1200,7 +1196,7 @@ fn a_drag_to_the_side_of_an_output_with_no_work_area_left_snaps_nothing() {
 fn a_rolled_up_snapped_window_stays_rolled_up_as_its_work_area_moves() {
     let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
-    assert!(h.state.wm.snap.group_of(t.id).is_some(), "snapped");
+    assert!(h.state.wm.snap.group_of(t.id).is_some());
     h.state.set_shaded(t.id, true);
     assert!(h.state.win(t.id).expect("window").shaded);
     let before = h.state.win(t.id).expect("window").frame_rect();
@@ -1208,7 +1204,7 @@ fn a_rolled_up_snapped_window_stays_rolled_up_as_its_work_area_moves() {
     h.map_reserving_panel(&mut panel, 40);
     h.roundtrip(&mut c);
     let w = h.state.win(t.id).expect("window");
-    assert!(w.shaded, "still rolled up");
+    assert!(w.shaded);
     assert_ne!(w.frame_rect().y, before.y, "moved with the work area");
 }
 
@@ -1324,7 +1320,7 @@ fn a_maximized_window_carried_to_the_other_output_stays_maximized_there() {
     h.roundtrip(&mut c);
     super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
     let win = h.state.win(w).expect("window");
-    assert!(win.maximized, "still maximized");
+    assert!(win.maximized);
     assert_eq!(win.frame_rect(), h.state.usable_area(Some(&big)));
     h.state.set_maximized(w, false);
     h.roundtrip(&mut c);
@@ -1355,7 +1351,7 @@ fn super_shift_arrows_shrink_only_a_window_too_large_for_the_other_output() {
     assert_eq!((r.width, r.height), (fits.width, fits.height), "it fits: same size");
     assert!(h.state.usable_area(Some(&small)).contains(r.x, r.y), "on TEST-2");
     super_shift_arrow(&mut h, &mut c, KEY_LEFT);
-    assert_eq!(frame(&h), fits, "back where it was");
+    assert_eq!(frame(&h), fits);
     let large = h.map_toplevel(&mut c, "test.app", 1500, 800).id;
     h.state.move_to(large, 100, 100);
     h.roundtrip(&mut c);
@@ -1421,8 +1417,8 @@ fn super_up_fits_a_maximized_window_that_does_not_fill_its_screen() {
     h.roundtrip(&mut c);
     assert_ne!(frame(&h), full, "its client drew a smaller size");
     super_arrow(&mut h, &mut c, KEY_UP);
-    assert!(h.state.win(t.id).expect("window").maximized, "still maximized");
-    assert_eq!(frame(&h), full, "fills the work area again");
+    assert!(h.state.win(t.id).expect("window").maximized);
+    assert_eq!(frame(&h), full);
 }
 
 #[test]
@@ -1435,15 +1431,14 @@ fn a_fullscreen_window_carried_to_the_other_output_fills_it_and_leaves_fullscree
     h.roundtrip(&mut c);
     super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
     let win = h.state.win(w).expect("window");
-    assert!(win.fullscreen, "still fullscreen");
+    assert!(win.fullscreen);
     assert_eq!(win.frame_rect(), h.state.layout_box(Some(&big)));
     h.state.set_fullscreen(w, false);
     h.roundtrip(&mut c);
     let (sw, bw) = (h.state.usable_area(Some(&small)), h.state.usable_area(Some(&big)));
     assert_eq!(
         h.state.win(w).expect("window").frame_rect(),
-        crate::snap::carried_frame(normal, sw, bw),
-        "it leaves fullscreen at its size on the big output"
+        crate::snap::carried_frame(normal, sw, bw)
     );
 }
 
@@ -1458,7 +1453,7 @@ fn a_maximized_fullscreen_window_carried_to_the_other_output_leaves_fullscreen_m
     h.state.set_fullscreen(w, false);
     h.roundtrip(&mut c);
     let win = h.state.win(w).expect("window");
-    assert!(win.maximized, "maximized again");
+    assert!(win.maximized);
     assert_eq!(win.frame_rect(), h.state.usable_area(Some(&big)));
 }
 
@@ -1470,7 +1465,7 @@ fn a_snapped_window_carried_to_the_other_output_takes_the_same_zone_there() {
     super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
     let bw = h.state.usable_area(Some(&big));
     let win = h.state.win(w).expect("window");
-    assert!(win.snapped.is_some(), "still snapped");
+    assert!(win.snapped.is_some());
     assert_eq!(win.frame_rect(), Rect::new(bw.x, bw.y, bw.width / 2, bw.height));
     let live = h.state.snap_live();
     assert_eq!(
@@ -1490,26 +1485,26 @@ fn super_down_walks_maximized_and_snapped_back_to_restored_then_minimizes() {
     let before = h.state.win(t.id).expect("window").frame_rect();
     let restored = |h: &crate::harness::Harness| {
         let w = h.state.win(t.id).expect("window");
-        assert!(!w.maximized && w.snapped.is_none() && !w.minimized, "restored");
-        assert_eq!(w.frame_rect(), before, "at its size and place from before");
+        assert!(!w.maximized && w.snapped.is_none() && !w.minimized);
+        assert_eq!(w.frame_rect(), before);
     };
 
     super_arrow(&mut h, &mut c, KEY_UP);
-    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
+    assert!(h.state.win(t.id).expect("window").maximized);
     super_arrow(&mut h, &mut c, KEY_DOWN);
     restored(&h);
     super_arrow(&mut h, &mut c, KEY_DOWN);
-    assert!(h.state.win(t.id).expect("window").minimized, "minimized");
+    assert!(h.state.win(t.id).expect("window").minimized);
     h.state.set_minimized(t.id, false);
     h.roundtrip(&mut c);
     restored(&h);
 
     super_arrow(&mut h, &mut c, KEY_LEFT);
-    assert!(h.state.win(t.id).expect("window").snapped.is_some(), "snapped");
+    assert!(h.state.win(t.id).expect("window").snapped.is_some());
     super_arrow(&mut h, &mut c, KEY_DOWN);
     restored(&h);
     super_arrow(&mut h, &mut c, KEY_DOWN);
-    assert!(h.state.win(t.id).expect("window").minimized, "minimized");
+    assert!(h.state.win(t.id).expect("window").minimized);
     super_arrow(&mut h, &mut c, KEY_DOWN);
     assert!(h.state.win(t.id).expect("window").minimized, "a further press leaves it minimized");
 }
@@ -1712,7 +1707,7 @@ fn an_x11_window_drawing_its_own_shadow_dragged_out_of_maximized_keeps_its_title
     h.state.settle_moves();
     h.button(crate::harness::LEFT, false);
     let w = h.state.win(t).expect("window");
-    assert!(!w.maximized, "the drag restored it");
+    assert!(!w.maximized);
     assert_eq!(
         w.shown_frame(w.frame_rect()).y,
         390,
@@ -1805,7 +1800,7 @@ fn a_window_maximized_by_a_drop_on_another_output_restores_on_that_output() {
     h.roundtrip(&mut c);
     let before = h.state.win(w).expect("window").frame_rect();
     caption_drag(&mut h, &mut c, w, &[(1500.0, 300.0), (1500.0, 0.0)]);
-    assert!(h.state.win(w).expect("window").maximized, "maximized");
+    assert!(h.state.win(w).expect("window").maximized);
     h.state.set_maximized(w, false);
     h.roundtrip(&mut c);
     let r = h.state.win(w).expect("window").frame_rect();
@@ -1844,7 +1839,7 @@ fn a_top_edge_drop_maximizes_on_the_output_under_the_pointer() {
     h.button(crate::harness::LEFT, false);
     h.roundtrip(&mut c);
     let win = h.state.win(w).expect("window");
-    assert!(win.maximized, "maximized");
+    assert!(win.maximized);
     assert_eq!(win.frame_rect(), h.state.usable_area(Some(&small)));
 }
 
@@ -1926,8 +1921,7 @@ fn a_drop_mostly_on_its_own_output_keeps_its_size_with_the_pointer_on_the_next()
     h.roundtrip(&mut c);
     assert_eq!(
         h.state.win(w).expect("window").frame_rect(),
-        Rect::new(before.x + 300, before.y, before.width, before.height),
-        "moved 300 px at its own size"
+        Rect::new(before.x + 300, before.y, before.width, before.height)
     );
 }
 
@@ -1972,7 +1966,7 @@ fn a_drag_along_the_top_band_from_a_title_bar_inside_it_maximizes() {
     assert!(!h.state.win(t.id).expect("window").maximized, "a nudge inside the band");
     h.state.move_to(t.id, 100, 0);
     caption_drag(&mut h, &mut c, t.id, &[(260.0, 5.0), (220.0, 0.0)]);
-    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
+    assert!(h.state.win(t.id).expect("window").maximized);
 }
 
 #[test]
@@ -2115,9 +2109,9 @@ fn super_shift_up_and_down_carry_a_window_between_stacked_outputs() {
     super_shift_arrow(&mut h, &mut c, KEY_LEFT);
     assert!(on(&h, &lower), "nothing beside it");
     super_shift_arrow(&mut h, &mut c, KEY_UP);
-    assert!(on(&h, &upper), "Up to the output above");
+    assert!(on(&h, &upper));
     super_shift_arrow(&mut h, &mut c, KEY_DOWN);
-    assert!(on(&h, &lower), "Down to the one below");
+    assert!(on(&h, &lower));
 }
 
 #[test]
@@ -2288,13 +2282,13 @@ fn a_snapped_window_dragged_along_the_top_band_into_a_corner_takes_its_quarter()
     let (mut c, t) = h.client("test.app", 300, 200);
     h.state.focus_window(t.id);
     super_arrow(&mut h, &mut c, KEY_LEFT);
-    assert!(h.state.wm.snap.group_of(t.id).is_some(), "the left half");
+    assert!(h.state.wm.snap.group_of(t.id).is_some());
     caption_drag(&mut h, &mut c, t.id, &[(200.0, 10.0), (100.0, 5.0), (0.0, 0.0)]);
     let work = h.state.usable_area(Some(&out));
     let quarter = crate::snap::quarters().zones(work)[0];
     let win = h.state.win(t.id).expect("window");
     assert_eq!(win.frame_rect(), quarter);
-    assert!(win.snapped.is_some(), "snapped");
+    assert!(win.snapped.is_some());
 }
 
 /// Returns its frame from before the snap.
@@ -2580,7 +2574,7 @@ fn over_quarters_a_corner_drop_made_super_right_takes_a_floating_window_to_the_r
     h.state.focus_window(t);
     super_arrow(&mut h, &mut c, KEY_RIGHT);
     let half = Rect::new(split, work.y, work.x + work.width - split, work.height);
-    assert_eq!(h.state.win(t).expect("window").frame_rect(), half, "the right half");
+    assert_eq!(h.state.win(t).expect("window").frame_rect(), half);
     assert_eq!(h.state.wm.snap.group_of(t), h.state.wm.snap.group_of(a));
     assert!(h.state.overview.view.is_none(), "no free zone to offer");
 }
@@ -2718,7 +2712,7 @@ fn super_down_puts_a_window_from_the_right_edge_back_where_it_was_before_its_sna
     h.roundtrip(&mut c);
     let before = h.state.win(t.id).expect("window").frame_rect();
     super_arrow(&mut h, &mut c, KEY_LEFT);
-    assert!(h.state.win(t.id).expect("window").snapped.is_some(), "snapped");
+    assert!(h.state.win(t.id).expect("window").snapped.is_some());
     super_arrow(&mut h, &mut c, KEY_DOWN);
     assert_eq!(h.state.win(t.id).expect("window").frame_rect(), before);
 }

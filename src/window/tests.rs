@@ -115,11 +115,7 @@ fn the_shadow_cache_draws_each_key_once() {
         );
     }
     let hi = cache.pieces(2, true, false);
-    assert_eq!(
-        (hi[0].width, hi[0].height),
-        (a[0].width * 2, a[0].height * 2),
-        "scale 2 draws at twice the size"
-    );
+    assert_eq!((hi[0].width, hi[0].height), (a[0].width * 2, a[0].height * 2));
 }
 
 #[test]
@@ -988,7 +984,7 @@ fn a_window_that_sized_itself_keeps_that_size_when_restored() {
     let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     h.state.request_size(t.id, 400, 300);
     h.roundtrip(&mut c);
-    assert_eq!(c.side.shells[t.shell].size, (400, 300), "the asked size");
+    assert_eq!(c.side.shells[t.shell].size, (400, 300));
     h.resize_self(&mut c, t, 350, 250);
     h.state.set_minimized(t.id, true);
     h.roundtrip(&mut c);
@@ -1106,10 +1102,7 @@ fn a_fixed_size_toplevel_asking_to_open_maximized_is_refused_and_sized_to_its_fi
     });
     assert_eq!(c.side.shells[t.shell].asked(), (300, 200));
     let xdg = h.state.win(t.id).and_then(|w| w.xdg()).expect("an xdg toplevel");
-    assert!(
-        !xdg.with_pending_state(|s| s.states.contains(Xdg::Maximized)),
-        "the configure does not say maximized"
-    );
+    assert!(!xdg.with_pending_state(|s| s.states.contains(Xdg::Maximized)));
 }
 
 /// A toplevel that asked for a state before its initial commit, mapped at the size its first
@@ -1379,7 +1372,7 @@ fn a_window_that_hides_and_shows_again_comes_back_where_it_was() {
     h.resize_self(&mut c, t, 300, 200);
     let win = h.state.win(t.id).unwrap();
     assert!(win.mapped);
-    assert_eq!((win.x, win.y), (317, 211), "the frame keeps its place");
+    assert_eq!((win.x, win.y), (317, 211));
 }
 
 #[test]
@@ -1433,7 +1426,7 @@ fn a_maximized_window_hidden_on_a_larger_output_that_goes_restores_to_a_frame_th
     let one = h.state.scene.outputs()[0].clone();
     let area = h.state.usable_area(Some(&one));
     let win = h.state.win(t.id).unwrap();
-    assert!(win.maximized, "the window maps maximized again");
+    assert!(win.maximized);
     let saved = win.saved.expect("a frame to restore to");
     assert!(
         saved.width <= area.width && saved.height <= area.height,
@@ -1683,7 +1676,7 @@ fn a_window_moved_since_a_scale_change_moved_it_stays_there() {
     h.state.move_to(t.id, 0, 60);
     set_scale(&mut h, &mut c, &o, 1.0);
     let r = h.state.win(t.id).unwrap().frame_rect();
-    assert_eq!((r.x, r.y), (0, 60), "the frame stays at the moved place");
+    assert_eq!((r.x, r.y), (0, 60));
 }
 
 #[test]
@@ -1700,11 +1693,7 @@ fn a_maximized_window_on_a_shrunk_rightmost_screen_stays_on_it() {
     b.change_current_state(Some(mode), None, None, None);
     h.state.update_layout();
     h.roundtrip(&mut c);
-    assert_eq!(
-        h.state.win(t.id).unwrap().frame_rect(),
-        h.state.usable_area(Some(&b)),
-        "the window fills B-1's work area"
-    );
+    assert_eq!(h.state.win(t.id).unwrap().frame_rect(), h.state.usable_area(Some(&b)));
 }
 
 #[test]
@@ -1719,7 +1708,7 @@ fn a_maximized_window_that_hides_and_shows_again_comes_back_maximized() {
     h.resize_self(&mut c, t, 300, 200);
     h.roundtrip(&mut c);
     let win = h.state.win(t.id).unwrap();
-    assert!(win.maximized, "the window maps maximized again");
+    assert!(win.maximized);
     assert_eq!(win.saved, Some(normal), "and restores to its old frame");
 }
 
@@ -1738,7 +1727,7 @@ fn a_window_flickering_between_null_and_real_buffers_keeps_its_frame_and_writes_
         let win = h.state.win(t.id).unwrap();
         assert_eq!((win.x, win.y), (100 + i, 120 + i), "remap {i} keeps the frame");
     }
-    assert_eq!(h.state.focused, focused, "the focus stays where it was");
+    assert_eq!(h.state.focused, focused);
     assert_eq!(weighed(), weighed_before, "no remap weighs the focus again");
     assert_eq!(queued(), before, "no write while the frames gather");
     h.state.save_remembered();
@@ -1889,7 +1878,7 @@ fn rolling_up_keeps_the_width_and_client_size_and_asks_the_client_nothing() {
     assert_eq!(win.normal_frame(), before, "it restores and is remembered rolled down");
     assert_eq!(win.size_serial, serial);
     assert_eq!(c.side.shells[t.shell].size, (300, 200));
-    assert!(!h.state.scene.enabled(win.content), "the client is not drawn");
+    assert!(!h.state.scene.enabled(win.content));
 
     h.state.set_shaded(t.id, false);
     h.roundtrip(&mut c);
@@ -1908,7 +1897,7 @@ fn a_rolled_up_window_gives_its_client_no_input_and_keeps_its_caption() {
     let r = h.state.win(t.id).unwrap().frame_rect();
     h.state.set_shaded(t.id, true);
     h.roundtrip(&mut c);
-    assert_eq!(c.side.keyboard_focus, None, "the keys leave the client");
+    assert_eq!(c.side.keyboard_focus, None);
     assert_eq!(h.state.focused, Some(t.id), "the frame stays active");
     let server_side = h.state.win(t.id).unwrap().wl_surface().clone();
     h.state.enter_keyboard(Some(server_side));
@@ -1920,7 +1909,7 @@ fn a_rolled_up_window_gives_its_client_no_input_and_keeps_its_caption() {
 
     h.state.set_shaded(t.id, false);
     h.roundtrip(&mut c);
-    assert_eq!(c.side.keyboard_focus.as_ref(), Some(&surface), "the keys come back");
+    assert_eq!(c.side.keyboard_focus.as_ref(), Some(&surface));
 
     h.state.set_shaded(t.id, true);
     let (x, y) = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
@@ -2014,7 +2003,7 @@ fn a_minimize_asks_only_the_outputs_it_changes() {
     h.state.finish_window_anims();
     take_asks();
     h.state.set_minimized(b.id, true);
-    assert_eq!(h.state.focused, Some(a.id), "a takes the focus");
+    assert_eq!(h.state.focused, Some(a.id));
     assert_eq!(take_scene_outputs(), ["TEST-1"], "a and b lie on TEST-1");
     h.state.move_to(a.id, 1200, 50);
     h.run_for(600);
@@ -2329,11 +2318,7 @@ fn a_decoration_made_again_without_a_mode_hands_the_frame_back_to_reprise() {
     let toplevel = &c.side.shells[t.shell].toplevel;
     let _again = manager.get_toplevel_decoration(toplevel, &c.qh(), ());
     h.roundtrip(&mut c);
-    assert_eq!(
-        c.side.decoration_modes,
-        [WEnum::Value(Mode::ServerSide)],
-        "the new decoration is configured server-side"
-    );
+    assert_eq!(c.side.decoration_modes, [WEnum::Value(Mode::ServerSide)]);
     c.side.shells[t.shell].surface.commit();
     h.roundtrip(&mut c);
     assert!(!csd(&h), "the window wears Reprise's frame again");
@@ -2595,8 +2580,8 @@ fn a_progress_box_beside_a_modal_box_takes_clicks_and_its_close_box() {
     assert_eq!(h.state.focused, Some(failed.id));
 
     click_in(&mut h, progress.id);
-    assert_eq!(h.state.focused, Some(progress.id), "the progress box takes the keyboard");
-    assert!(above(&h, progress.id, failed.id), "and comes up");
+    assert_eq!(h.state.focused, Some(progress.id));
+    assert!(above(&h, progress.id, failed.id));
     assert!(above(&h, failed.id, folder.id));
     let close = {
         let win = h.state.win(progress.id).expect("the progress box");
@@ -2606,7 +2591,7 @@ fn a_progress_box_beside_a_modal_box_takes_clicks_and_its_close_box() {
     };
     h.click(f64::from(close.0), f64::from(close.1));
     h.roundtrip(&mut c);
-    assert_eq!(c.side.closes, [progress.shell], "its close box asks it to close");
+    assert_eq!(c.side.closes, [progress.shell]);
 
     click_in(&mut h, folder.id);
     assert_eq!(h.state.focused, Some(failed.id), "the folder still gives the box the keyboard");
@@ -2767,10 +2752,7 @@ fn a_window_picked_on_another_desktop_hands_the_keyboard_to_its_dialog() {
     h.state.activate_listed(editor.id);
     assert_eq!(h.state.desktops.current, 1);
     assert_eq!(keyboard(&h), Some(question.id));
-    assert!(
-        h.state.win(question.id).unwrap().attention.is_none(),
-        "the question stops asking for attention"
-    );
+    assert!(h.state.win(question.id).unwrap().attention.is_none());
 }
 
 #[test]
@@ -2949,7 +2931,7 @@ fn a_modal_box_mapped_beside_a_modal_dialog_comes_up_over_it_with_the_keyboard()
     }
     c.destroy(replace);
     h.roundtrip(&mut c);
-    assert_eq!(h.state.focused, Some(save_as.id), "the dialog has it back");
+    assert_eq!(h.state.focused, Some(save_as.id));
 }
 
 #[test]
@@ -3288,7 +3270,7 @@ fn a_family_alt_tab_hides_for_the_desktop_takes_the_keyboard_off_its_box() {
     assert_eq!(keyboard(&h), None, "the hidden box takes no keys");
     task_button(&mut h, folder.id);
     assert_eq!(h.state.focused, Some(advanced.id));
-    assert_eq!(keyboard(&h), Some(advanced.id), "the box comes back with the keyboard");
+    assert_eq!(keyboard(&h), Some(advanced.id));
 }
 
 #[test]
@@ -3422,7 +3404,7 @@ fn a_parent_set_behind_another_program_stacks_the_family_in_its_place() {
         [main.id, b.id, other.id],
         "the box over main, both under the focused program"
     );
-    assert_eq!(h.state.focused, Some(other.id), "the focus stays");
+    assert_eq!(h.state.focused, Some(other.id));
 }
 
 #[test]
@@ -3544,7 +3526,7 @@ fn a_box_over_a_dialog_maps_over_the_dialog_inside_the_owners_output() {
     assert_eq!(mid(df).1, mid(frame(&h, main.id)).1);
     let g = h.map_dialog(&mut c, "test.app", Some(d), "", (200, 80));
     let gf = frame(&h, g.id);
-    assert_eq!(mid(gf), mid(df), "centred over the dialog");
+    assert_eq!(mid(gf), mid(df));
     assert!(inside(gf, area), "{gf:?} inside {area:?}");
 }
 
@@ -3620,11 +3602,11 @@ fn the_lock_suspends_every_window_until_unlock_and_asks_no_new_size() {
     crate::lockview::lock(&mut h.state);
     h.roundtrip(&mut c);
     assert!(c.heard_suspended(a) && c.heard_suspended(b));
-    assert_eq!(asked(&c), before, "the configure keeps each size");
+    assert_eq!(asked(&c), before);
     crate::lockview::unlock(&mut h.state);
     h.roundtrip(&mut c);
     assert!(!c.heard_suspended(a) && !c.heard_suspended(b));
-    assert_eq!(asked(&c), before, "the configure keeps each size");
+    assert_eq!(asked(&c), before);
 }
 
 #[test]
@@ -3722,7 +3704,7 @@ fn a_dialog_given_an_owner_on_another_desktop_goes_there_suspended() {
     let tree = h.state.win(dialog.id).unwrap().tree;
     assert!(!h.state.scene.enabled(tree));
     assert!(c.heard_suspended(dialog));
-    assert_eq!(h.state.focused, Some(other.id), "the keyboard stays here");
+    assert_eq!(h.state.focused, Some(other.id));
     c.side.shells[dialog.shell].toplevel.set_parent(None);
     h.roundtrip(&mut c);
     assert!(!h.state.scene.enabled(tree));
@@ -3754,7 +3736,7 @@ fn a_dialog_mapping_over_a_minimized_owner_waits_hidden_while_the_owner_asks_for
     let tree = h.state.win(dialog.id).unwrap().tree;
     assert!(!h.state.scene.enabled(tree));
     assert!(c.heard_suspended(dialog));
-    assert_eq!(h.state.focused, Some(other.id), "the keyboard stays");
+    assert_eq!(h.state.focused, Some(other.id));
     assert!(h.state.win(owner.id).unwrap().attention.is_some());
     h.state.set_minimized(owner.id, false);
     h.roundtrip(&mut c);
@@ -3889,11 +3871,7 @@ fn a_half_snapped_frame_switch_keeps_its_zone() {
     assert_eq!(h.state.win(t.id).unwrap().frame_rect(), half);
     assert_eq!(frame_after_switching_frames(&mut h, &mut c, t), [half, half]);
     let win = h.state.win(t.id).unwrap();
-    assert_eq!(
-        win.zone.as_ref().map(|z| z.at),
-        Some((half.x, half.y)),
-        "the zone still holds the window"
-    );
+    assert_eq!(win.zone.as_ref().map(|z| z.at), Some((half.x, half.y)));
 }
 
 #[test]
@@ -3979,7 +3957,7 @@ fn close_group_on_minimized_windows_that_close_without_asking_brings_none_up() {
     for w in ws {
         assert!(h.state.win(w.id).expect("the window").minimized, "{w:?} stays down");
     }
-    assert_eq!(h.state.focused, Some(other.id), "the keyboard stays put");
+    assert_eq!(h.state.focused, Some(other.id));
 }
 
 #[test]
@@ -3997,7 +3975,7 @@ fn the_save_box_of_a_hidden_tab_closed_from_outside_brings_the_tab_up() {
     let tab = h.state.win(b.id).expect("the tab");
     assert!(!tab.tab_hidden && tab.snappable(), "its tab is picked");
     assert!(h.state.scene.enabled(h.state.win(save.id).expect("the box").tree));
-    assert_eq!(h.state.focused, Some(save.id), "the save box has the keys");
+    assert_eq!(h.state.focused, Some(save.id));
 }
 
 #[test]
@@ -4072,8 +4050,8 @@ fn a_minimized_window_closed_on_its_snap_assist_card_comes_up_when_its_save_box_
     );
     let save = h.map_modal(&mut editor, "test.editor", main, (200, 100));
     assert!(!h.state.win(main.id).expect("the editor").minimized, "it comes up");
-    assert_eq!(h.state.focused, Some(save.id), "the save box has the keys");
-    assert_eq!(stacking(&h).last(), Some(&save.id), "and is on top");
+    assert_eq!(h.state.focused, Some(save.id));
+    assert_eq!(stacking(&h).last(), Some(&save.id));
     assert!(!h.state.snap_assist_open());
 }
 
@@ -4089,7 +4067,7 @@ fn snap_assist_goes_for_what_a_closed_cards_program_opens_and_for_nothing_else()
     let (mut h, [mut editor, _other], _main) = card_closed(PID, false);
     let ask = h.map_modal_of(&mut editor, "test.editor", None, (200, 100));
     assert!(!h.state.snap_assist_open());
-    assert_eq!(h.state.focused, Some(ask.id), "it gets the keys");
+    assert_eq!(h.state.focused, Some(ask.id));
 
     let (mut h, _clients, main) = card_closed(PID, false);
     h.button(crate::harness::LEFT, true);
@@ -4119,7 +4097,7 @@ fn snap_assist_on_the_next_zone_still_goes_for_a_window_closed_on_the_zone_befor
     h.pointer_to(card.0, card.1);
     h.click(close.0, close.1);
     h.roundtrip(&mut editor);
-    assert_eq!(editor.side.closes, [main.shell], "asked to close");
+    assert_eq!(editor.side.closes, [main.shell]);
     let [card, _] = h.state.assist_card(picked.id).expect("a card to pick");
     h.click(card.0, card.1);
     h.roundtrip(&mut other);
@@ -4295,7 +4273,7 @@ fn a_window_mapping_taller_than_the_work_area_is_asked_to_fit_it_and_keeps_its_w
     let win = h.state.win(t.id).expect("window");
     let r = win.frame_rect();
     assert_eq!(win.client_w, 868);
-    assert_eq!(r.height, area.height, "as tall as the work area");
+    assert_eq!(r.height, area.height);
     assert!(r.y >= area.y && r.bottom() <= area.bottom(), "{r:?} inside the work area {area:?}");
 }
 
@@ -4523,11 +4501,7 @@ fn an_x11_window_the_user_moved_before_its_size_hints_stays_where_it_was_put() {
     let before = h.state.win(w).expect("window").frame_rect();
     x11_sets_minimum(&mut h, &x, w, (400, 300));
     x11_drawn(&mut h, w, &out);
-    assert_eq!(
-        h.state.win(w).expect("window").frame_rect(),
-        before,
-        "where and as big as the user left it"
-    );
+    assert_eq!(h.state.win(w).expect("window").frame_rect(), before);
 }
 
 #[test]
@@ -4557,7 +4531,7 @@ fn a_modal_box_left_open_by_a_client_that_hangs_up_leaves_its_surface_held_by_no
     drop(surface);
     c.hang_up();
     h.run_for(50);
-    assert!(h.state.win(modal.id).is_none(), "the box's window is gone");
+    assert!(h.state.win(modal.id).is_none());
     assert!(freed.upgrade().is_none(), "nothing in the session holds the box's surface");
 }
 

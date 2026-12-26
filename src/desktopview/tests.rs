@@ -188,12 +188,8 @@ fn the_system_icons_list_with_the_desktop_files_off() {
     let watched = |files: bool| -> Vec<PathBuf> {
         watch_wants(dir, files, &[]).into_iter().map(|w| w.dir).collect()
     };
-    assert_eq!(watched(false), Vec::<PathBuf>::new(), "nothing to watch");
-    assert_eq!(
-        watched(true),
-        [dir.to_path_buf(), PathBuf::from("/home/u")],
-        "the folder and its parent"
-    );
+    assert_eq!(watched(false), Vec::<PathBuf>::new());
+    assert_eq!(watched(true), [dir.to_path_buf(), PathBuf::from("/home/u")]);
 }
 
 #[test]
@@ -508,7 +504,7 @@ fn icons_past_the_edge_are_told_once_until_all_fit() {
     }
     h.state.rescan_desktop();
     h.run_for(10);
-    assert!(h.state.notify.log.get(first).is_none(), "the notice goes once all fit");
+    assert!(h.state.notify.log.get(first).is_none());
     for i in 1..60 {
         std::fs::write(file(i), "").unwrap();
     }
@@ -1074,8 +1070,8 @@ fn keys_on_a_selection_whose_focused_icon_was_ctrl_clicked_off_act_on_the_select
     h.state.desktop_press(Some(b), at, 5000, ctrl);
     h.state.desktop_press(Some(b), at, 10000, ctrl);
     let sel = &h.state.desktop.as_ref().unwrap().selection;
-    assert_eq!(sel.focus, Some(b), "the keyboard is on b");
-    assert_eq!(sel.set, [a].into(), "only a is selected");
+    assert_eq!(sel.focus, Some(b));
+    assert_eq!(sel.set, [a].into());
     let press = KeyPress {
         syms: vec![crate::keys::KEY_Delete],
         lower: vec![crate::keys::KEY_Delete],
@@ -1088,7 +1084,7 @@ fn keys_on_a_selection_whose_focused_icon_was_ctrl_clicked_off_act_on_the_select
     let modes = h.state.key_modes();
     let route = crate::keyroute::route(&modes, &press, &h.state.config.keybinds, &globals);
     assert_eq!(route.route, KeyRoute::IconTrash(a), "Delete takes a, not b");
-    assert_eq!(h.state.selection_around(a), [a], "and only a");
+    assert_eq!(h.state.selection_around(a), [a]);
 }
 
 #[test]
@@ -1118,12 +1114,9 @@ fn a_band_over_an_icon_and_back_off_leaves_no_icon_for_the_keys() {
     h.state.drag_marquee(f64::from(bare.0 + 20), f64::from(bare.1 + 6));
     h.state.end_marquee();
     let view = h.state.desktop.as_ref().unwrap();
-    assert!(view.selection.set.is_empty(), "the band let go of notes");
-    assert_eq!(h.state.key_modes().selected_icon, None, "no icon is chosen");
-    assert!(
-        !matches!(delete(&h), KeyRoute::IconTrash(_) | KeyRoute::IconErase(_)),
-        "Delete sends nothing to the bin"
-    );
+    assert!(view.selection.set.is_empty());
+    assert_eq!(h.state.key_modes().selected_icon, None);
+    assert!(!matches!(delete(&h), KeyRoute::IconTrash(_) | KeyRoute::IconErase(_)));
 }
 
 #[test]
@@ -1335,7 +1328,7 @@ fn opening_a_program_without_its_execute_bit_asks_to_allow_it() {
     let shown = Question::new(&tool, Asked::Allow).shown();
     h.state.allow_and_run(tool.clone(), ScriptOpen::Run, shown);
     assert_eq!(mode(), 0o744);
-    assert!(h.state.dialogs.views.is_empty(), "it starts with no box");
+    assert!(h.state.dialogs.views.is_empty());
 }
 
 #[test]
@@ -1439,7 +1432,7 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
             panic!("the launcher box is a form");
         };
         let form = f.open_page_mut();
-        assert!(form.is_consent(), "a consent box");
+        assert!(form.is_consent());
         let shown: String = (form.items.iter())
             .filter_map(|it| match &it.control {
                 reprisekit::controls::form::Control::Lines(l) => Some(l.join(" ")),
@@ -1511,7 +1504,7 @@ fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
             path.display()
         );
         assert!(reprisefs::apps::read_trusted(&path).is_none(), "nothing marked");
-        assert!(crate::spawn::recorded().is_empty(), "nothing launched");
+        assert!(crate::spawn::recorded().is_empty());
         h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
     };
 
@@ -1772,7 +1765,7 @@ fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
             d.text
         );
         assert!(d.text.contains(&*link.to_string_lossy()), "{}", d.text);
-        assert!(crate::spawn::recorded().is_empty(), "nothing ran");
+        assert!(crate::spawn::recorded().is_empty());
         h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
     };
 
@@ -2150,7 +2143,7 @@ fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
     h.state.open_document(&link, None, Confirm::Ask, false);
     let d = &h.state.dialogs.views.last().expect("a box saying why").dialog;
     assert!(d.text.contains("can't allow"), "{}", d.text);
-    assert!(crate::spawn::recorded().is_empty(), "no Notepad");
+    assert!(crate::spawn::recorded().is_empty());
     let digest = [0; 32];
     assert!(reprisefs::apps::allow_shown(&link, &digest).is_err());
     let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
@@ -2278,7 +2271,7 @@ fn a_new_folder_is_selected_in_rename_and_the_menu_then_offers_undo_rename() {
     let (i, edit) = view.rename.as_mut().expect("the new folder's rename begins");
     let i = *i;
     assert_eq!(view.entries[i].name, "New Folder");
-    assert_eq!(view.selection.set, BTreeSet::from([i]), "the new folder alone selected");
+    assert_eq!(view.selection.set, BTreeSet::from([i]));
     edit.set_text("Plans");
     h.state.commit_rename();
     assert!(desk.join("Plans").is_dir());
@@ -2636,7 +2629,7 @@ fn a_placed_icon_deleted_and_brought_back_returns_to_its_cell() {
     h.state.rescan_desktop();
     h.until("b.txt gone", |s| !listed_on(s, "b.txt"));
     let view = h.state.desktop.as_ref().unwrap();
-    assert!(!view.positions.contains_key("b.txt"), "not saved while gone");
+    assert!(!view.positions.contains_key("b.txt"));
     assert!(view.parked.contains_key("b.txt"));
     desk.file("b.txt", "");
     h.state.rescan_desktop();
@@ -2853,7 +2846,7 @@ fn ctrl_z_does_not_reach_past_a_launcher_rename() {
     h.state.commit_rename();
     crate::spawn::record();
     ctrl_z(&mut h);
-    assert!(h.job_args().is_empty(), "nor past a launcher's rename");
+    assert!(h.job_args().is_empty());
 }
 
 #[test]
@@ -3139,7 +3132,7 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
         Some(boxed.clone()),
         "another program's drag"
     );
-    assert_eq!(h.state.drop_target_at(&files, on(&h, 1)), None, "no drop");
+    assert_eq!(h.state.drop_target_at(&files, on(&h, 1)), None);
     let with_zip = [dragged("a.txt"), dragged("box.zip")];
     assert!(!matches!(h.state.drop_target_at(&with_zip, on(&h, 0)), Some(DropTarget::Zip(_))));
 
@@ -3280,7 +3273,7 @@ fn files_dropped_on_a_launcher_icon_open_in_its_program() {
     let started = crate::spawn::recorded();
     assert_eq!(started.len(), 1, "{started:?}");
     assert!(started[0].contains("editor"), "{started:?}");
-    assert!(h.job_args().is_empty(), "no file job");
+    assert!(h.job_args().is_empty());
 }
 
 #[test]
@@ -3536,11 +3529,7 @@ fn a_pasted_launcher_beside_its_source_is_selected_once_the_desktop_lists_it() {
     std::fs::copy(&src, desk.join("Copy of editor.desktop")).unwrap();
     h.state.rescan_desktop();
     let copy = icon(&h, "Copy of editor.desktop");
-    assert_eq!(
-        h.state.desktop.as_ref().unwrap().selection.set,
-        BTreeSet::from([copy]),
-        "the launcher's copy is selected in place of its source"
-    );
+    assert_eq!(h.state.desktop.as_ref().unwrap().selection.set, BTreeSet::from([copy]));
 }
 
 #[test]
@@ -3612,7 +3601,7 @@ fn single_click_opens_an_icon_on_a_release_without_a_drag() {
     h.state.config.folders.single_click = true;
     h.state.desktop_press(Some(0), (10, 10), 5000, Mods::default());
     assert_eq!(pending(&h), Some(0));
-    assert!(h.state.desktop.as_ref().unwrap().selection.is(0), "the press selects");
+    assert!(h.state.desktop.as_ref().unwrap().selection.is(0));
     h.state.settle_click(true);
     assert_eq!(pending(&h), None);
     let ctrl = Mods { ctrl: true, ..Mods::default() };
@@ -3926,7 +3915,7 @@ fn new_shortcut_runs_the_wizard_in_explorer_and_its_launcher_lands_selected_out_
     let i = (view.entries.iter())
         .position(|e| e.name == "htop.desktop")
         .expect("the launcher is shown");
-    assert_eq!(view.selection.set, BTreeSet::from([i]), "it alone selected");
+    assert_eq!(view.selection.set, BTreeSet::from([i]));
 }
 
 #[test]
@@ -4007,7 +3996,7 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
     h.state.launch_launcher((**app).clone());
     assert_eq!(h.state.dialogs.views.len(), 1, "so does the desktop's double click");
     h.state.close_dialog_at(0);
-    assert!(crate::spawn::recorded().is_empty(), "nothing ran");
+    assert!(crate::spawn::recorded().is_empty());
     let plan = reprisefs::apps::launch_plan(app, "foot").unwrap();
     assert_eq!(plan.opens().map(|doc| &doc.file), Some(&notes));
     std::fs::set_permissions(&notes, std::fs::Permissions::from_mode(0o755)).unwrap();

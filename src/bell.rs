@@ -112,7 +112,7 @@ mod tests {
         h.state.config.sounds.bell = false;
         let sa = h.state.win(a.id).unwrap().wl_surface().clone();
         assert!(!h.state.ring_at(Some(sa), Instant::now()), "no sound");
-        assert!(h.state.win(a.id).unwrap().attention.is_some(), "a flashes");
+        assert!(h.state.win(a.id).unwrap().attention.is_some());
     }
 
     #[test]

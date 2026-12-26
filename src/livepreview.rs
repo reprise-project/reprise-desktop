@@ -1152,7 +1152,7 @@ mod tests {
         let s = &mut h.state;
         s.set_shaded(t, true);
         let x = s.win(t).unwrap();
-        assert!(x.shaded, "the window is rolled up");
+        assert!(x.shaded);
         let shot = Shot::of(&s.scene, x, true).unwrap();
         assert_eq!(shot.roots, [NodeId::from(x.frame_tree)], "the frame alone, no content");
     }
@@ -1177,7 +1177,7 @@ mod tests {
         let s = &mut h.state;
         let tree = s.scene.tree_create(s.scene.root());
         let id = s.thumb_create(t.id, tree, Rect::new(0, 0, 100, 80), 1, Framing::Client);
-        assert!(id.is_some(), "the window has a picture");
+        assert!(id.is_some());
         let Show::Well { buffer, .. } = s.live_previews.thumbs[0].show else {
             panic!("a well thumb");
         };

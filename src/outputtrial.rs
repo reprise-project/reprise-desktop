@@ -479,7 +479,7 @@ mod tests {
         t.object.destroy();
         h.roundtrip(&mut c);
         assert_eq!(width(&a), 1920);
-        assert_eq!(t.heard(), ["started"], "no one is told");
+        assert_eq!(t.heard(), ["started"]);
     }
 
     #[test]
@@ -522,7 +522,7 @@ mod tests {
         h.state.test_heads.retain(|o| *o != a);
         h.unplug(&a);
         h.roundtrip(&mut c);
-        assert_eq!(t.heard(), ["started"], "the trial runs on");
+        assert_eq!(t.heard(), ["started"]);
         t.object.revert();
         h.roundtrip(&mut c);
         assert_eq!(t.heard(), ["started", "reverted"]);
@@ -563,7 +563,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(t.heard(), ["started", "failed"]);
         assert_eq!(width(&a), 1280);
-        assert_eq!(h.state.outputs_mgmt.trial.put_backs - before, 2, "tried twice");
+        assert_eq!(h.state.outputs_mgmt.trial.put_backs - before, 2);
         let next = c.begin_trial(15);
         h.roundtrip(&mut c);
         assert_eq!(next.heard(), ["started"]);
@@ -733,7 +733,7 @@ mod tests {
         assert_eq!(answered(&plain), Some("succeeded"), "an uncovered apply");
         assert!(saved(&mut h).contains("1280x720"));
         h.run_for(1200);
-        assert_eq!(width(&a), 1280, "it stays");
+        assert_eq!(width(&a), 1280);
     }
 
     #[test]

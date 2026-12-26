@@ -1312,7 +1312,7 @@ mod tests {
         assert_eq!(h.state.focused, None);
         h.unplug(&two);
         assert_eq!(h.state.bar_shared.keys, None);
-        assert_eq!(h.state.focused, Some(t.id), "the window has the keyboard again");
+        assert_eq!(h.state.focused, Some(t.id));
     }
 
     #[test]

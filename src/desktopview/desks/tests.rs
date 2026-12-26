@@ -166,7 +166,7 @@ fn an_icon_whose_output_is_unplugged_stands_on_the_primary_and_returns_with_it()
     );
     let two = h.monitor("TEST-2", "2", 1024, 768);
     settle(&mut h);
-    assert_eq!(cell_on(&h, &two, "b.txt"), Some((3, 2)), "back in its cell");
+    assert_eq!(cell_on(&h, &two, "b.txt"), Some((3, 2)));
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn icons_of_a_swapped_primary_keep_their_saved_cells_and_return_with_it() {
     );
     let one = h.monitor("TEST-1", "1", 1024, 768);
     settle(&mut h);
-    assert_eq!(cell_on(&h, &one, "a.txt"), Some((3, 2)), "back in its cell");
+    assert_eq!(cell_on(&h, &one, "a.txt"), Some((3, 2)));
     assert_eq!(cell_on(&h, &one, "b.txt"), Some((5, 5)));
 }
 
@@ -377,7 +377,7 @@ fn without_auto_arrange_every_icon_stays_on_its_output_when_another_primary_is_p
     assert_eq!(cell_on(&h, &two, "a.txt"), Some((2, 1)));
     let one = h.monitor("TEST-1", "1", 1024, 768);
     settle(&mut h);
-    assert_eq!(cell_on(&h, &one, "a.txt"), Some((2, 1)), "back in its cell");
+    assert_eq!(cell_on(&h, &one, "a.txt"), Some((2, 1)));
     assert_eq!(cell_on(&h, &one, "c.txt"), Some((0, 0)));
 }
 
@@ -600,7 +600,7 @@ fn an_icon_on_one_of_two_alike_monitors_stays_on_it_as_the_other_comes_and_goes(
     );
     h.monitor("TEST-2", "", 1024, 768);
     settle(&mut h);
-    assert_eq!(cell_on(&h, &b, "a.txt"), Some((3, 2)), "plugging it back too");
+    assert_eq!(cell_on(&h, &b, "a.txt"), Some((3, 2)));
     assert_eq!(cell_on(&h, &b, "b.txt"), Some((5, 1)));
 }
 
@@ -792,7 +792,7 @@ fn a_rename_box_stays_inside_a_desk_with_its_bar_on_the_left_and_at_scale_2() {
     h.state.rescan_desktop();
     let (grid, area) = (h.state.desktop_grid(), h.state.usable_area(Some(&two)));
     assert!(h.state.usable_area(Some(&one)).x > 0, "TEST-1's bar takes its left");
-    assert_eq!(h.state.draw_scale_at(Some(&two)), 2, "TEST-2 draws at scale 2");
+    assert_eq!(h.state.draw_scale_at(Some(&two)), 2);
     let last = desktop::columns(grid, area) as i32 - 1;
     pin(&mut h, &[(&first, ONE, (0, 0)), (&left, TWO, (0, 0)), (&right, TWO, (last, 0))]);
     assert_eq!(cell_on(&h, &one, &first), Some((0, 0)), "beside TEST-1's bar");

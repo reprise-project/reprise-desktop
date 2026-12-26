@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(parent_of(&h, dialog), Some(surface_of(&h, main)));
         imported.destroy();
         h.roundtrip(&mut portal);
-        assert_eq!(parent_of(&h, dialog), None, "destroying the import unparents");
+        assert_eq!(parent_of(&h, dialog), None);
     }
 
     #[test]
@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(parent_of(&h, dialog), Some(surface_of(&h, main)));
         exported.destroy();
         h.roundtrip(&mut app);
-        assert_eq!(parent_of(&h, dialog), None, "revoking the export unparents");
+        assert_eq!(parent_of(&h, dialog), None);
     }
 
     #[test]
@@ -553,7 +553,7 @@ mod tests {
 
         export.destroy();
         h.roundtrip(&mut portal);
-        assert_eq!(h.state.owner(dialog.id), None, "revoking the export unparents");
+        assert_eq!(h.state.owner(dialog.id), None);
     }
 
     #[test]
@@ -619,11 +619,7 @@ mod tests {
         h.roundtrip(&mut portal);
         toplevel.set_parent(None);
         h.roundtrip(&mut portal);
-        assert_eq!(
-            h.state.win(dialog.id).and_then(|w| w.parent_handle()),
-            None,
-            "no parent once the client unsets its own"
-        );
+        assert_eq!(h.state.win(dialog.id).and_then(|w| w.parent_handle()), None);
     }
 
     #[test]
@@ -635,14 +631,7 @@ mod tests {
 
         drop(x);
         h.until("the X11 window goes with Xwayland", |s| s.win(main).is_none());
-        assert_eq!(
-            h.state.win(dialog.id).and_then(|w| w.parent_handle()),
-            None,
-            "the import loses its X11 parent"
-        );
-        assert!(
-            (h.state.foreign.exported.values()).all(|e| !matches!(e.target, Target::X11(_))),
-            "no X11 handle outlives Xwayland"
-        );
+        assert_eq!(h.state.win(dialog.id).and_then(|w| w.parent_handle()), None);
+        assert!((h.state.foreign.exported.values()).all(|e| !matches!(e.target, Target::X11(_))));
     }
 }

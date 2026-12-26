@@ -153,7 +153,7 @@ fn the_active_tab_back_after_a_window_over_its_groups_other_tab_stands_in_front(
     let delta = foot(&mut h, &mut c, "delta");
     assert_eq!(h.state.tabs.groups.members_of(gamma), [gamma, delta]);
     assert_eq!(h.state.focused, Some(delta), "active at the save");
-    assert!(depth(&h, delta) > depth(&h, beta), "in front of beta");
+    assert!(depth(&h, delta) > depth(&h, beta));
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn the_focused_tab_a_new_title_moves_to_its_own_group_stays_in_front() {
 #[test]
 fn a_left_right_snap_pair_comes_back_into_its_zones_in_one_group() {
     let (s, zones) = snapped_pair();
-    assert_eq!(s.0.snaps.len(), 1, "one snap group saved");
+    assert_eq!(s.0.snaps.len(), 1);
     let (mut h, mut c) = restoring(s);
     let right = foot(&mut h, &mut c, "right");
     h.roundtrip(&mut c);
@@ -549,7 +549,7 @@ fn two_windows_of_one_program_naming_nothing_each_come_back_on_their_desktop_in_
     h.roundtrip(&mut c);
     let at = frame(&h, one);
     let s = saved(&mut h);
-    assert_eq!(s.0.apps[0].starts(), [None], "one plain start");
+    assert_eq!(s.0.apps[0].starts(), [None]);
     let (mut h, mut c) = restoring(s);
     h.state.desktops.count = 2;
     let one = foot(&mut h, &mut c, "Untitled");
@@ -663,7 +663,7 @@ fn two_windows_naming_one_folder_each_start_and_come_back_on_their_desktop_in_th
     h.roundtrip(&mut c);
     let at = frame(&h, other);
     let s = saved(&mut h);
-    assert_eq!(s.0.apps[0].starts(), [Some("/etc"), Some("/etc")], "a start each");
+    assert_eq!(s.0.apps[0].starts(), [Some("/etc"), Some("/etc")]);
     let (mut h, mut c) = restoring(s);
     h.state.desktops.count = 2;
     // Both start at once: each plans the maximized window's place before either maps.
@@ -808,7 +808,7 @@ fn a_tab_group_back_under_another_app_id_from_its_entrys_scope_regroups() {
         h.state.join_tabs(b, a, usize::MAX, false);
         h.state.select_tab(a);
     });
-    assert_eq!(s.0.tabs.len(), 1, "one tab group saved");
+    assert_eq!(s.0.tabs.len(), 1);
     let (h, _c, a, b) = demo_pair_back(s);
     assert_eq!(h.state.tabs.groups.members_of(a), [a, b], "the saved tab order");
     assert_eq!(h.state.tabs.groups.shown_of(a), a, "the tab that showed");
@@ -821,7 +821,7 @@ fn a_snap_pair_back_under_another_app_id_from_its_entrys_scope_resnaps() {
         h.state.apply_layout(&out, halves(), false, a, 0);
         h.state.apply_layout(&out, halves(), false, b, 1);
     });
-    assert_eq!(s.0.snaps.len(), 1, "one snap group saved");
+    assert_eq!(s.0.snaps.len(), 1);
     let (h, _c, a, b) = demo_pair_back(s);
     assert!(h.state.wm.snap.shares_group(a, b), "one group again");
     assert_eq!([frame(&h, a), frame(&h, b)], zones);
@@ -936,7 +936,7 @@ fn a_window_of_an_app_the_restore_left_out_is_weighed_as_any_window() {
     back(&mut h, &mut c, "alpha");
     let bravo = back(&mut h, &mut c, "bravo");
     let win = h.state.win(bravo).unwrap();
-    assert_eq!(win.restored_rank, None, "no saved rank");
+    assert_eq!(win.restored_rank, None);
     assert!(
         h.state.focused == Some(bravo) || win.attention.is_some(),
         "it takes the keyboard or flags its button"

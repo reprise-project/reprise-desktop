@@ -218,7 +218,7 @@ fn a_balloon_with_buttons_counts_down_only_while_the_user_gives_input_after_it_s
     assert_eq!(b.clock.due(), None, "input before it showed leaves it waiting");
     assert_eq!(b.clock.left(Instant::now()), Duration::from_millis(DEFAULT_MS as u64));
     input(&mut h.state);
-    assert!(h.state.notify.stack[0].clock.due().is_some(), "input runs it");
+    assert!(h.state.notify.stack[0].clock.due().is_some());
     let idle = Instant::now() - INPUT_RUNS - Duration::from_millis(1);
     h.state.notify.last_input = Some(idle);
     h.state.notify.stack[0].shown_at = idle;
@@ -316,7 +316,7 @@ fn shown_and_queued_notes_are_held_when_fullscreen_starts() {
     show(&mut h.state, note(1, "Mail"));
     show(&mut h.state, note(2, "Chat"));
     assert_eq!(cap(&h.state), 1, "Classic shows one balloon at a time");
-    assert!(h.state.notify.chip.is_none(), "and no chip");
+    assert!(h.state.notify.chip.is_none());
     assert!(h.state.notify.queue.front().is_some_and(|q| q.is(2)));
     h.state.set_fullscreen(t.id, true);
     h.roundtrip(&mut c);
@@ -413,10 +413,7 @@ fn a_share_holds_the_shown_balloons_with_their_time_left_and_a_critical_one_stay
     );
     crate::captureborder::set_shared(&mut h.state, false);
     suppress_changed(&mut h.state);
-    assert!(
-        h.state.notify.stack.first().is_some_and(|b| b.item.is(2)),
-        "it shows again once the share ends"
-    );
+    assert!(h.state.notify.stack.first().is_some_and(|b| b.item.is(2)));
 }
 
 #[test]
@@ -426,7 +423,7 @@ fn a_balloon_arriving_over_a_focused_modal_dialog_waits_until_it_loses_the_focus
     let save = h.map_modal(&mut c, "paint", paint, (300, 200));
     assert_eq!(h.state.focused, Some(save.id));
     show(&mut h.state, note(1, "Updates"));
-    assert!(!balloon_up(&h.state), "no balloon over the dialog");
+    assert!(!balloon_up(&h.state));
     assert_eq!(h.state.notify.log.held.len(), 1);
     let mut urgent = note(2, "Power");
     urgent.urgency = crate::tray::notify::Urgency::Critical;
@@ -452,12 +449,12 @@ fn over_a_focused_modal_dialog_queued_balloons_wait_and_a_shown_one_updates_in_p
     show(&mut h.state, update);
     let summary_of_1 = (h.state.notify.stack.iter())
         .find_map(|b| b.item.note().filter(|n| n.id == 1).map(|n| n.summary.clone()));
-    assert_eq!(summary_of_1.as_deref(), Some("updated"), "updated in place");
+    assert_eq!(summary_of_1.as_deref(), Some("updated"));
     assert!(h.state.notify.log.held.is_empty());
     close(&mut h.state, 1, REASON_EXPIRED);
     assert_eq!(h.state.notify.queue.len(), 1, "the queued one stays queued over the dialog");
     h.state.focus_window(other.id);
-    assert!(h.state.notify.queue.is_empty(), "it comes up once the dialog loses the focus");
+    assert!(h.state.notify.queue.is_empty());
 }
 
 fn critical(id: u32, app: &str) -> Item {
@@ -616,7 +613,7 @@ fn a_critical_balloon_up_20_s_steps_aside_for_the_queue_and_comes_back_after_it(
     show(&mut h.state, update);
     let v = &h.state.notify;
     assert!(v.stack.len() == 1 && v.stack[0].item.is(2), "Mail stays up");
-    assert_eq!(v.parked[0].summary, "Battery at 2%", "the parked note takes the update");
+    assert_eq!(v.parked[0].summary, "Battery at 2%");
     h.state.notify.stack[0].clock = Clock::start(1, past);
     clock::due(&mut h.state);
     let v = &h.state.notify;
@@ -721,13 +718,13 @@ fn the_switcher_unlights_the_reply_field_until_it_closes_and_a_picked_window_tak
     h.key(KEY_LEFTALT, true);
     h.tap_key(KEY_TAB);
     h.key(KEY_LEFTALT, false);
-    assert!(h.state.focused.is_some(), "the release picks a window");
+    assert!(h.state.focused.is_some());
     assert!(!reply_focused(&h.state));
     h.until("drawn unlit under the window", |s| !keyed(s));
     h.tap_key(KEY_B);
     let v = &h.state.notify;
     let typed = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
-    assert_eq!(typed, Some("a"), "the reply row stays open, its text untouched");
+    assert_eq!(typed, Some("a"));
 }
 
 #[test]
@@ -766,13 +763,13 @@ fn super_tab_opens_the_3d_switcher_over_the_reply_field_and_its_pick_takes_the_k
     let shown = |s: &State| s.switcher.stack.as_ref().is_some_and(|st| st.revealed());
     h.until("the stack shows", shown);
     h.key(KEY_LEFTMETA, false);
-    assert!(h.state.focused.is_some(), "the release picks a window");
-    assert!(!reply_focused(&h.state), "the picked window takes the keyboard");
+    assert!(h.state.focused.is_some());
+    assert!(!reply_focused(&h.state));
     h.until("drawn unlit under the window", |s| !keyed(s));
     h.tap_key(KEY_B);
     let v = &h.state.notify;
     let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
-    assert_eq!(text, Some("a"), "the reply row stays open, its text untouched");
+    assert_eq!(text, Some("a"));
 }
 
 #[test]
@@ -793,13 +790,13 @@ fn a_window_mapping_with_the_focus_takes_the_keyboard_from_the_reply_field() {
 
     let dialog = h.map_toplevel(&mut c, "test.a", 200, 100);
     h.dispatch();
-    assert_eq!(h.state.focused, Some(dialog.id), "the focused program's window takes the focus");
-    assert!(!reply_focused(&h.state), "and the keyboard");
+    assert_eq!(h.state.focused, Some(dialog.id));
+    assert!(!reply_focused(&h.state));
     h.until("drawn unlit under the window", |s| !keyed(s));
     h.tap_key(KEY_B);
     let v = &h.state.notify;
     let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
-    assert_eq!(text, Some("a"), "the reply row stays open, its text untouched");
+    assert_eq!(text, Some("a"));
 }
 
 fn reply_note(id: u32, app: &str) -> Notification {
@@ -936,7 +933,7 @@ fn a_classic_balloon_under_the_pointer_keeps_its_time_left_until_the_pointer_lea
     h.run_for(1000);
     assert!(balloon_up(&h.state));
     h.run_for(DEFAULT_MS as u64);
-    assert!(!balloon_up(&h.state), "gone once its time left ran out");
+    assert!(!balloon_up(&h.state));
 }
 
 #[test]
@@ -1782,7 +1779,7 @@ fn under_reduce_motion_sheets_and_droplets_arrive_open_and_leave_at_once() {
     assert!(drip.settled(t0));
     drip.leave(&e, t0);
     assert!(drip.settled(t0));
-    assert_eq!(drip.k.value(t0), 0.0, "gone at once");
+    assert_eq!(drip.k.value(t0), 0.0);
 }
 
 #[test]
@@ -1798,7 +1795,7 @@ fn a_sheet_arrives_over_the_window_open_time_and_leaves_over_the_close_time() {
     assert!(!m.settled(t1 + Duration::from_millis(199)));
     assert_eq!(m.k.value(t1 + Duration::from_millis(200)), 0.0);
     let still = Motion::arrive(&EffectsConfig { window_animation: false, ..e }, t0);
-    assert!(still.settled(t0) && still.k.value(t0) == 1.0, "window animations off");
+    assert!(still.settled(t0) && still.k.value(t0) == 1.0);
 }
 
 #[test]
@@ -2136,11 +2133,7 @@ fn a_notification_click_lets_its_senders_next_window_take_focus() {
     let (_editor, typing) = h.client("editor", 300, 200);
     let mut stranger = h.connect_as(STRANGER);
     h.map_toplevel(&mut stranger, "stranger", 300, 200);
-    assert_eq!(
-        h.state.focused,
-        Some(typing.id),
-        "another program's window maps behind the focused one"
-    );
+    assert_eq!(h.state.focused, Some(typing.id));
 
     let mut n = note(8, "Mail");
     n.actions = vec![("default".into(), "Open".into())];
@@ -2151,11 +2144,7 @@ fn a_notification_click_lets_its_senders_next_window_take_focus() {
 
     let mut sender = h.connect_as(SENDER);
     let mail = h.map_toplevel(&mut sender, "mail", 300, 200);
-    assert_eq!(
-        h.state.focused,
-        Some(mail.id),
-        "the clicked notification's program maps its window in front"
-    );
+    assert_eq!(h.state.focused, Some(mail.id));
 }
 
 #[test]
@@ -2176,7 +2165,7 @@ fn a_notification_clicks_sender_maps_its_next_window_behind_after_a_click_elsewh
 
     let mut sender = h.connect_as(SENDER);
     let mail = h.map_toplevel(&mut sender, "mail", 300, 200);
-    assert_eq!(h.state.focused, Some(typing.id), "the editor keeps the keyboard");
+    assert_eq!(h.state.focused, Some(typing.id));
     let flashing = h.state.win(mail.id).is_some_and(|w| w.attention.is_some());
     assert!(flashing, "the mail window's task button flashes");
 }
@@ -2241,13 +2230,13 @@ fn a_program_with_balloons_off_goes_to_the_history_and_its_critical_ones_show() 
     let mut h = crate::harness::Harness::with_toml("[notifications]\nno_balloons = [\"Mail\"]\n");
     h.output("TEST-1", 1024, 768);
     show(&mut h.state, note(1, "Mail"));
-    assert!(!balloon_up(&h.state), "no balloon for Mail");
+    assert!(!balloon_up(&h.state));
     assert!(h.state.notify.log.get(1).is_some_and(|e| e.open));
     assert!(h.state.notify.log.held.is_empty(), "not waiting to show later");
     let mut crit = note(2, "Mail");
     crit.urgency = Urgency::Critical;
     show(&mut h.state, crit);
-    assert!(balloon_up(&h.state), "a critical one shows");
+    assert!(balloon_up(&h.state));
     show(&mut h.state, note(3, "Chat"));
     assert_eq!(h.state.notify.stack.len() + h.state.notify.queue.len(), 2);
 }
@@ -2581,7 +2570,7 @@ fn a_classic_balloon_shows_the_picture_under_its_text_and_the_app_icon_above_it(
     let header = balloon_icon(&mut h.state.icons, b, 16, Interface::Classic).expect("an icon");
     let red = crate::tray::closest(&red_icon(), 16).unwrap();
     assert_eq!(header.pixels, red.pixels, "the app icon heads it");
-    assert!(h.state.notify.log.get(1).unwrap().n.picture.is_none(), "the history keeps no picture");
+    assert!(h.state.notify.log.get(1).unwrap().n.picture.is_none());
 
     let mut plain = note(2, "Mail");
     plain.image = red_icon();
@@ -2636,7 +2625,7 @@ fn a_balloon_takes_its_outputs_order_after_the_output_turns() {
     show(&mut h.state, note(1, "Mail"));
     h.until("the balloon is drawn", |s| s.notify.stack.first().is_some_and(|b| b.drawn.is_some()));
     let lcd = |h: &crate::harness::Harness| h.state.notify.stack[0].target.lcd();
-    assert_eq!(lcd(&h), Some(Lcd::Rgb), "opened on an RGB output");
+    assert_eq!(lcd(&h), Some(Lcd::Rgb));
     let drawn = |h: &crate::harness::Harness| {
         (h.state.scene.buffer_canvas(h.state.notify.stack[0].buffer)).expect("drawn")
     };
@@ -2719,7 +2708,7 @@ fn a_timed_out_balloon_leaves_its_notification_open_and_a_button_on_its_row_runs
     assert!(balloon_up(&h.state));
     h.state.notify.stack[0].clock = Clock::start(MIN_MS, Instant::now() - Duration::from_secs(10));
     super::clock::due(&mut h.state);
-    assert!(!balloon_up(&h.state), "the balloon timed out");
+    assert!(!balloon_up(&h.state));
     assert_eq!(signals_to(&heard, 1), Vec::<String>::new());
 
     crate::notifycenter::toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
@@ -2746,7 +2735,7 @@ fn a_screenshot_still_leaves_the_balloons_out_and_puts_them_back() {
     notice(&mut h.state, Own::Screenshot, "Screenshot saved", "x");
     let tree = h.state.notify.stack[0].tree;
     let shown = |s: &State| s.scene.coords(tree).is_some_and(|(_, on)| on);
-    assert!(shown(&h.state), "the balloon is on screen");
+    assert!(shown(&h.state));
     assert!(!without_balloons(&mut h.state, |s| shown(s)));
     assert!(shown(&h.state), "the balloon is back on screen after the still");
 }

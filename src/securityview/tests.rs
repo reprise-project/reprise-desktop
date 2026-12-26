@@ -40,7 +40,7 @@ fn ctrl_alt_delete_covers_every_output_takes_the_keys_and_escape_gives_them_back
         "the page on the output under the pointer, its backdrop on the other"
     );
     assert_eq!(model(&h).focus, Part::Item(Item::Lock));
-    assert!(!h.state.desktop_locked(), "the page locks nothing");
+    assert!(!h.state.desktop_locked());
     h.roundtrip(&mut c);
     c.side.keys.clear();
     h.tap_key(KEY_A);
@@ -52,7 +52,7 @@ fn ctrl_alt_delete_covers_every_output_takes_the_keys_and_escape_gives_them_back
     c.side.keys.clear();
     h.tap_key(KEY_A);
     h.roundtrip(&mut c);
-    assert_eq!(c.side.keys, [(KEY_A, true), (KEY_A, false)], "the window hears A again");
+    assert_eq!(c.side.keys, [(KEY_A, true), (KEY_A, false)]);
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn log_off_opens_the_log_off_box_and_cancel_only_closes() {
     key(&mut h.state, u32::from('o'), keys::MOD_ALT);
     h.dispatch();
     assert!(!h.state.security.is_open());
-    assert_eq!(h.state.dialogs.views.len(), 1, "the Log Off box");
+    assert_eq!(h.state.dialogs.views.len(), 1);
 }
 
 #[test]
@@ -177,13 +177,13 @@ fn alt_f4_over_the_power_menu_closes_no_window_under_the_page() {
     h.pointer_to(100.0, 100.0);
     chord(&mut h);
     press(&mut h.state, Some(Part::Power), BTN_LEFT);
-    assert_eq!(h.state.menus.len(), 1, "the power menu");
+    assert_eq!(h.state.menus.len(), 1);
     h.key(KEY_LEFTALT, true);
     h.tap_key(F4);
     h.key(KEY_LEFTALT, false);
     h.dispatch();
     h.roundtrip(&mut c);
-    assert!(c.side.closes.is_empty(), "no close request reaches the window");
+    assert!(c.side.closes.is_empty());
     assert!(h.state.security.is_open());
 }
 
@@ -218,8 +218,7 @@ fn a_reader_finds_lock_where_it_is_drawn_on_the_second_screen() {
     let r = tree.focus_bounds().expect("Lock has bounds");
     assert_eq!(
         (r.x0, r.y0, r.x1, r.y1),
-        (f64::from(lock.x), f64::from(lock.y), f64::from(lock.right()), f64::from(lock.bottom())),
-        "a reader finds Lock at its drawn rect"
+        (f64::from(lock.x), f64::from(lock.y), f64::from(lock.right()), f64::from(lock.bottom()))
     );
 }
 

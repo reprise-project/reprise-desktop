@@ -52,7 +52,7 @@ fn lock_mode_lasts_until_the_last_object_goes() {
     second.object.destroy();
     h.roundtrip(&mut portal);
     assert!(!remote_side(&h.state));
-    assert!(remote_names(&h).is_empty(), "the remote screens go");
+    assert!(remote_names(&h).is_empty());
     assert_eq!(output_names(&h), ["eDP-1"]);
     assert!(h.state.console_locked());
 }
@@ -80,7 +80,7 @@ fn a_later_objects_first_layout_applies_when_it_differs() {
         "the same layout hears the screens there are"
     );
     assert!(first.heard().is_empty(), "nothing changed for the first");
-    assert!(second.heard().is_empty(), "nor for the second");
+    assert!(second.heard().is_empty());
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn a_monitor_hotplug_during_lock_mode_keeps_the_remote_screens_and_adds_no_stand
     let dp = h.output("DP-2", 1280, 1024);
     h.dispatch();
     assert_eq!(remote_names(&h), ["REMOTE-1"]);
-    assert_eq!(at(&h), before, "the window stays put on its remote screen");
+    assert_eq!(at(&h), before);
     h.unplug(&dp);
     h.unplug(&edp);
     assert_eq!(output_names(&h), ["REMOTE-1"], "no standby screen");
@@ -370,7 +370,7 @@ fn a_locker_client_taking_the_lock_ends_lock_mode() {
     assert_eq!(first.heard(), [Heard::Ended(3)]);
     assert_eq!(second.heard(), [Heard::Ended(3)]);
     assert!(!remote_side(&h.state));
-    assert_eq!(output_names(&h), ["eDP-1"], "the remote screens go");
+    assert_eq!(output_names(&h), ["eDP-1"]);
     assert!(crate::sessionlock::holds_input(&h.state));
     first.set_layout(&[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut portal);
@@ -393,7 +393,7 @@ fn dropping_the_portal_connection_ends_lock_mode_and_keeps_the_lock() {
     portal.hang_up();
     h.run_for(50);
     assert!(!remote_side(&h.state));
-    assert_eq!(output_names(&h), ["eDP-1"], "the remote screens go");
+    assert_eq!(output_names(&h), ["eDP-1"]);
     assert!(h.state.console_locked());
 }
 
@@ -588,13 +588,13 @@ fn leaving_lock_mode_while_locked_closes_what_the_remote_opened() {
     h.state.enter_keyboard(Some(s.clone()));
     h.state.open_overview();
     assert!(h.state.overview.view.is_some());
-    assert_eq!(keyboard_focus(&h), Some(s), "the window has the keyboard");
+    assert_eq!(keyboard_focus(&h), Some(s));
     lock.object.destroy();
     h.roundtrip(&mut portal);
     assert!(!remote_side(&h.state));
     assert!(h.state.console_locked());
     assert!(h.state.overview.view.is_none());
-    assert_eq!(keyboard_focus(&h), None, "no client has the keyboard");
+    assert_eq!(keyboard_focus(&h), None);
 }
 
 #[test]

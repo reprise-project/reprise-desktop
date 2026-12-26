@@ -2962,7 +2962,7 @@ mod tests {
         let second = x11_owner(&mut h, b"second".to_vec(), done.clone());
         h.until("the second copy is on the seat", |s| claim(s).is_some_and(|c| Some(c) != offered));
         h.roundtrip(&mut app);
-        assert_eq!(app.side.selection, Some(kept), "it hears no later offer");
+        assert_eq!(app.side.selection, Some(kept));
         assert_eq!(h.paste(&mut app, HELD_AS), b"");
 
         done.store(true, std::sync::atomic::Ordering::Release);

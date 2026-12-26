@@ -700,7 +700,7 @@ mod tests {
         assert_eq!(asked(&h, a), Some((300, 200)), "a is asked for its old size");
         let bw = h.state.win(b.id).expect("b");
         assert!(bw.maximized);
-        assert_eq!(bw.saved, saved, "with its old restore frame");
+        assert_eq!(bw.saved, saved);
         assert!(bw.own_size, "and still picks its own size");
         assert_eq!(row(&mut h), None, "the undo is spent");
         h.state.set_maximized(b.id, false);
@@ -941,11 +941,11 @@ mod tests {
         let was = frames(&h);
         h.pointer_to(500.0, 400.0);
         command(&mut h, &mut c, TaskbarCommand::TileHorizontal);
-        assert!(h.state.wm.snap.group_of(a.id).is_none(), "out of its group");
+        assert!(h.state.wm.snap.group_of(a.id).is_none());
         assert!(h.state.win(a.id).is_some_and(|x| x.snapped.is_none() && x.zone.is_none()));
         command(&mut h, &mut c, TaskbarCommand::UndoArrange);
         assert_eq!(frames(&h), was);
-        assert!(h.state.wm.snap.shares_group(a.id, b.id), "grouped again");
+        assert!(h.state.wm.snap.shares_group(a.id, b.id));
         assert!(h.state.win(b.id).is_some_and(|x| x.snapped.is_some() && x.zone.is_some()));
     }
 

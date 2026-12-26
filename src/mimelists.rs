@@ -143,7 +143,7 @@ mod tests {
         until("the read ends", || matches!(late(), Some(Err(TryRecvError::Disconnected))));
         let kept = lists.get_from(answers);
         assert!(lists.late.is_none(), "a read that failed late is dropped");
-        assert!(Arc::ptr_eq(&kept, &read), "the last read stands");
+        assert!(Arc::ptr_eq(&kept, &read));
         assert!(!Arc::ptr_eq(&lists.get_from(answers), &read));
     }
 
@@ -158,13 +158,13 @@ mod tests {
         }));
         let before = lists.get_from(|| None);
         assert!(!lists.worker.stuck());
-        assert!(lists.late.is_some(), "a read with no answer yet is kept");
+        assert!(lists.late.is_some());
         go.send(()).unwrap();
         until("the answer comes", || {
             lists.get_from(|| None);
             lists.late.is_none()
         });
-        assert!(!Arc::ptr_eq(&lists.get_from(|| None), &before), "the late answer is taken");
+        assert!(!Arc::ptr_eq(&lists.get_from(|| None), &before));
     }
 
     #[test]

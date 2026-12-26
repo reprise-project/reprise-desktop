@@ -975,14 +975,14 @@ mod tests {
         assert!(select(&mut h.state, &Hit::Switcher { cell: Some(2) }));
         let panel = h.state.switcher.panel.as_ref().expect("the panel stays up");
         assert_eq!(panel.selected, 2);
-        assert_eq!(h.state.focused, front, "no window switched");
+        assert_eq!(h.state.focused, front);
         h.state.switcher_cancel();
         h.state.open_overview();
         let one = Some(reprisekit::overview::Spot::Window(1));
         assert!(select(&mut h.state, &Hit::Overview { spot: one }));
         let v = h.state.overview.view.as_ref().expect("the overview stays up");
         assert_eq!(v.model.selected, 1);
-        assert_eq!(h.state.focused, front, "no window activated");
+        assert_eq!(h.state.focused, front);
         assert!(
             !select(&mut h.state, &Hit::Desktop { index: None }),
             "another hit takes the click"
@@ -1008,7 +1008,7 @@ mod tests {
         assert!(select(&mut h.state, &hit));
         let v = h.state.panels.clipview.as_ref().expect("the history stays up");
         assert!(v.model.selected().is_some_and(|id| Some(id) != newer), "the older row is lit");
-        assert_eq!(h.state.clip_live_entry(), newer, "the clipboard stays");
+        assert_eq!(h.state.clip_live_entry(), newer);
         h.state.close_clipview();
 
         h.state.toggle_emoji();
@@ -1074,7 +1074,7 @@ mod tests {
         let click = uncover(&mut h.state, Surface::Taskbar(bar), Act::Click, at).expect("a hit");
         assert!(lands_on(&h.state, Surface::Taskbar(bar), &click));
         h.roundtrip(&mut c);
-        assert_eq!(c.side.layers_closed, [f], "the flyout's client hears closed");
+        assert_eq!(c.side.layers_closed, [f]);
     }
 
     #[test]
@@ -1289,7 +1289,7 @@ mod tests {
         let start = start_button(&h);
         click(&mut h.state, start, BTN_LEFT);
         h.state.settle_moves();
-        assert_eq!(h.state.interaction, Interaction::Idle, "the move ends");
+        assert_eq!(h.state.interaction, Interaction::Idle);
         assert_eq!(h.state.win(t.id).expect("the window").frame_rect(), moved);
         assert!(start_open(&h.state));
     }
@@ -1346,10 +1346,10 @@ mod tests {
             h.state.focus_bar_item(tree, reprisekit::taskbar::TaskbarHit::Task(i));
             h.tap_key(KEY_ENTER);
             assert!(h.state.pointers.swipe.is_none());
-            assert_eq!(h.state.focused, Some(a.id), "Enter brings up a");
+            assert_eq!(h.state.focused, Some(a.id));
         });
         assert_eq!(h.state.desktops.current, 0, "the lift switches nothing");
-        assert_eq!(h.state.focused, Some(a.id), "a keeps the focus");
+        assert_eq!(h.state.focused, Some(a.id));
     }
 
     #[test]
@@ -1397,10 +1397,7 @@ mod tests {
         assert!(first.nodes[0].1.children().is_empty());
         let then = then.expect("the full tree right after");
         assert!(then.tree.is_none(), "an update of the held tree");
-        assert!(
-            then.nodes.iter().any(|(_, n)| n.role() == Role::Alert),
-            "the alert comes in the update"
-        );
+        assert!(then.nodes.iter().any(|(_, n)| n.role() == Role::Alert));
         let (later, none) = staged(Surface::Balloons, &mut published, t);
         assert!(later.tree.is_none() && none.is_none(), "staged once");
     }
@@ -1422,7 +1419,7 @@ mod tests {
             ..Default::default()
         };
         crate::lockview::lock(&mut h.state);
-        assert_eq!(surfaces(&h.state), [Surface::Lock], "nothing behind the lock");
+        assert_eq!(surfaces(&h.state), [Surface::Lock]);
         assert_eq!(holder(&h.state), Some(Surface::Lock));
 
         let l = h.state.lock.console.as_mut().expect("locked");
@@ -1509,10 +1506,7 @@ mod tests {
         assert_eq!(n.value(), Some("\u{25cf}\u{25cf}"), "bullets, never the value");
         assert_eq!(t.focus(), pw);
         let a = crate::keyboard::key_press(vec![u32::from('a')], 0, true);
-        assert!(
-            key_note(&mut h.state, Keycode::new(38), &a, 0).is_none(),
-            "a key typed at the login screen is not echoed"
-        );
+        assert!(key_note(&mut h.state, Keycode::new(38), &a, 0).is_none());
     }
 
     #[test]
@@ -1616,7 +1610,7 @@ mod tests {
         h.key(KEY_LEFTMETA, false);
         h.run_for(20);
         assert!(!crate::calendarview::is_open(&h.state), "the bind closed it");
-        assert!(h.state.panels.clipview.is_some(), "and opened the history");
+        assert!(h.state.panels.clipview.is_some());
         assert_eq!(holder(&h.state), Some(Surface::Popup(Popup::ClipView)));
         assert!(!window_hears_keys(&h));
         tap(&mut h, KEY_DOWN);

@@ -305,7 +305,7 @@ fn a_program_starts_no_resize_of_its_maximized_or_full_screen_window() {
         c.side.buttons.clear();
         h.button(LEFT, true);
         h.roundtrip(c);
-        assert_eq!(c.side.buttons, [(LEFT, true)], "the window heard the press");
+        assert_eq!(c.side.buttons, [(LEFT, true)]);
         let serial = c.side.button_serial;
         (c.side.shells[t.shell].toplevel).resize(&seat, serial, ResizeEdge::Right);
         h.roundtrip(c);

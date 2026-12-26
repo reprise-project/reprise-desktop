@@ -518,7 +518,7 @@ fn a_maximized_program_reopens_maximized_on_the_screen_it_was_on() {
     let t = h.map_toplevel(&mut c, APP, 300, 200);
     h.roundtrip(&mut c);
     let win = h.state.win(t.id).unwrap();
-    assert!(win.maximized, "maximized again");
+    assert!(win.maximized);
     let r = win.frame_rect();
     assert!(b.contains(r.x + r.width / 2, r.y + r.height / 2), "on TEST-2: {r:?}");
     let saved = win.saved.expect("a frame to restore to");
@@ -539,7 +539,7 @@ fn a_program_closed_while_snapped_reopens_at_its_frame_from_before_the_snap() {
     let t = h.map_toplevel(&mut c, APP, 300, 200);
     let r = frame_of(&h, t);
     assert_eq!((r.x, r.y), (400, 300));
-    assert_eq!(asked(&h, t), (before.width, before.height), "the size from before the snap");
+    assert_eq!(asked(&h, t), (before.width, before.height));
 }
 
 #[test]
@@ -580,7 +580,7 @@ fn a_monitor_back_on_another_connector_keeps_its_programs_places() {
     let set = h.state.output_set();
     h.unplug(&dock);
     let dock = h.monitor("DP-7", "dock", 1280, 1024);
-    assert_eq!(h.state.output_set(), set, "the same set of monitors");
+    assert_eq!(h.state.output_set(), set);
     let b = h.state.layout_box(Some(&dock));
     h.pointer_to(10.0, 10.0);
     let t = h.map_toplevel(&mut c, APP, 300, 200);
@@ -922,7 +922,7 @@ fn a_kept_apps_second_window_as_tall_as_the_work_area_opens_inside_it() {
     leave_at(&mut h, &mut c, (area.x, area.y), (600, area.height));
     let t = h.map_toplevel(&mut c, APP, 300, 200);
     let first = frame_of(&h, t);
-    assert_eq!(first.height, area.height, "the kept frame fills the height");
+    assert_eq!(first.height, area.height);
     let client = h.state.win(t.id).unwrap().geom.client;
     let t = h.map_toplevel(&mut c, APP, client.width, client.height);
     let r = frame_of(&h, t);

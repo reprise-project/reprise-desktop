@@ -633,7 +633,7 @@ mod tests {
         update(&mut h.state);
         pause(&mut h.state, Pause::Hour);
         let until = h.state.night.paused_until.expect("paused");
-        assert!((until - now() - 3600).abs() <= 2, "an hour from now");
+        assert!((until - now() - 3600).abs() <= 2);
         h.state.config.night_light.temperature += 100;
         update(&mut h.state);
         assert_eq!(h.state.night.paused_until, Some(until));
@@ -643,7 +643,7 @@ mod tests {
         assert!(h.state.night.paused_until.is_some_and(|t| t > now()));
         h.state.config.night_light.enabled = false;
         update(&mut h.state);
-        assert_eq!(h.state.night.paused_until, None, "turning it off ends it");
+        assert_eq!(h.state.night.paused_until, None);
         pause(&mut h.state, Pause::Hour);
         assert_eq!(h.state.night.paused_until, None);
     }
@@ -655,7 +655,7 @@ mod tests {
         assert!(h.state.night.timer.is_none(), "off: no tick");
         h.state.config.night_light.enabled = true;
         update(&mut h.state);
-        assert!(h.state.night.timer.is_some(), "on: a tick");
+        assert!(h.state.night.timer.is_some());
         h.state.config.night_light.enabled = false;
         update(&mut h.state);
         assert!(!ticks(&h.state.night), "off again: the next tick is the last");
@@ -757,7 +757,7 @@ mod tests {
         h.dispatch();
         h.state.night.kelvin = Some(3000);
         outputs_changed(&mut h.state);
-        assert!(tint::element(&monitor, (0, 0).into()).is_some(), "the monitor is warmed");
+        assert!(tint::element(&monitor, (0, 0).into()).is_some());
         for o in &virtuals {
             assert!(
                 tint::element(o, (0, 0).into()).is_none(),

@@ -664,7 +664,7 @@ mod tests {
             "the start runs off the loop"
         );
         h.wait_out(50);
-        assert!(watched(&h).is_empty(), "nothing watched while the start runs");
+        assert!(watched(&h).is_empty());
         HELD.let_go();
         h.until("the watch", |s| !s.helpers.running.is_empty());
         assert_eq!(watched(&h), [HELD_PID]);

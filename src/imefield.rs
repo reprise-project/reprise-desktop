@@ -664,7 +664,7 @@ mod harness_tests {
         let (mut h, mut m) = with_input_method();
         h.state.toggle_launcher();
         h.roundtrip(&mut m);
-        assert!(m.side.ims[0].active(), "the Run box activates it");
+        assert!(m.side.ims[0].active());
         let mut other = h.connect();
         let ti = other.text_input();
         h.roundtrip(&mut other);
@@ -847,7 +847,7 @@ mod harness_tests {
         h.state.toggle_launcher();
         h.roundtrip(&mut seats);
         h.roundtrip(&mut inert);
-        assert!(seats.side.ims[0].active(), "the seat's input method serves the Run box");
+        assert!(seats.side.ims[0].active());
         assert_eq!(
             inert.side.ims[0].events,
             [ImHeard::Unavailable],

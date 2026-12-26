@@ -877,7 +877,7 @@ mod tests {
         assert!(items[items.len() - 2].selectable());
 
         let (items, rows) = split(program_menu("c", false, false, false, false, Uninstall::Greyed));
-        assert!(!items[items.len() - 2].selectable(), "greyed");
+        assert!(!items[items.len() - 2].selectable());
         assert_eq!(rows[items.len() - 2], Some(StartRow::CannotUninstall));
 
         let (items, rows) = split(program_menu("c", false, false, false, false, Uninstall::Entry));

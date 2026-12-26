@@ -165,9 +165,9 @@ mod tests {
         let [r] = h.state.bell_flash.rects[..] else {
             panic!("one rect");
         };
-        assert_eq!(h.state.scene.parent(r), Some(win.tree), "in the window's tree");
+        assert_eq!(h.state.scene.parent(r), Some(win.tree));
         let size = h.state.scene.rect_size(r).unwrap();
-        assert_eq!((size.w, size.h), win.geom.total, "the whole frame");
+        assert_eq!((size.w, size.h), win.geom.total);
         frame_at(&mut h.state, t0 + FLASH / 2);
         assert!((alpha(&h)[0] - 0.25).abs() < 1e-4);
         frame_at(&mut h.state, t0 + FLASH);

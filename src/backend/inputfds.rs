@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(s.closed.get(), 0);
         s.active.set(true);
         release(&mut s, &held);
-        assert_eq!(s.closed.get(), 2, "both devices are released on return");
+        assert_eq!(s.closed.get(), 2);
         assert!(held.borrow().is_empty());
     }
 
@@ -151,7 +151,7 @@ mod tests {
         fds.close_restricted(null());
         fds.close_restricted(null());
         assert_eq!(release_one(&mut s, &held), Back::Released);
-        assert_eq!(s.closed.get(), 1, "a turn releases one device");
+        assert_eq!(s.closed.get(), 1);
         assert_eq!(release_one(&mut s, &held), Back::Released);
         assert_eq!(s.closed.get(), 2);
         assert_eq!(release_one(&mut s, &held), Back::Resume);

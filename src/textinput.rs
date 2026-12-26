@@ -1578,7 +1578,7 @@ mod harness_tests {
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&p.surface));
         m.release_grab(0);
         h.roundtrip(&mut m);
-        assert!(popup_holds_keyboard(&h), "the menu has its grab back");
+        assert!(popup_holds_keyboard(&h));
         c.hide_popup(&p);
         h.roundtrip(&mut c);
         c.side.keys.clear();
@@ -1610,7 +1610,7 @@ mod harness_tests {
         assert!(c.side.keys.is_empty(), "no raw key: {:?}", c.side.keys);
         m.release_grab(0);
         h.roundtrip(&mut m);
-        assert!(popup_holds_keyboard(&h), "the popup has its grab back");
+        assert!(popup_holds_keyboard(&h));
     }
 
     #[test]
@@ -1743,7 +1743,7 @@ mod harness_tests {
         h.roundtrip(&mut m);
         h.roundtrip(&mut l);
         assert_eq!(l.side.keyboard_focus.as_ref(), Some(&surface));
-        assert_eq!(l.side.keys, [(KEY_A, true), (KEY_A, false)], "the locker hears the key");
+        assert_eq!(l.side.keys, [(KEY_A, true), (KEY_A, false)]);
         assert!(m.side.ims[0].grab_keys.is_empty(), "the grab heard {:?}", m.side.ims[0].grab_keys);
     }
 
@@ -1866,7 +1866,7 @@ mod harness_tests {
             (m.side.ims[0].grab_keys.iter()).filter(|&&k| k == (KEY_LEFTSHIFT, false)).count();
         assert_eq!(releases, 2, "the grab hears both Shift releases");
         let kb = h.state.keyboard();
-        assert!(!kb.modifier_state().shift, "the seat has no Shift");
+        assert!(!kb.modifier_state().shift);
 
         m.side.vks[vk].destroy();
         m.release_grab(0);
@@ -2057,7 +2057,7 @@ mod harness_tests {
         assert!(kb.modifier_state().logo, "Super is down");
         assert_eq!(h.state.xkb_mask().0.latched, shift);
         crate::lockview::lock(&mut h.state);
-        assert!(kb.pressed_keys().is_empty(), "no key is held");
+        assert!(kb.pressed_keys().is_empty());
         let (mask, _) = h.state.xkb_mask();
         assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, 0));
         v.vk_key(keys, KEY_A, true);
