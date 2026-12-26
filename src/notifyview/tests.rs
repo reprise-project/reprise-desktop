@@ -14,7 +14,7 @@ use crate::config::EffectsConfig;
 use crate::harness::keys::*;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
-use crate::tray::NoticeIcon;
+use crate::tray::{NoticeIcon, TrayEvent};
 use reprisekit::anim::{Ease, Tween};
 use reprisekit::controls::notifysheet::{
     SheetIcons, SheetLayout, WarmLayers, build_warm, place_stack,
@@ -22,6 +22,7 @@ use reprisekit::controls::notifysheet::{
 use reprisekit::glass::notify::HALO_CORNER;
 use reprisekit::glass::notify::WELL_CORNER;
 use reprisekit::icon::IconSource;
+use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::interface::Interface;
 use reprisekit::interfaces::theme_for;
 use reprisekit::style::{NotifyLook, SheetShape};
@@ -496,7 +497,6 @@ fn a_critical_note_shows_before_the_normal_ones_queued_ahead_of_it() {
 
 #[test]
 fn a_burst_that_pushes_a_transient_note_out_of_the_queue_closes_it() {
-    use crate::tray::TrayCommand;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let (_, heard) = crate::tray::headless(&mut h.state);
@@ -825,7 +825,6 @@ fn button_spot(v: &NotifyView, i: usize, k: usize) -> (f64, f64) {
 
 /// What its sender has been told since the last call.
 fn signals_to(heard: &async_channel::Receiver<crate::tray::TrayCommand>, id: u32) -> Vec<String> {
-    use crate::tray::TrayCommand;
     std::iter::from_fn(|| heard.try_recv().ok())
         .filter_map(|cmd| match cmd {
             TrayCommand::Replied { id: i, text } if i == id => Some(format!("replied {text}")),
@@ -2007,7 +2006,6 @@ fn an_arriving_sheet_sits_under_resting_ones_and_over_leaving_ones() {
 /// click handed the program, after a click into window `other` when `turned`: whether `mail`
 /// took the keyboard. One that did not flashes.
 fn raised_by_the_clicks_token(pid: i32, turned: bool) -> bool {
-    use crate::tray::{TrayCommand, TrayEvent};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let (events, heard) = crate::tray::headless(&mut h.state);
@@ -2052,7 +2050,6 @@ fn a_notification_clicks_token_raises_nothing_after_a_click_into_another_window(
 /// Clicks a notification with `desktop-entry` `hint`, then activates the `app_id` window of entry
 /// `desktop_id` twice with its own tokens: whether each activation focused it.
 fn raise_without_token(desktop_id: &str, app_id: &str, hint: &str) -> (bool, bool) {
-    use crate::tray::TrayEvent;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![reprisefs::apps::AppEntry {
@@ -2095,7 +2092,6 @@ fn raise_without_token(desktop_id: &str, app_id: &str, hint: &str) -> (bool, boo
 /// Clicks notification `n` from a program running as `pid`, whose `chat` window waits behind
 /// another program's, then activates `chat` with a token it minted itself: whether it focused.
 fn raise_on_own_token(pid: i32, entry: Option<&str>, n: Notification) -> bool {
-    use crate::tray::TrayEvent;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.app_index = (entry.into_iter())
@@ -2166,7 +2162,6 @@ fn a_notification_click_lets_its_program_raise_its_window_without_the_token() {
 
 #[test]
 fn a_notification_click_lets_its_senders_next_window_take_focus() {
-    use crate::tray::TrayEvent;
     const SENDER: i32 = i32::MAX - 638;
     const STRANGER: i32 = i32::MAX - 639;
     let mut h = crate::harness::Harness::new();
@@ -2199,7 +2194,6 @@ fn a_notification_click_lets_its_senders_next_window_take_focus() {
 
 #[test]
 fn a_notification_clicks_sender_maps_its_next_window_behind_after_a_click_elsewhere() {
-    use crate::tray::TrayEvent;
     const SENDER: i32 = i32::MAX - 509;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -2319,7 +2313,6 @@ fn the_minute_timer_runs_only_while_quiet_hours_are_set() {
 /// One output with `config`, theme icons from `root`, icon decodes on threads, and a note with
 /// no icon of its own shown.
 fn shown_with_icons(config: &str, root: &std::path::Path) -> crate::harness::Harness {
-    use reprisekit::icontheme::{IconCache, IconTheme};
     let mut h = crate::harness::Harness::with_toml(config);
     crate::fsjobs::setup(&mut h.state);
     h.output("TEST-1", 1024, 768);
@@ -2389,7 +2382,6 @@ fn a_cold_information_icon_lands_on_an_open_sheet() {
 
 /// A harness on `root`'s icons showing a critical note with no icon of its own, its icons landed.
 fn critical_with_icons(config: &str, root: &std::path::Path) -> crate::harness::Harness {
-    use reprisekit::icontheme::{IconCache, IconTheme};
     let mut h = crate::harness::Harness::with_toml(config);
     crate::fsjobs::setup(&mut h.state);
     h.output("TEST-1", 1024, 768);
@@ -2439,7 +2431,6 @@ fn a_toast_whose_information_icon_never_decodes_shows_help_about() {
 
 #[test]
 fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
-    use reprisekit::icontheme::IconTheme;
     let config = format!("{GLASS_STILL}[glass]\nnotification_style = \"droplet\"\n");
     let root = crate::icon::svg_theme(&["dialog-information"], &[]);
     let mut h = shown_with_icons(&config, &root);
@@ -2478,7 +2469,6 @@ fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
 
 #[test]
 fn a_toast_open_across_an_icon_theme_change_shows_the_new_themes_icon() {
-    use reprisekit::icontheme::IconTheme;
     for config in ["", GLASS_STILL] {
         let red = crate::icon::svg_theme(&["dialog-information"], &[]);
         let blue = crate::icon::svg_theme(&["dialog-information"], &[]);
@@ -2550,7 +2540,6 @@ fn an_own_notice_runs_the_action_its_button_names() {
 
 #[test]
 fn a_flood_from_the_bus_paints_the_stack_and_the_bar_once_per_wake() {
-    use crate::tray::TrayEvent;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let (events, _heard) = crate::tray::headless(&mut h.state);

@@ -905,6 +905,7 @@ mod tests {
     use dropdata::{BIN_FILES, MOZ_URL, URI_LIST};
     use reprisebus::testsession::TestDir as _;
     use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+    use std::io::Write;
     use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
 
     const ALL: WlDndAction = WlDndAction::Copy.union(WlDndAction::Move).union(WlDndAction::Ask);
@@ -1366,7 +1367,6 @@ mod tests {
         }
         fn choose_action(&self, _: DndAction) {}
         fn send(&self, _: &str, fd: OwnedFd) {
-            use std::io::Write;
             let _ = std::fs::File::from(fd).write_all(self.uris.as_bytes());
         }
         fn drop_performed(&self) {}
@@ -1498,7 +1498,6 @@ mod tests {
 
     impl X11Picture {
         fn answer(&self) {
-            use std::io::Write;
             let mut asked = self.asked.lock().unwrap();
             if !(asked.first()).is_some_and(|(at, _)| at.elapsed() > Duration::from_millis(50)) {
                 return;

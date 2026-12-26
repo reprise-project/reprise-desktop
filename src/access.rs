@@ -830,6 +830,7 @@ fn first_of(
 mod tests {
     use super::*;
     use crate::harness::keys::*;
+    use reprisekit::taskbar::TaskbarHit;
 
     #[test]
     fn the_trees_sync_when_the_last_window_closes_and_when_a_layer_takes_the_keys() {
@@ -1080,7 +1081,6 @@ mod tests {
     #[test]
     fn a_readers_click_on_a_flyouts_own_tray_icon_only_closes_the_flyout() {
         use crate::tray::{TrayEvent, TrayItem};
-        use reprisekit::taskbar::TaskbarHit;
         const VOLUME: i32 = i32::MAX - 719;
         const OTHER: i32 = i32::MAX - 720;
         let mut h = crate::harness::Harness::new();
@@ -1127,7 +1127,6 @@ mod tests {
 
     /// A point on the Start button of the first bar.
     fn start_button(h: &crate::harness::Harness) -> (f64, f64) {
-        use reprisekit::taskbar::TaskbarHit;
         let bar = h.state.bar(h.state.bars[0].tree).expect("bar");
         let y = 754.0;
         let x = (0..1024)
@@ -1196,7 +1195,6 @@ mod tests {
     fn a_readers_click_leaves_the_pointer_where_it_was_and_as_it_looked() {
         use reprisekit::classic::frame::{CaptionButton, FrameHit};
         use reprisekit::controls::menu::MenuItem;
-        use reprisekit::taskbar::TaskbarHit;
         use smithay::input::pointer::{CursorIcon, CursorImageStatus};
         type Want<'a> = &'a dyn Fn(&State, &Hit) -> bool;
         let (mut h, mut c, other) =

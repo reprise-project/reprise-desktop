@@ -146,9 +146,11 @@ pub fn stills_ended(state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::eis::Kind;
     use crate::harness::keys::*;
     use crate::harness::{CaptureClient, ExtSession, Harness};
     use crate::input::{BTN_LEFT, BTN_RIGHT};
+    use crate::inputproto::DEVICE_KEYBOARD;
     use crate::tray::builtin::{self, Builtin};
 
     const SIZE: (i32, i32) = (64, 48);
@@ -571,8 +573,6 @@ mod tests {
 
     #[test]
     fn an_app_that_controls_without_a_share_has_a_row_whose_stop_cuts_its_input_alone() {
-        use crate::eis::Kind;
-        use crate::inputproto::DEVICE_KEYBOARD;
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         let mut portal = h.connect_portal_capture(SIZE);
@@ -621,8 +621,6 @@ mod tests {
 
     #[test]
     fn an_app_that_picks_its_own_stop_with_a_key_leaves_no_key_down() {
-        use crate::eis::Kind;
-        use crate::inputproto::DEVICE_KEYBOARD;
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         let _peer = h.ei_keyboard_as(Kind::Sender, false, DEVICE_KEYBOARD, "a");

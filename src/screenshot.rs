@@ -627,6 +627,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::tray::builtin::{Builtin, shown};
 
     fn shot(layout: Rect, scale: f32, w: u32, h: u32, px: &[u32]) -> Shot {
         Shot { layout, scale, still: Canvas::from_pixels(w, h, px.to_vec()) }
@@ -777,7 +778,6 @@ mod tests {
 
     #[test]
     fn a_waiting_shot_shows_its_tray_cell_until_it_is_cancelled() {
-        use crate::tray::builtin::{Builtin, shown};
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
         h.state.config.screenshot.delay = 3;
@@ -800,7 +800,6 @@ mod tests {
 
     #[test]
     fn a_second_press_cancels_the_waiting_shot_and_a_third_waits_again() {
-        use crate::tray::builtin::{Builtin, shown};
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.config.screenshot.delay = 1;

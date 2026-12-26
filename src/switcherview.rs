@@ -1169,8 +1169,10 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use crate::animclock::{Anim, assert_steps_until};
     use crate::harness::keys::*;
     use crate::harness::{Harness, TestClient};
+    use std::time::{Duration, Instant};
 
     type Step = fn(&mut crate::compositor::State);
 
@@ -1276,8 +1278,6 @@ mod tests {
 
     #[test]
     fn the_switcher_fades_in_and_out_on_its_output_and_takes_no_press_while_it_fades_out() {
-        use crate::animclock::{Anim, assert_steps_until};
-        use std::time::{Duration, Instant};
         for look in ["classic", "glass"] {
             let text = format!("[appearance]\ninterface = \"{look}\"\n[switcher]\npeek = false\n");
             let (mut h, _c) = three_windows(&text);
@@ -1437,8 +1437,6 @@ mod tests {
 
     #[test]
     fn a_step_glides_the_selection_on_its_output_and_lands_on_the_frame_drawn_without_it() {
-        use crate::animclock::{Anim, assert_steps_until};
-        use std::time::{Duration, Instant};
         for look in ["classic", "blue", "glass"] {
             let (mut h, _c) = glide_panel(look, true);
             let before = panel_canvas(&h);
@@ -1464,7 +1462,6 @@ mod tests {
 
     #[test]
     fn the_title_cross_fades_inside_its_band_and_nowhere_else() {
-        use std::time::Instant;
         for look in ["classic", "glass"] {
             let (mut h, _c) = glide_panel(look, true);
             let sw = h.state.switcher.panel.as_ref().unwrap();
@@ -1497,8 +1494,6 @@ mod tests {
 
     #[test]
     fn closing_the_panel_mid_glide_stops_the_glide() {
-        use crate::animclock::Anim;
-        use std::time::{Duration, Instant};
         let closes: [(&str, Step); 3] = [
             ("cancel", |s| s.switcher_cancel()),
             ("escape", |s| s.switcher_escape()),
@@ -1521,8 +1516,6 @@ mod tests {
 
     #[test]
     fn a_window_closing_mid_glide_snaps_the_box_to_the_selected_cell() {
-        use crate::animclock::Anim;
-        use std::time::{Duration, Instant};
         let (mut h, _c) = glide_panel("classic", true);
         let from = Instant::now();
         h.state.switcher_move_at(next(&h), from);
@@ -1554,7 +1547,6 @@ mod tests {
 
     #[test]
     fn a_step_mid_glide_leaves_from_where_the_box_is_drawn() {
-        use std::time::{Duration, Instant};
         let (mut h, _c) = glide_panel("glass", true);
         let sw = h.state.switcher.panel.as_ref().unwrap();
         let (first, start, left) = (sw.layout.first, sw.selected, sw.layout.cells[sw.selected]);

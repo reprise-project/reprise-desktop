@@ -1,4 +1,5 @@
 use super::*;
+use reprisekit::controls::locationprompt::DENY;
 
 #[test]
 fn classic_dialog_has_a_close_button_and_a_focus_ring() {
@@ -107,7 +108,6 @@ fn a_blue_dialog_caption_shows_its_caption_icon_as_given() {
 #[test]
 fn a_blue_form_dialog_lights_its_control_and_a_leave_clears_it() {
     use reprisekit::controls::form::Light;
-    use reprisekit::controls::locationprompt::DENY;
     let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let text = TextRenderer::load(&blue.fonts);
     let px = blue.fonts.size_px;
@@ -331,7 +331,6 @@ pub(super) fn location_prompt(theme: &Theme, text: &TextRenderer) -> Dialog {
 
 #[test]
 fn a_form_dialog_fits_the_frame_it_is_shown_in() {
-    use reprisekit::controls::locationprompt::DENY;
     let classic = Theme::default();
     let blue = blue();
     let text = TextRenderer::load(&FontConfig::default());

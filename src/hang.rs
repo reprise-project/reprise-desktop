@@ -1329,7 +1329,6 @@ mod tests {
 
     #[test]
     fn end_task_on_a_window_asks_the_windows_it_owns_first() {
-        use reprisebus::tray::WindowAct;
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
         let mut c = h.connect_as(i32::MAX - 818);

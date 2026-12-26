@@ -1,4 +1,8 @@
 use super::*;
+use crate::desktop::Place;
+use crate::keyfilter::Aid;
+use reprisefs::program::{Asked, Program, Question, ScriptOpen};
+use reprisekit::access::accesskit::Role;
 
 #[test]
 fn delete_badge_pins_at_scale_1_and_2() {
@@ -15,7 +19,6 @@ fn delete_badge_pins_at_scale_1_and_2() {
 
 #[test]
 fn a_message_box_focuses_its_default_button_and_reads_its_text() {
-    use reprisekit::access::accesskit::Role;
     let (t, focus) = tree_of(&Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, true));
     let yes = t.get(focus).unwrap();
     assert_eq!(yes.role(), Role::DefaultButton);
@@ -86,7 +89,6 @@ fn confirm_delete_icons_asks_about_the_places_then_the_files() {
 
 /// Confirm Delete on system icons, one for each sentence its second paragraph can have.
 fn confirm_deletes() -> Vec<(&'static str, Dialog)> {
-    use crate::desktop::Place;
     vec![
         ("computer", Dialog::confirm_hide(Place::Computer, "Computer")),
         ("documents", Dialog::confirm_hide(Place::Documents, "Documents")),
@@ -133,7 +135,6 @@ fn confirm_delete_is_pinned_in_every_interface_at_1_and_2() {
 
 #[test]
 fn confirm_hide_fits_its_text() {
-    use crate::desktop::Place;
     let theme = Theme::default();
     let text = tahoma();
     let mut d = Dialog::confirm_hide(Place::Computer, "Computer");
@@ -256,7 +257,6 @@ fn end_program_sets_its_text_and_buttons_in_the_second_dialog_font() {
 
 #[test]
 fn a_key_aid_prompt_asks_on_its_fixed_template() {
-    use crate::keyfilter::Aid;
     let theme = Theme::default();
     let text = tahoma();
     for (aid, lines) in [(Aid::StickyKeys, 6), (Aid::SlowKeys, 7), (Aid::MouseKeys, 6)] {
@@ -309,7 +309,6 @@ fn the_high_contrast_prompt_asks_on_the_key_aid_template() {
 
 #[test]
 fn the_login_screens_key_aid_prompts_leave_out_the_shortcut_setting() {
-    use crate::keyfilter::Aid;
     for aid in [Aid::StickyKeys, Aid::SlowKeys, Aid::MouseKeys] {
         let d = Dialog::key_aid_prompt(aid, false);
         assert!(
@@ -329,7 +328,6 @@ fn the_login_screens_key_aid_prompts_leave_out_the_shortcut_setting() {
 
 #[test]
 fn a_key_aid_prompts_last_line_keeps_its_margin_over_the_band() {
-    use crate::keyfilter::Aid;
     use reprisekit::controls::form::BAND_ABOVE;
     let text = tahoma();
     for pct in [100, 150] {
@@ -352,7 +350,6 @@ fn a_key_aid_prompts_last_line_keeps_its_margin_over_the_band() {
 
 #[test]
 fn a_key_aid_prompt_without_settings_greys_settings_and_leaves_s_inert() {
-    use crate::keyfilter::Aid;
     let (theme, text) = (Theme::default(), tahoma());
     let mut d = Dialog::key_aid_prompt(Aid::StickyKeys, false);
     let l = laid(&theme, &text, &mut d);
@@ -367,7 +364,6 @@ fn a_key_aid_prompt_without_settings_greys_settings_and_leaves_s_inert() {
 
 #[test]
 fn the_script_question_cancels_on_enter_and_offers_both_ways_to_run_and_notepad() {
-    use reprisefs::program::{Asked, Program, Question, ScriptOpen};
     let path = std::path::PathBuf::from("/home/u/setup.sh");
     let q = Question::new(&path, Asked::Script);
     let mut d = Dialog::ask_run(path.clone(), ScriptOpen::Terminal, Program::Script, &q);
@@ -394,7 +390,6 @@ fn the_script_question_cancels_on_enter_and_offers_both_ways_to_run_and_notepad(
 
 #[test]
 fn the_program_question_offers_run_or_cancel_with_cancel_on_enter() {
-    use reprisefs::program::{Asked, Program, Question, ScriptOpen};
     let path = std::path::PathBuf::from("/media/u/STICK/setup.exe");
     let q = Question::new(&path, Asked::Binary);
     let mut binary = Dialog::ask_run(path.clone(), ScriptOpen::Run, Program::Binary, &q);
@@ -432,7 +427,6 @@ fn the_program_question_offers_run_or_cancel_with_cancel_on_enter() {
 
 #[test]
 fn a_press_moves_the_focus_and_default_to_the_pressed_button() {
-    use reprisekit::access::accesskit::Role;
     let path = std::path::PathBuf::from("/d/a.iso");
     let (theme, text) = (Theme::default(), tahoma());
     let mut d = Dialog::ask_mount(path.clone());

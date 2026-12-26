@@ -1324,6 +1324,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::animclock::{Anim, assert_steps_until, fading_in, step};
     use crate::harness::keys::*;
     use reprisebus::mpris::Players;
 
@@ -1597,7 +1598,6 @@ mod tests {
 
     #[test]
     fn a_panel_fades_in_and_out_with_its_picture_live_and_its_frames_stop_after() {
-        use crate::animclock::{Anim, assert_steps_until, fading_in, step};
         let ms = Duration::from_millis(u64::from(FADE_IN_MS));
         let out_ms = Duration::from_millis(u64::from(FADE_OUT_MS));
         let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
@@ -1707,7 +1707,6 @@ mod tests {
 
     #[test]
     fn the_frame_glides_to_the_next_panels_place_and_size_and_its_redraws_stop_after() {
-        use crate::animclock::{Anim, assert_steps_until, step};
         let (mut h, _c, [group, other, _]) = three_buttons("glass", true, 1);
         let bar = h.state.bars[0].tree;
         show(&mut h.state, bar, other);
@@ -1770,7 +1769,6 @@ mod tests {
 
     #[test]
     fn the_old_cells_fade_out_in_the_frame_as_the_new_ones_fade_in_centred_in_it() {
-        use crate::animclock::step;
         let (mut h, _c, [group, other, _]) = three_buttons("glass", true, 1);
         let bar = h.state.bars[0].tree;
         show(&mut h.state, bar, other);
@@ -1805,7 +1803,7 @@ mod tests {
 
     #[test]
     fn going_back_mid_glide_reverses_from_where_the_frame_and_cells_are() {
-        use crate::animclock::{half_fade, step};
+        use crate::animclock::half_fade;
         let (mut h, _c, [group, other, _]) = three_buttons("classic", true, 1);
         let bar = h.state.bars[0].tree;
         show(&mut h.state, bar, other);
@@ -1844,7 +1842,6 @@ mod tests {
 
     #[test]
     fn a_third_button_mid_glide_retargets_the_frame_from_where_it_is_drawn() {
-        use crate::animclock::step;
         let (mut h, _c, [group, other, third]) = three_buttons("glass", true, 1);
         let bar = h.state.bars[0].tree;
         show(&mut h.state, bar, other);
@@ -1869,7 +1866,6 @@ mod tests {
 
     #[test]
     fn hiding_mid_glide_fades_the_frame_out_with_both_panels_cells() {
-        use crate::animclock::{Anim, assert_steps_until, fading_in, step};
         let (mut h, _c, [group, other, _]) = three_buttons("glass", true, 1);
         let bar = h.state.bars[0].tree;
         show(&mut h.state, bar, other);
@@ -1922,7 +1918,6 @@ mod tests {
 
     #[test]
     fn a_settled_glide_draws_the_panel_the_fade_off_shows() {
-        use crate::animclock::step;
         for look in ["classic", "glass", "onyx"] {
             for scale in [1, 2] {
                 let drawn = |fade: bool| {
@@ -2047,7 +2042,6 @@ mod tests {
 
     #[test]
     fn the_preview_bounds_are_the_screen_side_of_the_bar() {
-        use reprisekit::taskbar::Edge;
         let b = Rect::new(1920, 0, 1280, 720);
         let bottom = crate::barplace::place(b, Edge::Bottom, 30);
         assert_eq!(preview_bounds(b, &bottom), Rect::new(1920, 0, 1280, 690));

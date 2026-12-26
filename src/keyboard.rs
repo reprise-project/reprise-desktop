@@ -1515,6 +1515,7 @@ mod tests {
     use super::*;
     use crate::editkeys::tests::on_layout;
     use crate::harness::keys::*;
+    use crate::magnifier::ZoomStep;
 
     fn route_on(
         state: &xkb::State,
@@ -1529,7 +1530,6 @@ mod tests {
 
     #[test]
     fn the_explorer_and_settings_actions_start_the_program_their_pins_take_windows_of() {
-        use crate::config::Action;
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -1544,7 +1544,6 @@ mod tests {
 
     #[test]
     fn super_and_ctrl_letters_on_the_russian_layout_read_the_us_letters() {
-        use crate::config::Action;
         let state = crate::editkeys::tests::russian();
         let modes = crate::keyroute::Modes::default();
         let (l, r, c) = (38, 19, 46);
@@ -1586,8 +1585,6 @@ mod tests {
 
     #[test]
     fn a_key_goes_by_its_place_when_another_key_stands_for_the_sign_it_types() {
-        use crate::config::Action;
-        use crate::magnifier::ZoomStep;
         let (logo, alt) = (keys::MOD_LOGO, keys::MOD_ALT);
         for (layout, group, evdev, mods, action) in [
             // The key above Tab types 0, and the one left of Backspace o acute.
@@ -1664,8 +1661,6 @@ mod tests {
 
     #[test]
     fn super_and_a_number_key_goes_by_the_key_on_every_layout() {
-        use crate::config::Action;
-        use crate::magnifier::ZoomStep;
         let modes = crate::keyroute::Modes::default();
         let run = |state: &xkb::State, evdev| route_on(state, evdev, keys::MOD_LOGO, &modes);
         for layout in ["us", "fr", "be", "cz", "de"] {

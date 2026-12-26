@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::harness::{Harness, LEFT, TestClient, Toplevel};
+use smithay::input::pointer::{CursorIcon, CursorImageStatus};
 
 const AT: (f64, f64) = (512.0, 384.0);
 
@@ -162,8 +163,6 @@ fn a_press_with_no_motion_before_it_goes_to_what_came_under_the_pointer() {
 
 #[test]
 fn a_press_or_a_wheel_in_the_turn_of_the_change_goes_to_what_came_under_the_pointer() {
-    use smithay::backend::input::{Axis, InputTime};
-    use smithay::input::pointer::AxisFrame;
     for wheel in [false, true] {
         let mut r = Rest::new("");
         r.h.state.move_to(r.a.1.id, 900, 700);
@@ -194,7 +193,6 @@ fn an_x11_window_that_opens_under_a_resting_pointer_takes_it() {
 
 #[test]
 fn a_held_or_hidden_pointer_stays_with_its_window_until_it_is_let_go() {
-    use smithay::input::pointer::{CursorIcon, CursorImageStatus};
     type Hold = (&'static str, fn(&mut Rest), fn(&mut Rest));
     let rows: [Hold; 5] = [
         ("a button is held", |r| r.h.button(LEFT, true), |r| r.h.button(LEFT, false)),
@@ -318,7 +316,6 @@ fn a_caption_button_that_comes_under_a_resting_pointer_lights_and_shows_its_tip_
 
 #[test]
 fn the_cursor_takes_the_arrow_of_a_window_edge_the_pointer_comes_to_from_a_program() {
-    use smithay::input::pointer::{CursorIcon, CursorImageStatus};
     for moves in [true, false] {
         let mut r = Rest::new("");
         let f = r.h.state.win(r.a.1.id).expect("a").frame_rect();

@@ -2,6 +2,7 @@ use super::*;
 use reprisekit::controls::dlgtemplate::BUTTON_IDS;
 use reprisekit::controls::form::{Event, Part};
 use reprisekit::controls::pathcomplete::Entry;
+use reprisekit::interface::Interface;
 use reprisekit::textedit::TextEdit;
 
 fn shown(mut d: Dialog) -> (Dialog, Laid) {
@@ -316,7 +317,6 @@ fn shows_selection(c: &Canvas, field: Rect, theme: &Theme) -> bool {
 #[test]
 fn run_draws_its_own_picture_in_the_icon_slot_sharp_at_1_and_2() {
     use reprisekit::art::icons::{RUN, RUN_64, sized};
-    use reprisekit::interface::Interface;
     let text = tahoma();
     let mut d = Dialog::run(&history());
     assert_eq!(
@@ -349,7 +349,6 @@ fn run_draws_its_own_picture_in_the_icon_slot_sharp_at_1_and_2() {
 
 #[test]
 fn run_s_field_with_a_button_focused_is_pinned_in_every_interface_at_1_and_2() {
-    use reprisekit::interface::Interface;
     let text = tahoma();
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {

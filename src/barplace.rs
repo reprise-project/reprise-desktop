@@ -270,7 +270,6 @@ mod tests {
 
     #[test]
     fn a_dragged_inner_edge_sets_the_width_from_a_slot_to_a_third() {
-        use reprisekit::taskbar::TaskbarShape;
         let (m, c) = (crate::theme::Metrics::default(), TaskbarShape::CLASSIC);
         let out = Rect::new(100, 0, 1920, 1080);
         assert_eq!(depth(Edge::Left, out, 160, 500), 60);
@@ -315,7 +314,6 @@ mod tests {
 
     #[test]
     fn a_top_or_bottom_bar_takes_its_rows_up_to_half_the_output() {
-        use reprisekit::taskbar::TaskbarShape;
         let m = crate::theme::Metrics::default();
         let c = TaskbarShape::CLASSIC;
         let out = Rect::new(0, 0, 1920, 200);
@@ -344,7 +342,6 @@ mod tests {
 
     #[test]
     fn a_side_bar_takes_its_side_width_clamped_and_a_top_or_bottom_bar_its_height() {
-        use reprisekit::taskbar::TaskbarShape;
         let m = crate::theme::Metrics::default();
         let c = TaskbarShape::CLASSIC;
         let out = Rect::new(0, 0, 1920, 1080);

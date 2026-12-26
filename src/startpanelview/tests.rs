@@ -6,7 +6,7 @@ use std::rc::Rc;
 use reprisefs::apps::{AppEntry, one_per_name};
 use reprisefs::places::UserDirs;
 use reprisekit::keys::Key;
-use reprisekit::startpanel::{Mode, ProgramRow, TreeRow, layout};
+use reprisekit::startpanel::{Mode, PROGRAM_ICON, ProgramRow, TreeRow, layout};
 use reprisekit::taskbar::Edge;
 use reprisekit::taskbar::StartMenuDock::{self, Into, OnTop};
 use reprisekit::textedit::EditKey;
@@ -1014,7 +1014,6 @@ fn start_shows_a_user_without_a_picture_the_locks_stock_one_in_blue_and_the_silh
 
 #[test]
 fn the_blue_menus_menus_and_their_folders_wear_its_look_and_other_menus_keep_the_theme() {
-    use crate::menuview::Skin;
     let mut h = crate::harness::Harness::with_toml(
         "startmenu_style = \"blue\"\n[appearance]\ninterface = \"classic\"\n",
     );
@@ -1164,7 +1163,6 @@ fn the_panels_fade_in_steps_on_its_outputs_frames_over_its_time() {
 /// size on a screen tall enough, the stepped-down size its fit picks on a short one.
 #[test]
 fn the_blue_menus_icons_load_at_the_text_size_it_fits_at() {
-    use reprisekit::startpanel::PROGRAM_ICON;
     let file = "/srv/icons/chess.png";
     for (height, full) in [(1200, true), (560, false)] {
         let mut h = crate::harness::Harness::with_toml(
@@ -1197,8 +1195,6 @@ fn the_blue_menus_icons_load_at_the_text_size_it_fits_at() {
 
 #[test]
 fn an_output_scale_change_under_the_open_panel_asks_its_icons_at_the_new_scale() {
-    use reprisekit::startpanel::PROGRAM_ICON;
-
     let file = "/srv/icons/chess.png";
     let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     let out = h.output("TEST-1", 3840, 2160);
@@ -1393,7 +1389,6 @@ fn recent_items_open(xbel: &Path) -> crate::harness::Harness {
 
 #[test]
 fn the_glass_start_popups_share_one_look_with_22_px_rows() {
-    use crate::menuview::Skin;
     let xbel = crate::harness::scratch().join("start-popups-none.xbel");
     let mut h = recent_items_open(&xbel);
     let mut opened = vec![("Recent Items", h.state.menus[0].skin)];
@@ -1501,7 +1496,6 @@ fn recent_items_name_the_folder_only_of_files_sharing_a_name() {
 
 #[test]
 fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
-    use crate::input::BTN_RIGHT;
     let dir = crate::harness::scratch_dir("recent-items-remove");
     let [a, b] = ["a.txt", "b.txt"].map(|n| dir.join(n));
     for f in [&a, &b] {
@@ -1696,7 +1690,10 @@ fn on_short_screens_blues_all_programs_stands_right_of_its_row() {
     }
 }
 
-use crate::startmenu::MenuItem;
+use crate::input::BTN_RIGHT;
+use crate::keys::KEY_Right;
+use crate::menuview::Skin;
+use crate::startmenu::{MenuItem, StartRow};
 
 /// A Harness at 200% text in `interface` on a `w`x`h` logical screen at `scale`, listing a program
 /// per category folder plus thirty in Utility, with recent files on.
@@ -1747,7 +1744,7 @@ fn menu_in_work_area(h: &crate::harness::Harness, depth: usize, at: &str) -> usi
 /// into the next column, Left crosses back level with it, and Right on a plain row crosses
 /// forward again.
 fn keys_cross_columns(h: &mut crate::harness::Harness, depth: usize, at: &str) {
-    use crate::keys::{KEY_Down, KEY_Left, KEY_Right};
+    use crate::keys::{KEY_Down, KEY_Left};
     let per = h.state.menus[depth].layout.rows_per_column;
     h.state.set_menu_hover(depth, Some(per - 1));
     h.state.menu_key(KEY_Down);
@@ -1767,7 +1764,6 @@ fn keys_cross_columns(h: &mut crate::harness::Harness, depth: usize, at: &str) {
 /// programs opened from the keys wraps too; the keys cross both menus' columns.
 #[test]
 fn on_short_screens_blues_all_programs_and_its_folders_wrap_into_columns() {
-    use crate::keys::KEY_Right;
     for (sw, sh) in [(720, 450), (960, 540)] {
         for scale in [1, 2] {
             let at = format!("{sw}x{sh} @{scale}");
@@ -1797,7 +1793,6 @@ fn on_short_screens_blues_all_programs_and_its_folders_wrap_into_columns() {
 /// programs stay in the work area in columns, and the keys cross them.
 #[test]
 fn on_short_screens_classics_programs_cascades_wrap_into_columns() {
-    use crate::keys::KEY_Right;
     for (sw, sh) in [(720, 450), (960, 540)] {
         for scale in [1, 2] {
             let at = format!("{sw}x{sh} @{scale}");
@@ -1903,7 +1898,7 @@ fn on_short_screens_glass_recent_items_stays_in_the_work_area() {
 /// close on Left the same way.
 #[test]
 fn left_in_a_flyout_closes_it_back_to_its_row() {
-    use crate::keys::{KEY_Left, KEY_Right};
+    use crate::keys::KEY_Left;
     let xbel = fifteen_recent("recent-items-left-key");
     for interface in ["glass", "blue"] {
         let mut h = short_screen(interface, (960, 450), 1);
@@ -1995,8 +1990,7 @@ fn menu_labels(h: &crate::harness::Harness) -> Vec<String> {
 
 #[test]
 fn a_right_click_on_a_folder_place_or_computer_opens_its_menu_and_on_run_none() {
-    use crate::input::{BTN_LEFT, BTN_RIGHT};
-    use crate::startmenu::StartRow;
+    use crate::input::BTN_LEFT;
     let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1024, 768);
     let bar = h.state.bars[0].tree;
@@ -2093,7 +2087,6 @@ fn the_blue_menu_opened_from_the_keyboard_underlines_its_letters() {
 
 #[test]
 fn the_start_menu_keys_pick_the_places_the_program_count_and_the_power_button() {
-    use crate::startmenu::StartRow;
     use reprisekit::startpanel::PowerButton;
     let mut h = crate::harness::Harness::with_toml(
         "startmenu_places = [\"run\"]\nstartmenu_power = \"lock\"\nstartmenu_programs = 2\n\
@@ -2128,7 +2121,6 @@ fn the_start_menu_keys_pick_the_places_the_program_count_and_the_power_button() 
 /// takes it off the program's recent files.
 #[test]
 fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
-    use crate::input::BTN_RIGHT;
     let dir = crate::harness::scratch_dir("start-jump-file-menu");
     let notes = dir.file("notes.txt", "x");
     let xbel = dir.file(
@@ -2193,7 +2185,6 @@ fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
 fn onyx_opens_under_glass_in_the_onyx_style_only() {
     use crate::config::Config;
     use reprisekit::glass::Style;
-    use reprisekit::startpanel::Shape;
     let under = |interface, startmenu_style, style| {
         let mut c = Config::default();
         c.base = repriseconf::config::Config {

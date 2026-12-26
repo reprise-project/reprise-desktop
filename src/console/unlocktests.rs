@@ -10,8 +10,8 @@ use crate::config::{Action, Config};
 use crate::desktops::Step;
 use crate::harness::{EiPeer, Harness, Heard, KeyHeard, LockScreen, TestClient, Toplevel};
 use crate::input::{BTN_LEFT, Interaction};
-use crate::inputproto::InputSource;
 use crate::inputproto::proto::reprise_lock_screen_v1::Reason;
+use crate::inputproto::{DEVICE_KEYBOARD, DEVICE_POINTER, InputSource};
 use crate::raster::Rect;
 use crate::window::WindowId;
 
@@ -496,7 +496,6 @@ fn a_console_unlock_cuts_every_remote_desktop_session_off() {
 #[test]
 fn a_sender_asked_for_before_the_portal_heard_the_console_unlock_is_refused() {
     use crate::harness::input_client::reprise_input_v1::Kind;
-    use crate::inputproto::{DEVICE_KEYBOARD, DEVICE_POINTER};
     use std::io::Read;
     let mut h = computer();
     let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
@@ -541,7 +540,6 @@ fn a_locker_taking_the_lock_mid_run_cuts_every_sender_off() {
 #[test]
 fn a_console_unlock_cuts_a_permitted_remote_desktop_session_off() {
     use crate::eis::Kind;
-    use crate::inputproto::{DEVICE_KEYBOARD, DEVICE_POINTER};
     let mut h = computer();
     let mut c = h.connect();
     let t = mapped(&mut h, &mut c, 100, 100);

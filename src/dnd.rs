@@ -1704,8 +1704,6 @@ mod tests {
 
     #[test]
     fn a_flatpak_programs_drag_names_its_app_and_a_host_programs_names_none() {
-        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-
         let mut h = crate::harness::Harness::new();
         let offered = |c: &mut crate::harness::TestClient, h: &mut crate::harness::Harness| {
             let theirs = c.data_source(&[dropdata::URI_LIST], b"file:///tmp/a\r\n");
@@ -1896,7 +1894,7 @@ mod tests {
 #[cfg(test)]
 mod spring_tests {
     use super::*;
-    use crate::harness::{Harness, TestClient, Toplevel};
+    use crate::harness::{Harness, TestClient, Toplevel, TouchHeard};
     use crate::taskbar::TaskKey;
 
     /// A text drag held from `source`'s window, which has the keyboard.
@@ -1981,7 +1979,6 @@ mod spring_tests {
 
     #[test]
     fn each_touch_drag_ends_its_finger_for_the_client_and_drops_its_own_data() {
-        use crate::harness::TouchHeard;
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.add_touchscreen();
@@ -2048,7 +2045,6 @@ mod spring_tests {
 
     #[test]
     fn a_second_finger_on_the_source_moves_and_lifts_for_its_client_during_a_touch_drag() {
-        use crate::harness::TouchHeard;
         let (mut h, mut c, [_, over]) = covered("", "test.under", "test.over");
         h.add_touchscreen();
         c.bind_touch();
@@ -2090,7 +2086,6 @@ mod spring_tests {
 
     /// The messages of the `tracing` warnings raised on this thread while `f` runs.
     fn tracing_warnings(f: impl FnOnce()) -> Vec<String> {
-        use std::sync::{Arc, Mutex};
         use tracing::field::{Field, Visit};
         use tracing::span::{Attributes, Id, Record};
         use tracing::subscriber::Interest;

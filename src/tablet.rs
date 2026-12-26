@@ -564,6 +564,7 @@ impl State {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use smithay::backend::input::{TabletToolCapabilities, TabletToolType};
 
     #[test]
     fn a_tablet_maps_to_its_configured_output_else_the_only_one() {
@@ -605,7 +606,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_stylus_tip_on_another_programs_window_ends_a_taps_trust() {
-        use smithay::backend::input::{TabletToolCapabilities, TabletToolType};
         let mut l = crate::activation::tests::launcher();
         let down = l.tap_panel();
         let desc = TabletToolDescriptor {
@@ -626,7 +626,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_stylus_tip_on_another_programs_window_is_a_turn() {
-        use smithay::backend::input::{TabletToolCapabilities, TabletToolType};
         let mut l = crate::activation::tests::launcher();
         let desc = TabletToolDescriptor {
             tool_type: TabletToolType::Pen,
@@ -647,7 +646,6 @@ pub(crate) mod tests {
     }
 
     fn pen() -> TabletToolDescriptor {
-        use smithay::backend::input::{TabletToolCapabilities, TabletToolType};
         TabletToolDescriptor {
             tool_type: TabletToolType::Pen,
             hardware_serial: 1,

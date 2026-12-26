@@ -1214,10 +1214,10 @@ pub fn pick_mode(modes: &[ModeInfo], want: Option<&OutputMode>) -> Option<usize>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::raster::Subpixel as Setting;
 
     #[test]
     fn toolkits_are_told_the_primary_outputs_order_across_its_turn() {
-        use reprisekit::raster::Subpixel as Setting;
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1024, 768);
         set_panel_order(&o, Order::Bgr);
@@ -1248,7 +1248,6 @@ mod tests {
 
     #[test]
     fn a_reload_republishes_a_monitors_order_only_when_the_setting_moves_it() {
-        use reprisekit::raster::Subpixel as Setting;
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1024, 768);
         set_panel_order(&o, Order::Unknown);
@@ -1274,7 +1273,7 @@ mod tests {
     /// flipped, so `_90` draws the canvas's +x up the panel: the way [`Turn::R90`] reads it.
     #[test]
     fn each_transform_reads_the_panel_order_the_way_the_scene_lays_the_canvas() {
-        use reprisekit::raster::{Lcd, Subpixel as Setting};
+        use reprisekit::raster::Lcd;
         let all = [
             Transform::Normal,
             Transform::_90,

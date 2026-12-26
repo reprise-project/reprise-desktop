@@ -1,17 +1,22 @@
+use super::browse::Browsing;
 use super::{
     blur_cues_without_keyboard, client_part, glass_pane, panel_key, raise_order, reader_focus,
     refit_origin, to_local,
 };
-use crate::dialog::Dialog;
+use crate::dialog::{Dialog, DialogHit, DialogLayout, FormDialog, Kind, Placement, Style};
+use crate::dialogview::DialogKey;
 use crate::harness::Harness;
 use crate::harness::keys::*;
 use crate::raster::Rect;
-use reprisekit::controls::form::Key;
+use reprisekit::controls::form::{Control, Form, Item, Key};
+use reprisekit::cues::Cues;
+use reprisekit::interface::Interface;
+use reprisekit::interfaces::theme_for;
 use reprisekit::powerpanel::Leave;
+use reprisekit::raster::{Lcd, Order, Subpixel};
 
 #[test]
 fn only_the_dialog_with_the_keyboard_keeps_its_underlines() {
-    use reprisekit::cues::Cues;
     let mut stack = [Cues::ALL; 3];
     assert!(blur_cues_without_keyboard(stack.iter_mut(), Some(2)));
     assert_eq!(stack.map(|c| c.keys), [false, false, true]);
@@ -23,8 +28,6 @@ fn only_the_dialog_with_the_keyboard_keeps_its_underlines() {
 
 #[test]
 fn a_readers_focus_brings_out_the_focus_rectangles_but_not_the_underlines() {
-    use crate::dialog::DialogLayout;
-    use reprisekit::cues::Cues;
     use reprisekit::theme::Theme;
     let theme = Theme::default();
     let text = reprisekit::text::TextRenderer::load(&theme.fonts);
@@ -53,9 +56,6 @@ fn a_readers_focus_brings_out_the_focus_rectangles_but_not_the_underlines() {
 
 #[test]
 fn a_glass_dialogs_backdrop_covers_its_frame_only() {
-    use crate::dialog::DialogLayout;
-    use reprisekit::interface::Interface;
-    use reprisekit::interfaces::theme_for;
     let glass = theme_for(Interface::Glass);
     let run = DialogLayout::compute(&glass, &Dialog::run(&[]));
     let f = run.frame.unwrap();
@@ -79,10 +79,7 @@ fn a_glass_dialogs_backdrop_covers_its_frame_only() {
 
 #[test]
 fn a_dialogs_backdrop_content_is_its_client_area() {
-    use crate::dialog::DialogLayout;
     use crate::raster::Canvas;
-    use reprisekit::interface::Interface;
-    use reprisekit::interfaces::theme_for;
     let glass = theme_for(Interface::Glass);
     let run = DialogLayout::compute(&glass, &Dialog::run(&[]));
     let client = run.frame.as_ref().unwrap().client;
@@ -140,8 +137,6 @@ fn a_raised_box_brings_its_family_up_in_order() {
 
 #[test]
 fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
-    use reprisekit::controls::form::Control;
-
     let mut h = Harness::new();
     let one = h.output("TEST-1", 1024, 768);
     let two = h.output("TEST-2", 1024, 768);
@@ -176,7 +171,6 @@ fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
 
 #[test]
 fn a_dialog_dragged_from_an_rgb_output_to_a_bgr_one_redraws_in_bgr() {
-    use reprisekit::raster::{Lcd, Order, Subpixel};
     let mut h = Harness::new();
     h.state.config.subpixel = Subpixel::Auto;
     let one = h.output("TEST-1", 1024, 768);
@@ -198,7 +192,6 @@ fn a_dialog_dragged_from_an_rgb_output_to_a_bgr_one_redraws_in_bgr() {
 
 #[test]
 fn a_dialog_draws_again_when_its_output_turns_and_grey_at_scale_2() {
-    use reprisekit::raster::{Lcd, Order, Subpixel};
     use smithay::output::Scale;
     use smithay::utils::Transform;
     // Reduce motion holds the default button's glow still, so two draws differ only by the order.
@@ -238,7 +231,7 @@ fn a_dialog_draws_again_when_its_output_turns_and_grey_at_scale_2() {
 fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streamed() {
     use crate::magnifier::ZoomStep;
 
-    use reprisekit::raster::{Lcd, Order, Target};
+    use reprisekit::raster::Target;
     // The test set's Tahoma draws the bar grey; DejaVu Sans draws it per subpixel.
     let mut h = Harness::with_toml(
         "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\nsubpixel = \"auto\"\n",
@@ -605,8 +598,6 @@ fn closing_any_box_answers_what_escape_answers() {
 
 #[test]
 fn a_box_cleared_away_leaves_nobody_waiting_on_it() {
-    use super::browse::Browsing;
-    use crate::dialog::Kind;
     let teardowns = ["a Welcome panel", "the last output unplugged"];
     for teardown in teardowns {
         // One that a program waits on, one that Browse opens from, one that is a panel itself.
@@ -663,7 +654,6 @@ fn alt_f4_closes_the_box_with_the_keyboard() {
 
 #[test]
 fn ctrl_tab_moves_a_dialogs_focus_as_tab_does() {
-    use crate::dialogview::DialogKey;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.open_dialog(Dialog::end_program("foot", crate::hang::Proc::bare(4321)));
@@ -704,7 +694,6 @@ fn a_box_raised_under_a_welcome_panel_waits_until_the_panel_closes() {
 
 #[test]
 fn a_browse_dialog_opens_over_run_on_runs_output_past_a_place_kept_on_another() {
-    use super::browse::Browsing;
     const PID: i32 = 0x7EAD_0200;
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -727,8 +716,6 @@ fn a_browse_dialog_opens_over_run_on_runs_output_past_a_place_kept_on_another() 
 
 #[test]
 fn a_dialog_draws_no_composed_text_in_the_next_field() {
-    use crate::dialog::{FormDialog, Kind, Placement, Style};
-    use reprisekit::controls::form::{Control, Form, Item};
     use reprisekit::controls::updown::UpDown;
     for next in ["second", "count"] {
         let (mut h, mut m) = Harness::new().screen_and_client();
@@ -765,9 +752,6 @@ fn a_dialog_draws_no_composed_text_in_the_next_field() {
 
 #[test]
 fn ctrl_v_in_a_form_field_takes_a_paste_reprise_answers_at_once() {
-    use crate::dialog::{FormDialog, Kind, Placement, Style};
-    use crate::dialogview::DialogKey;
-    use reprisekit::controls::form::{Form, Item};
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
     let form = Form::new(vec![Item::edit("field", Rect::new(0, 0, 100, 20), "", true)]);
@@ -786,7 +770,6 @@ fn ctrl_v_in_a_form_field_takes_a_paste_reprise_answers_at_once() {
 
 #[test]
 fn a_press_on_runs_caption_or_its_boxes_while_its_folder_reads_keeps_the_late_list_shut() {
-    use crate::dialog::DialogHit;
     use crate::input::Interaction;
     use crate::textedit::EditKey;
     use reprisekit::controls::pathcomplete::Entry;
@@ -889,7 +872,6 @@ fn the_switcher_unlights_the_run_field_until_it_closes_and_a_picked_window_keeps
 
 #[test]
 fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_takes_clicks() {
-    use crate::dialog::DialogHit;
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
     let history: Vec<String> = (0..12).map(|i| format!("cmd{i}")).collect();
@@ -1089,7 +1071,6 @@ fn a_dialog_with_the_keyboard_keeps_still_locked_on_a_dark_output_or_with_the_se
 
 #[test]
 fn meta_l_and_a_key_under_a_held_alt_underline_a_dialog() {
-    use crate::dialogview::DialogKey;
     use crate::keys::{KEY_Meta_L, MOD_SHIFT};
     let underlined = |h: &Harness| h.state.dialogs.views.last().expect("the box").cues.keys;
     let mut h = Harness::new();

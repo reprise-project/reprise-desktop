@@ -1709,6 +1709,10 @@ mod tests {
     use super::*;
 
     use reprisekit::classic::frame::FrameGeometry;
+    use std::os::linux::net::SocketAddrExt;
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::Event;
+    use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _};
 
     #[test]
     fn reprises_primary_selection_is_announced_to_x11_with_its_text() {
@@ -1756,8 +1760,6 @@ mod tests {
     #[test]
     fn an_x11_drag_picture_lets_the_pointer_through_wherever_its_program_moves_it() {
         use crate::input::Hit;
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _};
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -1778,9 +1780,6 @@ mod tests {
 
     /// `x`'s program asks for the client of its window `xid` at `to`.
     fn asks_for_place(x: &crate::harness::x11::X11Client, xid: u32, to: (i32, i32)) {
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _};
-
         let to = ConfigureWindowAux::new().x(to.0).y(to.1);
         x.conn().configure_window(xid, &to).expect("configure_window");
         x.conn().flush().expect("X flush");
@@ -1789,7 +1788,7 @@ mod tests {
     #[test]
     fn an_x11_window_follows_the_program_that_moves_it_by_its_own_title_bar() {
         use crate::harness::{LEFT, x11};
-        use x11rb::protocol::{Event, xproto::*};
+        use x11rb::protocol::xproto::*;
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -1906,8 +1905,7 @@ mod tests {
 
     #[test]
     fn the_session_outlives_a_window_manager_cut_off_as_the_primary_output_changes() {
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::{randr::ConnectionExt as _, xproto::ConnectionExt as _};
+        use x11rb::protocol::randr::ConnectionExt as _;
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -1933,9 +1931,8 @@ mod tests {
 
     #[test]
     fn an_x_client_that_keeps_the_server_busy_costs_the_server_and_not_the_desktop() {
-        use x11rb::connection::Connection as _;
         use x11rb::protocol::sync::ConnectionExt as _;
-        use x11rb::protocol::xproto::{ConnectionExt as _, CreateGCAux, Rectangle, WindowClass};
+        use x11rb::protocol::xproto::{CreateGCAux, Rectangle, WindowClass};
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -2014,7 +2011,6 @@ mod tests {
             h: &mut crate::harness::Harness,
             x: &crate::harness::x11::X11Client,
         ) -> Option<Vec<String>> {
-            use x11rb::protocol::xproto::ConnectionExt as _;
             crate::harness::x11::x_once(h, x, |c| {
                 crate::harness::x11::await_x(c, |e| match e {
                     x11rb::protocol::Event::XfixesSelectionNotify(n) => Some(n.owner),
@@ -2039,8 +2035,7 @@ mod tests {
             c: &x11rb::rust_connection::RustConnection,
             kind: &str,
         ) -> (bool, Option<Vec<u8>>) {
-            use x11rb::connection::Connection as _;
-            use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
+            use x11rb::protocol::xproto::AtomEnum;
             let (target, into) = (atom(c, kind.as_bytes()), atom(c, b"READ"));
             c.convert_selection(self.window, self.clipboard, target, into, x11rb::CURRENT_TIME)
                 .unwrap();
@@ -2135,8 +2130,6 @@ mod tests {
 
     #[test]
     fn a_refused_read_takes_no_selection_from_the_x11_program_that_holds_it_since() {
-        use x11rb::protocol::xproto::ConnectionExt as _;
-
         let (mut h, x, (_files, wayland)) = typing_beside_x11();
         let app = h.map_x11(&x, "app", 300, 200);
         h.state.focus_window(wayland);
@@ -2352,7 +2345,6 @@ mod tests {
     #[test]
     fn a_display_given_up_stays_held_and_refuses_programs() {
         use std::io::{ErrorKind, Read};
-        use std::os::linux::net::SocketAddrExt;
         use std::os::unix::net::{SocketAddr, UnixStream};
         let mut h = crate::harness::Harness::new();
         crate::harness::x11::make_socket_dir();
@@ -2406,7 +2398,6 @@ mod tests {
     /// name are taken.
     fn assert_held(display: u32) {
         use std::io::ErrorKind;
-        use std::os::linux::net::SocketAddrExt;
         use std::os::unix::net::{SocketAddr, UnixListener};
         let addr = SocketAddr::from_abstract_name(format!("/tmp/.X11-unix/X{display}")).unwrap();
         assert_eq!(
@@ -2650,8 +2641,7 @@ mod tests {
     /// An X11 client with the focus a second connection asks for the clipboard a Wayland client
     /// holds, as UTF8_STRING. None without Xwayland.
     fn x11_read_waits_on_a_wayland_holder(h: &mut crate::harness::Harness) -> WaitingRead {
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::xproto::{ConnectionExt as _, CreateWindowAux, WindowClass};
+        use x11rb::protocol::xproto::{CreateWindowAux, WindowClass};
 
         h.output("TEST-1", 1024, 768);
         let mut holder = h.connect();
@@ -2706,12 +2696,10 @@ mod tests {
     }
 
     fn atom(conn: &x11rb::rust_connection::RustConnection, name: &[u8]) -> u32 {
-        use x11rb::protocol::xproto::ConnectionExt as _;
         conn.intern_atom(false, name).expect("intern_atom").reply().expect("an atom").atom
     }
 
     fn owner_now(conn: &x11rb::rust_connection::RustConnection, selection: u32) -> u32 {
-        use x11rb::protocol::xproto::ConnectionExt as _;
         conn.get_selection_owner(selection).unwrap().reply().expect("the owner").owner
     }
 
@@ -2724,7 +2712,6 @@ mod tests {
 
     /// A round trip: every request sent before it reached the server.
     fn sync(conn: &x11rb::rust_connection::RustConnection) {
-        use x11rb::protocol::xproto::ConnectionExt as _;
         conn.get_input_focus()
             .expect("a round trip")
             .reply()
@@ -2765,9 +2752,6 @@ mod tests {
 
     #[test]
     fn a_clipboard_pipe_closed_after_the_window_manager_was_killed_does_not_panic() {
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::xproto::ConnectionExt as _;
-
         let mut h = crate::harness::Harness::new();
         let read = x11_read_waits_on_a_wayland_holder(&mut h);
         read.asker.kill_client(read.owner).expect("kill_client");
@@ -2780,10 +2764,8 @@ mod tests {
     /// a chunk each time it deletes the property.
     #[test]
     fn an_x11_client_reads_a_large_wayland_copy_in_chunks_on_an_input_only_window() {
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::Event;
         use x11rb::protocol::xproto::{
-            AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, Property, WindowClass,
+            AtomEnum, CreateWindowAux, EventMask, Property, WindowClass,
         };
 
         let mut h = crate::harness::Harness::new();
@@ -2887,11 +2869,9 @@ mod tests {
         bytes: Vec<u8>,
         done: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> std::thread::JoinHandle<()> {
-        use x11rb::connection::{Connection as _, RequestConnection as _};
-        use x11rb::protocol::Event;
+        use x11rb::connection::RequestConnection as _;
         use x11rb::protocol::xproto::{
-            AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode,
-            SelectionNotifyEvent, WindowClass,
+            AtomEnum, CreateWindowAux, EventMask, PropMode, SelectionNotifyEvent, WindowClass,
         };
         use x11rb::wrapper::ConnectionExt as _;
 
@@ -3042,7 +3022,6 @@ mod tests {
     #[test]
     fn a_read_the_owner_has_not_answered_ends_as_another_takes_the_clipboard() {
         use std::io::Read as _;
-        use std::os::fd::AsFd as _;
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -3183,7 +3162,7 @@ mod tests {
 
     #[test]
     fn a_large_x11_selection_read_cut_off_by_the_x_server_leaving_does_not_panic() {
-        use std::os::fd::{AsFd as _, AsRawFd as _};
+        use std::os::fd::AsRawFd as _;
 
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);

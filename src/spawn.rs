@@ -3964,7 +3964,7 @@ mod tests {
 
     #[test]
     fn requests_during_a_run_make_one_more_run() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         static HOLD: std::sync::Mutex<()> = std::sync::Mutex::new(());
         static RERUN: super::LazyLock<super::Rerun> = super::LazyLock::new(|| {

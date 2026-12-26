@@ -386,6 +386,7 @@ pub fn scroll(state: &mut State, cell: usize, horizontal: bool, discrete: i32, c
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tray::{TrayEvent, TrayItem};
     use reprisekit::taskbar::Edge;
 
     #[test]
@@ -414,7 +415,6 @@ mod tests {
     fn passive_items(
         h: &mut crate::harness::Harness,
     ) -> (crate::tray::dbus::Events, async_channel::Receiver<crate::tray::TrayCommand>) {
-        use crate::tray::{TrayEvent, TrayItem};
         let (events, heard) = crate::tray::headless(&mut h.state);
         for id in ["a", "b", "c", "d", "e"] {
             let item = TrayItem {
@@ -478,7 +478,6 @@ mod tests {
 
     #[test]
     fn the_keyboard_keeps_its_stop_when_the_hidden_items_change() {
-        use crate::tray::{TrayEvent, TrayItem};
         let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
         let out = h.output("TEST-1", 1024, 768);
         let (events, _heard) = passive_items(&mut h);

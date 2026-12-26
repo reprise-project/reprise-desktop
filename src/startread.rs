@@ -506,6 +506,7 @@ mod tests {
     use crate::compositor::Host;
     use crate::harness::Harness;
     use reprisebus::testsession::StoppedMount;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn a_session_starts_with_its_state_and_quick_launch_folders_on_stopped_mounts() {
@@ -559,7 +560,6 @@ mod tests {
 
     /// A plain button and one whose execute bit says a launcher was allowed.
     fn fill_quick_launch() {
-        use std::os::unix::fs::PermissionsExt;
         let quick = reprisefs::quicklaunch::dir().expect("a Quick Launch folder");
         std::fs::create_dir_all(&quick).expect("mkdir");
         for (name, mode) in [("a", 0o644), ("b", 0o755)] {
@@ -682,7 +682,6 @@ mod tests {
 
     #[test]
     fn a_state_file_this_user_cannot_read_is_moved_to_bad_and_reads_as_the_defaults() {
-        use std::os::unix::fs::PermissionsExt;
         let text = "run_history = [\"calc\"]\n";
         let path = own_state("state-root-owned", Some(text));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).expect("chmod");
@@ -699,7 +698,6 @@ mod tests {
 
     #[test]
     fn a_state_file_in_a_folder_this_user_cannot_write_is_held_until_it_reads() {
-        use std::os::unix::fs::PermissionsExt;
         let path = own_state("state-root-folder", Some("run_history = [\"calc\"]\n"));
         let dir = path.parent().expect("its folder").to_path_buf();
         let mode = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));

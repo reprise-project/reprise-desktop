@@ -1,5 +1,6 @@
 //! The placing pass driven as Settings drives it: through a config reload.
 
+use super::way::{Bounds, spaced};
 use crate::compositor::State;
 use crate::harness::{Harness, LEFT, TestClient, Toplevel};
 use crate::raster::Rect;
@@ -1362,7 +1363,6 @@ fn a_frame_keeps_its_overhang_and_one_too_large_meets_the_right_or_left_and_top_
 
 #[test]
 fn a_frame_on_a_taken_spot_steps_away_from_the_room_edges_until_its_buttons_are_clear() {
-    use super::way::{Bounds, spaced};
     let area = Rect::new(0, 0, 720, 410);
     let alone = Bounds {
         room: area,
@@ -1433,7 +1433,6 @@ fn a_frame_on_a_taken_spot_steps_away_from_the_room_edges_until_its_buttons_are_
 
 #[test]
 fn a_frame_whose_buttons_hang_on_a_shorter_screen_steps_only_where_they_stay_on_one() {
-    use super::way::{Bounds, spaced};
     let (home, right) = (Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1280, 720));
     let bounds = Bounds {
         room: Rect::new(0, 0, 2100, 1080),

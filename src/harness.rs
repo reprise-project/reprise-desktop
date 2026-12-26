@@ -102,6 +102,11 @@ use crate::{
     inputproto::InputSource,
     window::WindowId,
 };
+use std::io::Write;
+use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::{
+    Lifetime, ZwpPointerConstraintsV1,
+};
+use zwlr_layer_surface_v1::Anchor;
 
 /// What `$side` does with each event of `$proxy`, told its own state, the object, the event and the
 /// object's data. A handler that needs the connection or makes objects writes its `Dispatch` out.
@@ -265,7 +270,6 @@ fn stand_for(d: &mut ClientState, pid: i32) {
 
 /// Reports that the calling test could not run here.
 pub fn skipped(why: &str) {
-    use std::io::Write;
     // Written past libtest's capture, so a passing run's log shows it.
     let thread = std::thread::current();
     let _ = writeln!(std::io::stderr(), "{} skipped: {why}", thread.name().unwrap_or_default());
@@ -1166,9 +1170,6 @@ impl Harness {
         t: Toplevel,
         rect: Option<(i32, i32, i32, i32)>,
     ) {
-        use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::{
-            Lifetime, ZwpPointerConstraintsV1,
-        };
         let constraints: ZwpPointerConstraintsV1 = c.bind("zwp_pointer_constraints_v1", 1);
         let qh = c.qh();
         let region = rect.map(|(x, y, w, h)| {
@@ -1200,9 +1201,6 @@ impl Harness {
         (x, y): (f64, f64),
     ) -> wayland_protocols::wp::pointer_constraints::zv1::client::zwp_locked_pointer_v1::ZwpLockedPointerV1
 {
-        use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::{
-            Lifetime, ZwpPointerConstraintsV1,
-        };
         let constraints: ZwpPointerConstraintsV1 = c.bind("zwp_pointer_constraints_v1", 1);
         let surface = c.side.shells[t.shell].surface.clone();
         let pointer = c.side.pointer.clone().expect("wl_pointer");
@@ -1255,7 +1253,7 @@ impl Harness {
         layer: zwlr_layer_shell_v1::Layer,
     ) -> (WlSurface, ZwlrLayerSurfaceV1) {
         let (surface, layer) = c.layer_surface(output, layer, "test.flyout");
-        use zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity};
+        use zwlr_layer_surface_v1::KeyboardInteractivity;
         layer.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
@@ -1308,7 +1306,6 @@ impl Harness {
     /// A full-width panel on the bottom layer (under the windows) of the output under the
     /// pointer, anchored to its top and reserving `zone` px, configured and mapped.
     pub fn map_reserving_panel(&mut self, c: &mut TestClient, zone: i32) -> WlSurface {
-        use zwlr_layer_surface_v1::Anchor;
         let bottom = zwlr_layer_shell_v1::Layer::Bottom;
         let (surface, layer) = c.layer_surface(None, bottom, "test.panel");
         layer.set_anchor(Anchor::Top | Anchor::Left | Anchor::Right);
@@ -1329,7 +1326,6 @@ impl Harness {
 
     /// A 200x30 top-layer panel in the top-left corner of the output the compositor picks.
     pub fn map_panel(&mut self, c: &mut TestClient) -> ZwlrLayerSurfaceV1 {
-        use zwlr_layer_surface_v1::Anchor;
         let top = zwlr_layer_shell_v1::Layer::Top;
         let (panel, layer) = c.layer_surface(None, top, "test.panel");
         layer.set_anchor(Anchor::Top | Anchor::Left);
@@ -2983,7 +2979,6 @@ impl Answers {
     }
 
     fn send(&self, mime: &str, fd: std::os::fd::OwnedFd) {
-        use std::io::Write;
         use std::os::fd::AsRawFd;
         let bytes = (self.by_type.iter()).find(|(m, _)| m == mime).map_or(&self.rest, |(_, b)| b);
         // The reader is this thread's compositor: an answer the pipe cannot hold would block.

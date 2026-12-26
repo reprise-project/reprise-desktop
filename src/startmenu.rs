@@ -847,7 +847,6 @@ mod tests {
 
     #[test]
     fn the_program_menu_pins_in_every_look_at_scale_1_and_2() {
-        reprisekit::pins::fonts();
         use reprisekit::pins::fnv;
         let mut got = Vec::new();
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {

@@ -361,6 +361,7 @@ mod tests {
     use smithay::output::{Mode, Output};
 
     use crate::harness::{Harness, TestClient};
+    use smithay::backend::input::SwitchState;
 
     /// Heads DP-1 and DP-2 at 1920x1080 that also list 1280x720 and take mode changes, and a
     /// client that has heard them.
@@ -926,7 +927,6 @@ mod tests {
 
     #[test]
     fn a_lid_opened_on_trial_keeps_its_panel_on_through_the_revert() {
-        use smithay::backend::input::SwitchState;
         let (mut h, panel, _, mut c) = laptop();
         lid(&mut h, SwitchState::On);
         assert!(!h.state.scene.outputs().contains(&panel), "docked");
@@ -943,7 +943,6 @@ mod tests {
 
     #[test]
     fn a_lid_shut_on_trial_leaves_the_panel_that_was_off_before_it_off() {
-        use smithay::backend::input::SwitchState;
         let (mut h, panel, dp, mut c) = laptop();
         h.state.project(repriseconf::projection::Projection::Only(0));
         h.roundtrip(&mut c);

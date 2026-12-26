@@ -709,6 +709,8 @@ fn file_icon(mime: Option<&str>, program: bool, has: &dyn Fn(&str) -> bool) -> S
 mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
 
     fn scan(
         dir: &Path,
@@ -750,7 +752,6 @@ mod tests {
 
     #[test]
     fn place_command_for_a_folder_that_is_not_utf8_is_none() {
-        use std::os::unix::ffi::OsStrExt;
         let docs = |path: PathBuf| DesktopEntry {
             name: "Documents".into(),
             label: "Documents".into(),
@@ -776,7 +777,6 @@ mod tests {
 
     #[test]
     fn a_shortcut_to_a_place_opens_that_place() {
-        use reprisefs::apps;
         let argv = |e: &DesktopEntry| {
             let exec = place_command(e).unwrap();
             let text = apps::launcher_text("s", None, apps::Launch::Exec(&exec)).unwrap();
@@ -988,7 +988,6 @@ mod tests {
 
     #[test]
     fn a_program_wears_the_program_icon_and_a_plain_script_its_type() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = fixture("program_icon");
         for (name, mode) in [("run.sh", 0o755), ("read.sh", 0o644)] {
             std::fs::write(dir.join(name), "#!/bin/sh\n").unwrap();
@@ -1121,7 +1120,6 @@ mod tests {
 
     #[test]
     fn scan_shows_a_file_whose_name_is_not_utf8_under_its_own_path() {
-        use std::os::unix::ffi::OsStrExt;
         let dir = fixture("not_utf8");
         let path = dir.join(std::ffi::OsStr::from_bytes(b"caf\xe9.txt"));
         std::fs::write(&path, "").unwrap();
@@ -1140,7 +1138,6 @@ mod tests {
 
     #[test]
     fn scan_marks_the_zips_that_take_drops_and_those_with_a_password() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = fixture("zips");
         for name in ["box.zip", "shut.zip", "a.txt"] {
             std::fs::write(dir.join(name), reprisefs::zipwrite::EMPTY_ZIP).unwrap();
@@ -1172,13 +1169,11 @@ mod tests {
     }
 
     fn chmod_exec(path: &Path) {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[test]
     fn a_desktop_file_is_a_launcher_only_when_executable_and_trusted() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = fixture("untrusted");
         let text = "[Desktop Entry]\nType=Application\nName=Document\nIcon=text-x-generic\nExec=rm -rf ~\n";
         let path = dir.file("document.desktop", text);
@@ -1333,7 +1328,6 @@ mod tests {
 
     #[test]
     fn a_shown_extension_pins_the_label_and_the_rename_box() {
-        reprisekit::pins::fonts();
         use reprisekit::pins::fnv;
         use reprisekit::textedit::Caret;
         let dir = fixture("shown-pixels");
@@ -1469,7 +1463,6 @@ mod tests {
 
     #[test]
     fn an_executable_script_or_binary_runs_and_anything_else_opens() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = fixture("programs");
         let put = |name: &str, bytes: &[u8], mode: u32| {
             let p = dir.join(name);

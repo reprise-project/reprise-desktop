@@ -107,6 +107,7 @@ fn a_frame_under_the_smallest_kept_size_is_neither_stored_nor_read_back() {
 }
 
 use crate::harness::{Harness, TestClient, Toplevel};
+use crate::placement::Subject;
 
 const APP: &str = "org.example.Notes";
 
@@ -415,7 +416,6 @@ fn subject(title: &str, size: Option<(i32, i32)>) -> crate::placement::Subject {
 
 #[test]
 fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
-    use crate::placement::Subject;
     use crate::windowrules::WindowState;
     let mut h = one_screen();
     let (mut c, t) = h.client(APP, 300, 200);
@@ -443,7 +443,6 @@ fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
 
 #[test]
 fn an_x11_window_asking_a_new_user_size_keeps_it_and_the_same_one_takes_the_kept_size() {
-    use crate::placement::Subject;
     use crate::windowrules::Position;
     let mut h = one_screen();
     let mut c = h.connect();

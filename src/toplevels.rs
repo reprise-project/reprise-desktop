@@ -672,7 +672,6 @@ mod tests {
     #[test]
     fn an_activate_request_asks_only_the_outputs_it_changes() {
         use crate::backend::take_scene_outputs;
-        use smithay::reexports::wayland_server::Resource;
         use zwlr_foreign_toplevel_handle_v1::Request as R;
         let config =
             crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").expect("config");

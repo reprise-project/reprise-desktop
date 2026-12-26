@@ -1,7 +1,9 @@
 use super::*;
+use reprisekit::controls::traycustomize::{Behaviour, Entry, Wording};
+use reprisekit::controls::{endsession, locationprompt};
+use reprisekit::interface::Interface;
 
 fn measured_forms() -> Vec<Measured> {
-    use reprisekit::controls::{endsession, locationprompt};
     vec![
         Measured::EndSession(endsession::Fields {
             goal: Goal::Restart,
@@ -72,7 +74,6 @@ fn a_measured_dialog_is_built_again_at_a_new_text_size_and_font() {
 #[test]
 fn a_measured_dialog_built_again_keeps_what_its_controls_hold() {
     use reprisekit::controls::form::Control;
-    use reprisekit::controls::{endsession, locationprompt};
     let text = TextRenderer::load(&FontConfig::default());
     let big = Theme::default().with_text_size(200);
     for m in measured_forms() {
@@ -109,7 +110,6 @@ fn a_measured_dialog_built_again_keeps_what_its_controls_hold() {
 const AREA_1080P: (i32, i32) = (1920, 1040);
 
 pub(super) fn tray_dialog(theme: &Theme) -> Dialog {
-    use reprisekit::controls::traycustomize::{Behaviour, Entry, Wording};
     let entry = |key: &str, name: &str| Entry {
         key: key.into(),
         name: name.into(),
@@ -129,7 +129,6 @@ pub(super) fn tray_dialog(theme: &Theme) -> Dialog {
 }
 
 fn system_dialog(theme: &Theme) -> Dialog {
-    use reprisekit::controls::traycustomize::{Behaviour, Entry, Wording};
     use reprisekit::trayart::SystemIcon;
     let entries = (SystemIcon::ALL.into_iter())
         .map(|icon| Entry {
@@ -171,7 +170,6 @@ fn the_tray_customize_page_grows_and_fits_its_output() {
 /// At 100% only Glass narrows: its 1184 px page is wider than the output.
 #[test]
 fn the_tray_customize_dialog_fits_a_small_output_at_200() {
-    use reprisekit::interface::Interface;
     const AREA_768: (i32, i32) = (1024, 708);
     const AREA_600: (i32, i32) = (800, 560);
     let text = TextRenderer::load(&FontConfig::default());
@@ -206,7 +204,6 @@ fn the_tray_customize_dialog_fits_a_small_output_at_200() {
 
 #[test]
 fn a_message_box_at_200_narrows_to_a_portrait_output() {
-    use reprisekit::interface::Interface;
     const PORTRAIT: (i32, i32) = (768, 1300);
     let text = TextRenderer::load(&FontConfig::default());
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -231,8 +228,6 @@ fn a_message_box_at_200_narrows_to_a_portrait_output() {
 
 #[test]
 fn the_session_end_box_gives_up_list_rows_to_fit_a_short_work_area() {
-    use reprisekit::controls::endsession;
-    use reprisekit::interface::Interface;
     const SHORT: (i32, i32) = (720, 396);
     let text = tahoma();
     let list_h =
@@ -291,7 +286,6 @@ fn template_dialogs() -> Vec<Dialog> {
 
 #[test]
 fn every_dialog_fits_its_text_under_every_interface() {
-    use reprisekit::interface::Interface;
     let mut over = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for family in reprisekit::interfaces::faces(i) {
@@ -339,7 +333,6 @@ fn every_dialog_fits_its_text_under_every_interface() {
 
 #[test]
 fn every_dialog_draws_its_text_uncut_at_scale_1_and_2() {
-    use reprisekit::interface::Interface;
     let mut cut = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for family in reprisekit::interfaces::faces(i) {
@@ -385,7 +378,6 @@ fn every_dialog_draws_its_text_uncut_at_scale_1_and_2() {
 
 #[test]
 fn prompts_and_form_dialogs_grow_with_the_text_size() {
-    use reprisekit::controls::locationprompt;
     let text = tahoma();
     let theme = Theme::default().with_text_size(150);
     let u = theme.text;
@@ -468,7 +460,6 @@ fn drawn_at(theme: &Theme, text: &TextRenderer, mut d: Dialog, s: i32) -> Canvas
 /// Tahoma's `|` hangs a row past the font's descent at 14 and 22 px.
 #[test]
 fn a_bar_hanging_past_the_descent_keeps_its_ink() {
-    use reprisekit::interface::Interface;
     let mut cut = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let text = match i {

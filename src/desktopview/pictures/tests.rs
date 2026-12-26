@@ -51,7 +51,6 @@ fn a_picture_stands_in_the_folder_centred_and_never_grows() {
 
 #[test]
 fn a_desktop_cell_wears_its_folders_picture() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for scale in [1, 2] {
         let theme = reprisekit::theme::Theme::default().scaled(scale);

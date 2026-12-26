@@ -320,6 +320,8 @@ impl Slot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay::backend::renderer::{Bind, Frame};
+    use smithay::utils::Rectangle;
 
     fn key(w: i32, h: i32) -> Key {
         Key { size: (w, h).into(), fourcc: Fourcc::Xrgb8888 }
@@ -379,8 +381,6 @@ mod tests {
     }
 
     fn fill(r: &mut GlesRenderer, slot: &mut Slot, colour: [f32; 4]) {
-        use smithay::backend::renderer::{Bind, Frame, Renderer};
-        use smithay::utils::Rectangle;
         let size = slot.key.size;
         let mut fb = r.bind(slot.texture()).unwrap();
         let mut frame = r.render(&mut fb, size, Transform::Normal).unwrap();
@@ -401,8 +401,6 @@ mod tests {
 
     #[test]
     fn rows_read_alone_are_those_rows_of_the_whole_picture() {
-        use smithay::backend::renderer::{Bind, Frame, Renderer};
-        use smithay::utils::Rectangle;
         let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
         let k = key(3, 4);
@@ -468,8 +466,7 @@ mod tests {
 
     #[test]
     fn a_slot_reads_what_copy_framebuffer_reads() {
-        use smithay::backend::renderer::{Bind, ExportMem};
-        use smithay::utils::Rectangle;
+        use smithay::backend::renderer::ExportMem;
         let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
         let k = Key { size: (5, 3).into(), fourcc: Fourcc::Argb8888 };

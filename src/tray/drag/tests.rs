@@ -7,6 +7,7 @@ use crate::tray::dbus::Events;
 use reprisekit::controls::traycustomize::Behaviour;
 use reprisekit::raster::Rect;
 use reprisekit::taskbar::{TaskbarHit, TrayDrag};
+use reprisekit::textedit::keysym::{LEFT, RIGHT};
 
 /// A bar with tray items, and what the tray sends them.
 struct Row {
@@ -207,7 +208,6 @@ fn escape_or_a_release_off_the_row_leaves_the_icon_where_it_was() {
 
 #[test]
 fn alt_and_an_arrow_move_the_focused_icon_and_the_focus_with_it() {
-    use reprisekit::textedit::keysym::{LEFT, RIGHT};
     let mut r = row(&["a", "b", "c"]);
     let tree = r.h.state.bars[0].tree;
     let start = item_cells(&r.h.state, &r.h.state.bars[0]).start;
@@ -302,7 +302,6 @@ fn the_line_and_the_dimmed_icon_follow_a_row_that_changes_mid_drag() {
 
 #[test]
 fn alt_and_an_arrow_on_a_cell_with_no_item_walk_the_focus() {
-    use reprisekit::textedit::keysym::LEFT;
     let mut r = row(&["a", "b"]);
     r.h.state.notify.log.dnd = true;
     r.h.state.redraw_taskbars();
@@ -322,7 +321,6 @@ fn alt_and_an_arrow_on_a_cell_with_no_item_walk_the_focus() {
 
 #[test]
 fn alt_and_an_arrow_move_icons_sharing_a_key_from_either_end() {
-    use reprisekit::textedit::keysym::{LEFT, RIGHT};
     let mut r = row_of(&[("x1", "x"), ("x2", "x"), ("a", "a")]);
     let b = &r.h.state.bars[0];
     let (tree, start) = (b.tree, item_cells(&r.h.state, b).start);

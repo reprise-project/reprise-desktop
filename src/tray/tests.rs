@@ -14,8 +14,8 @@ use reprisekit::controls::shellview;
 use reprisekit::controls::traycustomize::{self, Behaviour, Entry, TrayCustomize};
 use reprisekit::icon::IconSource;
 use reprisekit::interface::Interface;
-use reprisekit::trayart::NetIcon;
 use reprisekit::trayart::TrayArt;
+use reprisekit::trayart::{NetIcon, SystemIcon, Volume};
 
 #[test]
 fn a_remembered_icon_file_is_never_read_on_the_loop() {
@@ -605,7 +605,6 @@ fn new_choices_move_items_and_keep_the_order_in_each_list() {
 
 #[test]
 fn a_system_icon_turned_off_leaves_the_bar_and_the_flyout_and_comes_back() {
-    use reprisekit::trayart::{SystemIcon, Volume};
     let mut volume = item("volume", true);
     volume.art = Some(TrayArt::Volume(Volume::High));
     let mut phone = item("phone", false);
@@ -639,7 +638,6 @@ fn a_system_icon_turned_off_leaves_the_bar_and_the_flyout_and_comes_back() {
 #[test]
 fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
     use crate::dialog::Outcome;
-    use reprisekit::trayart::{SystemIcon, Volume};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = (h.state.config_path.parent().unwrap()).join("tray-system-list-ok");
@@ -1219,7 +1217,6 @@ fn task_manager_s_log_off_ends_the_session_as_start_does_and_says_when_it_did_no
 
 #[test]
 fn the_system_lists_ok_names_the_icons_turned_off_in_their_order() {
-    use reprisekit::trayart::SystemIcon;
     let picked = [
         ("power".to_string(), Behaviour::Hide),
         ("clock".to_string(), Behaviour::Show),

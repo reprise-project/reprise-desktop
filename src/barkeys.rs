@@ -354,6 +354,7 @@ fn enter_toggles_run(slides: bool, at: TaskbarHit, button: u32) -> bool {
 mod tests {
     use super::*;
     use crate::harness::keys::*;
+    use crate::menuview::MenuKind;
 
     #[test]
     fn enter_on_the_tray_arrow_toggles_its_run_without_a_click() {
@@ -580,7 +581,6 @@ mod tests {
 
     #[test]
     fn close_from_a_task_buttons_menu_hands_the_keyboard_to_the_closing_window_or_its_question() {
-        use crate::menuview::MenuKind;
         use crate::winmenu::WindowMenuRow;
         let (mut h, mut c) = crate::harness::Harness::with_config(crate::config::Config::default())
             .screen_and_client();
@@ -612,7 +612,6 @@ mod tests {
 
     #[test]
     fn close_group_from_a_window_list_hands_the_keyboard_to_a_closing_window() {
-        use crate::menuview::MenuKind;
         use crate::taskbar::WindowListRow;
         let mut config = crate::config::Config::default();
         config.taskbar.pinned = false;
@@ -646,7 +645,6 @@ mod tests {
 
     #[test]
     fn close_from_a_jump_list_hands_the_keyboard_to_the_closing_window() {
-        use crate::menuview::MenuKind;
         use crate::taskbar::JumpRow;
         let mut config = crate::config::Config::default();
         config.taskbar.pinned = true;

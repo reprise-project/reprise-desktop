@@ -2049,6 +2049,7 @@ mod tests {
     use super::{Instant, Kept, SessionDamage, View, expire};
     use crate::harness::{Harness, Presented};
     use crate::render::{OutputElement, Parts, output_elements};
+    use smithay::backend::renderer::{Frame, Renderer};
 
     impl Kept for u32 {
         fn alive(&self) -> bool {
@@ -2313,7 +2314,6 @@ mod tests {
         (w, h): (i32, i32),
         colour: Color32F,
     ) -> GlesTexture {
-        use smithay::backend::renderer::{Frame, Renderer};
         let mut texture: GlesTexture = renderer
             .create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, (w, h).into())
             .expect("a texture");
@@ -3876,7 +3876,6 @@ mod tests {
             let asked: Vec<Rectangle<i32, Buffer>> = asked
                 .into_iter()
                 .map(|r| {
-                    use smithay::backend::renderer::{Frame, Renderer};
                     let mut fb = renderer.bind(&mut target).expect("bound");
                     let mut frame =
                         renderer.render(&mut fb, view.0, Transform::Normal).expect("a frame");
