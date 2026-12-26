@@ -205,6 +205,14 @@ const RULES: &[Rule] = &[
         instead: "reprisefs::subprocess::die_with_thread",
     },
     Rule {
+        banned: &["edit: TextEdit::secret()"],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisekit/src/controls/form/item.rs",
+        right: &[],
+        instead: "Item::secret",
+    },
+    Rule {
         banned: &["libc::getpw"],
         part: Part::Product,
         under: "",

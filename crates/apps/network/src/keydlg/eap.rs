@@ -3,7 +3,6 @@
 //! password row, empty for a key that has none. A saved profile that leaves the method's secret to
 //! a running reprise-netagent greys its row too, as it keeps no value typed here.
 
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
@@ -488,11 +487,7 @@ fn browse(id: &'static str, field: &str, y: i32) -> Item {
 }
 
 fn secret(id: &'static str, y: i32) -> Item {
-    Item::new(
-        id,
-        field_r(y, FIELD_W),
-        Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
-    )
+    Item::secret(id, field_r(y, FIELD_W))
 }
 
 #[cfg(test)]

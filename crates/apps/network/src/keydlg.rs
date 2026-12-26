@@ -1,11 +1,8 @@
 pub mod eap;
 
-use std::cell::Cell;
-
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
 use reprisekit::raster::Rect;
-use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
 
 use crate::nm::{Key, Psk, Security, Ssid};
@@ -336,11 +333,7 @@ fn show(key_y: i32) -> Item {
 }
 
 fn field(id: &'static str, y: i32) -> Item {
-    Item::new(
-        id,
-        Rect::new(FIELD_X, y, FIELD_W, FIELD_H),
-        Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
-    )
+    Item::secret(id, Rect::new(FIELD_X, y, FIELD_W, FIELD_H))
 }
 
 fn remember(key_y: i32) -> Item {

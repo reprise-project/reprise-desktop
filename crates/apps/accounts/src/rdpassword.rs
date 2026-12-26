@@ -1,12 +1,9 @@
 //! The dialogs that create, change and remove your Remote Desktop password.
 
-use std::cell::Cell;
-
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::remotepassword::Action;
 use reprisekit::raster::Rect;
-use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
 use repriselogin::account::{AccountRefusal, AccountRequest, MIN_REMOTE_PASSWORD};
 use zeroize::Zeroizing;
@@ -68,11 +65,7 @@ fn secret((label_id, id, label): &(&'static str, &'static str, String), row: i32
     let y = MARGIN + row * ROW_H;
     [
         Item::label_at(label_id, MARGIN, y + LABEL_DY, LABEL_W, label),
-        Item::new(
-            id,
-            Rect::new(FIELD_X, y, FIELD_W, 20),
-            Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
-        ),
+        Item::secret(id, Rect::new(FIELD_X, y, FIELD_W, 20)),
     ]
 }
 

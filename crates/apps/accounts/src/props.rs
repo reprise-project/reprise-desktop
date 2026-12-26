@@ -1,7 +1,6 @@
 //! An account's Properties, a pure model: Apply and OK hand the host the [`Op`]s for what changed,
 //! and the host loads pictures, opens the file dialog and runs the calls.
 
-use std::cell::Cell;
 use std::path::PathBuf;
 
 use reprisekit::art::userpic;
@@ -12,7 +11,6 @@ use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::remotepassword::{self, Action, Section};
 use reprisekit::controls::userpicture::{self, BROWSE, PREVIEW, STOCK};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::textedit::TextEdit;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use zeroize::Zeroizing;
@@ -91,11 +89,7 @@ pub struct Props {
 }
 
 fn secret(id: &'static str, y: i32) -> Item {
-    Item::new(
-        id,
-        Rect::new(FIELD_X, y, FIELD_W, FIELD_H),
-        Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
-    )
+    Item::secret(id, Rect::new(FIELD_X, y, FIELD_W, FIELD_H))
 }
 
 fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
