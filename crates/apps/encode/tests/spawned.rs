@@ -5,10 +5,11 @@
 use std::io::{Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use reprise_encode::confine::{self, Plan};
 use reprise_encode_protocol::{Channels, Jxl, Reply, Request};
+use repriseconfine::{helper, testing};
 
 const REQUEST: Request = Request {
     w: 1,
@@ -20,21 +21,10 @@ const REQUEST: Request = Request {
     deadline: Duration::from_secs(120),
 };
 
-/// Cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
-/// unit reused from another checkout names that checkout.
-fn bin_path() -> std::path::PathBuf {
-    std::env::var_os("CARGO_BIN_EXE_reprise-encode")
-        .map(Into::into)
-        .or_else(|| {
-            let exe = std::env::current_exe().ok()?;
-            Some(exe.parent()?.parent()?.join("reprise-encode"))
-        })
-        .expect("the reprise-encode program path")
-}
-
 fn helper(request: Request) -> Command {
-    let bin = std::env::var_os("REPRISE_ENCODE_BIN").unwrap_or_else(|| bin_path().into());
-    let mut c = Command::new(bin);
+    let bin = std::env::var_os("REPRISE_ENCODE_BIN")
+        .unwrap_or_else(|| testing::bin_path("reprise-encode").into());
+    let mut c = helper::command(bin.as_ref());
     c.args(request.to_args()).stdin(Stdio::piped()).stdout(Stdio::piped());
     c
 }
@@ -146,61 +136,18 @@ fn spawned_a_lossy_encode_through_the_confined_helper_stays_close() {
 
 #[test]
 fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_first_pick() {
-    let mut child = helper(REQUEST).spawn().unwrap();
-    let pid = child.id();
-    let read = |f: &str| std::fs::read_to_string(format!("/proc/{pid}/{f}")).unwrap();
-    // No new privileges comes first and the blocking read of the pixels last, with nothing that
-    // sleeps in between.
-    let reading = |status: &str| status.contains("NoNewPrivs:\t1") && status.contains("State:\tS");
-    let start = Instant::now();
-    while !reading(&read("status")) {
-        assert!(start.elapsed() < Duration::from_secs(10), "{}", read("status"));
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let status = read("status");
-    assert!(status.contains("Seccomp:\t2"), "{status}");
-    assert_eq!(read("oom_score_adj"), "1000\n");
-    assert_eq!(read("comm"), "reprise-encode\n");
     let plan = Plan::new(REQUEST);
-    let limits = read("limits");
-    let row = |name: &str| {
-        let line = limits.lines().find(|l| l.starts_with(name)).unwrap();
-        line.split_whitespace().nth(3).unwrap().to_owned()
-    };
-    assert_eq!(row("Max address space"), plan.address_space.to_string());
-    assert_eq!(row("Max cpu time"), plan.cpu_seconds.to_string());
+    let mut child =
+        testing::confined_before_reading(helper(REQUEST), plan.address_space, plan.cpu_seconds);
+    let comm = std::fs::read_to_string(format!("/proc/{}/comm", child.id())).unwrap();
+    assert_eq!(comm, "reprise-encode\n");
     drop(child.stdin.take());
     assert!(!child.wait().unwrap().success(), "no pixels are an error");
 }
 
-/// Runs `child` in a forked child, the one thread of its process, which exits with its code.
-fn forked(child: impl FnOnce() -> i32) -> ExitStatus {
-    // SAFETY: the child runs `child` and leaves through _exit without returning into the test
-    // harness; glibc's malloc is usable after fork.
-    let pid = unsafe { libc::fork() };
-    if pid == 0 {
-        // SAFETY: plain system calls on this process's own descriptors.
-        unsafe { libc::dup2(libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY), 2) };
-        let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(child)).unwrap_or(2);
-        // SAFETY: ends the child without running the parent's exit handlers.
-        unsafe { libc::_exit(code) };
-    }
-    assert!(pid > 0, "fork: {}", std::io::Error::last_os_error());
-    let mut status = 0;
-    // SAFETY: status is a live int; pid is the child forked above.
-    assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
-    ExitStatus::from_raw(status)
-}
-
-/// Forks a child that confines itself as the helper does, then runs `attempt`; the child exits 0
-/// when `attempt` returns true.
 fn confined(attempt: impl FnOnce() -> bool) -> ExitStatus {
     let plan = Plan::new(REQUEST);
-    forked(|| match confine::confine(&plan) {
-        Ok(c) if c.seccomp => i32::from(!attempt()),
-        Ok(_) => 3,
-        Err(_) => 4,
-    })
+    testing::confined(|| confine::confine(&plan), attempt)
 }
 
 /// This process's no-new-privileges and seccomp lines of /proc/self/status.
@@ -217,7 +164,7 @@ fn spawned_a_process_running_a_second_thread_is_not_confined() {
     let plan = Plan::new(REQUEST);
     let before = confinement();
     assert_eq!(before.len(), 2, "{before:?}");
-    let status = forked(|| {
+    let status = testing::forked(|| {
         let (stop, wait) = std::sync::mpsc::channel::<()>();
         let second = std::thread::spawn(move || wait.recv());
         let refused =
@@ -229,34 +176,24 @@ fn spawned_a_process_running_a_second_thread_is_not_confined() {
     assert!(status.success(), "{status}");
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_the_confined_helper_cannot_open_a_file() {
-    let status = confined(|| {
-        let refused = |r: std::io::Result<std::fs::File>| {
-            r.err().and_then(|e| e.raw_os_error()) == Some(libc::EACCES)
-        };
-        refused(std::fs::File::open("/etc/passwd"))
-            && refused(std::fs::File::create(std::env::temp_dir().join("reprise-encode-probe")))
-    });
-    assert!(status.success(), "{status}");
+    let plan = Plan::new(REQUEST);
+    testing::opens_no_file(|| confine::confine(&plan));
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_the_confined_helper_cannot_open_a_socket() {
     let status = confined(|| std::os::unix::net::UnixDatagram::unbound().is_ok());
     assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_the_confined_helper_dies_of_its_own_abort() {
     let status = confined(|| std::process::abort());
     assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_the_confined_helper_aborts_past_its_address_space() {
     let all = Plan::new(REQUEST).address_space as usize;
@@ -264,7 +201,6 @@ fn spawned_the_confined_helper_aborts_past_its_address_space() {
     assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_the_confined_helper_dies_of_its_own_segfault() {
     let status = confined(|| {

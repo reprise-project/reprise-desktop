@@ -5,7 +5,8 @@ use std::io;
 
 use reprise_decode_protocol::Request;
 use reprise_decode_protocol::serve::{FILE_MAX, SERVE_CPU, SIDE_MAX, SIZES_MAX};
-use repriseconfine::child::{self, Confined};
+use repriseconfine::child::{self, Landlock};
+use repriseconfine::seccomp::single_threaded;
 
 /// Room for the executable, its libraries and the main heap's slack.
 const PROGRAM: u64 = 256 << 20;
@@ -39,37 +40,14 @@ pub fn serve_limits(stack: u64) -> child::Limits {
 }
 
 /// Refused once the process has started a thread.
-pub fn confine(r: Request) -> io::Result<Confined> {
+pub fn confine(r: Request) -> io::Result<Landlock> {
     let set = limits(r, child::stack_size(STACK));
-    child::confine(&set, filter_of(std::process::id()).as_deref())
+    child::confine(&set, &single_threaded(std::process::id()))
 }
 
-pub fn confine_serve() -> io::Result<Confined> {
+pub fn confine_serve() -> io::Result<Landlock> {
     let set = serve_limits(child::stack_size(STACK));
-    child::confine(&set, filter_of(std::process::id()).as_deref())
-}
-
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-fn filter_of(_pid: u32) -> Option<Vec<libc::sock_filter>> {
-    None
-}
-
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-fn filter_of(pid: u32) -> Option<Vec<libc::sock_filter>> {
-    Some(filter(pid))
-}
-
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-fn filter(pid: u32) -> Vec<libc::sock_filter> {
-    use repriseconfine::seccomp::{self as s, nr};
-    let mut f = s::pipe_helper(pid, &[]);
-    // The deadline reads the clock, through the vDSO unless the clock source has none; the
-    // decoder's hash sets ask for random keys.
-    for call in [libc::SYS_clock_gettime, libc::SYS_getrandom] {
-        f.extend(s::allow(nr(call)));
-    }
-    f.push(s::kill());
-    f
+    child::confine(&set, &single_threaded(std::process::id()))
 }
 
 #[cfg(test)]
@@ -102,40 +80,5 @@ mod tests {
             (256 << 20) + (8 << 20) + (1 << 20) + (64 << 20) + 4 * (4 << 20)
         );
         assert_eq!((set.cpu_seconds, set.arenas), (120, 1));
-    }
-
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    #[test]
-    fn the_filter_lets_no_thread_file_or_socket_through() {
-        use repriseconfine::seccomp::{decide, nr};
-        const PID: u32 = 4242;
-        let f = filter(PID);
-        let call = |n: libc::c_long, args: [u64; 6]| decide(&f, nr(n), args);
-        let allow = libc::SECCOMP_RET_ALLOW;
-        let kill = libc::SECCOMP_RET_KILL_PROCESS;
-        assert_eq!(call(libc::SYS_read, [0; 6]), allow);
-        assert_eq!(call(libc::SYS_read, [3, 0, 0, 0, 0, 0]), kill);
-        assert_eq!(call(libc::SYS_write, [2, 0, 0, 0, 0, 0]), allow);
-        assert_eq!(call(libc::SYS_write, [0; 6]), kill);
-        let exec = libc::PROT_EXEC as u64;
-        assert_eq!(call(libc::SYS_mmap, [0, 4096, 3, 0, 0, 0]), allow);
-        assert_eq!(call(libc::SYS_mmap, [0, 4096, exec, 0, 0, 0]), kill);
-        let abrt = libc::SIGABRT as u64;
-        assert_eq!(call(libc::SYS_tgkill, [4242, 4242, abrt, 0, 0, 0]), allow);
-        assert_eq!(call(libc::SYS_tgkill, [1, 1, abrt, 0, 0, 0]), kill);
-        assert_eq!(call(libc::SYS_clock_gettime, [1, 0, 0, 0, 0, 0]), allow);
-        assert_eq!(call(libc::SYS_getrandom, [0; 6]), allow);
-        assert_eq!(call(libc::SYS_openat, [0; 6]), libc::SECCOMP_RET_ERRNO | libc::EACCES as u32);
-        let thread = libc::CLONE_THREAD as u64;
-        assert_eq!(call(libc::SYS_clone, [thread, 0, 0, 0, 0, 0]), kill);
-        assert_eq!(call(libc::SYS_clone3, [0; 6]), kill);
-        assert_eq!(call(libc::SYS_socket, [1, 2, 0, 0, 0, 0]), kill);
-        assert_eq!(call(libc::SYS_execve, [0; 6]), kill);
-        let sigaction = |s: i32| call(libc::SYS_rt_sigaction, [s as u64, 0, 0, 0, 0, 0]);
-        assert_eq!(sigaction(libc::SIGSEGV), allow);
-        assert_eq!(sigaction(33), kill, "no thread, so no SIGSETXID");
-        let futex = |op: i32| call(libc::SYS_futex, [0, op as u64, 0, 0, 0, 0]);
-        assert_eq!(futex(libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG), allow);
-        assert_eq!(futex(libc::FUTEX_CMP_REQUEUE), kill);
     }
 }

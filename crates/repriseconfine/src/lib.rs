@@ -6,8 +6,9 @@ use std::io;
 pub mod child;
 pub mod helper;
 pub mod landlock;
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub mod seccomp;
+#[doc(hidden)]
+pub mod testing;
 
 /// Sets `PR_SET_NO_NEW_PRIVS`, which a seccomp filter or Landlock ruleset of an unprivileged
 /// process needs.

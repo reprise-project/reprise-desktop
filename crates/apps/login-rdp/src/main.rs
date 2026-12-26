@@ -78,18 +78,10 @@ fn main() -> ExitCode {
         }
     };
     match confine::confine() {
-        Ok(confined) => {
-            if !confined.seccomp {
-                log::warn!(
-                    "no seccomp filter for this architecture: only the unit keeps the front from network sockets"
-                );
-            }
-            if !confined.landlock {
-                log::warn!(
-                    "the kernel has no Landlock TCP rules: an accepted connection could be reconnected elsewhere"
-                );
-            }
-        }
+        Ok(true) => {}
+        Ok(false) => log::warn!(
+            "the kernel has no Landlock TCP rules: an accepted connection could be reconnected elsewhere"
+        ),
         Err(e) => {
             log::error!("confinement: {e}");
             return ExitCode::FAILURE;

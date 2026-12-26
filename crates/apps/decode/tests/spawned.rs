@@ -18,7 +18,7 @@ use reprise_decode_protocol::client::{self, NoPicture};
 use reprise_decode_protocol::serve::{Drawn, SvgRequest};
 use reprise_decode_protocol::svgclient::{self, SvgClient};
 use reprise_decode_protocol::{Format, Reply, Request};
-use repriseconfine::helper;
+use repriseconfine::{helper, testing};
 
 /// As a thumbnail is asked for, with the longest file.
 const REQUEST: Request = Request {
@@ -28,20 +28,9 @@ const REQUEST: Request = Request {
     deadline: Duration::from_secs(60),
 };
 
-/// Cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
-/// unit reused from another checkout names that checkout.
-fn bin_path() -> std::path::PathBuf {
-    std::env::var_os("CARGO_BIN_EXE_reprise-decode")
-        .map(Into::into)
-        .or_else(|| {
-            let exe = std::env::current_exe().ok()?;
-            Some(exe.parent()?.parent()?.join("reprise-decode"))
-        })
-        .expect("the reprise-decode program path")
-}
-
 fn helper(request: Request) -> Command {
-    let bin = std::env::var_os("REPRISE_DECODE_BIN").unwrap_or_else(|| bin_path().into());
+    let bin = std::env::var_os("REPRISE_DECODE_BIN")
+        .unwrap_or_else(|| testing::bin_path("reprise-decode").into());
     let mut c = helper::command(bin.as_ref());
     c.args(request.to_args());
     c
@@ -223,83 +212,22 @@ fn spawned_a_picture_that_asks_for_more_memory_than_the_limit_is_refused_and_the
 
 #[test]
 fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_first_pick() {
-    let mut c = helper(REQUEST);
-    c.stdin(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
-    let mut child = c.spawn().unwrap();
-    let pid = child.id();
-    let read = |f: &str| std::fs::read_to_string(format!("/proc/{pid}/{f}")).unwrap();
-    let reading = |status: &str| status.contains("NoNewPrivs:\t1") && status.contains("State:\tS");
-    let start = Instant::now();
-    while !reading(&read("status")) {
-        assert!(start.elapsed() < Duration::from_secs(10), "{}", read("status"));
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let status = read("status");
-    assert!(status.contains("Seccomp:\t2"), "{status}");
-    assert!(status.contains("Threads:\t1"), "{status}");
-    assert_eq!(read("oom_score_adj"), "1000\n");
     let set = confine::limits(REQUEST, repriseconfine::child::stack_size(8 << 20));
-    let limits = read("limits");
-    let row = |name: &str| {
-        let line = limits.lines().find(|l| l.starts_with(name)).unwrap();
-        line.split_whitespace().nth(3).unwrap().to_owned()
-    };
-    assert_eq!(row("Max address space"), set.address_space.to_string());
-    assert_eq!(row("Max cpu time"), set.cpu_seconds.to_string());
+    let mut child =
+        testing::confined_before_reading(helper(REQUEST), set.address_space, set.cpu_seconds);
     drop(child.stdin.take());
     child.wait().unwrap();
 }
 
-/// In a forked child, the one thread of its process, which exits 0 when `attempt` returns true.
 fn confined(attempt: impl FnOnce() -> bool) -> ExitStatus {
-    confined_by(|| confine::confine(REQUEST), attempt)
+    testing::confined(|| confine::confine(REQUEST), attempt)
 }
 
-fn confined_by(
-    confine: impl FnOnce() -> io::Result<repriseconfine::child::Confined>,
-    attempt: impl FnOnce() -> bool,
-) -> ExitStatus {
-    // SAFETY: the child confines itself, runs `attempt` and leaves through _exit without
-    // returning into the test harness; glibc's malloc is usable after fork.
-    let pid = unsafe { libc::fork() };
-    if pid == 0 {
-        // SAFETY: plain system calls on this process's own descriptors.
-        unsafe { libc::dup2(libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY), 2) };
-        let code = match confine() {
-            Ok(c) if c.seccomp => {
-                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(attempt)) {
-                    Ok(true) => 0,
-                    Ok(false) => 1,
-                    Err(_) => 2,
-                }
-            }
-            Ok(_) => 3,
-            Err(_) => 4,
-        };
-        // SAFETY: ends the child without running the parent's exit handlers.
-        unsafe { libc::_exit(code) };
-    }
-    assert!(pid > 0, "fork: {}", std::io::Error::last_os_error());
-    let mut status = 0;
-    // SAFETY: status is a live int; pid is the child forked above.
-    assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
-    ExitStatus::from_raw(status)
-}
-
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_the_confined_decoder_cannot_open_a_file() {
-    let status = confined(|| {
-        let refused = |r: std::io::Result<std::fs::File>| {
-            r.err().and_then(|e| e.raw_os_error()) == Some(libc::EACCES)
-        };
-        refused(std::fs::File::open("/etc/passwd"))
-            && refused(std::fs::File::create(std::env::temp_dir().join("reprise-decode-probe")))
-    });
-    assert!(status.success(), "{status}");
+    testing::opens_no_file(|| confine::confine(REQUEST));
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_the_confined_decoder_cannot_open_a_socket_or_start_a_thread() {
     let status = confined(|| std::os::unix::net::UnixDatagram::unbound().is_ok());
@@ -308,7 +236,6 @@ fn spawned_the_confined_decoder_cannot_open_a_socket_or_start_a_thread() {
     assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_the_confined_decoder_dies_of_its_own_abort_and_past_its_address_space() {
     let status = confined(|| std::process::abort());
@@ -318,7 +245,6 @@ fn spawned_the_confined_decoder_dies_of_its_own_abort_and_past_its_address_space
     assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_the_confined_decoder_dies_of_its_own_segfault() {
     let status = confined(|| {
@@ -344,7 +270,8 @@ struct Served {
 
 impl Served {
     fn start() -> Served {
-        let bin = std::env::var_os("REPRISE_DECODE_BIN").unwrap_or_else(|| bin_path().into());
+        let bin = std::env::var_os("REPRISE_DECODE_BIN")
+            .unwrap_or_else(|| testing::bin_path("reprise-decode").into());
         let mut c = helper::command(bin.as_ref());
         c.arg("--serve").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = c.spawn().unwrap();
@@ -514,19 +441,20 @@ fn spawned_a_serving_helper_past_its_deadline_is_killed_and_a_new_one_draws() {
     assert_eq!(Served::start().draw(ICON.as_bytes(), &[24]), [icon(24)]);
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_a_serving_helper_is_killed_by_a_file_call() {
-    let status = confined_by(confine::confine_serve, || std::fs::metadata("/etc/hostname").is_ok());
+    let status =
+        testing::confined(confine::confine_serve, || std::fs::metadata("/etc/hostname").is_ok());
     assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
-    let status = confined_by(confine::confine_serve, || {
+    let status = testing::confined(confine::confine_serve, || {
         std::fs::remove_file(std::env::temp_dir().join("reprise-decode-probe")).is_ok()
     });
     assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
 }
 
 fn svg_client(deadline: Duration, idle: Duration) -> SvgClient {
-    let bin = std::env::var_os("REPRISE_DECODE_BIN").unwrap_or_else(|| bin_path().into());
+    let bin = std::env::var_os("REPRISE_DECODE_BIN")
+        .unwrap_or_else(|| testing::bin_path("reprise-decode").into());
     SvgClient::with_times(bin.into(), deadline, idle)
 }
 

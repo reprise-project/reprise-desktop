@@ -15,6 +15,7 @@ use hayro::kurbo::Affine;
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::vello_cpu::{self, Pixmap, RenderContext};
 use hayro::{RenderCache, RenderSettings};
+use repriseconfine::child;
 
 use crate::fonts::{Face, Mapped};
 use crate::proto::{self, Ask, NotOpened, Opened, Reply, Request};
@@ -79,22 +80,10 @@ pub fn main(args: &[OsString]) -> i32 {
         );
         return 2;
     };
-    // The OOM killer's first pick, so it takes the renderer rather than the viewer.
-    let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
+    child::first_oom_pick();
     let fonts = Mapped::map(&args.faces);
-    match confine::confine(args.limits, fonts.mapped_bytes()) {
-        Ok(c) => {
-            if !c.seccomp {
-                eprintln!("reprise-docview: no seccomp filter for this architecture");
-            }
-            if c.landlock == 0 {
-                eprintln!("reprise-docview: the kernel has no Landlock");
-            }
-        }
-        Err(e) => {
-            eprintln!("reprise-docview: confinement: {e}");
-            return 1;
-        }
+    if !child::entered("reprise-docview", confine::confine(args.limits, fonts.mapped_bytes())) {
+        return 1;
     }
     // A page's panic is its failed reply; the message would only repeat it on stderr.
     std::panic::set_hook(Box::new(|_| {}));

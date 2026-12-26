@@ -7,7 +7,7 @@
 use std::io;
 
 use reprise_encode_protocol::Request;
-use repriseconfine::child::{self, Confined};
+use repriseconfine::child::{self, Landlock};
 
 /// Room for the executable, its libraries, their data and the main heap's slack.
 const PROGRAM: u64 = 512 << 20;
@@ -53,27 +53,16 @@ impl Plan {
 }
 
 /// Confines the calling process, refused once it has started a thread.
-pub fn confine(plan: &Plan) -> io::Result<Confined> {
+pub fn confine(plan: &Plan) -> io::Result<Landlock> {
     let limits = child::Limits {
         address_space: plan.address_space,
         cpu_seconds: plan.cpu_seconds,
         arenas: plan.arenas,
     };
-    child::confine(&limits, filter_of(std::process::id()).as_deref())
-}
-
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-fn filter_of(_pid: u32) -> Option<Vec<libc::sock_filter>> {
-    None
-}
-
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-fn filter_of(pid: u32) -> Option<Vec<libc::sock_filter>> {
-    Some(filter(pid))
+    child::confine(&limits, &filter(std::process::id()))
 }
 
 /// The filter of process `pid`; anything not let through here kills the process.
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn filter(pid: u32) -> Vec<libc::sock_filter> {
     use repriseconfine::seccomp::{self as s, nr};
     // glibc's first pthread_create installs its SIGSETXID handler, the kernel's SIGRTMIN + 1.
@@ -112,7 +101,6 @@ mod tests {
         assert_eq!(plan.cpu_seconds, 3000, "the deadline on every thread");
     }
 
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[test]
     fn the_filter_lets_the_process_signal_itself_and_no_other() {
         use repriseconfine::seccomp::{decide, nr};

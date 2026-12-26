@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 use reprise_decode_protocol::{Format, Request};
+use repriseconfine::child;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -11,9 +12,7 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    // The OOM killer's first pick, so it takes the decoder rather than the program that asked.
-    // Raising one's own score needs no privilege.
-    let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
+    child::first_oom_pick();
     if request.is_some_and(|r| r.format == Format::Heic)
         && let Err(e) = reprise_decode::hevc::load()
     {
@@ -23,19 +22,8 @@ fn main() -> ExitCode {
         Some(r) => reprise_decode::confine::confine(r),
         None => reprise_decode::confine::confine_serve(),
     };
-    match confined {
-        Ok(c) => {
-            if !c.seccomp {
-                eprintln!("reprise-decode: no seccomp filter for this architecture");
-            }
-            if c.landlock == 0 {
-                eprintln!("reprise-decode: the kernel has no Landlock");
-            }
-        }
-        Err(e) => {
-            eprintln!("reprise-decode: confinement: {e}");
-            return ExitCode::FAILURE;
-        }
+    if !child::entered("reprise-decode", confined) {
+        return ExitCode::FAILURE;
     }
     let (input, output) = (&mut std::io::stdin().lock(), &mut std::io::stdout().lock());
     let served = match request {

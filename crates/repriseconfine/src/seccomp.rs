@@ -8,6 +8,8 @@ use std::io;
 const ARCH: u32 = 0xc000_003e;
 #[cfg(target_arch = "aarch64")]
 const ARCH: u32 = 0xc000_00b7;
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+compile_error!("Reprise's helpers run under a seccomp filter, and this processor has none");
 /// x32 system calls carry x86_64's arch and set this bit in their number.
 const X32_BIT: u32 = 0x4000_0000;
 
@@ -120,18 +122,19 @@ pub fn refuse_call(call: u32, errno: i32) -> [libc::sock_filter; 2] {
 /// Lets `call` through with one of `values` as its first argument, kills the process on any
 /// other.
 pub fn allow_first_in(call: u32, values: &[u32]) -> Vec<libc::sock_filter> {
-    allow_masked_in(call, 0, u32::MAX, values)
+    allow_words(call, &[(arg(0), values)])
 }
 
 /// Lets `call` through when the low 32 bits of argument `n`, masked with `mask`, are one of
 /// `values`; kills the process on any other.
 pub fn allow_masked_in(call: u32, n: u32, mask: u32, values: &[u32]) -> Vec<libc::sock_filter> {
+    assert!(!values.is_empty(), "{NO_VALUE}");
     let k = values.len();
-    let and =
-        (mask != u32::MAX).then(|| statement(libc::BPF_ALU | libc::BPF_AND | libc::BPF_K, mask));
-    let mut f =
-        vec![jump(libc::BPF_JEQ, call, 0, skip(k + 3 + usize::from(and.is_some()))), load(arg(n))];
-    f.extend(and);
+    let mut f = vec![
+        jump(libc::BPF_JEQ, call, 0, skip(k + 4)),
+        load(arg(n)),
+        statement(libc::BPF_ALU | libc::BPF_AND | libc::BPF_K, mask),
+    ];
     for (i, &v) in values.iter().enumerate() {
         let jf = if i + 1 == k { 1 } else { 0 };
         f.push(jump(libc::BPF_JEQ, v, skip(k - 1 - i), jf));
@@ -142,17 +145,12 @@ pub fn allow_masked_in(call: u32, n: u32, mask: u32, values: &[u32]) -> Vec<libc
 
 /// Lets `call` through when its whole 64-bit first argument is `value`, kills the process
 /// otherwise.
-pub fn allow_first_is(call: u32, value: u32) -> [libc::sock_filter; 7] {
-    [
-        jump(libc::BPF_JEQ, call, 0, 6),
-        load(arg(0)),
-        jump(libc::BPF_JEQ, value, 0, 3),
-        load(arg_high(0)),
-        jump(libc::BPF_JEQ, 0, 0, 1),
-        ret_allow(),
-        kill(),
-    ]
+pub fn allow_first_is(call: u32, value: u32) -> Vec<libc::sock_filter> {
+    allow_words(call, &[(arg(0), &[value]), (arg_high(0), &[0])])
 }
+
+/// Without a comparison a block would let every value through.
+const NO_VALUE: &str = "a word with no allowed value";
 
 /// Lets `call` through when each `(offset, values)` holds: the 32-bit word at `offset` ([`arg`]
 /// or [`arg_high`]) is one of `values`. Kills the process otherwise.
@@ -162,7 +160,7 @@ pub fn allow_words(call: u32, words: &[(u32, &[u32])]) -> Vec<libc::sock_filter>
     let mut f = vec![jump(libc::BPF_JEQ, call, 0, skip(len))];
     let mut body = Vec::with_capacity(len);
     for &(offset, values) in words {
-        assert!(!values.is_empty(), "a word with no allowed value");
+        assert!(!values.is_empty(), "{NO_VALUE}");
         body.push(load(offset));
         for (i, &v) in values.iter().enumerate() {
             let last = i + 1 == values.len();
@@ -246,6 +244,19 @@ pub fn pipe_helper(pid: u32, handled: &[u32]) -> Vec<libc::sock_filter> {
     ] {
         f.extend(allow(nr(call)));
     }
+    f
+}
+
+/// The filter of process `pid` for a [`pipe_helper`] that starts no thread, so it lets none be
+/// made.
+pub fn single_threaded(pid: u32) -> Vec<libc::sock_filter> {
+    let mut f = pipe_helper(pid, &[]);
+    // Deadlines read the clock, through the vDSO unless the clock source has none; hash maps ask
+    // for random keys.
+    for call in [libc::SYS_clock_gettime, libc::SYS_getrandom] {
+        f.extend(allow(nr(call)));
+    }
+    f.push(kill());
     f
 }
 
@@ -365,6 +376,45 @@ mod tests {
         }
         let sigreturn = decide(&f, nr(libc::SYS_rt_sigreturn), [0; 6]);
         assert_eq!(sigreturn, libc::SECCOMP_RET_ALLOW, "a handler returns");
+    }
+
+    #[test]
+    fn a_single_threaded_helper_gets_no_thread_file_or_socket() {
+        const PID: u32 = 4242;
+        let f = single_threaded(PID);
+        let call = |n: libc::c_long, args: [u64; 6]| decide(&f, nr(n), args);
+        let allow = libc::SECCOMP_RET_ALLOW;
+        let kill = libc::SECCOMP_RET_KILL_PROCESS;
+        assert_eq!(call(libc::SYS_read, [0; 6]), allow);
+        assert_eq!(call(libc::SYS_read, [3, 0, 0, 0, 0, 0]), kill);
+        assert_eq!(call(libc::SYS_write, [2, 0, 0, 0, 0, 0]), allow);
+        assert_eq!(call(libc::SYS_write, [0; 6]), kill);
+        let exec = libc::PROT_EXEC as u64;
+        assert_eq!(call(libc::SYS_mmap, [0, 4096, 3, 0, 0, 0]), allow);
+        assert_eq!(call(libc::SYS_mmap, [0, 4096, exec, 0, 0, 0]), kill);
+        let abrt = libc::SIGABRT as u64;
+        assert_eq!(call(libc::SYS_tgkill, [4242, 4242, abrt, 0, 0, 0]), allow);
+        assert_eq!(call(libc::SYS_tgkill, [1, 1, abrt, 0, 0, 0]), kill);
+        assert_eq!(call(libc::SYS_clock_gettime, [1, 0, 0, 0, 0, 0]), allow);
+        assert_eq!(call(libc::SYS_getrandom, [0; 6]), allow);
+        assert_eq!(call(libc::SYS_openat, [0; 6]), libc::SECCOMP_RET_ERRNO | libc::EACCES as u32);
+        let thread = libc::CLONE_THREAD as u64;
+        assert_eq!(call(libc::SYS_clone, [thread, 0, 0, 0, 0, 0]), kill);
+        assert_eq!(call(libc::SYS_clone3, [0; 6]), kill);
+        assert_eq!(call(libc::SYS_socket, [1, 2, 0, 0, 0, 0]), kill);
+        assert_eq!(call(libc::SYS_execve, [0; 6]), kill);
+        let sigaction = |s: i32| call(libc::SYS_rt_sigaction, [s as u64, 0, 0, 0, 0, 0]);
+        assert_eq!(sigaction(libc::SIGSEGV), allow);
+        assert_eq!(sigaction(33), kill, "no thread, so no SIGSETXID");
+        let futex = |op: i32| call(libc::SYS_futex, [0, op as u64, 0, 0, 0, 0]);
+        assert_eq!(futex(libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG), allow);
+        assert_eq!(futex(libc::FUTEX_CMP_REQUEUE), kill);
+    }
+
+    #[test]
+    #[should_panic(expected = "no allowed value")]
+    fn a_list_of_no_first_arguments_is_refused() {
+        allow_first_in(1, &[]);
     }
 
     #[test]

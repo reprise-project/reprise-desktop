@@ -4,7 +4,8 @@
 
 use std::io;
 
-use repriseconfine::child::{self, Confined};
+use repriseconfine::child::{self, Landlock};
+use repriseconfine::seccomp::single_threaded;
 
 use super::Limits;
 
@@ -30,33 +31,10 @@ pub fn limits(limits: Limits, exe: u64, fonts: u64, stack: u64) -> child::Limits
 }
 
 /// `fonts` is the bytes mapped. Refused once the process has started a thread.
-pub fn confine(limits: Limits, fonts: u64) -> io::Result<Confined> {
+pub fn confine(limits: Limits, fonts: u64) -> io::Result<Landlock> {
     let exe = std::fs::metadata("/proc/self/exe").map_or(0, |m| m.len());
     let set = self::limits(limits, exe, fonts, child::stack_size(STACK));
-    child::confine(&set, filter_of(std::process::id()).as_deref())
-}
-
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-fn filter_of(_pid: u32) -> Option<Vec<libc::sock_filter>> {
-    None
-}
-
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-fn filter_of(pid: u32) -> Option<Vec<libc::sock_filter>> {
-    Some(filter(pid))
-}
-
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-fn filter(pid: u32) -> Vec<libc::sock_filter> {
-    use repriseconfine::seccomp::{self as s, nr};
-    let mut f = s::pipe_helper(pid, &[]);
-    // Hash maps ask for random keys; the clock is read through the vDSO unless the clock
-    // source has none.
-    for call in [libc::SYS_clock_gettime, libc::SYS_getrandom] {
-        f.extend(s::allow(nr(call)));
-    }
-    f.push(s::kill());
-    f
+    child::confine(&set, &single_threaded(std::process::id()))
 }
 
 #[cfg(test)]
@@ -72,23 +50,5 @@ mod tests {
             (256 << 20) + (100 << 20) + (8 << 20) + (64 << 20) + (20 << 20) + (1 << 30)
         );
         assert_eq!((set.cpu_seconds, set.arenas), (600, 1));
-    }
-
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    #[test]
-    fn the_filter_lets_no_thread_file_or_socket_through() {
-        use repriseconfine::seccomp::{decide, nr};
-        let f = filter(4242);
-        let call = |n: libc::c_long, args: [u64; 6]| decide(&f, nr(n), args);
-        let (allow, kill) = (libc::SECCOMP_RET_ALLOW, libc::SECCOMP_RET_KILL_PROCESS);
-        assert_eq!(call(libc::SYS_read, [0; 6]), allow);
-        assert_eq!(call(libc::SYS_read, [3, 0, 0, 0, 0, 0]), kill);
-        assert_eq!(call(libc::SYS_write, [1, 0, 0, 0, 0, 0]), allow);
-        assert_eq!(call(libc::SYS_getrandom, [0; 6]), allow);
-        assert_eq!(call(libc::SYS_openat, [0; 6]), libc::SECCOMP_RET_ERRNO | libc::EACCES as u32);
-        let thread = libc::CLONE_THREAD as u64;
-        assert_eq!(call(libc::SYS_clone, [thread, 0, 0, 0, 0, 0]), kill);
-        assert_eq!(call(libc::SYS_socket, [1, 2, 0, 0, 0, 0]), kill);
-        assert_eq!(call(libc::SYS_execve, [0; 6]), kill);
     }
 }
