@@ -184,3 +184,10 @@ fn the_view_and_the_history_pane_come_back_at_the_next_start() {
     third.restore(path);
     assert_eq!((third.calc.mode, third.history), (Mode::Standard, true));
 }
+
+#[test]
+fn a_reader_moves_the_keyboard_to_a_key() {
+    let (mut app, mut ctx) = (Calculator::new(), test_ctx());
+    app.event(MAIN, Event::Resized, &mut ctx);
+    assert!(repriseapp::reader_focus_for_tests(&mut app, MAIN, "7", &ctx));
+}

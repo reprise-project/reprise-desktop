@@ -1214,6 +1214,11 @@ fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_the_f
     d.event(MAIN, key(keysym::TAB), &mut ctx);
     assert!(d.form.focus().is_some());
     assert!(!d.list.view.focus_ring);
+
+    assert!(repriseapp::reader_focus_for_tests(&mut d, MAIN, "Clean Up...", &ctx));
+    let last = Reader::Reveal { at: (0, 0), row: 2, node: Rect::default(), view: false };
+    ctx.size.1 = 150;
+    assert!(repriseapp::Extended::reader(&mut d, MAIN, last, &ctx), "the last row scrolls in");
 }
 
 #[test]

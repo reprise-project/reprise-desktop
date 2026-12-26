@@ -926,6 +926,17 @@ fn a_cpu_figure_reads_with_its_unit_and_draws_as_two_digits() {
 }
 
 #[test]
+fn a_reader_reaches_a_process_out_of_view_and_the_buttons_of_a_page() {
+    let (mut ctx, mut t) = loaded(ctx());
+    open(&mut t, &mut ctx, Page::Applications);
+    assert!(repriseapp::reader_focus_for_tests(&mut t, MAIN, "New Task...", &ctx));
+    open(&mut t, &mut ctx, Page::Processes);
+    t.procs.view.rows = vec![t.procs.view.rows[0].clone(); 100];
+    let last = Reader::Reveal { at: (0, 0), row: 99, node: Rect::default(), view: false };
+    assert!(Extended::reader(&mut t, MAIN, last, &ctx));
+}
+
+#[test]
 fn hiding_the_sorted_column_sorts_by_image_name() {
     let (mut ctx, mut t) = loaded(ctx());
     set_proc_columns(&mut t, &mut ctx, vec![ProcColumn::Pid]);

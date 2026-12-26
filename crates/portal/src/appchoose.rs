@@ -6,7 +6,7 @@ use crate::appchooser::{Input, Output, Update};
 use crate::dialog;
 use repriseapp::keys::armed;
 use repriseapp::openwith::ChooserInput;
-use repriseapp::{App, Ctx, Event, Reply, Waker, WinId};
+use repriseapp::{App, Ctx, Event, Reader, Reply, Waker, WinId};
 use reprisebus::asker::Asker;
 use reprisefs::apps::{AppEntry, DesktopId, listed_as};
 use reprisekit::access::Tree;
@@ -283,6 +283,15 @@ impl repriseapp::Extended for Choose {
         repriseapp::Caption::Help
     }
 
+    fn reader(&mut self, _win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        let lay = self.layout(ctx);
+        let ev = match act {
+            Reader::Reveal { row, .. } => self.ow.reveal(row),
+            Reader::Focus(at) => self.input_state.reader_focus(&mut self.ow, &lay, at),
+        };
+        ev != openwith::Event::None
+    }
+
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
         let lay = self.layout(ctx);
         self.ow.access(tree, &lay);
@@ -491,6 +500,10 @@ mod tests {
         let mut app = choose(Input { choices: ids, ..Default::default() }, apps);
         let mut ctx = crate::dialog::test_ctx(100);
         ctx.size = openwith::client(&ctx.forms().controls());
+        assert!(repriseapp::reader_focus_for_tests(&mut app, repriseapp::MAIN, "Cancel", &ctx));
+        let row = |row| Reader::Reveal { at: (0, 0), row, node: Default::default(), view: false };
+        let mut reveal = |i| repriseapp::Extended::reader(&mut app, repriseapp::MAIN, row(i), &ctx);
+        assert!(reveal(40) && reveal(0));
         app.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
         app.arm.focused(Instant::now() - reprisekit::controls::form::CONSENT_ARM);
         let sb = app.layout(&ctx).list.scrollbar.expect("40 programs overflow the list");

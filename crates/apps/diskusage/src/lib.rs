@@ -16,10 +16,11 @@ use repriseapp::cmdbar::{self, Bar};
 use repriseapp::ctxmenu::{self, Menu, Popup, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host};
+use repriseapp::formscroll;
 use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_LEFT, BTN_RIGHT, Ctx, DropForm, EnterHeld, Event, KeyInput, MAIN, PointerInput,
-    Poster, ReaderForm, Reply, WinId,
+    Poster, Reader, ReaderForm, Reply, WinId,
 };
 use reprisefs::apps::MimeDb;
 use reprisefs::bincap::{self, BinLack, ConfirmKind, DeleteMode};
@@ -1072,6 +1073,14 @@ impl repriseapp::Extended for DiskUsage {
             _ => return None,
         };
         Some(ReaderForm::Form(DropForm { form, px: None }))
+    }
+
+    fn reader(&mut self, win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        match (win, act) {
+            (MAIN, Reader::Reveal { row, .. }) => self.list.reveal(row, self.list_rect(ctx), ctx),
+            (MAIN, _) => formscroll::reader(None, &mut self.form, act, ctx),
+            _ => repriseapp::reader_forms(self, win, act, ctx),
+        }
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<repriseapp::FileDrop<'_>> {

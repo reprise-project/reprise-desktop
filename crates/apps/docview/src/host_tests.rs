@@ -484,6 +484,7 @@ fn a_find_that_misses_keeps_the_text_it_read_within_the_budget() {
 fn closing_find_stops_its_search() {
     let (mut v, mut ctx) = shown(&[(200, 100); 3]);
     v.open_find();
+    assert!(repriseapp::reader_focus_for_tests(&mut v, FIND, "Cancel", &ctx));
     v.last_find.text = "missing".into();
     v.find_next(false);
     assert_eq!(status(&mut v, &ctx)[0], tr!("searching", page = 1, count = 3));

@@ -7,10 +7,10 @@ use crate::sockets::{Proto, Socket, State};
 use crate::tests::{Sent, click_row, ctx, fnv, loaded, open, proc, sent, themed_ctx};
 use crate::{Act, Page, TaskMgr, worker};
 use reprise_taskmgr_helper::proto::Memory;
-use repriseapp::{App, Event, KeyInput, MAIN, Mods, PointerInput};
+use repriseapp::{App, Event, KeyInput, MAIN, Mods, PointerInput, Reader};
 use reprisekit::controls::form;
 use reprisekit::interface::Interface;
-use reprisekit::raster::Canvas;
+use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::keysym;
 use std::time::Duration;
 
@@ -714,8 +714,18 @@ fn the_list_is_the_tab_stop_between_the_strip_and_close_and_takes_the_arrows() {
     assert_eq!(s.sheet.open().focus(), s.sheet.open().index_of(form::OK), "Close");
     assert_eq!(s.list_input(&key(keysym::TAB, true), &ctx), taken, "Shift+Tab back");
     assert!(s.lists.focused);
+    let close = s.sheet.open().rect(form::OK).expect("Close");
+    assert!(s.reader(Reader::Focus((close.x + 4, close.y + 4)), &ctx), "a reader's Focus");
+    assert!(!s.lists.focused);
+    s.list_input(&key(keysym::TAB, true), &ctx);
     s.list_input(&key(keysym::TAB, true), &ctx);
     assert!(s.sheet.tabs.focused && !s.lists.focused, "on to the strip");
+
+    let r = s.list_rect();
+    let last = Reader::Reveal { at: (r.x, r.y), row: 99, node: Rect::default(), view: false };
+    let list = &mut s.lists.threads.list;
+    list.view.rows = vec![list.view.rows[0].clone(); 100];
+    assert!(s.reader(last, &ctx), "a thread out of view");
 }
 
 #[test]

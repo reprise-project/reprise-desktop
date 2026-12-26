@@ -6,10 +6,11 @@ reprisebus::test_session!();
 reprisekit::strings!("calc");
 
 use repriseapp::about::{AboutBox, HELP_ABOUT, help_menu};
+use repriseapp::formscroll;
 use repriseapp::keys::{AltArm, form_input};
 use repriseapp::{
-    App, BTN_LEFT, BTN_MIDDLE, Child, Ctx, Event, Extended, KeyInput, MAIN, PointerInput, Reply,
-    WinId,
+    App, BTN_LEFT, BTN_MIDDLE, Child, Ctx, Event, Extended, KeyInput, MAIN, PointerInput, Reader,
+    Reply, WinId,
 };
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::calculator::{self, Calc, Mode, Press};
@@ -381,6 +382,10 @@ impl Extended for Calculator {
 
     fn popup(&mut self, win: WinId, _ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
         (win == MAIN && self.bar.open.is_some()).then(|| Box::new(&mut self.bar) as Box<dyn Hosted>)
+    }
+
+    fn reader(&mut self, win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        win == MAIN && formscroll::reader(None, &mut self.form, act, ctx)
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
