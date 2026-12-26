@@ -3,16 +3,16 @@
 use super::land::{Img, SS, Sky, sil_cov, tops_for, trees};
 use super::noise::land::{Field, fbm, noise, ridged};
 use super::tone::{C, hex, lerp, mix, mul, mulc, quantise_grain, sat, screen, smooth};
-use super::{Variant, par_rows};
+use super::{SEED, Variant, par_rows};
 
-pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
+pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let var = match v {
         Variant::Named(n) => n,
         _ => "dawn",
     };
-    let p = variant(var, seed);
+    let p = variant(var);
     let grain = p.grain;
-    quantise_grain(&draw(w, h, p, seed).px, w, grain, seed)
+    quantise_grain(&draw(w, h, p).px, w, grain)
 }
 
 struct Tarn {
@@ -32,7 +32,7 @@ struct Tarn {
     grain: f32,
 }
 
-fn variant(var: &str, seed: u32) -> Tarn {
+fn variant(var: &str) -> Tarn {
     let sky = Sky {
         zen: hex(0x354475),
         mid: hex(0xAE96B2),
@@ -52,7 +52,6 @@ fn variant(var: &str, seed: u32) -> Tarn {
         cloud_dark: hex(0x9A86A8),
         cloud_v: [0.07, 0.32],
         night: false,
-        seed,
     };
     let base = Tarn {
         sky,
@@ -201,7 +200,7 @@ fn variant(var: &str, seed: u32) -> Tarn {
     }
 }
 
-fn draw(w: usize, h: usize, mut p: Tarn, seed: u32) -> Img {
+fn draw(w: usize, h: usize, mut p: Tarn) -> Img {
     // Nearer the middle on a screen narrower than 0.94:1, so that the summit and the glow show.
     let k = ((w as f32 / h as f32 * 0.5 - 0.05) / 0.42).min(1.0);
     p.sky.sun[0] *= k;
@@ -214,7 +213,7 @@ fn draw(w: usize, h: usize, mut p: Tarn, seed: u32) -> Img {
     let y0 = v0 * hf;
     let sf = p.sky.fields(&img);
     let mtn_far = tops_for(w, h, |u| {
-        let r = ridged(u * 2.8 + 1.7, 0.5, 7, seed + 200);
+        let r = ridged(u * 2.8 + 1.7, 0.5, 7, SEED + 200);
         let wd = if u < peak_u { 0.2 } else { 0.42 };
         let massif = (-((u - peak_u) / wd).powi(2)).exp();
         let shoulder = (-((u - 0.6) / 0.38).powi(2)).exp();
@@ -224,18 +223,18 @@ fn draw(w: usize, h: usize, mut p: Tarn, seed: u32) -> Img {
             - 0.018 * r
     });
     let mtn_near = tops_for(w, h, |u| {
-        let f = fbm(u * 2.0, 3.3, 5, seed + 210) * 0.5 + 0.5;
-        let r = ridged(u * 4.0, 1.1, 5, seed + 211);
+        let f = fbm(u * 2.0, 3.3, 5, SEED + 210) * 0.5 + 0.5;
+        let r = ridged(u * 4.0, 1.1, 5, SEED + 211);
         v0 - 0.012 - 0.05 * f - 0.02 * r - 0.03 * smooth(0.5, 1.0, u)
     });
     let spit_at = |u: f32| smooth(0.5, 0.95, u);
     let shore = tops_for(w, h, |u| {
         let spit = spit_at(u);
         let ground =
-            v0 - 0.004 - 0.008 * spit - 0.003 * (fbm(u * 14.0, 0.0, 3, seed + 220) * 0.5 + 0.5);
-        let th = trees(u, 0.0021, lerp(0.016, 0.07, spit), seed + 221, |cx| {
+            v0 - 0.004 - 0.008 * spit - 0.003 * (fbm(u * 14.0, 0.0, 3, SEED + 220) * 0.5 + 0.5);
+        let th = trees(u, 0.0021, lerp(0.016, 0.07, spit), SEED + 221, |cx| {
             sat(0.45
-                + 0.6 * smooth(-0.2, 0.25, fbm(cx * 4.0, 0.5, 3, seed + 222))
+                + 0.6 * smooth(-0.2, 0.25, fbm(cx * 4.0, 0.5, 3, SEED + 222))
                 + 1.6 * spit_at(cx))
         });
         ground - th
@@ -244,17 +243,17 @@ fn draw(w: usize, h: usize, mut p: Tarn, seed: u32) -> Img {
     let light = if sun_u > peak_u { 1.0 } else { -1.0 };
     let wisps = Field::new(w, h, (hf / 270.0).max(2.0), |x, y| {
         let (u, v) = ((x - w as f32 * 0.5) / hf, y / hf);
-        let n = fbm(u * 1.8 + fbm(u * 0.8, v * 5.0, 2, seed + 231) * 0.6, v * 30.0, 4, seed + 230);
+        let n = fbm(u * 1.8 + fbm(u * 0.8, v * 5.0, 2, SEED + 231) * 0.6, v * 30.0, 4, SEED + 230);
         smooth(-0.05, 0.5, n)
     });
-    let snow_line = |u: f32| v0 - 0.15 + 0.02 * fbm(u * 6.0, 0.0, 3, seed + 240);
+    let snow_line = |u: f32| v0 - 0.15 + 0.02 * fbm(u * 6.0, 0.0, 3, SEED + 240);
     // Spurs radiate down from the summit; evaluated coarse.
     let pv = 0.29f32;
     let face = |u: f32, v: f32| {
         let (du, dv) = (u - peak_u, v - pv + 0.04);
         let a = du.atan2(dv);
         let r = (du * du + dv * dv).sqrt();
-        ridged(a * 6.0 + 0.6 * fbm(r * 6.0, a, 2, seed + 243), r * 4.0, 4, seed + 241)
+        ridged(a * 6.0 + 0.6 * fbm(r * 6.0, a, 2, SEED + 243), r * 4.0, 4, SEED + 241)
     };
     let fstep = (hf / 540.0).max(2.0);
     let rows = (y0 as usize + 4).min(h);
@@ -304,7 +303,7 @@ fn draw(w: usize, h: usize, mut p: Tarn, seed: u32) -> Img {
     let calm_f = Field::new(w, h, (hf / 270.0).max(2.0), |x, y| {
         let (u, v) = ((x - w as f32 * 0.5) / hf, y / hf);
         let wv = (v - v0).max(0.002);
-        smooth(0.2, 0.6, fbm(u / wv * 0.06, 0.22 / wv, 3, seed + 250) * 0.5 + 0.5)
+        smooth(0.2, 0.6, fbm(u / wv * 0.06, 0.22 / wv, 3, SEED + 250) * 0.5 + 0.5)
     });
     let (top, bottom) = img.px.split_at_mut(ymax * w);
     let above = Img { w, h, px: top.to_vec() };
@@ -315,20 +314,20 @@ fn draw(w: usize, h: usize, mut p: Tarn, seed: u32) -> Img {
             let wv = (v - v0).max(px * 0.5);
             let (pu, pz) = (u / wv, 1.0 / wv);
             let calm = calm_f.at(x as f32 + 0.5, y as f32 + 0.5);
-            let rip = fbm(pu * 0.8, pz * 9.0, 3, seed + 251);
+            let rip = fbm(pu * 0.8, pz * 9.0, 3, SEED + 251);
             let amp = (0.1 + 0.9 * calm) * wv * hf * 0.05;
             let sy = 2.0 * y0 - (y as f32 + 0.5) + rip * amp;
             let sx = x as f32 + 0.5 + rip * amp * 0.2;
             let mut c = above.sample(sx - 0.5, sy.min(y0 - 1.0) - 0.5);
             let streak =
-                smooth(0.3, 0.75, calm) * smooth(0.1, 0.6, noise(pu * 0.35, pz * 3.0, seed + 252));
+                smooth(0.3, 0.75, calm) * smooth(0.1, 0.6, noise(pu * 0.35, pz * 3.0, SEED + 252));
             c = mix(c, mix(p.sky.zen, p.sky.mid, 0.55), streak * 0.3);
             c = mulc(c, [0.8, 0.84, 0.9]);
             c = mix(c, p.water, smooth(0.0, 0.36, wv).powf(0.8) * 0.78);
             if p.glitter > 0.0 {
                 let path = (-((u - sun_u) / (0.012 + wv * 0.3)).powi(2)).exp();
                 if path > 0.01 {
-                    let g = noise(pu * 2.5, pz * 46.0, seed + 253);
+                    let g = noise(pu * 2.5, pz * 46.0, SEED + 253);
                     let sp =
                         smooth(0.5, 0.8, g) * path * p.glitter * (1.0 - smooth(0.0, 0.4, wv) * 0.6);
                     c = screen(c, mul(p.glitter_c, sp));

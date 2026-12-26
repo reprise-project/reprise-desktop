@@ -87,10 +87,10 @@ pub fn builtin(path: &Path) -> Option<Builtin> {
 }
 
 pub fn draw(b: Builtin, w: u32, h: u32) -> Canvas {
-    let name = wallpapers::cache_name(b, w, h, wallpapers::SEED);
+    let name = wallpapers::cache_name(b, w, h);
     let dir = reprisefs::drawncache::default_dir();
     let px = reprisefs::drawncache::get_or_make(dir.as_deref(), &name, w, h, || {
-        wallpapers::render(b, w, h, wallpapers::SEED).pixels
+        wallpapers::render(b, w, h).pixels
     });
     Canvas::from_pixels(w, h, px)
 }
@@ -578,7 +578,7 @@ mod tests {
         let b = builtin(Path::new("reprise:tarn/blue")).unwrap();
         let new = d.want(sizes);
         for &(w, h) in &new {
-            assert!(d.land(wallpapers::render(b, w, h, wallpapers::SEED)));
+            assert!(d.land(wallpapers::render(b, w, h)));
         }
         new
     }

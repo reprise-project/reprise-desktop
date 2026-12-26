@@ -3,16 +3,16 @@
 use super::land::{Img, SS, Sky, col_min, sil_cov, tops_for, trees};
 use super::noise::land::{Field, fbm, ridged};
 use super::tone::{C, hex, lerp, mix, mul, quantise_grain, screen, smooth};
-use super::{Variant, par_rows};
+use super::{SEED, Variant, par_rows};
 
-pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
+pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let var = match v {
         Variant::Named(n) => n,
         _ => "dawn",
     };
-    let p = variant(var, seed);
-    let img = draw(w, h, &p, seed);
-    quantise_grain(&img.px, w, p.grain, seed)
+    let p = variant(var);
+    let img = draw(w, h, &p);
+    quantise_grain(&img.px, w, p.grain)
 }
 
 struct Ridges {
@@ -29,7 +29,7 @@ struct Ridges {
     grain: f32,
 }
 
-fn variant(var: &str, seed: u32) -> Ridges {
+fn variant(var: &str) -> Ridges {
     let sky = Sky {
         zen: hex(0x27305E),
         mid: hex(0x9A7FA8),
@@ -49,7 +49,6 @@ fn variant(var: &str, seed: u32) -> Ridges {
         cloud_dark: hex(0x8E7AA6),
         cloud_v: [0.1, 0.36],
         night: false,
-        seed,
     };
     let base = Ridges {
         sky,
@@ -179,7 +178,7 @@ fn variant(var: &str, seed: u32) -> Ridges {
     }
 }
 
-fn draw(w: usize, h: usize, p: &Ridges, seed: u32) -> Img {
+fn draw(w: usize, h: usize, p: &Ridges) -> Img {
     let mut img = Img::new(w, h);
     let hf = h as f32;
     let px = 1.0 / hf;
@@ -201,7 +200,7 @@ fn draw(w: usize, h: usize, p: &Ridges, seed: u32) -> Img {
             let freq = lerp(4.5, 1.2, t);
             let side = if i % 2 == 0 { -1.0 } else { 1.0 };
             let rise = lerp(0.012, 0.27, t.powf(1.2));
-            let s = seed.wrapping_add(100 + i as u32 * 17);
+            let s = SEED.wrapping_add(100 + i as u32 * 17);
             let tree_h = if t > 0.55 { lerp(0.007, 0.05, (t - 0.55) / 0.45) } else { 0.0 };
             let tops = tops_for(w, h, |u| {
                 let r = ridged(u * freq + 3.1 * i as f32, 0.37 * i as f32, 6, s);
@@ -227,7 +226,7 @@ fn draw(w: usize, h: usize, p: &Ridges, seed: u32) -> Img {
         .collect();
     let wisps = Field::new(w, h, (hf / 270.0).max(2.0), |x, y| {
         let (u, v) = ((x - w as f32 * 0.5) / hf, y / hf);
-        let n = fbm(u * 2.2 + fbm(u, v * 6.0, 2, seed + 71) * 0.5, v * 26.0, 4, seed + 70);
+        let n = fbm(u * 2.2 + fbm(u, v * 6.0, 2, SEED + 71) * 0.5, v * 26.0, 4, SEED + 70);
         smooth(0.0, 0.5, n)
     });
     let sun_u = p.sky.sun[0];

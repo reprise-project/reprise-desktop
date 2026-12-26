@@ -5,7 +5,7 @@
 use super::noise::hash32;
 use super::noise::light::{ffloor, unit};
 use super::tone::{C, add, lit, mix, mul, oklch, quantise_shoulder, smooth};
-use super::{HUES, SEED, Variant, centred, hue_of, par_rows};
+use super::{HUES, Variant, centred, hue_of, par_rows};
 
 struct Reeded {
     bg_lo: C,
@@ -20,7 +20,6 @@ struct Reeded {
     /// Red bends this much more than green, blue this much less.
     disp: f32,
     lean: f32,
-    key: u32,
 }
 
 impl Reeded {
@@ -63,7 +62,7 @@ impl Reeded {
         }
         // Grooves darken, crowns lift.
         let groove = smooth(0.80, 1.0, u.abs());
-        let rib_var = 0.95 + 0.08 * unit(hash32(fi as i32 as u32 ^ self.key));
+        let rib_var = 0.95 + 0.08 * unit(hash32(fi as i32 as u32 ^ 0xa11));
         c = mul(c, rib_var * (0.92 - 0.38 * groove));
         let crown = (-((u + 0.35) * (u + 0.35)) / 0.03).exp();
         let lightness = self.glow_at(x, y);
@@ -83,7 +82,7 @@ impl Reeded {
     }
 }
 
-pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
+pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let (hue, dark) = hue_of(v, &HUES);
     let pick = |d: C, l: C| if dark { d } else { l };
     let scene = Reeded {
@@ -98,7 +97,6 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
         mag: 2.6,
         disp: 0.06,
         lean: 0.0,
-        key: 0xa11 ^ seed ^ SEED,
     };
     let aa = 0.8 / h as f32;
     let mut px: Vec<C> = vec![[0.0; 3]; w * h];

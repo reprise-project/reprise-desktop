@@ -12,12 +12,12 @@ fn every_variant_draws_its_pinned_picture() {
         .iter()
         .flat_map(|d| d.variants().iter().map(move |v| format!("{}/{v}", d.name())))
         .map(|name| {
-            let h = fnv(&render(b(&name), 160, 90, SEED));
+            let h = fnv(&render(b(&name), 160, 90));
             (name, h)
         })
         .collect();
     for name in ["flow/night", "tarn/blue", "panes/sky"] {
-        got.push((format!("{name} on its side"), fnv(&render(b(name), 90, 160, SEED))));
+        got.push((format!("{name} on its side"), fnv(&render(b(name), 90, 160))));
     }
     crate::pins::check("wallpapers/variants", &got);
 }
@@ -36,7 +36,7 @@ fn each_design_draws_its_signed_off_picture_at_1080p() {
         "contour/teal",
         "flow/night",
     ] {
-        let c = render(b(name), 1920, 1080, SEED);
+        let c = render(b(name), 1920, 1080);
         assert_eq!((c.width, c.height), (1920, 1080));
         got.push((name.to_string(), fnv(&c)));
     }
@@ -53,7 +53,7 @@ fn hue_palettes_draw_their_pinned_pictures() {
         "flow/grey",
         "panes/grey-dark",
     ]
-    .map(|name| (name.to_string(), fnv(&render(b(name), 160, 90, SEED))))
+    .map(|name| (name.to_string(), fnv(&render(b(name), 160, 90))))
     .into();
     crate::pins::check("wallpapers/hues", &got);
 }
@@ -69,40 +69,31 @@ fn the_picture_is_the_same_at_any_thread_count() {
         "panes/dark",
         "panes/grey-dark",
     ] {
-        let one = with_threads(1, || render(b(name), 211, 97, 3));
+        let one = with_threads(1, || render(b(name), 211, 97));
         for n in [2, 3, 7] {
-            let many = with_threads(n, || render(b(name), 211, 97, 3));
+            let many = with_threads(n, || render(b(name), 211, 97));
             assert!(one == many, "{name} on {n} threads");
         }
     }
 }
 
 #[test]
-fn another_seed_draws_another_picture() {
-    for d in Design::ALL {
-        let x = Builtin::named(d, d.variants()[0]).unwrap();
-        assert_ne!(fnv(&render(x, 96, 54, SEED)), fnv(&render(x, 96, 54, SEED + 1)), "{x}");
-    }
-}
-
-#[test]
 fn the_cache_name_changes_with_every_input() {
-    let base = cache_name(b("tarn/dusk"), 1920, 1080, 7);
+    let base = cache_name(b("tarn/dusk"), 1920, 1080);
     assert_eq!(base, format!("tarn-dusk-1920x1080-s7-v{VERSION}"));
     let others = [
-        cache_name(b("ridges/dusk"), 1920, 1080, 7),
-        cache_name(b("tarn/dawn"), 1920, 1080, 7),
-        cache_name(b("tarn/dusk"), 1921, 1080, 7),
-        cache_name(b("tarn/dusk"), 1920, 1081, 7),
-        cache_name(b("tarn/dusk"), 1920, 1080, 8),
-        cache_name(b("flow/hue-10"), 1920, 1080, 7),
-        cache_name(b("flow/grey"), 1920, 1080, 7),
+        cache_name(b("ridges/dusk"), 1920, 1080),
+        cache_name(b("tarn/dawn"), 1920, 1080),
+        cache_name(b("tarn/dusk"), 1921, 1080),
+        cache_name(b("tarn/dusk"), 1920, 1081),
+        cache_name(b("flow/hue-10"), 1920, 1080),
+        cache_name(b("flow/grey"), 1920, 1080),
     ];
     for o in &others {
         assert_ne!(*o, base);
     }
-    assert_ne!(cache_name(b("flow/hue-10"), 9, 9, 7), cache_name(b("flow/hue-10-dark"), 9, 9, 7));
-    assert_ne!(cache_name(b("flow/hue-10"), 9, 9, 7), cache_name(b("flow/hue-11"), 9, 9, 7));
+    assert_ne!(cache_name(b("flow/hue-10"), 9, 9), cache_name(b("flow/hue-10-dark"), 9, 9));
+    assert_ne!(cache_name(b("flow/hue-10"), 9, 9), cache_name(b("flow/hue-11"), 9, 9));
 }
 
 #[test]
@@ -158,7 +149,7 @@ fn a_grey_glass_colour_has_no_hue_and_its_picture_no_chroma() {
     }
     assert_eq!(glass_hue(0x4C1D1A), Some(tone::hue_of(tone::hex(0x4C1D1A))));
     for name in ["flow/grey", "caustic/grey", "reeded/grey-dark", "panes/grey"] {
-        let c = render(b(name), 96, 54, SEED);
+        let c = render(b(name), 96, 54);
         let neutral = |p: &u32| (p >> 16) & 0xFF == p & 0xFF && (p >> 8) & 0xFF == p & 0xFF;
         assert!(c.pixels.iter().all(neutral), "{name}");
         let shades: std::collections::HashSet<u32> = c.pixels.iter().copied().collect();

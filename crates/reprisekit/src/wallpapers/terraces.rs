@@ -4,16 +4,16 @@ use super::land::Img;
 use super::noise::hash_land;
 use super::noise::land::{Field, fbm, noise, rnd};
 use super::tone::{C, hex, lerp, mix, mul, mulc, quantise_grain, sat, smooth};
-use super::{Variant, par_rows};
+use super::{SEED, Variant, par_rows};
 
-pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
+pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let var = match v {
         Variant::Named(n) => n,
         _ => "spring",
     };
     let p = variant(var);
-    let img = draw(w, h, &p, seed);
-    quantise_grain(&img.px, w, p.grain, seed)
+    let img = draw(w, h, &p);
+    quantise_grain(&img.px, w, p.grain)
 }
 
 struct Terraces {
@@ -124,35 +124,35 @@ fn variant(var: &str) -> Terraces {
     }
 }
 
-fn draw(w: usize, h: usize, p: &Terraces, seed: u32) -> Img {
+fn draw(w: usize, h: usize, p: &Terraces) -> Img {
     let mut img = Img::new(w, h);
     let hf = h as f32;
     let uv = |x: usize, y: usize| ((x as f32 + 0.5 - w as f32 * 0.5) / hf, (y as f32 + 0.5) / hf);
     let px = 1.0 / hf;
     let step = (hf / 300.0).max(2.0);
     let half = w as f32 * 0.5;
-    let rv = |u: f32| 0.6 + 0.13 * (u * 2.3 + 0.4).sin() + 0.05 * fbm(u * 1.4, 9.0, 3, seed + 300);
-    let rw = |u: f32| 0.011 + 0.004 * noise(u * 3.0, 4.0, seed + 304);
+    let rv = |u: f32| 0.6 + 0.13 * (u * 2.3 + 0.4).sin() + 0.05 * fbm(u * 1.4, 9.0, 3, SEED + 300);
+    let rw = |u: f32| 0.011 + 0.004 * noise(u * 3.0, 4.0, SEED + 304);
     let hgt = Field::new(w, h, step, |x, y| {
         let (u, v) = ((x - half) / hf, y / hf);
-        let qx = fbm(u * 0.9, v * 0.9, 3, seed + 301);
-        let qy = fbm(u * 0.9 + 5.2, v * 0.9 + 1.3, 3, seed + 302);
-        let n = fbm(u * 1.15 + 0.8 * qx, v * 1.15 + 0.8 * qy, 5, seed + 303) * 0.75 + 0.5;
+        let qx = fbm(u * 0.9, v * 0.9, 3, SEED + 301);
+        let qy = fbm(u * 0.9 + 5.2, v * 0.9 + 1.3, 3, SEED + 302);
+        let n = fbm(u * 1.15 + 0.8 * qx, v * 1.15 + 0.8 * qy, 5, SEED + 303) * 0.75 + 0.5;
         let d = ((v - rv(u)) / 0.2).abs();
         let floor = smooth(0.0, 1.0, d);
         0.06 + n * lerp(0.4, 1.0, floor) + 0.1 * floor
     });
     let divs = Field::new(w, h, step, |x, y| {
         let (u, v) = ((x - half) / hf, y / hf);
-        fbm(u * 2.2, v * 2.2, 2, seed + 310)
+        fbm(u * 2.2, v * 2.2, 2, SEED + 310)
     });
     let forest = Field::new(w, h, step * 2.0, |x, y| {
         let (u, v) = ((x - half) / hf, y / hf);
-        fbm(u * 2.0, v * 2.0, 3, seed + 320)
+        fbm(u * 2.0, v * 2.0, 3, SEED + 320)
     });
     let clouds = Field::new(w, h, step * 2.0, |x, y| {
         let (u, v) = ((x - half) / hf, y / hf);
-        let n = fbm(u * 1.0 + 0.3 * fbm(u, v, 2, seed + 331), v * 1.5, 4, seed + 330);
+        let n = fbm(u * 1.0 + 0.3 * fbm(u, v, 2, SEED + 331), v * 1.5, 4, SEED + 330);
         smooth(0.08, 0.4, n)
     });
     let mut hb = vec![0f32; w * h];
@@ -203,13 +203,13 @@ fn draw(w: usize, h: usize, p: &Terraces, seed: u32) -> Img {
             let (ax, ay) = gradient(&ab, x, y);
             let am = (ax * ax + ay * ay).sqrt().max(1e-4) * DIVS;
             let d_hedge = fa.min(1.0 - fa) / am;
-            let k = hash_land(level as i32, field as i32, seed + 340);
+            let k = hash_land(level as i32, field as i32, SEED + 340);
             let mut c = p.fields[[0, 1, 2, 3, 0, 1, 2, 4][(k % 8) as usize]];
             let flooded = ((k >> 8) & 255) as f32 / 255.0 < p.flood_amt * smooth(0.42, 0.25, hc);
             if flooded {
                 let sk =
                     sat(0.5 - 0.6 * (u * l[0] + v * l[1])
-                        + 0.12 * noise(u * 2.0, v * 6.0, seed + 341));
+                        + 0.12 * noise(u * 2.0, v * 6.0, SEED + 341));
                 c = mix(p.flood, p.flood_hi, sk);
             } else {
                 // Furrows along the contour, faded where they would alias.
@@ -246,7 +246,7 @@ fn draw(w: usize, h: usize, p: &Terraces, seed: u32) -> Img {
                 if wet > 0.0 {
                     let depth = smooth(0.0, 0.009, -dr);
                     let mut wc = mix(p.river, p.river_deep, depth);
-                    let rip = noise(u * 40.0, v * 160.0, seed + 342);
+                    let rip = noise(u * 40.0, v * 160.0, SEED + 342);
                     wc = mix(wc, p.flood_hi, smooth(0.45, 0.9, rip) * 0.3);
                     c = mix(c, wc, wet);
                 }
@@ -261,7 +261,7 @@ fn draw(w: usize, h: usize, p: &Terraces, seed: u32) -> Img {
     let cells: Vec<Option<[f32; 3]>> = (0..gh)
         .flat_map(|j| (0..gw).map(move |i| (i, j)))
         .map(|(i, j)| {
-            let s = seed + 350;
+            let s = SEED + 350;
             let tx = u0 + (i as f32 - 1.0 + 0.15 + 0.7 * rnd(i, j, s)) * cell;
             let ty = (j as f32 - 1.0 + 0.15 + 0.7 * rnd(i, j, s + 1)) * cell;
             let (dx_px, dy_px) = (tx * hf + half, ty * hf);

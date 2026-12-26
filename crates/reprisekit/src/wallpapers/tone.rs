@@ -1,5 +1,6 @@
 //! Float RGB, OKLab/OKLCH, ramps, and dithered quantising to 8 bits so gradients never band.
 
+use super::SEED;
 use super::noise::{hash_form, hash_land};
 use super::par_rows;
 
@@ -166,21 +167,21 @@ pub fn grey_px(px: u32) -> u32 {
     argb(v, v, v)
 }
 
-pub fn quantise(px: &[C], w: usize, seed: u32) -> Vec<u32> {
+pub fn quantise(px: &[C], w: usize) -> Vec<u32> {
     let mut out = vec![0u32; px.len()];
     par_rows(&mut out, w, |j, row| {
         for (i, o) in row.iter_mut().enumerate() {
-            *o = quantise_px(px[j * w + i], i, j, seed);
+            *o = quantise_px(px[j * w + i], i, j);
         }
     });
     out
 }
 
 /// [`quantise`]'s pixel at column `i`, row `j`.
-pub fn quantise_px(c: C, i: usize, j: usize, seed: u32) -> u32 {
+pub fn quantise_px(c: C, i: usize, j: usize) -> u32 {
     let (i, j) = (i as i32, j as i32);
-    let h0 = hash_form(i, j, seed ^ 0x51ed);
-    let h1 = hash_form(i, j, seed ^ 0xa3c9);
+    let h0 = hash_form(i, j, SEED ^ 0x51ed);
+    let h1 = hash_form(i, j, SEED ^ 0xa3c9);
     let mut v = [0u32; 3];
     for (ch, v) in v.iter_mut().enumerate() {
         let a = ((h0 >> (ch * 10)) & 1023) as f32 / 1023.0;
@@ -191,16 +192,16 @@ pub fn quantise_px(c: C, i: usize, j: usize, seed: u32) -> u32 {
     argb(v[0], v[1], v[2])
 }
 
-pub fn quantise_grain(px: &[C], w: usize, grain: f32, seed: u32) -> Vec<u32> {
+pub fn quantise_grain(px: &[C], w: usize, grain: f32) -> Vec<u32> {
     let mut out = vec![0u32; px.len()];
     par_rows(&mut out, w, |y, row| {
         for (x, o) in row.iter_mut().enumerate() {
             let c = px[y * w + x];
-            let hh = hash_land(x as i32, y as i32, seed ^ 0xA5A5_1234);
+            let hh = hash_land(x as i32, y as i32, SEED ^ 0xA5A5_1234);
             let r1 = (hh & 0xFFFF) as f32 / 65535.0;
             let r2 = (hh >> 16) as f32 / 65535.0;
             let g = 1.0 + grain * (r1 + r2 - 1.0) * 1.7;
-            let dh = hash_land(x as i32, y as i32, seed ^ 0x5EED_0001);
+            let dh = hash_land(x as i32, y as i32, SEED ^ 0x5EED_0001);
             let ch = |k: u32, v: f32| {
                 let d = (((dh >> k) & 0xFF) as f32 + ((dh >> (k + 8)) & 0xFF) as f32) / 255.0 - 1.0;
                 ((v * g).clamp(0.0, 1.0) * 255.0 + d * 0.9).round().clamp(0.0, 255.0) as u32

@@ -158,14 +158,14 @@ pub fn render(scale: i32) -> Canvas {
         let (w, h) = ((OUTPUT.width * scale) as u32, (OUTPUT.height * scale) as u32);
         let mut screen = match default_wallpaper(m.interface) {
             _ if contrast.is_some() => Canvas::new(w, h).filled(theme.colors.background),
-            Some(b) if m.interface == Interface::Glass => wallpapers::render(b, w, h, 0),
+            Some(b) if m.interface == Interface::Glass => wallpapers::render(b, w, h),
             _ => Canvas::new(w, h),
         };
         if let Some(picture) = picture {
             let picture = wallpapers::Builtin::parse(picture).expect("a built-in");
             let mut over = Canvas::new(w, h);
             draw_logon(&mut over, m, &l, &theme, text.for_output(scale), scale);
-            screen = wallpapers::render(picture, w, h, 0);
+            screen = wallpapers::render(picture, w, h);
             screen.blit_over(0, 0, &over);
         } else {
             draw_logon(&mut screen, m, &l, &theme, text.for_output(scale), scale);

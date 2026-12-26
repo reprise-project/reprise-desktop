@@ -1893,7 +1893,7 @@ impl State {
                 (Some(src), _) => still.compose(src.canvas()),
                 (None, Some(b)) => {
                     let (w, h) = still.size;
-                    reprisekit::wallpapers::render(b, w, h, reprisekit::wallpapers::SEED)
+                    reprisekit::wallpapers::render(b, w, h)
                 }
                 (None, None) => unreachable!("checked above"),
             };

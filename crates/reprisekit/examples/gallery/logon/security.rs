@@ -41,7 +41,7 @@ pub fn render(scale: i32) -> Canvas {
             let l = security_layout(m, &theme, &text, OUTPUT);
             let (w, h) = ((OUTPUT.width * scale) as u32, (OUTPUT.height * scale) as u32);
             let mut screen = match default_wallpaper(*i) {
-                Some(b) if *i == Interface::Glass => wallpapers::render(b, w, h, 0),
+                Some(b) if *i == Interface::Glass => wallpapers::render(b, w, h),
                 _ => Canvas::new(w, h),
             };
             draw_security(&mut screen, m, &l, &theme, text.for_output(scale), scale);

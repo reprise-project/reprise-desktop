@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use super::noise::Rng;
 use super::noise::light::{fast_sin, noise};
 use super::tone::{C, add, lit, mix, mulc, oklch, quantise_shoulder, smooth};
-use super::{HUES, SEED, Variant, centred, hue_of, par_rows};
+use super::{HUES, Variant, centred, hue_of, par_rows};
 
 const WAVES: usize = 14;
 const STRENGTH: f32 = 3.0;
@@ -19,11 +19,9 @@ const DISPERSION: f32 = 0.03;
 const BLOOM: f32 = 0.6;
 const FOG: f32 = 0.7;
 
-pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
+pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let (hue, dark) = hue_of(v, &HUES);
-    // The default seed draws the picture as designed; others reshuffle it.
-    let k = seed ^ SEED;
-    let mut rng = Rng(0xC0FFEE ^ k as u64);
+    let mut rng = Rng(0xC0FFEE);
     let mut kx = [0.0f32; 16];
     let mut ky = [0.0f32; 16];
     let mut ph = [0.0f32; 16];
@@ -71,8 +69,8 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
             let (sx, sy) = centred(x, y, w, h);
             let mut qx = sx * z * SCALE;
             let mut qy = (vy - 0.5) * z * SCALE;
-            qx += 0.22 * noise(qx * 0.7, qy * 0.7, 3 ^ k);
-            qy += 0.22 * noise(qx * 0.7 + 5.2, qy * 0.7, 4 ^ k);
+            qx += 0.22 * noise(qx * 0.7, qy * 0.7, 3);
+            qy += 0.22 * noise(qx * 0.7 + 5.2, qy * 0.7, 4);
             let mut s = [0.0f32; 16];
             for i in 0..16 {
                 s[i] = fast_sin(kx[i] * qx + ky[i] * qy + ph[i]);

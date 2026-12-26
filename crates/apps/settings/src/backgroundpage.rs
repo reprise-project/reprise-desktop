@@ -122,7 +122,7 @@ pub fn builtin(s: &str) -> Option<Builtin> {
 }
 
 pub fn draw_builtin(b: Builtin, glass: &reprisekit::glass::Settings, w: u32, h: u32) -> Canvas {
-    wallpapers::render(reprisekit::interfaces::resolve_wallpaper(b, glass), w, h, wallpapers::SEED)
+    wallpapers::render(reprisekit::interfaces::resolve_wallpaper(b, glass), w, h)
 }
 
 pub fn thumb(b: Builtin, glass: &reprisekit::glass::Settings, px: i32, scale: i32) -> Canvas {

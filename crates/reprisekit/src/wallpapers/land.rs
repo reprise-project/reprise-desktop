@@ -1,6 +1,7 @@
 //! What ridges and tarn share: the float picture they paint, the sky and silhouettes (conifers,
 //! ridge lines).
 
+use super::SEED;
 use super::noise::land::{Field, fbm, ridged, rnd};
 use super::par_rows;
 use super::tone::{C, add, hex, mix, mul, sat, screen, smooth};
@@ -61,7 +62,6 @@ pub(super) struct Sky {
     pub(super) cloud_v: [f32; 2],
     /// Stars and the milky band.
     pub(super) night: bool,
-    pub(super) seed: u32,
 }
 
 /// Coarse fields the sky reads: cloud density, the milky band, the rays.
@@ -76,7 +76,7 @@ impl Sky {
         let (w, h) = (img.w, img.h);
         let hf = h as f32;
         let step = (hf / 270.0).max(2.0);
-        let s = self.seed;
+        let s = SEED;
         let cv = self.cloud_v;
         let cloud = Field::new(w, (hf * (cv[1] + 0.05)) as usize + 4, step, |x, y| {
             let (u, v) = ((x - w as f32 * 0.5) / hf, y / hf);
@@ -182,7 +182,7 @@ impl Sky {
     #[inline]
     pub(super) fn stars_at(&self, u: f32, v: f32, px: f32, cell: f32, dens: f32, key: u32) -> C {
         let (cx, cy) = ((u / cell).floor() as i32, (v / cell).floor() as i32);
-        let s = self.seed ^ key.wrapping_mul(0x51ED);
+        let s = SEED ^ key.wrapping_mul(0x51ED);
         if rnd(cx, cy, s) > dens {
             return [0.0; 3];
         }

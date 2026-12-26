@@ -3,11 +3,10 @@
 //! and a multi-jittered supersample of flagged pixels. The flag pass reads only the base pass, so
 //! the picture is the same at any thread count.
 
-use super::noise::Rng;
 use super::noise::hash32;
 use super::noise::light::{hash2, unit};
 use super::tone::{C, add, lit, mix, mul, mulc, oklch, quantise_shoulder_rows, smooth};
-use super::{HUES, SEED, Variant, centred, hue_of, par_rows};
+use super::{HUES, Variant, centred, hue_of, par_rows};
 
 const FOCAL: f32 = 1.7;
 const Y0: f32 = -0.08;
@@ -451,48 +450,36 @@ struct SlabSpec {
     hue: f32,
 }
 
-fn layout(seed: u32) -> [SlabSpec; 2] {
-    let mut s = [
-        SlabSpec {
-            x: 1.0,
-            z: 6.5,
-            hw: 0.55,
-            hh: 1.05,
-            ht: 0.25,
-            yaw: 0.5,
-            lean: 0.0,
-            roll: 0.0,
-            hue: -0.4,
-        },
-        SlabSpec {
-            x: 1.98,
-            z: 6.6,
-            hw: 0.5,
-            hh: 0.8,
-            ht: 0.07,
-            yaw: -0.25,
-            lean: 0.0,
-            roll: -0.35,
-            hue: 0.8,
-        },
-    ];
-    let k = seed ^ SEED;
-    if k != 0 {
-        let mut rng = Rng(0x9a4e5 ^ k as u64);
-        s[0].yaw += rng.r(-0.2, 0.2);
-        s[0].x += rng.r(-0.15, 0.15);
-        s[1].yaw += rng.r(-0.15, 0.15);
-        s[1].roll += rng.r(-0.1, 0.1);
-        s[1].x += rng.r(-0.08, 0.08);
-    }
-    s
-}
+const SLABS: [SlabSpec; 2] = [
+    SlabSpec {
+        x: 1.0,
+        z: 6.5,
+        hw: 0.55,
+        hh: 1.05,
+        ht: 0.25,
+        yaw: 0.5,
+        lean: 0.0,
+        roll: 0.0,
+        hue: -0.4,
+    },
+    SlabSpec {
+        x: 1.98,
+        z: 6.6,
+        hw: 0.5,
+        hh: 0.8,
+        ht: 0.07,
+        yaw: -0.25,
+        lean: 0.0,
+        roll: -0.35,
+        hue: 0.8,
+    },
+];
 
-pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
+pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let (hue, dark) = hue_of(v, &HUES);
     // Both slabs move in from the right by what a picture narrower than 1.3:1 would cut off.
     let in_by = (w as f32 / h as f32 * 0.5 - 0.65).min(0.0);
-    let slabs = layout(seed)
+    let slabs = SLABS
         .iter()
         .map(|s| {
             let rot = |v: V3| -> V3 {
@@ -537,7 +524,6 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
     };
 
     let cut_side = if h >= 2000 { CUT_SIDE_4K } else { CUT_SIDE };
-    let jitter = 0x9a7e ^ seed ^ SEED;
     let px_sz = 1.0 / h as f32;
     let mut out = vec![0u32; w * h];
     // Bands keep the per-pixel scratch small at any size; a band's base reaches a row past each end
@@ -593,7 +579,7 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
                 }
                 let n = side * side;
                 let (sx, sy) = centred(x, y, w, h);
-                let key = hash2(x as i32, y as i32, jitter);
+                let key = hash2(x as i32, y as i32, 0x9a7e);
                 let mut acc = [0.0f32; 3];
                 for k in 0..n {
                     // Multi-jittered: one sample per cell and per row and column, so a near-axis edge sees n coverage levels.
