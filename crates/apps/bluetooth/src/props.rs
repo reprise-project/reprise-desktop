@@ -332,11 +332,13 @@ mod tests {
 
     #[test]
     fn a_refresh_keeps_a_name_being_typed() {
-        let mut p = sheet();
-        set_edit(&mut p.sheet.pages[0], NAME, "Bu");
-        p.event(propsheet::Event::Page(0, form::Event::Changed(NAME)));
-        p.refresh(&cans());
-        assert_eq!(p.sheet.pages[0].edit_text(NAME), "Bu");
+        for typed in ["Bu", "Cans "] {
+            let mut p = sheet();
+            set_edit(&mut p.sheet.pages[0], NAME, typed);
+            p.event(propsheet::Event::Page(0, form::Event::Changed(NAME)));
+            p.refresh(&Device { battery: Some(70), ..cans() });
+            assert_eq!(p.sheet.pages[0].edit_text(NAME), typed);
+        }
     }
 
     #[test]
@@ -350,15 +352,6 @@ mod tests {
             Outcome::ApplyAndClose(Change { alias: None, trusted: Some(false) })
         );
         assert_eq!(p.sheet.pages[0].edit_text(NAME), "Buds");
-    }
-
-    #[test]
-    fn a_snapshot_with_the_same_name_keeps_the_field() {
-        let mut p = sheet();
-        set_edit(&mut p.sheet.pages[0], NAME, "Cans ");
-        p.event(propsheet::Event::Page(0, form::Event::Changed(NAME)));
-        p.refresh(&Device { battery: Some(70), ..cans() });
-        assert_eq!(p.sheet.pages[0].edit_text(NAME), "Cans ");
     }
 
     #[test]

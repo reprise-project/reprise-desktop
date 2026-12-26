@@ -144,21 +144,13 @@ mod tests {
     }
 
     #[test]
-    fn each_printer_gets_its_own_window() {
+    fn each_printer_gets_its_own_window_and_opening_it_again_raises_it() {
         let (mut ids, mut wins) = (Ids::default(), Wins::default());
         let a = wins.open("Laser", &mut ids, w("Laser"));
         let b = wins.open("Inkjet", &mut ids, w("Inkjet"));
         assert!(matches!(a, Opened::New(_)) && matches!(b, Opened::New(_)));
         assert_ne!(a.id(), b.id());
-        assert_eq!(wins.of("Laser"), Some(a.id()));
-        assert_eq!(wins.of("Inkjet"), Some(b.id()));
-    }
-
-    #[test]
-    fn opening_an_open_printer_again_raises_its_window() {
-        let (mut ids, mut wins) = (Ids::default(), Wins::default());
-        let a = wins.open("Laser", &mut ids, w("Laser"));
-        wins.open("Inkjet", &mut ids, w("Inkjet"));
+        assert_eq!((wins.of("Laser"), wins.of("Inkjet")), (Some(a.id()), Some(b.id())));
         let again = wins.open("Laser", &mut ids, || panic!("made a second Laser window"));
         assert_eq!(again, Opened::Already(a.id()));
         assert_eq!(again.raise(), Some(a.id()));

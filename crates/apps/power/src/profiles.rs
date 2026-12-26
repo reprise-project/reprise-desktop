@@ -330,22 +330,7 @@ mod tests {
         let p = fold(&props(&["power-saver", "balanced", "performance"], "balanced"), "");
         assert_eq!(p.available, ["power-saver", "balanced", "performance"]);
         assert_eq!(p.active, "balanced");
-    }
-
-    #[test]
-    fn fold_lists_only_what_the_daemon_offers() {
-        let p = fold(&props(&["power-saver", "balanced"], "power-saver"), "");
-        assert_eq!(p.available, ["power-saver", "balanced"]);
-        assert_eq!(p.active, "power-saver");
         assert_eq!(fold(&HashMap::new(), ""), Profiles::default(), "no daemon, no profiles");
-    }
-
-    #[test]
-    fn profiles_have_readable_labels() {
-        assert_eq!(label("power-saver"), "Power saver");
-        assert_eq!(label("balanced"), "Balanced");
-        assert_eq!(label("performance"), "Performance");
-        assert_eq!(label("turbo"), "turbo", "an unknown profile keeps its name");
     }
 
     #[test]

@@ -90,6 +90,7 @@ impl Saver {
 mod tests {
     use super::*;
     use crate::upower::Battery;
+    use State::{Charging, Discharging};
 
     fn at(percent: u8, state: State) -> Power {
         Power {
@@ -101,83 +102,121 @@ mod tests {
     }
 
     #[test]
-    fn low_fires_once_and_rearms_on_charge() {
-        let mut a = Alarms::default();
-        assert_eq!(a.feed(&at(50, State::Discharging), 10, 3), None);
-        assert_eq!(a.feed(&at(10, State::Discharging), 10, 3), Some(Alarm::Low(10)));
-        assert_eq!(a.feed(&at(9, State::Discharging), 10, 3), None);
-        assert_eq!(a.feed(&at(30, State::Charging), 10, 3), None);
-        assert_eq!(a.feed(&at(8, State::Discharging), 10, 3), Some(Alarm::Low(8)));
+    fn an_alarm_fires_once_at_its_line_and_rearms_two_points_above_or_on_charge() {
+        use Alarm::{Critical, Low};
+        type Step = (u8, State, Option<Alarm>);
+        let cases: [(&str, u32, u32, &[Step]); 7] = [
+            (
+                "rearmed by a charge",
+                10,
+                3,
+                &[
+                    (50, Discharging, None),
+                    (10, Discharging, Some(Low(10))),
+                    (9, Discharging, None),
+                    (30, Charging, None),
+                    (8, Discharging, Some(Low(8))),
+                ],
+            ),
+            (
+                "low, then critical",
+                10,
+                3,
+                &[
+                    (10, Discharging, Some(Low(10))),
+                    (5, Discharging, None),
+                    (3, Discharging, Some(Critical(3))),
+                    (2, Discharging, None),
+                ],
+            ),
+            (
+                "straight to critical",
+                10,
+                3,
+                &[(2, Discharging, Some(Critical(2))), (1, Discharging, None)],
+            ),
+            ("0 is off", 0, 0, &[(1, Discharging, None)]),
+            (
+                "a wobble at critical",
+                10,
+                3,
+                &[
+                    (3, Discharging, Some(Critical(3))),
+                    (4, Discharging, None),
+                    (3, Discharging, None),
+                ],
+            ),
+            (
+                "a wobble at low",
+                10,
+                0,
+                &[
+                    (10, Discharging, Some(Low(10))),
+                    (11, Discharging, None),
+                    (10, Discharging, None),
+                ],
+            ),
+            (
+                "two points up",
+                10,
+                0,
+                &[
+                    (10, Discharging, Some(Low(10))),
+                    (12, Discharging, None),
+                    (10, Discharging, Some(Low(10))),
+                ],
+            ),
+        ];
+        for (case, low, critical, steps) in cases {
+            let mut a = Alarms::default();
+            for (percent, state, alarm) in steps {
+                let got = a.feed(&at(*percent, *state), low, critical);
+                assert_eq!(got, *alarm, "{case}: {percent}% {state:?}");
+            }
+        }
     }
 
     #[test]
-    fn critical_fires_on_its_own_line() {
-        let mut a = Alarms::default();
-        assert_eq!(a.feed(&at(10, State::Discharging), 10, 3), Some(Alarm::Low(10)));
-        assert_eq!(a.feed(&at(5, State::Discharging), 10, 3), None);
-        assert_eq!(a.feed(&at(3, State::Discharging), 10, 3), Some(Alarm::Critical(3)));
-        assert_eq!(a.feed(&at(2, State::Discharging), 10, 3), None);
-    }
-
-    #[test]
-    fn a_straight_fall_to_critical_is_one_alarm() {
-        let mut a = Alarms::default();
-        assert_eq!(a.feed(&at(2, State::Discharging), 10, 3), Some(Alarm::Critical(2)));
-        assert_eq!(a.feed(&at(1, State::Discharging), 10, 3), None);
-    }
-
-    #[test]
-    fn zero_thresholds_never_fire() {
-        let mut a = Alarms::default();
-        assert_eq!(a.feed(&at(1, State::Discharging), 0, 0), None);
-    }
-
-    #[test]
-    fn a_one_point_wobble_at_the_line_does_not_fire_again() {
-        let mut a = Alarms::default();
-        assert_eq!(a.feed(&at(3, State::Discharging), 10, 3), Some(Alarm::Critical(3)));
-        assert_eq!(a.feed(&at(4, State::Discharging), 10, 3), None);
-        assert_eq!(a.feed(&at(3, State::Discharging), 10, 3), None);
-        let mut a = Alarms::default();
-        assert_eq!(a.feed(&at(10, State::Discharging), 10, 0), Some(Alarm::Low(10)));
-        assert_eq!(a.feed(&at(11, State::Discharging), 10, 0), None);
-        assert_eq!(a.feed(&at(10, State::Discharging), 10, 0), None);
-    }
-
-    #[test]
-    fn rising_two_points_above_the_line_rearms() {
-        let mut a = Alarms::default();
-        assert_eq!(a.feed(&at(10, State::Discharging), 10, 0), Some(Alarm::Low(10)));
-        assert_eq!(a.feed(&at(12, State::Discharging), 10, 0), None);
-        assert_eq!(a.feed(&at(10, State::Discharging), 10, 0), Some(Alarm::Low(10)));
-    }
-
-    #[test]
-    fn the_saver_holds_from_the_low_line_until_charging() {
-        let mut s = Saver::default();
-        assert_eq!(s.feed(&at(30, State::Discharging), 10, true), None);
-        assert_eq!(s.feed(&at(10, State::Discharging), 10, true), Some(true));
-        assert_eq!(s.feed(&at(9, State::Discharging), 10, true), None);
-        assert_eq!(s.feed(&at(9, State::Charging), 10, true), Some(false));
-        assert_eq!(s.feed(&at(9, State::Discharging), 10, true), Some(true), "unplugged again");
-    }
-
-    #[test]
-    fn the_saver_lets_go_two_points_above_the_line() {
-        let mut s = Saver::default();
-        assert_eq!(s.feed(&at(10, State::Discharging), 10, true), Some(true));
-        assert_eq!(s.feed(&at(11, State::Discharging), 10, true), None);
-        assert_eq!(s.feed(&at(12, State::Discharging), 10, true), Some(false));
-        assert_eq!(s.feed(&at(11, State::Discharging), 10, true), None);
-    }
-
-    #[test]
-    fn a_saver_turned_off_or_without_an_alarm_lets_go() {
-        let mut s = Saver::default();
-        assert_eq!(s.feed(&at(5, State::Discharging), 10, false), None);
-        assert_eq!(s.feed(&at(5, State::Discharging), 0, true), None);
-        assert_eq!(s.feed(&at(5, State::Discharging), 10, true), Some(true));
-        assert_eq!(s.feed(&at(5, State::Discharging), 10, false), Some(false));
-        assert_eq!(s.feed(&Power::default(), 10, true), None, "no battery");
+    fn the_saver_holds_from_the_low_line_until_two_points_above_or_on_charge() {
+        /// Percent, state, low line, whether the saver is on, the answer.
+        type Step = (u8, State, u32, bool, Option<bool>);
+        let cases: [(&str, &[Step]); 3] = [
+            (
+                "until a charge",
+                &[
+                    (30, Discharging, 10, true, None),
+                    (10, Discharging, 10, true, Some(true)),
+                    (9, Discharging, 10, true, None),
+                    (9, Charging, 10, true, Some(false)),
+                    (9, Discharging, 10, true, Some(true)),
+                ],
+            ),
+            (
+                "until two points up",
+                &[
+                    (10, Discharging, 10, true, Some(true)),
+                    (11, Discharging, 10, true, None),
+                    (12, Discharging, 10, true, Some(false)),
+                    (11, Discharging, 10, true, None),
+                ],
+            ),
+            (
+                "turned off, or without an alarm",
+                &[
+                    (5, Discharging, 10, false, None),
+                    (0, Discharging, 0, true, None),
+                    (5, Discharging, 10, true, Some(true)),
+                    (5, Discharging, 10, false, Some(false)),
+                ],
+            ),
+        ];
+        for (case, steps) in cases {
+            let mut s = Saver::default();
+            for (percent, state, low, on, answer) in steps {
+                let got = s.feed(&at(*percent, *state), *low, *on);
+                assert_eq!(got, *answer, "{case}: {percent}% {state:?}");
+            }
+        }
+        assert_eq!(Saver::default().feed(&Power::default(), 10, true), None, "no battery");
     }
 }
