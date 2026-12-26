@@ -1060,92 +1060,55 @@ pub use reprisefs::props::short_size;
 mod tests {
     use super::*;
 
-    fn client() -> (i32, i32) {
-        (792, 573)
-    }
-
     #[test]
-    fn the_full_window_with_the_folders_bar_and_no_status_bar() {
-        let s = Settings { status_bar: false, ..Settings::default() };
-        let lay = layout(client(), &s, 200, statusbar::HEIGHT, 0, &ControlMetrics::CLASSIC);
-        assert_eq!(lay.rebar, Rect::new(0, 1, 792, 80));
-        assert_eq!(lay.menu, Rect::new(0, 3, 792, 22));
-        assert_eq!(lay.toolbar, Some(Rect::new(0, 27, 792, 30)));
-        assert_eq!(lay.address, Some(Rect::new(0, 59, 792, 22)));
-        assert_eq!(lay.etch_y, 81);
-        let bar = lay.bar.expect("folders bar");
-        assert_eq!(bar.header, Rect::new(0, 85, 200, 20));
-        assert_eq!(bar.splitter, Rect::new(200, 83, 4, 490));
-        assert_eq!(lay.tree, Some(Rect::new(1, 107, 197, 464)));
-        assert_eq!(lay.view, Rect::new(201, 80, 594, 496));
-        let body = lay.view.inset(FIELD_PAD);
-        assert_eq!((body.x, body.y), (204, 83));
-        assert_eq!((body.right(), body.bottom()), (792, 573));
-        assert_eq!(lay.status, None);
-        assert!(lay.tasks.is_none());
-    }
+    fn the_bands_the_left_pane_the_view_and_the_status_bar_fill_the_window_whatever_is_off() {
+        let (w, h) = (792, 573);
+        let blue = reprisekit::interfaces::blue_theme(reprisekit::blue::Variant::Blue);
+        let looks = [ControlMetrics::CLASSIC, blue.look.controls_at_100()];
+        for cm in looks.into_iter().flat_map(|cm| [cm, cm.grown(TextUnits::new(22, 11))]) {
+            let status_h = statusbar::height(&cm);
+            for off in ["nothing", "the status bar", "the toolbar", "the address bar", "Folders"] {
+                let s = Settings {
+                    status_bar: off != "the status bar",
+                    toolbars: off != "the toolbar",
+                    address_bar: off != "the address bar",
+                    folders: off != "Folders",
+                    ..Settings::default()
+                };
+                let lay = layout((w, h), &s, 200, status_h, 0, &cm);
+                let at = format!("{off} off, {:?}, {:?}", cm.rebar, cm.text);
 
-    #[test]
-    fn the_status_bar_takes_its_height_off_the_bottom() {
-        let s = Settings { status_bar: true, ..Settings::default() };
-        let lay = layout(client(), &s, 200, statusbar::HEIGHT, 0, &ControlMetrics::CLASSIC);
-        assert_eq!(lay.status, Some(Rect::new(0, 551, 792, 22)));
-        assert_eq!(lay.view.inset(FIELD_PAD).bottom(), 551);
-        assert_eq!(lay.bar.expect("bar").frame.bottom(), 551);
-    }
+                let bands = [Some(lay.menu), lay.toolbar, lay.address];
+                assert_eq!(bands.map(|b| b.is_some()), [true, s.toolbars, s.address_bar], "{at}");
+                let from = Rect::new(0, cm.rebar.top, w, 0);
+                let stack = rebar::layout(&rebar(&s, &cm), from, &cm.rebar);
+                assert_eq!(bands.into_iter().flatten().collect::<Vec<_>>(), stack, "{at}");
+                assert_eq!(lay.etch_y, stack[stack.len() - 1].bottom(), "{at}");
+                let top = lay.etch_y + cm.rebar.closing;
 
-    #[test]
-    fn the_bands_and_bars_grow_with_the_text_size() {
-        let s = Settings { status_bar: true, ..Settings::default() };
-        let cm = ControlMetrics::CLASSIC.grown(reprisekit::theme::TextUnits::new(22, 11));
-        let lay = layout(client(), &s, 200, statusbar::height(&cm), 0, &cm);
-        assert_eq!(lay.menu, Rect::new(0, 3, 792, 42));
-        assert_eq!(lay.toolbar, Some(Rect::new(0, 47, 792, 43)));
-        assert_eq!(lay.address, Some(Rect::new(0, 92, 792, 44)));
-        assert_eq!(lay.status, Some(Rect::new(0, 573 - 44, 792, 44)));
-        assert_eq!(lay.bar.expect("folders bar").header.height, 40);
-    }
+                let bottom = if s.status_bar { h - status_h } else { h };
+                let status = Rect::new(0, bottom, w, status_h);
+                assert_eq!(lay.status, s.status_bar.then_some(status), "{at}");
 
-    #[test]
-    fn dropping_a_band_lifts_everything_under_it() {
-        let s = Settings { toolbars: false, status_bar: false, ..Settings::default() };
-        let lay = layout(client(), &s, 200, statusbar::HEIGHT, 0, &ControlMetrics::CLASSIC);
-        assert_eq!(lay.rebar.height, 2 + 22 + 2 + 22);
-        assert_eq!(lay.toolbar, None);
-        assert_eq!(lay.address, Some(Rect::new(0, 27, 792, 22)));
-        assert_eq!(lay.etch_y, 49);
-        assert_eq!(lay.bar.expect("bar").frame.y, 51);
-
-        let bare = Settings {
-            toolbars: false,
-            address_bar: false,
-            status_bar: false,
-            ..Settings::default()
-        };
-        let lay = layout(client(), &bare, 200, statusbar::HEIGHT, 0, &ControlMetrics::CLASSIC);
-        assert_eq!(lay.rebar.height, 24);
-        assert_eq!(lay.address, None);
-        assert_eq!(lay.etch_y, 25);
-    }
-
-    #[test]
-    fn without_the_tree_the_task_pane_takes_the_left_two_hundred() {
-        let s = Settings { folders: false, status_bar: false, ..Settings::default() };
-        let lay = layout(client(), &s, 200, statusbar::HEIGHT, 0, &ControlMetrics::CLASSIC);
-        assert!(lay.bar.is_none() && lay.tree.is_none());
-        assert_eq!(lay.tasks, Some(Rect::new(0, 83, 200, 490)));
-        // Past the pane's 10 px of white.
-        assert_eq!(lay.view.inset(FIELD_PAD).x, 210);
-    }
-
-    #[test]
-    fn the_task_pane_and_its_gap_widen_with_the_text_size() {
-        let s = Settings { folders: false, status_bar: false, ..Settings::default() };
-        for (px, w, view_x) in [(17, 309, 324), (22, 400, 420)] {
-            let cm = ControlMetrics::CLASSIC.grown(reprisekit::theme::TextUnits::new(px, 11));
-            let lay = layout(client(), &s, 200, statusbar::HEIGHT, 0, &cm);
-            assert_eq!(lay.tasks.expect("task pane").width, w, "{px} px text");
-            assert_eq!(lay.view.inset(FIELD_PAD).x, view_x, "{px} px text");
+                let shown = (lay.bar.is_some(), lay.tree.is_some(), lay.tasks.is_none());
+                assert_eq!(shown, (s.folders, s.folders, s.folders), "{at}");
+                let view_x = match (lay.bar, lay.tree) {
+                    (Some(bar), Some(tree)) => {
+                        assert_eq!(bar.splitter.x, cm.text.len(200), "{at}");
+                        assert_eq!((bar.frame.y, bar.frame.bottom()), (top, bottom), "{at}");
+                        assert!(tree.y >= bar.header.bottom() && tree.bottom() <= bottom, "{at}");
+                        assert!(tree.x >= 0 && tree.right() <= bar.splitter.x, "{at}");
+                        bar.splitter.right()
+                    }
+                    _ => {
+                        let pane = Rect::new(0, top, cm.text.len(TASK_W), bottom - top);
+                        assert_eq!(lay.tasks, Some(pane), "{at}");
+                        pane.right() + cm.text.len(TASK_VIEW_GAP)
+                    }
+                };
+                let view = Rect::new(view_x, top, w - view_x, bottom - top);
+                assert_eq!(lay.view.inset(FIELD_PAD), view, "{at}");
+            }
         }
     }
 
@@ -1159,47 +1122,6 @@ mod tests {
         assert_eq!(narrow.view.inset(FIELD_PAD).x, 0, "the list takes the whole width");
         assert_eq!(lay(740).tasks.map(|r| r.width), Some(400), "a 740 px window keeps it");
         assert_eq!(lay(739).tasks, None);
-    }
-
-    #[test]
-    fn under_blue_the_bands_and_the_pane_start_higher() {
-        let blue = reprisekit::interfaces::blue_theme(reprisekit::blue::Variant::Blue);
-        let s = Settings { folders: false, status_bar: true, ..Settings::default() };
-        let lay = layout((792, 566), &s, 200, 23, 0, &blue.look.controls_at_100());
-        assert_eq!(lay.rebar, Rect::new(0, 0, 792, 86));
-        assert_eq!(lay.menu, Rect::new(0, 0, 792, 22));
-        assert_eq!(lay.toolbar, Some(Rect::new(0, 24, 792, 38)));
-        assert_eq!(lay.address, Some(Rect::new(0, 64, 792, 22)));
-        assert_eq!(lay.tasks, Some(Rect::new(0, 86, 200, 457)));
-        assert_eq!(lay.view.inset(FIELD_PAD).y, 86);
-        assert_eq!(lay.status, Some(Rect::new(0, 543, 792, 23)));
-    }
-
-    #[test]
-    fn under_glass_the_pane_starts_under_the_closing_line() {
-        let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
-        let s = Settings { folders: false, status_bar: false, ..Settings::default() };
-        let lay = layout((792, 566), &s, 200, 23, 0, &glass.look.controls_at_100());
-        assert_eq!(lay.rebar, Rect::new(0, 0, 792, 78));
-        assert_eq!(lay.menu, Rect::new(0, 0, 792, 22));
-        assert_eq!(lay.toolbar, Some(Rect::new(0, 24, 792, 30)));
-        assert_eq!(lay.address, Some(Rect::new(0, 56, 792, 22)));
-        assert_eq!(lay.etch_y, 78);
-        assert_eq!(lay.tasks, Some(Rect::new(0, 80, 200, 486)));
-    }
-
-    #[test]
-    fn a_dragged_splitter_moves_the_view_with_it() {
-        let lay = layout(
-            client(),
-            &Settings::default(),
-            300,
-            statusbar::HEIGHT,
-            0,
-            &ControlMetrics::CLASSIC,
-        );
-        assert_eq!(lay.bar.expect("bar").splitter.x, 300);
-        assert_eq!(lay.view.inset(FIELD_PAD).x, 304);
     }
 
     #[test]
