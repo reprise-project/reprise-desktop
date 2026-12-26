@@ -711,6 +711,7 @@ pub fn mode_from_name(s: &str) -> Mode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Command as C;
 
     #[test]
     fn step_mode_walks_the_view_menu_and_stops_at_its_ends() {
@@ -728,161 +729,103 @@ mod tests {
         assert_eq!(mode_from_name("large-thumbnails"), Mode::LargeThumbnails);
     }
 
-    #[test]
-    fn the_whole_accelerator_table() {
-        let k = |sym, ctrl, shift, alt| command_for_key(sym, ctrl, shift, alt);
-        assert_eq!(k(keysym::LEFT, false, false, true), Command::Back);
-        assert_eq!(k(keysym::RIGHT, false, false, true), Command::Forward);
-        assert_eq!(k(keysym::BACKSPACE, false, false, false), Command::Up);
-        assert_eq!(k(keysym::UP, false, false, true), Command::Up);
-        assert_eq!(k(keysym::KP_UP, false, false, true), Command::Up);
-        assert_eq!(k(F5, false, false, false), Command::Refresh);
-        assert_eq!(k(F2, false, false, false), Command::Rename);
-        assert_eq!(k(keysym::DELETE, false, false, false), Command::Delete { erase: false });
-        assert_eq!(k(keysym::DELETE, false, true, false), Command::Delete { erase: true });
-        assert_eq!(
-            k(keysym::RETURN, false, false, true),
-            Command::Properties,
-            "Alt+Enter is Properties, a bare Enter opens"
-        );
-        assert_eq!(k(keysym::RETURN, false, false, false), Command::Nothing);
-        assert_eq!(k(u32::from(b't'), true, false, false), Command::NewTab);
-        assert_eq!(k(u32::from(b'w'), true, false, false), Command::CloseTab);
-        assert_eq!(k(keysym::TAB, true, false, false), Command::NextTab { back: false });
-        assert_eq!(k(keysym::ISO_LEFT_TAB, true, true, false), Command::NextTab { back: true });
-        assert_eq!(k(keysym::TAB, false, false, false), Command::Nothing);
-        assert_eq!(
-            command_for_key_in(keysym::TAB, true, false, false, Focus::Address, false),
-            Command::NextTab { back: false },
-            "Ctrl+Tab leaves the Address field for the next tab"
-        );
-        assert_eq!(k('x' as u32, true, false, false), Command::Cut);
-        assert_eq!(k('c' as u32, true, false, false), Command::Copy);
-        assert_eq!(k('v' as u32, true, false, false), Command::Paste);
-        assert_eq!(k('z' as u32, true, false, false), Command::Undo);
-        assert_eq!(k('y' as u32, true, false, false), Command::Redo);
-        assert_eq!(k('a' as u32, true, false, false), Command::SelectAll);
-        for c in ['x', 'c', 'v', 'z', 'y', 'a'] {
-            assert_eq!(k(c as u32, false, false, false), Command::Nothing);
-        }
-        assert_eq!(k('X' as u32, true, true, false), Command::Cut);
-        assert_eq!(k('C' as u32, true, true, false), Command::CopyAsPath);
-        assert_eq!(k('[' as u32, true, false, false), Command::Nothing);
-        assert_eq!(k('e' as u32, true, false, false), Command::SearchFocus);
-        assert_eq!(k(keysym::F4, false, false, false), Command::AddressDrop);
-        assert_eq!(k('f' as u32, true, false, false), Command::SearchFocus);
-        assert_eq!(k(keysym::F3, false, false, false), Command::SearchFocus);
-        assert_eq!(k('f' as u32, false, false, false), Command::Nothing);
-        assert_eq!(k('d' as u32, false, false, true), Command::AddressFocus);
-        assert_eq!(k('D' as u32, false, false, true), Command::AddressFocus);
-        assert_eq!(k('d' as u32, false, false, false), Command::Nothing);
-        assert_eq!(k('l' as u32, true, false, false), Command::AddressFocus);
-        assert_eq!(k('l' as u32, false, false, false), Command::Nothing);
-        assert_eq!(k(MENU, false, false, false), Command::ContextMenu);
-        assert_eq!(k(keysym::F10, false, true, false), Command::ContextMenu);
-        assert_eq!(k(keysym::F10, false, false, false), Command::Nothing);
-        for sym in [keysym::LEFT, keysym::UP, keysym::TAB, keysym::ESCAPE] {
-            assert_eq!(k(sym, false, false, false), Command::Nothing);
-        }
+    /// `mods` as in "Ctrl+Shift".
+    fn pressed(sym: u32, mods: &str, focus: Focus, renaming: bool) -> Command {
+        let [ctrl, shift, alt] = ["Ctrl", "Shift", "Alt"].map(|m| mods.contains(m));
+        command_for_key_in(sym, ctrl, shift, alt, focus, renaming)
     }
 
     #[test]
-    fn delete_with_ctrl_or_alt_held_deletes_nothing() {
-        for sym in [keysym::DELETE, keysym::KP_DELETE] {
-            assert_eq!(command_for_key(sym, false, false, false), Command::Delete { erase: false });
-            assert_eq!(command_for_key(sym, false, true, false), Command::Delete { erase: true });
-            for (ctrl, shift, alt, chord) in [
-                (true, false, true, "Ctrl+Alt+Delete"),
-                (true, false, false, "Ctrl+Delete"),
-                (false, false, true, "Alt+Delete"),
-                (true, true, false, "Ctrl+Shift+Delete"),
-                (false, true, true, "Shift+Alt+Delete"),
-            ] {
+    fn a_key_runs_its_command_only_with_its_own_modifiers() {
+        for (a, cmd) in KEYS {
+            for sym in [a.sym, a.sym & !0x20] {
+                let m = a.mods;
+                assert_eq!(command_for_key(sym, m.ctrl, m.shift, m.alt), *cmd, "{a:?}, {sym:#x}");
+            }
+        }
+        for (sym, mods, want) in [
+            (keysym::LEFT, "Alt", C::Back),
+            (keysym::RIGHT, "Alt", C::Forward),
+            (keysym::BACKSPACE, "", C::Up),
+            (keysym::UP, "Alt", C::Up),
+            (keysym::KP_UP, "Alt", C::Up),
+            (F5, "", C::Refresh),
+            (F2, "", C::Rename),
+            (keysym::F3, "", C::SearchFocus),
+            (keysym::F4, "", C::AddressDrop),
+            (keysym::RETURN, "Alt", C::Properties),
+            (MENU, "", C::ContextMenu),
+            (keysym::F10, "Shift", C::ContextMenu),
+            (keysym::TAB, "Ctrl", C::NextTab { back: false }),
+            (keysym::ISO_LEFT_TAB, "Ctrl+Shift", C::NextTab { back: true }),
+            (keysym::DELETE, "", C::Delete { erase: false }),
+            (keysym::KP_DELETE, "", C::Delete { erase: false }),
+            (keysym::DELETE, "Shift", C::Delete { erase: true }),
+            (keysym::KP_DELETE, "Shift", C::Delete { erase: true }),
+        ] {
+            for focus in [Focus::View, Focus::Tree] {
+                assert_eq!(pressed(sym, mods, focus, false), want, "{mods} {sym:#x}, {focus:?}");
+            }
+        }
+        let bare = [keysym::RETURN, keysym::TAB, keysym::F10, keysym::LEFT, keysym::UP];
+        for (mods, syms) in [
+            ("", &bare[..]),
+            ("Ctrl", &[keysym::DELETE, keysym::KP_DELETE]),
+            ("Alt", &[keysym::DELETE, keysym::KP_DELETE]),
+            ("Ctrl+Shift", &[keysym::DELETE, keysym::KP_DELETE]),
+            ("Shift+Alt", &[keysym::DELETE, keysym::KP_DELETE]),
+            ("Ctrl+Alt", &[keysym::DELETE, keysym::KP_DELETE]),
+        ] {
+            for &sym in syms {
                 for focus in [Focus::View, Focus::Tree] {
-                    assert_eq!(
-                        command_for_key_in(sym, ctrl, shift, alt, focus, false),
-                        Command::Nothing,
-                        "{chord}"
-                    );
+                    assert_eq!(pressed(sym, mods, focus, false), C::Nothing, "{mods} {sym:#x}");
                 }
+            }
+        }
+        for (mods, letters) in [
+            ("", "xcvzyafdl"),
+            ("Ctrl", "["),
+            ("Ctrl+Alt", "xcvzahntwlefd"),
+            ("Ctrl+Shift", "htwlefy"),
+            ("Shift+Alt", "d"),
+        ] {
+            for c in letters.chars() {
+                let got = pressed(c.into(), mods, Focus::View, false);
+                assert_eq!(got, C::Nothing, "{mods}+{c}");
             }
         }
     }
 
     #[test]
-    fn a_letter_key_runs_its_command_only_with_its_own_modifiers() {
-        let k = |c: char, ctrl, shift, alt| command_for_key(c as u32, ctrl, shift, alt);
-        for (a, cmd) in KEYS {
-            let m = a.mods;
-            assert_eq!(command_for_key(a.sym, m.ctrl, m.shift, m.alt), *cmd);
-        }
-        assert_eq!(k('Z', true, true, false), Command::Redo);
-        assert_eq!(k('A', true, true, false), Command::SelectAll);
-        assert_eq!(k('V', true, true, false), Command::Paste);
-        for c in ['x', 'c', 'v', 'z', 'a', 'h', 'n', 't', 'w', 'l', 'e', 'f'] {
-            assert_eq!(k(c, true, false, true), Command::Nothing, "Ctrl+Alt+{c}");
-        }
-        assert_eq!(k('N', true, true, false), Command::NewFolder);
-        for c in ['h', 't', 'w', 'l', 'e', 'f', 'y'] {
-            assert_eq!(k(c, true, true, false), Command::Nothing, "Ctrl+Shift+{c}");
-        }
-        assert_eq!(k('d', false, true, true), Command::Nothing, "Shift+Alt+D");
-        assert_eq!(k('d', true, false, true), Command::Nothing, "Ctrl+Alt+D");
-    }
-
-    #[test]
     fn an_editable_field_keeps_the_keys_that_are_its_own() {
-        let in_view =
-            |sym, ctrl, shift, alt| command_for_key_in(sym, ctrl, shift, alt, Focus::View, false);
-        let in_tree =
-            |sym, ctrl, shift, alt| command_for_key_in(sym, ctrl, shift, alt, Focus::Tree, false);
-        let in_address = |sym, ctrl, shift, alt| {
-            command_for_key_in(sym, ctrl, shift, alt, Focus::Address, false)
-        };
-        let renaming =
-            |sym, ctrl, shift, alt| command_for_key_in(sym, ctrl, shift, alt, Focus::View, true);
-
-        for f in [in_view, in_tree] {
-            assert_eq!(f(F2, false, false, false), Command::Rename);
-            assert_eq!(f(keysym::BACKSPACE, false, false, false), Command::Up);
-            assert_eq!(f(keysym::DELETE, false, false, false), Command::Delete { erase: false });
-            assert_eq!(f('a' as u32, true, false, false), Command::SelectAll);
-        }
-
-        for (sym, ctrl) in [
-            (keysym::BACKSPACE, false),
-            (keysym::DELETE, false),
-            (F2, false),
-            ('a' as u32, true),
-            ('x' as u32, true),
-            ('c' as u32, true),
-            ('v' as u32, true),
-            ('z' as u32, true),
-            ('y' as u32, true),
+        for (sym, mods, want) in [
+            (keysym::BACKSPACE, "", C::Nothing),
+            (keysym::DELETE, "", C::Nothing),
+            (F2, "", C::Nothing),
+            (keysym::LEFT, "Alt", C::Back),
+            (keysym::RIGHT, "Alt", C::Forward),
+            (keysym::UP, "Alt", C::Up),
+            (F5, "", C::Refresh),
+            ('d'.into(), "Alt", C::AddressFocus),
+            ('l'.into(), "Ctrl", C::AddressFocus),
+            (keysym::TAB, "Ctrl", C::NextTab { back: false }),
         ] {
-            assert_eq!(in_address(sym, ctrl, false, false), Command::Nothing);
+            assert_eq!(pressed(sym, mods, Focus::Address, false), want, "{mods} {sym:#x}");
         }
-        assert_eq!(in_address(keysym::LEFT, false, false, true), Command::Back);
-        assert_eq!(
-            in_address(keysym::UP, false, false, true),
-            Command::Up,
-            "Alt+Up goes up from the Address field, where Backspace edits"
-        );
-        assert_eq!(in_address(keysym::RIGHT, false, false, true), Command::Forward);
-        assert_eq!(in_address(F5, false, false, false), Command::Refresh);
-        assert_eq!(in_address('d' as u32, false, false, true), Command::AddressFocus);
-        assert_eq!(in_address('l' as u32, true, false, false), Command::AddressFocus);
-
-        for (sym, ctrl, alt) in [
-            (F2, false, false),
-            (F5, false, false),
-            (keysym::DELETE, false, false),
-            (keysym::BACKSPACE, false, false),
-            ('a' as u32, true, false),
-            ('d' as u32, false, true),
-            (MENU, false, false),
+        for c in "axcvzy".chars() {
+            assert_eq!(pressed(c.into(), "Ctrl", Focus::Address, false), C::Nothing, "Ctrl+{c}");
+        }
+        for (sym, mods) in [
+            (F2, ""),
+            (F5, ""),
+            (keysym::DELETE, ""),
+            (keysym::BACKSPACE, ""),
+            (MENU, ""),
+            ('a'.into(), "Ctrl"),
+            ('d'.into(), "Alt"),
         ] {
-            assert_eq!(renaming(sym, ctrl, false, alt), Command::Nothing);
+            let got = pressed(sym, mods, Focus::View, true);
+            assert_eq!(got, C::Nothing, "{mods} {sym:#x} in the rename box");
         }
     }
 }
