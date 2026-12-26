@@ -37,14 +37,14 @@ impl Cast {
     /// A session casting every screen with the pointer drawn in.
     pub fn start() -> Result<Cast, String> {
         let conn = zbus::block_on(Connection::session());
-        let conn = conn.map_err(|e| format!("no session bus: {e}"))?;
+        let conn = conn.map_err(|e| unshared("session bus", e))?;
         let token = portal::token();
         let created: CreateResults = request(&conn, "CreateSession", |mut options| {
             options.insert("session_handle_token", Variant::from(token));
             (options,)
         })?;
-        let session = created.session_handle.ok_or("CreateSession: no session")?;
-        let session = OwnedObjectPath::try_from(session).map_err(|e| e.to_string())?;
+        let session = OwnedObjectPath::try_from(created.session_handle.unwrap_or_default())
+            .map_err(|e| unshared("CreateSession", e))?;
         let mut cast = Cast { conn, session, screens: Vec::new() };
         let _: Ignored = request(&cast.conn, "SelectSources", |mut options| {
             options.insert("types", Variant::from(MONITOR));
@@ -70,11 +70,17 @@ impl Cast {
             "OpenPipeWireRemote",
             &(&self.session, HashMap::<&str, Variant>::new()),
         ))
-        .map_err(|e| format!("OpenPipeWireRemote: {e}"))?;
+        .map_err(|e| unshared("OpenPipeWireRemote", e))?;
         let fd: zbus::OwnedFd =
-            (reply.body().deserialize()).map_err(|e| format!("OpenPipeWireRemote: {e}"))?;
+            (reply.body().deserialize()).map_err(|e| unshared("OpenPipeWireRemote", e))?;
         Ok(fd.into())
     }
+}
+
+/// The person's words for `e`, met in `call`; `e` itself goes to the log.
+fn unshared(call: &str, e: impl std::fmt::Display) -> String {
+    log::warn!("{call}: {e}");
+    tr!("portal-refused")
 }
 
 fn screens(streams: Vec<(u32, StreamProps)>) -> Vec<Screen> {
@@ -116,7 +122,7 @@ where
                     false => tr!("no-portal"),
                 })
             }
-            answer => answer.map_err(|e| format!("{method}: {e}")),
+            answer => answer.map_err(|e| unshared(method, e)),
         }
     })
 }
@@ -126,16 +132,30 @@ mod tests {
     use super::*;
     use reprisebus::testbus;
 
+    /// A portal with no backend that casts screens.
+    struct NoScreens;
+
+    #[zbus::interface(name = "org.freedesktop.portal.Settings")]
+    impl NoScreens {}
+
     #[test]
-    fn a_portal_that_did_not_start_is_not_called_missing() {
+    fn a_portal_that_shares_nothing_is_told_in_words_and_missing_only_when_it_is() {
         let dir = tempfile::tempdir().unwrap();
         let service = format!("[D-BUS Service]\nName={PORTAL}\nExec=/bin/false\n");
         std::fs::write(dir.path().join(format!("{PORTAL}.service")), service).unwrap();
-        for (bus, said) in [
-            (testbus::bus_with_no_services(), tr!("no-portal")),
-            (testbus::bus_with_services_in(dir.path()), tr!("portal-not-started")),
+        for (bus, runs, said) in [
+            (testbus::bus_with_no_services(), false, tr!("no-portal")),
+            (testbus::bus_with_services_in(dir.path()), false, tr!("portal-not-started")),
+            (testbus::bus_with_no_services(), true, tr!("portal-refused")),
         ] {
             let conn = zbus::block_on(testbus::connect(&bus.1));
+            let portal = zbus::block_on(testbus::connect(&bus.1));
+            if runs {
+                zbus::block_on(async {
+                    testbus::serve(&portal, "/", NoScreens).await;
+                    portal.request_name(PORTAL).await.unwrap();
+                });
+            }
             let asked = request::<_, Ignored>(&conn, "Start", |options| (options,));
             assert_eq!(asked.map(drop), Err(said));
         }

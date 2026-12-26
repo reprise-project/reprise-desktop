@@ -427,7 +427,8 @@ impl PowerApp {
         match reprisebus::session() {
             Ok(conn) => self.switch_awake(&conn, on),
             Err(e) => {
-                self.fail(tr!("awake-no-bus", error = e.to_string()));
+                log::warn!("keep awake: no session bus: {e}");
+                self.fail(tr!("awake-no-bus"));
                 self.show_awake();
             }
         }

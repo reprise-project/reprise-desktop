@@ -173,13 +173,14 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
             encoders(conn.as_ref(), area, codec, settings.encoder)
         }
     });
-    let cast = portal::Cast::start().map_err(|e| tr!("share-failed", error = e))?;
+    let unshared = |e| tr!("share-failed", error = e);
+    let cast = portal::Cast::start().map_err(unshared)?;
     let screen = (cast.screen(&args.output).cloned())
         .ok_or_else(|| tr!("screen-not-shared", name = args.output.as_str()))?;
     let (device, order) = picked.join().map_err(|_| tr!("encoder-search-failed"))?;
     let (_, modifiers) = first_encoder(&order, codec)?;
     let making = making(&settings, args.refresh, sound);
-    let fd = cast.pipewire()?;
+    let fd = cast.pipewire().map_err(unshared)?;
     let (stream, mut frames) =
         stream::spawn(fd, screen.node, modifiers, making.stream_rate, APP, || {})?;
     let video_tx = tx.clone();
