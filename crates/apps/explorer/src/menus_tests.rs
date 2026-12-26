@@ -1401,7 +1401,11 @@ fn a_key_that_a_row_shows_runs_its_command() {
     let s = MenuState { selection: 1, ..Default::default() };
     for (menu, m, keys) in [
         ("Organize", organize_menu(&s, &no_glyphs), &["Del", "F2", "Alt+Enter"][..]),
-        ("an item's", item_menu(&s, ItemKind::File, &[], &[]), &["Del", "F2", "Alt+Enter"]),
+        (
+            "an item's",
+            item_menu(&s, ItemKind::File, &[], &[]),
+            &["Ctrl+Shift+C", "Del", "F2", "Alt+Enter"],
+        ),
         ("in an archive", archive_item_menu(None, true), &["Del", "F2"]),
         ("in the Recycle Bin", bin_item_menu(true), &["Del", "Alt+Enter"]),
         ("a folder of the computer's", shell_row_menu(&Place::Home), &["Alt+Enter"]),
@@ -1411,18 +1415,19 @@ fn a_key_that_a_row_shows_runs_its_command() {
         let mut shown = Vec::new();
         for (i, item) in m.items().iter().enumerate() {
             let MenuItem::Entry { shortcut: Some(key), label, .. } = item else { continue };
-            let (sym, alt) = match key.as_str() {
-                "Del" => (keysym::DELETE, false),
-                "F2" => (F2, false),
-                "F5" => (F5, false),
-                "Alt+Enter" => (keysym::RETURN, true),
-                "Alt+Left" => (keysym::LEFT, true),
-                "Alt+Right" => (keysym::RIGHT, true),
-                "Alt+Up" => (keysym::UP, true),
+            let (sym, held, alt) = match key.as_str() {
+                "Ctrl+Shift+C" => (0x63, true, false),
+                "Del" => (keysym::DELETE, false, false),
+                "F2" => (F2, false, false),
+                "F5" => (F5, false, false),
+                "Alt+Enter" => (keysym::RETURN, false, true),
+                "Alt+Left" => (keysym::LEFT, false, true),
+                "Alt+Right" => (keysym::RIGHT, false, true),
+                "Alt+Up" => (keysym::UP, false, true),
                 _ => continue,
             };
             // Whatever is deleted in the Recycle Bin is erased (`confirm_delete`).
-            let run = match (m.command(&[i]), command_for_key(sym, false, false, alt)) {
+            let run = match (m.command(&[i]), command_for_key(sym, held, held, alt)) {
                 (Command::Delete { .. }, Command::Delete { .. }) => true,
                 (row, key) => row == key,
             };

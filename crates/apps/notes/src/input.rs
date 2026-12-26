@@ -17,7 +17,7 @@ pub(crate) fn menu_rows(colour: Colour) -> Vec<MenuItem> {
         .map(|c| MenuItem::item(&c.label()).radio(true).checked(c == colour))
         .collect();
     rows.push(MenuItem::Separator);
-    rows.push(MenuItem::item(&tr!("menu-new")));
+    rows.push(MenuItem::item(&tr!("menu-new")).shortcut(Some("Ctrl+N".into())));
     rows.push(MenuItem::item(&tr!("menu-delete")));
     rows
 }
