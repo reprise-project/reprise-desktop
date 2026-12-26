@@ -92,8 +92,7 @@ fn a_picture_decodes_fitted_text_reads_its_head_and_the_rest_is_nothing() {
     std::fs::write(d.join("big.txt"), &long).expect("write");
     std::fs::write(d.join("broken.png"), "not a picture").expect("write");
     let pipe = d.join("pipe");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status().expect("mkfifo runs");
-    assert!(made.success());
+    reprisebus::testbus::mkfifo(&pipe);
     let parts = Parts { cache: false, ..Parts::unhurried() };
     let read_at = |name: &str, route| {
         read(&parts, &Request { max: (400, 300), ..request(&d.join(name), route) })

@@ -237,10 +237,7 @@ mod tests {
         let root = Plugins { owner: u32::MAX, ..ours(&[d.path()]) };
         assert!(root.find(OPENVPN).is_none(), "another owner");
         std::fs::remove_file(d.path().join("openvpn.name")).unwrap();
-        let fifo = d.path().join("fifo.name").into_os_string().into_encoded_bytes();
-        let fifo = std::ffi::CString::new(fifo).unwrap();
-        // SAFETY: the path is a valid NUL-ended string.
-        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o644) }, 0);
+        reprisebus::testbus::mkfifo(&d.path().join("fifo.name"));
         assert!(ours(&[d.path()]).find(OPENVPN).is_none(), "a FIFO is skipped without blocking");
     }
 

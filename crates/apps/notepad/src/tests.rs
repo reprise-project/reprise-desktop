@@ -4349,8 +4349,7 @@ fn a_start_on_a_home_that_does_not_answer_waits_for_nothing() {
     }
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("notepad.toml");
-    let made = std::process::Command::new("mkfifo").arg(&path).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    reprisebus::testbus::mkfifo(&path);
     let dir = tmp.path().join("recovery");
     write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
     let mut np = Notepad::new(None);

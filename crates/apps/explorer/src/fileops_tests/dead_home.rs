@@ -30,8 +30,7 @@ fn stop(ex: &mut Explorer) {
     let mimeapps = reprisefs::props::user_mimeapps().expect("a config home");
     for at in [mimeapps, reprisefs::places::user_dirs_file()] {
         let _ = std::fs::remove_file(&at);
-        let made = std::process::Command::new("mkfifo").arg(&at).status();
-        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        reprisebus::testbus::mkfifo(&at);
     }
 }
 
@@ -174,8 +173,7 @@ fn a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer() {
     };
     let file = reprisefs::places::user_dirs_file();
     std::fs::remove_file(&file).expect("remove");
-    let made = std::process::Command::new("mkfifo").arg(&file).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    reprisebus::testbus::mkfifo(&file);
     let dir = tempfile::tempdir().expect("a temp dir");
     let start = Instant::now();
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -221,8 +219,7 @@ fn a_window_reads_and_writes_its_settings_off_the_loop_while_the_state_file_does
     };
     let file = repriseconf::statefile::path("explorer");
     std::fs::create_dir_all(file.parent().expect("a state dir")).expect("mkdir");
-    let made = std::process::Command::new("mkfifo").arg(&file).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    reprisebus::testbus::mkfifo(&file);
     let start = Instant::now();
     let settings = crate::settings::Settings::load();
     quick(start, "Reading the settings");
@@ -248,8 +245,7 @@ fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
     // The test session points the data home at a folder of its own.
     let globs2 = reprisexdg::data_home().expect("a data home").join("mime/globs2");
     std::fs::create_dir_all(globs2.parent().expect("a mime dir")).expect("mkdir");
-    let made = std::process::Command::new("mkfifo").arg(&globs2).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    reprisebus::testbus::mkfifo(&globs2);
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.rpt"), "1").expect("write");
     let start = Instant::now();
@@ -287,8 +283,7 @@ fn a_folder_holding_a_zip_lists_while_the_mime_apps_list_does_not_answer() {
     let mimeapps = reprisefs::props::user_mimeapps().expect("a config home");
     std::fs::create_dir_all(mimeapps.parent().expect("a config dir")).expect("mkdir");
     let _ = std::fs::remove_file(&mimeapps);
-    let made = std::process::Command::new("mkfifo").arg(&mimeapps).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    reprisebus::testbus::mkfifo(&mimeapps);
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.zip"), "").expect("write");
     let start = Instant::now();
@@ -321,8 +316,7 @@ fn a_folder_lists_its_types_while_the_users_mime_database_does_not_answer() {
     for at in [data_home, exports] {
         let fifo = at.join("mime/text/plain.xml");
         std::fs::create_dir_all(fifo.parent().expect("a type dir")).expect("mkdir");
-        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
-        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        reprisebus::testbus::mkfifo(&fifo);
     }
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");

@@ -183,9 +183,7 @@ fn a_file_that_is_no_plain_file_describes_nothing() {
     assert_eq!(describe_file(dir.path().to_str().unwrap()), "");
     assert_eq!(describe_file("/nonexistent/a.service"), "");
     let fifo = dir.path().join("fifo.service");
-    let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
-    // SAFETY: mkfifo reads a NUL-terminated path.
-    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    reprisebus::testbus::mkfifo(&fifo);
     assert_eq!(
         describe_file(fifo.to_str().unwrap()),
         "",

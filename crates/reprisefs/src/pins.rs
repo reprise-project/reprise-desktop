@@ -1185,7 +1185,7 @@ smb://nas/My%20Files\n";
         assert_eq!(std::fs::read_to_string(&big).unwrap(), text, "left as it was");
 
         let fifo = dir.path().join("fifo");
-        crate::testfs::mkfifo(&fifo);
+        reprisebus::testbus::mkfifo(&fifo);
         let e = edit_at(&fifo, |b| b.pin(Path::new("/srv/b"))).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "never opened to read");
         use std::os::unix::fs::FileTypeExt;

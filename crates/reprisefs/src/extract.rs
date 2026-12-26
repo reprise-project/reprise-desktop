@@ -2118,9 +2118,7 @@ pub(crate) mod tests {
         bsdtar(d, &["-cf", "whole.tar", "big.bin"]);
         let whole = std::fs::read(d.join("whole.tar")).unwrap();
         let src = d.join("a.tar");
-        let pipe = crate::ops::at::c_path(&src).unwrap();
-        // SAFETY: the name is NUL-terminated.
-        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&src);
         let m = Arc::new(Meter::default());
         let half = {
             let (m, src) = (m.clone(), src.clone());

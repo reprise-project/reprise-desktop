@@ -352,7 +352,7 @@ mod tests {
         for d in [&fifo, &zero] {
             std::fs::create_dir(d).unwrap();
         }
-        crate::testfs::mkfifo(&fifo.join(FILE));
+        reprisebus::testbus::mkfifo(&fifo.join(FILE));
         std::os::unix::fs::symlink("/dev/zero", zero.join(FILE)).unwrap();
         for d in [fifo.clone(), zero] {
             assert_eq!(crate::testfs::within(move || Listed::read(&d)), Listed::default());

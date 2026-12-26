@@ -123,15 +123,12 @@ pub mod xkb;
 pub mod zipwrite;
 
 #[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../reprisebus/tests/fixtures/secrets.rs"]
+mod fakesecrets;
+#[cfg(test)]
 pub(crate) mod testfs {
     use std::path::Path;
-
-    pub fn mkfifo(path: &Path) {
-        use std::os::unix::ffi::OsStrExt;
-        let c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-        // SAFETY: `c` is a NUL-terminated path that outlives the call.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-    }
 
     /// Two temp folders, each on a file system of its own.
     pub fn two_drives() -> (tempfile::TempDir, tempfile::TempDir) {

@@ -2394,8 +2394,7 @@ fn a_folder_whose_picture_never_answers_opens_its_sheet_at_once() {
     let sub = dir.path().join("sub");
     std::fs::create_dir(&sub).expect("mkdir");
     let fifo = dir.path().join("pipe.png");
-    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo pipe.png");
+    reprisebus::testbus::mkfifo(&fifo);
     let entry = format!("[Desktop Entry]\nX-Reprise-Picture={}\n", fifo.display());
     std::fs::write(sub.join(".directory"), entry).expect("write");
     let (mut ctx, mut ex) = folder_window(dir.path());

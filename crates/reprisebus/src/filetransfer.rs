@@ -295,7 +295,6 @@ mod tests {
     use crate::testbus::{Bus, bus, bus_with_no_services};
     use std::collections::HashMap;
     use std::os::fd::AsRawFd;
-    use std::os::unix::ffi::OsStringExt;
     use std::process::Command;
     use zbus::OwnedVariant;
 
@@ -421,10 +420,7 @@ mod tests {
         let good = files(dir.path(), ["a".to_string(), "b".to_string()]);
         std::os::unix::fs::symlink(dir.path().join("nowhere"), dir.path().join("dangling"))
             .unwrap();
-        let fifo =
-            std::ffi::CString::new(dir.path().join("fifo").into_os_string().into_vec()).unwrap();
-        // SAFETY: `fifo` is a NUL-terminated path.
-        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        crate::testbus::mkfifo(&dir.path().join("fifo"));
         let mut paths = vec![dir.path().join("gone"), dir.path().join("dangling")];
         paths.push(good[0].clone());
         paths.push(dir.path().join("fifo"));

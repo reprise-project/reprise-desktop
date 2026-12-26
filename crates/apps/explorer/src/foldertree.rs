@@ -1097,8 +1097,7 @@ mod tests {
         for f in ["b.zip", "a.zip", ".c.zip", "notes.txt"] {
             std::fs::write(dir.join(f), "").expect("write");
         }
-        let made = std::process::Command::new("mkfifo").arg(dir.join("pipe")).status();
-        assert!(made.is_ok_and(|s| s.success()), "mkfifo pipe");
+        reprisebus::testbus::mkfifo(&dir.join("pipe"));
         let prog = dir.join("prog");
         std::fs::write(&prog, "#!/bin/sh\n").expect("write prog");
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).expect("chmod");

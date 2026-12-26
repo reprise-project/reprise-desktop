@@ -1118,8 +1118,7 @@ mod tests {
     fn a_named_pipe_is_not_opened() {
         let dir = tempfile::tempdir().unwrap();
         let fifo = dir.path().join("pipe.png");
-        let made = std::process::Command::new("mkfifo").arg(&fifo).status().unwrap();
-        assert!(made.success());
+        reprisebus::testbus::mkfifo(&fifo);
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let _ = tx.send(
@@ -1381,7 +1380,7 @@ mod tests {
         for m in &mounts {
             std::fs::create_dir(m).unwrap();
             let fifo = m.join("hang.png");
-            assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+            reprisebus::testbus::mkfifo(&fifo);
             std::fs::write(m.join("there.png"), b"a picture").unwrap();
         }
         let fs = fs_within(SHORT);

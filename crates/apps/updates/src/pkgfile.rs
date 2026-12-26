@@ -717,9 +717,7 @@ mod tests {
         drop(signed);
 
         let fifo = from.join("pipe.deb");
-        let c = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: mkfifo reads the NUL-terminated path only during the call.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        reprisebus::testbus::mkfifo(&fifo);
         let refused = private_copy(&fifo, fresh_dir(&to).unwrap()).unwrap_err();
         assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0, "no folder left behind");

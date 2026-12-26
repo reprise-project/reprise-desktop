@@ -1539,13 +1539,10 @@ fn a_dropped_file_prints_under_its_name_with_its_bytes_and_cupsd_picking_the_typ
 
 /// A FIFO named `name` in a fresh folder under the temp dir, and that folder.
 pub(crate) fn fifo(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-    use std::os::unix::ffi::OsStrExt;
     let dir = std::env::temp_dir().join(format!("reprise-fifo-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
-    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-    // SAFETY: `c` is a NUL-terminated path that lives across the call.
-    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
+    reprisebus::testbus::mkfifo(&path);
     (dir, path)
 }
 

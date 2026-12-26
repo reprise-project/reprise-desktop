@@ -649,8 +649,7 @@ external_thumbnailers = false
             assert_eq!(terminal(LONG), "foot");
             // A FIFO blocks its reader as a file on a stopped network mount does.
             std::fs::remove_file(&at).unwrap();
-            let made = std::process::Command::new("mkfifo").arg(&at).status();
-            assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+            reprisebus::testbus::mkfifo(&at);
             assert_eq!(terminal(std::time::Duration::from_millis(50)), "foot");
             assert!(checks.stuck());
             let start = std::time::Instant::now();

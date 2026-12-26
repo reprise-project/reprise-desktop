@@ -594,8 +594,7 @@ fn a_program_that_cannot_be_read_writes_nothing() {
 #[test]
 fn a_plasma_file_that_is_a_fifo_reads_as_none() {
     let dir = scratch("fifo");
-    let made = std::process::Command::new("mkfifo").arg(dir.join("kdeglobals")).status().unwrap();
-    assert!(made.success());
+    reprisebus::testbus::mkfifo(&dir.join("kdeglobals"));
     assert!(plasma::settings(&dir, "/home/sam").is_empty());
 }
 

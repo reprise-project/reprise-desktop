@@ -23,7 +23,11 @@ pub struct Stored {
     pub label: String,
     pub attributes: HashMap<String, String>,
     pub secret: String,
+    pub modified: u64,
 }
+
+/// [`Stored::modified`] of an item that a test stores: no other is newer.
+pub const NOW: u64 = u64::MAX;
 
 /// What the collection's next prompt does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -79,11 +83,13 @@ impl State {
     }
 
     fn create(&mut self, item: Stored, replace: bool) -> u32 {
-        let same =
-            self.items.iter().find(|(_, i)| i.attributes == item.attributes).map(|(n, _)| *n);
-        if let (true, Some(n)) = (replace, same) {
-            self.items.insert(n, item);
-            return n;
+        let same = self.items.iter_mut().find(|(_, i)| i.attributes == item.attributes);
+        if let (true, Some((n, kept))) = (replace, same) {
+            // As gnome-keyring does, which leaves the date too.
+            if kept.secret != item.secret {
+                *kept = item;
+            }
+            return *n;
         }
         let n = self.next_item;
         self.next_item += 1;
@@ -234,6 +240,7 @@ impl Collection {
             label: text("org.freedesktop.Secret.Item.Label"),
             attributes,
             secret: String::from_utf8(secret.2).unwrap(),
+            modified: NOW,
         };
         let n = s.create(item, replace);
         Ok((State::path(n), OwnedObjectPath::try_from("/").unwrap()))
@@ -257,6 +264,11 @@ impl Item {
     fn attributes(&self) -> HashMap<String, String> {
         let s = self.0.lock();
         s.items.get(&self.1).map(|i| i.attributes.clone()).unwrap_or_default()
+    }
+
+    #[zbus(property)]
+    fn modified(&self) -> u64 {
+        self.0.lock().items.get(&self.1).map_or(0, |i| i.modified)
     }
 }
 

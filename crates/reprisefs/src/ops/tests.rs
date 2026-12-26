@@ -7,7 +7,7 @@ use super::put::{
 };
 use super::*;
 use crate::replace::{Replacing, Seen};
-use crate::testfs::mkfifo;
+use reprisebus::testbus::mkfifo;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
@@ -3994,7 +3994,7 @@ fn an_in_place_write_refuses_a_fifo_swapped_in_after_the_stat_without_waiting() 
         super::fileio::EUID.set(Some(uid.expect("stat") + 1));
         super::fileio::AFTER_STAT.set(Some(|p| {
             std::fs::remove_file(p).expect("remove");
-            crate::testfs::mkfifo(p);
+            mkfifo(p);
         }));
         let _ = tx.send(write_document(&at, b"new"));
     });

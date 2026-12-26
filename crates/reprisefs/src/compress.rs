@@ -812,7 +812,7 @@ pub(crate) mod tests {
         let docs = t.path().join("Docs");
         std::fs::create_dir(&docs).unwrap();
         std::fs::write(docs.join("a.txt"), "a").unwrap();
-        crate::testfs::mkfifo(&docs.join("pipe"));
+        reprisebus::testbus::mkfifo(&docs.join("pipe"));
         let zip = t.path().join("Docs.zip");
         for (paths, name, held) in [
             (vec![docs.clone()], "Docs/pipe", Some(["Docs/", "Docs/a.txt"])),

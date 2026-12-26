@@ -566,12 +566,43 @@ fn a_surface_hidden_on_an_output_is_not_shown_by_it_and_takes_no_frames_from_it(
     assert_eq!(scene.primary_output(s), Some(w.left.clone()));
 }
 
-/// A custom node drawing nothing, standing in for glass.
-struct Pane;
+type Rects = Vec<Rectangle<i32, smithay::utils::Logical>>;
 
-impl reprisescene::CustomNode<DummyRenderer> for Pane {
+/// A custom node drawing nothing.
+struct Stand {
+    size: (i32, i32),
+    reads: Box<dyn Fn() -> Option<Rects>>,
+}
+
+impl Stand {
+    /// Stands in for glass.
+    fn pane() -> Box<Stand> {
+        Box::new(Stand { size: (100, 100), reads: Box::new(|| None) })
+    }
+
+    /// Glass of `size` reading its rect grown by `grow` beneath it.
+    fn reading(size: (i32, i32), grow: Rc<Cell<i32>>) -> Box<Stand> {
+        let (w, h) = size;
+        let reads = move || {
+            let g = grow.get();
+            Some(vec![Rectangle::new((-g, -g).into(), (w + 2 * g, h + 2 * g).into())])
+        };
+        Box::new(Stand { size, reads: Box::new(reads) })
+    }
+
+    /// Draws only its own textures (water, cards, saver marks).
+    fn blending(size: (i32, i32)) -> Box<Stand> {
+        Box::new(Stand { size, reads: Box::new(|| Some(Vec::new())) })
+    }
+}
+
+impl reprisescene::CustomNode<DummyRenderer> for Stand {
     fn size(&self) -> smithay::utils::Size<i32, smithay::utils::Logical> {
-        (100, 100).into()
+        self.size.into()
+    }
+
+    fn reads_beneath(&self, _: f64) -> Option<Rects> {
+        (self.reads)()
     }
 
     fn elements(
@@ -618,7 +649,7 @@ fn a_surface_under_opaque_leaves_is_not_shown_by_that_output_and_takes_no_frames
     scene.raise_to_top(s);
     assert_eq!(scene.outputs_showing(&surface), shown, "raised above the cover");
     scene.raise_to_top(cover);
-    let glass = scene.custom_create(root, Box::new(Pane));
+    let glass = scene.custom_create(root, Stand::pane());
     scene.set_position(glass, 150, 0);
     assert_eq!(scene.outputs_showing(&surface), Some(vec![]), "glass on the other output");
     scene.set_position(glass, 90, 90);
@@ -637,34 +668,6 @@ fn a_surface_under_opaque_leaves_is_not_shown_by_that_output_and_takes_no_frames
     assert_eq!(w.events(), ["frame"], "the frame it asked for under the cover");
 }
 
-/// Glass of `size` reading its rect grown by `grow` beneath it.
-struct Reading {
-    size: (i32, i32),
-    grow: Rc<Cell<i32>>,
-}
-
-impl reprisescene::CustomNode<DummyRenderer> for Reading {
-    fn size(&self) -> smithay::utils::Size<i32, smithay::utils::Logical> {
-        self.size.into()
-    }
-
-    fn reads_beneath(&self, _: f64) -> Option<Vec<Rectangle<i32, smithay::utils::Logical>>> {
-        let g = self.grow.get();
-        let (w, h) = self.size;
-        Some(vec![Rectangle::new((-g, -g).into(), (w + 2 * g, h + 2 * g).into())])
-    }
-
-    fn elements(
-        &self,
-        _: &mut DummyRenderer,
-        _: Point<f64, Physical>,
-        _: smithay::utils::Scale<f64>,
-        _: f32,
-    ) -> Vec<reprisescene::CustomElement<DummyRenderer>> {
-        Vec::new()
-    }
-}
-
 #[test]
 fn a_surface_under_opaque_leaves_is_covered_unless_glass_shown_or_read_reads_it() {
     let mut w = World::new();
@@ -680,7 +683,7 @@ fn a_surface_under_opaque_leaves_is_covered_unless_glass_shown_or_read_reads_it(
     scene.set_in_backdrop(cover, false);
     let (covered, shown) = (Some(vec![]), Some(vec![left.clone()]));
     let reading = |scene: &mut Scene<DummyRenderer>, size, at: (i32, i32), grow: &Rc<Cell<i32>>| {
-        let n = scene.custom_create(root, Box::new(Reading { size, grow: grow.clone() }));
+        let n = scene.custom_create(root, Stand::reading(size, grow.clone()));
         scene.set_position(n, at.0, at.1);
         n
     };
@@ -728,7 +731,7 @@ fn a_surface_under_opaque_leaves_is_covered_unless_glass_shown_or_read_reads_it(
         "glass beneath it reading it through a cover its backdrop holds"
     );
     scene.destroy(beneath);
-    let pane = scene.custom_create(root, Box::new(Pane));
+    let pane = scene.custom_create(root, Stand::pane());
     scene.lower_to_bottom(pane);
     assert_eq!(
         scene.outputs_showing(&surface),
@@ -752,15 +755,13 @@ fn a_surface_glass_reads_only_through_an_opaque_window_below_the_glass_is_covere
     let mid = scene.tree_create(windows);
     let body = scene.rect_create(mid, (100, 100), [0.0, 0.0, 0.0, 1.0]);
     let top = scene.tree_create(windows);
-    let bar = scene
-        .custom_create(top, Box::new(Reading { size: (100, 20), grow: Rc::new(Cell::new(10)) }));
+    let bar = scene.custom_create(top, Stand::reading((100, 20), Rc::new(Cell::new(10))));
     assert_eq!(
         scene.outputs_showing(&surface),
         covered,
         "a title bar reading it through the window body between them"
     );
-    let ring =
-        scene.custom_create(low, Box::new(Reading { size: (40, 40), grow: Rc::new(Cell::new(0)) }));
+    let ring = scene.custom_create(low, Stand::reading((40, 40), Rc::new(Cell::new(0))));
     scene.set_position(ring, 10, 10);
     assert_eq!(
         scene.outputs_showing(&surface),
@@ -800,29 +801,6 @@ fn a_surface_glass_reads_only_through_an_opaque_window_below_the_glass_is_covere
     );
 }
 
-/// A custom node of `size` drawing only its own textures (water, cards, saver marks).
-struct Blending((i32, i32));
-
-impl reprisescene::CustomNode<DummyRenderer> for Blending {
-    fn size(&self) -> smithay::utils::Size<i32, smithay::utils::Logical> {
-        self.0.into()
-    }
-
-    fn reads_beneath(&self, _: f64) -> Option<Vec<Rectangle<i32, smithay::utils::Logical>>> {
-        Some(Vec::new())
-    }
-
-    fn elements(
-        &self,
-        _: &mut DummyRenderer,
-        _: Point<f64, Physical>,
-        _: smithay::utils::Scale<f64>,
-        _: f32,
-    ) -> Vec<reprisescene::CustomElement<DummyRenderer>> {
-        Vec::new()
-    }
-}
-
 #[test]
 fn a_custom_node_reading_nothing_leaves_a_surface_under_an_opaque_rect_below_it_covered() {
     let mut w = World::new();
@@ -834,7 +812,7 @@ fn a_custom_node_reading_nothing_leaves_a_surface_under_an_opaque_rect_below_it_
     let s = scene.surface_create(root, surface.clone());
     scene.set_position(s, 10, 10);
     let (covered, shown) = (Some(vec![]), Some(vec![left.clone()]));
-    let node = scene.custom_create(root, Box::new(Blending((100, 100))));
+    let node = scene.custom_create(root, Stand::blending((100, 100)));
     assert_eq!(scene.outputs_showing(&surface), shown, "drawn over it with nothing opaque between");
     let black = scene.rect_create(root, (100, 100), [0.0, 0.0, 0.0, 1.0]);
     scene.place_below(black, node);
@@ -843,7 +821,7 @@ fn a_custom_node_reading_nothing_leaves_a_surface_under_an_opaque_rect_below_it_
     assert_eq!(scene.outputs_showing(&surface), shown, "the rect a pixel short");
     scene.rect_set_size(black, (100, 100));
     scene.destroy(node);
-    scene.custom_create(root, Box::new(Pane));
+    scene.custom_create(root, Stand::pane());
     assert_eq!(
         scene.outputs_showing(&surface),
         shown,
@@ -932,7 +910,7 @@ fn an_output_walks_its_cover_again_when_its_view_a_node_a_surface_or_glass_chang
     check(&scene, &covered, "at scale 1");
 
     let grow = Rc::new(Cell::new(0));
-    let glass = scene.custom_create(root, Box::new(Reading { size: (10, 10), grow: grow.clone() }));
+    let glass = scene.custom_create(root, Stand::reading((10, 10), grow.clone()));
     scene.set_position(glass, 60, 60);
     check(&scene, &covered, "glass away from it");
     grow.set(15);

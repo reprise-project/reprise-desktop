@@ -337,6 +337,7 @@ fn item(key: &str, value: &str) -> Stored {
             ("setting-key".to_owned(), key.to_owned()),
         ]),
         secret: value.to_owned(),
+        modified: fakesecrets::NOW,
     }
 }
 

@@ -208,8 +208,7 @@ mod tests {
     fn print_over_a_pipe_raises_the_warning_box_naming_it() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let pipe = dir.path().join("pipe");
-        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-        assert!(made.is_ok_and(|s| s.success()), "mkfifo pipe");
+        reprisebus::testbus::mkfifo(&pipe);
         let mut ctx = crate::tests::test_ctx();
         let place = crate::Place::Folder(dir.path().to_path_buf());
         let mut ex = crate::tests::test_explorer(place, &mut ctx);
@@ -254,8 +253,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         let (hello, pipe) = (dir.path().join("hello.txt"), dir.path().join("pipe"));
         std::fs::write(&hello, b"hello").expect("write");
-        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-        assert!(made.is_ok_and(|s| s.success()), "mkfifo pipe");
+        reprisebus::testbus::mkfifo(&pipe);
         let mut jobs = Vec::new();
         let r = print_with(
             &[hello.clone(), pipe.clone()],
