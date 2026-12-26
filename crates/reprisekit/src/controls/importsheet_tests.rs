@@ -118,7 +118,7 @@ fn a_list_divider_shows_the_column_arrow_and_esc_ends_its_drag() {
     let (text, theme) = env();
     let mut s = Sheet::new(vec![gnome()], &text, &theme);
     let cm = theme.controls();
-    let lay = listview::layout(&s.list, s.list_rect(&cm), &cm);
+    let lay = listview::layout(&s.list, s.list_rect(), &cm);
     let edge = lay.header.x + lay.col_w(&s.list.columns[0]);
     let y = lay.header.y + lay.header.height / 2;
     let width = s.list.columns[0].width;
@@ -136,7 +136,7 @@ fn a_release_over_the_open_source_box_ends_the_divider_drag() {
     let (text, theme) = env();
     let mut s = Sheet::new(vec![gnome(), plasma()], &text, &theme);
     let cm = theme.controls();
-    let lay = listview::layout(&s.list, s.list_rect(&cm), &cm);
+    let lay = listview::layout(&s.list, s.list_rect(), &cm);
     let edge = lay.header.x + lay.col_w(&s.list.columns[0]);
     let y = lay.header.y + lay.header.height / 2;
     s.list_pointer(listview::Input::Press(edge, y), &text, &theme);

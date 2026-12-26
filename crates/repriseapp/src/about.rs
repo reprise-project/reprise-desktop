@@ -56,6 +56,17 @@ pub fn form(fields: &Fields, text: &TextRenderer, theme: &Theme) -> Form {
     f
 }
 
+/// [`form`] built again for each event: it fits the room of its window and keeps no scroll.
+fn fitted(fields: &Fields, text: &TextRenderer, theme: &Theme) -> Form {
+    let mut f = form(fields, text, theme);
+    f.drawn_with(&theme.paint());
+    if let (Some(mut fit), h @ 1..) = (f.fit.take(), crate::look::dialog_max_h()) {
+        let w = theme.text.len(aboutbox::CLIENT.0);
+        fit.fit(&mut f, (w, h), text, theme.fonts.size_px);
+    }
+    f
+}
+
 pub const ABOUT: WinId = WinId::named("about");
 
 /// The program lists [`AboutBox::child`] and routes the window [`AboutBox::owns`] here, as for a
@@ -91,7 +102,7 @@ impl AboutBox {
         let Some(open) = &self.0 else {
             return Reply::none();
         };
-        let build = || form(&open.fields, text, theme);
+        let build = || fitted(&open.fields, text, theme);
         match oneshot::event(ev, text, theme, &open.shown, build) {
             Step::Closed
             | Step::Out(form::Event::Cancel | form::Event::Default | form::Event::Pressed(OK)) => {
@@ -105,15 +116,14 @@ impl AboutBox {
 
     pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer) {
         if let Some(open) = &self.0 {
-            let f = form(&open.fields, text, theme);
+            let f = fitted(&open.fields, text, theme);
             open.shown.draw(c, theme, text, f);
         }
     }
 
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, theme: &Theme) {
         if let Some(open) = &self.0 {
-            let f = form(&open.fields, text, theme);
-            f.drawn_with(&theme.paint());
+            let f = fitted(&open.fields, text, theme);
             oneshot::access_form(&f, tree, text, theme.fonts.size_px);
         }
     }

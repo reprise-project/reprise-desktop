@@ -4,7 +4,8 @@
 use repriseaudio::Snapshot;
 use reprisekit::controls::combo::{COMBO_H, Combo};
 use reprisekit::controls::form::{CANCEL, CLOSE, Control, Form, Item, OK};
-use reprisekit::controls::listbox::ListBox;
+use reprisekit::controls::formscroll::FormScroll;
+use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{DialogFont, split_mnemonic};
 use reprisekit::trackbar::{self, TrackBar};
@@ -23,6 +24,8 @@ pub const OTHER_LIST: &str = "other_list";
 pub const SHOWN: &str = "shown";
 const RADIOS: &str = "adjust";
 const DEVICE_ROWS: usize = 8;
+const SHOWN_H: i32 = 156;
+const SHOWN_LEAST: i32 = 3 * listbox::ROW_H + 4;
 
 pub struct Props {
     pub form: Form,
@@ -59,14 +62,18 @@ impl Props {
             Item::label_at("shown_label", 11, 178, 317, &tr!("properties-shown")),
             Item::new(
                 SHOWN,
-                Rect::new(11, 199, 317, 156),
+                Rect::new(11, 199, 317, SHOWN_H),
                 Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
             ),
             Item::button(OK, Rect::new(171, 368, 75, 23), &kit_tr!("ok"), true, true),
             Item::button(CANCEL, Rect::new(252, 368, 75, 23), &kit_tr!("cancel"), true, false),
         ];
         let mut p = Props {
-            form: Form::new(items).set_in(DialogFont::ShellDlg),
+            form: Form::new(items)
+                .set_in(DialogFont::ShellDlg)
+                .fits(FormScroll::new(&[OK, CANCEL], |form, room| {
+                    form.give_height((SHOWN, SHOWN_H, SHOWN_LEAST), PROPS, room)
+                })),
             keys: Vec::new(),
             devices,
             opened_on: picked,
@@ -176,6 +183,7 @@ pub fn advanced(icon: Option<Canvas>) -> Form {
     ])
     .set_in(DialogFont::ShellDlg)
     .labels_at_ink()
+    .fits(FormScroll::new(&[CLOSE], |_, _| ADVANCED))
 }
 
 #[cfg(test)]

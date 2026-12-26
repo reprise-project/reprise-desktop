@@ -3,6 +3,7 @@
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{CANCEL, Control, Form, Item, OK};
+use crate::controls::formscroll::FormScroll;
 use crate::controls::listbox::ListBox;
 use crate::raster::Rect;
 
@@ -26,6 +27,7 @@ const YEAR_Y: i32 = 39;
 const ALONG_Y: i32 = 86;
 const LIST_Y: i32 = 138;
 const LIST_H: i32 = 108;
+const LIST_LEAST: i32 = 32;
 const NOTES_Y: i32 = 253;
 const NOTE_ROW: i32 = 17;
 const BUTTONS_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
@@ -89,7 +91,9 @@ pub fn form(c: Choice, photos: bool) -> Form {
         Item::button(OK, button(ok_x), &tr!("sortphotos-sort"), false, true),
         Item::button(CANCEL, button(cancel_x), &tr!("cancel"), true, false),
     ]);
-    let mut form = Form::new(items);
+    let mut form = Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |form, room| {
+        form.give_height((FOLDERS, LIST_H, LIST_LEAST), CLIENT, room)
+    }));
     form.set_enabled(TAKEN, photos);
     set_reading(&mut form, (0, 0));
     form

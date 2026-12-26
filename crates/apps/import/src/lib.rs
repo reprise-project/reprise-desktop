@@ -9,7 +9,7 @@ reprisekit::strings!("import");
 use reprise_settings::import::{self, Plan};
 use repriseapp::detailslist;
 use repriseapp::keys::{dialog_key, form_input};
-use repriseapp::{App, Caption, Ctx, Event, PointerInput, Reply, WinId};
+use repriseapp::{App, Caption, Ctx, DropForm, Event, PointerInput, ReaderForm, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::importsheet::{self, Outcome, Sheet};
 use reprisekit::raster::Canvas;
@@ -150,6 +150,11 @@ impl repriseapp::Extended for ImportApp {
 
     fn caption(&self, _win: WinId) -> Caption {
         Caption::Fixed
+    }
+
+    fn reader_form(&mut self, _win: WinId) -> Option<ReaderForm<'_>> {
+        let form = &mut self.sheet.as_mut()?.form;
+        Some(ReaderForm::Form(DropForm { form, px: None }))
     }
 
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {

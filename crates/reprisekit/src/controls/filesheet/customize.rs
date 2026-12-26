@@ -3,6 +3,7 @@
 use super::{ICON_PX, button};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Control, Form, Item};
+use crate::controls::formscroll::FormScroll;
 use crate::raster::Rect;
 
 pub const CHANGE_ICON: &str = "cu_change_icon";
@@ -111,6 +112,7 @@ pub fn set_picture_buttons(
 }
 
 pub const CHANGE_ICON_SIZE: (i32, i32) = (290, 326);
+const CHANGE_ICON_LIST_H: i32 = 198;
 pub const CHANGE_ICON_LIST: &str = "ci_list";
 pub const CHANGE_ICON_BROWSE: &str = "ci_browse";
 pub const CHANGE_ICON_OK: &str = "ci_ok";
@@ -165,7 +167,7 @@ pub fn change_icon_form(
     restore: bool,
 ) -> Form {
     let cm = crate::controls::metrics::ControlMetrics::CLASSIC;
-    let list_rect = Rect::new(11, 77, 267, 198);
+    let list_rect = Rect::new(11, 77, 267, CHANGE_ICON_LIST_H);
     icons.follow(&crate::controls::iconlist::layout(list_rect, &cm));
     let mut items = vec![
         Item::label_at(
@@ -203,7 +205,10 @@ pub fn change_icon_form(
     if !restore {
         items.retain(|i| i.id != CHANGE_ICON_RESTORE);
     }
-    let mut form = Form::new(items);
+    let kept = &[CHANGE_ICON_RESTORE, CHANGE_ICON_OK, CHANGE_ICON_CANCEL];
+    let mut form = Form::new(items).fits(FormScroll::new(kept, |form, room| {
+        form.give_height((CHANGE_ICON_LIST, CHANGE_ICON_LIST_H, 100), CHANGE_ICON_SIZE, room)
+    }));
     form.focus_id(CHANGE_ICON_LIST);
     form
 }

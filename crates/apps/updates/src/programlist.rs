@@ -10,13 +10,16 @@ use repriseapp::ctxmenu::{self, Menu, Popup, item};
 use repriseapp::detailslist::list_input;
 use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::oneshot;
-use repriseapp::{App, BTN_RIGHT, Caption, Ctx, Event, PointerInput, Reply, WinId};
+use repriseapp::{
+    App, BTN_RIGHT, Caption, Ctx, DropForm, Event, PointerInput, ReaderForm, Reply, WinId,
+};
 use reprisefs::apps::AppId;
 use reprisefs::software::Installation;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::editmenu;
-use reprisekit::controls::form::{self, CLOSE, Form, Item};
+use reprisekit::controls::form::{self, CLOSE, Control, Form, Item};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview::{self, Column, Hit, Input, ListView, Row, Took};
 use reprisekit::controls::metrics::ControlMetrics;
@@ -30,6 +33,10 @@ const CLIENT: (i32, i32) = (500, 400);
 const MARGIN: i32 = 12;
 const COL_W: i32 = CLIENT.0 - 2 * MARGIN;
 const LIST: Rect = Rect::new(MARGIN, 34, COL_W, 282);
+/// The header and three rows.
+const LIST_LEAST: i32 = 75;
+/// Stands in the form where the list draws.
+const LIST_AT: &str = "list";
 const NOTE_Y: i32 = 324;
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CLOSE_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
@@ -82,17 +89,29 @@ fn unread_note(unread: &BTreeSet<Source>) -> Option<String> {
     (!names.is_empty()).then(|| tr!("programs-unread", sources = guard::listed(&names)))
 }
 
-fn items(selected: bool) -> Vec<Item> {
+/// The list gives up height, and it and the lines around it the width.
+fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
+    for id in ["head", LIST_AT, "system", "more"] {
+        if let Some(it) = form.item_mut(id) {
+            it.rect.width = COL_W.min(room.0 - 2 * MARGIN);
+        }
+    }
+    form.give_height((LIST_AT, LIST.height, LIST_LEAST), CLIENT, room)
+}
+
+fn form(selected: bool) -> Form {
     let act = Rect::new(CLOSE_X - BUTTON_GAP - ACT_W, BTN_Y, ACT_W, BUTTON_H);
     let close = Rect::new(CLOSE_X, BTN_Y, BUTTON_W, BUTTON_H);
     let label = |id, y, text: String| Item::label_at(id, MARGIN, y, COL_W, &text);
-    vec![
+    let items = vec![
         label("head", MARGIN, tr!("programs-head")),
+        Item::new(LIST_AT, LIST, Control::Blank),
         label("system", NOTE_Y, tr!("programs-system")),
         label("more", NOTE_Y + LINE_H, tr!("programs-more")),
         Item::button(ACT, act, &tr!("programs-uninstall"), selected, true),
         Item::button(CLOSE, close, &kit_tr!("close"), true, false),
-    ]
+    ];
+    Form::new(items).fits(FormScroll::new(&[ACT, CLOSE], lay))
 }
 
 struct ProgramList {
@@ -113,7 +132,7 @@ struct ProgramList {
 impl ProgramList {
     fn new() -> ProgramList {
         let titles = [tr!("column-name"), tr!("programs-kind"), tr!("programs-size")];
-        let mut form = Form::new(items(false));
+        let mut form = form(false);
         form.set_focus(None);
         ProgramList {
             form,
@@ -147,7 +166,7 @@ impl ProgramList {
     }
 
     fn list_rect(&self) -> Rect {
-        self.form.units().rect(LIST)
+        self.form.rect(LIST_AT).unwrap_or_default()
     }
 
     fn selected(&self) -> Option<&Program> {
@@ -311,7 +330,7 @@ impl ProgramList {
         let on = self.selected().is_some();
         if self.form.units() != paint.text || self.form.can_focus(ACT) != on {
             let focus = self.form.focus().map(|i| self.form.items[i].id);
-            let mut form = Form::new(items(on));
+            let mut form = form(on);
             form.drawn_with(&paint);
             form.set_focus(None);
             if let Some(id) = focus {
@@ -386,6 +405,10 @@ impl repriseapp::Extended for ProgramList {
 
     fn caption(&self, _win: WinId) -> Caption {
         Caption::Fixed
+    }
+
+    fn reader_form(&mut self, _win: WinId) -> Option<ReaderForm<'_>> {
+        Some(ReaderForm::Form(DropForm { form: &mut self.form, px: None }))
     }
 
     fn popup(&mut self, _win: WinId, _ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
@@ -527,12 +550,12 @@ mod tests {
     #[test]
     fn the_window_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            let mut unread = Form::new(items(true));
+            let mut unread = form(true);
             let every = [Source::Packages, Source::Flatpak, Source::Snap].into();
             unread.set_text("more", &unread_note(&every).unwrap());
             vec![
-                ("selected".to_string(), Form::new(items(true))),
-                ("none selected".to_string(), Form::new(items(false))),
+                ("selected".to_string(), form(true)),
+                ("none selected".to_string(), form(false)),
                 ("no source read".to_string(), unread),
             ]
         });

@@ -1,5 +1,6 @@
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Control, Form, Item, OK};
+use crate::controls::formscroll::FormScroll;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits};
@@ -133,6 +134,8 @@ const PRODUCT_BASE: i32 = 100;
 const VERSION_BASE: i32 = 117;
 const FACT_BASE: [i32; 3] = [182, 195, 214];
 const MEMORY_BASE: i32 = 258;
+/// The empty rows under the version, which a client cut short gives up.
+const SPARE: Rect = Rect::new(TEXT_X, 126, 0, 40);
 
 const FACT_IDS: [&str; 3] = ["fact0", "fact1", "fact2"];
 
@@ -197,8 +200,11 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32) -> Form {
         Rect::new(VALUE_X, row(MEMORY_BASE), VALUE_W, line_h),
         &f.memory_value,
     ));
+    items.push(Item::new("spare", SPARE, Control::Blank));
     items.push(Item::push_button(OK, OK_X, OK_Y, &tr!("ok")).default());
-    Form::new(items)
+    Form::new(items).fits(FormScroll::new(&[OK], |f, room| {
+        f.give_height(("spare", SPARE.height, 0), CLIENT, room)
+    }))
 }
 
 // The system view, which grows down with the number of lines.
@@ -330,7 +336,9 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
     ));
     items.push(Item::push_button(COPY, ok_x - BUTTON_SPACE - BUTTON_W, by, &tr!("edit-copy")));
     items.push(Item::push_button(OK, ok_x, by, &tr!("ok")).default());
-    let mut form = Form::new(items);
+    let mut form = Form::new(items).fits(FormScroll::new(&["sep", REPORT, COPY, OK], |form, _| {
+        form.band.map_or((0, 0), |b| (b.width, b.bottom()))
+    }));
     form.focus_id(OK);
     form.band = Some(Rect::new(0, sep, w, h - sep));
     form
