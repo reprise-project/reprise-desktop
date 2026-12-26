@@ -83,7 +83,8 @@ pub struct Ime {
     grab: Option<InputMethodKeyboardGrab>,
     grab_object: Option<ZwpInputMethodKeyboardGrabV2>,
     parked: Option<Parked>,
-    heard: HeardMods,
+    /// The modifiers its keyboard grab last heard, so each state reaches it once.
+    heard: Option<SerializedMods>,
     cursors: HashMap<ObjectId, TiState>,
     pub vk: VkKeymap,
     vk_key: bool,
@@ -138,7 +139,7 @@ impl Ime {
             grab: None,
             grab_object: None,
             parked: None,
-            heard: HeardMods::default(),
+            heard: None,
             cursors: HashMap::new(),
             vk: VkKeymap::default(),
             vk_key: false,
@@ -938,24 +939,6 @@ enum Parked {
     Typed,
 }
 
-/// The modifiers the input method's keyboard grab last heard, so each state reaches it once.
-#[derive(Default)]
-struct HeardMods(Option<SerializedMods>);
-
-impl HeardMods {
-    fn heard(&mut self, mods: SerializedMods) {
-        self.0 = Some(mods);
-    }
-
-    /// `now`, unless the grab already holds it.
-    fn unheard(&mut self, now: SerializedMods) -> Option<SerializedMods> {
-        (self.0 != Some(now)).then(|| {
-            self.0 = Some(now);
-            now
-        })
-    }
-}
-
 /// Where a `size` popup for `caret` opens inside `area`: below the caret, or above it when
 /// there is more room there. A caret outside `area` (the pointer on a bar) counts as its edge.
 pub fn popup_origin(caret: Rect, size: (i32, i32), area: Rect) -> (i32, i32) {
@@ -1021,7 +1004,7 @@ impl KeyboardGrab<State> for SplitGrab {
             }
             self.im.input(data, handle, keycode, key_state, modifiers, serial, time);
             if let Some(m) = modifiers {
-                data.ime.heard.heard(m.serialized);
+                data.ime.heard = Some(m.serialized);
             }
         } else {
             handle.input(data, keycode, key_state, modifiers, serial, time);
@@ -1178,7 +1161,7 @@ impl State {
             if self.ime.grab.take().is_some() {
                 self.keyboard().advertise_modifier_state(self);
             }
-            self.ime.heard = HeardMods::default();
+            self.ime.heard = None;
             // The app may still hold a key whose echo comes after the grab.
             let held = self.keyboard().pressed_keys();
             (self.ime.vk.app_keys).retain(|k, a| a.held && held.contains(k));
@@ -1192,7 +1175,7 @@ impl State {
         let regained = fresh.is_none();
         let im = match fresh {
             Some(im) => {
-                self.ime.heard.heard(kb.modifier_state().serialized);
+                self.ime.heard = Some(kb.modifier_state().serialized);
                 im
             }
             None if !kb.is_grabbed() => match self.ime.grab.clone() {
@@ -1278,9 +1261,10 @@ impl State {
         let Some(grab) = &self.ime.grab_object else {
             return;
         };
-        let Some(m) = self.ime.heard.unheard(kb.modifier_state().serialized) else {
+        let m = kb.modifier_state().serialized;
+        if self.ime.heard.replace(m) == Some(m) {
             return;
-        };
+        }
         grab.modifiers(
             SERIAL_COUNTER.next_serial().into(),
             m.depressed,
