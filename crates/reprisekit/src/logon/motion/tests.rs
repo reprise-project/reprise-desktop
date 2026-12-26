@@ -60,7 +60,7 @@ fn every_screen_change_is_noted_with_its_change() {
     m.key(LogonKey::Text("root"));
     m.key(LogonKey::Enter);
     m.sent();
-    m.going_down();
+    m.going_down(PowerAction::Reboot);
     m.take_motion();
     m.enter();
     assert_eq!(change(&mut m), Some(Change::Enter));

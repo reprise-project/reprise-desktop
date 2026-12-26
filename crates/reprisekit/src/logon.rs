@@ -246,7 +246,7 @@ pub struct Logon {
     again: bool,
     /// Where [`Screen::Message`]'s OK goes back to.
     back: Screen,
-    going_down: bool,
+    going_down: Option<PowerAction>,
     /// The tile to focus when the administrator's form is left.
     admin_from: Part,
     /// Gives each failure's message node a new id.
@@ -302,7 +302,7 @@ impl Logon {
             starting: false,
             again: false,
             back: Screen::Typed,
-            going_down: false,
+            going_down: None,
             admin_from: Part::Tile(0),
             failures: 0,
         };
@@ -599,7 +599,7 @@ impl Logon {
     /// Whether typing during the check that runs is for the try after it.
     pub fn typing_ahead(&self) -> bool {
         self.busy
-            && !(self.starting || self.going_down || self.again)
+            && !(self.starting || self.going_down.is_some() || self.again)
             && (self.unlocking() || self.focus == Part::Password)
     }
 
@@ -737,7 +737,7 @@ impl Logon {
         self.note(Change::Admin);
         self.starting = false;
         self.purpose = Purpose::Admin(action);
-        self.going_down = false;
+        self.going_down = None;
         self.busy = false;
         self.forget();
         self.name = TextEdit::new("", false);
@@ -769,11 +769,11 @@ impl Logon {
         self.clear()
     }
 
-    /// The power request succeeded: the form stays busy until the computer is down.
-    pub fn going_down(&mut self) {
-        self.note(Change::Status);
+    /// The power request succeeded: the screen stays busy until the computer is down.
+    pub fn going_down(&mut self, action: PowerAction) {
+        self.note(if self.busy { Change::Status } else { Change::Busy });
         self.wipe_password();
-        self.going_down = true;
+        self.going_down = Some(action);
         self.busy = true;
         self.told = false;
     }
@@ -819,11 +819,11 @@ impl Logon {
     }
 
     pub fn busy_text(&self) -> String {
-        match self.purpose {
-            Purpose::Admin(PowerAction::PowerOff) if self.going_down => tr!("logon-shutting-down"),
-            Purpose::Admin(PowerAction::Reboot) if self.going_down => tr!("logon-restarting"),
-            _ if self.starting => tr!("logon-welcome"),
-            _ => tr!("logon-verifying"),
+        match self.going_down {
+            Some(PowerAction::PowerOff) => tr!("logon-shutting-down"),
+            Some(PowerAction::Reboot) => tr!("logon-restarting"),
+            None if self.starting => tr!("logon-welcome"),
+            None => tr!("logon-verifying"),
         }
     }
 
@@ -1036,7 +1036,7 @@ impl Logon {
         if !self.busy {
             self.wipe_password();
         }
-        self.going_down = false;
+        self.going_down = None;
         self.prompt = None;
         self.name.set_read_only(self.unlocking());
         self.busy = false;

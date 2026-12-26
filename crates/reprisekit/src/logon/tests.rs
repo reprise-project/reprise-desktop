@@ -334,12 +334,12 @@ fn glass_ok_puts_the_failure_text_away() {
 #[test]
 fn fail_and_its_ok_focus_the_screens_home_when_it_has_no_password_field() {
     let mut blue = Logon::new(Interface::Blue, users(3), true, Some("user1"));
-    blue.fail(tr!("logon-power-refused"));
+    blue.fail(tr!("logon-power-failed"));
     assert_eq!((blue.screen, blue.focus), (Screen::Tiles, Part::Tile(1)));
 
     let mut glass = Logon::new(Interface::Glass, users(3), true, None);
     glass.key(LogonKey::Escape);
-    glass.fail(tr!("logon-power-refused"));
+    glass.fail(tr!("logon-power-failed"));
     assert_eq!((glass.screen, glass.focus), (Screen::Message, Part::MessageOk));
     glass.key(LogonKey::Enter);
     assert_eq!((glass.screen, glass.focus), (Screen::Tiles, Part::Tile(0)));
@@ -438,7 +438,7 @@ fn what_is_typed_during_a_check_is_the_next_try_once_it_is_refused() {
     let ends: [End; 5] = [
         ("accepted", |m| m.set_busy(false)),
         ("the session starts", |m| m.starting()),
-        ("going down", |m| m.going_down()),
+        ("going down", |m| m.going_down(PowerAction::PowerOff)),
         ("nobody answered", |m| m.reset()),
         ("a further prompt", |m| m.ask(Prompt { text: "Code:".into(), echo: true })),
     ];
@@ -771,16 +771,17 @@ fn leaving_the_admin_form_gives_the_focus_back_to_what_had_it() {
 
 #[test]
 fn going_down_keeps_the_form_busy_and_says_so() {
-    let mut m = Logon::new(Interface::Classic, Vec::new(), false, None);
-    assert_eq!(m.busy_text(), tr!("logon-verifying"));
-    m.admin(PowerAction::Reboot);
-    m.going_down();
-    assert!(m.busy);
-    assert_eq!(m.busy_text(), tr!("logon-restarting"));
-    assert_eq!(m.key(LogonKey::Escape), None, "nothing leaves it");
-    m.admin(PowerAction::PowerOff);
-    m.going_down();
-    assert_eq!(m.busy_text(), tr!("logon-shutting-down"));
+    for i in ALL {
+        let mut m = Logon::new(i, users(2), true, None);
+        assert_eq!(m.busy_text(), tr!("logon-verifying"));
+        m.going_down(PowerAction::Reboot);
+        assert!(m.busy, "{i:?}");
+        assert_eq!(m.said(), Some(tr!("logon-restarting")), "{i:?}");
+        assert_eq!(m.key(LogonKey::Escape), None, "{i:?}: nothing leaves it");
+        m.admin(PowerAction::PowerOff);
+        m.going_down(PowerAction::PowerOff);
+        assert_eq!(m.said(), Some(tr!("logon-shutting-down")), "{i:?}");
+    }
 }
 
 #[test]
@@ -789,7 +790,7 @@ fn a_failure_after_going_down_gives_the_form_back() {
         let mut m = Logon::new(i, users(2), true, None);
         m.admin(PowerAction::PowerOff);
         typed(&mut m, "anna");
-        m.going_down();
+        m.going_down(PowerAction::PowerOff);
         m.fail(tr!("logon-power-failed"));
         assert!(!m.busy, "{i:?}");
         assert_eq!(m.message, Some(tr!("logon-power-failed")), "{i:?}");

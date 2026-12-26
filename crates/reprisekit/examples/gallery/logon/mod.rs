@@ -51,7 +51,7 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
     caps.caps_lock = true;
     let mut badge = filled.clone();
     badge.layout = Some("EN".into());
-    badge.message = Some(reprisekit::kit_tr!("logon-power-refused"));
+    badge.message = Some(reprisekit::kit_tr!("logon-power-failed"));
     badge.focus = Part::Layout;
     let starts = [Interface::Classic, Interface::Blue, Interface::Glass]
         .map(|i| Logon::new(i, users(), true, Some("carol")));

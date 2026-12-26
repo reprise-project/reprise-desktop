@@ -51,6 +51,8 @@ fn states() -> Vec<(&'static str, Logon)> {
     busy.key(LogonKey::Text("hunter2"));
     busy.set_busy(true);
     let typed = Logon::new(Interface::Blue, Vec::new(), false, None);
+    let mut restarting = rest.clone();
+    restarting.going_down(PowerAction::Reboot);
     let mut over_picture = rest.clone();
     over_picture.over_picture = true;
     vec![
@@ -64,6 +66,7 @@ fn states() -> Vec<(&'static str, Logon)> {
         ("admin shut down", admin(PowerAction::PowerOff, "")),
         ("admin restart filled", admin(PowerAction::Reboot, "anna")),
         ("shutting down", going_down()),
+        ("tiles restarting", restarting),
         ("remote note", remote()),
         ("tiles over a picture", over_picture),
     ]
@@ -82,7 +85,7 @@ fn admin(action: PowerAction, name: &str) -> Logon {
 
 fn going_down() -> Logon {
     let mut m = admin(PowerAction::PowerOff, "anna");
-    m.going_down();
+    m.going_down(PowerAction::PowerOff);
     m
 }
 
