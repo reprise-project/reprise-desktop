@@ -2,6 +2,7 @@
 
 use super::layout::MenuLayout;
 use super::{KeyStops, MenuItem, enter_row, rows_for_key, step_selection};
+use crate::keycap::latin_twin;
 use crate::textedit::keysym;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +16,11 @@ pub enum MenuKey {
     Enter,
     Escape,
     Char(char),
+    /// A non-Latin layout's key: a row with its `typed` letter goes before one with its `latin` one.
+    Twin {
+        typed: char,
+        latin: char,
+    },
 }
 
 impl MenuKey {
@@ -30,7 +36,12 @@ impl MenuKey {
             keysym::RETURN | keysym::KP_ENTER | keysym::SPACE => MenuKey::Enter,
             keysym::ESCAPE => MenuKey::Escape,
             _ => {
-                MenuKey::Char(utf8.and_then(|s| s.chars().next()).filter(|c| c.is_alphanumeric())?)
+                let typed = utf8.and_then(|s| s.chars().next()).filter(|c| !c.is_control())?;
+                match (typed.is_alphanumeric(), latin_twin(sym, typed)) {
+                    (true, None) => MenuKey::Char(typed),
+                    (true, Some(latin)) => MenuKey::Twin { typed, latin },
+                    (false, latin) => MenuKey::Char(latin?),
+                }
             }
         })
     }
@@ -81,6 +92,12 @@ pub fn key_act(
             (_, None) => KeyAct::Nothing,
             (Some(row), _) | (None, Some(row)) => open_or_run(row),
         },
+        MenuKey::Twin { typed, latin } => {
+            match key_act(items, current, MenuKey::Char(typed), stops) {
+                KeyAct::Nothing => key_act(items, current, MenuKey::Char(latin), stops),
+                act => act,
+            }
+        }
         MenuKey::Char(ch) => {
             let rows: Vec<usize> = rows_for_key(items, ch).collect();
             match rows.as_slice() {

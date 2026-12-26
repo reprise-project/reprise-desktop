@@ -301,13 +301,24 @@ impl Bar {
             return false;
         };
         match key {
-            MenuKey::Char(c) => {
-                let c = c.to_lowercase().next().unwrap_or(c);
-                (alt || self.active.is_some())
-                    && self.titles.iter().any(|t| t.access_key() == Some(c))
+            MenuKey::Char(_) | MenuKey::Twin { .. } => {
+                (alt || self.active.is_some()) && self.title_of(key).is_some()
             }
             MenuKey::Down | MenuKey::Up | MenuKey::Enter => self.active.is_some(),
             _ => false,
+        }
+    }
+
+    /// The title that the letter `key` underlines.
+    fn title_of(&self, key: MenuKey) -> Option<usize> {
+        match key {
+            MenuKey::Char(c) => {
+                let c = c.to_lowercase().next();
+                self.titles.iter().position(|t| t.access_key() == c)
+            }
+            MenuKey::Twin { typed, latin } => (self.title_of(MenuKey::Char(typed)))
+                .or_else(|| self.title_of(MenuKey::Char(latin))),
+            _ => None,
         }
     }
 
@@ -387,10 +398,9 @@ impl Bar {
             }
         }
         match key {
-            MenuKey::Char(c) => {
-                let c = c.to_lowercase().next().unwrap_or(c);
+            MenuKey::Char(_) | MenuKey::Twin { .. } => {
                 if alt || self.active.is_some() {
-                    if let Some(i) = self.titles.iter().position(|t| t.access_key() == Some(c)) {
+                    if let Some(i) = self.title_of(key) {
                         self.underline = true;
                         self.open_title(i, lay, text, m, true);
                         return Action::Redraw;
@@ -676,7 +686,10 @@ mod bar_tests {
             Layout::compute(&text, px, Rect::new(0, 0, 300, 40), &b.titles, &MenuTitles::CLASSIC);
         let mut armed = bar();
         armed.key(Key::Activate, &lay, &text, &theme);
+        let russian = Key::Menu { key: MenuKey::Twin { typed: 'а', latin: 'f' }, alt: true };
+        assert!(b.opens(russian));
         let keys = [
+            russian,
             letter('f', true),
             letter('E', true),
             letter('q', true),

@@ -59,7 +59,7 @@ pub fn from_keyboard(
 }
 
 /// The editing key `code` stands for under `state`, none under Super; a Ctrl chord on a non-Latin
-/// layout also reads the key's Latin keysym (`Layouts::latin`).
+/// layout also reads the key's Latin keysym (`Layouts::latin`), an access key only that.
 pub fn edit_key(state: &xkb::State, code: Keycode, mods: &ModifiersState) -> Option<EditKey> {
     if mods.logo {
         return None;
@@ -68,8 +68,12 @@ pub fn edit_key(state: &xkb::State, code: Keycode, mods: &ModifiersState) -> Opt
     let text = KeyText::of_key(state, code);
     let utf8 = text.as_ref().map(KeyText::as_str);
     let syms: Vec<u32> = state.key_get_syms(code).iter().map(|s| s.raw()).collect();
-    let latin = ctrl.then(|| crate::keys::layouts(state).latin(code.raw(), &syms));
-    (syms.into_iter().chain(latin.flatten())).find_map(|s| key_for(s, ctrl, shift, utf8))
+    let chord = ctrl || mods.alt;
+    let latin = chord.then(|| crate::keys::layouts(state).latin(code.raw(), &syms)).flatten();
+    if !ctrl && let Some(letter) = latin.and_then(crate::keys::key_char) {
+        return Some(EditKey::Insert(letter.to_string()));
+    }
+    syms.into_iter().chain(latin).find_map(|s| key_for(s, ctrl, shift, utf8))
 }
 
 #[cfg(test)]

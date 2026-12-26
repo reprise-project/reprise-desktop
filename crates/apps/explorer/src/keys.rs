@@ -261,7 +261,9 @@ impl Explorer {
         }
         match Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt) {
             Some(Key::Activate) => true,
-            Some(key @ Key::Menu { key: MenuKey::Char(_), alt: true }) => self.bar.opens(key),
+            Some(key @ Key::Menu { key: MenuKey::Char(_) | MenuKey::Twin { .. }, alt: true }) => {
+                self.bar.opens(key)
+            }
             _ => false,
         }
     }

@@ -243,7 +243,7 @@ impl Xkb {
         })
     }
 
-    /// For a chord, when the active layout gives the key `sym` ([`Layouts::latin`]).
+    /// When the active layout gives the key `sym` ([`Layouts::latin`]).
     pub(crate) fn latin(&self, code: u32, sym: Keysym) -> Option<u32> {
         self.layouts()?.latin(code + 8, &[sym.raw()])
     }

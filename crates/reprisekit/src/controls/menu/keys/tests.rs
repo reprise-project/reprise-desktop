@@ -26,6 +26,10 @@ fn keysyms_read_as_menu_keys_with_their_keypad_twins() {
     }
     assert_eq!(MenuKey::from_keysym(0x6f, Some("o")), Some(MenuKey::Char('o')));
     assert_eq!(MenuKey::from_keysym(0x2c, Some(",")), None);
+    let russian = MenuKey::Twin { typed: 'щ', latin: 'o' };
+    assert_eq!(MenuKey::from_keysym(0x6f, Some("щ")), Some(russian));
+    assert_eq!(MenuKey::from_keysym(0x71, Some(",")), Some(MenuKey::Char('q')), "Bulgarian");
+    assert_eq!(MenuKey::from_keysym(0x6f, Some("\u{f}")), None, "Ctrl+O");
     assert_eq!(read(keysym::TAB), None);
 }
 
@@ -60,6 +64,10 @@ fn access_keys_pick_or_cycle_and_escape_closes() {
     assert_eq!(act(Some(1), MenuKey::Char('d')), KeyAct::Select(Some(2)));
     assert_eq!(act(Some(2), MenuKey::Char('D')), KeyAct::Select(Some(1)));
     assert_eq!(act(None, MenuKey::Escape), KeyAct::CloseTopmost);
+    let twin = |typed| MenuKey::Twin { typed, latin: 'o' };
+    assert_eq!(act(None, twin('щ')), KeyAct::Activate(0), "no row has the typed letter");
+    let items = [MenuItem::item("&Open"), MenuItem::entry("Щит")];
+    assert_eq!(key_act(&items, None, twin('щ'), KeyStops::Enabled), KeyAct::Activate(1));
 }
 
 #[test]

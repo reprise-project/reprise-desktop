@@ -243,12 +243,14 @@ pub fn decode_with(
 
 /// The key `code` by itself.
 fn plain_key(mods: &ModifiersState, xkb: &xkb::State, code: Keycode) -> Option<Typed> {
-    let syms = xkb.key_get_syms(code);
-    if (syms.iter()).any(|s| matches!(s.raw(), keys::KEY_Alt_L | keys::KEY_Alt_R)) {
+    let syms: Vec<u32> = xkb.key_get_syms(code).iter().map(|s| s.raw()).collect();
+    if syms.iter().any(|s| matches!(*s, keys::KEY_Alt_L | keys::KEY_Alt_R)) {
         return Some(Typed::Key(LogonKey::Alt));
     }
-    for sym in syms {
-        return Some(match sym.raw() {
+    let chord = mods.ctrl || mods.alt;
+    let latin = chord.then(|| keys::layouts(xkb).latin(code.raw(), &syms)).flatten();
+    for sym in syms.into_iter().chain(latin) {
+        return Some(match sym {
             keys::KEY_Return | keys::KEY_KP_Enter => Typed::Key(LogonKey::Enter),
             keys::KEY_Escape => Typed::Key(LogonKey::Escape),
             keys::KEY_Tab => Typed::Key(LogonKey::Tab { back: mods.shift }),
@@ -271,7 +273,8 @@ fn plain_key(mods: &ModifiersState, xkb: &xkb::State, code: Keycode) -> Option<T
     }
     // AltGr is xkb's level 3, not Alt, so its characters still type.
     if mods.alt {
-        let key = t.as_str().chars().next()?.to_lowercase().next()?;
+        let typed = t.as_str().chars().next()?;
+        let key = latin.and_then(keys::key_char).unwrap_or(typed).to_lowercase().next()?;
         return Some(Typed::Key(LogonKey::Access(key)));
     }
     Some(Typed::Text(t))
@@ -846,4 +849,24 @@ pub fn screen(
     let mut c = Canvas::new((output.width * scale) as u32, (output.height * scale) as u32);
     reprisekit::interfaces::logon::draw_logon(&mut c, m, &l, theme, text.for_output(scale), scale);
     (l, c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chords_on_the_russian_layout_read_the_latin_letters() {
+        let state = crate::editkeys::tests::russian();
+        let key = |ctrl, alt| {
+            let mods = ModifiersState { ctrl, alt, ..Default::default() };
+            match plain_key(&mods, &state, Keycode::new(30 + 8)) {
+                Some(Typed::Key(key)) => Some(key),
+                _ => None,
+            }
+        };
+        assert_eq!(key(true, false), Some(LogonKey::Edit(EditKey::SelectAll)), "Ctrl+A");
+        assert_eq!(key(false, true), Some(LogonKey::Access('a')), "Alt+A");
+        assert_eq!(key(false, false), None, "text");
+    }
 }

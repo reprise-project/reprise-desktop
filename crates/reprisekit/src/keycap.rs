@@ -53,6 +53,13 @@ pub fn key_char(sym: u32) -> Option<char> {
     char::from_u32(c).filter(|&c| c != '\0')
 }
 
+/// The Latin letter of a non-Latin layout's key that typed `typed` and reads as `sym`, for the
+/// access keys, which are Latin letters.
+pub fn latin_twin(sym: u32, typed: char) -> Option<char> {
+    let ascii = |c: &char| c.is_ascii_alphanumeric();
+    key_char(sym).filter(ascii).filter(|_| !ascii(&typed))
+}
+
 /// The sign on a key's cap. None for white space and the keypad, which go by name.
 pub fn printed(sym: u32) -> Option<char> {
     const KEYPAD: std::ops::RangeInclusive<u32> = 0xff80..=0xffbd;

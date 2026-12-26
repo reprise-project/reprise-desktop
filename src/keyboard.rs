@@ -328,6 +328,11 @@ impl State {
             self.ime_park_more(keycode - 8, time.millis(), true);
             parked = true;
             routed.route = KeyRoute::Swallow;
+        } else if k.pressed
+            && let (KeyRoute::Menu(sym), Some(latin)) = (&routed.route, k.latin)
+            && !self.top_menu_has(*sym)
+        {
+            routed.route = KeyRoute::Menu(latin);
         }
         // A release goes where its press went. A held-back key's reaches
         // no client; a global shortcut's program hears deactivated,
@@ -1542,6 +1547,33 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(route_on(&state, c, keys::MOD_CTRL, &desktop), KeyRoute::IconCopy(0));
+    }
+
+    #[test]
+    fn a_russian_letter_answers_boxes_and_picks_menu_rows_by_the_latin_one_unless_a_row_has_it() {
+        const ALT: u32 = 56;
+        const C: u32 = 46;
+        const N: u32 = 49;
+        use reprisekit::controls::menu::MenuItem;
+        let mut h = crate::harness::Harness::with_toml("[keyboard]\nlayout = \"us,ru\"\n");
+        h.state.apply_keyboard();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_layout(1);
+        let place = crate::desktop::Place::Documents;
+        h.state.open_dialog(crate::dialog::Dialog::confirm_hide(place, "Documents"));
+        h.key(ALT, true);
+        h.tap_key(N);
+        h.key(ALT, false);
+        assert!(h.state.dialogs.views.is_empty(), "Alt+N presses No");
+        // The N key types the letter of the last two.
+        let items = ["Cu&t", "&Copy", "&Clear", "&New", "Тихий", "Тетрадь"].map(MenuItem::item);
+        let kind = crate::menuview::MenuKind::Taskbar { commands: vec![None; items.len()] };
+        let from = crate::menuview::MenuFrom::Elsewhere;
+        h.state.push_context_menu((10, 10), items.to_vec(), kind, from);
+        for (key, row) in [(C, 1), (C, 2), (N, 4), (N, 5)] {
+            h.tap_key(key);
+            assert_eq!(h.state.menus[0].hovered, Some(row), "key {key}");
+        }
     }
 
     #[test]

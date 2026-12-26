@@ -68,11 +68,9 @@ fn pressed(input: KeyInput, logo: bool) -> Event {
 }
 
 impl Host {
-    /// Under Ctrl, Alt or Super a key of a non-Latin layout reads as its Latin keysym.
+    /// A key of a non-Latin layout reads as its Latin keysym; the text beside it is what it types.
     fn key_sym(&self, event: &KeyEvent) -> u32 {
-        let sym = event.keysym.raw();
-        let chord = self.mods.ctrl || self.mods.alt || self.mods.logo;
-        (chord.then(|| self.xkb.latin(event.raw_code, event.keysym))).flatten().unwrap_or(sym)
+        self.xkb.latin(event.raw_code, event.keysym).unwrap_or(event.keysym.raw())
     }
 
     fn key_input(&self, event: &KeyEvent) -> KeyInput {
