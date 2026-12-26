@@ -96,7 +96,7 @@ impl Notepad {
                 self.take_query();
             }
             if let Some(r) = self.accel(k, ctx) {
-                return r;
+                return r.and(Reply::redraw_all());
             }
         }
         let Some(form) = self.finder_form_mut(win) else {
