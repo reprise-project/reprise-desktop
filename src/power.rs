@@ -40,12 +40,10 @@ const COVER_WAIT: Duration = Duration::from_millis(2000);
 const DELAY_RETRY: Duration = Duration::from_secs(30);
 /// How long after logind refused a hint it is sent again.
 const HINT_RETRY: Duration = Duration::from_secs(5);
-/// How long a closed lid with no external output waits before its action
-/// when closing didn't cause that state (the lid at startup, reported before
-/// any output exists, the last external output leaving, or a wake from sleep
-/// with the lid still shut). Gives late outputs (a dock's, a display that
-/// drops out briefly) time to show up.
-/// logind's `HoldoffTimeoutSec` default.
+/// How long a closed lid with no external output waits before its action when closing didn't cause
+/// that state (the lid at startup, reported before any output exists, the last external output
+/// leaving, or a wake from sleep with the lid still shut). Gives late outputs (a dock's, a display
+/// that drops out briefly) time to show up. logind's `HoldoffTimeoutSec` default.
 const LID_GRACE: Duration = Duration::from_secs(30);
 
 pub(crate) enum Report {
@@ -491,10 +489,9 @@ async fn take_sleep_delay(login1: &Proxy<'_>, reports: &Sender<Report>, loud: bo
     }
 }
 
-/// `true` hands the loop the moment to lock (it drops the fd once the cover
-/// is on screen, letting the sleep go on); `false` is the resume, when the
-/// inhibitor is taken again. A refused inhibitor is asked for again every
-/// `retry` until one is taken or a sleep starts without it.
+/// `true` hands the loop the moment to lock (it drops the fd once the cover is on screen, letting
+/// the sleep go on); `false` is the resume, when the inhibitor is taken again. A refused inhibitor
+/// is asked for again every `retry` until one is taken or a sleep starts without it.
 async fn watch_sleep(login1: Proxy<'static>, reports: Sender<Report>, retry: Duration) {
     use futures_util::stream::StreamExt;
     // Only logind's own broadcast is acted on (see `reprisebus::signals`), so a
@@ -960,8 +957,7 @@ pub fn lid_took(state: &State, name: &str) -> bool {
     state.power.lid_took.iter().any(|n| n == name)
 }
 
-/// Panel `name` was turned off on purpose while the lid held it out: opening the lid leaves it
-/// off.
+/// Panel `name` was turned off on purpose while the lid held it out: opening the lid leaves it off.
 pub fn lid_forgets(state: &mut State, name: &str) {
     state.power.lid_took.retain(|n| n != name);
 }
@@ -1269,9 +1265,9 @@ mod tests {
         crate::lockview::lock_remote(&mut h.state);
         assert!(h.state.desktop_locked());
         report(&mut h.state, Report::Unlock);
-        assert!(!h.state.console_locked(), "the console unlocks");
+        assert!(!h.state.console_locked());
         assert!(!h.state.desktop_locked(), "the remote side unlocks");
-        assert!(!crate::console::remote_side(&h.state), "lock mode ends");
+        assert!(!crate::console::remote_side(&h.state));
         assert!(!crate::crash::locked());
     }
 
@@ -1638,10 +1634,9 @@ mod tests {
             }
         }
 
-        /// Both watchers share one connection without a method timeout, the case where a
-        /// stalled reader would stall them both for good.
         #[test]
         fn a_sleep_signal_after_an_inhibitor_burst_arrives() {
+            // Both watchers share one connection without a method timeout.
             let bus = bus();
             let listed = Arc::new(AtomicU32::new(0));
             let burst_sent = Arc::new(AtomicBool::new(false));
@@ -1731,6 +1726,7 @@ mod tests {
         use crate::config::{Config, PowerAction};
         use crate::harness::Harness;
         use crate::media::{DisplayJob, DisplayReport, Job, Outcome, Reading};
+        use repriseconf::projection::Projection;
 
         /// One laptop panel at 60% brightness, a lid that locks, and the media worker's jobs.
         fn laptop() -> (Harness, Receiver<Job>) {
@@ -1809,7 +1805,7 @@ mod tests {
             assert!(!h.state.remote_controlled());
             assert_eq!(panel_sets(&jobs), [60], "the panel comes back at 60%");
             assert!(!h.state.console_locked(), "the lid action waits out the grace");
-            assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
+            assert!(h.state.power.lid_timer.is_some());
             lid_grace_over(&mut h.state);
             assert!(h.state.console_locked(), "lid_close ran");
         }
@@ -1823,7 +1819,7 @@ mod tests {
             assert!(!h.state.console_locked());
             report(&mut h.state, Report::Resumed);
             assert!(!h.state.console_locked(), "the wake waits out the grace");
-            assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
+            assert!(h.state.power.lid_timer.is_some());
             lid_grace_over(&mut h.state);
             assert!(h.state.console_locked(), "lid_close ran again");
         }
@@ -1832,12 +1828,12 @@ mod tests {
         fn waking_with_the_lid_open_or_docked_runs_no_lid_action() {
             let (mut h, _jobs) = laptop();
             report(&mut h.state, Report::Resumed);
-            assert!(h.state.power.lid_timer.is_none(), "the lid is open");
+            assert!(h.state.power.lid_timer.is_none());
             h.head("DP-1", 1920, 1080);
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
             report(&mut h.state, Report::Resumed);
             lid_grace_over(&mut h.state);
-            assert!(!h.state.console_locked(), "docked, lid_close does not run");
+            assert!(!h.state.console_locked());
         }
 
         /// The lid shuts, the session leaves its seat and comes back to it, `reported` being what
@@ -1861,7 +1857,7 @@ mod tests {
         fn a_lid_opened_away_from_the_seat_runs_no_lid_action_after_a_wake() {
             let mut h = wakes_after_time_away(None);
             assert!(!h.state.power.lid_closed);
-            assert!(h.state.power.lid_timer.is_none(), "no lid check");
+            assert!(h.state.power.lid_timer.is_none());
             lid_grace_over(&mut h.state);
             assert!(!h.state.console_locked());
         }
@@ -1869,7 +1865,7 @@ mod tests {
         #[test]
         fn a_lid_still_shut_after_time_away_runs_the_lid_action_after_a_wake() {
             let mut h = wakes_after_time_away(Some(SwitchState::On));
-            assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
+            assert!(h.state.power.lid_timer.is_some());
             lid_grace_over(&mut h.state);
             assert!(h.state.console_locked(), "lid_close ran");
         }
@@ -1908,7 +1904,7 @@ mod tests {
             h.state.test_heads.retain(|o| *o != dp);
             h.unplug(&dp);
             assert_eq!(names(&h), ["eDP-1"], "the panel comes back and no standby stays");
-            assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
+            assert!(h.state.power.lid_timer.is_some());
             lid_grace_over(&mut h.state);
             assert!(h.state.console_locked(), "lid_close ran");
         }
@@ -1936,11 +1932,8 @@ mod tests {
                 .map(|&(name, x)| {
                     let req = crate::output::HeadRequest {
                         enabled: x.is_some(),
-                        mode: None,
                         position: x.map(|x| (x, 0)),
-                        transform: smithay::utils::Transform::Normal,
-                        scale: 1.0,
-                        adaptive_sync: None,
+                        ..crate::harness::head_at((0, 0), 1.0)
                     };
                     (name.to_string(), req)
                 })
@@ -1967,12 +1960,8 @@ mod tests {
             h.state.config.outputs = vec![crate::config::OutputConfig {
                 name: "DP-1".into(),
                 scale: Some(1.0),
-                mode: None,
-                adaptive_sync: None,
-                transform: Default::default(),
                 position: Some((0, 1080)),
-                primary: false,
-                icc_profile: None,
+                ..Default::default()
             }];
             assert!(h.state.apply_output_config(&old));
             h.state.update_layout();
@@ -1999,7 +1988,6 @@ mod tests {
 
         #[test]
         fn a_panel_the_switcher_turns_off_under_a_shut_lid_stays_off_when_it_opens() {
-            use repriseconf::projection::Projection;
             let (mut h, panel) = docked(false);
             let dp2 = h.head("DP-2", 1920, 1080);
             h.dispatch();
@@ -2030,7 +2018,6 @@ mod tests {
 
         #[test]
         fn picking_only_the_panel_under_a_shut_lid_lights_it_though_it_was_saved_off() {
-            use repriseconf::projection::Projection;
             let (mut h, panel) = docked(false);
             h.state.config.power.lid_close = PowerAction::Nothing;
             // DP-1 and eDP-1 in order.
@@ -2066,7 +2053,6 @@ mod tests {
 
         #[test]
         fn picking_what_a_shut_lid_already_shows_keeps_the_panel_off_only_for_only() {
-            use repriseconf::projection::Projection;
             let (mut h, panel) = docked(false);
             lid(&mut h, SwitchState::On);
             assert_eq!(h.state.projection().0, Projection::Only(0));
@@ -2091,11 +2077,11 @@ mod tests {
             let (mut h, jobs) = laptop();
             crate::power::remote_elsewhere_changed(&mut h.state, true);
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
-            assert!(h.state.console_locked(), "the session locks");
+            assert!(h.state.console_locked());
             assert_eq!(panel_sets(&jobs), [0], "the panel goes dark");
             crate::power::remote_elsewhere_changed(&mut h.state, false);
             assert_eq!(panel_sets(&jobs), [60], "the panel comes back at 60%");
-            assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
+            assert!(h.state.power.lid_timer.is_some());
             lid_grace_over(&mut h.state);
             assert!(h.state.console_locked(), "lid_close ran");
         }
@@ -2132,7 +2118,7 @@ mod tests {
             assert!(!h.state.console_locked(), "its own client shows the desktop");
             assert_eq!(panel_sets(&jobs), [0]);
             h.ei_close(peer);
-            assert!(h.state.console_locked(), "the session locks");
+            assert!(h.state.console_locked());
             assert_eq!(panel_sets(&jobs), Vec::<u8>::new(), "the panel stays dark");
         }
 
@@ -2148,7 +2134,7 @@ mod tests {
             remote_elsewhere_changed(&mut h.state, true);
             assert_eq!(calls_but_hints(&calls), [Call::HoldLid]);
             report(&mut h.state, Report::LidHold(null_fd()));
-            assert!(h.state.power.lid_hold.is_some(), "the lid switch is held");
+            assert!(h.state.power.lid_hold.is_some());
             remote_elsewhere_changed(&mut h.state, false);
             assert!(h.state.power.lid_hold.is_none(), "logind's own lid action applies again");
             report(&mut h.state, Report::LidHold(null_fd()));
@@ -2220,10 +2206,10 @@ mod tests {
             crate::backend::pause_session(&mut h.state);
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
             lid_grace_over(&mut h.state);
-            assert!(!h.state.console_locked(), "lid_close does not run");
+            assert!(!h.state.console_locked());
             let _peer = h.ei_remote_session();
             crate::power::remote_elsewhere_changed(&mut h.state, true);
-            assert_eq!(panel_sets(&jobs), Vec::<u8>::new(), "the panel is left alone");
+            assert_eq!(panel_sets(&jobs), Vec::<u8>::new());
         }
 
         #[test]
