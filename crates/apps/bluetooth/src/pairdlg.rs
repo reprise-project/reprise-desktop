@@ -157,8 +157,7 @@ mod tests {
     }
 
     fn asked(ask: Ask, started: bool) -> (PairDialog, async_channel::Receiver<Answer>) {
-        let (done, wait) = async_channel::bounded(1);
-        let req = AgentRequest { device: "/d/1".into(), ask, done: Some(done) };
+        let (req, wait) = AgentRequest::waiting("/d/1", ask);
         let text = TextRenderer::load(&FontConfig::default());
         (PairDialog::new(req, "Pad", started, &text, &Theme::default()), wait)
     }
@@ -178,7 +177,7 @@ mod tests {
             .flat_map(|ask| {
                 [false, true].map(|started| {
                     let name = format!("{ask:?} started={started}");
-                    let req = AgentRequest { device: "/d/1".into(), ask: ask.clone(), done: None };
+                    let req = AgentRequest::shown("/d/1", ask.clone());
                     let d = PairDialog::new(req, "Pad", started, text, forms);
                     (name, d.code.unwrap_or(d.form))
                 })
@@ -265,7 +264,7 @@ mod tests {
 
     /// A box for a code to type on the device, which waits for no answer.
     fn showing(ask: Ask, started: bool) -> PairDialog {
-        let req = AgentRequest { device: "/d/1".into(), ask, done: None };
+        let req = AgentRequest::shown("/d/1", ask);
         let text = TextRenderer::load(&FontConfig::default());
         PairDialog::new(req, "Pad", started, &text, &Theme::default())
     }

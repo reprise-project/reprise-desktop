@@ -788,7 +788,7 @@ mod tests {
         w.event(form::Event::Default, &text, &forms);
         check("connecting", &w);
         for ask in [Ask::PinCode, Ask::Passkey, Ask::ShowPin("0000".into()), Ask::Confirm(1)] {
-            let req = AgentRequest { device: "/a/pad".into(), ask: ask.clone(), done: None };
+            let req = AgentRequest::shown("/a/pad", ask.clone());
             w.agent(req, &text, &forms).unwrap();
             check(&format!("{ask:?}"), &w);
         }
@@ -826,7 +826,7 @@ mod tests {
             w.event(form::Event::Default, text, forms);
             pages.push(("connecting".into(), w.page.form.clone()));
             for ask in &asks {
-                let req = AgentRequest { device: "/a/pad".into(), ask: ask.clone(), done: None };
+                let req = AgentRequest::shown("/a/pad", ask.clone());
                 w.agent(req, text, forms).unwrap();
                 pages.push((format!("{ask:?}"), w.page.form.clone()));
             }
@@ -944,10 +944,9 @@ mod tests {
         let mut w = at_search(&t);
         pick_first(&mut w, &t);
         w.event(form::Event::Default, &t.text, &t.forms);
-        let (done, wait) = async_channel::bounded(1);
-        let other = AgentRequest { device: "/a/else".into(), ask: Ask::Authorize, done: None };
+        let other = AgentRequest::shown("/a/else", Ask::Authorize);
         assert!(w.agent(other, &t.text, &t.forms).is_err());
-        let mine = AgentRequest { device: "/a/pad".into(), ask: Ask::Confirm(1), done: Some(done) };
+        let (mine, wait) = AgentRequest::waiting("/a/pad", Ask::Confirm(1));
         assert!(w.agent(mine, &t.text, &t.forms).is_ok());
         assert_eq!(w.event(form::Event::Default, &t.text, &t.forms), Outcome::Redraw);
         assert_eq!(wait.try_recv(), Ok(Answer::Accept));
@@ -960,8 +959,7 @@ mod tests {
         let mut w = at_search(&t);
         pick_first(&mut w, &t);
         w.event(form::Event::Default, &t.text, &t.forms);
-        let (done, wait) = async_channel::bounded(1);
-        let req = AgentRequest { device: "/a/pad".into(), ask: Ask::Passkey, done: Some(done) };
+        let (req, wait) = AgentRequest::waiting("/a/pad", Ask::Passkey);
         assert!(w.agent(req, &t.text, &t.forms).is_ok());
         for ch in "123456".chars() {
             let ev =
@@ -979,8 +977,7 @@ mod tests {
         let mut w = at_search(&t);
         pick_first(&mut w, &t);
         w.event(form::Event::Default, &t.text, &t.forms);
-        let (done, _wait) = async_channel::bounded(1);
-        let req = AgentRequest { device: "/a/pad".into(), ask: Ask::Confirm(7), done: Some(done) };
+        let (req, _wait) = AgentRequest::waiting("/a/pad", Ask::Confirm(7));
         assert!(w.agent(req, &t.text, &t.forms).is_ok());
         assert_eq!(w.page.form.key(form::Key::Access('d')), form::Event::Changed(passkey::NO));
         assert_eq!(w.page.form.key(form::Key::Access('n')), form::Event::Pressed(wizard::NEXT));
@@ -992,13 +989,11 @@ mod tests {
         let mut w = at_search(&t);
         pick_first(&mut w, &t);
         w.event(form::Event::Default, &t.text, &t.forms);
-        let shown =
-            AgentRequest { device: "/a/pad".into(), ask: Ask::ShowPasskey(123456), done: None };
+        let shown = AgentRequest::shown("/a/pad", Ask::ShowPasskey(123456));
         assert!(w.agent(shown, &t.text, &t.forms).is_ok());
         assert!(!w.agent_cancel(&t.text, &t.forms), "a shown code is not claimed");
         assert!(w.ask.is_some(), "and stays up");
-        let (done, _wait) = async_channel::bounded(1);
-        let waiting = AgentRequest { device: "/a/pad".into(), ask: Ask::Passkey, done: Some(done) };
+        let (waiting, _wait) = AgentRequest::waiting("/a/pad", Ask::Passkey);
         assert!(w.agent(waiting, &t.text, &t.forms).is_ok());
         assert!(w.agent_cancel(&t.text, &t.forms));
         assert!(w.ask.is_none());

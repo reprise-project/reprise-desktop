@@ -503,6 +503,18 @@ impl AgentRequest {
     }
 }
 
+#[cfg(test)]
+impl AgentRequest {
+    pub fn waiting(device: &str, ask: Ask) -> (AgentRequest, async_channel::Receiver<Answer>) {
+        let (done, wait) = async_channel::bounded(1);
+        (AgentRequest { device: device.into(), ask, done: Some(done) }, wait)
+    }
+
+    pub fn shown(device: &str, ask: Ask) -> AgentRequest {
+        AgentRequest { device: device.into(), ask, done: None }
+    }
+}
+
 pub fn failure_title(cmd: &Cmd) -> String {
     match cmd {
         Cmd::SetPowered { on: true, .. } => tr!("failure-power-on"),
@@ -779,12 +791,11 @@ mod tests {
 
     #[test]
     fn an_unanswered_request_reads_as_closed() {
-        let (done, wait) = async_channel::bounded(1);
-        let mut req = AgentRequest { device: "/d".into(), ask: Ask::PinCode, done: Some(done) };
+        let (mut req, wait) = AgentRequest::waiting("/d", Ask::PinCode);
         req.answer(Answer::Pin("0000".into()));
         assert_eq!(wait.try_recv(), Ok(Answer::Pin("0000".into())));
-        let (done, wait) = async_channel::bounded::<Answer>(1);
-        drop(AgentRequest { device: "/d".into(), ask: Ask::PinCode, done: Some(done) });
+        let (req, wait) = AgentRequest::waiting("/d", Ask::PinCode);
+        drop(req);
         assert!(wait.try_recv().is_err(), "a dropped request closes its channel");
     }
 
