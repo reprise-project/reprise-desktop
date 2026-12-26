@@ -1470,14 +1470,8 @@ mod tests {
     const OUT: Rect = Rect { x: 0, y: 0, width: 1920, height: 1080 };
 
     #[test]
-    fn a_virtual_keyboard_types_nothing_while_the_keys_are_shut() {
-        use zwp_virtual_keyboard_v1::{
-            REQ_DESTROY_OPCODE, REQ_KEY_OPCODE, REQ_KEYMAP_OPCODE, REQ_MODIFIERS_OPCODE,
-        };
-        for op in [REQ_KEY_OPCODE, REQ_MODIFIERS_OPCODE] {
-            assert!(!vk_request_passes(op, true), "opcode {op} is dropped");
-            assert!(vk_request_passes(op, false), "opcode {op} passes unlocked");
-        }
+    fn a_virtual_keyboards_keymap_and_end_pass_while_the_keys_are_shut() {
+        use zwp_virtual_keyboard_v1::{REQ_DESTROY_OPCODE, REQ_KEYMAP_OPCODE};
         for op in [REQ_KEYMAP_OPCODE, REQ_DESTROY_OPCODE] {
             assert!(vk_request_passes(op, true), "opcode {op} always passes");
         }
@@ -2078,9 +2072,11 @@ mod harness_tests {
         let (mask, _) = h.state.xkb_mask();
         assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, 0), "no modifier is set");
         v.vk_key(keys, KEY_A, true);
+        v.vk_modifiers(mods, logo, 0, 0);
         h.roundtrip(&mut v);
         let lock = h.state.lock.console.as_ref().expect("locked");
         assert_eq!(lock.input(), "", "its keys type nothing into the password box");
+        assert_eq!(h.state.xkb_mask().0.depressed, 0, "nor does it hold Super there");
 
         let late = v.virtual_keyboard();
         h.roundtrip(&mut v);
@@ -2095,6 +2091,24 @@ mod harness_tests {
         h.roundtrip(&mut v);
         h.roundtrip(&mut c);
         assert_eq!(c.side.keys, [(KEY_A, true)], "one made before it does");
+    }
+
+    #[test]
+    fn a_virtual_keyboard_holds_no_modifier_while_a_program_captures_the_input() {
+        let (mut h, _c, _) = focused_client();
+        let logo = 1 << h.state.xkb_mask().1[6];
+        let mut v = h.connect();
+        let vk = v.virtual_keyboard();
+        h.roundtrip(&mut v);
+        let capture = h.state.inputproto.capture.next_id();
+        let active = crate::inputcapture::Active { capture, activation_id: 1 };
+        for (active, held) in [(Some(active), 0), (None, logo)] {
+            let captured = active.is_some();
+            h.state.inputproto.capture.active = active;
+            v.vk_modifiers(vk, logo, 0, 0);
+            h.roundtrip(&mut v);
+            assert_eq!(h.state.xkb_mask().0.depressed, held, "captured: {captured}");
+        }
     }
 
     #[test]
