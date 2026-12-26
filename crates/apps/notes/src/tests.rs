@@ -737,7 +737,7 @@ fn asks_to_close_unsaved(n: &Notes) -> WinId {
     let note = &n.notes[0];
     let (b, ask) = note.asks.up().expect("the question is up");
     assert_eq!((*ask, b.fields.default), (Ask::CloseUnsaved, 1));
-    assert!(b.fields.text.contains("Permission denied"), "{}", b.fields.text);
+    assert!(b.fields.text.contains("Access is denied"), "{}", b.fields.text);
     assert!(!note.error.is_shown(), "one box says why");
     assert_eq!(note.edit.text(), "Buy milk");
     assert!(!n.closing && n.children(&ctx).iter().any(|c| c.id == note.win));
