@@ -1,5 +1,4 @@
-//! The Classic colour schemes, as the Appearance tab lists them. `scripts/dark-schemes.py`
-//! generates ten dark ones from editor palettes.
+//! The Classic colour schemes, as the Appearance tab lists them.
 
 use crate::theme::{Color, ColorScheme};
 

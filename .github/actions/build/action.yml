@@ -49,6 +49,9 @@ runs:
     - if: inputs.checks != 'test'
       shell: bash
       run: runuser -u builder -- env HOME=/home/builder cargo clippy --workspace --all-targets --locked -- -D warnings
+    - if: inputs.checks != 'test'
+      shell: bash
+      run: runuser -u builder -- env HOME=/home/builder scripts/feature-drift
     - if: inputs.checks != 'lint' && (inputs.archive == '' || inputs.partition != '')
       shell: bash
       run: |
