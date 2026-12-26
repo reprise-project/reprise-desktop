@@ -1645,6 +1645,32 @@ fn caption_drag(
 }
 
 #[test]
+fn a_window_minimized_while_dragged_stays_minimized_after_the_release() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.move_to(t.id, 300, 300);
+    let dialog = h.map_dialog(&mut c, "test.app", Some(t), "", (120, 80));
+    for held in [t.id, dialog.id] {
+        let r = h.state.win(held).expect("window").frame_rect();
+        h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + 10));
+        h.button(crate::harness::LEFT, true);
+        h.pointer_to(512.0, 200.0);
+        h.state.settle_moves();
+        assert!(h.state.interaction.acts_on(held));
+        h.state.set_minimized(t.id, true);
+        assert!(!h.state.interaction.acts_on(held), "the drag ends");
+        h.pointer_to(512.0, 0.0);
+        h.button(crate::harness::LEFT, false);
+        h.roundtrip(&mut c);
+        let win = h.state.win(t.id).expect("window");
+        assert!(win.minimized && !win.maximized);
+        h.state.set_minimized(t.id, false);
+    }
+}
+
+#[test]
 fn a_drop_on_the_top_edge_beside_the_bars_tiles_maximizes() {
     for (screen, size, at, path) in [
         ((1024, 768), (300, 200), (300, 300), [(512, 100), (512, 40), (512, 0)]),

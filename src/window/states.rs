@@ -342,8 +342,17 @@ impl State {
     }
 
     /// On `output` when [`State::fullscreen_target`] takes it, else on the window's own output.
+    /// A fullscreen window that asks for another output moves there.
     pub fn set_fullscreen_on(&mut self, w: WindowId, on: bool, output: Option<Output>) {
-        if self.win(w).is_none_or(|x| x.fullscreen == on) {
+        let target =
+            output.filter(|o| self.fullscreen_target(o)).map(|o| self.layout_box(Some(&o)));
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let moves = on
+            && win.fullscreen
+            && target.is_some_and(|b| b != self.layout_box(self.fit_output(w).as_ref()));
+        if win.fullscreen == on && !moves {
             return;
         }
         if on {
@@ -351,16 +360,16 @@ impl State {
         }
         self.cancel_interaction_for(w);
         self.toplevels.dirty = true;
-        let target =
-            output.filter(|o| self.fullscreen_target(o)).map(|o| self.layout_box(Some(&o)));
         let from = self.fit_output(w);
         let Some(win) = self.win_mut(w) else {
             return;
         };
-        let saved = win.enter(Change::Fullscreen(on));
+        let saved = if moves { None } else { win.enter(Change::Fullscreen(on)) };
         if on {
             if let Some(b) = target {
-                win.fullscreen_from = from.filter(|_| win.maximized);
+                if !moves || win.fullscreen_from.is_none() {
+                    win.fullscreen_from = from.filter(|_| win.maximized);
+                }
                 (win.x, win.y) = (b.x, b.y);
             }
             self.fit_maximized(w);
@@ -479,6 +488,9 @@ impl State {
             return;
         }
         if on {
+            for hides in self.with_chain_below(w) {
+                self.cancel_interaction_for(hides);
+            }
             self.window_minimizing(w);
         }
         let Some(win) = self.win_mut(w) else {

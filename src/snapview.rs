@@ -906,7 +906,6 @@ impl State {
             !win.maximized && win.snapped.is_none() && self.wm.snap.group_of(w).is_none();
         if dir == Dir::Down && restored {
             if win.down_minimizes() {
-                self.cancel_interaction_for(w);
                 self.set_minimized(w, true);
             }
             return;
