@@ -19,7 +19,7 @@ const SLIDESHOW: repriseconf::Key = repriseconf::key("wallpaper", "slideshow");
 /// xdg-desktop-portal's own entry. It denies a `no` itself, and an answer to its own prompt (a call
 /// without `show-preview`) is written here before the call arrives, so a `yes` may never have seen
 /// a picture: see [`remembered_applies`].
-const STORE: crate::permit::Store = crate::permit::Store { table: "wallpaper", id: "wallpaper" };
+const STORE: &str = "wallpaper";
 
 pub struct Wallpaper {
     pub frontend: crate::Frontend,

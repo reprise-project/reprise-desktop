@@ -35,8 +35,6 @@ pub struct Request<'a> {
     /// `connection.id`.
     pub id: &'a str,
     pub service: &'a str,
-    /// ALLOW_INTERACTION: the dialog may say a secret should be asked (`-i`).
-    pub interactive: bool,
     /// REQUEST_NEW: the last secrets were refused (`-r`).
     pub renew: bool,
     /// NetworkManager's hints, passed (`-t`) only to a dialog that takes them.
@@ -52,11 +50,9 @@ pub(super) fn args(r: &Request<'_>, takes_hints: bool, external: bool) -> Vec<Os
     let mut out: Vec<OsString> = ["-u", r.uuid, "-n", r.id, "-s", r.service]
         .into_iter()
         .chain(mode)
+        .chain(["-i"])
         .map(OsString::from)
         .collect();
-    if r.interactive {
-        out.push("-i".into());
-    }
     if r.renew {
         out.push("-r".into());
     }
@@ -315,7 +311,6 @@ mod tests {
             uuid: "u-1",
             id: "Office",
             service: "org.freedesktop.NetworkManager.openvpn",
-            interactive: true,
             renew: false,
             hints,
         }
@@ -345,8 +340,7 @@ mod tests {
                 "x-vpn-message:Code"
             ]
         );
-        let quiet = Request { interactive: false, ..req(&hints) };
-        assert_eq!(s(argv(&quiet, false)).last().unwrap(), "--external-ui-mode");
+        assert_eq!(s(argv(&req(&hints), false)).last().unwrap(), "-i");
     }
 
     #[test]

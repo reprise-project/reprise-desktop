@@ -171,14 +171,7 @@ impl Agent {
         let handed: Vec<String> =
             (known.0.iter()).filter(|(_, v)| !v.is_empty()).map(|(k, _)| k.clone()).collect();
         drop(known);
-        let request = dialog::Request {
-            uuid: &uuid,
-            id: &id,
-            service: &service,
-            interactive: true,
-            renew,
-            hints,
-        };
+        let request = dialog::Request { uuid: &uuid, id: &id, service: &service, renew, hints };
         if !external {
             drop(settings);
             let window = Window {

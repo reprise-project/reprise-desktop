@@ -50,7 +50,6 @@ pub(crate) struct Placement {
     /// In the parent's coordinates: the window's for the root, the parent level's for a submenu.
     pub anchor_rect: Rect,
     pub anchor: Anchor,
-    pub gravity: Gravity,
     pub offset: (i32, i32),
     pub adjust: ConstraintAdjustment,
 }
@@ -67,7 +66,6 @@ pub(crate) fn placement(spot: &Spot) -> Placement {
             size,
             anchor_rect: Rect::new(x, y, 1, 1),
             anchor: Anchor::TopLeft,
-            gravity: Gravity::BottomRight,
             offset: (0, 0),
             adjust: ConstraintAdjustment::FlipX | ConstraintAdjustment::FlipY | slide,
         },
@@ -75,7 +73,6 @@ pub(crate) fn placement(spot: &Spot) -> Placement {
             size,
             anchor_rect: Rect::new(rect.x, rect.y, rect.width.max(1), rect.height.max(1)),
             anchor: Anchor::BottomLeft,
-            gravity: Gravity::BottomRight,
             offset: (0, 0),
             adjust: ConstraintAdjustment::FlipY | slide,
         },
@@ -83,7 +80,6 @@ pub(crate) fn placement(spot: &Spot) -> Placement {
             size,
             anchor_rect: rect,
             anchor: Anchor::TopRight,
-            gravity: Gravity::BottomRight,
             offset: (0, dy),
             adjust: ConstraintAdjustment::FlipX | slide,
         },
@@ -339,7 +335,7 @@ impl Host {
         let a = p.anchor_rect;
         positioner.set_anchor_rect(a.x, a.y, a.width, a.height);
         positioner.set_anchor(p.anchor);
-        positioner.set_gravity(p.gravity);
+        positioner.set_gravity(Gravity::BottomRight);
         positioner.set_offset(p.offset.0, p.offset.1);
         positioner.set_constraint_adjustment(p.adjust);
         let surface = self.compositor.create_surface(&self.qh);
@@ -552,7 +548,7 @@ mod tests {
         let r = p.levels()[0].rect();
         assert_eq!(root.size, (r.width, r.height));
         assert_eq!(root.anchor_rect, Rect::new(40, 30, 1, 1));
-        assert_eq!((root.anchor, root.gravity), (Anchor::TopLeft, Gravity::BottomRight));
+        assert_eq!(root.anchor, Anchor::TopLeft);
         assert_eq!(
             root.adjust,
             ConstraintAdjustment::FlipX
@@ -576,10 +572,7 @@ mod tests {
             placement(&Spot { rect: Rect::new(30, 20, 150, 90), anchor: Opens::Below(title) });
         assert_eq!(below.size, (150, 90));
         assert_eq!(below.anchor_rect, title);
-        assert_eq!(
-            (below.anchor, below.gravity, below.offset),
-            (Anchor::BottomLeft, Gravity::BottomRight, (0, 0))
-        );
+        assert_eq!((below.anchor, below.offset), (Anchor::BottomLeft, (0, 0)));
         assert_eq!(
             below.adjust,
             ConstraintAdjustment::FlipY
@@ -597,7 +590,7 @@ mod tests {
         let sub = placement(&p.spots()[1]);
         let (rect, dy) = p.submenu_anchor(1).unwrap();
         assert_eq!((sub.anchor_rect, sub.offset), (rect, (0, dy)));
-        assert_eq!((sub.anchor, sub.gravity), (Anchor::TopRight, Gravity::BottomRight));
+        assert_eq!(sub.anchor, Anchor::TopRight);
         assert!(!sub.adjust.contains(ConstraintAdjustment::FlipY));
         assert!(sub.adjust.contains(ConstraintAdjustment::FlipX));
     }

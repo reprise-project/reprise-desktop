@@ -282,14 +282,6 @@ fn run(kind: Kind, mut input: Input, cancel: &AtomicBool) -> RemoteAnswer {
     dialog::run_toml(&["--permit", kind.arg()], &input, Some(asks), cancel).unwrap_or_default()
 }
 
-/// The permission store entry, table and id, keeping the apps whose Allow was remembered. Reprise
-/// Settings lists and forgets them, so the format (app id to `["yes", grant...]`) is shared with it.
-#[derive(Clone, Copy, Debug)]
-pub struct Store {
-    pub table: &'static str,
-    pub id: &'static str,
-}
-
 const STORE_YES: &str = "yes";
 
 /// Held after `yes` by an Allow a sandboxed app was given, and needed by one to find it
@@ -337,25 +329,26 @@ pub(crate) fn consent(
 }
 
 /// Reads `app_id`'s answer in a store: [`stored`] outside tests. Blocking.
-pub type Lookup = fn(Store, &str) -> zbus::Result<Option<Vec<String>>>;
+pub type Lookup = fn(&str, &str) -> zbus::Result<Option<Vec<String>>>;
 
-/// `app_id`'s answer in `store`, read from the permission store. Blocking.
-pub fn stored(store: Store, app_id: &str) -> zbus::Result<Option<Vec<String>>> {
-    reprisebus::permissions::app_permission(store.table, store.id, app_id)
+/// `app_id`'s remembered Allow, `["yes", grant...]`, in the permission store's entry whose table
+/// and id are both `store`. Settings lists and forgets them. Blocking.
+pub fn stored(store: &str, app_id: &str) -> zbus::Result<Option<Vec<String>>> {
+    reprisebus::permissions::app_permission(store, store, app_id)
 }
 
 /// The consent `app_id` needs for `grant` from `store`, read once through `lookup`, for a caller
 /// `sandboxed` or not. Blocking.
 pub(crate) fn remembered(
     lookup: Lookup,
-    store: Store,
+    store: &str,
     app_id: &str,
     sandboxed: bool,
     grant: &[&str],
 ) -> Consent {
     let found = consent(app_id, &held_for(grant, sandboxed), || lookup(store, app_id));
     if found == Consent::Remembered {
-        log::info!("{} for {app_id:?}: the permission store allows it", store.id);
+        log::info!("{} for {app_id:?}: the permission store allows it", store);
     }
     found
 }
@@ -378,7 +371,7 @@ fn asks(kind: Kind, app_id: String) -> Asks {
 /// ([`STORE_SANDBOXED`]), a Deny never. Blocking.
 pub fn ask_keeping(
     kind: Kind,
-    store: Store,
+    store: &str,
     app_id: &str,
     sandboxed: bool,
     grant: &[&str],
@@ -392,7 +385,7 @@ pub fn ask_keeping(
     match ask_with(kind, input, cancel) {
         Answer::Allow { remember: true } if offered => {
             let kept: Vec<&str> = std::iter::once(STORE_YES).chain(grant.iter().copied()).collect();
-            match set_app_permission(store.table, store.id, app_id, &kept) {
+            match set_app_permission(store, store, app_id, &kept) {
                 Ok(()) => log::info!("{kind:?}: remembered the Allow for {app_id:?}"),
                 Err(e) => log::warn!("{kind:?}: could not remember {app_id:?}: {e}"),
             }
