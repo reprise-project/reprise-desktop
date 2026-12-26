@@ -1,7 +1,8 @@
 //! A test binary's own session: `#[cfg(test)] reprisebus::test_session!();` at its crate root
 //! points HOME, the XDG folders, the runtime folder and TMPDIR at empty folders of the process's
-//! own and drops the buses and displays, before `main`, so no test reads or writes the user's
-//! session. The system data folder links the machine's [`MIME`] and holds the [`ICONS`] theme.
+//! own and drops the buses, the print service and displays, before `main`, so no test reads or
+//! writes the user's session. The system data folder links the machine's [`MIME`] and holds the
+//! [`ICONS`] theme.
 
 mod cursors;
 
@@ -165,6 +166,7 @@ pub fn enter() {
         std::env::set_var("TMPDIR", &tmp);
         let no_bus = format!("unix:path={}", runtime.join("no-system-bus").display());
         std::env::set_var("DBUS_SYSTEM_BUS_ADDRESS", no_bus);
+        std::env::set_var("CUPS_SERVER", runtime.join("no-cupsd"));
         for var in DROPPED {
             std::env::remove_var(var);
         }
@@ -184,6 +186,7 @@ mod tests {
         assert_eq!(std::env::var_os("HOME"), Some(home.clone().into()));
         assert_eq!(std::env::var_os("XDG_CONFIG_HOME"), Some(home.join(".config").into()));
         assert_eq!(std::env::var_os("XDG_RUNTIME_DIR"), Some(dir().join("runtime").into()));
+        assert_eq!(std::env::var_os("CUPS_SERVER"), Some(dir().join("runtime/no-cupsd").into()));
         assert_eq!(std::env::temp_dir(), dir().join("tmp"));
         assert_eq!(reprisexdg::config_dirs(), [dir().join("etc-xdg")]);
         assert_eq!(reprisexdg::data_dirs(), [dir().join("share")]);
