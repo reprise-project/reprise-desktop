@@ -2,10 +2,11 @@
 
 use crate::apply::row_now;
 use crate::registry::Page;
-use crate::{SettingsApp, ruledlg, rulespage};
+use crate::{SettingsApp, ruledlg, rulespage, windowrules};
 use repriseapp::keys::dialog_input;
 use repriseapp::listjob::landed;
 use repriseapp::{Ctx, Event, Reply};
+use reprisekit::tr;
 
 impl SettingsApp {
     pub(crate) fn rules_button(&mut self, id: &str) -> Reply {
@@ -89,20 +90,25 @@ impl SettingsApp {
                 let on = self.rule_dlg.take().and_then(|(_, on)| on);
                 self.open_windows = None;
                 let rules = &mut self.want.window_rules;
-                let at = (on.as_ref()).and_then(|(i, was)| row_now(was, *i, rules));
-                let at = match at {
-                    Some(i) => {
-                        rules[i] = rule;
-                        i
-                    }
-                    // An edited rule that went joins the list as a new one.
-                    None if on.is_some_and(|(_, was)| was == rule) => {
-                        return Reply::redraw_all();
-                    }
+                let at = match &on {
                     None => {
                         rules.push(rule);
                         rules.len() - 1
                     }
+                    Some((i, was)) => match row_now(was, *i, rules) {
+                        Some(i) => {
+                            rules[i] = rule;
+                            i
+                        }
+                        // An OK that changes nothing, or what the file changed too, is no clash.
+                        None => {
+                            if *was != rule && !rules.contains(&rule) {
+                                let list = windowrules::KEY.name;
+                                self.fail(&tr!("model-list-changed", list = list));
+                            }
+                            return Reply::redraw_all();
+                        }
+                    },
                 };
                 let page = &mut self.sheet.pages[Page::WindowRules.index()];
                 rulespage::fill(page, rules, Some(at));
