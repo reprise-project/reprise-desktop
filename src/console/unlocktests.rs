@@ -318,6 +318,17 @@ fn a_remote_client_types_into_the_window_that_was_active_until_the_console_unloc
     }
 }
 
+#[test]
+fn a_dialog_left_open_goes_where_the_remote_client_sees_it_and_comes_back() {
+    let mut h = computer();
+    h.state.open_dialog(crate::dialog::Dialog::error("Files", "It is full.".into()));
+    let on_desk = |h: &Harness| crate::console::on_desk(&h.state, &h.state.dialogs.views[0].output);
+    let (mut portal, lock) = begin(&mut h);
+    assert!(on_desk(&h), "its keys come from the client");
+    client_leaves(&mut h, &mut portal, lock);
+    assert_eq!(h.state.dialogs.views[0].output.name(), "eDP-1");
+}
+
 fn client_leaves(h: &mut Harness, portal: &mut TestClient, lock: LockScreen) {
     lock.object.destroy();
     h.roundtrip(portal);

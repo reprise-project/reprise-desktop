@@ -654,19 +654,23 @@ impl State {
         self.redraw_dialog(index);
     }
 
-    /// Move each dialog whose output left the layout onto [`State::new_dialog_output`], so
-    /// a question or a job's progress stays up. A Welcome panel, frozen over every output as it
-    /// opened, closes once any output comes, goes, moves or rescales, as does every dialog once no
-    /// output is left.
+    /// Move each dialog whose output left the layout, or shows this computer's lock while a remote
+    /// client has the desktop, so a question or a job's progress stays in sight. A Welcome panel,
+    /// frozen over every output as it opened, closes once any output comes, goes, moves or rescales,
+    /// as does every dialog once no output is left.
     pub fn move_dialogs_off_scene(&mut self) {
-        let onto = self.new_dialog_output();
+        let onto = (self.new_dialog_output())
+            .filter(|o| crate::console::on_desk(self, o))
+            .or_else(|| crate::console::desk_outputs(self).next().cloned());
         let screens = self.screen_layout();
         let (mut i, mut removed, mut on_taskbar) = (0, false, false);
         while i < self.dialogs.views.len() {
             let v = &self.dialogs.views[i];
             let welcome = matches!(v.dialog.style, Style::Welcome(_));
             let stale = welcome && v.screens != screens;
-            if self.scene.outputs().contains(&v.output) && !stale {
+            let shown = self.scene.outputs().contains(&v.output)
+                && crate::console::on_desk(self, &v.output);
+            if shown && !stale {
                 i += 1;
                 continue;
             }
