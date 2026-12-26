@@ -56,25 +56,14 @@ pub enum Reply {
     Abort,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Code {
-    Cancelled,
-    AlreadyMounted,
-    HostNotFound,
-    Refused,
-    TimedOut,
-    Unreachable,
-    Denied,
-    /// Nothing mounts the address's scheme: gvfs, or its backend for the scheme, is missing.
-    NotSupported,
-    Other,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Failure {
-    pub code: Code,
-    /// The daemon's own words, in the session's language.
-    pub message: String,
+pub enum Failure {
+    /// It was mounted before, which counts as mounted.
+    Mounted,
+    Cancelled,
+    Known(Problem),
+    /// The daemon's own words, in the session's language, where its code says nothing.
+    Unsaid(String),
 }
 
 /// gvfs logs in anonymously first when asked to.
@@ -325,7 +314,7 @@ impl Talk<'_> {
         let mut asking = Asking::Nothing;
         loop {
             let Ok(input) = rx.recv() else {
-                return Err(Failure { code: Code::Cancelled, message: String::new() });
+                return Err(Failure::Cancelled);
             };
             match input {
                 In::Mount(Event::Password(_) | Event::Question { .. }) if self.cancelled => {
@@ -394,25 +383,18 @@ impl Talk<'_> {
     }
 }
 
-/// A finished mount as Connect to Server tells it. A failure whose code doesn't say why, which
-/// is every one gvfs's SMB backend reports, is told by asking whether the server is `reach`able.
+/// A finished mount as Connect to Server tells it. An unsaid failure, which is every one gvfs's
+/// SMB backend reports, is told by asking whether the server is `reach`able.
 fn outcome(done: Result<(), Failure>, reach: impl FnOnce() -> Reach) -> Result<(), Failed> {
-    let Err(f) = done else {
-        return Ok(());
-    };
-    let problem = match f.code {
-        Code::AlreadyMounted => return Ok(()),
-        Code::Cancelled => return Err(Failed::Cancelled),
-        Code::HostNotFound => Problem::UnknownHost,
-        Code::Refused => Problem::Refused,
-        Code::TimedOut | Code::Unreachable => Problem::NoAnswer,
-        Code::Denied => Problem::Denied,
-        Code::NotSupported => Problem::NoGio,
-        Code::Other => match reach() {
+    let problem = match done {
+        Ok(()) | Err(Failure::Mounted) => return Ok(()),
+        Err(Failure::Cancelled) => return Err(Failed::Cancelled),
+        Err(Failure::Known(p)) => p,
+        Err(Failure::Unsaid(message)) => match reach() {
             Reach::Unknown => Problem::UnknownHost,
             Reach::Refused => Problem::Refused,
             Reach::Silent => Problem::NoAnswer,
-            Reach::Open | Reach::Unsure => Problem::Other(f.message),
+            Reach::Open | Reach::Unsure => Problem::Other(message),
         },
     };
     Err(Failed::Error(problem))
@@ -653,7 +635,7 @@ mod tests {
         assert!(early.undo, "a Cancel while the folder is looked up unmounts too");
 
         let there = |_: &str, post: Box<dyn Fn(Event) + Send>| {
-            post(Event::Done(Err(Failure { code: Code::AlreadyMounted, message: String::new() })));
+            post(Event::Done(Err(Failure::Mounted)));
             Ok(Arc::new(Quiet) as Arc<dyn Operation>)
         };
         let slot = Arc::new(Mutex::new(Slot::default()));
@@ -768,8 +750,8 @@ mod tests {
         }))
     }
 
-    fn done(code: Code) -> In {
-        In::Mount(Event::Done(Err(Failure { code, message: String::new() })))
+    fn cancelled() -> In {
+        In::Mount(Event::Done(Err(Failure::Cancelled)))
     }
 
     /// What `converse` answered, by kind and user, and what it posted, for `inputs` queued in
@@ -806,10 +788,10 @@ mod tests {
                 In::Answer(Answer::Login(creds("bob", "wrong"))),
                 ask(true),
                 In::Answer(Answer::Cancel),
-                done(Code::Cancelled),
+                cancelled(),
             ],
         );
-        assert_eq!(done.unwrap_err().code, Code::Cancelled);
+        assert_eq!(done, Err(Failure::Cancelled));
         assert_eq!(replies, ["guest", "login bob wrong", "abort"]);
         let logins: Vec<(bool, &str, Option<&str>)> = posted
             .iter()
@@ -839,10 +821,10 @@ mod tests {
                     message: "Log in anyway?".into(),
                     choices: vec!["Yes".into(), "No".into()],
                 }),
-                done(Code::Cancelled),
+                cancelled(),
             ],
         );
-        assert_eq!(done.unwrap_err().code, Code::Cancelled);
+        assert_eq!(done, Err(Failure::Cancelled));
         assert_eq!(replies, ["abort", "abort", "abort"], "no stored password, no guest");
         assert!(posted.is_empty());
     }
@@ -886,10 +868,10 @@ mod tests {
                 ask(false),
                 In::Mount(Event::Aborted),
                 In::Answer(Answer::Login(creds("late", "pw"))),
-                done(Code::Cancelled),
+                cancelled(),
             ],
         );
-        assert_eq!(done.unwrap_err().code, Code::Cancelled);
+        assert_eq!(done, Err(Failure::Cancelled));
         assert_eq!(replies, ["choice 0"], "a login answers no question");
         assert!(matches!(
             &posted[..],
@@ -898,22 +880,13 @@ mod tests {
     }
 
     #[test]
-    fn mount_failures_read_as_the_common_problems_by_code() {
-        let failed =
-            |code: Code| outcome(Err(Failure { code, message: "Fehler".into() }), || Reach::Open);
+    fn an_unsaid_mount_failure_is_told_by_asking_for_the_server() {
         let problem = |p| Err(Failed::Error(p));
-        assert_eq!(failed(Code::HostNotFound), problem(Problem::UnknownHost));
-        assert_eq!(failed(Code::Refused), problem(Problem::Refused));
-        assert_eq!(failed(Code::TimedOut), problem(Problem::NoAnswer));
-        assert_eq!(failed(Code::Unreachable), problem(Problem::NoAnswer));
-        assert_eq!(failed(Code::Denied), problem(Problem::Denied));
-        assert_eq!(failed(Code::Cancelled), Err(Failed::Cancelled));
-        assert_eq!(failed(Code::AlreadyMounted), Ok(()));
-        assert_eq!(failed(Code::NotSupported), problem(Problem::NoGio));
-        assert_eq!(failed(Code::Other), problem(Problem::Other("Fehler".into())));
-        let told = |reach: Reach| {
-            outcome(Err(Failure { code: Code::Other, message: "Fehler".into() }), || reach)
-        };
+        let of = |f: Failure| outcome(Err(f), || panic!("the server is asked"));
+        assert_eq!(of(Failure::Known(Problem::Denied)), problem(Problem::Denied));
+        assert_eq!(of(Failure::Cancelled), Err(Failed::Cancelled));
+        assert_eq!(of(Failure::Mounted), Ok(()));
+        let told = |reach: Reach| outcome(Err(Failure::Unsaid("Fehler".into())), || reach);
         assert_eq!(told(Reach::Unknown), problem(Problem::UnknownHost));
         assert_eq!(told(Reach::Refused), problem(Problem::Refused));
         assert_eq!(
