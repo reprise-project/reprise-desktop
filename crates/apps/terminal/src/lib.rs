@@ -128,8 +128,8 @@ struct Pane {
     caption: bool,
     /// The window whose caption tab group this one joins as it opens.
     leader: Option<WinId>,
-    /// The client size last drawn at, logical px: what a window opened from this one takes.
-    size: (i32, i32),
+    /// The client size last drawn at: what a window opened from this one takes.
+    size: State,
     /// The boxes over this window.
     asks: Asks<Asking>,
 }
@@ -153,7 +153,7 @@ impl Pane {
             full: true,
             caption,
             leader,
-            size: (0, 0),
+            size: State::default(),
             asks: Asks::new(id.named_in("confirm")).over(id),
         }
     }
@@ -203,8 +203,7 @@ struct Terminal {
     /// Quit came while `home` still held a write: the windows are hidden and the program ends
     /// on the wake that finds it written.
     closing: bool,
-    /// The client size of the window as the user last sized it.
-    window: Option<(i32, i32)>,
+    kept: State,
     /// When the bell last rang ([`tab::rings`]).
     last_bell: Option<std::time::Instant>,
     /// The text of a sweep a cover ended, offered as the primary selection with the next reply.
@@ -337,6 +336,7 @@ impl Terminal {
         let font_px = text_px(px, text_size);
         let metrics = termgrid::metrics(&font, font_px, 1);
         let kept = home.state(&state_path);
+        let state_unread = kept.is_none();
         Terminal {
             settings,
             cmd,
@@ -358,12 +358,12 @@ impl Terminal {
             last_find: Default::default(),
             config: settings::path(),
             loaded: None,
-            window: kept.as_ref().and_then(|s| s.window),
+            kept: kept.unwrap_or_default(),
             home,
             unread: None,
             unsaved: Change::default(),
             state_path,
-            state_unread: kept.is_none(),
+            state_unread,
             closing: false,
             last_bell: None,
             primary: None,
@@ -376,9 +376,8 @@ impl Terminal {
     /// Leave the program, keeping the window's size for the next run. While `home` holds a
     /// write the windows are hidden, and the program ends on the wake that finds it written.
     fn quit(&mut self) -> Reply {
-        if self.window.is_some() && !self.state_unread && !self.closing {
-            let state = State { window: self.window };
-            self.home.save_state(&self.state_path, state);
+        if self.kept.window.is_some() && !self.state_unread && !self.closing {
+            self.home.save_state(&self.state_path, self.kept);
         }
         if self.home.idle() {
             self.take_failed();
@@ -1104,7 +1103,7 @@ impl Terminal {
     fn draw_main(&mut self, c: &mut Canvas, ctx: &Ctx) {
         let scale = c.scale();
         self.w.scale = scale;
-        self.w.size = ctx.size;
+        self.w.size = State { window: Some(ctx.size), text_size: ctx.text_size };
         self.fit(ctx);
         let m = self.metrics(scale);
         let lay = self.chrome_layout(ctx);
@@ -1238,8 +1237,8 @@ impl App for Terminal {
         "reprise.terminal".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.window.unwrap_or_else(|| {
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        self.kept.window_at(ctx.text_size).unwrap_or_else(|| {
             let m = termgrid::metrics(&self.font, self.font_px(), 1);
             let theme = repriseapp::start_theme().with_text_size(self.text_size);
             let top = chrome::grid_top(&theme, self.w.caption);
@@ -1261,10 +1260,7 @@ impl App for Terminal {
             .map(|(id, p)| Child {
                 id,
                 title: pane_title(Some(p)),
-                size: match p.size {
-                    (0, 0) => self.initial_size(ctx),
-                    size => size,
-                },
+                size: p.size.window_at(ctx.text_size).unwrap_or_else(|| self.initial_size(ctx)),
                 fixed: false,
                 modal: false,
             })
@@ -1543,8 +1539,9 @@ impl Terminal {
             Event::CloseRequest => self.close_window(),
             Event::StartFailed { title, text } => self.tell(title, text),
             Event::Resized => {
-                if !ctx.maximized && !ctx.at_pick {
-                    self.window = Some(ctx.size);
+                // A new text size comes first as a Resized at the old size.
+                if !ctx.maximized && !ctx.at_pick && self.w.size.window != Some(ctx.size) {
+                    self.kept = State { window: Some(ctx.size), text_size: ctx.text_size };
                 }
                 self.fit(ctx);
                 Reply::redraw()
