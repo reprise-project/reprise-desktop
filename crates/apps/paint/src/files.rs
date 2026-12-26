@@ -120,7 +120,7 @@ impl Paint {
     fn picture_fields(&self, title: String) -> Fields {
         Fields {
             title,
-            accept_label: tr!("open-button"),
+            accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
             multiple: false,
             filters: vec![

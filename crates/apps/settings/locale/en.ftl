@@ -837,14 +837,12 @@ displayhost-layouts-not-forgotten = The saved layouts could not be forgotten: { 
 
 filepick-reprise-settings-toml = Reprise Settings (*.toml)
 filepick-add = Add
-filepick-open = Open
 filepick-desktop-entries-desktop = Desktop Entries (*.desktop)
 filepick-all-files = All Files (*.*)
 filepick-browse = Browse
 filepick-browse-for-folder = Browse for Folder
 filepick-export = Export
 filepick-import = Import
-filepick-save = Save
 filepick-cannot-add = Cannot add '{ $path }': { $why }.
 
 layoutdlg-none = None

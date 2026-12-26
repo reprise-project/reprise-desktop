@@ -276,7 +276,6 @@ delete-text =
     Are you sure you want to delete the printer { $printer }?
     Documents waiting on it are canceled.
 have-disk-title = Have Disk
-have-disk-open = Open
 have-disk-filter-ppd = Printer Drivers (*.ppd)
 have-disk-filter-all = All Files (*.*)
 wizard-window-title = Add Printer Wizard

@@ -473,7 +473,6 @@ win-not-responding = { $title } (Not Responding)
 
 ## Run's Browse dialog
 dlg-browse-title = Browse
-dlg-browse-open = &Open
 dlg-browse-programs = Programs
 dlg-browse-all-files = All Files
 

@@ -697,7 +697,7 @@ impl WelcomeApp {
         };
         let fields = Fields {
             title: reprisekit::tr!("browse-title"),
-            accept_label: reprisekit::tr!("browse-open"),
+            accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
             multiple: false,
             filters: vec![pictures, reprisekit::tr!("browse-filter-all")],

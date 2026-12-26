@@ -609,7 +609,7 @@ impl NetApp {
             home_dir,
             Fields {
                 title: tr!("network-import-title"),
-                accept_label: tr!("network-open"),
+                accept_label: reprisekit::kit_tr!("open"),
                 mode: DlgMode::Open,
                 multiple: false,
                 filters: vec![tr!("network-filter-vpn"), kit_tr!("filter-all-files")],
@@ -635,7 +635,7 @@ impl NetApp {
         let start = current.and_then(|p| p.parent().map(PathBuf::from));
         let fields = Fields {
             title: tr!("network-choose-file-title"),
-            accept_label: tr!("network-open"),
+            accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
             multiple: false,
             filters: vec![tr!("network-filter-keys"), kit_tr!("filter-all-files")],

@@ -51,7 +51,7 @@ impl SettingsApp {
                 true,
                 Fields {
                     title: tr!("filepick-add"),
-                    accept_label: tr!("filepick-open"),
+                    accept_label: reprisekit::kit_tr!("open"),
                     mode: DlgMode::Open,
                     multiple: false,
                     filters: vec![
@@ -65,7 +65,7 @@ impl SettingsApp {
                 true,
                 Fields {
                     title: tr!("filepick-browse"),
-                    accept_label: tr!("filepick-open"),
+                    accept_label: reprisekit::kit_tr!("open"),
                     mode: DlgMode::Open,
                     multiple: false,
                     filters: vec![wallpapers::filter(), tr!("filepick-all-files")],
@@ -116,9 +116,9 @@ impl SettingsApp {
                         tr!("filepick-import")
                     },
                     accept_label: if pick == Pick::Export {
-                        tr!("filepick-save")
+                        reprisekit::kit_tr!("save")
                     } else {
-                        tr!("filepick-open")
+                        reprisekit::kit_tr!("open")
                     },
                     mode: if pick == Pick::Export { DlgMode::Save } else { DlgMode::Open },
                     multiple: false,

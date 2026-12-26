@@ -94,7 +94,7 @@ impl Explorer {
         let mut host = self.dialog_host();
         let fields = Fields {
             title: tr!("browse"),
-            accept_label: tr!("open"),
+            accept_label: reprisekit::kit_tr!("open"),
             filters: filters(),
             mode: DlgMode::Open,
             multiple: false,

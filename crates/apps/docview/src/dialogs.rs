@@ -20,7 +20,7 @@ impl Viewer {
     pub(crate) fn open_dialog(&mut self) {
         let fields = Fields {
             title: tr!("title-open"),
-            accept_label: tr!("open-button"),
+            accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
             multiple: false,
             filters: vec![tr!("filter-pdf"), reprisekit::kit_tr!("filter-all-files")],

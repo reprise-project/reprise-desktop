@@ -912,7 +912,7 @@ impl PrintersApp {
                     },
                     FileFields {
                         title: tr!("have-disk-title"),
-                        accept_label: tr!("have-disk-open"),
+                        accept_label: reprisekit::kit_tr!("open"),
                         mode: DlgMode::Open,
                         multiple: false,
                         filters: vec![tr!("have-disk-filter-ppd"), tr!("have-disk-filter-all")],

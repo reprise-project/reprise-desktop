@@ -32,6 +32,9 @@ ok = OK
 cancel = Cancel
 apply = &Apply
 close = Close
+# Of a file dialog.
+open = &Open
+save = &Save
 restore-defaults = Restore &Defaults
 yes = &Yes
 yes-to-all = Yes to &All

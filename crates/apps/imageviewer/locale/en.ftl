@@ -69,13 +69,11 @@ command-menu-bar = &Menu Bar
 
 ## The Open dialog
 title-open = Open
-open-button = &Open
 # A filter keeps its pattern in brackets: the file dialog matches names against it.
 filter-pictures = All Pictures ({ $globs })
 
 ##
 
-save-button = &Save
 # Save As onto the picture it was opened on, saying what is lost: $why by coding it again, $lost and
 # $text of what the file says about the picture. $text is a title, keywords and the like that
 # programs keep in the file.

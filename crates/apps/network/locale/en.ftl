@@ -27,7 +27,6 @@ network-rename-refused = Could not rename { $name }
 network-delete-text = Are you sure you want to delete the connection '{ $name }'?
 network-import-title = Import
 network-choose-file-title = Choose File
-network-open = Open
 network-filter-vpn = VPN Files (*.conf;*.ovpn;*.pcf)
 network-filter-keys = Certificates and Keys (*.crt;*.pem;*.key)
 network-import-commands = NetworkManager cannot run these lines of the file: { $lines }. A firewall rule or kill switch in them is not set up.

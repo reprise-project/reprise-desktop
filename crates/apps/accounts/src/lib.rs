@@ -1167,7 +1167,7 @@ impl AccountsApp {
     fn open_browse(&mut self, u: TextUnits) -> Reply {
         let fields = FileFields {
             title: tr!("accounts-browse-title"),
-            accept_label: tr!("accounts-browse-open"),
+            accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
             multiple: false,
             filters: vec![kit_tr!("filter-pictures"), kit_tr!("filter-all-files")],

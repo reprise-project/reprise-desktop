@@ -22,7 +22,7 @@ impl Viewer {
         };
         let fields = Fields {
             title: tr!("title-save-copy"),
-            accept_label: tr!("save-button"),
+            accept_label: reprisekit::kit_tr!("save"),
             mode: DlgMode::Save,
             multiple: false,
             filters: vec![tr!("filter-pdf")],
