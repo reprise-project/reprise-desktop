@@ -725,9 +725,33 @@ fn read_at(f: &std::fs::File, at: u64, n: u64) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The size of a zip's last record, which its comment follows.
+const EOCD: usize = 22;
+
+/// The end of the zip `f` of `len` bytes, as much as its last record and comment can take.
+fn zip_tail(f: &std::fs::File, len: u64) -> std::io::Result<Vec<u8>> {
+    let tail = len.min((EOCD + 0xffff) as u64);
+    read_at(f, len - tail, tail)
+}
+
+/// Gives the zip `to`, which bsdtar just wrote and so has none, the comment of the zip `from`.
+pub(crate) fn keep_comment(from: &std::fs::File, to: &std::fs::File) -> std::io::Result<()> {
+    let tail = zip_tail(from, from.metadata()?.len())?;
+    let comment = (0..(tail.len() + 1).saturating_sub(EOCD))
+        .rev()
+        .filter(|&i| tail[i..i + 4] == *b"PK\x05\x06")
+        // The comment may hold the record's mark too.
+        .find(|&i| le(&tail, i + 20, 2) == Some((tail.len() - i - EOCD) as u64))
+        .map_or(&[][..], |i| &tail[i + EOCD - 2..]);
+    if comment.len() <= 2 {
+        return Ok(());
+    }
+    let at = to.metadata()?.len() - 2;
+    std::os::unix::fs::FileExt::write_all_at(to, comment, at)
+}
+
 /// Where the zip `f` holds its central directory, as its offset and size, by its end records.
 fn directory_place(f: &std::fs::File) -> std::io::Result<Option<(u64, u64)>> {
-    const EOCD: usize = 22;
     let len = f.metadata()?.len();
     let read = |at: u64, n: u64| match at.checked_add(n).is_none_or(|end| end > len) {
         true => Ok(None),
@@ -738,10 +762,7 @@ fn directory_place(f: &std::fs::File) -> std::io::Result<Option<(u64, u64)>> {
     if !read(0, 4)?.is_some_and(|magic| starts.iter().any(|s| magic == s)) {
         return Ok(None);
     }
-    let tail_len = len.min((EOCD + 0xffff) as u64);
-    let Some(tail) = read(len - tail_len, tail_len)? else {
-        return Ok(None);
-    };
+    let tail = zip_tail(f, len)?;
     let Some(end) = (0..(tail.len() + 1).saturating_sub(EOCD))
         .rev()
         .find(|&i| tail[i..i + 4] == *b"PK\x05\x06")
