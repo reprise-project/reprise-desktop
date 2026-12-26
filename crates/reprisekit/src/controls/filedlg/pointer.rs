@@ -910,7 +910,7 @@ impl FileDlg {
                 Event::Redraw
             }
             Some(Hit::Places(i)) if self.places.places.get(i).is_some_and(|p| p.pinned) => {
-                self.open_place_context(i, at, false);
+                self.open_place_context(i, at);
                 Event::Redraw
             }
             Some(Hit::FileName) => {

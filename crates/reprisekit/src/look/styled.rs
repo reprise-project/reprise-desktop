@@ -46,12 +46,11 @@ pub(crate) fn state(enabled: bool, ptr: Interaction) -> State {
 }
 
 /// A field has no held look of its own: Pressed draws Hot.
-pub(crate) fn field_state(enabled: bool, focused: bool, ptr: Interaction) -> State {
-    match (enabled, focused, ptr) {
-        (false, _, _) => State::Disabled,
-        (true, true, _) => State::Focused,
-        (true, false, Interaction::Hot | Interaction::Pressed) => State::Hot,
-        (true, false, Interaction::Idle) => State::Normal,
+pub(crate) fn field_state(focused: bool, ptr: Interaction) -> State {
+    match (focused, ptr) {
+        (true, _) => State::Focused,
+        (false, Interaction::Hot | Interaction::Pressed) => State::Hot,
+        (false, Interaction::Idle) => State::Normal,
     }
 }
 

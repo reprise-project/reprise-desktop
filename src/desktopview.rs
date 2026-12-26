@@ -52,6 +52,13 @@ pub use menus::{bin_menu, place_menu};
 pub(crate) use menus::{entry, is_background, kind_of, pastes};
 pub use select::aimed_in;
 
+/// The desktop's, an empty one while there is no desktop.
+pub(crate) fn mime_db(desktop: Option<&DesktopView>) -> &reprisefs::apps::MimeDb {
+    use reprisefs::apps::MimeDb;
+    static EMPTY: std::sync::LazyLock<MimeDb> = std::sync::LazyLock::new(MimeDb::empty);
+    desktop.map_or(&EMPTY, |d| &d.mime)
+}
+
 pub struct DesktopView {
     pub dir: PathBuf,
     pub entries: Vec<DesktopEntry>,

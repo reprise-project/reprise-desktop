@@ -1239,7 +1239,7 @@ impl FileDlg {
         match id.map(pane_row) {
             Some(PaneRow::Place(p)) if self.places.places.get(p).is_some_and(|p| p.pinned) => {
                 self.focus = Focus::NavPane;
-                self.open_place_context(p, at, false);
+                self.open_place_context(p, at);
                 Event::Redraw
             }
             _ => Event::None,

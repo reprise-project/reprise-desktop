@@ -176,12 +176,12 @@ impl State {
         self.push_context_menu(at, items, MenuKind::Window { window: w, rows }, from);
     }
 
-    pub fn open_window_menu_below(&mut self, w: WindowId, from_taskbar: bool) {
+    pub fn open_window_menu_below(&mut self, w: WindowId) {
         let Some(at) = self.win(w).map(|x| (x.x + x.geom.caption.x, x.y + x.geom.caption.bottom()))
         else {
             return;
         };
-        self.open_window_menu(w, at, from_taskbar);
+        self.open_window_menu(w, at, false);
     }
 
     pub(super) fn window_menu_action(&mut self, w: WindowId, row: WindowMenuRow) {

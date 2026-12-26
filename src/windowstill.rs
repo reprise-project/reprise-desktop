@@ -65,20 +65,14 @@ impl State {
     /// is pictured as it was. None when it is off the screens or the render fails.
     pub fn window_still(&mut self, w: WindowId) -> Option<Still> {
         let (tree, rect, scale) = self.still_place(w)?;
-        let texture = self.tree_still(tree, rect, scale, false)?;
+        let texture = self.tree_still(tree, rect, scale)?;
         Some(Still { texture, rect })
     }
 
     /// `tree` alone over `rect` (layout coordinates), shown or hidden, without its glass, over
-    /// transparency or with `desktop` the desktop's background colour. None when the render fails.
-    pub fn tree_still(
-        &mut self,
-        tree: TreeId,
-        rect: Rect,
-        scale: f64,
-        desktop: bool,
-    ) -> Option<GlesTexture> {
-        let mut target = self.tree_target(rect, scale, desktop)?;
+    /// transparency. None when the render fails.
+    pub fn tree_still(&mut self, tree: TreeId, rect: Rect, scale: f64) -> Option<GlesTexture> {
+        let mut target = self.tree_target(rect, scale, false)?;
         self.tree_render(tree, rect, scale, &mut target)?;
         Some(target.into_texture())
     }

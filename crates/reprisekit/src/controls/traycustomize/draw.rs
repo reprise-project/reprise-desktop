@@ -78,7 +78,7 @@ impl TrayCustomize {
             let titles = w.columns();
             let hr = lay.header.scaled(s);
             for (i, r) in lay.columns.iter().enumerate() {
-                let t = header_widgets::draw_thin_item(c, p, r.scaled(s), Interaction::Idle);
+                let t = header_widgets::draw_thin_item(c, p, r.scaled(s));
                 let tr = Rect::new(
                     t.x + HEADER_TEXT_X * s,
                     hr.y + g.header_under * s,
@@ -91,7 +91,7 @@ impl TrayCustomize {
             let end = lay.columns[1].right();
             let filler =
                 Rect::new(end, lay.header.y, lay.inner.right() - end + 2, lay.header.height);
-            header_widgets::draw_thin_item(c, p, filler.scaled(s), Interaction::Idle);
+            header_widgets::draw_thin_item(c, p, filler.scaled(s));
         });
         if let Some(sb) = lay.vbar {
             let total = self.slots().len();

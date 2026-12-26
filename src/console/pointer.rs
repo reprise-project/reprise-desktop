@@ -17,7 +17,7 @@ pub static CURSOR: CursorImageStatus = CursorImageStatus::Named(CursorIcon::Defa
 /// gesture, and its pointer goes to the Remote outputs.
 pub fn begin(state: &mut State) {
     let at = state.pointer_location();
-    state.console.pointer = state.clamp_to_side(at, Side::Console);
+    state.console.pointer = state.clamp_to_console(at);
     state.with_source(InputSource::Other, |s| {
         let now = InputTime::now();
         s.release_all_buttons(now);
@@ -37,7 +37,7 @@ pub fn end(state: &mut State) {
 
 /// Held on the Console outputs.
 pub fn to(state: &mut State, pos: Point<f64, Logical>) {
-    state.console.pointer = state.clamp_to_side(pos, Side::Console);
+    state.console.pointer = state.clamp_to_console(pos);
     redraw(state);
 }
 

@@ -138,9 +138,9 @@ fn scale_for(
     let fit = |w: i32| match zoom {
         Zoom::Page => {
             let room = (w - 2 * margin - spine, h - 2 * margin);
-            pagecolumn::fit_page(sizes, spread, room, 0.0, 0.0)
+            pagecolumn::fit_page(sizes, spread, room)
         }
-        _ => pagecolumn::fit_width(sizes, spread, w - 2 * margin - spine, 0.0, 0.0),
+        _ => pagecolumn::fit_width(sizes, spread, w - 2 * margin - spine),
     };
     let ratio = match zoom {
         Zoom::Ratio(r) => r,

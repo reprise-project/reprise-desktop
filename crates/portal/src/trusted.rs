@@ -162,8 +162,16 @@ pub async fn unit_facts(conn: &zbus::Connection, unit: &str) -> Option<UnitFacts
 
 async fn read_unit(conn: &zbus::Connection, unit: &str) -> zbus::Result<UnitFacts> {
     let path = services::unit(conn, "GetUnit", unit).await?;
-    let unit = proxy(conn, &path, "org.freedesktop.systemd1.Unit").await?;
-    let service = proxy(conn, &path, "org.freedesktop.systemd1.Service").await?;
+    let unit =
+        reprisebus::uncached(conn, services::DEST, path.as_str(), "org.freedesktop.systemd1.Unit")
+            .await?;
+    let service = reprisebus::uncached(
+        conn,
+        services::DEST,
+        path.as_str(),
+        "org.freedesktop.systemd1.Service",
+    )
+    .await?;
     let pid: u32 = service.get_property("MainPID").await?;
     Ok(UnitFacts {
         file_state: unit.get_property("UnitFileState").await?,
@@ -171,20 +179,6 @@ async fn read_unit(conn: &zbus::Connection, unit: &str) -> zbus::Result<UnitFact
         main_pid: pid,
         exe: (pid != 0).then(|| std::fs::read_link(format!("/proc/{pid}/exe")).ok()).flatten(),
     })
-}
-
-async fn proxy<'a>(
-    conn: &zbus::Connection,
-    path: &'a zbus::OwnedObjectPath,
-    interface: &'a str,
-) -> zbus::Result<zbus::Proxy<'a>> {
-    zbus::proxy::Builder::new(conn)
-        .destination(services::DEST)
-        .path(path)
-        .interface(interface)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
 }
 
 #[cfg(test)]

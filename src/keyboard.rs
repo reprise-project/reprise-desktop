@@ -983,7 +983,7 @@ impl State {
             Action::StartMenu => self.toggle_start_from_keys(),
             Action::WindowMenu => {
                 if let Some(w) = self.focused {
-                    self.open_window_menu_below(w, false);
+                    self.open_window_menu_below(w);
                     // Opened from the keyboard: underline the access keys
                     // straight away and highlight the first row.
                     self.enter_menu_keys();

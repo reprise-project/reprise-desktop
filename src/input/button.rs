@@ -328,7 +328,7 @@ impl State {
                         } else if closed == Some(MenuRoot::Window(window)) {
                             self.caption_clicks.reset();
                         } else {
-                            self.open_window_menu_below(window, false);
+                            self.open_window_menu_below(window);
                         }
                     }
                     FrameHit::Title => {

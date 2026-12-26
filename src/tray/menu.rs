@@ -176,7 +176,7 @@ pub(super) fn open_layout(
         // The bar keeps its keys only when the Menu key asked: a pointer press ends them.
         if state.bar_shared.keys.is_some() {
             state.enter_menu_keys();
-            state.light_default_row(0);
+            state.light_default_row();
             state.redraw_menu(0);
         }
         return;

@@ -1682,7 +1682,7 @@ mod tests {
     fn an_emoji_picked_from_over_a_menu_reaches_the_window_with_super_up() {
         let (mut h, mut c, t) =
             crate::harness::Harness::new().screen_and_window("notepad", 300, 200);
-        h.state.open_window_menu_below(t.id, false);
+        h.state.open_window_menu_below(t.id);
         h.run_for(20);
         assert!(!window_hears_keys(&h), "the menu takes the keys");
         h.key(KEY_LEFTMETA, true);

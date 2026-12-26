@@ -641,7 +641,7 @@ impl State {
         rect: Rect,
         scale: f64,
     ) -> Option<smithay::backend::renderer::gles::GlesTexture> {
-        let texture = self.tree_still(tree, rect, scale, false)?;
+        let texture = self.tree_still(tree, rect, scale)?;
         let renderer = &mut self.backend.as_mut()?.renderer;
         if let Err(e) = reprisefx::mipmaps(renderer, &texture) {
             log::warn!("3D switcher: no mipmaps: {e}");

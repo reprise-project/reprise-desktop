@@ -353,7 +353,7 @@ mod tests {
             Popup::Displays => crate::displaysview::toggle(s, two, cell),
             Popup::Menu => {
                 let w = s.focused.expect("a focused window");
-                s.open_window_menu_below(w, false);
+                s.open_window_menu_below(w);
             }
             Popup::Launcher => s.toggle_launcher(),
             Popup::StartPanel => s.toggle_start_panel(bar),
