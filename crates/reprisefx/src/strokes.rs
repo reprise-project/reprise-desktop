@@ -10,6 +10,8 @@ use smithay::backend::renderer::utils::CommitCounter;
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer, Physical, Rectangle, Scale};
 
+use crate::fluid_gl;
+
 /// A bar from `from` to `to`, `width` wide, squared off half a width past each end, in physical
 /// pixels from the element's corner. `color` is premultiplied RGBA.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,76 +117,25 @@ pub struct StrokeFx {
 
 impl StrokeFx {
     pub fn new(renderer: &mut GlesRenderer) -> Result<StrokeFx, GlesError> {
-        renderer.with_context(link)?.ok_or(GlesError::ProgramLinkError)
+        renderer.with_context(|gl| {
+            let (program, [position, local, color]) =
+                fluid_gl::program(gl, VERT, FRAG, ["position", "local", "color"])?;
+            let uniform = |name: &str| {
+                let name = CString::new(name).expect("no nul");
+                // SAFETY: the context is current and `program` is the one just made.
+                unsafe { gl.GetUniformLocation(program, name.as_ptr()) }
+            };
+            Ok(StrokeFx {
+                program,
+                matrix: uniform("matrix"),
+                origin: uniform("origin"),
+                alpha: uniform("alpha"),
+                position,
+                local,
+                color,
+            })
+        })?
     }
-}
-
-/// Compile and link the stroke program on `gl`, whose context `with_context` made current.
-fn link(gl: &ffi::Gles2) -> Option<StrokeFx> {
-    let shader = |kind: ffi::types::GLenum, src: &str| {
-        let src = CString::new(src).expect("no nul");
-        let mut ok = 0;
-        // SAFETY: the context is current; the shader is new and `src` outlives the call.
-        let id = unsafe {
-            let id = gl.CreateShader(kind);
-            gl.ShaderSource(id, 1, &src.as_ptr(), std::ptr::null());
-            gl.CompileShader(id);
-            gl.GetShaderiv(id, ffi::COMPILE_STATUS, &mut ok);
-            id
-        };
-        if ok == 0 {
-            log::warn!("stroke shader did not compile");
-            // SAFETY: as above.
-            unsafe { gl.DeleteShader(id) };
-            return None;
-        }
-        Some(id)
-    };
-    let vert = shader(ffi::VERTEX_SHADER, VERT)?;
-    let frag = shader(ffi::FRAGMENT_SHADER, FRAG);
-    let mut ok = 0;
-    // SAFETY: the context is current; only the new shaders and program are touched, and the
-    // shaders are deleted once linked (or not).
-    let program = unsafe {
-        let program = gl.CreateProgram();
-        gl.AttachShader(program, vert);
-        if let Some(frag) = frag {
-            gl.AttachShader(program, frag);
-            gl.LinkProgram(program);
-            gl.DetachShader(program, frag);
-            gl.DeleteShader(frag);
-            gl.GetProgramiv(program, ffi::LINK_STATUS, &mut ok);
-        }
-        gl.DetachShader(program, vert);
-        gl.DeleteShader(vert);
-        program
-    };
-    let name = |n: &str| CString::new(n).expect("no nul");
-    // SAFETY: the context is current and `program` is the one just made.
-    let (position, local, color) = unsafe {
-        (
-            gl.GetAttribLocation(program, name("position").as_ptr()),
-            gl.GetAttribLocation(program, name("local").as_ptr()),
-            gl.GetAttribLocation(program, name("color").as_ptr()),
-        )
-    };
-    if ok == 0 || position < 0 || local < 0 || color < 0 {
-        log::warn!("stroke program did not link");
-        // SAFETY: as above.
-        unsafe { gl.DeleteProgram(program) };
-        return None;
-    }
-    // SAFETY: as above.
-    let uniform = |n: &str| unsafe { gl.GetUniformLocation(program, name(n).as_ptr()) };
-    Some(StrokeFx {
-        program,
-        matrix: uniform("matrix"),
-        origin: uniform("origin"),
-        alpha: uniform("alpha"),
-        position: position as u32,
-        local: local as u32,
-        color: color as u32,
-    })
 }
 
 /// One drawing's element Id and commit.

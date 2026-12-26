@@ -129,12 +129,14 @@ pub(crate) fn fit(
         return Ok(t.clone());
     }
     let t: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, size)?;
-    clamp(renderer, &t)?;
+    clamp_to_edge(renderer, &t)?;
     *slot = Some(t.clone());
     Ok(t)
 }
 
-pub(crate) fn clamp(renderer: &mut GlesRenderer, t: &GlesTexture) -> Result<(), GlesError> {
+/// A texture made to render into repeats by default, so a scaled draw of it (the magnifier, a
+/// shrinking still) would blend each edge with the opposite one; imported textures already clamp.
+pub fn clamp_to_edge(renderer: &mut GlesRenderer, t: &GlesTexture) -> Result<(), GlesError> {
     let id = t.tex_id();
     renderer.with_context(|gl| {
         // SAFETY: the context is current inside `with_context`, and `id`

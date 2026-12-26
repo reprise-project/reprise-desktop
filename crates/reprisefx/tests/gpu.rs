@@ -21,6 +21,9 @@ use smithay::backend::renderer::{Bind, Color32F, ExportMem, Frame, ImportMem, Of
 use smithay::render_elements;
 use smithay::utils::{Physical, Point, Rectangle, Scale, Size, Transform};
 
+mod common;
+use common::picture;
+
 render_elements! {
     El<=GlesRenderer>;
     Glass=GlassElement,
@@ -99,18 +102,7 @@ impl Rig {
         size: Size<i32, Physical>,
         f: impl Fn(i32, i32) -> [u8; 3],
     ) -> TextureBuffer<GlesTexture> {
-        let (w, h) = (size.w, size.h);
-        let mut bytes = Vec::with_capacity((w * h * 4) as usize);
-        for y in 0..h {
-            for x in 0..w {
-                let [r, g, b] = f(x, y);
-                bytes.extend_from_slice(&[r, g, b, 255]);
-            }
-        }
-        let t = self
-            .renderer
-            .import_memory(&bytes, Fourcc::Abgr8888, (w, h).into(), false)
-            .expect("the backdrop uploads");
+        let t = picture(&mut self.renderer, size.w, size.h, f);
         TextureBuffer::from_texture(&self.renderer, t, 1, Transform::Normal, None)
     }
 
@@ -587,16 +579,7 @@ fn half_backdrop(r: &mut Rig, f: impl Fn(i32, i32) -> [u8; 3]) -> GlesTexture {
 
 fn downscaled_backdrop(r: &mut Rig, d: i32, f: impl Fn(i32, i32) -> [u8; 3]) -> GlesTexture {
     let (w, h) = ((r.size.w + d - 1) / d, (r.size.h + d - 1) / d);
-    let bytes: Vec<u8> = (0..h)
-        .flat_map(|y| (0..w).map(move |x| (x, y)))
-        .flat_map(|(x, y)| {
-            let [r, g, b] = f(x, y);
-            [r, g, b, 255]
-        })
-        .collect();
-    r.renderer
-        .import_memory(&bytes, Fourcc::Abgr8888, (w, h).into(), false)
-        .expect("the backdrop uploads")
+    picture(&mut r.renderer, w, h, f)
 }
 
 fn blur_into(
@@ -1320,6 +1303,8 @@ fn molten_lights_its_edges_from_up_and_to_the_left() {
     assert!(top > bottom, "the top edge faces the light: {top} over {bottom}");
     assert!(bottom > left, "the bottom bounces it back: {bottom} over {left}");
     assert!(left > right, "the left edge leans toward it: {left} over {right}");
+    let [band, inside] = [155, 151].map(|x| molten.at(x, 60)[0]);
+    assert!(band < inside, "a dark band just inside the rim: {band} under {inside}");
 }
 
 #[test]
@@ -1344,22 +1329,12 @@ fn molten_splits_colours_where_it_bends_and_saturates_the_rest() {
 }
 
 fn quadrants(r: &mut Rig) -> GlesTexture {
-    let mut bytes = Vec::with_capacity(64 * 48 * 4);
-    for y in 0..48 {
-        for x in 0..64 {
-            let c = match (x < 32, y < 24) {
-                (true, true) => [255, 0, 0],
-                (false, true) => [0, 255, 0],
-                (true, false) => [0, 0, 255],
-                (false, false) => [255, 255, 255],
-            };
-            bytes.extend_from_slice(&c);
-            bytes.push(255);
-        }
-    }
-    r.renderer
-        .import_memory(&bytes, Fourcc::Abgr8888, (64, 48).into(), false)
-        .expect("the picture uploads")
+    picture(&mut r.renderer, 64, 48, |x, y| match (x < 32, y < 24) {
+        (true, true) => [255, 0, 0],
+        (false, true) => [0, 255, 0],
+        (true, false) => [0, 0, 255],
+        (false, false) => [255, 255, 255],
+    })
 }
 
 #[test]
@@ -1479,11 +1454,7 @@ fn a_card_fades_its_pictures_glass_toward_clear_and_keeps_the_rest() {
 fn a_card_draws_a_dark_one_pixel_outline_all_round_at_any_size() {
     let mut r = rig(80, 40);
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
-    let bytes = vec![255u8; 64 * 32 * 4];
-    let tex = r
-        .renderer
-        .import_memory(&bytes, Fourcc::Abgr8888, (64, 32).into(), false)
-        .expect("the picture uploads");
+    let tex = picture(&mut r.renderer, 64, 32, |_, _| [255; 3]);
     // Opaque white, at full size from (4, 2) and at half size from
     // (12, 6): either way its outermost pixel is half black.
     for (s, x0, y0) in [(1.0, 4, 2), (0.5, 12, 6)] {
@@ -1511,17 +1482,8 @@ fn a_fine_checker_drawn_at_a_quarter_size_is_an_even_grey() {
         reprisekit::pins::skipped("no GLES 3, cards sample without mipmaps");
         return;
     }
-    let mut bytes = Vec::with_capacity(128 * 128 * 4);
-    for y in 0..128 {
-        for x in 0..128 {
-            let v = if (x + y) % 2 == 0 { 255 } else { 0 };
-            bytes.extend_from_slice(&[v, v, v, 255]);
-        }
-    }
-    let tex = r
-        .renderer
-        .import_memory(&bytes, Fourcc::Abgr8888, (128, 128).into(), false)
-        .expect("the picture uploads");
+    let tex =
+        picture(&mut r.renderer, 128, 128, |x, y| [if (x + y) % 2 == 0 { 255 } else { 0 }; 3]);
     reprisefx::mipmaps(&mut r.renderer, &tex).expect("the mipmaps build");
     // A quarter size, 32x32, off the pixel grid.
     let m = Homography([[0.25, 0.0, 8.3], [0.0, 0.25, 6.3], [0.0, 0.0, 1.0]]);
@@ -1617,16 +1579,7 @@ fn placed_backdrop(
 ) -> GlesTexture {
     let (w, h) = ((area.size.w + d - 1) / d, (area.size.h + d - 1) / d);
     let (x0, y0) = (area.loc.x / d, area.loc.y / d);
-    let bytes: Vec<u8> = (y0..y0 + h)
-        .flat_map(|y| (x0..x0 + w).map(move |x| (x, y)))
-        .flat_map(|(x, y)| {
-            let [r, g, b] = f(x, y);
-            [r, g, b, 255]
-        })
-        .collect();
-    r.renderer
-        .import_memory(&bytes, Fourcc::Abgr8888, (w, h).into(), false)
-        .expect("the backdrop uploads")
+    picture(&mut r.renderer, w, h, |x, y| f(x0 + x, y0 + y))
 }
 
 /// The part ends where what feeds the glass ends: for the bar on three of the output's edges, for

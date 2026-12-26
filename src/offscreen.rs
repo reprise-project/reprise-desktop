@@ -50,7 +50,7 @@ impl Target {
         let texture: GlesTexture = renderer
             .create_buffer(Fourcc::Argb8888, (size.w, size.h).into())
             .map_err(|e| e.to_string())?;
-        clamp_to_edge(renderer, &texture)?;
+        reprisefx::blur::clamp_to_edge(renderer, &texture).map_err(|e| e.to_string())?;
         Ok(Target {
             texture,
             tracker: OutputDamageTracker::new(size, scale, Transform::Normal),
@@ -197,27 +197,6 @@ pub fn free_dropped(renderer: &mut GlesRenderer) -> Result<(), String> {
     );
     Target::new(renderer, SCRATCH.into(), 1.0)?.render(renderer, &[picture])?;
     renderer.cleanup_texture_cache().map_err(|e| e.to_string())
-}
-
-/// A texture made to render into repeats by default, so a scaled draw of it (the magnifier, a
-/// shrinking still) would blend each edge with the opposite one; imported textures already clamp.
-pub(crate) fn clamp_to_edge(
-    renderer: &mut GlesRenderer,
-    texture: &GlesTexture,
-) -> Result<(), String> {
-    let id = texture.tex_id();
-    renderer
-        .with_context(|gl| {
-            // SAFETY: the renderer's context is current inside `with_context`; `id` is a live texture of
-            // that context, and the 2D binding goes back to none, as the renderer leaves it.
-            unsafe {
-                gl.BindTexture(ffi::TEXTURE_2D, id);
-                gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE as i32);
-                gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE as i32);
-                gl.BindTexture(ffi::TEXTURE_2D, 0);
-            }
-        })
-        .map_err(|e| e.to_string())
 }
 
 /// The renderer's `GL_MAX_TEXTURE_SIZE`; None when it cannot be read.

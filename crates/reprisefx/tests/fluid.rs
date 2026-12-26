@@ -1,17 +1,17 @@
 //! The fluid sim stepped on the first EGL device (`LIBGL_ALWAYS_SOFTWARE=1` for Mesa's) and read
 //! back; with no half-float targets each test says so and passes.
 
-use reprisefx::fluid::{FluidElement, FluidFx, FluidPool};
+use reprisefx::fluid::{FluidFx, FluidPool};
 use reprisefx::headless;
 use reprisekit::fluid::{DYE_DIV, DYE_HALF_LIFE, Force, Hands, Look, Profile, SIM_DIV, Source};
-use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::damage::OutputDamageTracker;
+use smithay::backend::renderer::Texture;
 use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::utils::CommitCounter;
-use smithay::backend::renderer::{Bind, ExportMem, ImportMem, Offscreen, Texture};
-use smithay::render_elements;
 use smithay::utils::{Rectangle, Size, Transform};
+
+mod common;
+use common::{picture, shoot};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -355,36 +355,7 @@ fn a_released_pool_shows_the_wallpaper_alone_until_it_is_fitted_again() {
     }
 }
 
-render_elements! {
-    El<=GlesRenderer>;
-    Fluid=FluidElement,
-}
-
 const PROFILES: [Profile; 4] = [Profile::Ink, Profile::Glow, Profile::Sparks, Profile::Neon];
-
-fn picture(r: &mut GlesRenderer, w: i32, h: i32, f: impl Fn(i32, i32) -> [u8; 3]) -> GlesTexture {
-    let mut bytes = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let [cr, cg, cb] = f(x, y);
-            bytes.extend_from_slice(&[cr, cg, cb, 255]);
-        }
-    }
-    r.import_memory(&bytes, Fourcc::Abgr8888, (w, h).into(), false).unwrap()
-}
-
-fn shoot(r: &mut GlesRenderer, el: FluidElement, w: i32, h: i32) -> Vec<[u8; 3]> {
-    let mut target: GlesTexture = r.create_buffer(Fourcc::Abgr8888, (w, h).into()).unwrap();
-    let mut tracker = OutputDamageTracker::new((w, h), 1.0, Transform::Normal);
-    {
-        let mut fb = r.bind(&mut target).unwrap();
-        tracker.render_output(r, &mut fb, 0, &[El::from(el)], [0.0, 0.0, 0.0, 1.0]).unwrap();
-    }
-    let fb = r.bind(&mut target).unwrap();
-    let m = r.copy_framebuffer(&fb, Rectangle::from_size((w, h).into()), Fourcc::Abgr8888).unwrap();
-    drop(fb);
-    r.map_texture(&m).unwrap().as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect()
-}
 
 fn render(
     r: &mut GlesRenderer,
@@ -407,7 +378,7 @@ fn render(
         flavour,
         level,
     );
-    shoot(r, el, size.w, size.h)
+    shoot(r, el, size.w, size.h, Transform::Normal)
 }
 
 fn flavours() -> impl Iterator<Item = (Profile, usize)> {

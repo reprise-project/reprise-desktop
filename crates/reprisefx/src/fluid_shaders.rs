@@ -1,5 +1,5 @@
-//! The fluid sim's GLSL ES 1.00 passes (`crate::fluid`), each declaring what
-//! the `//_DEFINES_` variants expect; `size` is the input's texels.
+//! The fluid sim's GLSL ES 1.00 passes (`crate::fluid`), opened by
+//! `crate::shaders::frag`; `size` is the input's texels.
 
 use smithay::backend::renderer::gles::{
     GlesError, GlesRenderer, GlesTexProgram, UniformName, UniformType,
@@ -7,26 +7,9 @@ use smithay::backend::renderer::gles::{
 
 use crate::fluid::FASTEST_CELLS_PER_S;
 use crate::fluid_gl::{self, Prog};
+use crate::shaders::frag;
 
-const HEAD: &str = r#"#version 100
-//_DEFINES_
-//_SAMPLERS_
-#if defined(EXTERNAL)
-#extension GL_OES_EGL_image_external : require
-#endif
-precision highp float;
-#if defined(EXTERNAL)
-uniform samplerExternalOES tex;
-#else
-uniform sampler2D tex;
-#endif
-uniform float alpha;
-varying vec2 v_coords;
-#if defined(DEBUG_FLAGS)
-uniform float tint;
-#endif
-uniform vec2 size;
-"#;
+const SIZE: &str = "uniform vec2 size;\n";
 
 /// Caps on what the sim passes write. `MOST` sits just inside the half floats' range: a value past
 /// it is stored infinite, and a field holding one stays dead to every later force. `capped` also
@@ -483,9 +466,8 @@ pub(crate) struct Programs {
 
 pub(crate) fn compile(r: &mut GlesRenderer) -> Result<Programs, GlesError> {
     let shader = |body: &str, samplers: &str| {
-        format!("{HEAD}{body}")
-            .replace("//_DEFINES_", "")
-            .replace("//_SAMPLERS_", samplers)
+        frag(&format!("{SIZE}{body}"))
+            .replace("//_DEFINES_", samplers)
             .replace("//_BILERP_tex_", &BILERP.replace("NAME", "tex"))
             .replace("//_HASH_", HASH)
             .replace("//_CAP_", &format!("const float FASTEST = {FASTEST_CELLS_PER_S:.1};{CAP}"))
@@ -494,7 +476,7 @@ pub(crate) fn compile(r: &mut GlesRenderer) -> Result<Programs, GlesError> {
     let sim = |body: &str| shader(body, SIM_SAMPLERS);
     let u = UniformName::new;
     let draw = r.compile_custom_texture_shader(
-        format!("{HEAD}{DRAW}"),
+        frag(&format!("{SIZE}{DRAW}")),
         &[
             u("display", UniformType::_1i),
             u("bloom0", UniformType::_1i),

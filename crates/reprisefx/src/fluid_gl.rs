@@ -42,7 +42,18 @@ pub(crate) enum Value {
 
 /// Links `frag` with the pass vertex shader, which gives `v_coords` in the target's 0..1.
 pub(crate) fn link(gl: &ffi::Gles2, frag: &str) -> Result<Prog, GlesError> {
-    let vert = shader(gl, ffi::VERTEX_SHADER, VERT)?;
+    let (id, [position]) = program(gl, VERT, frag, ["position"])?;
+    Ok(Prog { id, position, uniforms: uniforms(gl, id).into() })
+}
+
+/// A program on `gl`, whose context is current, and where each of its `attributes` is.
+pub(crate) fn program<const N: usize>(
+    gl: &ffi::Gles2,
+    vert: &str,
+    frag: &str,
+    attributes: [&str; N],
+) -> Result<(u32, [u32; N]), GlesError> {
+    let vert = shader(gl, ffi::VERTEX_SHADER, vert)?;
     let frag = match shader(gl, ffi::FRAGMENT_SHADER, frag) {
         Ok(f) => f,
         Err(e) => {
@@ -52,10 +63,9 @@ pub(crate) fn link(gl: &ffi::Gles2, frag: &str) -> Result<Prog, GlesError> {
         }
     };
     let mut ok = 0;
-    let position = CString::new("position").expect("no nul");
     // SAFETY: the context is current; only the new shaders and program are touched, and the
     // shaders are deleted once linked.
-    let (id, position) = unsafe {
+    let id = unsafe {
         let id = gl.CreateProgram();
         gl.AttachShader(id, vert);
         gl.AttachShader(id, frag);
@@ -65,14 +75,19 @@ pub(crate) fn link(gl: &ffi::Gles2, frag: &str) -> Result<Prog, GlesError> {
         gl.DeleteShader(vert);
         gl.DeleteShader(frag);
         gl.GetProgramiv(id, ffi::LINK_STATUS, &mut ok);
-        (id, gl.GetAttribLocation(id, position.as_ptr()))
+        id
     };
-    if ok == 0 || position < 0 {
+    let at = attributes.map(|name| {
+        let name = CString::new(name).expect("no nul");
+        // SAFETY: as above.
+        unsafe { gl.GetAttribLocation(id, name.as_ptr()) }
+    });
+    if ok == 0 || at.contains(&-1) {
         // SAFETY: as above.
         unsafe { gl.DeleteProgram(id) };
         return Err(GlesError::ProgramLinkError);
     }
-    Ok(Prog { id, position: position as u32, uniforms: uniforms(gl, id).into() })
+    Ok((id, at.map(|a| a as u32)))
 }
 
 fn uniforms(gl: &ffi::Gles2, id: u32) -> Vec<(String, i32)> {
