@@ -1232,6 +1232,34 @@ fn leaving_fullscreen_on_another_output_puts_the_window_back() {
     assert_eq!(shown(&h, t), before);
 }
 
+#[test]
+fn a_fullscreen_window_sent_to_another_output_moves_there_and_keeps_its_first_frame() {
+    use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_handle_v1::Request;
+    for (from_dock, maximized) in [(false, false), (false, true), (true, false)] {
+        let (mut h, mut c) = screens_bound();
+        let t = h.map_toplevel(&mut c, "asker", 300, 200);
+        h.state.move_to(t.id, 100, 120);
+        h.state.set_maximized(t.id, maximized);
+        h.roundtrip(&mut c);
+        let before = shown(&h, t);
+        c.side.shells[t.shell].toplevel.set_fullscreen(None);
+        h.roundtrip(&mut c);
+        if from_dock {
+            let client = h.state.win(t.id).unwrap().wl_surface().client().unwrap();
+            let output = h.state.scene.outputs()[1].client_outputs(&client).next();
+            h.state.wlr_toplevel_request(t.id, Request::SetFullscreen { output });
+        } else {
+            let second = c.outputs()[1].clone();
+            c.side.shells[t.shell].toplevel.set_fullscreen(Some(&second));
+        }
+        h.roundtrip(&mut c);
+        assert_eq!(shown(&h, t), TEST_2, "{from_dock} {maximized}");
+        c.side.shells[t.shell].toplevel.unset_fullscreen();
+        h.roundtrip(&mut c);
+        assert_eq!(shown(&h, t), before, "{from_dock} {maximized}");
+    }
+}
+
 /// A 300x200 window near the right and bottom edges of a 1024x768 output, so a frame at its
 /// origin at the full output's size sticks out of it.
 fn near_the_far_corner(

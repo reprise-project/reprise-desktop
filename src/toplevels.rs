@@ -382,9 +382,10 @@ impl State {
                 }
             }
         }
+        wlr.tell_parents(&owners);
     }
 
-    fn wlr_toplevel_request(
+    pub(crate) fn wlr_toplevel_request(
         &mut self,
         w: WindowId,
         request: zwlr_foreign_toplevel_handle_v1::Request,
@@ -398,8 +399,9 @@ impl State {
             R::UnsetMaximized => self.set_maximized(w, false),
             R::SetMinimized => self.set_minimized(w, true),
             R::UnsetMinimized if !self.tabs.groups.is_hidden(w) => self.set_minimized(w, false),
-            R::SetFullscreen { .. } if self.tabs.ask_fullscreen(w, true) => {
-                self.set_fullscreen(w, true);
+            R::SetFullscreen { output } if self.tabs.ask_fullscreen(w, true) => {
+                let output = output.as_ref().and_then(Output::from_resource);
+                self.set_fullscreen_on(w, true, output);
             }
             R::UnsetFullscreen if self.tabs.ask_fullscreen(w, false) => {
                 self.set_fullscreen(w, false);
