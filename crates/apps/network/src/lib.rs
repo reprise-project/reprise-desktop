@@ -1902,6 +1902,12 @@ impl repriseapp::Extended for NetApp {
         {
             return self.folder.reveal_task(*node, ctx);
         }
+        if let (CHOOSER, Some(c), repriseapp::Reader::Reveal { at: (x, y), row, .. }) =
+            (win, self.chooser.as_mut(), &act)
+        {
+            let (_, list) = c.layout(ctx);
+            return list.contains(*x, *y) && c.list.reveal(*row, list, &ctx.theme.controls());
+        }
         match (win, self.eap.as_mut()) {
             (EAP, Some(d)) => formscroll::reader(Some(&mut d.fit), &mut d.form, act, ctx),
             _ => repriseapp::reader_forms(self, win, act, ctx),
@@ -3468,6 +3474,10 @@ mod tests {
                 if in_pane { c.pane.top as usize } else { c.list.top }
             });
         }
+        let at = (list.x + 20, list.y + 20);
+        let last =
+            repriseapp::Reader::Reveal { at, row: 39, node: Default::default(), view: false };
+        assert!(app.reader(CHOOSER, last, &ctx));
     }
 
     #[test]

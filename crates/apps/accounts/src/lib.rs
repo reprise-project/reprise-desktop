@@ -1410,6 +1410,10 @@ impl repriseapp::Extended for AccountsApp {
     }
 
     fn reader(&mut self, win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        if let (repriseapp::MAIN, Reader::Reveal { at: (x, y), row, .. }) = (win, act) {
+            let list = self.users.list_rect();
+            return list.contains(x, y) && self.users.list.reveal(row, list, &ctx.theme.controls());
+        }
         match (win, self.add.as_mut()) {
             (ADD, Some(d)) => formscroll::reader(Some(&mut d.fit), &mut d.form, act, ctx),
             _ => repriseapp::reader_forms(self, win, act, ctx),
@@ -2163,6 +2167,9 @@ mod tests {
         let sb = lay.scrollbar.expect("30 accounts overflow the list");
         let down = (sb.x + 3, sb.bottom() - 3);
         repriseapp::hold_arrow_for_tests(&mut app, MAIN, down, &mut ctx, |a| a.users.list.top);
+        let at = (sb.x - 20, sb.y + 20);
+        let last = Reader::Reveal { at, row: 29, node: Default::default(), view: false };
+        assert!(app.reader(MAIN, last, &ctx));
     }
 
     #[test]
