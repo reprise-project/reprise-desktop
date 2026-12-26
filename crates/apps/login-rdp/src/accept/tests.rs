@@ -273,7 +273,7 @@ pub(crate) fn client_info(pdu: &[u8]) -> ClientInfoPdu {
 
 #[tokio::test]
 async fn a_tls_client_is_read_to_client_info_and_its_password_blanked() {
-    let pending = log_on("anna", "secret").await.expect("the client logs on");
+    let pending = log_on("Anna", "secret").await.expect("the client logs on");
     assert_eq!(pending.conn, 7);
     assert_eq!(pending.user, "anna");
     assert_eq!(*pending.password, "secret");
@@ -286,7 +286,7 @@ async fn a_tls_client_is_read_to_client_info_and_its_password_blanked() {
         panic!("the last step is a PDU: {:?}", pending.steps);
     };
     let info = client_info(input);
-    assert_eq!(info.client_info.credentials.username, "anna");
+    assert_eq!(info.client_info.credentials.username, "Anna", "as typed");
     assert_eq!(info.client_info.credentials.password, "");
 
     match &pending.steps[..3] {
@@ -1498,6 +1498,7 @@ async fn spnego_clients_log_on_under_each_name_form_of_the_user() {
         (Some("reprise-box"), "anna"),
         (Some("."), "anna"),
         (None, "anna@reprise-box.lan"),
+        (None, "Anna"),
     ];
     for (domain, user) in forms {
         let ctx = ctx_with_anna();
@@ -1506,7 +1507,7 @@ async fn spnego_clients_log_on_under_each_name_form_of_the_user() {
         let logon = NlaLogon {
             domain,
             credssp: Credssp::Spnego { user, domain },
-            ..hybrid("anna", "anna-rd-pass")
+            ..hybrid(user, "anna-rd-pass")
         };
         let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
         client.abort();

@@ -531,7 +531,8 @@ async fn accept(
     let (user, password) = match nla_user {
         Some(user) => {
             let info = recorded_client_info(&steps)?;
-            if repriselogin::account_name(&info.client_info.credentials.username) != user {
+            let typed = &info.client_info.credentials.username;
+            if !repriselogin::account_name(typed).eq_ignore_ascii_case(&user) {
                 return Err(Refused::UserChanged);
             }
             (user, Zeroizing::new(String::new()))
@@ -570,7 +571,7 @@ async fn accept(
     })
 }
 
-/// Refused when empty or too long.
+/// In lower case, as account names are. Refused when empty or too long.
 fn checked_user(name: &str) -> Result<String, Refused> {
     let user = repriselogin::account_name(name);
     if user.is_empty() {
@@ -579,7 +580,7 @@ fn checked_user(name: &str) -> Result<String, Refused> {
     if user.len() > MAX_USER {
         return Err(Refused::UserTooLong);
     }
-    Ok(user.to_owned())
+    Ok(user.to_ascii_lowercase())
 }
 
 fn recorded_client_info(steps: &[Step]) -> Result<ClientInfoPdu, Refused> {

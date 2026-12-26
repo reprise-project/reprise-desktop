@@ -548,9 +548,8 @@ impl Logins for HandedOverLogins {
     }
 }
 
-/// A hand-over's login, accepted once the replayed exchange reaches its credential check. That
-/// check sees the session's account name with an empty password, since the password never reaches
-/// this server. A login server from before an upgrade may still send `DOMAIN\user` or `user@host`.
+/// A hand-over's login, accepted once the replayed exchange reaches its credential check. That sees
+/// the name as typed (`User@host`) and no password: the password never reaches this server.
 pub struct HandedOverCheck {
     peer: SocketAddr,
     user: String,
@@ -580,7 +579,7 @@ impl CredentialValidator for HandedOverCheck {
         credentials: &Credentials,
     ) -> Result<CredentialDecision, CredentialValidationError> {
         let ok = self.admitted
-            && repriselogin::account_name(&credentials.username) == self.user
+            && repriselogin::account_name(&credentials.username).eq_ignore_ascii_case(&self.user)
             && credentials.password.is_empty();
         if !ok {
             return Ok(CredentialDecision::Reject);
@@ -1078,11 +1077,11 @@ pub(crate) mod tests {
         for other in ["bert@host", "@host", "annabel@host"] {
             assert_eq!(decide(&check, other, "").await, CredentialDecision::Reject, "{other}");
         }
-        for upn in ["anna@host", "anna@"] {
+        for typed in ["anna@host", "anna@", "Anna"] {
             assert_eq!(
-                decide(&check, upn, "").await,
+                decide(&check, typed, "").await,
                 CredentialDecision::Accept,
-                "{upn}: the front logs it on as anna"
+                "{typed}: the front logs it on as anna"
             );
         }
     }
