@@ -836,7 +836,7 @@ mod tests {
                 generation: 0,
                 worker: None,
                 done_tx: keep,
-                wake: Waker::noop(),
+                wake: crate::waker(),
                 thumbnailers: None,
             },
         )
@@ -1166,7 +1166,7 @@ mod tests {
         let (done_tx, done) = channel();
         let pending = Pending::default();
         pending.lock().unwrap().extend((1..=3).map(|s| (src.clone(), s, shellview::THUMB_INNER)));
-        work(Arc::new(decoders), false, None, rx, done_tx, Waker::noop(), pending);
+        work(Arc::new(decoders), false, None, rx, done_tx, crate::waker(), pending);
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 0);
         assert!(done.try_recv().is_err());
     }
@@ -1182,7 +1182,7 @@ mod tests {
         let (done_tx, done) = channel();
         let wanted = pending.clone();
         let worker = std::thread::spawn(move || {
-            work(Arc::new(decoders), false, None, rx, done_tx, Waker::noop(), wanted)
+            work(Arc::new(decoders), false, None, rx, done_tx, crate::waker(), wanted)
         });
         for path in [&src, &kept] {
             let req = Request {

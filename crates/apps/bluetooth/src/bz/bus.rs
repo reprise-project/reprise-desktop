@@ -581,7 +581,7 @@ mod tests {
     #[test]
     fn an_obexd_that_never_answers_holds_up_no_snapshot_and_no_command() {
         let bus = reprisebus::testbus::bus_with_no_services();
-        let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, posted) = Poster::channel(repriseapp::waker());
         zbus::block_on(async {
             let conn = connect(&bus.1).await;
             let (wakes_tx, wakes) = async_channel::unbounded();
@@ -626,7 +626,7 @@ mod tests {
         let bus = bus();
         let connected = Arc::new(Mutex::new(false));
         let reads = Arc::new(AtomicUsize::new(0));
-        let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, posted) = Poster::channel(repriseapp::waker());
         let (reads_quiet, reads_end) = zbus::block_on(async {
             let bluez = connect(&bus.1).await;
             let manager = FakeManager { connected: connected.clone(), reads: reads.clone() };
@@ -739,7 +739,7 @@ mod tests {
     fn a_wizard_cancelled_after_pairing_removes_the_device() {
         let bus = bus();
         let (calls_tx, calls) = std::sync::mpsc::channel();
-        let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, posted) = Poster::channel(repriseapp::waker());
         const OTHER: &str = "/org/bluez/hci0/dev_BB";
         let paired_of = |m: BzMsg| match m {
             BzMsg::Paired { device, .. } => Some(device),
@@ -800,7 +800,7 @@ mod tests {
     fn a_cancel_after_paired_was_reported_removes_the_device() {
         let bus = bus();
         let (calls_tx, calls) = std::sync::mpsc::channel();
-        let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, posted) = Poster::channel(repriseapp::waker());
         let mut seen = zbus::block_on(async {
             let bluez = connect(&bus.1).await;
             let adapter = FakeAdapter { calls: calls_tx.clone(), powered: true };

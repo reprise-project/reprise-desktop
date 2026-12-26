@@ -239,10 +239,6 @@ impl Waker {
         move || waker.wake()
     }
 
-    pub fn noop() -> Waker {
-        Waker::pair().0
-    }
-
     fn pair() -> (Waker, PingSource) {
         let (ping, source) = make_ping().expect("ping");
         (Waker(Arc::new(ping)), source)

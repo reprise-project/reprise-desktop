@@ -7,7 +7,7 @@ use crate::fonts::Mapped;
 use crate::render::Limits;
 use crate::select::{Spot, Unit};
 use menu::{row, title};
-use repriseapp::{KeyInput, Mods, PointerInput, Poster, Waker};
+use repriseapp::{KeyInput, Mods, PointerInput, Poster};
 use reprisekit::access::accesskit::{NodeId, Role, TextDirection};
 use reprisekit::art::cmdglyph::CmdGlyph;
 use reprisekit::controls::treeview;
@@ -23,7 +23,7 @@ fn test_ctx() -> Ctx {
         Theme::default(),
         TextRenderer::load(&FontConfig::default()).into(),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size((560, 400))
 }
@@ -111,7 +111,7 @@ fn answers(v: &Viewer) -> Vec<Msg> {
 fn wake(v: &mut Viewer, ctx: &mut Ctx) -> Reply {
     let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
     v.draw(MAIN, &mut c, ctx);
-    let (post, rx) = Poster::channel(Waker::noop());
+    let (post, rx) = Poster::channel(repriseapp::waker());
     answers(v).into_iter().for_each(|m| post.post(m));
     v.worker = Some(Worker::answering(rx));
     v.event(MAIN, Event::Wake, ctx)
@@ -2670,7 +2670,7 @@ fn cancel_leaves_the_document_that_was_showing() {
     assert!(asks_password(&v));
     type_password(&mut v, fixture::PASSWORD, &mut ctx);
     assert_eq!(v.lock.tried().as_str(), fixture::PASSWORD);
-    let (post, rx) = Poster::channel(Waker::noop());
+    let (post, rx) = Poster::channel(repriseapp::waker());
     let late = proto::Opened { pages: vec![(50.0, 50.0)], ..Default::default() };
     post.post(Msg::Opened(Ok((late, Arc::default()))));
     v.opener = Some(Worker::answering(rx));

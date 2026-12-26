@@ -15,7 +15,7 @@ pub(crate) fn themed_ctx(theme: Theme) -> Ctx {
         theme,
         text,
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size(pages::CLIENT)
 }
@@ -714,7 +714,7 @@ fn a_start_on_paused_samples_twice_for_the_cpu_shares() {
     let mut t = mgr();
     t.speed = Speed::Paused;
     t.sampler = Some(sample::Sampler::new(root.path(), None, HashMap::new()));
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     let rx = &t.worker.as_ref().unwrap().rx;
     let shares = [(); 2].map(|()| rx.recv_timeout(Duration::from_secs(60)).unwrap().cpu.is_some());
     assert_eq!(shares, [false, true]);

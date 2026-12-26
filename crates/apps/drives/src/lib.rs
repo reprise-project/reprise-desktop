@@ -1089,7 +1089,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            repriseapp::Waker::noop(),
+            repriseapp::waker(),
         )
         .with_size(unlock::CLIENT)
         .with_text_size(text_size)

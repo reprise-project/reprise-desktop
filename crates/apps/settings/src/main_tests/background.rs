@@ -550,7 +550,7 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     let mut a = app("picture-thumbs-app");
     let mut ctx = test_ctx();
     a.want.thumbnail_cache = false;
-    a.waker = Some(repriseapp::Waker::noop());
+    a.waker = Some(repriseapp::waker());
     a.wallpapers = vec![green.clone()];
     a.load_wallpaper_icons(&mut ctx);
     a.open_page(Page::Mouse, None);

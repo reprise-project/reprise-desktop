@@ -198,7 +198,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            repriseapp::Waker::noop(),
+            repriseapp::waker(),
         )
         .with_size((300, 300))
         .with_text_size(text_size)

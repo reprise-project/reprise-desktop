@@ -1035,7 +1035,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            repriseapp::Waker::noop(),
+            repriseapp::waker(),
         )
         .with_size((300, 300))
         .with_text_size(text_size)
@@ -1152,7 +1152,7 @@ mod tests {
             Arc::new(repriseapp::decode::Decoders::default_set()),
             None,
             false,
-            repriseapp::Waker::noop(),
+            repriseapp::waker(),
         );
         app.picture_thumbs = Some(worker);
         app.ask_picture_thumbs(&ctx);

@@ -1195,7 +1195,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            repriseapp::Waker::noop(),
+            repriseapp::waker(),
         )
         .with_size(size)
     }

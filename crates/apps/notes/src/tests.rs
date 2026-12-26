@@ -12,7 +12,7 @@ fn ctx_with(theme: Theme) -> Ctx {
         theme,
         TextRenderer::load(&FontConfig::default()).into(),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size(NOTE_SIZE)
 }
@@ -23,7 +23,7 @@ fn test_ctx() -> Ctx {
 
 fn started(dir: &Path) -> Notes {
     let mut n = Notes::new(Some(dir.to_path_buf()), false);
-    assert_eq!(n.start(repriseapp::Waker::noop()), repriseapp::Start::Continue);
+    assert_eq!(n.start(repriseapp::waker()), repriseapp::Start::Continue);
     n
 }
 
@@ -195,7 +195,7 @@ fn a_new_note_grows_with_the_text_size() {
     let dir = tempfile::tempdir().unwrap();
     let mut n = Notes::new(Some(dir.path().to_path_buf()), false);
     n.units = ctx.form_units();
-    n.start(repriseapp::Waker::noop());
+    n.start(repriseapp::waker());
     assert_eq!(n.children(&ctx)[0].size, (400, 360));
     assert_eq!(n.initial_size(&ctx), (400, 360));
 }
@@ -204,7 +204,7 @@ fn a_new_note_grows_with_the_text_size() {
 fn a_login_start_with_no_notes_ends_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let mut n = Notes::new(Some(dir.path().to_path_buf()), true);
-    assert_eq!(n.start(repriseapp::Waker::noop()), repriseapp::Start::Exit(0));
+    assert_eq!(n.start(repriseapp::waker()), repriseapp::Start::Exit(0));
     assert!(kept(dir.path()).is_empty(), "no note made");
 }
 
@@ -289,7 +289,7 @@ fn kept_notes_come_back_with_their_text_colour_size_and_own_place() {
         .unwrap();
     }
     let mut n = Notes::new(Some(dir.path().to_path_buf()), true);
-    assert_eq!(n.start(repriseapp::Waker::noop()), repriseapp::Start::Continue);
+    assert_eq!(n.start(repriseapp::waker()), repriseapp::Start::Continue);
     let kids = n.children(&ctx);
     let titles: Vec<&str> = kids.iter().map(|k| k.title.as_str()).collect();
     assert_eq!(titles, ["one", "two"]);
@@ -680,7 +680,7 @@ fn a_start_on_a_folder_that_does_not_answer_opens_a_note_and_adds_the_kept_ones_
     let go = stop_home(&n);
     let start = Instant::now();
     n.load();
-    assert_eq!(n.start(repriseapp::Waker::noop()), repriseapp::Start::Continue);
+    assert_eq!(n.start(repriseapp::waker()), repriseapp::Start::Continue);
     assert!(start.elapsed() < Duration::from_secs(5), "the start waited on the folder");
     assert_eq!(n.notes.len(), 1, "a new note shows at once");
     go.send(()).unwrap();
@@ -696,11 +696,7 @@ fn a_login_start_on_a_folder_that_does_not_answer_ends_once_it_reads_no_notes() 
     let mut n = Notes::bare(Some(dir.path().to_path_buf()), true);
     let go = stop_home(&n);
     n.load();
-    assert_eq!(
-        n.start(repriseapp::Waker::noop()),
-        repriseapp::Start::Continue,
-        "it waits for the read"
-    );
+    assert_eq!(n.start(repriseapp::waker()), repriseapp::Start::Continue, "it waits for the read");
     assert!(n.notes.is_empty());
     go.send(()).unwrap();
     wake_until(&mut n, "the program never ended", |_, r| r.quit);
@@ -860,7 +856,7 @@ fn a_new_note_with_a_kept_notes_id_takes_a_fresh_one_and_leaves_the_kept_note_wh
     let mut n = Notes::bare(Some(dir.path().to_path_buf()), false);
     let go = stop_home(&n);
     n.load();
-    n.start(repriseapp::Waker::noop());
+    n.start(repriseapp::waker());
     let (win, id) = (n.notes[0].win, n.notes[0].id.clone());
     n.event(win, typed("new"), &mut ctx);
     n.save_all();
@@ -885,7 +881,7 @@ fn a_new_note_with_an_unreadable_notes_id_leaves_that_file_alone() {
     let mut n = Notes::bare(Some(dir.path().to_path_buf()), false);
     let go = stop_home(&n);
     n.load();
-    n.start(repriseapp::Waker::noop());
+    n.start(repriseapp::waker());
     let (win, id) = (n.notes[0].win, n.notes[0].id.clone());
     n.event(win, typed("new"), &mut ctx);
     n.save_all();

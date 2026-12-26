@@ -839,7 +839,7 @@ pub(super) mod tests {
         body: impl AsyncFnOnce(&str, &Connection, &Connection, &Obex) -> T,
     ) -> (T, mpsc::Receiver<BzMsg>, mpsc::Receiver<String>, Bus) {
         let bus = bus();
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let posted = user(rx, accept);
         let (out, posted, registered) = zbus::block_on(async {
             let (_bluez, obexd, registered) = fakes(&bus.1, name, from).await;
@@ -918,7 +918,7 @@ pub(super) mod tests {
             ("done.mp4", false, Cmd::Quit, true),
         ] {
             let bus = bus();
-            let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+            let (poster, rx) = Poster::channel(repriseapp::waker());
             let posted = user(rx, true);
             let quits = cmd == Cmd::Quit;
             let (reply, agent, _keep) = zbus::block_on(async {
@@ -998,7 +998,7 @@ pub(super) mod tests {
             }
         }
         let bus = bus();
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         zbus::block_on(async {
             let obexd = connect(&bus.1).await;
             reprisebus::testbus::serve(&obexd, MANAGER_PATH, Taken).await;
@@ -1062,7 +1062,7 @@ pub(super) mod tests {
     #[test]
     fn turning_receiving_off_closes_the_open_offer_and_a_late_yes_is_refused() {
         let bus = bus();
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let (obexd, conn, obex, _bluez) = zbus::block_on(async {
             let (bluez, obexd, _) = fakes(&bus.1, "late.txt", PAIRED).await;
             let conn = connect(&bus.1).await;
@@ -1086,7 +1086,7 @@ pub(super) mod tests {
     #[test]
     fn an_agent_not_receiving_never_registers_even_when_obexd_restarts() {
         let bus = bus();
-        let (poster, _rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, _rx) = Poster::channel(repriseapp::waker());
         let (first, second, obex, _conns) = zbus::block_on(async {
             let (bluez, obexd, first) = fakes(&bus.1, "idle.txt", PAIRED).await;
             let conn = connect(&bus.1).await;
@@ -1116,7 +1116,7 @@ pub(super) mod tests {
     fn a_cancel_after_the_first_prompt_closes_ends_the_second_offer() {
         const SECOND: &str = "/org/bluez/obex/server/session0/transfer1";
         let bus = bus();
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let (obexd, conn, _keep) = zbus::block_on(async {
             let (bluez, obexd, _) = fakes(&bus.1, "first.txt", PAIRED).await;
             let second = FakeTransfer {
@@ -1175,7 +1175,7 @@ pub(super) mod tests {
             names.sort();
             names
         };
-        let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, posted) = Poster::channel(repriseapp::waker());
         let left = || matches!(posted.try_recv(), Ok(BzMsg::LeftBehind(1)));
         zbus::block_on(async {
             let conn = connect(&bus.1).await;

@@ -434,7 +434,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            repriseapp::Waker::noop(),
+            repriseapp::waker(),
         )
         .with_size((wifi::CLIENT_W, 160))
     }

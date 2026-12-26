@@ -2212,7 +2212,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            repriseapp::Waker::noop(),
+            repriseapp::waker(),
         )
         .with_size((300, 300))
         .with_text_size(text_size)
@@ -2808,7 +2808,7 @@ mod tests {
     #[test]
     fn a_cancel_pressed_before_the_process_starts_stops_it() {
         use std::os::unix::process::ExitStatusExt;
-        let (poster, _rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, _rx) = Poster::channel(repriseapp::waker());
         let stop = Mutex::new(Stopper { cancelled: true, ..Stopper::default() });
         let mut child = std::process::Command::new("sleep").arg("600").spawn().unwrap();
         stoppable(flatpak::Pidfd::open(child.id()).unwrap(), &poster, &stop);
@@ -2935,7 +2935,7 @@ mod tests {
     #[test]
     fn the_question_drops_a_program_that_ends_after_its_window_closed() {
         let mut app = Installer::new(Target::Uninstall("/d/org.example.App.desktop".into()));
-        app.waker = Some(repriseapp::Waker::noop());
+        app.waker = Some(repriseapp::waker());
         app.worker_msg(Msg::Found(Box::new(Found {
             ready: true,
             programs: Programs::new("org.example.App", "App"),
@@ -3328,7 +3328,7 @@ mod tests {
         std::fs::write(dir.join("foot.pkg.tar.zst"), b"x").unwrap();
         let app = Installer::new(Target::Install("/d/foot.pkg.tar.zst".into()));
         lock(&app.stop).copy = Some(dir.clone());
-        let (poster, _rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, _rx) = Poster::channel(repriseapp::waker());
         let ran = run(
             &Plan::Nothing,
             Verb::Install,

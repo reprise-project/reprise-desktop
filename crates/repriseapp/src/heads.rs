@@ -932,7 +932,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            crate::Waker::noop(),
+            crate::waker(),
         )
         .with_size((10, 10));
         let n = ctx.configure_head("DP-1", HeadConfig::default());

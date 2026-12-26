@@ -517,7 +517,7 @@ mod tests {
         tx.send(list()).unwrap();
         tx.send(open(3)).unwrap();
         drop(tx);
-        let (post, posted) = Poster::channel(repriseapp::Waker::noop());
+        let (post, posted) = Poster::channel(repriseapp::waker());
         work(rx, post);
         let posted: Vec<_> = posted
             .try_iter()
@@ -543,7 +543,7 @@ mod tests {
         let (tx, rx) = channel();
         tx.send(Job::List(dir.path().into(), by_size)).unwrap();
         drop(tx);
-        let (post, posted) = Poster::channel(repriseapp::Waker::noop());
+        let (post, posted) = Poster::channel(repriseapp::waker());
         work(rx, post);
         let listed: Vec<_> = (posted.iter())
             .map(|m| match m {

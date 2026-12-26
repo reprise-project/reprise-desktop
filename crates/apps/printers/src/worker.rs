@@ -1500,7 +1500,7 @@ mod tests {
 
     /// A worker talking to `client`, and what it posts.
     fn state(client: Client) -> (State, Receiver<Msg>) {
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let st = State {
             client,
             cmds: channel().0,
@@ -1612,7 +1612,7 @@ mod tests {
 
     /// The title and body of the one box that dropping `paths` on Laser gives.
     fn dropped(c: &Client, paths: &[PathBuf]) -> (String, Message) {
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         print_files(c, &poster, "Laser", paths, || false);
         let mut posted: Vec<Msg> = rx.try_iter().collect();
         match (posted.pop(), posted.as_slice()) {

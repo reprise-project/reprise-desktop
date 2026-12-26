@@ -654,7 +654,7 @@ pub fn test_ctx(text_size: u32) -> Ctx {
         Theme::default(),
         reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
         IconCache::new(IconTheme::load("hicolor", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size((300, 300))
     .with_text_size(text_size)
@@ -711,7 +711,7 @@ pub(crate) mod tests {
         assert_eq!(p.initial_size(&large), large.forms().text.size(p.size), "the buttons fit");
         let mut ctx = test_ctx(100);
         assert!(!p.event(repriseapp::MAIN, Event::Wake, &mut ctx).redraw);
-        p.start(Waker::noop());
+        p.start(repriseapp::waker());
         let start = Instant::now();
         while p.job.as_ref().unwrap().landed.lock().unwrap().is_none() {
             assert!(start.elapsed() < Duration::from_secs(5), "the job lands");

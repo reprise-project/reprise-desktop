@@ -749,7 +749,7 @@ pub(crate) mod tests {
                         "test",
                         &[],
                     )),
-                    repriseapp::Waker::noop(),
+                    repriseapp::waker(),
                 )
                 .with_size((PANE_CLIENT.0, PANE_CLIENT.1 + row_h));
                 let mut u = Users::new();

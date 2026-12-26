@@ -1017,7 +1017,7 @@ mod tests {
             let first = zbus::block_on(polkitd(&bus.1, seen_tx.clone()));
             let address = bus.1.clone();
             let (ready_tx, ready) = channel();
-            let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+            let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
             std::thread::spawn(move || {
                 zbus::block_on(async {
                     let conn = connect(&address).await;
@@ -1055,7 +1055,7 @@ mod tests {
         #[test]
         fn a_program_withdraws_its_own_open_prompts_and_no_other_programs() {
             let bus = bus();
-            let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+            let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
             let open = super::super::Open::default();
             let me = std::process::id();
             let now = std::time::Instant::now();
@@ -1097,7 +1097,7 @@ mod tests {
         #[test]
         fn a_request_whose_subject_is_the_agent_itself_is_refused() {
             let bus = bus();
-            let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+            let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
             // A Begin posted with no receiver drops its answer channel, so the call ends.
             drop(msgs);
             let agent = super::super::Agent {

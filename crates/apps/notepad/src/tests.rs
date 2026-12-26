@@ -1500,7 +1500,7 @@ pub(crate) fn test_ctx() -> Ctx {
         Theme::default(),
         tr().into(),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size((568, 328))
 }

@@ -408,13 +408,11 @@ mod tests {
         let text = reprisekit::text::TextRenderer::load(&theme.fonts).into();
         let icons = reprisekit::icontheme::IconTheme::load("test", &[]);
         let icons = reprisekit::icontheme::IconCache::new(icons);
-        Ctx::new(theme, text, icons, repriseapp::Waker::noop())
-            .with_size(CLIENT)
-            .with_text_size(pct)
+        Ctx::new(theme, text, icons, repriseapp::waker()).with_size(CLIENT).with_text_size(pct)
     }
 
     fn posted(found: Listed) -> Receiver<Listed> {
-        let (poster, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+        let (poster, rx) = repriseapp::Poster::channel(repriseapp::waker());
         poster.post(found);
         rx
     }

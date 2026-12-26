@@ -48,7 +48,7 @@ fn terminal_in(dir: &str) -> Terminal {
         )
     };
     t.config = nowhere.join("terminal.toml");
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     t
 }
 
@@ -85,7 +85,7 @@ fn test_ctx() -> Ctx {
         Theme::default(),
         TextRenderer::load(&FontConfig::default()).into(),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size((800, 600))
 }
@@ -108,7 +108,7 @@ fn terminal_with(settings: Settings, cmd: &[&str]) -> Terminal {
     let nowhere = Path::new(NOWHERE);
     let mut t = Terminal::with_state(settings, Some(argv(cmd)), nowhere.join("state.toml"), 100);
     t.config = nowhere.join("terminal.toml");
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     if let Some(tab) = t.w.tabs.list.first_mut() {
         tab.stand_in_for_shell();
     }
@@ -207,7 +207,7 @@ fn started(shell: &str, cmd: Option<&[&str]>) -> Terminal {
     let nowhere = Path::new(NOWHERE);
     let mut t = Terminal::with_state(settings, cmd.map(argv), nowhere.join("state.toml"), 100);
     t.config = nowhere.join("terminal.toml");
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     t
 }
 
@@ -519,7 +519,7 @@ fn a_command_after_e_asks_first_unless_it_is_a_shell_at_its_prompt() {
         let mut ctx = test_ctx();
         let mut t = in_dir(Path::new(NOWHERE), Settings::default());
         t.cmd = Some(cmd.clone());
-        t.start(repriseapp::Waker::noop());
+        t.start(repriseapp::waker());
         until("the program is under way", || {
             t.event(MAIN, Event::Wake, &mut ctx);
             screen(&t, 0).contains(shows) && t.w.tabs.list[0].busy() == asks
@@ -809,7 +809,7 @@ fn themed_ctx(theme: Theme) -> Ctx {
         theme,
         TextRenderer::load(&FontConfig::default()).into(),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size((640, 400))
 }
@@ -888,7 +888,7 @@ fn apply_updates_open_tabs() {
     let mut t = in_dir(dir.path(), Settings::default());
     let cmd = ["sh", "-c", "seq 1 200; sleep 5"].map(OsString::from);
     t.cmd = Some(cmd.to_vec());
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     t.spawn_tab(&launch(&["sh", "-c", "seq 1 200; sleep 5"]), None).unwrap();
     assert_eq!(t.w.tabs.list.len(), 2);
     until("the output reached every scrollback", || {
@@ -916,7 +916,7 @@ fn window_size_in_state() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
     t.cmd = Some(vec!["sleep".into(), "5".into()]);
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     t.w.tabs.list[0].stand_in_for_shell();
     let mut ctx = themed_ctx(Theme::default());
     ctx.size = (900, 500);
@@ -956,7 +956,7 @@ fn focus_reloads_changed_settings() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
     t.cmd = Some(vec!["sleep".into(), "5".into()]);
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     let mut ctx = themed_ctx(Theme::default());
     let config = dir.path().join("config.toml");
     let write = |scrollback, secs| {
@@ -999,7 +999,7 @@ fn a_start_on_a_home_that_does_not_answer_runs_on_the_defaults_until_the_file_la
     let cmd = Some(argv(&["sleep", "5"]));
     let state = dir.path().join("state.toml");
     let mut t = Terminal::open(home, config, state, cmd, None);
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     assert!(start.elapsed() < std::time::Duration::from_secs(5), "the start waited on home");
     assert_eq!(t.settings, Settings::default());
     go.send(()).unwrap();
@@ -1023,7 +1023,7 @@ fn an_apply_before_the_start_read_lands_writes_only_its_fields_onto_the_file() {
     let state = dir.path().join("state.toml");
     let cmd = Some(argv(&["sleep", "5"]));
     let mut t = Terminal::open(home, config.clone(), state, cmd, None);
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     apply(&mut t, |s| s.size = 15);
     assert_eq!(t.settings.size, 15);
     assert_eq!(settings::load(&config), kept, "nothing is written before the read");
@@ -1060,7 +1060,7 @@ fn a_close_while_home_holds_a_write_hides_the_windows_and_quits_once_it_is_writt
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
     t.cmd = Some(argv(&["sleep", "5"]));
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     t.w.tabs.list[0].stand_in_for_shell();
     let mut ctx = themed_ctx(Theme::default());
     ctx.size = (900, 500);
@@ -1092,7 +1092,7 @@ fn a_window_closed_before_its_settings_fail_to_save_comes_back_to_say_so() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
     t.cmd = Some(argv(&["sleep", "5"]));
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     t.w.tabs.list[0].stand_in_for_shell();
     std::fs::create_dir(&t.config).unwrap();
     let go = t.home.stop();
@@ -1608,7 +1608,7 @@ fn a_file_with_a_wrong_value_is_named_at_the_start_and_kept_by_the_next_change()
     let cmd = Some(argv(&["cat"]));
     let state = dir.path().join("state.toml");
     let mut t = Terminal::open(home::Home::new(), config.clone(), state, cmd, None);
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     t.event(MAIN, Event::Focus(true), &mut ctx);
     let said = box_text(&t);
     assert!(said.starts_with("The value of size in /") && said.contains("terminal.toml"), "{said}");
@@ -1661,7 +1661,7 @@ fn a_change_that_was_not_written_gives_way_to_what_came_after_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
     t.cmd = Some(argv(&["cat"]));
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     let config = t.config.clone();
     settings::save(&config, &Settings::default()).unwrap();
 
@@ -1723,7 +1723,7 @@ fn a_file_that_was_shut_at_the_start_keeps_its_settings_when_one_is_changed() {
         let state = dir.path().join("state.toml");
         let cmd = Some(argv(&["cat"]));
         let mut t = Terminal::open(home::Home::new(), config.clone(), state, cmd, None);
-        t.start(repriseapp::Waker::noop());
+        t.start(repriseapp::waker());
         t.event(MAIN, Event::Focus(true), &mut ctx);
         let said = box_text(&t);
         assert!(said.contains("terminal.toml cannot be read"), "{said}");
@@ -2230,7 +2230,7 @@ fn without_the_compositor_s_tab_groups_the_tabs_stay_below_the_toolbar() {
     };
     let mut t =
         Terminal::with_state(settings, Some(argv(&["cat"])), nowhere.join("state.toml"), 100);
-    t.start(repriseapp::Waker::noop());
+    t.start(repriseapp::waker());
     assert!(!t.w.caption);
 }
 

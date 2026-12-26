@@ -94,7 +94,7 @@ fn a_route_that_panics_answers_no_preview_and_the_reader_goes_on() {
         cache: false,
         ..Parts::unhurried()
     };
-    let r = Reader::spawn(parts, Waker::noop());
+    let r = Reader::spawn(parts, repriseapp::waker());
     let answer = |r: &Reader| r.answers.recv_timeout(Duration::from_secs(60)).expect("answered").1;
     assert!(r.ask(request(&font, Route::Font)));
     assert!(matches!(answer(&r), Loaded::Nothing));

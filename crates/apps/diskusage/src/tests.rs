@@ -10,14 +10,14 @@ fn test_ctx(theme: reprisekit::theme::Theme) -> Ctx {
         theme,
         reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size(CLIENT)
 }
 
 fn counted(root: &Path) -> DiskUsage {
     let mut d = DiskUsage::new(root.to_path_buf());
-    let waker = repriseapp::Waker::noop();
+    let waker = repriseapp::waker();
     d.trashed = Some(Poster::channel(waker.clone()));
     d.waker = Some(waker);
     d.rescan(root.to_path_buf());
