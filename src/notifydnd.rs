@@ -1,7 +1,7 @@
 //! Do Not Disturb for a while: an hour, or until tomorrow morning, from the bell's menu and the
 //! history's check box. A timed one outlives a config reload, never the session.
 
-use reprisekit::controls::menu::{MenuItem, place_popup};
+use reprisekit::controls::menu::MenuItem;
 use reprisekit::tr;
 use smithay::output::Output;
 
@@ -10,7 +10,7 @@ use crate::menuview::{MenuFrom, MenuKind};
 use crate::nightlight::Local;
 use crate::nightlight::schedule::LocalClock;
 use crate::raster::Rect;
-use crate::startmenu::{MenuLayout, MenuStyle};
+use crate::startmenu::MenuStyle;
 
 /// Where "until tomorrow" ends without quiet hours running past midnight, minutes after midnight.
 const MORNING: u32 = 8 * 60;
@@ -98,19 +98,8 @@ pub fn open_from_bell(state: &mut State, output: &Output, cell: Rect) {
 /// `at` in layout coordinates.
 pub fn open_at(state: &mut State, at: (i32, i32)) {
     state.close_menu();
-    let Some(output) = state.output_at(f64::from(at.0), f64::from(at.1)) else {
-        return;
-    };
     let (items, rows) = rows_now(state);
-    let usable = state.usable_area(Some(&output));
-    let style = MenuStyle::context_for(&state.config.theme, &items)
-        .at_scale(state.draw_scale_at(Some(&output)))
-        .fit(&state.text, &items, state.config.theme.fonts.size_px, usable.width);
-    let layout = MenuLayout::compute_styled(&style, &items, usize::MAX);
-    let pos = place_popup(at, (layout.width, layout.height), usable);
-    let kind = MenuKind::Dnd(rows);
-    state.push_menu(0, pos, layout, items, output, kind, MenuFrom::Elsewhere);
-    state.redraw_menu(0);
+    state.push_context_menu(at, items, MenuKind::Dnd(rows), MenuFrom::Elsewhere);
 }
 
 pub fn pick(state: &mut State, row: Row) {
