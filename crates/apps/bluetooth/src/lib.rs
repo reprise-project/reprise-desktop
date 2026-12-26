@@ -659,11 +659,11 @@ impl BtApp {
                 })
             }
             Event::Key(k) if on_devices => {
-                if k.is_delete() {
-                    return Some(self.devices.delete_key());
-                }
                 if !self.devices.list_focus {
                     return None;
+                }
+                if k.is_delete() {
+                    return Some(self.devices.delete_key());
                 }
                 if editmenu::opens(k.sym, k.mods.shift) {
                     let at = self.devices.list.menu_anchor(list, cm);
@@ -1828,6 +1828,9 @@ mod tests {
         a.snapshot_in(snap(true));
         a.devices.list.select_row(Some(0));
         let mut ctx = test_ctx();
+        a.event(repriseapp::MAIN, key(keysym::DELETE, false), &mut ctx);
+        assert!(a.asking.is_empty(), "a button has the keyboard");
+        a.devices.list_focus = true;
         for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
             for shift in [false, true] {
                 let k = Event::Key(KeyInput {
