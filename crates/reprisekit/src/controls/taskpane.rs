@@ -484,6 +484,10 @@ fn stop_rect(lay: &Layout, stop: Stop) -> Option<Rect> {
 }
 
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: &Layout, px: u32) {
+    c.with_clip(lay.frame.scaled(p.s), |c| draw_in(c, text, p, tp, lay, px));
+}
+
+fn draw_in(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: &Layout, px: u32) {
     let Paint { cs, s, .. } = *p;
     c.fill_rect(lay.frame.scaled(s), cs.window);
     look::draw_back(c, p, lay.back.scaled(s));
@@ -1341,6 +1345,10 @@ mod tests {
             lay.sections[0].header.y + SCROLL_STEP,
             "one step up moves the sections at once"
         );
+        let mut c = Canvas::new(200, 400);
+        draw(&mut c, &text, &theme.paint(), &tp, &back, px);
+        let above = (short.y as u32 * c.width) as usize;
+        assert!(c.pixels[..above].iter().all(|&p| p == 0), "nothing above the pane");
     }
 
     fn blue_pane(
