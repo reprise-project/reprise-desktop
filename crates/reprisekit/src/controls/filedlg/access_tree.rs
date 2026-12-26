@@ -3,6 +3,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets;
 use crate::controls::combo;
 use crate::controls::droplist;
+use crate::controls::menu::access_menu;
 use crate::controls::placesbar;
 use crate::controls::shellview;
 use crate::controls::toolbar;
@@ -98,6 +99,9 @@ impl FileDlg {
             .extra
             .as_ref()
             .and_then(|(f, _)| f.placed_at(self.extra_origin(r)).access(tree, root, text, px));
+        if let Some(menu) = self.menu_access(tree, r, text, px) {
+            return tree.set_focus(menu);
+        }
         tree.set_focus(match self.focus {
             Focus::FileName => filename,
             Focus::FileType => filetype.unwrap_or(filename),
@@ -117,5 +121,27 @@ impl FileDlg {
                 chrome.unwrap_or(shell)
             }
         });
+    }
+
+    /// The open menu's node, or that of its lit row.
+    fn menu_access(
+        &self,
+        tree: &mut Tree,
+        r: Rect,
+        text: &TextRenderer,
+        px: u32,
+    ) -> Option<NodeId> {
+        let sub = self.context.as_ref()?.sub;
+        let (mut up, mut focus) = (access::ROOT, None);
+        let levels = self.context_levels(text, px, r, self.drawn.controls.get().text);
+        for (depth, l) in levels.iter().enumerate() {
+            let open = sub.filter(|_| depth == 0);
+            let key = ("menu", depth);
+            let (menu, rows, hot) =
+                access_menu(tree, up, key, &l.items, &l.layout, l.rect, l.hot, open);
+            focus = Some(hot.unwrap_or(menu));
+            up = open.and_then(|i| rows.get(i).copied()).unwrap_or(up);
+        }
+        focus
     }
 }
