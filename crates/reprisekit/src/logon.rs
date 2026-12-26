@@ -811,11 +811,9 @@ impl Logon {
         self.busy && self.told
     }
 
-    /// The texts every look keeps room for whole: a remote client's notice, and what the
-    /// conversation says beside its question or during the check.
+    /// The texts every look keeps room for whole: a remote client's notice, and any message.
     pub fn whole_texts(&self) -> impl Iterator<Item = String> {
-        let beside = self.message.clone().filter(|_| self.prompt.is_some() || self.told());
-        self.remote_notice().into_iter().chain(beside).chain(self.refused())
+        (self.remote_notice().into_iter()).chain(self.message.clone()).chain(self.refused())
     }
 
     /// What went wrong, over what the administrator's form is for. None in Glass, whose message is

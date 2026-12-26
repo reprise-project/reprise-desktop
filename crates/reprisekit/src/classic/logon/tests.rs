@@ -344,13 +344,16 @@ fn the_remote_lock_notice_fits_whole_under_caps_lock() {
 }
 
 #[test]
-fn the_reason_for_a_new_password_fits_whole_beside_its_question() {
-    let m = Logon::new(Interface::Classic, Vec::new(), false, Some("jo"));
-    for pct in [100, 125, 150] {
+fn a_long_message_fits_whole() {
+    let login = Logon::new(Interface::Classic, Vec::new(), false, Some("jo"));
+    let lock = locked_states().remove(0).1;
+    for pct in [100, 125, 150, 200] {
         for s in [1, 2] {
             let theme = Theme::default().with_text_size(pct).scaled(s);
             let text = TextRenderer::load(&theme.fonts);
-            for (what, m) in crate::logon::tests::asked_for_a_new_password(&m) {
+            for (what, m) in
+                [&login, &lock].into_iter().flat_map(crate::logon::tests::long_messages)
+            {
                 let what = format!("{pct}% @{s} {what}");
                 let l = layout(&m, &theme, &text, OUTPUT);
                 let rows = laid_rows(&theme, &l);

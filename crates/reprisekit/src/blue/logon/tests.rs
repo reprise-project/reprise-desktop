@@ -580,23 +580,29 @@ fn the_remote_lock_notice_fits_whole_under_caps_lock() {
 }
 
 #[test]
-fn the_reason_for_a_new_password_fits_whole_beside_its_question() {
+fn a_long_message_fits_whole() {
     let many: Vec<LogonUser> = (users().into_iter().cycle().take(12).enumerate())
         .map(|(i, u)| LogonUser { name: format!("user{i}"), ..u })
         .collect();
-    for (pct, s) in [100, 125, 150].into_iter().flat_map(|p| [(p, 1), (p, 2)]) {
+    for (pct, s) in [100, 125, 150, 200].into_iter().flat_map(|p| [(p, 1), (p, 2)]) {
         let theme =
             crate::interfaces::blue_theme_in(Variant::Blue, false).with_text_size(pct).scaled(s);
         let text = TextRenderer::load(&theme.fonts);
-        for output in [OUTPUT, Rect::new(0, 0, 800, 600)] {
-            for (tile, users) in [(None, vec![]), (Some(1), users()), (Some(7), many.clone())] {
+        // Text at 200% leaves a screen of 800x600 too few lines.
+        let small = (pct < 200).then_some(Rect::new(0, 0, 800, 600));
+        for output in [OUTPUT].into_iter().chain(small) {
+            let logins = [(None, vec![]), (Some(1), users()), (Some(7), many.clone())];
+            let logins = logins.map(|(tile, users)| {
                 let mut m = Logon::new(Interface::Blue, users, true, Some("jo"));
                 m.column = column(&theme, output);
                 if let Some(i) = tile {
                     m.click(Part::Tile(i));
                 }
-                for (what, m) in crate::logon::tests::asked_for_a_new_password(&m) {
-                    let what = format!("{pct}% @{s} {output:?} tile {tile:?} {what}");
+                m
+            });
+            for m in logins.into_iter().chain([locked_states().remove(0).1]) {
+                for (what, m) in crate::logon::tests::long_messages(&m) {
+                    let what = format!("{pct}% @{s} {output:?} {:?} {what}", m.screen);
                     let l = layout(&m, &theme, &text, output);
                     let field = l.rect(Part::Password).expect("a field");
                     let k = lines(theme.text);

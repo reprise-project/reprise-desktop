@@ -19,21 +19,35 @@ pub(crate) fn remote_notices() -> Vec<(bool, bool, &'static [&'static str])> {
     all
 }
 
-/// `m` asking for a new password an administrator wants, for a short and the longest user name,
-/// with and without Caps Lock and the badge.
-pub(crate) fn asked_for_a_new_password(m: &Logon) -> Vec<(String, Logon)> {
+/// `m` with the longest messages its screen shows, with and without Caps Lock and the badge: on a
+/// lock why the computer stays on, else why a new password is asked, beside its question.
+pub(crate) fn long_messages(m: &Logon) -> Vec<(String, Logon)> {
+    let users = ["jo", "maximiliane-von-hohenzollern-sig"];
+    let long = match m.unlocking() {
+        true => vec![
+            "Turn Off Computer: A program is preventing it.\n\nThe battery is almost empty, so the \
+             computer turns off by itself once nothing prevents it, unless it goes to sleep first. \
+             Plug it in to keep it on."
+                .into(),
+        ],
+        false => Vec::from(users.map(|user| {
+            format!(
+                "You are required to change your password immediately (administrator enforced).\n\
+                 Changing password for {user}."
+            )
+        })),
+    };
     let mut all = Vec::new();
-    for user in ["jo", "maximiliane-von-hohenzollern-sig"] {
+    for text in long {
         for (caps, badge) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut m = m.clone();
             m.caps_lock = caps;
             m.layout = badge.then(|| "EN".into());
-            m.info(format!(
-                "You are required to change your password immediately (administrator enforced).\n\
-                 Changing password for {user}."
-            ));
-            m.ask(Prompt { text: "Current password:".into(), echo: false });
-            all.push((format!("{user} caps {caps} badge {badge}"), m));
+            m.info(text.clone());
+            if !m.unlocking() {
+                m.ask(Prompt { text: "Current password:".into(), echo: false });
+            }
+            all.push((format!("{text:?} caps {caps} badge {badge}"), m));
         }
     }
     all
@@ -1093,7 +1107,6 @@ fn a_lock_a_remote_client_holds_says_unlocking_disconnects_it() {
             "{i:?}"
         );
         m.fail("The password is incorrect.".into());
-        assert!(!m.shows_whole_text(), "{i:?}");
         assert_eq!(m.said().as_deref(), Some("The password is incorrect."));
     }
 }
