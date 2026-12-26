@@ -607,23 +607,26 @@ fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question(
 }
 
 #[test]
-fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
+fn a_delete_for_good_asks_with_the_prompt_turned_off() {
     let home = OwnBin::new();
-    home.recycle_bin("remove_immediately = true\n");
     let dir = home.folder();
     dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.sv.selection.set_only(Some(0));
-
-    ex.run(Command::Delete { erase: false }, &mut ctx);
-    let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the prompt is up") };
-    assert!(c.asks.erases());
-    assert_eq!(c.text, "Are you sure you want to permanently delete 'a.txt'?");
-    ex.take_up();
-
-    home.recycle_bin("remove_immediately = true\nconfirm = false\n");
-    ex.run(Command::Delete { erase: false }, &mut ctx);
-    assert!(ex.dialog().is_none());
+    for (settings, shift) in
+        [("confirm = false\nremove_immediately = true\n", false), ("confirm = false\n", true)]
+    {
+        home.recycle_bin(settings);
+        ex.run(Command::Delete { erase: shift }, &mut ctx);
+        let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("no question: {settings}") };
+        assert!(c.asks.erases());
+        assert_eq!(c.text, "Are you sure you want to permanently delete 'a.txt'?");
+        ex.dialog_event(enter(), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert!(dir.join("a.txt").exists(), "Enter is No: {settings}");
+    }
+    ex.run(Command::Delete { erase: true }, &mut ctx);
+    ex.dialog_outcome(form::Event::Pressed(BUTTON_IDS[0]), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!dir.join("a.txt").exists());
     assert!(!home.path().join("Trash/files").exists());
