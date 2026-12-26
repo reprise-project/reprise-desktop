@@ -26,7 +26,6 @@ use super::clock::{hold_clocks, rearm};
 use super::layout::{Drawn, Painted, lay_out_open, sheet_glass};
 use super::motion::{aim_open, animate, follow_slot, pose_balloon};
 use super::pointer::{rehold, rehover};
-use super::stack::chip_count;
 use super::warm::warm_openings;
 use super::{AGE_TICK, Balloon, Bead, Chip, NotifyView, balloon_tree, cap, replying, stock_icon};
 
@@ -144,12 +143,12 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
         .collect();
     let chip_target = state.target_at(Some(&output));
     let chip_scale = chip_target.scale();
-    let chip =
-        chip_count(state.notify.queue.len() + state.notify.parked.len(), cap(state)).map(|more| {
-            let theme = state.config.theme.scaled(chip_scale);
-            let (w, h) = chip_layout(&theme, state.text.for_target(chip_target), more);
-            (more, (w / chip_scale, h / chip_scale))
-        });
+    let more = state.notify.queue.len() + state.notify.parked.len();
+    let chip = (more > 0 && cap(state) > 1).then(|| {
+        let theme = state.config.theme.scaled(chip_scale);
+        let (w, h) = chip_layout(&theme, state.text.for_target(chip_target), more);
+        (more, (w / chip_scale, h / chip_scale))
+    });
     let footprints: Vec<(i32, i32)> = laid
         .iter()
         .zip(&state.notify.stack)

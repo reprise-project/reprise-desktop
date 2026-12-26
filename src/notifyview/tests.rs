@@ -1,14 +1,12 @@
 use super::clock::{Due, INPUT_RUNS, due_step};
 use super::layout::{droplet_ends, lay_out, lay_out_open, sheet_glass};
-use super::motion::{
-    Band, aim_stack, band, follow_slot, keeps_stepping, open_target, restack, still,
-};
+use super::motion::{Band, aim_stack, band, follow_slot, keeps_stepping, restack, still};
 use super::paint::{balloon_icon, frame_outputs, paint, relative, sheet_icons, slot_needs_icon};
 use super::pointer::{hold_at, icon_tip, point_at, press_target, rest_point};
 use super::reply::take_draft;
 use super::stack::{
-    Arrivals, Burst, chip_count, fill, fill_over_modal, fold_from, fold_in, forget_openings,
-    join_burst, overflow, retint, shed, take_queued, yielder,
+    Arrivals, Burst, fill, fill_over_modal, fold_from, fold_in, forget_openings, join_burst,
+    overflow, retint, shed, take_queued, yielder,
 };
 use super::warm::land_warm;
 use super::*;
@@ -323,6 +321,7 @@ fn shown_and_queued_notes_are_held_when_fullscreen_starts() {
     show(&mut h.state, note(1, "Mail"));
     show(&mut h.state, note(2, "Chat"));
     assert_eq!(cap(&h.state), 1, "Classic shows one balloon at a time");
+    assert!(h.state.notify.chip.is_none(), "and no chip");
     assert!(h.state.notify.queue.front().is_some_and(|q| q.is(2)));
     h.state.set_fullscreen(t.id, true);
     h.roundtrip(&mut c);
@@ -1233,10 +1232,40 @@ fn hovering_pauses_every_clock_and_leaving_resumes() {
 }
 
 #[test]
-fn the_chip_counts_the_queue() {
+fn the_chip_says_how_many_more_wait() {
     use reprisekit::controls::notifysheet::chip_label;
-    assert_eq!((chip_count(5, 3), chip_count(0, 3), chip_count(5, 1)), (Some(5), None, None));
     assert_eq!(chip_label(5), "+5 more");
+}
+
+#[test]
+fn glass_counts_what_waits_on_a_chip_and_hiding_takes_leaving_sheets_down_too() {
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    show(&mut h.state, note(1, "One"));
+    assert!(h.state.notify.chip.is_none());
+    for (id, app) in [(2, "Two"), (3, "Three"), (4, "Four"), (5, "Five")] {
+        show(&mut h.state, note(id, app));
+    }
+    assert_eq!(h.state.notify.chip.as_ref().map(|c| c.more), Some(2));
+    let b = h.state.notify.stack.remove(0);
+    leave(&mut h.state, b);
+    assert_eq!(h.state.notify.leaving.len(), 1);
+    hide_balloons(&mut h.state);
+    assert!(h.state.notify.stack.is_empty() && h.state.notify.leaving.is_empty());
+}
+
+#[test]
+fn a_droplet_with_an_open_reply_stays_open_without_the_pointer() {
+    let config = format!("{GLASS_STILL}[glass]\nnotification_style = \"droplet\"\n");
+    let config = crate::config::Config::parse(&config).unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    show(&mut h.state, reply_note(1, "Chat"));
+    assert_eq!(h.state.notify.stack[0].motion.open.target(), 0.0);
+    start_reply(&mut h.state, 1);
+    assert!(!h.state.notify.stack[0].pointer_in);
+    assert_eq!(h.state.notify.stack[0].motion.open.target(), 1.0);
 }
 
 #[test]
@@ -1795,13 +1824,6 @@ fn a_new_burst_takes_the_oldest_taken_slot() {
     assert_eq!(stack, ['a', 'b', 'B']);
 }
 
-#[test]
-fn hiding_balloons_clears_every_visible_sheet() {
-    let (mut stack, mut leaving) = (vec![1, 2, 3], vec![9]);
-    assert_eq!(take_all(&mut stack, &mut leaving), vec![1, 2, 3, 9]);
-    assert!(stack.is_empty() && leaving.is_empty());
-}
-
 fn glass_effects() -> EffectsConfig {
     EffectsConfig::default_for(Interface::Glass)
 }
@@ -1877,14 +1899,6 @@ fn a_sheet_growing_in_place_keeps_its_anchored_edge_still() {
     assert!(down.settled(t0), "a stack growing down holds the top");
     follow_slot(&mut down, (40, 100), (80, 100), true, t0, 250);
     assert_eq!(down.offset(t0), -40.0);
-}
-
-#[test]
-fn a_hovered_droplet_opens_and_a_replying_one_stays_open() {
-    assert_eq!(
-        [open_target(true, false), open_target(false, true), open_target(false, false)],
-        [1.0, 1.0, 0.0]
-    );
 }
 
 #[test]

@@ -34,10 +34,6 @@ pub(super) struct Motion {
     pub(super) drip: bool,
 }
 
-pub(super) fn open_target(hovered: bool, replying: bool) -> f64 {
-    if hovered || replying { 1.0 } else { 0.0 }
-}
-
 impl Motion {
     pub(super) fn arrive(e: &EffectsConfig, now: Instant) -> Motion {
         let ms = if e.opens() { e.window_open_ms } else { 0 };
@@ -132,7 +128,7 @@ pub(super) fn aim_open(state: &mut State) -> bool {
 pub(super) fn aim_stack(stack: &mut [Balloon], e: &EffectsConfig, now: Instant) -> bool {
     let mut turned = false;
     for b in stack {
-        let to = open_target(b.pointer_in, b.reply.is_some());
+        let to = if b.pointer_in || b.reply.is_some() { 1.0 } else { 0.0 };
         turned |= b.motion.aim_open(to, e, now);
     }
     turned
