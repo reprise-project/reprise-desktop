@@ -57,7 +57,7 @@ pub(crate) fn met_among(paths: &[&Path], e: io::Error) -> io::Error {
 
 /// An `EIO` with all `paths` on servers' mounts in `mounts` as the error of one that does not
 /// answer: sshfs gives it to the call that its connection broke under, but a bad disk does too.
-fn cut_off(paths: &[&Path], e: io::Error, mounts: &[u8]) -> io::Error {
+pub(crate) fn cut_off(paths: &[&Path], e: io::Error, mounts: &[u8]) -> io::Error {
     match e.raw_os_error() {
         Some(libc::EIO) if paths.iter().all(|path| crate::places::on_server(mounts, path)) => {
             io::Error::from_raw_os_error(libc::ENOTCONN)

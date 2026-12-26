@@ -5,7 +5,7 @@ pub mod browse;
 pub mod mount;
 pub(crate) mod silent;
 
-pub(crate) use silent::{is_silent, met_among};
+pub(crate) use silent::{cut_off, is_silent, met_among};
 pub use silent::{met, silent};
 
 use std::collections::{BTreeMap, HashMap};
