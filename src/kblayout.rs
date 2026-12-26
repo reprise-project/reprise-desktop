@@ -7,9 +7,9 @@ use reprisekit::tr;
 use smithay::output::Output;
 
 use crate::compositor::State;
-use crate::menuview::{MenuFrom, MenuKind};
+use crate::menuview::MenuKind;
 use crate::raster::Rect;
-use crate::startmenu::{MenuItem, MenuStyle};
+use crate::startmenu::MenuItem;
 use crate::window::WindowId;
 
 const SETTINGS: [&str; 3] = ["reprise-settings", "--page", "keyboard"];
@@ -232,26 +232,7 @@ impl State {
             .unzip();
         items.extend([MenuItem::Separator, MenuItem::item(&tr!("layout-menu-settings"))]);
         rows.extend([None, Some(Row::Settings)]);
-        let usable = self.usable_area(Some(output));
-        let layout = MenuStyle::context_for(&self.config.theme, &items)
-            .at_scale(self.draw_scale_at(Some(output)))
-            .layout_in(&self.config.theme, &self.text, &items, usable);
-        let (x, y) = crate::barplace::bar_popup(
-            &self.bar_placement(output),
-            cell,
-            (layout.width, layout.height),
-            usable,
-        );
-        self.push_menu(
-            0,
-            (x, y),
-            layout,
-            items,
-            output.clone(),
-            MenuKind::Layouts(rows),
-            MenuFrom::Bar,
-        );
-        self.redraw_menu(0);
+        self.push_cell_menu(output, cell, items, MenuKind::Layouts(rows));
     }
 
     pub fn pick_layout_row(&mut self, row: Row) {

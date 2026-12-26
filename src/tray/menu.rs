@@ -171,32 +171,14 @@ pub(super) fn open_layout(
             crate::autohideview::poke(state);
             return;
         }
-        let usable = state.usable_area(Some(&output));
-        let layout = MenuStyle::context_for(&state.config.theme, &items)
-            .at_scale(state.draw_scale_at(Some(&output)))
-            .layout_in(&state.config.theme, &state.text, &items, usable);
-        let (x, y) = crate::barplace::bar_popup(
-            &state.bar_placement(&output),
-            icon,
-            (layout.width, layout.height),
-            usable,
-        );
         state.close_menu();
-        state.push_menu(
-            0,
-            (x, y),
-            layout,
-            items,
-            output,
-            MenuKind::Tray { id, node_ids },
-            MenuFrom::Bar,
-        );
+        state.push_cell_menu(&output, icon, items, MenuKind::Tray { id, node_ids });
         // The bar keeps its keys only when the Menu key asked: a pointer press ends them.
         if state.bar_shared.keys.is_some() {
             state.enter_menu_keys();
             state.light_default_row(0);
+            state.redraw_menu(0);
         }
-        state.redraw_menu(0);
         return;
     }
     let Some((depth, row)) = state.tray.as_mut().and_then(|t| t.submenus.accept(&id, parent))

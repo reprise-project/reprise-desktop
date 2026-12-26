@@ -9,9 +9,9 @@ use smithay::output::Output;
 
 use crate::capture::{Share, Sharer};
 use crate::compositor::State;
-use crate::menuview::{MenuFrom, MenuKind};
+use crate::menuview::MenuKind;
 use crate::raster::Rect;
-use crate::startmenu::{MenuItem, MenuStyle};
+use crate::startmenu::MenuItem;
 
 /// In name order, Remote Desktop last; returns the shares in row order. `unnamed` names the
 /// programs without an app id, where known.
@@ -69,26 +69,7 @@ pub fn open(state: &mut State, output: &Output, cell: Rect) {
         let unnamed = crate::privacy::unnamed_app(state, &shares);
         menu(shares, |id| crate::privacy::app_name(state, id), unnamed)
     };
-    let usable = state.usable_area(Some(output));
-    let layout = MenuStyle::context_for(&state.config.theme, &items)
-        .at_scale(state.draw_scale_at(Some(output)))
-        .layout_in(&state.config.theme, &state.text, &items, usable);
-    let (x, y) = crate::barplace::bar_popup(
-        &state.bar_placement(output),
-        cell,
-        (layout.width, layout.height),
-        usable,
-    );
-    state.push_menu(
-        0,
-        (x, y),
-        layout,
-        items,
-        output.clone(),
-        MenuKind::Sharing(shares),
-        MenuFrom::Bar,
-    );
-    state.redraw_menu(0);
+    state.push_cell_menu(output, cell, items, MenuKind::Sharing(shares));
 }
 
 /// Stops sharing with `sharer` and its control of this computer; nothing once its row's linger ran
