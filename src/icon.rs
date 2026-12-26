@@ -6,7 +6,7 @@ use std::sync::Arc;
 use reprisekit::icon::{
     DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, ICON_SIZE, IconSource, PREFERRED_SOURCE, convert,
 };
-use reprisekit::icontheme::IconCache;
+use reprisekit::icontheme::{IconCache, decode_file_at};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::XdgToplevel;
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::reexports::wayland_server::protocol::{
@@ -301,13 +301,12 @@ impl State {
         let scale = self.icons.scale();
         self.spawn_kept(Queue::Icons, move || {
             let path = std::path::Path::new(&file);
-            let art: Vec<(i32, Option<Canvas>)> = (sizes.into_iter())
-                .map(|px| {
-                    let icon =
-                        guarded(&file, px, || reprisekit::icontheme::decode_file(path, px, scale));
-                    (px, icon)
-                })
-                .collect();
+            let drawn = crate::crash::guarded(|| decode_file_at(path, &sizes, scale));
+            let drawn = drawn.unwrap_or_else(|_| {
+                log::error!("icons: decoding {file} panicked");
+                vec![None; sizes.len()]
+            });
+            let art: Vec<(i32, Option<Canvas>)> = sizes.into_iter().zip(drawn).collect();
             Box::new(move |state: &mut State| state.icon_decoded(file, art, scale))
         });
     }
