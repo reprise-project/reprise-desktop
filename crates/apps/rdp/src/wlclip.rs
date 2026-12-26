@@ -9,9 +9,10 @@ use reprisefs::pipe::{PASTE_TIMEOUT, read_bounded, write_detached};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{oneshot, watch};
 use wayland_client::backend::WaylandError;
@@ -463,6 +464,25 @@ impl Desktop for Wl {
             Err(e) => log::warn!("clipboard: the client's {}: {e}", kind.noun()),
         });
     }
+
+    fn waits(&self, sink: &OwnedFd) -> bool {
+        still_read(sink)
+    }
+
+    fn tell_late(&mut self) {
+        std::thread::spawn(|| {
+            let told =
+                Command::new(crate::auth::helper()).arg("--remote-desktop-paste-late").status();
+            if !told.as_ref().is_ok_and(|s| s.success()) {
+                log::warn!("clipboard: no notice of the late paste: {told:?}");
+            }
+        });
+    }
+}
+
+/// Whether the read end of the pipe `end` is still open.
+fn still_read(end: impl AsFd) -> bool {
+    reprisebus::ready(end, 0, Some(Duration::ZERO)).is_ok_and(|got| got == 0)
 }
 
 /// The desktop's copy of `mime` off `pipe`, converted for the client as `kind`; `None` when the
@@ -577,7 +597,14 @@ delegate_noop!(App: ignore WlSeat);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+
+    #[test]
+    fn a_program_that_gave_its_paste_up_no_longer_reads_it() {
+        let (read, write) = std::io::pipe().unwrap();
+        assert!(still_read(&write));
+        drop(read);
+        assert!(!still_read(&write));
+    }
 
     #[test]
     fn a_copy_is_told_from_the_echo_of_a_request_by_its_mark() {
