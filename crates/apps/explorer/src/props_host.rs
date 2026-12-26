@@ -16,7 +16,7 @@ use reprisefs::media::Probe;
 use reprisefs::props::{AttrMoves, Defaults, FileInfo};
 use reprisefs::rights::Rights;
 use reprisefs::undo::Undoable;
-use reprisekit::controls::form::{self, Control};
+use reprisekit::controls::form::{self, Control, OK};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::{filesheet, iconview};
 use reprisekit::icontheme::IconCache;
@@ -350,11 +350,17 @@ impl Explorer {
             p.start_rights();
         }
         // A sheet read again stays on the tab it was on, found by its label.
-        let was = (self.props.as_ref()).map(|p| &p.sheet.tabs.labels[p.sheet.tabs.open]);
+        let was = self.props.as_ref().map(|p| &p.sheet);
         if let (Some(p), Some(was), Some(_)) = (&mut props, was, refresh)
-            && let Some(i) = p.sheet.tabs.labels.iter().position(|l| l == was)
+            && let Some(i) =
+                (p.sheet.tabs.labels.iter()).position(|l| *l == was.tabs.labels[was.tabs.open])
         {
             p.sheet.tabs.open = i;
+            let page = p.sheet.open_mut();
+            // OK where the control that had the focus is greyed, as Apply is: in Name, which opens
+            // selected, the next letter typed would replace the file's name.
+            page.focus_id(OK);
+            page.carry_place(was.open());
         }
         self.props = props;
         self.walk_for_props(ctx);

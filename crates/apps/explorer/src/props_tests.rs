@@ -5,7 +5,9 @@ use super::*;
 use crate::props_dialog::facts;
 use crate::tests::folder_window;
 use reprisebus::mutex::lock;
-use reprisekit::controls::filesheet::{ATTR_ONLY, ATTR_TREE, HIDDEN, NAME, attr_labels};
+use reprisekit::controls::filesheet::{
+    ATTR_ONLY, ATTR_TREE, HIDDEN, NAME, SUMMARY_IDS, attr_labels,
+};
 
 const FOLDER: reprisekit::controls::filesheet::Subject =
     reprisekit::controls::filesheet::Subject::Folder;
@@ -1080,7 +1082,6 @@ fn advanced_attributes_hands_the_archive_box_to_apply() {
 /// field lights Apply, and Apply writes it where desktop search tools read it.
 #[test]
 fn a_files_summary_writes_its_fields() {
-    use reprisekit::controls::filesheet::SUMMARY_IDS;
     let dir = tempfile::tempdir().expect("a temp dir");
     let f = dir.path().join("a.txt");
     std::fs::write(&f, "a").expect("write");
@@ -1109,7 +1110,6 @@ fn a_files_summary_writes_its_fields() {
 
 #[test]
 fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
-    use reprisekit::controls::filesheet::SUMMARY_IDS;
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let f = dir.path().join("a.txt");
@@ -1138,7 +1138,6 @@ fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
 /// Ctrl+C and Ctrl+X hand its selection back, Ctrl+X removing it.
 #[test]
 fn the_sheets_fields_take_the_clipboard() {
-    use reprisekit::controls::filesheet::SUMMARY_IDS;
     use reprisekit::textedit::{EditKey, keysym};
     let dir = tempfile::tempdir().expect("a temp dir");
     let f = dir.path().join("a.txt");
@@ -1290,11 +1289,10 @@ fn the_wheel_scrolls_the_change_icon_list() {
     assert_eq!(list(&mut ex).1.left, 1, "one notch, one column");
 }
 
-/// A sheet read again after Apply's write stays on the tab it was on; a sheet opened afresh
-/// opens where it always does, on Shortcut for a launcher.
 #[test]
-fn apply_keeps_the_sheet_on_its_tab() {
-    use reprisekit::controls::propsheet;
+fn apply_keeps_the_sheet_on_its_tab_and_the_focus_out_of_the_name() {
+    use reprisekit::controls::form::OK;
+    use reprisekit::controls::propsheet::{self, APPLY};
     let dir = tempfile::tempdir().expect("a temp dir");
     let (shell, a) = (dir.path().join("shell.desktop"), dir.path().join("a.txt"));
     reprisefs::apps::write_launcher(
@@ -1308,12 +1306,16 @@ fn apply_keeps_the_sheet_on_its_tab() {
         let tabs = &ex.props.as_ref().expect("the sheet").sheet.tabs;
         tabs.labels[tabs.open].clone()
     };
-    for (path, tab) in [(&shell, 0), (&a, 1)] {
+    for (path, tab, focus, then) in
+        [(&shell, 0, APPLY, OK), (&a, 1, SUMMARY_IDS[2], SUMMARY_IDS[2])]
+    {
         sheet_up(&mut ex, path, &mut ctx);
         let p = ex.props.as_mut().expect("the sheet");
         p.sheet.tabs.open = 0;
         p.sheet.open_mut().set_check(READ_ONLY, true);
         p.sheet.tabs.open = tab;
+        p.sheet.set_apply_enabled(true);
+        assert!(p.sheet.focus_control(focus));
         let was = p.sheet.tabs.labels[tab].clone();
         let id = p.id;
         ex.props_outcome(propsheet::Event::Apply, &mut ctx);
@@ -1322,9 +1324,11 @@ fn apply_keeps_the_sheet_on_its_tab() {
         });
         assert_eq!(ex.props.as_ref().map(|p| p.id), Some(id));
         assert_eq!(open_tab(&ex), was, "{} stays on {was}", path.display());
+        let page = ex.props.as_ref().expect("the sheet").sheet.open();
+        assert_eq!(page.focus().map(|i| page.items[i].id), Some(then), "from {focus}");
     }
     sheet_up(&mut ex, &shell, &mut ctx);
-    assert_eq!(open_tab(&ex), "Shortcut");
+    assert_eq!(open_tab(&ex), "Shortcut", "a sheet opened afresh");
 }
 
 /// A launcher's sheet opens on Shortcut. A typed Start in lights Apply, and
