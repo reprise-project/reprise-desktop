@@ -237,7 +237,7 @@ mod tests {
     }
 
     fn drawn(theme: &Theme, tb: &ToolBox) -> (Canvas, Layout) {
-        let s = theme.scale.max(1);
+        let s = theme.scale;
         let r = Rect::new(0, 0, width(tb.unit), height(tb));
         let lay = layout(tb, r);
         let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);

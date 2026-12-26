@@ -50,7 +50,6 @@ impl ProjectorLayout {
     }
 
     pub fn scaled(&self, n: i32) -> ProjectorLayout {
-        let n = n.max(1);
         ProjectorLayout {
             width: self.width * n,
             height: self.height * n,

@@ -933,7 +933,7 @@ fn enframe(state: &mut State, now: Instant) {
 fn pose_frame(state: &mut State, now: Instant) -> Option<f32> {
     let mut f = state.task_preview.frame.take()?;
     let r = f.at(now);
-    let scale = state.draw_scale_at(Some(&f.output)).max(1);
+    let scale = state.draw_scale_at(Some(&f.output));
     if f.drawn.map(|(d, s)| (d.width, d.height, s)) != Some((r.width, r.height, scale)) {
         draw_frame(state, &mut f, r, scale);
     }

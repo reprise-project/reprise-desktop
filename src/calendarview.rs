@@ -595,7 +595,7 @@ fn tick(state: &mut State) {
     let Some(v) = state.calendar.view.as_ref() else {
         return;
     };
-    let scale = state.draw_scale_at(Some(&v.output)).max(1);
+    let scale = state.draw_scale_at(Some(&v.output));
     if v.drawn.as_ref().is_none_or(|d| d.scale != scale) {
         return redraw(state);
     }
@@ -821,7 +821,8 @@ mod tests {
 
     #[test]
     fn a_month_step_drops_the_hot_day() {
-        let steps: [(&str, fn(&mut State)); 2] = [
+        type Step = fn(&mut State);
+        let steps: [(&str, Step); 2] = [
             ("Page Down", |s| {
                 key(s, crate::keys::KEY_Page_Down);
             }),

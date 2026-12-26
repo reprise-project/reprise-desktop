@@ -40,8 +40,7 @@ fn art(name: &str, px: i32) -> Option<Canvas> {
 }
 
 /// The picture for the first of `names` that has one, else the program icon.
-pub fn draw(names: &[&str], px: i32, scale: i32) -> Canvas {
-    let s = scale.max(1);
+pub fn draw(names: &[&str], px: i32, s: i32) -> Canvas {
     let px = px.max(1) * s;
     let own = names.iter().find_map(|n| art(n, px));
     own.unwrap_or_else(|| programicon::draw(px)).at_scale(s)

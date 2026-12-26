@@ -27,12 +27,11 @@ const LIP_R: f64 = 0.5;
 /// `src_h`) of a `dims` picture fitted inside its opening, never past the picture's own size.
 pub fn draw(
     side: u32,
-    scale: i32,
+    d: i32,
     dims: (u32, u32),
     (src_w, src_h): (u32, u32),
     src: impl Fn(u32, u32) -> u32,
 ) -> Canvas {
-    let d = scale.max(1);
     let k = f64::from(side) / GRID;
     let open_w = (OPENING.2 * k).floor() as u32;
     let open_h = (OPENING.3 * k).floor() as u32;

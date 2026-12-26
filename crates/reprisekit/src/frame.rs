@@ -335,7 +335,6 @@ impl FrameGeometry {
     }
 
     pub fn scaled(&self, n: i32) -> FrameGeometry {
-        let n = n.max(1);
         FrameGeometry {
             frame: self.frame * n,
             total: (self.total.0 * n, self.total.1 * n),

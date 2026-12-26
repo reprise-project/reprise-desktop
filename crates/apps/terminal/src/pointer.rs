@@ -317,7 +317,7 @@ impl Terminal {
     fn cell_at(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Hit> {
         let ((cols, rows), _) = self.w.fitted?;
         let m = self.metrics(self.w.scale);
-        let s = self.w.scale.max(1);
+        let s = self.w.scale;
         let area = chrome::grid_rect(ctx, self.w.caption);
         let x = x.clamp(area.x, area.x + (cols as i32 * m.cell_w - 1) / s);
         let y = y.clamp(area.y, area.y + (rows as i32 * m.cell_h - 1) / s);

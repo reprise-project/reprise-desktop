@@ -90,7 +90,7 @@ impl Projector {
 /// `layout` is in device pixels at `theme.scale`.
 pub fn draw(theme: &Theme, text: &TextRenderer, layout: &ProjectorLayout, p: &Projector) -> Canvas {
     let cs = &theme.colors;
-    let s = layout.scale.max(1);
+    let s = layout.scale;
     let size = theme.fonts.size_px;
     let mut c = Canvas::new(layout.width.max(1) as u32, layout.height.max(1) as u32);
     let all = Rect::new(0, 0, layout.width, layout.height);

@@ -28,7 +28,7 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     use reprisekit::controls::tooltip::{NotifyHit, NotifyReply};
     use reprisekit::style::SheetShape;
     use reprisekit::taskbar::Edge;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let text = TextRenderer::load(&theme.fonts);
     let mut c = blurred_stripes(950 * s, 2160 * s);
     let slot = 46 * s;

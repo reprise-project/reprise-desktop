@@ -28,7 +28,7 @@ pub fn draw_at(
     if let (Style::Welcome(w), Some(lay)) = (&d.style, &layout.power) {
         return draw_welcome(theme, text, lay, w, lit, cues);
     }
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
     let dots = cues.focus && active;
@@ -183,7 +183,7 @@ pub fn draw_drop(theme: &Theme, text: &TextRenderer, d: &Dialog) -> Option<(Canv
     use reprisekit::controls::hosted::Hosted;
     let form = &d.form()?.form;
     let l = form.is_hosted().then(|| form.spots())?.first()?.rect;
-    let (s, shadow) = (theme.scale.max(1), form.shadow(theme));
+    let (s, shadow) = (theme.scale, form.shadow(theme));
     let at = Rect::new(l.x, l.y, l.width + shadow, l.height + shadow);
     let mut c = Canvas::new((at.width * s).max(1) as u32, (at.height * s).max(1) as u32);
     form.draw_level(0, &mut c, (-at.x, -at.y), theme, text);

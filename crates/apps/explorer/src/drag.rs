@@ -1580,7 +1580,7 @@ mod tests;
 
 /// `icon` as `s` device px per logical px, one canvas px each: what a theme scaled to `s` draws.
 fn device_px(icon: Canvas, s: i32) -> Canvas {
-    let k = icon.scale().max(1);
+    let k = icon.scale();
     let (dw, dh) = icon.device_size();
     let flat = icon.at_scale(1);
     if k == s {

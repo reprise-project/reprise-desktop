@@ -94,7 +94,7 @@ fn band_color(stops: &[(f32, crate::theme::Color)], t: f32) -> crate::theme::Col
 }
 
 pub(super) fn banner_px(theme: &Theme) -> u32 {
-    theme.fonts.size_px + (theme.text.len(BANNER_OVER) * theme.scale.max(1)) as u32
+    theme.fonts.size_px + (theme.text.len(BANNER_OVER) * theme.scale) as u32
 }
 
 /// Bold up to the last word, the rest regular.
@@ -114,7 +114,7 @@ pub(super) fn draw_band(
     banner: &str,
 ) {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     // Drawn sideways, then turned so the left edge becomes the bottom.
     let mut strip = Canvas::new(band.height as u32, band.width as u32);
     let stops = band_stops(cs);
@@ -182,7 +182,7 @@ pub fn draw_menu_at(
         return draw_gutter_menu(canvas, at, theme, st, m, text, layout, items, hovered, underline);
     }
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let (k, g) = (theme.text.small(), s * theme.text.small());
     let size = theme.fonts.size_px;
     let (ox, oy) = at;
@@ -487,7 +487,7 @@ fn draw_gutter_menu(
 ) {
     use crate::look::styled::menu as look;
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let (k, g) = (theme.text.small(), s * theme.text.small());
     let marks = theme.paint().small_look(canvas);
     let marks = marks.style().unwrap_or(st);
@@ -694,7 +694,7 @@ pub fn draw_row_rename(
 /// Where a dragged row would land: a line along the top of row `slot`, or under the last row when
 /// `slot` is past it.
 pub fn draw_drop_mark(canvas: &mut Canvas, theme: &Theme, layout: &MenuLayout, slot: usize) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let y = |r: &Rect, bottom: bool| if bottom { r.bottom() - s } else { r.y - s };
     let Some((r, y)) = (layout.rows.get(slot).map(|r| (r, y(r, false))))
         .or_else(|| layout.rows.last().map(|r| (r, y(r, true))))

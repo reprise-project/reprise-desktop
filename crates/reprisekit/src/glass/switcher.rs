@@ -151,7 +151,7 @@ pub fn draw(
     selected: usize,
     hot: Option<usize>,
 ) {
-    let s = layout.scale.max(1);
+    let s = layout.scale;
     let area = layout.canvas();
     let at = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height);
     let whole = Rect::new(0, 0, area.width, area.height);
@@ -207,7 +207,7 @@ pub fn draw_panel_title(
     layout: &SwitcherLayout,
     title: &str,
 ) {
-    let s = layout.scale.max(1);
+    let s = layout.scale;
     let area = layout.canvas();
     let at = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height);
     let band = at(layout.field);
@@ -304,7 +304,7 @@ pub(super) fn draw_title(
 /// Into a clear `canvas` that goes over the live pictures; each icon lies 3 px past its picture's
 /// bottom right.
 pub fn draw_badges(canvas: &mut Canvas, layout: &SwitcherLayout, cells: &[ThumbCell]) {
-    let s = layout.scale.max(1);
+    let s = layout.scale;
     let area = layout.canvas();
     for c in cells {
         let (Some(r), Some(icon)) = (c.picture, c.icon) else {

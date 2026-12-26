@@ -648,7 +648,7 @@ fn sized_like(sharp: &Canvas, w: u32, h: u32) -> Canvas {
 /// covers, shadow included. Hosts call it after the window's draw, so it lands over everything.
 pub fn draw_tip(c: &mut Canvas, text: &TextRenderer, theme: &Theme) -> Option<Rect> {
     let crate::raster::ReportedTip { text: full, at: (x, y) } = c.take_tip()?;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let room = tooltip::shadow_room(theme, c.bounds());
     let frame = tooltip::tip_size(text, theme, "").0;
     let text = text.lang_of(&full);

@@ -22,7 +22,7 @@ impl FileDlg {
     /// Draws the client area; the title bar is the host's.
     pub fn draw(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, r: Rect, px: u32) {
         self.drawn_with(p);
-        self.drawn.6.set(c.scale() * p.s.max(1));
+        self.drawn.6.set(c.scale() * p.s);
         let lay = self.layout(text, px, r, &self.drawn.0.get());
         match lay.chrome {
             Some(_) => self.draw_chrome(c, text, p, r, &lay, px),

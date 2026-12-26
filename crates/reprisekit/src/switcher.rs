@@ -327,7 +327,6 @@ impl SwitcherLayout {
 
     /// In device pixels for scale `n`; the grid stays at scale 1.
     pub fn scaled(&self, n: i32) -> SwitcherLayout {
-        let n = n.max(1);
         SwitcherLayout {
             rect: self.rect.scaled(n),
             cells: self.cells.iter().map(|r| r.scaled(n)).collect(),
@@ -369,8 +368,7 @@ pub fn hit(layout: &SwitcherLayout, x: i32, y: i32) -> Option<usize> {
 
 /// An `icon_px` square's bottom-right goes [`BADGE`] past `picture`'s (device pixels at
 /// `scale`).
-pub fn badge(picture: Rect, icon_px: i32, scale: i32) -> (i32, i32) {
-    let s = scale.max(1);
+pub fn badge(picture: Rect, icon_px: i32, s: i32) -> (i32, i32) {
     (picture.right() + BADGE * s - icon_px, picture.bottom() + BADGE * s - icon_px)
 }
 

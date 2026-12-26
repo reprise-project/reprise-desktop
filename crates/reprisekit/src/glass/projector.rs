@@ -25,7 +25,7 @@ pub fn draw(
     hot: Option<usize>,
     enabled: [bool; 4],
 ) {
-    let s = layout.scale.max(1);
+    let s = layout.scale;
     let whole = Rect::new(0, 0, layout.width, layout.height);
     style.draw(canvas, whole, Part::SnapFrame, State::Normal, s);
     let caption = title_ink(style);

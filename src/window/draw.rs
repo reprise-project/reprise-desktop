@@ -636,7 +636,6 @@ const CLIENT_GLASS_AREA: i64 = FRAME_CANVAS_MAX as i64 * 2048;
 /// all together at [`CLIENT_GLASS_AREA`], so a client's own geometry cannot size a canvas. Never
 /// cut at the outputs' size.
 pub(super) fn client_glass_rects(size: (i32, i32), blur: &[Rect], scale: i32) -> Vec<Rect> {
-    let scale = scale.max(1);
     let side = FRAME_CANVAS_MAX / scale;
     let mut left = CLIENT_GLASS_AREA / i64::from(scale * scale);
     let client = Rect::new(0, 0, size.0, size.1);

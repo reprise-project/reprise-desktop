@@ -133,7 +133,7 @@ impl Cursors {
         let landed = lock(&self.late).landed;
         let fresh = (self.loaded.get(&key)).is_some_and(|(_, at)| at.is_none_or(|at| at == landed));
         if !fresh {
-            let pixel_size = self.size * scale.max(1) as u32;
+            let pixel_size = self.size * scale as u32;
             let mut whole = true;
             let image = [name, "default", "left_ptr"]
                 .into_iter()

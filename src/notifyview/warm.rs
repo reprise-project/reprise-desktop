@@ -61,7 +61,7 @@ fn warm_job(
     let [shut, open] = droplet_ends(&theme, text, &b.item, false, edge, shape, &when)?;
     let lit = b.open_drawn < 1.0;
     let (app, picture) = sheet_icons(&mut state.icons, b, &open, state.config.interface);
-    let actions = b.item.button_icon_canvases(BUTTON_ICON * theme.scale.max(1));
+    let actions = b.item.button_icon_canvases(BUTTON_ICON * theme.scale);
     let icons = SheetIcons { app: app.as_ref(), picture: picture.as_ref(), actions: &actions };
     opening.warm_job(&b.glass, &theme, &shut, &open, icons, b.tint.flatten(), lit)
 }

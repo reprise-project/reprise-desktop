@@ -65,7 +65,7 @@ struct Chrome {
 /// `cw` is the client's width at 100% text, `ch` its grown height.
 fn chrome(theme: &Theme, output: Rect, cw: i32, ch: i32) -> Chrome {
     let u = theme.text;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let frame = theme.metrics.frame_width / s;
     let caption_h = theme.metrics.caption_height / s;
     let cw = u.len(cw);
@@ -122,7 +122,7 @@ fn geometry(theme: &Theme, output: Rect, rows: usize) -> Geometry {
 
 /// Wraps as [`draw`] does at the theme's scale.
 fn message_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let badge = m.layout.as_ref().map_or(0, |_| ICON_SIZE + BADGE_GAP);
     let width = (theme.text.len(CLIENT_W) - 2 * theme.text.len(PAD) - badge) * s;
     let lines = (m.heading().into_iter().chain(m.whole_texts()))
@@ -172,7 +172,7 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
 
 /// Design px, wide enough for the question asked in it.
 fn label_width(m: &Logon, theme: &Theme, text: &TextRenderer) -> i32 {
-    let (u, s) = (theme.text, theme.scale.max(1));
+    let (u, s) = (theme.text, theme.scale);
     let asked = m.prompt.as_ref().map_or(0, |q| {
         let w = (text.for_output(s)).measure(&q.text, false, theme.fonts.size_px);
         (w + s - 1) / s + u.len(LABEL_GAP)
@@ -259,7 +259,7 @@ pub fn draw(
     let g = geometry(theme, l.output, rows);
     let o = l.output;
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
-    let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+    let px = theme.fonts.size_px * s as u32 / theme.scale as u32;
     let p = Paint { s, access_keys: theme.access_keys || m.underlined, ..theme.paint() };
     let cs = &theme.colors;
     draw_chrome(c, &g.chrome, &m.title(), m.over_picture, theme, text, o, s);
@@ -405,7 +405,7 @@ fn draw_chrome(
     s: i32,
 ) {
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
-    let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+    let px = theme.fonts.size_px * s as u32 / theme.scale as u32;
     let cs = &theme.colors;
     if !over_picture {
         c.fill_rect(at(o), cs.background);

@@ -366,7 +366,7 @@ fn plain(label: &str) -> String {
 
 /// At 100% scale.
 fn ui_px(theme: &Theme) -> u32 {
-    theme.fonts.size_px / theme.scale.max(1) as u32
+    theme.fonts.size_px / theme.scale as u32
 }
 
 pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> LogonLayout {
@@ -382,7 +382,7 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
 
 /// A text shown whole gets a row over it for the Caps Lock notice, so neither replaces the other.
 fn notice_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let width = theme.text.len(MESSAGE_W) * s;
     let px = ui_px(theme) * s as u32;
     m.whole_texts()

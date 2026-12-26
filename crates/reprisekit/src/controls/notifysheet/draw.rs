@@ -99,7 +99,7 @@ pub(super) fn draw_parts(
     hot: Option<NotifyHit>,
     reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
 ) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
 
     blit_well(c, look, lay.well, lay.icon, s);
     let picture = lay.picture.zip(icons.picture);

@@ -1196,7 +1196,6 @@ impl TaskbarLayout {
     }
 
     pub fn scaled(&self, n: i32) -> TaskbarLayout {
-        let n = n.max(1);
         TaskbarLayout {
             width: self.width * n,
             height: self.height * n,

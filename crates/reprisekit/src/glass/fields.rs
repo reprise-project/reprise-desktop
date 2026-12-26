@@ -281,7 +281,6 @@ pub(super) fn dark_field(d: i32) -> PartImage {
 }
 
 fn field_in(lines: &[Line; 4], d: i32) -> PartImage {
-    let d = d.max(1);
     PartImage {
         border_only: true,
         ..PartImage::new(stack(lines.iter().map(|l| field_frame(l, d))), &FIELD_STATES, d)
@@ -299,7 +298,6 @@ pub(super) fn contrast_field(cs: &crate::theme::ColorScheme, d: i32) -> PartImag
 /// row in the light half and one in the shaded half, so its face steps and its chevron sits in the
 /// middle.
 fn list_part(d: i32) -> PartImage {
-    let d = d.max(1);
     PartImage::new(
         stack(STATES.iter().zip(&LIST).map(|(&st, f)| {
             let chevron = Chevron { ink: chevron_ink(st), ..LIST_CHEVRON };
@@ -316,7 +314,6 @@ fn list_part(d: i32) -> PartImage {
 /// top and bottom lines. A button grown with the text repeats a row above the chevron and one
 /// below, so it stays centred.
 fn drop_part(d: i32) -> PartImage {
-    let d = d.max(1);
     PartImage::new(
         stack(STATES.iter().map(|&st| {
             let face = match st {
@@ -336,7 +333,6 @@ fn drop_part(d: i32) -> PartImage {
 }
 
 fn spin_part(glyph: Glyph, d: i32) -> PartImage {
-    let d = d.max(1);
     let frames = STATES.iter().zip(&SPIN).map(|(&st, f)| {
         let ink = match st {
             State::Disabled => SPIN_GREYED_INK,

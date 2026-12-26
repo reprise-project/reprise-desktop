@@ -167,7 +167,7 @@ mod tests {
     const SHEET: Rect = Rect::new(4, 4, 40, 20);
 
     fn drawn(theme: &Theme, dragging: Option<Rect>) -> Canvas {
-        let s = theme.scale.max(1);
+        let s = theme.scale;
         let mut c = Canvas::new((60 * s) as u32, (40 * s) as u32);
         let p = theme.paint();
         c.fill_rect(c.bounds(), p.cs.button_shadow);

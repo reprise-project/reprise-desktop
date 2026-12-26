@@ -916,7 +916,7 @@ impl Extended for Viewer {
 
     fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
         if win == MAIN {
-            self.scale = scale.max(1);
+            self.scale = scale;
             let at = (self.scale, reprisekit::controls::toolbar::big_icon(ctx.theme.text));
             if self.icons_at != at {
                 self.icons_at = at;

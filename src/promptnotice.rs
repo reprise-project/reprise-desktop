@@ -66,7 +66,7 @@ struct Spot {
 /// The notice's two lines, `name` cut to one of them.
 fn says(name: &str, theme: &Theme, text: &TextRenderer) -> (String, String) {
     let name: String = (name.chars()).map(|c| if c.is_control() { ' ' } else { c }).collect();
-    let room = theme.text.len(NAME_W) * theme.scale.max(1);
+    let room = theme.text.len(NAME_W) * theme.scale;
     let name = text.ellipsize(name.trim(), room, true, theme.fonts.size_px);
     let title = tr!("prompt-notice-refused", name = name.text.as_ref());
     (title, tr!("prompt-notice-own-input"))

@@ -33,7 +33,7 @@ pub fn draw_frame(
     state: &FrameState,
 ) {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let size = theme.fonts.size_px;
     let icon_px = theme.icon_size();
     let (w, h) = geom.total;
@@ -126,7 +126,7 @@ pub(crate) fn draw_dialog_caption(
     state: &FrameState,
 ) {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let mut buttons = vec![
         (CaptionButton::Minimize, MenuGlyph::Minimize),
         (CaptionButton::Close, MenuGlyph::Close),

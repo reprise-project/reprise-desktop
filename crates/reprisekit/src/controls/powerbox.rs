@@ -138,8 +138,7 @@ struct Plan {
 }
 
 /// Keeps room for the longest description, wrapped as an output at `scale` draws it.
-fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) -> Plan {
-    let s = scale.max(1);
+fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, s: i32) -> Plan {
     let col = u.len(W - TEXT_X - MARGIN) * s;
     let tip_rows = (f.choices.iter())
         .map(|c| crate::text::wrap(text, &c.tip(), col, px * s as u32).len() as i32)

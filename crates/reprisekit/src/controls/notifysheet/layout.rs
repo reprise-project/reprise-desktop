@@ -115,7 +115,7 @@ struct Pills {
 impl Grown {
     fn new(theme: &Theme, title_px: u32) -> Grown {
         let t = theme.text;
-        let su = theme.scale.max(1) as u32;
+        let su = theme.scale as u32;
         Grown {
             t,
             app_px: t.px(APP_PX) * su,
@@ -257,7 +257,7 @@ fn column_layout(
     c: &SheetContent,
     expanded: bool,
 ) -> SheetLayout {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let g = Grown::new(theme, f.title_px);
     let (app_px, title_px, body_px) = (g.app_px, g.title_px, g.body_px);
     let m = (look.margin)(f.shape);
@@ -369,7 +369,7 @@ fn droplet_layout(
     c: &SheetContent,
     expanded: bool,
 ) -> SheetLayout {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let g = Grown::new(theme, DROPLET_TITLE_PX);
     let (app_px, title_px, body_px) = (g.app_px, g.title_px, g.body_px);
     let m = (look.margin)(SheetShape::Droplet);

@@ -49,7 +49,6 @@ impl Icon {
         s: i32,
         ink: impl Fn(Color) -> Option<Color>,
     ) {
-        let s = s.max(1);
         let d = self.decoded();
         for (i, px) in d.px.iter().enumerate() {
             if let Some(color) = px.and_then(&ink) {

@@ -294,7 +294,6 @@ pub fn layout(
     scale: i32,
 ) -> Layout {
     debug_assert_eq!(theme.scale, 1, "layout scales the theme itself");
-    let scale = scale.max(1);
     let (scaled, t) = (theme.scaled(scale), text.for_output(scale));
     let mode_label = mode_label(m, t, &scaled, screen.width);
     let (w, h) = tip_size(t, &scaled, &mode_label);
@@ -340,7 +339,7 @@ pub fn mode_text(m: &RegionSelect) -> String {
 /// Wrapped so its tip fits `screen_w` logical px less `MODE_MARGIN` each side.
 fn mode_label(m: &RegionSelect, text: &TextRenderer, theme: &Theme, screen_w: i32) -> String {
     let full = mode_text(m);
-    let room = (screen_w - 2 * MODE_MARGIN) * theme.scale.max(1) - tip_size(text, theme, "").0;
+    let room = (screen_w - 2 * MODE_MARGIN) * theme.scale - tip_size(text, theme, "").0;
     let text = text.lang_of(&full);
     (wrap(text, &full, room, theme.fonts.size_px).iter())
         .map(|l| &*l.text)

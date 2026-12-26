@@ -131,8 +131,7 @@ pub fn move_drawn(drawn: Option<&mut DrawnField>, editor: Editor, origin: (i32, 
     }
 }
 
-pub fn spot_logical(mut spot: TextSpot, scale: i32) -> TextSpot {
-    let s = scale.max(1);
+pub fn spot_logical(mut spot: TextSpot, s: i32) -> TextSpot {
     let down = |r: Rect| {
         let (x0, y0) = (r.x.div_euclid(s), r.y.div_euclid(s));
         let (x1, y1) =

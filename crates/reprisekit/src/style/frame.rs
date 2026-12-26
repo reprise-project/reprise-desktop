@@ -24,7 +24,7 @@ pub fn draw_frame(
 ) {
     let o = geom.origin;
     let (w, h) = geom.total;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     canvas.clear_rect(Rect::new(o.0, o.1, w, h));
 
     let band_state = if state.active { State::Normal } else { State::Inactive };
@@ -144,7 +144,7 @@ fn draw_title(
     geom: &FrameGeometry,
     state: &FrameState,
 ) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let t = &style.caption_title;
     let m = usize::from(state.maximized);
     let translucent = style.glass.is_some();

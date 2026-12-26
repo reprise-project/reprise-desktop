@@ -452,7 +452,7 @@ fn draw_parts(
     px: u32,
     cm: &ControlMetrics,
 ) {
-    let dpx = px * p.s.max(1) as u32;
+    let dpx = px * p.s as u32;
     navbuttons::draw(c, p, &nr.buttons, &lay.buttons);
     let caret_in = |f: Focus| Caret::new(focus == Some(f) && caret.focused(), caret.shown());
     let address = caret_in(Focus::Address);

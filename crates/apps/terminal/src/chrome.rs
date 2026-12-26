@@ -500,7 +500,7 @@ impl Terminal {
         };
         let selected = tab.selection().is_some_and(|s| !s.is_empty());
         let m = self.metrics(self.w.scale);
-        let s = self.w.scale.max(1);
+        let s = self.w.scale;
         let area = grid_rect(ctx, self.w.caption);
         let (row, col) = match self.w.snap.cursor {
             (row, col, shape) if shape != termgrid::CursorShape::Hidden => (row, col),

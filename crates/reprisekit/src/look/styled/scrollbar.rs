@@ -102,7 +102,6 @@ fn page_rect(track: Rect, thumb: Rect, page: ScrollHit, horizontal: bool) -> Opt
 /// it; `None` when `room` is too small.
 fn grip_rect(st: &Style, grip: Part, room: Rect, s: i32) -> Option<Rect> {
     let (fw, fh) = st.part(grip)?.design_size(State::Normal);
-    let s = s.max(1);
     let (w, h) = (fw * s, fh * s);
     (room.width >= w && room.height >= h).then(|| {
         Rect::new(

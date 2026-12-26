@@ -551,7 +551,7 @@ impl Extended for Paint {
     fn follow_scale(&mut self, win: WinId, scale: i32, _ctx: &mut Ctx) {
         if win == MAIN {
             let before = self.d();
-            self.scale = scale.max(1);
+            self.scale = scale;
             self.rescaled(before);
         }
     }

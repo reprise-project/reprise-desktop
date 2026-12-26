@@ -119,7 +119,6 @@ fn stack(frames: impl IntoIterator<Item = Canvas>) -> Canvas {
 }
 
 pub(super) fn field_part(inks: &FieldInks, d: i32) -> PartImage {
-    let d = d.max(1);
     PartImage::new(stack(FIELD_STATES.map(|s| field_frame(inks, s, d))), &FIELD_STATES, d)
         .sizing(Insets::new(2, 2, 2, 2))
 }
@@ -142,7 +141,6 @@ fn field_frame(inks: &FieldInks, state: State, d: i32) -> Canvas {
 }
 
 fn box_part(d: i32) -> PartImage {
-    let d = d.max(1);
     PartImage::new(stack([HOT, PRESSED, PARTNER].map(|inks| box_frame(&inks, d))), &BOX_STATES, d)
         .sizing(Insets::new(2, BOX_TOP, 2, BOX_BOTTOM))
 }

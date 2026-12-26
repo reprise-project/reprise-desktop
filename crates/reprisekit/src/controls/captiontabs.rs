@@ -88,7 +88,7 @@ pub struct Layout {
 
 /// `theme` at the scale `geom` is in: logical for the hit test, scaled to draw.
 pub fn layout(theme: &Theme, geom: &FrameGeometry, n: usize) -> Layout {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let cap = geom.caption;
     let (x0, x1) = (cap.x + 2 * s, geom.title_end() - 2 * s);
     let room = (x1 - x0).max(0);

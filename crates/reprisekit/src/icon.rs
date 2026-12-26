@@ -303,7 +303,7 @@ pub fn on_canvas<'a>(
     s: i32,
 ) -> Grounded<'a> {
     match ground_under(icon, canvas, at) {
-        Some(ground) => on_ground(icon, ground, ink, s.max(1) * icon.scale()),
+        Some(ground) => on_ground(icon, ground, ink, s * icon.scale()),
         None => Grounded::Kept(icon),
     }
 }
@@ -317,7 +317,7 @@ pub fn on_canvas_once<'a>(
     s: i32,
 ) -> Grounded<'a> {
     match ground_under(icon, canvas, at) {
-        Some(ground) => on_ground_once(icon, ground, ink, s.max(1) * icon.scale()),
+        Some(ground) => on_ground_once(icon, ground, ink, s * icon.scale()),
         None => Grounded::Kept(icon),
     }
 }
@@ -350,7 +350,7 @@ fn recoloured(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Option<Canvas
     }
     let (w, h) = device_size(icon);
     (outline_share(icon, w, h, ground) < EDGE_MIN_SHARE)
-        .then(|| haloed(icon, w, h, ground.toward(ink, HALO_MIX), s.max(1) as usize))
+        .then(|| haloed(icon, w, h, ground.toward(ink, HALO_MIX), s as usize))
 }
 
 /// Bytes a generation of [`GroundedIcons`] holds.
@@ -425,7 +425,7 @@ impl GroundedIcons {
 }
 
 fn device_size(icon: &Canvas) -> (usize, usize) {
-    let s = icon.scale().max(1) as usize;
+    let s = icon.scale() as usize;
     (icon.width as usize * s, icon.height as usize * s)
 }
 

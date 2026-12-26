@@ -202,7 +202,7 @@ impl State {
             _ => return None,
         };
         let style = MenuStyle::submenu(&self.config.theme);
-        let px = style.icon_px() * self.draw_scale_at(Some(&output)).max(1);
+        let px = style.icon_px() * self.draw_scale_at(Some(&output));
         let mut waits = RowIcons::default();
         let mut app_items = |s: &mut State, apps: &AppRows| -> Vec<MenuItem> {
             (apps.iter().enumerate())

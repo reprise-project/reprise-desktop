@@ -196,7 +196,7 @@ mod tests {
     }
 
     fn drawn(theme: &Theme, pal: &Palette) -> (Canvas, Layout) {
-        let s = theme.scale.max(1);
+        let s = theme.scale;
         let (w, h) = (120 * pal.unit, height(pal.unit));
         let lay = layout(pal, Rect::new(0, 0, w, h));
         let mut c = Canvas::new((w * s) as u32, (h * s) as u32);

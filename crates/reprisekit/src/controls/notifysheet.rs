@@ -92,7 +92,7 @@ pub fn sheet_click(
     reply: &mut ReplyField,
     x: i32,
 ) {
-    reply.click_text(text, field_text(lay, theme.scale.max(1)), lay.body_px, x);
+    reply.click_text(text, field_text(lay, theme.scale), lay.body_px, x);
 }
 
 /// `None` on the shadow margin and beside a well standing out of the sheet. The close spot

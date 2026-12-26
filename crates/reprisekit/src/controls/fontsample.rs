@@ -120,7 +120,7 @@ pub fn draw(
     sample: &TextRenderer,
     r: Rect,
 ) {
-    let s = p.s.max(1);
+    let s = p.s;
     widgets::draw_field_frame(c, p, r, p.cs.window);
     let inner = r.inset(2 * s);
     c.fill_rect(inner, p.cs.window);
@@ -136,9 +136,8 @@ pub fn picture(
     sample: &TextRenderer,
     (ink, paper, rule): (Color, Color, Color),
     max: (u32, u32),
-    scale: i32,
+    s: i32,
 ) -> Canvas {
-    let s = scale.max(1);
     let (w, h) = size(sample);
     let w = w.min(max.0 as i32 / s).max(1);
     let h = h.min(max.1 as i32 / s).max(1);

@@ -183,7 +183,6 @@ impl TaskPreviewLayout {
     }
 
     pub fn scaled(&self, n: i32) -> TaskPreviewLayout {
-        let n = n.max(1);
         TaskPreviewLayout {
             rect: self.rect.scaled(n),
             button: self.button.scaled(n),
@@ -246,7 +245,7 @@ pub fn close_hit(layout: &TaskPreviewLayout, hot: Option<usize>, x: i32, y: i32)
 
 /// Inside the well's sunken edge, aspect kept, never enlarged, centred. Empty for an empty source.
 pub fn fit(src_w: i32, src_h: i32, well: Rect, scale: i32) -> Rect {
-    let inner = well.inset(WELL_EDGE * scale.max(1));
+    let inner = well.inset(WELL_EDGE * scale);
     if src_w <= 0 || src_h <= 0 || inner.is_empty() {
         return Rect::new(inner.x, inner.y, 0, 0);
     }

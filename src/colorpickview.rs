@@ -315,7 +315,7 @@ impl State {
         let local = (p.0 - r.x, p.1 - r.y);
         let place = colorpick::layout(local, (r.width, r.height)).loupe;
         let out = self.output_at(f64::from(p.0), f64::from(p.1));
-        let scale = self.draw_scale_at(out.as_ref()).max(1);
+        let scale = self.draw_scale_at(out.as_ref());
         let mut c = Canvas::with_scale(colorpick::W as u32, colorpick::H as u32, scale);
         colorpick::draw(&mut c, &self.text, self.config.theme.fonts.size_px, still, local);
         let (dw, dh) = c.device_size();

@@ -28,7 +28,7 @@ pub fn draw_bar(
         let run = Rect::new(inner.x, inner.y, w, inner.height);
         st.draw(c, run, chunk, state, p.s);
     } else if w > 0 {
-        let logical = inner.width / p.s.max(1);
+        let logical = inner.width / p.s;
         let w = (logical as f64 * fraction.clamp(0.0, 1.0)).round() as i32 * p.s;
         let run = Rect::new(inner.x, inner.y, w, inner.height);
         let pitch = st.part(chunk).map_or(1, |img| img.design_size(state).0.max(1)) * p.s;

@@ -72,7 +72,7 @@ pub(crate) fn draw_contrast_buttons(
     }
     let o = l.output;
     let p = Paint { s, ..theme.paint() };
-    let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+    let px = theme.fonts.size_px * s as u32 / theme.scale as u32;
     for (part, label) in
         [(Part::SwitchUser, tr!("powerpanel-switch-user")), (Part::MessageOk, tr!("ok"))]
     {
@@ -102,7 +102,7 @@ pub(crate) fn draw_media(
     };
     let o = l.output;
     let p = Paint { s, ..theme.paint() };
-    let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+    let px = theme.fonts.size_px * s as u32 / theme.scale as u32;
     for &(part, r) in &l.parts {
         let Part::Media(t) = part else {
             continue;

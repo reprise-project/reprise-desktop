@@ -118,7 +118,6 @@ fn offsets(tb: &TrackBar, len: i32, floor: bool, inset: i32, k: i32) -> Vec<i32>
 /// Top-left at (`x`, `y`), the channel `w` wide; the thumb, channel, ticks and [`HEIGHT`] are `k`
 /// times their 100% size.
 pub fn layout(tb: &TrackBar, x: i32, y: i32, w: i32, k: i32) -> Layout {
-    let k = k.max(1);
     let channel = Rect::new(x, y + k * CHANNEL_Y, w, k * CHANNEL_H);
     let ticks: Vec<i32> =
         offsets(tb, w, false, k * TRACK_INSET, k).into_iter().map(|o| x + o).collect();
@@ -148,7 +147,6 @@ pub fn layout_vertical(
     (thumb_w, thumb_h): (i32, i32),
     k: i32,
 ) -> Layout {
-    let k = k.max(1);
     let (thumb_w, thumb_h) = (k * thumb_w, k * thumb_h);
     let channel =
         Rect::new(x + k * VTHUMB_X + k * ((thumb_w / k - CHANNEL_H) / 2), y, k * CHANNEL_H, h);

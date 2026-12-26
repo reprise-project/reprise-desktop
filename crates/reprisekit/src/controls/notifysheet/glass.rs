@@ -64,7 +64,7 @@ impl SheetGlass {
         let Some(look) = notify_look(theme) else {
             return Canvas::new(lay.width.max(1) as u32, lay.height.max(1) as u32);
         };
-        let s = theme.scale.max(1);
+        let s = theme.scale;
         let key = GlassKey::new(lay, tint, hot.is_some(), s, look.dark);
         self.kept.retain(|(k, _)| k.under_either_rim(&key));
         let mut c = self.get(&look, key);

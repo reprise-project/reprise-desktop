@@ -130,7 +130,7 @@ fn frame_at(state: &mut State, now: Instant) {
     };
     let at = state.pointer_location();
     let output = state.output_at(at.x, at.y);
-    let scale = state.draw_scale_at(output.as_ref()).max(1);
+    let scale = state.draw_scale_at(output.as_ref());
     let step = (t * 1000.0) as u32;
     let was = state.outputs_of_nodes(&[NodeId::from(node)]);
     let half = SIZE / 2;

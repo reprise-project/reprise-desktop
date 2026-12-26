@@ -158,7 +158,7 @@ pub fn draw(
     f: &Form,
     sample: Option<&TextRenderer>,
 ) {
-    let s = p.s.max(1);
+    let s = p.s;
     c.fill_rect(c.bounds(), p.cs.button_face);
     crate::controls::form::draw(c, text, p, f, true, px);
     if let Some(sample) = sample {

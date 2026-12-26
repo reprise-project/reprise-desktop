@@ -84,7 +84,7 @@ impl Viewer {
     /// Device px per logical px the picture lays out at: the output's own where the host shows
     /// it in a layer, so 100% is one picture px per device px at a fractional scale too.
     fn device_scale(&self) -> f64 {
-        self.fraction.unwrap_or(self.scale.max(1) as f64)
+        self.fraction.unwrap_or(self.scale as f64)
     }
 
     pub(crate) fn view_layout(&self, ctx: &Ctx) -> Layout {
@@ -178,7 +178,7 @@ impl Viewer {
     }
 
     pub(crate) fn draw_main(&mut self, c: &mut Canvas, ctx: &Ctx) {
-        self.scale = c.scale().max(1);
+        self.scale = c.scale();
         let paint = ctx.theme.paint();
         let lay = self.view_layout(ctx);
         self.want_render(&lay);

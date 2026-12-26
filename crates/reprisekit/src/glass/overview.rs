@@ -62,7 +62,7 @@ pub fn draw(
     selected: usize,
     hot: Option<usize>,
 ) {
-    let s = layout.scale.max(1);
+    let s = layout.scale;
     let bold = style.caption_text.bold;
     let whole = canvas.bounds();
     for (i, c) in cells.iter().enumerate().take(layout.cells.len()) {

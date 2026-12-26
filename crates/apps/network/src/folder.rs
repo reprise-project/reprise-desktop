@@ -427,7 +427,7 @@ impl Folder {
     pub fn refresh(&mut self, s: &nm::Snapshot, vpn_icon: Option<Canvas>) {
         let (rows, mut cells, _) = rows_for(s);
         let slot = art_px(self.icon_px);
-        let px = slot * self.icon_scale.max(1);
+        let px = slot * self.icon_scale;
         let art = |icon, vpn| {
             let c = status::net_picture(self.interface, icon, vpn, px);
             let k = (c.width as i32 / slot).max(1);

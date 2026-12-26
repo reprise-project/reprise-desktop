@@ -1012,7 +1012,6 @@ impl Style {
         let Some(p) = self.part(part) else {
             return false;
         };
-        let s = s.max(1);
         let k = p.per_atlas(s);
         p.nines(p.frame(state), r, s, true)
             .into_iter()

@@ -676,7 +676,6 @@ pub fn rows_need(combo: &Combo, row_h: i32, text: &TextRenderer, px: u32, s: i32
 }
 
 pub fn items_need(items: &[ListItem], row_h: i32, text: &TextRenderer, px: u32, s: i32) -> i32 {
-    let s = s.max(1);
     let shell = shell(items);
     let slot = icon_slot(items, 1, row_h);
     items

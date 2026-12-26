@@ -302,7 +302,6 @@ pub(super) fn orbs(inks: impl Fn(State) -> Orb, forward: bool, d: i32) -> PartIm
 }
 
 fn orb_part(d: i32, orb: impl Fn(State, i32) -> Canvas) -> PartImage {
-    let d = d.max(1);
     PartImage::new(stack(BUTTON_STATES.map(|s| orb(s, d))), &BUTTON_STATES, d)
 }
 
@@ -372,7 +371,6 @@ pub(super) fn contrast_pill(cs: &ColorScheme, d: i32) -> PartImage {
 
 /// `face` is top and bottom.
 fn pill(line: Px, face: [Px; 2], d: i32) -> PartImage {
-    let d = d.max(1);
     let k = f64::from(d);
     let (w, h) = (f64::from(PILL_W), f64::from(PILL_H));
     let atlas = draw(PILL_W, PILL_H, d, |x, y| {
@@ -405,7 +403,6 @@ const RECENT: RecentInks =
     RecentInks { fill: RECENT_FILL, line: RECENT_LINE, greyed: RECENT_GREYED };
 
 pub(super) fn recent(inks: &RecentInks, d: i32) -> PartImage {
-    let d = d.max(1);
     let k = f64::from(d);
     let mid = f64::from(RECENT_H) / 2.0;
     let tri = |grow: f64| -> Vec<(f64, f64)> {
@@ -446,7 +443,6 @@ pub(super) fn recent(inks: &RecentInks, d: i32) -> PartImage {
 
 /// The glass shows through the face until the field holds the keyboard.
 pub(super) fn field_part(inks: &FieldInks, d: i32) -> PartImage {
-    let d = d.max(1);
     let edge = stops(&inks.edge);
     let frames = FIELD_STATES.iter().zip(inks.alpha).map(|(_, [e, line, face])| {
         draw(FIELD_W, FIELD_H, d, |x, y| {
@@ -480,7 +476,6 @@ pub(super) fn flat_field(
     face: Option<Color>,
     d: i32,
 ) -> PartImage {
-    let d = d.max(1);
     let lit = (cs.window_text, super::contrast::FLAT_HOT_RING as i32);
     let face = face.map_or(CLEAR, |c| premul(c, 0xFF));
     let frames = states.iter().map(|&state| {
@@ -502,7 +497,6 @@ pub(super) fn flat_field(
 }
 
 pub(super) fn glass_part(inks: &FieldInks, d: i32) -> PartImage {
-    let d = d.max(1);
     let k = f64::from(d);
     let ink = solid(inks.magnifier);
     let (cx, cy) = (5.0 * k, 5.0 * k);
@@ -518,7 +512,6 @@ pub(super) fn glass_part(inks: &FieldInks, d: i32) -> PartImage {
 }
 
 pub(super) fn clear_part(inks: &ClearInks, d: i32) -> PartImage {
-    let d = d.max(1);
     let cross = glyph(Glyph::Cross, CROSS, d, 1.5, solid(inks.cross));
     let frames = CLEAR_STATES.map(|state| {
         let plate = match state {
@@ -534,7 +527,6 @@ pub(super) fn clear_part(inks: &ClearInks, d: i32) -> PartImage {
 }
 
 pub(super) fn contrast_clear(cs: &ColorScheme, d: i32) -> PartImage {
-    let d = d.max(1);
     let opaque = |c: Color| premul(c, 0xFF);
     let hot_edge = match cs.hilight == cs.window_text {
         true => super::contrast::FLAT_HOT_RING,

@@ -12,7 +12,6 @@ pub const BAR_BAND: i32 = 2;
 /// The outline of a logical rect as top, bottom, left and right strips with their logical offsets:
 /// four small buffers rather than one mostly transparent canvas.
 pub fn strips(width: i32, height: i32, band: i32, scale: i32) -> Vec<((i32, i32), Canvas)> {
-    let scale = scale.max(1);
     let band = band.max(1);
     let (w, h) = (width.max(0), height.max(0));
     // A rect narrower or shorter than two bands is all band: the far strips start where the near ones end.
@@ -48,7 +47,6 @@ fn checker(ox: i32, oy: i32, w: i32, h: i32) -> Canvas {
 
 /// The whole outline in one canvas, for the gallery and tests.
 pub fn draw(width: i32, height: i32, band: i32, scale: i32) -> Canvas {
-    let scale = scale.max(1);
     let mut c = Canvas::new((width * scale).max(0) as u32, (height * scale).max(0) as u32);
     for ((x, y), strip) in strips(width, height, band, scale) {
         c.blit_canvas(x * scale, y * scale, &strip);

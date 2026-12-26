@@ -169,7 +169,7 @@ impl State {
         let Some(p) = self.start_panel.as_ref() else {
             return;
         };
-        let px = PICTURE * self.draw_scale_at(Some(&p.output)).max(1);
+        let px = PICTURE * self.draw_scale_at(Some(&p.output));
         let picture = self.start_user_picture(px);
         if let Some(p) = self.start_panel.as_mut()
             && p.model.user_picture != picture

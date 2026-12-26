@@ -135,7 +135,6 @@ pub struct SelectionBox {
 
 impl SelectionBox {
     pub fn rects(&self, r: Rect, t: i32) -> Vec<(Rect, Color, u8)> {
-        let t = t.max(1);
         let (top, left) = (t.min(r.height), t.min(r.width));
         let bottom = (r.height - t).max(top);
         let right = (r.width - t).max(left);

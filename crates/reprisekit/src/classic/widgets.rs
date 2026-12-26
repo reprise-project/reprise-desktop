@@ -110,7 +110,6 @@ fn greyed_mark(cs: &ColorScheme) -> Color {
 
 /// Over a solid line in `paper`, so the dots read on any picture.
 pub fn draw_focus_ring_on(c: &mut Canvas, ring: Rect, s: i32, ink: Color, paper: Color) {
-    let s = s.max(1);
     c.ring_t(ring, paper, paper, s);
     draw_focus_ring(c, ring, s, ink);
 }
@@ -138,7 +137,6 @@ pub fn draw_focus_ring_screen(
     ink: impl Into<RingInk>,
     origin: (i32, i32),
 ) {
-    let s = s.max(1);
     let (ox, oy) = origin;
     let mut dots: Vec<(i32, i32)> = Vec::new();
     for x in (ring.x..ring.right()).step_by(s as usize) {
@@ -172,7 +170,6 @@ pub fn draw_focus_ring_screen(
 
 /// Origin for [`draw_focus_ring_screen`] that counts the pattern from `ring`'s own top-left.
 pub fn ring_origin(ring: Rect, s: i32) -> (i32, i32) {
-    let s = s.max(1);
     (-ring.x.div_euclid(s), -ring.y.div_euclid(s))
 }
 
@@ -304,7 +301,7 @@ pub fn draw_arrow_button(c: &mut Canvas, p: &Paint, r: Rect, arrow: Arrow, enabl
 /// [`draw_arrow_button`] with a down arrow `rows` units of `p.s` tall, less where the face has no
 /// room for a unit clear on each side.
 pub fn draw_drop_button(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool, rows: i32) {
-    let most = (r.width / p.s.max(1) - 5) / 2;
+    let most = (r.width / p.s - 5) / 2;
     draw_arrow_button_rows(c, p, r, Arrow::Down, enabled, rows.min(most).max(4));
 }
 
@@ -379,7 +376,6 @@ pub fn draw_bullet(c: &mut Canvas, x: i32, y: i32, s: i32, ink: Color) {
 
 /// A centred square 7/13 of the box across.
 pub fn draw_check(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
-    let s = s.max(1);
     let side = b.width / s;
     let at = (6 * side + 13) / 26;
     let t = side - 2 * at;
@@ -443,11 +439,10 @@ pub fn draw_checkbox_held(c: &mut Canvas, p: &Paint, b: Rect, state: CheckState,
     let Paint { cs, s, .. } = *p;
     c.fill_rect(b, if held { cs.button_face } else { cs.window });
     if state == CheckState::Mixed {
-        let k = s.max(1);
-        for row in 0..(b.height + k - 1) / k {
-            for col in 0..(b.width + k - 1) / k {
+        for row in 0..(b.height + s - 1) / s {
+            for col in 0..(b.width + s - 1) / s {
                 if (row + col) % 2 != 0 {
-                    let cell = Rect::new(b.x + col * k, b.y + row * k, k, k);
+                    let cell = Rect::new(b.x + col * s, b.y + row * s, s, s);
                     c.fill_rect(cell.intersect(&b), cs.button_face);
                 }
             }
@@ -562,7 +557,6 @@ pub const RADIO: i32 = 12;
 
 /// Each ring is dark above and left, light below and right; up and down win a diagonal.
 fn radio(c: &mut Canvas, cs: &ColorScheme, b: Rect, checked: bool, s: i32, enabled: bool) {
-    let s = s.max(1);
     let n = b.width.min(b.height) / s;
     let dot = if enabled { cs.button_text } else { greyed_mark(cs) };
     let well = if enabled { cs.window } else { cs.button_face };
@@ -655,7 +649,6 @@ pub fn scrollbar_parts(
     let len = if horizontal { track.width } else { track.height };
     let thumb = (total > visible && len > 0).then(|| {
         // Sized in logical px then scaled, so a draw at `s` is the `s = 1` one magnified.
-        let s = s.max(1);
         let l1 = (len / s).max(1);
         let n = total.max(1) as i64;
         let round = |a: i64, b: i64| ((a + b / 2) / b) as i32;

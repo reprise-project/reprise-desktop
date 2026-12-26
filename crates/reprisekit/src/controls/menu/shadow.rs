@@ -43,13 +43,13 @@ pub(super) fn menu_look(theme: &Theme) -> Option<crate::style::MenuLook> {
 pub fn level_shadow(theme: &Theme) -> i32 {
     match menu_look(theme) {
         Some(m) => m.shadow.map_or(0, |_| crate::style::DropShadow::N as i32),
-        None => (theme.metrics.menu_shadow / theme.scale.max(1)).max(0),
+        None => (theme.metrics.menu_shadow / theme.scale).max(0),
     }
 }
 
 pub fn shadow_reach(theme: &Theme) -> i32 {
     match menu_look(theme) {
-        Some(_) => level_shadow(theme) * theme.scale.max(1),
+        Some(_) => level_shadow(theme) * theme.scale,
         None => theme.metrics.menu_shadow,
     }
 }
@@ -57,7 +57,7 @@ pub fn shadow_reach(theme: &Theme) -> i32 {
 /// The menu look's own shadow, else [`draw_shadow`]. `r` is in device px.
 pub(super) fn cast_menu_shadow(theme: &Theme, c: &mut Canvas, r: Rect) {
     match menu_look(theme) {
-        Some(m) => crate::look::styled::menu::draw_shadow(&m, c, r, theme.scale.max(1)),
+        Some(m) => crate::look::styled::menu::draw_shadow(&m, c, r, theme.scale),
         None => c.blit_over(r.x, r.y, &draw_shadow(r.width, r.height, shadow_reach(theme))),
     }
 }

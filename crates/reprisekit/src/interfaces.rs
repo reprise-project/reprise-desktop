@@ -395,7 +395,7 @@ pub fn draw_task_preview_cells(
             glass::preview::draw_onyx_cells(canvas, layout, cells, hot);
         }
         Some(s) if s.glass.is_some() => {
-            let size = s.caption_text.size_px * theme.scale.max(1) as u32;
+            let size = s.caption_text.size_px * theme.scale as u32;
             let face = look::caption_text(s);
             glass::preview::draw_cells(canvas, s, &face, size, layout, cells, hot);
         }
@@ -466,7 +466,7 @@ pub fn draw_overview(
 ) {
     match theme.look.style() {
         Some(s) if s.glass.is_some() => {
-            let size = s.caption_text.size_px * layout.scale.max(1) as u32;
+            let size = s.caption_text.size_px * layout.scale as u32;
             let face = look::caption_text(s);
             glass::overview::draw(canvas, s, &face, size, layout, cells, selected, hot);
         }
@@ -484,7 +484,7 @@ pub fn overview_titles(
     layout: &overview::OverviewLayout,
     titles: &[(String, bool)],
 ) -> Vec<String> {
-    let s = layout.scale.max(1);
+    let s = layout.scale;
     let rooms: Vec<(&str, i32)> = (titles.iter().zip(&layout.titles))
         .map(|((t, icon), row)| (t.as_str(), row.width - overview::title_lead(*icon, s)))
         .collect();
@@ -536,7 +536,7 @@ pub fn draw_overview_desktops(
         })
         .collect();
     draw_overview(canvas, theme, text, row, &cells, current, hot);
-    let s = row.scale.max(1);
+    let s = row.scale;
     for (d, &p) in desks.iter().zip(&row.pictures) {
         overview::draw_map(canvas, &theme.colors, p, screen, d, s);
     }
@@ -566,7 +566,7 @@ pub fn draw_snap_assist(
 ) {
     match theme.look.style() {
         Some(s) if s.glass.is_some() => {
-            let size = s.caption_text.size_px * layout.scale.max(1) as u32;
+            let size = s.caption_text.size_px * layout.scale as u32;
             let face = look::caption_text(s);
             glass::snapassist::draw(canvas, s, &face, size, layout, cells, lit, hot);
         }
@@ -630,7 +630,7 @@ fn glass_fallback<'a>(
 ) -> Option<Canvas> {
     cells
         .any(|c| c.icon.is_none())
-        .then(|| crate::icon::chrome_fallback(theme, switcher::ICON_PX * layout.scale.max(1)))
+        .then(|| crate::icon::chrome_fallback(theme, switcher::ICON_PX * layout.scale))
 }
 
 fn with_icons<'a>(cells: &[ThumbCell<'a>], fallback: Option<&'a Canvas>) -> Vec<ThumbCell<'a>> {
@@ -687,9 +687,7 @@ pub fn draw_start_panel(
     let glassy = theme.glass().is_some() && glass.see_through() && glass.style == wanted;
     let style = match &theme.look {
         Look::Styled(s) if glassy && menu.mode == glass.mode => s.clone(),
-        _ => {
-            glass::style(&glass::Settings { transparency: glassy, ..menu }).at_scale(l.scale.max(1))
-        }
+        _ => glass::style(&glass::Settings { transparency: glassy, ..menu }).at_scale(l.scale),
     };
     glass::startpanel::draw(back, canvas, &style, text, p, l, pressed, caret);
     if let Some(bar) = l.tree_bar {
@@ -697,7 +695,7 @@ pub fn draw_start_panel(
         let paint = Paint {
             cs: &style.colors,
             look: &look,
-            s: l.scale.max(1),
+            s: l.scale,
             back: Backdrop::Face,
             active: true,
             text: p.text,

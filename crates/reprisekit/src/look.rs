@@ -74,7 +74,7 @@ pub fn sheet_edge(theme: &Theme, sheet: Sheet) -> Option<i32> {
 pub fn draw_sheet(canvas: &mut Canvas, theme: &Theme, r: Rect, sheet: Sheet) {
     use crate::style::State;
     if let Some(s) = theme.look.style() {
-        s.draw(canvas, r, sheet.part(), State::Inactive, theme.scale.max(1));
+        s.draw(canvas, r, sheet.part(), State::Inactive, theme.scale);
     }
 }
 
@@ -112,7 +112,7 @@ pub fn draw_client_glass(
         true => crate::style::State::Normal,
         false => crate::style::State::Inactive,
     };
-    let scale = theme.scale.max(1);
+    let scale = theme.scale;
     style_frame::draw_client_glass(canvas, s, band, client_h, maximized, state, scale);
 }
 
@@ -189,7 +189,7 @@ pub fn draw_taskbar(
     layout: &TaskbarLayout,
     state: &TaskbarState,
 ) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let ring =
         (state.focus).and_then(|h| crate::taskbarfocus::focus_ring(layout, h, s).map(|r| (h, r)));
     match &theme.look {
@@ -246,7 +246,7 @@ pub fn taskbar_damage(
         (Some(a), Some(b)) => a.union(&b),
         (a, b) => a.or(b)?,
     };
-    let pad = DAMAGE_PAD * theme.scale.max(1);
+    let pad = DAMAGE_PAD * theme.scale;
     let across = if layout.edge.is_side() {
         Rect::new(0, r.y - pad, layout.width, r.height + 2 * pad)
     } else {
@@ -275,7 +275,7 @@ pub fn draw_start_above(
     state: &TaskbarState,
 ) {
     if let Look::Styled(s) = &theme.look {
-        style_taskbar::draw_start_above(canvas, s, layout, state, theme.scale.max(1));
+        style_taskbar::draw_start_above(canvas, s, layout, state, theme.scale);
     }
 }
 
@@ -353,7 +353,7 @@ pub fn draw_dialog_frame(
     help: Interaction,
 ) {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     match &theme.look {
         Look::Classic => {
             let all = Rect::new(geom.origin.0, geom.origin.1, geom.total.0, geom.total.1);
@@ -380,7 +380,7 @@ fn draw_styled_help(
     state: &FrameState,
     ptr: Interaction,
 ) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let close = CaptionButton::Close;
     let held = state.pressed == Some(close);
     // Only a dialog's lone close box joins the ? box.
@@ -407,7 +407,6 @@ pub fn draw_sample(
     desktop: Option<Builtin>,
 ) -> Canvas {
     use sample::Frames;
-    let s = s.max(1);
     let scaled = theme.scaled(s);
     let draw = |frames: Option<Frames>, message_w: i32| {
         sample::draw_appearance(&scaled, text, frames, size, message_w, desktop)
@@ -1352,8 +1351,6 @@ mod tests {
         assert!(std::ptr::eq(p.cs, &theme.colors), "Paint borrows the theme's colours");
         assert!(*p.look == theme.look, "Paint carries the theme's look (Blue)");
         assert_eq!(p.s, 2, "Paint carries the theme's scale 2");
-        theme.scale = 0;
-        assert_eq!(theme.paint().s, 1, "a theme with scale 0 paints at scale 1");
     }
 
     fn windowed_themes() -> Vec<(String, Theme)> {

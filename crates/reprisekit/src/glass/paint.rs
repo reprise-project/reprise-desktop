@@ -74,8 +74,7 @@ const HALO: GlowShape = GlowShape { spread: 0, gain: 1.5, states: [(0.35, 2.0), 
 
 impl GlowShape {
     /// How far past the text the halo reaches: the spread and the wider state's box radii.
-    fn reach(&self, scale: i32) -> i32 {
-        let s = scale.max(1);
+    fn reach(&self, s: i32) -> i32 {
         self.states
             .iter()
             .map(|&(_, sigma)| {
@@ -208,7 +207,7 @@ impl GlowCache {
 /// 0..255 per pixel.
 fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
     let (w, h) = (m.width, m.height);
-    let s = m.scale.max(1);
+    let s = m.scale;
     let (peak, sigma) = shape.states[usize::from(!m.active)];
     let spread = (shape.spread * s) as usize;
     let radii = box_radii(sigma * s as f32);

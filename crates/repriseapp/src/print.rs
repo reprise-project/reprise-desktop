@@ -811,7 +811,7 @@ impl Printing {
             return;
         }
         if win == PREVIEW {
-            self.preview_scale = c.scale().max(1);
+            self.preview_scale = c.scale();
             let Some(lay) = self.preview_layout(ctx) else {
                 return;
             };

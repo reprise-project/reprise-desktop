@@ -107,7 +107,7 @@ fn draw_row(
     let caret = Caret::new(focus.is_some(), sheet.open().caret);
     let (field, cm) = (sheet.address_field(), sheet.open().controls());
     // The sheet's `px` is at the paint's scale; the row takes it at scale 1.
-    let px = px / p.s.max(1) as u32;
+    let px = px / p.s as u32;
     navrow::draw(c, text, p, &sheet.row, lay, field, focus, caret, px, &cm);
 }
 

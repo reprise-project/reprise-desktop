@@ -329,7 +329,7 @@ impl Form {
     /// widths it leaves.
     pub(super) fn fit_text(&self, text: &TextRenderer, px: u32, s: i32) {
         let text = text.dialog(self.font);
-        let (rects, kinds) = self.fit_input(text, px, s.max(1));
+        let (rects, kinds) = self.fit_input(text, px, s);
         let mut deltas = self.rendered.fit.borrow_mut();
         deltas.clear();
         let u = self.units();
@@ -362,7 +362,6 @@ impl Form {
             }
         }
         let b = c.bounds();
-        let s = s.max(1);
         self.rendered.bounds.set(Rect::new(0, 0, b.width / s, b.height / s));
     }
 
@@ -692,7 +691,7 @@ impl ChoiceText<'_> {
     /// The logical px label line `line` covers from `from`, with 2 px past its end for the focus
     /// ring, up to where drawing cuts it.
     fn width(&self, i: usize, from: i32, line: &str) -> i32 {
-        let s = self.s.max(1);
+        let s = self.s;
         let plain = crate::text::split_mnemonic(line).0;
         let w = (self.text.measure(&plain, false, self.px) + s - 1) / s + 2;
         let cut = self.room.and_then(|r| r.cut(i, from));

@@ -153,7 +153,7 @@ pub fn smooth(t: f64) -> f64 {
 /// A `w * d` x `h * d` canvas at scale 1. `f` gets each px's top-left corner in device px, as the
 /// coverage functions take it.
 pub fn draw(w: i32, h: i32, d: i32, f: impl Fn(f64, f64) -> Px) -> Canvas {
-    let (cw, ch) = (w.max(0) * d.max(1), h.max(0) * d.max(1));
+    let (cw, ch) = (w.max(0) * d, h.max(0) * d);
     let mut c = Canvas::new(cw as u32, ch as u32);
     for y in 0..ch {
         for x in 0..cw {

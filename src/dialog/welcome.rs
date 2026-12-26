@@ -433,7 +433,7 @@ pub(super) fn draw_welcome(
     lit: Lit<usize>,
     cues: Cues,
 ) -> Canvas {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let (cw, ch) = (lay.size.0 * s, lay.size.1 * s);
     let mut c = Canvas::new(cw.max(1) as u32, ch.max(1) as u32);
     let lit = lit.map(|(i, how)| (part_of(w, i), how));

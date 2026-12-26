@@ -53,7 +53,7 @@ pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) ->
         POWER + POWER_GAP + words_w(text, theme, &tr!("logon-turn-off")),
         POWER,
     );
-    let px = theme.fonts.size_px / theme.scale.max(1) as u32;
+    let px = theme.fonts.size_px / theme.scale as u32;
     let ink = text.measure(&split_mnemonic(&tr!("cancel")).0, false, px);
     let cw = u.len(CANCEL.0).max(ink + u.len(2 * CANCEL_PAD));
     let ch = u.len(CANCEL.1);

@@ -12,7 +12,6 @@ pub fn mark_px(len: i32, s: i32) -> i32 {
 }
 
 pub fn draw_chevron(canvas: &mut Canvas, r: Rect, ink: Color, s: i32) {
-    let s = s.max(1);
     let cx = r.x + r.width / 2;
     let top = r.y + (r.height - 4 * s) / 2;
     for i in 0..4 {
@@ -35,7 +34,6 @@ fn fill_rows(canvas: &mut Canvas, rows: &[&str], x: i32, y: i32, ink: Color, s: 
 pub fn draw_tray_arrow(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, open: bool) {
     const SHUT: [&str; 5] = ["..##..##", ".##..##.", "##..##..", ".##..##.", "..##..##"];
     const OPEN: [&str; 5] = ["##..##..", ".##..##.", "..##..##", ".##..##.", "##..##.."];
-    let s = s.max(1);
     let q = mark_px(r.width, s);
     let x = r.x + ((r.width - 8 * q) / s + 1) / 2 * s;
     let y = r.y + ((r.height - 5 * q) / s + 1) / 2 * s;
@@ -47,7 +45,6 @@ pub fn draw_tray_arrow_side(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, op
     const UP: [&str; 8] = ["..#..", ".###.", "##.##", "#...#", "..#..", ".###.", "##.##", "#...#"];
     const DOWN: [&str; 8] =
         ["#...#", "##.##", ".###.", "..#..", "#...#", "##.##", ".###.", "..#.."];
-    let s = s.max(1);
     let q = mark_px(r.height, s);
     let x = r.x + (r.width - 5 * q) / s / 2 * s;
     let (rows, dy) = if open { (&DOWN, 2) } else { (&UP, -2) };
@@ -65,7 +62,6 @@ const MORE_PITCH: f64 = 6.0;
 /// At scale 1 coverage snaps at a half, so the chevrons are whole-pixel steps beside the cell's
 /// crisp bevels.
 pub fn draw_more(canvas: &mut Canvas, r: Rect, ink: Color, s: i32) {
-    let s = s.max(1);
     let (k, h) = (f64::from(s), f64::from(MORE_H));
     let chevron = |x: f64| [(x * k, 0.0), ((x + MORE_CHEVRON_W) * k, h / 2.0 * k), (x * k, h * k)];
     let (first, second) = (chevron(0.0), chevron(MORE_PITCH));

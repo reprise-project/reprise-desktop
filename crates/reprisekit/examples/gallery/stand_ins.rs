@@ -26,8 +26,7 @@ const NAMES: [&str; 16] = [
 const SIZES: [i32; 4] = [16, 20, 24, 32];
 const GAP: i32 = 8;
 
-pub fn render(scale: i32) -> Canvas {
-    let s = scale.max(1);
+pub fn render(s: i32) -> Canvas {
     let cell = 32 + GAP;
     let (w, h) = (GAP + cell * SIZES.len() as i32, GAP + cell * NAMES.len() as i32);
     let mut c = Canvas::with_scale(w as u32, h as u32, s);

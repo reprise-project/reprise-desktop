@@ -513,7 +513,7 @@ pub fn draw_clock_face(c: &mut Canvas, p: &Paint, r: Rect, time: (u32, u32, u32)
     if let Some(paint) = p.look.style().and_then(|st| st.clock_face)
         && c.reaches(r)
     {
-        c.blit_over(r.x, r.y, &paint(time, true, r.width / p.s.max(1), p.s));
+        c.blit_over(r.x, r.y, &paint(time, true, r.width / p.s, p.s));
     }
 }
 
@@ -537,7 +537,7 @@ pub fn draw_analog_clock(c: &mut Canvas, p: &Paint, r: Rect, time: (u32, u32, u3
     if !c.reaches(r) {
         return;
     }
-    let side = r.width / p.s.max(1);
+    let side = r.width / p.s;
     let art = match p.look.style().and_then(|st| st.clock_face) {
         Some(paint) => paint(time, seconds, side, p.s),
         None => classic::clockface::paint(p.cs, time, seconds, side, p.s),

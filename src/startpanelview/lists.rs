@@ -195,7 +195,7 @@ impl State {
         let Some(output) = self.start_panel.as_ref().map(|v| v.output.clone()) else {
             return;
         };
-        let scale = self.draw_scale_at(Some(&output)).max(1);
+        let scale = self.draw_scale_at(Some(&output));
         let Some((shape, px)) =
             (self.start_panel.as_ref()).map(|v| (v.model.shape, place_px(&v.model, scale)))
         else {

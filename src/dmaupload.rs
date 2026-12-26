@@ -328,7 +328,6 @@ impl Staged {
         scale: i32,
         px: (u32, u32),
     ) -> Option<GlesTexture> {
-        let scale = scale.max(1);
         let (w, h) = self.size();
         let texture = match self {
             Staged::Dmabuf(d, refused) => {

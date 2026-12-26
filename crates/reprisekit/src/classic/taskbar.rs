@@ -9,7 +9,7 @@ use super::widgets::draw_focus_ring;
 
 /// On a side bar too narrow for the whole button, Start shows its picture alone, centred.
 fn start_labelled(theme: &Theme, text: &TextRenderer, layout: &TaskbarLayout) -> bool {
-    let room = layout.start.width - 21 * theme.scale.max(1);
+    let room = layout.start.width - 21 * theme.scale;
     layout.start.width >= theme.metrics.start_button_width
         || !text.cuts(&tr!("classic-taskbar-start"), room, true, theme.fonts.size_px)
 }
@@ -21,7 +21,7 @@ pub(crate) fn start_ring(
     layout: &TaskbarLayout,
     pressed: bool,
 ) -> Rect {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let st = layout.start;
     let o = if pressed { s } else { 0 };
     if !start_labelled(theme, text, layout) {
@@ -41,7 +41,7 @@ pub fn draw_taskbar(
     state: &TaskbarState,
 ) {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let size = theme.fonts.size_px;
     let icon_px = theme.icon_size();
     let full = Rect::new(0, 0, layout.width, layout.height);

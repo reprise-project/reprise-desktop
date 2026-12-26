@@ -17,7 +17,7 @@ use crate::theme::Theme;
 
 /// In device px; [`INFO_LINE_H`] grown as the text outgrows its 100% line.
 pub(crate) fn line_pitch(theme: &Theme) -> i32 {
-    (INFO_LINE_H + theme.line_growth()) * theme.scale.max(1)
+    (INFO_LINE_H + theme.line_growth()) * theme.scale
 }
 
 /// How far inside each edge a box's text goes (design px) and the first line's box height (device
@@ -41,7 +41,7 @@ pub(crate) fn box_size(
     pad: i32,
     line_h: i32,
 ) -> (i32, i32) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let size = theme.fonts.size_px;
     let (m, line_h) = text_frame(theme, pad, line_h);
     let widest =
@@ -59,7 +59,7 @@ pub(crate) fn draw_box(
     (pad, line_h): (i32, i32),
     canvas_scale: i32,
 ) -> Canvas {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let size = theme.fonts.size_px;
     let p = theme.paint();
     let shadow = tooltip::insets(&p).map_or(Insets::ZERO, |(_, o)| o.scaled(s));
@@ -168,7 +168,7 @@ pub fn place(cursor: (i32, i32), size: (i32, i32), screen: Rect, below: bool) ->
 /// `screen` less the reach of `theme`'s box shadow, so a tip placed in it keeps its shadow on
 /// `screen`.
 pub fn shadow_room(theme: &Theme, screen: Rect) -> Rect {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let o = tooltip::insets(&theme.paint()).map_or(Insets::ZERO, |(_, o)| o.scaled(s));
     Rect::new(screen.x, screen.y, screen.width - o.right, screen.height - o.bottom)
 }
@@ -194,7 +194,7 @@ fn keep_in(screen: Rect, at: (i32, i32), (w, h): (i32, i32)) -> (i32, i32) {
 
 /// `width` is in design px.
 fn wrap_at(text: &TextRenderer, theme: &Theme, body: &str, width: i32) -> Vec<Cut<'static>> {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     wrap(text, body, width * s, theme.fonts.size_px)
 }
 
@@ -222,7 +222,7 @@ fn balloon_lines(text: &TextRenderer, theme: &Theme, body: &str) -> Vec<Cut<'sta
 
 /// In `theme`'s units, the stem and a look's shadow included.
 pub fn balloon_size(text: &TextRenderer, theme: &Theme, title: &str, body: &str) -> (i32, i32) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let size = theme.fonts.size_px;
     let lines = balloon_lines(text, theme, body);
     let n = lines.len().max(1) as i32;
@@ -274,7 +274,7 @@ pub fn draw_balloon_tip_at(
     canvas_scale: i32,
     stem: Stem,
 ) -> Canvas {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let size = theme.fonts.size_px;
     let (w, h) = balloon_size(text, theme, title, body);
     let mut c = Canvas::with_scale(w as u32, h as u32, canvas_scale);
@@ -471,7 +471,7 @@ pub(crate) fn title_lines(
 
 /// The look's, or Classic's 11x11 round a 7x7 cross; both grow with the text.
 fn close_box(look: Option<&BalloonLook>, w: i32, theme: &Theme) -> Rect {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let u = s * theme.text.small();
     match look {
         Some(b) => {
@@ -487,7 +487,7 @@ fn close_box(look: Option<&BalloonLook>, w: i32, theme: &Theme) -> Rect {
 
 /// 4 px short of the look's `close` box, or of Classic's cross in it.
 fn title_end(look: Option<&BalloonLook>, close: Rect, theme: &Theme) -> i32 {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let inset = match look {
         Some(_) => 0,
         None => 2 * s * theme.text.small(),
@@ -510,7 +510,7 @@ pub fn notify_layout(
     reply: Option<NotifyReply>,
     wide: bool,
 ) -> NotifyLayout {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let size = theme.fonts.size_px;
     let pad = NOTIFY_PAD * s;
     let look = balloon_look(theme);
@@ -638,7 +638,7 @@ fn notify_width(
     body: &str,
     widths: &[i32],
 ) -> i32 {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let size = theme.fonts.size_px;
     let pad = NOTIFY_PAD * s;
     let (most, least) = (theme.text.len(NOTIFY_W) * s, theme.text.len(NOTIFY_MIN_W) * s);
@@ -758,7 +758,7 @@ impl NotifyLayout {
     /// `size` is in px at scale 1. The picture keeps its shape, is never enlarged past it, and
     /// moves the buttons or reply row down.
     pub fn with_picture(mut self, theme: &Theme, size: (u32, u32)) -> NotifyLayout {
-        let s = theme.scale.max(1) as i64;
+        let s = theme.scale as i64;
         let (w, h) = (i64::from(size.0.max(1)), i64::from(size.1.max(1)));
         let room_w = i64::from(self.parts.body.width).min(w * s);
         let room_h = (i64::from(theme.text.len(NOTIFY_PICTURE_H)) * s).min(h * s);
@@ -953,7 +953,7 @@ pub fn draw_notify_picture(theme: &Theme, lay: &NotifyLayout, c: &mut Canvas, pi
     let Some(r) = lay.picture else {
         return;
     };
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let frame = theme.paint().cs.button_shadow;
     c.ring_t(r.inset(-s), frame, frame, s);
     let (w, h) = (r.width as u32, r.height as u32);
@@ -1011,7 +1011,7 @@ impl ReplyField {
 
     /// The caret goes to the character boundary nearest to `x`, in device px.
     pub fn click_in(&mut self, theme: &Theme, text: &TextRenderer, field: Option<Rect>, x: i32) {
-        let s = theme.scale.max(1);
+        let s = theme.scale;
         let inner = field
             .map(|f| Rect::new(f.x + FIELD_PAD * s, f.y, f.width - 2 * FIELD_PAD * s, f.height));
         self.click_text(text, inner, theme.fonts.size_px, x);
@@ -1042,8 +1042,7 @@ impl ReplyField {
 
 /// In the corner of `usable` (the output less the taskbar) nearest the tray, and kept inside it.
 /// The footprint is the layout over `scale`.
-pub fn place_notify(usable: Rect, lay: &NotifyLayout, scale: i32, edge: Edge) -> (i32, i32) {
-    let s = scale.max(1);
+pub fn place_notify(usable: Rect, lay: &NotifyLayout, s: i32, edge: Edge) -> (i32, i32) {
     let (w, h) = (lay.width / s, lay.height / s);
     let (x, y) = match edge {
         Edge::Bottom | Edge::Right => (usable.right() - w - 8, usable.bottom() - h - 2),

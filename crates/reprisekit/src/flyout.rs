@@ -59,7 +59,7 @@ pub fn draw_border(c: &mut Canvas, style: &Style, all: Rect, f: i32, s: i32) {
 /// look's border round the window colour. Returns what the panel leaves inside its edge or border.
 pub fn draw_panel(theme: &Theme, c: &mut Canvas, all: Rect, fill: Color, under: Backdrop) -> Rect {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let f = border(theme) * s;
     match look(theme) {
         Some((st, fl)) => {
@@ -122,7 +122,7 @@ pub fn draw_shadow(theme: &Theme, c: &mut Canvas, panel: Rect) {
     let Some((st, fl)) = look(theme) else {
         return;
     };
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let r = panel.outset(fl.shadow.scaled(s));
     st.draw(c, r, Part::FlyoutShadow, State::Normal, s);
 }
@@ -134,7 +134,7 @@ pub fn shadowed(theme: &Theme, panel: Canvas) -> Canvas {
     if m == Insets::ZERO {
         return panel;
     }
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let m = m.scaled(s);
     let (w, h) = (panel.width as i32, panel.height as i32);
     let mut c = Canvas::new((w + m.left + m.right) as u32, (h + m.top + m.bottom) as u32);
