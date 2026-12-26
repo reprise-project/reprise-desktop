@@ -31,19 +31,19 @@ Blue Right hot bb4d88640f052c6f f3a7319fe8621ed0
 Blue Right open 429811c0afbe5415 7532925747d1ac14
 Blue Right attention 9d20cd3370d62922 78bea730a0edea36
 Glass rest d0970c87cb0628f4 0815dab6a22c9861
-Glass hot ffd512a70758306f 2c64ba4a71ba766c
+Glass hot 95b8ab5f11d818b0 796ce857fa46d26f
 Glass open 68384693abf5191e 1147aaadf408d64d
 Glass attention 3a9b9e29c6b6f2f9 a5817e6731653030
 Glass Top rest a1580e7f81f43e68 a5edb9ac3b8d11ef
-Glass Top hot 03f5649710e9b966 7ed17d9f59fa0276
+Glass Top hot 60ee7ec97c2eec39 af31297f81cccde1
 Glass Top open 7f3c0328b200bcf6 1add29e05977f8fa
 Glass Top attention 3db5f9eab1af8a7e 0dfbe13eb8976294
 Glass Left rest 59c68ea9622b5ce2 d12dda07cf6da3aa
-Glass Left hot 2a57bdb6fc90fea3 e4bf62a2f68cbb20
+Glass Left hot 0d2c0aef4eb07920 272b17bb13d147d9
 Glass Left open 887b94cc2a7a533b 0fe3a99d85a37b53
 Glass Left attention 1881ecd477a11351 9a34bd1a1dd6a9e4
 Glass Right rest 663647ba62001ac2 3a45ca1fd0fd1986
-Glass Right hot 2dc4094367bdf29d fd823e71de89fc87
+Glass Right hot ce61cd5ba0ab93b6 d98fcfab1f833682
 Glass Right open 7a0d280e66c6ba19 eac1301a695fb58e
 Glass Right attention 68f82fe92c3dfb37 b4e63f3e7a4df14e
 Blue Olive rest 68c2855dc2fd0deb e5141065930005ff

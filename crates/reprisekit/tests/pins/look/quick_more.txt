@@ -11,8 +11,8 @@ Blue Left rest 49e61c135967ad1c 142453e08e8b8d0c
 Blue Left hot 24da7df6038fbde5 29d06eda1004b575
 Blue Left open 29225f433f84851b 338c2f152b1114a5
 Glass rest f2e69c246329fe62 984f7c3f369c8d80
-Glass hot ffd512a70758306f 2c64ba4a71ba766c
+Glass hot 95b8ab5f11d818b0 796ce857fa46d26f
 Glass open 68384693abf5191e 1147aaadf408d64d
 Glass Left rest 464f8c6774a2d160 e71c0d6bf9b31b98
-Glass Left hot 3cc8bcca555fc731 8f167260ea34e248
+Glass Left hot 3cc8bcca555fc731 5b17c58afd2623e5
 Glass Left open 9cc80a7ee466cb63 092130a2f01a5eec

@@ -91,7 +91,7 @@ impl LitLayer {
     #[inline(always)]
     fn unlit(&self, g: f64, x: f64, y: f64) -> f64 {
         let (dx, dy) = (x * self.rx, (y - self.foot) * self.ry);
-        exp_neg(g * self.falloff.ln_unlit((dx * dx + dy * dy).sqrt()))
+        (g * self.falloff.ln_unlit((dx * dx + dy * dy).sqrt())).exp()
     }
 }
 
@@ -133,14 +133,13 @@ pub fn glow_chroma(c: Color) -> [f32; 3] {
 const NODES: usize = 512;
 const REACH: f64 = 4.0;
 
-/// `ln(1 - alpha)` of a layer against its reach, as cubic Hermite nodes on
-/// `0..REACH` (value, slope times the node step); a lit pixel's alpha `a`
+/// `ln(1 - alpha)` of a layer at even steps over `0..REACH`; a lit pixel's alpha `a`
 /// through gain `g` leaves `(1 - a)^g = exp(g ln(1 - a))` of the pixel under it.
 #[derive(Debug)]
 struct Falloff {
     peak: f64,
     q: f64,
-    nodes: Box<[(f64, f64)]>,
+    nodes: Box<[f64]>,
 }
 
 impl Falloff {
@@ -148,14 +147,8 @@ impl Falloff {
         assert!(peak < 1.0 && power > 0.5, "spot layer {peak} {power}");
         let (peak, q) = (f64::from(peak), 2.0 * f64::from(power));
         let step = REACH / NODES as f64;
-        let nodes = (0..=NODES)
-            .map(|i| {
-                let r = i as f64 * step;
-                let s = r.powf(q);
-                let slope = peak * q * r.powf(q - 1.0) / ((1.0 + s) * (1.0 + s - peak));
-                ((1.0 - peak / (1.0 + s)).ln(), slope * step)
-            })
-            .collect();
+        let nodes =
+            (0..=NODES).map(|i| (1.0 - peak / (1.0 + (i as f64 * step).powf(q))).ln()).collect();
         Falloff { peak, q, nodes }
     }
 
@@ -168,30 +161,8 @@ impl Falloff {
             return (1.0 - self.peak / (1.0 + r.powf(self.q))).ln();
         }
         let t = u - i as f64;
-        let ((f0, d0), (f1, d1)) = (self.nodes[i], self.nodes[i + 1]);
-        let (t2, t3) = (t * t, t * t * t);
-        f0 * (2.0 * t3 - 3.0 * t2 + 1.0)
-            + d0 * (t3 - 2.0 * t2 + t)
-            + f1 * (3.0 * t2 - 2.0 * t3)
-            + d1 * (t3 - t2)
+        self.nodes[i] + (self.nodes[i + 1] - self.nodes[i]) * t
     }
-}
-
-/// `e^t` for `t <= 0` to about 1e-9 relative: `2^k e^r`, `k` the integer nearest
-/// `t log2 e` and `|r| <= ln 2 / 2`, with `e^r` by its Taylor series to `r^8` in Estrin's scheme.
-#[inline(always)]
-fn exp_neg(t: f64) -> f64 {
-    use std::f64::consts::{LN_2, LOG2_E};
-    // Adding 1.5 * 2^52 rounds to an integer, held in the low mantissa bits.
-    const SHIFT: f64 = 6_755_399_441_055_744.0;
-    let t = t.max(-700.0);
-    let z = t * LOG2_E + SHIFT;
-    let r = t - (z - SHIFT) * LN_2;
-    let (r2, r4) = (r * r, r * r * r * r);
-    let lo = (1.0 + r) + r2 * (1.0 / 2.0 + r * (1.0 / 6.0));
-    let hi = (1.0 / 24.0 + r * (1.0 / 120.0)) + r2 * (1.0 / 720.0 + r * (1.0 / 5040.0));
-    let k = z.to_bits() as i64 - SHIFT.to_bits() as i64;
-    (lo + r4 * (hi + r4 * (1.0 / 40320.0))) * f64::from_bits(((k + 1023) << 52) as u64)
 }
 
 fn falloff(l: &SpotLayer) -> Arc<Falloff> {
@@ -278,14 +249,5 @@ mod tests {
         }
         eprintln!("worst {worst}, {differ} of {total} pixels differ");
         assert!(worst <= 1, "a channel moved by {worst}");
-    }
-
-    #[test]
-    fn exp_neg_is_exp_to_1e_9() {
-        for i in 0..=700_000 {
-            let t = -f64::from(i) / 1000.0;
-            let (got, want) = (exp_neg(t), t.exp());
-            assert!((got - want).abs() <= 1e-9 * want, "e^{t}: {got} against {want}");
-        }
     }
 }
