@@ -241,9 +241,7 @@ impl Explorer {
             self.refetch_tree_icons(ctx);
         }
         let pane_px = taskpane::icon_px(ctx.theme.text);
-        if let Some((.., px)) = &self.pane_key
-            && *px != pane_px
-        {
+        if self.pane_px != 0 && self.pane_px != pane_px {
             self.build_taskpane(ctx);
         }
         self.follow_look(ctx);
@@ -378,7 +376,6 @@ impl Explorer {
         let repinned = self.pins.as_mut().is_some_and(|p| p.take_changed());
         if repinned {
             self.refill_favorites(ctx);
-            self.pane_key = None;
             self.refresh_chrome(ctx);
         }
         let organize_relisted = repinned && self.favorites_changed();

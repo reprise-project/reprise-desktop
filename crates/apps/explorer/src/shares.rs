@@ -275,7 +275,6 @@ impl Explorer {
         self.label_share_tabs();
         // A pinned share leads to its folder or its address.
         self.refill_favorites(ctx);
-        self.pane_key = None;
         if left {
             // The share's folder is gone; its parent is gvfs's own folder, not a place to land.
             return self.go(Place::Computer, ctx);

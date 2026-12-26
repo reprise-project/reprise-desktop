@@ -405,9 +405,6 @@ pub fn sections(
     out
 }
 
-/// Everything `sections` reads, and the rows' icon size: while it holds, only Details can differ.
-pub type PaneKey = (Place, Option<Place>, Sel, usize, Option<Pictures>, Option<PlayTasks>, i32);
-
 impl Explorer {
     pub fn build_taskpane(&mut self, ctx: &mut Ctx) {
         if let Some(i) = self.sv.selection.single() {
@@ -419,16 +416,8 @@ impl Explorer {
         let icon_px = reprisekit::controls::taskpane::icon_px(ctx.theme.text);
         let pictures = self.pane_pictures();
         let play = self.pane_play();
-        let key =
-            (self.place.clone(), parent.clone(), sel, self.items.len(), pictures, play, icon_px);
         let mut details = Section::lines(tr!("pane-build-taskpane-details"), self.details_lines());
         details.open = self.pane_open(&details.title);
-        if self.pane_key.as_ref() == Some(&key) {
-            if let Some(last) = self.taskpane.sections.last_mut() {
-                *last = details;
-            }
-            return;
-        }
         let built = sections(
             &self.place,
             parent,
@@ -474,7 +463,7 @@ impl Explorer {
         }
         self.pane_cmds = cmds;
         self.pane_tips = tips;
-        self.pane_key = Some(key);
+        self.pane_px = icon_px;
     }
 
     pub(crate) fn pane_pictures(&self) -> Option<Pictures> {
@@ -777,29 +766,6 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_of_the_same_kind_only_rewrites_details() {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-        std::fs::write(dir.path().join("b.txt"), "xy").expect("write");
-        let (mut ctx, mut ex) = folder_window(dir.path());
-        ex.sv.selection.set_only(Some(0));
-        ex.refresh_chrome(&mut ctx);
-        let details = |ex: &Explorer| match &ex.taskpane.sections[2].body {
-            reprisekit::controls::taskpane::Body::Lines(lines) => lines.clone(),
-            other => panic!("expected lines, got {other:?}"),
-        };
-        let first = details(&ex);
-        ex.taskpane.sections[0].open = false;
-        ex.sv.selection.set_only(Some(1));
-        ex.refresh_chrome(&mut ctx);
-        assert!(!ex.taskpane.sections[0].open, "the sections were kept");
-        assert_ne!(details(&ex), first, "Details follows the file");
-        ex.sv.selection.clear();
-        ex.refresh_chrome(&mut ctx);
-        assert!(ex.taskpane.sections[0].open, "a change of kind rebuilds");
-    }
-
-    #[test]
     fn the_rows_icons_follow_the_text_size() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let mut ctx = crate::tests::test_ctx();
@@ -989,7 +955,6 @@ mod tests {
         let (mut ctx, mut ex) = folder_window(dir.path());
         assert_eq!(ex.taskpane.sections[0].title, "File and Folder Tasks");
         ex.roots.pictures = vec![dir.path().to_path_buf()];
-        ex.pane_key = None;
         ex.refresh_chrome(&mut ctx);
         let at = |ex: &Explorer, name: &str| {
             (ex.items.iter()).position(|it| it.name == name).expect("listed")

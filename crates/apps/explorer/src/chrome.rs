@@ -250,7 +250,6 @@ impl Explorer {
             .collect();
         self.wear_new_icons(ctx);
         self.wear_tab_icons(ctx);
-        self.pane_key = None;
         self.refresh_chrome(ctx);
     }
 
