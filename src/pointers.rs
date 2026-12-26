@@ -77,7 +77,6 @@ pub struct Pointers {
     pub absolute: crate::constraint::AbsoluteTrail,
     /// The part of a 120th of a notch, horizontal and vertical, that rounding held back.
     pub v120: [f64; 2],
-    _globals: Globals,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,16 +86,13 @@ pub enum Gesture {
     Hold,
 }
 
-struct Globals {
-    _constraints: PointerConstraintsState,
-    _relative: RelativePointerManagerState,
-    _gestures: PointerGesturesState,
-    _cursor_shape: CursorShapeManagerState,
-    _warp: PointerWarpManager,
-}
-
 impl Pointers {
     pub fn new(dh: &DisplayHandle) -> Pointers {
+        PointerConstraintsState::new::<State>(dh);
+        RelativePointerManagerState::new::<State>(dh);
+        PointerGesturesState::new::<State>(dh);
+        CursorShapeManagerState::new::<State>(dh);
+        PointerWarpManager::new::<State>(dh);
         Pointers {
             devices: Vec::new(),
             focus: None,
@@ -119,13 +115,6 @@ impl Pointers {
             drag_actions: Vec::new(),
             absolute: Default::default(),
             v120: Default::default(),
-            _globals: Globals {
-                _constraints: PointerConstraintsState::new::<State>(dh),
-                _relative: RelativePointerManagerState::new::<State>(dh),
-                _gestures: PointerGesturesState::new::<State>(dh),
-                _cursor_shape: CursorShapeManagerState::new::<State>(dh),
-                _warp: PointerWarpManager::new::<State>(dh),
-            },
         }
     }
 

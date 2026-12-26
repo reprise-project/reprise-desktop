@@ -35,7 +35,7 @@ use smithay::{
     utils::{Clock, Logical, Monotonic, Point, Rectangle},
     wayland::{
         compositor::{CompositorClientState, CompositorState},
-        image_capture_source::{ImageCaptureSourceState, OutputCaptureSourceState},
+        image_capture_source::OutputCaptureSourceState,
         image_copy_capture::ImageCopyCaptureState,
         output::OutputManagerState,
         presentation::PresentationState,
@@ -251,9 +251,7 @@ pub struct State {
     pub outputs_mgmt: crate::outputmgmt::OutputMgmt,
     pub output_places: crate::output::Places,
     pub saved_layouts: crate::outputlayouts::SavedLayouts,
-    /// Globals no handler reads back, kept for as long as the display.
-    #[allow(dead_code)]
-    pub globals: Globals,
+    pub bell: crate::bell::Bell,
 
     /// Everything on screen, in layout coordinates, and the outputs that
     /// show it.
@@ -756,6 +754,18 @@ impl State {
         crate::focusproto::advertise(&dh);
         crate::outputtrial::advertise(&dh);
         crate::toplevelsdrag::advertise(&dh);
+        // The display keeps a global whose state is dropped.
+        XdgDecorationState::new::<State>(&dh);
+        OutputManagerState::new_with_xdg_output::<State>(&dh);
+        crate::screencopy::advertise::<State>(&dh);
+        PresentationState::new::<State>(&dh, libc::CLOCK_MONOTONIC as u32);
+        XdgDialogState::new::<State>(&dh);
+        XdgToplevelTagManager::new::<State>(&dh);
+        crate::icon::advertise(&dh);
+        crate::virtualpointer::advertise(&dh);
+        crate::sandbox::advertise(&dh);
+        // Offered to Xwayland alone.
+        XWaylandKeyboardGrabState::new::<State>(&dh);
         let clip = crate::clipboard::Clip::new(&dh);
 
         Ok(State {
@@ -790,20 +800,7 @@ impl State {
             drags: Default::default(),
             filejobs: Default::default(),
             toplevel_drags: Default::default(),
-            globals: Globals {
-                xdg_decoration: XdgDecorationState::new::<State>(&dh),
-                output_manager: OutputManagerState::new_with_xdg_output::<State>(&dh),
-                image_capture_source: ImageCaptureSourceState::new(),
-                screencopy: crate::screencopy::ScreencopyManagerState::new::<State>(&dh),
-                presentation: PresentationState::new::<State>(&dh, libc::CLOCK_MONOTONIC as u32),
-                xdg_dialog: XdgDialogState::new::<State>(&dh),
-                xdg_toplevel_tag: XdgToplevelTagManager::new::<State>(&dh),
-                xdg_toplevel_icon: crate::icon::manager(&dh),
-                virtual_pointer: crate::virtualpointer::VirtualPointerManagerState::new(&dh),
-                security_context: crate::sandbox::security_context_state(&dh),
-                xwayland_keyboard_grab: XWaylandKeyboardGrabState::new::<State>(&dh),
-                system_bell: crate::bell::Bell::new(&dh),
-            },
+            bell: crate::bell::Bell::new(&dh),
             surface_protos: crate::surfaceproto::SurfaceProtos::new(&dh),
             foreign: crate::xdgforeign::Foreign::new(&dh),
             toplevels: crate::toplevels::Toplevels::new(&dh),
@@ -1364,24 +1361,6 @@ pub(crate) enum Host {
     /// None of it: a test's state starts empty and talks to no bus.
     #[cfg(test)]
     Bare,
-}
-
-/// Protocol states whose handlers never ask for them back.
-#[allow(dead_code)]
-pub struct Globals {
-    pub xdg_decoration: XdgDecorationState,
-    pub output_manager: OutputManagerState,
-    pub image_capture_source: ImageCaptureSourceState,
-    pub screencopy: crate::screencopy::ScreencopyManagerState,
-    pub presentation: PresentationState,
-    pub xdg_dialog: XdgDialogState,
-    pub xdg_toplevel_tag: XdgToplevelTagManager,
-    pub xdg_toplevel_icon: smithay::wayland::xdg_toplevel_icon::XdgToplevelIconManager,
-    pub virtual_pointer: crate::virtualpointer::VirtualPointerManagerState,
-    pub security_context: smithay::wayland::security_context::SecurityContextState,
-    /// Offered to Xwayland alone.
-    pub xwayland_keyboard_grab: XWaylandKeyboardGrabState,
-    pub system_bell: crate::bell::Bell,
 }
 
 /// Read ahead while the Start menu is Glass's, so its first opening waits for no font.
