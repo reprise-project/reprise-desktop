@@ -200,7 +200,7 @@ impl State {
         let text = self.text.for_target(target);
         let m = panel::margin(&self.config.theme);
         let room = (usable.width - m.left - m.right, usable.height - m.top - m.bottom);
-        let lay = keysheet::layout(&k, &theme, text, room);
+        let (theme, lay) = keysheet::fitted(&k, &theme, text, room);
         let canvas = keysheet::draw(&theme, text, &k, &lay);
         let size = (lay.width, lay.height);
         let at = sheet_origin(usable, size);
@@ -330,6 +330,28 @@ mod tests {
         assert_eq!(programs.rows.len(), 2, "an unassigned shortcut is left out");
         let own = "org.example.player: Play or pause";
         assert!(row(PROGRAMS, own).is_some(), "an id like another program's");
+    }
+
+    #[test]
+    fn every_shortcut_is_on_the_screen_at_each_text_size() {
+        for (w, h, pct) in [
+            (1280, 720, 100),
+            (1366, 768, 125),
+            (1920, 1080, 150),
+            (1920, 1080, 200),
+            (1024, 768, 200),
+        ] {
+            let config = format!("[accessibility]\ntext_size = {pct}\n");
+            let mut hs = crate::harness::Harness::with_toml(&config);
+            hs.output("TEST-1", w, h);
+            hs.state.show_key_sheet();
+            let usable = hs.state.usable_area(hs.state.scene.outputs().first());
+            let p = hs.state.key_sheet.panel.as_ref().unwrap();
+            let rows: usize = p.layout.parts.iter().map(|p| p.rows.len()).sum();
+            let all: usize = p.sheet.groups.iter().map(|g| g.rows.len()).sum();
+            assert_eq!(rows, all);
+            assert_eq!(p.rect.union(&usable), usable, "{w}x{h} {pct}%");
+        }
     }
 
     fn harness(enabled: bool) -> crate::harness::Harness {
