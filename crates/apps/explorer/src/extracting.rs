@@ -11,7 +11,7 @@ use crate::{AfterRead, Explorer};
 use repriseapp::{Ctx, Reply};
 use reprisefs::archive::{self, Scratch, Store};
 use reprisefs::compress::{self, Compress};
-use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, Ask, ForUndo};
+use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, ForUndo};
 use reprisefs::listing::Item;
 use reprisefs::ops::{DropOp, LeftOut, Reason, Told};
 use reprisekit::controls::copyprogress::Kind;
@@ -42,8 +42,6 @@ pub(crate) struct Extracting {
     links_left: Option<(String, String)>,
     /// Extract's archives, in the job's order: what an [`ArchiveEvent::Locked`] names.
     sources: Vec<PathBuf>,
-    /// The archive the window's own password was handed for, unasked.
-    silent: Option<usize>,
     /// The title of a password job's, or a Delete's or Rename's in a zip, error box.
     title: Option<String>,
     /// A Delete in a zip: its zip and entries, asked again to delete for good once one Undo was to
@@ -78,8 +76,6 @@ impl Drop for ClipCopies {
 /// paths in it.
 pub(crate) struct Picks {
     pub archive: PathBuf,
-    /// The password the window opened an encrypted zip with.
-    pub key: Option<archive::Key>,
     pub entries: Arc<Vec<reprisefs::archive::Entry>>,
     pub picked: Vec<PathBuf>,
     /// How many links below them stay out.
@@ -275,7 +271,6 @@ impl Explorer {
             (items.iter()).filter_map(|p| Some(self.place.archive_entry(p)?.1)).collect();
         (!picked.is_empty()).then(|| Picks {
             entries: self.archives.kept(archive).unwrap_or_default(),
-            key: self.archives.key(archive),
             archive: archive.clone(),
             links: self.archives.links_below(archive, &picked),
             picked,
@@ -445,7 +440,8 @@ impl Explorer {
                 let src = first.map(|a| a.src.as_path());
                 let dir = first.and_then(|a| a.to.as_deref().or(a.src.parent()));
                 let (from, to) = (name(src), name(dir));
-                (ArchiveJob::extract(batch, wake), Kind::Extract, from, to)
+                let job = ArchiveJob::extract(batch, self.archives.clone(), wake);
+                (job, Kind::Extract, from, to)
             }
             Batch::Compress(c) => {
                 let from = name(c.zip.parent());
@@ -458,9 +454,10 @@ impl Explorer {
                     Then::Clipboard => (tr!("extracting-to-clipboard"), None),
                     Then::Into(dest) => (name(Some(&dest)), Some(dest)),
                 };
-                let Picks { archive, key, entries, picked, links: _ } = picks;
+                let Picks { archive, entries, picked, links: _ } = picks;
+                let archive = (archive, self.archives.clone());
                 let into = (scratch, dest);
-                let job = archive::copy_job((archive, key), entries, picked, into, None, wake);
+                let job = archive::copy_job(archive, entries, picked, into, None, wake);
                 (job, Kind::Extract, from, to)
             }
             Batch::AddToZip { zip, adds, shown, .. } => {
@@ -506,7 +503,6 @@ impl Explorer {
             scratch,
             links_left,
             sources,
-            silent: None,
             title,
             deleting,
             unkept: None,
@@ -600,20 +596,6 @@ impl Explorer {
             && let Some(zip) = ex.sources.get(index).cloned()
         {
             let asked = reprisefs::progress::Asked::new(ex.job.meter().clone());
-            // The window's own password for it goes first, once; the job checks it, and a box
-            // after it asks as if it were the first.
-            let silent = std::mem::take(&mut ex.silent) == Some(index);
-            if ask == Ask::First
-                && let Some(key) = self.archives.key(&zip)
-            {
-                ex.silent = Some(index);
-                ex.job.unlock(Some(key), asked);
-                return None;
-            }
-            let ask = match (silent, ask) {
-                (true, Ask::Wrong) => Ask::First,
-                (_, ask) => ask,
-            };
             return Some(self.ask_extract_key(&zip, ask, asked, ctx));
         }
         if let Some(text) = unread.filter(|_| !finished) {

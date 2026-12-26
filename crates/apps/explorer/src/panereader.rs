@@ -37,7 +37,8 @@ pub(crate) struct Request {
 pub(crate) struct Held {
     pub archive: PathBuf,
     pub entry: PathBuf,
-    pub key: Option<reprisefs::archive::Key>,
+    /// The window's, for the password of an encrypted zip.
+    pub archives: reprisefs::archive::Listings,
 }
 
 pub(crate) type Fetched = (std::fs::Metadata, Vec<u8>);
@@ -75,7 +76,8 @@ impl Parts {
                 Ok((meta, bytes))
             }),
             fetch_held: Arc::new(|held, cap, end| {
-                let archive = (held.archive.as_path(), held.key.as_ref());
+                let key = held.archives.key(&held.archive);
+                let archive = (held.archive.as_path(), key.as_ref());
                 reprisefs::archive::read_head(archive, &held.entry, cap, end)
                     .map_err(io::Error::other)
             }),

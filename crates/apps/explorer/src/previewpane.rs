@@ -175,7 +175,7 @@ impl Explorer {
             Place::Archive(file, _) => (it.path.strip_prefix(file).ok()).map(|entry| Held {
                 archive: file.clone(),
                 entry: entry.to_path_buf(),
-                key: self.archives.key(file),
+                archives: self.archives.clone(),
             }),
             _ => None,
         };

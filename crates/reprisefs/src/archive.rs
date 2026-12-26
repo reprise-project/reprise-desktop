@@ -1283,6 +1283,9 @@ struct ListingsInner {
     /// Runs on a listing's thread before bsdtar starts, for tests to hold one there.
     #[cfg(test)]
     before_list: Option<BeforeList>,
+    /// Runs on the times pass's thread before it keeps the times it filled in.
+    #[cfg(test)]
+    before_timed: Option<Arc<dyn Fn() + Send + Sync>>,
     /// The password checks running ([`Listings::check_key`]).
     checking: Vec<Arc<Meter>>,
     /// The passwords [`Listings::keep`] was given, kept while the window lasts and the zip is
@@ -1308,15 +1311,16 @@ impl ListingsInner {
         held.map(|(_, _, k)| k.clone())
     }
 
-    /// Keeps the view's `listed` of `archive` as `stamp`, in place of one kept beside it.
-    fn keep_listed(&mut self, archive: &Path, stamp: Stamp, listed: Listed) {
+    /// Keeps the view's `listed` of `archive` as `stamp`, in place of one kept beside it;
+    /// `packed` when [`lists_minutes`] says so.
+    fn keep_listed(&mut self, archive: &Path, stamp: Stamp, listed: Listed, packed: bool) {
         self.beside.retain(|(p, ..)| p != archive);
         self.listed.retain(|(p, ..)| p != archive);
         if self.listed.len() >= KEPT_LISTINGS {
             self.listed.pop_front();
         }
         self.untimed.retain(|(p, _)| p != archive);
-        if listed.is_ok() && compressed(archive) {
+        if packed {
             self.untimed.push((archive.to_path_buf(), stamp));
         }
         (self.listed).push_back((archive.to_path_buf(), stamp, listed));
@@ -1331,6 +1335,12 @@ impl ListingsInner {
             f.wake();
         }
     }
+}
+
+/// Whether `listed` holds the times of `archive` to the minute only. It reads the file, so not
+/// under the lock of [`Listings`], which the window's thread takes too.
+fn lists_minutes(archive: &Path, listed: &Listed) -> bool {
+    listed.is_ok() && compressed(archive)
 }
 
 #[cfg(test)]
@@ -1492,8 +1502,9 @@ impl Listings {
             let kept = (inner.beside.iter()).find(|(p, s, _)| p == archive && *s == stamp);
             if let Some((.., listed)) = kept {
                 let listed = listed.clone();
-                inner.keep_listed(archive, stamp, listed.clone());
                 drop(inner);
+                let packed = lists_minutes(archive, &listed);
+                lock(&self.0).keep_listed(archive, stamp, listed.clone(), packed);
                 self.fill_times(archive, stamp);
                 return Some(listed);
             }
@@ -1514,6 +1525,7 @@ impl Listings {
                 self.list(archive, key.as_ref(), &flight.meter)
             }
         };
+        let packed = lists_minutes(archive, &listed);
         let mut inner = lock(&self.0);
         if (inner.running.as_ref()).is_some_and(|(.., r)| Arc::ptr_eq(r, &flight)) {
             inner.running = None;
@@ -1523,7 +1535,7 @@ impl Listings {
             flight.land(Err(Failure::Cancelled.why()));
             return None;
         }
-        inner.keep_listed(archive, stamp, listed.clone());
+        inner.keep_listed(archive, stamp, listed.clone(), packed);
         drop(inner);
         flight.land(listed.clone());
         self.fill_times(archive, stamp);
@@ -1612,13 +1624,29 @@ impl Listings {
                 return;
             }
             inner.untimed.retain(|u| *u != this);
-            let held = (inner.listed.iter_mut())
+            let held = (inner.listed.iter())
                 .find(|(p, s, _)| (p, s) == (&this.0, &this.1))
-                .and_then(|(_, _, l)| l.as_mut().ok());
+                .and_then(|(_, _, l)| l.as_ref().ok().cloned());
+            #[cfg(test)]
+            let before_timed = inner.before_timed.clone();
+            drop(inner);
             let (Some(entries), Some(times)) = (held, times) else {
                 return;
             };
-            set_times(Arc::<Vec<Entry>>::make_mut(entries), times);
+            let mut timed = Vec::clone(&entries);
+            set_times(&mut timed, times);
+            #[cfg(test)]
+            if let Some(before) = before_timed {
+                before();
+            }
+            let mut inner = lock(&listings.0);
+            let kept = (inner.listed.iter_mut())
+                .filter_map(|(.., l)| l.as_mut().ok())
+                .find(|l| Arc::ptr_eq(l, &entries));
+            let Some(kept) = kept else {
+                return;
+            };
+            *kept = Arc::new(timed);
             inner.timed.push(this.0);
             drop(inner);
             wake();
@@ -1639,8 +1667,12 @@ impl Listings {
         listed.and_then(|(_, _, l)| l.as_ref().ok().cloned())
     }
 
-    /// The password this window opened `archive` with, while it is unchanged.
+    /// The password this window opened `archive` with, while it is unchanged. For a job: when
+    /// one is held, it asks the archive's drive.
     pub fn key(&self, archive: &Path) -> Option<Key> {
+        if !self.holds_key(archive) {
+            return None;
+        }
         let stamp = Stamp::of(archive);
         let mut inner = lock(&self.0);
         inner.key(archive, stamp)
@@ -2166,12 +2198,10 @@ pub fn links_left(archive: &Path, links: usize) -> Option<(String, String)> {
     (links > 0).then(|| (tr!("left-out-copy-title"), text()))
 }
 
-/// [`copy_tree_out`] into the empty folder of `scratch` on a job, which holds it while it runs,
-/// the copies going on to `dest`: each copy as an [`ArchiveEvent::Landed`], or one
-/// [`ArchiveEvent::Failed`] saying why. A drag's copy (`drag_most`) is refused past that many
-/// bytes. A cancelled job lands nothing. `key` opens an encrypted zip.
+/// [`copy_tree_out`] into the empty folder of `scratch` on a job, the copies going on to `dest`.
+/// A cancelled one lands nothing, and a drag's is refused past `drag_most` bytes.
 pub fn copy_job(
-    (archive, key): (PathBuf, Option<Key>),
+    (archive, archives): (PathBuf, Listings),
     entries: Arc<Vec<Entry>>,
     picked: Vec<PathBuf>,
     (scratch, dest): (Scratch, Option<PathBuf>),
@@ -2182,6 +2212,7 @@ pub fn copy_job(
     ArchiveJob::on_thread("reprisefs-copy-out", meter, wake, move |m, send| {
         let into = scratch.path();
         let to = (into, dest.as_deref());
+        let key = archives.key(&archive);
         let from = (archive.as_path(), key.as_ref());
         let copied = copy_tree_within(from, &entries, &picked, to, drag_most, m);
         drop(key);
@@ -4098,6 +4129,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_compressed_tars_seconds_are_sorted_in_while_the_window_may_ask_its_listings() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("a.txt"), "a").unwrap();
+        bsdtar(t.path(), &["-czf", "a.tar.gz", "a.txt"]);
+        let l = Listings::waking(|| {});
+        let (tell, sorted) = std::sync::mpsc::channel();
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new((tell, gate));
+        l.0.lock().unwrap().before_timed = Some(Arc::new(move || {
+            let held = held.lock().unwrap();
+            let _ = held.0.send(());
+            let _ = held.1.recv();
+        }));
+        l.entries(&t.path().join("a.tar.gz")).expect("listed");
+        sorted.recv_timeout(std::time::Duration::from_secs(60)).expect("the times are sorted in");
+        assert!(l.0.try_lock().is_ok());
+        drop(go);
+    }
+
+    #[test]
     fn an_entry_a_year_back_lists_and_copies_with_its_seconds() {
         use std::os::unix::fs::MetadataExt;
         let t = tempfile::tempdir().unwrap();
@@ -4578,7 +4629,7 @@ pub(crate) mod tests {
         let dir = scratch.path().to_path_buf();
         let (wake, woke) = waker();
         let job = copy_job(
-            (archive.clone(), None),
+            (archive.clone(), Listings::default()),
             entries.clone(),
             picked,
             (scratch.clone(), None),
@@ -4606,7 +4657,8 @@ pub(crate) mod tests {
         let failed = Scratch::new_in(&base, &Store::Cache).unwrap();
         let (wake, woke) = waker();
         let gone = vec![PathBuf::from("gone")];
-        let job = copy_job((archive, None), entries, gone, (failed, None), None, wake);
+        let job =
+            copy_job((archive, Listings::default()), entries, gone, (failed, None), None, wake);
         let events = job_events(job, woke);
         assert!(
             matches!(&events[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
@@ -4663,7 +4715,8 @@ pub(crate) mod tests {
         let dir = scratch.path().to_path_buf();
         let picked = vec![PathBuf::from("big")];
         let (wake, woke) = waker();
-        let job = copy_job((archive, None), entries, picked, (scratch, None), None, wake);
+        let job =
+            copy_job((archive, Listings::default()), entries, picked, (scratch, None), None, wake);
         job.meter().set_paused(true);
         for _ in 0..2000 {
             if dir.join("big").exists() {
@@ -4743,7 +4796,7 @@ pub(crate) mod tests {
         let picked = ["top.txt", "docs"].map(PathBuf::from).to_vec();
         let (wake, woke) = waker();
         let to = (dragged.clone(), None);
-        job_events(copy_job((archive, None), entries, picked, to, None, wake), woke);
+        job_events(copy_job((archive, Listings::default()), entries, picked, to, None, wake), woke);
         dragged.hand_over();
         assert!(dir.join("docs/a.txt").exists());
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
