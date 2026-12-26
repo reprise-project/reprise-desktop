@@ -129,7 +129,7 @@ impl Machine {
         let kernel = escape_mnemonic(read("/proc/sys/kernel/osrelease").trim());
         let cpu =
             cpu_model(&read("/proc/cpuinfo")).map(|c| escape_mnemonic(&c)).unwrap_or_default();
-        let video = video_driver()
+        let video = reprisefs::sysinfo::video_driver()
             .map(|d| tr!("about-video", driver = escape_mnemonic(&d)))
             .unwrap_or_default();
         let free = reprisefs::places::statvfs_totals(std::path::Path::new("/"))
@@ -423,14 +423,6 @@ pub fn uptime_words(secs: u64) -> String {
     if parts.is_empty() { tr!("uptime-under-a-minute") } else { parts.join(", ") }
 }
 
-pub fn drm_driver(uevent: &str) -> Option<String> {
-    uevent
-        .lines()
-        .find_map(|l| l.strip_prefix("DRIVER="))
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-}
-
 /// Whole kilobytes: "16,384,000 KB".
 pub fn format_kb(bytes: u64) -> String {
     tr!("size-kb", kb = bytes / 1024)
@@ -450,43 +442,9 @@ pub fn version_line(pkg: &str, build: Option<&str>, kernel: &str) -> String {
     }
 }
 
-fn first_driver_in(uevents: &[&str]) -> Option<String> {
-    uevents.iter().find_map(|uevent| drm_driver(uevent))
-}
-
-/// From the parent device of the first card node that names one, so on a PCI card the bus driver
-/// (`virtio-pci`, not `virtio_gpu`). The card is not always `card0`.
-pub fn video_driver() -> Option<String> {
-    let mut entries: Vec<_> = std::fs::read_dir("/sys/class/drm")
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("card") && !n.contains('-'))
-        })
-        .collect();
-    entries.sort();
-    let uevents: Vec<String> = entries
-        .into_iter()
-        .filter_map(|p| std::fs::read_to_string(p.join("device/uevent")).ok())
-        .collect();
-    let refs: Vec<&str> = uevents.iter().map(|s| &s[..]).collect();
-    first_driver_in(&refs)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reads_the_drm_driver() {
-        let card = "DRIVER=amdgpu\nPCI_ID=1002:0001\nPCI_SLOT_NAME=0000:03:00.0\n";
-        assert_eq!(drm_driver(card).as_deref(), Some("amdgpu"));
-        let connector = "DEVTYPE=drm_connector\n";
-        assert_eq!(drm_driver(connector), None);
-    }
 
     #[test]
     fn free_space_is_cut_like_explorer_sizes() {
@@ -678,28 +636,6 @@ mod tests {
         let two =
             [head("eDP-1", 1920, 1200, 60_001, 1.0, true), head("DP-1", 2560, 1440, 0, 1.0, true)];
         assert_eq!(display_lines(&two), vec!["1920x1200 at 60 Hz (eDP-1)", "2560x1440 (DP-1)"]);
-    }
-
-    #[test]
-    fn finds_first_driver_skipping_unbound_cards() {
-        let uevents = [
-            "DEVTYPE=drm_minor\n",
-            "DRIVER=amdgpu\nPCI_ID=1002:0001\nPCI_SLOT_NAME=0000:03:00.0\n",
-        ];
-        let refs: Vec<&str> = uevents.iter().map(|s| &s[..]).collect();
-        assert_eq!(first_driver_in(&refs), Some("amdgpu".to_string()));
-    }
-
-    #[test]
-    fn returns_none_when_no_uevent_names_a_driver() {
-        let uevents = ["DEVTYPE=drm_minor\n"];
-        let refs: Vec<&str> = uevents.iter().map(|s| &s[..]).collect();
-        assert_eq!(first_driver_in(&refs), None);
-    }
-
-    #[test]
-    fn returns_none_for_empty_uevent_slice() {
-        assert_eq!(first_driver_in(&[]), None);
     }
 
     #[test]

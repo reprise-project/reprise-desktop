@@ -330,7 +330,8 @@ pub struct Gpu {
     pub name: Option<String>,
 }
 
-pub fn gpus() -> Vec<Gpu> {
+/// `device/uevent` of each graphics card.
+fn card_uevents() -> Vec<String> {
     let Ok(dir) = std::fs::read_dir("/sys/class/drm") else {
         return Vec::new();
     };
@@ -344,12 +345,18 @@ pub fn gpus() -> Vec<Gpu> {
         })
         .collect();
     cards.sort();
-    let uevents: Vec<String> = cards
-        .iter()
-        .filter_map(|p| std::fs::read_to_string(p.join("device/uevent")).ok())
-        .collect();
+    let uevent = |p: &std::path::PathBuf| std::fs::read_to_string(p.join("device/uevent")).ok();
+    cards.iter().filter_map(uevent).collect()
+}
+
+/// Of the first card that has one.
+pub fn video_driver() -> Option<String> {
+    card_uevents().iter().find_map(|u| uevent_driver(u))
+}
+
+pub fn gpus() -> Vec<Gpu> {
     let mut pci_ids = None;
-    uevents
+    card_uevents()
         .iter()
         .map(|u| {
             let name = pci_id(u).and_then(|(v, d)| {
@@ -528,6 +535,14 @@ pub fn display_name(login: &str, gecos: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_card_names_its_driver_and_a_connector_none() {
+        let card = "DRIVER=amdgpu\nPCI_ID=1002:0001\nPCI_SLOT_NAME=0000:03:00.0\n";
+        assert_eq!(uevent_driver(card).as_deref(), Some("amdgpu"));
+        let connector = "DEVTYPE=drm_connector\n";
+        assert_eq!(uevent_driver(connector), None);
+    }
 
     #[test]
     fn a_private_group_is_named_as_its_user_and_holds_nobody_else() {
