@@ -61,6 +61,12 @@ impl Departures {
         self.removed.insert(path, self.begun);
     }
 
+    /// Whether this window's own operation removed the item at `path` or a folder it was in, and no
+    /// listing begun since is shown.
+    pub(crate) fn took(&self, path: &Path) -> bool {
+        path.ancestors().any(|p| self.removed.contains_key(p))
+    }
+
     /// The whole selection `left` the listing `listed`. The entries `dragged` away hand nothing on.
     pub(crate) fn lose(
         &mut self,

@@ -1291,6 +1291,26 @@ fn a_search_started_over_the_whole_folder_says_it_searches() {
     drop(closed);
 }
 
+#[test]
+fn a_deleted_result_leaves_before_the_search_that_looks_again_answers() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
+    std::fs::write(dir.path().join("sub/inner-2.txt"), "x").expect("write");
+    ex.search_run =
+        |q, _| Some(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).into());
+    narrow_to(&mut ex, "inner", &mut ctx);
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    assert_eq!(shown(&ex), ["inner-2.txt", "inner.txt"]);
+
+    let closed = gate.write().expect("lock");
+    ex.delete_now(&[dir.path().join("sub/inner.txt")], &[true], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.search.running(), "the search looks again");
+    assert_eq!(shown(&ex), ["inner-2.txt"]);
+    drop(closed);
+}
+
 /// Escape while Enter's search runs empties the field and puts back the folder's whole listing
 /// at once, not the narrowing the search started from.
 #[test]

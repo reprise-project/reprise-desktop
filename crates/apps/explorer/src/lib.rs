@@ -2759,6 +2759,18 @@ impl Explorer {
             let (listed, icons) = self.narrow.view(whole, editing.as_deref());
             (listed, icons, whole.sizes)
         };
+        self.put_kept(listed, icons, sizes, ctx)
+    }
+
+    /// Shows part of what a read of the place shown brought.
+    pub(crate) fn put_kept(
+        &mut self,
+        listed: Listed,
+        icons: ReadIcons,
+        sizes: [i32; 4],
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let place = self.place.clone();
         self.keeping_view(ctx, |ex, ctx| {
             ex.put_items(&place, listed.items, listed.groups, icons, sizes, ctx);
             ex.resort();
@@ -2770,7 +2782,7 @@ impl Explorer {
     }
 
     /// The whole listing the view shows, as a read of it: where a narrowing starts from.
-    fn shown_read(&self, ctx: &Ctx) -> Read {
+    pub(crate) fn shown_read(&self, ctx: &Ctx) -> Read {
         Read {
             place: self.place.clone(),
             listed: Listed {
