@@ -410,6 +410,21 @@ fn the_greeter_argv_is_reprise_greeter_with_a_socket_only_when_asked() {
 }
 
 #[test]
+fn a_session_that_ended_badly_is_a_warning_with_its_status_or_signal() {
+    use log::Level::{Info, Warn};
+    const CORE: c_int = 0x80;
+    for (status, level, how) in [
+        (0, Info, "ended"),
+        (1 << 8, Warn, "ended with status 1"),
+        (libc::SIGSEGV, Warn, "ended by signal 11"),
+        (libc::SIGSEGV | CORE, Warn, "ended by signal 11, core dumped"),
+        (libc::SIGTERM, Info, "ended by signal 15"),
+    ] {
+        assert_eq!(ended(status), (level, how.to_string()));
+    }
+}
+
+#[test]
 fn the_first_executable_on_the_path_wins() {
     let dir = tempfile::tempdir().unwrap();
     let (local, usr) = (dir.path().join("local"), dir.path().join("usr"));
