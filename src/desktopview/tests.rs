@@ -463,26 +463,26 @@ fn a_late_answer_never_takes_a_cell_an_icon_landed_in_meanwhile() {
     let cells = [at((2, 1))];
     assert_eq!(
         landing_cell(square, area, &entries, &cells, &[], &HashSet::new(), "report.pdf", (2, 1)),
-        (2, 2),
+        Some((2, 2)),
         "the paste goes to the next free cell"
     );
     assert_eq!(
         landing_cell(square, area, &entries, &cells, &[], &HashSet::new(), "New Folder", (2, 1)),
-        (2, 1),
+        Some((2, 1)),
         "an icon is not in its own way"
     );
     assert_eq!(
         landing_cell(square, area, &[], &[], &[(2, 1)], &HashSet::new(), "report.pdf", (2, 1)),
-        (2, 2),
+        Some((2, 2)),
         "a cell landed in before the read shows it is taken"
     );
     assert_eq!(
         landing_cell(square, area, &entries, &cells, &[], &HashSet::new(), "report.pdf", (4, 0)),
-        (4, 0)
+        Some((4, 0))
     );
     assert_eq!(
         landing_cell(square, area, &[], &[], &[], &HashSet::from([(4, 0)]), "report.pdf", (4, 0)),
-        (4, 1),
+        Some((4, 1)),
         "a widget's cell is taken"
     );
 }
@@ -492,7 +492,7 @@ fn an_answer_lands_in_the_column_and_row_it_was_asked_for_after_the_grid_grew() 
     let area = Rect::new(0, 0, 800, 600);
     let big = desktop::Cell::grown(reprisekit::theme::TextUnits::new(22, 11));
     let land = |landed: &[(i32, i32)], name, wanted| {
-        landing_cell(big, area, &[], &[], landed, &HashSet::new(), name, wanted)
+        landing_cell(big, area, &[], &[], landed, &HashSet::new(), name, wanted).unwrap()
     };
     assert_eq!(land(&[], "report.pdf", (4, 2)), (4, 2));
     assert_eq!(
@@ -3821,8 +3821,9 @@ fn a_pasted_folder_or_a_name_two_files_want_lands_beside_the_old_icon_and_is_sel
 }
 
 #[test]
-fn keep_both_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
+fn a_new_file_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
     use crate::dragview::{DragSource, DropOp, DropTarget};
+    use reprisefs::dropdata::Dropped;
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-paste-full", &["a.txt"]);
     let (grid, area) = (h.state.desktop_grid(), h.state.desks()[0].area);
@@ -3837,8 +3838,17 @@ fn keep_both_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
     h.state.put_all(&[file], &target, DropOp::Copy, &Default::default());
     std::fs::write(desk.join("a (2).txt"), "").unwrap();
     h.state.rescan_desktop();
-    assert_eq!(cell_of(&h, "a.txt"), old);
+    assert_eq!(cell_of(&h, "a.txt"), old, "Keep Both");
     assert_ne!(cell_of(&h, "a (2).txt"), old);
+
+    let at = h.state.desk_cell_at(old.x, old.y).unwrap();
+    h.state.land_icon("made.txt", at.clone());
+    h.state.relayout_desktop();
+    assert_eq!(cell_of(&h, "a.txt"), old, "New");
+    let link = Dropped::Url { url: "https://example.org/".into(), title: None };
+    h.state.put_links(vec![link], &DropTarget::Desktop(at));
+    h.state.rescan_desktop();
+    assert_eq!(cell_of(&h, "a.txt"), old, "a link");
 }
 
 #[test]
