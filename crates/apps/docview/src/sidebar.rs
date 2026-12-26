@@ -9,7 +9,7 @@ use reprisekit::access::accesskit::NodeId;
 use reprisekit::controls::explorerbar::{self, Layout as BarLayout};
 use reprisekit::controls::imageview::{self, Layout};
 use reprisekit::controls::pagecolumn::{self, Column, SELECTION_PAD};
-use reprisekit::controls::scrollbar::Press;
+use reprisekit::controls::scrollbar::{PageScroll, Press};
 use reprisekit::controls::treeview::{self, Node};
 use reprisekit::pointer::Axis;
 
@@ -130,12 +130,9 @@ impl Viewer {
         };
         let pad = SELECTION_PAD * t.lay.s;
         let b = t.lay.device_view();
-        let (top, bottom) = (r.y - pad, r.bottom() + t.label + pad);
-        if top < self.thumbs.top {
-            self.thumbs.top = top;
-        } else if bottom > self.thumbs.top + b.height {
-            self.thumbs.top = bottom - b.height;
-        }
+        let view = (self.thumbs.top, self.thumbs.top + b.height);
+        let span = (r.y - pad, r.bottom() + t.label + pad);
+        self.thumbs.top += PageScroll::reveal(view, span);
         self.thumbs.pan(0, 0, &t.lay);
     }
 

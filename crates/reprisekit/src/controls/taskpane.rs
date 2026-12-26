@@ -4,6 +4,7 @@
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::scrollbar_parts;
 use crate::controls::metrics::{ControlMetrics, TaskMetrics};
+use crate::controls::scrollbar::PageScroll;
 use crate::look::Paint;
 use crate::look::widgets::taskpane as look;
 use crate::look::widgets::{Interaction, draw_scrollbar};
@@ -415,13 +416,9 @@ impl TaskPane {
 
     /// Scrolls the stop held into view; the host lays out again after.
     pub fn reveal(&mut self, lay: &Layout) {
-        let Some(r) = self.focus.and_then(|f| stop_rect(lay, f)) else {
-            return;
-        };
-        if r.y < lay.frame.y {
-            self.scroll(r.y - lay.frame.y, lay);
-        } else if r.bottom() > lay.frame.bottom() {
-            self.scroll((r.bottom() - lay.frame.bottom()).min(r.y - lay.frame.y), lay);
+        if let Some(r) = self.focus.and_then(|f| stop_rect(lay, f)) {
+            let view = (lay.frame.y, lay.frame.bottom());
+            self.scroll(PageScroll::reveal(view, (r.y, r.bottom())), lay);
         }
     }
 

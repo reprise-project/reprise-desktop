@@ -7,6 +7,7 @@ use crate::look::Paint;
 use crate::look::widgets::{draw_edit_frame, draw_hscrollbar, draw_scroll_corner, draw_scrollbar};
 use crate::pointer::{Pointer, Shape};
 use crate::raster::{Canvas, Rect};
+use crate::selection::scroll_into_view;
 use crate::text::{CaretBar, FaceStamp, TextRenderer, highlight_by};
 use crate::textedit::{
     Caret, Doc, Edit, EditKey, Op, Preedit, Spot, Surrounding, TextSpot, Undo, index_at_weight,
@@ -1740,11 +1741,7 @@ impl View {
 
     fn follow_caret(&mut self, text: &TextRenderer, m: &Metrics, body: Body, lay: &Layout, s: i32) {
         let (row, edit) = body.caret(text, m, lay.wrap);
-        if row < self.top {
-            self.top = row;
-        } else if row >= self.top + lay.rows {
-            self.top = row + 1 - lay.rows;
-        }
+        scroll_into_view(&mut self.top, row, lay.rows);
         if lay.wrap.is_some() {
             self.left = 0;
             return;

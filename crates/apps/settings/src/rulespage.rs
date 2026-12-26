@@ -7,6 +7,7 @@ use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::raster::Rect;
+use reprisekit::selection::scroll_into_view;
 use reprisekit::tr;
 
 pub const LIST: &str = "window_rules";
@@ -133,11 +134,10 @@ pub fn fill(form: &mut Form, rules: &[Rule], pick: Option<usize>) {
         let top = list.top;
         *list = ListBox::new(rules.iter().map(shown).collect(), pick.filter(|_| n > 0));
         list.detail = rules.iter().map(sets).collect();
-        list.top = match list.selected {
-            Some(i) if i < top => i,
-            Some(i) if i >= top + ROWS => i + 1 - ROWS,
-            _ => top.min(n.saturating_sub(ROWS)),
-        };
+        list.top = top.min(n.saturating_sub(ROWS));
+        if let Some(i) = list.selected {
+            scroll_into_view(&mut list.top, i, ROWS);
+        }
         *icons = vec![None; n];
     }
     let sel = picked(form);
