@@ -1322,7 +1322,7 @@ pub(crate) async fn pick_and_cast(
     };
     let streams = (casts.iter().zip(&chosen.targets))
         .map(|(c, (t, info))| {
-            log::info!("Start: node {} for {t:?}", c.node_id);
+            log::info!("Start: node {} of {t:?} for {app_id:?}", c.node_id);
             let size = (c.width, c.height);
             stream_for(c.node_id, c.serial, t, info.as_ref(), size, chosen.virtual_screens)
         })
