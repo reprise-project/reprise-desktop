@@ -2041,8 +2041,8 @@ pub fn copy_job(
             Ok(_) if m.cancelled() => {}
             Ok(copies) => {
                 for (index, into) in copies.into_iter().enumerate() {
-                    if !send(ArchiveEvent::Landed { index, into, undo: extract::ForUndo::Nothing })
-                    {
+                    let (put, undo) = (Vec::new(), extract::ForUndo::Nothing);
+                    if !send(ArchiveEvent::Landed { index, into, put, undo }) {
                         return;
                     }
                 }

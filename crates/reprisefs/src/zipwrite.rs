@@ -403,7 +403,12 @@ impl ArchiveJob {
         ArchiveJob::on_thread(name, meter, wake, move |_, send| {
             let (ev, then) = match body(&zip, &watched, send) {
                 Ok((undo, note)) => (
-                    Some(ArchiveEvent::Landed { index: 0, into: zip.clone(), undo }),
+                    Some(ArchiveEvent::Landed {
+                        index: 0,
+                        into: zip.clone(),
+                        put: Vec::new(),
+                        undo,
+                    }),
                     note.map(|text| ArchiveEvent::Failed { index: 0, text, why: None }),
                 ),
                 Err(Unwritten::Cancelled) => (None, None),

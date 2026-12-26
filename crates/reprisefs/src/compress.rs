@@ -113,6 +113,7 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
             }
             into.map(|into| ArchiveEvent::Landed {
                 index: 0,
+                put: Vec::new(),
                 into,
                 undo: extract::ForUndo::Nothing,
             })

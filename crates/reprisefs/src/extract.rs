@@ -231,6 +231,8 @@ pub enum ArchiveEvent {
     Landed {
         index: usize,
         into: PathBuf,
+        /// What Extract Here put into `into`, a folder that was there; else empty.
+        put: Vec<PathBuf>,
         undo: ForUndo,
     },
     /// Entries Extract Here left out, as the folder holds their names, or those a compression did,
@@ -565,7 +567,7 @@ fn run(
             Ok(_) => Cause::Item,
         };
         let ev = match r {
-            Ok(Extracted { into, made, left }) => {
+            Ok(Extracted { into, made, put, left }) => {
                 flushes.landed(dir);
                 if !left.is_empty() && !send(ArchiveEvent::Left { index, left }) {
                     return;
@@ -583,6 +585,7 @@ fn run(
                     },
                     index,
                     into,
+                    put,
                 })
             }
             Err(_) if m.cancelled() => break,
@@ -873,13 +876,14 @@ struct Extracted {
     into: PathBuf,
     /// Whether it made `into`.
     made: bool,
+    put: Vec<PathBuf>,
     /// The entries whose names Extract Here found taken.
     left: LeftOut,
 }
 
 impl Extracted {
     fn made(into: PathBuf) -> Extracted {
-        Extracted { into, made: true, left: LeftOut::default() }
+        Extracted { into, made: true, put: Vec::new(), left: LeftOut::default() }
     }
 }
 
@@ -1115,7 +1119,12 @@ fn extract(
     if !matches!(merged, Err(Failure::Kept(_))) {
         remove();
     }
-    merged.map(|(_, left)| Extracted { into: dir.to_path_buf(), made: false, left })
+    merged.map(|(moved, left)| {
+        let tops = moved.iter().filter_map(|m| m.components().next());
+        let mut put: Vec<_> = tops.map(|top| dir.join(top)).collect();
+        put.dedup();
+        Extracted { into: dir.to_path_buf(), made: false, put, left }
+    })
 }
 
 /// Only its owner reads `to` until it is whole and takes `src`'s permissions, less execute and what
@@ -3200,7 +3209,8 @@ pub(crate) mod tests {
 
         let got = only(&one, true);
         assert!(
-            matches!(&got[..], [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]),
+            matches!(&got[..], [ArchiveEvent::Landed { put, .. }, ArchiveEvent::Finished]
+                if *put == [d.join("real")]),
             "{got:?}"
         );
         assert_eq!(names_in(&d.join("real")), ["new.txt", "old.txt"]);

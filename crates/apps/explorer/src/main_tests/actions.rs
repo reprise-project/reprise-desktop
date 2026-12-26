@@ -590,6 +590,7 @@ fn extract_to_lands_a_zip_in_a_folder_named_after_it_and_selects_it() {
     ex.run(Command::Extract { here: true }, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert!(d.join("docs/a.txt").exists(), "Extract Here lands beside the zip");
+    assert_eq!(ex.selected_paths(), [d.join("docs")]);
 }
 
 #[test]
