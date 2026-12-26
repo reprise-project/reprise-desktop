@@ -319,7 +319,7 @@ impl State {
         };
         let now = crate::animclock::now();
         let geom = win.geom.scaled(scale);
-        let title = win.shown_title();
+        let title = win.caption_title();
         let active = self.draws_active(w) && !self.carded(w);
         let state = FrameState {
             title: &title,

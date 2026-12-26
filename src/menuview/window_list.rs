@@ -53,8 +53,9 @@ impl State {
     }
 
     pub(super) fn titled(&self, windows: &[WindowId]) -> Vec<(WindowId, String)> {
-        let title = |&w: &WindowId| Some((w, self.win(w)?.shown_title()));
-        windows.iter().filter_map(title).collect()
+        (windows.iter().filter(|&&w| self.win(w).is_some()))
+            .map(|&w| (w, self.window_name(w)))
+            .collect()
     }
 
     /// Called as the bar redraws: a window that ended leaves the open list of its button.

@@ -395,7 +395,7 @@ impl State {
             .map(|w| {
                 let app_id = w.entry_app(app_index);
                 let app = reprisefs::apps::app_name(app_index, &app_id);
-                WindowName { title: w.shown_title(), app }
+                WindowName { title: crate::taskbar::task_title(app_index, w), app }
             })
             .collect();
         let found = rank_windows(&query, &names, launcher::MAX_WINDOWS);

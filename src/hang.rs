@@ -1156,7 +1156,7 @@ mod tests {
         h.state.ping_timed_out(target);
         let win = h.state.win(t.id).unwrap();
         let marked = "Notes (Not Responding)";
-        assert_eq!(win.shown_title(), marked, "the caption");
+        assert_eq!(win.caption_title(), marked, "the caption");
         assert_eq!(crate::taskbar::task_title(&[], win), marked);
         let entry = crate::switcherview::Entry::Window(t.id);
         assert_eq!(h.state.entry_title(entry), marked);
@@ -1166,7 +1166,7 @@ mod tests {
         assert_eq!(h.state.scene.rect_color(win.dim), Some(veil), "the veil");
         h.roundtrip(&mut c);
         let win = h.state.win(t.id).unwrap();
-        assert_eq!(win.shown_title(), "Notes", "the answer clears it");
+        assert_eq!(win.caption_title(), "Notes", "the answer clears it");
         assert!(!h.state.scene.enabled(win.dim), "and lifts the veil");
     }
 

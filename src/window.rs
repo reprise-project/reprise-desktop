@@ -665,8 +665,8 @@ impl Window {
         })
     }
 
-    /// The title as its caption, task button, switcher entry and screen readers show it.
-    pub fn shown_title(&self) -> String {
+    /// For its caption, which stays empty without a title; all else shows [`State::window_name`].
+    pub fn caption_title(&self) -> String {
         self.mark_hung(self.title())
     }
 
@@ -986,6 +986,11 @@ impl State {
             }
             Kind::X11(_) => win.x11_pid,
         }
+    }
+
+    /// [`crate::taskbar::task_title`]; empty for a window that is gone.
+    pub fn window_name(&self, w: WindowId) -> String {
+        self.win(w).map(|x| crate::taskbar::task_title(&self.app_index, x)).unwrap_or_default()
     }
 
     /// The process a window's prompt rights ([`crate::mapfocus::is_prompt`]) are judged by: its
