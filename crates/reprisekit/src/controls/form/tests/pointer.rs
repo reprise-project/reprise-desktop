@@ -664,3 +664,20 @@ fn a_held_arrow_of_a_memos_bottom_bar_goes_on_by_the_presss_step() {
     f.motion(0, 0, None);
     assert_eq!(f.tick(t0 + 2 * REPEAT_AFTER), Event::None, "off the arrow");
 }
+
+#[test]
+fn a_held_arrow_of_a_drop_list_ends_as_escape_closes_the_list() {
+    use crate::classic::widgets::BarHit;
+    let mut c = Combo::new(&["row"; 20], 0, 5);
+    c.open = Some(0);
+    let mut f = Form::new(vec![Item::new("c", Rect::new(10, 10, 140, 22), Control::Combo(c))]);
+    f.focus_id("c");
+    drawn(&f, &Theme::default());
+    let t0 = std::time::Instant::now();
+    f.click(Some(Hit { item: 0, part: Part::Combo(combo::Hit::Bar(BarHit::Forward)) }));
+    f.tick(t0);
+    assert!(f.ticking());
+    f.key(Key::Escape);
+    assert_eq!(f.tick(t0 + REPEAT_AFTER), Event::None);
+    assert!(!f.ticking());
+}

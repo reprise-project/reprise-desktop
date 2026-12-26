@@ -1077,6 +1077,11 @@ impl Form {
             }
             // It steps a column, which the wheel takes a notch for.
             (Control::IconList(_), _) => WHEEL_ROWS,
+            // On a closed list the wheel picks.
+            (Control::Combo(c), _) if c.open.is_none() => {
+                self.drag = None;
+                return Event::None;
+            }
             _ => 1,
         };
         let by = Press::of(hit).by(line.into(), 0) as i32;
