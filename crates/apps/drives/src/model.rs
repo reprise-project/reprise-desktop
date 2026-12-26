@@ -270,7 +270,7 @@ pub fn eject_problem_balloon(disk: &str, problem: &Problem) -> (String, String) 
 fn problem_body(disk: &str, problem: &Problem, failed: impl FnOnce() -> String) -> String {
     match problem {
         Problem::NoGio => reprisefs::netshare::gio_missing(),
-        Problem::UnknownHost | Problem::Refused | Problem::NoAnswer => {
+        Problem::UnknownHost | Problem::Unclear | Problem::Refused | Problem::NoAnswer => {
             tr!("device-problem-no-answer", disk = disk)
         }
         Problem::Denied | Problem::NoFolder => failed(),

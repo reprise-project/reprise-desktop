@@ -324,6 +324,8 @@ fn gio_error(stderr: &str) -> String {
 pub enum Problem {
     NoGio,
     UnknownHost,
+    /// Neither the system nor gvfs says whether it was the server or the share that was not found.
+    Unclear,
     Refused,
     /// The server turned down the user name or password.
     Denied,

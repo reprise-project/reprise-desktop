@@ -575,6 +575,7 @@ shares-disconnect-busy = '{ $name }' could not be disconnected. It may be in use
 ## Connect to Server's status line when connecting fails; one short line each
 shares-problem-no-gio = Connecting to this kind of server needs gvfs and its backend for it, which are not installed.
 shares-problem-unknown-host = Can't find the server '{ $host }'. Check the name and the network.
+shares-problem-unclear = Can't connect to '{ $host }'. Check the address and the network.
 shares-problem-refused = '{ $host }' refused the connection.
 shares-problem-denied = '{ $host }' turned down the user name or password.
 shares-problem-no-answer = '{ $host }' did not answer. Check the network.
