@@ -348,10 +348,12 @@ impl XdgShellHandler for State {
     }
 
     fn minimize_request(&mut self, surface: ToplevelSurface) {
-        if let Some(w) = self.window_for_surface(surface.wl_surface())
-            && self.win(w).is_some_and(|w| w.mapped)
-        {
-            self.set_minimized(w, true);
+        let Some(w) = self.window_for_surface(surface.wl_surface()) else {
+            return;
+        };
+        match self.win_mut(w) {
+            Some(win) if !win.mapped => win.asked_minimized = true,
+            _ => self.set_minimized(w, true),
         }
     }
 

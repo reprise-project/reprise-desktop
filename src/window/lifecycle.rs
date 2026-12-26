@@ -125,6 +125,7 @@ impl State {
             x11_modes: Vec::new(),
             fit_on_hints: false,
             asked_maximized: false,
+            asked_minimized: false,
             carried: None,
             snapped: None,
             arranged: None,
@@ -364,6 +365,7 @@ impl State {
         };
         win.mapped = true;
         win.asked_size = asked;
+        let asks_minimized = std::mem::take(&mut win.asked_minimized);
         win.map_seq = crate::taskbar::next_seq();
         win.mapped_at = Some(std::time::Instant::now());
         win.desktop = current;
@@ -693,12 +695,13 @@ impl State {
         // The window active at the last session's end comes back active, and the restore's
         // other windows come back behind it, unflagged.
         let restored_focus = took.and_then(|b| crate::session::restored_focus(self, w, b));
-        // An X11 program that asks to start minimized does, unless the plan names a state.
+        // A program that asks to start minimized does, unless the plan names a state.
         let starts_minimized = !waits
             && last.is_none()
             && want.as_ref().and_then(|x| x.state).is_none()
-            && (self.win(w))
-                .is_some_and(|x| x.can_minimize() && x.x11().is_some_and(X11Surface::is_hidden));
+            && (self.win(w)).is_some_and(|x| {
+                x.can_minimize() && (asks_minimized || x.x11().is_some_and(X11Surface::is_hidden))
+            });
         let mut quiet = false;
         let mut on_top = false;
         let mut handed = false;
@@ -837,7 +840,11 @@ impl State {
         {
             win.own_size = true;
         }
-        if starts_minimized || state == Some(WindowState::Minimized) {
+        if (starts_minimized || state == Some(WindowState::Minimized))
+            && let Some(tree) = self.win(w).filter(|x| x.can_minimize()).map(|x| x.tree)
+        {
+            // Hidden first: a window that never showed has no way to its button to draw.
+            self.scene.set_enabled(tree, false);
             self.set_minimized(w, true);
         }
         // A window mapped without focus gets an inactive configure even if the state is unchanged,
