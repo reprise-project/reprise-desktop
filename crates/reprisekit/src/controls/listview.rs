@@ -1161,11 +1161,12 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         self.top.min(self.max_top(lay))
     }
 
-    /// Where Shift+F10 or the Menu key opens a menu: under the selected row, or under the first row
-    /// shown when none is selected.
+    /// Where Shift+F10 or the Menu key opens a menu: under the selected row, at the edge it is
+    /// scrolled out past, or under the first row shown when none is selected.
     pub fn menu_anchor(&self, lay: &Layout) -> (i32, i32) {
         let row = self.selection.borrow().single().unwrap_or_else(|| self.top_in(lay));
-        (lay.body.x + 20, self.row_rect(lay, row).bottom())
+        let y = self.row_rect(lay, row).bottom();
+        (lay.body.x + 20, y.clamp(lay.body.y, lay.body.bottom()))
     }
 
     /// `left` held to what overflows the body, so after a narrowing the last column's end stays at the body's.

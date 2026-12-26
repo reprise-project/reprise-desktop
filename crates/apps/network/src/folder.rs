@@ -684,7 +684,7 @@ impl Folder {
         };
         let lay = self.list.layout(list_r, ctx);
         let r = self.list.view.name_rect(&lay, i, &ctx.text, ctx.theme.fonts.size_px);
-        self.open_popup(i, r.x, r.bottom(), s, ctx, true);
+        self.open_popup(i, r.x, self.list.menu_anchor(&lay).1, s, ctx, true);
         redraw(self.popup.is_some())
     }
 
