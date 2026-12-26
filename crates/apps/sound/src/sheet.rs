@@ -1187,6 +1187,8 @@ fn own_icon(name: &str, px: i32) -> Canvas {
 mod tests {
     use super::*;
     use crate::pipewire::Card;
+    use reprisekit::interface::Interface;
+    use reprisekit::interfaces::theme_for;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::{FontConfig, Theme};
 
@@ -1992,9 +1994,6 @@ mod tests {
 
     #[test]
     fn the_audio_page_pins() {
-        use reprisekit::interface::Interface;
-        use reprisekit::interfaces::theme_for;
-        reprisekit::pins::fonts();
         let snap = fixture();
         let speaker = Target::monitor(&snap, &snap.sinks[1]).unwrap();
         let mut got = Vec::new();
@@ -2022,8 +2021,6 @@ mod tests {
 
     #[test]
     fn at_200_percent_the_audio_page_cut_short_scrolls_down_only() {
-        use reprisekit::interface::Interface;
-        use reprisekit::interfaces::theme_for;
         reprisekit::pins::fonts();
         let mut got = Vec::new();
         for (name, i) in [

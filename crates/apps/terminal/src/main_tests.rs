@@ -1,11 +1,12 @@
 //! The window's tests: tabs, keys and the pointer over real PTYs.
 
 use super::*;
-use alacritty_terminal::term::TermMode;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Extended, Mods, PointerInput};
 use reprisebus::testbus::until;
 use reprisefs::program::Held;
+use reprisekit::access::accesskit::Role;
 use reprisekit::interface::Interface;
+use reprisekit::pins::{fnv, fnv_in};
 use reprisekit::textedit::keysym;
 use std::path::Path;
 
@@ -580,7 +581,6 @@ fn the_add_button_and_its_menu_open_tabs() {
 
 #[test]
 fn the_new_tab_menu_has_menu_item_nodes_and_focus_follows_the_highlight() {
-    use reprisekit::access::accesskit::Role;
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
     let lay = t.chrome_layout(&ctx);
@@ -604,7 +604,6 @@ fn the_new_tab_menu_has_menu_item_nodes_and_focus_follows_the_highlight() {
 
 #[test]
 fn the_new_tab_menu_opens_while_home_does_not_answer() {
-    use reprisekit::access::accesskit::Role;
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
     t.settings.profiles = vec![settings::Profile { name: "Work".into(), command: "htop".into() }];
@@ -2233,11 +2232,8 @@ fn in_caption_mode_the_toolbar_leads_with_new_tab_and_the_grid_takes_the_strip()
     assert_eq!(t.order.len(), 2, "New Tab opens a window");
 }
 
-use reprisekit::pins::{fnv, fnv_in};
-
 #[test]
 fn the_caption_mode_toolbar_pins_in_every_interface() {
-    reprisekit::pins::fonts();
     // DejaVu Sans Mono is in the test fonts; the faces tried before it are the machine's.
     let mono = || Settings { font: "DejaVu Sans Mono".into(), ..Settings::default() };
     let mut got = Vec::new();
@@ -2478,7 +2474,6 @@ fn an_address_over_two_rows_or_with_wide_characters_is_whole() {
 
 /// The open menu's rows: label and whether it is live.
 fn menu_rows(t: &mut Terminal, ctx: &Ctx) -> Vec<(String, bool)> {
-    use reprisekit::access::accesskit::Role;
     let mut tree = Tree::window("Terminal", ctx.size);
     t.access(MAIN, &mut tree, ctx);
     tree.nodes()
@@ -2573,7 +2568,6 @@ fn hovering_a_link_underlines_it_and_a_rest_shows_its_uri() {
 
 #[test]
 fn a_linked_line_pins_plain_and_hovered_in_every_interface() {
-    reprisekit::pins::fonts();
     let mono = Settings { font: "DejaVu Sans Mono".into(), ..Settings::default() };
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -2653,7 +2647,6 @@ fn printed(text: &str, ctx: &mut Ctx) -> Terminal {
 
 #[test]
 fn ctrl_shift_a_selects_everything_and_shift_f10_opens_the_menu_under_the_cursor() {
-    use reprisekit::access::accesskit::Role;
     let mut ctx = test_ctx();
     let mut t = printed("one two", &mut ctx);
     let r = t.event(MAIN, key(0x41, true, true), &mut ctx);
@@ -2719,7 +2712,6 @@ fn f3_steps_to_the_next_match_and_shift_f3_back_while_find_has_the_keyboard() {
 
 #[test]
 fn with_the_cursor_hidden_shift_f10_opens_the_menu_on_the_last_row() {
-    use reprisekit::access::accesskit::Role;
     let mut ctx = test_ctx();
     let mut t = terminal(&["sh", "-c", "printf 'one\\033[?25l'; exec cat"]);
     t.follow_scale(MAIN, 1, &mut ctx);

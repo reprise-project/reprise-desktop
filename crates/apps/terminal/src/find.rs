@@ -238,6 +238,8 @@ mod tests {
     use alacritty_terminal::term::Config;
     use alacritty_terminal::term::test::TermSize;
     use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+    use reprisekit::controls::termgrid::{Flags, Snapshot};
+    use reprisekit::theme::Color;
 
     fn term(rows: usize, text: &str) -> Term<VoidListener> {
         let mut t = Term::new(Config::default(), &TermSize::new(20, rows), VoidListener);
@@ -306,8 +308,6 @@ mod tests {
 
     #[test]
     fn matches_flagged_in_snapshot() {
-        use reprisekit::controls::termgrid::{Flags, Snapshot};
-        use reprisekit::theme::Color;
         let mut t = term(3, "xx foo foo");
         let mut s = Search::new("foo", false).unwrap();
         assert!(s.step(&mut t, true));
@@ -330,8 +330,6 @@ mod tests {
 
     #[test]
     fn output_after_a_match_drops_the_current_match() {
-        use reprisekit::controls::termgrid::{Flags, Snapshot};
-        use reprisekit::theme::Color;
         let mut t = term(3, "foo 1\r\nxx\r\nfoo 2");
         let mut s = Search::new("foo", false).unwrap();
         assert!(s.step(&mut t, true));

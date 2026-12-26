@@ -631,6 +631,7 @@ fn cert_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use log::Log as _;
+    use std::time::Duration;
 
     type Wait = super::Duration;
 
@@ -669,7 +670,6 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_hand_over_server_shown_no_client_stops_after_the_quiet_wait() {
-        use std::time::Duration;
         let (status, status_rx) = tokio::sync::watch::channel(super::control::Status::default());
         let second = Duration::from_secs(1);
         let never_shown = tokio::task::spawn(super::unused(status_rx.clone()));
@@ -727,7 +727,6 @@ mod tests {
     #[tokio::test]
     async fn the_session_server_succeeds_once_its_display_closes_and_fails_without_one() {
         use std::process::ExitCode;
-        use std::time::Duration;
         let (compositor, client) = std::os::unix::net::UnixStream::pair().unwrap();
         let conn = wayland_client::Connection::from_socket(client).unwrap();
         let (connected, display) = tokio::sync::oneshot::channel();

@@ -594,6 +594,7 @@ impl CredentialValidator for HandedOverCheck {
 pub(crate) mod tests {
     use super::*;
     use repriselogin::throttle::{FREE_FAILURES, PAUSE, PAUSE_AFTER};
+    use std::net::Ipv4Addr;
 
     #[tokio::test(start_paused = true)]
     async fn a_refusal_starts_the_wait_for_a_report_and_a_quiet_server_starts_none() {
@@ -623,7 +624,6 @@ pub(crate) mod tests {
             assert_eq!(helper(server), Path::new("/usr/bin/reprise"), "{server:?}");
         }
     }
-    use std::net::Ipv4Addr;
 
     const A: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
 

@@ -569,7 +569,6 @@ fn a_text_drag_is_refused_over_a_paged_file_and_a_file_drag_taken() {
 #[test]
 fn a_paged_file_sits_on_its_pixels_in_every_look() {
     use reprisekit::interface::Interface;
-    reprisekit::pins::fonts();
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut np = paged_np(tmp.path());
     np.settings.status_bar = true;

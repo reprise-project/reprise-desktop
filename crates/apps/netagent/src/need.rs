@@ -453,9 +453,7 @@ pub fn asked(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Optio
 mod tests {
     use super::*;
 
-    use crate::dict::Value;
-    use std::collections::HashMap;
-    use zeroize::Zeroizing;
+    use CardObject::{ClientCert, Key};
 
     fn wanted(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Option<Secret> {
         wants(s, setting, flags, hints).into_iter().next()
@@ -722,7 +720,7 @@ mod tests {
 
     #[test]
     fn a_smart_cards_pin_is_asked_for_each_pkcs11_object_without_a_password() {
-        use CardObject::{CaCert, ClientCert, Key};
+        use CardObject::CaCert;
         for phase2 in [false, true] {
             let all = ["private-key", "client-cert", "ca-cert"];
             let s = tls_card(phase2, &all, &[], &[]);
@@ -782,7 +780,6 @@ mod tests {
 
     #[test]
     fn a_card_pin_is_never_refused_alone_and_an_interactive_request_asks_every_one() {
-        use CardObject::{ClientCert, Key};
         let pins = [("private-key-password", "1234"), ("client-cert-password", "1234")];
         let s = tls_card(false, &["private-key", "client-cert"], &pins, &[]);
         assert_eq!(asked(&s, DOT1X, 0, &[]), None, "a set PIN is taken as right");

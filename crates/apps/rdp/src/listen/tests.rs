@@ -1,10 +1,11 @@
 use super::*;
 use crate::auth::{self, PasswordCheck, PasswordLogins, Throttle};
-use crate::intake::{Admission, TcpIntake};
+use crate::intake::TcpIntake;
 use crate::seat::{At, Seat};
-use ironrdp_server::{CredentialDecision, CredentialValidator};
+use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
+use ironrdp_server::CredentialDecision;
 use reprisebus::remote::PortError;
-use repriseconf::remote::{LaptopScreen, SecondClient};
+use repriseconf::remote::LaptopScreen;
 use repriselogin::throttle::{PAUSE, PAUSE_AFTER};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Once;
@@ -1774,7 +1775,6 @@ async fn handed_over_with_monitors(
 }
 
 fn side_by_side(second_left: i32) -> Vec<ironrdp_pdu::gcc::Monitor> {
-    use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
     vec![
         Monitor { left: 0, top: 0, right: 1279, bottom: 799, flags: MonitorFlags::PRIMARY },
         Monitor {
@@ -1803,7 +1803,6 @@ async fn a_handed_over_two_monitor_client_is_told_its_monitors() {
 
 #[tokio::test]
 async fn a_handed_over_client_with_a_monitor_gap_is_told_one_monitor() {
-    use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
     LocalSet::new()
         .run_until(async {
             let (offered, told, kind) =

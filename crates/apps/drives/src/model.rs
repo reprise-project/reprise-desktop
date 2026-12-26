@@ -281,7 +281,6 @@ fn problem_body(disk: &str, problem: &Problem, failed: impl FnOnce() -> String) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     fn disk(path: &str, removable: bool) -> Disk {
         Disk {

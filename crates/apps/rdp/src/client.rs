@@ -172,7 +172,6 @@ pub fn two_monitors() -> Vec<Monitor> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ironrdp_pdu::gcc::MonitorFlags;
 
     const OFFERED: DesktopSize = DesktopSize { width: 1920, height: 1200 };
 

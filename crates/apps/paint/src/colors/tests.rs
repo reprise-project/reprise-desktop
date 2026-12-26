@@ -2,7 +2,6 @@ use super::*;
 use crate::tests::{key, press, release, test_ctx};
 use repriseapp::{BTN_LEFT, BTN_RIGHT};
 use reprisekit::controls::colordlg::{self, BASIC, Grid};
-use reprisekit::controls::form;
 use reprisekit::controls::palette;
 use reprisekit::textedit::keysym;
 

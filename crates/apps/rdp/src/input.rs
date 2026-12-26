@@ -647,6 +647,7 @@ fn now_us() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ironrdp_ainput::MouseEventFlags as A;
     use ironrdp_pdu::input::fast_path::KeyboardFlags;
     use ironrdp_pdu::input::mouse::PointerFlags;
     use ironrdp_pdu::input::mouse_x::PointerXFlags;
@@ -707,7 +708,6 @@ mod tests {
 
     #[test]
     fn an_advanced_input_press_lands_where_its_pdu_puts_it() {
-        use ironrdp_ainput::MouseEventFlags as A;
         let (mut input, mut feed) = Input::new(SyncOwner::default());
         let left = |flags| {
             MouseEvent::from(ironrdp_ainput::MousePdu {
@@ -733,7 +733,6 @@ mod tests {
 
     #[test]
     fn a_relative_advanced_input_click_lands_at_the_pointer() {
-        use ironrdp_ainput::MouseEventFlags as A;
         let (mut input, mut feed) = Input::new(SyncOwner::default());
         let left = |flags| {
             MouseEvent::from(ironrdp_ainput::MousePdu {
@@ -774,7 +773,6 @@ mod tests {
         input.mouse(extended(PointerXFlags::BUTTON2));
         let advanced =
             |flags| MouseEvent::from(ironrdp_ainput::MousePdu { time: 0, flags, x: 5, y: 6 });
-        use ironrdp_ainput::MouseEventFlags as A;
         input.mouse(advanced(A::XBUTTON1 | A::DOWN));
         input.mouse(advanced(A::XBUTTON1));
         input.mouse(advanced(A::XBUTTON2 | A::DOWN));

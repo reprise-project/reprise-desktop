@@ -2195,11 +2195,11 @@ pub fn main(target: Target) {
 
 #[cfg(test)]
 mod tests {
-    use reprisekit::controls::form;
     use reprisekit::interface::Interface;
 
     use super::*;
     use crate::startcalls::tests::root;
+    use reprisekit::controls::form::CONSENT_ARM;
 
     fn test_ctx(text_size: u32) -> Ctx {
         Ctx::new(
@@ -2773,7 +2773,6 @@ mod tests {
 
     #[test]
     fn a_press_as_run_comes_up_is_not_taken() {
-        use reprisekit::controls::form::CONSENT_ARM;
         let mut app = Installer::new(Target::Install("/d/x.deb".into()));
         app.worker_msg(Msg::Ended(Ok(())));
         let ctx = test_ctx(100);
@@ -2891,7 +2890,6 @@ mod tests {
 
     #[test]
     fn a_click_that_brings_the_window_back_does_not_answer_a_question_that_changed() {
-        use reprisekit::controls::form::CONSENT_ARM;
         let mut app = Installer::new(Target::Uninstall("/d/org.example.App.desktop".into()));
         app.worker_msg(Msg::Found(Box::new(Found {
             ready: true,

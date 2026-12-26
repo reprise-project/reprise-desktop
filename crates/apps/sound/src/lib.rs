@@ -1001,6 +1001,8 @@ mod tests {
     use super::*;
     use reprisekit::icontheme::{IconCache, IconTheme};
     use reprisekit::text::TextRenderer;
+    use std::sync::atomic::AtomicUsize;
+    use volumepopup::Channel;
 
     #[test]
     fn a_failed_write_names_the_program_it_needed() {
@@ -1224,7 +1226,6 @@ mod tests {
 
     #[test]
     fn a_popup_write_notes_each_node_of_its_channel() {
-        use volumepopup::Channel;
         let mut s = Sound { snapshot: snap(), ..Default::default() };
         assert_eq!(s.note_volume(&Channel::App("firefox".into()), 0.3), [90, 91]);
         assert_eq!(s.note_volume(&Channel::Master, 0.15), [41]);
@@ -1238,7 +1239,6 @@ mod tests {
 
     #[test]
     fn the_wheel_and_the_popup_count_on_from_each_others_writes() {
-        use volumepopup::Channel;
         let mut s = Sound { snapshot: snap(), ..Default::default() };
         s.note_volume(&Channel::Master, 0.7);
         assert_eq!(
@@ -1261,7 +1261,6 @@ mod tests {
 
     #[test]
     fn a_new_output_shows_its_own_volume() {
-        use volumepopup::Channel;
         let mut s = Sound { snapshot: snap(), ..Default::default() };
         s.note_volume(&Channel::Master, 0.15);
         s.snapshot.default_sink = Some("hdmi".into());
@@ -1280,7 +1279,6 @@ mod tests {
 
     #[test]
     fn a_login_s_devices_and_start_sound_leave_the_icon_theme_unread() {
-        use std::sync::atomic::AtomicUsize;
         let reads = Arc::new(AtomicUsize::new(0));
         let mut ctx = test_ctx();
         let read = reads.clone();
@@ -1303,7 +1301,6 @@ mod tests {
 
     #[test]
     fn a_click_reads_the_fonts_and_icons_while_it_waits_out_a_double_click() {
-        use std::sync::atomic::AtomicUsize;
         let reads = Arc::new(AtomicUsize::new(0));
         let mut ctx = test_ctx();
         let read = reads.clone();

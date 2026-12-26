@@ -225,6 +225,8 @@ pub fn hostname() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
 
     #[test]
     fn fg_pgrp_of_a_process_without_a_terminal_is_none() {
@@ -294,8 +296,6 @@ mod tests {
 
     #[test]
     fn a_held_escape_comes_back_within_the_buffer() {
-        use std::io::Write;
-        use std::os::unix::net::UnixStream;
         let (mut tx, rx) = UnixStream::pair().unwrap();
         let mut r = reader(rx);
         let osc = b"\x1b]7;file:///tmp\x07";
@@ -314,8 +314,6 @@ mod tests {
 
     #[test]
     fn a_read_stops_only_once_nothing_waits_even_past_a_held_escape() {
-        use std::io::Write;
-        use std::os::unix::net::UnixStream;
         let (mut tx, rx) = UnixStream::pair().unwrap();
         rx.set_nonblocking(true).unwrap();
         let mut r = reader(rx);

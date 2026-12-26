@@ -1,18 +1,20 @@
 use super::*;
-use crate::bitmap::BLACK;
+use crate::bitmap::{BLACK, TRANSPARENT};
+use crate::dialogs::{Fx, Kind};
 use crate::mapping::Zoom;
 use crate::view::Lay;
 use repriseapp::filedlg::Driven;
+use repriseapp::picture::Effect;
 use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisebus::testbus::until;
 use reprisebus::testsession::TestDir as _;
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::controls::palette;
 use reprisekit::controls::ribbon::{self, Piece, Target};
-use reprisekit::controls::sizehandles;
 use reprisekit::controls::toolbox::{self, Hit};
+use reprisekit::controls::{palette, statusbar};
 use reprisekit::interface::Interface;
+use reprisekit::pins::fnv;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
 use std::os::unix::fs::PermissionsExt;
@@ -922,7 +924,6 @@ fn a_long_font_name_leaves_the_size_whole() {
 
 #[test]
 fn a_shift_pick_in_the_text_box_is_the_primary_selection_and_a_middle_click_pastes() {
-    use reprisekit::textedit::keysym;
     let (mut p, mut ctx) = fresh();
     pick(&mut p, &mut ctx, Tool::Text);
     if p.families.is_empty() {
@@ -2456,7 +2457,6 @@ fn the_status_bar_shows_the_pointer_and_the_selection_size() {
 
 #[test]
 fn the_status_bars_zoom_slider_shows_and_sets_the_zoom() {
-    use reprisekit::controls::statusbar;
     let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(200, 120, WHITE);
     let slider = |p: &Paint, ctx: &Ctx| {
@@ -2489,7 +2489,6 @@ fn the_status_bars_zoom_slider_shows_and_sets_the_zoom() {
 
 #[test]
 fn a_narrow_status_bar_drops_the_zoom_slider() {
-    use reprisekit::controls::statusbar;
     let mut ctx = test_ctx();
     ctx.size = view::MIN_SIZE;
     let p = Paint::new(None);
@@ -2527,7 +2526,6 @@ const SIZED: [Tool; 9] = [
 
 #[test]
 fn every_tool_hint_fits_the_first_window_at_each_text_size_and_beside_a_size() {
-    use reprisekit::controls::statusbar;
     reprisekit::pins::fonts();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for pct in [100, 125, 150] {
@@ -2573,11 +2571,8 @@ fn check_pins(name: &str, got: &[(String, u64)]) {
     reprisekit::pins::check_file(&path, got);
 }
 
-use reprisekit::pins::fnv;
-
 #[test]
 fn the_window_is_pinned_in_each_interface_at_scale_one_and_two() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for s in [1, 2] {
@@ -2605,7 +2600,6 @@ fn the_window_is_pinned_in_each_interface_at_scale_one_and_two() {
 
 #[test]
 fn a_transparent_png_keeps_its_clear_pixels_through_drawing_and_save() {
-    use crate::bitmap::TRANSPARENT;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("logo.png");
     let mut pic = Bitmap::new(20, 10, TRANSPARENT);
@@ -2632,7 +2626,6 @@ fn a_transparent_png_keeps_its_clear_pixels_through_drawing_and_save() {
 
 #[test]
 fn printing_draws_clear_pixels_on_white() {
-    use crate::bitmap::TRANSPARENT;
     let mut p = Paint::new(None);
     p.doc.img = Bitmap::new(2, 1, TRANSPARENT);
     p.doc.img.set(0, 0, BLACK);
@@ -2670,7 +2663,6 @@ fn printing_lays_a_floating_paste_and_a_moved_selection_where_they_show() {
 
 #[test]
 fn the_clipboard_keeps_a_selection_s_alpha_both_ways() {
-    use crate::bitmap::TRANSPARENT;
     let (mut p, mut ctx) = fresh();
     p.doc.img = Bitmap::new(3, 2, TRANSPARENT);
     p.doc.img.set(0, 0, 0x8000_00FF);
@@ -2689,7 +2681,6 @@ fn the_clipboard_keeps_a_selection_s_alpha_both_ways() {
 
 #[test]
 fn a_pasted_logo_with_soft_edges_saves_as_jpeg_without_a_light_ring() {
-    use crate::bitmap::TRANSPARENT;
     let dir = tempfile::tempdir().unwrap();
     let mut logo = Bitmap::new(24, 24, TRANSPARENT);
     logo.fill_rect(Rect::new(4, 4, 16, 16), 0x8000_00FF);
@@ -2714,7 +2705,6 @@ fn a_pasted_logo_with_soft_edges_saves_as_jpeg_without_a_light_ring() {
 
 #[test]
 fn clear_pixels_show_over_a_checkerboard_pinned_at_scale_one_and_two() {
-    use crate::bitmap::TRANSPARENT;
     reprisekit::pins::fonts();
     let mut got = Vec::new();
     for s in [1, 2] {
@@ -2872,7 +2862,6 @@ fn ctrl_s_saves_the_picture_with_the_text_in_the_open_box() {
 
 #[test]
 fn the_programs_shortcuts_act_with_a_text_box_open() {
-    use crate::dialogs::Kind;
     reprisekit::pins::fonts();
     type Acted = fn(&Paint) -> bool;
     let asks: Acted = |p| p.prompt.iter().count() == 1;
@@ -4071,7 +4060,6 @@ fn resize_runs_on_the_worker_and_holds_input_until_it_lands() {
 
 #[test]
 fn a_whole_50_mpx_photo_takes_a_large_blur() {
-    use repriseapp::picture::Effect;
     let cap = repriseapp::picture::WORK_CAP;
     assert!(effects::fits(Effect::Blur { radius: 20 }, 50_000_000, cap));
     assert!(!effects::fits(Effect::Blur { radius: 20 }, 60_000_000, cap));
@@ -4079,7 +4067,7 @@ fn a_whole_50_mpx_photo_takes_a_large_blur() {
 
 #[test]
 fn a_blur_of_30_mpx_is_refused_on_4_gb() {
-    use repriseapp::picture::{Effect, work_cap};
+    use repriseapp::picture::work_cap;
     let blur = Effect::Blur { radius: 5 };
     assert!(!effects::fits(blur, 30_000_000, work_cap(Some(4 << 30))));
     assert!(effects::fits(blur, 30_000_000, work_cap(Some(16 << 30))));
@@ -4110,7 +4098,6 @@ fn an_effect_dialogs_ok_is_one_step_and_a_bad_value_is_refused() {
 
 #[test]
 fn each_effect_field_shows_the_range_ok_takes_in_its_unit() {
-    use dialogs::Fx;
     let labels = |fx| -> Vec<String> {
         (dialogs::effect_form(fx).items.into_iter())
             .filter_map(|i| match i.control {
@@ -4193,8 +4180,6 @@ fn resize_draws_through_the_chosen_filter() {
 
 #[test]
 fn the_resize_and_effect_dialogs_are_pinned_in_each_interface() {
-    use dialogs::{Fx, Kind};
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for kind in [
@@ -4231,7 +4216,6 @@ fn the_resize_and_effect_dialogs_are_pinned_in_each_interface() {
 
 #[test]
 fn every_dialog_fits_its_text() {
-    use dialogs::Fx;
     use repriseapp::resizeform::{self, BY_PIXELS, MAX_SIDE};
     let over = reprisekit::interfaces::form_overflows(|_, _, _| {
         let font = textbox::Font { px: textbox::MAX_SIZE, ..textbox::Font::default() };
@@ -4630,7 +4614,6 @@ fn at_150_percent_a_corner_drag_of_one_picture_px_grows_the_picture_by_one() {
 
 #[test]
 fn every_control_in_every_window_has_a_name() {
-    use crate::dialogs::{Fx, Kind};
     let (mut p, mut ctx) = fresh();
     let mut found = Vec::new();
     let mut check = |p: &mut Paint, what: &str, win: WinId, ctx: &Ctx| {

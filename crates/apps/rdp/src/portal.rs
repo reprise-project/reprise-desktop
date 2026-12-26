@@ -255,6 +255,8 @@ where
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use zbus::wire::serialized::Context;
+    use zbus::wire::{LE, to_bytes};
 
     /// A grant of no portal session, counted open like one until it is dropped.
     pub(crate) fn grant() -> Grant {
@@ -334,7 +336,6 @@ pub(crate) mod tests {
 
     #[test]
     fn start_results_keep_the_portal_order() {
-        use zbus::wire::{LE, serialized::Context, to_bytes};
         let stream = |x: i32, width: i32, name: &str| {
             HashMap::from([
                 ("position", Variant::from((x, 0))),
@@ -364,7 +365,6 @@ pub(crate) mod tests {
 
     #[test]
     fn start_results_mark_the_streams_cast_from_virtual_outputs() {
-        use zbus::wire::{LE, serialized::Context, to_bytes};
         let stream = |source_type: u32| {
             HashMap::from([
                 ("size", Variant::from((1920, 1080))),

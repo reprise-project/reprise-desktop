@@ -174,7 +174,6 @@ mod tests {
     use super::*;
     use crate::need::Secret;
     use rules::{AGENT_OWNED, NOT_SAVED};
-    use zbus::Variant;
 
     const WIFI: &str = "802-11-wireless-security";
 

@@ -3,6 +3,8 @@
 use super::*;
 use crate::seat::{At, Seat};
 use crate::stream::{FrameBuffer, Rect};
+use ironrdp_dvc::DvcProcessor;
+use ironrdp_egfx::pdu::{CapabilitiesV107Flags, CapabilitySet};
 use repriseconf::remote::LaptopScreen;
 
 #[test]
@@ -723,12 +725,11 @@ pub(super) type Client = (
 
 /// A pipeline the client opened with AVC420.
 pub(super) fn ready_gfx() -> (Gfx, Client) {
-    use ironrdp_egfx::pdu::{CapabilitiesV81Flags, CapabilitySet};
+    use ironrdp_egfx::pdu::CapabilitiesV81Flags;
     opened_gfx(CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED })
 }
 
 fn offered_gfx() -> (Gfx, Client) {
-    use ironrdp_dvc::DvcProcessor;
     let gfx = Gfx::default();
     let (events, events_rx) = unbounded_channel();
     gfx.factory().set_sender(events);
@@ -738,7 +739,6 @@ fn offered_gfx() -> (Gfx, Client) {
 }
 
 fn opened_gfx(caps: ironrdp_egfx::pdu::CapabilitySet) -> (Gfx, Client) {
-    use ironrdp_dvc::DvcProcessor;
     use ironrdp_egfx::pdu::CapabilitiesAdvertisePdu;
     let (gfx, (server, events_rx)) = offered_gfx();
     let advertise =
@@ -853,7 +853,6 @@ async fn a_frame_rate_change_reopens_the_encoder_on_a_keyframe() {
 
 #[tokio::test]
 async fn quality_picks_avc444_only_when_offered() {
-    use ironrdp_egfx::pdu::{CapabilitiesV107Flags, CapabilitySet};
     let v10_7 = CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::empty() };
     for (offered, gfx) in [(false, ready_gfx()), (true, opened_gfx(v10_7))] {
         let mut c = coding_on(&[Backend::Software], gfx, None);
@@ -1075,7 +1074,6 @@ async fn a_change_after_a_refresh_refreshes_no_sooner_than_refresh_gap() {
 
 /// [`coding`] on a pipeline that takes AVC444, with one keyframe coded.
 async fn coding_avc444() -> Coding {
-    use ironrdp_egfx::pdu::{CapabilitiesV107Flags, CapabilitySet};
     let v10_7 = CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::empty() };
     let mut c = coding_on(&[Backend::Software], opened_gfx(v10_7), None);
     code_acked(&mut c).await;

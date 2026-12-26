@@ -1076,8 +1076,10 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::bolt::Found;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::{FontConfig, Theme};
+    use reprisetray::Seen;
 
     fn test_ctx(text_size: u32) -> Ctx {
         let theme = Theme::default();
@@ -1145,7 +1147,6 @@ mod tests {
 
     #[test]
     fn a_new_drive_balloon_goes_with_its_drive_and_its_button_leaves_the_next_drive_alone() {
-        use reprisetray::Seen;
         let mount = || Arrival::Mount("sdb1".into());
         let unlock = || Arrival::Unlock("sdb1".into());
         for (what, asked, a, next) in [
@@ -1179,7 +1180,6 @@ mod tests {
 
     #[test]
     fn a_balloon_that_was_answered_leaves_the_history() {
-        use reprisetray::Seen;
         type Step = fn(&mut DrivesApp);
         let cases: [(&str, Step, Step); 3] = [
             (
@@ -1230,7 +1230,6 @@ mod tests {
 
     #[test]
     fn a_mounted_balloon_goes_once_a_mount_that_was_listed_is_not() {
-        use reprisetray::Seen;
         let gone = |sent: &reprisetray::Sent| sent.stream().contains(&Seen::Withdrawn(0));
         for listed_first in [false, true] {
             let (mut app, sent) = recorded();
@@ -1251,7 +1250,6 @@ mod tests {
 
     #[test]
     fn a_low_space_balloon_goes_once_its_disk_has_room_again() {
-        use reprisetray::Seen;
         let (mut app, sent) = recorded();
         let disk =
             |dev| space::Reading { dev, mount: "/".into(), free: 0, total: 100 << 30, bin: false };
@@ -1271,7 +1269,6 @@ mod tests {
     #[test]
     fn a_removal_greys_its_row_until_it_ends_and_a_slow_one_says_not_to_unplug() {
         use reprisefs::udisks::{Disk, Error};
-        use reprisetray::Seen;
         let (mut app, sent) = recorded();
         let snap = |mounted: bool| Snapshot {
             disks: vec![Disk {
@@ -1435,7 +1432,7 @@ mod tests {
 
     #[test]
     fn a_device_being_authorized_takes_no_second_change_until_the_first_ends() {
-        use reprisebus::bolt::{Device, Found, Status};
+        use reprisebus::bolt::{Device, Status};
         let dock = dock();
         let (mut app, sent) = recorded();
         let found = |devices: Vec<Device>| Some(Found { domains: 1, devices });
@@ -1474,7 +1471,6 @@ mod tests {
 
     #[test]
     fn a_thunderbolt_balloon_asks_to_stay_up_for_30_seconds() {
-        use reprisebus::bolt::Found;
         let (tray, sent) = reprisetray::TrayHandle::recording();
         let mut app = DrivesApp { tray: Some(tray), ..DrivesApp::default() };
         app.bolt_found(Some(Found { domains: 1, devices: vec![dock()] }));

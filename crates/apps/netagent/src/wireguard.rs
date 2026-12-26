@@ -125,7 +125,6 @@ mod tests {
     use super::*;
     use crate::need;
     use std::collections::HashMap;
-    use zeroize::Zeroizing;
 
     const KEY: &str = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=";
     const PEER_A: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
