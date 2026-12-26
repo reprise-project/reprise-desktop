@@ -22,7 +22,10 @@ pow-not-allowed = You are not allowed to { $action }.
 pow-unsupported = This computer does not support it.
 pow-held-unnamed = A program is preventing it.
 pow-held = These programs are preventing it:
-pow-critical-waits = The battery is almost empty, so the computer turns off by itself once nothing prevents it, unless it goes to sleep first. Plug it in to keep it on.
+pow-critical-waits = { $action ->
+    [sleep] The battery is almost empty, so the computer goes to sleep by itself once nothing prevents it. Plug it in to keep it on.
+   *[turnoff] The battery is almost empty, so the computer turns off by itself once nothing prevents it, unless it goes to sleep first. Plug it in to keep it on.
+}
 pow-late = It had not happened after { $minutes } minutes.
 pow-internal = An error in Reprise stopped it.
 pow-updates-stay = Updates will install the next time the computer starts.

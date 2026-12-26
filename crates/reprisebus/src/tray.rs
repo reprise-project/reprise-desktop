@@ -19,10 +19,10 @@ pub fn customize() -> zbus::Result<()> {
     Ok(())
 }
 
-/// Turns the computer off for a critical battery: programs are asked to close, what is left after a
-/// few seconds is ended, and `[power] poweroff` runs.
-pub fn critical_turn_off() -> zbus::Result<()> {
-    call("CriticalTurnOff", &())?;
+/// Does `action`, a `[power] critical_action`, for a critical battery. "turnoff" asks the programs
+/// to close and ends what is left after a few seconds.
+pub fn critical_battery(action: &str) -> zbus::Result<()> {
+    call("CriticalBattery", &(action,))?;
     Ok(())
 }
 

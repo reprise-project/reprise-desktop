@@ -73,20 +73,17 @@ impl Commands {
         }
     }
 
-    /// What is left to run for a critical battery. A shutdown is `turn_off`'s, the compositor's,
-    /// which closes the programs first; the command runs only when that is refused.
+    /// What is left to run for a critical battery: the command, only when `ask` finds no compositor
+    /// to do it, which closes the programs first and tries again what a hold refused.
     pub fn critical(
         &self,
         action: &str,
-        turn_off: impl FnOnce() -> zbus::Result<()>,
+        ask: impl FnOnce(&str) -> zbus::Result<()>,
     ) -> Option<String> {
-        if action == "turnoff" {
-            match turn_off() {
-                Ok(()) => return None,
-                Err(e) => log::warn!("compositor did not take the shutdown: {e}"),
-            }
-        }
-        self.for_action(action)
+        let command = self.for_action(action)?;
+        let e = ask(action).err()?;
+        log::warn!("compositor did not take the critical battery's {action}: {e}");
+        Some(command)
     }
 }
 
@@ -229,27 +226,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_critical_battery_runs_the_chosen_command_and_a_shutdown_only_past_the_compositor() {
+    fn a_critical_battery_runs_the_chosen_command_only_past_the_compositor() {
         let text = "[power]\nstandby = \"nap\"\nhibernate = \"rest\"\npoweroff = \"end\"\n";
         let (_, c) = read(text).unwrap();
-        for (action, taken, asked, runs) in [
-            ("hibernate", true, false, Some("rest")),
-            ("standby", true, false, Some("nap")),
-            ("turnoff", true, true, None),
-            ("turnoff", false, true, Some("end")),
-            ("nothing", true, false, None),
+        for (action, runs) in [
+            ("hibernate", Some("rest")),
+            ("standby", Some("nap")),
+            ("turnoff", Some("end")),
+            ("nothing", None),
         ] {
-            let mut turned = false;
-            let turn_off = || {
-                turned = true;
-                match taken {
-                    true => Ok(()),
-                    false => Err(zbus::Error::Unsupported),
-                }
-            };
-            let got = c.critical(action, turn_off);
-            assert_eq!(got.as_deref(), runs, "{action}, taken: {taken}");
-            assert_eq!(turned, asked, "{action} asks the compositor");
+            for taken in [true, false] {
+                let mut asked = None;
+                let got = c.critical(action, |a| {
+                    asked = Some(a.to_string());
+                    taken.then_some(()).ok_or(zbus::Error::Unsupported)
+                });
+                assert_eq!(got.as_deref(), runs.filter(|_| !taken), "{action}, taken: {taken}");
+                assert_eq!(asked.as_deref(), runs.map(|_| action), "{action} asks the compositor");
+            }
         }
     }
 
