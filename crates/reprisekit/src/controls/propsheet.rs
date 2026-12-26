@@ -21,20 +21,22 @@ use crate::controls::navrow::{self, NavRow};
 use crate::controls::pagelist::{self, PageList, Pick};
 use crate::controls::scrollview::ScrollView;
 use crate::controls::tabstrip::TabStrip;
+use crate::history::History;
 use crate::raster::Rect;
 use crate::text::DialogFont;
 
 mod access_tree;
 mod draw;
-mod history;
 mod input;
 mod layout;
 mod nav;
 mod row;
 pub use draw::{draw, draw_popups};
-pub use history::History;
 pub use nav::{StripKey, find_key, page_step};
 pub use row::{RowAsk, RowMenu, RowPointer};
+
+/// How many pages behind the open one Back reaches.
+const RECENT: usize = 16;
 
 pub const APPLY: &str = "apply";
 /// On the pages a host gives it ([`PropSheet::set_restore`]); comes back as `Pressed(RESTORE)`.
@@ -100,7 +102,7 @@ pub struct PropSheet {
     row_h: i32,
     /// The client's top-left on the surface, where the row starts; `origin` is `row_h` below it.
     outer: (i32, i32),
-    pub history: History,
+    pub history: History<usize, { RECENT + 1 }>,
     /// What the last [`Event::Row`] asks, until [`PropSheet::take_row`].
     asked: Option<RowAsk>,
     /// The page that was open before a search turned the sheet ([`PropSheet::open_found`]).
@@ -239,7 +241,7 @@ impl PropSheet {
             row: NavRow::default(),
             row_h: 0,
             outer: (0, 0),
-            history: History::default(),
+            history: History::new(0),
             asked: None,
             found: None,
             best_found: None,

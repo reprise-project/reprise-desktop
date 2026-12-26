@@ -53,7 +53,7 @@ impl FileDlg {
                 }
             }
         }
-        let folder = (self.crumbs.iter()).rfind(|c| Some(c.id) == self.folder);
+        let folder = (self.crumbs.iter()).rfind(|c| Some(c.id) == self.folder());
         // Before the first listing names the folder.
         let unlisted = tr!("filedlg-items");
         let name = folder.map_or(unlisted.as_str(), |c| c.label.as_str());

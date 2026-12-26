@@ -504,21 +504,12 @@ impl Explorer {
             let at = (rect.x, rect.bottom());
             let menu = match id {
                 toolbar::VIEWS => menus::views_menu(self.sv.mode, &menus::no_glyphs),
-                toolbar::BACK => {
+                toolbar::BACK | toolbar::FORWARD => {
                     let mut m = Menu::default();
-                    for (title, cmd) in self.back_rows() {
+                    let rows =
+                        if id == toolbar::BACK { self.back_rows() } else { self.place_rows(1) };
+                    for (title, cmd) in rows {
                         m.row(reprisekit::controls::menu::MenuItem::entry(title), cmd);
-                    }
-                    m
-                }
-                // The Forward drop is Back's mirror: the places ahead, nearest first.
-                toolbar::FORWARD => {
-                    let mut m = Menu::default();
-                    for (n, p) in self.history.forward_list().iter().enumerate() {
-                        m.row(
-                            reprisekit::controls::menu::MenuItem::entry(self.title_of(p)),
-                            Command::GoForward(n + 1),
-                        );
                     }
                     m
                 }

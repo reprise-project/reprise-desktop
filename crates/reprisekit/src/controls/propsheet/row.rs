@@ -6,12 +6,13 @@ use crate::controls::form;
 use crate::controls::hosted::Hosted;
 use crate::controls::navrow::{self, Hit};
 use crate::controls::pagelist::Pick;
+use crate::history::History;
 use crate::pointer::Shape;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::textedit::keysym;
 
-use super::{Event, PasteTo, PropSheet};
+use super::{Event, PasteTo, PropSheet, RECENT};
 
 /// Alt with this letter edits the address, unless the page holds it.
 pub(super) const ADDRESS_KEY: char = 'd';
@@ -89,10 +90,10 @@ impl PropSheet {
 
     /// `n` pages, back while negative: [`RowAsk::Turned`] when another page opened.
     pub fn history_step(&mut self, n: isize) -> Event {
-        if !self.has_row() {
+        if n == 0 || !self.has_row() {
             return Event::None;
         }
-        let Some(k) = self.history.step(n) else {
+        let Some(&k) = self.history.go(n) else {
             return Event::None;
         };
         self.found = None;
@@ -103,8 +104,8 @@ impl PropSheet {
 
     /// Each page's name, whether it is the open one, and the [`PropSheet::history_step`] to it.
     pub fn recent(&self) -> Vec<(String, bool, isize)> {
-        (self.history.rows().into_iter())
-            .filter_map(|(p, n)| Some((self.tabs.labels.get(p)?.clone(), n == 0, n)))
+        (self.history.around(RECENT as isize))
+            .filter_map(|(n, &p)| Some((self.tabs.labels.get(p)?.clone(), n == 0, n)))
             .collect()
     }
 
@@ -115,7 +116,11 @@ impl PropSheet {
         folded.map(|(i, c)| (c.label.clone(), i)).collect()
     }
 
+    /// The open page is the history's last, and the buttons follow.
     pub(super) fn sync_history(&mut self) {
+        if *self.history.current() != self.tabs.open {
+            self.history.visit(self.tabs.open);
+        }
         self.row.buttons.can_back = self.history.can_back();
         self.row.buttons.can_forward = self.history.can_forward();
     }
@@ -124,7 +129,6 @@ impl PropSheet {
     pub(super) fn visited(&mut self) {
         self.found = None;
         if self.has_row() {
-            self.history.visit(self.tabs.open);
             self.sync_history();
         }
     }
@@ -143,7 +147,7 @@ impl PropSheet {
             }
             Some(from) => {
                 self.turn_to(i);
-                self.history.replace(i);
+                self.history.replace_once(i);
                 if i == from {
                     self.found = None;
                 }
@@ -172,7 +176,7 @@ impl PropSheet {
 
     /// Start the history over at the open page, for a host that opened its first page.
     pub fn forget_history(&mut self) {
-        self.history.forget(self.tabs.open);
+        self.history = History::new(self.tabs.open);
         self.sync_history();
     }
 

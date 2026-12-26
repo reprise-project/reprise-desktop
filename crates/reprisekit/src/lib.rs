@@ -47,6 +47,7 @@ pub mod fuzzy;
 pub mod glass;
 pub mod glob;
 pub mod gridstep;
+pub mod history;
 pub mod icon;
 pub mod icontheme;
 pub mod imeclient;

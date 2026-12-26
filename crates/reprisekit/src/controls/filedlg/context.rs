@@ -36,7 +36,7 @@ pub(super) enum Cmd {
     /// A chevron's, the recent places' or «'s row: the folder it names.
     Go(FolderId),
     /// A recent place this many steps ahead, or behind when negative.
-    Jump(i32),
+    Jump(isize),
     /// »'s Organize row: the Organize menu opens in its place.
     Organize,
     /// A greyed row with nothing to do: a chevron's "(Empty)".

@@ -418,11 +418,11 @@ fn every_navigation_from_search_results_empties_the_search_field() {
         ex.back_rows(),
         [
             (ex.title_of(&places[2]), Command::Back),
-            (ex.title_of(&places[1]), Command::Go(1)),
-            (ex.title_of(&places[0]), Command::Go(2)),
+            (ex.title_of(&places[1]), Command::Go(-1)),
+            (ex.title_of(&places[0]), Command::Go(-2)),
         ]
     );
-    ex.run(Command::Go(1), &mut ctx);
+    ex.run(Command::Go(-1), &mut ctx);
     ended(&ex, &places[1], "Back's drop");
 
     search_for(&mut ex, "report", &mut ctx);

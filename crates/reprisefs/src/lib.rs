@@ -46,7 +46,6 @@ pub mod gpucopy;
 pub mod gvfsmeta;
 pub(crate) mod heif;
 pub mod hidden;
-pub mod history;
 pub mod icc;
 pub mod ico;
 pub mod icons;

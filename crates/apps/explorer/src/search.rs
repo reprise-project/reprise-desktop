@@ -598,9 +598,13 @@ impl Explorer {
     /// places behind, nearest first.
     pub(crate) fn back_rows(&self) -> Vec<(String, Command)> {
         let leave = (self.search.shown()).map(|a| (self.title_of(&a.place), Command::Back));
-        let behind = (self.history.back_list().into_iter().enumerate())
-            .map(|(n, p)| (self.title_of(p), Command::Go(n + 1)));
-        leave.into_iter().chain(behind).collect()
+        leave.into_iter().chain(self.place_rows(-1)).collect()
+    }
+
+    /// The places ahead, or behind with `way` -1, nearest first.
+    pub(crate) fn place_rows(&self, way: isize) -> Vec<(String, Command)> {
+        let row = |n| Some((self.title_of(self.history.peek(n)?), Command::Go(n)));
+        (1..).map_while(|n| row(n * way)).collect()
     }
 
     /// Puts `note` over the view, its buttons doing `act`.

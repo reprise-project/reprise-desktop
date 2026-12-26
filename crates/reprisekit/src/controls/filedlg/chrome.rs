@@ -53,7 +53,7 @@ const TYPE_W: i32 = 180;
 const TYPE_GAP: i32 = 10;
 const BUTTON_GAP: i32 = 10;
 /// On either side of the folder shown.
-const RECENT_ROWS: usize = 8;
+const RECENT_ROWS: isize = 8;
 
 const ORGANIZE: u32 = 0;
 const NEW_FOLDER: u32 = 1;
@@ -563,26 +563,12 @@ impl FileDlg {
 
     /// The places ahead, farthest first, the folder shown, then the places behind, nearest first.
     fn recent_rows(&self) -> Vec<Row> {
-        let name =
-            |id: FolderId| (self.chrome.seen.get(&id)).map_or_else(String::new, |(n, _)| n.clone());
-        let ahead = self.forward.len();
-        let mut rows: Vec<Row> = (self.forward.iter().enumerate())
-            .skip(ahead.saturating_sub(RECENT_ROWS))
-            .map(|(k, &id)| {
-                let item = self.folder_row(&name(id), id, false);
-                Row::Cmd(item, Cmd::Jump((ahead - k) as i32))
-            })
-            .collect();
-        if let Some(id) = self.folder {
-            let item = self.folder_row(&name(id), id, true).checked(true);
-            rows.push(Row::Cmd(item, Cmd::Jump(0)));
-        }
-        let behind = self.history.len();
-        rows.extend((self.history.iter().enumerate().rev()).take(RECENT_ROWS).map(|(k, &id)| {
-            let item = self.folder_row(&name(id), id, false);
-            Row::Cmd(item, Cmd::Jump(-((behind - k) as i32)))
-        }));
-        rows
+        let row = |(steps, &id): (isize, &FolderId)| {
+            let name = self.chrome.seen.get(&id).map_or("", |(n, _)| n);
+            let item = self.folder_row(name, id, steps == 0).checked(steps == 0);
+            Row::Cmd(item, Cmd::Jump(steps))
+        };
+        self.history.iter().flat_map(|h| h.around(RECENT_ROWS)).map(row).collect()
     }
 
     /// The next crumb's row is bold.
@@ -617,7 +603,7 @@ impl FileDlg {
 
     /// The deepest crumb of the folder shown, else the last.
     fn crumb_shown(&self) -> usize {
-        (self.crumbs.iter().rposition(|c| Some(c.id) == self.folder))
+        (self.crumbs.iter().rposition(|c| Some(c.id) == self.folder()))
             .unwrap_or(self.crumbs.len().saturating_sub(1))
     }
 
@@ -632,7 +618,7 @@ impl FileDlg {
 
     /// `same` is a relist of the folder shown.
     pub(super) fn chrome_listed(&mut self, same: bool) {
-        let Some(folder) = self.folder else {
+        let Some(folder) = self.folder() else {
             return;
         };
         let (label, icon) = match self.crumbs.get(self.crumb_shown()) {
@@ -691,7 +677,7 @@ impl FileDlg {
                 changed = true;
             }
         }
-        if self.folder == Some(id) {
+        if self.folder() == Some(id) {
             self.chrome.nav.search.set_cue(label);
         }
         changed
@@ -699,7 +685,7 @@ impl FileDlg {
 
     /// The deepest crumb's own icon, else the folder icon.
     pub(super) fn sync_crumb_icon(&mut self) {
-        let Some(folder) = self.folder else {
+        let Some(folder) = self.folder() else {
             return;
         };
         let icon = (self.crumbs.iter().rev().find(|c| c.id == folder))
@@ -792,7 +778,7 @@ impl FileDlg {
     }
 
     pub(super) fn sync_pane(&mut self) {
-        let shown = self.folder;
+        let shown = self.folder();
         let place = shown.and_then(|f| self.place_folders.iter().position(|p| *p == Some(f)));
         let drive = shown.and_then(|f| self.chrome.drives.iter().position(|d| d.id == f));
         let want = match (place, drive) {
@@ -876,10 +862,13 @@ impl FileDlg {
         }
         let (shown, trail) = match searching {
             true => {
-                let seen = self.folder.and_then(|f| self.chrome.seen.get(&f));
+                let seen = self.folder().and_then(|f| self.chrome.seen.get(&f));
                 let place = seen.map_or_else(String::new, |(n, _)| n.clone());
                 let label = tr!("filedlg-search-results", place = place);
-                (vec![breadcrumb::Crumb { label, inert: false }], self.folder.into_iter().collect())
+                (
+                    vec![breadcrumb::Crumb { label, inert: false }],
+                    self.folder().into_iter().collect(),
+                )
             }
             false => self.trail(),
         };
