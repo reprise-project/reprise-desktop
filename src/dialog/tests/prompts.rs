@@ -50,7 +50,7 @@ fn the_run_text_wraps_beside_its_icon_and_each_button_takes_its_own_hits() {
 }
 
 #[test]
-fn confirm_delete_icons_asks_about_the_places_then_the_files() {
+fn confirm_delete_icons_deletes_the_files_on_yes_alone() {
     let theme = Theme::default();
     let text = tahoma();
     let hide = vec!["home".to_string()];
@@ -67,12 +67,8 @@ fn confirm_delete_icons_asks_about_the_places_then_the_files() {
         "one blank line under the question: {blanks:?}"
     );
     assert_eq!(l.buttons[0].y, l.lines.last().unwrap().0.bottom() + 17);
-    let yes = Outcome::DeleteIcons { hide, files: files.clone() };
-    assert_eq!(d.key(Key::Enter), yes);
-    assert_eq!(
-        d.key(Key::Edit(EditKey::Insert("n".into()))),
-        Outcome::DeleteIcons { hide: Vec::new(), files }
-    );
+    assert_eq!(d.key(Key::Enter), Outcome::DeleteIcons { hide, files });
+    assert_eq!(d.key(Key::Edit(EditKey::Insert("n".into()))), Outcome::Close);
     assert_eq!(d.key(Key::Escape), Outcome::Close);
 
     let mut places =
