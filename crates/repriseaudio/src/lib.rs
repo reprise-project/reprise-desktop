@@ -12,7 +12,6 @@ pub use recent::{Recent, SETTLE};
 pub use scale::{BOOST_TOP, Scale, percent, stepped, top};
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
@@ -946,15 +945,7 @@ impl<R: std::io::BufRead> std::io::Read for Lossy<R> {
 /// The child sits in `shared` while it runs, so `stop` can kill it.
 fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
     let mut command = Command::new(program);
-    // SAFETY: only calls prctl before exec, which is async-signal-safe.
-    unsafe {
-        command.pre_exec(|| {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
+    reprisefs::subprocess::die_with_thread(&mut command);
     let mut child = match command
         .arg("-m")
         .stdout(Stdio::piped())
@@ -1375,15 +1366,10 @@ fn writer() -> &'static Writer {
 }
 
 fn installed(program: &str) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    let runnable = |p: &std::path::Path| {
-        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
-    if program.contains('/') {
-        return runnable(std::path::Path::new(program));
+    match program.contains('/') {
+        true => reprisexdg::program::executable(std::path::Path::new(program)),
+        false => reprisexdg::program::find(program).is_some(),
     }
-    std::env::var_os("PATH")
-        .is_some_and(|path| std::env::split_paths(&path).any(|dir| runnable(&dir.join(program))))
 }
 
 #[cfg(test)]

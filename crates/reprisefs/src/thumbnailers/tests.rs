@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 
 fn entry(exec: &str, mimes: &str) -> String {
     format!("[Thumbnailer Entry]\nTryExec=/bin/sh\nExec={exec}\nMimeType={mimes}\n")

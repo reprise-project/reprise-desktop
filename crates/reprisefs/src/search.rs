@@ -10,6 +10,7 @@
 
 use reprisekit::names::{fold, fold_char, own_letter_parts};
 use reprisekit::tr;
+pub(crate) use reprisexdg::program::find as which;
 use std::ffi::{OsStr, OsString};
 use std::io::BufRead;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -274,14 +275,6 @@ fn letter_regex(c: char) -> String {
         return format!("({}){DECOMPOSED_ACCENTS}", all.join("|"));
     }
     format!("[{c}{others}]{DECOMPOSED_ACCENTS}")
-}
-
-pub(crate) fn which(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).map(|dir| dir.join(name)).find(|p| {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    })
 }
 
 /// The folders a `PRUNEPATHS` line in `updatedb.conf` names; plocate knows nothing under them.

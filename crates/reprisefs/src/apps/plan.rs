@@ -23,6 +23,7 @@
 use super::{AppEntry, AppId, DesktopId, ExecRefused, split_exec};
 use crate::program::{Held, held};
 use reprisekit::tr;
+use reprisexdg::program::{executable, find_on};
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
@@ -403,22 +404,6 @@ fn checked_folder(dir: &Path) -> Result<PathBuf, Refusal> {
         true => Ok(dir),
         false => Err(Refusal::Folder(dir)),
     }
-}
-
-/// As `execvp` picks it, but only in the absolute folders of `path_var`.
-fn find_on(path_var: &OsStr, name: &str) -> Option<PathBuf> {
-    if name.is_empty() || name.contains('/') {
-        return None;
-    }
-    std::env::split_paths(path_var)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(name))
-        .find(|p| executable(p))
-}
-
-fn executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 /// Whether only root can replace `link` or any folder above it. Each folder from `/` down to the
