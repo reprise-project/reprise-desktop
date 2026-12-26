@@ -774,7 +774,7 @@ apply-home-still-saving-at-close = Your home folder does not answer, so the chan
 apply-the-changes-could-not-be-saved = The changes could not be saved.
 apply-home-does-not-answer = Your home folder does not answer. The changes were not saved; try again once it does.
 # name is a program's name, or several as in "A, B and C"; why is a sentence of its own.
-apply-the-autostart-entry-could-not-be = The autostart entry of { $name } could not be written: { $why }
+apply-the-autostart-entry-could-not-be = The autostart entry of { $name } could not be written in { $folder }: { $why }
 apply-the-default-programs-could-not-be = The default programs could not be written to mimeapps.list: { $why }
 apply-run-as-question =
     Turn off Password Prompt?
@@ -843,7 +843,8 @@ filepick-browse = Browse
 filepick-browse-for-folder = Browse for Folder
 filepick-export = Export
 filepick-import = Import
-filepick-cannot-add = Cannot add '{ $path }': { $why }.
+# folder is where Startup's programs are listed.
+filepick-cannot-add = Cannot add '{ $path }' to { $folder }: { $why }.
 
 layoutdlg-none = None
 layoutdlg-layout = &Layout:

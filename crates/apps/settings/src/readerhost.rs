@@ -117,7 +117,13 @@ impl SettingsApp {
             self.stay_open();
             let name = tr!("magnifierpage-screen-reader");
             let why = ioerr::why_ended(&e);
-            self.fail(&tr!("apply-the-autostart-entry-could-not-be", name = name, why = why));
+            let folder = self.user_autostart().display().to_string();
+            self.fail(&tr!(
+                "apply-the-autostart-entry-could-not-be",
+                name = name,
+                folder = folder,
+                why = why
+            ));
         }
         if self.writes.reader_logon_out() > 0 {
             return;

@@ -124,6 +124,7 @@ impl SettingsApp {
             self.fail(&tr!(
                 "filepick-cannot-add",
                 path = path.display().to_string(),
+                folder = self.user_autostart().display().to_string(),
                 why = reprisekit::ioerr::why(&e)
             ));
         }
