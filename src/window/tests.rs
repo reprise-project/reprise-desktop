@@ -2455,6 +2455,24 @@ fn a_child_whose_parent_is_unmapped_gets_a_task_button_until_the_parent_shows() 
 }
 
 #[test]
+fn a_dialog_that_maps_before_its_owner_is_taken_over_it_unless_it_moved() {
+    for moved in [false, true] {
+        let mut h = forgetful();
+        let mut c = h.connect();
+        let main = h.map_toplevel(&mut c, "test.app", 600, 400);
+        unmap_self(&mut h, &mut c, main);
+        let d = h.map_dialog(&mut c, "test.app", Some(main), "", (200, 100));
+        if moved {
+            h.state.move_to(d.id, 7, 9);
+        }
+        h.resize_self(&mut c, main, 600, 400);
+        let [m, r] = [main.id, d.id].map(|w| h.state.win(w).unwrap().frame_rect());
+        let over = (m.x + (m.width - r.width) / 2, m.y + (m.height - r.height) / 2);
+        assert_eq!((r.x, r.y), if moved { (7, 9) } else { over }, "moved: {moved}");
+    }
+}
+
+#[test]
 fn a_child_whose_parent_is_gone_gets_a_task_button() {
     let mut h = forgetful();
     let mut c = h.connect();

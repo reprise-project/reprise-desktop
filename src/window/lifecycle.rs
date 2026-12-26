@@ -124,6 +124,7 @@ impl State {
             x11_unkept: None,
             x11_modes: Vec::new(),
             fit_on_hints: false,
+            alone_at: None,
             asked_maximized: false,
             asked_minimized: false,
             carried: None,
@@ -351,9 +352,26 @@ impl State {
                     s.map_managed(w);
                 }
                 s.refresh_owned();
+                s.take_early_dialogs(w);
             })
         });
         crate::taskpreview::window_mapped(self, w);
+    }
+
+    /// The dialogs of `owner` that mapped before it ([`Window::alone_at`]) go over it.
+    fn take_early_dialogs(&mut self, owner: WindowId) {
+        let Some(frame) = self.win(owner).map(Window::frame_rect) else {
+            return;
+        };
+        let area = self.usable_area(self.fit_output(owner).as_ref());
+        let early: Vec<_> = (self.windows.iter())
+            .filter(|x| x.alone_at == Some((x.x, x.y)) && self.owner(x.id) == Some(owner))
+            .map(|x| (x.id, x.geom.total))
+            .collect();
+        for (k, total) in early {
+            let (x, y) = centre_on(frame, total, area);
+            self.move_to(k, x, y);
+        }
     }
 
     fn map_managed(&mut self, w: WindowId) {
@@ -591,9 +609,12 @@ impl State {
                 None => self.x11_premap_desktop(w),
             }
         }
+        let placed = position.is_some() || kept.is_some() || x11_at.is_some();
         if let Some(win) = self.win_mut(w) {
             win.x = x;
             win.y = y;
+            let alone = owner.is_none() && !win.tool && !placed;
+            win.alone_at = (alone && win.parent_handle().is_some()).then_some((x, y));
             win.tab_group = want.as_ref().and_then(|x| x.tab_group.clone());
             if let Some(want) = &want {
                 log::info!("window {:?}: placed at {x},{y} for {want:?}", win.app_id());
