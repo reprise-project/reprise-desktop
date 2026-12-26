@@ -527,6 +527,7 @@ impl PointerHandler for Host {
                     self.press_time = time;
                     self.key_last = false;
                     focus_click = self.focus == Some(id) && precedes(serial, self.focus_serial);
+                    self.press_off_menu(id);
                     PointerInput::Press { x, y, button, time, mods: self.seat_mods() }
                 }
                 PointerEventKind::Release { button, .. } => {
