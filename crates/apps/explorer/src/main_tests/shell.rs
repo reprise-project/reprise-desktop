@@ -1,9 +1,13 @@
 use super::*;
-use repriseapp::KeyInput;
+use repriseapp::{Frame, FrameCheck, KeyInput, Offered};
 use reprisebus::testsession::TestDir as _;
+use reprisekit::access::accesskit::Role;
 use reprisekit::classic::widgets::FIELD_PAD;
+use reprisekit::controls::breadcrumb;
+use reprisekit::controls::shellview::Mode;
+use reprisekit::controls::shellview::Mode::Details;
 use reprisekit::interface::Interface;
-use reprisekit::raster::Rect;
+use reprisekit::pins::fnv_in;
 
 #[path = "bare_caption.rs"]
 mod bare_caption;
@@ -212,7 +216,6 @@ fn every_control_in_the_window_has_a_name() {
 
 #[test]
 fn the_item_list_and_the_tool_bars_carry_names() {
-    use reprisekit::access::accesskit::Role;
     let looks = [
         (Interface::Classic, ["Standard Buttons", "Address"]),
         (Interface::Blue, ["Standard Buttons", "Address"]),
@@ -270,7 +273,6 @@ fn tab_walks_the_address_search_command_bar_and_navigation_pane_and_enter_opens_
 
 #[test]
 fn the_lit_command_bar_button_is_the_focused_node() {
-    use reprisekit::access::accesskit::Role;
     let mut ctx = glass(false);
     let (_dir, mut ex) = in_folder(&mut ctx);
     ex.run(Command::SearchFocus, &mut ctx);
@@ -436,11 +438,8 @@ fn a_look_switch_with_a_crumb_menu_open_closes_it_and_swaps_layout() {
     assert_eq!(ex.layout(&ctx).toolbar, None, "and back whole");
 }
 
-use reprisekit::pins::fnv_in;
-
 #[test]
 fn the_nav_row_pins_light_and_dark_at_scale_1_and_2() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for dark in [false, true] {
         let mut ctx = glass(dark);
@@ -477,7 +476,6 @@ fn the_nav_row_pins_light_and_dark_at_scale_1_and_2() {
 
 #[test]
 fn a_search_miss_note_pins_in_classic_and_glass_at_scale_1_and_2() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for look in ["classic", "glass"] {
         let mut ctx = match look {
@@ -508,7 +506,6 @@ fn a_search_miss_note_pins_in_classic_and_glass_at_scale_1_and_2() {
 
 #[test]
 fn the_onyx_shell_pins_light_and_dark_at_scale_1_and_2() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for dark in [false, true] {
         let mut ctx = glass_in(reprisekit::glass::Style::Onyx, dark);
@@ -577,8 +574,7 @@ fn a_crumb_click_goes_to_its_folder() {
 
 #[test]
 fn a_drop_on_a_crumb_moves_into_its_folder() {
-    use repriseapp::{Actions, DragAction, Dropped, Offered};
-    use reprisekit::controls::breadcrumb;
+    use repriseapp::{Actions, DragAction, Dropped};
     let dir = tempfile::tempdir().expect("a temp dir");
     let (a, deep) = (dir.path().join("a"), dir.path().join("a").join("b"));
     let file = deep.file("f.txt", "x");
@@ -619,8 +615,6 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
 
 #[test]
 fn a_crumb_inside_a_read_only_compressed_folder_refuses_a_drop() {
-    use repriseapp::Offered;
-    use reprisekit::controls::breadcrumb;
     let dir = tempfile::tempdir().expect("a temp dir");
     dir.file("src/docs/a.txt", "a");
     let tar = dir.path().join("pack.tar");
@@ -743,7 +737,6 @@ fn the_gap_before_search_drags_its_width_and_a_double_click_puts_it_back() {
 
 #[test]
 fn the_navigation_divider_pins_light_and_dark_at_scale_1_and_2() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for dark in [false, true] {
         let mut ctx = glass(dark);
@@ -1008,7 +1001,6 @@ fn a_letter_in_a_folder_just_opened_finds_its_first_match() {
 
 #[test]
 fn the_error_box_and_the_delete_prompt_are_alert_dialogs() {
-    use reprisekit::access::accesskit::Role;
     let dir = tempfile::tempdir().expect("a temp dir");
     let a = dir.file("a.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -1045,7 +1037,6 @@ fn page_down_and_page_up_move_the_views_selection() {
 /// Moves the pointer over the view and then the folders beside it, checking each frame against a
 /// whole one ([`repriseapp::FrameCheck`]). How many frames drew less than half of the window.
 fn sweep(mut ctx: Ctx, mode: reprisekit::controls::shellview::Mode, pct: u32) -> i32 {
-    use repriseapp::{Frame, FrameCheck, PointerInput};
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..30 {
         dir.file(format!("Report {i} gj.txt"), "x");
@@ -1085,7 +1076,6 @@ fn sweep(mut ctx: Ctx, mode: reprisekit::controls::shellview::Mode, pct: u32) ->
 
 #[test]
 fn a_hover_in_details_draws_its_rows_as_a_whole_frame_does() {
-    use reprisekit::controls::shellview::Mode::Details;
     use reprisekit::glass::Style;
     assert!(sweep(plain(Interface::Blue), Details, 100) > 4, "its titles");
     assert!(sweep(glass_in(Style::Glass, false), Details, 200) > 20);
@@ -1103,7 +1093,6 @@ fn a_hover_over_icons_draws_its_cells_as_a_whole_frame_does() {
 
 #[test]
 fn a_classic_window_draws_nothing_for_a_hover_over_its_entries() {
-    use reprisekit::controls::shellview::Mode::Details;
     assert_eq!(sweep(plain(Interface::Classic), Details, 100), 0);
 }
 
@@ -1111,7 +1100,6 @@ fn a_classic_window_draws_nothing_for_a_hover_over_its_entries() {
 /// frame with a whole one; the most of the window, in percent, one draws. With `hosted` the lists
 /// under the fields show on popups, and a letter draws its field alone.
 fn typing(mut ctx: Ctx, pct: u32, hosted: bool) -> i32 {
-    use repriseapp::{Frame, FrameCheck};
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("deep")).expect("a folder");
     for i in 0..30 {
@@ -1221,8 +1209,6 @@ fn scroll_through(
     tasks: bool,
     target: reprisekit::raster::Target,
 ) -> usize {
-    use repriseapp::{Frame, FrameCheck, PointerInput};
-    use reprisekit::controls::shellview::Mode;
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..150 {
         dir.file(format!("Report {i} gj.txt"), "x");
@@ -1293,7 +1279,6 @@ fn scroll_through(
 
 #[test]
 fn a_scrolled_view_moves_its_rows_and_draws_the_rest_as_a_whole_frame_does() {
-    use reprisekit::controls::shellview::Mode;
     use reprisekit::glass::Style;
     use reprisekit::raster::{Order, Subpixel, Target, Turn};
     // The task pane, or the folders in its place, stands beside the view.
@@ -1317,7 +1302,6 @@ fn a_scrolled_view_moves_its_rows_and_draws_the_rest_as_a_whole_frame_does() {
 
 #[test]
 fn a_scroll_asks_for_the_thumbnails_of_what_came_near() {
-    use repriseapp::PointerInput;
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..90 {
         dir.file(format!("{i}.png"), "x");

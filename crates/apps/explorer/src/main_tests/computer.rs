@@ -1,6 +1,8 @@
 use super::*;
 use crate::place::DeviceName;
+use crate::props_dialog::tests::drive_sheet;
 use reprisebus::testsession::TestDir as _;
+use reprisefs::udisks::{Disk, Snapshot, Udisks, Volume};
 
 #[test]
 fn computer_lists_the_cached_drives() {
@@ -98,7 +100,6 @@ fn computer_sorts_within_its_groups() {
 
 #[test]
 fn computer_gains_and_loses_a_locked_stick_as_udisks_reports_it() {
-    use reprisefs::udisks::{Disk, Snapshot, Volume};
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let stick = PathBuf::from("/dev/sdx");
     let listed = |ex: &Explorer| ex.items.iter().any(|it| it.path == stick);
@@ -129,7 +130,6 @@ fn computer_gains_and_loses_a_locked_stick_as_udisks_reports_it() {
 
 #[test]
 fn a_udisks_snapshot_that_lands_after_the_drive_scan_marks_its_mounted_stick_removable() {
-    use reprisefs::udisks::{Disk, Snapshot, Volume};
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.drives = vec![space_drive("/run/media/u/STICK", "/dev/sdz1", false)];
@@ -194,7 +194,7 @@ fn computer_lists_while_udisks_does_not_answer() {
 }
 
 fn loop_image(label: &str, mount: &Path) -> reprisefs::udisks::Snapshot {
-    use reprisefs::udisks::{Image, Snapshot, Volume};
+    use reprisefs::udisks::Image;
     let image = Image { file: "/home/u/disk.iso".into(), loop_path: "/block/loop0".into() };
     let volume = Volume {
         path: "/block/loop0".into(),
@@ -359,7 +359,6 @@ fn a_phone_just_mounted_is_not_walked_to_through_local_disk() {
 }
 
 fn unmounted_cd() -> reprisefs::udisks::Snapshot {
-    use reprisefs::udisks::{Disk, Snapshot, Volume};
     Snapshot {
         filesystems: Vec::new(),
         disks: vec![Disk {
@@ -425,7 +424,6 @@ fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
 
 #[test]
 fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
-    use reprisekit::textedit::keysym;
     let dir = shown_dir();
     let a = dir.file("a.txt", "x");
     let mut ctx = test_ctx();
@@ -510,7 +508,6 @@ fn a_drive_not_mounted_among_several_picked_is_named_as_left_out() {
 
 #[test]
 fn enter_in_the_tree_opens_the_selected_node() {
-    use reprisekit::textedit::keysym;
     let dir = shown_dir();
     std::fs::create_dir(dir.path().join("a")).expect("mkdir a");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -637,7 +634,6 @@ fn a_drive_mounting_keeps_an_address_edit_back_at_the_place_text_and_a_paste_on_
 
 #[test]
 fn a_drive_mounting_keeps_a_row_stepped_to_in_the_address_list() {
-    use reprisekit::textedit::keysym;
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let place = ex.address.text().to_string();
     ex.run(Command::AddressFocus, &mut ctx);
@@ -1155,7 +1151,6 @@ fn box_text(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) -> String {
 
 #[test]
 fn rename_sets_a_drives_label_through_udisks() {
-    use reprisefs::udisks::{Snapshot, Udisks, Volume};
     let bus = reprisebus::testbus::bus();
     const LONG: &str = "Backups of the family photo library";
     let labels = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1332,7 +1327,7 @@ fn rename_sets_a_drives_label_through_udisks() {
     assert_eq!(box_text(&mut ex, &mut ctx), "The drive changed; nothing was renamed.");
 
     // An open sheet holds a label as its own only once UDisks2 set it.
-    use crate::props_dialog::tests::{drive_sheet, type_name};
+    use crate::props_dialog::tests::type_name;
     use reprisekit::controls::propsheet::Event as SheetEvent;
     ex.volumes.volumes = vec![stick.clone()];
     ex.props = Some(drive_sheet(stick.clone(), "STICK"));
@@ -1400,8 +1395,6 @@ fn rename_sets_a_drives_label_through_udisks() {
 
 #[test]
 fn a_drive_sheet_closes_once_its_volume_leaves_its_mount() {
-    use crate::props_dialog::tests::drive_sheet;
-    use reprisefs::udisks::{Snapshot, Volume};
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let stick = Volume {
@@ -1613,8 +1606,6 @@ fn eject_on_a_drives_node_acts_on_the_drive_its_menu_opened_on() {
 
 #[test]
 fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
-    use crate::props_dialog::tests::drive_sheet;
-    use reprisefs::udisks::Udisks;
     use reprisekit::controls::{filesheet, form, propsheet};
     let stick = stick_service();
     let (state, client) = (&stick.state, stick.client.clone());
@@ -1846,7 +1837,6 @@ impl VaultFilesystem {
 
 #[test]
 fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
-    use reprisefs::udisks::{Udisks, Volume};
     let bus = reprisebus::testbus::bus();
     let dir = tempfile::tempdir().expect("a temp dir");
     let inside = tempfile::tempdir().expect("a temp dir");

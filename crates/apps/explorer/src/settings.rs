@@ -438,6 +438,7 @@ pub fn folders(c: &repriseconf::config::Config) -> folderopts::Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use repriseconf::statefile;
 
     #[test]
     fn each_song_and_picture_column_shows_its_title_whole_beside_the_sort_arrow_in_each_interface()
@@ -789,7 +790,6 @@ mod tests {
 
     #[test]
     fn two_windows_saving_a_move_and_a_resize_keep_each_width_on_its_field() {
-        use repriseconf::statefile;
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("explorer.toml");
         let base = Settings::default();
@@ -829,7 +829,6 @@ mod tests {
 
     #[test]
     fn two_windows_hiding_different_columns_keep_both_and_a_shown_one_comes_back() {
-        use repriseconf::statefile;
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("explorer.toml");
         let base = Settings::default();

@@ -1158,6 +1158,7 @@ impl Explorer {
 pub(crate) mod tests {
     use super::*;
     use crate::commands::Command;
+    use crate::sortphotos::tests::{listed, opened};
     use crate::tests::{folder_window, test_ctx, wake_until};
     use reprisekit::controls::form::Control;
     use std::sync::atomic::Ordering;
@@ -1479,7 +1480,7 @@ pub(crate) mod tests {
 
     #[test]
     fn photos_take_their_dates_as_names_and_one_without_a_date_says_so() {
-        use crate::sortphotos::tests::{folder, listed};
+        use crate::sortphotos::tests::folder;
         let mut ctx = test_ctx();
         let (t, mut ex) = folder(&mut ctx);
         std::fs::copy(t.path().join("a.jpg"), t.path().join("b.jpg")).expect("copy");
@@ -1557,7 +1558,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_photo_picked_brings_its_files_and_undo_names_them_back() {
-        use crate::sortphotos::tests::{listed, opened, photo};
+        use crate::sortphotos::tests::photo;
         let dir = tempfile::tempdir().expect("a temp dir");
         let at = |n: &str| dir.path().join(n);
         for n in ["a.jpg", "b.jpg"] {
@@ -1646,7 +1647,6 @@ pub(crate) mod tests {
 
     #[test]
     fn subtitles_take_their_films_number_a_download_keeps_its_name_and_one_undo_takes_all_back() {
-        use crate::sortphotos::tests::{listed, opened};
         let dir = tempfile::tempdir().expect("a temp dir");
         let coming = ["a.nef", "a.nef.part", "b.jpg", "b.jpg.part", "big.iso.part"];
         for n in [&["a.jpg", "b.nef", "film.mkv", "film.srt"], &coming[..]].concat() {
@@ -1822,7 +1822,6 @@ pub(crate) mod tests {
 
     #[test]
     fn any_file_takes_the_date_it_was_changed_and_a_folder_keeps_its_name() {
-        use crate::sortphotos::tests::{listed, opened};
         let dir = tempfile::tempdir().expect("a temp dir");
         let at = |n: &str| dir.path().join(n);
         let when = |secs| std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);

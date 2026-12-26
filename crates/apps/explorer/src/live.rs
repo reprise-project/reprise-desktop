@@ -980,11 +980,12 @@ fn read_title(path: &Path) -> std::io::Result<Option<String>> {
 pub(crate) mod tests {
     use super::*;
     use crate::dialogs::Dialog;
-    use crate::place::Place;
     use crate::tests::{folder_window, test_ctx};
     use repriseapp::thumbs::Done;
     use reprisebus::testbus::until;
     use reprisebus::testsession::TestDir as _;
+    use reprisekit::controls::form::Control;
+    use reprisekit::controls::{filesheet, propsheet};
     use reprisekit::raster::Canvas;
     use std::sync::atomic::Ordering;
 
@@ -2043,8 +2044,7 @@ pub(crate) mod tests {
     /// broken name leaves Change Icon's list once it lands.
     #[test]
     fn a_sheet_goes_up_once_its_cold_icons_land_and_a_broken_own_icon_gives_way() {
-        use reprisekit::controls::form::{self, Control};
-        use reprisekit::controls::{filesheet, propsheet};
+        use reprisekit::controls::form;
         const FOLDER: u32 = 0xff20_40c0;
         let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
         let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
@@ -2092,8 +2092,7 @@ pub(crate) mod tests {
     /// A read left behind would keep a closed window's process up till its icons land.
     #[test]
     fn closing_a_sheet_drops_its_read_after_apply_still_waiting_for_icons() {
-        use reprisekit::controls::form::{Control, Item};
-        use reprisekit::controls::{filesheet, propsheet};
+        use reprisekit::controls::form::Item;
         const FOLDER: u32 = 0xff20_40c0;
         let [art, cold, dir] = [(); 3].map(|_| tempfile::tempdir().expect("a temp dir"));
         let music = dir.folder("music");

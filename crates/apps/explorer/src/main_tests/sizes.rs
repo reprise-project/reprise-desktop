@@ -1,4 +1,5 @@
 use super::*;
+use reprisekit::interface::Interface;
 
 #[test]
 fn a_column_drag_at_200_percent_saves_half_the_px() {
@@ -228,7 +229,6 @@ fn under_glass_the_closing_rows_run_under_the_nav_row_and_the_header_under_the_c
 
 #[test]
 fn under_glass_the_nav_row_is_clear_over_the_frames_glass() {
-    use reprisekit::interface::Interface;
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     ctx.size = (792, 573);
@@ -275,7 +275,6 @@ fn the_dialogs_take_the_renderer_a_font_change_loads() {
 
 #[test]
 fn a_press_beside_the_splitter_grabs_it_where_it_lies() {
-    use reprisekit::interface::Interface;
     let dir = tempfile::tempdir().expect("a temp dir");
     for look in [Interface::Classic, Interface::Blue] {
         for size in [100, 200] {
@@ -406,7 +405,6 @@ fn a_narrowed_folders_bar_follows_the_splitter_drag_from_where_it_shows() {
 
 #[test]
 fn the_narrowest_window_keeps_the_menu_titles_the_list_and_the_status_panels() {
-    use reprisekit::interface::Interface;
     for (look, pct) in [Interface::Classic, Interface::Blue]
         .into_iter()
         .flat_map(|look| [(look, 100), (look, 200)])

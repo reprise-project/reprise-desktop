@@ -1,4 +1,5 @@
 use super::*;
+use ItemKind::{File, Folder, Launcher};
 fn enabled(items: &[MenuItem], i: usize) -> bool {
     matches!(items[i], MenuItem::Entry { enabled: true, .. })
 }
@@ -482,7 +483,7 @@ fn named(m: &Menu) -> Vec<(String, Command)> {
 #[test]
 fn an_items_menu_follows_each_fact_of_the_selection_and_its_rows_run_their_commands() {
     use Command as C;
-    use ItemKind::{File, Folder, Launcher, Script};
+    use ItemKind::Script;
     use reprisekit::controls::copyprogress::Rekey;
     let rows = |set: fn(&mut MenuState), kind| {
         let mut s = MenuState { selection: 1, local_paths: true, ..MenuState::default() };
@@ -633,7 +634,6 @@ fn an_items_menu_follows_each_fact_of_the_selection_and_its_rows_run_their_comma
 
 #[test]
 fn an_items_paste_is_live_where_what_the_clipboard_holds_can_go() {
-    use ItemKind::{File, Folder, Launcher};
     for (what, kind, want) in [
         ("files", Folder, Some(true)),
         ("a picture", Folder, Some(true)),

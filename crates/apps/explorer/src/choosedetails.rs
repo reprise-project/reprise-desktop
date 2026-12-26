@@ -85,7 +85,7 @@ impl Explorer {
 mod tests {
     use super::*;
     use crate::commands::Command;
-    use reprisekit::controls::{columnpick, shellview};
+    use reprisekit::controls::columnpick;
 
     fn pick(ex: &mut Explorer) -> &mut Pick {
         match ex.dialogs.up_mut() {

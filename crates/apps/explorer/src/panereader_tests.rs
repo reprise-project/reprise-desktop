@@ -2,7 +2,6 @@ use super::*;
 use crate::tests::png;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
 
 /// A guard giving up after 300 ms, counting nothing against other calls.
 fn short_guard() -> Guard {

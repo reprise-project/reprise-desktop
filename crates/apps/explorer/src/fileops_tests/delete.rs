@@ -1,7 +1,11 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
 use reprisefs::itemmenu::Verb;
-use reprisefs::undo::{Undoable, item_id, landed};
+use reprisefs::undo::{item_id, landed};
+use reprisekit::controls::dlgtemplate::BUTTON_IDS;
+use reprisekit::controls::form;
+use reprisekit::textedit::keysym;
+use std::os::unix::fs::PermissionsExt;
 
 #[test]
 fn the_tree_menus_file_rows_take_the_node() {
@@ -36,7 +40,6 @@ fn the_tree_menus_file_rows_take_the_node() {
 #[test]
 fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection() {
     use crate::menus;
-    use reprisekit::textedit::keysym;
     let home = OwnBin::new();
     let dir = home.folder();
     dir.file("a.txt", "1");
@@ -134,7 +137,6 @@ fn press_in_the_tree(ex: &mut Explorer, ctx: &mut Ctx, sym: u32, ctrl: bool, shi
 
 #[test]
 fn delete_after_select_all_in_the_tree_asks_about_the_files() {
-    use reprisekit::textedit::keysym;
     let home = OwnBin::new();
     let dir = home.folder();
     let files = [dir.join("a.txt"), dir.join("b.txt")];
@@ -168,8 +170,6 @@ fn delete_after_select_all_in_the_tree_asks_about_the_files() {
 
 #[test]
 fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothing() {
-    use reprisekit::controls::form;
-    use reprisekit::textedit::keysym;
     for shift in [false, true] {
         let home = OwnBin::new();
         home.recycle_bin("confirm = false\n");
@@ -212,8 +212,6 @@ fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothi
 
 #[test]
 fn deleting_the_folder_of_the_archive_shown_leaves_the_tree() {
-    use reprisekit::controls::form;
-    use reprisekit::textedit::keysym;
     let home = OwnBin::new();
     let dir = home.path().join("up").join("folder");
     std::fs::create_dir_all(&dir).expect("mkdir");
@@ -236,8 +234,6 @@ fn deleting_the_folder_of_the_archive_shown_leaves_the_tree() {
 
 #[test]
 fn deleting_another_folder_in_the_tree_keeps_the_views_selection() {
-    use reprisekit::controls::form;
-    use reprisekit::textedit::keysym;
     let home = OwnBin::new();
     let shown = home.path().join("shown");
     let other = shown.folder("Reports");
@@ -271,7 +267,6 @@ fn deleting_another_folder_in_the_tree_keeps_the_views_selection() {
 
 #[test]
 fn properties_on_homes_node_opens_homes_sheet() {
-    use reprisekit::textedit::keysym;
     let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Home);
     ex.build_tree(&mut ctx);
     ex.tree.selected = ex.tree_path_of(&Place::Home);
@@ -306,7 +301,6 @@ fn a_delete_prompt_has_the_prompt_caption() {
 
 #[test]
 fn the_delete_prompt_answers_on_the_release_over_its_button() {
-    use reprisekit::controls::dlgtemplate::BUTTON_IDS;
     use reprisekit::raster::Canvas;
     let home = OwnBin::new();
     let dir = home.folder();
@@ -347,7 +341,6 @@ fn the_delete_prompt_answers_on_the_release_over_its_button() {
 
 #[test]
 fn enter_on_the_shift_delete_prompt_keeps_the_file() {
-    use reprisekit::controls::dlgtemplate::BUTTON_IDS;
     let _guard = lock(&TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
     for name in ["a.txt", "b.txt"] {
@@ -552,7 +545,6 @@ fn undoing_a_delete_that_erased_its_own_first_items_puts_back_the_rest() {
 
 #[test]
 fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
-    use reprisekit::controls::form;
     let home = OwnBin::new();
     home.recycle_bin("max_percent = 1\n");
     let dir = home.folder();
@@ -596,7 +588,6 @@ fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
 
 #[test]
 fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question() {
-    use reprisekit::controls::form;
     let home = OwnBin::new();
     home.recycle_bin("max_percent = 1\n");
     let dir = home.folder();
@@ -712,7 +703,7 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
 #[test]
 fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
     use reprisefs::removal::{RemoveEvent, RemoveJob, Removed};
-    use reprisefs::undo::{Label, Reversed};
+    use reprisefs::undo::Reversed;
     let renamed = |from: &Path, to: &Path| Undoable::Rename {
         from: from.into(),
         to: to.into(),
@@ -787,7 +778,6 @@ fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
 
 #[test]
 fn undo_of_create_shortcut_asks_about_the_shortcuts() {
-    use reprisefs::undo::Label;
     let home = OwnBin::new();
     let dir = home.folder();
     let bills = ["a.txt", "b.txt"].map(|n| dir.join(n));
@@ -827,7 +817,6 @@ fn undo_of_create_shortcut_asks_about_the_shortcuts() {
 
 #[test]
 fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
-    use reprisekit::controls::form;
     let home = OwnBin::new();
     let dir = home.folder();
     let copies = ["a.txt", "b.txt", "c.txt"].map(|n| dir.join(n));
@@ -876,7 +865,6 @@ fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
 
 #[test]
 fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
-    use reprisekit::controls::form;
     let home = OwnBin::new();
     home.recycle_bin("remove_immediately = true\n");
     let dir = home.folder();
@@ -912,7 +900,6 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
 
 #[test]
 fn undos_erase_answer_erases_only_the_item_it_asked_about() {
-    use reprisekit::controls::form;
     let home = OwnBin::new();
     home.recycle_bin("remove_immediately = true\n");
     let dir = home.folder();
@@ -980,7 +967,6 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
 
 #[test]
 fn delete_on_a_drive_with_no_recycle_bin_says_so() {
-    use std::os::unix::fs::PermissionsExt;
     let home = OwnBin::new();
     let drive = home.path().folder("drive");
     drive.file("d.txt", "d");
@@ -1011,7 +997,6 @@ fn delete_on_a_drive_with_no_recycle_bin_says_so() {
 
 #[test]
 fn delete_on_a_network_share_asks_once_to_delete_for_good() {
-    use reprisekit::controls::form;
     let home = OwnBin::new();
     let share = home.path().join("gvfs");
     let dir = share.folder("sftp:host=localhost/home/u");
@@ -1053,7 +1038,6 @@ fn delete_on_a_network_share_asks_once_to_delete_for_good() {
 
 #[test]
 fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
-    use reprisekit::controls::form;
     let home = OwnBin::new();
     let local = home.path().join("folder");
     let share = home.path().join("gvfs");
@@ -1128,7 +1112,6 @@ fn erasing_a_symlink_to_a_folder_removes_only_the_link() {
 #[test]
 fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
     use reprisefs::progress::Decision;
-    use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().expect("a temp dir");
     let (dir, src) = (home.path().join("folder"), home.path().join("folder/src"));
     let _writable = [Mode0700(dir.clone()), Mode0700(src.clone()), Mode0700(src.join("sub"))];
@@ -1164,7 +1147,6 @@ fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
 
 #[test]
 fn skip_all_in_a_delete_asks_no_more_and_names_what_stays() {
-    use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().expect("a temp dir");
     let shut = home.path().join("shut");
     let _writable = Mode0700(shut.clone());

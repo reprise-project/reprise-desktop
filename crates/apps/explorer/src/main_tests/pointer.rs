@@ -1,4 +1,8 @@
 use super::*;
+use repriseapp::Mods;
+use reprisekit::classic::widgets::BarHit;
+use reprisekit::controls::toolbar;
+use reprisekit::pointer::Interaction;
 
 #[test]
 fn escape_abandons_a_marquee_and_a_divider_drag() {
@@ -52,7 +56,6 @@ fn a_marquee_counts_its_entries_in_the_status_bar() {
 
 #[test]
 fn a_held_marquee_takes_in_what_the_wheel_and_a_rest_past_the_edge_scroll_in() {
-    use repriseapp::{Event, PointerInput};
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..300 {
         std::fs::write(dir.path().join(format!("{i:03}.txt")), "x").expect("write");
@@ -196,7 +199,6 @@ fn a_folder_just_opened_ranges_a_shift_click_from_a_ctrl_click_or_its_focus() {
 
 #[test]
 fn a_right_press_moves_the_keyboard_to_the_pane_it_lands_in() {
-    use repriseapp::{Mods, PointerInput};
     use reprisekit::textedit::keysym::{ESCAPE, UP};
     let dir = tempfile::tempdir().expect("a temp dir");
     for name in ["a.txt", "b.txt", "c.txt"] {
@@ -252,7 +254,6 @@ fn a_right_press_moves_the_keyboard_to_the_pane_it_lands_in() {
 #[test]
 fn the_menu_of_the_empty_part_acts_on_the_folder_not_on_the_selection() {
     use crate::commands::Command;
-    use repriseapp::{Mods, PointerInput};
     let dir = tempfile::tempdir().expect("a temp dir");
     for name in ["a.txt", "b.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
@@ -300,7 +301,6 @@ fn the_menu_of_the_empty_part_acts_on_the_folder_not_on_the_selection() {
 
 #[test]
 fn a_right_press_on_the_scroll_bar_keeps_the_selection_and_opens_no_menu() {
-    use repriseapp::{Mods, PointerInput};
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..200 {
         std::fs::write(dir.path().join(format!("f{i:03}.txt")), "1").expect("write");
@@ -322,7 +322,6 @@ fn a_right_press_on_the_scroll_bar_keeps_the_selection_and_opens_no_menu() {
 
 #[test]
 fn a_click_in_the_folders_pane_opens_the_folder() {
-    use repriseapp::PointerInput;
     let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     for d in ["a/inner", "b/inner"] {
@@ -403,8 +402,6 @@ fn closing_the_folder_over_the_view_picks_it_and_up_steps_from_it() {
 
 #[test]
 fn the_views_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
-    use repriseapp::PointerInput;
-    use reprisekit::pointer::Interaction;
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..200 {
         std::fs::write(dir.path().join(format!("f{i:03}.txt")), "1").expect("write");
@@ -441,8 +438,6 @@ fn the_views_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
 
 #[test]
 fn the_views_thumb_drags_and_its_track_pages() {
-    use repriseapp::PointerInput;
-    use reprisekit::classic::widgets::BarHit;
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..200 {
         std::fs::write(dir.path().join(format!("f{i:03}.txt")), "1").expect("write");
@@ -499,8 +494,6 @@ fn the_task_panes_thumb_drags_until_the_release() {
 
 #[test]
 fn a_details_column_lights_under_the_pointer() {
-    use repriseapp::PointerInput;
-    use reprisekit::pointer::Interaction;
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     let mut ctx = test_ctx();
@@ -526,7 +519,6 @@ fn a_details_column_lights_under_the_pointer() {
 }
 
 fn click_from(ex: &mut Explorer, ctx: &mut Ctx, at: (i32, i32), to: (i32, i32)) {
-    use repriseapp::PointerInput;
     let mods = repriseapp::Mods::default();
     let (x, y) = at;
     ex.pointer(PointerInput::Press { x, y, button: crate::BTN_LEFT, time: 0, mods }, ctx);
@@ -547,7 +539,6 @@ fn details_point(ex: &Explorer, ctx: &Ctx, want: shellview::Hit) -> (i32, i32) {
 #[test]
 fn a_column_title_sorts_on_the_click_not_the_press_in_every_look() {
     use reprisekit::interface::Interface;
-    use reprisekit::pointer::Interaction;
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -570,7 +561,6 @@ fn a_column_title_sorts_on_the_click_not_the_press_in_every_look() {
 
 #[test]
 fn a_title_released_off_it_or_a_divider_drag_sorts_nothing() {
-    use reprisekit::pointer::Interaction;
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -690,7 +680,6 @@ fn thumb_buttons_step_back_and_forward() {
 
 #[test]
 fn a_covered_window_lets_go_of_its_marquee_and_column_divider() {
-    use repriseapp::PointerInput;
     let dir = tempfile::tempdir().expect("a temp dir");
     for name in ["a.txt", "b.txt", "c.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
@@ -1060,8 +1049,7 @@ fn the_bins_header_menu_keeps_its_columns_fixed() {
 
 #[test]
 fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
-    use repriseapp::{Event, Mods, PointerInput};
-    use reprisekit::classic::widgets::{Axis, BarHit};
+    use reprisekit::classic::widgets::Axis;
     use reprisekit::controls::shellview::Mode;
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..40 {
@@ -1119,7 +1107,6 @@ fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
 #[test]
 fn a_narrow_window_folds_the_toolbar_under_a_more_button_whose_menu_runs_the_rest() {
     use reprisekit::controls::menu::MenuItem;
-    use reprisekit::controls::toolbar;
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) =
         window_at(test_ctx().with_size((160, 300)), Place::Folder(dir.path().to_path_buf()));
@@ -1174,7 +1161,6 @@ fn a_narrow_window_folds_the_toolbar_under_a_more_button_whose_menu_runs_the_res
 
 #[test]
 fn a_click_on_the_views_drop_closes_the_menu_it_opened() {
-    use reprisekit::controls::toolbar;
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let band = ex.layout(&ctx).toolbar.expect("the toolbar");

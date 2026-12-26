@@ -9,7 +9,6 @@ use repriseapp::Mods as SeatMods;
 use repriseapp::PointerInput;
 use reprisebus::testbus::until;
 use reprisebus::testsession::TestDir as _;
-use reprisekit::controls::addressbar;
 
 /// A folder with a file and two subfolders, shown in Icons.
 fn explorer(mut ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer) {

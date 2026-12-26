@@ -337,7 +337,6 @@ fn the_pickers_folder_holding_only_a_compressed_folder_has_no_plus_box() {
 
 #[test]
 fn the_pickers_buttons_act_on_the_release() {
-    use repriseapp::PointerInput;
     let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     let (lay, _) = browse_state(&ex, &ctx);
@@ -353,7 +352,6 @@ fn the_pickers_buttons_act_on_the_release() {
 
 #[test]
 fn the_pickers_tree_takes_the_wheel_and_a_thumb_drag() {
-    use repriseapp::PointerInput;
     let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     for i in 0..20 {
         std::fs::create_dir(dir.path().join(format!("folder {i:02}"))).expect("mkdir");

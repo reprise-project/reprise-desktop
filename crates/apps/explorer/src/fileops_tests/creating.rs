@@ -1,6 +1,7 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
-use reprisekit::controls::form;
+use reprisekit::controls::newshortcut::Page;
+use reprisekit::controls::{form, wizard};
 
 #[test]
 fn new_folder_creates_the_folder_and_starts_a_rename() {
@@ -180,7 +181,6 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
 
 #[test]
 fn new_shortcut_writes_a_launcher_for_the_location_selected_out_of_rename() {
-    use reprisekit::controls::{form, wizard};
     let dir = tempfile::tempdir().expect("a temp dir");
     let music = dir.folder("Music");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -208,8 +208,6 @@ fn new_shortcut_writes_a_launcher_for_the_location_selected_out_of_rename() {
 
 #[test]
 fn new_shortcut_to_a_command_that_is_not_there_says_so_and_stays_on_its_page() {
-    use reprisekit::controls::newshortcut::Page;
-    use reprisekit::controls::{form, wizard};
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::NewShortcut, &mut ctx);
@@ -224,8 +222,7 @@ fn new_shortcut_to_a_command_that_is_not_there_says_so_and_stays_on_its_page() {
 #[test]
 fn a_file_dropped_on_new_shortcuts_location_takes_the_place_of_its_text() {
     use repriseapp::Extended;
-    use reprisekit::controls::newshortcut::{Page, Picked};
-    use reprisekit::controls::{form, wizard};
+    use reprisekit::controls::newshortcut::Picked;
     use reprisekit::textedit::paths_line;
     let dir = tempfile::tempdir().expect("a temp dir");
     let script = dir.file("moon lamp.txt", "x");
@@ -267,7 +264,6 @@ fn a_file_dropped_on_new_shortcuts_location_takes_the_place_of_its_text() {
 
 #[test]
 fn new_shortcut_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_body() {
-    use reprisekit::controls::wizard;
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::NewShortcut, &mut ctx);

@@ -2,6 +2,7 @@ use super::*;
 use crate::zipkey::Unlocks;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::copyprogress::Rekey;
+use std::os::unix::fs::PermissionsExt;
 
 /// `pack.zip` in a fresh folder, holding `top.txt` and `docs/a.txt`.
 fn pack() -> (tempfile::TempDir, PathBuf) {
@@ -386,7 +387,6 @@ fn a_compressed_folder_read_while_a_program_writes_it_stays_as_it_was_until_it_i
 
 #[test]
 fn a_file_in_a_compressed_folder_opens_as_a_read_only_copy() {
-    use std::os::unix::fs::PermissionsExt;
     let (_dir, zip) = pack();
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), "docs".into()));
     ex.app_index = opener_index();
@@ -464,7 +464,6 @@ fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
 
 #[test]
 fn a_zip_asks_about_what_cannot_be_read_and_names_what_it_left_out() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let docs = dir.folder("Docs");
     for name in ["a.txt", "shut1.txt", "shut2.txt"] {
@@ -606,7 +605,6 @@ fn an_extract_here_names_the_files_it_left_as_they_were() {
 
 /// `name` holding `body`, opened by a double click in a compressed folder of it alone.
 fn opened_from_a_zip(name: &str, body: &[u8]) -> (tempfile::TempDir, Explorer, Reply, Ctx) {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let d = dir.path();
     std::fs::create_dir(d.join("src")).expect("mkdir");
@@ -649,7 +647,6 @@ fn a_program_in_a_compressed_folder_is_not_opened_and_says_to_extract_first() {
 #[test]
 fn a_script_in_a_compressed_folder_opens_only_to_be_read_in_notepad() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
-    use std::os::unix::fs::PermissionsExt;
     let launcher = "[Desktop Entry]\nType=Application\nName=E\nExec=touch ran\n";
     for (name, body) in [
         ("setup.sh", &b"#!/bin/sh\ntouch ran\n"[..]),
@@ -813,7 +810,6 @@ fn copy_in_a_compressed_folder_puts_copies_of_the_picked_entries_on_the_clipboar
 
 #[test]
 fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder() {
-    use std::os::unix::fs::PermissionsExt;
     // A zip out of a zip on an encrypted drive lies in memory too, and counts as on that drive.
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").expect("a test session");
     let memory = Path::new(&runtime).join("reprise-archives");
@@ -1072,7 +1068,6 @@ fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dat
     let out = dir.path().join("a.txt");
     wake_until(&mut ex, &mut ctx, |ex| out.exists() && ex.puts_idle());
     assert_eq!(std::fs::read_to_string(&out).expect("put"), "inside");
-    use std::os::unix::fs::PermissionsExt;
     let shut = std::fs::Permissions::from_mode(0o555);
     std::fs::set_permissions(dir.path(), shut).expect("chmod");
     let shut = test_explorer(Place::Archive(zip.clone(), PathBuf::from("docs")), &mut ctx);
@@ -1091,7 +1086,6 @@ fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dat
 
 #[test]
 fn closing_explorer_hands_the_copies_on_its_clipboard_to_the_day_old_sweep() {
-    use std::os::unix::fs::PermissionsExt;
     let (_dir, zip) = pack();
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     ex.select_paths(&[zip.join("top.txt")]);

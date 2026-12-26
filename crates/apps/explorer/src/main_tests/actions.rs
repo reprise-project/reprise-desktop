@@ -1,6 +1,9 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
 use reprisefs::itemmenu::Verb;
+use reprisekit::controls::batchrename::{FIND, WITH};
+use reprisekit::controls::form::Control;
+use shellview::Mode;
 
 #[test]
 fn a_search_that_did_not_list_all_says_so_in_the_line_that_counts() {
@@ -264,7 +267,6 @@ fn show_in_groups_over_search_results_leaves_the_folder_searched_as_it_was_kept(
 
 #[test]
 fn a_navigation_or_a_tab_out_of_search_results_keeps_the_folders_view() {
-    use shellview::Mode;
     let mut ctx = test_ctx();
     let (dir, mut ex) = thumbnails_with_twins(&mut ctx);
     let a = Place::Folder(dir.path().join("a"));
@@ -287,7 +289,6 @@ fn a_navigation_or_a_tab_out_of_search_results_keeps_the_folders_view() {
 
 #[test]
 fn a_view_picked_in_one_tab_shows_in_another_on_the_same_folder() {
-    use shellview::Mode;
     let mut ctx = test_ctx();
     let (_dir, mut ex) = thumbnails_with_twins(&mut ctx);
     ex.run(Command::NewTab, &mut ctx);
@@ -495,8 +496,8 @@ fn renaming_several_items_numbers_from_the_first_name_without_its_extension() {
 
 #[test]
 fn a_row_picked_in_the_rename_preview_stays_picked() {
-    use reprisekit::controls::batchrename::{FIND, PREVIEW, WITH};
-    use reprisekit::controls::form::{Control, Event};
+    use reprisekit::controls::batchrename::PREVIEW;
+    use reprisekit::controls::form::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
     for name in ["a.txt", "b.txt", "c.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
@@ -543,8 +544,7 @@ fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
     ex.run(Command::SelectAll, &mut ctx);
     ex.run(Command::Rename, &mut ctx);
     crate::rename::tests::folders_read(&mut ex, &mut ctx);
-    use reprisekit::controls::batchrename::{FIND, WITH};
-    use reprisekit::controls::form::{Control, OK};
+    use reprisekit::controls::form::OK;
     for (id, text) in [(FIND, "x"), (WITH, "y")] {
         let Some(crate::dialogs::Dialog::BatchRename(b)) = ex.dialogs.up_mut() else {
             panic!("the Rename dialog is up");
@@ -874,7 +874,6 @@ fn the_tree_folder_menus_rows_take_the_node() {
 
 #[test]
 fn the_tree_folder_menu_opens_a_terminal_and_sorts_photos() {
-    use crate::dialogs::Dialog;
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.folder("Trip");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -953,7 +952,6 @@ fn the_tree_folder_menu_names_its_zip_also_past_a_read_that_does_not_answer() {
 
 #[test]
 fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
-    use crate::dialogs::Dialog;
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.folder("Reports");
     let (mut ctx, mut ex) = folder_window(dir.path());
