@@ -16,7 +16,7 @@ use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::Duration;
 
-use reprisefs::screenreader::{self, PROGRAM};
+use reprisefs::screenreader::{self, PROGRAM, Stopped};
 use reprisekit::tr;
 
 use crate::compositor::{ClientState, Host, State};
@@ -52,6 +52,8 @@ pub enum Switched {
     Missing,
     /// Not running within [`SETTLE`].
     Failed,
+    /// Still running after [`SETTLE`]; the next press kills it and starts a new one.
+    Stuck,
 }
 
 impl Switched {
@@ -61,6 +63,7 @@ impl Switched {
             Switched::Off => tr!("screen-reader-off"),
             Switched::Missing => tr!("screen-reader-missing"),
             Switched::Failed => tr!("screen-reader-failed"),
+            Switched::Stuck => tr!("screen-reader-stuck"),
         }
     }
 
@@ -69,7 +72,7 @@ impl Switched {
         match self {
             Switched::On => "device-added",
             Switched::Off => "device-removed",
-            Switched::Missing | Switched::Failed => "dialog-error",
+            Switched::Missing | Switched::Failed | Switched::Stuck => "dialog-error",
         }
     }
 }
@@ -89,22 +92,20 @@ impl State {
         let env = self.env.clone();
         let bare = crate::spawn::Launch::bare(self.turns.at_act());
         let spawned = self.spawn_job(move || {
-            let running = screenreader::running();
-            let switched = if !running.is_empty() {
-                screenreader::stop(&running);
-                screenreader::wait_for(false, SETTLE);
-                Switched::Off
-            } else if !screenreader::installed() {
-                Switched::Missing
-            } else {
-                match crate::spawn::try_spawn_argv_in(
+            let switched = match screenreader::stop(SETTLE) {
+                Stopped::Quit => Switched::Off,
+                Stopped::StillRuns => Switched::Stuck,
+                Stopped::NoneRan | Stopped::Killed if !screenreader::installed() => {
+                    Switched::Missing
+                }
+                Stopped::NoneRan | Stopped::Killed => match crate::spawn::try_spawn_argv_in(
                     &[PROGRAM],
                     Some(&screenreader::APP),
                     None,
                     &env,
                     Some(&bare),
                 ) {
-                    Ok(Some(_)) => match screenreader::wait_for(true, SETTLE) {
+                    Ok(Some(_)) => match screenreader::wait_for_start(SETTLE) {
                         true => Switched::On,
                         false => Switched::Failed,
                     },
@@ -113,7 +114,7 @@ impl State {
                         log::warn!("not started: {e}");
                         Switched::Missing
                     }
-                }
+                },
             };
             Box::new(move |state: &mut State| state.screen_reader_switched(switched))
         });

@@ -5,7 +5,7 @@ use crate::homeread::Then;
 use crate::registry::Page;
 use crate::{SettingsApp, autostart, magnifierpage};
 use repriseapp::listjob::landed;
-use reprisefs::screenreader;
+use reprisefs::screenreader::{self, Stopped};
 use reprisekit::{ioerr, tr};
 use std::time::Duration;
 
@@ -27,18 +27,17 @@ fn read() -> Reader {
     Reader { installed: screenreader::installed(), running: !screenreader::running().is_empty() }
 }
 
-/// Start the reader in its app scope, or ask every copy to quit, then read back after a [`POLL`].
+/// Start the reader in its app scope, or end every copy, then read back once that had a [`POLL`]
+/// to show.
 fn switch(on: bool) -> Reading {
     let failed = if on {
         let argv = [screenreader::PROGRAM.into()];
-        repriseapp::spawn_in(&argv, None, Some(&screenreader::APP))
-            .err()
-            .map(|e| tr!("readerhost-not-started", why = ioerr::why(&e)))
+        let started = repriseapp::spawn_in(&argv, None, Some(&screenreader::APP));
+        std::thread::sleep(POLL);
+        started.err().map(|e| tr!("readerhost-not-started", why = ioerr::why(&e)))
     } else {
-        screenreader::stop(&screenreader::running());
-        None
+        (screenreader::stop(POLL) == Stopped::StillRuns).then(|| tr!("readerhost-not-stopped"))
     };
-    std::thread::sleep(POLL);
     Reading { reader: read(), failed }
 }
 
