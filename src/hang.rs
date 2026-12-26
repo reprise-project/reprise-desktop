@@ -66,24 +66,34 @@ pub(crate) fn pidfd_ino(fd: &OwnedFd) -> u64 {
 }
 
 /// Whether `pid` never answers again: its main thread has SIGKILL pending (blocked on a dead mount
-/// it keeps it), or has exited while the program is torn down or has no other thread. After a
+/// it keeps it), or exits while the program is torn down or no other thread stays. After a
 /// `pthread_exit` of the main thread alone the program still answers.
-fn dying(pid: i32) -> bool {
+pub(crate) fn dying(pid: i32) -> bool {
     dying_by(&std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default(), || {
-        killed(pid) || threads(pid) <= 1
+        killed(pid)
+            || threads(pid)
+                .all(|t| std::fs::read_to_string(t.join("stat")).map_or(true, |s| exiting(&s)))
     })
 }
 
-/// From a `/proc/<pid>/stat` line; `torn_down` is read only for an exited main thread. The `signal`
-/// field is the thread's own pending mask, where a fatal signal or `exit_group` puts SIGKILL.
+/// From a `/proc/<pid>/stat` line; `torn_down` is read only for an exiting main thread. The
+/// `signal` field is the thread's own pending mask, where a fatal signal or `exit_group` puts
+/// SIGKILL.
 fn dying_by(stat: &str, torn_down: impl FnOnce() -> bool) -> bool {
-    let state = stat_fields(stat).next().and_then(|s| s.chars().next());
-    stat_signal(stat).is_some_and(|m| m & sigkill_bit() != 0)
-        || (matches!(state, Some('Z' | 'X')) && torn_down())
+    stat_signal(stat).is_some_and(|m| m & sigkill_bit() != 0) || (exiting(stat) && torn_down())
 }
 
-fn threads(pid: i32) -> usize {
-    std::fs::read_dir(format!("/proc/{pid}/task")).map_or(0, |d| d.count())
+/// The kernel's `PF_EXITING`, which a thread has from before its files close.
+const EXITING: u64 = 0x4;
+
+/// From field 9 of a `/proc/<pid>/stat` line.
+fn exiting(stat: &str) -> bool {
+    stat_fields(stat).nth(6).and_then(|f| f.parse::<u64>().ok()).is_some_and(|f| f & EXITING != 0)
+}
+
+fn threads(pid: i32) -> impl Iterator<Item = std::path::PathBuf> {
+    let tasks = std::fs::read_dir(format!("/proc/{pid}/task"));
+    tasks.into_iter().flatten().flatten().map(|t| t.path())
 }
 
 /// Field 31 of a `/proc/<pid>/stat` line; `state` is field 3.
@@ -103,9 +113,8 @@ fn sigkill_bit() -> u64 {
 /// A thread of it has SIGKILL pending, as a fatal signal and `exit_group` leave on every thread
 /// they end; one stuck on a dead mount keeps it.
 fn killed(pid: i32) -> bool {
-    std::fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten().any(|t| {
-        std::fs::read_to_string(t.path().join("status")).is_ok_and(|s| sigkill_pending(&s))
-    })
+    threads(pid)
+        .any(|t| std::fs::read_to_string(t.join("status")).is_ok_and(|s| sigkill_pending(&s)))
 }
 
 /// In a `/proc/<pid>/task/<tid>/status`.
@@ -1003,15 +1012,18 @@ mod tests {
 
     #[test]
     fn a_main_thread_stuck_with_sigkill_pending_is_dying() {
-        let stat = |state: char, signal: u64| {
-            format!("42 (a) b) {state}{} {signal} 0 0 0 0", " 1".repeat(27))
+        let stat = |state: char, flags: u64, signal: u64| {
+            let (before, after) = (" 1".repeat(5), " 1".repeat(21));
+            format!("42 (a) b) {state}{before} {flags}{after} {signal} 0 0 0 0")
         };
-        let never = || -> bool { panic!("read only for an exited main thread") };
-        assert!(dying_by(&stat('D', 256), never), "stuck on a dead mount, killed");
-        assert!(!dying_by(&stat('D', 0), never), "stuck, not killed");
-        assert!(!dying_by(&stat('S', 0x4002), never), "running, other signals pending");
-        assert!(dying_by(&stat('Z', 0), || true), "exited, torn down");
-        assert!(!dying_by(&stat('Z', 0), || false), "main thread exited by itself, others run");
+        let (runs, exits) = (0x40_0000, 0x40_0000 | EXITING);
+        let never = || -> bool { panic!("read only for an exiting main thread") };
+        assert!(dying_by(&stat('D', runs, 256), never), "stuck on a dead mount, killed");
+        assert!(!dying_by(&stat('D', runs, 0), never), "stuck, not killed");
+        assert!(!dying_by(&stat('S', runs, 0x4002), never), "running, other signals pending");
+        assert!(dying_by(&stat('R', exits, 0), || true), "closing its files");
+        assert!(dying_by(&stat('Z', exits, 0), || true), "exited, torn down");
+        assert!(!dying_by(&stat('Z', exits, 0), || false), "main thread exited, others run");
         assert!(!dying_by("", never), "gone");
     }
 
@@ -1040,9 +1052,9 @@ mod tests {
             stat_fields(&stat).next().and_then(|s| s.chars().next())
         };
         reprisebus::testbus::until("the first thread ends", || {
-            state() == Some('Z') && threads(pid) >= 2
+            state() == Some('Z') && threads(pid).count() >= 2
         });
-        let exited = (state(), threads(pid));
+        let exited = (state(), threads(pid).count());
         let alive = dying(pid);
         // SAFETY: plain syscall on our own child.
         unsafe { libc::kill(pid, libc::SIGKILL) };

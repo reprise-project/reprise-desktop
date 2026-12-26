@@ -923,11 +923,19 @@ impl State {
         }
     }
 
+    /// Whether `w` goes by its program's own doing. One that dies loses its connection, and
+    /// Xwayland says so while the process still counts as running.
+    fn program_closed(&self, w: WindowId) -> bool {
+        let x11 = self.win(w).is_some_and(|win| win.x11().is_some());
+        self.connected_pid(w)
+            .is_some_and(|pid| !x11 || !crate::hang::dying(pid) && self.client_pid(w).is_some())
+    }
+
     /// The one place that clears a `WindowId` from every holder outside `State::windows`.
     pub fn forget_window(&mut self, w: WindowId) {
         self.session.owe();
         self.toplevels.dirty = true;
-        if self.client_pid(w).is_some() {
+        if self.program_closed(w) {
             crate::startfail::closed(w);
         }
         let was_focused = self.focused == Some(w);

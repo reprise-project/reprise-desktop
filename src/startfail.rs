@@ -368,6 +368,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Child;
 
     fn watched(pid: u32, at: Instant) -> Watched {
         Watched {
@@ -459,19 +460,63 @@ mod tests {
         }
     }
 
+    fn sleeping() -> Child {
+        std::process::Command::new("sleep").arg("60").spawn().unwrap()
+    }
+
+    fn end(program: &mut Child) {
+        program.kill().unwrap();
+        program.wait().unwrap();
+    }
+
+    #[test]
+    fn an_x11_window_that_goes_while_its_program_ends_was_open_at_the_crash() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        for ends in [false, true] {
+            let mut program = sleeping();
+            let pid = program.id();
+            start(pid, "Tool", 0);
+            let w = h.map_x11(&x, "tool", 300, 200);
+            showed(pid as i32, Some(w));
+            if ends {
+                program.kill().unwrap();
+                reprisebus::testbus::until("it ends", || crate::hang::dying(pid as i32));
+            }
+            // A pidfd that is not ready yet, as that of a program still closing its files.
+            let pidfd = crate::hang::process_pidfd(std::process::id() as i32).unwrap();
+            let win = h.state.win_mut(w).unwrap();
+            (win.x11_pid, win.x11_pidfd) = (Some(pid as i32), Some(pidfd));
+            h.hide_x11(&x, w);
+            h.state.starts_ended(&[killed(pid, libc::SIGABRT)]);
+            assert_eq!(crate::notifyview::last_own_text(&h.state).is_some(), ends, "ends: {ends}");
+            end(&mut program);
+        }
+    }
+
     #[test]
     fn a_program_that_crashes_with_a_window_open_is_offered_again() {
         use crate::harness::{Harness, TestClient, Toplevel};
         const PID: i32 = 172_000_051;
         let notice = (tr!("start-crashed", name = "Tool"), String::new());
-        type Act = fn(&mut Harness, &mut TestClient, Toplevel);
-        let acts: [(&str, Act, bool); 4] = [
-            ("nothing before", |_, _, _| {}, true),
-            ("the user closes its window", |h, _, t| h.state.close(t.id), false),
-            ("it closes its window", |h, c, t| (c.destroy(t), h.roundtrip(c)).1, false),
+        type Act = fn(&mut Harness, &mut TestClient, Toplevel, &mut Child);
+        let acts: [(&str, Act, bool); 5] = [
+            ("nothing before", |_, _, _, _| {}, true),
+            ("the user closes its window", |h, _, t, _| h.state.close(t.id), false),
+            ("it closes its window", |h, c, t, _| (c.destroy(t), h.roundtrip(c)).1, false),
+            (
+                "it closes its window and has ended before that is read",
+                |h, c, t, p| {
+                    c.destroy(t);
+                    end(p);
+                    h.roundtrip(c);
+                },
+                false,
+            ),
             (
                 "a log off",
-                |h, _, _| {
+                |h, _, _, _| {
                     use crate::{lockview::Origin, sessionend::begin};
                     use reprisekit::controls::endsession::Goal;
                     begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
@@ -487,9 +532,12 @@ mod tests {
             h.state.app_index = vec![entry.clone()];
             crate::spawn::record_as(PID);
             h.state.spawn_app_activated(&["tool", "/t/a.txt"], &entry.id.app_id(), None);
-            let mut c = h.connect_as(PID);
+            let mut program = sleeping();
+            let pidfd = crate::hang::process_pidfd(program.id() as i32).unwrap();
+            let mut c = h.connect_held(PID, pidfd);
             let t = h.map_toplevel(&mut c, "tool", 300, 200);
-            act(&mut h, &mut c, t);
+            act(&mut h, &mut c, t, &mut program);
+            end(&mut program);
             drop(c);
             h.dispatch();
             assert!(h.state.win(t.id).is_none());
