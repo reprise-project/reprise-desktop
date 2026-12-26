@@ -185,18 +185,6 @@ impl MediaProbes {
         (self.known).insert(it.path.clone(), (stamp(it), Some(media)));
     }
 
-    /// Keeps what [`read_picture`] read of `it`, unless it ran out of time, and gives its facts.
-    pub(crate) fn picture_read(&mut self, it: &Item, read: Probe) -> Option<Media> {
-        let media = match read {
-            Probe::Read(m) => Some(m),
-            Probe::Nothing => None,
-            Probe::Later | Probe::Alone | Probe::Skipped => return None,
-        };
-        self.stale.remove(&it.path);
-        (self.known).insert(it.path.clone(), (stamp(it), media.clone()));
-        media
-    }
-
     /// Whether `it` is a sound or video file with no answer at its size and date that this
     /// listing still means to read.
     pub(crate) fn unread(&self, it: &Item) -> bool {
@@ -325,11 +313,26 @@ impl Explorer {
         }
     }
 
+    /// Keeps what [`read_picture`] read of `it`, unless it ran out of time, for
+    /// [`Explorer::show_answers`]; whether it has any facts.
+    pub(crate) fn picture_read(&mut self, it: &Item, read: Probe) -> bool {
+        let media = match read {
+            Probe::Read(m) => Some(m),
+            Probe::Nothing => None,
+            Probe::Later | Probe::Alone | Probe::Skipped => return false,
+        };
+        let facts = media.is_some();
+        self.media.unsorted |= self.sorted_by(&PICTURE_FIELDS);
+        self.media.stale.remove(&it.path);
+        (self.media.known).insert(it.path.clone(), (stamp(it), media));
+        facts
+    }
+
     /// Asks for the details of item `sel`, the single selection (None stops asking), then queues
     /// the files a column lacks.
     pub(crate) fn read_media(&mut self, sel: Option<usize>, ctx: &Ctx) {
         let want = (sel.and_then(|i| self.items.get(i)))
-            .and_then(want_of)
+            .and_then(|it| want_of(it).or_else(|| picture_of(it)))
             .filter(|w| self.media.lacks(w) && self.details_shown(ctx));
         if want != self.media.wanted {
             self.media.generation.fetch_add(1, Ordering::Relaxed);
@@ -599,12 +602,17 @@ impl Explorer {
 
     /// Fills the cells of the items at `shown`, whose answers landed, and takes the answers into a
     /// sort by their column once the last or [`RESORT_EVERY`] is in.
-    fn show_answers(&mut self, shown: Vec<usize>, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn show_answers(&mut self, shown: Vec<usize>, ctx: &mut Ctx) -> Reply {
         let mut reply = Reply::none();
         let is_12h = reprisefs::locale::is_12h();
         for &i in &shown {
             reply = Reply::redraw();
             let media = self.items.get(i).and_then(|it| self.media.of(it));
+            if let Some(it) = self.items.get(i).filter(|it| it.is_image())
+                && let Some(dims) = media.and_then(|m| m.dimensions)
+            {
+                self.image_dims.insert(it.path.clone(), dims);
+            }
             if let Some(e) = self.sv.entries.get_mut(i) {
                 song_cells(e, media);
                 picture_cells(e, media, is_12h);
@@ -1001,6 +1009,8 @@ mod tests {
             blank(["a.bmp", "b.bmp", "c.bmp", "song.mp3"]),
             "nothing is read until a column shows"
         );
+        ex.read_dims(0, true, &ctx);
+        ex.finish_puts(&mut ctx);
         assert_eq!(ex.sv.fields[1..3], PICTURE_FIELDS);
         ex.run(Command::Mode(Mode::Details), &mut ctx);
         ex.finish_puts(&mut ctx);

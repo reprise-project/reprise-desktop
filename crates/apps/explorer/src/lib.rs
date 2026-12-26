@@ -790,8 +790,9 @@ pub struct Explorer {
     pub(crate) pictures: HashMap<PathBuf, PathBuf>,
     /// [`Explorer::pictures`] the other way: the folders that wear each picture.
     picture_folders: HashMap<PathBuf, Vec<PathBuf>>,
-    /// Files sent to [`Explorer::read_dims`]'s job in this listing, so each is read once.
-    dims_asked: HashSet<PathBuf>,
+    /// Files sent to [`Explorer::read_dims`]'s job in this listing, each with whether its picture
+    /// was to be read.
+    dims_asked: HashSet<(PathBuf, bool)>,
     /// The Title typed on Properties' Summary page, of the files asked for ([`Explorer::read_dims`]).
     titles: HashMap<PathBuf, String>,
     /// Sound and video files' details for the details panes ([`Explorer::read_media`]).
@@ -2905,7 +2906,10 @@ impl Explorer {
             .collect();
         self.sv.set_entries(entries);
         self.list_icons.listed(icons, ctx.icons.scale());
-        let mut dims = HashMap::new();
+        // A photo read in another listing is not read again.
+        let mut dims: HashMap<PathBuf, (u32, u32)> = (items.iter().filter(|it| it.is_image()))
+            .filter_map(|it| Some((it.path.clone(), self.media.of(it)?.dimensions?)))
+            .collect();
         for (it, e) in items.iter().zip(self.sv.entries.iter_mut()) {
             let Some((stamp, (thumb, tile))) = kept.remove(&it.path) else {
                 continue;
