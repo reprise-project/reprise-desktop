@@ -75,7 +75,9 @@ impl Task {
 
     /// A log-on task that was enabled or edited is not started, as it waits for the next log on.
     pub fn on(&self) -> bool {
-        let at_log_on = || self.made().is_some_and(|s| !s.catches_up());
+        // Also with a delay that the person gave it.
+        let at_log_on =
+            || self.ours && self.monotonic.iter().any(|(base, _)| base == "OnStartupUSec");
         is_on(&self.timer_state) || self.file_state == "enabled" && at_log_on()
     }
 
@@ -605,6 +607,13 @@ mod tests {
         assert_eq!(stopped.status(), "Stopped", "a run a signal ended");
         let dumped = Task { result: "core-dump".into(), ..failed.clone() };
         assert_eq!(dumped.status(), "Failed", "a crash");
+        let at_log_on = Task {
+            timer_state: "inactive".into(),
+            monotonic: vec![("OnStartupUSec".into(), 120 * S)],
+            ours: true,
+            ..task()
+        };
+        assert_eq!(at_log_on.status(), "Ready", "with a delay of the person's own");
         let masked = Task { file_state: "masked".into(), ..task() };
         assert!(!masked.can_toggle());
         let unloaded = Task { service_state: String::new(), ..task() };
