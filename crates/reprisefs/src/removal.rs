@@ -5,7 +5,6 @@
 
 use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
-use crate::jobs::Renames;
 use crate::ops::PutError;
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Totals};
 use crate::replace::Replacing;
@@ -19,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// One item of a removal job.
 #[derive(Clone, Debug)]
@@ -439,7 +438,6 @@ impl RemoveJob {
                 .collect();
             m.set_phase(Phase::Copying);
             let mut done = Totals::default();
-            let mut renames = Renames::default();
             let mut index = 0;
             while let Some(it) = items.get(index) {
                 // A Cancel, or a pause, waits for the steps that belong together.
@@ -460,11 +458,16 @@ impl RemoveJob {
                 let mut dirs = Vec::new();
                 match (it, &places[index]) {
                     (Removal::Undo(step), _) => step.step.dirs(&mut dirs),
-                    (_, Some((_, folder, _))) if it.needs_bins() => dirs.push(folder.clone()),
+                    (Removal::Restore { .. }, Some((_, folder, _))) => dirs.push(folder.clone()),
                     _ => {}
                 }
                 let dirs = dirs.iter().map(PathBuf::as_path);
-                progress::metered(&m, || renames.note(dirs, Instant::now()));
+                progress::metered(&m, || {
+                    crate::jobs::renamed(dirs);
+                    if r.is_err() || m.paused() {
+                        crate::jobs::flush_renames();
+                    }
+                });
                 let stop = r.is_err() && !matches!(it, Removal::Empty(_));
                 let cause = match (&r, &places[index]) {
                     (Err(e), Some((path, folder, drive))) => Cause::at(e, path, folder, *drive),
@@ -504,7 +507,7 @@ impl RemoveJob {
                 m.settle(done);
                 index += 1;
             }
-            if let Err(e) = progress::metered(&m, || renames.end())
+            if let Err(e) = progress::metered(&m, || lock(&m.renames).end())
                 && !ended.load(Ordering::Acquire)
             {
                 let _ = tx.send(RemoveEvent::Unflushed { error: PutError::Io(e) });
@@ -621,7 +624,6 @@ mod tests {
                     over: None,
                     into: None,
                 },
-                Removal::Trash { path: p("b"), known: None },
                 Removal::Undo(Box::new(crate::undo::Step::alone(renamed))),
             ] {
                 let (what, bins) = (format!("{it:?}"), Some(Bins::new(p("Trash"), Vec::new())));
@@ -638,6 +640,27 @@ mod tests {
                 assert_eq!(unflushed, flushes, "{fs:x} {what}: {got:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_job_flushes_what_it_restored_on_a_fat_drive_before_it_asks_about_the_next_item() {
+        let t = tempfile::tempdir().unwrap();
+        let bins = Bins::new(t.path().join("Trash"), Vec::new());
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        let binned = bins.trash_only(&t.path().join("a"), None).unwrap();
+        let restore = |files| Removal::Restore { files, record: None, over: None, into: None };
+        let items = vec![restore(binned.files.clone()), restore(binned.files)];
+        crate::jobs::ONTO_A_DRIVE.set(Some(true));
+        crate::testfs::hung_flush(0x4d44, |release| {
+            let undo = SharedUndo::at(t.path().join("undo"));
+            let mut job = RemoveJob::start_asking(items, Some(bins), undo, || {});
+            let failed = |ev: &RemoveEvent| matches!(ev, RemoveEvent::Failed { .. });
+            while job.meter().stirring().1 != progress::Rest::Flushing {
+                assert!(!job.poll().iter().any(failed), "the flush comes first");
+                std::thread::yield_now();
+            }
+            release.wait();
+        });
     }
 
     fn tree(root: &Path, files: usize) {

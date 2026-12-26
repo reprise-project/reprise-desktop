@@ -440,6 +440,7 @@ pub(crate) fn gone(files: &Path) {
     };
     let mut sizes = read_dir_sizes(&bin);
     if sizes.remove(name.as_bytes()).is_some() {
+        crate::jobs::renamed([root]);
         write_dir_sizes(&bin, root, &sizes);
     }
 }

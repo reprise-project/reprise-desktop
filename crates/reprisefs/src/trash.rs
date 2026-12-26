@@ -96,7 +96,7 @@ impl Trashing {
         let filled = (self.filled).get_or_insert_with(|| bins.history.hold_bins());
         let trashed = bins.trash_only(path, known)?;
         filled.deleted(&trashed.files);
-        crate::ops::sync_renamed(&trashed.original, &trashed.files).map(|()| trashed)
+        Ok(trashed)
     }
 }
 
@@ -423,9 +423,8 @@ impl Bins {
         let mut filled = self.history.hold_bins();
         let t = self.trash_only(path, known)?;
         filled.deleted(&t.files);
-        let synced = crate::ops::sync_renamed(&t.original, &t.files);
         self.history.make_room(self, filled);
-        synced.map(|()| t)
+        Ok(t)
     }
 
     /// [`Bins::trash`] erasing nothing to make room: the bin may be over its limit until
@@ -880,7 +879,10 @@ fn trash_at(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashed> {
     if topdir_of(root).is_none() {
         create_dir(root)?;
     }
-    take_into(root, (dir.as_fd(), &name), path, id).map_err(off_drive)
+    let t = take_into(root, (dir.as_fd(), &name), path, id).map_err(off_drive)?;
+    // Before the bin writes another file ([`crate::jobs::flush_renames`]).
+    crate::ops::sync_renamed(path, &t.files)?;
+    Ok(t)
 }
 
 /// Opens the folder `dir` of an item that goes into the trash at `root` or comes back out of it,
@@ -5490,7 +5492,9 @@ mod tests {
             (at.to_path_buf(), out.unmerged.is_empty())
         };
         let restored: Way = |from, to| {
+            let fault = crate::progress::FLUSH_FAULT.take();
             let mut item = trash_in(&from.with_file_name("Trash"), from).unwrap();
+            crate::progress::FLUSH_FAULT.set(fault);
             item.original = to.to_path_buf();
             let left = restore(&item).unwrap();
             (item.files, left.is_empty())

@@ -1849,6 +1849,9 @@ fn merge_held(
         };
         match merge_entry(run, stop, &shown_from, &name, one) {
             Entry::Merged(out, stays) => {
+                if run.within {
+                    crate::jobs::renamed([&*dest.at(OsStr::new(""))]);
+                }
                 left.absorb(&name, out);
                 kept |= stays;
             }
@@ -1897,6 +1900,8 @@ struct Merging {
     merged: bool,
     /// The host answered Cancel about an entry that failed ([`crate::progress::entry_failed`]).
     declined: bool,
+    /// A move within one drive: its renames wait for the job's flush.
+    within: bool,
     /// The mount it does not leave, when a drive's bin holds the folder that merges.
     drive: Option<Mount>,
     /// Files sent to the bin and taken back after the one coming in failed, as they are
@@ -1939,6 +1944,7 @@ fn merge_over(
     let mut run = Merging {
         beside: over.beside.clone(),
         skipped: over.skipped.clone(),
+        within: moving && !crossing,
         put: Some((bins.cloned(), over.gone.clone())),
         ..Merging::default()
     };
