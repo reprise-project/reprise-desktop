@@ -44,6 +44,7 @@ impl KeyPress {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Modes {
+    pub popups: Vec<Popup>,
     /// A real seat, not a nested window.
     pub can_switch_vt: bool,
     /// reprise-login's login screen (`Host::Greeter`).
@@ -62,11 +63,8 @@ pub struct Modes {
     pub marquee: bool,
     /// A window's frame is dragged with the button held.
     pub pointer_move: bool,
-    /// The Alt+Tab panel or the 3D switcher.
-    pub switcher_open: bool,
     /// A Super key went down alone and nothing since.
     pub super_tap_armed: bool,
-    pub menus_open: bool,
     /// The one menu under the lock.
     pub lock_menu: bool,
     /// See `State::dialog_has_keyboard`.
@@ -75,36 +73,18 @@ pub struct Modes {
     pub dialog_modal: bool,
     /// `State::dialog_takes_picks`.
     pub dialog_takes_picks: bool,
-    pub launcher_open: bool,
     /// `snap_assist_open`: the overview is snap assist, which lets the snap binds and every Super
     /// bind through (`keyboard` closes it ahead of any but a snap or switcher bind).
-    pub overview_open: bool,
     pub snap_assist_open: bool,
     /// `snap_picker_keys`: the bind opened it, so it gets every press.
-    pub snap_picker_open: bool,
     pub snap_picker_keys: bool,
-    /// The display switcher.
-    pub projector_open: bool,
-    /// `securityview`.
-    pub security_open: bool,
-    /// The Glass Start menu.
-    pub start_panel_open: bool,
-    pub clipview_open: bool,
-    pub emojiview_open: bool,
-    /// The notification history.
-    pub notify_center_open: bool,
     pub notify_reply_focused: bool,
     /// Shift+PrtSc's region overlay or the colour picker.
     pub region_open: bool,
-    /// The clock's month popup.
-    pub calendar_open: bool,
-    /// The displays cell's panel.
-    pub displays_open: bool,
     /// The seat's between programs (`dnd`), or a program row out of the menus that Reprise kept
     /// (`State::own_menu_drag`).
     pub dragging: bool,
     pub dragging_from_menu: bool,
-    pub tray_flyout_open: bool,
     /// `trayflyout::has_keys`.
     pub tray_flyout_keys: bool,
     /// Super+T (`barkeys::BarKeys`).
@@ -122,26 +102,16 @@ pub struct Modes {
 }
 
 impl Modes {
-    pub fn popup_up(&mut self, p: Popup) {
-        let flag = match p {
-            Popup::TrayFlyout => &mut self.tray_flyout_open,
-            // It takes no keys.
-            Popup::TaskPreview => return,
-            Popup::SnapPicker => &mut self.snap_picker_open,
-            Popup::Projector => &mut self.projector_open,
-            Popup::NotifyCenter => &mut self.notify_center_open,
-            Popup::Calendar => &mut self.calendar_open,
-            Popup::Displays => &mut self.displays_open,
-            Popup::Menu => &mut self.menus_open,
-            Popup::Launcher => &mut self.launcher_open,
-            Popup::StartPanel => &mut self.start_panel_open,
-            Popup::ClipView => &mut self.clipview_open,
-            Popup::EmojiView => &mut self.emojiview_open,
-            Popup::Switcher => &mut self.switcher_open,
-            Popup::Overview => &mut self.overview_open,
-            Popup::Security => &mut self.security_open,
-        };
-        *flag = true;
+    pub fn up(&self, p: Popup) -> bool {
+        self.popups.contains(&p)
+    }
+
+    /// Those that let some binds past them: up and with the keys.
+    pub fn has_keys(&self, p: Popup) -> bool {
+        match p {
+            Popup::TrayFlyout => self.tray_flyout_keys,
+            p => self.up(p),
+        }
     }
 }
 
@@ -281,7 +251,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
                 KeyRoute::Binds(vec![Action::ScreenReader])
             }
             None if modes.dialog_has_keyboard && k.pressed => KeyRoute::Dialog,
-            None if modes.menus_open && k.pressed => menu_key(k),
+            None if modes.up(Popup::Menu) && k.pressed => menu_key(k),
             None => KeyRoute::Greeter,
         });
     }
@@ -357,11 +327,11 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     // menus take only their arrows when the drag came out of them. Every other press is swallowed;
     // the releases go through below.
     if modes.dragging && k.pressed {
-        let route = if modes.switcher_open {
+        let route = if modes.up(Popup::Switcher) {
             switcher_key(k, binds)
         } else if k.has(KEY_Escape) {
             KeyRoute::DragCancel
-        } else if modes.menus_open {
+        } else if modes.up(Popup::Menu) {
             match menu_press(modes, k, binds) {
                 KeyRoute::Menu(s) if modes.dragging_from_menu && !is_menu_arrow(s) => {
                     KeyRoute::Swallow
@@ -386,16 +356,16 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         });
     }
     // An open menu takes the Escape first.
-    if modes.bar_drag && !modes.menus_open && k.pressed && k.has(KEY_Escape) {
+    if modes.bar_drag && !modes.up(Popup::Menu) && k.pressed && k.has(KEY_Escape) {
         return plain(KeyRoute::BarDragCancel);
     }
-    if modes.marquee && !modes.menus_open && k.pressed && k.has(KEY_Escape) {
+    if modes.marquee && !modes.up(Popup::Menu) && k.pressed && k.has(KEY_Escape) {
         return plain(KeyRoute::MarqueeCancel);
     }
-    if modes.pointer_move && !modes.menus_open && k.pressed && k.has(KEY_Escape) {
+    if modes.pointer_move && !modes.up(Popup::Menu) && k.pressed && k.has(KEY_Escape) {
         return plain(KeyRoute::MoveCancel);
     }
-    if modes.switcher_open {
+    if modes.up(Popup::Switcher) {
         // The previously focused client must not see anything else.
         return plain(if k.pressed { switcher_key(k, binds) } else { KeyRoute::Swallow });
     }
@@ -420,20 +390,20 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     // The security page and its power menu take every press but the screen
     // reader's bind: no other bind, nor the Super tap, reaches past the cover.
-    if modes.security_open && k.pressed {
+    if modes.up(Popup::Security) && k.pressed {
         let route = if bound(k, binds).contains(&Action::ScreenReader) {
             KeyRoute::Binds(vec![Action::ScreenReader])
-        } else if modes.menus_open {
+        } else if modes.up(Popup::Menu) {
             menu_keys(modes, k)
         } else {
             KeyRoute::Security(k.latin.or(k.lower.first().copied()).unwrap_or(0))
         };
         return disarm(route);
     }
-    if modes.menus_open && modes.start_renaming && k.pressed {
+    if modes.up(Popup::Menu) && modes.start_renaming && k.pressed {
         return with(popup_press(modes, k, binds).unwrap_or(KeyRoute::StartRename));
     }
-    if modes.menus_open && k.pressed {
+    if modes.up(Popup::Menu) && k.pressed {
         return with(menu_press(modes, k, binds));
     }
     // Each popup owns every press while open but its own bind, which toggles it shut, and those
@@ -453,7 +423,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     };
     let first =
         |route: fn(u32) -> KeyRoute| (k.syms.first()).map_or(KeyRoute::Swallow, |&sym| route(sym));
-    if modes.overview_open && k.pressed {
+    if modes.up(Popup::Overview) && k.pressed {
         let snaps = bound(k, binds);
         let own = own(Action::Overview).or_else(|| own(Action::Security));
         return with(if let Some(r) = own.or_else(switch) {
@@ -479,43 +449,43 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         let picker = || KeyRoute::SnapPicker(k.syms.first().copied().unwrap_or(0));
         return with(own.or_else(switch).unwrap_or_else(picker));
     }
-    if modes.snap_picker_open && k.pressed && k.has(KEY_Escape) {
+    if modes.up(Popup::SnapPicker) && k.pressed && k.has(KEY_Escape) {
         return with(KeyRoute::SnapPicker(KEY_Escape));
     }
     // Its own bind moves it on.
-    if modes.projector_open && k.pressed {
+    if modes.up(Popup::Projector) && k.pressed {
         let own = own(Action::DisplaySwitcher).or_else(|| own(Action::Security));
         let step = || KeyRoute::Projector(k.syms.first().copied().unwrap_or(0));
         return with(own.unwrap_or_else(step));
     }
-    if modes.start_panel_open && k.pressed {
+    if modes.up(Popup::StartPanel) && k.pressed {
         let r = own(Action::StartMenu).or_else(|| popup_press(modes, k, binds));
         return with(r.unwrap_or(KeyRoute::StartPanel));
     }
     // Binds and global shortcuts run past the clock's popup and close it first (`keyboard`).
-    if modes.calendar_open && k.pressed {
+    if modes.up(Popup::Calendar) && k.pressed {
         return with(claimed(bound(k, binds)).unwrap_or_else(|| first(KeyRoute::Calendar)));
     }
     // The flyout the bar's keys opened; one the pointer opened takes only Escape.
     if modes.tray_flyout_keys && k.pressed {
         return with(claimed(bound(k, binds)).unwrap_or_else(|| first(KeyRoute::TrayFlyout)));
     }
-    if modes.tray_flyout_open && k.pressed && k.has(KEY_Escape) {
+    if modes.up(Popup::TrayFlyout) && k.pressed && k.has(KEY_Escape) {
         return with(KeyRoute::TrayFlyoutClose);
     }
     // Lock and screenshot binds work over it, as over the notification history.
-    if modes.displays_open && k.pressed {
+    if modes.up(Popup::Displays) && k.pressed {
         return with(claimed(bound(k, binds)).unwrap_or(KeyRoute::Displays));
     }
-    if modes.launcher_open && k.pressed {
+    if modes.up(Popup::Launcher) && k.pressed {
         let r = own(Action::Launcher).or_else(|| popup_press(modes, k, binds));
         return with(r.unwrap_or(KeyRoute::Launcher));
     }
-    if modes.clipview_open && k.pressed {
+    if modes.up(Popup::ClipView) && k.pressed {
         let r = own(Action::ClipboardHistory).or_else(|| popup_press(modes, k, binds));
         return with(r.unwrap_or(KeyRoute::ClipView));
     }
-    if modes.emojiview_open && k.pressed {
+    if modes.up(Popup::EmojiView) && k.pressed {
         let r = own(Action::EmojiPicker).or_else(|| popup_press(modes, k, binds));
         return with(r.unwrap_or(KeyRoute::EmojiView));
     }
@@ -528,7 +498,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         });
     }
     // It has no field, so binds and global shortcuts keep working over it.
-    if modes.notify_center_open && k.pressed {
+    if modes.up(Popup::NotifyCenter) && k.pressed {
         return with(claimed(bound(k, binds)).unwrap_or_else(|| first(KeyRoute::NotifyCenter)));
     }
     // The taskbar with the keyboard takes every press that is not a bind or a
@@ -642,15 +612,15 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
 
 /// Whether an open menu or popup takes every press but a few binds of its own.
 pub(crate) fn owns_presses(m: &Modes) -> bool {
-    m.menus_open
-        || m.security_open
-        || m.overview_open
+    m.up(Popup::Menu)
+        || m.up(Popup::Security)
+        || m.up(Popup::Overview)
         || m.snap_picker_keys
-        || m.projector_open
-        || m.start_panel_open
-        || m.launcher_open
-        || m.clipview_open
-        || m.emojiview_open
+        || m.up(Popup::Projector)
+        || m.up(Popup::StartPanel)
+        || m.up(Popup::Launcher)
+        || m.up(Popup::ClipView)
+        || m.up(Popup::EmojiView)
         || m.notify_reply_focused
 }
 
@@ -1067,7 +1037,7 @@ impl ChordState {
 /// keyboard move or size let the screen reader's chord through as well.
 /// A dialog with the keyboard passes what it passes a bind.
 pub fn chord_allowed(modes: &Modes, a: &Action) -> bool {
-    let covered = modes.security_open
+    let covered = modes.up(Popup::Security)
         || modes.saver_preview
         || modes.region_open
         || modes.keyboard_interaction;

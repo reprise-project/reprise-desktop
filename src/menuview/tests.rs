@@ -1,5 +1,6 @@
 use super::*;
 use crate::keys;
+use crate::popups::Popup;
 use crate::startmenu::KeyStops;
 
 #[test]
@@ -687,7 +688,7 @@ fn a_window_list_hangs_off_its_button_or_the_more_cell() {
 fn escape_in_a_start_panel_popup_closes_the_popup_only() {
     use crate::keyroute::{KeyPress, KeyRoute, Modes, route};
     use reprisekit::controls::menu::{KeyAct, MenuKey, key_act};
-    let modes = Modes { start_panel_open: true, menus_open: true, ..Modes::default() };
+    let modes = Modes { popups: vec![Popup::StartPanel, Popup::Menu], ..Modes::default() };
     let escape = KeyPress {
         syms: vec![keys::KEY_Escape],
         lower: vec![keys::KEY_Escape],

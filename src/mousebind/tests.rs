@@ -42,8 +42,8 @@ fn no_mouse_bind_runs_at_the_lock_under_a_capture_or_mid_drag() {
         Modes { captured: true, ..Modes::default() },
         Modes { dragging: true, ..Modes::default() },
         Modes { pointer_move: true, ..Modes::default() },
-        Modes { switcher_open: true, ..Modes::default() },
-        Modes { menus_open: true, ..Modes::default() },
+        Modes { popups: vec![Popup::Switcher], ..Modes::default() },
+        Modes { popups: vec![Popup::Menu], ..Modes::default() },
     ];
     for m in modes {
         assert_eq!(mouse_route(&m, MOD_LOGO | MOD_CTRL, Mouse::WheelDown, &binds()), [], "{m:?}");

@@ -1615,9 +1615,12 @@ mod tests {
     #[test]
     fn each_popup_that_takes_keys_has_the_focus() {
         for p in Popup::ALL {
-            let mut m = Modes { snap_picker_keys: p == Popup::SnapPicker, ..Modes::default() };
-            m.tray_flyout_keys = p == Popup::TrayFlyout;
-            m.popup_up(p);
+            let m = Modes {
+                popups: vec![p],
+                snap_picker_keys: p == Popup::SnapPicker,
+                tray_flyout_keys: p == Popup::TrayFlyout,
+                ..Modes::default()
+            };
             let route = letter_route(&m);
             match p {
                 Popup::TaskPreview => assert_eq!(route, KeyRoute::Client, "{p:?} takes no focus"),

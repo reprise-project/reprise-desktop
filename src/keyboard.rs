@@ -622,13 +622,9 @@ impl State {
                 }
             }
             KeyRoute::Global(hits) => {
-                for (open, popup) in [
-                    (modes.calendar_open, Popup::Calendar),
-                    (modes.notify_center_open, Popup::NotifyCenter),
-                    (modes.displays_open, Popup::Displays),
-                    (modes.tray_flyout_keys, Popup::TrayFlyout),
-                ] {
-                    if open {
+                use Popup::{Calendar, Displays, NotifyCenter, TrayFlyout};
+                for popup in [Calendar, NotifyCenter, Displays, TrayFlyout] {
+                    if modes.has_keys(popup) {
                         popup.close(self);
                     }
                 }
@@ -667,18 +663,18 @@ impl State {
     fn close_popups_past(&mut self, modes: &Modes, actions: &[Action]) {
         let shot = actions.iter().all(crate::keyroute::reads_screen);
         let past = [
-            (modes.menus_open, Popup::Menu, Some(Action::StartMenu)),
-            (modes.start_panel_open, Popup::StartPanel, Some(Action::StartMenu)),
-            (modes.launcher_open, Popup::Launcher, Some(Action::Launcher)),
-            (modes.clipview_open, Popup::ClipView, Some(Action::ClipboardHistory)),
-            (modes.emojiview_open, Popup::EmojiView, Some(Action::EmojiPicker)),
-            (modes.notify_center_open, Popup::NotifyCenter, Some(Action::Notifications)),
-            (modes.displays_open, Popup::Displays, None),
-            (modes.calendar_open, Popup::Calendar, None),
-            (modes.tray_flyout_keys, Popup::TrayFlyout, None),
+            (Popup::Menu, Some(Action::StartMenu)),
+            (Popup::StartPanel, Some(Action::StartMenu)),
+            (Popup::Launcher, Some(Action::Launcher)),
+            (Popup::ClipView, Some(Action::ClipboardHistory)),
+            (Popup::EmojiView, Some(Action::EmojiPicker)),
+            (Popup::NotifyCenter, Some(Action::Notifications)),
+            (Popup::Displays, None),
+            (Popup::Calendar, None),
+            (Popup::TrayFlyout, None),
         ];
-        for (open, popup, own) in past {
-            if open && !shot && own.is_none_or(|o| !actions.contains(&o)) {
+        for (popup, own) in past {
+            if modes.has_keys(popup) && !shot && own.is_none_or(|o| !actions.contains(&o)) {
                 popup.close(self);
             }
         }
@@ -842,7 +838,7 @@ impl State {
     /// closed.
     pub fn key_modes(&self) -> Modes {
         let desktop = self.desktop.as_ref();
-        let mut modes = Modes {
+        Modes {
             // In lock mode only the computer's own keys switch VTs (`console::keys`).
             can_switch_vt: self.backend.is_some() && !crate::console::remote_side(self),
             greeter: self.host == crate::compositor::Host::Greeter,
@@ -881,12 +877,8 @@ impl State {
             has_icons: desktop.is_some_and(|d| !d.entries.is_empty()),
             icon_typing: desktop.is_some_and(|d| d.typed.under_way()),
             selected_icon: desktop.and_then(|d| d.key_icon()),
-            ..Modes::default()
-        };
-        for p in crate::popups::Popup::open(self) {
-            modes.popup_up(p);
+            popups: Popup::open(self).collect(),
         }
-        modes
     }
 
     /// Whether the desktop holds the keyboard: no window and no layer
@@ -1715,7 +1707,8 @@ mod tests {
         assert_eq!(route_on(&state, 47, 0, &region), KeyRoute::Region(keys::KEY_v));
         assert_eq!(route_on(&state, 31, 0, &region), KeyRoute::Region(keys::KEY_s));
         assert_eq!(route_on(&state, KEY_LEFT, 0, &region), KeyRoute::Region(keys::KEY_Left));
-        let security = crate::keyroute::Modes { security_open: true, ..Default::default() };
+        let security =
+            crate::keyroute::Modes { popups: vec![Popup::Security], ..Default::default() };
         assert_eq!(route_on(&state, 38, 0, &security), KeyRoute::Security(keys::KEY_l));
     }
 
