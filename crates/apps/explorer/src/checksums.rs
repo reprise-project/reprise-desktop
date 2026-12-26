@@ -147,7 +147,7 @@ impl Explorer {
                 c.answer = None;
                 SumsState::Failed(tr!(
                     "checksums-take-checksums-cannot-read-the-file-e",
-                    e = e.to_string()
+                    e = reprisekit::ioerr::why(&e)
                 ))
             }
             Err(TryRecvError::Empty) => {
