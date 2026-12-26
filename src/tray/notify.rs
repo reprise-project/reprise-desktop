@@ -547,6 +547,7 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use zbus::Variant;
     use zbus::wire::{LE, serialized::Context, to_bytes};
 
@@ -872,8 +873,8 @@ mod tests {
 
     #[test]
     fn a_picture_files_icon_turns_upright_by_its_exif_orientation() {
-        let path = crate::harness::scratch().join("notify-picture-turned.jpg");
-        std::fs::write(&path, reprisebus::testbus::TURNED).unwrap();
+        let path = crate::harness::scratch()
+            .file("notify-picture-turned.jpg", reprisebus::testbus::TURNED);
         let sources = picture_file_sources(&path).sources;
         assert_eq!(sources.len(), crate::tray::NOTIFY_SIZES.len());
         let red = |p: u32| p >> 16 & 0xFF > 0xC0 && p & 0xFF < 0x40;
@@ -896,9 +897,7 @@ mod tests {
             let mut enc = image::codecs::png::PngEncoder::new(&mut png);
             enc.set_icc_profile(vec![0; 384 << 20]).unwrap();
             enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8).unwrap();
-            let path = crate::harness::scratch().join("notify-bomb.png");
-            std::fs::write(&path, png).unwrap();
-            c.env(BOMB, path);
+            c.env(BOMB, crate::harness::scratch().file("notify-bomb.png", png));
         };
         if !reprisebus::testsession::alone(bomb) {
             return;

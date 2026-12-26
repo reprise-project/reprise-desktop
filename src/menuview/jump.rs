@@ -249,6 +249,7 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use reprisebus::testsession::TestDir as _;
     use reprisekit::controls::menu::MenuItem;
 
     fn opened_in_mail(file: &std::path::Path) -> String {
@@ -264,10 +265,8 @@ mod tests {
     #[test]
     fn a_task_buttons_window_menu_offers_the_programs_pinned_and_recent_files() {
         let dir = crate::harness::scratch_dir("recent-menu");
-        let notes = dir.join("notes.txt");
-        std::fs::write(&notes, "x").unwrap();
-        let xbel = dir.join("recently-used.xbel");
-        std::fs::write(&xbel, opened_in_mail(&notes)).unwrap();
+        let notes = dir.file("notes.txt", "x");
+        let xbel = dir.file("recently-used.xbel", opened_in_mail(&notes));
         let entry = |name: &str, exec: &str| {
             let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec} %f\n");
             let id = format!("{exec}.desktop").parse().unwrap();
@@ -322,10 +321,8 @@ mod tests {
     #[test]
     fn a_task_buttons_jump_list_file_pins_unpins_and_leaves_from_its_menu() {
         let dir = crate::harness::scratch_dir("jump-pin");
-        let notes = dir.join("notes.txt");
-        std::fs::write(&notes, "x").unwrap();
-        let xbel = dir.join("recently-used.xbel");
-        std::fs::write(&xbel, opened_in_mail(&notes)).unwrap();
+        let notes = dir.file("notes.txt", "x");
+        let xbel = dir.file("recently-used.xbel", opened_in_mail(&notes));
         let text = "[Desktop Entry]\nType=Application\nName=Mail\nExec=mail %f\n";
         let mut h = crate::harness::Harness::new();
         h.output("o", 1024, 768);

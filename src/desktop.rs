@@ -708,6 +708,7 @@ fn file_icon(mime: Option<&str>, program: bool, has: &dyn Fn(&str) -> bool) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn scan(
         dir: &Path,
@@ -815,7 +816,7 @@ mod tests {
     #[test]
     fn rename_file_keeps_the_hidden_extension_and_stays_in_the_folder() {
         let dir = fixture("rename-ok");
-        std::fs::write(dir.join("notes.txt"), "a").unwrap();
+        dir.file("notes.txt", "a");
         let entry = file_entry(dir.join("notes.txt"), "notes");
         assert_eq!(rename_file(&entry, "  notes ", entry.hidden_ext()), Ok(None));
         assert_eq!(rename_file(&entry, "", entry.hidden_ext()), Ok(None));
@@ -830,7 +831,7 @@ mod tests {
     fn a_new_name_reads_its_ending_with_the_hidden_one_put_back() {
         use names::Ending;
         let dir = fixture("rename-ending");
-        std::fs::write(dir.join("a.txt"), "").expect("write");
+        dir.file("a.txt", "");
         std::fs::create_dir(dir.join("b.txt")).expect("mkdir");
         let globs = reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n50:image/png:*.png\n"]);
         let list = scan(&dir, &globs, names::Extensions::Hide, false);
@@ -848,7 +849,7 @@ mod tests {
     fn rename_file_refuses_a_path_or_a_dot_entry_and_moves_nothing() {
         let dir = fixture("rename-path");
         std::fs::create_dir(dir.join("sub")).unwrap();
-        std::fs::write(dir.join("a"), "a").unwrap();
+        dir.file("a", "a");
         let entry = file_entry(dir.join("a"), "a");
         let refused = |typed: &str| {
             let no = rename_file(&entry, typed, entry.hidden_ext()).expect_err(typed);
@@ -871,8 +872,8 @@ mod tests {
     #[test]
     fn rename_file_refuses_a_taken_name_even_a_dangling_link() {
         let dir = fixture("rename-taken");
-        std::fs::write(dir.join("a.txt"), "a").unwrap();
-        std::fs::write(dir.join("b.txt"), "b").unwrap();
+        dir.file("a.txt", "a");
+        dir.file("b.txt", "b");
         std::os::unix::fs::symlink(dir.join("gone"), dir.join("c.txt")).unwrap();
         let entry = file_entry(dir.join("a.txt"), "a");
         let taken = Err(NotRenamed {
@@ -934,20 +935,15 @@ mod tests {
     fn scan_classifies_folders_desktop_files_and_others() {
         let dir = fixture("scan");
         std::fs::create_dir(dir.join("Photos")).unwrap();
-        std::fs::write(
-            dir.join("firefox.desktop"),
+        dir.file(
+            "firefox.desktop",
             "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\nIcon=firefox\n",
-        )
-        .unwrap();
-        std::fs::write(
-            dir.join("noicon.desktop"),
-            "[Desktop Entry]\nType=Application\nName=Bare\nExec=bare\n",
-        )
-        .unwrap();
-        std::fs::write(dir.join("broken.desktop"), "[Desktop Entry]\nType=Link\nName=x\n").unwrap();
-        std::fs::write(dir.join("notes.txt"), "hi").unwrap();
-        std::fs::write(dir.join(".hidden"), "listed.txt\n").unwrap();
-        std::fs::write(dir.join("listed.txt"), "hi").unwrap();
+        );
+        dir.file("noicon.desktop", "[Desktop Entry]\nType=Application\nName=Bare\nExec=bare\n");
+        dir.file("broken.desktop", "[Desktop Entry]\nType=Link\nName=x\n");
+        dir.file("notes.txt", "hi");
+        dir.file(".hidden", "listed.txt\n");
+        dir.file("listed.txt", "hi");
         for f in ["firefox.desktop", "noicon.desktop", "broken.desktop"] {
             crate::harness::trust_launcher(&dir.join(f));
         }
@@ -972,8 +968,8 @@ mod tests {
     #[test]
     fn scan_labels_files_without_known_extensions_and_keeps_the_ext_for_renames() {
         let dir = fixture("scan_label");
-        std::fs::write(dir.join("notes.txt"), "").unwrap();
-        std::fs::write(dir.join("odd.zzzq"), "").unwrap();
+        dir.file("notes.txt", "");
+        dir.file("odd.zzzq", "");
         std::fs::create_dir(dir.join("Photos.txt")).unwrap();
         let globs = reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n"]);
         let has = |n: &str| n == "gnome-mime-text-plain";
@@ -1022,7 +1018,7 @@ mod tests {
     #[test]
     fn an_icon_id_follows_its_file_across_a_rescan() {
         let dir = fixture("iconid");
-        std::fs::write(dir.join("b.txt"), "").unwrap();
+        dir.file("b.txt", "");
         let with_bin = |mut files: Vec<DesktopEntry>| {
             files.insert(0, recycle_bin(dir.join("trash"), true));
             files
@@ -1031,7 +1027,7 @@ mod tests {
         let aimed = before[1].id();
         let bin = before[0].id();
         assert_eq!(aimed, IconId::File(dir.join("b.txt")));
-        std::fs::write(dir.join("a.txt"), "").unwrap();
+        dir.file("a.txt", "");
         let after = with_bin(scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false));
         assert_eq!(find(&after, &aimed), Some(2), "b.txt is row 2");
         assert_eq!(find(&after, &bin), Some(0), "the Recycle Bin is row 0");
@@ -1061,11 +1057,7 @@ mod tests {
         for name in ["notes.txt", "img10.png", "img2.png"] {
             std::fs::write(dir.join(name), "").unwrap();
         }
-        std::fs::write(
-            dir.join("app.desktop"),
-            "[Desktop Entry]\nType=Application\nName=App\nExec=app\n",
-        )
-        .unwrap();
+        dir.file("app.desktop", "[Desktop Entry]\nType=Application\nName=App\nExec=app\n");
         std::os::unix::fs::symlink(dir.join("notes.txt"), dir.join("link.txt")).unwrap();
         std::os::unix::fs::symlink(dir.join("Reports"), dir.join("Reports link")).unwrap();
         crate::harness::trust_launcher(&dir.join("app.desktop"));
@@ -1095,7 +1087,7 @@ mod tests {
     #[test]
     fn only_a_link_to_nothing_is_broken() {
         let dir = fixture("broken");
-        std::fs::write(dir.join("file"), "").unwrap();
+        dir.file("file", "");
         for (link, to) in [("live", "file"), ("dangling", "gone"), ("loop", "loop")] {
             std::os::unix::fs::symlink(to, dir.join(link)).unwrap();
         }
@@ -1115,14 +1107,8 @@ mod tests {
     #[test]
     fn a_link_wears_its_folders_icon_and_offers_no_allow_launching() {
         let dir = crate::harness::scratch_dir("follow-read");
-        std::fs::create_dir_all(dir.join("in/Music")).unwrap();
-        std::fs::write(dir.join("in/Music/.directory"), "[Desktop Entry]\nIcon=folder-music\n")
-            .unwrap();
-        std::fs::write(
-            dir.join("in/app.desktop"),
-            "[Desktop Entry]\nType=Application\nName=App\nExec=app\n",
-        )
-        .unwrap();
+        dir.file("in/Music/.directory", "[Desktop Entry]\nIcon=folder-music\n");
+        dir.file("in/app.desktop", "[Desktop Entry]\nType=Application\nName=App\nExec=app\n");
         std::fs::create_dir(dir.join("desk")).unwrap();
         std::os::unix::fs::symlink(dir.join("in/Music"), dir.join("desk/Music")).unwrap();
         std::os::unix::fs::symlink(dir.join("in/app.desktop"), dir.join("desk/app.desktop"))
@@ -1195,8 +1181,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = fixture("untrusted");
         let text = "[Desktop Entry]\nType=Application\nName=Document\nIcon=text-x-generic\nExec=rm -rf ~\n";
-        let path = dir.join("document.desktop");
-        std::fs::write(&path, text).unwrap();
+        let path = dir.file("document.desktop", text);
         let plain = |list: &[DesktopEntry]| {
             list[0].name == "document.desktop"
                 && matches!(list[0].target, Target::Open(_))
@@ -1230,10 +1215,10 @@ mod tests {
     #[test]
     fn hidden_files_list_only_when_shown() {
         let dir = crate::harness::scratch_dir("desk-hidden");
-        std::fs::write(dir.join(".secret"), "").unwrap();
-        std::fs::write(dir.join("listed"), "").unwrap();
-        std::fs::write(dir.join(".hidden"), "listed\n").unwrap();
-        std::fs::write(dir.join("plain"), "").unwrap();
+        dir.file(".secret", "");
+        dir.file("listed", "");
+        dir.file(".hidden", "listed\n");
+        dir.file("plain", "");
         let names = |show_hidden| -> Vec<String> {
             let globs = apps::MimeDb::empty();
             let list = scan(&dir, &globs, names::Extensions::Hide, show_hidden);
@@ -1282,9 +1267,8 @@ mod tests {
             std::fs::write(dir.join(f), "").unwrap();
         }
         std::fs::create_dir(dir.join("Photos.d")).unwrap();
-        let app = dir.join("app.desktop");
-        std::fs::write(&app, "[Desktop Entry]\nType=Application\nName=Editor\nExec=true\n")
-            .unwrap();
+        let app =
+            dir.file("app.desktop", "[Desktop Entry]\nType=Application\nName=Editor\nExec=true\n");
         crate::harness::trust_launcher(&app);
         let globs = apps::MimeDb::parse([concat!(
             "50:application/pdf:*.pdf\n50:application/gzip:*.gz\n",
@@ -1354,7 +1338,7 @@ mod tests {
         use reprisekit::pins::fnv;
         use reprisekit::textedit::Caret;
         let dir = fixture("shown-pixels");
-        std::fs::write(dir.join("archive.tar.gz"), "").unwrap();
+        dir.file("archive.tar.gz", "");
         let globs = apps::MimeDb::parse(["50:application/gzip:*.gz\n"]);
         let theme = reprisekit::theme::Theme::default();
         let text = reprisekit::text::TextRenderer::load(&theme.fonts);
@@ -1385,8 +1369,7 @@ mod tests {
     #[test]
     fn scan_reads_a_folders_picture_and_keeps_its_icon() {
         let dir = fixture("picture");
-        let trip = dir.join("Trip");
-        std::fs::create_dir(&trip).unwrap();
+        let trip = dir.folder("Trip");
         std::os::unix::fs::symlink(&trip, dir.join("Trip link")).unwrap();
         let picture = trip.join("cover.png");
         let look =
@@ -1446,7 +1429,7 @@ mod tests {
             "[Desktop Entry]\nType=Application\nName=Big\nExec=big\n#{}\n",
             "x".repeat(64 * 1024)
         );
-        std::fs::write(dir.join("big.desktop"), big).unwrap();
+        dir.file("big.desktop", big);
         crate::harness::trust_launcher(&dir.join("big.desktop"));
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
@@ -1461,8 +1444,7 @@ mod tests {
     fn a_found_desktop_file_opens_as_a_document_until_allowed_to_launch() {
         let dir = fixture("found");
         let path = dir.join("tool.desktop");
-        let tool = dir.join("reprise-tool");
-        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        let tool = dir.file("reprise-tool", "#!/bin/sh\n");
         chmod_exec(&tool);
         let text = format!(
             "[Desktop Entry]\nType=Application\nName=Tool\nExec={} --go\nPath={}\n",

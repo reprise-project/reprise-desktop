@@ -27,6 +27,7 @@ use super::menus::shutdown_options_at;
 use super::picture::{UserPictures, decode_picture, picture_at, picture_paths, read_pictures};
 use super::search::{ResultKind, panel_matches, result_groups};
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn a_blink_back_to_the_canvas_before_compares_only_the_box_they_differ_in() {
@@ -577,8 +578,8 @@ fn the_user_picture_is_the_first_path_that_decodes_at_each_size() {
     let dir = crate::harness::scratch_dir("face");
     let mut c = Canvas::new(8, 8);
     c.fill_rect(Rect::new(0, 0, 8, 8), crate::theme::Color::rgb(0, 128, 255));
-    std::fs::write(dir.join("face.png"), reprisekit::raster::to_png(&c)).unwrap();
-    std::fs::write(dir.join("broken"), "not a png").unwrap();
+    dir.file("face.png", reprisekit::raster::to_png(&c));
+    dir.file("broken", "not a png");
     let paths = [dir.join("gone"), dir.join("broken"), dir.join("face.png")];
     let found = read_pictures(&paths, &[48, 96]);
     let sizes: Vec<_> =
@@ -1506,8 +1507,7 @@ fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
     for f in [&a, &b] {
         std::fs::write(f, "").unwrap();
     }
-    let xbel = dir.join("recently-used.xbel");
-    std::fs::write(&xbel, xbel_of(&[&a, &b])).unwrap();
+    let xbel = dir.file("recently-used.xbel", xbel_of(&[&a, &b]));
     let mut h = recent_items_open(&xbel);
     let (x, y) = {
         let m = &h.state.menus[0];
@@ -1857,17 +1857,14 @@ fn fifteen_recent(name: &str) -> std::path::PathBuf {
     let dir = crate::harness::scratch_dir(name);
     let marks: String = (0..15)
         .map(|i| {
-            let p = dir.join(format!("n{i}.txt"));
-            std::fs::write(&p, "").unwrap();
+            let p = dir.file(format!("n{i}.txt"), "");
             format!(
                 "<bookmark href=\"file://{}\" modified=\"2026-01-01T00:00:{i:02}Z\"></bookmark>\n",
                 p.display()
             )
         })
         .collect();
-    let xbel = dir.join("recently-used.xbel");
-    std::fs::write(&xbel, format!("<xbel>{marks}</xbel>")).unwrap();
-    xbel
+    dir.file("recently-used.xbel", format!("<xbel>{marks}</xbel>"))
 }
 
 /// At 200% text on short screens, scale 1 and 2, Glass's Recent Items with fifteen files stays in
@@ -2133,11 +2130,9 @@ fn the_start_menu_keys_pick_the_places_the_program_count_and_the_power_button() 
 fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
     use crate::input::BTN_RIGHT;
     let dir = crate::harness::scratch_dir("start-jump-file-menu");
-    let notes = dir.join("notes.txt");
-    std::fs::write(&notes, "x").unwrap();
-    let xbel = dir.join("recently-used.xbel");
-    std::fs::write(
-        &xbel,
+    let notes = dir.file("notes.txt", "x");
+    let xbel = dir.file(
+        "recently-used.xbel",
         format!(
             "<xbel xmlns:bookmark=\"http://www.freedesktop.org/standards/desktop-bookmarks\">\n  \
              <bookmark href=\"file://{}\" modified=\"2026-01-01T00:00:00Z\">\n    \
@@ -2146,8 +2141,7 @@ fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
              </bookmark:applications></metadata></info>\n  </bookmark>\n</xbel>\n",
             notes.display()
         ),
-    )
-    .unwrap();
+    );
     let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1920, 1080);
     let mail = reprisefs::apps::parse_desktop(MAIL, &"mail.desktop".parse().unwrap()).unwrap();
@@ -2366,10 +2360,9 @@ fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
     let apps = reprisefs::apps::user_applications_dir().expect("a data home");
     std::fs::create_dir_all(&apps).expect("mkdir");
     let text = "[Desktop Entry]\nType=Application\nName=Writer\nExec=x %f\n";
-    std::fs::write(apps.join("writer.desktop"), text).expect("write");
+    apps.file("writer.desktop", text);
     let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
-    let desk = home.join("Desktop");
-    std::fs::create_dir_all(&desk).expect("mkdir");
+    let desk = home.folder("Desktop");
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     crate::fsjobs::setup(&mut h.state);
@@ -2404,8 +2397,7 @@ fn add_to_desktop_names_two_programs_of_one_name_as_the_menus_show_them() {
         std::fs::write(apps.join(id), text).expect("write");
     }
     let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
-    let desk = home.join("Desktop");
-    std::fs::create_dir_all(&desk).expect("mkdir");
+    let desk = home.folder("Desktop");
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     crate::fsjobs::setup(&mut h.state);
@@ -2446,10 +2438,9 @@ fn program_rows_never_wait_on_a_stopped_applications_folder() {
     std::fs::create_dir_all(&apps).expect("mkdir");
     let text = "[Desktop Entry]\nType=Application\nName=Writer\nGenericName=Word Processor\n\
                 Comment=Write letters\nExec=x %f\n";
-    std::fs::write(apps.join("writer.desktop"), text).expect("write");
+    apps.file("writer.desktop", text);
     let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
-    let desk = home.join("Desktop");
-    std::fs::create_dir_all(&desk).expect("mkdir");
+    let desk = home.folder("Desktop");
     let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"blue\"\n");
     h.output("TEST-1", 1024, 768);
     h.state.mime_lists.wait = std::time::Duration::from_millis(50);
@@ -2488,8 +2479,7 @@ fn lists_name_folders_without_waiting_on_a_stopped_home() {
     let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
     let (papers, other) = (home.join("Papers"), home.join("Other"));
     for dir in [&papers, &other] {
-        std::fs::create_dir_all(dir).expect("mkdir");
-        std::fs::write(dir.join("notes.txt"), "x").expect("write");
+        dir.file("notes.txt", "x");
     }
     let found = || [&papers, &other].map(|d| Found::Path(d.join("notes.txt")));
     let named = ["Documents".to_string(), other.display().to_string()];
@@ -2602,7 +2592,7 @@ fn unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder() {
     let apps = reprisefs::apps::user_applications_dir().expect("a data home");
     std::fs::create_dir_all(&apps).expect("mkdir");
     let text = "[Desktop Entry]\nType=Application\nName=Writer\nExec=x %f\n";
-    std::fs::write(apps.join("writer.desktop"), text).expect("write");
+    apps.file("writer.desktop", text);
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     (h.state.app_index, h.state.app_files) =

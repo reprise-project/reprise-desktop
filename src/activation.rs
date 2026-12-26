@@ -1873,6 +1873,7 @@ const PROGRAM_TYPES: [&str; 5] = [
 pub(crate) mod tests {
     use super::*;
     use crate::harness::keys::*;
+    use reprisebus::testsession::TestDir as _;
     use smithay::reexports::wayland_server::Display;
 
     fn two_clients() -> (ClientId, ClientId) {
@@ -4718,8 +4719,7 @@ pub(crate) mod tests {
         h.state.close_all_dialogs();
 
         let dir = crate::harness::scratch_dir("run-line");
-        let doc = dir.join("notes.txt");
-        std::fs::write(&doc, "").unwrap();
+        let doc = dir.file("notes.txt", "");
         std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o644)).unwrap();
         let from = run(&mut h);
         h.state.run_line_activated(&doc.display().to_string(), from);
@@ -4745,13 +4745,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_run_line_takes_a_path_in_quotes_or_with_its_spaces_and_says_when_it_is_missing() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = crate::harness::scratch().join("run-spaced");
-        let notes = dir.join("my notes");
-        std::fs::create_dir_all(&notes).unwrap();
-        let tool = dir.join("my tool");
-        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        dir.folder("my notes");
+        reprisebus::testbus::script(&dir, "my tool", "");
         std::fs::create_dir_all(dir.join("my tool x")).unwrap();
         // As a folder that may not be read, but for root too.
         std::os::unix::fs::symlink("a loop", dir.join("a loop")).unwrap();
@@ -4786,12 +4782,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_run_line_opens_a_file_address_as_its_path_and_a_quoted_program_takes_arguments() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = crate::harness::scratch_dir("run-address");
         std::fs::create_dir_all(dir.join("my notes")).unwrap();
-        let tool = dir.join("my tool");
-        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        reprisebus::testbus::script(&dir, "my tool", "");
         let run = |line: String| {
             let mut h = run_box(&line);
             tap(&mut h, KEY_ENTER);
@@ -5031,8 +5024,7 @@ pub(crate) mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = crate::harness::scratch_dir("run-command");
         std::fs::create_dir_all(dir.join("tool data")).unwrap();
-        let tool = dir.join("tool");
-        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        let tool = dir.file("tool", "#!/bin/sh\n");
         let line = format!("{} data", tool.display());
         let mode = |m| std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(m)).unwrap();
         mode(0o755);
@@ -5235,8 +5227,7 @@ pub(crate) mod tests {
         let meta = |p: &std::path::Path| std::fs::metadata(p).unwrap();
         assert!(names_a_document(&meta(&doc), None, false), "a 0644 file is recorded");
         assert!(!names_a_document(&meta(&prog), None, false), "a 0755 file is not");
-        let py = dir.join("x.py");
-        std::fs::write(&py, "").unwrap();
+        let py = dir.file("x.py", "");
         std::fs::set_permissions(&py, std::fs::Permissions::from_mode(0o755)).unwrap();
         let fixed = reprisefs::props::Mount::of(&py).fixed_modes;
         assert!(
@@ -5261,8 +5252,7 @@ pub(crate) mod tests {
         let d = dir.as_path();
         std::fs::create_dir_all(d).unwrap();
         // Not a zip at all: nothing reads it, Explorer's check does.
-        let zip = d.join("pack.zip");
-        std::fs::write(&zip, "not read").unwrap();
+        let zip = d.file("pack.zip", "not read");
         let archives = [(zip.clone(), "application/zip".to_string())];
         let names = |rest: &str| names_a_compressed_folder(&zip.join(rest), &archives, &[]);
         assert!(names("docs"));

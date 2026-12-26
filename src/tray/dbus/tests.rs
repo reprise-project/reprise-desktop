@@ -17,6 +17,7 @@ use repriseaudio::sounds::Sound;
 use reprisebus::launcher;
 use reprisebus::peer::AppIdentity;
 use reprisebus::testbus::{connect, until_async};
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
 use reprisekit::icon::IconSource;
 use std::collections::HashMap;
@@ -153,12 +154,7 @@ fn a_tooltip_keeps_its_lines_and_puts_the_description_below() {
 
 fn blue_svg(tag: &str) -> String {
     let dir = crate::harness::scratch_dir(&format!("notify-{tag}"));
-    let file = dir.join("icon.svg");
-    std::fs::write(
-        &file,
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#00f"/></svg>"##,
-    )
-    .unwrap();
+    let file = dir.file("icon.svg", r##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#00f"/></svg>"##);
     file.to_str().unwrap().to_string()
 }
 
@@ -357,11 +353,7 @@ fn the_desktop_entry_icon_stands_in_for_a_missing_app_icon() {
 #[test]
 fn an_item_name_is_decoded_here_at_the_drawn_sizes() {
     let dir = crate::harness::scratch_dir("tray-named");
-    std::fs::write(
-        dir.join("peer.svg"),
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#00f"/></svg>"##,
-    )
-    .unwrap();
+    dir.file("peer.svg", r##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#00f"/></svg>"##);
     let icons: Icons = Arc::new(Mutex::new(IconCache::new(IconTheme::load("hicolor", &[]))));
     let mut item = TrayItem {
         id: ":1.5/StatusNotifierItem".into(),
@@ -1636,8 +1628,8 @@ fn flatpak_proc(name: &str, app_id: &str) -> std::path::PathBuf {
     let dir = proc.join(std::process::id().to_string());
     std::fs::create_dir_all(dir.join("root")).unwrap();
     let info = format!("[Application]\nname={app_id}\n");
-    std::fs::write(dir.join("root/.flatpak-info"), info).unwrap();
-    std::fs::write(dir.join("stat"), "42 (app) S 1 42\n").unwrap();
+    dir.file("root/.flatpak-info", info);
+    dir.file("stat", "42 (app) S 1 42\n");
     proc
 }
 
@@ -1647,17 +1639,16 @@ fn flatpak_sandbox(name: &str, app_id: &str) -> (std::path::PathBuf, std::path::
     let proc = flatpak_proc(name, app_id);
     let dir = proc.join(std::process::id().to_string());
     let info = format!("[Application]\nname={app_id}\n\n[Instance]\ninstance-id=7\n");
-    std::fs::write(dir.join("root/.flatpak-info"), info).unwrap();
+    dir.file("root/.flatpak-info", info);
     for ns in [proc.join("self/ns"), dir.join("ns")] {
-        std::fs::create_dir_all(&ns).unwrap();
-        std::fs::write(ns.join("mnt"), "").unwrap();
+        ns.file("mnt", "");
     }
     let ns = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(dir.join("ns/mnt")).unwrap());
     let runtime = crate::harness::scratch_dir(&format!("runtime-{name}"));
     std::fs::create_dir_all(runtime.join(".flatpak/7")).unwrap();
     let pid = std::process::id();
     let json = format!("{{\"child-pid\": {pid}, \"mnt-namespace\": {ns}}}");
-    std::fs::write(runtime.join(".flatpak/7/bwrapinfo.json"), json).unwrap();
+    runtime.file(".flatpak/7/bwrapinfo.json", json);
     (proc, runtime)
 }
 
@@ -1950,9 +1941,8 @@ fn an_unknown_or_snapped_items_host_path_is_dropped() {
     let unknown = crate::harness::scratch_dir("proc-unknown");
     let snap = crate::harness::scratch().join("proc-snap");
     let at = snap.join(std::process::id().to_string());
-    std::fs::create_dir_all(at.join("attr/apparmor")).unwrap();
-    std::fs::write(at.join("attr/apparmor/current"), "snap.chat.chat (enforce)\n").unwrap();
-    std::fs::write(at.join("stat"), "42 (chat) S 1 42\n").unwrap();
+    at.file("attr/apparmor/current", "snap.chat.chat (enforce)\n");
+    at.file("stat", "42 (chat) S 1 42\n");
     for proc in [&unknown, &snap] {
         let (colour, item) = named_colour(&bus, Identities::under(proc), file, "");
         assert_eq!(colour, None, "{proc:?} naming {file}");

@@ -3,6 +3,7 @@ use crate::harness::keys::*;
 use crate::keys;
 use crate::popups::Popup;
 use crate::startmenu::KeyStops;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn the_edit_menu_over_the_start_panel_unrolls_facing_the_press() {
@@ -50,14 +51,12 @@ fn an_open_start_menu_row_takes_an_icon_installed_while_it_is_open() {
     };
     let mut h = crate::harness::Harness::with_config(config);
     let root = crate::harness::scratch().join("menu-icons");
-    let apps = root.join("hicolor/scalable/apps");
-    std::fs::create_dir_all(&apps).unwrap();
-    std::fs::write(
-        root.join("hicolor/index.theme"),
+    let apps = root.folder("hicolor/scalable/apps");
+    root.file(
+        "hicolor/index.theme",
         "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n\
          [scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n",
-    )
-    .unwrap();
+    );
     h.state.icons.set_theme(reprisekit::icontheme::IconTheme::load("hicolor", &[root]));
     h.output("TEST-1", 1024, 768);
     let bar = h.state.bars[0].tree;
@@ -69,11 +68,7 @@ fn an_open_start_menu_row_takes_an_icon_installed_while_it_is_open() {
         MenuItem::Separator | MenuItem::Heading(_) => None,
     };
     assert_eq!(icon(&h), None, "no file has the name yet");
-    std::fs::write(
-        apps.join("reprise-probe.svg"),
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#ff0000"/></svg>"##,
-    )
-    .unwrap();
+    apps.file("reprise-probe.svg", r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#ff0000"/></svg>"##);
     h.state.icons.reload();
     h.state.relook_menu_icons();
     h.dispatch();
@@ -547,7 +542,7 @@ const GREEN: u32 = 0xFF00_FF00;
 /// Adds theme icon `name` to [`crate::icon::svg_theme`] root `root`.
 fn green_icon(root: &std::path::Path, name: &str) {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#0f0"/></svg>"##;
-    std::fs::write(root.join(format!("test/scalable/apps/{name}.svg")), svg).unwrap();
+    root.file(format!("test/scalable/apps/{name}.svg"), svg);
 }
 
 #[test]
@@ -579,8 +574,7 @@ fn a_quick_overflow_row_with_no_icon_or_an_unknown_one_shows_the_program_icon() 
 fn a_quick_overflow_row_whose_icon_file_fails_to_decode_shows_the_program_icon() {
     use reprisekit::icontheme::{IconCache, IconTheme};
     let root = crate::icon::svg_theme(&[crate::icon::STAND_IN], &[]);
-    let broken = root.join("broken.png");
-    std::fs::write(&broken, b"not a png").unwrap();
+    let broken = root.file("broken.png", b"not a png");
     let mut h = crate::harness::Harness::new();
     crate::fsjobs::setup(&mut h.state);
     h.output("TEST-1", 1024, 768);
@@ -1102,8 +1096,7 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
 #[test]
 fn a_recent_document_whose_type_icon_the_theme_lacks_falls_back_to_the_generic_one() {
     let dir = crate::harness::scratch_dir("documents-icons");
-    let pdf = dir.join("manual.pdf");
-    std::fs::write(&pdf, "").unwrap();
+    let pdf = dir.file("manual.pdf", "");
     let xbel = dir.join("recently-used.xbel");
     let mark = format!("<bookmark href=\"file://{}\"></bookmark>", pdf.display());
     std::fs::write(&xbel, format!("<xbel>{mark}</xbel>")).unwrap();
@@ -1462,14 +1455,13 @@ fn quick_launch_pins_and_unpins_land_in_the_order_asked() {
     std::fs::create_dir_all(&apps).expect("mkdir");
     for name in ["Writer", "Paint"] {
         let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=x %f\n");
-        std::fs::write(apps.join(format!("{}.desktop", name.to_lowercase())), text).expect("write");
+        apps.file(format!("{}.desktop", name.to_lowercase()), text);
     }
     let id = |s: &str| -> reprisefs::apps::DesktopId { s.parse().expect("an id") };
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let site = apps.join("site.desktop");
-    std::fs::write(&site, "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.org\n")
-        .expect("write");
+    let site = apps
+        .file("site.desktop", "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.org\n");
     h.state.quick_add(vec![site, apps.join("paint.desktop")], None, Vec::new());
     assert_eq!(
         h.state.dialogs.views.last().expect("a box").dialog.text,

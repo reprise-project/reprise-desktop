@@ -266,6 +266,7 @@ pub(crate) fn indexed(state: &mut State, apps: Vec<reprisefs::apps::AppEntry>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn a_session_starts_with_its_applications_folder_on_a_stopped_mount() {
@@ -292,11 +293,10 @@ mod tests {
         let apps = reprisexdg::data_home().expect("a data home").join("applications");
         let remote = crate::harness::scratch().join("appindex-linked/remote");
         std::fs::create_dir_all(&apps).expect("mkdir");
-        std::fs::create_dir_all(&remote).expect("mkdir");
-        std::fs::write(remote.join("jukebox.desktop"), entry("Jukebox")).expect("write");
+        remote.file("jukebox.desktop", entry("Jukebox"));
         std::os::unix::fs::symlink(&remote, apps.join("remote")).expect("link");
         let stopped = reprisebus::testsession::StoppedMount::over(&remote);
-        std::fs::write(apps.join("fresh.desktop"), entry("Fresh Player")).expect("write");
+        apps.file("fresh.desktop", entry("Fresh Player"));
 
         let mut h = crate::harness::Harness::new();
         crate::fsjobs::setup(&mut h.state);
@@ -320,7 +320,7 @@ mod tests {
         std::fs::create_dir_all(&apps).expect("mkdir");
         std::fs::create_dir_all(&remote).expect("mkdir");
         let text = "[Desktop Entry]\nType=Application\nName=Jukebox\nExec=true\n";
-        std::fs::write(remote.join("jukebox.desktop"), text).expect("write");
+        remote.file("jukebox.desktop", text);
         let link = apps.join("remote");
         std::os::unix::fs::symlink(&remote, &link).expect("link");
         let (tx, answered) = std::sync::mpsc::channel();
@@ -396,7 +396,7 @@ mod tests {
         let mut w = DirWatch::new().unwrap();
         w.sync(&wants(&dirs));
 
-        std::fs::write(root.join("notes.txt"), "x").unwrap();
+        root.file("notes.txt", "x");
         assert!(!w.drain(), "a file in the ancestor: no rescan");
         std::fs::create_dir(root.join("share")).unwrap();
         assert!(w.drain(), "the next directory down made: rescan");
@@ -405,7 +405,7 @@ mod tests {
         std::fs::create_dir(&dirs[0]).unwrap();
         assert!(w.drain(), "the applications directory made: rescan");
         w.sync(&wants(&dirs));
-        std::fs::write(root.join("share/other.txt"), "x").unwrap();
+        root.file("share/other.txt", "x");
         assert!(!w.drain(), "a file beside the applications directory: no rescan");
         std::fs::write(dirs[0].join("app.desktop"), "").unwrap();
         assert!(w.drain(), "a new entry: rescan");
@@ -416,8 +416,8 @@ mod tests {
         let bin = crate::harness::scratch_dir("appindex-wine");
         let mut w = DirWatch::new().unwrap();
         w.sync(&wine_wants(vec![bin.clone()]).collect::<Vec<_>>());
-        std::fs::write(bin.join("winecfg"), "").unwrap();
-        std::fs::write(bin.join("wine-stable.dpkg-new"), "").unwrap();
+        bin.file("winecfg", "");
+        bin.file("wine-stable.dpkg-new", "");
         assert!(!w.drain(), "another program");
         let wine = bin.join("wine-stable");
         std::fs::rename(bin.join("wine-stable.dpkg-new"), &wine).unwrap();
@@ -450,11 +450,10 @@ mod tests {
         let mut w = DirWatch::new().unwrap();
         w.sync(&wants(&dirs));
 
-        let folder = root.join("wine/Programs/Test");
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = root.folder("wine/Programs/Test");
         assert!(w.drain(), "the subfolder made: rescan");
         w.sync(&wants(&dirs));
-        std::fs::write(folder.join("Test.desktop"), "").unwrap();
+        folder.file("Test.desktop", "");
         assert!(w.drain(), "an entry two folders down: rescan");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -474,7 +473,7 @@ mod tests {
         });
         let watch = h.state.apps_watch.watch.watch.as_mut().unwrap();
         watch.drain();
-        std::fs::write(deep.join("Npp.desktop"), "").unwrap();
+        deep.file("Npp.desktop", "");
         assert!(watch.drain(), "the entry written");
         std::fs::remove_file(deep.join("Npp.desktop")).unwrap();
         assert!(watch.drain(), "the entry deleted");
@@ -505,8 +504,7 @@ mod tests {
             assert!(w.drain(), "{how}");
             w.sync(&wants(&dirs));
             w.drain();
-            let entry = deep.join("Npp.desktop");
-            std::fs::write(&entry, "").unwrap();
+            let entry = deep.file("Npp.desktop", "");
             if !w.drain() {
                 missed.push((how, "an entry written"));
             }
@@ -521,9 +519,7 @@ mod tests {
     #[test]
     fn an_entry_that_goes_before_the_first_sync_lands_is_scanned_for() {
         let root = crate::harness::scratch().join("appindex-first/applications");
-        std::fs::create_dir_all(&root).unwrap();
-        let entry = root.join("Npp.desktop");
-        std::fs::write(&entry, "").unwrap();
+        let entry = root.file("Npp.desktop", "");
         let mut h = crate::harness::Harness::new();
         crate::fsjobs::setup(&mut h.state);
         h.state.apps_watch.watch.watch = Some(DirWatch::new().unwrap());
@@ -559,11 +555,11 @@ mod tests {
         for round in ["the first time", "made again"] {
             std::fs::create_dir_all(&deep).unwrap();
             let text = "[Desktop Entry]\nType=Application\nName=Npp\nExec=true\n";
-            std::fs::write(deep.join("Npp.desktop"), text).unwrap();
+            deep.file("Npp.desktop", text);
             h.until(&format!("{round}: indexed"), indexed);
             std::fs::remove_file(deep.join("Npp.desktop")).unwrap();
             h.until(&format!("{round}: the entry gone"), |s| !indexed(s));
-            std::fs::write(deep.join("Npp.desktop"), text).unwrap();
+            deep.file("Npp.desktop", text);
             h.until(&format!("{round}: indexed again"), indexed);
             std::fs::remove_dir_all(&top).unwrap();
             h.until(&format!("{round}: the folders gone"), |s| !indexed(s));
@@ -624,7 +620,7 @@ mod tests {
         drop(answer);
         h.until("the folders are watched", |s| !s.apps_watch.watch.syncing());
         assert!(!h.state.apps_watch.watch.syncing(), "the sync landed");
-        std::fs::write(root.join("app.desktop"), "").unwrap();
+        root.file("app.desktop", "");
         let watch = h.state.apps_watch.watch.watch.as_mut().unwrap();
         assert!(watch.drain(), "the directory is watched once the sync lands");
     }

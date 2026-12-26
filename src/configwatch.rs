@@ -626,6 +626,7 @@ pub fn redraw_for_scale(state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use reprisekit::interface::Interface;
     use std::time::{Duration, Instant};
 
@@ -741,8 +742,7 @@ mod tests {
         h.until("the new folder's config", |s| s.config.window_snapping.distance == 15);
 
         let other = folder.with_file_name("backup");
-        std::fs::create_dir(&other).unwrap();
-        std::fs::write(other.join("config.toml"), snap(16)).unwrap();
+        other.file("config.toml", snap(16));
         h.until("the last sync", idle);
         std::fs::rename(&folder, folder.with_file_name("old")).unwrap();
         std::fs::rename(&other, &folder).unwrap();
@@ -842,16 +842,14 @@ mod tests {
     #[test]
     fn only_a_file_that_stays_unreadable_gets_a_notice() {
         let dir = crate::harness::scratch_dir("configwatch-unreadable");
-        let path = dir.join("config.toml");
-        std::fs::write(&path, "terminal = \"foot\"\n").unwrap();
+        let path = dir.file("config.toml", "terminal = \"foot\"\n");
         std::fs::rename(&path, dir.join("config.toml~")).unwrap();
         let mid_save = read(&path, &toml::Table::new());
         assert!(
             matches!(mid_save, Read::Kept(None)),
             "a file gone mid-save is not told, got {mid_save:?}"
         );
-        let tmp = dir.join(".config.toml.swp");
-        std::fs::write(&tmp, "terminal = \"foot\"\n").unwrap();
+        let tmp = dir.file(".config.toml.swp", "terminal = \"foot\"\n");
         std::fs::rename(&tmp, &path).unwrap();
         assert!(
             matches!(read(&path, &toml::Table::new()), Read::Parsed(_, None, _)),
@@ -959,26 +957,26 @@ mod tests {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
         let link = root.join("conf/config.toml");
-        std::fs::write(root.join("dotfiles/config.toml"), "").unwrap();
+        root.file("dotfiles/config.toml", "");
         std::os::unix::fs::symlink("../dotfiles/config.toml", &link).unwrap();
         let mut w = DirWatch::new().unwrap();
         w.sync(&wants(&link));
 
         repriseconf::write_atomic(&link, "terminal = \"foot\"\n").unwrap();
         assert!(w.drain(), "a save through the link: reload");
-        std::fs::write(root.join("dotfiles/notes.txt"), "x").unwrap();
+        root.file("dotfiles/notes.txt", "x");
         assert!(!w.drain(), "another file beside the target: no reload");
 
-        std::fs::write(root.join("other/config.toml"), "").unwrap();
+        root.file("other/config.toml", "");
         std::fs::remove_file(&link).unwrap();
         std::os::unix::fs::symlink("../other/config.toml", &link).unwrap();
         w.sync(&wants(&link));
         repriseconf::write_atomic(&link, "").unwrap();
         assert!(w.drain(), "a save through the moved link: reload");
-        std::fs::write(root.join("dotfiles/config.toml"), "").unwrap();
+        root.file("dotfiles/config.toml", "");
         assert!(!w.drain(), "the old target: no reload");
 
-        std::fs::write(root.join("conf/real.toml"), "").unwrap();
+        root.file("conf/real.toml", "");
         std::fs::remove_file(&link).unwrap();
         std::os::unix::fs::symlink("real.toml", &link).unwrap();
         w.sync(&wants(&link));
