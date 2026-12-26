@@ -5571,19 +5571,22 @@ fn a_move_over_a_file_on_fat_that_cannot_flush_the_new_name_keeps_the_original()
 }
 
 #[test]
-fn a_move_to_another_drive_that_refuses_the_flush_of_the_copy_changes_nothing() {
+fn a_move_to_another_drive_that_could_not_write_the_copy_changes_nothing() {
     use crate::progress::{FLUSH_FAULT, FlushFault};
-    let b = Binned::new();
-    b.write("src/a.txt", "new");
-    b.write("dest/a.txt", "old");
-    let before = b.tree();
-    crate::trash::CROSS_MOUNTS.set(true);
-    FLUSH_FAULT.set(Some(FlushFault::Denied));
-    let put = b.put("a.txt", DropOp::Move, &AtomicBool::new(false));
-    FLUSH_FAULT.set(None);
-    crate::trash::CROSS_MOUNTS.set(false);
-    assert!(put.is_err());
-    assert_eq!(b.tree(), before);
+    for (told, fault) in [("by the flush", FlushFault::Denied), ("at the end", FlushFault::AtClose)]
+    {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        let before = b.tree();
+        crate::trash::CROSS_MOUNTS.set(true);
+        FLUSH_FAULT.set(Some(fault));
+        let put = b.put("a.txt", DropOp::Move, &AtomicBool::new(false));
+        FLUSH_FAULT.set(None);
+        crate::trash::CROSS_MOUNTS.set(false);
+        assert!(put.is_err(), "{told}");
+        assert_eq!(b.tree(), before, "{told}");
+    }
 }
 
 #[test]

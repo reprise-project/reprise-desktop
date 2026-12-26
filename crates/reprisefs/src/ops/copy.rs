@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -683,6 +683,7 @@ fn copy_file(
             }
             None => io::copy(&mut src, &mut dst)?,
         };
+        written(&dst)?;
         super::fileio::copy_meta(&src, &src.metadata()?, &dst, true, gadget)?;
         Ok(Ident { size, ..Ident::of(&opened) })
     })();
@@ -696,6 +697,22 @@ fn copy_file(
         *cut = Cut::of(dir, name, id, held);
     }
     copied
+}
+
+/// An error of the writes to `file`: sshfs and NFS tell one that failed on the server only as the
+/// file is closed. An fsync of the file opened anew, as before a move removes its source, is told
+/// nothing.
+fn written(file: &File) -> io::Result<()> {
+    #[cfg(test)]
+    if let Some(crate::progress::FlushFault::AtClose) = crate::progress::FLUSH_FAULT.get() {
+        return Err(io::Error::from_raw_os_error(libc::EIO));
+    }
+    let second = file.try_clone()?.into_raw_fd();
+    // SAFETY: `second` is owned here and closed once.
+    match unsafe { libc::close(second) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
 }
 
 /// What a `copy_file_range` call left to do.
