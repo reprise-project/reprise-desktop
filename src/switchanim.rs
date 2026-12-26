@@ -1,10 +1,10 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use reprisekit::anim::{Ease, Tween};
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::backend::renderer::Texture;
 use smithay::output::Output;
-use smithay::reexports::calloop::Idle;
+use smithay::reexports::calloop::{Idle, RegistrationToken};
 use smithay::utils::Rectangle;
 
 use crate::compositor::State;
@@ -13,6 +13,9 @@ use crate::raster::Rect;
 use crate::window::WindowId;
 
 const ZOOM_TO: f64 = 0.9;
+
+/// The longest a slide holds the old desktop on screen for the new one's background to load.
+const PICTURE_WAIT: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Piece {
@@ -115,6 +118,8 @@ struct Still {
 pub struct SwitchAnim {
     tree: Option<TreeId>,
     idle: Option<Idle<'static>>,
+    /// Ends [`PICTURE_WAIT`]; None unless a slide waits.
+    wait: Option<RegistrationToken>,
     screens: Vec<Screen>,
     style: SwitchStyle,
     ms: u32,
@@ -130,6 +135,7 @@ impl Default for SwitchAnim {
         SwitchAnim {
             tree: None,
             idle: None,
+            wait: None,
             screens: Vec::new(),
             style: SwitchStyle::None,
             ms: 0,
@@ -163,6 +169,9 @@ impl State {
         let a = &mut self.switch_anim;
         if let Some(idle) = a.idle.take() {
             idle.cancel();
+        }
+        if let Some(wait) = a.wait.take() {
+            self.handle.remove(wait);
         }
         a.run = None;
         a.drag = None;
@@ -415,6 +424,30 @@ impl State {
 
     fn switch_settled(&mut self) {
         self.switch_anim.idle = None;
+        if needs_new_still(self.switch_anim.style) && self.wallpaper_coming() {
+            let wait = crate::timers::once(&self.handle, PICTURE_WAIT, State::switch_start);
+            self.switch_anim.wait = Some(wait);
+        } else {
+            self.switch_start();
+        }
+    }
+
+    /// Whether a slide has yet to take its picture of the new desktop.
+    pub(crate) fn slide_ahead(&self) -> bool {
+        let a = &self.switch_anim;
+        needs_new_still(a.style) && (a.idle.is_some() || a.wait.is_some())
+    }
+
+    /// The new desktop shows its own background: a slide that waited for it starts.
+    pub(crate) fn slide_waited(&mut self) {
+        if let Some(wait) = self.switch_anim.wait.take() {
+            self.handle.remove(wait);
+            self.switch_start();
+        }
+    }
+
+    fn switch_start(&mut self) {
+        self.switch_anim.wait = None;
         let a = &self.switch_anim;
         let Some(tree) = a.tree.filter(|_| self.desktops.current != a.from) else {
             self.cancel_switch_anim();
@@ -558,6 +591,32 @@ mod tests {
             assert_eq!(h.state.switch_anim.tree, None, "with the slide's stills");
         });
         assert_eq!(h.state.desktops.current, 0, "the lift switches nothing");
+    }
+
+    #[test]
+    fn a_slide_waits_for_the_new_desktops_background_and_finds_it_whole() {
+        let config = crate::config::Config::parse(
+            "[workspaces]\ncount = 2\nanimation = \"slide\"\n\
+             [wallpaper]\nimage = \"reprise:tarn/blue\"\n\
+             desktops = [\"\", \"reprise:tarn/dusk\"]\n",
+        );
+        let mut h = crate::harness::Harness::with_config(config.unwrap());
+        let output = h.output("A-1", 320, 200);
+        h.state.apply_wallpaper_config();
+        h.until("the first background", |s| s.wallpaper_ready(&output));
+        h.state.show_desktop(1, false);
+        // The harness renders no stills, so a bare tree stands in for the slide.
+        h.state.switch_anim.style = SwitchStyle::Slide;
+        h.state.switch_anim.tree = Some(h.state.scene.tree_create(h.state.layers.switching));
+        h.state.switch_settled();
+        // A longer wait, for a machine too busy to draw the background in time.
+        let long = Duration::from_secs(60);
+        let long = crate::timers::once(&h.state.handle, long, State::switch_start);
+        let wait = h.state.switch_anim.wait.replace(long).expect("a wait for the background");
+        h.state.handle.remove(wait);
+        h.until("the slide", |s| s.switch_anim.wait.is_none());
+        assert!(h.state.wallpaper_ready(&output));
+        assert!(h.state.wallpaper.as_ref().unwrap().buffers().1.is_empty(), "no fade under it");
     }
 
     #[test]
