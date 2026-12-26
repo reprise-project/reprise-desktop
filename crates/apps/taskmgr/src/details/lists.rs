@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use reprise_taskmgr_helper::procread::socket_inode;
 use repriseapp::detailslist::List;
 use repriseapp::keys::dialog_key;
-use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, Event, PointerInput};
+use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, Event, PointerInput, Reader, ReaderForm};
 use reprisekit::access::Tree;
 use reprisekit::access::accesskit::NodeId;
 use reprisekit::controls::form;
@@ -498,6 +498,24 @@ impl Sheet {
         let clip = self.sheet.page_clip(&ctx.text, px).unwrap_or(c.bounds());
         c.report_across(lay.hscroll);
         c.with_clip(clip, |c| listview::draw(c, &ctx.text, &p, &list.view, &lay, lit, px));
+    }
+
+    pub fn reader(&mut self, act: Reader, ctx: &Ctx) -> bool {
+        let r = self.list_rect();
+        match (act, self.list_tab()) {
+            (Reader::Reveal { at: (x, y), row, view: false, .. }, Some(tab))
+                if r.contains(x, y) =>
+            {
+                self.lists.list_mut(tab).reveal(row, r, ctx)
+            }
+            _ => {
+                let changed = ReaderForm::Sheet(&mut self.sheet).act(act, &ctx.text, ctx.base_px());
+                if changed && matches!(act, Reader::Focus(_)) && self.lists.focused {
+                    self.focus_list(false);
+                }
+                changed
+            }
+        }
     }
 
     /// Under `panel`, named after its tab; has the reader's focus while it holds the keyboard.

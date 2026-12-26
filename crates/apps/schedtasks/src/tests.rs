@@ -1207,3 +1207,15 @@ fn the_status_line_ends_inside_the_window_at_every_text_size() {
         assert!(right <= CLIENT.0, "{size}%: the label ends at {right}");
     }
 }
+
+#[test]
+fn a_reader_reaches_the_buttons_and_a_task_out_of_view() {
+    let (mut w, mut ctx) = (window(), ctx());
+    let tasks = (0..40).map(|i| Task { timer: format!("{i}.timer"), ..backup() }).collect();
+    w.tell(Update::Tasks(Ok(tasks)));
+    let last = Reader::Reveal { at: (0, 0), row: 39, node: Rect::default(), view: false };
+    assert!(repriseapp::Extended::reader(&mut w.app, MAIN, last, &ctx));
+    ctx.size = CLIENT;
+    let new = reprisekit::text::split_mnemonic(&crate::label(Act::New, true)).0;
+    assert!(repriseapp::reader_focus_for_tests(&mut w.app, MAIN, &new, &ctx));
+}

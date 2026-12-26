@@ -2169,6 +2169,10 @@ impl repriseapp::Extended for Installer {
         Caption::Fixed
     }
 
+    fn reader(&mut self, _win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        repriseapp::formscroll::reader(None, self.form(ctx), act, ctx)
+    }
+
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
@@ -2268,6 +2272,8 @@ mod tests {
         let f = app.form(&ctx);
         let focus = f.focus().map(|i| f.items[i].id);
         assert_eq!(focus, Some(installsheet::ONLY_ME));
+        ctx.size = app.initial_size(&ctx);
+        assert!(repriseapp::reader_focus_for_tests(&mut app, repriseapp::MAIN, "Install", &ctx));
         app.choose(Choice::Go);
         assert_eq!(asked.try_recv().map(|g| g.checked), Ok(true));
         app.worker_msg(Msg::Ended(Err(Failure::Source("dl.example.org".into()))));

@@ -22,11 +22,13 @@ use repriseapp::cmdbar::{self, Bar};
 use repriseapp::ctxmenu::{self, Menu, Popup, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host, path_text};
+use repriseapp::formscroll;
 use repriseapp::keys::{dialog_input, sheet_dialog_input};
 use repriseapp::logsheet::Outcome;
 use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::{
-    App, BTN_RIGHT, Child, Ctx, Event, KeyInput, MAIN, PointerInput, ReaderForm, Reply, WinId,
+    App, BTN_RIGHT, Child, Ctx, Event, KeyInput, MAIN, PointerInput, Reader, ReaderForm, Reply,
+    WinId,
 };
 use reprisekit::access::{ROOT as ACCESS_ROOT, Tree};
 use reprisekit::classic::widgets::BUTTON_H;
@@ -1120,6 +1122,14 @@ impl repriseapp::Extended for SchedTasks {
             _ => return self.drop_form(win).map(ReaderForm::Form),
         };
         Some(ReaderForm::Form(repriseapp::DropForm { form, px: None }))
+    }
+
+    fn reader(&mut self, win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        match (win, act) {
+            (MAIN, Reader::Reveal { row, .. }) => self.list.reveal(row, self.list_rect(ctx), ctx),
+            (MAIN, _) => formscroll::reader(None, &mut self.form, act, ctx),
+            _ => repriseapp::reader_forms(self, win, act, ctx),
+        }
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<repriseapp::FileDrop<'_>> {

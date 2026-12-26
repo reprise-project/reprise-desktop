@@ -45,7 +45,7 @@ use repriseapp::keys::{AltArm, dialog_input, form_input};
 use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::tip::Tips;
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, Event, KeyInput, PointerInput, Poster,
+    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, Event, KeyInput, PointerInput, Poster, Reader,
     ReaderForm, Reply, WinId,
 };
 use reprisebus::instance::{self, Claim};
@@ -2387,6 +2387,16 @@ impl repriseapp::Extended for TaskMgr {
             _ => return None,
         };
         Some(ReaderForm::Form(DropForm { form, px: None }))
+    }
+
+    fn reader(&mut self, win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        if win == repriseapp::MAIN {
+            return self.main_reader(act, ctx);
+        }
+        match self.details.iter_mut().find(|s| s.win == win) {
+            Some(sheet) => sheet.reader(act, ctx),
+            None => repriseapp::reader_forms(self, win, act, ctx),
+        }
     }
 
     fn cancel_pointer(&mut self, win: WinId) {

@@ -9,7 +9,7 @@ const ICONS: &[&str] = &["application-pdf", "x-office-document"];
 
 #[derive(Default)]
 pub(crate) struct Lock {
-    unlock: Option<Box<Unlock>>,
+    pub(crate) unlock: Option<Box<Unlock>>,
     /// A box is wanted. It waits for the main window to have held the keyboard, so a password
     /// typed meanwhile cannot land in another program's window.
     wanted: bool,
