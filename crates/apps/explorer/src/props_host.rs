@@ -1037,14 +1037,7 @@ impl Explorer {
             if !ex.sheet_up(sheet) {
                 return ex.finish_props(&path, close, sheet, ctx);
             }
-            let form = attr_form(
-                &moves.attrs,
-                moves.hidden,
-                filesheet::Subject::Folder,
-                &ex.dialog_text,
-                ex.forms.fonts.size_px,
-                ex.forms.text,
-            );
+            let form = attr_form(&moves.attrs, moves.hidden, filesheet::Subject::Folder);
             ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
                 set: None,
                 moves,
@@ -1080,14 +1073,8 @@ impl Explorer {
             if !ex.sheet_up(sheet) {
                 return ex.finish_set_props(paths, close, sheet, ctx);
             }
-            let form = attr_form(
-                &moves.attrs,
-                moves.hidden,
-                filesheet::Subject::Set { has_dir: true },
-                &ex.dialog_text,
-                ex.forms.fonts.size_px,
-                ex.forms.text,
-            );
+            let form =
+                attr_form(&moves.attrs, moves.hidden, filesheet::Subject::Set { has_dir: true });
             ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
                 set: Some(paths),
                 moves,

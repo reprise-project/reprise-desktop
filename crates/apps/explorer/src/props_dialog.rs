@@ -17,8 +17,7 @@ pub use reprisekit::controls::filesheet::{
 };
 use reprisekit::controls::form::{Form, OK};
 use reprisekit::controls::propsheet::PropSheet;
-use reprisekit::text::{TextRenderer, escape_mnemonic};
-use reprisekit::theme::TextUnits;
+use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -183,15 +182,8 @@ pub(crate) fn photo_facts(info: &FileInfo, is_12h: bool) -> filesheet::PhotoFact
     }
 }
 
-pub fn attr_form(
-    attrs: &AttrMoves,
-    hidden: Option<bool>,
-    subject: filesheet::Subject,
-    text: &TextRenderer,
-    px: u32,
-    u: TextUnits,
-) -> Form {
-    filesheet::attr_form(&attrs.verbs(hidden), subject, text, px, u)
+pub fn attr_form(attrs: &AttrMoves, hidden: Option<bool>, subject: filesheet::Subject) -> Form {
+    filesheet::attr_form(&attrs.verbs(hidden), subject)
 }
 
 pub struct Props {

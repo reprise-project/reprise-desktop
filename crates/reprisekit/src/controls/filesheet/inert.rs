@@ -1,6 +1,7 @@
 //! The Sharing and Compatibility pages, greyed.
 
 use super::ICON_PX;
+use crate::classic::widgets::LINE_H;
 use crate::controls::form::{Form, Item};
 use crate::raster::{Canvas, Rect};
 
@@ -17,8 +18,8 @@ fn greyed_note(
 const SHARE_X: i32 = 71;
 const SHARE_W: i32 = 262;
 
-/// Greyed: a folder is shared with other users by its permissions and on the network by a file
-/// server, which Reprise does not set up. The notes say so and stay readable.
+/// Greyed but for the notes: a folder is shared with other users by its permissions and on the
+/// network by a file server, which Reprise does not set up.
 pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
     let mut items = vec![
         Item::group(
@@ -28,22 +29,10 @@ pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
         ),
         Item::picture("sh_local", Rect::new(31, 54, ICON_PX, ICON_PX), local),
     ];
-    items.push(Item::lines_at(
-        "sh_a0",
-        SHARE_X,
-        53,
-        SHARE_W,
-        &[&tr!("filesheet-inert-no-folder-is-shared")],
-    ));
-    items.push(Item::lines_at(
-        "sh_b0",
-        SHARE_X,
-        92,
-        SHARE_W,
-        &[
-            &tr!("filesheet-inert-the-permissions-on-the-general-page"),
-            &tr!("filesheet-inert-can-open-this-folder"),
-        ],
+    items.push(Item::lines(
+        "sh_people",
+        Rect::new(SHARE_X, 53, SHARE_W, 5 * LINE_H),
+        &[&tr!("filesheet-inert-share-with-people-here")],
     ));
     items.push(
         Item::check("sh_private", 70, 129, &tr!("filesheet-inert-make-this-folder-private"))
