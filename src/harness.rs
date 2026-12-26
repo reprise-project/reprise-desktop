@@ -209,23 +209,7 @@ pub fn head_at(at: (i32, i32), scale: f64) -> crate::output::HeadRequest {
 
 /// A shown program that says nothing beside its name and what it runs.
 pub fn app(id: &str, name: &str, exec: &str) -> reprisefs::apps::AppEntry {
-    reprisefs::apps::AppEntry {
-        plain_name: None,
-        name: name.into(),
-        exec_line: exec.into(),
-        terminal: false,
-        id: id.parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
-    }
+    reprisefs::apps::AppEntry::new(id.parse().unwrap(), name, exec)
 }
 
 /// What a login daemon without settings says: it lists its users and animates.

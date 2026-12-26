@@ -344,16 +344,7 @@ mod tests {
 
     fn items(srcs: &[PathBuf], op: DropOp) -> Vec<PutItem> {
         (srcs.iter())
-            .map(|src| PutItem {
-                src: src.clone(),
-                display_name: src.file_name().unwrap().to_string_lossy().into_owned(),
-                is_app: false,
-                tell: None,
-                op,
-                shortcut: Box::new(|_| None),
-                replace: None,
-                sub: None,
-            })
+            .map(|src| PutItem::new(src.clone(), &src.file_name().unwrap().to_string_lossy(), op))
             .collect()
     }
 

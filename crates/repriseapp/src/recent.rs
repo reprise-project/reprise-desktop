@@ -289,24 +289,8 @@ fn own_entry(desktop: &DesktopId) -> AppEntry {
         .and_then(|f| reprisefs::apps::read_desktop_file(&f).ok())
         .and_then(|text| reprisefs::apps::parse_desktop_any(&text, desktop));
     installed.unwrap_or_else(|| {
-        let stem = desktop.stem().to_string();
-        AppEntry {
-            plain_name: None,
-            exec_line: format!("{stem} %f"),
-            name: stem,
-            terminal: false,
-            id: desktop.clone(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        }
+        let stem = desktop.stem();
+        AppEntry::new(desktop.clone(), stem, &format!("{stem} %f"))
     })
 }
 

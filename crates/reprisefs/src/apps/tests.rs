@@ -1506,21 +1506,8 @@ fn open_with_lists_the_handlers_by_name_and_text_editors_for_text() {
 
 pub(crate) fn typed_entry(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
     AppEntry {
-        plain_name: None,
-        name: name.into(),
-        exec_line: "x %f".into(),
-        terminal: false,
-        id: id.parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
         mime_types: mimes.iter().map(|m| m.to_string()).collect(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..AppEntry::new(id.parse().unwrap(), name, "x %f")
     }
 }
 

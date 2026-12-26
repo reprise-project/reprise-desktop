@@ -24,7 +24,7 @@ pub const HELPERS: [&str; 10] = [
     "reprise-updates",
 ];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Entry {
     pub id: String,
     pub name: String,

@@ -53,6 +53,27 @@ pub struct DesktopAction {
 }
 
 impl AppEntry {
+    /// In every list (`shown`), and silent on what it is not told.
+    pub fn new(id: DesktopId, name: &str, exec_line: &str) -> AppEntry {
+        AppEntry {
+            name: name.into(),
+            plain_name: None,
+            exec_line: exec_line.into(),
+            terminal: false,
+            id,
+            icon: None,
+            startup_wm_class: None,
+            categories: Vec::new(),
+            mime_types: Vec::new(),
+            shown: true,
+            path: None,
+            actions: Vec::new(),
+            dbus_activatable: false,
+            origin: None,
+            added_from: None,
+        }
+    }
+
     pub fn search_names(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.name.as_str()).chain(self.plain_name.as_deref())
     }
