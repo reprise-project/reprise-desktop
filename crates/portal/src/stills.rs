@@ -56,7 +56,7 @@ fn read_frame(
     // compositor busy with something else.
     wl.capture(session, &buf, std::time::Duration::from_secs(2))
         .map_err(|e| format!("capture failed: {e:?}"))?;
-    let bytes = buf.read()?;
+    let bytes = buf.map()?;
     let row = buf.stride as usize;
     let mut pixels = Vec::with_capacity((c.width * c.height) as usize);
     for y in 0..c.height as usize {

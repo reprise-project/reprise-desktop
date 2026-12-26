@@ -487,7 +487,7 @@ fn run(
                     // A link made before the stream starts gets the stream's first frame.
                     if matches!(linked.state(), StreamState::Streaming) {
                         d.relink.start(Instant::now());
-                        if let Some(at) = d.relink.at() {
+                        if let Some(at) = d.relink.series.at() {
                             d.wake_by(at);
                         }
                     }
@@ -571,47 +571,57 @@ impl Pace {
     }
 }
 
-/// The empty cycles a driving stream runs at [`FLUSHES`] after it starts. A consumer that starts
-/// after a frame's cycle finds the frame in its link on its first cycle; an empty cycle leaves the
-/// link as it was, and a still screen starts none.
+/// A run through [`FLUSHES`].
 #[derive(Default)]
-struct Flush {
-    /// When the series counts from: its start, then the first frame that went out during it.
+struct Series {
+    /// When the offsets count from.
     from: Option<Instant>,
-    /// The index in [`FLUSHES`] of the next cycle; None once the series ran out.
+    /// The index in [`FLUSHES`] of the next step; None once the series ran out.
     next: Option<usize>,
-    /// Whether the series counts from a frame, so later frames leave it be.
-    framed: bool,
 }
 
-impl Flush {
-    fn start(&mut self, now: Instant) {
-        *self = Flush { from: Some(now), next: Some(0), framed: false };
-    }
-
-    /// A frame went out at `now`; a running series starts over from its first one.
-    fn went_out(&mut self, now: Instant) {
-        if self.next.is_some() && !self.framed {
-            self.start(now);
-            self.framed = true;
-        }
+impl Series {
+    fn start(now: Instant) -> Series {
+        Series { from: Some(now), next: Some(0) }
     }
 
     fn at(&self) -> Option<Instant> {
         Some(self.from? + *FLUSHES.get(self.next?)?)
     }
 
-    /// Whether a cycle is due at `now`: one per wake, past every offset `now` reached.
+    /// Whether a step is due at `now`: one per wake, past every offset `now` reached.
     fn due(&mut self, now: Instant) -> bool {
-        let Some(from) = self.from else {
+        let Some(from) = self.from.filter(|_| self.at().is_some_and(|at| at <= now)) else {
             return false;
         };
-        if self.at().is_none_or(|at| at > now) {
-            return false;
-        }
         let passed = FLUSHES.iter().filter(|f| from + **f <= now).count();
         self.next = (passed < FLUSHES.len()).then_some(passed);
         true
+    }
+}
+
+/// The empty cycles a driving stream runs at [`FLUSHES`] after it starts. A consumer that starts
+/// after a frame's cycle finds the frame in its link on its first cycle; an empty cycle leaves the
+/// link as it was, and a still screen starts none.
+#[derive(Default)]
+struct Flush {
+    /// From the stream's start, then from the first frame that went out during it.
+    series: Series,
+    /// Whether the series counts from a frame, so later frames leave it be.
+    framed: bool,
+}
+
+impl Flush {
+    fn start(&mut self, now: Instant) {
+        *self = Flush { series: Series::start(now), framed: false };
+    }
+
+    /// A frame went out at `now`; a running series starts over from its first one.
+    fn went_out(&mut self, now: Instant) {
+        if self.series.next.is_some() && !self.framed {
+            self.start(now);
+            self.framed = true;
+        }
     }
 }
 
@@ -619,10 +629,8 @@ impl Flush {
 /// the link, one unless the screen sent a frame since the check before.
 #[derive(Default)]
 struct Relink {
-    /// When the link appeared.
-    from: Option<Instant>,
-    /// The index in [`FLUSHES`] of the next check; None once the series ran out.
-    next: Option<usize>,
+    /// From when the link appeared.
+    series: Series,
     /// The screen sent a frame since the last check.
     sent: bool,
     /// The next frame out is the one asked whole, which is not the screen's.
@@ -631,7 +639,7 @@ struct Relink {
 
 impl Relink {
     fn start(&mut self, now: Instant) {
-        *self = Relink { from: Some(now), next: Some(0), sent: false, own: false };
+        *self = Relink { series: Series::start(now), sent: false, own: false };
     }
 
     fn asked_whole(&mut self) {
@@ -644,21 +652,12 @@ impl Relink {
         }
     }
 
-    fn at(&self) -> Option<Instant> {
-        Some(self.from? + *FLUSHES.get(self.next?)?)
-    }
-
     /// Whether a whole frame is owed at `now`: a check is due and the screen sent no frame since
-    /// the one before. One per wake, past every offset `now` reached.
+    /// the one before.
     fn owed(&mut self, now: Instant) -> bool {
-        let Some(from) = self.from else {
-            return false;
-        };
-        if self.at().is_none_or(|at| at > now) {
+        if !self.series.due(now) {
             return false;
         }
-        let passed = FLUSHES.iter().filter(|f| from + **f <= now).count();
-        self.next = (passed < FLUSHES.len()).then_some(passed);
         self.own = false;
         !std::mem::take(&mut self.sent)
     }
@@ -1110,14 +1109,14 @@ fn on_timer(stream: &pipewire::stream::Stream, d: &mut Data) {
         on_process(stream, d);
     }
     let now = Instant::now();
-    let flush = d.flush.due(now);
+    let flush = d.flush.series.due(now);
     if flush || d.starved {
         trigger(stream, &d.clock);
     }
     if d.relink.owed(now) && matches!(stream.state(), StreamState::Streaming) {
         ask_again_whole(stream, d);
     }
-    for at in [d.flush.at(), d.relink.at()].into_iter().flatten() {
+    for at in [d.flush.series.at(), d.relink.series.at()].into_iter().flatten() {
         d.wake_by(at);
     }
 }
@@ -1176,16 +1175,19 @@ fn trigger(stream: &pipewire::stream::Stream, clock: &Clock) {
     }
     let clock = clock.get();
     if !clock.is_null() {
-        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-        // SAFETY: `clock` is the node's live clock io (`video_clock`); `ts` is a valid timespec.
-        unsafe {
-            libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
-            (*clock).nsec = ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64;
-        }
+        // SAFETY: `clock` is the node's live clock io (`video_clock`).
+        unsafe { (*clock).nsec = monotonic_ns() as u64 };
     }
     if let Err(e) = stream.trigger_process() {
         log::debug!("trigger_process: {e}");
     }
+}
+
+fn monotonic_ns() -> i64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `ts` is a valid timespec for clock_gettime to fill.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec * 1_000_000_000 + ts.tv_nsec
 }
 
 /// The node's clock io marked as timed by its `nsec`, or null. pipewiresrc clocks frames by it,
@@ -1271,12 +1273,12 @@ fn hand_on(
                 }
                 d.seq += 1;
                 d.pace.went_out();
-                stamp_header(sb, d.seq, 0);
+                stamp_header(sb, d.seq);
                 stamp_damage(sb, size, &damage.unwrap_or_default());
                 stamp_cursor(sb, d);
                 d.flush.went_out(Instant::now());
                 d.relink.went_out();
-                if let Some(at) = d.flush.at() {
+                if let Some(at) = d.flush.series.at() {
                     d.wake_by(at);
                 }
             }
@@ -1644,25 +1646,22 @@ fn spa_video_format(f: wl_shm::Format) -> u32 {
     spa_format(f).unwrap_or(spa_sys::SPA_VIDEO_FORMAT_BGRA)
 }
 
-unsafe fn stamp_header(sb: *mut spa_sys::spa_buffer, seq: u64, flags: u32) {
-    // SAFETY: relies on the caller passing a live `sb`.
-    for i in 0..unsafe { (*sb).n_metas } as usize {
-        // SAFETY: `i < n_metas`, so `m` is an entry of `sb`'s meta array; `h`
-        // is only written once `size` covers a whole `spa_meta_header`.
-        unsafe {
-            let m = (*sb).metas.add(i);
-            if (*m).type_ == spa_sys::SPA_META_Header
-                && (*m).size as usize >= std::mem::size_of::<spa_sys::spa_meta_header>()
-            {
-                let h = (*m).data as *mut spa_sys::spa_meta_header;
-                let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-                libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
-                (*h).flags = flags;
-                (*h).offset = 0;
-                (*h).pts = ts.tv_sec * 1_000_000_000 + ts.tv_nsec;
-                (*h).dts_offset = 0;
-                (*h).seq = seq;
-            }
+unsafe fn stamp_header(sb: *mut spa_sys::spa_buffer, seq: u64) {
+    // SAFETY: relies on the caller passing a live `sb`; a header meta at least `spa_meta_header`
+    // long holds one.
+    unsafe {
+        let Some(m) = find_meta(sb, spa_sys::SPA_META_Header) else {
+            return;
+        };
+        if (*m).size as usize >= std::mem::size_of::<spa_sys::spa_meta_header>() {
+            let h = (*m).data as *mut spa_sys::spa_meta_header;
+            *h = spa_sys::spa_meta_header {
+                flags: 0,
+                offset: 0,
+                pts: monotonic_ns(),
+                dts_offset: 0,
+                seq,
+            };
         }
     }
 }
@@ -1854,46 +1853,33 @@ fn buffer_params(
             ),
         ],
     }));
-    let header = OwnedPod::serialize(&pod::Value::Object(pod::Object {
-        type_: spa_sys::SPA_TYPE_OBJECT_ParamMeta,
-        id: spa_sys::SPA_PARAM_Meta,
-        properties: vec![
-            prop(spa_sys::SPA_PARAM_META_type, pod::Value::Id(Id(spa_sys::SPA_META_Header))),
-            prop(
-                spa_sys::SPA_PARAM_META_size,
-                pod::Value::Int(std::mem::size_of::<spa_sys::spa_meta_header>() as i32),
-            ),
-        ],
-    }));
-    let region = std::mem::size_of::<spa_sys::spa_meta_region>() as i32;
-    let damage = OwnedPod::serialize(&pod::Value::Object(pod::Object {
-        type_: spa_sys::SPA_TYPE_OBJECT_ParamMeta,
-        id: spa_sys::SPA_PARAM_Meta,
-        properties: vec![
-            prop(spa_sys::SPA_PARAM_META_type, pod::Value::Id(Id(spa_sys::SPA_META_VideoDamage))),
-            prop(
-                spa_sys::SPA_PARAM_META_size,
-                pod::Value::Choice(pod::ChoiceValue::Int(Choice(
-                    ChoiceFlags::empty(),
-                    ChoiceEnum::Range {
-                        default: region * MAX_DAMAGE_RECTS as i32,
-                        min: region,
-                        max: region * MAX_DAMAGE_RECTS as i32,
-                    },
-                ))),
-            ),
-        ],
-    }));
-    let mut params = vec![buffers, header, damage];
-    if let Some(size) = cursor_meta {
-        params.push(OwnedPod::serialize(&pod::Value::Object(pod::Object {
+    let meta = |kind, size| {
+        OwnedPod::serialize(&pod::Value::Object(pod::Object {
             type_: spa_sys::SPA_TYPE_OBJECT_ParamMeta,
             id: spa_sys::SPA_PARAM_Meta,
             properties: vec![
-                prop(spa_sys::SPA_PARAM_META_type, pod::Value::Id(Id(spa_sys::SPA_META_Cursor))),
-                prop(spa_sys::SPA_PARAM_META_size, pod::Value::Int(size as i32)),
+                prop(spa_sys::SPA_PARAM_META_type, pod::Value::Id(Id(kind))),
+                prop(spa_sys::SPA_PARAM_META_size, size),
             ],
-        })));
+        }))
+    };
+    let header = std::mem::size_of::<spa_sys::spa_meta_header>() as i32;
+    let region = std::mem::size_of::<spa_sys::spa_meta_region>() as i32;
+    let regions = pod::Value::Choice(pod::ChoiceValue::Int(Choice(
+        ChoiceFlags::empty(),
+        ChoiceEnum::Range {
+            default: region * MAX_DAMAGE_RECTS as i32,
+            min: region,
+            max: region * MAX_DAMAGE_RECTS as i32,
+        },
+    )));
+    let mut params = vec![
+        buffers,
+        meta(spa_sys::SPA_META_Header, pod::Value::Int(header)),
+        meta(spa_sys::SPA_META_VideoDamage, regions),
+    ];
+    if let Some(size) = cursor_meta {
+        params.push(meta(spa_sys::SPA_META_Cursor, pod::Value::Int(size as i32)));
     }
     params
 }
@@ -2294,8 +2280,8 @@ mod tests {
     /// The times `flush` runs a cycle at, waking at each due time until it runs out.
     fn flushes(flush: &mut Flush) -> Vec<Instant> {
         let mut cycles = Vec::new();
-        while let Some(at) = flush.at() {
-            assert!(flush.due(at));
+        while let Some(at) = flush.series.at() {
+            assert!(flush.series.due(at));
             cycles.push(at);
         }
         cycles
@@ -2305,15 +2291,15 @@ mod tests {
     fn a_started_flush_runs_its_series_of_empty_cycles_and_stops() {
         let t = Instant::now();
         let mut flush = Flush::default();
-        assert!(!flush.due(t + FLUSHES[5]), "no series before a start");
+        assert!(!flush.series.due(t + FLUSHES[5]), "no series before a start");
         flush.went_out(t);
-        assert_eq!(flush.at(), None, "a frame alone starts none");
+        assert_eq!(flush.series.at(), None, "a frame alone starts none");
         flush.start(t);
-        assert!(!flush.due(t + FLUSHES[0] / 2), "not yet due");
+        assert!(!flush.series.due(t + FLUSHES[0] / 2), "not yet due");
         assert_eq!(flushes(&mut flush), FLUSHES.map(|f| t + f));
-        assert!(!flush.due(t + 10 * FLUSHES[5]), "the series ran out");
+        assert!(!flush.series.due(t + 10 * FLUSHES[5]), "the series ran out");
         flush.went_out(t + 10 * FLUSHES[5]);
-        assert_eq!(flush.at(), None, "a frame after the series starts none");
+        assert_eq!(flush.series.at(), None, "a frame after the series starts none");
     }
 
     #[test]
@@ -2321,7 +2307,7 @@ mod tests {
         let t = Instant::now();
         let mut flush = Flush::default();
         flush.start(t);
-        assert!(flush.due(t + FLUSHES[1]));
+        assert!(flush.series.due(t + FLUSHES[1]));
         let frame = t + FLUSHES[2];
         flush.went_out(frame);
         flush.went_out(frame + FLUSHES[3]);
@@ -2333,16 +2319,16 @@ mod tests {
         let t = Instant::now();
         let mut flush = Flush::default();
         flush.start(t);
-        assert!(flush.due(t + FLUSHES[3]));
-        assert!(!flush.due(t + FLUSHES[3]), "one cycle for four offsets");
-        assert_eq!(flush.at(), Some(t + FLUSHES[4]));
+        assert!(flush.series.due(t + FLUSHES[3]));
+        assert!(!flush.series.due(t + FLUSHES[3]), "one cycle for four offsets");
+        assert_eq!(flush.series.at(), Some(t + FLUSHES[4]));
     }
 
     /// The checks `relink` makes, waking at each due time until it runs out, and whether each owed
     /// a whole frame; `sent` says whether a frame went out before each.
     fn checks(relink: &mut Relink, sent: impl Fn(usize) -> bool) -> Vec<bool> {
         let mut owed = Vec::new();
-        while let Some(at) = relink.at() {
+        while let Some(at) = relink.series.at() {
             if sent(owed.len()) {
                 relink.went_out();
             }
@@ -2379,7 +2365,7 @@ mod tests {
         let mut relink = Relink::default();
         relink.start(Instant::now());
         let mut owed = Vec::new();
-        while let Some(at) = relink.at() {
+        while let Some(at) = relink.series.at() {
             let o = relink.owed(at);
             if o {
                 relink.asked_whole();
@@ -2397,7 +2383,7 @@ mod tests {
         relink.start(t);
         assert!(relink.owed(t + FLUSHES[3]));
         assert!(!relink.owed(t + FLUSHES[3]), "one check for four offsets");
-        assert_eq!(relink.at(), Some(t + FLUSHES[4]));
+        assert_eq!(relink.series.at(), Some(t + FLUSHES[4]));
     }
 
     #[test]
