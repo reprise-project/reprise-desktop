@@ -1224,6 +1224,12 @@ fn the_wheel_moves_the_scrollback() {
     assert_eq!(offset(&t), 3);
     pointer(&mut t, &mut ctx, PointerInput::Scroll { x, y, rows: 3 });
     assert_eq!(offset(&t), 0);
+    let px = t.px;
+    ctx.ctrl_held = true;
+    for (rows, size) in [(-3, px + 1), (-1, px + 1), (6, px - 1)] {
+        pointer(&mut t, &mut ctx, PointerInput::Scroll { x, y, rows });
+        assert_eq!((t.px, offset(&t)), (size, 0), "{rows} rows with Ctrl");
+    }
 }
 
 #[test]
@@ -1547,6 +1553,11 @@ fn every_reported_press_reports_its_release() {
         t.w.tabs.current().unwrap().mode().contains(TermMode::SGR_MOUSE)
     });
     let (x, y) = cell_point(&mut t, &ctx, 0, 0, false);
+    let px = t.px;
+    ctx.ctrl_held = true;
+    pointer(&mut t, &mut ctx, PointerInput::Scroll { x, y, rows: -3 });
+    ctx.ctrl_held = false;
+    assert_eq!(t.px, px, "Ctrl with the wheel goes to the program too");
     let release =
         |button| Event::Pointer(PointerInput::Release { x, y, button, mods: Mods::default() });
     t.w.tabs.current().unwrap().written.borrow_mut().clear();

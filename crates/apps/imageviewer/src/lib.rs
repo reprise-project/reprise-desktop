@@ -164,8 +164,6 @@ struct Viewer {
     /// The window's layer the last draw laid out: the box and a logical px around it, so the
     /// window's resampled edge pixels blend with the box's ground.
     layer_at: Option<Rect>,
-    /// Ctrl is held: the wheel zooms.
-    ctrl: bool,
     /// Wheel rows not yet a whole notch.
     wheel_rows: RowCarry,
     alt_arm: AltArm,
@@ -268,7 +266,6 @@ impl Viewer {
             scale: 1,
             fraction: None,
             layer_at: None,
-            ctrl: false,
             wheel_rows: RowCarry::default(),
             alt_arm: AltArm::default(),
             clicks: DoubleClick::default(),

@@ -235,7 +235,6 @@ struct Viewer {
     /// it shows, hashed ([`Extended::layer_key`]).
     layer: Option<(Rect, u64)>,
     icons_at: (i32, i32),
-    ctrl: bool,
     /// Wheel rows not yet a whole notch, for the zoom.
     wheel_rows: RowCarry,
     alt_arm: AltArm,
@@ -315,7 +314,6 @@ impl Viewer {
             fraction: None,
             layer: None,
             icons_at: (0, 0),
-            ctrl: false,
             wheel_rows: RowCarry::default(),
             alt_arm: AltArm::default(),
             error: NoticeBox::default(),

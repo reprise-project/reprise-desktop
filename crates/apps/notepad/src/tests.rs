@@ -346,7 +346,7 @@ fn typing_in_find_draws_its_field() {
 }
 
 #[test]
-fn a_shorter_text_area_leaves_a_caret_scrolled_out_of_view_there() {
+fn a_shorter_text_area_and_a_wheel_zoom_leave_a_caret_scrolled_out_of_view_there() {
     let mut ctx = test_ctx();
     let mut np = at_the_end(&mut ctx);
     for _ in 0..30 {
@@ -358,6 +358,12 @@ fn a_shorter_text_area_leaves_a_caret_scrolled_out_of_view_there() {
     ctx.size.1 -= 60;
     np.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(np.view.top, top, "the view keeps its top row");
+    ctx.ctrl_held = true;
+    for (rows, zoom) in [(-3, 110), (-1, 110), (6, 90)] {
+        let wheel = PointerInput::Scroll { x: 100, y: 100, rows };
+        np.event(MAIN, Event::Pointer(wheel), &mut ctx);
+        assert_eq!((np.zoom, np.view.top), (zoom, top), "{rows} rows with Ctrl");
+    }
 }
 
 #[test]

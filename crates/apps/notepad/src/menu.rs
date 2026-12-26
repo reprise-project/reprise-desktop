@@ -252,14 +252,28 @@ impl Notepad {
     }
 
     pub(crate) fn zoom_by(&mut self, z: usize, ctx: &Ctx) -> Reply {
+        self.zoom_step(z, ctx);
+        self.scroll_to_caret(ctx);
+        Reply::redraw()
+    }
+
+    /// A step a notch. The text stays where it was scrolled to.
+    pub(crate) fn zoom_wheel(&mut self, rows: i32, ctx: &Ctx) -> Reply {
+        let notches = self.zoom_rows.notches(rows);
+        for _ in 0..notches.abs() {
+            self.zoom_step(if notches < 0 { zoom::IN } else { zoom::OUT }, ctx);
+        }
+        self.hold_caret(ctx);
+        Reply::redraw()
+    }
+
+    fn zoom_step(&mut self, z: usize, ctx: &Ctx) {
         self.zoom = match z {
             zoom::IN => (self.zoom + ZOOM_STEP).min(ZOOM_MAX),
             zoom::OUT => self.zoom.saturating_sub(ZOOM_STEP).max(ZOOM_MIN),
             _ => 100,
         };
         self.follow(ctx);
-        self.scroll_to_caret(ctx);
-        Reply::redraw()
     }
 
     fn menu_ctx<'a>(&self, ctx: &'a Ctx) -> MenuCtx<'a> {

@@ -62,7 +62,7 @@ use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, MultiKey, View};
 use reprisekit::controls::scrollbar::ThumbDrag;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::look::widgets::draw_scroll_corner;
-use reprisekit::pointer::DoubleClick;
+use reprisekit::pointer::{DoubleClick, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{TextRenderer, access_key};
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
@@ -124,6 +124,8 @@ struct Notepad {
     alt_arm: AltArm,
     /// Percent (View > Zoom).
     zoom: u32,
+    /// Ctrl+wheel rows not yet a whole notch.
+    zoom_rows: RowCarry,
     goto: Option<Form>,
     /// Find ([`FIND`]) or Replace ([`REPLACE_WIN`]).
     finder: Option<(WinId, Form)>,
@@ -270,6 +272,7 @@ impl Notepad {
             text_clicks: DoubleClick::default(),
             alt_arm: AltArm::default(),
             zoom: 100,
+            zoom_rows: RowCarry::default(),
             goto: None,
             finder: None,
             font: None,
