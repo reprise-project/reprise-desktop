@@ -675,9 +675,9 @@ pub struct Explorer {
     pub(crate) given_up: Vec<removing::Removing>,
     pub(crate) removing: Option<removing::Removing>,
     pub(crate) remove_queue: std::collections::VecDeque<removing::PendingRemoval>,
-    /// An Undo, or a Redo when true, asked for while a Rotate runs, which reverses what that left
-    /// on top once it ends.
-    pub(crate) after_rotate: Option<bool>,
+    /// An Undo, or a Redo when true, asked for while [`Explorer::undo_waits`], which reverses what
+    /// the job left on top once it ends.
+    pub(crate) waiting_undo: Option<bool>,
     pub(crate) extracting: Option<extracting::Extracting>,
     /// Extractions and compressions asked for while one runs, oldest first.
     pub(crate) extract_queue: std::collections::VecDeque<extracting::Batch>,
@@ -1449,7 +1449,7 @@ impl Explorer {
             clashing: std::collections::VecDeque::new(),
             removing: None,
             remove_queue: std::collections::VecDeque::new(),
-            after_rotate: None,
+            waiting_undo: None,
             extracting: None,
             extract_queue: std::collections::VecDeque::new(),
             task_progress: None,

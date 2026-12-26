@@ -344,6 +344,7 @@ fn holds_off(kind: Kind) -> String {
         Kind::Compress => tr!("copy-holds-off-compressing-files"),
         Kind::Shortcut => tr!("copy-holds-off-creating-shortcuts"),
         Kind::Rotate => tr!("copy-holds-off-rotating-pictures"),
+        Kind::Rename => tr!("copy-holds-off-renaming-files"),
         Kind::Rights => tr!("copy-holds-off-changing-permissions"),
         Kind::Password(rekey) => tr!("copy-holds-off-password", doing = rekey.name()),
         Kind::InZip(_) => tr!("copy-holds-off-in-zip"),

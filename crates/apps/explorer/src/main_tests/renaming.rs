@@ -403,10 +403,9 @@ fn two_folders_that_swap_names_in_one_rename_keep_their_own_tabs_nodes_sorts_and
     let [a, b, held] = ["A", "B", "held"].map(|name| dir.path().join(name));
     // As a rename that numbers them the other way round does.
     let steps = vec![(a.clone(), held.clone()), (b.clone(), a.clone()), (held, b.clone())];
-    for (from, to) in &steps {
-        std::fs::rename(from, to).expect("rename");
-    }
-    ex.batch_renamed(Ok(steps), vec![b.clone(), a.clone()], &mut ctx);
+    let landed = vec![b.clone(), a.clone()];
+    ex.remove(crate::removing::PendingRemoval::rename(steps, landed, String::new()), &ctx);
+    ex.finish_puts(&mut ctx);
     follows(&ex, 1, "A", &b);
     follows(&ex, 2, "B", &a);
     assert_eq!(ex.sv.selection.len(), 2);
