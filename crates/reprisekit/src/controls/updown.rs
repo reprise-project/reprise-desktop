@@ -194,6 +194,10 @@ impl UpDown {
         self.edit.as_ref()
     }
 
+    pub(super) fn open_edit_mut(&mut self) -> Option<&mut TextEdit> {
+        self.edit.as_mut()
+    }
+
     /// Moves the caret to byte `at` for the primary selection's text ([`UpDown::paste`]).
     pub fn press_middle(&mut self, at: usize) -> bool {
         self.edit_mut().press_middle(at)

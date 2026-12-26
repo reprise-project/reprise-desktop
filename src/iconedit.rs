@@ -7,7 +7,7 @@ use reprisefs::dropdata::Mark;
 use reprisefs::names::Ending;
 use reprisefs::undo::{EntryId, Hold, SharedUndo, Undoable, item_id};
 use reprisekit::selection::Mods;
-use reprisekit::textedit::EditKey;
+use reprisekit::textedit::{EditKey, FieldPress};
 use reprisekit::tr;
 use smithay::input::keyboard::Keycode;
 
@@ -330,7 +330,7 @@ impl State {
         ));
         view.rename_ext = entry.hidden_ext().to_string();
         view.rename_serial = RENAMES.fetch_add(1, Ordering::Relaxed);
-        view.rename_clicks.reset();
+        view.rename_press = FieldPress::default();
         view.rename_drop = None;
         view.selection.set_only(Some(index));
         self.restart_caret();
@@ -428,20 +428,16 @@ impl State {
         let theme = &self.config.theme;
         let shift = self.keyboard().modifier_state().shift;
         let click = theme.metrics.click(lx as i32, ly as i32, time_msec);
-        let mut double = false;
-        if let Some(d) = self.desktop.as_mut() {
-            double = d.rename_clicks.press((), click);
-            if let Some((_, edit)) = d.rename.as_mut() {
-                if double {
-                    edit.select_word_at(i);
-                } else {
-                    edit.place(i, shift);
-                }
-            }
+        let mut sweeps = false;
+        if let Some(d) = self.desktop.as_mut()
+            && let Some((_, edit)) = d.rename.as_mut()
+        {
+            d.rename_press.press(edit, i, click, shift);
+            sweeps = d.rename_press.holding();
         }
         self.restart_caret();
         self.relayout_desktop();
-        !double
+        sweeps
     }
 
     /// The button is held since a press in the edit box; layout coordinates.
@@ -450,8 +446,9 @@ impl State {
             return;
         };
         let i = b.index_at(&self.text, lx, ly);
-        if let Some((_, edit)) = self.desktop.as_mut().and_then(|d| d.rename.as_mut())
-            && edit.place(i, true)
+        if let Some(d) = self.desktop.as_mut()
+            && let Some((_, edit)) = d.rename.as_mut()
+            && d.rename_press.motion(edit, i)
         {
             self.relayout_desktop();
         }

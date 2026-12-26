@@ -94,6 +94,8 @@ impl Explorer {
         self.taskpane.release();
         self.marquee_from = None;
         self.rename_drag = false;
+        self.address.press.release();
+        self.navrow.end_sweep();
         self.sv.marquee = None;
         self.toolbar.pressed = None;
         self.take_held_resort();
@@ -204,6 +206,7 @@ impl Explorer {
                 self.tab_strip_leave();
                 (self.toolbar.hot, self.toolbar.more_hot) = (None, false);
                 self.nav_row_leave();
+                self.address.press.release();
                 self.bar.leave();
                 self.explorer_bar.hot_close = false;
                 self.taskpane.leave();
@@ -324,7 +327,8 @@ impl Explorer {
         {
             self.focus = Focus::Search;
             let inner = searchfield::inner(f, 1);
-            self.navrow.search.click(inner, x, mods.shift, &ctx.text, px);
+            let at = ctx.theme.metrics.click(x, y, time);
+            self.navrow.search.click(inner, at, mods.shift, &ctx.text, px);
             return Reply::redraw();
         }
 
@@ -348,7 +352,8 @@ impl Explorer {
             let hit = addressbar::hit(&self.address, &al, x, y);
             if hit != addressbar::Hit::Nothing {
                 self.focus = Focus::Address;
-                let ev = (self.address).click(hit, x, mods.shift, &al, &ctx.text, px);
+                let at = ctx.theme.metrics.click(x, y, time);
+                let ev = (self.address).click(hit, at, mods.shift, &al, &ctx.text, px);
                 return self.address_event(ev, ctx);
             }
             if r.contains(x, y) {
@@ -728,7 +733,28 @@ impl Explorer {
         if moved { Reply::redraw() } else { Reply::none() }
     }
 
+    /// `None` while no press on the address or the search field is held.
+    fn sweep_field(&mut self, x: i32, ctx: &Ctx) -> Option<Reply> {
+        let px = ctx.theme.fonts.size_px;
+        let moved = if self.address.press.holding() {
+            let al = self.address_layout(ctx)?;
+            self.address.sweep(x, &al, &ctx.text, px)?
+        } else if self.navrow.search.press.holding() {
+            let inner = match self.shell_layout(ctx) {
+                Some(sl) => searchfield::nav_text(sl.row.search, ctx.theme.controls().text),
+                None => searchfield::inner(crate::window::search_field(self, ctx)?, 1),
+            };
+            self.navrow.search.sweep(inner, x, &ctx.text, px)?
+        } else {
+            return None;
+        };
+        Some(Reply { redraw: moved, pointer: Shape::Text, ..Reply::none() })
+    }
+
     fn motion(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
+        if let Some(reply) = self.sweep_field(x, ctx) {
+            return reply;
+        }
         let pointer = self.shape_at(x, y, ctx);
         // A title held for a move follows the pointer over the tab strip too.
         if self.sv.moving.is_some_and(|m| m.live) {
@@ -1117,7 +1143,8 @@ impl Explorer {
         let hit = addressbar::hit(&self.address, &al, x, y);
         if let addressbar::Hit::Completion(_) = hit {
             self.focus = Focus::Address;
-            let ev = self.address.click(hit, x, false, &al, &ctx.text, ctx.theme.fonts.size_px);
+            let at = ctx.theme.metrics.click(x, y, 0);
+            let ev = self.address.click(hit, at, false, &al, &ctx.text, ctx.theme.fonts.size_px);
             return Some(self.address_event(ev, ctx));
         }
         self.address.press_outside(hit).then(Reply::redraw)

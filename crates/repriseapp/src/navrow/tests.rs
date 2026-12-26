@@ -304,7 +304,7 @@ fn a_shift_pick_is_offered_on_shift_up_and_a_middle_press_pastes_at_the_press() 
 }
 
 #[test]
-fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
+fn a_shift_press_and_a_drag_select_in_the_search_and_the_address() {
     let ctx = ctx();
     let mut n = nav();
     let l = n.layout(&ctx);
@@ -328,6 +328,15 @@ fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
     let (start, end) = ((f.x + 1, f.y + 9), (f.x + f.width / 2, f.y + 9));
     assert_eq!(press(&mut n, start, false).0, "");
     assert_eq!(press(&mut n, end, true).0, "wire");
+    let sweep = |n: &mut Nav, x| n.pointer(&PointerInput::Motion { x, y: 300 }, &l, &ctx).0;
+    n.blur();
+    assert_eq!(press(&mut n, start, false).0, "", "a press that brings the keyboard, too");
+    assert_eq!(sweep(&mut n, end.0), Some(Out::Redraw));
+    assert_eq!(n.focused_edit().map(TextEdit::selected_text), Some("wire"));
+    let (x, y) = start;
+    let up = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
+    n.pointer(&up, &l, &ctx);
+    assert_eq!(sweep(&mut n, start.0), None, "the button is up");
 
     n.key(&alt('d' as u32));
     let al = addressbar::field_layout(&n.row.crumbs.edit, l.address, &ctx.theme.controls());
@@ -336,4 +345,7 @@ fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
     assert_eq!(press(&mut n, start, false).0, "");
     let (picked, text) = press(&mut n, end, true);
     assert_eq!(picked, text);
+    assert_eq!(press(&mut n, (end.0 - 9, end.1), false).0, "");
+    assert_eq!(sweep(&mut n, start.0 - 9), Some(Out::Redraw));
+    assert_eq!(n.focused_edit().map(TextEdit::selected_text), Some(text.as_str()));
 }

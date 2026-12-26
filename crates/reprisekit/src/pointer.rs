@@ -335,6 +335,12 @@ pub struct Click {
 }
 
 impl Click {
+    /// A press that pairs with no other.
+    #[cfg(test)]
+    pub(crate) fn single(x: i32, y: i32) -> Click {
+        Click { x, y, time: 0, double_ms: 0 }
+    }
+
     fn follows(&self, first: Click) -> bool {
         self.time.wrapping_sub(first.time) < self.double_ms.max(0) as u32
             && (self.x - first.x).abs() <= DOUBLE_CLICK_SLOP

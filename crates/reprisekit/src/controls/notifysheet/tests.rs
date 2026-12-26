@@ -97,7 +97,8 @@ fn pin_case(case: usize, theme: &Theme, t: &TextRenderer) -> Canvas {
     let picture = swatch(Color::rgb(0xE0, 0x6A, 0x2E), 46 * s);
     let icons =
         SheetIcons { app: Some(&app), picture: c.has_picture.then_some(&picture), actions: &[] };
-    let typed = TextEdit::new("Sounds good", false);
+    let edit = TextEdit::new("Sounds good", false);
+    let typed = ReplyField { edit, ..Default::default() };
     let reply = (case == 3).then_some((&typed, Caret::Shown, None));
     SheetGlass::default().draw(theme, t, &lay, icons, None, None, hot, reply)
 }

@@ -25,7 +25,7 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     use reprisekit::controls::notifysheet::{
         self, SheetContent, SheetIcons, SheetLayout, chip_layout, draw_chip, place_stack,
     };
-    use reprisekit::controls::tooltip::{NotifyHit, NotifyReply};
+    use reprisekit::controls::tooltip::{NotifyHit, NotifyReply, ReplyField};
     use reprisekit::style::SheetShape;
     use reprisekit::taskbar::Edge;
     let s = theme.scale;
@@ -62,7 +62,7 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
             .expect("Glass draws sheets")
     };
     let draw =
-        |lay: &SheetLayout, with_pic: bool, hot: Option<NotifyHit>, typed: Option<&TextEdit>| {
+        |lay: &SheetLayout, with_pic: bool, hot: Option<NotifyHit>, typed: Option<&ReplyField>| {
             let icons =
                 SheetIcons { app: Some(&app), picture: with_pic.then_some(&picture), actions: &[] };
             let reply = typed.map(|t| (t, Caret::Shown, None));
@@ -88,7 +88,8 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
         reply: Some(NotifyReply { placeholder: "Write a reply", send: "Send" }),
         ..actions
     };
-    let typed = TextEdit::new("Sounds good", false);
+    let edit = TextEdit::new("Sounds good", false);
+    let typed = ReplyField { edit, ..Default::default() };
     c.blit_over(470 * s, row, &draw(&lay(&reply, true), true, None, Some(&typed)));
 
     let stack = [

@@ -117,13 +117,13 @@ impl Explorer {
         let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.row);
         let field = (self.focus == Focus::Address).then_some(&self.address);
         let hit = navrow::hit(&self.navrow, &row, field, &ctx.text, px, &cm, x, y)?;
+        let at = ctx.theme.metrics.click(x, y, time);
         if let navrow::Hit::Field(h) = hit {
             let al = addressbar::field_layout(&self.address, sl.row.address, &cm);
-            let ev = self.address.click(h, x, shift, &al, &ctx.text, px);
+            let ev = self.address.click(h, at, shift, &al, &ctx.text, px);
             return Some(self.address_event(ev, ctx));
         }
         if hit == navrow::Hit::Splitter {
-            let at = ctx.theme.metrics.click(x, y, time);
             if self.navrow.press_splitter(&row, at) == navrow::Event::SplitterReset
                 && self.settings.search_width != searchfield::NAV_WIDTH
             {
@@ -136,7 +136,7 @@ impl Explorer {
             self.navrow.buttons.can_back = self.can_back();
             self.navrow.buttons.can_forward = self.history.can_forward();
         }
-        let ev = (self.navrow).press(hit, x, shift, &row, &ctx.text, px, &cm);
+        let ev = (self.navrow).press(hit, at, shift, &row, &ctx.text, px, &cm);
         Some(match ev {
             navrow::Event::Recent(under) => self.open_recent(under, ctx),
             navrow::Event::SearchFocus => {

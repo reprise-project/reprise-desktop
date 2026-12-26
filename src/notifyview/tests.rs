@@ -692,7 +692,7 @@ fn an_idle_reply_row_collapses_unless_the_pointer_is_in_the_balloon() {
 
 #[test]
 fn reply_brings_back_its_notifications_draft_focused() {
-    let typed = |t: &str| ReplyField { edit: TextEdit::new(t, false), focused: false };
+    let typed = |t: &str| ReplyField { edit: TextEdit::new(t, false), ..ReplyField::default() };
     let mut drafts = vec![(1, typed("see you")), (2, typed("ok"))];
     let back = take_draft(&mut drafts, 1);
     assert_eq!((back.edit.text(), back.focused), ("see you", true));
@@ -2891,4 +2891,42 @@ fn an_emoji_clicked_over_a_reply_goes_into_it() {
     h.click(x, y);
     let text = reply_edit(&h.state).map(|e| e.text().to_string());
     assert!(text.as_ref().is_some_and(|t| !t.is_ascii()), "{text:?}");
+}
+
+#[test]
+fn the_pointer_places_sweeps_and_takes_a_word_in_the_reply_field() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.config.theme.metrics.double_click_ms = 60_000;
+    show(&mut h.state, reply_note(1, "Chat"));
+    invoke(&mut h.state, 1, INLINE_REPLY);
+    paste(&mut h.state, "Sounds good");
+    let picked = |h: &crate::harness::Harness| {
+        reply_edit(&h.state).map(|e| e.selected_text().to_string()).expect("the field is focused")
+    };
+    let on_field = |h: &crate::harness::Harness| {
+        let spot = |i: i32| (f64::from(i % 1024), f64::from(i / 1024));
+        (0..768 * 1024)
+            .map(spot)
+            .find(|&(x, y)| {
+                let hit = super::pointer::stack_hit(&h.state, x, y);
+                hit.is_some_and(|(_, _, part, _)| part == NotifyHit::Field)
+            })
+            .expect("the field is on the screen")
+    };
+    h.until("the balloon rests", |s| s.notify.stack[0].motion.settled(Instant::now()));
+    let (x, y) = on_field(&h);
+    let y = y + 6.0;
+    h.pointer_to(x + 1.0, y);
+    h.button(crate::input::BTN_LEFT, true);
+    h.pointer_to(1000.0, y - 200.0);
+    assert_eq!(picked(&h), "Sounds good", "a held press sweeps past the balloon");
+    h.button(crate::input::BTN_LEFT, false);
+    h.pointer_to(x + 1.0, y);
+    assert_eq!(picked(&h), "Sounds good", "the button is up");
+    h.pointer_to(x + 20.0, y);
+    for pressed in [true, false, true, false] {
+        h.button(crate::input::BTN_LEFT, pressed);
+    }
+    assert_eq!(picked(&h), "Sounds ", "a double click takes the word");
 }

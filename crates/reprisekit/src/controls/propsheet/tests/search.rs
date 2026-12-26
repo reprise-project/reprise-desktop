@@ -271,16 +271,23 @@ fn a_press_that_closes_a_dropped_list_starts_no_double_click() {
 }
 
 #[test]
-fn a_press_that_extends_selects_in_the_search_field() {
+fn a_shift_press_and_a_drag_select_in_the_search_field() {
+    let text = TextRenderer::load(&FontConfig::default());
     let mut s = list_sheet();
     s.set_search("mouse");
-    let mut press = |i, extend| {
-        let at = crate::pointer::Click { x: 10, y: 15, time: 1000, double_ms: 500 };
-        s.press(Some(Hit::Search(i)), at, extend);
+    let press = |s: &mut PropSheet, i, extend| {
+        s.press(Some(Hit::Search(i)), crate::pointer::Click::single(10, 15), extend);
         s.row.search.edit.selection()
     };
-    assert_eq!(press(1, false), 1..1);
-    assert_eq!(press(4, true), 1..4);
+    assert_eq!(press(&mut s, 1, false), 1..1);
+    assert_eq!(press(&mut s, 4, true), 1..4);
+    press(&mut s, 1, false);
+    let below = s.hit(400, 300, &text, 11);
+    assert_eq!(below, Some(Hit::Search(5)), "the held field has the pointer wherever it is");
+    assert_eq!(s.motion(400, 300, below), Event::Redraw);
+    assert_eq!(s.row.search.edit.selection(), 1..5);
+    s.release();
+    assert!(!matches!(s.hit(400, 300, &text, 11), Some(Hit::Search(_))));
 }
 
 #[test]

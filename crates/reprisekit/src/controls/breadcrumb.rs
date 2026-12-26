@@ -14,7 +14,7 @@ use crate::controls::metrics::ControlMetrics;
 use crate::controls::searchfield;
 use crate::look::Paint;
 use crate::look::widgets::{draw_edit_field, toolbar};
-use crate::pointer::{Interaction, Shape};
+use crate::pointer::{Click, Interaction, Shape};
 use crate::raster::{Canvas, Rect};
 use crate::shape::{self, Glyph, premul};
 use crate::style::{Part as StylePart, State};
@@ -145,7 +145,7 @@ impl Breadcrumb {
     pub fn press(
         &mut self,
         hit: Hit,
-        x: i32,
+        at: Click,
         extend: bool,
         lay: &Layout,
         text: &TextRenderer,
@@ -182,7 +182,7 @@ impl Breadcrumb {
                 }
                 Event::OpenHistory
             }
-            Hit::Edit(h) => self.edit_event(|ab| ab.click(h, x, extend, &lay.edit, text, px)),
+            Hit::Edit(h) => self.edit_event(|ab| ab.click(h, at, extend, &lay.edit, text, px)),
             Hit::None => Event::None,
         }
     }

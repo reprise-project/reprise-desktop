@@ -4,6 +4,7 @@ use crate::controls::breadcrumb::Crumb;
 use crate::interface::Interface;
 use crate::interfaces;
 use crate::pins::fnv;
+use crate::pointer::Click;
 use crate::theme::{Color, TextUnits, Theme};
 
 const PX: u32 = 11;
@@ -86,13 +87,19 @@ fn a_crumb_fires_on_a_release_over_itself_and_the_icon_starts_the_edit() {
     let bl = nr.crumbs_layout(&l, &text, PX, &cm);
     let (x, y) = mid(bl.segments[0].button);
     let h = hit(&nr, &l, None, &text, PX, &cm, x, y).expect("on the row");
-    assert_eq!(nr.press(h, x, false, &l, &text, PX, &cm), Event::Crumb(breadcrumb::Event::Redraw));
+    assert_eq!(
+        nr.press(h, Click::single(x, y), false, &l, &text, PX, &cm),
+        Event::Crumb(breadcrumb::Event::Redraw)
+    );
     assert_eq!(nr.held(), Some(Held::Crumbs));
     let go = breadcrumb::Event::Crumb(0);
     assert_eq!(nr.release(&l, &text, PX, &cm, x, y), Some(Event::Crumb(go)));
     assert_eq!(nr.release(&l, &text, PX, &cm, x, y), None, "nothing held");
     let icon = Hit::Crumbs(breadcrumb::Hit::Icon);
-    assert_eq!(nr.press(icon, bl.icon.x, false, &l, &text, PX, &cm), Event::EditAddress);
+    assert_eq!(
+        nr.press(icon, Click::single(bl.icon.x, 0), false, &l, &text, PX, &cm),
+        Event::EditAddress
+    );
 }
 
 #[test]
@@ -101,17 +108,24 @@ fn back_is_greyed_with_no_place_behind_and_the_clear_button_empties_the_search()
     let l = lay();
     let (text, cm) = (stub(), cm());
     let back = Hit::Buttons(navbuttons::Hit::Back);
-    assert_eq!(nr.press(back, 0, false, &l, &text, PX, &cm), Event::Redraw);
+    assert_eq!(nr.press(back, Click::single(0, 0), false, &l, &text, PX, &cm), Event::Redraw);
     assert_eq!(nr.held(), None, "a greyed Back holds nothing");
     let recent = Hit::Buttons(navbuttons::Hit::Recent);
-    assert_eq!(nr.press(recent, 0, false, &l, &text, PX, &cm), Event::Redraw, "nothing recent");
+    assert_eq!(
+        nr.press(recent, Click::single(0, 0), false, &l, &text, PX, &cm),
+        Event::Redraw,
+        "nothing recent"
+    );
     let field = Hit::Search(searchfield::Hit::Field);
-    assert_eq!(nr.press(field, l.search.x + 9, false, &l, &text, PX, &cm), Event::SearchFocus);
+    assert_eq!(
+        nr.press(field, Click::single(l.search.x + 9, 0), false, &l, &text, PX, &cm),
+        Event::SearchFocus
+    );
     nr.search.edit = crate::textedit::TextEdit::new("wire", false);
     let (x, y) = mid(searchfield::clear_rect(l.search, cm.text));
     let clear = hit(&nr, &l, None, &text, PX, &cm, x, y).expect("on the row");
     assert_eq!(clear, Hit::Search(searchfield::Hit::Clear));
-    nr.press(clear, x, false, &l, &text, PX, &cm);
+    nr.press(clear, Click::single(x, y), false, &l, &text, PX, &cm);
     assert_eq!(nr.held(), Some(Held::Clear));
     assert_eq!(nr.release(&l, &text, PX, &cm, x, y), Some(Event::SearchCleared));
     assert_eq!(nr.search.text(), "");

@@ -15,7 +15,7 @@ mod warm;
 mod tests;
 
 pub use access::access;
-pub use pointer::{cancel_press, drag, hover, press, release};
+pub use pointer::{cancel_press, drag, hover, press, release, sweep};
 pub use reply::{
     blink, blur, follow_keyboard, key, paste, reply_edit, reply_focused, reply_serial, take_pick,
 };

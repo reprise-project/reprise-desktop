@@ -1,8 +1,8 @@
-use crate::controls::tooltip::NotifyHit;
+use crate::controls::tooltip::{NotifyHit, ReplyField};
 use crate::raster::{Canvas, Rect};
 use crate::style::{NotifyLook, SheetSpec};
 use crate::text::TextRenderer;
-use crate::textedit::{Caret, Preedit, TextEdit};
+use crate::textedit::{Caret, Preedit};
 use crate::theme::{Color, Theme};
 
 use super::draw::{SheetIcons, draw_parts};
@@ -59,7 +59,7 @@ impl SheetGlass {
         tint: Option<Color>,
         pushed: Option<NotifyHit>,
         hot: Option<NotifyHit>,
-        reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
+        reply: Option<(&ReplyField, Caret, Option<&Preedit>)>,
     ) -> Canvas {
         let Some(look) = notify_look(theme) else {
             return Canvas::new(lay.width.max(1) as u32, lay.height.max(1) as u32);

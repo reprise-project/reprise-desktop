@@ -207,7 +207,8 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             Some(tooltip::NotifyReply { placeholder: "Write a reply", send: "Send" }),
             true,
         );
-        let typed = reprisekit::textedit::TextEdit::new("Sounds good", false);
+        let edit = reprisekit::textedit::TextEdit::new("Sounds good", false);
+        let typed = tooltip::ReplyField { edit, ..Default::default() };
         let caret = reprisekit::textedit::Caret::Shown;
         c.fill_rect(Rect::new(0, 3545, 330, 235), cs.button_face);
         c.blit_over(

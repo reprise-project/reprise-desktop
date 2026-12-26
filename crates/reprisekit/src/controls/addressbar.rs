@@ -10,11 +10,11 @@ use crate::controls::metrics::ControlMetrics;
 use crate::controls::pathcomplete::{PathComplete, Scope};
 use crate::look::Paint;
 use crate::look::widgets::toolbar;
-use crate::pointer::Shape;
+use crate::pointer::{Click, Shape};
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State};
 use crate::text::{Align, TextRenderer};
-use crate::textedit::{Caret, EditKey, TextEdit};
+use crate::textedit::{Caret, EditKey, FieldPress, TextEdit, sweep_to};
 use crate::theme::{Color, TextUnits};
 use accesskit::{NodeId, Role};
 
@@ -75,6 +75,7 @@ pub struct AddressBar {
     pub combo: Combo,
     pub go_icon: Option<Canvas>,
     pub go_hot: bool,
+    pub press: FieldPress,
 }
 
 impl AddressBar {
@@ -86,7 +87,7 @@ impl AddressBar {
         combo.edit = Some(TextEdit::new(combo.value(), false));
         combo.icon = combo.items.get(selected).and_then(|i| i.icon.clone());
         combo.complete = Some(Box::new(PathComplete::new(Scope::Rooted)));
-        AddressBar { combo, go_icon, go_hot: false }
+        AddressBar { combo, go_icon, go_hot: false, press: FieldPress::default() }
     }
 
     pub fn text(&self) -> &str {
@@ -118,12 +119,12 @@ impl AddressBar {
         }
     }
 
-    /// A click on what [`hit`] returned. `x` is the pointer's, for the caret; `extend` (Shift held)
-    /// keeps the selection's other end; `px` is the one the band was drawn with.
+    /// A click on what [`hit`] returned. `extend` (Shift held) keeps the selection's other end;
+    /// `px` is the one the band was drawn with.
     pub fn click(
         &mut self,
         hit: Hit,
-        x: i32,
+        at: Click,
         extend: bool,
         lay: &Layout,
         text: &TextRenderer,
@@ -131,9 +132,9 @@ impl AddressBar {
     ) -> Event {
         match hit {
             Hit::Combo(combo::Hit::Field) => {
-                let i = self.combo.edit_index(text, px, x - lay.combo.text.x);
+                let i = self.combo.edit_index(text, px, at.x - lay.combo.text.x);
                 if let Some(edit) = self.combo.edit.as_mut() {
-                    edit.place(i, extend);
+                    self.press.press(edit, i, at, extend);
                 }
                 Event::Redraw
             }
@@ -158,6 +159,18 @@ impl AddressBar {
             Hit::Go => Event::Navigate(self.text().to_string()),
             Hit::Nothing => Event::None,
         }
+    }
+
+    /// The pointer at `x` while a press on the field is held, whether the selection moved with it:
+    /// `None` when none is. Past either edge it runs to that end of the text.
+    pub fn sweep(&mut self, x: i32, lay: &Layout, text: &TextRenderer, px: u32) -> Option<bool> {
+        if !self.press.holding() {
+            return None;
+        }
+        let i = self.combo.edit_index(text, px, x - lay.combo.text.x);
+        let edit = self.combo.edit.as_mut()?;
+        let to = sweep_to(edit, lay.combo.text, x, i);
+        Some(self.press.motion(edit, to))
     }
 
     /// On the field the caret moves to `x` for the primary selection's text
@@ -709,7 +722,7 @@ mod tests {
         assert!(ab.combo.completing(), "the list stays open under the press");
         let text = TextRenderer::load(&FontConfig::default());
         let lay = layout(&ab, &text, 11, BAND, &ControlMetrics::CLASSIC);
-        ab.click(Hit::Completion(1), 0, false, &lay, &text, 11);
+        ab.click(Hit::Completion(1), Click::single(0, 0), false, &lay, &text, 11);
         assert_eq!(ab.text(), "~/Documents/");
     }
 
@@ -922,10 +935,13 @@ mod tests {
         ab.key(EditKey::Insert("/tmp".into()));
         assert_eq!(ab.enter(), Event::Navigate("/tmp".into()));
         let lay = layout(&ab, &text, 11, BAND, &ControlMetrics::CLASSIC);
-        assert_eq!(ab.click(Hit::Go, 745, false, &lay, &text, 11), Event::Navigate("/tmp".into()));
+        assert_eq!(
+            ab.click(Hit::Go, Click::single(745, 0), false, &lay, &text, 11),
+            Event::Navigate("/tmp".into())
+        );
         ab.combo.toggle();
         assert_eq!(
-            ab.click(Hit::Combo(combo::Hit::Row(4)), 200, false, &lay, &text, 11),
+            ab.click(Hit::Combo(combo::Hit::Row(4)), Click::single(200, 0), false, &lay, &text, 11),
             Event::Pick(4)
         );
         assert_eq!(ab.text(), "CD Drive (/media)");
@@ -944,10 +960,10 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut ab = bar();
         let lay = layout(&ab, &text, 11, BAND, &ControlMetrics::CLASSIC);
-        ab.click(Hit::Combo(combo::Hit::Field), 72, false, &lay, &text, 11);
+        ab.click(Hit::Combo(combo::Hit::Field), Click::single(72, 0), false, &lay, &text, 11);
         assert_eq!(ab.combo.edit.as_ref().unwrap().caret(), 0);
         let w = text.measure("My Documents", false, 11);
-        ab.click(Hit::Combo(combo::Hit::Field), 72 + w, false, &lay, &text, 11);
+        ab.click(Hit::Combo(combo::Hit::Field), Click::single(72 + w, 0), false, &lay, &text, 11);
         assert_eq!(ab.combo.edit.as_ref().unwrap().caret(), "My Documents".len());
     }
 

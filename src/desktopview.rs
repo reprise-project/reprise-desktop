@@ -33,7 +33,7 @@ use crate::{
     dirwatch::DirWatch,
     fsjobs::on_ping,
     raster::Rect,
-    textedit::TextEdit,
+    textedit::{FieldPress, TextEdit},
     theme::Theme,
 };
 
@@ -95,7 +95,7 @@ pub struct DesktopView {
     pub rename_ext: String,
     /// Whether the rename box was last drawn with the keyboard (`rename_has_keyboard`).
     pub(crate) rename_keyed: bool,
-    pub(crate) rename_clicks: DoubleClick<()>,
+    pub(crate) rename_press: FieldPress,
     /// Where a drag resting on the rename box would drop its text (`dialogdrop`): the box
     /// shows its caret there, without the selection, until the drag goes.
     pub rename_drop: Option<usize>,
@@ -429,7 +429,7 @@ fn create_with(
         rename_serial: 0,
         rename_ext: String::new(),
         rename_keyed: false,
-        rename_clicks: DoubleClick::default(),
+        rename_press: FieldPress::default(),
         rename_drop: None,
         watch,
         settle: None,
