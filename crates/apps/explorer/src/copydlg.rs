@@ -3,7 +3,8 @@
 //! balloon for a job that ends unwatched, and the logout inhibitor.
 
 use crate::Explorer;
-use repriseapp::{Child, Ctx, Event, PointerInput, Reply, WinId};
+use repriseapp::jobbox::box_input;
+use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisebus::mutex::lock;
 use reprisefs::progress::Meter;
 use reprisekit::controls::copyprogress::{self, CopyProgress, Kind, Outcome, Phase, SHOW_AFTER};
@@ -225,7 +226,6 @@ impl Explorer {
     }
 
     pub(crate) fn progress_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        let text = self.forms.text;
         let shown = match win {
             COPY => self.put.as_mut().and_then(|p| p.progress.shown.as_mut()),
             EXTRACT => (self.extracting.as_mut()).and_then(|e| e.progress.shown.as_mut()),
@@ -247,27 +247,7 @@ impl Explorer {
                 shown.focused = *on;
                 return Reply::redraw();
             }
-            Event::CloseRequest => Outcome::Cancel,
-            Event::Key(k)
-                if k.mods.alt && k.utf8.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("d")) =>
-            {
-                shown.cp.toggle_details()
-            }
-            _ => {
-                let toggled = match &ev {
-                    Event::Pointer(PointerInput::Press { x, y, .. }) => {
-                        shown.cp.press(*x, *y, text)
-                    }
-                    _ => None,
-                };
-                match toggled {
-                    Some(o) => o,
-                    None => match repriseapp::keys::form_input(&mut shown.cp.form, &ev, ctx) {
-                        Some(e) => shown.cp.event(e),
-                        None => Outcome::None,
-                    },
-                }
-            }
+            _ => box_input(&mut shown.cp, &ev, ctx),
         };
         match outcome {
             Outcome::Pause(on) => {

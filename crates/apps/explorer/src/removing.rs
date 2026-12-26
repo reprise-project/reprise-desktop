@@ -361,8 +361,8 @@ impl Explorer {
             Purpose::Undo => RemoveJob::start(p.items, p.bins, wake),
             _ => RemoveJob::start_asking(p.items, p.bins, self.undos.clone(), wake),
         };
-        crate::fileops::wake_to_show(ctx);
         let progress = Progress::new(job.meter().clone(), p.kind, p.from, p.to);
+        crate::fileops::wake_to_show(ctx);
         self.removing = Some(Removing {
             job,
             paths: p.paths,

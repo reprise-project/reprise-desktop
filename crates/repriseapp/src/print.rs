@@ -16,7 +16,7 @@ pub use topdf::follow_saved;
 
 use crate::keys::form_input;
 use crate::oneshot::{self, NoticeBox};
-use crate::{Child, Ctx, DropForm, Event, PointerInput, Poster, Reply, WinId};
+use crate::{BTN_LEFT, Child, Ctx, DropForm, Event, PointerInput, Poster, Reply, WinId};
 use doc::{Laid, Missed};
 use reprisebus::avahi::{IPP_TYPES, Service, UNSPEC, browse};
 use reprisebus::instance::Handoff;
@@ -500,7 +500,7 @@ impl Printing {
         let action = match ev {
             Event::Key(k) if !k.mods.alt => preview.key(k.sym, k.mods.ctrl, &lay),
             Event::Pointer(p) => match *p {
-                PointerInput::Press { x, y, .. }
+                PointerInput::Press { x, y, button: BTN_LEFT, .. }
                     if printpreview::hit(&lay, x, y) == printpreview::Part::Page =>
                 {
                     Some(redraw(preview.press(x, y, &lay)))

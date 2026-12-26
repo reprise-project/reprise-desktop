@@ -441,6 +441,19 @@ impl CopyProgress {
         }
     }
 
+    /// `None` when `c` is not the letter that the details toggle underlines.
+    pub fn access_key(&mut self, c: char) -> Option<Outcome> {
+        let key = crate::text::access_key(&self.toggle_label());
+        (self.graph && key == c.to_lowercase().next()).then(|| self.toggle_details())
+    }
+
+    fn toggle_label(&self) -> String {
+        match self.details {
+            true => tr!("copyprogress-fewer-details"),
+            false => tr!("copyprogress-more-details"),
+        }
+    }
+
     pub fn toggle_details(&mut self) -> Outcome {
         if !self.graph {
             return Outcome::None;
@@ -768,12 +781,7 @@ impl CopyProgress {
             shape::over(shape::scale(ink, mark), base)
         });
         c.blit_over(r.x * p.s, r.y * p.s, &art.at_scale(c.scale()));
-        let label = if self.details {
-            tr!("copyprogress-fewer-details")
-        } else {
-            tr!("copyprogress-more-details")
-        };
-        let (plain, key) = crate::text::split_mnemonic(&label);
+        let (plain, key) = crate::text::split_mnemonic(&self.toggle_label());
         let t = Rect::new(r.x + side + 6, r.y, r.width - side - 6, side);
         text.draw(c, t, &plain, false, p.cs.window_text, Align::Left, px);
         if let Some(i) = key {
@@ -1219,8 +1227,12 @@ mod tests {
         let t = cp.toggle_rect().unwrap();
         assert_eq!(cp.press(t.x + 4, t.y + 4, u), Some(Outcome::Resized));
         assert!(cp.details);
+        assert_eq!(cp.access_key('p'), None, "Pause has its own letter");
+        assert_eq!(cp.access_key('D'), Some(Outcome::Resized), "Fewer details");
+        assert_eq!(cp.access_key('d'), Some(Outcome::Resized), "More details");
         cp.follow(&blue_theme(blue::Variant::Olive).paint());
         assert_eq!(cp.toggle_details(), Outcome::None, "no details without the graph");
+        assert_eq!(cp.access_key('d'), None, "the letter is the form's there");
     }
 
     #[test]

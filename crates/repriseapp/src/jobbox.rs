@@ -2,11 +2,13 @@
 //! over its window once the job has run [`SHOW_AFTER`], with Pause and Cancel, and its close box
 //! cancels. The program takes no input in any of its other windows while [`JobBox::running`].
 
-use crate::{Child, Ctx, Event, PointerInput, Reply, WinId};
+use crate::keys::{dialog_key, form_input};
+use crate::{BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::Snapshot;
 use reprisekit::access::Tree;
 use reprisekit::controls::copyprogress::{CopyProgress, Kind, Outcome, SHOW_AFTER, Status};
+use reprisekit::controls::form;
 use reprisekit::raster::Canvas;
 use std::time::Instant;
 
@@ -90,13 +92,31 @@ pub fn status(s: Snapshot, waiting: usize) -> Status {
     }
 }
 
+/// What an event but the host's own asks of a progress box.
+pub fn box_input(cp: &mut CopyProgress, ev: &Event, ctx: &Ctx) -> Outcome {
+    let took = match ev {
+        Event::CloseRequest => Some(Outcome::Cancel),
+        Event::Key(k) => match dialog_key(k) {
+            Some(form::Key::Access(c)) => cp.access_key(c),
+            _ => None,
+        },
+        Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
+            cp.press(*x, *y, ctx.forms().text)
+        }
+        _ => None,
+    };
+    took.unwrap_or_else(|| match form_input(&mut cp.form, ev, ctx) {
+        Some(e) => cp.event(e),
+        None => Outcome::None,
+    })
+}
+
 impl JobBox {
     /// Refused, the job let go, while another runs.
     pub fn start(&mut self, job: ArchiveJob, kind: Kind, (from, to): (String, String)) -> bool {
         if self.running() {
             return false;
         }
-        crate::waker().wake_after(SHOW_AFTER);
         self.0 = Some(Running {
             job,
             kind,
@@ -107,6 +127,7 @@ impl JobBox {
             failed: None,
             landed: false,
         });
+        crate::waker().wake_after(SHOW_AFTER);
         true
     }
 
@@ -180,28 +201,7 @@ impl JobBox {
                     ..Reply::none()
                 };
             }
-            Event::CloseRequest => Outcome::Cancel,
-            Event::Key(k)
-                if k.mods.alt
-                    && (k.utf8.as_deref()).is_some_and(|s| s.eq_ignore_ascii_case("d")) =>
-            {
-                cp.toggle_details()
-            }
-            _ => {
-                let pressed = match ev {
-                    Event::Pointer(PointerInput::Press { x, y, .. }) => {
-                        cp.press(*x, *y, forms.text)
-                    }
-                    _ => None,
-                };
-                match pressed {
-                    Some(o) => o,
-                    None => match crate::keys::form_input(&mut cp.form, ev, ctx) {
-                        Some(e) => cp.event(e),
-                        None => Outcome::None,
-                    },
-                }
-            }
+            _ => box_input(cp, ev, ctx),
         };
         match outcome {
             Outcome::Pause(on) => {
@@ -231,5 +231,35 @@ impl JobBox {
         if let Some(cp) = self.0.as_ref().and_then(|r| r.shown.as_ref()) {
             cp.access(tree, &ctx.text, &forms.paint(), forms.fonts.size_px);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BTN_RIGHT, KeyInput, Mods};
+    use reprisekit::interface::Interface;
+    use reprisekit::interfaces::theme_for;
+
+    #[test]
+    fn a_left_press_or_the_underlined_letter_folds_the_details_and_no_other_does() {
+        let text = reprisekit::text::TextRenderer::load(&Default::default());
+        let icons = reprisekit::icontheme::IconTheme::load("test", &[]);
+        let icons = reprisekit::icontheme::IconCache::new(icons);
+        let ctx = Ctx::new(theme_for(Interface::Glass), text.into(), icons, crate::waker());
+        let mut cp =
+            CopyProgress::new(Kind::Copy, "a", "b", reprisekit::theme::Color::rgb(0, 0, 0));
+        cp.follow(&ctx.forms().paint());
+        let x = 20;
+        let on = |y: &i32| cp.on_toggle(x, *y, ctx.forms().text);
+        let y = (0..cp.client().1).find(on).expect("the toggle");
+        let mods = Mods::default();
+        let press = |button| Event::Pointer(PointerInput::Press { x, y, button, time: 0, mods });
+        assert_eq!(box_input(&mut cp, &press(BTN_RIGHT), &ctx), Outcome::None);
+        assert_eq!(box_input(&mut cp, &press(BTN_LEFT), &ctx), Outcome::Resized);
+        let alt = Mods { alt: true, ..mods };
+        let d = Event::Key(KeyInput::pressed(0x64, Some("d"), alt));
+        assert_eq!(box_input(&mut cp, &d, &ctx), Outcome::Resized);
+        assert_eq!(box_input(&mut cp, &Event::CloseRequest, &ctx), Outcome::Cancel);
     }
 }

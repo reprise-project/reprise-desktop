@@ -1501,7 +1501,6 @@ impl Explorer {
             PutJob::start_asking(batch, pending.dir.clone(), self.action_deadline, move || {
                 wake.wake()
             });
-        wake_to_show(ctx);
         let to = self.title_of(&Place::from_path(&pending.dir));
         let kind = match pending.op {
             DropOp::Copy => Kind::Copy,
@@ -1509,6 +1508,7 @@ impl Explorer {
             DropOp::Shortcut => Kind::Shortcut,
         };
         let progress = crate::copydlg::Progress::new(job.meter().clone(), kind, from, to);
+        wake_to_show(ctx);
         self.put = Some(Put {
             job,
             dir: pending.dir,
