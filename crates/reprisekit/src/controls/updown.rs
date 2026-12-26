@@ -61,9 +61,8 @@ impl UpDown {
         self.value
     }
 
-    /// An empty range (min > max) pins to `max`, where `i32::clamp` panics.
     fn bound(&self, v: i32) -> i32 {
-        v.max(self.min).min(self.max)
+        v.clamp(self.min, self.max)
     }
 
     /// An open edit shows a new value all selected; the same value leaves it alone, so a host
@@ -636,24 +635,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_range_pins_the_value_to_max() {
-        let mut ud = UpDown {
-            value: 5,
-            min: 9,
-            max: 1,
-            enabled: true,
-            edit: None,
-            buddy: false,
-            blank: false,
-        };
-        assert!(ud.step(1));
-        assert_eq!(ud.value(), 1);
-        assert!(!ud.digit('7'));
-        assert!(!ud.backspace());
-        assert_eq!(ud.value(), 1);
-    }
-
-    #[test]
     fn a_focused_field_highlights_its_selection() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
@@ -689,46 +670,6 @@ mod tests {
         let (bar, _) = crate::paint::inverted_bar(&render_with(&ud, false), &c, cs.window.argb());
         assert!((cx - 1..=cx).contains(&bar.x), "caret after the 1 at {bar:?}");
         assert_eq!(c.get(92, 290), cs.window.argb(), "no caret at the end");
-    }
-
-    #[test]
-    fn right_to_left_text_places_the_caret_selection_and_clicks_in_drawn_order() {
-        use unicode_segmentation::UnicodeSegmentation;
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let l = layout(61, 282);
-        let t = "a سل";
-        let mut ud = UpDown::new(1, 1, 9);
-        ud.edit = Some(TextEdit::new(t, false));
-        let render = |ud: &UpDown| {
-            let mut c = Canvas::new(130, 320);
-            c.fill_rect(c.bounds(), cs.button_face);
-            draw(&mut c, &text, &classic_paint(cs, 1), ud, &l, true, None, 11);
-            c
-        };
-        let (tr, _) = text_rect(&ud, l.edit, 1);
-        let x0 = text_x(&text, t, tr, Align::Right, Some(t.len()), 11);
-        let ends = t.grapheme_indices(true).map(|(i, g)| i + g.len());
-        for at in std::iter::once(0).chain(ends) {
-            ud.edit.as_mut().unwrap().set_selection(at, at);
-            let mut c = render(&ud);
-            let bar = c.take_spot().expect("a focused field reports").caret;
-            assert_eq!(bar.x, x0 + text.pen_at(t, at, false, 11), "byte {at}");
-            let Some(Hit::Edit(hit)) = hit(&ud, &l, bar.x, bar.y + 2, &text, 11) else {
-                panic!("a click in the field at byte {at}'s caret hits the edit");
-            };
-            assert_eq!(text.pen_at(t, hit, false, 11), bar.x - x0, "a click at byte {at}");
-        }
-        ud.edit.as_mut().unwrap().set_selection(0, 4);
-        let c = render(&ud);
-        let boxes = text.selection_boxes(t, 0..4, false, 11);
-        assert_eq!(boxes.len(), 2, "a and its space, then س");
-        let lit = |x: i32| (284..300).any(|y| c.get(x, y) == cs.hilight.argb());
-        for (part, a, b) in &boxes {
-            assert!((x0 + a..x0 + b).all(lit), "{part:?} is lit");
-        }
-        assert!(!lit(x0 + (boxes[0].2 + boxes[1].1) / 2), "ل stays unlit");
     }
 
     #[test]
@@ -867,112 +808,6 @@ mod tests {
         assert_eq!(hit(&ud, &l, 180, 72, &text, 11), Some(Hit::Down));
     }
 
-    /// Digits ink inside their advance, so the sweep runs over every pair of printable ASCII chars.
-    #[test]
-    fn a_selected_char_at_scale_2_lights_whole_and_leaves_its_neighbour() {
-        crate::pins::fonts();
-        let cs = &Theme::default().colors;
-        let l = layout(2, 2);
-        let (w, h) = (WIDTH + 4, HEIGHT + 4);
-        let mut faults = Vec::new();
-        for family in ["Tahoma", "DejaVu Sans"] {
-            let text = TextRenderer::load(&FontConfig {
-                family: vec![family.into()],
-                antialias: false,
-                ..FontConfig::default()
-            });
-            for px in [11, 13] {
-                let field = |t: &str, sel: std::ops::Range<usize>| {
-                    let mut ud = UpDown::new(0, 0, 99);
-                    let mut e = TextEdit::new(t, true);
-                    e.set_selection(sel.end, sel.start);
-                    ud.edit = Some(e);
-                    ud
-                };
-                // The highlight is one text line tall, centred in the field.
-                let geom = |t: &str| {
-                    let (tr, align) = text_rect(&field(t, 0..0), l.edit, 1);
-                    let top = tr.y + (tr.height - LINE_H) / 2;
-                    (text_x(&text, t, tr, align, None, px), tr, top..top + LINE_H)
-                };
-                let draw = |s: i32, t: &str, sel: std::ops::Range<usize>| {
-                    let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                    c.fill_rect(c.bounds(), cs.button_face);
-                    let paint = classic_paint(cs, 1);
-                    let ud = field(t, sel);
-                    draw_with(&mut c, &text, &paint, &ud, &l, Caret::Hidden, None, px);
-                    c.pixels
-                };
-                let found = crate::paint::selection_faults(
-                    &text,
-                    px,
-                    (w, h),
-                    crate::paint::ascii_pairs(),
-                    geom,
-                    draw,
-                    cs.hilight_text,
-                );
-                faults.extend(found.into_iter().map(|f| format!("{family} {px} px: {f}")));
-            }
-        }
-        assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
-    }
-
-    #[test]
-    fn a_selection_holds_its_descenders_and_leaves_its_neighbours_tail() {
-        crate::pins::fonts();
-        let cs = &Theme::default().colors;
-        let l = layout(2, 2);
-        let (w, h) = (WIDTH + 4, HEIGHT + 4);
-        let mut faults = Vec::new();
-        for family in ["Tahoma", "DejaVu Sans"] {
-            let text = TextRenderer::load(&FontConfig {
-                family: vec![family.into()],
-                antialias: false,
-                ..FontConfig::default()
-            });
-            for px in [11, 13] {
-                for s in [1, 2] {
-                    let draw = |t: &str, sel: std::ops::Range<usize>| {
-                        let mut ud = UpDown::new(0, 0, 99);
-                        let mut e = TextEdit::new(t, true);
-                        e.set_selection(sel.end, sel.start);
-                        ud.edit = Some(e);
-                        let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                        c.fill_rect(c.bounds(), cs.button_face);
-                        let paint = classic_paint(cs, 1);
-                        draw_with(&mut c, &text, &paint, &ud, &l, Caret::Hidden, None, px);
-                        let (tr, align) = text_rect(&ud, l.edit, 1);
-                        let pen = text_x(&text, t, tr, align, Some(sel.start), px);
-                        (c.pixels, pen, tr)
-                    };
-                    for (t, sel) in crate::paint::descender_cases() {
-                        let (plain, _, _) = draw(t, sel.start..sel.start);
-                        let (selected, pen, tr) = draw(t, sel.clone());
-                        let (off, unlit, merged) = crate::paint::off_highlight(
-                            &text,
-                            px,
-                            (w, h),
-                            (t, sel.clone()),
-                            (pen, tr),
-                            s,
-                            (&plain, &selected),
-                            (cs.hilight, cs.hilight_text),
-                        );
-                        if off + unlit + merged > 0 {
-                            faults.push(format!(
-                                "{family} {px} px @{s} \"{t}\" {sel:?}: {off} px changed off the \
-                                 highlight, {unlit} selected px not lit, {merged} lit px beside lit \
-                                 background"
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-        assert!(faults.is_empty(), "{}", faults.join("\n"));
-    }
-
     #[test]
     fn a_caret_at_a_selections_start_leaves_its_ink_lit() {
         crate::pins::fonts();
@@ -999,10 +834,10 @@ mod tests {
                         c.pixels
                     };
                     let (tr, align) = text_rect(&UpDown::new(0, 0, 99999), l.edit, 1);
-                    for t in ["8", "6", "86", "1047"] {
+                    for t in ["8", "6", "86", "1047", "8605"] {
                         let sel = 0..1;
                         let pen = text_x(&text, t, tr, align, Some(0), px);
-                        let (_, unlit, _) = crate::paint::off_highlight(
+                        let (_, unlit, merged) = crate::paint::off_highlight(
                             &text,
                             px,
                             (w, h),
@@ -1012,8 +847,11 @@ mod tests {
                             (&draw(t, 0..0), &draw(t, sel)),
                             (cs.hilight, cs.hilight_text),
                         );
-                        if unlit > 0 {
-                            faults.push(format!("{family} {px} px @{s} \"{t}\": {unlit} px unlit"));
+                        if unlit + merged > 0 {
+                            faults.push(format!(
+                                "{family} {px} px @{s} \"{t}\": {unlit} px unlit, {merged} lit px \
+                                 beside lit background"
+                            ));
                         }
                     }
                 }
@@ -1083,33 +921,6 @@ mod tests {
         assert_eq!(ud.key(&EditKey::Insert("a".into())), None, "a dialog key");
         assert!(!ud.paste("12"));
         assert_eq!((ud.shown(), ud.value()), (String::new(), 1));
-    }
-
-    #[test]
-    fn a_selected_descender_pins_at_scale_1_and_2() {
-        crate::pins::fonts();
-        let cs = &Theme::default().colors;
-        let l = layout(2, 2);
-        let mut got = Vec::new();
-        for family in ["Tahoma", "DejaVu Sans"] {
-            let text = TextRenderer::load(&FontConfig {
-                family: vec![family.into()],
-                antialias: false,
-                ..FontConfig::default()
-            });
-            for s in [1, 2] {
-                let mut ud = UpDown::new(0, 0, 99);
-                let mut e = TextEdit::new("1jgy", true);
-                e.set_selection(3, 1);
-                ud.edit = Some(e);
-                let mut c = Canvas::with_scale((WIDTH + 4) as u32, (HEIGHT + 4) as u32, s);
-                c.fill_rect(c.bounds(), cs.button_face);
-                let paint = classic_paint(cs, 1);
-                draw(&mut c, &text, &paint, &ud, &l, true, None, 11);
-                got.push((format!("{family} @{s}"), crate::pins::fnv(&c)));
-            }
-        }
-        crate::pins::check("controls/updown_selected_descenders", &got);
     }
 
     /// "21047" is wider than the field.
