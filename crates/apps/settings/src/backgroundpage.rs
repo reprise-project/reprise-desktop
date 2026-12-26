@@ -117,15 +117,8 @@ pub fn builtin(s: &str) -> Option<Builtin> {
     Builtin::from_uri(s)?.ok()
 }
 
-/// Goes through the drawn-picture cache.
 pub fn draw_builtin(b: Builtin, glass: &reprisekit::glass::Settings, w: u32, h: u32) -> Canvas {
-    let b = reprisekit::interfaces::resolve_wallpaper(b, glass);
-    let name = wallpapers::cache_name(b, w, h, wallpapers::SEED);
-    let dir = reprisefs::drawncache::default_dir();
-    let px = reprisefs::drawncache::get_or_make(dir.as_deref(), &name, w, h, || {
-        wallpapers::render(b, w, h, wallpapers::SEED).pixels
-    });
-    Canvas::from_pixels(w, h, px)
+    wallpapers::render(reprisekit::interfaces::resolve_wallpaper(b, glass), w, h, wallpapers::SEED)
 }
 
 pub fn thumb(b: Builtin, glass: &reprisekit::glass::Settings, px: i32, scale: i32) -> Canvas {
