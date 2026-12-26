@@ -28,6 +28,15 @@ use std::time::Instant;
 
 type BarPart = (Axis, ScrollHit);
 
+/// What a press landed on, by what a rename leaves alone.
+#[derive(PartialEq)]
+enum Pressed {
+    /// The entry's path; None on the background.
+    View(Option<std::path::PathBuf>),
+    /// The `Node::id` of a row of the Folders tree.
+    Node(u64),
+}
+
 impl Explorer {
     pub(crate) fn holds_pointer(&self) -> bool {
         self.thumb.holding()
@@ -261,12 +270,11 @@ impl Explorer {
         }
 
         self.sync_menus();
-        // The Folders tree's rename box takes a press in it; one anywhere else commits it and
-        // does nothing more, as the rename may move the tree's rows.
+        let again = move |ex: &mut Explorer, ctx: &mut Ctx| ex.press(x, y, time, mods, ctx);
         if matches!(self.rename_box(), Some(RenameBox::Tree(_))) {
             return match self.rename_index_at(x, y, ctx) {
                 Some(at) => self.press_rename_at(at, x, y, time, mods.shift, ctx),
-                None => self.commit_rename(ctx),
+                None => self.end_rename((x, y), ctx, again),
             };
         }
         let lay = self.layout(ctx);
@@ -281,7 +289,7 @@ impl Explorer {
         }
         // Inside the view, the view branch below decides.
         if self.sv.edit.is_some() && !lay.view.contains(x, y) {
-            return self.commit_rename(ctx);
+            return self.end_rename((x, y), ctx, again);
         }
         let ml = self.bar_layout(ctx);
         let px = ctx.theme.fonts.size_px;
@@ -431,7 +439,6 @@ impl Explorer {
             }
             let sl = self.view_layout(lay.view, ctx);
             let hit = shellview::hit(&self.sv, &sl, x, y, &ctx.text, px);
-            // An in-place rename commits on a click anywhere but the box itself.
             if let Some((i, _)) = self.sv.edit.clone() {
                 if shellview::rename_rect(&self.sv, &sl, i, &ctx.text, px)
                     .is_some_and(|r| r.contains(x, y))
@@ -441,10 +448,7 @@ impl Explorer {
                         None => Reply::redraw(),
                     };
                 }
-                let reply = self.commit_rename(ctx);
-                // The listing may have moved under the click; let the
-                // next one land on the new layout.
-                return reply;
+                return self.end_rename((x, y), ctx, again);
             }
             match hit {
                 shellview::Hit::Entry(i) => {
@@ -604,8 +608,7 @@ impl Explorer {
         let lay = self.layout(ctx);
         let px = ctx.theme.fonts.size_px;
         // A right-click in the rename box moves its caret unless it lands in the selection, and
-        // leaves it to the edit menu; anywhere else it commits the rename, before the menu it
-        // opens sees the new selection.
+        // leaves it to the edit menu.
         if self.renaming() {
             let at = self.rename_index_at(x, y, ctx);
             return match (at, self.rename_edit_mut()) {
@@ -613,7 +616,7 @@ impl Explorer {
                     ed.press_for_menu(at);
                     Reply::redraw()
                 }
-                _ => self.commit_rename(ctx),
+                _ => self.end_rename((x, y), ctx, |ex, ctx| ex.right_press(x, y, ctx)),
             };
         }
         if let Some(r) = lay.address {
@@ -666,6 +669,62 @@ impl Explorer {
             return self.open_node_menu((x, y), false, ctx);
         }
         Reply::none()
+    }
+
+    /// Commits the rename that a press at `at` off its box ends, and goes on with `press`, unless
+    /// a box came up. When the rename moved the rows, what was pressed is only picked, and a
+    /// folder of the tree shown.
+    fn end_rename(
+        &mut self,
+        at: (i32, i32),
+        ctx: &mut Ctx,
+        press: impl FnOnce(&mut Explorer, &mut Ctx) -> Reply,
+    ) -> Reply {
+        let Some(on) = self.pressed(at, ctx) else {
+            return self.commit_rename(ctx);
+        };
+        let boxes = self.dialogs.len();
+        let renamed = self.commit_rename(ctx);
+        // Behind the work of a paste it is not up yet.
+        if self.dialogs.len() > boxes {
+            return renamed;
+        }
+        self.touches += 1;
+        if self.pressed(at, ctx).as_ref() == Some(&on) {
+            return renamed.and(press(self, ctx));
+        }
+        match on {
+            Pressed::View(entry) => {
+                self.focus = Focus::View;
+                self.select_paths(entry.as_slice());
+            }
+            Pressed::Node(id) => {
+                self.focus = Focus::Tree;
+                // A pick alone goes back to the folder shown once the tree is filled again.
+                if let Some(place) = self.tree.path_to(id).and_then(|p| self.place_of(&p)) {
+                    return renamed.and(self.go(place, ctx));
+                }
+            }
+        }
+        self.refresh_chrome(ctx);
+        renamed
+    }
+
+    /// None on the entry in the rename box too, which its rename selects.
+    fn pressed(&self, (x, y): (i32, i32), ctx: &Ctx) -> Option<Pressed> {
+        let sl = self.view_layout(self.layout(ctx).view, ctx);
+        match shellview::hit(&self.sv, &sl, x, y, &ctx.text, ctx.theme.fonts.size_px) {
+            shellview::Hit::Entry(i) if self.rename_box() == Some(RenameBox::List(i)) => None,
+            shellview::Hit::Entry(i) => Some(Pressed::View(Some(self.items.get(i)?.path.clone()))),
+            shellview::Hit::Background => Some(Pressed::View(None)),
+            shellview::Hit::Nothing => match self.tree.hit(&self.tree_layout(ctx)?, x, y) {
+                treeview::Hit::Row(i) => {
+                    Some(Pressed::Node(self.tree.node(&self.tree.visible()[i].path)?.id))
+                }
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     fn press_rename_at(

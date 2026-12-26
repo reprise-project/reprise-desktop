@@ -2737,14 +2737,19 @@ fn a_closed_window_waits_a_bounded_time_for_a_drag_that_never_ends_and_hands_its
 }
 
 /// The middle of the Folders tree's row for `place`, scrolled into view, and the row.
-fn tree_point(ex: &mut Explorer, ctx: &Ctx, place: &Place) -> ((i32, i32), usize) {
+pub(crate) fn tree_point(ex: &mut Explorer, ctx: &Ctx, place: &Place) -> ((i32, i32), usize) {
     let path = ex.tree_path_of(place).expect("the place's node");
     let rows = ex.tree.visible();
     let i = rows.iter().position(|r| r.path == path).expect("its row");
     ex.tree.top = i.saturating_sub(1);
     let frame = ex.layout(ctx).tree.expect("the Folders pane");
     let px = ctx.theme.fonts.size_px;
-    let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());
+    let lay = |tree: &treeview::TreeView| {
+        treeview::layout(tree, &ctx.text, px, frame, &ctx.theme.controls())
+    };
+    let all = lay(&ex.tree);
+    ex.tree.clamp_top(&all);
+    let tl = lay(&ex.tree);
     let y = tl.body.y + (i - ex.tree.top) as i32 * tl.row_h + tl.row_h / 2;
     let x = (tl.body.x..tl.body.right())
         .find(|&x| ex.tree.hit(&tl, x, y) == treeview::Hit::Row(i))
