@@ -1,5 +1,5 @@
-//! Writes of the picture: Save As, a JPEG's turned orientation and a PNG's turn over its file
-//! (docs/programs.md has what each type gets). Each runs on a worker while the windows take no
+//! Writes of the picture: Save As, a JPEG's turned orientation and a PNG's turn over its file.
+//! Each runs on a worker while the windows take no
 //! input. When the file changed since it opened, nothing is written over it, and Save As under
 //! another name writes it as it is now, unless the view is turned.
 
