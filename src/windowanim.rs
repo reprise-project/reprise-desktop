@@ -20,12 +20,11 @@ pub fn ease(t: f64) -> f64 {
     1.0 - (1.0 - t).powi(3)
 }
 
-pub fn place(rect: Rect, scale: f64, opening: bool, e: f64) -> (Rect, f32) {
-    let k = if opening { e } else { 1.0 - e };
-    let s = scale + (1.0 - scale) * k;
+pub fn place(rect: Rect, scale: f64, e: f64) -> (Rect, f32) {
+    let s = scale + (1.0 - scale) * e;
     let (w, h) = ((rect.width as f64 * s).round() as i32, (rect.height as f64 * s).round() as i32);
     let r = Rect::new(rect.x + (rect.width - w) / 2, rect.y + (rect.height - h) / 2, w, h);
-    (r, k as f32)
+    (r, e as f32)
 }
 
 pub(crate) fn scale_pane(pane: &Pane, from: Rect, to: Rect) -> Pane {
@@ -37,18 +36,7 @@ pub(crate) fn scale_pane(pane: &Pane, from: Rect, to: Rect) -> Pane {
         Rect::new(x(r.x), y(r.y), x(r.right()) - x(r.x), y(r.bottom()) - y(r.y))
     };
     Pane {
-        shapes: pane
-            .shapes
-            .iter()
-            .map(|s| PaneShape {
-                rect: r(s.rect),
-                corner: s.corner,
-                square_bottom: s.square_bottom,
-                square_top: s.square_top,
-                square_left: s.square_left,
-                square_right: s.square_right,
-            })
-            .collect(),
+        shapes: pane.shapes.iter().map(|s| PaneShape { rect: r(s.rect), ..*s }).collect(),
         holes: pane.holes.iter().map(|&h| r(h)).collect(),
     }
 }
@@ -619,7 +607,7 @@ impl State {
         }
         let (r, opacity) = match button {
             Some(b) => toward(s.rect, b, k),
-            None => place(s.rect, scale, true, k),
+            None => place(s.rect, scale, k),
         };
         scene.buffer_set_dest_size(s.buffer, Some((r.width, r.height).into()));
         scene.set_opacity(s.tree, opacity);
@@ -667,18 +655,11 @@ mod tests {
     #[test]
     fn an_opening_grows_from_the_scale_about_the_centre_and_fades_in() {
         let r = Rect::new(100, 50, 400, 200);
-        assert_eq!(place(r, 0.9, true, 0.0), (Rect::new(120, 60, 360, 180), 0.0));
-        assert_eq!(place(r, 0.9, true, 1.0), (r, 1.0));
-        let (m, o) = place(r, 0.9, true, 0.5);
+        assert_eq!(place(r, 0.9, 0.0), (Rect::new(120, 60, 360, 180), 0.0));
+        assert_eq!(place(r, 0.9, 1.0), (r, 1.0));
+        let (m, o) = place(r, 0.9, 0.5);
         assert_eq!(m, Rect::new(110, 55, 380, 190));
         assert_eq!(o, 0.5);
-    }
-
-    #[test]
-    fn a_closing_shrinks_toward_the_scale_and_fades_out() {
-        let r = Rect::new(0, 0, 200, 100);
-        assert_eq!(place(r, 0.8, false, 0.0), (r, 1.0));
-        assert_eq!(place(r, 0.8, false, 1.0), (Rect::new(20, 10, 160, 80), 0.0));
     }
 
     #[test]

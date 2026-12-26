@@ -667,18 +667,17 @@ impl Window {
     }
 
     pub fn app_id(&self) -> String {
-        capped(match &self.kind {
-            Kind::Xdg(_) => with_states(self.wl_surface(), |s| {
-                s.data_map
-                    .get::<XdgToplevelSurfaceData>()
-                    .and_then(|d| d.lock().ok()?.app_id.clone())
-            })
-            .unwrap_or_default(),
-            Kind::X11(x) => {
-                let class = x.class();
-                if class.is_empty() { x.instance() } else { class }
+        match &self.kind {
+            Kind::Xdg(_) => {
+                let asked = with_states(self.wl_surface(), |s| {
+                    s.data_map
+                        .get::<XdgToplevelSurfaceData>()
+                        .and_then(|d| d.lock().ok()?.app_id.clone())
+                });
+                capped(asked.unwrap_or_default())
             }
-        })
+            Kind::X11(x) => x11_app(x),
+        }
     }
 
     /// The app id its entry goes by: its own, or its sandbox's when only that has an entry (an
@@ -1087,6 +1086,12 @@ impl State {
 
 /// The most chars of a client's title or app id Reprise reads: text is measured char by char.
 const NAME_CAP: usize = 1024;
+
+/// The class, else the instance.
+pub(crate) fn x11_app(x: &X11Surface) -> String {
+    let class = x.class();
+    capped(if class.is_empty() { x.instance() } else { class })
+}
 
 fn capped(mut name: String) -> String {
     if let Some((end, _)) = name.char_indices().nth(NAME_CAP) {

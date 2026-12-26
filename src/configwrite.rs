@@ -359,7 +359,7 @@ mod tests {
         let text = "# mine\nterminal = \"foot\"\n\n# shells\n[[window_rules]]\napp_id = \"foot\" # hand\n\
                     size = [300, 200]\n\n[idle]\nlock_after = 60 # a minute\n";
         let at = |x: i32, maximized: bool| Remembered {
-            output: "DP-1".into(),
+            output: "Dell|U2720Q|ABC".into(),
             x,
             y: 40,
             width: 800,
@@ -370,9 +370,8 @@ mod tests {
             picked: false,
             asked: None,
         };
-        let mine = |x: i32, maximized: bool| {
-            WindowRule::open_here("foot", "Dell|U2720Q|ABC".into(), &at(x, maximized), true, false)
-        };
+        let mine =
+            |x: i32, maximized: bool| WindowRule::open_here("foot", &at(x, maximized), true, false);
         let mut live = Config::parse(text).unwrap();
         let out = set_open_here(text, "foot", Some(&mine(10, false))).unwrap();
         put_open_here(&mut live.window_rules, "foot", Some(mine(10, false)));
