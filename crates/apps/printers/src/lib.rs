@@ -257,6 +257,17 @@ impl PrintersApp {
         }
     }
 
+    /// Closes all that names a printer: the new server may have another one by that name.
+    fn server_moved(&mut self) {
+        self.renaming.clear();
+        self.landed.clear();
+        if self.wizard.is_some() {
+            self.close_wizard();
+        }
+        self.snapshot_in(Snapshot { running: true, ..Snapshot::default() });
+        self.send(Cmd::MoveSeen);
+    }
+
     fn job_ended(&mut self, j: cups::Job) {
         if j.owner != self.user {
             return;
@@ -324,6 +335,10 @@ impl PrintersApp {
         while let Some(m) = self.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match m {
                 Msg::Snapshot(s) => latest = Some(s),
+                Msg::ServerMoved => {
+                    latest = None;
+                    self.server_moved();
+                }
                 Msg::JobEnded(j) => ended.push(j),
                 Msg::Failed { title, body, printer } => {
                     self.notify(printer.as_deref(), &title, body)
@@ -1754,6 +1769,23 @@ mod tests {
             [Cmd::Rename { old, new, device_uri: None }] if old == "Inkjet" && new == "Office"
         ));
         assert!(question(&app).is_none());
+    }
+
+    #[test]
+    fn another_print_server_closes_what_names_a_printer_of_the_old_one() {
+        let mut app = two_printers();
+        let (worker, sent) = worker::Handle::channel();
+        app.worker = Some(worker);
+        app.open_queue("Laser");
+        app.open_props("Laser", props::GENERAL).unwrap();
+        app.open_wizard();
+        app.ask_delete("Laser".into());
+        let same_names = Msg::Snapshot(app.snapshot.clone());
+        worker_says(&mut app, [Msg::ServerMoved, same_names]);
+        assert!(question(&app).is_none());
+        assert!(app.queues.is_empty() && app.props.is_empty() && app.wizard.is_none());
+        assert_eq!(app.snapshot.printers.len(), 2);
+        assert!(sent.try_iter().any(|c| matches!(c, Cmd::MoveSeen)));
     }
 
     #[test]

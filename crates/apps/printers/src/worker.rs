@@ -56,6 +56,8 @@ pub enum Cmd {
     Signal(notifier::Signal),
     /// The services the system bus can start changed: cups-pk-helper may have come or gone.
     Services,
+    /// The answer to [`Msg::ServerMoved`]: what comes from here on is meant for the new server.
+    MoveSeen,
     /// Whether a window is up, so the queue moves while it is watched.
     Watching(bool),
     Pause(String),
@@ -102,6 +104,9 @@ pub enum Cmd {
 #[derive(Debug)]
 pub enum Msg {
     Snapshot(Snapshot),
+    /// The printers are another server's from here on. Every command is refused until
+    /// [`Cmd::MoveSeen`]: it was meant for a printer of the old one, by a name both may have.
+    ServerMoved,
     /// A job left the queue: how it ended.
     JobEnded(Job),
     /// A request failed: the title and body of its message box, and the printer it was about.
@@ -189,6 +194,8 @@ impl Cancels {
 
 struct State {
     client: Client,
+    /// No [`Cmd::MoveSeen`] came yet since [`Msg::ServerMoved`].
+    moved: bool,
     /// For the threads that ask for a read once they are done.
     cmds: Sender<Cmd>,
     poster: Poster,
@@ -247,6 +254,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
     });
     let mut st = State {
         client: Client::new(),
+        moved: false,
         cmds,
         poster,
         last: None,
@@ -295,7 +303,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
                 stale |= reads;
             }
             Ok(cmd) => {
-                if st.handle(cmd) {
+                if st.obey(cmd) {
                     st.refresh();
                     stale = false;
                     next = Instant::now() + st.interval();
@@ -336,6 +344,7 @@ fn title(cmd: &Cmd) -> String {
         Cmd::Add { .. } => tr!("fail-add"),
         Cmd::Refresh
         | Cmd::Changed
+        | Cmd::MoveSeen
         | Cmd::Socket
         | Cmd::Signal(_)
         | Cmd::Services
@@ -565,15 +574,26 @@ impl State {
         self.post_prompts();
     }
 
-    /// `came` was meant for the old server's printers, which may have names of the new one's.
     fn server_moved(&mut self, came: Option<Cmd>) {
         self.lease = None;
+        self.last = None;
+        // Each server numbers its jobs itself.
+        self.jobs = Jobs::default();
+        self.moved = true;
+        self.poster.post(Msg::ServerMoved);
         if let Some(cmd) = came {
-            self.client.moved = true;
-            self.handle(cmd);
-            self.client.moved = false;
+            self.obey(cmd);
         }
         self.refresh();
+    }
+
+    /// [`Self::handle`], refused while `cmd` can be meant for the server before.
+    fn obey(&mut self, cmd: Cmd) -> bool {
+        self.moved &= !matches!(cmd, Cmd::MoveSeen);
+        self.client.moved = self.moved;
+        let read = self.handle(cmd);
+        self.client.moved = false;
+        read
     }
 
     /// True when it may have changed what a read shows.
@@ -581,6 +601,7 @@ impl State {
         let c = &self.client;
         let result = match &cmd {
             Cmd::Refresh | Cmd::Changed | Cmd::Socket | Cmd::Signal(_) => return true,
+            Cmd::MoveSeen => return false,
             Cmd::Services => {
                 self.post_prompts();
                 return false;
@@ -1309,20 +1330,25 @@ mod tests {
                 .count()
         };
         let (mut st, rx) = state(cupsd.client());
+        st.jobs.active = Some(BTreeMap::from([(7, Job::default())]));
         st.server_moved(Some(Cmd::Delete("Office".into())));
         assert_eq!(changes(), 0);
         assert!(!cupsd.requests().is_empty(), "its own printers are read");
-        let told = rx
-            .try_iter()
-            .any(|m| matches!(m, Msg::Failed { body, .. } if body == tr!("cups-server-moved")));
-        assert!(told);
+        let told: Vec<Msg> = rx.try_iter().collect();
+        let refused =
+            |m: &Msg| matches!(m, Msg::Failed { body, .. } if *body == tr!("cups-server-moved"));
+        assert!(told.iter().any(refused));
+        assert!(!told.iter().any(|m| matches!(m, Msg::JobEnded(_))), "a job of the old server");
         let file = tempfile::NamedTempFile::new().unwrap();
         st.client.moved = true;
         cups::print_document(&st.client, "Office", file.path(), file.reopen().unwrap())
             .unwrap_err();
         assert_eq!(changes(), 0);
-        st.client.moved = false;
-        st.handle(Cmd::Delete("Office".into()));
+        st.server_moved(Some(Cmd::Changed));
+        st.obey(Cmd::Delete("Office".into()));
+        assert_eq!(changes(), 0, "the file's own change was heard before the answer");
+        st.obey(Cmd::MoveSeen);
+        st.obey(Cmd::Delete("Office".into()));
         assert_eq!(changes(), 1);
     }
 
@@ -1579,6 +1605,7 @@ mod tests {
         let (poster, rx) = Poster::channel(repriseapp::waker());
         let st = State {
             client,
+            moved: false,
             cmds: channel().0,
             poster,
             last: None,
