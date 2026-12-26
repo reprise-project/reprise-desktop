@@ -82,8 +82,11 @@ fn scan_up_to(dirs: &[PathBuf], skip: &[PathBuf], most: usize, whole: &[PathBuf]
             if e.file_name().as_encoded_bytes().starts_with(b".") {
                 continue;
             }
+            let Ok(kind) = e.file_type() else {
+                continue;
+            };
             let p = e.path();
-            if p.is_dir() {
+            if kind.is_dir() || kind.is_symlink() && p.is_dir() {
                 if depth < DEPTH && !skip.contains(&p) {
                     walk(&p, skip, out, depth + 1);
                 }
@@ -92,12 +95,13 @@ fn scan_up_to(dirs: &[PathBuf], skip: &[PathBuf], most: usize, whole: &[PathBuf]
             }
         }
     }
-    fn sorted(found: Vec<PathBuf>) -> Vec<PathBuf> {
+    fn sorted(found: Vec<PathBuf>, most: usize) -> Vec<PathBuf> {
         let mut keyed: Vec<(String, PathBuf)> = found.into_iter().map(|p| (label(&p), p)).collect();
         keyed.sort_by_cached_key(|(l, a)| (natural_key(l), a.clone()));
         let mut seen = std::collections::HashSet::new();
         (keyed.into_iter().map(|(_, p)| p))
             .filter(|p| seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())))
+            .take(most)
             .collect()
     }
     let mut out = Vec::new();
@@ -105,12 +109,11 @@ fn scan_up_to(dirs: &[PathBuf], skip: &[PathBuf], most: usize, whole: &[PathBuf]
         let mut found = Vec::new();
         walk(d, skip, &mut found, 0);
         if !whole.contains(d) {
-            found = sorted(found);
-            found.truncate(most);
+            found = sorted(found, most);
         }
         out.extend(found);
     }
-    sorted(out)
+    sorted(out, usize::MAX)
 }
 
 fn merge(mut found: Vec<PathBuf>, had: &[PathBuf]) -> Vec<PathBuf> {
@@ -239,6 +242,8 @@ mod tests {
         for f in ["2023-01.jpg", "2023-02.jpg", "2023-03.jpg"] {
             touch(&pictures, f);
         }
+        let again = pictures.join("2023-01 again.jpg");
+        std::os::unix::fs::symlink(pictures.join("2023-01.jpg"), again).expect("symlink");
         let found =
             scan_up_to(&[system.clone(), pictures.clone()], &[], 2, std::slice::from_ref(&system));
         assert_eq!(

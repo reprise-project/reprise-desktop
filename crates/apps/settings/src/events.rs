@@ -138,6 +138,7 @@ impl SettingsApp {
                     self.pick_wallpaper();
                 }
                 if id == backgroundpage::USE_FOR {
+                    self.use_for = self.bg_target();
                     pages::follow(&mut self.sheet, &self.want);
                     self.fill_wallpapers();
                 }

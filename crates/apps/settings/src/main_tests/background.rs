@@ -269,8 +269,11 @@ fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes()
         std::fs::write(&path, format!("[wallpaper]\nimage = {shared:?}\n")).unwrap();
         let mut a = SettingsApp::open(path.clone(), "us".into());
         a.wallpapers = vec![picture.clone()];
-        let heads = ["DP-1", "HDMI-A-1"].map(displaypage::test_head).to_vec();
-        a.event(MAIN, Event::Heads(heads), &mut test_ctx());
+        let connected = |a: &mut SettingsApp, names: &[&str]| {
+            let heads = names.iter().copied().map(displaypage::test_head).collect();
+            a.event(MAIN, Event::Heads(heads), &mut test_ctx());
+        };
+        connected(&mut a, &["DP-1", "DP-2", "HDMI-A-1"]);
         let bg = Page::Background.index();
         let use_for = |a: &mut SettingsApp, i: usize| {
             a.sheet.pages[bg].set_combo(backgroundpage::USE_FOR, i);
@@ -281,7 +284,7 @@ fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes()
         };
         let rows = backgroundpage::use_for_rows(&a.want, &a.bg_monitors()).len();
         use_for(&mut a, rows - 1);
-        a.fill_wallpapers();
+        connected(&mut a, &["DP-1", "HDMI-A-1"]);
         let row = (0..)
             .find(|&i| match a.list_rows.row(i).unwrap() {
                 backgroundpage::Row::Builtin(b) => b.uri() == shared,

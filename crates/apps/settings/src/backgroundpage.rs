@@ -399,17 +399,11 @@ pub enum OwnKey {
 }
 
 impl OwnKey {
+    /// In `[[outputs]]`, and the id of the page's control.
     pub fn key(self) -> &'static str {
         match self {
-            OwnKey::Wallpaper => "wallpaper",
-            OwnKey::Position => "wallpaper_position",
-        }
-    }
-
-    pub fn control(self) -> &'static str {
-        match self {
-            OwnKey::Wallpaper => "wallpaper",
-            OwnKey::Position => "wallpaper_position",
+            OwnKey::Wallpaper => WALLPAPER,
+            OwnKey::Position => POSITION,
         }
     }
 
@@ -896,15 +890,20 @@ pub fn follow(form: &mut Form, s: &Settings) {
     }
 }
 
-/// The row picked stays picked while listed.
-pub fn follow_use_for(form: &mut Form, s: &Settings, monitors: &[Monitor]) {
+/// Picks the row of `t`, or the first when it is gone.
+pub fn follow_use_for(form: &mut Form, s: &Settings, monitors: &[Monitor], t: &Target) {
     let rows = use_for_rows(s, monitors);
+    let (desktops, firsts) = (desktop_rows(s), rows.len() - monitors.len());
+    let at = match t {
+        Target::Desktop(i) if *i < desktops => i + 1,
+        Target::Monitor(name) => {
+            monitors.iter().position(|m| m.name == *name).map_or(0, |i| firsts + i)
+        }
+        _ => 0,
+    };
     if let Some(Control::Combo(c)) = form.item_mut(USE_FOR).map(|i| &mut i.control)
         && !c.items.iter().map(|i| &i.text).eq(rows.iter())
     {
-        let was = c.items.get(c.selected).map(|i| i.text.clone());
-        let at = was.and_then(|w| rows.iter().position(|r| *r == w));
-        let firsts = rows.len() - monitors.len();
         c.items = (rows.iter().enumerate())
             .map(|(i, r)| ListItem {
                 keep: i.checked_sub(firsts).map_or(0, |m| monitors[m].keep),
@@ -912,8 +911,8 @@ pub fn follow_use_for(form: &mut Form, s: &Settings, monitors: &[Monitor]) {
             })
             .collect();
         c.rows = rows.len();
-        c.selected = at.unwrap_or(0);
     }
+    form.set_combo(USE_FOR, at);
     form.set_enabled(USE_FOR, rows.len() > 1);
     let t = target(form, s, monitors);
     follow_target(form, s, &t);
@@ -1033,11 +1032,10 @@ mod tests {
             _ => panic!("the Position combo"),
         };
         let mut f = page(Area::MIN);
-        follow_use_for(&mut f, &s, &monitors);
+        follow_use_for(&mut f, &s, &monitors, &Target::All);
         assert_eq!(f.combo_selected(POSITION), Some(span));
         assert!(!greyed(&f), "for all monitors");
-        f.set_combo(USE_FOR, 2);
-        follow_use_for(&mut f, &s, &monitors);
+        follow_use_for(&mut f, &s, &monitors, &Target::Monitor("HDMI-A-1".into()));
         assert!(greyed(&f), "for HDMI-A-1 alone");
         assert_eq!(f.combo_selected(POSITION), Some(span), "taken from all");
     }
@@ -1165,7 +1163,7 @@ mod tests {
             ]
         );
         let mut f = page(Area::MIN);
-        follow_use_for(&mut f, &s, &monitors);
+        follow_use_for(&mut f, &s, &monitors, &Target::All);
         f.set_combo(USE_FOR, 4);
         let hdmi = Target::Monitor("HDMI-A-1".into());
         assert_eq!(target(&f, &s, &monitors), hdmi);
@@ -1267,16 +1265,15 @@ mod tests {
             ..Settings::default()
         };
         let mut f = page(Area::MIN);
-        follow_use_for(&mut f, &s, &monitors);
-        f.set_combo(USE_FOR, 2);
-        follow_use_for(&mut f, &s, &monitors);
+        let dp_2 = Target::Monitor("DP-2".into());
+        follow_use_for(&mut f, &s, &monitors, &dp_2);
         let combo = |f: &Form, id: &str| match &f.item(id).unwrap().control {
             Control::Combo(c) => (c.enabled, c.selected),
             _ => panic!("{id} is a combo"),
         };
         assert!(!combo(&f, MODE).0, "a monitor shows one picture");
         assert_eq!(combo(&f, POSITION), (true, 3), "DP-2 tiles");
-        follow_use_for(&mut f, &s, &monitors[..1]);
+        follow_use_for(&mut f, &s, &monitors[..1], &dp_2);
         assert_eq!(f.combo_selected(USE_FOR), Some(0), "a monitor unplugged is no longer picked");
         assert_eq!(combo(&f, POSITION), (true, 0));
     }
@@ -1287,7 +1284,7 @@ mod tests {
         for (desktops, lit) in [(4, true), (1, false)] {
             let s = Settings { desktops, ..Settings::default() };
             follow(&mut f, &s);
-            follow_use_for(&mut f, &s, &[]);
+            follow_use_for(&mut f, &s, &[], &Target::All);
             assert_eq!(f.can_focus(USE_FOR), lit, "{desktops} desktops");
         }
     }
@@ -1452,7 +1449,7 @@ mod tests {
         assert_eq!(monitor_file(&s, &[], None), "reprise:ridges/dusk");
         let mut f = page(Area::MIN);
         follow(&mut f, &s);
-        follow_use_for(&mut f, &s, &[]);
+        follow_use_for(&mut f, &s, &[], &Target::All);
         match &f.item(POSITION).unwrap().control {
             Control::Combo(c) => assert!(!c.enabled),
             _ => panic!("the position is a combo"),
@@ -1566,7 +1563,7 @@ mod tests {
         let mut f = page(Area::MIN);
         let mut s = Settings::default();
         follow(&mut f, &s);
-        follow_use_for(&mut f, &s, &[]);
+        follow_use_for(&mut f, &s, &[], &Target::All);
         assert_eq!(f.combo_selected(MODE), Some(0));
         let on = |f: &Form, id: &str| match &f.item(id).unwrap().control {
             Control::Check { enabled, .. } => *enabled,
@@ -1576,7 +1573,7 @@ mod tests {
         assert!(!on(&f, INTERVAL) && !on(&f, "slideshow_shuffle"));
         s.slideshow = "~/Pictures".into();
         follow(&mut f, &s);
-        follow_use_for(&mut f, &s, &[]);
+        follow_use_for(&mut f, &s, &[], &Target::All);
         assert_eq!(f.combo_selected(MODE), Some(1));
         assert!(on(&f, INTERVAL) && on(&f, "slideshow_shuffle"));
     }
