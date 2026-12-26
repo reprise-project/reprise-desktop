@@ -616,8 +616,7 @@ impl Host {
         let forms = theme.paint();
         let ids: Vec<WinId> = self.slots.iter().map(|s| s.id).collect();
         for id in ids {
-            let relaid =
-                (self.app.drop_file_dialog(id)).is_some_and(|f| f.host.follow_look(f.dlg, &forms));
+            let relaid = (self.app.drop_file_dialog(id)).is_some_and(|f| f.dlg.follow_look(&forms));
             if relaid && !self.refit(id) {
                 self.send(id, Event::Resized);
             }

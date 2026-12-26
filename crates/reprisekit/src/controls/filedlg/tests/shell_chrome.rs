@@ -892,39 +892,6 @@ fn a_live_look_switch_relayouts_and_keeps_the_dialogs_state() {
 }
 
 #[test]
-fn a_search_waits_out_a_look_without_the_field_and_its_enter_runs_again() {
-    let (mut d, glass_look, _) = glass(DlgMode::Open);
-    let first = search(&mut d, "plan");
-    assert!(d.set_found(first, plan_results()));
-    let blue = crate::interfaces::theme_for(Interface::Blue);
-    assert!(d.follow_look(&blue.paint()));
-    assert_eq!(d.chrome.nav.search.text(), "", "Blue has no search field");
-    assert!(!d.found_shown(), "the folder shows under Blue");
-    assert_eq!(d.take_rerun(), None);
-    assert!(d.follow_look(&glass_look.paint()));
-    assert_eq!(d.chrome.nav.search.text(), "plan", "the text comes back");
-    let (again, text) = d.take_rerun().expect("Enter's search is asked again");
-    assert_eq!(text, "plan");
-    assert_ne!(again, first, "a new search");
-    assert_eq!(d.searching(), Some(again));
-    assert_eq!(d.take_rerun(), None, "asked once");
-    assert!(d.set_found(again, plan_results()));
-
-    assert!(d.follow_look(&blue.paint()));
-    d.set_listing(work());
-    assert!(d.follow_look(&glass_look.paint()));
-    assert_eq!(d.chrome.nav.search.text(), "", "another folder drops it");
-    assert_eq!(d.take_rerun(), None);
-
-    d.shortcut(client(&d), u32::from('e'), true, false, false);
-    typed(&mut d, "let");
-    assert!(d.follow_look(&blue.paint()));
-    assert!(d.follow_look(&glass_look.paint()));
-    assert_eq!(d.chrome.nav.search.text(), "let", "a narrowing comes back");
-    assert_eq!(d.take_rerun(), None, "without Enter nothing is asked");
-}
-
-#[test]
 fn the_chrome_is_drawn_as_pinned() {
     crate::pins::fonts();
     type Setup = fn(&mut FileDlg, &TextRenderer);

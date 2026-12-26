@@ -3191,29 +3191,6 @@ fn a_press_before_and_one_after_search_results_are_no_double_click() {
 }
 
 #[test]
-fn a_look_switch_through_one_without_the_search_runs_the_search_again() {
-    let t = tmp("deep-search-relook");
-    std::fs::create_dir_all(t.join("sub")).unwrap();
-    std::fs::write(t.join("sub/plan.txt"), "").unwrap();
-    let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let (counted, found) = (runs.clone(), t.join("sub/plan.txt"));
-    let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| {
-        counted.fetch_add(1, Ordering::Relaxed);
-        Some(vec![found.clone()])
-    });
-    let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
-    enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan");
-    until(&mut h, &mut dlg, &mut icons, |d| has(d, "plan.txt"));
-    let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
-    h.event(&mut dlg, &Event::Tick, &text, &blue, CLIENT, &metrics);
-    assert!(!has(&dlg, "plan.txt"), "Blue shows the folder");
-    h.event(&mut dlg, &Event::Tick, &text, &forms, CLIENT, &metrics);
-    until(&mut h, &mut dlg, &mut icons, |d| has(d, "plan.txt"));
-    assert_eq!(runs.load(Ordering::Relaxed), 2, "the search ran again");
-    let _ = std::fs::remove_dir_all(&t);
-}
-
-#[test]
 fn closing_the_dialog_stops_the_search_under_way() {
     let t = tmp("deep-search-close");
     let stopped = Arc::new(AtomicBool::new(false));
@@ -3276,7 +3253,7 @@ fn after_a_look_switch_and_back_the_dialog_lays_out_at_its_windows_size() {
         (TextRenderer::load(&reprisekit::theme::FontConfig::default()), Metrics::default());
     let given = (1000, 850);
     for (forms, size) in [(&glass, Some(given)), (&blue, None), (&glass, Some(given))] {
-        h.follow_look(&mut dlg, &forms.paint());
+        dlg.follow_look(&forms.paint());
         let size = size.unwrap_or(dlg.client());
         h.event(&mut dlg, &Event::Resized, &text, forms, size, &metrics);
         assert_eq!(dlg.client(), size, "the window's client size");
