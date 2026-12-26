@@ -766,7 +766,6 @@ fn music_folder(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
         it.mime = Some(mime.into());
     }
     ex.roots.music = vec![dir.path().to_path_buf()];
-    ex.pane_key = None;
     ex.refresh_chrome(ctx);
     (dir, ex)
 }
@@ -836,7 +835,6 @@ fn a_music_folder_without_songs_greys_play_all_and_leaves_it_off_the_command_bar
     let mut ctx = test_ctx();
     let (_dir, mut ex) = music_folder(&mut ctx);
     ex.items.retain(|it| !it.name.ends_with(".ogg") && !it.name.ends_with(".mp3"));
-    ex.pane_key = None;
     ex.refresh_chrome(&mut ctx);
     assert_eq!(ex.taskpane.sections[0].title, "Music Tasks");
     let reprisekit::controls::taskpane::Body::Links(rows) = &ex.taskpane.sections[0].body else {
@@ -926,7 +924,6 @@ fn albums(ctx: &mut Ctx, files: &[&str]) -> (tempfile::TempDir, Explorer) {
     wake_until(&mut ex, ctx, |_| crate::place::user_dirs_landed());
     ex.land_specials();
     ex.roots.music = vec![dir.path().to_path_buf()];
-    ex.pane_key = None;
     ex.refresh_chrome(ctx);
     (dir, ex)
 }
@@ -1415,7 +1412,6 @@ fn a_videos_folder_plays_its_videos_and_leaves_its_songs() {
         it.mime = (it.mime.take()).map(|m| m.replace("audio/mpeg", "video/mp4"));
     }
     ex.roots.videos = std::mem::take(&mut ex.roots.music);
-    ex.pane_key = None;
     pick_names(&mut ex, &["a9.mp3", "a10.mp3", "b.ogg"], &mut ctx);
     assert_eq!(ex.taskpane.sections[0].title, "Video Tasks");
     assert_eq!(ex.pane_cmds[0], [Command::PlayAll, Command::PlaySelection]);

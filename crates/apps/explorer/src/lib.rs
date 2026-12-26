@@ -466,9 +466,8 @@ pub struct Explorer {
     pub taskpane: TaskPane,
     pub pane_cmds: Vec<Vec<commands::Command>>,
     pub pane_tips: Vec<Vec<Option<String>>>,
-    /// What the task sections were built for, so a selection change that keeps
-    /// them only rewrites Details instead of refetching every row's icon.
-    pane_key: Option<pane::PaneKey>,
+    /// The size of the task pane's icons when it was built; 0 before.
+    pane_px: i32,
     /// The menu bar's state from when it opened ([`Explorer::fill_bar`]), until it closes.
     bar_state: Option<MenuState>,
     /// The icons the toolbar, address bar, status bar and task pane wear stand-ins for
@@ -1320,7 +1319,7 @@ impl Explorer {
             taskpane: TaskPane::default(),
             pane_cmds: Vec::new(),
             pane_tips: Vec::new(),
-            pane_key: None,
+            pane_px: 0,
             bar_state: None,
             chrome_waits: Default::default(),
             place_icon: Place::Computer.icon_name(),
@@ -3151,7 +3150,6 @@ impl Explorer {
         }
         self.build_address(ctx, true);
         self.wear_tab_icons(ctx);
-        self.pane_key = None;
     }
 
     /// The place's own mount arrived with this scan (a drive opened as it mounted), so the Folders
