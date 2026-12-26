@@ -105,17 +105,20 @@ refused-run = { $unit } did not start: { $why }
 refused-stop = { $unit } did not stop: { $why }
 refused-create = The task was not made: { $why }
 refused-edit = { $unit } was not changed: { $why }
-# The next five are the $why of a refusal above. edit-busy: another window has the same edit under way.
-edit-busy = Another window is changing it.
+# The next five are the $why of a refusal above.
 # In refused-edit, with the edit box open again. Edit is menu-edit, Cancel reprisekit's cancel.
 edit-changed = Its files were changed since Edit opened them. To change the task as it is now, choose Cancel, then Edit again.
 not-ours = Scheduled Tasks did not make this task.
 no-unit-folder = The service manager lists no folder for your own tasks.
 # $why is what the service manager said, $left why the files in $folder could not go again.
 create-left = { $why } ({ $unit } and its service are still in { $folder }: { $left })
-# The files hold the change. $why is edit-held or what the service manager said.
+# The files hold the change. $why is what the service manager said.
 edit-unloaded = { $unit } was changed, but the service manager has not taken the change: { $why }
+# The next two are the $why of refused-edit, where the task keeps its old settings.
 edit-held = The service manager still holds the old schedule.
+# $why is edit-held, why the files could not be written, or what the service manager said. Disabled is
+# status-disabled and Enable menu-enable.
+edit-left-off = { $why } (If the list shows the task as Disabled now, choose Enable.)
 refused-delete = { $unit } was not deleted: { $why }
 refused-enable = { $unit } was not enabled: { $why }
 refused-disable = { $unit } was not disabled: { $why }

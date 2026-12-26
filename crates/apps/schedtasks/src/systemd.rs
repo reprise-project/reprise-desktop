@@ -14,7 +14,7 @@ use reprisebus::units::ExecCommand;
 use reprisebus::{Changed, On, PROPERTIES, Props, Signal, prop, props};
 use reprisekit::{ioerr, tr};
 use std::collections::{BTreeSet, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -30,7 +30,7 @@ const UNITS: &str = "/org/freedesktop/systemd1/unit";
 /// How long a read waits after a change, so one read takes in the burst a start or stop sends.
 const SETTLE: Duration = Duration::from_millis(150);
 
-/// How long the manager has to stop, unload or start a timer.
+/// How long the manager has to stop and unload a timer.
 const TURN: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,12 +113,10 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Option<JoinHandle<()>
         .ok()
 }
 
-/// Edits left on hold are finished ([`free_held`]) before the first read and any command; not
-/// before every read, as the reload in it asks for the next one.
 fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<String>>>) {
     let mut first_read = true;
     while let Ok(first) = rx.recv() {
-        if first == Cmd::Refresh && !first_read {
+        if first == Cmd::Refresh && !std::mem::take(&mut first_read) {
             std::thread::sleep(SETTLE);
         }
         let batch: Vec<Cmd> = std::iter::once(first).chain(rx.try_iter()).collect();
@@ -154,11 +152,6 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
         };
         let folders = reprisebus::wait(unit_dir(&conn));
         let dir = folders.as_ref().map(|f| f.own.as_path());
-        if let Some(folders) = &folders
-            && (std::mem::take(&mut first_read) || batch.iter().any(|c| asked(&c)))
-        {
-            reprisebus::wait(free_held(&conn, folders));
-        }
         for cmd in batch.iter().filter(asked) {
             let done = match cmd {
                 Cmd::Create { task, taken } => {
@@ -184,7 +177,7 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
                     )
                 }
                 Cmd::Turn { timer, file_state, .. } => {
-                    reprisebus::wait(enable(&conn, folders.as_ref(), timer, file_state))
+                    reprisebus::wait(turn_on(&conn, folders.as_ref(), timer, file_state))
                 }
                 Cmd::Run(service) => reprisebus::wait(run_now(&conn, service)),
                 Cmd::Stop(service) => {
@@ -396,37 +389,27 @@ async fn run_now(conn: &Connection, service: &str) -> zbus::Result<()> {
     call(conn, "StartUnit", &(service, "replace")).await.map(drop)
 }
 
-/// A log-on task New Task made starts under a [`units::Hold`], to run at the next log on and not
-/// now. A once-per-startup one gets none: it runs at once unless it ran since startup.
-async fn enable(
+/// An at-log-on task waits for the next log on. A once-per-startup one does not: it runs at once
+/// unless it ran since startup.
+async fn turn_on(
     conn: &Connection,
     folders: Option<&units::Folders>,
     timer: &str,
     file_state: &str,
 ) -> zbus::Result<()> {
-    let at_log_on = |f: &&units::Folders| {
-        let task = units::read(&f.own, timer);
-        task.is_some_and(|t| t.schedule == units::Schedule::AtLogOn)
-    };
-    let hold = match folders.filter(at_log_on) {
-        Some(folders) => Some(hold(folders, timer, units::Schedule::AtLogOn)?),
-        None => None,
-    };
+    let task = folders.and_then(|f| units::read(&f.own, timer));
+    let at_log_on = task.is_some_and(|t| t.schedule == units::Schedule::AtLogOn);
+    enable(conn, timer, file_state, !at_log_on).await
+}
+
+/// Without `start` it starts with the next log on.
+async fn enable(conn: &Connection, timer: &str, file_state: &str, start: bool) -> zbus::Result<()> {
     if matches!(file_state, "disabled" | "linked") {
-        let units = [timer];
-        if let Err(e) = call(conn, "EnableUnitFiles", &(&units[..], false, false)).await {
-            // The manager has not loaded the hold.
-            if let Some(hold) = hold {
-                hold.done();
-            }
-            return Err(e);
-        }
-        if hold.is_none() {
-            call(conn, "Reload", &()).await?;
-        }
+        call(conn, "EnableUnitFiles", &(&[timer][..], false, false)).await?;
+        call(conn, "Reload", &()).await?;
     }
-    if let Some(hold) = hold {
-        return renew(conn, hold, timer).await;
+    if !start {
+        return Ok(());
     }
     if units::is_our_stem(timer.strip_suffix(".timer").unwrap_or_default()) {
         forget_missed(conn, timer).await;
@@ -550,12 +533,8 @@ enum Edited {
     Unloaded(String),
 }
 
-/// Rewrites the pair of `timer` with `task`, when it is ours and still holds `was`, so a change
-/// made by hand while the box was open is never lost. An error leaves the task as it was.
-///
-/// The manager counts a schedule from the timer's last run or start and runs at once what fell
-/// between that and now. So a started timer that gets another schedule, or is to make up missed
-/// runs, starts anew under a [`units::Hold`] ([`renew`]). Any other needs a reload only.
+/// The manager starts a timer from its last run or start and runs at once what fell since, so a
+/// task that is on is off while its schedule changes. An error leaves the files as they were.
 async fn edit(
     conn: &Connection,
     folders: Option<&units::Folders>,
@@ -572,108 +551,82 @@ async fn edit(
     if !units::same_name(&was.name, &task.name) {
         check_name(conn, &task.name, timer).await?;
     }
-    let left = folders.runtime().is_some_and(|r| units::held(r).iter().any(|t| t == timer));
     let timed = |t: &NewTask| (t.schedule, t.run_missed);
-    let anew = left || (timed(task) != timed(was) && started(conn, timer).await?);
-    let hold = match anew {
-        true => Some(hold(folders, timer, task.schedule)?),
+    let anew = timed(task) != timed(was)
+        && self::task(conn, timer, clocks(), Some(dir)).await?.is_some_and(|(t, ..)| t.on());
+    if anew && let Err(e) = unload(conn, timer).await {
+        return Err(put_back(conn, timer, was, e).await);
+    }
+    let startup = units::Schedule::AtStartup;
+    let service = format!("{}.service", timer.strip_suffix(".timer").unwrap_or(timer));
+    // Found before the rewrite, while the service still names their folder.
+    let stamps = match was.schedule == startup && task.schedule != startup {
+        true => stamps(conn, &service, false).await,
         false => None,
     };
-    let startup = units::Schedule::AtStartup;
-    if was.schedule == startup && task.schedule != startup {
-        // Before the rewrite, while the loaded unit still names the stamps' folder.
-        let service = format!("{}.service", timer.strip_suffix(".timer").unwrap_or(timer));
-        forget_runs(conn, &service, false).await;
+    if anew {
+        // No power cut may bring the link back beside one new file and one old.
+        let _ = std::fs::File::open(dir.join("timers.target.wants")).and_then(|d| d.sync_all());
     }
     if let Err(e) = units::rewrite(dir, timer, task, units::notifier().as_deref()) {
-        // The manager has not loaded this hold; one left before still has work to do.
-        if let Some(hold) = hold.filter(|_| !left) {
-            hold.done();
-        }
-        return Err(unwritten(e));
+        return Err(match anew {
+            true => put_back(conn, timer, was, unwritten(e)).await,
+            false => unwritten(e),
+        });
     }
-    let loaded = match hold {
-        Some(hold) => renew(conn, hold, timer).await,
-        None => call(conn, "Reload", &()).await.map(drop),
+    if let Some(dir) = stamps {
+        drop_stamps(&dir, &service);
+    }
+    let loaded = match anew {
+        true => enable(conn, timer, "disabled", task.schedule.catches_up()).await,
+        false => call(conn, "Reload", &()).await.map(drop),
     };
     Ok(loaded.map_or_else(|e| Edited::Unloaded(told(&e)), |()| Edited::Done))
 }
 
-/// Puts timer `timer` on hold for the files of `schedule`; a reload makes it so in the manager.
-fn hold(
-    folders: &units::Folders,
-    timer: &str,
-    schedule: units::Schedule,
-) -> zbus::Result<units::Hold> {
-    let runtime = folders.runtime().ok_or_else(no_folder)?;
-    let hold = units::Hold::take(runtime, timer).map_err(|e| match e.kind() {
-        std::io::ErrorKind::WouldBlock => failed(&tr!("edit-busy")),
-        _ => unwritten(e),
-    })?;
-    hold.on(schedule).map_err(unwritten)?;
-    Ok(hold)
-}
-
-/// Has the manager take the files of `timer`, whose `hold` is on, and start it with no memory of
-/// its earlier runs. The manager forgets those only by unloading the unit, stopped and wanted by
-/// nothing, and by dropping its stamp file, which it does for the files it has loaded: the old ones
-/// may have a stamp the new ones do not, and the other way round. After a cut, [`free_held`] does
-/// it again, or the hold goes with the user's runtime folder.
-async fn renew(conn: &Connection, hold: units::Hold, timer: &str) -> zbus::Result<()> {
-    let io = |r: std::io::Result<()>| r.map_err(unwritten);
-    call(conn, "StopUnit", &(timer, "replace")).await?;
-    settled(conn, timer, |unit| timer_state(unit) == "inactive").await?;
-    forget_missed(conn, timer).await;
-    io(hold.mask())?;
-    call(conn, "Reload", &()).await?;
-    settled(conn, timer, |unit| prop::<u64>(unit, "InactiveExitTimestamp") == Some(0)).await?;
-    io(hold.unmask())?;
-    call(conn, "Reload", &()).await?;
-    forget_missed(conn, timer).await;
-    call(conn, "StartUnit", &(timer, "replace")).await?;
-    settled(conn, timer, |unit| model::is_on(&timer_state(unit))).await?;
-    io(hold.off())?;
-    call(conn, "Reload", &()).await?;
-    hold.done();
-    Ok(())
-}
-
-/// Waits until `done` holds for `timer`'s unit properties, for at most [`TURN`].
-async fn settled(
-    conn: &Connection,
-    timer: &str,
-    done: impl Fn(&Props) -> bool,
-) -> zbus::Result<()> {
+/// Turns `timer` off until the manager forgot its runs. The stamp file goes while the old file is
+/// there, as the manager drops none for a timer without `Persistent=`.
+async fn unload(conn: &Connection, timer: &str) -> zbus::Result<()> {
+    disable(conn, None, timer, "enabled").await?;
     let end = Instant::now() + TURN;
-    while !done(&unit(conn, timer).await?) {
+    loop {
+        let unit = unit(conn, timer).await?;
+        if timer_state(&unit) == "inactive" && unloaded(&unit) {
+            break;
+        }
         if Instant::now() > end {
             return Err(failed(&tr!("edit-held")));
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+    forget_missed(conn, timer).await;
     Ok(())
 }
 
-/// An edit under way in another window is left alone.
-async fn free_held(conn: &Connection, folders: &units::Folders) {
-    for timer in folders.runtime().map(units::held).unwrap_or_default() {
-        let schedule = units::schedule(&folders.own, &timer);
-        let freed = match hold(folders, &timer, schedule.unwrap_or(units::Schedule::Hourly)) {
-            Ok(hold) => renew(conn, hold, &timer).await,
-            Err(e) => Err(e),
-        };
-        if let Err(e) = freed {
-            log::warn!("{timer} stays on hold: {}", told(&e));
+/// The manager keeps no start of this timer, from which its next one would run what fell since.
+fn unloaded(unit: &Props) -> bool {
+    prop::<u64>(unit, "InactiveExitTimestamp") == Some(0)
+}
+
+/// Turns `timer` on again with the files of `was`, after `why` ended an edit that had turned it
+/// off, and returns what to tell. One that the manager stopped and still holds stays off.
+async fn put_back(conn: &Connection, timer: &str, was: &NewTask, why: zbus::Error) -> zbus::Error {
+    let back = async {
+        let unit = unit(conn, timer).await?;
+        let safe = model::is_on(&timer_state(&unit)) || unloaded(&unit);
+        if safe {
+            enable(conn, timer, "disabled", was.schedule.catches_up()).await?;
         }
+        Ok::<_, zbus::Error>(safe)
+    };
+    match back.await {
+        Ok(true) => why,
+        _ => failed(&tr!("edit-left-off", why = told(&why))),
     }
 }
 
 async fn unit(conn: &Connection, name: &str) -> zbus::Result<Props> {
     props(conn, DEST, load(conn, name).await?.as_str(), UNIT).await
-}
-
-async fn started(conn: &Connection, timer: &str) -> zbus::Result<bool> {
-    Ok(model::is_on(&timer_state(&unit(conn, timer).await?)))
 }
 
 /// Refuses a pair that is not ours ([`units::ours`]) by the manager's current `FragmentPath`. The
@@ -702,29 +655,34 @@ async fn delete(
     Ok(())
 }
 
-/// The folder comes from the loaded unit's `ConditionPathExists`, so this window and the stamping
-/// run agree on it. With `idle`, a running service keeps its stamps: its run counts this boot.
+/// With `idle`, a running service keeps its stamps: its run counts this boot.
 async fn forget_runs(conn: &Connection, service: &str, idle: bool) {
-    let Some(stem) = service.strip_suffix(".service").filter(|s| units::is_our_stem(s)) else {
-        return;
-    };
-    let props = match load(conn, service).await {
-        Ok(path) => props(conn, DEST, path.as_str(), UNIT).await.unwrap_or_default(),
-        Err(_) => return,
-    };
+    if let Some(dir) = stamps(conn, service, idle).await {
+        drop_stamps(&dir, service);
+    }
+}
+
+/// The folder of the service's stamps, from the loaded unit's `ConditionPathExists`, so this window
+/// and the stamping run agree on it. None for a service without, and with `idle` for a running one.
+async fn stamps(conn: &Connection, service: &str, idle: bool) -> Option<PathBuf> {
+    let stem = service.strip_suffix(".service").filter(|s| units::is_our_stem(s))?;
+    let path = load(conn, service).await.ok()?;
+    let props = props(conn, DEST, path.as_str(), UNIT).await.unwrap_or_default();
     let state = prop::<String>(&props, "ActiveState").unwrap_or_default();
     if idle && matches!(state.as_str(), "active" | "activating" | "deactivating" | "reloading") {
-        return;
+        return None;
     }
     let conditions = prop::<Vec<(String, bool, bool, String, i32)>>(&props, "Conditions");
-    let dir = conditions.unwrap_or_default().into_iter().find_map(|(kind, _, negate, path, _)| {
+    conditions.unwrap_or_default().into_iter().find_map(|(kind, _, negate, path, _)| {
         let dir =
             units::stamps_dir(&path, stem).filter(|_| negate && kind == "ConditionPathExists");
         dir.map(Path::to_path_buf)
-    });
-    if let Some(dir) = dir
-        && let Err(e) = units::forget_runs(&dir, stem, None)
-    {
+    })
+}
+
+fn drop_stamps(dir: &Path, service: &str) {
+    let stem = service.strip_suffix(".service").unwrap_or(service);
+    if let Err(e) = units::forget_runs(dir, stem, None) {
         log::warn!("{stem} may skip its next run, as its stamps stay: {e}");
     }
 }

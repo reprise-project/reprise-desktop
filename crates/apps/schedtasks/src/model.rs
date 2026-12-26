@@ -73,8 +73,18 @@ impl Task {
         self.timer.strip_suffix(".timer").unwrap_or(&self.timer)
     }
 
+    /// A log-on task that was enabled or edited is not started, as it waits for the next log on.
     pub fn on(&self) -> bool {
-        is_on(&self.timer_state)
+        let at_log_on = || self.made().is_some_and(|s| !s.catches_up());
+        is_on(&self.timer_state) || self.file_state == "enabled" && at_log_on()
+    }
+
+    /// None when New Task did not make it, or its schedule was changed by hand.
+    fn made(&self) -> Option<Schedule> {
+        match self.settings().as_slice() {
+            [s] if self.ours => Schedule::parse(s),
+            _ => None,
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -103,11 +113,7 @@ impl Task {
 
     /// Why an edit can not have the task make up a missed run, or no longer; None when it can.
     pub fn never_late(&self) -> Option<String> {
-        let schedule = match self.settings().as_slice() {
-            [s] if self.ours => Schedule::parse(s),
-            _ => None,
-        };
-        match schedule {
+        match self.made() {
             Some(_) if self.on() && self.over() && !self.waiting() => Some(tr!("missed-over")),
             Some(s) if s.catches_up() => None,
             Some(_) => Some(tr!("missed-at-log-on")),
