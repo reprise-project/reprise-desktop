@@ -228,7 +228,7 @@ impl FormDialog {
 
     pub fn icon(&self) -> Option<&crate::raster::Canvas> {
         use reprisekit::controls::form::Control;
-        match self.form.item("icon").map(|i| &i.control) {
+        match self.form.control("icon") {
             Some(Control::Picture { canvas, .. }) => canvas.as_ref(),
             _ => None,
         }
@@ -239,7 +239,7 @@ impl FormDialog {
     pub fn set_icon(&mut self, icon: crate::raster::Canvas) -> bool {
         use reprisekit::controls::form::Control;
         let form = &mut self.form;
-        match form.item("icon").map(|i| &i.control) {
+        match form.control("icon") {
             Some(Control::Picture { canvas, .. }) if canvas.as_ref() != Some(&icon) => {}
             _ => return false,
         }
@@ -270,11 +270,7 @@ impl FormDialog {
     }
 
     pub fn field_text(&self) -> Option<String> {
-        use reprisekit::controls::form::Control;
-        match &self.form.item(FIELD)?.control {
-            Control::Combo(c) => Some(c.text().trim().to_string()),
-            _ => None,
-        }
+        self.form.combo(FIELD).map(|c| c.text().trim().to_string())
     }
 
     /// Run's and Rename Desktop's events: OK (and Enter in the field) answers with the field's
@@ -302,8 +298,7 @@ impl FormDialog {
 
     /// Puts `text` in the field, selected, its drop list closed.
     pub fn set_field(&mut self, text: &str) -> bool {
-        use reprisekit::controls::form::Control;
-        let Some(Control::Combo(c)) = self.form.item_mut(FIELD).map(|i| &mut i.control) else {
+        let Some(c) = self.form.combo_mut(FIELD) else {
             return false;
         };
         c.open = None;

@@ -2,7 +2,6 @@ use super::*;
 use reprisebus::testsession::TestDir as _;
 use reprisefs::itemmenu::Verb;
 use reprisekit::controls::batchrename::{FIND, WITH};
-use reprisekit::controls::form::Control;
 use shellview::Mode;
 
 #[test]
@@ -507,18 +506,11 @@ fn a_row_picked_in_the_rename_preview_stays_picked() {
     ex.run(Command::Rename, &mut ctx);
     crate::rename::tests::folders_read(&mut ex, &mut ctx);
     for (id, text) in [(FIND, "a"), (WITH, "/")] {
-        match batch_rename_form(&mut ex).item_mut(id).map(|i| &mut i.control) {
-            Some(Control::Edit { edit, .. }) => {
-                *edit = reprisekit::textedit::TextEdit::new(text, false);
-            }
-            _ => unreachable!(),
-        }
+        let edit = batch_rename_form(&mut ex).edit_mut(id).unwrap();
+        *edit = reprisekit::textedit::TextEdit::new(text, false);
         ex.dialog_outcome(Event::Changed(id), &mut ctx);
     }
-    let picked = |ex: &mut Explorer| match &batch_rename_form(ex).item(PREVIEW).unwrap().control {
-        Control::ListBox { list, .. } => list.selected,
-        _ => unreachable!(),
-    };
+    let picked = |ex: &mut Explorer| batch_rename_form(ex).list(PREVIEW).unwrap().selected;
     assert_eq!(picked(&mut ex), Some(0), "the first name that cannot be used");
     batch_rename_form(&mut ex).select_list_row(PREVIEW, 2);
     ex.dialog_outcome(Event::Changed(PREVIEW), &mut ctx);
@@ -549,7 +541,7 @@ fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
         let Some(crate::dialogs::Dialog::BatchRename(b)) = ex.dialogs.up_mut() else {
             panic!("the Rename dialog is up");
         };
-        if let Some(Control::Edit { edit, .. }) = b.form.item_mut(id).map(|i| &mut i.control) {
+        if let Some(edit) = b.form.edit_mut(id) {
             *edit = reprisekit::textedit::TextEdit::new(text, false);
         }
         ex.dialog_outcome(reprisekit::controls::form::Event::Changed(id), &mut ctx);
@@ -557,14 +549,7 @@ fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
     let Some(crate::dialogs::Dialog::BatchRename(b)) = ex.dialog() else {
         panic!("the Rename dialog is up");
     };
-    let ok = b.form.item(OK);
-    assert!(
-        matches!(
-            ok.map(|i| &i.control),
-            Some(reprisekit::controls::form::Control::Button { enabled: true, .. })
-        ),
-        "y.txt is free in a"
-    );
+    assert_eq!(b.form.enabled(OK), Some(true), "y.txt is free in a");
     ex.take_up();
 
     ex.sv.selection.set_only(Some(x));

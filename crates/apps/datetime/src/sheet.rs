@@ -174,7 +174,7 @@ impl Sheet {
     pub fn tick(&mut self, now: Local) {
         let edited = self.edited;
         let page = &mut self.sheet.pages[TAB_DATE];
-        if let Some(Control::Calendar(cal)) = page.item_mut("cal").map(|i| &mut i.control) {
+        if let Some(Control::Calendar(cal)) = page.control_mut("cal") {
             cal.today = Some((now.year, now.month, now.day));
             if !edited {
                 cal.year = now.year;
@@ -186,10 +186,10 @@ impl Sheet {
             return;
         }
         page.set_combo("month", now.month as usize - 1);
-        if let Some(Control::UpDown(u)) = page.item_mut("year").map(|i| &mut i.control) {
+        if let Some(u) = page.spin_mut("year") {
             u.set(now.year);
         }
-        if let Some(Control::Time(tf)) = page.item_mut("time").map(|i| &mut i.control) {
+        if let Some(Control::Time(tf)) = page.control_mut("time") {
             tf.set(now.h, now.m, now.s);
         }
         self.write_clock();
@@ -198,10 +198,10 @@ impl Sheet {
     pub fn shown(&self) -> Local {
         let page = &self.sheet.pages[TAB_DATE];
         let mut t = Local::default();
-        if let Some(Control::Calendar(cal)) = page.item("cal").map(|i| &i.control) {
+        if let Some(Control::Calendar(cal)) = page.control("cal") {
             (t.year, t.month, t.day) = (cal.year, cal.month, cal.day.unwrap_or(1));
         }
-        if let Some(Control::Time(tf)) = page.item("time").map(|i| &i.control) {
+        if let Some(Control::Time(tf)) = page.control("time") {
             (t.h, t.m, t.s) = (tf.h, tf.m, tf.s);
         }
         t
@@ -332,9 +332,7 @@ impl Sheet {
             self.zones.sort();
             self.offsets.extend(zone_offsets(&[zone.to_string()], self.offsets_at));
             let items = zone_items(&self.zones, &self.offsets);
-            if let Some(Control::Combo(c)) =
-                self.sheet.pages[TAB_ZONE].item_mut("zone").map(|i| &mut i.control)
-            {
+            if let Some(c) = self.sheet.pages[TAB_ZONE].combo_mut("zone") {
                 c.set_items(items, 0, ZONE_DROP);
             }
         }
@@ -355,9 +353,7 @@ impl Sheet {
     pub fn offsets_landed(&mut self, offsets: HashMap<String, i32>) {
         self.offsets.extend(offsets);
         let rows = zone_rows(&self.zones, &self.offsets);
-        if let Some(Control::Combo(c)) =
-            self.sheet.pages[TAB_ZONE].item_mut("zone").map(|i| &mut i.control)
-        {
+        if let Some(c) = self.sheet.pages[TAB_ZONE].combo_mut("zone") {
             for (item, row) in c.items.iter_mut().zip(rows) {
                 item.text = row;
             }
@@ -369,17 +365,14 @@ impl Sheet {
         match id {
             "month" => {
                 let m = page.combo_selected("month").unwrap_or(0) as u32 + 1;
-                if let Some(Control::Calendar(cal)) = page.item_mut("cal").map(|i| &mut i.control) {
+                if let Some(Control::Calendar(cal)) = page.control_mut("cal") {
                     cal.set_month(m);
                 }
                 self.edited = true;
             }
             "year" => {
-                let y = match page.item("year").map(|i| &i.control) {
-                    Some(Control::UpDown(u)) => u.value(),
-                    _ => YEARS.0,
-                };
-                if let Some(Control::Calendar(cal)) = page.item_mut("cal").map(|i| &mut i.control) {
+                let y = page.spin("year").map_or(YEARS.0, |u| u.value());
+                if let Some(Control::Calendar(cal)) = page.control_mut("cal") {
                     cal.set_year(y);
                 }
                 self.edited = true;
@@ -398,7 +391,7 @@ impl Sheet {
 
     fn write_clock(&mut self) {
         let page = &mut self.sheet.pages[TAB_DATE];
-        let face = match page.item("time").map(|i| &i.control) {
+        let face = match page.control("time") {
             Some(Control::Time(tf)) => Face { h: tf.h, m: tf.m, s: tf.s },
             _ => Face::default(),
         };
@@ -629,11 +622,9 @@ mod tests {
         }));
         let s = Sheet::new(&system(), &zones(), now(), 0, names, true, REGIONAL);
         let page = &s.sheet.pages[TAB_DATE];
-        let Some(Control::Combo(combo)) = page.item("month").map(|i| &i.control) else {
-            panic!("the month combo");
-        };
+        let combo = page.combo("month").unwrap();
         assert_eq!(combo.text(), "m9");
-        let Some(Control::Calendar(cal)) = page.item("cal").map(|i| &i.control) else {
+        let Some(Control::Calendar(cal)) = page.control("cal") else {
             panic!("the calendar");
         };
         assert_eq!(cal.title(), "m9 2026");
@@ -856,17 +847,14 @@ mod tests {
         s.set_regional((2026, 9, 25), "Regional format: C, 09/25/26");
         assert_eq!(s.regional_due(), None);
         let page = &mut s.sheet.pages[TAB_DATE];
-        if let Some(Control::Calendar(cal)) = page.item_mut("cal").map(|i| &mut i.control) {
+        if let Some(Control::Calendar(cal)) = page.control_mut("cal") {
             cal.day = Some(3);
         }
         s.event(propsheet::Event::Page(TAB_DATE, form::Event::Changed("cal")));
         assert_eq!(s.regional_due(), Some((2026, 9, 3)));
         s.set_regional((2026, 9, 3), "Regional format: C, 09/03/26");
         let page = &s.sheet.pages[TAB_DATE];
-        assert!(matches!(
-            &page.item("regional").unwrap().control,
-            Control::Label { text, .. } if text == "Regional format: C, 09/03/26"
-        ));
+        assert_eq!(page.label("regional"), Some("Regional format: C, 09/03/26"));
     }
 
     #[test]
@@ -877,7 +865,7 @@ mod tests {
         s.event(propsheet::Event::Page(TAB_DATE, form::Event::Changed("month")));
         assert_eq!((s.shown().month, s.shown().day), (2, 24));
         let page = &mut s.sheet.pages[TAB_DATE];
-        if let Some(Control::UpDown(u)) = page.item_mut("year").map(|i| &mut i.control) {
+        if let Some(u) = page.spin_mut("year") {
             u.set(2028);
         }
         s.event(propsheet::Event::Page(TAB_DATE, form::Event::Changed("year")));
@@ -891,9 +879,9 @@ mod tests {
         s.sheet.pages[TAB_DATE].set_check("ntp", true);
         s.event(propsheet::Event::Page(TAB_DATE, form::Event::Changed("ntp")));
         let page = &s.sheet.pages[TAB_DATE];
-        assert!(matches!(&page.item("cal").unwrap().control, Control::Calendar(c) if !c.enabled));
-        assert!(matches!(&page.item("time").unwrap().control, Control::Time(t) if !t.enabled));
-        assert!(matches!(&page.item("year").unwrap().control, Control::UpDown(u) if !u.enabled));
+        assert_eq!(page.enabled("cal"), Some(false));
+        assert_eq!(page.enabled("time"), Some(false));
+        assert_eq!(page.enabled("year"), Some(false));
         assert_eq!(s.change(), Change { ntp: Some(true), ..Change::default() });
         // A machine with no time server greys the check box itself.
         let s = Sheet::new(
@@ -905,10 +893,7 @@ mod tests {
             true,
             REGIONAL,
         );
-        assert!(matches!(
-            &s.sheet.pages[TAB_DATE].item("ntp").unwrap().control,
-            Control::Check { enabled: false, .. }
-        ));
+        assert_eq!(s.sheet.pages[TAB_DATE].enabled("ntp"), Some(false));
     }
 
     #[test]
@@ -916,10 +901,7 @@ mod tests {
         let mut s = sheet();
         s.sheet.pages[TAB_ZONE].set_combo("zone", 2);
         s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("zone")));
-        assert!(matches!(
-            &s.sheet.pages[TAB_ZONE].item("city").unwrap().control,
-            Control::Label { text, .. } if text == "UTC"
-        ));
+        assert_eq!(s.sheet.pages[TAB_ZONE].label("city"), Some("UTC"));
         let out = s.event(propsheet::Event::Apply);
         assert_eq!(out, Outcome::Apply(Change { zone: Some("UTC".into()), ..Change::default() }));
         s.applied(&System { zone: "UTC".into(), ..system() }, now());
@@ -997,7 +979,7 @@ mod tests {
         s.sheet.pages[TAB_ZONE].set_check("auto", true);
         s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("auto")));
         let page = &s.sheet.pages[TAB_ZONE];
-        assert!(matches!(&page.item("zone").unwrap().control, Control::Combo(c) if !c.enabled));
+        assert_eq!(page.enabled("zone"), Some(false));
         assert_eq!(s.pending_zone(), "Europe/Budapest", "back to the applied zone");
         assert_eq!(
             s.event(propsheet::Event::Apply),
@@ -1008,25 +990,14 @@ mod tests {
         assert!(!s.dirty());
         s.sheet.pages[TAB_ZONE].set_check("auto", false);
         s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("auto")));
-        assert!(matches!(
-            &s.sheet.pages[TAB_ZONE].item("zone").unwrap().control,
-            Control::Combo(c) if c.enabled
-        ));
+        assert_eq!(s.sheet.pages[TAB_ZONE].enabled("zone"), Some(true));
         assert_eq!(s.change().auto_zone, Some(false));
     }
 
     #[test]
     fn a_blocked_automatic_zone_greys_with_a_note_unless_it_is_on() {
-        let note = |s: &Sheet| match &s.sheet.pages[TAB_ZONE].item("auto_note").unwrap().control {
-            Control::Label { text, .. } => text.clone(),
-            _ => String::new(),
-        };
-        let enabled = |s: &Sheet| {
-            matches!(
-                &s.sheet.pages[TAB_ZONE].item("auto").unwrap().control,
-                Control::Check { enabled: true, .. }
-            )
-        };
+        let note = |s: &Sheet| s.sheet.pages[TAB_ZONE].label("auto_note").unwrap().to_string();
+        let enabled = |s: &Sheet| s.sheet.pages[TAB_ZONE].enabled("auto").unwrap();
         let s = sheet();
         assert!(enabled(&s));
         assert_eq!(note(&s), "");
@@ -1059,18 +1030,14 @@ mod tests {
 
     #[test]
     fn the_zone_rows_show_bare_names_until_the_offsets_land_and_keep_an_open_list() {
-        let rows = |s: &Sheet| match &s.sheet.pages[TAB_ZONE].item("zone").unwrap().control {
-            Control::Combo(c) => {
-                (c.items.iter().map(|i| i.text.clone()).collect(), c.selected, c.open)
-            }
-            _ => panic!("the zone combo"),
+        let rows = |s: &Sheet| {
+            let c = s.sheet.pages[TAB_ZONE].combo("zone").unwrap();
+            (c.items.iter().map(|i| i.text.clone()).collect(), c.selected, c.open)
         };
         let mut s = sheet();
         let (bare, picked, _): (Vec<String>, _, _) = rows(&s);
         assert!(bare.iter().all(|r| !r.contains(" (UTC")), "no offsets before they land: {bare:?}");
-        if let Some(Control::Combo(c)) =
-            s.sheet.pages[TAB_ZONE].item_mut("zone").map(|i| &mut i.control)
-        {
+        if let Some(c) = s.sheet.pages[TAB_ZONE].combo_mut("zone") {
             c.open = Some(1);
         }
         let at: jiff::Timestamp = "2026-09-24T12:00:00Z".parse().unwrap();
@@ -1086,14 +1053,10 @@ mod tests {
 
     #[test]
     fn a_zone_timedated_adds_gets_its_offset_and_keeps_it_when_the_rest_land() {
-        let row =
-            |s: &Sheet, zone: &str| match &s.sheet.pages[TAB_ZONE].item("zone").unwrap().control {
-                Control::Combo(c) => {
-                    let i = s.zones.iter().position(|z| z == zone).expect("listed");
-                    c.items[i].text.clone()
-                }
-                _ => panic!("the zone combo"),
-            };
+        let row = |s: &Sheet, zone: &str| {
+            let i = s.zones.iter().position(|z| z == zone).expect("listed");
+            s.sheet.pages[TAB_ZONE].combo("zone").unwrap().items[i].text.clone()
+        };
         let mut s = sheet();
         s.zone_moved("Asia/Tokyo");
         assert_eq!(row(&s, "Asia/Tokyo"), "Asia/Tokyo (UTC+09:00)");
@@ -1131,10 +1094,7 @@ mod tests {
         assert_eq!(s.pending_zone(), "Asia/Tokyo", "a zone the list lacked joins it");
         assert_eq!(s.zones, ["America/New_York", "Asia/Tokyo", "Europe/Budapest", "UTC"]);
         assert_eq!(s.sheet.pages[TAB_ZONE].combo_selected("zone"), Some(1));
-        let city = |s: &Sheet| match &s.sheet.pages[TAB_ZONE].item("city").unwrap().control {
-            Control::Label { text, .. } => text.clone(),
-            _ => String::new(),
-        };
+        let city = |s: &Sheet| s.sheet.pages[TAB_ZONE].label("city").unwrap().to_string();
         assert_eq!(city(&s), "Tokyo");
         s.sheet.pages[TAB_ZONE].set_check("auto", false);
         s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("auto")));

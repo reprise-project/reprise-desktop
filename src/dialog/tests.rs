@@ -108,15 +108,11 @@ fn laid_at(theme: &Theme, text: &TextRenderer, d: &mut Dialog, scale: i32) -> La
 
 /// Run's or Rename Desktop's combo: the built form's, else the one it is built from.
 fn field_combo(d: &Dialog) -> Option<&combo::Combo> {
-    use reprisekit::controls::form::Control;
     let f = d.form()?;
-    match f.form.item(form::FIELD).map(|i| &i.control) {
-        Some(Control::Combo(c)) => Some(c),
-        _ => match &f.measured {
-            Some(Measured::Template(TemplateBox { field: Some(t), .. })) => Some(&t.field.combo),
-            _ => None,
-        },
-    }
+    f.form.combo(form::FIELD).or(match &f.measured {
+        Some(Measured::Template(TemplateBox { field: Some(t), .. })) => Some(&t.field.combo),
+        _ => None,
+    })
 }
 
 /// A click on button `i` of `d` laid out as `l`: what its release answers.

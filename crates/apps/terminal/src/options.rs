@@ -114,7 +114,7 @@ impl Options {
             tab_position: TAB_POSITIONS[tabs.min(TAB_POSITIONS.len() - 1)].1,
             cursor,
             blink: general.checked("blink").unwrap_or(true),
-            scrollback: number(general, "scrollback") as usize,
+            scrollback: general.spin("scrollback").map_or(0, |u| u.value()) as usize,
             confirm_multiline_paste: general.checked("confirm_paste").unwrap_or(true),
             font: self.font.clone(),
             size: self.size,
@@ -269,10 +269,7 @@ impl Options {
     }
 
     fn picked(&self) -> Option<usize> {
-        match self.sheet.pages[PROFILES].item("profiles").map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => list.selected,
-            _ => None,
-        }
+        self.sheet.pages[PROFILES].list("profiles")?.selected
     }
 
     fn show_opacity(&mut self) {
@@ -288,9 +285,7 @@ impl Options {
     fn show_profiles(&mut self) {
         let lines: Vec<String> = self.profiles.iter().map(profile_line).collect();
         let page = &mut self.sheet.pages[PROFILES];
-        if let Some(Control::ListBox { list, .. }) =
-            page.item_mut("profiles").map(|i| &mut i.control)
-        {
+        if let Some(list) = page.list_mut("profiles") {
             list.items = lines;
             list.selected = list.selected.filter(|&i| i < list.items.len());
             list.top = list.top.min(list.items.len().saturating_sub(1));
@@ -341,13 +336,6 @@ fn profile_line(p: &Profile) -> String {
 
 fn edit_text(page: &Form, id: &str) -> String {
     page.edit_text(id).trim().to_owned()
-}
-
-fn number(page: &Form, id: &str) -> i32 {
-    match page.item(id).map(|i| &i.control) {
-        Some(Control::UpDown(u)) => u.value(),
-        _ => 0,
-    }
 }
 
 fn spin(id: &'static str, rect: Rect, value: i32, (lo, hi): (i32, i32)) -> Item {
@@ -443,7 +431,7 @@ mod tests {
     const FACE: &str = "Lucida Console";
 
     fn typed(form: &mut Form, id: &str, text: &str) {
-        if let Some(Control::Edit { edit, .. }) = form.item_mut(id).map(|i| &mut i.control) {
+        if let Some(edit) = form.edit_mut(id) {
             *edit = TextEdit::new(text, false);
         }
     }
@@ -465,9 +453,7 @@ mod tests {
     }
 
     fn pick(o: &mut Options, i: usize) {
-        if let Some(Control::ListBox { list, .. }) =
-            o.sheet.pages[PROFILES].item_mut("profiles").map(|i| &mut i.control)
-        {
+        if let Some(list) = o.sheet.pages[PROFILES].list_mut("profiles") {
             list.selected = Some(i);
         }
         changed(o, PROFILES, "profiles");
@@ -498,10 +484,7 @@ mod tests {
     }
 
     fn font_line(o: &Options) -> String {
-        match &o.sheet.pages[APPEARANCE].item("font_value").unwrap().control {
-            Control::Label { text, .. } => text.clone(),
-            _ => String::new(),
-        }
+        o.sheet.pages[APPEARANCE].label("font_value").unwrap().to_string()
     }
 
     #[test]
@@ -606,20 +589,14 @@ mod tests {
     fn opacity_follows_the_see_through_check_box() {
         let mut o = Options::new(&Settings::default(), FACE);
         let page = &o.sheet.pages[APPEARANCE];
-        assert!(
-            matches!(&page.item("opacity").unwrap().control, Control::TrackBar(t) if !t.enabled)
-        );
+        assert_eq!(page.enabled("opacity"), Some(false));
         o.sheet.pages[APPEARANCE].set_check("see_through", true);
         changed(&mut o, APPEARANCE, "see_through");
         o.sheet.pages[APPEARANCE].set_track("opacity", 40);
         changed(&mut o, APPEARANCE, "opacity");
         let page = &o.sheet.pages[APPEARANCE];
-        assert!(
-            matches!(&page.item("opacity").unwrap().control, Control::TrackBar(t) if t.enabled)
-        );
-        assert!(
-            matches!(&page.item("opacity_pct").unwrap().control, Control::Label { text, .. } if text == "50%")
-        );
+        assert_eq!(page.enabled("opacity"), Some(true));
+        assert_eq!(page.label("opacity_pct"), Some("50%"));
         assert_eq!(o.settings().opacity, 50);
     }
 
@@ -630,11 +607,8 @@ mod tests {
         let f = o.editing.as_mut().expect("the form opens");
         typed(&mut f.form, "name", "Top");
         o.profile_event(form::Event::Changed("name"));
-        let ok = o.editing.as_ref().unwrap().form.item("ok").unwrap();
-        assert!(
-            matches!(&ok.control, Control::Button { enabled: false, .. }),
-            "OK waits for the command"
-        );
+        let ok = o.editing.as_ref().unwrap().form.enabled("ok");
+        assert_eq!(ok, Some(false), "OK waits for the command");
         o.profile_event(form::Event::Default);
         assert!(o.editing.is_some(), "an incomplete profile is not taken");
         typed(&mut o.editing.as_mut().unwrap().form, "command", "htop");
@@ -666,12 +640,7 @@ mod tests {
     #[test]
     fn edit_and_remove_need_a_pick() {
         let mut o = Options::new(&other(), FACE);
-        let enabled = |o: &Options, id| {
-            matches!(
-                o.sheet.pages[PROFILES].item(id).unwrap().control,
-                Control::Button { enabled: true, .. }
-            )
-        };
+        let enabled = |o: &Options, id| o.sheet.pages[PROFILES].enabled(id).unwrap();
         assert!(!enabled(&o, "edit") && !enabled(&o, "remove"));
         pick(&mut o, 0);
         assert!(enabled(&o, "edit") && enabled(&o, "remove"));

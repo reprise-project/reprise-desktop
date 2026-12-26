@@ -277,10 +277,7 @@ pub fn fonts_form(families: &[String], font: &textbox::Font) -> Form {
 }
 
 fn size_edit(f: &mut Form) -> Option<&mut TextEdit> {
-    match f.item_mut(SIZE).map(|i| &mut i.control) {
-        Some(Control::Combo(c)) => c.edit.as_mut(),
-        _ => None,
-    }
+    f.combo_mut(SIZE)?.edit.as_mut()
 }
 
 /// Capped at [`textbox::MAX_SIZE`]; None for a size the text cannot take.

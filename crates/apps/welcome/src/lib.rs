@@ -1069,11 +1069,7 @@ mod tests {
             app.event(MAIN, key(ch), &mut ctx);
         }
         let form = &app.welcome(&ctx).wizard.form;
-        let Some(reprisekit::controls::form::Control::ListBox { list, .. }) =
-            form.item(welcome::WALLPAPER).map(|i| &i.control)
-        else {
-            panic!("the list");
-        };
+        let list = form.list(welcome::WALLPAPER).unwrap();
         let row = &list.items[list.selected.unwrap()];
         assert!(row.starts_with("Fold"), "'fo' lands on a Fold row, not {row}");
     }
@@ -1090,7 +1086,7 @@ mod tests {
         app.woke(&ctx);
         let form = &app.welcome(&ctx).wizard.form;
         let Some(reprisekit::controls::form::Control::ListBox { list, icons }) =
-            form.item(welcome::WALLPAPER).map(|i| &i.control)
+            form.control(welcome::WALLPAPER)
         else {
             panic!("the list");
         };
@@ -1116,7 +1112,7 @@ mod tests {
             ctx: &Ctx,
         ) -> (&'a mut ListBox, &'a mut Vec<Option<Rc<Canvas>>>, usize) {
             let w = app.welcome(ctx);
-            match w.wizard.form.item_mut(welcome::WALLPAPER).map(|i| &mut i.control) {
+            match w.wizard.form.control_mut(welcome::WALLPAPER) {
                 Some(Control::ListBox { list, icons }) => {
                     let at = (list.items.iter()).position(|r| r.starts_with("Night sky"));
                     (list, icons, at.expect("the picture is listed"))
@@ -1154,7 +1150,7 @@ mod tests {
     #[test]
     fn a_pick_of_a_listed_row_leaves_the_background_rows_alone_until_they_move() {
         fn first_icon(w: &mut Welcome) -> &mut Option<Rc<Canvas>> {
-            match w.wizard.form.item_mut(welcome::WALLPAPER).map(|i| &mut i.control) {
+            match w.wizard.form.control_mut(welcome::WALLPAPER) {
                 Some(reprisekit::controls::form::Control::ListBox { icons, .. }) => &mut icons[0],
                 _ => panic!("the list"),
             }
@@ -1167,9 +1163,7 @@ mod tests {
         let mark = Some(Rc::new(Canvas::new(3, 3)));
         *first_icon(app.welcome(&ctx)) = mark.clone();
         let w = app.welcome(&ctx);
-        if let Some(reprisekit::controls::form::Control::ListBox { list, .. }) =
-            w.wizard.form.item_mut(welcome::WALLPAPER).map(|i| &mut i.control)
-        {
+        if let Some(list) = w.wizard.form.list_mut(welcome::WALLPAPER) {
             list.selected = Some(2);
         }
         let changed = reprisekit::controls::form::Event::Changed(welcome::WALLPAPER);

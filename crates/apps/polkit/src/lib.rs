@@ -559,7 +559,7 @@ mod tests {
     }
 
     fn label(app: &PolkitApp) -> String {
-        app.active.as_ref().unwrap().dialog.label().to_string()
+        app.active.as_ref().unwrap().dialog.form.label("password_l").unwrap().to_string()
     }
 
     /// Answers that reached the conversation: the tag each was typed under, and the text.
@@ -576,10 +576,7 @@ mod tests {
 
     fn secret(app: &PolkitApp) -> bool {
         let form = &app.active.as_ref().unwrap().dialog.form;
-        match form.item("password").map(|i| &i.control) {
-            Some(form::Control::Edit { edit, .. }) => edit.is_secret(),
-            other => panic!("the field is {other:?}"),
-        }
+        form.edit("password").unwrap().is_secret()
     }
 
     fn code(echo: bool) -> Prompt {
@@ -798,15 +795,11 @@ mod tests {
         open(&mut app);
         attach(&mut app, "root");
         app.report(Report::Prompt { text: "Passcode:".into(), echo: true });
-        assert_eq!(
-            app.active.as_ref().unwrap().dialog.label(),
-            "Passcode:",
-            "a first shown prompt relabels the field"
-        );
+        assert_eq!(label(&app), "Passcode:", "a first shown prompt relabels the field");
         assert!(!secret(&app));
         app.report(Report::Done(Verdict::Failed));
         assert!(secret(&app), "the retry opens hidden on the shown first prompt");
-        assert_eq!(app.active.as_ref().unwrap().dialog.label(), "Passcode:");
+        assert_eq!(label(&app), "Passcode:");
     }
 
     #[test]

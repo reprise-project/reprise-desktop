@@ -263,7 +263,6 @@ mod tests {
     use super::*;
     use crate::tests::{test_ctx, test_explorer, window_at};
     use reprisebus::testbus::until;
-    use reprisekit::controls::form::Control;
     use std::path::Path;
 
     fn with_file(text: &str) -> (tempfile::TempDir, PathBuf) {
@@ -301,16 +300,11 @@ mod tests {
     }
 
     fn listed(ex: &mut Explorer) -> Vec<String> {
-        match &organize_form(ex).item(fav::LIST).unwrap().control {
-            Control::ListBox { list, .. } => list.items.clone(),
-            _ => unreachable!(),
-        }
+        organize_form(ex).list(fav::LIST).unwrap().items.clone()
     }
 
     fn pick(ex: &mut Explorer, row: usize, ctx: &mut Ctx) {
-        if let Some(Control::ListBox { list, .. }) =
-            organize_form(ex).item_mut(fav::LIST).map(|i| &mut i.control)
-        {
+        if let Some(list) = organize_form(ex).list_mut(fav::LIST) {
             list.selected = Some(row);
         }
         ex.dialog_outcome(form::Event::Changed(fav::LIST), ctx);
@@ -356,9 +350,7 @@ mod tests {
         };
         let own = work.path().file_name().unwrap().to_string_lossy().into_owned();
         assert_eq!(a.name.value(), Some(own));
-        if let Some(Control::Edit { edit, .. }) =
-            a.name.form.item_mut("name").map(|i| &mut i.control)
-        {
+        if let Some(edit) = a.name.form.edit_mut("name") {
             edit.set_selected("Work & play");
         }
         ex.dialog_outcome(form::Event::Default, &mut ctx);
@@ -403,7 +395,7 @@ mod tests {
 
         pick(&mut ex, 1, &mut ctx);
         let f = organize_form(&mut ex);
-        if let Some(Control::Edit { edit, .. }) = f.item_mut(fav::NAME).map(|i| &mut i.control) {
+        if let Some(edit) = f.edit_mut(fav::NAME) {
             edit.set_selected("NAS");
         }
         ex.dialog_outcome(form::Event::Changed(fav::NAME), &mut ctx);

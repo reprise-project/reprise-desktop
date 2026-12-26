@@ -340,11 +340,7 @@ impl Dialog {
 impl Dialog {
     /// Run's or Rename Desktop's line, once fitted.
     pub(crate) fn field_edit(&self) -> Option<&crate::textedit::TextEdit> {
-        use reprisekit::controls::form::Control;
-        match &self.form()?.form.item(form::FIELD)?.control {
-            Control::Combo(c) => c.edit.as_ref(),
-            _ => None,
-        }
+        self.form()?.form.combo(form::FIELD)?.edit.as_ref()
     }
 
     /// Where Run's or Rename Desktop's field draws, once fitted.

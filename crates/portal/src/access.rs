@@ -528,9 +528,7 @@ mod tests {
             let u = TextUnits::new(px, 11);
             let (f, _) = build_form(&input, &text, px, u);
             let col = u.len(CLIENT_W - TEXT_X - MARGIN);
-            let Control::Lines(lines) = &f.item("body").unwrap().control else {
-                panic!("the body is lines");
-            };
+            let lines = f.lines("body").unwrap();
             assert!(lines.len() > 1, "{px} px");
             for l in lines {
                 assert!(text.measure(l, false, px) <= col, "{l:?} fits {col} px");
@@ -693,12 +691,9 @@ mod tests {
         let (f, _) = form(&same);
         assert!(f.item("login").is_none(), "the login is the name");
         assert_eq!(f.item("body").unwrap().rect.y, 38 + 2 * LINE_H, "one line, then a gap");
-        let line = |f: &Form| match &f.item("name").unwrap().control {
-            Control::Label { text, .. } => text.clone(),
-            _ => panic!("the name is a label"),
-        };
         same.person.as_mut().unwrap().name = "Tom & Jerry\nTwo".into();
-        assert_eq!(line(&form(&same).0), "Tom && Jerry Two", "one line, no access key");
+        let (f, _) = form(&same);
+        assert_eq!(f.label("name"), Some("Tom && Jerry Two"), "one line, no access key");
     }
 
     #[test]
@@ -827,14 +822,10 @@ mod tests {
     fn a_long_subtitle_and_body_stop_at_their_line_caps() {
         let many = |n: usize| (0..n).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
         let (f, (_, h)) = form(&Input { subtitle: many(9), body: many(40), ..Default::default() });
-        let lines = |id| match &f.item(id).unwrap().control {
-            Control::Lines(lines) => lines.clone(),
-            c => panic!("{id} is text lines, got {c:?}"),
-        };
-        let sub = lines("subtitle");
+        let sub = f.lines("subtitle").unwrap();
         assert_eq!(sub.len(), 4);
         assert_eq!(sub[3], "line 3...", "its last line ends in dots");
-        let body = lines("body");
+        let body = f.lines("body").unwrap();
         assert_eq!(body.len(), 12);
         assert_eq!(body[11], "line 11...");
         // 12 + 4 * 13 + 13 + 12 * 13 = 233; buttons 20 under, 23 tall, 11 margin.
@@ -848,9 +839,7 @@ mod tests {
             subtitle: format!("{word}\n{word}\n{word}\n{word}\n{word}"),
             ..Default::default()
         });
-        let Control::Lines(lines) = &f.item("subtitle").unwrap().control else {
-            panic!("subtitle is text lines");
-        };
+        let lines = f.lines("subtitle").unwrap();
         let text = TextRenderer::load(&FontConfig::default());
         assert!(lines[3].ends_with("..."), "{:?} ends in dots", lines[3]);
         assert!(

@@ -229,9 +229,7 @@ mod tests {
         assert_eq!(label("choice0"), "&Remember && keep");
         assert_eq!(label("choice1-label"), "&Encoding:");
         assert_eq!(label("choice2-label"), "&Line endings:", "one colon on one line");
-        let Control::Combo(ends) = &f.item("choice2").unwrap().control else {
-            panic!("a combo");
-        };
+        let ends = f.combo("choice2").unwrap();
         assert_eq!(ends.items[0].text, "Unix (LF)");
         let r = f.item("choice1-label").unwrap().rect;
         assert_eq!((r.x, r.right()), (102, 195), "the label column");
@@ -260,9 +258,7 @@ mod tests {
         };
         assert_eq!(label.replacen('&', "", 1), words);
         assert_eq!(f.item("choice0").unwrap().rect.width, 354, "the rect spans the room");
-        let Control::Label { text: shown, .. } = &f.item("choice1-label").unwrap().control else {
-            panic!("a label");
-        };
+        let shown = f.label("choice1-label").unwrap();
         let shown = shown.replacen('&', "", 1);
         assert_eq!(shown, format!("{words}:"), "the combo's label keeps its whole text");
         let combo = f.item("choice1").unwrap().rect;

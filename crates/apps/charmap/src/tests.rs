@@ -98,9 +98,7 @@ fn tab_leaves_the_grid_for_the_form_and_comes_back() {
 #[test]
 fn a_search_narrows_the_grid() {
     let (mut w, ctx) = (window(), test_ctx());
-    if let Some(form::Control::Edit { edit, .. }) =
-        w.form.item_mut(charmap::SEARCH).map(|i| &mut i.control)
-    {
+    if let Some(edit) = w.form.edit_mut(charmap::SEARCH) {
         edit.key(EditKey::Insert("digit".into()));
     }
     w.form_event(form::Event::Changed(charmap::SEARCH), &ctx);
@@ -147,14 +145,9 @@ fn a_window_held_shorter_than_asked_scrolls_the_pick_into_view() {
 #[test]
 fn a_search_names_a_font_that_has_what_the_one_shown_lacks() {
     let (mut w, mut ctx) = (window(), test_ctx());
-    let others = |w: &CharMapWindow| match &w.form.item(charmap::OTHERS).unwrap().control {
-        form::Control::Label { text, .. } => text.clone(),
-        _ => unreachable!(),
-    };
+    let others = |w: &CharMapWindow| w.form.label(charmap::OTHERS).unwrap().to_string();
     let search = |w: &mut CharMapWindow, query: &str, ctx: &mut Ctx| {
-        if let Some(form::Control::Edit { edit, .. }) =
-            w.form.item_mut(charmap::SEARCH).map(|i| &mut i.control)
-        {
+        if let Some(edit) = w.form.edit_mut(charmap::SEARCH) {
             edit.key(EditKey::SelectAll);
             edit.key(EditKey::Insert(query.into()));
         }
