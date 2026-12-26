@@ -647,6 +647,7 @@ mod tests {
                     "Chromium",
                     |_| None,
                 )
+                .fits(FormScroll::new(&["share", CANCEL], lay))
             });
             assert!(over.is_empty(), "{purpose:?}: {}", over.join("\n"));
         }

@@ -811,24 +811,25 @@ mod tests {
             Ask::Authorize,
         ];
         let over = reprisekit::interfaces::form_overflows(|_, forms, text| {
+            let page = |w: &AddWizard| w.page.form.clone().fits(w.page.fit.clone());
             let mut pages = Vec::new();
             let mut w = AddWizard::new(text, forms);
-            pages.push(("welcome".to_string(), w.page.form.clone()));
+            pages.push(("welcome".to_string(), page(&w)));
             w.page.form.set_check(READY, true);
             w.event(form::Event::Changed(READY), text, forms);
             w.event(form::Event::Pressed(wizard::NEXT), text, forms);
             w.refresh(&snap(true, true), text, forms);
-            pages.push(("searching".into(), w.page.form.clone()));
+            pages.push(("searching".into(), page(&w)));
             w.refresh(&snap(true, false), text, forms);
-            pages.push(("searched".into(), w.page.form.clone()));
+            pages.push(("searched".into(), page(&w)));
             w.list.select_row(Some(0));
             w.sync_search();
             w.event(form::Event::Default, text, forms);
-            pages.push(("connecting".into(), w.page.form.clone()));
+            pages.push(("connecting".into(), page(&w)));
             for ask in &asks {
                 let req = AgentRequest::shown("/a/pad", ask.clone());
                 w.agent(req, text, forms).unwrap();
-                pages.push((format!("{ask:?}"), w.page.form.clone()));
+                pages.push((format!("{ask:?}"), page(&w)));
             }
             let finished = [
                 None,
@@ -844,7 +845,7 @@ mod tests {
                     Some(Ok(e)) => w.paired("/a/pad", Some(e.clone()), text, forms),
                     Some(Err(e)) => w.pair_failed("/a/pad", e.clone(), text, forms),
                 }
-                pages.push((format!("finish {how:?}"), w.page.form.clone()));
+                pages.push((format!("finish {how:?}"), page(&w)));
             }
             pages
         });

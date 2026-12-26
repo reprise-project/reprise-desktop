@@ -285,7 +285,7 @@ mod tests {
             d.shield_create(false);
             d.form.focus_id(PASSWORD);
             d.show_caps_lock(true);
-            vec![("add".into(), d.form.clone())]
+            vec![("add".into(), d.form.fits(d.fit))]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }

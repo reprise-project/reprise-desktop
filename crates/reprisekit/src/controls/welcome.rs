@@ -1064,7 +1064,8 @@ mod tests {
             let mut out = Vec::new();
             for page in pages() {
                 show(&mut w, page, text, theme);
-                out.push((format!("{page:?}"), w.wizard.form.clone()));
+                let form = w.wizard.form.clone().fits(w.wizard.fit.clone());
+                out.push((format!("{page:?}"), form));
             }
             out
         });
