@@ -895,8 +895,7 @@ impl FileDlg {
     /// already and opens the entries' menu, on the list's background it clears the selection and
     /// opens the background's. On File name, which takes the focus, and in the open rename box
     /// it moves the caret there unless it lands in the selection, for the host's edit menu.
-    /// Outside its box a rename closes on the name typed, and the press goes on in the list; an
-    /// open menu closes first.
+    /// Outside its box a rename closes on the name typed, an open menu closes first.
     pub fn right_click(
         &mut self,
         text: &TextRenderer,

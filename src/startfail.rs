@@ -343,9 +343,8 @@ impl State {
         })
     }
 
-    /// Of a start of the command line `cmd` as `app`: its program starts again alone, as the rest
-    /// may delete or overwrite. None without a desktop entry, whose error is the shell's, and for
-    /// an interpreter, whose entry would be another program's.
+    /// Start Again leaves out the rest of `cmd`, which may delete files. None without a desktop
+    /// entry, whose error is the shell's, and for an interpreter, whose entry is another program's.
     pub(crate) fn told_of_line(&self, cmd: &str, app: &AppId) -> Option<Told> {
         use reprisefs::apps::{entry_for_app_id, exec_argv, typed_path, wraps};
         entry_for_app_id(&self.app_index, app, |_| true)?;
