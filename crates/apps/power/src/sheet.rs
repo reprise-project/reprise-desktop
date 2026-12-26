@@ -129,7 +129,7 @@ pub enum Outcome {
     ApplyAndClose(Settings, Option<String>),
     /// The host turns the limit on or off at once.
     Charge {
-        device: String,
+        devices: Vec<String>,
         on: bool,
     },
     /// The host takes or gives back its idle inhibitor at once.
@@ -445,7 +445,7 @@ impl Sheet {
         };
         page.set_enabled(CHARGE_LIMIT, false);
         self.charging = true;
-        Outcome::Charge { device: limit.device.clone(), on }
+        Outcome::Charge { devices: limit.devices.clone(), on }
     }
 
     /// The host wrote the values that Apply gave it; [`Self::refresh_settings`] shows them.
@@ -1681,7 +1681,7 @@ mod tests {
 
     fn limit(enabled: bool) -> ChargeLimit {
         ChargeLimit {
-            device: "/org/freedesktop/UPower/devices/battery_BAT0".into(),
+            devices: vec!["/org/freedesktop/UPower/devices/battery_BAT0".into()],
             enabled,
             end: Some(80),
         }
@@ -1774,7 +1774,7 @@ mod tests {
         s.open_tab(TAB_METER);
         s.sheet.pages[TAB_METER].set_check(CHARGE_LIMIT, true);
         assert!(
-            matches!(changed(&mut s, CHARGE_LIMIT), Outcome::Charge { ref device, on: true } if device.ends_with("BAT0"))
+            matches!(changed(&mut s, CHARGE_LIMIT), Outcome::Charge { ref devices, on: true } if devices[0].ends_with("BAT0"))
         );
         let enabled = |s: &Sheet| {
             matches!(
