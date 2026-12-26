@@ -10,21 +10,10 @@ pub fn draw_marquee(st: &Style, c: &mut Canvas, r: Rect, s: i32) -> bool {
         return false;
     };
     for (q, color, alpha) in b.rects(r, s) {
-        if alpha == 255 {
-            c.fill_rect(q, color);
-            continue;
+        match alpha {
+            255 => c.fill_rect(q, color),
+            _ => c.blend_rect(q, color, alpha),
         }
-        let k = c.scale();
-        c.in_device_px(|c| {
-            let q = q.scaled(k).intersect(&c.bounds());
-            for y in q.y..q.bottom() {
-                for x in q.x..q.right() {
-                    let v = c.get(x, y);
-                    let under = crate::theme::packed(v);
-                    c.put(x, y, under.toward(color, alpha));
-                }
-            }
-        });
     }
     true
 }

@@ -936,12 +936,24 @@ impl Canvas {
 
     /// To the opaque complement; a translucent pixel is read as over black.
     pub fn invert_rect(&mut self, r: Rect) {
+        self.map_rect(r, |p| 0xFF00_0000 | (!p & 0x00FF_FFFF));
+    }
+
+    /// Lays `color` over opaque pixels.
+    pub(crate) fn blend_rect(&mut self, r: Rect, color: Color, alpha: u8) {
+        self.map_rect(r, |p| crate::theme::packed(p).toward(color, alpha).argb());
+    }
+
+    fn map_rect(&mut self, r: Rect, f: impl Fn(u32) -> u32) {
         let r = self.device_area(r);
+        if r.is_empty() {
+            return;
+        }
         let dw = self.device_size().0 as usize;
         for y in r.y..r.bottom() {
             let row = y as usize * dw;
             for p in &mut self.pixels[row + r.x as usize..row + r.right() as usize] {
-                *p = 0xFF00_0000 | (!*p & 0x00FF_FFFF);
+                *p = f(*p);
             }
         }
     }
