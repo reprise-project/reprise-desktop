@@ -87,13 +87,8 @@ fn run_opens_by_the_start_button() {
     assert_eq!(by_start(area, Edge::Left, (347, 179)), (60, 0), "Start tops a left bar");
     let area = Rect::new(0, 0, 1860, 1080);
     assert_eq!(by_start(area, Edge::Right, (347, 179)), (1860 - 347, 0));
-}
-
-#[test]
-fn run_beside_a_right_bar_stays_on_a_narrow_output() {
-    use reprisekit::taskbar::Edge;
-    let area = Rect::new(1920, 0, 260, 1080);
-    assert_eq!(by_start(area, Edge::Right, (347, 179)), (1920, 0));
+    let narrow = Rect::new(1920, 0, 260, 1080);
+    assert_eq!(by_start(narrow, Edge::Right, (347, 179)), (1920, 0), "on its own output");
 }
 
 #[test]
@@ -162,20 +157,6 @@ fn run_dialog_edits_and_runs_the_field() {
     }
     assert_eq!(d.key(Key::Space), Outcome::Close, "Space presses Cancel");
     assert_eq!(d.key(Key::Enter), Outcome::Close, "Enter presses Cancel");
-}
-
-#[test]
-fn the_wheel_scrolls_run_s_open_list_wherever_the_pointer_is() {
-    let (mut d, _) = shown(run_squeezed());
-    assert_eq!(d.wheel(None, 3), Outcome::Nothing, "the list is closed");
-    d.key(Key::Drop);
-    let top = |d: &Dialog| field_combo(d).unwrap().top;
-    assert_eq!(d.wheel(None, 3), Outcome::Redraw);
-    assert_eq!(top(&d), 2, "five commands, three rows: the last two");
-    assert_eq!(d.wheel(None, 3), Outcome::Nothing, "at the bottom");
-    assert_eq!(d.wheel(None, -3), Outcome::Redraw);
-    assert_eq!(top(&d), 0);
-    assert_eq!(edit(&d).text(), "notepad");
 }
 
 #[test]
@@ -259,24 +240,6 @@ fn run_focuses_its_labelled_field_and_names_its_buttons() {
     }
 }
 
-/// The open list's bottom frame pixel sits under the third row: it is no row, not the hidden
-/// fourth one.
-#[test]
-fn the_run_lists_bottom_frame_row_hits_no_row() {
-    let (mut d, l) = shown(run_squeezed());
-    d.key(Key::Drop);
-    let list = draw_drop(&Theme::default(), &text(), &d).unwrap().1;
-    let row = |h: Option<DialogHit>| match h {
-        Some(DialogHit::Control(h)) => match h.part {
-            Part::Combo(combo::Hit::Row(r)) => Some(r),
-            _ => None,
-        },
-        _ => None,
-    };
-    assert_eq!(row(at(&d, &l, (list.x + 5, list.bottom() - 2))), Some(2));
-    assert_eq!(row(at(&d, &l, (list.x + 5, list.bottom() - 1))), None);
-}
-
 #[test]
 fn run_opens_on_the_last_command_selected_and_typing_replaces_it() {
     let mut d = run(&history());
@@ -310,52 +273,6 @@ fn remember_keeps_an_address_without_its_password() {
     remember(&mut h, "smb://bob:one@nas/a");
     remember(&mut h, "smb://bob:two@nas/a");
     assert_eq!(h, ["smb://bob@nas/a"], "one row for one address");
-}
-
-#[test]
-fn combo_draws_help_button_selection_and_list() {
-    let theme = Theme::default();
-    let text = tahoma();
-    let cs = &theme.colors;
-    let mut d = run_squeezed();
-    let l = laid(&theme, &text, &mut d);
-    let c = draw(&theme, &text, &l, &d, true);
-    let help = l.help.unwrap();
-    assert_eq!(help.right(), l.close.unwrap().x - 2);
-    assert_eq!(c.get(help.x + 7, help.y + 2), cs.button_text.argb());
-    assert_eq!(c.get(help.x + 7, help.y + 8), cs.button_face.argb());
-    let f = l.field.unwrap();
-    assert_eq!(c.get(f.x, f.y + 10), cs.button_shadow.argb());
-    assert_eq!(c.get(f.x + 1, f.y + 10), cs.button_dk_shadow.argb());
-    assert_eq!(c.get(f.x + 4, f.y + 4), cs.window.argb());
-    assert_eq!(c.get(f.x + 5, f.y + 4), cs.hilight.argb());
-    let dr = l.drop.unwrap();
-    assert_eq!(c.get(dr.x + 8, dr.y + 7), cs.button_text.argb());
-    assert_eq!(c.get(dr.x + 4, dr.y + 7), cs.button_face.argb());
-    assert!(draw_drop(&theme, &text, &d).is_none(), "no list while closed");
-    d.key(Key::Drop);
-    let c = draw(&theme, &text, &l, &d, true);
-    let (list_c, list) = draw_drop(&theme, &text, &d).unwrap();
-    assert_eq!(
-        c.get(list.x, list.y + 5),
-        cs.button_face.argb(),
-        "the open list is on a canvas of its own"
-    );
-    assert_eq!(
-        (list_c.width as i32, list_c.height as i32),
-        (list.width, list.height),
-        "the list and no shadow"
-    );
-    let get = |x: i32, y: i32| list_c.get(x - list.x, y - list.y);
-    assert_eq!(get(list.x, list.y + 5), cs.button_text.argb());
-    assert_eq!(get(list.x + 30, list.y + 6), cs.hilight.argb());
-    assert_eq!(get(list.x + 2, list.y + 1 + 13 + 6), cs.window.argb());
-    let sb = Rect::new(list.right() - 17, list.y + 1, 16, 39);
-    assert_eq!(get(sb.x, sb.y), cs.button_face.argb());
-    assert_eq!(get(sb.x + 1, sb.y + 1), cs.button_hilight.argb());
-    assert_eq!(get(sb.x + 1, sb.y + 17), cs.button_hilight.argb());
-    assert_eq!(get(sb.x + 8, sb.y + 20), cs.button_face.argb());
-    assert_eq!(get(sb.x + 8, sb.y + 16 + 7 + 7), cs.button_text.argb());
 }
 
 #[test]

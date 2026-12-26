@@ -6,19 +6,25 @@ fn render_key_aid_preview() {
     use crate::keyfilter::Aid;
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
-    let canvases: Vec<Canvas> = [Aid::StickyKeys, Aid::SlowKeys, Aid::MouseKeys]
+    let boxes: Vec<((i32, i32), Canvas)> = [Aid::StickyKeys, Aid::SlowKeys, Aid::MouseKeys]
         .into_iter()
         .map(|aid| {
             let mut d = Dialog::key_aid_prompt(aid, true);
             d.fit(&theme, &text, 1);
             let l = DialogLayout::compute(&theme, &d);
-            draw_at(&theme, &text, &l, None, None, &d, None, Cues::ALL, true, None, None)
+            let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::ALL, true, None, None);
+            (l.size, c)
         })
         .collect();
-    let mut out = Canvas::new(410, 2 * 163 + 8);
+    let width = boxes.iter().map(|(size, _)| size.0).max().expect("three boxes");
+    let height: i32 = boxes.iter().map(|(size, _)| size.1 + 8).sum();
+    let mut out = Canvas::new(width as u32, height as u32);
     out.fill_rect(out.bounds(), theme.colors.background);
-    out.blit_canvas(0, 0, &canvases[0]);
-    out.blit_canvas(0, 171, &canvases[1]);
+    let mut y = 0;
+    for (size, c) in &boxes {
+        out.blit_canvas(0, y, c);
+        y += size.1 + 8;
+    }
     reprisekit::raster::write_preview(&out, "key-aid-preview.png");
 }
 

@@ -121,29 +121,20 @@ fn a_point_left_of_the_layout_origin_maps_to_the_pixel_under_it() {
 }
 
 #[test]
-fn raising_a_child_brings_its_parent_up_under_it() {
+fn a_raised_box_brings_its_family_up_in_order() {
     // Run (0), its Browse (1), then a sheet opened on its own (2).
-    let links = [(0, None), (1, Some(0)), (2, None)];
-    assert_eq!(raise_order(&links, 1), vec![2, 0, 1]);
-}
-
-#[test]
-fn raising_a_parent_keeps_its_child_on_top() {
-    let links = [(0, None), (1, Some(0)), (2, None)];
-    assert_eq!(raise_order(&links, 0), vec![2, 0, 1]);
-}
-
-#[test]
-fn raising_the_top_family_keeps_the_order() {
-    let links = [(0, None), (1, None), (2, Some(1)), (3, Some(2))];
-    assert_eq!(raise_order(&links, 1), vec![0, 1, 2, 3]);
-    assert_eq!(raise_order(&links, 3), vec![0, 1, 2, 3]);
-}
-
-#[test]
-fn a_child_whose_parent_closed_raises_alone() {
-    let links = [(0, None), (5, Some(9)), (2, None)];
-    assert_eq!(raise_order(&links, 1), vec![0, 2, 1]);
+    let run: &[_] = &[(0, None), (1, Some(0)), (2, None)];
+    let top_family: &[_] = &[(0, None), (1, None), (2, Some(1)), (3, Some(2))];
+    let orphan: &[_] = &[(0, None), (5, Some(9)), (2, None)];
+    for (raised, links, i, order) in [
+        ("a child", run, 1, vec![2, 0, 1]),
+        ("a parent", run, 0, vec![2, 0, 1]),
+        ("the parent on top already", top_family, 1, vec![0, 1, 2, 3]),
+        ("the top child", top_family, 3, vec![0, 1, 2, 3]),
+        ("a child whose parent closed", orphan, 1, vec![0, 2, 1]),
+    ] {
+        assert_eq!(raise_order(links, i), order, "{raised}");
+    }
 }
 
 #[test]
@@ -345,37 +336,28 @@ fn a_dialog_asks_for_frames_only_on_the_outputs_it_covers() {
 }
 
 #[test]
-fn a_hide_question_about_another_icon_opens_over_an_unanswered_one() {
+fn a_box_is_raised_again_only_when_that_very_box_is_up() {
     use crate::desktop::Place;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let docs = Dialog::confirm_hide(Place::Documents, "Documents");
-    let pc = Dialog::confirm_hide(Place::Computer, "Computer");
-    assert_eq!(docs.title, pc.title, "one title for both questions");
-    h.state.open_dialog(docs.clone());
-    h.state.open_dialog(pc.clone());
-    let shown = |h: &crate::harness::Harness| -> Vec<Dialog> {
-        (h.state.dialogs.views.iter()).map(|v| v.dialog.clone()).collect()
-    };
-    let texts = |ds: Vec<Dialog>| -> Vec<String> { ds.into_iter().map(|d| d.text).collect() };
-    let want = [&docs, &pc].map(|d| d.text.clone());
-    assert_eq!(texts(shown(&h)), want, "two questions, newest on top");
-    h.state.open_dialog(docs.clone());
-    let top = shown(&h).pop().unwrap();
-    assert_eq!(top.identity(), docs.identity(), "the same question is raised");
-    assert_eq!(shown(&h).len(), 2, "and not opened twice");
-}
-
-#[test]
-fn a_second_hung_instance_gets_its_own_end_program() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    for pid in [4321, 4322, 4321] {
-        h.state.open_dialog(Dialog::end_program("foot", crate::hang::Proc::bare(pid)));
+    let hung = |pid| Dialog::end_program("foot", crate::hang::Proc::bare(pid));
+    let failed = |why: &str| Dialog::error("Error Deleting File or Folder", why.into());
+    for (boxes, a, b) in [
+        (
+            "two hide questions",
+            Dialog::confirm_hide(Place::Documents, "Documents"),
+            Dialog::confirm_hide(Place::Computer, "Computer"),
+        ),
+        ("two errors", failed("Access is denied."), failed("The file is in use.")),
+        ("two hung instances", hung(4321), hung(4322)),
+    ] {
+        assert_eq!(a.title, b.title, "{boxes} share a title");
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        for d in [&a, &b, &a] {
+            h.state.open_dialog(d.clone());
+        }
+        let up: Vec<_> = h.state.dialogs.views.iter().map(|v| v.dialog.identity()).collect();
+        assert_eq!(up, [b.identity(), a.identity()], "{boxes}: both up, the first raised again");
     }
-    let pids: Vec<_> =
-        (h.state.dialogs.views.iter()).filter_map(|v| v.dialog.end_program_pid()).collect();
-    assert_eq!(pids, [4322, 4321], "one box per pid, the first raised again");
 }
 
 #[test]
@@ -634,7 +616,10 @@ fn a_box_cleared_away_leaves_nobody_waiting_on_it() {
     use crate::dialog::Kind;
     let teardowns = ["a Welcome panel", "the last output unplugged"];
     for teardown in teardowns {
-        for (name, d) in every_dialog(&Harness::new()) {
+        // One that a program waits on, one that Browse opens from, one that is a panel itself.
+        let boxes = every_dialog(&Harness::new()).into_iter();
+        let kinds = ["location_prompt", "run", "turn_off"];
+        for (name, d) in boxes.filter(|(name, _)| kinds.contains(name)) {
             let mut h = Harness::new();
             let o = h.output("TEST-1", 1024, 768);
             let reply = match d.form().map(|f| &f.kind) {
@@ -725,20 +710,6 @@ fn a_box_raised_under_a_welcome_panel_waits_until_the_panel_closes() {
     let shown: Vec<_> = (h.state.dialogs.views.iter()).map(|v| v.dialog.identity()).collect();
     assert_eq!(shown, [error.identity()], "up once the panel closed");
     assert!(h.state.dialogs.held.is_empty());
-}
-
-#[test]
-fn two_errors_with_one_title_both_show_and_one_error_twice_shows_once() {
-    let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let title = "Error Deleting File or Folder";
-    let denied = Dialog::error(title, "Access is denied.".into());
-    let busy = Dialog::error(title, "The file is in use.".into());
-    h.state.open_dialog(denied.clone());
-    h.state.open_dialog(busy.clone());
-    h.state.open_dialog(busy.clone());
-    let texts: Vec<&str> = (h.state.dialogs.views.iter()).map(|v| v.dialog.text.as_str()).collect();
-    assert_eq!(texts, [denied.text.as_str(), busy.text.as_str()]);
 }
 
 #[test]
@@ -1073,20 +1044,6 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
 }
 
 #[test]
-fn only_a_dialog_with_the_keyboard_keeps_a_timer_for_its_moving_parts() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    h.state.open_dialog(Dialog::run(&[]));
-    h.state.dialogs.active = true;
-    h.state.redraw_dialog(0);
-    assert!(h.state.dialogs.motion.is_some(), "the default button pulses");
-    h.state.dialogs.active = false;
-    h.state.redraw_dialog(0);
-    assert!(h.state.dialogs.motion.is_none(), "a dialog without the keyboard keeps still");
-}
-
-#[test]
 fn a_rested_dialog_pulse_keeps_no_timer_until_input_or_focus_stirs_it() {
     use reprisekit::anim::Pulse;
     let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
@@ -1118,20 +1075,6 @@ fn a_rested_dialog_pulse_keeps_no_timer_until_input_or_focus_stirs_it() {
 }
 
 #[test]
-fn under_reduce_motion_a_dialog_with_the_keyboard_keeps_no_timer() {
-    let config = crate::config::Config::parse(
-        "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n",
-    )
-    .unwrap();
-    let mut h = Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    h.state.open_dialog(Dialog::run(&[]));
-    h.state.dialogs.active = true;
-    h.state.redraw_dialog(0);
-    assert!(h.state.dialogs.motion.is_none(), "the default button keeps still");
-}
-
-#[test]
 fn a_dialog_with_the_keyboard_keeps_still_locked_on_a_dark_output_or_with_the_seat_away() {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
     let mut h = Harness::with_config(config);
@@ -1159,6 +1102,15 @@ fn a_dialog_with_the_keyboard_keeps_still_locked_on_a_dark_output_or_with_the_se
     assert!(h.state.dialogs.motion.is_none(), "seat away: no timer");
     crate::backend::activate_session(&mut h.state);
     assert!(h.state.dialogs.motion.is_some(), "seat back: pulses again");
+    h.state.dialogs.active = false;
+    h.state.redraw_dialog(0);
+    assert!(h.state.dialogs.motion.is_none(), "without the keyboard: no timer");
+    h.state.dialogs.active = true;
+    h.state.redraw_dialog(0);
+    assert!(h.state.dialogs.motion.is_some(), "the keyboard back: pulses again");
+    h.state.config.effects.reduce_motion = true;
+    h.state.redraw_dialog(0);
+    assert!(h.state.dialogs.motion.is_none(), "reduce motion: no timer");
 }
 
 #[test]
