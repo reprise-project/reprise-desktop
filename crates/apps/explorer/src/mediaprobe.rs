@@ -1,8 +1,8 @@
 //! A sound or video file's length and a song's tags, read by `ffprobe`, and a picture's date taken
 //! and size, read off its first bytes, for the details panes and a media folder's columns. One
-//! batch at a time reads the selection once it has rested for [`SETTLE`], then the files a shown
-//! column lacks near the view, then those a sort by one lacks. Answers outlive the listing until
-//! F5; what `ffprobe` read is also kept on disk ([`MediaCache`]).
+//! batch at a time reads the selection once it has rested for [`SETTLE`], a picture picked after a
+//! rest at once, then the files a shown column lacks near the view, then those a sort by one lacks.
+//! Answers outlive the listing until F5; what `ffprobe` read is also kept on disk ([`MediaCache`]).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -65,8 +65,10 @@ pub(crate) struct MediaProbes {
     known: HashMap<PathBuf, (Stamp, Option<Media>)>,
     /// Answers F5 asked to read again: still shown and sorted by until the new one lands.
     stale: HashSet<PathBuf>,
-    /// The file the selection last asked for.
+    /// The file the selection last asked for, when it did, and how long its read waits.
     wanted: Option<Want>,
+    asked_at: Option<Instant>,
+    wait: Duration,
     /// A probe that wakes from [`SETTLE`] to another number skips `ffprobe`.
     generation: Arc<AtomicU64>,
     running: bool,
@@ -137,6 +139,8 @@ impl Default for MediaProbes {
             known: HashMap::new(),
             stale: HashSet::new(),
             wanted: None,
+            asked_at: None,
+            wait: SETTLE,
             generation: Arc::default(),
             running: false,
             halt: None,
@@ -342,11 +346,17 @@ impl Explorer {
                 self.media.again.push_back((left, true));
             }
             if let Some(want) = want {
+                let settle = self.media.settle;
+                let last = self.media.asked_at.replace(Instant::now());
+                // A picture's header costs little, so only a run of them waits.
+                let at_once =
+                    want.kind == As::Picture && last.is_none_or(|at| at.elapsed() >= settle);
+                self.media.wait = if at_once { Duration::ZERO } else { settle };
                 self.media.load_folder_of(&want);
                 if self.media.running {
                     self.media.stop_batch();
                 } else if !self.load_kept(ctx) {
-                    self.start_probe(vec![want], Some(self.media.settle), ctx);
+                    self.start_probe(vec![want], Some(self.media.wait), ctx);
                 }
             }
         }
@@ -460,7 +470,7 @@ impl Explorer {
         self.media.unsorted |= !rows.is_empty() && self.sorted_by(&SONG_FIELDS);
         match self.media.wanted.clone() {
             Some(next) if !self.media.knows(&next) => {
-                self.start_probe(vec![next], Some(self.media.settle), ctx);
+                self.start_probe(vec![next], Some(self.media.wait), ctx);
             }
             _ => self.read_song_cells(ctx),
         }
@@ -586,7 +596,7 @@ impl Explorer {
         {
             match wants.iter().zip(&got).find(|(w, _)| **w == next) {
                 None | Some((_, Probe::Skipped)) => {
-                    self.start_probe(vec![next], Some(self.media.settle), ctx);
+                    self.start_probe(vec![next], Some(self.media.wait), ctx);
                 }
                 Some((_, Probe::Later | Probe::Alone))
                     if self.media.lacks(&next) && self.listed(&next).is_some() =>
@@ -845,8 +855,12 @@ mod tests {
 
     /// Selects `name` as a sound file; a test listing reads no types.
     fn select(ex: &mut Explorer, ctx: &mut Ctx, name: &str) {
+        select_as(ex, ctx, name, "audio/mpeg");
+    }
+
+    fn select_as(ex: &mut Explorer, ctx: &mut Ctx, name: &str, mime: &str) {
         let i = (ex.items.iter().position(|it| it.name == name)).expect("listed");
-        ex.items[i].mime = Some("audio/mpeg".into());
+        ex.items[i].mime = Some(mime.into());
         ex.sv.selection.set_only(Some(i));
         ex.build_taskpane(ctx);
     }
@@ -865,6 +879,20 @@ mod tests {
         ex.finish_puts(&mut ctx);
         assert_eq!(*probed.lock().unwrap(), ["d.mp3"]);
         assert_eq!(details_of(&ex, "d.mp3"), Some(song()));
+    }
+
+    #[test]
+    fn a_photo_picked_after_a_rest_is_read_at_once_and_one_picked_right_after_it_waits() {
+        let (dir, mut ex, mut ctx, _) = explorer(&["b.bmp"]);
+        std::fs::write(dir.path().join("a.bmp"), bmp(20, 10)).expect("write");
+        ex.refresh(&mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+        ex.media.settle = Duration::from_secs(600);
+        select_as(&mut ex, &mut ctx, "a.bmp", "image/bmp");
+        ex.finish_puts(&mut ctx);
+        assert_eq!(details_of(&ex, "a.bmp").and_then(|m| m.dimensions), Some((20, 10)));
+        select_as(&mut ex, &mut ctx, "b.bmp", "image/bmp");
+        assert_eq!(ex.media.wait, ex.media.settle);
     }
 
     #[test]
