@@ -6,11 +6,12 @@ use crate::{
     ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, PROMPTS_WIN, RENAME_WIN,
     RULE_WIN, SAVER_WIN, SHORTCUT_WIN, SettingsApp, additem, appearancepage, backgroundpage,
     defaultspage, displayhost, displaypage, filepick::Pick, fonthost, layoutdlg, magnifierpage,
-    menupage, notifypage, pages, quickpage, regionpage, renamedlg, saverdlg, saverpage,
+    menupage, notifypage, pages, quickpage, regionpage, renamedlg, rulespage, saverdlg, saverpage,
 };
 use repriseapp::keys::{dialog_key, form_clipboard, sheet_fed};
 use repriseapp::{BTN_LEFT, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
 use reprisekit::controls::form;
+use reprisekit::controls::listbox;
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::propsheet::{self, RowAsk};
 use reprisekit::textedit::{EditKey, keysym};
@@ -503,6 +504,14 @@ impl SettingsApp {
                 let at =
                     reprisekit::pointer::Click { double_ms, ..ctx.theme.metrics.click(x, y, time) };
                 let turned = self.click_test.press(on_folder, at);
+                let rule = match hit {
+                    Some(propsheet::Hit::Control(form::Hit {
+                        item,
+                        part: form::Part::List(listbox::Hit::Row(row)),
+                    })) if self.sheet.open().items[item].id == rulespage::LIST => Some(row),
+                    _ => None,
+                };
+                let edits = self.rule_clicks.press(rule, ctx.theme.metrics.click(x, y, time));
                 let page_row = matches!(hit, Some(propsheet::Hit::Tab(_)));
                 let was = self.sheet.tabs.open;
                 let out = sheet_fed(&mut self.sheet, &ev, ctx);
@@ -519,7 +528,10 @@ impl SettingsApp {
                 if page_row {
                     self.search_opened(&ctx.forms().controls());
                 }
-                let r = out.map_or_else(Reply::none, |ev| self.sheet_event(ev));
+                let mut r = out.map_or_else(Reply::none, |ev| self.sheet_event(ev));
+                if edits && rule.is_some() {
+                    r = r.and(self.rules_button(rulespage::EDIT));
+                }
                 Reply { tick: r.tick || self.sheet.ticking(), redraw: r.redraw || turned, ..r }
             }
             Event::Pointer(PointerInput::Motion { x, y }) => {

@@ -1525,6 +1525,23 @@ fn the_rule_dialog_writes_the_rule_it_opened_on_after_the_list_moves_under_it() 
     );
 }
 
+#[test]
+fn a_double_click_on_a_rule_edits_it() {
+    let dir = tmp("window-rules-double-click");
+    let path = dir.join("config.toml");
+    std::fs::write(&path, "[[window_rules]]\napp_id = \"foot\"\n").unwrap();
+    let mut a = SettingsApp::open(path, "us".into());
+    let mut ctx = test_ctx();
+    ctx.size = (1920, 1080);
+    a.open_page(Page::WindowRules, None);
+    let row = form::Part::List(reprisekit::controls::listbox::Hit::Row(0));
+    let at = point_in(&a, &ctx, crate::rulespage::LIST, |p| p == row);
+    click_at(&mut a, &mut ctx, at, 1000);
+    assert!(a.rule_dlg.is_none());
+    click_at(&mut a, &mut ctx, at, 1300);
+    assert!(a.rule_dlg.is_some());
+}
+
 fn click_at(a: &mut SettingsApp, ctx: &mut Ctx, (x, y): (i32, i32), time: u32) -> Reply {
     let mods = Mods::default();
     let press = PointerInput::Press { x, y, button: BTN_LEFT, time, mods };
