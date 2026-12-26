@@ -10,7 +10,8 @@ pub const DOCVIEW: &str = "docview";
 /// The key of [`DOCVIEW`]'s file that Clear Recent Items drops.
 const PLACES: &str = "doc";
 
-/// Clear Recent Items: empties the list `xbel` and Document Viewer's places.
+/// Clear Recent Items: empties the list `xbel` and Document Viewer's places, and deletes the
+/// copies of a places file that did not read.
 pub fn clear_recent(xbel: &Path) -> std::io::Result<()> {
     clear_recent_at(xbel, &path(DOCVIEW))
 }
@@ -24,7 +25,7 @@ fn clear_recent_at(xbel: &Path, places: &Path) -> std::io::Result<()> {
         state.remove(PLACES);
         toml::to_string(&state)
     });
-    listed.and(kept.map(drop))
+    listed.and(kept.map(drop)).and(crate::delete_bad(places))
 }
 
 pub fn path(name: &str) -> PathBuf {
@@ -41,6 +42,17 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
         log::warn!("{}: ignoring the state: {e}", path.display());
         T::default()
     })
+}
+
+/// `text`, which [`crate::edit_or_reset`] took from `path`. None when it does not read, once
+/// [`crate::keep_bad`] has kept it.
+pub fn read_or_keep<T: DeserializeOwned>(path: &Path, text: &str) -> std::io::Result<Option<T>> {
+    let read = toml::from_str(text).ok().filter(|_| !text.is_empty());
+    // A file that is not UTF-8 comes as no text.
+    if read.is_none() && std::fs::metadata(path).is_ok_and(|m| m.len() > 0) {
+        crate::keep_bad(path)?;
+    }
+    Ok(read)
 }
 
 /// For `#[serde(deserialize_with = "...")]` on a state field: a value this build can't read (a
@@ -90,10 +102,8 @@ pub fn save<T: Serialize>(path: &Path, state: &T) {
     }
 }
 
-/// Writes the keys of `state` that differ from `base` (the state this process last read or wrote)
-/// over the file's, under [`crate::edit`]'s lock, so processes sharing the file keep each other's
-/// changes. A missing, empty or unreadable file gets all of `state`. False when nothing was
-/// written.
+/// Writes what `state` changed since `base`, what this process last read or wrote, so processes
+/// sharing the file keep each other's changes. False when nothing was written.
 pub fn save_changes<T: Serialize + DeserializeOwned>(path: &Path, base: &T, state: &T) -> bool {
     let written = try_save_changes(path, base, state);
     if let Err(e) = &written {
@@ -115,15 +125,15 @@ pub fn try_save_changes<T: Serialize + DeserializeOwned>(
             && !text.trim().is_empty()
         {
             merge(&mut disk, &base, &ours);
-            let merged = toml::to_string(&disk)?;
+            let merged = toml::to_string(&disk).map_err(std::io::Error::other)?;
             if toml::from_str::<T>(&merged).is_ok() {
                 return Ok(merged);
             }
         }
-        toml::to_string(&ours)
+        read_or_keep::<T>(path, text)?;
+        toml::to_string(&ours).map_err(std::io::Error::other)
     })?
-    .map_err(std::io::Error::other)?;
-    Ok(())
+    .map(drop)
 }
 
 fn merge(disk: &mut toml::Table, base: &toml::Table, ours: &toml::Table) {
@@ -158,9 +168,15 @@ mod tests {
         assert!(!file.exists(), "no file is made");
         let view = "[view]\nstatus_bar = false\n";
         std::fs::write(&file, format!("{view}\n[[doc]]\npath = \"/a.pdf\"\n")).unwrap();
+        for copy in ["docview.toml.bad", "docview.toml.bad-2"] {
+            std::fs::write(file.with_file_name(copy), "/a.pdf").unwrap();
+        }
         let no_list = &dir;
         assert!(clear_recent_at(no_list, &file).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), view);
+        let left = std::fs::read_dir(dir.join("reprise")).unwrap().flatten();
+        let left: Vec<_> = left.map(|e| e.file_name()).collect();
+        assert!(!left.iter().any(|n| n.to_string_lossy().contains("bad")), "{left:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -221,10 +237,14 @@ mod tests {
         std::fs::write(&path, "mode = [").unwrap();
         assert!(save_changes(&path, &base, &a));
         assert_eq!(load::<Shared>(&path), a, "a broken file is replaced");
-        std::fs::write(&path, "mode = \"tiles\"\nsize = \"big\"\n").unwrap();
+        let kept = |copy: &str| std::fs::read_to_string(dir.join(copy)).unwrap();
+        assert_eq!(kept("shared.toml.bad"), "mode = [");
+        let wrong = "mode = \"tiles\"\nsize = \"big\"\n";
+        std::fs::write(&path, wrong).unwrap();
         assert_eq!(load::<Shared>(&path), Shared::default(), "a wrong type reads nothing");
         save_changes(&path, &base, &a);
         assert_eq!(load::<Shared>(&path), a, "a file with a wrong type is replaced");
+        assert_eq!(kept("shared.toml.bad-2"), wrong);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

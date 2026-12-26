@@ -88,9 +88,11 @@ impl Store {
             if crate::state::held(&path) {
                 return;
             }
-            if let Err(e) =
-                repriseconf::edit_or_reset(&path, |_| Ok::<_, std::convert::Infallible>(text))
-            {
+            let written = repriseconf::edit_or_reset(&path, |was| {
+                repriseconf::statefile::read_or_keep::<Store>(&path, was)?;
+                Ok::<_, std::io::Error>(text)
+            });
+            if let Err(e) = written.flatten() {
                 log::warn!("{}: {e}", path.display());
             }
         });

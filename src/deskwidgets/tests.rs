@@ -113,7 +113,9 @@ fn the_widgets_menu_ticks_what_stands_and_a_widget_menu_ends_in_remove() {
 #[test]
 fn widgets_stand_clear_of_icons_move_by_drag_and_come_back_after_a_restart() {
     let own = crate::harness::scratch().join("widgets-restart.toml");
-    store::OWN_PATH.set(Some(own));
+    let unread = "[clock]\nseconds = \"yes\"\n";
+    std::fs::write(&own, unread).unwrap();
+    store::OWN_PATH.set(Some(own.clone()));
     let mut h = Harness::new();
     let out = h.output("TEST-1", 1024, 768);
     h.state.setup_widgets();
@@ -171,6 +173,9 @@ fn widgets_stand_clear_of_icons_move_by_drag_and_come_back_after_a_restart() {
     let before: Vec<(Kind, Spot)> =
         h.state.widgets.shown.iter().map(|s| (s.kind, s.spot)).collect();
     crate::state::flush();
+    let copy = own.with_extension("toml.bad");
+    assert_eq!(std::fs::read_to_string(&copy).expect("the file that did not read"), unread);
+    let _ = std::fs::remove_file(copy);
 
     let mut again = Harness::new();
     again.output("TEST-1", 1024, 768);
