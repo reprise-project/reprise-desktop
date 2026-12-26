@@ -329,11 +329,7 @@ impl Ribbon {
             return Action::None;
         }
         self.minimized = !self.minimized;
-        self.drawer = None;
-        self.menu = None;
-        self.pressed = None;
-        self.tips = Tips::Off;
-        self.focus = None;
+        self.close();
         Action::Relaid
     }
 
@@ -641,9 +637,7 @@ impl Ribbon {
                     return Action::Redraw;
                 };
                 let row = path.first().copied().unwrap_or(0);
-                self.pressed = None;
-                self.drawer = None;
-                self.tips = Tips::Off;
+                self.close();
                 match m.from {
                     Target::App => Action::App(row),
                     from => self

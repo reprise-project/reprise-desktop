@@ -242,13 +242,21 @@ fn a_two_letter_tip_narrows_the_badges_then_opens_its_menu() {
     let shown: Vec<&str> =
         (rb.badges(&l).into_iter()).filter(|(_, t)| rb.badge_shown(t)).map(|(_, t)| t).collect();
     assert_eq!(shown, ["SZ"]);
-    keys(&mut rb, &b, &l, &[Key::Char('q')]);
-    assert_eq!(rb.typed, "S", "a letter no tip continues is dropped");
+    // The capital of the sharp s is two letters.
+    for c in ['q', 'ß'] {
+        keys(&mut rb, &b, &l, &[Key::Char(c)]);
+        assert_eq!(rb.typed, "S", "{c}: a letter no tip continues is dropped");
+    }
     keys(&mut rb, &b, &l, &[Key::Char('z')]);
     assert!(rb.menu_open(), "Size opens its menu");
     assert_eq!(rb.pressed, Some(cmd(2, 0)));
     assert_eq!(keys(&mut rb, &b, &l, &[Key::Down, Key::Enter]), Action::Pick(SIZE, 1));
     assert!(!rb.menu_open());
+    rb.alt();
+    keys(&mut rb, &b, &l, &[Key::Char('h'), Key::Char('s')]);
+    rb.toggle_minimized(&l);
+    rb.alt();
+    assert!(rb.badges(&l).iter().all(|(_, t)| rb.badge_shown(t)), "{:?} is left", rb.typed);
 }
 
 #[test]
@@ -501,6 +509,9 @@ fn arrows_and_tab_walk_the_buttons_and_enter_presses_one() {
     keys(&mut rb, &b, &l, &[Key::Prev]);
     assert_eq!(rb.focus, Some(cmd(0, 1)));
     assert_eq!(keys(&mut rb, &b, &l, &[Key::Enter]), Action::Run(CUT));
+    rb.focus = Some(cmd(2, 0));
+    assert_eq!(keys(&mut rb, &b, &l, &[Key::Enter, Key::Enter]), Action::Pick(SIZE, 0));
+    assert!(!rb.active(), "a row of a menu lets the keyboard go, as a button does");
     rb.focus = Some(cmd(0, 0));
     keys(&mut rb, &b, &l, &[Key::Down]);
     assert!(rb.menu_open(), "Down opens the split command's menu");
