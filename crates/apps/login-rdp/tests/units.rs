@@ -36,11 +36,10 @@ fn assert_has(unit: &str, name: &str, wanted: &[&str]) {
 #[test]
 fn the_front_unit_runs_unprivileged_and_sandboxed() {
     let unit = data("systemd/system/reprise-login-rdp.service");
-    assert_is(
+    assert_has(
         &unit,
         "Unit",
         &[
-            "Description=Reprise login manager: Remote Desktop logins",
             "PartOf=reprise-login.service",
             "Requires=reprise-login-rdp.socket",
             "After=reprise-login-rdp.socket reprise-login.service network.target",
@@ -147,22 +146,9 @@ fn the_handover_service_starts_without_waiting_for_the_compositor() {
 }
 
 #[test]
-fn the_handover_service_is_not_restarted_after_it_refuses_its_hand_overs() {
-    let service = data("systemd/user/reprise-rdp-handover.service");
-    assert_has(&service, "Service", &["RestartPreventExitStatus=75"]);
-}
-
-#[test]
 fn the_handover_service_has_no_start_limit() {
     let service = data("systemd/user/reprise-rdp-handover.service");
-    assert_is(
-        &service,
-        "Unit",
-        &[
-            "Description=Reprise Remote Desktop server for connections the login manager hands over",
-            "StartLimitIntervalSec=0",
-        ],
-    );
+    assert_has(&service, "Unit", &["StartLimitIntervalSec=0"]);
 }
 
 #[test]

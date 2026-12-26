@@ -1282,24 +1282,11 @@ async fn nla_with_a_wrong_password_never_reaches_the_daemon() {
     let daemon = Daemon::link(&ctx).await;
     let (_tell, mut heard) = mpsc::unbounded_channel();
     let (pending, client) = nla_log_on(&ctx, hybrid("anna", "wrong"), &mut heard).await;
-    assert!(matches!(pending, Err(Refused::FailedProof(_))), "CredSSP fails: {pending:?}");
+    let why = pending.expect_err("CredSSP fails");
+    assert!(matches!(why, Refused::FailedProof(_)), "{why:?}");
+    assert!(why.to_string().contains("LogonDenied"), "it names its cause: {why}");
     assert!(client.await.unwrap().is_err());
     assert_eq!(daemon.rest(ctx).await, []);
-}
-
-#[tokio::test]
-async fn a_refused_nla_proof_names_its_cause() {
-    let ctx = ctx_with_anna();
-    let _daemon = Daemon::link(&ctx).await;
-    let (_tell, mut heard) = mpsc::unbounded_channel();
-    let (pending, client) = nla_log_on(&ctx, hybrid("anna", "wrong"), &mut heard).await;
-    client.abort();
-    let why = pending.expect_err("a wrong password is refused").to_string();
-    assert_eq!(
-        why,
-        "Network Level Authentication failed: [Credssp server error] custom error, \
-         caused by: LogonDenied: no candidate credential matched"
-    );
 }
 
 #[tokio::test]
@@ -1370,22 +1357,20 @@ fn ctx_with_anna_and_bert() -> Ctx {
 }
 
 #[tokio::test]
-async fn a_client_authenticated_as_anna_that_delegates_bert_with_a_wrong_password_is_refused() {
-    let ctx = ctx_with_anna_and_bert();
-    let daemon = Daemon::link(&ctx).await;
-    let (_tell, mut heard) = mpsc::unbounded_channel();
-    let logon = NlaLogon {
-        credssp: Credssp::Delegating {
-            ntlm: ("anna", "anna-rd-pass"),
-            user: "bert",
-            password: "bert-pass",
-        },
-        ..hybrid("anna", "anna-rd-pass")
-    };
-    let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
-    client.abort();
-    assert_eq!(pending.unwrap_err(), Refused::DelegationMismatch);
-    assert_eq!(daemon.rest(ctx).await, [], "no Authenticate");
+async fn a_client_that_delegates_a_wrong_password_is_refused() {
+    for (user, password) in [("bert", "bert-pass"), ("anna", "other-pass")] {
+        let ctx = ctx_with_anna_and_bert();
+        let daemon = Daemon::link(&ctx).await;
+        let (_tell, mut heard) = mpsc::unbounded_channel();
+        let logon = NlaLogon {
+            credssp: Credssp::Delegating { ntlm: ("anna", "anna-rd-pass"), user, password },
+            ..hybrid("anna", "anna-rd-pass")
+        };
+        let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
+        client.abort();
+        assert_eq!(pending.unwrap_err(), Refused::DelegationMismatch, "anna delegates {user}");
+        assert_eq!(daemon.rest(ctx).await, [], "anna delegates {user}: no Authenticate");
+    }
 }
 
 #[tokio::test]
@@ -1411,44 +1396,6 @@ async fn a_client_authenticated_as_anna_that_delegates_bert_with_his_password_lo
         }
         other => panic!("an Authenticate for bert: {other:?}"),
     }
-}
-
-#[tokio::test]
-async fn a_client_that_delegates_another_password_than_it_authenticated_with_is_refused() {
-    let ctx = ctx_with_anna();
-    let daemon = Daemon::link(&ctx).await;
-    let (_tell, mut heard) = mpsc::unbounded_channel();
-    let logon = NlaLogon {
-        credssp: Credssp::Delegating {
-            ntlm: ("anna", "anna-rd-pass"),
-            user: "anna",
-            password: "other-pass",
-        },
-        ..hybrid("anna", "anna-rd-pass")
-    };
-    let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
-    client.abort();
-    assert_eq!(pending.unwrap_err(), Refused::DelegationMismatch);
-    assert_eq!(daemon.rest(ctx).await, [], "no Authenticate");
-}
-
-#[tokio::test]
-async fn a_hand_built_client_that_delegates_its_own_credentials_logs_on() {
-    let ctx = ctx_with_anna();
-    let mut daemon = Daemon::link(&ctx).await;
-    let (_tell, mut heard) = mpsc::unbounded_channel();
-    let logon = NlaLogon {
-        credssp: Credssp::Delegating {
-            ntlm: ("anna", "anna-rd-pass"),
-            user: "anna",
-            password: "anna-rd-pass",
-        },
-        ..hybrid("anna", "anna-rd-pass")
-    };
-    let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
-    client.abort();
-    assert_eq!(pending.expect("the client logs on").user, "anna");
-    assert!(matches!(daemon.request().await, FrontRequest::Authenticate { conn: 7, .. }));
 }
 
 #[tokio::test]

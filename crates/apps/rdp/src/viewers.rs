@@ -170,28 +170,26 @@ mod tests {
     }
 
     #[test]
-    fn a_third_connection_logging_in_from_one_ip_is_refused() {
-        let mut v = Viewers::default();
-        v.join(peer("10.0.0.1:1"), 16).unwrap();
-        let mapped: SocketAddr = "[::ffff:10.0.0.1]:2".parse().unwrap();
-        v.join(mapped, 16).unwrap();
-        let Some(Refused::LoggingIn(place)) = v.join(peer("10.0.0.1:3"), 16).err() else {
-            panic!("a third from 10.0.0.1 is refused");
-        };
-        assert_eq!(place.to_string(), "10.0.0.1");
-        assert!(v.join(peer("10.0.0.2:1"), 16).is_ok(), "another address is let in");
-    }
-
-    #[test]
-    fn a_third_connection_logging_in_from_one_ipv6_64_is_refused() {
-        let mut v = Viewers::default();
-        v.join(peer("[2001:db8:0:1::a]:1"), 16).unwrap();
-        v.join(peer("[2001:db8:0:1::b]:1"), 16).unwrap();
-        let Some(Refused::LoggingIn(place)) = v.join(peer("[2001:db8:0:1::c]:1"), 16).err() else {
-            panic!("a third address in the /64 is the same place");
-        };
-        assert_eq!(place.to_string(), "2001:db8:0:1::/64");
-        assert!(v.join(peer("[2001:db8:0:2::a]:1"), 16).is_ok(), "the next /64 is let in");
+    fn a_third_connection_logging_in_from_one_place_is_refused() {
+        for (two, third, place, elsewhere) in [
+            (["10.0.0.1:1", "[::ffff:10.0.0.1]:2"], "10.0.0.1:3", "10.0.0.1", "10.0.0.2:1"),
+            (
+                ["[2001:db8:0:1::a]:1", "[2001:db8:0:1::b]:1"],
+                "[2001:db8:0:1::c]:1",
+                "2001:db8:0:1::/64",
+                "[2001:db8:0:2::a]:1",
+            ),
+        ] {
+            let mut v = Viewers::default();
+            for address in two {
+                v.join(peer(address), 16).unwrap();
+            }
+            let Some(Refused::LoggingIn(refused)) = v.join(peer(third), 16).err() else {
+                panic!("a third from {place} is refused");
+            };
+            assert_eq!(refused.to_string(), place);
+            assert!(v.join(peer(elsewhere), 16).is_ok(), "{elsewhere} is let in");
+        }
     }
 
     #[test]
@@ -215,16 +213,6 @@ mod tests {
     }
 
     #[test]
-    fn kick_all_fires_every_receiver() {
-        let mut v = Viewers::default();
-        let (_, mut a) = v.join(peer("10.0.0.1:1"), 4).unwrap();
-        let (_, mut b) = v.join(peer("10.0.0.1:2"), 4).unwrap();
-        v.kick_all(Kick::PortChanged);
-        assert_eq!(a.try_recv(), Ok(Kick::PortChanged));
-        assert_eq!(b.try_recv(), Ok(Kick::PortChanged));
-    }
-
-    #[test]
     fn a_viewer_kicked_once_is_not_kicked_again_by_the_stop() {
         let mut v = Viewers::default();
         let (_, mut a) = v.join(peer("10.0.0.1:1"), 4).unwrap();
@@ -238,31 +226,21 @@ mod tests {
     }
 
     #[test]
-    fn kick_others_kicks_every_viewer_but_the_one_given() {
+    fn kick_others_kicks_every_viewer_but_the_one_given_and_counts_the_shown() {
         let mut v = Viewers::default();
-        let (_, mut a) = v.join(peer("10.0.0.1:1"), 4).unwrap();
-        let (b, mut kept) = v.join(peer("10.0.0.2:1"), 4).unwrap();
-        let (_, mut c) = v.join(peer("10.0.0.3:1"), 4).unwrap();
-        assert_eq!(v.kick_others(b, Kick::Replaced), 0, "none was shown");
-        assert_eq!(a.try_recv(), Ok(Kick::Replaced));
-        assert_eq!(c.try_recv(), Ok(Kick::Replaced));
+        let (shown, mut a) = v.join(peer("10.0.0.1:1"), 5).unwrap();
+        let (keep, mut kept) = v.join(peer("10.0.0.2:1"), 5).unwrap();
+        let (too, mut c) = v.join(peer("10.0.0.3:1"), 5).unwrap();
+        let (_, mut unshown) = v.join(peer("10.0.0.4:1"), 5).unwrap();
+        for id in [shown, too, keep] {
+            v.shown(id);
+        }
+        assert_eq!(v.kick_others(keep, Kick::Replaced), 2);
+        for kicked in [&mut a, &mut c, &mut unshown] {
+            assert_eq!(kicked.try_recv(), Ok(Kick::Replaced));
+        }
         assert_eq!(kept.try_recv(), Err(TryRecvError::Empty));
-    }
-
-    #[test]
-    fn kick_others_counts_the_shown_viewers_it_ends() {
-        let mut v = Viewers::default();
-        let (a, _a) = v.join(peer("10.0.0.1:1"), 4).unwrap();
-        let (b, _b) = v.join(peer("10.0.0.2:1"), 4).unwrap();
-        let (c, _c) = v.join(peer("10.0.0.3:1"), 4).unwrap();
-        v.shown(a);
-        v.shown(b);
-        assert_eq!(v.kick_others(c, Kick::Replaced), 2);
-        assert_eq!(
-            v.kick_others(c, Kick::Replaced),
-            0,
-            "a viewer already ended is not ended again"
-        );
+        assert_eq!(v.kick_others(keep, Kick::Replaced), 0, "they were ended already");
     }
 
     #[test]

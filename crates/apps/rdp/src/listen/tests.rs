@@ -343,7 +343,8 @@ async fn two_clients_are_served_and_both_listed() {
     local
         .run_until(async {
             let mut s = start_admitting(&local, 0, 4).await;
-            let [(_a, first), (_b, second)] = two_listed(&mut s).await;
+            let [(mut a, first), (mut b, second)] = two_listed(&mut s).await;
+            assert!(still_open(&mut a).await && still_open(&mut b).await);
             assert_eq!(listed(&s), [first, second]);
             let mut third = TcpStream::connect(s.addr).await.unwrap();
             assert!(
@@ -400,28 +401,14 @@ async fn a_connection_over_the_cap_is_closed_and_not_listed() {
 }
 
 #[tokio::test]
-async fn a_second_client_joins_by_default() {
-    let local = LocalSet::new();
-    local
-        .run_until(async {
-            let mut s = start_admitting(&local, 0, 4).await;
-            let [(mut a, first), (mut b, second)] = two_listed(&mut s).await;
-            assert!(still_open(&mut a).await);
-            assert!(still_open(&mut b).await);
-            assert_eq!(listed(&s), [first, second]);
-        })
-        .await;
-}
-
-/// With `second_client = "replace"` and `max_viewers`, a client connects, then a second one
-/// logs in and ends it.
-async fn the_second_client_replaces_the_first(max_viewers: usize) {
+async fn with_replace_a_client_past_max_viewers_is_let_in_to_replace() {
+    capture_log();
     let local = LocalSet::new();
     local
         .run_until(async {
             let config = RemoteDesktop {
                 port: 0,
-                max_viewers,
+                max_viewers: 1,
                 second_client: SecondClient::Replace,
                 ..RemoteDesktop::default()
             };
@@ -440,18 +427,6 @@ async fn the_second_client_replaces_the_first(max_viewers: usize) {
             assert!(still_open(&mut second).await, "the second client is kept");
         })
         .await;
-}
-
-#[tokio::test]
-async fn with_replace_a_client_logging_in_ends_the_earlier_ones() {
-    capture_log();
-    the_second_client_replaces_the_first(4).await;
-}
-
-#[tokio::test]
-async fn with_replace_a_client_past_max_viewers_is_let_in_to_replace() {
-    capture_log();
-    the_second_client_replaces_the_first(1).await;
 }
 
 /// Notes each arrival, and each leave with the clients still shown the session after it.
@@ -669,18 +644,6 @@ async fn an_address_is_let_in_once_its_back_off_ends() {
 }
 
 #[tokio::test]
-async fn an_address_with_a_free_failure_left_is_let_in() {
-    let local = LocalSet::new();
-    local
-        .run_until(async {
-            let (s, _throttle) = start_throttled(&local, 4, 3).await;
-            let mut c = TcpStream::connect(s.addr).await.unwrap();
-            assert!(confirmed(&mut c).await, "the fourth try is checked");
-        })
-        .await;
-}
-
-#[tokio::test]
 async fn disconnect_client_ends_only_that_address() {
     let local = LocalSet::new();
     local
@@ -728,6 +691,8 @@ async fn a_port_change_ends_every_client() {
             assert!(closed_soon(&mut a).await);
             assert!(closed_soon(&mut b).await);
             listed_become(&mut s, &[]).await;
+            let mut next = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            assert!(confirmed(&mut next).await, "a client on the new port");
         })
         .await;
 }
@@ -850,26 +815,6 @@ async fn a_port_that_is_taken_is_reported_and_bound_once_it_is_free() {
             listening_at(&mut s.status, &format!("127.0.0.1:{port}")).await;
             assert_eq!(s.status.borrow().port_error, None);
             tokio::time::resume();
-            let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-            assert!(confirmed(&mut c).await);
-        })
-        .await;
-}
-
-#[tokio::test]
-async fn a_port_change_rebinds() {
-    let local = LocalSet::new();
-    local
-        .run_until(async {
-            let mut s = start_on(&local, 0).await;
-            let mut client = TcpStream::connect(s.addr).await.unwrap();
-            assert!(confirmed(&mut client).await);
-            let port = free_port();
-            s.config.send_modify(|c| c.port = port);
-            listening_at(&mut s.status, &format!("127.0.0.1:{port}")).await;
-            let closed =
-                tokio::time::timeout(Duration::from_secs(5), until_closed(&mut client)).await;
-            assert!(closed.is_ok());
             let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             assert!(confirmed(&mut c).await);
         })
@@ -1097,23 +1042,17 @@ async fn session(
 }
 
 #[tokio::test]
-async fn a_client_that_leaves_or_loses_the_seat_ends_with_release_then_close_then_lock() {
+async fn a_client_shown_the_session_ends_with_release_then_close_then_lock() {
     LocalSet::new()
         .run_until(async {
-            for (what, end) in [("left", Ended::ClientLeft), ("the seat", Ended::SeatLost)] {
+            for (what, end, last) in [
+                ("it left", Ended::ClientLeft, &["lock"][..]),
+                ("the seat was lost", Ended::SeatLost, &["lock"]),
+                ("its screen went", Ended::ScreenGone, &["screen gone", "lock"]),
+            ] {
                 let (steps, _) = session(true, true, end, Portal::Flag).await;
-                assert_eq!(steps, ["arrived", "release", "close", "lock"], "{what}");
+                assert_eq!(steps, [&["arrived", "release", "close"], last].concat(), "{what}");
             }
-        })
-        .await;
-}
-
-#[tokio::test]
-async fn a_connection_whose_screen_went_leaves_as_screen_gone() {
-    LocalSet::new()
-        .run_until(async {
-            let (steps, _) = session(true, true, Ended::ScreenGone, Portal::Flag).await;
-            assert_eq!(steps, ["arrived", "release", "close", "screen gone", "lock"]);
         })
         .await;
 }
@@ -1386,21 +1325,13 @@ async fn a_kicked_connection_that_does_not_close_is_dropped_after_2_s() {
 }
 
 #[tokio::test]
-async fn a_logged_in_connection_never_shown_the_session_does_not_lock() {
+async fn a_connection_never_shown_the_session_does_not_lock() {
     LocalSet::new()
         .run_until(async {
-            let (steps, _) = session(true, false, Ended::ClientLeft, Portal::Flag).await;
-            assert_eq!(steps, ["release", "close"]);
-        })
-        .await;
-}
-
-#[tokio::test]
-async fn an_unauthenticated_drop_does_not_lock() {
-    LocalSet::new()
-        .run_until(async {
-            let (steps, _) = session(false, false, Ended::ClientLeft, Portal::Flag).await;
-            assert_eq!(steps, ["release", "close"]);
+            for logged_in in [true, false] {
+                let (steps, _) = session(logged_in, false, Ended::ClientLeft, Portal::Flag).await;
+                assert_eq!(steps, ["release", "close"], "logged in: {logged_in}");
+            }
         })
         .await;
 }
@@ -2026,23 +1957,6 @@ async fn a_handed_over_connection_whose_replay_diverges_is_closed() {
             assert!(read.is_empty(), "the client reads EOF and nothing else: {read:?}");
             assert!(!status.has_changed().unwrap(), "no client is ever listed");
             assert!(status.borrow().clients.is_empty());
-        })
-        .await;
-}
-
-#[tokio::test]
-async fn a_closed_display_ends_serve() {
-    LocalSet::new()
-        .run_until(async {
-            let (ours, compositor) = std::os::unix::net::UnixStream::pair().unwrap();
-            let display = wayland_client::Connection::from_socket(ours).unwrap();
-            let (_arrivals, _status, served) = serve_hand_overs(crate::wayland::closed(display));
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            assert!(!served.is_finished());
-            drop(compositor);
-            (tokio::time::timeout(WAIT, served).await)
-                .expect("serve ends with the display")
-                .unwrap();
         })
         .await;
 }

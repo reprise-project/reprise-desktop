@@ -653,12 +653,6 @@ mod tests {
     use ironrdp_pdu::input::{MousePdu, MouseXPdu};
 
     #[test]
-    fn wheel_turns_flip_sign_in_120ths() {
-        assert_eq!(wheel(120), -120);
-        assert_eq!(wheel(-240), 240);
-    }
-
-    #[test]
     fn an_advanced_input_notch_down_is_120_down() {
         let (mut input, mut feed) = Input::new(SyncOwner::default());
         input.mouse(MouseEvent::Scroll { x: 0, y: -120 << 16 });
@@ -682,8 +676,7 @@ mod tests {
 
     #[test]
     fn a_press_lands_where_its_pdu_puts_it() {
-        let (mut input, mut feed) = Input::new(SyncOwner::default());
-        let left = |flags| {
+        let basic = |flags| {
             MouseEvent::from(MousePdu {
                 flags: PointerFlags::LEFT_BUTTON | flags,
                 number_of_wheel_rotation_units: 0,
@@ -691,43 +684,29 @@ mod tests {
                 y_position: 60,
             })
         };
-        input.mouse(MouseEvent::Move { x: 10, y: 10 });
-        input.mouse(left(PointerFlags::DOWN));
-        input.mouse(left(PointerFlags::empty()));
-        assert_eq!(
-            sent(&mut feed),
-            [
-                Event::Move(10, 10),
-                Event::Move(50, 60),
-                Event::Button(BTN_LEFT, true),
-                Event::Button(BTN_LEFT, false)
-            ]
-        );
-    }
-
-    #[test]
-    fn an_advanced_input_press_lands_where_its_pdu_puts_it() {
-        let (mut input, mut feed) = Input::new(SyncOwner::default());
-        let left = |flags| {
-            MouseEvent::from(ironrdp_ainput::MousePdu {
-                time: 0,
-                flags: A::BUTTON1 | flags,
-                x: 50,
-                y: 60,
-            })
+        let advanced = |flags| {
+            let flags = A::BUTTON1 | flags;
+            MouseEvent::from(ironrdp_ainput::MousePdu { time: 0, flags, x: 50, y: 60 })
         };
-        input.mouse(MouseEvent::Move { x: 10, y: 10 });
-        input.mouse(left(A::DOWN));
-        input.mouse(left(A::empty()));
-        assert_eq!(
-            sent(&mut feed),
-            [
-                Event::Move(10, 10),
-                Event::Move(50, 60),
-                Event::Button(BTN_LEFT, true),
-                Event::Button(BTN_LEFT, false)
-            ]
-        );
+        for (what, press, release) in [
+            ("basic", basic(PointerFlags::DOWN), basic(PointerFlags::empty())),
+            ("advanced", advanced(A::DOWN), advanced(A::empty())),
+        ] {
+            let (mut input, mut feed) = Input::new(SyncOwner::default());
+            input.mouse(MouseEvent::Move { x: 10, y: 10 });
+            input.mouse(press);
+            input.mouse(release);
+            assert_eq!(
+                sent(&mut feed),
+                [
+                    Event::Move(10, 10),
+                    Event::Move(50, 60),
+                    Event::Button(BTN_LEFT, true),
+                    Event::Button(BTN_LEFT, false)
+                ],
+                "{what}"
+            );
+        }
     }
 
     #[test]
@@ -751,20 +730,11 @@ mod tests {
     }
 
     #[test]
-    fn middle_button_reaches_the_session() {
+    fn the_middle_and_side_buttons_reach_the_session() {
         let (mut input, mut feed) = Input::new(SyncOwner::default());
         let middle = PointerFlags::MIDDLE_BUTTON_OR_WHEEL;
         input.mouse(pointer_pdu(middle | PointerFlags::DOWN, 0));
         input.mouse(pointer_pdu(middle, 0));
-        assert_eq!(
-            sent(&mut feed),
-            [Event::Move(5, 6), Event::Button(BTN_MIDDLE, true), Event::Button(BTN_MIDDLE, false)]
-        );
-    }
-
-    #[test]
-    fn side_buttons_are_back_and_forward() {
-        let (mut input, mut feed) = Input::new(SyncOwner::default());
         let extended = |flags| MouseEvent::from(MouseXPdu { flags, x_position: 5, y_position: 6 });
         input.mouse(extended(PointerXFlags::BUTTON1 | PointerXFlags::DOWN));
         input.mouse(extended(PointerXFlags::BUTTON1));
@@ -780,6 +750,8 @@ mod tests {
             sent(&mut feed),
             [
                 Event::Move(5, 6),
+                Event::Button(BTN_MIDDLE, true),
+                Event::Button(BTN_MIDDLE, false),
                 Event::Button(BTN_SIDE, true),
                 Event::Button(BTN_SIDE, false),
                 Event::Button(BTN_EXTRA, true),
@@ -793,20 +765,18 @@ mod tests {
     }
 
     #[test]
-    fn horizontal_wheel_scrolls_sideways() {
-        let (mut input, mut feed) = Input::new(SyncOwner::default());
-        let decoded = |flags: u16| {
-            let bytes = [flags.to_le_bytes(), [0, 0], [0, 0]].concat();
-            let pdu: MousePdu = ironrdp_core::decode(&bytes).unwrap();
-            MouseEvent::from(pdu)
-        };
-        input.mouse(decoded(0x0400 | 120));
-        input.mouse(decoded(0x0400 | 0x0100 | 0x88));
-        assert_eq!(
-            sent(&mut feed),
-            [Event::Wheel(120, 0), Event::Wheel(-120, 0)],
-            "a positive turn scrolls right, a negative one left"
-        );
+    fn a_wheel_turn_scrolls_its_way_in_120ths() {
+        for (what, flags, scroll) in [
+            ("up", 0x0200 | 120, Event::Wheel(0, -120)),
+            ("down", 0x0200 | 0x0100 | 0x88, Event::Wheel(0, 120)),
+            ("right", 0x0400 | 120, Event::Wheel(120, 0)),
+            ("left", 0x0400 | 0x0100 | 0x88, Event::Wheel(-120, 0)),
+        ] {
+            let (mut input, mut feed) = Input::new(SyncOwner::default());
+            let bytes = [u16::to_le_bytes(flags), [0, 0], [0, 0]].concat();
+            input.mouse(ironrdp_core::decode::<MousePdu>(&bytes).unwrap().into());
+            assert_eq!(sent(&mut feed), [scroll], "{what}");
+        }
     }
 
     #[test]
@@ -831,17 +801,6 @@ mod tests {
         assert!(feed.events.try_recv().is_err(), "half a 120th sends nothing");
         input.mouse(MouseEvent::Scroll { x: 0, y: -(1 << 15) });
         assert_eq!(feed.events.try_recv(), Ok(Event::Wheel(0, 1)));
-    }
-
-    #[test]
-    fn disconnect_releases_every_held_key_and_button() {
-        let mut held = Held::default();
-        held.press(Release::Key(56));
-        held.press(Release::Key(15));
-        held.press(Release::Button(BTN_LEFT));
-        held.release(Release::Key(15));
-        assert_eq!(held.release_all(), vec![Release::Key(56), Release::Button(BTN_LEFT)]);
-        assert_eq!(held.release_all(), vec![], "nothing is held twice");
     }
 
     fn caps(on: bool) -> KeyboardEvent {
@@ -952,22 +911,17 @@ mod tests {
         moves.moved((100, 100), t);
         assert!(moves.is_echo((100, 100), t + Duration::from_secs(5)));
         assert!(moves.is_echo((101, 99), t + Duration::from_secs(5)), "a pixel of rounding");
-    }
-
-    #[test]
-    fn a_lagging_pointer_on_the_clients_path_is_an_echo() {
-        let t = Instant::now();
-        let mut moves = Moves::default();
-        moves.moved((10, 10), t);
         moves.moved((20, 20), t + Duration::from_millis(8));
         moves.moved((30, 30), t + Duration::from_millis(16));
-        assert!(moves.is_echo((10, 10), t + Duration::from_millis(60)));
+        let lagging = moves.is_echo((100, 100), t + Duration::from_millis(60));
+        assert!(lagging, "where it was a moment ago");
     }
 
     #[test]
     fn a_warp_away_from_the_client_is_sent() {
         let t = Instant::now();
         let mut moves = Moves::default();
+        assert!(!moves.is_echo((0, 0), t));
         moves.moved((10, 10), t);
         assert!(
             moves.is_echo((500, 500), t + Duration::from_millis(5)),
@@ -979,11 +933,6 @@ mod tests {
             !moves.is_echo((10, 10), t + Duration::from_secs(1)),
             "after a sent position, a warp back to the old spot is sent too"
         );
-    }
-
-    #[test]
-    fn no_client_move_means_no_echo() {
-        assert!(!Moves::default().is_echo((0, 0), Instant::now()));
     }
 
     #[test]

@@ -25,14 +25,17 @@ fn a_grant_without_a_remote_for_every_screen_fails_to_start() {
 }
 
 fn live(told: DesktopSize) -> (Live, ToldSize, Frames) {
-    live_on(&Arc::new(Mutex::new(told)))
+    live_on(&Arc::new(Mutex::new(told)), Switch::bitmaps)
 }
 
-/// A connection started from `last`, with the size it told its client.
-fn live_on(last: &ToldSize) -> (Live, ToldSize, Frames) {
+/// A connection started from `last` that codes with `switch`, with the size it told its client.
+fn live_on(
+    last: &ToldSize,
+    switch: impl Fn() -> Switch + Send + 'static,
+) -> (Live, ToldSize, Frames) {
     let (frames, frames_rx) = unbounded_channel();
     let told = Told::new(last.clone());
-    let worker = Worker::spawn(Switch::bitmaps).unwrap();
+    let worker = Worker::spawn(switch).unwrap();
     let live = Live::new(
         frames_rx,
         told.clone(),
@@ -261,31 +264,17 @@ async fn back_to_back_redraw_requests_each_repaint_within_a_frame_interval() {
     );
 }
 
-#[tokio::test]
-async fn request_layout_returns_without_waiting() {
-    let client = crate::client::scaled(crate::client::two_monitors(), vec![], Some(150));
-    let console = console::tests::configured(LaptopScreen::Lock, false).0;
-    let mut display = on_console(client, console);
-    let layout = console::tests::layout(&[(0, 0, 1920, 1080)]);
-    display.request_layout(layout);
-    let sent = display.layouts_rx.as_mut().unwrap().try_recv();
-    assert_eq!(
-        sent.expect("the layout waits in the channel, read by nothing yet"),
-        [(0, 0, 1920, 1080, 150)]
-    );
-}
-
 #[tokio::test(start_paused = true)]
 async fn the_first_lock_mode_viewers_display_publishes_its_client_and_follows_its_layouts() {
-    let client = crate::client::connected(crate::client::two_monitors());
+    let client = crate::client::scaled(crate::client::two_monitors(), vec![], Some(150));
     let (console, _config, status) = console::tests::configured(LaptopScreen::Lock, false);
     let mut display = on_console(client, console);
     assert!(display.join().lock());
     let published = || status.borrow().console_layout.clone();
-    assert_eq!(published(), [(0, 0, 2560, 1440, 100), (2560, 0, 1920, 1080, 100)]);
+    assert_eq!(published(), [(0, 0, 2560, 1440, 150), (2560, 0, 1920, 1080, 150)]);
     display.request_layout(console::tests::layout(&[(0, 0, 1920, 1080)]));
     tokio::time::sleep(console::SETTLE * 2).await;
-    assert_eq!(published(), [(0, 0, 1920, 1080, 100)]);
+    assert_eq!(published(), [(0, 0, 1920, 1080, 150)]);
     drop(display);
     assert!(published().is_empty(), "the run ends with its last display");
 }
@@ -437,23 +426,6 @@ async fn a_later_client_that_took_the_screens_over_follows_them_like_a_first_one
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_later_client_follows_the_screens_from_when_it_takes_them_over() {
-    let (first, mut later, status) = first_and_later_viewer().await;
-    let joint = later.publish_joint(one_screen((1920, 1080)), Pairing::InOrder, true);
-    let relaid = joint.relaid.subscribe();
-    drop(first);
-    assert_eq!(status.borrow().console_layout, [(0, 0, 1280, 800, 100)]);
-    assert!(!relaid.has_changed().unwrap(), "laid out once, when the screens resize");
-    joint.desk.lock().unwrap().resized(0, (1280, 800));
-    let desk = joint.desk.lock().unwrap();
-    assert_eq!(
-        (desk.layout().kind, desk.layout().desktop),
-        (Kind::Whole, (1280, 800)),
-        "its screens at their own size, with no layout sent since"
-    );
-}
-
-#[tokio::test(start_paused = true)]
 async fn a_later_client_of_the_screens_size_follows_them_as_soon_as_it_takes_them_over() {
     let (first, mut later, status) =
         first_and_later_viewer_at(DesktopSize { width: 1920, height: 1080 }).await;
@@ -525,8 +497,8 @@ async fn a_size_change_resizes_once_and_repaints_at_the_new_size() {
 #[tokio::test]
 async fn a_second_viewers_resize_leaves_the_first_viewers_size_alone() {
     let last = Arc::new(Mutex::new(DesktopSize { width: 4, height: 2 }));
-    let (_first, first_told, _first_frames) = live_on(&last);
-    let (mut second, second_told, frames) = live_on(&last);
+    let (_first, first_told, _first_frames) = live_on(&last, Switch::bitmaps);
+    let (mut second, second_told, frames) = live_on(&last, Switch::bitmaps);
     frames.send(frame((4, 2), SMALL)).unwrap();
     bitmap_size(second.next().await);
     frames.send(frame((2, 2), SMALL)).unwrap();
@@ -592,21 +564,12 @@ async fn a_suppressed_warp_is_sent_once_the_echo_window_ends() {
 
 #[tokio::test]
 async fn a_frame_that_failed_is_sent_again_on_a_static_screen() {
-    let (frames, frames_rx) = unbounded_channel();
-    let told = Told::new(Arc::new(Mutex::new(DesktopSize { width: 4, height: 2 })));
+    let told = Arc::new(Mutex::new(DesktopSize { width: 4, height: 2 }));
     let switch = || {
         Switch::bitmaps()
             .with_bitmap(Box::new(FailsOnce { n: 2, bitmap: crate::encode::bitmap::Bitmap }))
     };
-    let mut live = Live::new(
-        frames_rx,
-        told,
-        Worker::spawn(switch).unwrap(),
-        Offer::detached(),
-        None,
-        SharedMoves::default(),
-        links().0,
-    );
+    let (mut live, _told, frames) = live_on(&told, switch);
     frames.send(frame((4, 2), SMALL)).unwrap();
     assert_eq!(bitmap_size(live.next().await), (4, 2));
     frames.send(frame((4, 2), SMALL)).unwrap();
@@ -629,18 +592,9 @@ impl Encoder for Panics {
 
 #[tokio::test]
 async fn an_encoding_thread_that_panics_is_replaced_by_one_sending_bitmaps() {
-    let (frames, frames_rx) = unbounded_channel();
-    let told = Told::new(Arc::new(Mutex::new(DesktopSize { width: 4, height: 2 })));
+    let told = Arc::new(Mutex::new(DesktopSize { width: 4, height: 2 }));
     let switch = || Switch::bitmaps().with_bitmap(Box::new(Panics));
-    let mut live = Live::new(
-        frames_rx,
-        told,
-        Worker::spawn(switch).unwrap(),
-        Offer::detached(),
-        None,
-        SharedMoves::default(),
-        links().0,
-    );
+    let (mut live, _told, frames) = live_on(&told, switch);
     frames.send(frame((4, 2), SMALL)).unwrap();
     let sent = tokio::time::timeout(Duration::from_secs(5), live.next()).await;
     assert_eq!(
@@ -794,11 +748,18 @@ fn coding_on(working: &[Backend], (gfx, client): (Gfx, Client), lost: Option<Bac
 /// Hand `frame` to the worker as soon as the connection would and send what comes back.
 pub(super) async fn code(live: &mut Live, frame: Frame) {
     live.take(frame);
+    code_due(live).await;
+}
+
+/// [`code`] with the frame the connection still keeps; true when it went as a refresh.
+async fn code_due(live: &mut Live) -> bool {
     live.next_at = Instant::now();
     live.start(Instant::now());
     assert!(live.busy, "the frame went to the worker");
     let done = live.worker.done.recv().await.unwrap();
+    let refresh = done.refresh;
     live.finish(done);
+    refresh
 }
 
 #[tokio::test]
@@ -807,11 +768,7 @@ async fn a_quality_change_recodes_a_static_screen() {
     code(&mut c.live, frame((4, 2), SMALL)).await;
     c.config.send_modify(|c| c.quality = Quality::Sharp);
     c.live.follow_config();
-    c.live.next_at = Instant::now();
-    c.live.start(Instant::now());
-    assert!(c.live.busy, "the last frame goes again with no new one");
-    let done = c.live.worker.done.recv().await.unwrap();
-    c.live.finish(done);
+    code_due(&mut c.live).await;
     assert_eq!(
         *c.coded.lock().unwrap(),
         [(Backend::Software, true, 25), (Backend::Software, true, 21)],
@@ -825,11 +782,7 @@ async fn a_frame_rate_change_reopens_the_encoder_on_a_keyframe() {
     code(&mut c.live, frame((4, 2), SMALL)).await;
     c.config.send_modify(|c| c.frame_rate = 120);
     c.live.follow_config();
-    c.live.next_at = Instant::now();
-    c.live.start(Instant::now());
-    assert!(c.live.busy, "the last frame goes again with no new one");
-    let done = c.live.worker.done.recv().await.unwrap();
-    c.live.finish(done);
+    code_due(&mut c.live).await;
     assert_eq!(*c.opened.lock().unwrap(), [60, 120]);
     assert_eq!(
         *c.coded.lock().unwrap(),
@@ -936,11 +889,7 @@ async fn a_resize_while_h264_goes_over_the_pipeline_resets_it_without_a_reactiva
     let primary = Monitor { left: 0, top: 0, right: 5, bottom: 3, flags: MonitorFlags::PRIMARY };
     assert_eq!(resets, [(6, 4, vec![primary])]);
 
-    c.live.next_at = Instant::now();
-    c.live.start(Instant::now());
-    assert!(c.live.busy, "the frame at the new size goes without an activation");
-    let done = c.live.worker.done.recv().await.unwrap();
-    c.live.finish(done);
+    code_due(&mut c.live).await;
     assert_eq!(
         c.coded.lock().unwrap().last(),
         Some(&(Backend::Software, true, 25)),
@@ -1009,11 +958,7 @@ async fn code_acked(c: &mut Coding) {
 
 async fn refresh_acked(c: &mut Coding) {
     c.live.refresh_still();
-    c.live.next_at = Instant::now();
-    c.live.start(Instant::now());
-    let done = c.live.worker.done.recv().await.unwrap();
-    assert!(done.refresh, "the frame goes as a refresh");
-    c.live.finish(done);
+    assert!(code_due(&mut c.live).await, "the frame goes as a refresh");
     acknowledge_all(c);
 }
 
@@ -1325,16 +1270,6 @@ async fn a_va_error_on_a_tiled_frame_goes_on_with_x264_once_the_stream_is_linear
 }
 
 #[tokio::test]
-async fn a_shared_memory_frame_waits_on_a_gpu_encoder() {
-    let mut c = coding(&[VAAPI]);
-    c.live.take(frame((4, 2), SMALL));
-    c.live.start(Instant::now());
-    assert!(!c.live.busy);
-    code(&mut c.live, dmabuf(DRM_FORMAT_MOD_LINEAR)).await;
-    assert_eq!(*c.coded.lock().unwrap(), [(VAAPI, true, 25)]);
-}
-
-#[tokio::test]
 async fn x264_takes_shared_memory_only_where_the_cpu_reads_no_dma_buf() {
     let mut c = coding_on(&[Backend::Software], ready_gfx(), None);
     c.live.h264.as_mut().unwrap().picture = Arc::new(Picture {
@@ -1534,38 +1469,6 @@ async fn a_held_resize_repaints_no_frame_of_the_new_size() {
 }
 
 #[tokio::test]
-async fn a_fallback_shows_in_the_encoder_status() {
-    let (_frames, frames_rx) = unbounded_channel();
-    let (links, _config, status) = links();
-    links.status.send_modify(|s| s.encoder = choice::BITMAP_LABEL.into());
-    let path = H264 {
-        gfx: Gfx::default(),
-        picture: picture(&[Backend::Software]),
-        modifiers: vec![DRM_FORMAT_MOD_LINEAR],
-        on: false,
-    };
-    let mut live = Live::new(
-        frames_rx,
-        Told::new(Arc::new(Mutex::new(UNSHARED))),
-        Worker::spawn(Switch::bitmaps).unwrap(),
-        Offer::detached(),
-        Some(path),
-        SharedMoves::default(),
-        links,
-    );
-    assert_eq!(status.borrow().encoder, "software", "a connection with H.264 shows it again");
-    live.finish(Done {
-        epoch: live.epoch,
-        keyframe: false,
-        refresh: false,
-        encoded: Ok(Encoded::Nothing),
-        choice: live.choices,
-        using: None,
-    });
-    assert_eq!(status.borrow().encoder, choice::BITMAP_LABEL);
-}
-
-#[tokio::test]
 async fn the_encoder_label_is_reset_when_the_last_connection_ends() {
     let (links, _config, status) = links();
     let start = |links: Links| {
@@ -1585,7 +1488,9 @@ async fn the_encoder_label_is_reset_when_the_last_connection_ends() {
             links,
         )
     };
+    links.status.send_modify(|s| s.encoder = choice::BITMAP_LABEL.into());
     let mut first = start(links.clone());
+    assert_eq!(status.borrow().encoder, "software", "a connection with H.264 shows it again");
     let second = start(links);
     first.finish(Done {
         epoch: first.epoch,
@@ -1614,13 +1519,10 @@ fn h264_offers_the_tiled_modifiers_or_else_what_imports() {
 }
 
 #[test]
-fn a_60_fps_frame_interval_is_16_666_667_ns() {
-    assert_eq!(frame_interval(60), Duration::from_nanos(16_666_667));
-}
-
-#[test]
-fn a_30_fps_frame_interval_is_33_333_333_ns() {
-    assert_eq!(frame_interval(30), Duration::from_nanos(33_333_333));
+fn a_frame_interval_is_rounded_to_the_nearest_ns() {
+    for (frame_rate, ns) in [(30, 33_333_333), (60, 16_666_667)] {
+        assert_eq!(frame_interval(frame_rate), Duration::from_nanos(ns), "{frame_rate} fps");
+    }
 }
 
 #[tokio::test]

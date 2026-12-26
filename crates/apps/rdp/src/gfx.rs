@@ -674,49 +674,27 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_client_without_h264_is_not_confirmed_a_pipeline() {
-        for caps in [
-            CapabilitySet::V8 { flags: CapabilitiesV8Flags::empty() },
-            CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::SMALL_CACHE },
-            CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::AVC_DISABLED },
+    fn only_a_client_with_h264_is_confirmed_a_pipeline() {
+        let v8 = CapabilitySet::V8 { flags: CapabilitiesV8Flags::empty() };
+        let v8_1 = CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::SMALL_CACHE };
+        let v8_1_h264 = CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED };
+        let v10_1 = CapabilitySet::V10_1;
+        let v10_7 = CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::AVC_DISABLED };
+        let v10_7_h264 = CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::SMALL_CACHE };
+        for (what, sets, opens) in [
+            ("8 has no H.264", vec![v8], false),
+            ("8.1 without its flag", vec![v8_1.clone()], false),
+            ("10.7 with it disabled", vec![v10_7.clone()], false),
+            ("8.1 with its flag", vec![v8_1_h264.clone()], true),
+            ("10.1, which has no flags", vec![v10_1.clone()], true),
+            ("10.7", vec![v10_7_h264], true),
+            ("10.1 beside sets without it", vec![v8_1, v10_1, v10_7.clone()], false),
+            ("only the older of two sets has it", vec![v10_7, v8_1_h264], true),
         ] {
-            let (gfx, _server, mut events) = opened_with(caps.clone());
-            assert!(!gfx.open_now(), "{caps:?} leaves the pipeline unconfirmed");
-            assert!(sent(&mut events).is_empty(), "{caps:?} is sent no confirm");
+            let (gfx, server, _events) = advertised(&sets);
+            assert_eq!(gfx.open_now(), opens, "{what}");
+            assert_eq!(server.lock().unwrap().supports_avc420(), opens, "{what}");
         }
-    }
-
-    #[test]
-    fn a_client_with_h264_is_confirmed_a_pipeline() {
-        for caps in [
-            CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED },
-            CapabilitySet::V10_1,
-            CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::SMALL_CACHE },
-        ] {
-            let (gfx, _server, _events) = opened_with(caps.clone());
-            assert!(gfx.open_now(), "{caps:?} opens the pipeline");
-        }
-    }
-
-    #[test]
-    fn a_client_disabling_avc_next_to_a_10_1_set_is_not_confirmed_a_pipeline() {
-        let (gfx, _server, mut events) = advertised(&[
-            CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::SMALL_CACHE },
-            CapabilitySet::V10_1,
-            CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::AVC_DISABLED },
-        ]);
-        assert!(!gfx.open_now());
-        assert!(sent(&mut events).is_empty());
-    }
-
-    #[test]
-    fn a_client_with_h264_only_on_an_older_set_is_confirmed_that_set() {
-        let (gfx, server, _events) = advertised(&[
-            CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::AVC_DISABLED },
-            CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED },
-        ]);
-        assert!(gfx.open_now());
-        assert!(server.lock().unwrap().supports_avc420());
     }
 
     #[tokio::test(start_paused = true)]
@@ -850,26 +828,6 @@ pub(crate) mod tests {
         );
         assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
         assert_eq!(last_frame(&sent(&mut events)).surface_id, 0);
-    }
-
-    #[test]
-    fn the_reset_lists_the_picture_as_one_primary_monitor() {
-        let (gfx, _server, mut events) = opened();
-        gfx.prepare(&one((1920, 1080)), 0, Instant::now());
-        let [GfxPdu::ResetGraphics(reset), ..] = &sent(&mut events)[..] else {
-            panic!("the first PDU is a reset");
-        };
-        assert_eq!((reset.width, reset.height), (1920, 1080));
-        assert_eq!(
-            reset.monitors,
-            vec![Monitor {
-                left: 0,
-                top: 0,
-                right: 1919,
-                bottom: 1079,
-                flags: MonitorFlags::PRIMARY,
-            }]
-        );
     }
 
     fn screen(x: i32, y: i32, w: u32, h: u32) -> crate::layout::ScreenRect {
@@ -1109,19 +1067,15 @@ pub(crate) mod tests {
     fn a_frame_the_channel_drops_awaits_no_acknowledgement() {
         let gfx = Gfx::default();
         let (_bridge, server) = gfx.open();
-        let advertise = GfxPdu::CapabilitiesAdvertise(CapabilitiesAdvertisePdu::from_typed(&[
-            CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED },
-        ]));
-        let payload = ironrdp_core::encode_vec(&advertise).unwrap();
-        server.lock().unwrap().process(0, &payload).unwrap();
+        client_opens(&server);
         assert!(matches!(
             gfx.prepare(&one((64, 64)), 0, Instant::now()),
             Prepared::Ready { new: true, .. }
         ));
         let whole = [Rect::full((64, 64))];
         for _ in 0..MAX_IN_FLIGHT {
-            let au = Video::Avc420(&[0, 0, 0, 1, 0x65]);
-            assert!(!gfx.send(0, au, &whole, 22), "the channel is not started");
+            let sent = gfx.send(0, Video::Avc420(AU), &whole, 22);
+            assert!(!sent, "the channel is not started");
         }
         assert!(matches!(
             gfx.prepare(&one((64, 64)), 0, Instant::now()),

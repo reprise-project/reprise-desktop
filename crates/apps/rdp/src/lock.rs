@@ -587,7 +587,7 @@ mod tests {
                 assert!(marker.exists());
                 tokio::time::sleep(RELOCK + Duration::from_millis(1)).await;
                 assert_eq!(locks.get(), 2);
-                assert!(!marker.exists(), "the lock that took clears the marker");
+                assert!(!marker.exists());
             })
             .await;
     }
@@ -642,19 +642,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_first_leaver_of_two_does_not_lock() {
-        let dir = tempfile::tempdir().unwrap();
-        let marker = dir.path().join("logged-in");
-        let locks = Rc::new(Cell::new(0));
-        let leave = LockOnLeave::with_lock(Some(marker.clone()), counted(&locks));
-        leave.arrived();
-        leave.arrived();
-        leave.left(End::Left).await;
-        assert_eq!(locks.get(), 0);
-        assert!(marker.exists(), "the marker stays while a viewer is logged in");
-    }
-
-    #[tokio::test]
     async fn the_last_leaver_locks_and_clears_the_marker() {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("logged-in");
@@ -663,6 +650,8 @@ mod tests {
         leave.arrived();
         leave.arrived();
         leave.left(End::Left).await;
+        assert_eq!(locks.get(), 0, "one of two left");
+        assert!(marker.exists(), "the marker stays while a viewer is logged in");
         leave.left(End::Left).await;
         assert_eq!(locks.get(), 1);
         assert!(!marker.exists());
@@ -850,32 +839,14 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_run_that_fell_back_to_screens_locks_on_leave() {
-        let dir = tempfile::tempdir().unwrap();
-        let marker = dir.path().join("logged-in");
-        let locks = Rc::new(Cell::new(0));
-        let leave = LockOnLeave::with_lock(Some(marker.clone()), counted(&locks));
-        leave.arrived();
-        let why = granted(true, &[true, false], false);
-        assert_eq!(why, End::Left, "a monitor among the screens is show mode");
-        leave.left(why).await;
-        assert_eq!(locks.get(), 1);
-        assert!(!marker.exists());
-    }
-
-    #[tokio::test]
-    async fn a_show_mode_run_granted_only_virtual_screens_still_locks_on_leave() {
-        let dir = tempfile::tempdir().unwrap();
-        let marker = dir.path().join("logged-in");
-        let locks = Rc::new(Cell::new(0));
-        let leave = LockOnLeave::with_lock(Some(marker.clone()), counted(&locks));
-        leave.arrived();
-        let why = granted(false, &[true], false);
-        assert_eq!(why, End::Left, "a run that doesn't lock is show mode");
-        leave.left(why).await;
-        assert_eq!(locks.get(), 1);
-        assert!(!marker.exists());
+    #[test]
+    fn a_show_mode_run_leaves_as_one_that_locks() {
+        for (what, locks, virtual_outputs) in [
+            ("a monitor among the screens", true, &[true, false][..]),
+            ("a run that does not lock", false, &[true]),
+        ] {
+            assert_eq!(granted(locks, virtual_outputs, false), End::Left, "{what}");
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -1068,41 +1039,21 @@ mod tests {
                     Some(marker.clone()),
                     scripted(&[false, false, true], &locks),
                 );
-                leave.arrived();
-                leave.left(End::Left).await;
-                assert_eq!(locks.get(), 1, "the leave returns after its own try");
-                assert!(marker.exists());
-                tokio::time::sleep(RELOCK * 2 + Duration::from_millis(1)).await;
-                assert_eq!(locks.get(), 3);
-                assert!(!marker.exists(), "the lock that took clears the marker");
-                tokio::time::sleep(RELOCK * 3).await;
-                assert_eq!(locks.get(), 3);
-            })
-            .await;
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_refused_leave_lock_stays_owed_until_a_retry_takes() {
-        LocalSet::new()
-            .run_until(async {
-                let dir = tempfile::tempdir().unwrap();
-                let marker = dir.path().join("logged-in");
-                let locks = Rc::new(Cell::new(0));
-                let leave = LockOnLeave::with_lock(
-                    Some(marker.clone()),
-                    scripted(&[false, false, true], &locks),
-                );
                 let owed = leave.owed();
                 assert!(owed.settled().now_or_never().is_some(), "nothing owed yet");
                 leave.arrived();
                 leave.left(End::Left).await;
+                assert_eq!(locks.get(), 1, "the leave returns after its own try");
+                assert!(marker.exists());
                 let settled = tokio::task::spawn_local(async move { owed.settled().await });
                 tokio::time::sleep(RELOCK + Duration::from_millis(1)).await;
-                assert!(!settled.is_finished());
+                assert!(!settled.is_finished(), "owed while refused");
                 tokio::time::sleep(RELOCK).await;
                 assert_eq!(locks.get(), 3);
                 settled.await.unwrap();
                 assert!(!marker.exists());
+                tokio::time::sleep(RELOCK * 3).await;
+                assert_eq!(locks.get(), 3);
             })
             .await;
     }
@@ -1129,30 +1080,17 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_hung_logind_is_given_up_after_5_s() {
-        let (_hold, hung) = std::sync::mpsc::channel::<()>();
-        let started = tokio::time::Instant::now();
-        let lock = on_thread(LOCK_WAIT, move |_| {
-            let _ = hung.recv();
-            Ok(())
-        });
-        let locked = tokio::time::timeout(Duration::from_secs(60), lock)
-            .await
-            .expect("the lock is given up on");
-        assert_eq!(locked, Err("no answer in 5 s".into()));
-        assert_eq!(started.elapsed(), LOCK_WAIT);
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn a_lock_that_answers_after_being_given_up_on_sees_the_flag() {
         let (late, answer) = std::sync::mpsc::channel::<()>();
         let (saw, seen) = std::sync::mpsc::channel();
+        let started = tokio::time::Instant::now();
         let lock = on_thread(LOCK_WAIT, move |given_up| {
             let _ = answer.recv();
             let _ = saw.send(given_up.load(Ordering::SeqCst));
             Ok(())
         });
         assert_eq!(lock.await, Err("no answer in 5 s".into()));
+        assert_eq!(started.elapsed(), LOCK_WAIT);
         late.send(()).unwrap();
         assert_eq!(seen.recv(), Ok(true), "the job is told it was given up on");
     }

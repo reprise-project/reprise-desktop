@@ -775,17 +775,17 @@ mod tests {
     }
 
     #[test]
-    fn neither_unit_restarts_a_server_whose_name_is_held() {
-        for unit in ["app-org.reprise.RemoteDesktop.service", "reprise-rdp-handover.service"] {
+    fn no_unit_restarts_a_server_that_would_fail_the_same_way() {
+        use reprisebus::remote::{NAME_HELD, NO_DISPLAY};
+        for (unit, statuses) in [
+            ("app-org.reprise.RemoteDesktop.service", &[NAME_HELD, NO_DISPLAY][..]),
+            ("reprise-rdp-handover.service", &[NAME_HELD]),
+        ] {
             let prevented = restart_prevented(unit);
-            assert!(prevented.contains(&reprisebus::remote::NAME_HELD), "{unit}: {prevented:?}");
+            for status in statuses {
+                assert!(prevented.contains(status), "{unit} on {status}: {prevented:?}");
+            }
         }
-    }
-
-    #[test]
-    fn the_session_unit_fails_at_once_when_no_display_answers() {
-        let prevented = restart_prevented("app-org.reprise.RemoteDesktop.service");
-        assert!(prevented.contains(&reprisebus::remote::NO_DISPLAY), "{prevented:?}");
     }
 
     #[test]
