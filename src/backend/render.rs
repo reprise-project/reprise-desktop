@@ -393,7 +393,7 @@ fn render_copy(
         s.asked_at = None;
     }
     let (pointer, own) = crate::console::pointer::drawn_on(state, source, state.pointer_location());
-    let (fade, _) = crate::sessionfade::element(state, output);
+    let (fade, fade_next) = crate::sessionfade::element(state, output);
     let State {
         backend,
         scene,
@@ -452,6 +452,9 @@ fn render_copy(
     }
     if flipping && modeset {
         crate::sessionfade::modeset(state, output);
+    }
+    if fade_next == crate::sessionfade::Next::Frame {
+        schedule(state, output);
     }
     if failed {
         first_frame(state, head, First::Lost);
