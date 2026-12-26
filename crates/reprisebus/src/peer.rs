@@ -663,8 +663,7 @@ pub(crate) mod tests {
     /// What `Identities` under `proc` make of a fresh peer on `bus`, asked by its unique name and
     /// by a well-known name it owns.
     fn identity_on(bus: &Bus, proc: &Path) -> (AppIdentity, AppIdentity) {
-        let connect =
-            || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (us, peer) = (connect(), connect());
         let name = peer.unique_name().unwrap().to_string();
         zbus::block_on(async {
@@ -708,8 +707,7 @@ pub(crate) mod tests {
     #[test]
     fn a_peer_gone_from_the_bus_or_its_process_is_unknown() {
         let bus = bus();
-        let connect =
-            || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let us = connect();
         let host = proc_showing(&[("cgroup", USER), ("status", "NSpid:\t4242\n")]);
         let ids = Identities::under(host.path());
@@ -734,8 +732,7 @@ pub(crate) mod tests {
     /// What `Identities` under `proc`, reading Flatpak's records in `runtime`, make of the files
     /// of a fresh peer on `bus`.
     fn files_on(bus: &Bus, proc: &Path, runtime: &Path) -> Files {
-        let connect =
-            || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (us, peer) = (connect(), connect());
         let name = peer.unique_name().unwrap().to_string();
         let ids = Identities::under(proc).with_runtime_dir(runtime);
@@ -919,8 +916,7 @@ pub(crate) mod tests {
     #[test]
     fn an_identity_is_kept_until_its_name_is_forgotten() {
         let bus = bus();
-        let connect =
-            || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (us, peer) = (connect(), connect());
         let name = peer.unique_name().unwrap().to_string();
         let proc = proc_showing(&[("root/.flatpak-info", "[Application]\nname=org.a.A\n")]);
@@ -1112,8 +1108,7 @@ pub(crate) mod tests {
     #[test]
     fn a_peer_is_judged_by_the_process_its_pidfd_names() {
         let bus = bus();
-        let connect =
-            || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (us, peer) = (connect(), connect());
         let name = peer.unique_name().unwrap().to_string();
         let proc = sandboxed_proc();
@@ -1134,8 +1129,7 @@ pub(crate) mod tests {
     #[test]
     fn a_strict_snap_peer_is_sandboxed_and_a_classic_one_is_not() {
         let bus = bus();
-        let connect =
-            || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (us, peer) = (connect(), connect());
         let name = peer.unique_name().unwrap().to_string();
         let scope = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/\
@@ -1187,8 +1181,7 @@ pub(crate) mod tests {
     #[test]
     fn a_peer_is_matched_to_the_process_its_pidfd_names() {
         let bus = bus();
-        let connect =
-            || zbus::block_on(zbus::connection::Builder::address(bus.1.as_str()).build()).unwrap();
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (us, peer) = (connect(), connect());
         let name = peer.unique_name().unwrap().to_string();
         zbus::block_on(async {

@@ -988,9 +988,7 @@ fn opening_a_disk_image_asks_before_mounting_it() {
 fn a_disk_image_being_mounted_says_so_until_it_is_done() {
     let bus = reprisebus::testbus::bus();
     // No UDisks2 on this bus, so the mount fails.
-    let client = zbus::block_on(async {
-        zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("the client")
-    });
+    let client = zbus::block_on(async { reprisebus::testbus::connect(&bus.1).await });
     let dir = tempfile::tempdir().expect("a temp dir");
     let image = dir.path().join("stick.img");
     std::fs::write(&image, b"image").expect("write");

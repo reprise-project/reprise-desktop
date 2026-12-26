@@ -919,9 +919,9 @@ impl Monitor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lockmode::tests::{Bus, bus, connect};
     use crate::tests::{call_portal, close_request, portal_with};
     use reprisebus::testbus::Compositor;
+    use reprisebus::testbus::{Bus, bus, connect, serve, service};
     use reprisebus::view::View;
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -1117,15 +1117,13 @@ mod tests {
                 Inhibit { shared: shared.clone(), frontend }
             })
             .await;
-            let _saver = zbus::connection::Builder::address(bus.1.as_str())
-                .name(SCREENSAVER)
-                .serve_at(
+            let _saver = service(&bus.1, SCREENSAVER, |b| {
+                b.serve_at(
                     SCREENSAVER_PATH,
                     FakeSaver { calls: calls.clone(), leaving, refuses: Default::default() },
                 )
-                .build()
-                .await
-                .unwrap();
+            })
+            .await;
             let handle = "/org/freedesktop/portal/desktop/request/1_1/a";
             let call =
                 asks(&client, &portal, handle, "org.example.Player", FLAG_IDLE, "Playing").await;
@@ -1174,9 +1172,9 @@ mod tests {
         zbus::block_on(async {
             let calls = Arc::new(Mutex::new(Vec::new()));
             let (open, gate) = async_channel::unbounded();
-            let saver = connect(&bus).await;
+            let saver = connect(&bus.1).await;
             let gated = GatedSaver { calls: calls.clone(), gate };
-            reprisebus::testbus::serve(&saver, SCREENSAVER_PATH, gated).await;
+            serve(&saver, SCREENSAVER_PATH, gated).await;
             saver.request_name(SCREENSAVER).await.unwrap();
             let (client, portal, shared) = portal_of(&bus).await;
             let handle = "/org/freedesktop/portal/desktop/request/1_1/a";
@@ -1226,12 +1224,8 @@ mod tests {
             let calls = Arc::new(Mutex::new(Vec::new()));
             let refuses = Arc::new(AtomicBool::new(true));
             let saver = FakeSaver { calls: calls.clone(), leaving: None, refuses: refuses.clone() };
-            let _saver = zbus::connection::Builder::address(bus.1.as_str())
-                .name(SCREENSAVER)
-                .serve_at(SCREENSAVER_PATH, saver)
-                .build()
-                .await
-                .unwrap();
+            let _saver =
+                service(&bus.1, SCREENSAVER, |b| b.serve_at(SCREENSAVER_PATH, saver)).await;
             let (client, portal, shared) = portal_of(&bus).await;
             let handles = [
                 "/org/freedesktop/portal/desktop/request/1_1/a",
@@ -1298,13 +1292,10 @@ mod tests {
 
     impl Logind {
         async fn on(bus: &Bus, locked: bool) -> Logind {
-            let conn = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(LOGIND_PATH, Manager)
-                .serve_at(SESSION_PATH, Session(locked))
-                .name(LOGIND)
-                .build()
-                .await
-                .unwrap();
+            let conn = service(&bus.1, LOGIND, |b| {
+                b.serve_at(LOGIND_PATH, Manager).serve_at(SESSION_PATH, Session(locked))
+            })
+            .await;
             Logind(conn)
         }
 
@@ -1328,7 +1319,7 @@ mod tests {
 
     async fn portal_shared(bus: &Bus, pid: u32) -> (zbus::Connection, zbus::MessageStream, Shared) {
         let shared = super::shared();
-        let client = connect(bus).await;
+        let client = connect(&bus.1).await;
         let frontend = crate::Frontend::default();
         frontend.set(client.unique_name().map(|n| n.to_string()));
         let portal = zbus::connection::Builder::address(bus.1.as_str())
@@ -1361,7 +1352,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let (conn, system, followed) = (portal.clone(), connect(bus).await, shared.clone());
+        let (conn, system, followed) = (portal.clone(), connect(&bus.1).await, shared.clone());
         zruntime::spawn(async move {
             let desktop = follow_desktop(&conn, &followed, "1", pid);
             let hint = follow_hint(&conn, &system, &followed, pid);
@@ -1486,7 +1477,7 @@ mod tests {
             logind.hint(true).await;
             // Time for a hint that wrongly won to reach the monitors before the query-end fence.
             async_io::Timer::after(std::time::Duration::from_millis(300)).await;
-            end_session(&portal, &connect(&bus).await, true).await;
+            end_session(&portal, &connect(&bus.1).await, true).await;
             let heard = heard_until_query_end(&mut states).await;
             assert_eq!(heard.last(), Some(&(false, SESSION_QUERY_END)), "{heard:?}");
             assert!(heard.iter().all(|(active, _)| !active), "{heard:?}");
@@ -1513,7 +1504,7 @@ mod tests {
             let _compositor = compositor(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
-            let caller = connect(&bus).await;
+            let caller = connect(&bus.1).await;
             end_session(&portal, &caller, true).await;
             assert!(hears(&mut states, (false, SESSION_QUERY_END)).await);
             closing(&portal, &caller).await;
@@ -1536,7 +1527,7 @@ mod tests {
             let _compositor = compositor(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
-            let caller = connect(&bus).await;
+            let caller = connect(&bus.1).await;
             end_session(&portal, &caller, true).await;
             assert!(hears(&mut states, (false, SESSION_QUERY_END)).await);
             end_session(&portal, &caller, false).await;
@@ -1552,7 +1543,7 @@ mod tests {
             let _compositor = compositor(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
-            let (first, second) = (connect(&bus).await, connect(&bus).await);
+            let (first, second) = (connect(&bus.1).await, connect(&bus.1).await);
             let asked = std::time::Instant::now();
             closing(&portal, &first).await;
             assert!(asked.elapsed() < QUERY_END_ANSWER, "Closing waits on no monitor");
@@ -1578,7 +1569,7 @@ mod tests {
             let compositor = compositor(&bus, false).await;
             let (portal, mut states) = portal(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
-            let caller = connect(&bus).await;
+            let caller = connect(&bus.1).await;
             end_session(&portal, &caller, true).await;
             assert!(hears(&mut states, (false, SESSION_QUERY_END)).await);
             compositor.show(view(true)).await;
@@ -1601,7 +1592,7 @@ mod tests {
             shared.unless_gone(&portal, gone).await;
             assert_eq!(shared.phase(), None);
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
-            let here = connect(&bus).await;
+            let here = connect(&bus.1).await;
             let name = here.unique_name().unwrap().to_string();
             shared.end_by(&portal, Some((&name, Phase::QueryEnd))).await;
             shared.unless_gone(&portal, &name).await;
@@ -1616,7 +1607,7 @@ mod tests {
             let _compositor = compositor(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
-            let (ender, other) = (connect(&bus).await, connect(&bus).await);
+            let (ender, other) = (connect(&bus.1).await, connect(&bus.1).await);
             end_session(&portal, &ender, true).await;
             assert!(hears(&mut states, (false, SESSION_QUERY_END)).await);
             end_session(&portal, &other, false).await;
@@ -1634,7 +1625,7 @@ mod tests {
         zbus::block_on(async {
             let _compositor = compositor(&bus, false).await;
             let (portal, _states) = portal(&bus, u32::MAX).await;
-            let refused = connect(&bus)
+            let refused = connect(&bus.1)
                 .await
                 .call_method(
                     portal.unique_name().map(|n| n.as_str()),
@@ -1649,7 +1640,7 @@ mod tests {
                 matches!(zbus::fdo::Error::from(refused), zbus::fdo::Error::AccessDenied(_)),
                 "only the compositor's process may query the session end"
             );
-            let refused = connect(&bus)
+            let refused = connect(&bus.1)
                 .await
                 .call_method(
                     portal.unique_name().map(|n| n.as_str()),
@@ -1674,15 +1665,15 @@ mod tests {
             let (client, portal, shared) = portal_of(&bus).await;
             let compositor = std::process::id();
             let end = SessionEnd { shared, compositor };
-            reprisebus::testbus::serve(&portal, crate::PATH, end).await;
-            let app = connect(&bus).await;
+            serve(&portal, crate::PATH, end).await;
+            let app = connect(&bus.1).await;
             let sender = app.unique_name().unwrap().trim_start_matches(':').replace('.', "_");
             let request = format!("/org/freedesktop/portal/desktop/request/{sender}/t");
             asks(&client, &portal, &request, "reprise-explorer", FLAG_LOGOUT, "Copying files")
                 .await
                 .unwrap();
             let to = portal.unique_name().map(|n| n.as_str());
-            let held: Vec<(String, String, u32)> = connect(&bus)
+            let held: Vec<(String, String, u32)> = connect(&bus.1)
                 .await
                 .call_method(to, crate::PATH, Some("org.reprise.SessionEnd"), "Query", &(false,))
                 .await
@@ -1738,7 +1729,7 @@ mod tests {
         if late {
             waits.monitors_back = std::time::Duration::from_secs(2);
         }
-        let app = connect(bus).await;
+        let app = connect(&bus.1).await;
         let frontend = crate::Frontend::default();
         frontend.set(app.unique_name().map(|n| n.to_string()));
         let portal = zbus::connection::Builder::address(bus.1.as_str())
@@ -1781,7 +1772,7 @@ mod tests {
             create().await;
         }
         let query = async {
-            let reply = connect(bus)
+            let reply = connect(&bus.1)
                 .await
                 .call_method(to, crate::PATH, Some("org.reprise.SessionEnd"), "Query", &(true,))
                 .await
@@ -1820,18 +1811,17 @@ mod tests {
         let bus = bus();
         zbus::block_on(async {
             let shared = super::shared();
-            let client = connect(&bus).await;
+            let client = connect(&bus.1).await;
             client.request_name(crate::FRONTEND).await.unwrap();
             let frontend = crate::Frontend::default();
             frontend.set(client.unique_name().map(|n| n.to_string()));
-            let portal = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(
-                    crate::PATH,
-                    Inhibit { shared: shared.clone(), frontend: frontend.clone() },
-                )
-                .build()
-                .await
-                .unwrap();
+            let portal = connect(&bus.1).await;
+            serve(
+                &portal,
+                crate::PATH,
+                Inhibit { shared: shared.clone(), frontend: frontend.clone() },
+            )
+            .await;
             let _ = frontend.conn.set(portal.clone());
             let mut states = zbus::MessageStream::for_match_rule(
                 zbus::MatchRule::builder()
@@ -1868,8 +1858,7 @@ mod tests {
                         .await
                 }
             };
-            let stranger =
-                zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
+            let stranger = connect(&bus.1).await;
             let refused = monitor(stranger).await.unwrap_err();
             assert!(
                 matches!(zbus::fdo::Error::from(refused), zbus::fdo::Error::AccessDenied(_)),

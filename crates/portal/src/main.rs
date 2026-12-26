@@ -2772,14 +2772,11 @@ mod tests {
         bus: &crate::lockmode::tests::Bus,
         iface: impl FnOnce(Frontend) -> I,
     ) -> (zbus::Connection, zbus::Connection) {
-        let client = crate::lockmode::tests::connect(bus).await;
+        let client = reprisebus::testbus::connect(&bus.1).await;
         let frontend = Frontend::default();
         frontend.set(client.unique_name().map(|n| n.to_string()));
-        let portal = zbus::connection::Builder::address(bus.1.as_str())
-            .serve_at(PATH, iface(frontend.clone()))
-            .build()
-            .await
-            .unwrap();
+        let portal = reprisebus::testbus::connect(&bus.1).await;
+        reprisebus::testbus::serve(&portal, PATH, iface(frontend.clone())).await;
         let _ = frontend.conn.set(portal.clone());
         (client, portal)
     }
@@ -2832,8 +2829,8 @@ mod tests {
     fn a_dialog_whose_frontend_leaves_the_bus_is_cancelled_and_its_request_goes() {
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
-            let portal = crate::lockmode::tests::connect(&bus).await;
-            let xdp = crate::lockmode::tests::connect(&bus).await;
+            let portal = reprisebus::testbus::connect(&bus.1).await;
+            let xdp = reprisebus::testbus::connect(&bus.1).await;
             let name = xdp.unique_name().unwrap().to_string();
             let frontend = Frontend::default();
             frontend.set(Some(name.clone()));
@@ -2896,7 +2893,7 @@ mod tests {
         })
         .await;
         let frontend = served.unwrap();
-        let app = crate::lockmode::tests::connect(bus).await;
+        let app = reprisebus::testbus::connect(&bus.1).await;
         let name = app.unique_name().unwrap().to_string();
         let handle = format!("{REQUEST_PREFIX}{}/t", name[1..].replace('.', "_"));
         let body = body(ObjectPath::try_from(handle.clone()).unwrap());
@@ -2968,7 +2965,7 @@ mod tests {
                 frontend: interface.unwrap().get().await.0.clone(),
                 name: client.unique_name().unwrap().to_string(),
             };
-            let app = crate::lockmode::tests::connect(&bus).await;
+            let app = reprisebus::testbus::connect(&bus.1).await;
             let name = app.unique_name().unwrap().to_string();
             let left = async |token: &str| {
                 let handle = format!("{REQUEST_PREFIX}{}/{token}", name[1..].replace('.', "_"));
@@ -3137,7 +3134,7 @@ mod tests {
     fn closing_a_session_cancels_every_dialog_it_has_up() {
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
-            let portal = crate::lockmode::tests::connect(&bus).await;
+            let portal = reprisebus::testbus::connect(&bus.1).await;
             let frontend = Frontend::default();
             frontend.set(Some(":1.5".into()));
             let asker = Caller { frontend, name: ":1.5".into() };
@@ -3182,7 +3179,7 @@ mod tests {
     fn a_session_stored_after_its_frontend_left_ends_with_the_rest_of_its_sessions() {
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
-            let conn = crate::lockmode::tests::connect(&bus).await;
+            let conn = reprisebus::testbus::connect(&bus.1).await;
             let sessions: Sessions = Arc::default();
             let kind = || SessionKind::ScreenCast(CastState::default());
             let key = |n: u32| format!("{SESSION_PREFIX}1_1/s{n}");
@@ -3225,17 +3222,14 @@ mod tests {
     fn frontend_passes(proc: Option<&std::path::Path>) -> bool {
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
-            let caller = crate::lockmode::tests::connect(&bus).await;
+            let caller = reprisebus::testbus::connect(&bus.1).await;
             caller.request_name(FRONTEND).await.unwrap();
             let identities =
                 proc.map_or_else(Default::default, reprisebus::peer::Identities::under);
             let frontend = Frontend { identities: Arc::new(identities), ..Frontend::default() };
             frontend.set(caller.unique_name().map(|n| n.to_string()));
-            let portal = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(PATH, Checked(frontend.clone()))
-                .build()
-                .await
-                .unwrap();
+            let portal = reprisebus::testbus::connect(&bus.1).await;
+            reprisebus::testbus::serve(&portal, PATH, Checked(frontend.clone())).await;
             let _ = frontend.conn.set(portal.clone());
             let dest = portal.unique_name().unwrap().to_string();
             let call = caller.call_method(

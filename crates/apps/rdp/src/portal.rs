@@ -493,14 +493,11 @@ pub(crate) mod tests {
         let remotes = std::sync::Arc::default();
         let fake = || Fake { remotes: std::sync::Arc::clone(&remotes) };
         let mut grant = zbus::block_on(async {
-            let _portal = zbus::connection::Builder::address(bus.1.as_str())
-                .name(PORTAL)
-                .serve_at(PORTAL_PATH, fake())
-                .serve_at(PORTAL_PATH, FakeCast(fake()))
-                .build()
-                .await
-                .unwrap();
-            let conn = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
+            let _portal = reprisebus::testbus::service(&bus.1, PORTAL, |b| {
+                b.serve_at(PORTAL_PATH, fake()).serve_at(PORTAL_PATH, FakeCast(fake()))
+            })
+            .await;
+            let conn = reprisebus::testbus::connect(&bus.1).await;
             OPEN.send_modify(|n| *n += 1);
             open_on(&conn).await.unwrap()
         });

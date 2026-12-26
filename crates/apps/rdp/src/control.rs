@@ -373,7 +373,7 @@ pub(crate) mod tests {
             })
         });
         zbus::block_on(async move {
-            let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
+            let conn = reprisebus::testbus::connect(&bus.1).await;
             let props = PropertiesProxy::new(&conn, NAME, PATH).await.unwrap();
             let iface = InterfaceName::try_from(NAME).unwrap();
             let all = loop {
@@ -514,7 +514,7 @@ pub(crate) mod tests {
         let claim = spawn_on(builder, rx, disconnect, Server::HandOver, this_process);
         claim.recv().expect("the claim is told").unwrap();
         zbus::block_on(async {
-            let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
+            let conn = reprisebus::testbus::connect(&bus.1).await;
             conn.call_method(Some(NAME), PATH, Some(NAME), "SessionEnding", &()).await.unwrap();
         });
         assert!(matches!(disconnected.blocking_recv(), Some(Request::SessionEnding)));
@@ -531,7 +531,7 @@ pub(crate) mod tests {
         let claim = spawn_on(builder, rx, disconnect, Server::HandOver, elsewhere);
         claim.recv().expect("the claim is told").unwrap();
         let refused = zbus::block_on(async {
-            let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
+            let conn = reprisebus::testbus::connect(&bus.1).await;
             conn.call_method(Some(NAME), PATH, Some(NAME), "SessionEnding", &()).await
         });
         assert!(
@@ -577,7 +577,7 @@ pub(crate) mod tests {
         });
         claim.recv().expect("the claim is told").unwrap();
         zbus::block_on(async {
-            let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
+            let conn = reprisebus::testbus::connect(&bus.1).await;
             let props = PropertiesProxy::new(&conn, NAME, PATH).await.unwrap();
             let iface = InterfaceName::try_from(NAME).unwrap();
             for name in ["Clients", "LastRefused"] {
@@ -657,7 +657,7 @@ pub(crate) mod tests {
         let (status, claimed) = spawned(&bus, Server::HandOver);
         claimed.unwrap();
         let refused = zbus::block_on(async {
-            let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
+            let conn = reprisebus::testbus::connect(&bus.1).await;
             let method = "RegenerateCertificate";
             conn.call_method(Some(NAME), PATH, Some(NAME), method, &()).await
         });

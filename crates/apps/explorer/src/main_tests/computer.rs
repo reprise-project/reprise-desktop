@@ -164,12 +164,10 @@ fn computer_lists_while_udisks_does_not_answer() {
     let bus = reprisebus::testbus::bus();
     let address = bus.1.as_str();
     let (_service, client) = zbus::block_on(async {
-        let service = zbus::connection::Builder::address(address)
-            .name("org.freedesktop.UDisks2")
-            .serve_at("/org/freedesktop/UDisks2", Silent)
-            .build()
-            .await
-            .expect("the service");
+        let service = reprisebus::testbus::service(address, "org.freedesktop.UDisks2", |b| {
+            b.serve_at("/org/freedesktop/UDisks2", Silent)
+        })
+        .await;
         let client = zbus::connection::Builder::address(address)
             .method_timeout(UNANSWERED)
             .build()
@@ -1166,15 +1164,12 @@ fn rename_sets_a_drives_label_through_udisks() {
     const LONG: &str = "Backups of the family photo library";
     let labels = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (_service, client) = zbus::block_on(async {
-        let service = zbus::connection::Builder::address(bus.1.as_str())
-            .name("org.freedesktop.UDisks2")
-            .serve_at(reprisefs::udisks::ROOT, OneStick)
-            .serve_at(STICK_BLOCK, Labels(labels.clone()))
-            .build()
-            .await
-            .expect("the service");
-        let client =
-            zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("the client");
+        let service = reprisebus::testbus::service(&bus.1, "org.freedesktop.UDisks2", |b| {
+            b.serve_at(reprisefs::udisks::ROOT, OneStick)
+                .serve_at(STICK_BLOCK, Labels(labels.clone()))
+        })
+        .await;
+        let client = reprisebus::testbus::connect(&bus.1).await;
         (service, client)
     });
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1583,8 +1578,7 @@ fn stick_service() -> StickService {
                 .serve_at(format!("{STICK_DRIVES}/{drive}"), StickDrive(state.clone(), drive));
         }
         let service = service.build().await.expect("the service");
-        let client =
-            zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("the client");
+        let client = reprisebus::testbus::connect(&bus.1).await;
         (service, client)
     });
     StickService { state, client, _service: service, _bus: bus }
@@ -1864,15 +1858,12 @@ fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
     let at = inside.path().to_str().unwrap().to_string();
     let vault = Vault::default();
     let (_service, client) = zbus::block_on(async {
-        let service = zbus::connection::Builder::address(bus.1.as_str())
-            .name("org.freedesktop.UDisks2")
-            .serve_at(VAULT, VaultEncrypted(vault.clone()))
-            .serve_at(VAULT_CLEAR, VaultFilesystem(vault.clone(), at))
-            .build()
-            .await
-            .expect("the service");
-        let client =
-            zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("the client");
+        let service = reprisebus::testbus::service(&bus.1, "org.freedesktop.UDisks2", |b| {
+            b.serve_at(VAULT, VaultEncrypted(vault.clone()))
+                .serve_at(VAULT_CLEAR, VaultFilesystem(vault.clone(), at))
+        })
+        .await;
+        let client = reprisebus::testbus::connect(&bus.1).await;
         (service, client)
     });
     let mut ctx = test_ctx();

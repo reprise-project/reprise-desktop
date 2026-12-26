@@ -159,14 +159,7 @@ mod tests {
     use std::time::Duration;
     use zbus::object_server::SignalEmitter;
 
-    use crate::testbus::bus;
-
-    fn connect(address: &str) -> Connection {
-        crate::connect(
-            zbus::connection::Builder::address(address).method_timeout(crate::testbus::REPLY),
-        )
-        .expect("connect")
-    }
+    use crate::testbus::{bus, connect};
 
     struct Daemon {
         ids: Vec<String>,
@@ -271,7 +264,7 @@ mod tests {
     type Fake<'a> = (&'a str, &'a str, bool, &'a [&'static str], Option<(i32, bool)>);
 
     fn daemon(address: &str, devices: &[Fake<'_>], calls: &Calls) -> Connection {
-        let c = connect(address);
+        let c = zbus::block_on(connect(address));
         crate::wait(async {
             let ids = devices.iter().map(|d| d.0.to_string()).collect();
             let burst = AtomicUsize::new(0);
@@ -303,7 +296,7 @@ mod tests {
     fn read_lists_reachable_paired_devices_with_battery_and_plugins() {
         let bus = bus();
         let calls = Calls::default();
-        let me = connect(&bus.1);
+        let me = zbus::block_on(connect(&bus.1));
         assert_eq!(crate::wait(read(&me)), None, "no kdeconnectd");
         let _d = daemon(
             &bus.1,
@@ -340,7 +333,7 @@ mod tests {
         let bus = bus();
         let calls = Calls::default();
         let _d = daemon(&bus.1, &[("p1", "Pixel", true, &ALL, None)], &calls);
-        let me = connect(&bus.1);
+        let me = zbus::block_on(connect(&bus.1));
         crate::wait(ring(&me, "p1")).unwrap();
         let urls = ["file:///home/u/a.jpg".to_string(), "file:///home/u/b%20c.txt".to_string()];
         crate::wait(share(&me, "p1", &urls)).unwrap();
@@ -354,7 +347,7 @@ mod tests {
     fn follow_hears_the_daemon_come_change_and_go() {
         let bus = bus();
         let (tx, rx) = mpsc::channel();
-        let me = connect(&bus.1);
+        let me = zbus::block_on(connect(&bus.1));
         std::thread::spawn(move || follow_on(&me, move |d| drop(tx.send(d))));
         let next = || rx.recv_timeout(Duration::from_secs(5)).expect("a list");
         assert_eq!(next(), None, "no kdeconnectd yet");
@@ -384,7 +377,7 @@ mod tests {
         let calls = Calls::default();
         let d = daemon(&bus.1, &[("p1", "Pixel", true, &ALL, None)], &calls);
         let (tx, rx) = mpsc::channel();
-        let me = connect(&bus.1);
+        let me = zbus::block_on(connect(&bus.1));
         std::thread::spawn(move || follow_on(&me, move |d| drop(tx.send(d))));
         let first = rx.recv_timeout(Duration::from_secs(5)).expect("a list");
         assert_eq!(first.map(|v| v.len()), Some(1), "kdeconnectd is up");
