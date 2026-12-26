@@ -465,7 +465,8 @@ pub(crate) fn renames_a_node<'a>(
 
 impl Explorer {
     /// Each as where the item is and where it goes. The watches' reports of what they move wait for
-    /// the job's end, which follows them ([`Explorer::follow_rename`]).
+    /// the job's end, which follows them ([`Explorer::follow_rename`]); one given up on may still
+    /// take its names back.
     pub(crate) fn renames_running(&self) -> impl Iterator<Item = (&Path, &Path)> {
         let r = self.removing.as_ref();
         let undo = r.and_then(|r| r.undo.as_ref()).map_or(&[][..], |u| u.undo.steps());
@@ -473,8 +474,17 @@ impl Explorer {
             Undoable::Rename { from, to, .. } => Some((to.as_path(), from.as_path())),
             _ => None,
         });
-        let renames = r.map_or(&[][..], |r| &r.renames);
-        undo.chain(renames.iter().map(|(from, to)| (from.as_path(), to.as_path())))
+        let renames = r.into_iter().chain(&self.given_up).flat_map(|r| r.renames.iter());
+        undo.chain(renames.map(|(from, to)| (from.as_path(), to.as_path())))
+    }
+
+    /// Whether the folder shown changed. While its items are renamed that waits, as the selection
+    /// goes by names: a listing in between loses those that are taken back.
+    pub(crate) fn take_changed_here(&mut self) -> bool {
+        let here = self.place.path();
+        let renaming =
+            here.is_some_and(|here| self.renames_running().any(|(at, _)| at.starts_with(&here)));
+        !renaming && self.watch.as_mut().is_some_and(|w| w.take_changed())
     }
 
     /// Whether a job that [`Purpose::holds_undo`] runs or waits here.
@@ -742,6 +752,11 @@ impl Explorer {
         let restoring = r.purpose == Purpose::Restore;
         let reprisefs::turn::Turned { undos: turns, replaced, left: not_turned } =
             take(&mut r.turned);
+        // The list keeps the old names, which come back once the location answers.
+        let given_up = r.purpose == Purpose::Rename
+            && batch.is_empty()
+            && r.failed.is_some()
+            && r.progress.meter.cancelled();
         // One given up may still take names back, so its hold goes with the job.
         let turning = match r.purpose {
             Purpose::Rename if batch.is_empty() => None,
@@ -776,7 +791,11 @@ impl Explorer {
         if let Some(filled) = r.job.filled() {
             self.make_room(filled, ctx);
         }
-        let mut reply = self.follow_renames(&renamed, ctx).unwrap_or_else(|| self.refresh(ctx));
+        let mut reply = match self.follow_renames(&renamed, ctx) {
+            Some(reply) => reply,
+            None if given_up => Reply::redraw(),
+            None => self.refresh(ctx),
+        };
         // The person has gone on since a job was given up.
         if r.purpose == Purpose::Rename && r.failed.is_none() && !r.progress.meter.cancelled() {
             self.select_renamed(r.paths.clone(), ctx);
@@ -886,7 +905,9 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::PendingRemoval;
-    use crate::tests::folder_window;
+    use crate::tests::{folder_window, wake_until};
+    use reprisebus::testbus::until;
+    use reprisefs::removal::{RemoveEvent, RemoveJob, Removed};
     use reprisefs::undo::{Hold, SharedUndo};
 
     #[test]
@@ -902,5 +923,44 @@ mod tests {
         assert_eq!(ex.undos.held_by_job(), Some(Hold::Rotate));
         drop(given_up);
         assert_eq!(ex.undos.held_by_job(), None);
+    }
+
+    #[test]
+    fn a_rename_that_takes_its_names_back_leaves_every_item_selected() {
+        for given_up in [false, true] {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let at = |n: &str| dir.path().join(n);
+            ["a", "b"].iter().for_each(|n| std::fs::write(at(n), "x").expect("write"));
+            let (mut ctx, mut ex) = folder_window(dir.path());
+            wake_until(&mut ex, &mut ctx, |ex| ex.watch.as_ref().is_some_and(|w| w.added()));
+            let both = [at("a"), at("b")];
+            ex.select_paths(&both);
+            let steps = vec![(at("a"), at("x")), (at("b"), at("y"))];
+            ex.remove(PendingRemoval::rename(steps, vec![at("x"), at("y")], String::new()), &ctx);
+            until("the names are given", || ex.removing.as_ref().unwrap().job.settled());
+            if given_up {
+                let r = ex.removing.as_mut().unwrap();
+                r.progress.meter.cancel();
+                let error = std::io::ErrorKind::TimedOut.into();
+                r.job = RemoveJob::replaying(vec![RemoveEvent::Failed { index: 0, error }]);
+                let _ = ex.poll_running_removal(&mut ctx);
+                ex.take_up();
+                assert_eq!(ex.selection_paths(), both, "no listing reads the names in between");
+            }
+            until("the watch reports", || ex.watch.as_ref().unwrap().changed());
+            assert!(!ex.take_changed_here(), "{given_up}");
+
+            for (from, to) in [("x", "a"), ("y", "b")] {
+                std::fs::rename(at(from), at(to)).expect("rename");
+            }
+            let failed = Some((at("b"), std::io::ErrorKind::Interrupted.into()));
+            let back = Removed::Renamed { stand: Vec::new(), failed };
+            let done = RemoveEvent::Done { index: 0, removed: back };
+            let r = ex.removing.as_mut().or(ex.given_up.first_mut()).expect("the job");
+            r.job = RemoveJob::replaying(vec![done]);
+            ex.finish_puts(&mut ctx);
+            wake_until(&mut ex, &mut ctx, |ex| !ex.watch.as_ref().unwrap().changed());
+            assert_eq!(ex.selection_paths(), both, "{given_up}");
+        }
     }
 }

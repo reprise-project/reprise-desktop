@@ -537,7 +537,7 @@ impl Explorer {
         };
         dirty |= !due.is_empty() || !regrown.is_empty();
         let shown = self.place.path();
-        let watched = self.watch.as_mut().is_some_and(|w| w.take_changed());
+        let watched = self.take_changed_here();
         let homes = self.place == Place::Computer && self.late_homes.take();
         let relisted = broken || homes || shown.as_ref().is_some_and(|p| due.contains(p));
         // A folder made or removed here gives or takes its Folders node's +; the refresh reads
