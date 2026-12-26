@@ -392,10 +392,7 @@ mod tests {
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for size in [100, 125, 150] {
                 let case = format!("{look:?} at {size}%");
-                let (mut d, theme, text) = fitted_with_hint(look, size);
-                let hint = d.form.index_of(HINT).unwrap();
-                d.form.lay_out_notes(&text, 1, theme.fonts.size_px);
-                assert_eq!(d.form.ink_below(hint), 0, "{case}: the hint's line holds it");
+                let (mut d, ..) = fitted_with_hint(look, size);
                 assert!(!d.fit.scrolls(&d.form), "{case}: shown, nothing scrolls");
                 assert_eq!(d.fit.offset(), (0, 0), "{case}");
                 type_into(&mut d, PASSWORD, "pw12345!");

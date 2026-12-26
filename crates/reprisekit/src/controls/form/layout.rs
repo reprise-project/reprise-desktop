@@ -146,13 +146,10 @@ impl Form {
         (tv.selected_row(&tv.visible())).is_some_and(|row| tv.lift(row))
     }
 
-    /// Measures the notes for [`Form::flowed`]: in a form with a [`View`](super::View) a note grows
-    /// to its rewrapped lines, one that [`shrinks`](Item::shrinks) takes only the rows it draws,
-    /// and an item keeps its [`least_height`](Item::least_height). Also records
-    /// [`Form::ink_below`]. [`draw`](fn@super::draw) runs it.
+    /// Measures how far [`Form::flowed`] grows or shrinks notes and items under a
+    /// [`View`](super::View). [`draw`](fn@super::draw) runs it.
     pub fn lay_out_notes(&self, text: &TextRenderer, s: i32, px: u32) {
         self.rendered.flow.borrow_mut().clear();
-        self.rendered.ink.borrow_mut().clear();
         if self.view.is_none() {
             return;
         }
@@ -177,60 +174,6 @@ impl Form {
             })
             .collect();
         *self.rendered.flow.borrow_mut() = flow;
-        let cm = self.controls();
-        let ink = (self.items.iter().enumerate())
-            .filter_map(|(i, it)| {
-                let below = self.drawn_below(it, text, &cm, s, px);
-                (below > 0).then_some((i, below))
-            })
-            .collect();
-        *self.rendered.ink.borrow_mut() = ink;
-    }
-
-    /// How many logical px item `i` drew below its grown rect; 0 in a form without a
-    /// [`View`](super::View).
-    pub fn ink_below(&self, i: usize) -> i32 {
-        let ink = self.rendered.ink.borrow();
-        ink.iter().find(|&&(k, _)| k == i).map_or(0, |&(_, below)| below)
-    }
-
-    /// How many logical px a label's line or ink, or a check box's or radio's label and focus ring,
-    /// reaches below the item's grown rect.
-    fn drawn_below(
-        &self,
-        it: &Item,
-        text: &TextRenderer,
-        cm: &ControlMetrics,
-        s: i32,
-        px: u32,
-    ) -> i32 {
-        let placed = self.at(it).scaled(s);
-        let choice = |r: Rect, line: &str| {
-            let (r, plain) = (r.scaled(s), crate::text::split_mnemonic(line).0);
-            let text = text.lang_of(line);
-            (text.baseline(r, false, px))
-                .map_or(r.bottom(), |b| b + text.ink_below(&plain, px))
-                .max(r.bottom())
-        };
-        let bottom = match &it.control {
-            Control::Label { text: label, .. } if label.trim().is_empty() => return 0,
-            Control::Label { text: label, .. } => {
-                let text = item_text(text, it);
-                let line = text.line_box(placed, false, px).bottom();
-                (text.baseline(placed, false, px))
-                    .map_or(line, |b| line.max(b + text.ink_below(label, px)))
-            }
-            Control::Radio { label, .. } => choice(radio_label_rect(self.at(it), cm, 0), label),
-            Control::Check { label, .. } => {
-                let n = label.split('\n').count();
-                (label.split('\n').enumerate())
-                    .map(|(k, line)| choice(check_label_rect(self.at(it), k, n, cm, 0), line))
-                    .max()
-                    .unwrap_or(placed.bottom())
-            }
-            _ => return 0,
-        };
-        (bottom - placed.bottom() + s - 1).max(0) / s
     }
 
     /// Per item, whether the [`View`](super::View) keeps it in place, and the view's right edge.

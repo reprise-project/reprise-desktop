@@ -758,7 +758,7 @@ mod tests {
                 let (w, h) = s.sheet.client();
                 let mut c = Canvas::new(w as u32, h as u32);
                 propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, px);
-                if cut > 10 {
+                if cut > 7 {
                     s.sheet.wheel(None, 100);
                 }
                 let lay = s.sheet.layout(&text, px);

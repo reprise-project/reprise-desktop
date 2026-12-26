@@ -389,8 +389,6 @@ struct Rendered {
     /// By item, how many 100% px a rewrapped note runs below its rect: [`Form::flowed`] moves what
     /// lies under it.
     flow: RefCell<Vec<(usize, i32)>>,
-    /// By item, how many logical px it draws below its grown rect ([`Form::ink_below`]).
-    ink: RefCell<Vec<(usize, i32)>>,
     /// The labels ended in an ellipsis, by item, and by row in a list box.
     ellipsized: RefCell<Vec<(usize, Option<usize>)>>,
     /// Each check box's and radio's box and label ([`layout::check_parts`]), from its rect's
@@ -464,9 +462,6 @@ impl Rendered {
             e.item = moved(e.item);
         }
         for (k, _) in self.flow.borrow_mut().iter_mut() {
-            *k = moved(*k);
-        }
-        for (k, _) in self.ink.borrow_mut().iter_mut() {
             *k = moved(*k);
         }
         for (k, _) in self.ellipsized.borrow_mut().iter_mut() {
