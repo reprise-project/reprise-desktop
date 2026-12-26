@@ -96,6 +96,13 @@ impl Landed {
             || self.monitor.is_some()
             || self.scanned.is_some()
     }
+
+    /// Whether a pick after number `applied`, or the picture, was not saved. A dismissed prompt is
+    /// no failure.
+    fn failed_since(&self, applied: u64) -> bool {
+        self.pick.as_ref().is_some_and(|(n, written)| *n > applied && written.is_err())
+            || matches!(self.picture, Some(Err(Some(_))))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,7 +295,9 @@ impl WelcomeApp {
         self.follow_background(ctx);
     }
 
+    /// Import wrote over the picks that the file has.
     fn read_imported(&mut self, ctx: &Ctx) {
+        self.touched = self.unwritten;
         if let Some(Some(text)) = self.read_config(|| None)
             && text != self.text
         {
@@ -343,16 +352,15 @@ impl WelcomeApp {
         // Asked first: a job lands its answer before it counts as done, so an idle `home` has
         // nothing left to land after the take.
         let idle = self.home.idle();
-        let landed = std::mem::take(&mut *lock(&self.late));
         if self.closing {
-            // A pick that failed after Close shows Welcome again with the reason.
-            let failed = (landed.pick.as_ref())
-                .is_some_and(|(n, written)| *n > self.applied && written.is_err());
-            if !failed {
+            // A pick or picture that failed after Close shows Welcome again with the reason, and
+            // what else landed is taken then.
+            if !lock(&self.late).failed_since(self.applied) {
                 return Reply { quit: idle, ..Reply::none() };
             }
             self.closing = false;
         }
+        let landed = std::mem::take(&mut *lock(&self.late));
         let pictures = self.take_picture_thumbs();
         if !landed.any() && !pictures {
             return Reply::none();
@@ -1503,12 +1511,31 @@ mod tests {
         let reply = app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
         assert!(!reply.quit, "the write is still out");
         assert!(repriseapp::Extended::hidden(&app));
+        let found = settings_entry("reprise-settings.desktop").expect("an entry");
+        lock(&app.late).entries = Some(vec![("settings", found)]);
+        assert!(!app.event(repriseapp::MAIN, Event::Wake, &mut ctx).quit);
         go.send(()).unwrap();
         wake_until(&mut app, &woke, "Welcome never came back", |app, reply| {
             assert!(!reply.quit);
             !repriseapp::Extended::hidden(app)
         });
         assert!(app.error.is_shown());
+        assert!(!app.open("settings").spawn.is_empty(), "its links start");
+    }
+
+    #[test]
+    fn a_picture_failing_after_close_shows_welcome_again_but_a_dismissed_prompt_does_not() {
+        let mut ctx = test_ctx(100);
+        for (set, back) in [(Err(Some("full".into())), true), (Err(None), false), (Ok(()), false)] {
+            let config = scratch("picture-after-close").join("config.toml");
+            let mut app = WelcomeApp::new(config, home(), None);
+            let go = reprisebus::testbus::held(&app.home);
+            app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
+            lock(&app.late).picture = Some(set);
+            assert!(!app.event(repriseapp::MAIN, Event::Wake, &mut ctx).quit);
+            assert_eq!((app.error.is_shown(), app.closing), (back, !back));
+            go.send(()).unwrap();
+        }
     }
 
     #[test]
@@ -1597,6 +1624,12 @@ mod tests {
         app.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
         assert!(app.welcome(&ctx).picks.dark);
         assert!(app.touched == settings::Touched::default(), "it is no pick");
+
+        app.welcome(&ctx).picks.dark = false;
+        app.picked(&ctx);
+        std::fs::write(&config, "[appearance]\nmode = \"dark\"\n").unwrap();
+        app.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+        assert!(app.welcome(&ctx).picks.dark, "over a pick from before the import");
     }
 
     #[test]
