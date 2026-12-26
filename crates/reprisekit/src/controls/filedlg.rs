@@ -762,12 +762,7 @@ impl FileDlg {
                         enabled: true,
                     },
                 ],
-                hot: None,
-                pressed: None,
-                latched: None,
-                big: false,
-                more_hot: false,
-                more_held: false,
+                ..ToolBar::default()
             },
             lookin: Combo::new(&[], 0, 8),
             shell: ShellView {

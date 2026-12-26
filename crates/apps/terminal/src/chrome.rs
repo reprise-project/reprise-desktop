@@ -47,15 +47,7 @@ pub struct Chrome {
 impl Chrome {
     pub fn new() -> Chrome {
         Chrome {
-            bar: ToolBar {
-                items: Vec::new(),
-                hot: None,
-                pressed: None,
-                latched: None,
-                big: true,
-                more_hot: false,
-                more_held: false,
-            },
+            bar: ToolBar { big: true, ..ToolBar::default() },
             press: None,
             menu: None,
             dirty: true,
@@ -222,7 +214,7 @@ impl Terminal {
             Some(ink) => {
                 c.clear_rect(Rect::new(0, 0, lay.toolbar.width, lay.band));
                 let (r, rects) = (lay.toolbar, &lay.fit.rects);
-                toolbar::draw_over_glass(c, &ctx.text, &paint, bar, r, rects, ink, px);
+                toolbar::draw(c, &ctx.text, &paint, bar, r, rects, px, Some(ink));
                 look::glow_under(c, &ctx.theme.paint(), r);
                 toolbar::draw_glass_separators(c, &paint, bar, rects);
                 if let Some(more) = lay.fit.more {

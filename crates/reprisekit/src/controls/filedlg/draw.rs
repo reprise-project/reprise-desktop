@@ -75,7 +75,7 @@ impl FileDlg {
 
         let open = self.context.as_ref().is_some_and(|c| c.of == Menu::Views);
         let bar = ToolBar { pressed: open.then_some(TOOLBAR_VIEWS), ..self.toolbar.clone() };
-        toolbar::draw(c, text, p, &bar, lay.toolbar, &lay.toolbar_rects, px);
+        toolbar::draw(c, text, p, &bar, lay.toolbar, &lay.toolbar_rects, px, None);
         if self.focus == Focus::ToolBar
             && let Some(r) = self.toolbar_stop().and_then(|i| lay.toolbar_rects.get(i))
         {
