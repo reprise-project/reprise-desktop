@@ -306,7 +306,7 @@ impl Viewer {
         let p = self.picture.as_ref()?;
         Some(Shown {
             path: self.folder.current()?.to_path_buf(),
-            frame: p.frames[self.frame.min(p.frames.len() - 1)].0.clone(),
+            frame: self.frame_of(p).clone(),
             fingerprint: p.fingerprint,
             animated: p.animated_file,
             exif: p.exif,

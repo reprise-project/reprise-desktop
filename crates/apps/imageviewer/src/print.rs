@@ -49,11 +49,10 @@ impl Viewer {
         }
     }
 
-    fn print_doc(&self) -> Option<(Doc, String)> {
+    pub(crate) fn print_doc(&self) -> Option<(Doc, String)> {
         let p = self.picture.as_ref()?;
-        let (frame, _) = p.frames.first()?;
         let doc = Doc::Picture {
-            picture: frame.clone(),
+            picture: self.frame_of(p).clone(),
             turns: self.view.turns,
             dpi: p.dpi.unwrap_or(repriseapp::print::SCREEN_DPI),
             jpeg: self.print_jpeg(p),

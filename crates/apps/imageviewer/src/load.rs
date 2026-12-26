@@ -4,7 +4,8 @@
 use crate::save::{Over, Rewrite, Why, fingerprint};
 use repriseapp::Poster;
 use repriseapp::decode::{
-    Budget, Decoders, Stop, Unread, animated, dpi, frames, profile, profile_lost, read_capped_from,
+    Budget, Decoders, Frame, Stop, Unread, animated, dpi, frames, profile, profile_lost,
+    read_capped_from,
 };
 use reprisebus::mutex::lock;
 use reprisefs::icc::Embedded;
@@ -26,7 +27,9 @@ use std::time::Instant;
 pub struct Picture {
     /// The file it was read from.
     pub path: PathBuf,
+    /// The one shown alone, where `ahead` gives the others.
     pub frames: Vec<(Arc<Canvas>, u32)>,
+    pub ahead: Option<Receiver<Frame>>,
     pub bytes: u64,
     pub dpi: Option<u32>,
     /// What a turn does to the file.
@@ -94,7 +97,7 @@ impl Picture {
     }
 
     pub fn animated(&self) -> bool {
-        self.frames.len() > 1
+        self.frames.len() > 1 || self.ahead.is_some()
     }
 }
 
@@ -288,49 +291,34 @@ fn read(
 }
 
 pub(crate) fn picture(bytes: &[u8], budget: Budget, stop: Stop) -> Result<Picture, String> {
-    let len = bytes.len() as u64;
-    let over = Over::of(bytes);
-    if let Some(f) = frames(bytes, budget) {
-        let frames: Vec<_> = f.into_iter().map(|f| (Arc::new(f.canvas), f.delay_ms)).collect();
-        let profile = profile(bytes);
-        return Ok(Picture {
-            path: PathBuf::new(),
-            animated_file: frames.len() > 1,
-            frames,
-            bytes: len,
-            dpi: dpi(bytes),
-            rewrite: Rewrite::of(bytes),
-            over,
-            exif: crate::save::ExifFate::of(bytes),
-            text: PhotoText::of(bytes).into(),
-            profile_lost: profile_lost(bytes, &profile),
-            profile,
-            fingerprint: fingerprint(bytes),
-            stamp: None,
-            title: None,
-        });
-    }
-    let d =
-        Decoders::viewer_set_until(stop).decode_to_save(bytes, budget).map_err(|e| match e {
-            Unread::TooLarge => too_large(),
-            Unread::Unreadable => cannot_open(),
-            Unread::NoDecoder => reprisekit::kit_tr!("no-heic-decoder"),
-        })?;
+    let (frames, ahead, profile) = match frames(bytes, budget) {
+        Some(a) => (a.frames, a.ahead, profile(bytes)),
+        None => {
+            let still = Decoders::viewer_set_until(stop).decode_to_save(bytes, budget);
+            let d = still.map_err(|e| match e {
+                Unread::TooLarge => too_large(),
+                Unread::Unreadable => cannot_open(),
+                Unread::NoDecoder => reprisekit::kit_tr!("no-heic-decoder"),
+            })?;
+            (vec![Frame { canvas: d.canvas, delay_ms: 0 }], None, d.profile)
+        }
+    };
     Ok(Picture {
         path: PathBuf::new(),
+        frames: frames.into_iter().map(|f| (Arc::new(f.canvas), f.delay_ms)).collect(),
+        ahead,
+        bytes: bytes.len() as u64,
+        dpi: dpi(bytes),
         rewrite: Rewrite::of(bytes),
-        over,
+        over: Over::of(bytes),
         exif: crate::save::ExifFate::of(bytes),
         text: PhotoText::of(bytes).into(),
-        profile_lost: profile_lost(bytes, &d.profile),
-        profile: d.profile,
+        profile_lost: profile_lost(bytes, &profile),
+        profile,
         fingerprint: fingerprint(bytes),
         stamp: None,
         title: None,
         animated_file: animated(bytes),
-        frames: vec![(Arc::new(d.canvas), 0)],
-        bytes: len,
-        dpi: dpi(bytes),
     })
 }
 

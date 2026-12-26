@@ -1,4 +1,6 @@
 use super::*;
+use repriseapp::decode::Frame;
+use repriseapp::print::Doc;
 use repriseapp::{KeyInput, Mods, PointerInput};
 use reprisekit::controls::imageview::Zoom;
 use reprisekit::interface::Interface;
@@ -791,34 +793,43 @@ fn a_slideshow_steps_on_one_second_after_a_picture_fails_to_open() {
     assert_eq!(name(&v), "3.bmp");
 }
 
+fn picture_of(frames: Vec<(Arc<Canvas>, u32)>) -> Picture {
+    Picture {
+        path: PathBuf::new(),
+        frames,
+        ahead: None,
+        bytes: 1,
+        dpi: None,
+        rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
+        over: save::Over::Never,
+        exif: save::ExifFate::None,
+        text: Default::default(),
+        profile: Default::default(),
+        profile_lost: false,
+        fingerprint: 0,
+        stamp: None,
+        title: None,
+        animated_file: false,
+    }
+}
+
 #[test]
 fn a_moving_picture_steps_its_frames_as_they_come_due() {
     let mut v = Viewer::new(None);
-    let frame = |ms| (Arc::new(Canvas::new(2, 2)), ms);
+    let frame = |width, ms| (Arc::new(Canvas::new(width, 2)), ms);
     v.generation.next();
     v.handle(Msg::Opened {
         copied: None,
         generation: 1,
-        picture: Ok(Picture {
-            path: PathBuf::new(),
-            frames: vec![frame(100), frame(250)],
-            bytes: 10,
-            dpi: None,
-            rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
-            over: save::Over::Never,
-            exif: save::ExifFate::None,
-            text: Default::default(),
-            profile: Default::default(),
-            profile_lost: false,
-            fingerprint: 0,
-            stamp: None,
-            title: None,
-            animated_file: false,
-        }),
+        picture: Ok(picture_of(vec![frame(2, 100), frame(3, 250)])),
     });
     let first = v.frame_due.expect("the first frame ends");
     due_at(&mut v, first);
-    assert_eq!(v.frame, 1);
+    let on_paper = |v: &Viewer| match v.print_doc() {
+        Some((Doc::Picture { picture, .. }, _)) => picture.width,
+        _ => panic!("a picture to print"),
+    };
+    assert_eq!((v.frame, on_paper(&v)), (1, 3));
     assert_eq!(v.frame_due, Some(first + Duration::from_millis(250)));
     v.event(MAIN, Event::Suspended(true), &mut test_ctx());
     assert_eq!(v.next_due(), None, "nothing of the window shows");
@@ -829,24 +840,22 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
     v.handle(Msg::Opened {
         copied: None,
         generation: 0,
-        picture: Ok(Picture {
-            path: PathBuf::new(),
-            frames: vec![frame(0)],
-            bytes: 1,
-            dpi: None,
-            rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
-            over: save::Over::Never,
-            exif: save::ExifFate::None,
-            text: Default::default(),
-            profile: Default::default(),
-            profile_lost: false,
-            fingerprint: 0,
-            stamp: None,
-            title: None,
-            animated_file: false,
-        }),
+        picture: Ok(picture_of(vec![frame(2, 0)])),
     });
     assert_eq!(v.picture.as_ref().map(|p| p.frames.len()), Some(2), "a stale decode is dropped");
+
+    let (decoder, ahead) = std::sync::mpsc::sync_channel(2);
+    v.reshow(Picture { ahead: Some(ahead), ..picture_of(vec![frame(2, 100)]) });
+    decoder.send(Frame { canvas: Canvas::new(3, 2), delay_ms: 250 }).unwrap();
+    let due = v.frame_due.expect("the first frame ends");
+    due_at(&mut v, due);
+    let due = due + Duration::from_millis(250);
+    assert_eq!(v.frame_due, Some(due));
+    due_at(&mut v, due);
+    assert_eq!(v.frame_due, Some(due + LATE_FRAME), "the next one is not decoded yet");
+    drop(decoder);
+    due_at(&mut v, due + LATE_FRAME);
+    assert_eq!((v.frame_due, v.frame_of(v.picture.as_ref().unwrap()).width), (None, 3));
 }
 
 #[test]
@@ -1303,22 +1312,7 @@ fn a_format_the_desktop_cannot_show_greys_set_as_background() {
     let p = dir.path().join("a.webp");
     std::fs::write(&p, b"").unwrap();
     let mut v = Viewer::new(Some(p.clone()));
-    v.picture = Some(Picture {
-        path: p,
-        frames: vec![(Arc::new(Canvas::new(1, 1)), 0)],
-        bytes: 0,
-        dpi: None,
-        rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
-        over: save::Over::Never,
-        exif: save::ExifFate::None,
-        text: Default::default(),
-        profile: Default::default(),
-        profile_lost: false,
-        fingerprint: 0,
-        stamp: None,
-        title: None,
-        animated_file: false,
-    });
+    v.picture = Some(Picture { path: p, ..picture_of(vec![(Arc::new(Canvas::new(1, 1)), 0)]) });
     v.sync_menus();
     let row = &v.bar.menus[menu::title::FILE][menu::row::BACKGROUND];
     assert!(matches!(row, MenuItem::Entry { enabled: false, .. }));

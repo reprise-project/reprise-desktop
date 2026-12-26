@@ -50,7 +50,7 @@ use reprisekit::pointer::{DoubleClick, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -67,6 +67,9 @@ const SLIDE_FAILED: Duration = Duration::from_secs(1);
 /// How long the picture before stays in the box while the next one opens; past it the box says that
 /// it is opening.
 const LINGER: Duration = Duration::from_millis(500);
+
+/// How soon a frame is asked for again that was not decoded when it came due.
+const LATE_FRAME: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Blank {
@@ -114,6 +117,7 @@ struct Viewer {
     /// Counts opens, so a decode that lands after the next open is dropped.
     generation: load::Generation,
     view: ImageView,
+    /// Counts on past [`Picture::frames`] while [`Picture::ahead`] gives them.
     frame: usize,
     frame_due: Option<Instant>,
     /// Nothing of the window shows, so the frames stand still.
@@ -313,7 +317,7 @@ impl Viewer {
     fn linger(&mut self, p: Picture) {
         let copy = self.rendered.take();
         let (canvas, scaled) = match (self.whole, copy) {
-            (true, _) => (p.frames[self.frame.min(p.frames.len() - 1)].0.clone(), None),
+            (true, _) => (self.frame_of(&p).clone(), None),
             (false, Some((key, copy))) => (Arc::new(copy), Some(key.size)),
             (false, None) => return,
         };
@@ -628,13 +632,32 @@ impl Viewer {
                 }
             }
         }
-        if let (Some(at), Some(p)) = (self.frame_due, &self.picture)
-            && at <= now
-        {
-            self.frame = (self.frame + 1) % p.frames.len();
-            self.frame_due = Some(now + delay(p.frames[self.frame].1));
+        if self.frame_due.is_some_and(|at| at <= now) {
+            self.frame_due = self.next_frame().map(|shows| now + shows);
         }
         self.arm();
+    }
+
+    /// How long until the one after; `None` once its decoder has died.
+    fn next_frame(&mut self) -> Option<Duration> {
+        let p = self.picture.as_mut()?;
+        let ms = match p.ahead.as_ref().map(Receiver::try_recv) {
+            None => {
+                self.frame = (self.frame + 1) % p.frames.len();
+                p.frames[self.frame].1
+            }
+            Some(Ok(next)) => {
+                self.frame += 1;
+                p.frames = vec![(Arc::new(next.canvas), next.delay_ms)];
+                next.delay_ms
+            }
+            Some(Err(e)) => return (e == TryRecvError::Empty).then_some(LATE_FRAME),
+        };
+        Some(delay(ms))
+    }
+
+    fn frame_of<'a>(&self, p: &'a Picture) -> &'a Arc<Canvas> {
+        &p.frames[self.frame.min(p.frames.len() - 1)].0
     }
 
     fn now(&self) -> Instant {
