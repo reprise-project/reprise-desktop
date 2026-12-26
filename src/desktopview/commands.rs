@@ -127,8 +127,8 @@ impl State {
 
     fn send_to_not_responding(&mut self, dir: &Path) {
         log::warn!("send to: {} is not answering; nothing sent", dir.display());
-        let text = crate::fsjobs::Action::reads("Send To").not_responding(false);
-        self.open_dialog(crate::dialog::Dialog::error(&tr!("desk-send-to"), text));
+        let action = Action::reads(tr!("desk-send-to"));
+        self.open_dialog(Dialog::error(&action.title, action.not_responding(false)));
     }
 
     /// Allow Launching from the menu of the `.desktop` file at `path`: the launcher box opening
@@ -165,7 +165,7 @@ impl State {
         };
         let history = self.desktop_history();
         let terminal = self.config.terminal.clone();
-        let action = Action::changes("Allow Launching", State::rescan_desktop);
+        let action = Action::changes(tr!("desk-allow-launching"), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
             if !gate.change(&path) {
                 return Box::new(|_| {});
@@ -668,7 +668,7 @@ impl State {
         let history = self.desktop_history();
         let secs = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
             .map_or(0, |d| d.as_secs() as i64);
-        let action = Action::changes("Paste", State::rescan_desktop);
+        let action = Action::changes(tr!("desk-paste"), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
             if !gate.change(&dir) {
                 return Box::new(|_| {});
@@ -706,7 +706,6 @@ impl State {
     /// or the next free one; a box names `what` failed. Nothing while the desktop's files are off.
     fn create(
         &mut self,
-        action: impl Into<String>,
         what: String,
         at: Option<(i32, i32)>,
         make: impl FnOnce(&Path) -> std::io::Result<PathBuf> + Send + 'static,
@@ -716,7 +715,7 @@ impl State {
         };
         let dir = view.dir.clone();
         let history = self.desktop_history();
-        let action = Action::changes(action, State::rescan_desktop);
+        let action = Action::changes(what.as_str(), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
             if !gate.change(&dir) {
                 return Box::new(|_| {});
@@ -736,10 +735,9 @@ impl State {
     }
 
     fn new_folder(&mut self, at: Option<(i32, i32)>) {
-        let entries = self.desktop.iter().flat_map(|v| &v.entries);
-        let existing: Vec<String> = entries.map(|e| e.name.clone()).collect();
-        self.create("New Folder", tr!("desk-new-folder"), at, move |dir| {
-            let name = reprisefs::dialogops::new_folder(dir, "New Folder", &existing)?;
+        self.create(tr!("desk-new-folder"), at, |dir| {
+            // It numbers past the names on disk.
+            let name = reprisefs::dialogops::new_folder(dir, "New Folder", &[])?;
             Ok(dir.join(name))
         });
     }
@@ -753,7 +751,7 @@ impl State {
         body: &'static [u8],
         at: Option<(i32, i32)>,
     ) {
-        self.create(what.clone(), what, at, move |dir| {
+        self.create(what, at, move |dir| {
             let (mut f, p) = ops::create_new_numbered(dir, name)?;
             if let Err(e) = std::io::Write::write_all(&mut f, body) {
                 let _ = std::fs::remove_file(&p);
@@ -766,7 +764,7 @@ impl State {
     /// Named after `template` ([`reprisefs::templates::make`]).
     fn new_from_template(&mut self, template: PathBuf, at: Option<(i32, i32)>) {
         let what = template.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        self.create("New", what, at, move |dir| reprisefs::templates::make(&template, dir));
+        self.create(what, at, move |dir| reprisefs::templates::make(&template, dir));
     }
 
     fn create_failed(&mut self, what: &str, e: std::io::Error) {

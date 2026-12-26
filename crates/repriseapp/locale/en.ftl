@@ -181,6 +181,9 @@ browse-programs-open = Open
 browse-programs-programs = Programs
 browse-programs-all-files = All Files
 
+## The Open and Save dialogs: the title of the box that says why a file kept its name
+file-dialog-rename = Rename
+
 ## A Details list's header menu, under its row per column
 menu-header-size-column-to-fit = Size Column to &Fit
 menu-header-size-all-columns-to-fit = Size &All Columns to Fit

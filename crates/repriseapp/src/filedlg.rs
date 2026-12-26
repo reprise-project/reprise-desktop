@@ -20,6 +20,7 @@ use reprisekit::raster::Rect;
 use reprisekit::selection::Mods;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
+use reprisekit::tr;
 use std::sync::mpsc::Receiver;
 
 use crate::asks::{self, Asks};
@@ -1831,7 +1832,7 @@ impl Host {
                     Some(Ok(name)) => dlg.expect(&name, false),
                     Some(Err(why)) => {
                         dlg.resume_rename(&from, &to);
-                        self.tell("Rename", why);
+                        self.tell(&tr!("file-dialog-rename"), why);
                     }
                     None => {}
                 }
@@ -1901,7 +1902,7 @@ impl Host {
                 if let Err((path, e)) = done {
                     log::warn!("file dialog: could not delete {}: {e}", path.display());
                     let text = dialogops::delete_failed_text(&path, &e);
-                    self.tell("Error Deleting File or Folder", text);
+                    self.tell(&reprisekit::kit_tr!("error-deleting"), text);
                 }
                 self.refresh();
             }
