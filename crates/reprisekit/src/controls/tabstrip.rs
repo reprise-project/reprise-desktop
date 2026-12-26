@@ -1558,6 +1558,50 @@ mod tests {
     }
 
     #[test]
+    fn every_part_of_a_strip_on_the_glass_reads_in_high_contrast_and_on_onyxs_maximized_band() {
+        use crate::glass::{Settings, Style, contrast::Contrast};
+        crate::pins::fonts();
+        let onyx = Settings { style: Style::Onyx, ..Settings::default() };
+        let mut looks = vec![(Settings { opaque_when_maximized: true, ..onyx }, true)];
+        for look in [Settings::default(), onyx] {
+            looks.extend(Contrast::ALL.map(|c| (Settings { contrast: Some(c), ..look }, false)));
+        }
+        let strip = TabStrip::document(vec!["HHHHHHHH".into(); 12], 2);
+        strip.first.set(1);
+        for ((look, maximized), active) in looks.iter().flat_map(|l| [(l, true), (l, false)]) {
+            let theme = Theme { active, maximized: *maximized, ..interfaces::glass(look) };
+            let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+            let area = Rect::new(0, 0, 400, doc_height(TextUnits::ONE));
+            let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+            let mut c = Canvas::new(400, 100);
+            let client = c.bounds();
+            crate::look::draw_client_glass(&mut c, &theme, client, 100, *maximized);
+            doc_draw(&mut c, &text, &theme.paint(), &strip, &l, true, px);
+            let label = |i: usize| {
+                let (tab, close) = (l.tabs[i], l.closes[i]);
+                Rect::new(tab.x + 6, tab.y, close.x - tab.x - 8, tab.height)
+            };
+            let [_, (on, _)] = l.arrows.expect("12 tabs overflow");
+            for (what, r) in [
+                ("open tab", label(2)),
+                ("closed tab", label(3)),
+                ("cross", l.closes[3]),
+                ("+", l.add.inset(3)),
+                ("its arrow", l.menu.inset(3)),
+                ("scroll arrow", on),
+            ] {
+                let row = |x| packed(c.get(x, r.y + r.height / 2)).luminance();
+                let (lo, hi) = (r.x..r.right())
+                    .map(row)
+                    .fold((1.0, 0.0), |(lo, hi): (f64, f64), v| (lo.min(v), hi.max(v)));
+                let ratio = crate::theme::contrast_of(hi, lo);
+                let what = format!("{:?} {:?} active={active}: {what}", look.style, look.contrast);
+                assert!(ratio >= 4.5, "{what} is {ratio:.2}:1");
+            }
+        }
+    }
+
+    #[test]
     fn at_200_percent_the_close_cross_plus_and_arrow_grow_with_the_tabs() {
         let looks = [
             ("Classic", Theme::default()),
