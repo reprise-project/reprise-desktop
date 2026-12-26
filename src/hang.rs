@@ -119,11 +119,6 @@ pub(crate) fn pidfd_ino(fd: &OwnedFd) -> u64 {
     file.and_then(|f| f.metadata()).map_or(0, |m| m.ino())
 }
 
-/// `dialogs`: each one's `end_program_proc`.
-fn end_programs(dialogs: &[Option<Proc>], ends: impl Fn(Proc) -> bool) -> Vec<(usize, Proc)> {
-    dialogs.iter().enumerate().filter_map(|(i, p)| p.filter(|&p| ends(p)).map(|p| (i, p))).collect()
-}
-
 /// Whether `pid` never answers again: its main thread has SIGKILL pending (blocked on a dead mount
 /// it keeps it), or has exited while the program is torn down or has no other thread. After a
 /// `pthread_exit` of the main thread alone the program still answers.
@@ -631,9 +626,11 @@ impl State {
     }
 
     fn close_end_programs(&mut self, ends: impl Fn(Proc) -> bool, why: &str) {
-        let procs: Vec<Option<Proc>> =
-            (self.dialogs.views.iter()).map(|v| v.dialog.end_program_proc()).collect();
-        for (i, p) in end_programs(&procs, ends).into_iter().rev() {
+        let over: Vec<(usize, Proc)> = (self.dialogs.views.iter().enumerate())
+            .filter_map(|(i, v)| v.dialog.end_program_proc().map(|p| (i, p)))
+            .filter(|&(_, p)| ends(p))
+            .collect();
+        for (i, p) in over.into_iter().rev() {
             log::info!("end program: pid {} {why}; closing", p.pid);
             self.close_dialog_at(i);
         }
@@ -1621,18 +1618,6 @@ mod tests {
     }
 
     #[test]
-    fn end_program_closes_once_its_program_has_no_window() {
-        let dialogs = [10, 0, 20, 10].map(|p| (p > 0).then(|| Proc::bare(p)));
-        let orphaned = |live: &[i32]| {
-            let ended = end_programs(&dialogs, |p| !live.contains(&p.pid));
-            ended.into_iter().map(|(i, p)| (i, p.pid)).collect::<Vec<_>>()
-        };
-        assert_eq!(orphaned(&[20, 30]), vec![(0, 10), (3, 10)]);
-        assert_eq!(orphaned(&[10, 20]), vec![]);
-        assert_eq!(orphaned(&[]), vec![(0, 10), (2, 20), (3, 10)]);
-    }
-
-    #[test]
     fn end_program_a_welcome_panel_cleared_is_back_once_it_closes() {
         const PID: i32 = i32::MAX - 813;
         let mut h = crate::harness::Harness::new();
@@ -1687,6 +1672,27 @@ mod tests {
             assert!(up, "elsewhere {typing_elsewhere}: the box is up");
             assert_eq!(h.state.dialogs.active, !typing_elsewhere, "elsewhere {typing_elsewhere}");
         }
+    }
+
+    #[test]
+    fn end_program_closes_for_every_program_that_left_and_stays_for_the_others() {
+        let pids = [1, 2, 3].map(|n| i32::MAX - 820 - n);
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut clients = pids.map(|p| h.connect_as(p));
+        for c in &mut clients {
+            let hung = h.map_toplevel(c, "app", 200, 100);
+            let target = h.state.ping_target(hung.id).expect("ping target");
+            h.state.ping_on_close(hung.id, true);
+            h.state.ping_timed_out(target);
+        }
+        let up = |h: &crate::harness::Harness| -> Vec<i32> {
+            h.state.dialogs.views.iter().filter_map(|v| v.dialog.end_program_pid()).collect()
+        };
+        let boxes = up(&h);
+        assert_eq!(boxes.len(), 3);
+        h.state.close_end_programs(|p| p.pid != boxes[1], "left");
+        assert_eq!(up(&h), [boxes[1]]);
     }
 
     #[test]

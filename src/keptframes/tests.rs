@@ -820,6 +820,24 @@ fn a_window_rule_place_and_size_beat_the_kept_ones() {
 }
 
 #[test]
+fn a_window_rule_for_a_desktop_past_the_last_keeps_the_current_one() {
+    for (desktop, on) in [(1, 1), (2, 0)] {
+        let rule = crate::windowrules::WindowRule {
+            app_id: APP.into(),
+            desktop: Some(desktop),
+            ..Default::default()
+        };
+        let config = crate::config::Config { window_rules: vec![rule], ..Default::default() };
+        let mut h = Harness::with_config(config);
+        h.output("TEST-1", 1920, 1080);
+        h.state.set_desktop_count(2);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, APP, 300, 200);
+        assert_eq!(h.state.desktop_of(t.id), Some(on), "a rule for index {desktop} of 2");
+    }
+}
+
+#[test]
 #[expect(clippy::field_reassign_with_default)]
 fn with_remembering_off_nothing_is_kept_or_used() {
     let mut config = crate::config::Config::default();

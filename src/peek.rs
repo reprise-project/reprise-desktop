@@ -589,28 +589,8 @@ pub fn peek_enabled(config: &Config) -> bool {
     config.taskbar.peek
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StripPeek {
-    Hover(PeekTarget),
-    Leave,
-    Nothing,
-}
-
-pub fn strip_peek(config: &Config, on: bool) -> StripPeek {
-    match (peek_enabled(config), on) {
-        // Leaving ends a peek even with peek turned off meanwhile.
-        (_, false) => StripPeek::Leave,
-        (false, true) => StripPeek::Nothing,
-        (true, true) => StripPeek::Hover(PeekTarget::Desktop),
-    }
-}
-
 pub fn show_desktop_hover(state: &mut State, on: bool) {
-    match strip_peek(&state.config, on) {
-        StripPeek::Hover(t) => hover(state, t),
-        StripPeek::Leave => leave(state),
-        StripPeek::Nothing => {}
-    }
+    if on { hover(state, PeekTarget::Desktop) } else { leave(state) }
 }
 
 #[cfg(test)]
@@ -694,17 +674,6 @@ mod tests {
             assert!(h.state.scene.enabled(content), "{text:?}: the window is back");
             h.key(SUPER, false);
         }
-    }
-
-    #[test]
-    fn the_show_desktop_strip_peeks_at_the_desktop_while_peek_is_on() {
-        let glass = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        assert_eq!(strip_peek(&glass, true), StripPeek::Hover(PeekTarget::Desktop));
-        assert_eq!(strip_peek(&glass, false), StripPeek::Leave);
-        let off = Config::parse("[appearance]\ninterface = \"glass\"\n[taskbar]\npeek = false\n")
-            .unwrap();
-        assert_eq!(strip_peek(&off, true), StripPeek::Nothing, "no peek on hover");
-        assert_eq!(strip_peek(&off, false), StripPeek::Leave);
     }
 
     #[test]

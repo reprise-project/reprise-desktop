@@ -770,6 +770,8 @@ mod tests {
             }
             assert_eq!(h.state.peek.active(), peek, "peek {peek}: the peek runs");
             assert_eq!(h.state.tooltip.shown.is_some(), tip, "peek {peek}: the tip shows");
+            crate::peek::show_desktop_hover(&mut h.state, false);
+            assert!(!h.state.peek.active(), "peek {peek}: off the strip it ends");
         }
     }
 

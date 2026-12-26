@@ -74,22 +74,6 @@ impl Switched {
     }
 }
 
-/// Stop the readers running, else start one when installed.
-#[derive(Debug, PartialEq, Eq)]
-enum Step {
-    Stop(Vec<i32>),
-    Start,
-    Missing,
-}
-
-fn step(running: Vec<i32>, installed: bool) -> Step {
-    match (running.is_empty(), installed) {
-        (false, _) => Step::Stop(running),
-        (true, true) => Step::Start,
-        (true, false) => Step::Missing,
-    }
-}
-
 impl State {
     /// Turn the screen reader on or off. The `/proc` walk and the spawn run off the loop, and the
     /// switch lasts until `/proc` shows it; a press meanwhile is dropped.
@@ -105,32 +89,31 @@ impl State {
         let env = self.env.clone();
         let bare = crate::spawn::Launch::bare(self.turns.at_act());
         let spawned = self.spawn_job(move || {
-            let switched = match step(screenreader::running(), screenreader::installed()) {
-                Step::Stop(pids) => {
-                    screenreader::stop(&pids);
-                    screenreader::wait_for(false, SETTLE);
-                    Switched::Off
-                }
-                Step::Start => {
-                    match crate::spawn::try_spawn_argv_in(
-                        &[PROGRAM],
-                        Some(&screenreader::APP),
-                        None,
-                        &env,
-                        Some(&bare),
-                    ) {
-                        Ok(Some(_)) => match screenreader::wait_for(true, SETTLE) {
-                            true => Switched::On,
-                            false => Switched::Failed,
-                        },
-                        Ok(None) => Switched::Missing,
-                        Err(e) => {
-                            log::warn!("screen reader: {e}");
-                            Switched::Missing
-                        }
+            let running = screenreader::running();
+            let switched = if !running.is_empty() {
+                screenreader::stop(&running);
+                screenreader::wait_for(false, SETTLE);
+                Switched::Off
+            } else if !screenreader::installed() {
+                Switched::Missing
+            } else {
+                match crate::spawn::try_spawn_argv_in(
+                    &[PROGRAM],
+                    Some(&screenreader::APP),
+                    None,
+                    &env,
+                    Some(&bare),
+                ) {
+                    Ok(Some(_)) => match screenreader::wait_for(true, SETTLE) {
+                        true => Switched::On,
+                        false => Switched::Failed,
+                    },
+                    Ok(None) => Switched::Missing,
+                    Err(e) => {
+                        log::warn!("not started: {e}");
+                        Switched::Missing
                     }
                 }
-                Step::Missing => Switched::Missing,
             };
             Box::new(move |state: &mut State| state.screen_reader_switched(switched))
         });
@@ -356,13 +339,5 @@ mod tests {
             ]
         );
         assert!(env.contains(&("WAYLAND_SOCKET".into(), "7".into())));
-    }
-
-    #[test]
-    fn a_running_reader_is_stopped_else_one_starts_where_installed() {
-        assert_eq!(step(vec![12, 40], true), Step::Stop(vec![12, 40]));
-        assert_eq!(step(vec![12], false), Step::Stop(vec![12]));
-        assert_eq!(step(Vec::new(), true), Step::Start);
-        assert_eq!(step(Vec::new(), false), Step::Missing);
     }
 }

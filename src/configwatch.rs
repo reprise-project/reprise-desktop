@@ -12,7 +12,6 @@ use crate::compositor::State;
 use crate::config::{Config, Notice, keeps_settings};
 use crate::dirwatch::{DirWatch, Want, coming};
 use crate::fsjobs::on_ping;
-use reprisekit::interface::Interface;
 
 /// What a reload redraws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,10 +241,6 @@ fn fresh(shown: &mut Option<Notice>, notice: Option<Notice>) -> Option<Notice> {
     notice
 }
 
-pub(crate) fn closes_start(old: Interface, new: Interface) -> bool {
-    old != new
-}
-
 /// Rows' height follows the text size and the look.
 fn closes_menus(old: &Config, new: &Config) -> bool {
     let (a, b) = (&old.theme, &new.theme);
@@ -332,7 +327,7 @@ pub fn reload(state: &mut State, cfg: Config) {
         (state.config.startmenu != cfg.startmenu).then(|| state.open_start_folders()).flatten();
     state.inputproto.shortcuts.configured(&state.config.global_shortcuts, &cfg.global_shortcuts);
     // The open Start menu is the old style's.
-    if closes_start(state.config.startmenu_style, cfg.startmenu_style) {
+    if state.config.startmenu_style != cfg.startmenu_style {
         state.close_start();
     }
     // An open menu's rows keep their height through `refit_menus`.
@@ -634,6 +629,7 @@ pub fn redraw_for_scale(state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::interface::Interface;
     use std::time::{Duration, Instant};
 
     #[test]
@@ -937,9 +933,15 @@ mod tests {
     }
 
     #[test]
-    fn reload_closes_an_open_start_menu_when_the_style_changes() {
-        assert!(closes_start(Interface::Glass, Interface::Classic));
-        assert!(!closes_start(Interface::Glass, Interface::Glass));
+    fn a_new_start_menu_style_closes_the_open_start_menu() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.toggle_start(h.state.bars[0].tree);
+        assert!(!h.state.menus.is_empty(), "the Classic one opened");
+        let mut cfg = h.state.config.clone();
+        cfg.startmenu_style = Interface::Glass;
+        reload(&mut h.state, cfg);
+        assert!(h.state.menus.is_empty());
     }
 
     #[test]

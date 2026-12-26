@@ -98,15 +98,14 @@ impl Window {
     }
 
     pub fn apply_rule(&mut self, want: &Want, desktops: usize) {
-        if let Some(d) = want.desktop {
-            match rule_desktop(d, desktops) {
-                Some(d) => self.desktop = d,
-                None => log::warn!(
-                    "window rule for {:?}: desktop {} is past the last of {desktops}",
-                    self.app(),
-                    d + 1
-                ),
-            }
+        match want.desktop {
+            Some(d) if d >= desktops => log::warn!(
+                "window rule for {:?}: desktop {} is past the last of {desktops}",
+                self.app(),
+                d + 1
+            ),
+            Some(d) => self.desktop = d,
+            None => {}
         }
         if let Some(v) = want.sticky {
             self.sticky = v;
@@ -115,10 +114,6 @@ impl Window {
             self.on_top = v;
         }
     }
-}
-
-fn rule_desktop(desktop: usize, desktops: usize) -> Option<usize> {
-    (desktop < desktops).then_some(desktop)
 }
 
 impl State {
@@ -747,17 +742,5 @@ fn with_asked(want: Option<Want>, asked: Option<WindowState>) -> Option<Want> {
         }
         (None, Some(state)) => Some(Want { state: Some(state), ..Want::default() }),
         (want, _) => want,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::rule_desktop;
-
-    #[test]
-    fn a_rule_desktop_past_the_last_is_ignored() {
-        assert_eq!(rule_desktop(0, 1), Some(0));
-        assert_eq!(rule_desktop(2, 3), Some(2));
-        assert_eq!(rule_desktop(3, 3), None, "desktop 4 of 3 keeps the current one");
     }
 }
