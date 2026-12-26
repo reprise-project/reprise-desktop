@@ -301,7 +301,10 @@ fn an_edit_of_a_list_leaves_the_other_rows_as_the_file_has_them_by_then() {
     let rules =
         |ids: [&str; 3]| ids.map(|id| format!("[[window_rules]]\napp_id = \"{id}\"\n")).concat();
     let down = |s: &mut Settings| s.window_rules.swap(0, 1);
-    assert_eq!(met(&rules(["a", "b", "c"]), down, &rules(["c", "a", "b"])), None, "two orders");
+    let abc = rules(["a", "b", "c"]);
+    assert_eq!(met(&abc, down, &rules(["c", "a", "b"])), None, "two orders");
+    let wide = |s: &mut Settings| s.window_rules[2].size = Some([800, 600]);
+    assert_eq!(met(&abc, wide, &format!("{abc}title = \"x\"\n")), None, "one rule, two keys");
 
     let bind = "[[keybinds]]\nkeys = \"Super+F10\"\naction = \"lock\"\n";
     let lock = |s: &mut Settings| s.shortcuts.push(Shortcut::new("Super+F9", "lock", ""));
@@ -344,6 +347,7 @@ fn an_edit_of_a_list_leaves_the_other_rows_as_the_file_has_them_by_then() {
     let other = "[[outputs]]\nname = \"DP-2\"\nwallpaper = \"/b.png\"\n";
     let both = met("", picture, other).expect("two monitors").output_wallpapers;
     assert_eq!(both.len(), 2, "{both:?}");
+    assert_eq!(met("", picture, &other.replace("DP-2", "DP-1")), None, "one monitor");
 }
 
 #[test]

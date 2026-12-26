@@ -1035,11 +1035,11 @@ model-shortcuts-types-text = { $shown } types text; add { $ctrl }, { $alt } or {
 model-shortcuts-run = Run { $command }
 model-shortcuts-program-text = { $name }: { $what }
 # A box. The page is a tab of Settings; the menu itself can be changed from its own rows.
-model-startmenu-changed = The Start menu was changed elsewhere meanwhile, and both changes touch a row that was moved. The changes made on the Start Menu page were dropped, and it shows the menu as it is now. Make them again.
+model-startmenu-changed = The Start menu was changed elsewhere meanwhile, and both changes touch the same row. The changes made on the Start Menu page were dropped, and it shows the menu as it is now. Make them again.
 # A box. "In Settings" is what was not applied yet.
 model-list-changed =
     { $list ->
-        [window_rules] The list of window rules was changed elsewhere meanwhile, and both changes put it in another order.
+        [window_rules] The list of window rules was changed elsewhere meanwhile, and both changes are to the same rule or put the list in another order.
         [keybinds] The list of keyboard shortcuts was changed elsewhere meanwhile, and both changes are to the same shortcut.
         [names] The list of desktop names was changed elsewhere meanwhile, and both changes name the same desktop.
         [desktops] The list of desktop pictures was changed elsewhere meanwhile, and both changes are to the same desktop.
