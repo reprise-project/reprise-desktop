@@ -2,7 +2,6 @@
 
 use super::{Logon, Part, Screen};
 use crate::interface::Interface;
-use crate::textedit::{EditKey, TextEdit};
 
 /// Set by the host from `[effects] logon_animation`, and off for a screen seen from another
 /// computer; Classic never moves.
@@ -33,36 +32,12 @@ pub enum Change {
     Idle,
 }
 
-/// The screen when a change began, without its typed text: a secret field holds as many stand-ins
-/// as it had characters, an echoed answer none.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Was(Box<Logon>);
-
-const STAND_IN: char = '*';
-
-impl Was {
-    pub fn of(m: &Logon) -> Was {
-        let mut was = m.clone();
-        was.motion = None;
-        let len = m.password.text().chars().count();
-        was.password = TextEdit::secret();
-        if m.password.is_secret() && len > 0 {
-            let filler: String = std::iter::repeat_n(STAND_IN, len).collect();
-            was.password.key(EditKey::Insert(filler));
-        }
-        Was(Box::new(was))
-    }
-
-    pub fn model(&self) -> &Logon {
-        &self.0
-    }
-}
-
 /// A change the host has not taken yet.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Motion {
     pub change: Change,
-    pub was: Was,
+    /// [`Logon::drawn`] when the change began.
+    pub was: Box<Logon>,
 }
 
 /// Ms from the change's start.
@@ -127,7 +102,7 @@ impl Logon {
         match &mut self.motion {
             Some(m) => m.change = change,
             None => {
-                let was = Was::of(self);
+                let was = Box::new(self.drawn());
                 self.motion = Some(Motion { change, was });
             }
         }

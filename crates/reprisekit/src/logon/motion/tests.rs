@@ -100,8 +100,8 @@ fn a_change_not_yet_taken_keeps_the_screen_it_began_from() {
     m.sent();
     let t = m.take_motion().unwrap();
     assert_eq!(t.change, Change::Busy, "the last change");
-    assert_eq!(t.was.model().screen, Screen::Tiles, "the first screen");
-    assert!(t.was.model().motion.is_none());
+    assert_eq!(t.was.screen, Screen::Tiles, "the first screen");
+    assert!(t.was.motion.is_none());
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn the_screen_before_keeps_no_typed_secret() {
     m.key(LogonKey::Escape);
     let t = m.motion.clone().unwrap();
     assert!(!format!("{:?}", m.motion).contains("hunter2"));
-    let was = t.was.model();
+    let was = &t.was;
     assert_eq!(was.screen, Screen::Tile(0));
     assert!(was.password.is_secret());
     assert_eq!(was.password.text().chars().count(), 7, "as many stand-ins");
@@ -129,8 +129,8 @@ fn sent_notes_the_password_row_before_wiping_it() {
     m.sent();
     assert!(m.password.text().is_empty() && m.busy);
     let t = m.take_motion().unwrap();
-    assert_eq!(t.was.model().password.text().chars().count(), 3);
-    assert!(!t.was.model().busy);
+    assert_eq!(t.was.password.text().chars().count(), 3);
+    assert!(!t.was.busy);
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn an_echoed_answer_is_left_out_of_the_screen_before() {
     m.key(LogonKey::Text("4711"));
     m.sent();
     let t = m.take_motion().unwrap();
-    assert!(t.was.model().password.text().is_empty());
+    assert!(t.was.password.text().is_empty());
 }
 
 #[test]

@@ -88,7 +88,7 @@ impl Played {
     }
 
     fn before(&self) -> Canvas {
-        let mut was = self.motion.was.model().clone();
+        let mut was = (*self.motion.was).clone();
         was.spin = self.m.spin;
         self.still(&was)
     }
