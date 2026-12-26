@@ -636,10 +636,7 @@ impl FileDlg {
             let rows = chain(&self.crumbs, at);
             self.chrome.trail = rows.iter().map(|&i| self.crumbs[i].id).collect();
             let crumbs = (rows.iter())
-                .map(|&i| breadcrumb::Crumb {
-                    label: self.crumbs[i].label.clone(),
-                    target: self.crumbs[i].id.to_string(),
-                })
+                .map(|&i| breadcrumb::Crumb { label: self.crumbs[i].label.clone(), inert: false })
                 .collect();
             if self.chrome.place_text.is_empty() {
                 self.chrome.place_text = label.clone();
@@ -682,10 +679,11 @@ impl FileDlg {
             true => tr!("filedlg-search-results", place = label),
             false => label.to_string(),
         };
-        let target = id.to_string();
-        for c in (crumbs.crumbs.iter_mut()).filter(|c| c.target == target && c.label != new) {
-            c.label = new.clone();
-            changed = true;
+        for (c, at) in crumbs.crumbs.iter_mut().zip(&self.chrome.trail) {
+            if *at == id && c.label != new {
+                c.label = new.clone();
+                changed = true;
+            }
         }
         if self.folder == Some(id) {
             self.chrome.nav.search.set_cue(label);
@@ -877,7 +875,7 @@ impl FileDlg {
         crumbs.crumbs = match searching {
             true => vec![breadcrumb::Crumb {
                 label: tr!("filedlg-search-results", place = place),
-                target: self.folder.unwrap_or_default().to_string(),
+                inert: false,
             }],
             false => {
                 let at = self.folder.and_then(|f| self.crumbs.iter().rposition(|c| c.id == f));
@@ -885,7 +883,7 @@ impl FileDlg {
                 (rows.iter())
                     .map(|&i| breadcrumb::Crumb {
                         label: self.crumbs[i].label.clone(),
-                        target: self.crumbs[i].id.to_string(),
+                        inert: false,
                     })
                     .collect()
             }
@@ -1317,10 +1315,9 @@ impl FileDlg {
             return match self.chrome.nav.release(&lay.nav, text, px, &cm, x, y) {
                 Some(navrow::Event::Back) => self.nav(crate::pointer::Nav::Back),
                 Some(navrow::Event::Forward) => self.nav(crate::pointer::Nav::Forward),
-                Some(navrow::Event::Crumb(breadcrumb::Event::Go(t))) => match t.parse() {
-                    Ok(id) => Event::NeedListing(id),
-                    Err(_) => Event::Redraw,
-                },
+                Some(navrow::Event::Crumb(breadcrumb::Event::Crumb(i))) => {
+                    self.chrome.trail.get(i).map_or(Event::Redraw, |id| Event::NeedListing(*id))
+                }
                 Some(navrow::Event::Crumb(breadcrumb::Event::Refresh)) => Event::Refresh,
                 Some(navrow::Event::SearchCleared) => self.searched(),
                 _ => Event::Redraw,

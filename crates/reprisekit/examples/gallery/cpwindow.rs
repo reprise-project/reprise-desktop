@@ -17,7 +17,7 @@ const LABEL_W: i32 = 110;
 
 fn trail() -> NavRow {
     let mut nr = NavRow::default();
-    let crumb = |label: &str| Crumb { label: label.into(), target: label.into() };
+    let crumb = |label: &str| Crumb { label: label.into(), inert: false };
     let crumbs = ["Control Panel", "Network", "Network Connections"].map(crumb).to_vec();
     nr.crumbs.set_place(crumbs, None, "Network Connections");
     nr.crumbs.leaf = true;

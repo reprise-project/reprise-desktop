@@ -15,8 +15,8 @@ use reprisekit::raster::Rect;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Pick {
-    /// A crumb's target ([`Target`] as text).
-    Go(String),
+    /// Without a target the search takes the keyboard, empty.
+    Go(Option<Target>),
     /// A step through the history ([`propsheet::PropSheet::history_step`]).
     Step(isize),
 }
@@ -45,12 +45,8 @@ pub(crate) fn crumbs(page: Page) -> (Vec<Crumb>, String) {
     let heading = heading_of(page).expect("every page is in GROUPS");
     let heading_label = heading.label();
     let label = page.label();
-    let crumb = |label: &str, t: Target| Crumb { label: label.to_string(), target: t.text() };
-    let crumbs = vec![
-        crumb(&root, Target::Settings),
-        crumb(&heading_label, Target::Heading(heading)),
-        crumb(&label, Target::Page(page)),
-    ];
+    let crumbs =
+        [&root, &heading_label, &label].map(|l| Crumb { label: l.clone(), inert: false }).into();
     let text = format!("{root}\\{heading_label}\\{label}");
     (crumbs, text)
 }
@@ -77,7 +73,7 @@ impl SettingsApp {
             },
         };
         if let Some(root) = crumbs.first_mut() {
-            root.target.clear();
+            root.inert = true;
         }
         self.nav.trail_for = Some(shown);
         let icon = self.nav.icon.icon().cloned();
@@ -99,7 +95,20 @@ impl SettingsApp {
     }
 
     pub(crate) fn nav_go(&mut self, text: &str) -> Reply {
-        self.nav_open(panel::row_place(text), text)
+        self.nav_open(panel::typed_place(text), text)
+    }
+
+    /// What crumb `i` opens.
+    fn nav_crumb(&self, i: usize) -> Option<Target> {
+        match (i, self.nav.trail_for?) {
+            (1, shown) => Heading::of(shown).map(Target::Heading),
+            (2, Entry::Page(p)) => Some(Target::Page(p)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn nav_crumb_go(&mut self, i: usize) -> Reply {
+        self.nav_open(self.nav_crumb(i), "")
     }
 
     fn nav_open(&mut self, target: Option<Target>, text: &str) -> Reply {
@@ -133,7 +142,7 @@ impl SettingsApp {
         let open = registry::open(&self.sheet);
         let go = |label: &str, t: Target, here: bool, live: bool| {
             let item = MenuItem::entry(label).checked(here).enabled(live);
-            (item, live.then(|| Pick::Go(t.text())))
+            (item, live.then_some(Pick::Go(Some(t))))
         };
         match m {
             RowMenu::Recent => (self.sheet.recent().into_iter())
@@ -166,7 +175,7 @@ impl SettingsApp {
             RowMenu::Folded => {
                 let px = self.sheet.open().units().px(ctx.theme.fonts.size_px);
                 (self.sheet.folded(&ctx.text, px).into_iter())
-                    .map(|(label, t)| (MenuItem::entry(label), Some(Pick::Go(t))))
+                    .map(|(label, i)| (MenuItem::entry(label), Some(Pick::Go(self.nav_crumb(i)))))
                     .collect()
             }
         }
@@ -187,7 +196,7 @@ impl SettingsApp {
                 self.nav.menu = None;
                 self.sheet.menu_closed();
                 match pick {
-                    Some(Pick::Go(t)) => self.nav_open(Target::parse(&t), &t),
+                    Some(Pick::Go(t)) => self.nav_open(t, ""),
                     Some(Pick::Step(n)) => {
                         let ev = self.sheet.history_step(n);
                         self.sheet_event(ev)
@@ -232,15 +241,5 @@ mod tests {
         let labels: Vec<&str> = crumbs.iter().map(|c| c.label.as_str()).collect();
         assert_eq!(labels, ["Control Panel", "Display and Sound", "Night Light"]);
         assert_eq!(text, "Control Panel\\Display and Sound\\Night Light");
-        let targets: Vec<Option<Target>> =
-            crumbs.iter().map(|c| Target::parse(&c.target)).collect();
-        assert_eq!(
-            targets,
-            [
-                Some(Target::Settings),
-                Some(Target::Heading(Heading::DisplaySound)),
-                Some(Target::Page(Page::NightLight))
-            ]
-        );
     }
 }

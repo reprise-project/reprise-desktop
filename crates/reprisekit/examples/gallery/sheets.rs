@@ -229,7 +229,7 @@ pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -
         sheet.set_row(true, &unscaled.controls());
         let crumb = |label: &str| reprisekit::controls::breadcrumb::Crumb {
             label: label.into(),
-            target: label.into(),
+            inert: false,
         };
         let crumbs = ["Control Panel", "System", "Power Options"].map(crumb).to_vec();
         let text_at = "Control Panel\\System\\Power Options";

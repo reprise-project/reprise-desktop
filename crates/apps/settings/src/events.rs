@@ -306,6 +306,7 @@ impl SettingsApp {
             propsheet::Event::Link(i) => self.open_link(i),
             propsheet::Event::Row => match self.sheet.take_row() {
                 Some(RowAsk::Turned) => self.page_turned(),
+                Some(RowAsk::Crumb(i)) => self.nav_crumb_go(i),
                 Some(RowAsk::Go(t)) => self.nav_go(&t),
                 Some(RowAsk::Menu(m, under)) => {
                     self.nav.asked = Some((m, under));

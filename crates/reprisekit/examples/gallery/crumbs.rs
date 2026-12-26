@@ -16,13 +16,8 @@ const LABEL_W: i32 = 110;
 fn place() -> Breadcrumb {
     let mut b = Breadcrumb::new();
     let crumbs = ["Computer", "Local Disk (/)", "home", "Music"]
-        .iter()
-        .scan(String::new(), |path, label| {
-            path.push('/');
-            path.push_str(label);
-            Some(Crumb { label: label.to_string(), target: path.clone() })
-        })
-        .collect();
+        .map(|label| Crumb { label: label.to_string(), inert: false })
+        .to_vec();
     let mut icon = Canvas::new(16, 16);
     icon.fill_rect(Rect::new(1, 3, 14, 11), Color::rgb(0xE8, 0xC4, 0x5A));
     b.set_place(crumbs, Some(icon), "/home/u/Music");

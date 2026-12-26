@@ -134,7 +134,8 @@ pub enum Outcome {
     },
     /// The host takes or gives back its idle inhibitor at once.
     KeepAwake(bool),
-    /// A crumb's target or the address typed into the nav row.
+    Crumb(usize),
+    /// The address typed into the nav row.
     Go(String),
     Menu(propsheet::RowMenu, Rect),
 }
@@ -405,6 +406,7 @@ impl Sheet {
             }
             propsheet::Event::Redraw => Outcome::Redraw,
             propsheet::Event::Row => match self.sheet.take_row() {
+                Some(propsheet::RowAsk::Crumb(i)) => Outcome::Crumb(i),
                 Some(propsheet::RowAsk::Go(t)) => Outcome::Go(t),
                 Some(propsheet::RowAsk::Menu(m, under)) => Outcome::Menu(m, under),
                 Some(propsheet::RowAsk::Turned) | None => Outcome::Redraw,

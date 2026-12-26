@@ -164,7 +164,7 @@ impl Explorer {
             navrow::Event::Forward => self.run(Command::Forward, ctx),
             navrow::Event::SearchCleared => self.cancel_search(ctx).unwrap_or_else(Reply::redraw),
             // The search's one segment searches again.
-            navrow::Event::Crumb(breadcrumb::Event::Go(_)) if self.search_crumb.is_some() => {
+            navrow::Event::Crumb(breadcrumb::Event::Crumb(_)) if self.search_crumb.is_some() => {
                 self.run(Command::Refresh, ctx)
             }
             navrow::Event::Crumb(ev) => {
@@ -235,6 +235,10 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         match ev {
+            breadcrumb::Event::Crumb(i) => match self.crumb_places.get(i).cloned() {
+                Some(p) => self.run(Command::GoTo(p), ctx),
+                None => Reply::redraw(),
+            },
             breadcrumb::Event::Go(text) => self.run(Command::Navigate(text), ctx),
             breadcrumb::Event::Refresh => self.run(Command::Refresh, ctx),
             breadcrumb::Event::Pick(i) => self.address_event(addressbar::Event::Pick(i), ctx),

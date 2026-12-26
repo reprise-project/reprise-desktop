@@ -30,7 +30,7 @@ fn lay() -> Layout {
 
 fn trail() -> NavRow {
     let mut nr = NavRow::default();
-    let crumb = |label: &str| Crumb { label: label.into(), target: label.into() };
+    let crumb = |label: &str| Crumb { label: label.into(), inert: false };
     let crumbs = vec![crumb("Control Panel"), crumb("Network"), crumb("Network Connections")];
     nr.crumbs.set_place(crumbs, None, "Network Connections");
     nr.search.set_cue("Network Connections");
@@ -88,7 +88,7 @@ fn a_crumb_fires_on_a_release_over_itself_and_the_icon_starts_the_edit() {
     let h = hit(&nr, &l, None, &text, PX, &cm, x, y).expect("on the row");
     assert_eq!(nr.press(h, x, false, &l, &text, PX, &cm), Event::Crumb(breadcrumb::Event::Redraw));
     assert_eq!(nr.held(), Some(Held::Crumbs));
-    let go = breadcrumb::Event::Go("Control Panel".into());
+    let go = breadcrumb::Event::Crumb(0);
     assert_eq!(nr.release(&l, &text, PX, &cm, x, y), Some(Event::Crumb(go)));
     assert_eq!(nr.release(&l, &text, PX, &cm, x, y), None, "nothing held");
     let icon = Hit::Crumbs(breadcrumb::Hit::Icon);

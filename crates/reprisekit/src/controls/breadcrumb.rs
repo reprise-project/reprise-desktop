@@ -30,19 +30,13 @@ pub fn height(u: TextUnits) -> i32 {
     u.len(HEIGHT)
 }
 
-/// One segment: what it reads and the place text the field goes to when it is clicked.
+/// One segment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Crumb {
     pub label: String,
-    /// Empty for a segment that opens nothing: it never lights or presses, and a reader hears it as
-    /// text. Its chevron still opens its menu.
-    pub target: String,
-}
-
-impl Crumb {
-    fn inert(&self) -> bool {
-        self.target.is_empty()
-    }
+    /// It opens nothing: it never lights or presses, and a reader hears it as text. Its chevron
+    /// still opens its menu.
+    pub inert: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -199,9 +193,7 @@ impl Breadcrumb {
             return Event::None;
         };
         match (pressed, hit) {
-            (Hit::Segment(i), Hit::Segment(j)) if i == j => {
-                self.crumbs.get(i).map_or(Event::Redraw, |c| Event::Go(c.target.clone()))
-            }
+            (Hit::Segment(i), Hit::Segment(j)) if i == j => Event::Crumb(i),
             (Hit::Refresh, Hit::Refresh) => Event::Refresh,
             _ => Event::Redraw,
         }
@@ -457,7 +449,7 @@ pub fn hit(b: &Breadcrumb, lay: &Layout, x: i32, y: i32) -> Hit {
         if seg.chevron.contains(x, y) {
             return Hit::Chevron(seg.crumb);
         }
-        if seg.button.contains(x, y) && !b.crumbs[seg.crumb].inert() {
+        if seg.button.contains(x, y) && !b.crumbs[seg.crumb].inert {
             return Hit::Segment(seg.crumb);
         }
     }
@@ -468,7 +460,9 @@ pub fn hit(b: &Breadcrumb, lay: &Layout, x: i32, y: i32) -> Hit {
 pub enum Event {
     None,
     Redraw,
-    /// A segment's target or the typed path.
+    /// A segment was clicked.
+    Crumb(usize),
+    /// The typed path.
     Go(String),
     /// From the drop list.
     Pick(usize),
@@ -589,7 +583,7 @@ pub fn draw(
 /// the chevron is the one lit.
 fn lit(b: &Breadcrumb, part: Hit) -> Option<State> {
     if let Hit::Segment(i) = part
-        && b.crumbs.get(i).is_some_and(Crumb::inert)
+        && b.crumbs.get(i).is_some_and(|c| c.inert)
     {
         return None;
     }
@@ -693,7 +687,7 @@ pub fn access(
         for seg in &lay.segments {
             let crumb = &b.crumbs[seg.crumb];
             let label = &crumb.label;
-            match crumb.inert() {
+            match crumb.inert {
                 true => {
                     let n = access::static_text(seg.button, label, true);
                     tree.push(bar, ("segment", seg.crumb), n);

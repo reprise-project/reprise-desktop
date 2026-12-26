@@ -11,7 +11,6 @@ use reprisekit::access::{Tree, accesskit::NodeId};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb::{self, Crumb};
 use reprisekit::controls::form;
-use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::navrow::{self, Focus, Hit, Layout, NavRow};
 use reprisekit::controls::propsheet::RowMenu;
 use reprisekit::controls::searchfield;
@@ -32,7 +31,8 @@ pub enum Out {
     Redraw,
     Back,
     Forward,
-    /// A crumb's target, or the text typed into the address.
+    Crumb(usize),
+    /// The text typed into the address.
     Go(String),
     Refresh,
     /// The search field's text changed.
@@ -269,9 +269,9 @@ impl Nav {
 
     fn crumb(&mut self, ev: breadcrumb::Event, l: &Layout, ctx: &Ctx) -> Out {
         match ev {
-            breadcrumb::Event::Go(t) => {
+            breadcrumb::Event::Crumb(i) => {
                 self.blur();
-                Out::Go(t)
+                Out::Crumb(i)
             }
             breadcrumb::Event::Refresh => Out::Refresh,
             breadcrumb::Event::OpenChevron(i) => {
@@ -292,12 +292,11 @@ impl Nav {
         self.row.crumbs_layout(l, &ctx.text, px, &cm)
     }
 
-    /// Nearest first, each with its target.
-    pub fn folded(&self, l: &Layout, ctx: &Ctx) -> Vec<(MenuItem, Option<String>)> {
+    /// The crumbs « holds, nearest first: what each reads and its place in the row.
+    pub fn folded(&self, l: &Layout, ctx: &Ctx) -> Vec<(String, usize)> {
         let n = self.crumbs_layout(l, ctx).folded;
-        (self.row.crumbs.crumbs[..n].iter().rev())
-            .map(|c| (MenuItem::entry(&c.label), Some(c.target.clone())))
-            .collect()
+        let folded = self.row.crumbs.crumbs[..n].iter().enumerate().rev();
+        folded.map(|(i, c)| (c.label.clone(), i)).collect()
     }
 
     /// The row's keys work anywhere in the window. None for the keys it leaves to the program, Tab
@@ -338,11 +337,7 @@ impl Nav {
                 false => Out::None,
             },
             keysym::UP | keysym::KP_UP if m.alt => {
-                let crumbs = &self.row.crumbs.crumbs;
-                match crumbs.len().checked_sub(2).and_then(|i| crumbs.get(i)) {
-                    Some(c) => Out::Go(c.target.clone()),
-                    None => Out::None,
-                }
+                self.row.crumbs.crumbs.len().checked_sub(2).map_or(Out::None, Out::Crumb)
             }
             keysym::F4 if !m.alt && !m.ctrl => self.take(Focus::Address),
             _ if m.alt && !m.ctrl && letter() == Some('d') => self.take(Focus::Address),
