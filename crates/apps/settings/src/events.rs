@@ -133,16 +133,13 @@ impl SettingsApp {
                 }
                 if id == backgroundpage::MODE {
                     self.pick_mode();
-                    self.want_preview();
                 }
                 if id == backgroundpage::WALLPAPER {
                     self.pick_wallpaper();
-                    self.want_preview();
                 }
                 if id == backgroundpage::USE_FOR {
                     pages::follow(&mut self.sheet, &self.want);
                     self.fill_wallpapers();
-                    self.want_preview();
                 }
                 pages::follow(&mut self.sheet, &self.want);
                 self.show_monitor();

@@ -181,22 +181,23 @@ impl SettingsApp {
         any
     }
 
-    /// In the glass colour and mode `want` draws in now; [`Self::thumbs_follow_mode`] redraws them.
+    /// In the glass colour and mode `want` draws in now; [`Self::thumbs_follow_glass`] redraws them.
     pub(crate) fn draw_thumbs(&mut self, ctx: &Ctx) {
         let (px, scale) = (crate::menuhost::list_icon_px(ctx), ctx.icons.scale());
         let glass = appearancepage::glass(&self.want);
         let built = self.list_rows.builtins();
-        self.thumbs_for = Some((glass.mode, built.clone()));
+        self.thumbs_for = Some((glass.color, glass.mode, built.clone()));
         self.thumbing = Some(self.spawn(move || {
             built.into_iter().map(|b| (b, backgroundpage::thumb(b, &glass, px, scale))).collect()
         }));
     }
 
     /// A schedule turns the mode with no event, so this runs before each draw.
-    pub(crate) fn thumbs_follow_mode(&mut self, ctx: &Ctx) {
-        let mode = appearancepage::glass(&self.want).mode;
-        if self.thumbs_for.as_ref().is_some_and(|(m, drawn)| {
-            *m != mode || !self.list_rows.builtins().iter().all(|b| drawn.contains(b))
+    pub(crate) fn thumbs_follow_glass(&mut self, ctx: &Ctx) {
+        let glass = appearancepage::glass(&self.want);
+        if self.thumbs_for.as_ref().is_some_and(|(color, mode, drawn)| {
+            (*color, *mode) != (glass.color, glass.mode)
+                || !self.list_rows.builtins().iter().all(|b| drawn.contains(b))
         }) {
             self.draw_thumbs(ctx);
         }
@@ -237,6 +238,7 @@ impl SettingsApp {
 
     pub(crate) fn show_monitor(&mut self) {
         self.follow_use_for();
+        self.want_preview();
         let bg = self.bg_preview().into_owned();
         let file = backgroundpage::monitor_file(&bg, self.listed(), self.live_slide());
         let spread = backgroundpage::spread(&self.want, &self.bg_target(), &self.bg_monitors());
@@ -276,7 +278,6 @@ impl SettingsApp {
             return false;
         }
         self.slide_now = now;
-        self.want_preview();
         self.show_monitor();
         true
     }
@@ -385,7 +386,6 @@ impl SettingsApp {
             self.pick_shown();
         }
         self.fill_wallpapers();
-        self.want_preview();
         pages::follow(&mut self.sheet, &self.want);
         self.show_monitor();
     }
@@ -396,7 +396,6 @@ impl SettingsApp {
         }
         self.for_all_monitors(OwnKey::Wallpaper);
         self.fill_wallpapers();
-        self.want_preview();
         pages::follow(&mut self.sheet, &self.want);
         self.show_monitor();
     }

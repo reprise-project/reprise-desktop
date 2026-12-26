@@ -452,7 +452,7 @@ impl SettingsApp {
             self.show_mode_face();
         }
         self.fill_wallpapers();
-        self.want_preview();
+        self.show_monitor();
         self.sync_apply();
     }
 
@@ -596,7 +596,6 @@ impl SettingsApp {
         self.read_app_names();
         self.fill_shortcuts();
         self.fill_wallpapers();
-        self.want_preview();
         self.show_monitor();
         self.sync_apply();
         true
@@ -646,7 +645,6 @@ impl SettingsApp {
         self.revert_proxy();
         self.revert_region();
         self.fill_wallpapers();
-        self.want_preview();
         self.show_monitor();
         self.sync_apply();
     }

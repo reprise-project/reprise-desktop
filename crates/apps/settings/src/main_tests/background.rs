@@ -548,6 +548,32 @@ fn restore_defaults_names_each_setting_as_the_page_labels_it() {
     );
 }
 
+#[test]
+fn another_glass_colour_draws_the_monitor_and_the_row_icons_again() {
+    let path = tmp("glass-colour").join("config.toml");
+    let image = "reprise:flow/glass";
+    let text = format!("[appearance]\ninterface = \"glass\"\n[wallpaper]\nimage = \"{image}\"\n");
+    std::fs::write(&path, text).unwrap();
+    let mut a = SettingsApp::open(path, "us".into());
+    let mut ctx = test_ctx();
+    a.load_wallpaper_icons(&mut ctx);
+    a.show_monitor();
+    let landed = |a: &mut SettingsApp| {
+        wake_until(a, "the icons land", |a| a.thumbing.is_none());
+        let icon = a.thumbs.iter().find(|(b, _)| b.uri() == image).map(|(_, c)| c.clone());
+        (settle(a), icon.expect("the glass row's icon"))
+    };
+    let first = landed(&mut a);
+    let appearance = Page::Appearance.index();
+    let colour = appearancepage::GLASS_COLOR;
+    a.sheet.pages[appearance].set_combo(colour, 4);
+    a.sheet_event(propsheet::Event::Page(appearance, form::Event::Changed(colour)));
+    a.thumbs_follow_glass(&ctx);
+    let then = landed(&mut a);
+    assert_ne!(then.0, first.0, "the monitor's picture");
+    assert!(then.1 != first.1, "the row's icon");
+}
+
 /// Nothing is asked while another page is open or the row is scrolled away.
 #[test]
 fn a_users_picture_in_view_shows_its_thumbnail() {
