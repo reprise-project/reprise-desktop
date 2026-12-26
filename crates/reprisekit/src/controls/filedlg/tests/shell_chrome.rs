@@ -753,6 +753,26 @@ fn the_pane_lists_places_and_drives_and_opens_them() {
 }
 
 #[test]
+fn the_pane_takes_the_keys_that_other_trees_take() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    d.focus = Focus::NavPane;
+    let letter = |c: &str| form::Key::Edit(EditKey::Insert(c.into()));
+    for (k, to) in [
+        (form::Key::Edit(EditKey::End { select: false }), "Disk"),
+        (letter("p"), "Projects"),
+        (form::Key::Edit(EditKey::Home { select: false }), "Favorites"),
+        (form::Key::PageDown, "Disk"),
+        (form::Key::PageUp, "Favorites"),
+    ] {
+        assert!(matches!(key(&mut d, k), Event::Redraw), "to {to}");
+        let tree = &d.chrome.tree;
+        let shown = tree.selected.as_deref().and_then(|p| tree.node(p)).map(|n| &*n.label);
+        assert_eq!(shown, Some(to));
+    }
+    assert!(matches!(key(&mut d, letter("z")), Event::None));
+}
+
+#[test]
 fn tab_walks_the_chrome_then_the_band() {
     let (mut d, _, _) = glass(DlgMode::Open);
     d.focus = Focus::Cancel;
