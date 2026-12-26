@@ -585,47 +585,25 @@ mod tests {
     }
 
     #[test]
-    fn a_rightward_move_across_the_right_edge_clamps_on_it() {
-        let b = vertical(1920, 0, 1079);
-        assert_eq!(crossing((1910.0, 500.0), (1930.0, 500.0), &b), Some((1919.0, 500.0)));
-    }
-
-    #[test]
-    fn a_move_that_stays_inside_does_not_cross() {
-        let b = vertical(1920, 0, 1079);
-        assert_eq!(crossing((1900.0, 500.0), (1919.0, 500.0), &b), None);
-        assert_eq!(crossing((1930.0, 500.0), (1940.0, 500.0), &b), None);
-    }
-
-    #[test]
-    fn a_diagonal_move_hits_where_it_meets_the_line() {
-        let b = vertical(1920, 0, 1079);
-        assert_eq!(crossing((1910.0, 100.0), (1930.0, 140.0), &b), Some((1919.0, 120.0)));
-    }
-
-    #[test]
-    fn a_move_past_the_barriers_extent_misses_it() {
-        let b = vertical(1920, 0, 539);
-        assert_eq!(crossing((1910.0, 800.0), (1930.0, 800.0), &b), None);
-    }
-
-    #[test]
-    fn a_top_edge_barrier_catches_an_upward_move() {
-        let b = horizontal(0, 0, 1919);
-        assert_eq!(crossing((100.0, 5.0), (100.0, -10.0), &b), Some((100.0, 0.0)));
-        assert_eq!(crossing((100.0, 5.0), (100.0, 2.0), &b), None);
-    }
-
-    #[test]
-    fn a_bottom_edge_barrier_catches_a_downward_move() {
-        let b = horizontal(1080, 0, 1919);
-        assert_eq!(crossing((100.0, 1075.0), (100.0, 1090.0), &b), Some((100.0, 1079.0)));
-    }
-
-    #[test]
-    fn a_left_edge_barrier_catches_a_leftward_move() {
-        let b = vertical(0, 0, 1079);
-        assert_eq!(crossing((3.0, 50.0), (-4.0, 50.0), &b), Some((0.0, 50.0)));
+    fn a_move_across_a_barrier_clamps_on_it() {
+        let right = vertical(1920, 0, 1079);
+        let upper_right = vertical(1920, 0, 539);
+        let left = vertical(0, 0, 1079);
+        let top = horizontal(0, 0, 1919);
+        let bottom = horizontal(1080, 0, 1919);
+        for (what, barrier, from, to, want) in [
+            ("right", right, (1910.0, 500.0), (1930.0, 500.0), Some((1919.0, 500.0))),
+            ("diagonal", right, (1910.0, 100.0), (1930.0, 140.0), Some((1919.0, 120.0))),
+            ("staying inside", right, (1900.0, 500.0), (1919.0, 500.0), None),
+            ("staying outside", right, (1930.0, 500.0), (1940.0, 500.0), None),
+            ("past its end", upper_right, (1910.0, 800.0), (1930.0, 800.0), None),
+            ("up", top, (100.0, 5.0), (100.0, -10.0), Some((100.0, 0.0))),
+            ("up, staying inside", top, (100.0, 5.0), (100.0, 2.0), None),
+            ("down", bottom, (100.0, 1075.0), (100.0, 1090.0), Some((100.0, 1079.0))),
+            ("left", left, (3.0, 50.0), (-4.0, 50.0), Some((0.0, 50.0))),
+        ] {
+            assert_eq!(crossing(from, to, &barrier), want, "{what}");
+        }
     }
 
     #[test]
@@ -649,19 +627,16 @@ mod tests {
     }
 
     #[test]
-    fn a_release_with_a_stale_activation_id_is_ignored() {
-        assert!(!release_applies((CaptureId(1), 32), CaptureId(1), Some(16)));
-        assert!(release_applies((CaptureId(1), 32), CaptureId(1), Some(32)));
-    }
-
-    #[test]
-    fn a_release_without_an_id_forces_it() {
-        assert!(release_applies((CaptureId(1), 32), CaptureId(1), None));
-    }
-
-    #[test]
-    fn a_release_for_another_capture_is_ignored() {
-        assert!(!release_applies((CaptureId(1), 32), CaptureId(2), None));
-        assert!(!release_applies((CaptureId(1), 32), CaptureId(2), Some(32)));
+    fn only_a_release_of_this_capture_with_its_activation_id_or_none_applies() {
+        for (what, capture, id, applies) in [
+            ("a stale id", 1, Some(16), false),
+            ("its id", 1, Some(32), true),
+            ("no id forces it", 1, None, true),
+            ("another capture", 2, None, false),
+            ("another capture's, with this id", 2, Some(32), false),
+        ] {
+            let got = release_applies((CaptureId(1), 32), CaptureId(capture), id);
+            assert_eq!(got, applies, "{what}");
+        }
     }
 }

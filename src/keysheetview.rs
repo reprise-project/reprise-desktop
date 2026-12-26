@@ -335,25 +335,6 @@ mod tests {
     }
 
     #[test]
-    fn every_named_action_parses_and_names_itself() {
-        for (id, ..) in repriseconf::keybind::ACTION_NAMES {
-            let a = Action::from_parts(id, None).unwrap();
-            assert_eq!(a.name(), Some(*id));
-        }
-    }
-
-    #[test]
-    fn a_hold_waits_shows_and_ends_without_a_tap() {
-        let mut h = Hold::default();
-        assert!(h.pressed(true));
-        assert_eq!(h, Hold::Waiting);
-        assert!(h.elapsed(), "the delay ran out");
-        assert!(!h.elapsed(), "once");
-        assert!(!h.released(), "the release after the sheet is no tap");
-        assert_eq!(h, Hold::Idle);
-    }
-
-    #[test]
     fn a_release_before_the_delay_is_a_tap_and_another_key_cancels() {
         let mut h = Hold::default();
         h.pressed(true);

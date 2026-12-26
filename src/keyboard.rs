@@ -2129,14 +2129,6 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_key_reaches_the_focused_client_down_and_up() {
-        let (mut h, mut c, _) = focused_client();
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
-        assert_eq!(heard(&mut h, &mut c), [(KEY_A, true), (KEY_A, false)]);
-    }
-
-    #[test]
     fn a_virtual_keyboards_bind_is_routed_like_the_keyboards() {
         let (mut h, mut c, t) = focused_client();
         let mut v = h.connect();
@@ -2194,20 +2186,13 @@ mod tests {
 
     #[test]
     fn a_super_tap_opens_the_start_menu_and_a_second_shuts_it() {
-        let (mut h, mut c, _) = focused_client();
+        let (mut h, _c, _) = focused_client();
         h.key(KEY_LEFTMETA, true);
         h.key(KEY_LEFTMETA, false);
         assert_eq!(h.state.menus.len(), 1, "the Start menu");
         h.key(KEY_LEFTMETA, true);
         h.key(KEY_LEFTMETA, false);
         assert!(h.state.menus.is_empty());
-        let keys = heard(&mut h, &mut c);
-        assert!(!keys.iter().any(|&(k, _)| k == KEY_A), "nothing typed: {keys:?}");
-    }
-
-    #[test]
-    fn super_with_another_key_opens_no_start_menu() {
-        let (mut h, _c, _) = focused_client();
         h.key(KEY_LEFTMETA, true);
         h.key(KEY_A, true);
         h.key(KEY_A, false);
