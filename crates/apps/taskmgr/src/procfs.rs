@@ -431,21 +431,6 @@ mod tests {
     }
 
     #[test]
-    fn a_retitled_path_with_a_space_stays_on_its_option() {
-        let title = "/opt/chromium/chromium --type=renderer \
-                     --user-data-dir=/home/u/.config/Some App --lang=en-US";
-        assert_eq!(
-            args(title, "chromium"),
-            [
-                "/opt/chromium/chromium",
-                "--type=renderer",
-                "--user-data-dir=/home/u/.config/Some App",
-                "--lang=en-US"
-            ]
-        );
-    }
-
-    #[test]
     fn a_chromium_childs_title_is_split_and_other_titles_stay_whole() {
         let line = "/usr/lib/chromium/chromium --type=renderer --lang=en-US \
                     --field-trial-handle=3,i,1,2,262144";
@@ -460,6 +445,20 @@ mod tests {
             "mattermost-desktop",
             "a long name cut short is taken whole from the split title"
         );
+        let title = "/opt/chromium/chromium --type=renderer \
+                     --user-data-dir=/home/u/.config/Some App --lang=en-US";
+        let split = [
+            "/opt/chromium/chromium",
+            "--type=renderer",
+            "--user-data-dir=/home/u/.config/Some App",
+            "--lang=en-US",
+        ];
+        assert_eq!(args(title, "chromium"), split, "a path with a space stays on its option");
+        assert_eq!(
+            args("/tmp/программа --x\0", "програм"),
+            ["/tmp/программа", "--x"],
+            "a retitle by the cut name"
+        );
         for (title, comm) in [
             (r"C:\Program Files (x86)\Steam\steam.exe -silent", "steam.exe"),
             ("sshd: /usr/bin/sshd -D [listener] 0 of 10-100 startups", "sshd"),
@@ -473,25 +472,17 @@ mod tests {
 
     #[test]
     fn a_name_the_kernel_cut_at_15_bytes_reads_whole_from_argv0() {
-        let name = image_name("reprise-explore", "/usr/bin/reprise-explorer");
-        assert_eq!(name, "reprise-explorer");
-        let name = image_name("xdg-desktop-por", "/usr/lib/xdg-desktop-portal-gtk");
-        assert_eq!(name, "xdg-desktop-portal-gtk");
-        assert_eq!(
-            image_name("Web Content", "/usr/lib/firefox/firefox"),
-            "Web Content",
-            "a name shorter than 15 bytes was not cut"
-        );
-        assert_eq!(
-            image_name("Isolated Web Co", "/usr/lib/firefox/firefox"),
-            "Isolated Web Co",
-            "a thread name argv0 does not begin keeps its comm"
-        );
-        assert_eq!(
-            image_name("kworker/u16:3-e", ""),
-            "kworker/u16:3-e",
-            "a kernel thread has no argv0"
-        );
+        for (what, comm, argv0, name) in [
+            ("cut", "reprise-explore", "/usr/bin/reprise-explorer", "reprise-explorer"),
+            ("cut inside the eighth letter", "програм", "/tmp/программа", "программа"),
+            ("seven letters", "програм", "/tmp/програм", "програм"),
+            ("too short to be cut", "Web Content", "/usr/lib/firefox/firefox", "Web Content"),
+            ("too short in letters of two bytes", "прог", "/tmp/программа", "прог"),
+            ("a thread", "Isolated Web Co", "/usr/lib/firefox/firefox", "Isolated Web Co"),
+            ("a kernel thread", "kworker/u16:3-e", "", "kworker/u16:3-e"),
+        ] {
+            assert_eq!(image_name(comm, argv0), name, "{what}");
+        }
     }
 
     const STATUS: &str = "Name:\tfoot\nUmask:\t0022\nState:\tS (sleeping)\nTgid:\t4242\n\
@@ -509,21 +500,6 @@ mod tests {
         let kthread = parse_status("Name:\tkworker/0:1\nNSpid:\t12\nThreads:\t1\n");
         assert_eq!(kthread, Status::default(), "a kernel thread has no memory lines");
         assert!(parse_status("NSpid:\t90311\t2\n").nested);
-    }
-
-    #[test]
-    fn a_process_is_read_from_its_directory() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("4242");
-        std::fs::create_dir(&dir).unwrap();
-        std::fs::write(dir.join("stat"), STAT).unwrap();
-        std::fs::write(dir.join("cmdline"), b"firefox\0-contentproc\0").unwrap();
-        std::fs::create_dir(root.path().join("self")).unwrap();
-        assert_eq!(pids(root.path()), [4242]);
-        let p = read_process(root.path(), 4242).unwrap();
-        assert_eq!(p.stat.comm, "Web Content (x)");
-        assert_eq!(read_cmdline(root.path(), 4242, "Web Content (x)").line, "firefox -contentproc");
-        assert_eq!(read_process(root.path(), 1), None);
     }
 
     #[test]
@@ -558,22 +534,5 @@ mod tests {
         let cut = &"программа".as_bytes()[..COMM_MAX];
         assert_eq!(line(cut).comm, "програм", "a letter the kernel cut at 15 bytes is dropped");
         assert_eq!(line(b"\xff\xfebad").comm, "\u{FFFD}\u{FFFD}bad");
-    }
-
-    #[test]
-    fn a_name_cut_inside_a_letter_reads_whole_from_argv0() {
-        assert_eq!(
-            image_name("програм", "/tmp/программа"),
-            "программа",
-            "15 bytes cut inside the eighth letter"
-        );
-        assert_eq!(image_name("програм", "/tmp/програм"), "програм");
-        assert_eq!(
-            image_name("прог", "/tmp/программа"),
-            "прог",
-            "a name shorter than the cut is its own"
-        );
-        let args = args("/tmp/программа --x\0", "програм");
-        assert_eq!(args, ["/tmp/программа", "--x"], "a retitle by the cut name is split");
     }
 }

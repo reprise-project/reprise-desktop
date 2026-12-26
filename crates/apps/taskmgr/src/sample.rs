@@ -953,8 +953,8 @@ mod tests {
     /// A window list wait that an ask answered on a free thread cannot miss.
     const ANSWER_WAIT: Duration = Duration::from_secs(30);
 
-    /// What each window list ask answers in turn, after how many milliseconds.
-    static ANSWERS: std::sync::Mutex<VecDeque<(u64, WindowList)>> =
+    /// What each window list ask answers in turn, once its gate is dropped.
+    static ANSWERS: std::sync::Mutex<VecDeque<(Option<Receiver<()>>, WindowList)>> =
         std::sync::Mutex::new(VecDeque::new());
     static BEGAN: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
 
@@ -963,17 +963,18 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let first = vec![crate::tests::window("first", 1)];
         let next = vec![crate::tests::window("next", 2)];
+        let (release, gate) = channel::<()>();
         ANSWERS.lock().unwrap().extend([
-            (0, Ok(first.clone())),
-            (2000, Ok(next.clone())),
-            (0, Err(NoList::Late)),
-            (0, Err(NoList::Failed)),
+            (None, Ok(first.clone())),
+            (Some(gate), Ok(next.clone())),
+            (None, Err(NoList::Late)),
+            (None, Err(NoList::Failed)),
         ]);
         let mut s = Sampler {
             ask_windows: Some(|| {
                 BEGAN.lock().unwrap().push(Instant::now());
-                let (ms, got) = ANSWERS.lock().unwrap().pop_front().unwrap();
-                std::thread::sleep(Duration::from_millis(ms));
+                let (gate, got) = ANSWERS.lock().unwrap().pop_front().unwrap();
+                gate.map(|g| g.recv());
                 got
             }),
             windows_wait: ANSWER_WAIT,
@@ -993,6 +994,7 @@ mod tests {
             (Some(first.clone()), Some(listed)),
             "a slow answer leaves the last list, asked when it was, and does not hold the sample up"
         );
+        drop(release);
         loop {
             let got = s.sample();
             if got.windows == Some(next.clone()) {

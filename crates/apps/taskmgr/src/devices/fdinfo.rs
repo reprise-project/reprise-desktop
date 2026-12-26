@@ -339,27 +339,23 @@ mod tests {
     }
 
     #[test]
-    fn resident_memory_sums_the_device_regions_in_bytes() {
-        let text = "drm-driver:\tamdgpu\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t12\n\
-                    drm-total-vram:\t4096 KiB\ndrm-resident-vram:\t2048 KiB\n\
-                    drm-resident-gtt:\t1 MiB\ndrm-resident-cpu:\t512 KiB\n";
-        let c = parse(text).unwrap();
-        assert_eq!(c.memory, Some(2048 * 1024 + 1024 * 1024), "resident vram and gtt, not cpu");
-    }
-
-    #[test]
-    fn an_older_driver_reports_memory_without_resident_lines() {
-        let text = "drm-driver:\tamdgpu\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t3\n\
-                    drm-memory-vram:\t100 KiB\ndrm-memory-gtt:\t28 KiB\n";
-        assert_eq!(parse(text).unwrap().memory, Some(128 * 1024));
-        assert_eq!(
-            parse(I915).unwrap().memory,
-            Some(236_156 * 1024),
-            "a driver printing only drm-total gives that"
+    fn memory_sums_the_resident_device_regions_or_what_an_older_driver_prints() {
+        let amdgpu = "drm-driver:\tamdgpu\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t3\n";
+        let resident = format!(
+            "{amdgpu}drm-total-vram:\t4096 KiB\ndrm-resident-vram:\t2048 KiB\n\
+             drm-resident-gtt:\t1 MiB\ndrm-resident-cpu:\t512 KiB\n"
         );
+        let older = format!("{amdgpu}drm-memory-vram:\t100 KiB\ndrm-memory-gtt:\t28 KiB\n");
         let cycles = "drm-driver:\txe\ndrm-client-id:\t7\ndrm-pdev:\t0000:00:02.0\n\
                       drm-total-cycles-rcs:\t7655183225\n";
-        assert_eq!(parse(cycles).unwrap().memory, None, "cycles are no memory");
+        for (what, text, kib) in [
+            ("resident vram and gtt, not cpu", resident.as_str(), Some(3072)),
+            ("an older driver", &older, Some(128)),
+            ("a driver printing only drm-total", I915, Some(236_156)),
+            ("cycles are no memory", cycles, None),
+        ] {
+            assert_eq!(parse(text).unwrap().memory, kib.map(|k: u64| k * 1024), "{what}");
+        }
     }
 
     #[test]

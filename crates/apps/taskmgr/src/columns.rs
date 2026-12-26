@@ -333,44 +333,34 @@ mod tests {
     }
 
     #[test]
-    fn the_gpu_share_is_a_percentage_blank_and_last_where_unreadable() {
-        let mut rows = vec![row(1, "a", 0.0, 0), row(2, "b", 0.0, 0), row(3, "c", 0.0, 0)];
-        rows[0].gpu = Some(0.054);
-        rows[2].gpu = Some(0.0);
-        assert_eq!(text(Column::Gpu, &rows[0]), "05");
-        assert_eq!(text(Column::Gpu, &rows[1]), "");
-        sort(&mut rows, Column::Gpu, false);
-        let pids: Vec<i32> = rows.iter().map(|p| p.pid).collect();
-        assert_eq!(pids, [1, 3, 2]);
-    }
-
-    #[test]
-    fn gpu_memory_is_in_k_blank_and_last_where_unreadable() {
-        let mut rows = vec![row(1, "a", 0.0, 0), row(2, "b", 0.0, 0), row(3, "c", 0.0, 0)];
-        rows[0].gpu_mem = Some(5 * 1024 * 1024);
-        rows[2].gpu_mem = Some(0);
-        assert_eq!(text(Column::GpuMemory, &rows[0]), "5,120 K");
-        assert_eq!(text(Column::GpuMemory, &rows[1]), "");
-        sort(&mut rows, Column::GpuMemory, false);
-        let pids: Vec<i32> = rows.iter().map(|p| p.pid).collect();
-        assert_eq!(pids, [1, 3, 2]);
-    }
-
-    #[test]
-    fn the_split_disk_columns_show_rates_and_totals_blank_and_last_where_unreadable() {
-        let mut rows = vec![row(1, "a", 0.0, 0), row(2, "b", 0.0, 0), row(3, "c", 0.0, 0)];
-        rows[0].io =
-            Some(Io { read_rate: 4096, write_rate: 2 << 20, read: 3 << 20, write: 10 << 20 });
-        rows[2].io = Some(Io::default());
-        let texts: Vec<String> =
-            [Column::DiskRead, Column::DiskWrite, Column::DiskReadTotal, Column::DiskWriteTotal]
-                .map(|c| text(c, &rows[0]))
-                .into();
-        assert_eq!(texts, ["4 KB/s", "2,048 KB/s", "3,072 K", "10,240 K"]);
-        assert_eq!(text(Column::DiskWriteTotal, &rows[1]), "");
-        sort(&mut rows, Column::DiskReadTotal, false);
-        let pids: Vec<i32> = rows.iter().map(|p| p.pid).collect();
-        assert_eq!(pids, [1, 3, 2]);
+    fn a_disk_or_gpu_figure_is_text_and_blank_and_last_where_unreadable() {
+        // The figure of the process, or nought.
+        type Set = fn(&mut ProcRow, bool);
+        let disk: Set = |p, on| {
+            let io =
+                Io { read_rate: 4096, write_rate: (2 << 20) + 512, read: 3 << 20, write: 10 << 20 };
+            p.io = Some(if on { io } else { Io::default() });
+        };
+        let gpu: Set = |p, on| p.gpu = Some(if on { 0.054 } else { 0.0 });
+        let memory: Set = |p, on| p.gpu_mem = Some(if on { 5 << 20 } else { 0 });
+        for (column, set, said) in [
+            (Column::Gpu, gpu, "05"),
+            (Column::GpuMemory, memory, "5,120 K"),
+            (Column::Disk, disk, "2,052 KB/s"),
+            (Column::DiskRead, disk, "4 KB/s"),
+            (Column::DiskWrite, disk, "2,048 KB/s"),
+            (Column::DiskReadTotal, disk, "3,072 K"),
+            (Column::DiskWriteTotal, disk, "10,240 K"),
+        ] {
+            let mut rows = vec![row(1, "a", 0.0, 0), row(2, "b", 0.0, 0), row(3, "c", 0.0, 0)];
+            set(&mut rows[0], true);
+            set(&mut rows[2], false);
+            assert_eq!(text(column, &rows[0]), said, "{column:?}");
+            assert_eq!(text(column, &rows[1]), "", "{column:?} where unreadable");
+            sort(&mut rows, column, false);
+            let pids: Vec<i32> = rows.iter().map(|p| p.pid).collect();
+            assert_eq!(pids, [1, 3, 2], "{column:?}");
+        }
         assert!(Column::DiskWriteTotal.reads_disk() && !Column::Gpu.reads_disk());
     }
 
@@ -380,14 +370,6 @@ mod tests {
         assert_eq!(text(Column::CommandLine, &p), "[kworker/0:1]");
         p.cmdline = "/usr/bin/foot --server".into();
         assert_eq!(text(Column::CommandLine, &p), "/usr/bin/foot --server");
-    }
-
-    #[test]
-    fn the_disk_rate_is_blank_where_unreadable() {
-        let mut p = row(7, "x", 0.0, 0);
-        assert_eq!(text(Column::Disk, &p), "");
-        p.io = Some(Io { read_rate: 4 << 20, write_rate: (1 << 20) + 512, ..Io::default() });
-        assert_eq!(text(Column::Disk, &p), "5,120 KB/s");
     }
 
     #[test]

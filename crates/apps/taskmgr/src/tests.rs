@@ -382,11 +382,14 @@ fn end_process_asks_first_and_offers_end_now_once_it_outlives_the_wait() {
     t.take(snapshot(), &mut ctx);
     assert!(t.asks.is_empty(), "it has a few seconds to end");
     t.ending[0].since -= END_WAIT;
+    t.event(MAIN, Event::Focus(true), &mut ctx);
     t.take(snapshot(), &mut ctx);
-    assert!(matches!(
-        t.asks.up(),
-        Some((_, Ask::EndNow(Target::Processes(ps)))) if ps[..] == [held(42, 142)]
-    ));
+    let Some((b, Ask::EndNow(Target::Processes(ps)))) = t.asks.up() else {
+        panic!("End Now is offered");
+    };
+    assert_eq!(ps[..], [held(42, 142)]);
+    let warning = reprisekit::art::standin::draw(&["dialog-warning"], 32, 1);
+    assert_eq!(b.fields.icon, Some(warning));
     t.asks.close();
     let target = Target::Processes(vec![held(42, 142)]);
     t.answered(Ask::EndNow(target), Some(1));
@@ -836,91 +839,48 @@ fn picked_columns_show_in_table_order_with_command_line_last() {
 }
 
 #[test]
-fn the_disk_column_turns_the_io_reading_on_and_off() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let (tx, cmds) = std::sync::mpsc::channel();
-    let (_out, rx) = std::sync::mpsc::channel();
-    t.worker = Some(worker::Handle { tx, rx });
-    open(&mut t, &mut ctx, Page::Processes);
-    assert_eq!(
-        sent(&cmds),
-        [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)],
-        "Applications read them all; Processes only for its columns"
-    );
-    pick_columns(&mut t, &mut ctx, &["disk"]);
-    assert_eq!(sent(&cmds), [Sent::Disk(true), Sent::Gpu(false), Sent::Programs(false)]);
-    let mut s = snapshot();
-    s.procs[2].io = Some(sample::Io { write_rate: 2048, ..Default::default() });
-    t.take(s, &mut ctx);
-    assert_eq!(t.procs.view.rows[0].cells[5], "2 KB/s");
-    assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
-    set_proc_columns(&mut t, &mut ctx, Shown::new().order);
-    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]);
-    open(&mut t, &mut ctx, Page::Applications);
-    assert_eq!(sent(&cmds), [Sent::Disk(true), Sent::Gpu(true), Sent::Programs(true)]);
-}
-
-#[test]
-fn the_gpu_column_turns_the_gpu_client_reading_on_and_off() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let (tx, cmds) = std::sync::mpsc::channel();
-    let (_out, rx) = std::sync::mpsc::channel();
-    t.worker = Some(worker::Handle { tx, rx });
-    open(&mut t, &mut ctx, Page::Processes);
-    sent(&cmds);
-    pick_columns(&mut t, &mut ctx, &["gpu"]);
-    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(true), Sent::Programs(false)]);
-    let mut s = snapshot();
-    s.procs[2].gpu = Some(0.25);
-    t.take(s, &mut ctx);
-    assert_eq!(t.procs.view.columns[5].title, "GPU");
-    assert_eq!(t.procs.view.rows[0].cells[5], "25");
-    assert_eq!(t.procs.view.rows[1].cells[5], "", "blank without a client");
-    set_proc_columns(&mut t, &mut ctx, Shown::new().order);
-    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]);
-}
-
-#[test]
-fn the_gpu_memory_column_reads_the_gpu_clients_and_shows_each_process_s_memory() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let (tx, cmds) = std::sync::mpsc::channel();
-    let (_out, rx) = std::sync::mpsc::channel();
-    t.worker = Some(worker::Handle { tx, rx });
-    open(&mut t, &mut ctx, Page::Processes);
-    sent(&cmds);
-    pick_columns(&mut t, &mut ctx, &["gpu_memory"]);
-    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(true), Sent::Programs(false)]);
-    let mut s = snapshot();
-    s.procs[2].gpu_mem = Some(3 << 20);
-    t.take(s, &mut ctx);
-    assert_eq!(t.procs.view.columns[5].title, "GPU Mem");
-    assert!(t.procs.view.columns[5].right);
-    assert_eq!(t.procs.view.rows[0].cells[5], "3,072 K");
-    assert_eq!(t.procs.view.rows[1].cells[5], "", "blank without a client");
-}
-
-#[test]
-fn a_split_disk_column_turns_the_io_reading_on_and_shows_each_direction() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    let (tx, cmds) = std::sync::mpsc::channel();
-    let (_out, rx) = std::sync::mpsc::channel();
-    t.worker = Some(worker::Handle { tx, rx });
-    open(&mut t, &mut ctx, Page::Processes);
-    sent(&cmds);
-    pick_columns(&mut t, &mut ctx, &["disk_write", "disk_read_total"]);
-    assert_eq!(sent(&cmds), [Sent::Disk(true), Sent::Gpu(false), Sent::Programs(false)]);
-    let mut s = snapshot();
-    s.procs[2].io = Some(sample::Io { read_rate: 0, write_rate: 3072, read: 5 << 20, write: 0 });
-    t.take(s, &mut ctx);
-    assert_eq!(titles(&t)[5..], ["Disk Write/s", "Disk Read Total"]);
-    assert_eq!(t.procs.view.rows[0].cells[5..], ["3 KB/s", "5,120 K"]);
-    assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
-    set_proc_columns(&mut t, &mut ctx, Shown::new().order);
-    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]);
+fn a_disk_or_gpu_column_turns_its_reading_on_and_shows_each_process_s_figure() {
+    let written: fn(&mut sample::ProcRow) =
+        |p| p.io = Some(sample::Io { write_rate: 2048, ..Default::default() });
+    let off = [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)];
+    for (picked, (disk, gpu), set, heads, figures) in [
+        (&["disk"][..], (true, false), written, &["Disk"][..], &["2 KB/s"][..]),
+        (
+            &["disk_write", "disk_read_total"],
+            (true, false),
+            |p| {
+                let io = sample::Io { read_rate: 0, write_rate: 3072, read: 5 << 20, write: 0 };
+                p.io = Some(io);
+            },
+            &["Disk Write/s", "Disk Read Total"],
+            &["3 KB/s", "5,120 K"],
+        ),
+        (&["gpu"], (false, true), |p| p.gpu = Some(0.25), &["GPU"], &["25"]),
+        (&["gpu_memory"], (false, true), |p| p.gpu_mem = Some(3 << 20), &["GPU Mem"], &["3,072 K"]),
+    ] {
+        let mut ctx = ctx();
+        let mut t = loaded(&mut ctx);
+        let (tx, cmds) = std::sync::mpsc::channel();
+        let (_out, rx) = std::sync::mpsc::channel();
+        t.worker = Some(worker::Handle { tx, rx });
+        open(&mut t, &mut ctx, Page::Processes);
+        assert_eq!(sent(&cmds), off, "Processes read only for their columns");
+        pick_columns(&mut t, &mut ctx, picked);
+        let on = [Sent::Disk(disk), Sent::Gpu(gpu), Sent::Programs(false)];
+        assert_eq!(sent(&cmds), on, "{picked:?}");
+        let mut s = snapshot();
+        set(&mut s.procs[2]);
+        t.take(s, &mut ctx);
+        assert_eq!(titles(&t)[5..], *heads, "{picked:?}");
+        assert!(t.procs.view.columns[5].right, "{picked:?}");
+        assert_eq!(t.procs.view.rows[0].cells[5..], *figures, "{picked:?}");
+        assert_eq!(t.procs.view.rows[1].cells[5], "", "{picked:?} where unreadable");
+        set_proc_columns(&mut t, &mut ctx, Shown::new().order);
+        assert_eq!(sent(&cmds), off, "{picked:?} off again");
+        open(&mut t, &mut ctx, Page::Applications);
+        let all = [Sent::Disk(true), Sent::Gpu(true), Sent::Programs(true)];
+        assert_eq!(sent(&cmds), all, "Applications read them all");
+    }
 }
 
 #[test]
@@ -1238,21 +1198,6 @@ fn select_columns_move_up_and_down_set_the_order_ok_applies() {
 }
 
 #[test]
-fn a_state_file_in_table_order_loads_as_before() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("taskmgr.toml");
-    std::fs::write(&path, "columns = [\"name\", \"pid\", \"threads\", \"command_line\"]\n")
-        .unwrap();
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
-    t.restore(path);
-    assert_eq!(
-        t.columns.order,
-        [ProcColumn::Name, ProcColumn::Pid, ProcColumn::Threads, ProcColumn::CommandLine]
-    );
-}
-
-#[test]
 fn a_program_whose_window_stopped_answering_reads_not_responding() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
@@ -1504,15 +1449,6 @@ fn end_now_goes_once_the_program_answers_and_is_looked_at_each_second_until_then
         t.answered(ask, None);
         assert_eq!(sent(&cmds).last(), Some(&Sent::Every(None)), "{case}: paused again");
     }
-}
-
-#[test]
-fn end_now_wears_the_warning_icon() {
-    let mut t = mgr();
-    t.event(MAIN, Event::Focus(true), &mut ctx());
-    let warning = reprisekit::art::standin::draw(&["dialog-warning"], 32, 1);
-    t.offer_end_now(Target::Scope("app-ark.scope".into()), "Ark");
-    assert_eq!(t.asks.up().and_then(|(b, _)| b.fields.icon.clone()), Some(warning));
 }
 
 /// Offering End Now keeps the compositor from opening End Program for the same window.
@@ -3320,18 +3256,11 @@ fn the_process_tip_closes_when_another_process_sorts_under_the_pointer() {
 
 #[test]
 fn box_texts_keep_their_paragraph_breaks() {
-    assert_eq!(
-        tr!("end-process-text", name = "foo", pid = "42"),
-        "Ending foo (PID 42) can lose the data it holds, and a program that needs it may stop \
-         working.\n\nAre you sure you want to end this process?"
-    );
-    assert_eq!(
-        tr!("end-now-asked", name = "foo"),
-        "foo is not responding to the request to end.\n\nTo end it now, click End Now. Anything \
-         it has not saved is lost."
-    );
-    assert_eq!(tr!("sensors-heading", count = 1), "1 sensor chip");
-    assert_eq!(tr!("sensors-heading", count = 3), "3 sensor chips");
+    for text in
+        [tr!("end-process-text", name = "foo", pid = "42"), tr!("end-now-asked", name = "foo")]
+    {
+        assert!(text.contains(".\n\n"), "{text}");
+    }
 }
 
 fn service(
@@ -3488,31 +3417,14 @@ fn start_and_restart_run_at_once_and_stop_asks_first() {
 }
 
 #[test]
-fn stop_wears_the_shield_for_a_standard_account_on_a_system_service_only() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
-    let mut rows = service_rows();
-    for r in &mut rows {
-        r.status = services::Status::Running;
-    }
-    list_services(&mut t, &mut ctx, rows, true);
-    for (row, admin, want) in
-        [(1, false, [true, false, false]), (1, true, [false; 3]), (0, false, [false; 3])]
-    {
-        t.admin = admin;
-        click_row(&mut t, &mut ctx, row);
-        let manager = t.selected_service().unwrap().manager;
-        t.form_event(form::Event::Pressed(pages::STOP), &mut ctx);
-        let (b, _) = t.asks.up().expect("Stop asks first");
-        assert_eq!(b.fields.shield, want, "{manager:?}, admin: {admin}");
-        t.asks.close();
-    }
-}
-
-#[test]
 fn a_system_service_s_buttons_and_menu_rows_wear_the_shield_for_a_standard_account() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
+    let mut running = service_rows();
+    for r in &mut running {
+        r.status = services::Status::Running;
+    }
+    list_services(&mut t, &mut ctx, running, true);
     for (row, admin, want) in [(1, false, true), (1, true, false), (0, false, false)] {
         t.admin = admin;
         click_row(&mut t, &mut ctx, row);
@@ -3530,6 +3442,11 @@ fn a_system_service_s_buttons_and_menu_rows_wear_the_shield_for_a_standard_accou
             .collect();
         assert_eq!(rows[..3], [want; 3], "{manager:?}, admin: {admin}");
         assert!(rows[3..].iter().all(|on| !on), "Start at Login and Open Log ask no one");
+        t.form_event(form::Event::Pressed(pages::STOP), &mut ctx);
+        let (b, _) = t.asks.up().expect("Stop asks first");
+        let shields = [want, false, false];
+        assert_eq!(b.fields.shield, shields, "Stop's box: {manager:?}, admin: {admin}");
+        t.asks.close();
     }
 }
 

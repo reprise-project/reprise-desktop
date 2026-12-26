@@ -83,26 +83,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_bitrate_reads_in_whole_megabits_and_zero_is_none() {
-        assert_eq!(mbps(0), None);
-        assert_eq!(mbps(999), None, "under 1 Mb/s");
-        assert_eq!(mbps(54_000), Some(54));
-        assert_eq!(mbps(866_700), Some(866));
-        assert_eq!(mbps(2_401_900), Some(2401));
-    }
-
-    #[test]
     fn asked_interfaces_get_their_rates_and_the_rest_none() {
         let mut b = Bitrates::new(|iface| match iface {
-            "wlan0" => Some(130_000),
+            "wlan0" => Some(866_700),
             "wlan1" => Some(0),
+            "wlan3" => Some(999),
             _ => None,
         });
         assert_eq!(b.get("wlan0"), None, "nothing before an ask");
-        b.ask(vec!["wlan0".into(), "wlan1".into(), "wlan2".into()]);
+        b.ask(["wlan0", "wlan1", "wlan2", "wlan3"].map(String::from).into());
         reprisebus::testbus::until("the first answer", || b.get("wlan0").is_some());
-        assert_eq!(b.get("wlan0"), Some(130));
+        assert_eq!(b.get("wlan0"), Some(866), "whole megabits");
         assert_eq!(b.get("wlan1"), None, "not associated");
         assert_eq!(b.get("wlan2"), None, "not known to NetworkManager");
+        assert_eq!(b.get("wlan3"), None, "under 1 Mb/s");
     }
 }

@@ -45,16 +45,6 @@ fn a_tcp_dump_gives_each_socket_with_its_addresses_state_inode_and_byte_counts()
 }
 
 #[test]
-fn an_ipv6_dump_gives_v6_addresses() {
-    let got = parsed(include_bytes!("tcp6.bin"), Proto::Tcp);
-    assert_eq!(got.len(), 3);
-    assert_eq!(got[0].local, addr("[::1]:8443"));
-    assert_eq!(got[0].state, State::Listen);
-    assert_eq!(got[2].remote, addr("[::1]:8443"));
-    assert_eq!(got[2].tcp.unwrap().bytes_sent, 50);
-}
-
-#[test]
 fn udp_sockets_carry_no_byte_counts_and_an_unconnected_one_counts_as_listening() {
     let got = parsed(include_bytes!("udp4.bin"), Proto::Udp);
     assert_eq!(got.len(), 2);

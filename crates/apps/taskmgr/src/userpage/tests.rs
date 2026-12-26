@@ -162,24 +162,6 @@ fn log_off_asked(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx, id: &str) -> (Strin
 }
 
 #[test]
-fn log_off_wears_the_shield_for_a_standard_account_on_another_user_s_session_only() {
-    let mut ctx = ctx();
-    let mut t = users_mgr(&mut ctx, true);
-    for (id, admin, want) in [
-        ("5", false, [true, false, false]),
-        ("5", true, [false; 3]),
-        ("12", false, [false; 3]),
-        ("2", false, [false; 3]),
-    ] {
-        t.admin = admin;
-        log_off_asked(&mut t, &mut ctx, id);
-        let (b, _) = t.asks.up().expect("asked");
-        assert_eq!(b.fields.shield, want, "session {id}, admin: {admin}");
-        t.asks.close();
-    }
-}
-
-#[test]
 fn another_user_s_session_shields_disconnect_and_log_off_for_a_standard_account() {
     let mut ctx = ctx();
     let mut t = users_mgr(&mut ctx, true);
@@ -192,6 +174,11 @@ fn another_user_s_session_shields_disconnect_and_log_off_for_a_standard_account(
             let shield = t.form.item(button).unwrap().shield;
             assert_eq!(shield, want, "{button} on session {id}, admin: {admin}");
         }
+        log_off_asked(&mut t, &mut ctx, id);
+        let (b, _) = t.asks.up().expect("asked");
+        let shields = [want, false, false];
+        assert_eq!(b.fields.shield, shields, "Log Off's box: session {id}, admin: {admin}");
+        t.asks.close();
     }
 }
 
