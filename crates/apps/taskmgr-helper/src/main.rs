@@ -1,30 +1,9 @@
 //! `pkexec reprise-taskmgr-helper --inspect | --end-process TERM|KILL PID START [PID START]...`,
-//! started by Task Manager.
+//! started by Task Manager. "Task Manager's helper" in docs/security.md is its trust boundary.
 //!
-//! Trust boundary: the helper runs as root and trusts nothing it reads. Whoever runs pkexec owns
-//! its stdin and stdout and may send any bytes; no other descriptor, bus name or socket stays open.
-//! `--inspect` answers only fixed-size requests naming a pid (`proto.rs`) and exits on the first
-//! one out of place. `--end-process` reads nothing: it ends exactly the processes on its command
-//! line, which pkexec showed to polkit, so each set is its own prompt. Before it reads a request it
-//! drops to one capability per mode (`privs.rs`), fences End Process to `/proc` (`fence.rs`),
-//! installs a seccomp filter (`filter.rs`) and reads all of that back. A reply holds only the
-//! fields `procread.rs` allows. Taken over through what it parses (kernel text and link bytes), an
-//! inspecting helper could still read anything uid 0 opens read-only, raw block and input devices
-//! included.
-//!
-//! polkitd does not pass pkexec's `command_line` on, so Reprise's agent reads the listed processes
-//! from the caller's `/proc/<pid>/cmdline` and names each. Another agent shows only the command
-//! line: there any process of the desktop user can raise a prompt that looks the same for other
-//! PIDs, and checking those against Task Manager's is up to the user.
-//!
-//! SIGALRM ends a request stalled past [`serve::REQUEST_LIMIT`], unless its wait is not killable.
-//! The bounded walks of `procread.rs` keep other processes from running a request into it.
-//!
-//! All this holds only while stdin and stdout are one end of a socket pair, as Task Manager gives
-//! them: anyone who can open `/proc/<pid>/fd` of the starting process can reopen a pipe there, but
-//! not a socket (ENXIO). It also needs Yama's `ptrace_scope` at 1 or more: at 0, code running as
-//! the desktop user can attach to Task Manager and take its end. Task Manager stays dumpable, since
-//! a non-dumpable process loses its own `/proc/<pid>/io`.
+//! It runs as root and trusts nothing it reads, so it confines itself and reads that back before it
+//! takes a request. Its stdin and stdout are one end of a socket pair: anyone who can open
+//! `/proc/<pid>/fd` of the starting process can reopen a pipe there, but not a socket (ENXIO).
 //!
 //! Exits: 0 once stdin ends or every end reply is written; 2 on a request out of place or a wrong
 //! argument; 1 when it cannot confine itself or its pipes fail; killed by SIGALRM on a stalled
