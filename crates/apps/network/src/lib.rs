@@ -1534,8 +1534,8 @@ impl NetApp {
                 let Some(k) = self.key.take() else {
                     return Reply::redraw_all();
                 };
-                let unsaved = key.is_some() && !k.remembered();
-                self.dial(k.device.clone(), k.ap.clone(), k.ssid(), key, k.hidden, unsaved);
+                let (ssid, unsaved) = (k.ssid(), key.is_some() && !k.remembered());
+                self.dial(k.device, k.ap, ssid, key, k.hidden, unsaved);
                 Reply::redraw_all()
             }
             keydlg::Outcome::Enterprise => {
@@ -1589,15 +1589,8 @@ impl NetApp {
                 let Some(d) = self.eap.take() else {
                     return Reply::redraw_all();
                 };
-                let key = nm::Key::Enterprise(login);
-                self.dial(
-                    d.device.clone(),
-                    d.ap.clone(),
-                    d.ssid.clone(),
-                    Some(key),
-                    d.hidden,
-                    !d.remembered(),
-                );
+                let (key, unsaved) = (nm::Key::Enterprise(login), !d.remembered());
+                self.dial(d.device, d.ap, d.ssid, Some(key), d.hidden, unsaved);
                 Reply::redraw_all()
             }
         }

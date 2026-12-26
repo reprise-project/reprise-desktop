@@ -395,12 +395,6 @@ impl Unlock {
     }
 }
 
-impl Drop for Unlock {
-    fn drop(&mut self) {
-        self.wipe();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
