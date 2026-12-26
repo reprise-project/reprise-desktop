@@ -97,7 +97,7 @@ impl Seen {
     fn undo(&self) -> Option<io::Error> {
         let (undo, running) = self.history.take().unwrap();
         let (done, error, reversed) = undo.reverse(Some(&self.bins), false);
-        (self.history).put_back(undo, running, done, error.as_ref(), reversed).unwrap();
+        self.history.put_back(undo, running, done, error.as_ref(), reversed);
         error
     }
 }

@@ -716,7 +716,7 @@ fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
         d => panic!("a box: {:?}", d.is_some()),
     }
     ex.take_up();
-    other.put_back(undo, running, 1, None, Default::default()).expect("written");
+    other.put_back(undo, running, 1, None, Default::default());
     ex.sync_undo();
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }

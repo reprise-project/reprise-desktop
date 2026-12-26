@@ -20,9 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{
-    EntryId, Label, Redo, Replaced, Reversed, Rewrote, Undo, UndoStack, Undoable, ZipUndo,
-};
+use super::{EntryId, Label, Redo, Replaced, Reversed, Rewrote, Undo, UndoStack, Undoable};
 use crate::bincap::Room;
 use crate::bindir::BinDir;
 use crate::flock::{Locked, hold, hold_shared};
@@ -124,14 +122,6 @@ pub struct Running {
     _run: Option<Locked>,
     /// An undo's share of `.putting`.
     _putting: Option<Locked>,
-}
-
-/// What an Undo or Redo left that [`SharedUndo::put_back`] could not write: no list has it now.
-#[derive(Debug)]
-pub struct Unsaved {
-    pub error: io::Error,
-    /// Where what its Deletes in zips took out is now, a sentence for each.
-    pub copies: Vec<String>,
 }
 
 /// Held by a Rotate or a rename of many files until its entry is in the history.
@@ -243,17 +233,16 @@ impl SharedUndo {
     /// Runs `f` on the history as reread under the lock and writes it back. An error changes
     /// nothing: the lock stayed held past [`EDIT_PATIENCE`], or the file cannot be read or written.
     fn edit<R>(&self, f: impl FnOnce(&mut UndoStack) -> R) -> io::Result<R> {
-        self.edit_owning(EDIT_PATIENCE, Vec::new(), f, |_| Vec::new())
+        self.edit_owning(EDIT_PATIENCE, None, f)
     }
 
-    /// [`SharedUndo::edit`], which then removes each copy the history named before or `brought`
-    /// names, unless the history still names it or `f`'s result `carried` takes it.
+    /// [`SharedUndo::edit`], which then removes the copies that no entry names now. While an undo
+    /// runs and may need one, only its put-back does, also those it `brought`.
     fn edit_owning<R>(
         &self,
         patience: Duration,
-        brought: Vec<PathBuf>,
+        brought: Option<Vec<PathBuf>>,
         f: impl FnOnce(&mut UndoStack) -> R,
-        carried: impl FnOnce(&R) -> Vec<PathBuf>,
     ) -> io::Result<R> {
         let mut seen = lock(&self.seen);
         let _lock = match &self.file {
@@ -266,15 +255,18 @@ impl SharedUndo {
         };
         let mut stack = seen.stack.clone();
         let mut owned = stack.copies();
-        owned.extend(brought);
+        let running = |file: &PathBuf| busy(&beside(file, ".run"), None);
+        let keeps =
+            brought.is_none() && !owned.is_empty() && self.file.as_ref().is_some_and(running);
+        owned.extend(brought.into_iter().flatten());
         let r = f(&mut stack);
         let stamp = match &self.file {
             Some(file) => Some(save(file, &mut stack)?),
             None => None,
         };
-        let mut still = stack.copies();
-        still.extend(carried(&r));
-        owned.difference(&still).for_each(|c| remove_copy(c));
+        if !keeps {
+            owned.difference(&stack.copies()).for_each(|c| remove_copy(c));
+        }
         *seen = Seen { stamp, stack };
         Ok(r)
     }
@@ -308,7 +300,7 @@ impl SharedUndo {
         };
         self.warn("retrying a push", &e);
         waiting();
-        let pushed = self.edit_owning(self.retry_for, Vec::new(), push, |()| Vec::new());
+        let pushed = self.edit_owning(self.retry_for, None, push);
         pushed.inspect_err(|e| self.warn("dropped a push", e)).is_ok()
     }
 
@@ -559,8 +551,8 @@ impl SharedUndo {
         self.read(|s| s.entries.last().map(|(id, u)| f(*id, u)))
     }
 
-    /// [`UndoStack::take`], with the hold that keeps every other Undo off until it is put back.
-    /// None while another undo runs.
+    /// The most recent entry; None while another undo runs. A shared history keeps it until it is
+    /// put back, for another try once this process was killed.
     pub fn take(&self) -> Option<(Undo, Running)> {
         self.take_with(UndoStack::take).ok()?
     }
@@ -578,18 +570,13 @@ impl SharedUndo {
 
     /// Records that the call which the Undo of entry `id` was stuck in as it was put back reversed
     /// `step` after all.
-    pub fn went_back_late(
-        &self,
-        id: EntryId,
-        step: &Undoable,
-        reversed: Reversed,
-    ) -> Result<(), Unsaved> {
+    pub fn went_back_late(&self, id: EntryId, step: &Undoable, reversed: Reversed) {
         let Ok(Some((mut undo, running))) = self.take_with(|s| s.take_late(id)) else {
-            return Ok(());
+            return;
         };
         let done = usize::from(undo.first(step));
         let reversed = if done == 1 { reversed } else { Reversed::default() };
-        self.put_back(undo, running, done, None, reversed).map(drop)
+        self.put_back(undo, running, done, None, reversed);
     }
 
     fn take_with(
@@ -607,7 +594,6 @@ impl SharedUndo {
                 Err(e) => return Err(e),
             },
         };
-        // Before the entry leaves the history, which until then names the items it needs.
         let putting = match (self.file.as_ref())
             .map(|file| hold_shared(&beside(file, ".putting"), Some(PATIENCE)))
             .transpose()
@@ -616,13 +602,16 @@ impl SharedUndo {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
             Err(e) => return Err(e),
         };
-        let taken = |u: &Option<Undo>| u.as_ref().map(|u| u.copies(0)).unwrap_or_default();
-        let undo = self.edit_owning(EDIT_PATIENCE, Vec::new(), take, taken)?;
+        // Written though unchanged: an undo whose end the history could not take does not start.
+        let undo = self.edit(|s| match self.file {
+            Some(_) => take(&mut s.clone()),
+            None => take(s),
+        })?;
         Ok(undo.map(|undo| (undo, Running { _run: lock, _putting: putting })))
     }
 
-    /// [`UndoStack::put_back`], waiting up to [`RETRY_FOR`] for the lock. The copies of steps not
-    /// put back go once that is written. An error only when something was left to put back.
+    /// [`UndoStack::put_back`] in the entry's place, waiting up to [`RETRY_FOR`] for the lock. The
+    /// copies of steps not put back go once that is written; until it is, the entry stays whole.
     pub fn put_back(
         &self,
         undo: Undo,
@@ -630,44 +619,26 @@ impl SharedUndo {
         done: usize,
         error: Option<&io::Error>,
         mut reversed: Reversed,
-    ) -> Result<Option<EntryId>, Unsaved> {
+    ) -> Option<EntryId> {
         let rewrote = std::mem::take(&mut reversed.rewrote);
         let replaced = std::mem::take(&mut reversed.replaced);
         let passed = reversed.again();
         let failed = undo.failed(done, error, &reversed);
         let turn = undo.turn(reversed, done);
-        let mut copies = undo.copies(done);
-        let deletes: Vec<_> = (undo.steps.iter().skip(done))
-            .filter_map(|step| match step {
-                Undoable::InZip { zip, wrote: ZipUndo::Deleted(kept), .. } => {
-                    Some((kept.copy.clone(), zip.clone()))
-                }
-                _ => None,
-            })
-            .collect();
+        let (entry, copies) = (undo.entry(), undo.copies());
         let left = undo.leftover(done, error, passed, failed);
-        let rest = left.is_some();
-        if !rest {
-            copies.drain(..).for_each(|c| remove_copy(&c));
-            if rewrote.is_empty() && replaced.is_empty() && turn.inverses.is_empty() && !turn.lost {
-                return Ok(None);
-            }
-        }
         let restored = |s: &mut UndoStack| {
+            s.entries.retain(|(id, _)| *id != entry);
+            s.redo.retain(|r| r.id != entry);
             let id = left.and_then(|left| s.restore(left));
             s.turn(turn);
             s.explain(&rewrote);
             s.follow_turns(&replaced);
             id
         };
-        self.edit_owning(self.retry_for, copies, restored, |_| Vec::new()).or_else(|error| {
-            self.warn("dropped a put-back", &error);
-            if !rest {
-                return Ok(None);
-            }
-            let set_out = |(copy, zip): &(PathBuf, PathBuf)| crate::zipwrite::unrecorded(copy, zip);
-            Err(Unsaved { error, copies: deletes.iter().map(set_out).collect() })
-        })
+        self.edit_owning(self.retry_for, Some(copies), restored)
+            .inspect_err(|e| self.warn("kept an entry as it was before its undo", e))
+            .ok()?
     }
 }
 
@@ -931,6 +902,14 @@ mod tests {
         }
     }
 
+    /// Takes the top entry, of one step, as reversed.
+    fn undone(u: &SharedUndo) -> Option<PathBuf> {
+        let (undo, running) = u.take()?;
+        let path = path_of(&undo);
+        u.put_back(undo, running, 1, None, Reversed::default());
+        Some(path)
+    }
+
     #[test]
     fn two_windows_undo_one_history_newest_first() {
         let (_t, a, b) = two_windows();
@@ -939,8 +918,7 @@ mod tests {
         a.push(Undoable::New("/a/New Folder".into(), None));
         assert_eq!(b.label(), Some(crate::undo::Label::New), "b sees a's latest");
 
-        let order: Vec<PathBuf> =
-            std::iter::from_fn(|| a.take().map(|(u, _)| path_of(&u))).collect();
+        let order: Vec<PathBuf> = std::iter::from_fn(|| undone(&a)).collect();
         assert_eq!(order, ["/a/New Folder", "/b/new", "/a/copy"].map(PathBuf::from));
         assert_eq!(b.label(), None);
     }
@@ -953,10 +931,51 @@ mod tests {
         let (undo, running) = a.take().expect("a takes the newest");
         assert!(b.take().is_none(), "b waits for a's undo");
         assert!(a.take().is_none(), "so does a second Undo in a");
-        assert_eq!(b.label(), Some(crate::undo::Label::Copy), "the entry below stays");
-        a.put_back(undo, running, 1, None, Reversed::default()).unwrap();
+        a.put_back(undo, running, 1, None, Reversed::default());
         let (undo, _) = b.take().expect("b's turn");
         assert_eq!(path_of(&undo), Path::new("/x"));
+    }
+
+    #[test]
+    fn the_next_try_after_an_undo_killed_amid_it_takes_back_the_rest() {
+        let others = [("a", "A"), ("b", "B"), ("c", "sub/c")];
+        let swapped = [("a", "a (2)"), ("b", "a"), ("a (2)", "b")];
+        for (names, went) in [others, swapped].iter().flat_map(|n| (0..=3).map(move |w| (n, w))) {
+            let (t, a, b) = two_windows();
+            let p = |n: &str| t.path().join(n);
+            std::fs::create_dir(p("sub")).unwrap();
+            ["a", "b", "c"].iter().for_each(|n| std::fs::write(p(n), n).unwrap());
+            let steps = names.map(|(from, to)| {
+                std::fs::rename(p(from), p(to)).unwrap();
+                let id = super::super::item_id(&p(to));
+                let (from, to) = (p(from), p(to));
+                match to.parent() == from.parent() {
+                    true => Undoable::Rename { from, to, id },
+                    false => Undoable::Move { from, to, listed: false, id, left: None, link: None },
+                }
+            });
+            a.push_all(steps.into());
+            let (undo, running) = a.take().unwrap();
+            for step in undo.run(false).iter().take(went) {
+                step.reverse(None, &mut Reversed::default()).unwrap();
+            }
+            // As its process ends.
+            drop((undo, running));
+
+            let (undo, running) = b.take().expect("the entry");
+            let (done, error, reversed) = undo.reverse(None, false);
+            assert!(
+                error.is_none() && reversed.passed.is_empty(),
+                "{names:?} {went}: {reversed:?}"
+            );
+            b.put_back(undo, running, done, None, reversed);
+            for n in ["a", "b", "c"] {
+                assert_eq!(std::fs::read_to_string(p(n)).unwrap(), n, "{names:?} {went}");
+            }
+            assert_eq!(a.label(), None, "{names:?} {went}");
+            let (redo, _) = a.take_redo(a.heads().1.unwrap().0).unwrap().unwrap();
+            assert_eq!(redo.steps().len(), 3, "{names:?} {went}: Redo has them all");
+        }
     }
 
     #[test]
@@ -965,11 +984,9 @@ mod tests {
         a.push(Undoable::Landed("/x".into(), None, Label::Copy));
         let (undo, running) = a.take().unwrap();
         b.push(Undoable::New("/newer".into(), None));
-        let left = a
-            .put_back(undo, running, 0, None, Reversed::default())
-            .unwrap()
-            .expect("a cancel keeps it");
-        assert_eq!(path_of(&b.take().unwrap().0), Path::new("/newer"));
+        let left =
+            a.put_back(undo, running, 0, None, Reversed::default()).expect("a cancel keeps it");
+        assert_eq!(undone(&b).unwrap(), Path::new("/newer"));
         let (undo, _) = b.take_entry(left).unwrap().expect("ids hold across windows");
         assert_eq!(path_of(&undo), Path::new("/x"));
     }
@@ -984,7 +1001,7 @@ mod tests {
         new.forget();
         assert_eq!(new.label(), None);
         assert!(new.take().is_none(), "nothing to undo");
-        assert_eq!(old.put_back(undo, running, 0, None, Reversed::default()).unwrap(), None);
+        assert_eq!(old.put_back(undo, running, 0, None, Reversed::default()), None);
         new.push(Undoable::Landed("/z".into(), None, Label::Copy));
         assert_eq!(paths(&lock(&new.seen).stack), [PathBuf::from("/z")]);
     }
@@ -995,7 +1012,7 @@ mod tests {
         a.push(Undoable::Landed("/x".into(), None, Label::Copy));
         let (undo, running) = a.take().unwrap();
         b.clear();
-        assert_eq!(a.put_back(undo, running, 0, None, Reversed::default()).unwrap(), None);
+        assert_eq!(a.put_back(undo, running, 0, None, Reversed::default()), None);
         assert_eq!(b.label(), None);
     }
 
@@ -1300,8 +1317,8 @@ mod tests {
             a.push(u);
             assert_eq!(b.label(), label, "the head names {label:?}");
         }
-        a.take().unwrap();
-        assert_eq!(b.label(), Some(crate::undo::Label::Copy), "a take rewrites the head");
+        assert_eq!(undone(&a).unwrap(), Path::new("/a/n"));
+        assert_eq!(b.label(), Some(crate::undo::Label::Copy), "an undo rewrites the head");
         std::fs::write(t.path().join("reprise-undo"), b"reprise-undo 4\0Undo New\0").unwrap();
         assert_eq!(b.label(), None, "an older history's head is not read");
     }
@@ -1311,10 +1328,8 @@ mod tests {
         let (t, a, b) = two_windows();
         a.push(Undoable::Landed("/old".into(), None, Label::Copy));
         let (undo, running) = a.take().unwrap();
-        let asked = a
-            .put_back(undo, running, 0, None, Reversed::default())
-            .unwrap()
-            .expect("a cancel keeps it");
+        let asked =
+            a.put_back(undo, running, 0, None, Reversed::default()).expect("a cancel keeps it");
         for n in 0..=CAP {
             a.push(Undoable::Landed(format!("/c{n}").into(), None, Label::Copy));
         }
@@ -1322,7 +1337,7 @@ mod tests {
 
         std::fs::write(t.path().join("reprise-undo"), b"garbage").unwrap();
         b.push(Undoable::Landed("/new".into(), None, Label::Copy));
-        assert_eq!(a.put_back(under_way, running, 0, None, Reversed::default()).unwrap(), None);
+        assert_eq!(a.put_back(under_way, running, 0, None, Reversed::default()), None);
         assert!(b.take_entry(asked).unwrap().is_none(), "the old id names no new entry");
         assert_eq!(b.label(), Some(crate::undo::Label::Copy));
     }
@@ -1347,7 +1362,7 @@ mod tests {
         let free = let_go_after(lock, Duration::from_millis(500));
         b.clear_then_push(vec![copied("/new")]);
         free.join().unwrap();
-        assert_eq!(path_of(&a.take().unwrap().0), Path::new("/new"));
+        assert_eq!(undone(&a).unwrap(), Path::new("/new"));
         assert!(a.take().is_none(), "nothing from before the clear");
     }
 
@@ -1363,7 +1378,7 @@ mod tests {
             drop(lock);
             (b, held)
         });
-        assert!(a.put_back(undo, running, 0, None, Reversed::default()).unwrap().is_some());
+        assert!(a.put_back(undo, running, 0, None, Reversed::default()).is_some());
         let (b, held) = free.join().unwrap();
         assert_eq!(held, Some(Hold::Undo), "no other Undo or clearing gets in meanwhile");
         assert_eq!(path_of(&b.take().unwrap().0), Path::new("/x"));
@@ -1399,7 +1414,7 @@ mod tests {
         });
         let (undo, running) = a.take().unwrap();
         let (done, error, reversed) = undo.reverse(None, false);
-        a.put_back(undo, running, done, error.as_ref(), reversed).unwrap();
+        a.put_back(undo, running, done, error.as_ref(), reversed);
         assert!(from.exists());
 
         let (head, redo) = b.heads();
@@ -1409,7 +1424,7 @@ mod tests {
         assert!(redo.redoing());
         assert!(a.take_redo(id).unwrap().is_none(), "taken once");
         let (done, error, reversed) = redo.reverse(None, false);
-        b.put_back(redo, running, done, error.as_ref(), reversed).unwrap();
+        b.put_back(redo, running, done, error.as_ref(), reversed);
         assert!(to.exists());
         assert_eq!(a.heads().1, None);
         assert_eq!(a.label(), Some(crate::undo::Label::Rename), "the redone rename undoes again");
@@ -1423,8 +1438,10 @@ mod tests {
         a.push(Undoable::New("/y".into(), None));
         let top = a.top(|id, _| id);
         assert_eq!(b.head(), top.map(|id| (id, crate::undo::Label::New)));
-        let (undo, _) = b.take_entry(top.unwrap()).unwrap().expect("the head's id takes its entry");
+        let (undo, running) =
+            b.take_entry(top.unwrap()).unwrap().expect("the head's id takes its entry");
         assert_eq!(path_of(&undo), Path::new("/y"));
+        b.put_back(undo, running, 1, None, Reversed::default());
         assert_eq!(b.head(), a.top(|id, _| (id, crate::undo::Label::Copy)));
     }
 
@@ -1466,7 +1483,7 @@ mod tests {
         assert_eq!(b.held(), None);
         let (undo, running) = a.take().unwrap();
         assert_eq!((a.held(), b.held()), (Some(Hold::Undo), Some(Hold::Undo)));
-        a.put_back(undo, running, 1, None, Reversed::default()).unwrap();
+        a.put_back(undo, running, 1, None, Reversed::default());
         assert_eq!(b.held(), None, "every hold is let go");
     }
 
@@ -1582,7 +1599,7 @@ mod tests {
                 b.make_room(&bin.bins, put);
             };
             let end_undo = || {
-                a.put_back(undo, running, done, None, reversed).unwrap();
+                a.put_back(undo, running, done, None, reversed);
                 a.make_room(&bin.bins, undone);
             };
             let all = ["copy", "older", "replaced"];
@@ -1618,7 +1635,7 @@ mod tests {
         assert!(t.path().join("older").exists());
         b.push(Undoable::Trash(deleted));
         let undone = reversed.filled();
-        a.put_back(undo, running, done, None, reversed).unwrap();
+        a.put_back(undo, running, done, None, reversed);
         assert_eq!(bin.names(), ["deleted", "next"]);
         a.make_room(&bin.bins, undone);
         assert_eq!(bin.names(), ["deleted", "next"], "the history needs the oldest");
@@ -1708,7 +1725,7 @@ mod tests {
         a.push(copied("/x"));
         let (undo, running) = a.take().unwrap();
         let child = Paused::fork();
-        a.put_back(undo, running, 1, None, Reversed::default()).unwrap();
+        a.put_back(undo, running, 1, None, Reversed::default());
         let held = b.held();
         drop(child);
         assert_eq!(held, None, "the hold is free while the child waits");
@@ -1833,13 +1850,14 @@ mod tests {
             copy.display()
         );
         assert_eq!(error.to_string(), said);
-        assert!(a.put_back(undo, running, 0, Some(&error), Reversed::default()).unwrap().is_some());
+        assert!(a.put_back(undo, running, 0, Some(&error), Reversed::default()).is_some());
         assert_eq!(b.label(), Some(crate::undo::Label::Delete), "the entry stays to try again");
         assert!(copy.exists());
 
         let (undo, running) = a.take().unwrap();
         b.clear();
-        assert_eq!(a.put_back(undo, running, 0, Some(&error), Reversed::default()).unwrap(), None);
+        assert!(copy.exists(), "the running undo is about to read it");
+        assert_eq!(a.put_back(undo, running, 0, Some(&error), Reversed::default()), None);
         assert!(!copy.exists(), "an entry a clear left no room for takes its copy with it");
 
         let (u, copy) = deleted_in(&a, &t.path().join("a.zip"), 2);
@@ -1847,12 +1865,9 @@ mod tests {
         let (undo, running) = a.take().unwrap();
         // The history cannot be written, as in a full runtime folder.
         std::fs::create_dir(t.path().join("reprise-undo.new")).unwrap();
-        let put = a.put_back(undo, running, 0, Some(&error), Reversed::default());
-        let unsaved = put.expect_err("the entry is lost");
-        a.forget();
-        let out = t.path().join("a deleted items.zip");
-        assert!(!copy.exists() && out.exists(), "set out, where no session's start removes it");
-        assert!(unsaved.copies[0].contains(out.to_str().unwrap()), "{unsaved:?}");
+        assert_eq!(a.put_back(undo, running, 0, Some(&error), Reversed::default()), None);
+        assert_eq!(b.label(), Some(crate::undo::Label::Delete), "the entry stays as it was");
+        assert!(copy.exists());
     }
 
     #[test]
@@ -1868,7 +1883,7 @@ mod tests {
             a.push(u);
             for _ in 0..3 {
                 let (undo, running) = a.take().unwrap();
-                let left = a.put_back(undo, running, 0, Some(&error), Reversed::default()).unwrap();
+                let left = a.put_back(undo, running, 0, Some(&error), Reversed::default());
                 assert!(left.is_some(), "{why}: the entry goes back");
             }
             assert_eq!(b.label(), Some(crate::undo::Label::Delete), "{why}");
@@ -1881,8 +1896,7 @@ mod tests {
         std::fs::remove_file(&copy).unwrap();
         for (window, stays) in [(&a, true), (&b, false)] {
             let (undo, running) = window.take().unwrap();
-            let left =
-                window.put_back(undo, running, 0, Some(&other()), Reversed::default()).unwrap();
+            let left = window.put_back(undo, running, 0, Some(&other()), Reversed::default());
             assert_eq!(left.is_some(), stays, "a Delete whose copy is gone goes at the second try");
         }
         assert_eq!(b.label(), None);
@@ -1899,24 +1913,24 @@ mod tests {
             a.push_all(vec![rename("/a", "/A"), rename("/b", "/B")]);
             let (undo, running) = a.take().unwrap();
             let (id, step) = (undo.entry(), undo.steps()[0].clone());
-            a.put_back(undo, running, 0, Some(&timed_out), Reversed::default()).unwrap();
+            a.put_back(undo, running, 0, Some(&timed_out), Reversed::default());
             if newer {
                 b.push(rename("/c", "/C"));
             }
             if tried {
                 let (undo, running) = b.take().unwrap();
-                b.put_back(undo, running, 1, None, Reversed::default()).unwrap();
+                b.put_back(undo, running, 1, None, Reversed::default());
             }
             let inverses = vec![rename("/B", "/b")];
             let reversed = Reversed { inverses, ..Default::default() };
-            a.went_back_late(id, &step, reversed).unwrap();
+            a.went_back_late(id, &step, reversed);
 
             let what = format!("newer {newer}, tried {tried}");
             assert_eq!(a.heads().1.is_some(), !newer && !tried, "{what}: the Redo");
             if newer {
-                assert_eq!(path_of(&b.take().unwrap().0), Path::new("/C"), "{what}");
+                assert_eq!(undone(&b).unwrap(), Path::new("/C"), "{what}");
             }
-            assert_eq!(path_of(&b.take().unwrap().0), Path::new("/A"), "{what}");
+            assert_eq!(undone(&b).unwrap(), Path::new("/A"), "{what}");
             assert!(b.take().is_none(), "{what}");
         }
     }

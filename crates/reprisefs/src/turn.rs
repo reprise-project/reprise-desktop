@@ -361,7 +361,7 @@ mod tests {
             let (undo, running) = undos.take().unwrap();
             let (done, error, reversed) = undo.reverse(None, false);
             assert_eq!((done, error.map(|e| e.to_string())), (2, None));
-            undos.put_back(undo, running, done, None, reversed).unwrap();
+            undos.put_back(undo, running, done, None, reversed);
             assert!(both(want), "{want:?}");
         }
         let (id, label) = undos.heads().1.unwrap();
@@ -369,7 +369,7 @@ mod tests {
         let (redo, running) = undos.take_redo(id).unwrap().unwrap();
         let (done, error, reversed) = redo.reverse(None, false);
         assert_eq!((done, error.map(|e| e.to_string())), (2, None));
-        undos.put_back(redo, running, done, None, reversed).unwrap();
+        undos.put_back(redo, running, done, None, reversed);
         assert!(both(Orient::CW));
         assert_eq!(undos.label(), Some(Label::Rotate));
     }
@@ -401,7 +401,7 @@ mod tests {
         while let Some((undo, running)) = undos.take() {
             let (done, error, reversed) = undo.reverse(None, false);
             left += reversed.passed.len();
-            undos.put_back(undo, running, done, error.as_ref(), reversed).unwrap();
+            undos.put_back(undo, running, done, error.as_ref(), reversed);
         }
         assert_eq!(left, 1, "b.jpg is named");
         let upright = Some(Orient::UPRIGHT);
@@ -423,7 +423,7 @@ mod tests {
             false => undos.take().unwrap(),
         };
         let (done, error, reversed) = undo.reverse(bins, false);
-        undos.put_back(undo, running, done, error.as_ref(), reversed).unwrap();
+        undos.put_back(undo, running, done, error.as_ref(), reversed);
         error.map(|e| e.to_string())
     }
 
