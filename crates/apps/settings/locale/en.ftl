@@ -808,6 +808,7 @@ backup-explorer-view-settings = Explorer view settings
 backup-image-viewer-slide-show-options = Image Viewer slide show options
 backup-cannot-read-settings = Cannot read the settings: { $why }.
 backup-cannot-write = Cannot write { $path }: { $why }
+backup-ended-early = The file could not be read or written. Try again.
 backup-cannot-read = Cannot read { $path }: { $why }.
 backup-cannot-import = The settings could not be imported: { $why }.
 # The reason in backup-cannot-import; $why is an error or backup-not-text.
@@ -826,6 +827,9 @@ backuphost-it-removes = It removes:
 backuphost-remove-startup-question = Remove '{ $name }' from the programs that start when you log on?
 backuphost-remove = &Remove
 backuphost-import-question = Import { $name }? { $lists }The current files are kept in { $kept }.
+# Shown on the page while a slow drive or share is written or read.
+backuphost-exporting = Exporting to { $path }...
+backuphost-reading = Reading { $path }...
 backuphost-exported = Exported to { $path }.
 backuphost-imported = Imported { $path }.
 

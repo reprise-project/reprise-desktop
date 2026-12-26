@@ -1039,3 +1039,23 @@ fn a_reader_at_logon_write_failing_while_a_close_waits_shows_the_sheet_under_its
     let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
     failure_during_a_held_close_shows_the_sheet(&mut a, go);
 }
+
+#[test]
+fn a_picked_settings_file_that_does_not_answer_leaves_the_page_usable_until_it_lands() {
+    let mut a = app("dead-share");
+    let files = tmp("dead-share-files");
+    let file = files.join("backup.toml");
+    fifo(&file);
+    let live = |a: &SettingsApp| {
+        let page = &a.sheet.pages[Page::Backup.index()];
+        [pages::BACKUP_EXPORT, pages::BACKUP_IMPORT].map(|id| page.enabled(id))
+    };
+    a.backup_picked(Pick::Import, file.clone());
+    assert!(a.backup_job.is_some() && a.asking.win().is_none());
+    assert_eq!(live(&a), [Some(false); 2]);
+
+    let text = "[reprise_settings]\nversion = 1\n[files]\n\"config/config.toml\" = \"\"\n";
+    answer_with(&file, text);
+    wake_until(&mut a, "the question never came", |a| a.asking.win().is_some());
+    assert_eq!(live(&a), [Some(true); 2]);
+}

@@ -6,11 +6,37 @@ use crate::filepick::Pick;
 use crate::registry::Page;
 use crate::{ADD_WIN, SettingsApp, pages};
 use repriseapp::asks::Answer;
+use repriseapp::listjob::landed;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{Ctx, Event, MAIN, Reply, WinId};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How long the loop waits for the picked file before the page says that it is at work. A test
+/// that needs the answer waits for it.
+const PICKED_WAIT: Duration =
+    if cfg!(test) { Duration::from_secs(2) } else { repriseapp::listjob::WAIT };
+
+/// What came of a step on the picked file, run off the loop: a share may not answer.
+pub(crate) enum Picked {
+    /// Nothing is written yet.
+    Exists(PathBuf),
+    Exported(PathBuf),
+    Read(PathBuf, Bundle),
+    Failed(String),
+}
+
+fn export_step(path: PathBuf, replace: bool) -> Picked {
+    if !replace && path.exists() {
+        return Picked::Exists(path);
+    }
+    match backup::export_to(&path, &Roots::current()) {
+        Ok(()) => Picked::Exported(path),
+        Err(why) => Picked::Failed(why),
+    }
+}
 
 /// What the first button of a question box goes on to do.
 pub(crate) enum Then {
@@ -84,7 +110,7 @@ impl SettingsApp {
 
     fn carry_out(&mut self, then: Then) {
         match then {
-            Then::Export(path) => self.export(&path),
+            Then::Export(path) => self.export(path, true),
             Then::Import(path, bundle) => self.import(&path, &bundle),
             Then::RestoreDefaults(p) => self.restore_defaults(p),
             Then::NewCertificate => self.remote_act(crate::remotehost::Act::NewCertificate),
@@ -102,30 +128,83 @@ impl SettingsApp {
 
     pub(crate) fn backup_picked(&mut self, pick: Pick, path: PathBuf) {
         match pick {
-            Pick::Export if path.exists() => {
-                let text = reprisekit::kit_tr!("already-exists", path = path.display().to_string());
-                self.ask(text.into(), Then::Export(path));
+            Pick::Export => self.export(path, false),
+            Pick::Import => {
+                let running = tr!("backuphost-reading", path = path.display().to_string());
+                self.backup_step(&running, move || match backup::read(&path) {
+                    Ok(bundle) => Picked::Read(path, bundle),
+                    Err(why) => Picked::Failed(why),
+                });
             }
-            Pick::Export => self.export(&path),
-            Pick::Import => match backup::read(&path) {
-                Ok(bundle) => {
-                    let text = import_question(&path, &bundle, &Roots::current());
-                    self.ask(text, Then::Import(path, bundle));
-                }
-                Err(why) => self.fail(&why),
-            },
             _ => {}
         }
     }
 
-    fn export(&mut self, path: &Path) {
-        match backup::export_to(path, &Roots::current()) {
-            Ok(()) => {
-                self.add = None;
-                self.backup_status(&tr!("backuphost-exported", path = path.display().to_string()))
-            }
-            Err(why) => self.fail(&why),
+    fn export(&mut self, path: PathBuf, replace: bool) {
+        let running = tr!("backuphost-exporting", path = path.display().to_string());
+        self.backup_step(&running, move || export_step(path, replace));
+    }
+
+    /// One at a time, so a share that does not answer holds one thread. Past [`PICKED_WAIT`] the
+    /// page shows `running`, and [`SettingsApp::backup_done`] takes the answer.
+    fn backup_step(&mut self, running: &str, step: impl FnOnce() -> Picked + Send + 'static) {
+        if self.backup_job.is_some() {
+            return;
         }
+        let job = self.spawn(step);
+        match job.recv_timeout(PICKED_WAIT) {
+            Ok(done) => self.backup_landed(done),
+            Err(_) => {
+                self.backup_job = Some(job);
+                self.backup_running(true, running);
+            }
+        }
+    }
+
+    /// Whether one landed.
+    pub(crate) fn backup_done(&mut self) -> bool {
+        let lost = || Picked::Failed(tr!("backup-ended-early"));
+        let Some(done) = landed(&mut self.backup_job, lost) else {
+            return false;
+        };
+        self.backup_running(false, "");
+        self.backup_landed(done);
+        true
+    }
+
+    fn backup_landed(&mut self, done: Picked) {
+        let exporting = self.add.is_some() && self.add_for == Pick::Export;
+        match done {
+            // The dialog was cancelled, or the window closed, while the file did not answer.
+            Picked::Exists(_) if !exporting => {}
+            Picked::Read(..) if self.closing => {}
+            Picked::Exists(path) => {
+                let text = reprisekit::kit_tr!("already-exists", path = path.display().to_string());
+                self.ask(text.into(), Then::Export(path));
+            }
+            Picked::Exported(path) => {
+                if exporting {
+                    self.add = None;
+                }
+                self.backup_status(&tr!("backuphost-exported", path = path.display().to_string()));
+            }
+            Picked::Read(path, bundle) => {
+                let text = import_question(&path, &bundle, &Roots::current());
+                self.ask(text, Then::Import(path, bundle));
+            }
+            Picked::Failed(why) => {
+                self.stay_open();
+                self.fail(&why);
+            }
+        }
+    }
+
+    fn backup_running(&mut self, on: bool, text: &str) {
+        let page = &mut self.sheet.pages[Page::Backup.index()];
+        for id in [pages::BACKUP_EXPORT, pages::BACKUP_IMPORT] {
+            page.set_enabled(id, !on);
+        }
+        page.set_text(pages::BACKUP_STATUS, text);
     }
 
     fn import(&mut self, path: &Path, bundle: &Bundle) {
