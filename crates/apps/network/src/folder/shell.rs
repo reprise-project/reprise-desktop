@@ -102,7 +102,6 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
     }
 }
 
-/// Properties on a managed device opens its Status sheet, which holds its addresses.
 fn organize(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
     let (rename, delete, properties) = match row {
         Some(Row::Vpn(c)) => {
@@ -115,7 +114,7 @@ fn organize(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcom
             (
                 named.then(|| Outcome::Rename(p.clone())),
                 None,
-                live.then(|| Outcome::OpenStatus(p.clone())),
+                live.then(|| Outcome::DeviceProperties(p.clone())),
             )
         }
         None => (None, None, None),

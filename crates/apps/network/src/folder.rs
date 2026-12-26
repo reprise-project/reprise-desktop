@@ -109,6 +109,8 @@ pub enum Outcome {
     None,
     Redraw,
     OpenStatus(String),
+    /// The TCP/IP sheet of the device's profile.
+    DeviceProperties(String),
     Toggle(String),
     Repair(String),
     ViewWireless(String),
@@ -209,7 +211,7 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
                 live.then(|| Outcome::Repair(path.clone())),
                 None,
                 d.renamable().map(|_| Outcome::Rename(path.clone())),
-                live.then(|| Outcome::OpenStatus(path.clone())),
+                live.then(|| Outcome::DeviceProperties(path.clone())),
             ];
             if d.kind == nm::Kind::Wifi {
                 items.push(MenuItem::Separator);
@@ -293,7 +295,7 @@ fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> 
             }
             t.push((tr!("folder-task-rename"), d.renamable().map(|_| Outcome::Rename(p()))));
             t.push((tr!("folder-task-status"), on(live, Outcome::OpenStatus(p()))));
-            t.push((tr!("folder-task-properties"), on(live, Outcome::OpenStatus(p()))));
+            t.push((tr!("folder-task-properties"), on(live, Outcome::DeviceProperties(p()))));
         }
         Some(Row::Vpn(conn)) => {
             let active = (s.vpns.iter()).any(|v| &v.conn_path == conn && v.live());
@@ -849,7 +851,7 @@ impl Folder {
         match self.rows.get(i) {
             Some(Row::Device(path)) => match s.devices.iter().any(|d| &d.path == path && d.managed)
             {
-                true => Outcome::OpenStatus(path.clone()),
+                true => Outcome::DeviceProperties(path.clone()),
                 false => Outcome::None,
             },
             Some(Row::Vpn(conn)) => Outcome::VpnProperties(conn.clone()),
@@ -1094,9 +1096,9 @@ mod tests {
                 Some(Outcome::Repair("/dev/1".into())),
                 None,
                 None,
-                Some(Outcome::OpenStatus("/dev/1".into())),
+                Some(Outcome::DeviceProperties("/dev/1".into())),
             ],
-            "Rename is grey without a profile; Properties opens the Status sheet"
+            "Rename is grey without a profile"
         );
         let (items, actions) = context_menu(&Row::Device("/dev/2".into()), &s);
         assert_eq!(
@@ -1358,7 +1360,7 @@ mod tests {
         select(&mut f, &s, 2);
         assert_eq!(f.key(&alt_enter, &s, &ctx), Outcome::VpnProperties("/settings/7".into()));
         select(&mut f, &s, 0);
-        assert_eq!(f.key(&alt_enter, &s, &ctx), Outcome::OpenStatus("/dev/1".into()));
+        assert_eq!(f.key(&alt_enter, &s, &ctx), Outcome::DeviceProperties("/dev/1".into()));
         s.devices[0].managed = false;
         f.refresh(&s, None);
         select(&mut f, &s, 0);
@@ -1556,7 +1558,7 @@ mod tests {
         assert_eq!(click(&mut f, OWN), Outcome::Toggle(dev()));
         assert_eq!(click(&mut f, OWN + 1), Outcome::Repair(dev()));
         assert_eq!(click(&mut f, OWN + 3), Outcome::OpenStatus(dev()));
-        assert_eq!(click(&mut f, OWN + 4), Outcome::OpenStatus(dev()), "Properties");
+        assert_eq!(click(&mut f, OWN + 4), Outcome::DeviceProperties(dev()));
         assert_eq!(click(&mut f, OWN + 2), Outcome::Redraw);
         assert!(f.list.view.edit.is_some(), "Rename opens the name's edit");
         f.list.view.edit = None;

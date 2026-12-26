@@ -1012,6 +1012,14 @@ impl NetApp {
             folder::Outcome::OpenStatus(p) => {
                 Reply { raise: self.open_status(&p), ..Reply::redraw_all() }
             }
+            folder::Outcome::DeviceProperties(p) => {
+                let raise = self.open_status(&p);
+                // One already open may hold what was typed.
+                if !matches!(self.status_box, Some(StatusBox::Ip4(_))) {
+                    self.status_outcome(status::Outcome::Properties);
+                }
+                Reply { raise, ..Reply::redraw_all() }
+            }
             folder::Outcome::ViewWireless(p) => {
                 Reply { raise: self.open_chooser(&p), ..Reply::redraw_all() }
             }
@@ -2834,7 +2842,9 @@ mod tests {
             app.event(STATUS, Event::Suspended(hidden), &mut ctx);
             assert_eq!(app.speed.is_none(), hidden, "a hidden sheet reads no counters");
         }
-        app.status_outcome(status::Outcome::Properties);
+        app.close_status();
+        let properties = || folder::Outcome::DeviceProperties("/dev/2".into());
+        app.folder_outcome(properties(), &ctx);
         let Some(StatusBox::Ip4(p)) = app.status_box.as_mut() else {
             panic!("the TCP/IP sheet");
         };
