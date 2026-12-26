@@ -1213,7 +1213,7 @@ impl Explorer {
             (repriseapp::MAIN, _) => Some((
                 crate::window::rebar_min_w(
                     &self.settings,
-                    self.menu_min_w.w,
+                    self.menu_min_w,
                     &self.status,
                     self.forms.text,
                 ),
