@@ -15,7 +15,7 @@ use crate::compress::{Surveyed, tell_left};
 use crate::dropdata;
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, Written};
 use crate::flock::Locked;
-use crate::ops::{DropOp, LeftOut, put_in_until};
+use crate::ops::{DropOp, LeftOut, on_a_line, put_in_until};
 use crate::progress::{self, Meter, Phase, Totals};
 use crate::undo::format;
 use crate::undo::{Rewrote, ZipFile};
@@ -1839,7 +1839,10 @@ fn walk(
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound && !a.names.contains(&name) => {
                     continue;
                 }
-                Err(_) => return Err(tr!("archive-missing")),
+                Err(e) => {
+                    let name = on_a_line(&inner.to_string_lossy());
+                    return Err(tr!("archive-item-unread", name = name, why = io(e)));
+                }
             };
             if a.over == Over::Keeps {
                 let file = !meta.is_dir() && held.get(inner.as_path()) == Some(&Kind::File);
@@ -2378,10 +2381,10 @@ mod tests {
     }
 
     #[test]
-    fn an_item_holding_a_backslash_is_refused_before_the_zip_is_written() {
+    fn an_item_that_cannot_go_in_is_named_before_the_zip_is_written() {
         let (_t, zip) = zip_of(
             &[("kept.txt", "kept")],
-            &[("Docs/back\\slash.txt", "b"), ("top\\name.txt", "t")],
+            &[("Docs/back\\slash.txt", "b"), ("top\\name.txt", "t"), ("here.txt", "h")],
         );
         let before = std::fs::read(&zip).expect("read");
         assert_eq!(
@@ -2391,6 +2394,10 @@ mod tests {
         assert_eq!(
             paste(&zip, &["top\\name.txt"]).err().as_deref(),
             Some("top\\name.txt has a \\ in its name, which a zip reads as a folder.")
+        );
+        assert_eq!(
+            paste(&zip, &["gone.txt", "here.txt"]).err().as_deref(),
+            Some("'gone.txt' cannot be read: The file or folder no longer exists.")
         );
         assert_eq!(std::fs::read(&zip).expect("read"), before);
     }

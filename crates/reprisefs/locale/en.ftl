@@ -137,6 +137,8 @@ archive-other-size = it holds less than its listing says.
 archive-drag-too-large = the items picked take { $size }, more than a drag copies out of a compressed folder ({ $most }). Use Copy To Folder... or Extract All... instead.
 archive-too-long = it took too long to read. Extract it to get at its files.
 archive-missing = the file cannot be found or read.
+# A file put into a compressed folder; $name is its path there, $why a sentence of its own.
+archive-item-unread = '{ $name }' cannot be read: { $why }
 archive-no-cache = there is no cache folder to copy it to.
 archive-no-runtime = it is on an encrypted drive, and there is no runtime folder to copy it to.
 background-no-data-dir = there is no data folder to keep the picture in.
