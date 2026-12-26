@@ -2,10 +2,10 @@
 
 use crate::AccountsApp;
 use repriseapp::ctxmenu::{Popup, Step};
-use repriseapp::navrow::{self as nav, panel};
+use repriseapp::navrow as nav;
+use repriseapp::navrow::panel::{self, Opened};
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::navrow;
-use reprisekit::controls::propsheet::RowMenu;
 use std::ffi::OsString;
 
 pub(crate) const ME: &str = "reprise-accounts.desktop";
@@ -31,10 +31,6 @@ fn spawn(argv: Option<Vec<OsString>>) -> Reply {
         Some(argv) => Reply { spawn: vec![argv], ..Reply::redraw() },
         None => Reply::redraw(),
     }
-}
-
-fn row_go(text: &str) -> Reply {
-    spawn(panel::row_target(text).and_then(|t| t.argv(ME)))
 }
 
 impl AccountsApp {
@@ -109,22 +105,19 @@ impl AccountsApp {
     pub(crate) fn nav_out(&mut self, out: nav::Out, lay: &navrow::Layout, ctx: &Ctx) -> Reply {
         match out {
             nav::Out::None => Reply::none(),
-            nav::Out::Go(t) if panel::unknown(&t) => {
-                let icon = self.users.nav.error_icon();
-                self.error.show(&crate::title(), panel::not_found(&t), icon);
-                self.users.nav.retype(&t);
-                Reply::redraw()
-            }
-            nav::Out::Go(t) => row_go(&t),
+            nav::Out::Crumb(i) => spawn(panel::crumb(ME, i)),
+            nav::Out::Go(t) => match panel::go(ME, t) {
+                Opened::NotFound(t) => {
+                    let icon = self.users.nav.error_icon();
+                    self.error.show(&crate::title(), panel::not_found(&t), icon);
+                    self.users.nav.retype(&t);
+                    Reply::redraw()
+                }
+                Opened::Spawn(argv) => spawn(Some(argv)),
+                Opened::Nothing => Reply::redraw(),
+            },
             nav::Out::Menu(m, under) => {
-                let rows = match m {
-                    RowMenu::Chevron(i) => panel::chevron(ME, i),
-                    RowMenu::Folded => self.users.nav.folded(lay, ctx),
-                    RowMenu::Recent => Vec::new(),
-                };
-                let rows = (rows.into_iter())
-                    .map(|(m, t)| (m, t.and_then(|t| panel::Target::parse(&t)?.argv(ME))))
-                    .collect();
+                let rows = panel::menu(ME, m, self.users.nav.folded(lay, ctx));
                 self.nav_menu = Popup::open(rows, under.x, under.bottom(), ctx, false);
                 if self.nav_menu.is_none() {
                     self.users.nav.menu_closed();
@@ -155,17 +148,5 @@ impl AccountsApp {
             Step::Closed | Step::Redraw => Reply::redraw(),
             Step::None => Reply::none(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_typed_program_target_starts_nothing_and_a_typed_name_starts_it() {
-        assert!(row_go("program:reprise-network.desktop").spawn.is_empty());
-        assert!(!row_go("heading:system").spawn.is_empty());
-        assert_eq!(row_go("Printers").spawn, [vec![OsString::from("reprise-printers")]]);
     }
 }

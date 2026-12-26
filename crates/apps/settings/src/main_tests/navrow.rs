@@ -82,9 +82,11 @@ fn a_crumb_or_a_typed_name_opens_a_page_and_other_text_is_searched_for() {
     let mut a = app("nav-go");
     let mut ctx = under(Interface::Glass);
     a.event(MAIN, Event::Resized, &mut ctx);
-    a.nav_go("heading:devices");
+    a.open_page(Page::Mouse, None);
+    a.sync_trail();
+    a.nav_crumb_go(1);
     assert_eq!(registry::open(&a.sheet), Page::Keyboard, "a heading opens its first page");
-    a.nav_go("settings");
+    a.nav_go("Control Panel");
     assert_eq!(registry::open(&a.sheet), Page::Appearance, "Control Panel the first");
     a.nav_go("mouse");
     assert_eq!(registry::open(&a.sheet), Page::Mouse);
@@ -92,9 +94,6 @@ fn a_crumb_or_a_typed_name_opens_a_page_and_other_text_is_searched_for() {
     assert_eq!(registry::open(&a.sheet), Page::NightLight);
     let bluetooth = a.nav_go("Bluetooth");
     assert!(bluetooth.spawn.is_empty(), "typed text starts no program");
-    let program = a.nav_go("program:reprise-network.desktop");
-    assert!(program.spawn.is_empty(), "a typed target starts no program");
-    assert_eq!(registry::open(&a.sheet), Page::NightLight);
     a.nav_go("zzz");
     assert_eq!(a.sheet.row.search.text(), "zzz");
     assert!(a.sheet.search_focused);
@@ -122,14 +121,14 @@ fn the_control_panel_crumb_opens_nothing_on_a_page_or_a_program_link() {
     a.sync_trail();
     let root = |a: &SettingsApp| a.sheet.row.crumbs.crumbs[0].clone();
     assert_eq!(root(&a).label, "Control Panel");
-    assert_eq!(root(&a).target, "");
+    assert!(root(&a).inert);
     let printers = (repriseconf::pages::links())
         .position(|p| p.id == "reprise-printers.desktop")
         .expect("a Printers link");
     a.sheet.list_mut().expect("the page list").cursor = Some(printers);
     a.sync_trail();
     assert_eq!(crumbs(&a).last(), Some(&"Printers"));
-    assert_eq!(root(&a).target, "");
+    assert!(root(&a).inert);
 }
 
 #[test]

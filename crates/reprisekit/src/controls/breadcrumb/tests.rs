@@ -19,17 +19,13 @@ fn the_picture_buttons_have_names_and_a_crumb_none() {
     assert_eq!(name(Hit::Segment(0)), None);
 }
 
-fn crumb(label: &str, target: &str) -> Crumb {
-    Crumb { label: label.to_string(), target: target.to_string() }
+fn crumb(label: &str) -> Crumb {
+    Crumb { label: label.to_string(), inert: false }
 }
 
 fn home_music() -> Breadcrumb {
     let mut b = Breadcrumb::new();
-    let crumbs = vec![
-        crumb("Home", "/home/u"),
-        crumb("Music", "/home/u/Music"),
-        crumb("Albums", "/home/u/Music/Albums"),
-    ];
+    let crumbs = vec![crumb("Home"), crumb("Music"), crumb("Albums")];
     b.set_place(crumbs, None, "/home/u/Music/Albums");
     b
 }
@@ -137,7 +133,7 @@ fn a_segment_click_goes_to_its_target() {
     assert_eq!(h, Hit::Segment(1));
     assert_eq!(b.press(h, x, false, &l, &stub(), PX), Event::Redraw);
     assert_eq!(lit(&b, Hit::Segment(1)), Some(State::Pressed));
-    assert_eq!(b.release(h), Event::Go("/home/u/Music".to_string()));
+    assert_eq!(b.release(h), Event::Crumb(1));
     b.press(h, x, false, &l, &stub(), PX);
     assert_eq!(b.release(Hit::Empty), Event::Redraw, "released off the segment");
 }
@@ -171,9 +167,13 @@ fn a_lit_chevron_greys_its_segment_and_a_lit_segment_lights_its_chevron() {
 }
 
 #[test]
-fn a_crumb_without_a_target_is_inert_but_keeps_its_chevron() {
+fn an_inert_crumb_never_lights_but_keeps_its_chevron() {
     let mut b = Breadcrumb::new();
-    b.set_place(vec![crumb("Control Panel", ""), crumb("Sound", "sound")], None, "sound");
+    b.set_place(
+        vec![Crumb { inert: true, ..crumb("Control Panel") }, crumb("Sound")],
+        None,
+        "sound",
+    );
     let l = lay(&b, FIELD);
     let (x, y) = mid(l.segments[0].button);
     let h = hit(&b, &l, x, y);
@@ -303,7 +303,7 @@ fn access_names_each_segment_and_its_chevron() {
 #[test]
 fn a_crumb_access_name_keeps_its_ampersand() {
     let mut b = Breadcrumb::new();
-    b.set_place(vec![crumb("Display & Sound", "group"), crumb("Sound", "sound")], None, "sound");
+    b.set_place(vec![crumb("Display & Sound"), crumb("Sound")], None, "sound");
     let l = lay(&b, FIELD);
     let mut tree = Tree::window("Settings", (420, 30));
     access(&b, &l, &stub(), PX, &mut tree, access::ROOT);

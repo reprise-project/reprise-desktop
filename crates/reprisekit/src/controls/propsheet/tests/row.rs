@@ -15,12 +15,8 @@ fn glass_theme(mode: glass::Mode) -> Theme {
 }
 
 fn trail(s: &mut PropSheet) {
-    let crumb = |label: &str, target: &str| Crumb { label: label.into(), target: target.into() };
-    let crumbs = vec![
-        crumb("Control Panel", "settings"),
-        crumb("Look", "heading:Look"),
-        crumb("Night Light", "page:night-light"),
-    ];
+    let crumb = |label: &str| Crumb { label: label.into(), inert: false };
+    let crumbs = ["Control Panel", "Look", "Night Light"].map(crumb).to_vec();
     s.set_trail(crumbs, "Control Panel\\Look\\Night Light", "Control Panel", None);
 }
 
@@ -150,7 +146,7 @@ fn back_pressed_and_released_over_itself_turns_the_page() {
 }
 
 #[test]
-fn a_crumb_goes_to_its_target_and_a_chevron_asks_for_its_menu() {
+fn a_click_names_its_crumb_and_a_chevron_asks_for_its_menu() {
     let theme = glass_theme(glass::Mode::Light);
     let text = TextRenderer::load(&theme.fonts);
     let mut s = row_sheet(&theme);
@@ -161,7 +157,7 @@ fn a_crumb_goes_to_its_target_and_a_chevron_asks_for_its_menu() {
     s.row_pointer(RowPointer::Press(x, y, false), &text, 11);
     let (ev, _) = s.row_pointer(RowPointer::Release(x, y), &text, 11);
     assert_eq!(ev, Some(Event::Row));
-    assert_eq!(s.take_row(), Some(RowAsk::Go("heading:Look".into())));
+    assert_eq!(s.take_row(), Some(RowAsk::Crumb(1)));
     assert_eq!(s.take_row(), None);
     let c = seg.chevron;
     let (ev, _) = s.row_pointer(RowPointer::Press(c.x + 2, c.y + 4, false), &text, 11);
@@ -169,7 +165,7 @@ fn a_crumb_goes_to_its_target_and_a_chevron_asks_for_its_menu() {
     assert_eq!(s.take_row(), Some(RowAsk::Menu(RowMenu::Chevron(1), c)));
     s.menu_closed();
     assert_eq!(s.row_key(keysym::UP, false, true, false), Some(Event::Row));
-    assert_eq!(s.take_row(), Some(RowAsk::Go("heading:Look".into())), "Alt+Up");
+    assert_eq!(s.take_row(), Some(RowAsk::Crumb(1)), "Alt+Up");
 }
 
 #[test]

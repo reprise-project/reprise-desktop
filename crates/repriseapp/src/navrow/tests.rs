@@ -80,7 +80,6 @@ fn enter_in_the_address_goes_to_the_typed_text() {
     };
     assert_eq!(t, "printers");
     assert_eq!(n.focus(), None);
-    assert_eq!(panel::typed(&t), Some(panel::Target::Program("reprise-printers.desktop")));
 }
 
 #[test]
@@ -101,10 +100,7 @@ fn ctrl_e_and_ctrl_f_take_the_search_and_esc_empties_it_then_leaves() {
 #[test]
 fn alt_up_goes_to_the_heading_and_greyed_back_and_forward_do_nothing() {
     let mut n = nav();
-    let Some(Out::Go(t)) = n.key(&alt(keysym::UP)) else {
-        panic!("Alt+Up goes up");
-    };
-    assert_eq!(t, "heading:network");
+    assert_eq!(n.key(&alt(keysym::UP)), Some(Out::Crumb(1)));
     assert_eq!(n.key(&alt(keysym::LEFT)), Some(Out::None));
     assert_eq!(n.key(&alt(keysym::RIGHT)), Some(Out::None));
 }
@@ -134,7 +130,7 @@ fn a_crumb_click_goes_and_a_chevron_asks_for_its_menu() {
     let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
     assert_eq!(n.pointer(&press, &l, &ctx).0, Some(Out::Redraw));
-    let go = Some(Out::Go("settings".into()));
+    let go = Some(Out::Crumb(0));
     assert_eq!(n.pointer(&release, &l, &ctx).0, go);
     let chev = bl.segments[1].chevron;
     let press = PointerInput::Press {

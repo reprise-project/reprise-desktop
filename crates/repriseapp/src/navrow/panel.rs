@@ -1,11 +1,12 @@
 //! The nav row of a window under a Settings heading: its crumbs run Control Panel ▸ the
-//! heading ▸ the window, whose own crumb opens nothing. A crumb's target is a [`Target`] as text.
+//! heading ▸ the window, whose own crumb opens nothing.
 
 use crate::navrow::Nav;
 use repriseconf::pages::{self, Entry, GROUPS, Heading};
 use reprisefs::apps::DesktopId;
 use reprisekit::controls::breadcrumb::Crumb;
 use reprisekit::controls::menu::MenuItem;
+use reprisekit::controls::propsheet::RowMenu;
 use reprisekit::tr;
 use std::ffi::OsString;
 
@@ -19,29 +20,6 @@ pub enum Target {
 }
 
 impl Target {
-    /// [`Target::parse`] reads it back.
-    pub fn text(&self) -> String {
-        match self {
-            Target::Settings => "settings".into(),
-            Target::Heading(h) => format!("heading:{}", h.name()),
-            Target::Page(p) => format!("page:{}", p.name()),
-            Target::Program(id) => format!("program:{id}"),
-        }
-    }
-
-    pub fn parse(text: &str) -> Option<Target> {
-        if text == "settings" {
-            return Some(Target::Settings);
-        }
-        let (kind, rest) = text.split_once(':')?;
-        match kind {
-            "heading" => Heading::named(rest).map(Target::Heading),
-            "page" => pages::Page::opened_by(rest).map(Target::Page),
-            "program" => pages::program(rest).map(|p| Target::Program(p.id)),
-            _ => None,
-        }
-    }
-
     /// `None` for `me` itself, the asking window's desktop entry id.
     pub fn argv(&self, me: &str) -> Option<Vec<OsString>> {
         let settings = |page: Option<&str>| {
@@ -61,6 +39,9 @@ impl Target {
     }
 }
 
+/// A menu row and what it starts.
+pub type Row = (MenuItem, Option<Vec<OsString>>);
+
 fn entry_target(e: &Entry) -> Target {
     match e {
         Entry::Page(p) => Target::Page(*p),
@@ -78,14 +59,8 @@ pub fn crumbs(me: &str) -> Option<(Vec<Crumb>, String, String)> {
     let (heading, label) = pages::trail(me)?;
     let root = tr!("navrow-control-panel");
     let heading_label = heading.label();
-    let program = pages::program(me).map(|p| Target::Program(p.id));
-    let crumb = |label: &str, t: Target| Crumb { label: label.to_string(), target: t.text() };
-    let own = program.unwrap_or(Target::Settings);
-    let crumbs = vec![
-        crumb(&root, Target::Settings),
-        crumb(&heading_label, Target::Heading(heading)),
-        crumb(&label, own),
-    ];
+    let crumbs =
+        [&root, &heading_label, &label].map(|l| Crumb { label: l.clone(), inert: false }).into();
     let text = format!("{root}\\{heading_label}\\{label}");
     Some((crumbs, text, label))
 }
@@ -101,11 +76,31 @@ pub fn set_place(nav: &mut Nav, me: &str) -> bool {
     true
 }
 
-pub fn chevron(me: &str, i: usize) -> Vec<(MenuItem, Option<String>)> {
+/// What crumb `i` of `me`'s row starts.
+pub fn crumb(me: &str, i: usize) -> Option<Vec<OsString>> {
+    match i {
+        0 => Target::Settings.argv(me),
+        1 => Target::Heading(pages::trail(me)?.0).argv(me),
+        _ => None,
+    }
+}
+
+/// The rows of a menu of `me`'s row, each with what it starts; `folded` holds «'s crumbs and
+/// their places in the row.
+pub fn menu(me: &str, m: RowMenu, folded: Vec<(String, usize)>) -> Vec<Row> {
+    match m {
+        RowMenu::Chevron(i) => chevron(me, i),
+        RowMenu::Folded => {
+            folded.iter().map(|(label, i)| (MenuItem::entry(label), crumb(me, *i))).collect()
+        }
+        RowMenu::Recent => Vec::new(),
+    }
+}
+
+fn chevron(me: &str, i: usize) -> Vec<Row> {
     let row = |label: &str, t: Target| {
-        let live = t.argv(me).is_some();
-        let item = MenuItem::entry(label).checked(!live);
-        (item, live.then(|| t.text()))
+        let argv = t.argv(me);
+        (MenuItem::entry(label).checked(argv.is_none()), argv)
     };
     match i {
         0 => GROUPS.iter().map(|(h, _)| row(&h.label(), Target::Heading(*h))).collect(),
@@ -132,37 +127,36 @@ pub fn chevron(me: &str, i: usize) -> Vec<(MenuItem, Option<String>)> {
     }
 }
 
-/// Blank text is no address, so it is not unknown.
-pub fn unknown(text: &str) -> bool {
-    !text.trim().is_empty() && Target::parse(text).is_none() && typed(text).is_none()
+/// What text typed into an address does.
+#[derive(Debug, PartialEq)]
+pub enum Opened {
+    Spawn(Vec<OsString>),
+    /// It names nothing.
+    NotFound(String),
+    /// It is blank, or the window itself.
+    Nothing,
+}
+
+/// `text` typed into `me`'s address.
+pub fn go(me: &str, text: String) -> Opened {
+    match typed(&text) {
+        Some(t) => t.argv(me).map_or(Opened::Nothing, Opened::Spawn),
+        None if text.trim().is_empty() => Opened::Nothing,
+        None => Opened::NotFound(text),
+    }
 }
 
 pub fn not_found(typed: &str) -> String {
     tr!("navrow-not-found", typed = typed)
 }
 
-/// [`typed`] without the programs: typed text never starts one.
+/// The place typed text names in Settings, where the name of a program is searched for.
 pub fn typed_place(text: &str) -> Option<Target> {
     typed(text).filter(|t| !matches!(t, Target::Program(_)))
 }
 
-/// What a crumb's target or the typed address opens. A row carries both as one text, so a typed
-/// `program:` target is unknown text; menu rows use [`Target::parse`].
-pub fn row_place(text: &str) -> Option<Target> {
-    (Target::parse(text).filter(|t| !matches!(t, Target::Program(_)))).or_else(|| typed_place(text))
-}
-
-/// [`row_place`] that also starts a program the typed address names. A `program:` target is the
-/// window's own crumb and starts nothing.
-pub fn row_target(text: &str) -> Option<Target> {
-    match Target::parse(text) {
-        Some(t) => Some(t).filter(|t| !matches!(t, Target::Program(_))),
-        None => typed(text),
-    }
-}
-
 /// The page, program or heading the last `\`-separated part of `text` names, without case.
-pub fn typed(text: &str) -> Option<Target> {
+fn typed(text: &str) -> Option<Target> {
     let name = text.trim().trim_end_matches('\\').rsplit('\\').next()?.trim();
     let is = |s: &str| s.eq_ignore_ascii_case(name);
     if is(&tr!("navrow-control-panel")) {
@@ -197,31 +191,17 @@ mod tests {
 
     #[test]
     fn control_panel_and_a_heading_open_settings_and_the_window_itself_nothing() {
-        let (crumbs, ..) = super::crumbs(ME).expect("under Network");
-        let argv = |i: usize| Target::parse(&crumbs[i].target).and_then(|t| t.argv(ME));
-        assert_eq!(argv(0), Some(vec!["reprise-settings".into()]));
+        assert_eq!(crumb(ME, 0), Some(vec!["reprise-settings".into()]));
         assert_eq!(
-            argv(1),
+            crumb(ME, 1),
             Some(vec!["reprise-settings".into(), "--page".into(), "airplane-and-proxy".into()])
         );
-        assert_eq!(argv(2), None, "this window is already open");
-    }
-
-    #[test]
-    fn a_row_opens_places_and_never_a_program() {
-        assert_eq!(row_place("heading:system"), Some(Target::Heading(Heading::System)));
-        assert_eq!(row_place("Network"), Some(Target::Heading(Heading::Network)));
-        assert_eq!(row_place(&format!("program:{ME}")), None);
-        assert_eq!(
-            Target::parse(&format!("program:{ME}")),
-            Some(Target::Program(ME)),
-            "a menu row still starts it"
-        );
+        assert_eq!(crumb(ME, 2), None, "this window is already open");
     }
 
     #[test]
     fn the_chevrons_list_the_headings_and_the_headings_rows() {
-        let labels = |rows: Vec<(MenuItem, Option<String>)>| -> Vec<String> {
+        let labels = |rows: Vec<Row>| -> Vec<String> {
             (rows.into_iter())
                 .map(|(m, _)| match m {
                     MenuItem::Entry { label, .. } => label,
@@ -257,31 +237,16 @@ mod tests {
     }
 
     #[test]
-    fn text_that_names_nothing_is_unknown_and_the_box_names_it() {
-        assert!(unknown("Netwrk Conections"));
-        assert!(unknown("Control Panel\\Nowhere"));
-        let known =
-            ["printers", "heading:system", "Control Panel", "Control Panel\\Devices\\", "  "];
-        for known in known {
-            assert!(!unknown(known), "{known:?}");
+    fn a_typed_address_starts_what_it_names_and_anything_else_is_not_found() {
+        let printers = vec!["reprise-printers".into()];
+        assert_eq!(go(ME, "Printers".into()), Opened::Spawn(printers));
+        assert_eq!(typed_place("Printers"), None, "Settings searches for it instead");
+        assert!(matches!(go(ME, "Control Panel\\Devices\\".into()), Opened::Spawn(_)));
+        assert_eq!(go(ME, "Network Connections".into()), Opened::Nothing, "this window");
+        assert_eq!(go(ME, "  ".into()), Opened::Nothing);
+        for unknown in ["Netwrk Conections", "program:reprise-printers.desktop"] {
+            assert_eq!(go(ME, unknown.into()), Opened::NotFound(unknown.into()));
         }
         assert_eq!(not_found("zzz"), "Cannot find 'zzz'. Check the spelling and try again.");
-    }
-
-    #[test]
-    fn a_sheet_row_starts_a_typed_program_but_not_a_program_target() {
-        let printers = Some(Target::Program("reprise-printers.desktop"));
-        assert_eq!(row_target("Printers"), printers);
-        assert_eq!(row_target("program:reprise-printers.desktop"), None);
-        assert_eq!(row_target("heading:system"), Some(Target::Heading(Heading::System)));
-        assert_eq!(row_place("Printers"), None, "Settings searches for it instead");
-    }
-
-    #[test]
-    fn a_program_target_runs_its_desktop_entry_stem() {
-        assert_eq!(
-            Target::Program("reprise-printers.desktop").argv(ME),
-            Some(vec!["reprise-printers".into()])
-        );
     }
 }
