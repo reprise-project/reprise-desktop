@@ -90,6 +90,15 @@ impl Console {
         }
     }
 
+    /// Until another login has the seat of a run that shows this computer's monitors: their picture
+    /// stands still from then on, while input would still reach the desktop unseen.
+    pub async fn seat_lost(&self) {
+        self.0.seat.lost().await;
+        if self.0.run.lock().unwrap().lock {
+            std::future::pending().await
+        }
+    }
+
     /// Joins the run of viewers, starting one with `laptop_screen` as configured now when none
     /// runs. The first viewer of a lock-mode run publishes `monitors`.
     pub fn join(&self, monitors: Vec<Monitor>) -> Joined {
@@ -302,6 +311,7 @@ pub fn from_display_control(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::seat::At;
     use ironrdp_displaycontrol::pdu::{DeviceScaleFactor, MonitorLayoutEntry};
 
     /// A console configured with `laptop_screen`, a locker set or not, and the status it
@@ -310,7 +320,7 @@ pub(crate) mod tests {
         laptop_screen: LaptopScreen,
         locker: bool,
     ) -> (Console, watch::Sender<RemoteDesktop>, watch::Receiver<Status>) {
-        on_seat(laptop_screen, locker, Seat::reading(Some(false)).1)
+        on_seat(laptop_screen, locker, Seat::reading(At::Seat).1)
     }
 
     /// [`configured`] for a session whose seat is `seat`.
@@ -387,11 +397,28 @@ pub(crate) mod tests {
     #[test]
     fn a_session_away_from_the_seat_runs_lock_mode_whatever_laptop_screen_says() {
         let (console, _config, status) =
-            on_seat(LaptopScreen::Show, true, Seat::reading(Some(true)).1);
+            on_seat(LaptopScreen::Show, true, Seat::reading(At::Away).1);
         assert!(console.would_lock());
         let joined = console.join(FIRST.to_vec());
         assert!(joined.lock());
         assert_eq!(published(&status), FIRST);
+    }
+
+    #[test]
+    fn a_seat_lost_to_another_login_ends_only_a_run_that_shows_the_monitors() {
+        use futures_util::FutureExt;
+        for (laptop_screen, then, ends) in [
+            (LaptopScreen::Show, At::Away, true),
+            (LaptopScreen::Show, At::Unknown, false),
+            (LaptopScreen::Lock, At::Away, false),
+        ] {
+            let (at, seat) = Seat::reading(At::Seat);
+            let (console, ..) = on_seat(laptop_screen, false, seat);
+            let _viewer = console.join(FIRST.to_vec());
+            at.send_replace(then);
+            let ended = console.seat_lost().now_or_never().is_some();
+            assert_eq!(ended, ends, "{laptop_screen:?}, {then:?}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

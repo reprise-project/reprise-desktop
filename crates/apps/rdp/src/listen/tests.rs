@@ -1,9 +1,10 @@
 use super::*;
 use crate::auth::{self, PasswordCheck, PasswordLogins, Throttle};
 use crate::intake::{Admission, TcpIntake};
+use crate::seat::{At, Seat};
 use ironrdp_server::{CredentialDecision, CredentialValidator};
 use reprisebus::remote::PortError;
-use repriseconf::remote::SecondClient;
+use repriseconf::remote::{LaptopScreen, SecondClient};
 use repriselogin::throttle::{PAUSE, PAUSE_AFTER};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Once;
@@ -992,6 +993,8 @@ enum Ended {
     Asked,
     /// Its display marked the screen gone, then the client's connection closed.
     ScreenGone,
+    /// This computer switched to another login while the client was shown its monitors.
+    SeatLost,
 }
 
 /// Run one connection to its end and return the steps after it and the clients reported
@@ -1005,7 +1008,7 @@ async fn session(
     let dir = tempfile::tempdir().unwrap();
     let _scripts = auth::tests::SCRIPTS.lock().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
     let (stream, peer) = listener.accept().await.unwrap();
     let helper = auth::tests::script(dir.path(), "read -r pw\necho '= 0'\n");
     let check = Arc::new(PasswordCheck::new("alice".into(), &helper, peer, Arc::default()));
@@ -1036,6 +1039,7 @@ async fn session(
         .with_credential_validator(Some(check.clone()))
         .build();
     let (status, mut status_rx) = watch::channel(Status::default());
+    let (at, seat) = Seat::reading(At::Seat);
     let shared = Rc::new(Shared {
         user: "alice".into(),
         status,
@@ -1044,7 +1048,7 @@ async fn session(
             open: matches!(portal, Portal::Flag).then_some(open_rx),
         },
         viewers: Rc::default(),
-        console: lock_mode_console(),
+        console: crate::console::tests::on_seat(LaptopScreen::Show, false, seat).0,
     });
     let (id, kicked) = shared.viewers.borrow_mut().join(peer, 1).unwrap();
     let ending = Ending::default();
@@ -1057,6 +1061,11 @@ async fn session(
             Ended::ScreenGone => {
                 ending.screen_gone();
                 drop(client);
+                Vec::new()
+            }
+            Ended::SeatLost => {
+                at.send_replace(At::Away);
+                until_closed(&mut client).await;
                 Vec::new()
             }
             Ended::Asked => {
@@ -1093,11 +1102,13 @@ async fn session(
 }
 
 #[tokio::test]
-async fn disconnect_ends_with_release_then_close_then_lock() {
+async fn a_client_that_leaves_or_loses_the_seat_ends_with_release_then_close_then_lock() {
     LocalSet::new()
         .run_until(async {
-            let (steps, _) = session(true, true, Ended::ClientLeft, Portal::Flag).await;
-            assert_eq!(steps, ["arrived", "release", "close", "lock"]);
+            for (what, end) in [("left", Ended::ClientLeft), ("the seat", Ended::SeatLost)] {
+                let (steps, _) = session(true, true, end, Portal::Flag).await;
+                assert_eq!(steps, ["arrived", "release", "close", "lock"], "{what}");
+            }
         })
         .await;
 }

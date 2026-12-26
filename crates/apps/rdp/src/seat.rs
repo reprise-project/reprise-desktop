@@ -16,58 +16,71 @@ const FIRST_READ: Duration = Duration::from_secs(2);
 /// How long a seat follower that lost logind waits before it starts again.
 const RETRY: Duration = Duration::from_secs(2);
 
-/// Whether the session is away from its seat, as last read; None before the first read.
-type Away = watch::Sender<Option<bool>>;
+/// Where the session is, as last read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum At {
+    Unread,
+    Seat,
+    Away,
+    /// logind gives no answer, as while it restarts.
+    Unknown,
+}
 
 /// Whether the session this server shows is the active one on its seat.
 #[derive(Clone)]
-pub struct Seat(watch::Receiver<Option<bool>>);
+pub struct Seat(watch::Receiver<At>);
 
 impl Seat {
     /// Follows the session on the current `LocalSet`, on a hand-over server once its display is
     /// found.
     pub fn follow() -> Seat {
-        let (away, seat) = watch::channel(None);
-        tokio::task::spawn_local(async move { follow_served(&away).await });
+        let (at, seat) = watch::channel(At::Unread);
+        tokio::task::spawn_local(async move { follow_served(&at).await });
         Seat(seat)
     }
 
     /// True while the session is not on its seat, or while that is not read or cannot be.
     pub fn away(&self) -> bool {
-        self.0.borrow().unwrap_or(true)
+        *self.0.borrow() != At::Seat
+    }
+
+    /// Until logind says that another session took the seat; a seat not read ends no wait.
+    pub async fn lost(&self) {
+        if self.0.clone().wait_for(|at| *at == At::Away).await.is_err() {
+            std::future::pending().await
+        }
     }
 
     /// Waits up to [`FIRST_READ`] for the first read or its failure.
     pub async fn read(&self) {
-        let mut away = self.0.clone();
-        let first = away.wait_for(Option::is_some);
+        let mut at = self.0.clone();
+        let first = at.wait_for(|at| *at != At::Unread);
         if tokio::time::timeout(FIRST_READ, first).await.is_err() {
             log::warn!("whether the session is on its seat is not read yet; taking it as away");
         }
     }
 
-    /// A seat that reads as `away` has it, with its sender.
     #[cfg(test)]
-    pub fn reading(away: Option<bool>) -> (watch::Sender<Option<bool>>, Seat) {
-        let (tx, rx) = watch::channel(away);
+    pub fn reading(at: At) -> (watch::Sender<At>, Seat) {
+        let (tx, rx) = watch::channel(at);
         (tx, Seat(rx))
     }
 }
 
-async fn follow_served(away: &Away) {
+async fn follow_served(at: &watch::Sender<At>) {
     let until = Instant::now() + wayland::SESSION_READY_WAIT;
     while wayland::display_pending() && Instant::now() < until {
         tokio::time::sleep(wayland::FOUND_POLL).await;
     }
     let follow = async || {
         let compositors = wayland::compositor_session().map_err(zbus::Error::Failure)?;
-        follow(&Connection::system().await?, compositors.as_deref(), away).await
+        follow(&Connection::system().await?, compositors.as_deref(), at).await
     };
-    retrying(away, follow).await;
+    retrying(at, follow).await;
 }
 
-/// Runs `follow` again [`RETRY`] after each end, counting the session as away until it reads.
-async fn retrying(away: &Away, mut follow: impl AsyncFnMut() -> zbus::Result<()>) {
+/// Runs `follow` again [`RETRY`] after each end.
+async fn retrying(at: &watch::Sender<At>, mut follow: impl AsyncFnMut() -> zbus::Result<()>) {
     let mut last = String::new();
     loop {
         let why = match follow().await {
@@ -81,41 +94,45 @@ async fn retrying(away: &Away, mut follow: impl AsyncFnMut() -> zbus::Result<()>
             );
         }
         last = why;
-        set(away, true);
+        set(at, At::Unknown);
         tokio::time::sleep(RETRY).await;
     }
 }
 
-async fn follow(conn: &Connection, compositors: Option<&str>, away: &Away) -> zbus::Result<()> {
+async fn follow(
+    conn: &Connection,
+    compositors: Option<&str>,
+    at: &watch::Sender<At>,
+) -> zbus::Result<()> {
     let session = served_session(conn, compositors).await?;
     let on = On::changed(session.as_str(), SESSION);
     let mut signals = reprisebus::required_signals(conn, LOGIN1, &[on]).await?;
     loop {
-        tell(away, active(conn, &session).await);
+        tell(at, active(conn, &session).await);
         if signals.next().await.is_none() {
             return Ok(());
         }
     }
 }
 
-/// A failed read counts as away.
-fn tell(seat: &Away, active: zbus::Result<bool>) {
-    let away = active.map_or_else(
-        |e| {
+fn tell(seat: &watch::Sender<At>, active: zbus::Result<bool>) {
+    let at = match active {
+        Ok(true) => At::Seat,
+        Ok(false) => At::Away,
+        Err(e) => {
             log::warn!("cannot tell whether the session is on its seat: {e}");
-            true
-        },
-        |active| !active,
-    );
-    set(seat, away);
+            At::Unknown
+        }
+    };
+    set(seat, at);
 }
 
-fn set(seat: &Away, away: bool) {
-    let was = seat.send_replace(Some(away));
-    if was != Some(away) {
-        match away {
-            false => log::info!("the session is on its seat"),
-            true => log::info!("the session is away from its seat; clients get lock mode"),
+fn set(seat: &watch::Sender<At>, at: At) {
+    if seat.send_replace(at) != at {
+        match at {
+            At::Seat => log::info!("the session is on its seat"),
+            At::Away => log::info!("the session is away from its seat; clients get lock mode"),
+            At::Unread | At::Unknown => {}
         }
     }
 }
@@ -138,27 +155,34 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_seat_read_counts_as_away_until_the_next() {
-        let (away, seat) = Seat::reading(None);
-        for (active, off_seat) in [(Ok(true), false), (failed(), true), (Ok(true), false)] {
-            tell(&away, active);
+    fn a_failed_seat_read_counts_as_away_until_the_next_and_loses_no_seat() {
+        use futures_util::FutureExt;
+        let (at, seat) = Seat::reading(At::Unread);
+        for (active, off_seat, lost) in [
+            (Ok(true), false, false),
+            (failed(), true, false),
+            (Ok(true), false, false),
+            (Ok(false), true, true),
+        ] {
+            tell(&at, active);
             assert_eq!(seat.away(), off_seat);
+            assert_eq!(seat.lost().now_or_never().is_some(), lost);
         }
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_failed_or_missing_first_read_counts_as_away_and_ends_the_wait() {
         let started = tokio::time::Instant::now();
-        let (away, failed_first) = Seat::reading(None);
-        tell(&away, failed());
+        let (at, failed_first) = Seat::reading(At::Unread);
+        tell(&at, failed());
         failed_first.read().await;
         assert!(failed_first.away(), "a failed first read");
-        let (gone, never_read) = Seat::reading(None);
+        let (gone, never_read) = Seat::reading(At::Unread);
         drop(gone);
         never_read.read().await;
         assert!(never_read.away(), "a follower that is gone");
         assert_eq!(started.elapsed(), Duration::ZERO);
-        let (_away, unread) = Seat::reading(None);
+        let (_at, unread) = Seat::reading(At::Unread);
         unread.read().await;
         assert!(unread.away(), "no answer");
         assert_eq!(started.elapsed(), FIRST_READ);
@@ -171,9 +195,9 @@ mod tests {
         let _logind = fakelogind::serve(bus.1.as_str());
         for (compositors, off_seat) in [(Some(fakelogind::SERVED), false), (None, true)] {
             let conn = reprisebus::testbus::connect(&bus.1).await;
-            let (away, seat) = Seat::reading(None);
+            let (at, seat) = Seat::reading(At::Unread);
             tokio::select! {
-                ended = follow(&conn, compositors, &away) => panic!("{ended:?}"),
+                ended = follow(&conn, compositors, &at) => panic!("{ended:?}"),
                 () = seat.read() => {}
             }
             assert_eq!(seat.away(), off_seat, "the compositor's session: {compositors:?}");
@@ -182,17 +206,17 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_seat_follower_that_ends_starts_again() {
-        let (away, seat) = Seat::reading(None);
+        let (at, seat) = Seat::reading(At::Unread);
         let mut runs = 0;
         let follow = async || {
             runs += 1;
             if runs == 1 {
                 return Err(zbus::Error::Failure("no system bus".into()));
             }
-            tell(&away, Ok(true));
+            tell(&at, Ok(true));
             std::future::pending().await
         };
-        let _ = tokio::time::timeout(RETRY * 2, retrying(&away, follow)).await;
+        let _ = tokio::time::timeout(RETRY * 2, retrying(&at, follow)).await;
         assert!(!seat.away(), "the second run reads the session as on its seat");
     }
 }

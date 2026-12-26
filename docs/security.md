@@ -113,7 +113,7 @@ Passwords check against the `reprise-rdp` PAM service (`pam_unix` `auth` with `n
 
 Clients have 10 s for X.224 and TLS ClientHello, then 60 s to authenticate; a connection whose time runs out counts as a failed login, unless its password was checked or logins are paused. One that closes just before its deadline counts nothing, so a few addresses reconnecting that way can keep every place taken (an accepted denial of service). While logins are paused, new connections close before TLS. Up to `max_viewers` connections run concurrently (max 2 authenticating per IPv4 or IPv6 `/64`). With `second_client = "replace"`, one extra connection may authenticate before replacing existing viewers.
 
-Screen capture starts only after authentication and stops on disconnect. Disconnecting the last viewer locks the session unless `[remote_desktop] lock_on_leave = false` ([remote-desktop.md](remote-desktop.md#disconnecting)). Calling `Disconnect` on `org.reprise.RemoteDesktop` drops clients and locks the session (sandboxed callers are refused). Clipboard sync shares text and images only while unlocked and excludes password-marked items.
+Screen capture starts only after authentication and stops on disconnect. With `laptop_screen = "show"`, a client is disconnected as this computer switches to another login, so it types into no desktop that it cannot see. Disconnecting the last viewer locks the session unless `[remote_desktop] lock_on_leave = false` ([remote-desktop.md](remote-desktop.md#disconnecting)). Calling `Disconnect` on `org.reprise.RemoteDesktop` drops clients and locks the session (sandboxed callers are refused). Clipboard sync shares text and images only while unlocked and excludes password-marked items.
 
 ### Lock mode
 

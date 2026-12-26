@@ -134,6 +134,8 @@ With Stays on (`laptop_screen = "show"`), this computer's screen, keyboard, and 
 
 When the last client leaves, the session locks. Clear Lock this computer when the last one disconnects (`lock_on_leave`) under Connected computers to leave it unlocked.
 
+When this computer switches to another login (Switch User or Ctrl+Alt+F2), its clients are disconnected; one that connects again gets screens of its own, as in lock mode.
+
 If a monitor change drops the last client (its screens could not be shared again), locking waits for `lock_grace_s`. That setting (Wait before locking on a screen change) defaults to 5 seconds. Pick Don't wait to lock right away. Both settings apply only in show mode, and Settings greys them out in lock mode.
 
 In both modes, a red dot marks screen sharing. The red capture border stays off unless you enable Show a red border while a remote computer is connected (`capture_border`). Closing a laptop lid turns off the panel instead of running `[power] lid_close`. If the last client leaves with the lid still shut, the lid action runs 30 s later.
