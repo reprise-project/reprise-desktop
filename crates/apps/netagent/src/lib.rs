@@ -503,8 +503,7 @@ mod tests {
                 }
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/armed.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("armed", &got);
     }
 
     #[test]

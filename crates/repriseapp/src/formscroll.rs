@@ -111,6 +111,7 @@ mod tests {
     use crate::{BTN_RIGHT, Mods};
     use reprisekit::controls::form::Item;
     use reprisekit::text::TextRenderer;
+    use reprisekit::textedit::keysym;
     use reprisekit::theme::Theme;
 
     const IDS: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
@@ -148,12 +149,7 @@ mod tests {
     fn a_key_that_kept_the_focus_leaves_the_scroll_where_the_form_put_it() {
         let (mut form, mut fit) = scrolled();
         form.focus_id("a");
-        let key = Event::Key(crate::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        });
+        let key = Event::Key(crate::KeyInput::pressed(keysym::RETURN, None, Mods::default()));
         let before = focus(&form);
         fit.wheel(&mut form, -1);
         let at = fit.offset();

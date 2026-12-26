@@ -1269,8 +1269,7 @@ mod tests {
             }
         }
         assert_ne!(got[0].1, got[2].1, "the unsaved row greys");
-        let pins = reprisekit::crate_dir!().join("tests/pins/chooser_wep.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("chooser_wep", &got);
     }
 
     #[test]
@@ -1544,8 +1543,7 @@ mod tests {
                 }
             }
         }
-        let pins = reprisekit::crate_dir!().join("tests/pins/chooser.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("chooser", &got);
     }
 
     #[test]
@@ -1568,8 +1566,7 @@ mod tests {
             ctx.at_scale(s, |ctx| c.draw(&mut canvas, ctx));
             canvas
         });
-        let pins = reprisekit::crate_dir!().join("tests/pins/chooser_accents.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("chooser_accents", &got);
     }
 
     #[test]

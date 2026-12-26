@@ -555,6 +555,10 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::controls::form::{Control, Item};
+    use reprisekit::controls::hotkey::HotKey;
+    use reprisekit::controls::updown::UpDown;
+    use reprisekit::raster::{Canvas, Rect};
 
     #[test]
     fn a_bare_alt_fires_and_an_interrupted_one_does_not() {
@@ -573,9 +577,7 @@ mod tests {
 
     #[test]
     fn alt_pressed_under_shift_or_ctrl_arms_nothing() {
-        for mods in
-            [Mods { shift: true, ..Mods::default() }, Mods { ctrl: true, ..Mods::default() }]
-        {
+        for mods in [Mods::SHIFT, Mods::CTRL] {
             let mut a = AltArm::default();
             a.press_alt(Mods::default());
             a.press_alt(mods);
@@ -585,9 +587,6 @@ mod tests {
 
     #[test]
     fn a_held_page_arrow_keeps_the_window_ticking() {
-        use reprisekit::controls::form::Item;
-        use reprisekit::controls::propsheet::{self, PropSheet};
-        use reprisekit::raster::Rect;
         let ctx = Ctx::new(
             reprisekit::theme::Theme::default(),
             std::rc::Rc::new(reprisekit::text::TextRenderer::load(
@@ -614,7 +613,7 @@ mod tests {
             y,
             button: BTN_LEFT,
             time: 0,
-            mods: crate::Mods::default(),
+            mods: Mods::default(),
         });
         let _ = sheet_input(&mut sheet, &Event::Pointer(PointerInput::Motion { x, y }), &ctx);
         assert_eq!(sheet_input(&mut sheet, &press, &ctx), Some(propsheet::Event::Redraw));
@@ -626,21 +625,14 @@ mod tests {
         assert_eq!(sheet_input(&mut sheet, &Event::Tick, &ctx), Some(propsheet::Event::Redraw));
         assert!(sheet.page_offset().1 < stepped, "the held arrow stepped again");
         assert!(ctx.want_tick.take());
-        let release = Event::Pointer(PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: crate::Mods::default(),
-        });
+        let release =
+            Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() });
         let _ = sheet_input(&mut sheet, &release, &ctx);
         assert!(!ctx.want_tick.take(), "the release stops it");
     }
 
     #[test]
     fn a_sheet_cut_short_grows_by_its_bar_until_the_window_is_tall_enough() {
-        use reprisekit::controls::form::Item;
-        use reprisekit::controls::propsheet::PropSheet;
-        use reprisekit::raster::Rect;
         let mut ctx = Ctx::new(
             reprisekit::theme::Theme::default(),
             std::rc::Rc::new(reprisekit::text::TextRenderer::load(
@@ -684,15 +676,8 @@ mod tests {
 
     #[test]
     fn alt_left_presses_only_a_round_back_button() {
-        use reprisekit::controls::form::Item;
-        use reprisekit::raster::Rect;
         let ctx = test_ctx();
-        let alt_left = Event::Key(KeyInput {
-            sym: keysym::LEFT,
-            utf8: None,
-            mods: crate::Mods { alt: true, ..Default::default() },
-            edit: Some(EditKey::Left { select: false, word: false }),
-        });
+        let alt_left = Event::Key(KeyInput::pressed(keysym::LEFT, None, Mods::ALT));
         let back = || Item::button("back", Rect::new(6, 5, 25, 25), "< &Back", true, false);
         let mut plain = Form::new(vec![back()]);
         assert_eq!(form_input(&mut plain, &alt_left, &ctx), None);
@@ -703,9 +688,6 @@ mod tests {
     /// The modifier held when it went is forgotten, since its release goes elsewhere.
     #[test]
     fn losing_the_keyboard_blurs_a_focused_hot_key_field() {
-        use reprisekit::controls::form::{Control, Item};
-        use reprisekit::controls::hotkey::HotKey;
-        use reprisekit::raster::Rect;
         let ctx = test_ctx();
         let mut form = Form::new(vec![Item::new(
             "keys",
@@ -716,7 +698,7 @@ mod tests {
         let key = |sym, ctrl| KeyInput {
             sym,
             utf8: None,
-            mods: crate::Mods { ctrl, ..Default::default() },
+            mods: Mods { ctrl, ..Default::default() },
             edit: None,
         };
         const CONTROL_L: u32 = 0xffe3;
@@ -737,9 +719,6 @@ mod tests {
     /// records nothing.
     #[test]
     fn the_shortcuts_going_back_leaves_the_chord_alone() {
-        use reprisekit::controls::form::{Control, Item};
-        use reprisekit::controls::hotkey::HotKey;
-        use reprisekit::raster::Rect;
         let ctx = test_ctx();
         let mut form = Form::new(vec![Item::new(
             "keys",
@@ -747,7 +726,7 @@ mod tests {
             Control::HotKey(HotKey::from_keys("Ctrl+t")),
         )]);
         form.focus_id("keys");
-        let key = |sym| KeyInput { sym, utf8: None, mods: crate::Mods::default(), edit: None };
+        let key = |sym| KeyInput { sym, utf8: None, mods: Mods::default(), edit: None };
         const SUPER_L: u32 = 0xffeb;
         const SHIFT_L: u32 = 0xffe1;
         for sym in [SUPER_L, SHIFT_L] {
@@ -769,7 +748,7 @@ mod tests {
         let mut arm = form::Arm::default();
         let t0 = std::time::Instant::now();
         assert!(armed(&mut arm, &Event::Focus(true), t0));
-        let f = KeyInput { sym: 'f' as u32, utf8: None, mods: crate::Mods::default(), edit: None };
+        let f = KeyInput { sym: 'f' as u32, utf8: None, mods: Mods::default(), edit: None };
         let open = t0 + form::CONSENT_ARM;
         assert!(!armed(&mut arm, &Event::SuperKey(f.clone()), t0));
         assert!(!armed(&mut arm, &Event::SuperKey(f.clone()), open), "its repeat");
@@ -786,7 +765,7 @@ mod tests {
             y: 10,
             button: BTN_LEFT,
             time: 0,
-            mods: crate::Mods::default(),
+            mods: Mods::default(),
         });
         let up = t0 + form::CONSENT_ARM;
         assert!(armed(&mut arm, &Event::Focus(true), up));
@@ -801,7 +780,7 @@ mod tests {
 
     #[test]
     fn a_picker_over_a_box_leaves_a_wait_that_was_over_as_it_was() {
-        let v = KeyInput { sym: 'v' as u32, utf8: None, mods: crate::Mods::default(), edit: None };
+        let v = KeyInput { sym: 'v' as u32, utf8: None, mods: Mods::default(), edit: None };
         for (had, back, types) in [
             (form::CONSENT_ARM, Some(Event::FocusKept), true),
             (form::CONSENT_ARM / 2, Some(Event::FocusKept), false),
@@ -822,9 +801,6 @@ mod tests {
     /// The field records Super from a Super key and, for a wheel turn, from the seat's modifiers.
     #[test]
     fn super_held_before_the_focus_records_in_the_chord() {
-        use reprisekit::controls::form::{Control, Item};
-        use reprisekit::controls::hotkey::HotKey;
-        use reprisekit::raster::Rect;
         let mut ctx = test_ctx();
         ctx.logo_held = true;
         let mut form = Form::new(vec![Item::new(
@@ -838,7 +814,7 @@ mod tests {
             _ => unreachable!(),
         };
         const F5: u32 = 0xffc2;
-        let f5 = KeyInput { sym: F5, utf8: None, mods: crate::Mods::default(), edit: None };
+        let f5 = KeyInput { sym: F5, utf8: None, mods: Mods::default(), edit: None };
         let _ = form_input(&mut form, &Event::SuperKey(f5), &ctx);
         assert_eq!(keys(&form), "Super+F5");
         let wheel = PointerInput::Wheel {
@@ -846,18 +822,14 @@ mod tests {
             y: 20,
             v120: (0, 120),
             lines: (0, 3),
-            mods: crate::Mods::default(),
+            mods: Mods::default(),
         };
         let _ = form_input(&mut form, &Event::Pointer(wheel), &ctx);
         assert_eq!(keys(&form), "Super+WheelDown");
         // The Hungarian key above Tab, which types 0.
         ctx.before_sign = Some((0x30, 0x60));
-        let zero = KeyInput {
-            sym: 0x30,
-            utf8: Some("0".into()),
-            mods: crate::Mods::default(),
-            edit: None,
-        };
+        let zero =
+            KeyInput { sym: 0x30, utf8: Some("0".into()), mods: Mods::default(), edit: None };
         let _ = form_input(&mut form, &Event::SuperKey(zero.clone()), &ctx);
         assert_eq!(keys(&form), "Super+grave");
         let _ = form_input(&mut form, &Event::Key(zero), &ctx);
@@ -882,9 +854,8 @@ mod tests {
     /// A held button dragged off asks for a redraw too.
     #[test]
     fn form_and_sheet_input_light_the_control_and_clear_it_on_leave() {
-        use reprisekit::controls::form::{Item, Light};
+        use reprisekit::controls::form::Light;
         use reprisekit::pointer::Interaction;
-        use reprisekit::raster::{Canvas, Rect};
         let ctx = blue_ctx();
         let px = ctx.theme.fonts.size_px;
         let mut form =
@@ -903,7 +874,7 @@ mod tests {
             y: 20,
             button: crate::BTN_LEFT,
             time: 0,
-            mods: crate::Mods::default(),
+            mods: Mods::default(),
         });
         form_input(&mut form, &press, &ctx);
         let ev = form_input(&mut form, &motion(150, 80), &ctx);
@@ -915,7 +886,7 @@ mod tests {
             x: 20,
             y: 20,
             button: crate::BTN_LEFT,
-            mods: crate::Mods::default(),
+            mods: Mods::default(),
         });
         assert_eq!(form_input(&mut form, &release, &ctx), Some(form::Event::Pressed("ok")));
         assert!(take_clipboard().redraw, "for a program that answers with nothing");
@@ -935,7 +906,7 @@ mod tests {
     fn press(sym: u32, utf8: &str, alt: bool) -> KeyInput {
         let utf8 = (!utf8.is_empty()).then(|| utf8.to_string());
         let edit = reprisekit::textedit::key_for(sym, false, false, utf8.as_deref());
-        KeyInput { sym, utf8, mods: crate::Mods { ctrl: false, shift: false, alt }, edit }
+        KeyInput { sym, utf8, mods: Mods { ctrl: false, shift: false, alt }, edit }
     }
 
     #[test]
@@ -946,25 +917,14 @@ mod tests {
         );
         assert_eq!(dialog_key(&press(0x62, "b", true)), Some(form::Key::Access('b')));
         // Alt+Down still drops a combo; a bare Alt is nothing.
-        assert_eq!(
-            dialog_key(&press(reprisekit::textedit::keysym::DOWN, "", true)),
-            Some(form::Key::Drop)
-        );
+        assert_eq!(dialog_key(&press(keysym::DOWN, "", true)), Some(form::Key::Drop));
         assert_eq!(dialog_key(&press(0xffe9, "", true)), None);
     }
 
     /// Never from a secret field; Ctrl+V asks only for a field.
     #[test]
     fn form_clipboard_copies_the_selection_and_asks_to_paste() {
-        use reprisekit::textedit::TextEdit;
-        let ctrl = |ch: u8| {
-            Event::Key(KeyInput {
-                sym: u32::from(ch),
-                utf8: None,
-                mods: crate::Mods { ctrl: true, ..Default::default() },
-                edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
-            })
-        };
+        let ctrl = |ch: u8| Event::Key(KeyInput::pressed(u32::from(ch), None, Mods::CTRL));
         let mut e = TextEdit::new("abc", false);
         e.key(EditKey::SelectAll);
         let field = Some(form::FocusedEdit::Line(&e));
@@ -998,9 +958,6 @@ mod tests {
     /// Two presses further apart in time only place the caret.
     #[test]
     fn a_double_click_on_a_spinners_number_selects_it() {
-        use reprisekit::controls::form::{Control, Item};
-        use reprisekit::controls::updown::UpDown;
-        use reprisekit::raster::Rect;
         let ctx = test_ctx();
         let press = |time| {
             Event::Pointer(PointerInput::Press {
@@ -1017,12 +974,7 @@ mod tests {
             button: BTN_LEFT,
             mods: Default::default(),
         });
-        let two = Event::Key(KeyInput {
-            sym: u32::from(b'2'),
-            utf8: Some("2".into()),
-            mods: Default::default(),
-            edit: reprisekit::textedit::key_for(u32::from(b'2'), false, false, Some("2")),
-        });
+        let two = Event::Key(KeyInput::pressed(u32::from(b'2'), Some("2"), Default::default()));
         let typed_after = |gap: u32| {
             let mut form = Form::new(vec![Item::new(
                 "copies",
@@ -1045,10 +997,6 @@ mod tests {
 
     #[test]
     fn a_shift_press_selects_from_the_caret_in_a_form_and_on_a_sheet() {
-        use reprisekit::controls::form::{Control, Item};
-        use reprisekit::controls::propsheet::PropSheet;
-        use reprisekit::controls::updown::UpDown;
-        use reprisekit::raster::Rect;
         let ctx = test_ctx();
         let press = |x, time, shift| {
             Event::Pointer(PointerInput::Press {
@@ -1084,18 +1032,8 @@ mod tests {
 
     #[test]
     fn form_input_copies_cuts_and_pastes_for_a_spinner() {
-        use reprisekit::controls::form::{Control, Item};
-        use reprisekit::controls::updown::UpDown;
-        use reprisekit::raster::Rect;
         let ctx = test_ctx();
-        let ctrl = |ch: u8| {
-            Event::Key(KeyInput {
-                sym: u32::from(ch),
-                utf8: None,
-                mods: crate::Mods { ctrl: true, ..Default::default() },
-                edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
-            })
-        };
+        let ctrl = |ch: u8| Event::Key(KeyInput::pressed(u32::from(ch), None, Mods::CTRL));
         let mut form = Form::new(vec![Item::new(
             "spin",
             Rect::new(0, 0, 50, 20),
@@ -1124,8 +1062,6 @@ mod tests {
 
     #[test]
     fn a_form_field_offers_its_pick_on_release_and_takes_a_middle_click_paste() {
-        use reprisekit::controls::form::Item;
-        use reprisekit::raster::Rect;
         let ctx = test_ctx();
         let mut form = Form::new(vec![
             Item::edit("from", Rect::new(0, 0, 100, 14), "hello world", true),
@@ -1172,14 +1108,7 @@ mod tests {
             crate::waker(),
         )
         .with_size((544, 424));
-        let ctrl = |ch: u8| {
-            Event::Key(KeyInput {
-                sym: u32::from(ch),
-                utf8: None,
-                mods: crate::Mods { ctrl: true, ..Default::default() },
-                edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
-            })
-        };
+        let ctrl = |ch: u8| Event::Key(KeyInput::pressed(u32::from(ch), None, Mods::CTRL));
         let groups: &[(&str, &[pagelist::Item])] = &[("All", &[pagelist::Item::Page("One")])];
         let mut sheet = PropSheet::with_list(groups, vec![Form::new(Vec::new())], (398, 424));
         sheet.click(Some(Hit::Search(0)));
@@ -1203,9 +1132,7 @@ mod tests {
     /// The next draw scrolls the view there.
     #[test]
     fn ctrl_home_and_ctrl_end_scroll_a_memo_to_its_ends() {
-        use reprisekit::controls::form::{Control, Item};
         use reprisekit::controls::multiedit::Pos;
-        use reprisekit::raster::{Canvas, Rect};
         use reprisekit::textedit::keysym::{END, HOME};
         let ctx = test_ctx();
         let px = ctx.theme.fonts.size_px;
@@ -1225,14 +1152,7 @@ mod tests {
         let (end, bottom) = draw(&form);
         assert_eq!(end, Pos { line: 19, col: 7 }, "the caret ends the paste");
         assert!(bottom > 0, "the view follows the paste down");
-        let ctrl = |sym| {
-            Event::Key(KeyInput {
-                sym,
-                utf8: None,
-                mods: crate::Mods { ctrl: true, ..Default::default() },
-                edit: reprisekit::textedit::key_for(sym, true, false, None),
-            })
-        };
+        let ctrl = |sym| Event::Key(KeyInput::pressed(sym, None, Mods::CTRL));
         form_input(&mut form, &ctrl(HOME), &ctx);
         assert_eq!(draw(&form), (Pos::default(), 0), "Ctrl+Home: the top");
         form_input(&mut form, &ctrl(END), &ctx);
@@ -1241,8 +1161,6 @@ mod tests {
 
     #[test]
     fn a_consent_form_ignores_keys_and_presses_right_after_its_window_gets_the_keyboard() {
-        use reprisekit::controls::form::Item;
-        use reprisekit::raster::Rect;
         let ctx = test_ctx();
         let build = |consent: bool| {
             let mut f = Form::new(vec![
@@ -1255,18 +1173,13 @@ mod tests {
             }
             f
         };
-        let enter = Event::Key(KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: crate::Mods::default(),
-            edit: None,
-        });
+        let enter = Event::Key(KeyInput::pressed(keysym::RETURN, None, Mods::default()));
         let press = Event::Pointer(PointerInput::Press {
             x: 20,
             y: 20,
             button: BTN_LEFT,
             time: 0,
-            mods: crate::Mods::default(),
+            mods: Mods::default(),
         });
         let mut plain = build(false);
         form_input(&mut plain, &Event::Focus(true), &ctx);
@@ -1293,8 +1206,6 @@ mod tests {
     }
     #[test]
     fn form_and_sheet_motion_ask_for_the_shape_of_the_control_under_the_pointer() {
-        use reprisekit::controls::form::Item;
-        use reprisekit::raster::{Canvas, Rect};
         let ctx = blue_ctx();
         let px = ctx.theme.fonts.size_px;
         let motion = |x, y| Event::Pointer(PointerInput::Motion { x, y });

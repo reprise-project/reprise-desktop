@@ -1223,8 +1223,10 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use repriseapp::Extended;
+    use repriseapp::{Extended, KeyInput, Mods};
     use reprisekit::controls::form;
+    use reprisekit::interface::Interface;
+    use reprisekit::textedit::keysym;
 
     pub(crate) fn test_ctx(size: (i32, i32)) -> Ctx {
         Ctx::new(
@@ -1252,12 +1254,7 @@ mod tests {
             let r = u.rect(page.form.item(id).unwrap().rect);
             assert!(r.bottom() <= 464, "{id} {r:?} inside the client");
         }
-        let tab = Event::Key(repriseapp::KeyInput {
-            sym: reprisekit::textedit::keysym::TAB,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        });
+        let tab = Event::Key(KeyInput::pressed(keysym::TAB, None, Mods::default()));
         let mut scrolled = false;
         for _ in 0..8 {
             app.event(WIZARD, tab.clone(), &mut ctx);
@@ -1335,12 +1332,7 @@ mod tests {
         let focused = page.form.focus().map(|i| page.form.items[i].id);
         assert_eq!(focused, Some(addwiz::NAME));
         assert_eq!(page.fit.offset().1, 0);
-        let enter = Event::Key(repriseapp::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        });
+        let enter = Event::Key(KeyInput::pressed(keysym::RETURN, None, Mods::default()));
         app.event(WIZARD, enter, &mut ctx);
         let page = &app.wizard.as_ref().unwrap().page;
         let form = &page.form;
@@ -1466,7 +1458,6 @@ mod tests {
     #[test]
     fn under_glass_the_printer_pictures_are_glass_s_printer() {
         use reprisekit::icontheme::GLASS_PRINTER_ICON;
-        use reprisekit::interface::Interface;
         let mut app = PrintersApp::default();
         app.snapshot.running = true;
         app.snapshot.printers.push(cups::Printer { name: "Laser".into(), ..Default::default() });
@@ -1602,7 +1593,6 @@ mod tests {
 
     #[test]
     fn every_control_in_the_folder_and_a_queue_has_a_name_under_every_interface() {
-        use reprisekit::interface::Interface;
         let mut app = two_printers();
         let mut ctx = test_ctx(folder::CLIENT);
         app.folder_outcome(folder::Outcome::Open("Laser".into()));
@@ -1699,12 +1689,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(renames(&sent), ["Inkjet_2"], "Laser's is not sent yet");
-        let enter = repriseapp::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        };
+        let enter = KeyInput::pressed(keysym::RETURN, None, Mods::default());
         app.confirm_event(win, Event::Key(enter), &ctx);
         assert!(app.confirm.is_empty());
         assert_eq!(renames(&sent), ["Laser_2"]);
@@ -1769,8 +1754,8 @@ mod tests {
         let sent = move || sent.try_iter().filter(|c| matches!(c, Cmd::CancelAll(_))).count();
         let press = |sym: u32, alt: bool| {
             let utf8 = char::from_u32(sym).filter(char::is_ascii_lowercase).map(String::from);
-            let mods = repriseapp::Mods { alt, ..Default::default() };
-            Event::Key(repriseapp::KeyInput { sym, utf8, mods, edit: None })
+            let mods = Mods { alt, ..Default::default() };
+            Event::Key(KeyInput { sym, utf8, mods, edit: None })
         };
         let any = cups::Prompts { any: true, ..Default::default() };
         let q = app.open_queue("Laser").id();
@@ -1799,7 +1784,7 @@ mod tests {
                 assert_eq!(up, asks, "{owners:?}");
                 if let Some(win) = app.confirm.win() {
                     assert_eq!((sent(), app.parent(win)), (0, Some(from)));
-                    app.event(win, press(reprisekit::textedit::keysym::RETURN, false), &mut ctx);
+                    app.event(win, press(keysym::RETURN, false), &mut ctx);
                 }
                 assert_eq!(sent(), 1, "{owners:?}");
             }
@@ -1817,14 +1802,7 @@ mod tests {
         app.folder_outcome(folder::Outcome::Delete("Laser".into()));
         let sent = move || sent.try_iter().collect::<Vec<Cmd>>();
         app.start_rename("Inkjet".into(), "Office".into(), None, sheet);
-        let enter = || {
-            Event::Key(repriseapp::KeyInput {
-                sym: reprisekit::textedit::keysym::RETURN,
-                utf8: None,
-                mods: repriseapp::Mods::default(),
-                edit: None,
-            })
-        };
+        let enter = || Event::Key(KeyInput::pressed(keysym::RETURN, None, Mods::default()));
 
         let (ask, win) = question(&app).expect("Delete is up");
         assert!(matches!(ask, Ask::Delete(p) if p == "Laser"));

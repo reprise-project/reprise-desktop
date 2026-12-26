@@ -1306,12 +1306,10 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
     use crate::bz::{Adapter, Ask, Device, Kind};
-    use repriseapp::Extended;
-    use repriseapp::{KeyInput, MAIN};
+    use repriseapp::{Extended, KeyInput, MAIN, Mods};
     use reprisebus::testsession::TestDir as _;
     use reprisekit::controls::tilelist;
-    use reprisekit::textedit::EditKey;
-    use reprisekit::textedit::keysym;
+    use reprisekit::textedit::{EditKey, keysym};
     use reprisekit::theme::FontConfig;
 
     fn app() -> BtApp {
@@ -1823,7 +1821,7 @@ mod tests {
                 let k = Event::Key(KeyInput {
                     sym: keysym::DELETE,
                     utf8: None,
-                    mods: repriseapp::Mods { ctrl, shift, alt },
+                    mods: Mods { ctrl, shift, alt },
                     edit: None,
                 });
                 a.event(repriseapp::MAIN, k, &mut ctx);
@@ -1840,7 +1838,7 @@ mod tests {
         let mut ctx = test_ctx();
         let lay = tilelist::layout(&a.devices.list, a.devices.list_rect(), &ctx.theme.controls());
         let row = lay.slots.last().unwrap().rect;
-        let mods = repriseapp::Mods::default();
+        let mods = Mods::default();
         let press =
             PointerInput::Press { x: row.x + 9, y: row.y + 9, button: BTN_RIGHT, time: 0, mods };
         a.event(repriseapp::MAIN, Event::Pointer(press), &mut ctx);
@@ -1931,20 +1929,13 @@ mod tests {
         let ptr = |e| Event::Pointer(e);
         assert!(a.main_event(ptr(PointerInput::Motion { x, y }), &mut ctx).redraw);
         assert!(matches!(a.devices.list.bar_lit(), Some((_, Interaction::Hot))));
-        let press = PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time: 0,
-            mods: repriseapp::Mods::default(),
-        };
+        let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
         a.main_event(ptr(press), &mut ctx);
         a.main_event(ptr(PointerInput::Motion { x: 1, y: 1 }), &mut ctx);
         assert!(a.devices.list.bar.holding(), "off the list with the button down");
         a.main_event(ptr(PointerInput::Motion { x, y }), &mut ctx);
         assert!(matches!(a.devices.list.bar_lit(), Some((_, Interaction::Pressed))));
-        let release =
-            PointerInput::Release { x, y, button: BTN_LEFT, mods: repriseapp::Mods::default() };
+        let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
         assert!(a.main_event(ptr(release), &mut ctx).redraw, "held to hot");
         let (ox, oy) = (devices::LIST.x + 20, devices::LIST.y + 20);
         assert!(a.main_event(ptr(PointerInput::Motion { x: ox, y: oy }), &mut ctx).redraw);
@@ -1977,19 +1968,12 @@ mod tests {
         let lit = |a: &BtApp| a.wizard.as_ref().unwrap().list.bar_lit();
         assert!(a.wizard_event(ptr(PointerInput::Motion { x, y }), &ctx).redraw);
         assert!(lit(&a).is_some());
-        let press = PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time: 0,
-            mods: repriseapp::Mods::default(),
-        };
+        let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
         a.wizard_event(ptr(press), &ctx);
         a.wizard_event(ptr(PointerInput::Motion { x: 1, y: 1 }), &ctx);
         assert!(a.wizard.as_ref().unwrap().list.bar.holding(), "off the list with the button down");
         a.wizard_event(ptr(PointerInput::Motion { x, y }), &ctx);
-        let release =
-            PointerInput::Release { x, y, button: BTN_LEFT, mods: repriseapp::Mods::default() };
+        let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
         assert!(a.wizard_event(ptr(release), &ctx).redraw);
         assert!(a.wizard_event(ptr(PointerInput::Leave), &ctx).redraw);
         assert_eq!(lit(&a), None, "nothing stays lit");
@@ -2006,14 +1990,7 @@ mod tests {
         let page = a.props.as_mut().unwrap().sheet.open_mut();
         page.focus_id("name");
         page.key(form::Key::Edit(EditKey::SelectAll));
-        let ctrl = |ch: u8| {
-            Event::Key(KeyInput {
-                sym: u32::from(ch),
-                utf8: None,
-                mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-                edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
-            })
-        };
+        let ctrl = |ch: u8| Event::Key(KeyInput::pressed(u32::from(ch), None, Mods::CTRL));
         let name = |a: &BtApp| {
             let p = a.props.as_ref().unwrap();
             p.sheet.open().edit_text("name").to_string()
@@ -2160,13 +2137,7 @@ mod tests {
             }
         }
         let (x, y) = (last.rect.x + 60, last.rect.bottom() - 4);
-        let press = PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time: 0,
-            mods: repriseapp::Mods::default(),
-        };
+        let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
         a.main_event(Event::Pointer(press), &mut ctx);
         assert_eq!(a.devices.list.selected, Some(last.entry));
     }
@@ -2200,7 +2171,7 @@ mod tests {
         Event::Key(KeyInput {
             sym,
             utf8: None,
-            mods: repriseapp::Mods { alt, ..Default::default() },
+            mods: Mods { alt, ..Default::default() },
             edit: alt.then(|| EditKey::Insert(char::from_u32(sym).unwrap_or('?').to_string())),
         })
     }

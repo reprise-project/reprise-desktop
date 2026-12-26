@@ -152,9 +152,12 @@ fn end_by(sig: libc::c_int) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay_client_toolkit::reexports::calloop::EventLoop;
     use std::io::Read;
     use std::os::fd::AsFd;
     use std::os::unix::net::UnixStream;
+    use std::os::unix::process::ExitStatusExt;
+    use std::os::unix::thread::JoinHandleExt;
     use std::time::Duration;
 
     fn ends(mut peer: UnixStream) -> bool {
@@ -215,8 +218,6 @@ mod tests {
 
     #[test]
     fn a_signal_on_a_worker_thread_leaves_the_rescue_its_full_budget() {
-        use smithay_client_toolkit::reexports::calloop::EventLoop;
-        use std::os::unix::thread::JoinHandleExt;
         if std::env::var_os(CHILD).is_some() {
             LINGER_MS.store(500, Ordering::Release);
             let (ours, _peer) = UnixStream::pair().unwrap();
@@ -251,13 +252,11 @@ mod tests {
             out.status
         );
         assert!(!stdout.contains("SURVIVED"), "the program ends: {stdout}");
-        use std::os::unix::process::ExitStatusExt;
         assert_eq!(out.status.signal(), Some(libc::SIGTERM), "{:?}", out.status);
     }
 
     #[test]
     fn a_sigterm_runs_the_rescue_on_the_loop_then_ends_the_program_by_it() {
-        use smithay_client_toolkit::reexports::calloop::EventLoop;
         if std::env::var_os(CHILD).is_some() {
             let (ours, _peer) = UnixStream::pair().unwrap();
             let mut event_loop: EventLoop<Vec<&str>> = EventLoop::try_new().unwrap();
@@ -290,7 +289,6 @@ mod tests {
             "the rescue runs with the loop's data: {stdout}"
         );
         assert!(!stdout.contains("SURVIVED"), "the program ends: {stdout}");
-        use std::os::unix::process::ExitStatusExt;
         assert_eq!(
             out.status.signal(),
             Some(libc::SIGTERM),
@@ -301,7 +299,6 @@ mod tests {
 
     #[test]
     fn a_rescue_that_panics_still_ends_the_program_by_the_signal() {
-        use smithay_client_toolkit::reexports::calloop::EventLoop;
         if std::env::var_os(CHILD).is_some() {
             let (ours, _peer) = UnixStream::pair().unwrap();
             let mut event_loop: EventLoop<()> = EventLoop::try_new().unwrap();
@@ -328,7 +325,6 @@ mod tests {
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(!stdout.contains("SURVIVED"), "the program ends: {stdout}");
-        use std::os::unix::process::ExitStatusExt;
         assert_eq!(
             out.status.signal(),
             Some(libc::SIGTERM),
@@ -339,7 +335,6 @@ mod tests {
 
     #[test]
     fn a_sigterm_ends_the_program_when_its_loop_never_runs() {
-        use smithay_client_toolkit::reexports::calloop::EventLoop;
         if std::env::var_os(CHILD).is_some() {
             let (ours, _peer) = UnixStream::pair().unwrap();
             let event_loop: EventLoop<()> = EventLoop::try_new().unwrap();
@@ -363,7 +358,6 @@ mod tests {
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(!stdout.contains("SURVIVED"), "the program ends: {stdout}");
-        use std::os::unix::process::ExitStatusExt;
         assert_eq!(out.status.signal(), Some(libc::SIGTERM), "{:?}", out.status);
         assert!(
             started.elapsed() < Duration::from_secs(5),
@@ -374,8 +368,6 @@ mod tests {
 
     #[test]
     fn a_routed_sigterm_restarts_a_worker_threads_blocking_read() {
-        use smithay_client_toolkit::reexports::calloop::EventLoop;
-        use std::os::unix::thread::JoinHandleExt;
         if std::env::var_os(CHILD).is_some() {
             let (ours, _peer) = UnixStream::pair().unwrap();
             let mut event_loop: EventLoop<()> = EventLoop::try_new().unwrap();
@@ -414,13 +406,11 @@ mod tests {
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains("READ 1"), "the read gets its byte, not EINTR: {stdout}");
-        use std::os::unix::process::ExitStatusExt;
         assert_eq!(out.status.signal(), Some(libc::SIGTERM), "{:?}", out.status);
     }
 
     #[test]
     fn a_sigalrm_before_any_ending_signal_reaches_the_programs_own_handler() {
-        use smithay_client_toolkit::reexports::calloop::EventLoop;
         use std::sync::atomic::AtomicBool;
         static RANG: AtomicBool = AtomicBool::new(false);
         extern "C" fn own(_: libc::c_int) {

@@ -256,7 +256,7 @@ pub(crate) mod tests {
     /// Pins in `tests/pins/FILE` the named boxes that `boxes` lays out in the text of each look, at
     /// its size in pixels.
     pub(crate) fn pin_in_every_look(
-        file: &str,
+        pins: &str,
         boxes: impl Fn(&TextRenderer, u32) -> Vec<(&'static str, SecretBox)>,
     ) {
         let mut got = Vec::new();
@@ -278,7 +278,6 @@ pub(crate) mod tests {
                 }
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins").join(file);
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!(pins, &got);
     }
 }

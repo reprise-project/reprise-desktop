@@ -178,12 +178,7 @@ mod tests {
     }
 
     fn key(sym: u32, utf8: &str) -> Event {
-        Event::Key(KeyInput {
-            sym,
-            utf8: Some(utf8.into()),
-            mods: Mods::default(),
-            edit: reprisekit::textedit::key_for(sym, false, false, Some(utf8)),
-        })
+        Event::Key(KeyInput::pressed(sym, Some(utf8), Mods::default()))
     }
 
     fn choose(id: &str) -> openwith::Event {

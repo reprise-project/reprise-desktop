@@ -1506,7 +1506,7 @@ mod tests {
 
     use crate::users::tests::{faces, user};
     use acct::PasswordMode::{Empty, Regular};
-    use repriseapp::Extended;
+    use repriseapp::{Extended, KeyInput, Mods};
 
     fn test_ctx() -> Ctx {
         Ctx::new(
@@ -1597,14 +1597,7 @@ mod tests {
             .refresh(vec![user(1000, "jo", true, true), user(1001, "al", false, false)], faces(2));
         let mut ctx = test_ctx();
         ctx.size = app.users.client();
-        let key = |sym| {
-            Event::Key(repriseapp::KeyInput {
-                sym,
-                utf8: None,
-                mods: repriseapp::Mods::default(),
-                edit: None,
-            })
-        };
+        let key = |sym| Event::Key(KeyInput { sym, utf8: None, mods: Mods::default(), edit: None });
         assert!(app.users.list_focus);
         app.main_event(key(keysym::TAB), &mut ctx);
         let focused = app.users.form.focus().map(|i| app.users.form.items[i].id);
@@ -1665,11 +1658,8 @@ mod tests {
         app.users.restyle(true);
         app.users.set_row(navrow::height(&ctx.theme.controls()));
         app.users.nav.set_focus(Some(Focus::Search));
-        let input = |sym, shift, text: Option<&str>| repriseapp::KeyInput {
-            sym,
-            utf8: text.map(str::to_string),
-            mods: repriseapp::Mods { shift, ..Default::default() },
-            edit: reprisekit::textedit::key_for(sym, false, shift, text),
+        let input = |sym, shift, text: Option<&str>| {
+            KeyInput::pressed(sym, text, Mods { shift, ..Default::default() })
         };
         for ch in ["j", "o"] {
             app.nav_event(&Event::Key(input(ch.as_bytes()[0].into(), false, Some(ch))), &ctx);
@@ -1719,10 +1709,10 @@ mod tests {
             app.open_props(1000);
             assert_eq!(shown(&app), Some((1001, true)));
             let win = app.asking.win().expect("a question is up");
-            let key = repriseapp::KeyInput {
+            let key = KeyInput {
                 sym,
                 utf8: None,
-                mods: repriseapp::Mods { alt, ..Default::default() },
+                mods: Mods { alt, ..Default::default() },
                 edit: alt.then(|| reprisekit::textedit::EditKey::Insert("d".into())),
             };
             app.event(win, Event::Key(key), &mut ctx);
@@ -2173,13 +2163,13 @@ mod tests {
         app.users.refresh(rows, faces(2));
         let mut ctx = test_ctx();
         let key = |sym| {
-            let mods = repriseapp::Mods::default();
-            Event::Key(repriseapp::KeyInput { sym, utf8: None, mods, edit: None })
+            let mods = Mods::default();
+            Event::Key(KeyInput { sym, utf8: None, mods, edit: None })
         };
         let cm = ctx.theme.controls();
         let lay = tilelist::layout(&app.users.list, app.users.list_rect(), &cm);
         let al = lay.slots.last().unwrap().rect;
-        let mods = repriseapp::Mods::default();
+        let mods = Mods::default();
         let press =
             PointerInput::Press { x: al.x + 9, y: al.y + 9, button: BTN_RIGHT, time: 0, mods };
         app.event(MAIN, Event::Pointer(press), &mut ctx);
@@ -2203,10 +2193,10 @@ mod tests {
         let mut ctx = test_ctx();
         ctx.size = app.users.client();
         let key = |ctrl, shift, alt| {
-            Event::Key(repriseapp::KeyInput {
+            Event::Key(KeyInput {
                 sym: keysym::DELETE,
                 utf8: None,
-                mods: repriseapp::Mods { ctrl, shift, alt },
+                mods: Mods { ctrl, shift, alt },
                 edit: None,
             })
         };

@@ -1200,12 +1200,7 @@ mod tests {
         };
         v.event(repriseapp::MAIN, press(check.x + 2, clip.bottom() + 2), &mut ctx);
         assert_eq!(v.mixer.focus_rect(&v.mixer_layout(&ctx)).map(|_| ()), Some(()));
-        let tab = || KeyInput {
-            sym: keysym::TAB,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        };
+        let tab = || KeyInput::pressed(keysym::TAB, None, repriseapp::Mods::default());
         for _ in 0..3 {
             v.event(repriseapp::MAIN, Event::Key(tab()), &mut ctx);
             let r = v.mixer.focus_rect(&v.mixer_layout(&ctx)).unwrap();
@@ -1253,10 +1248,7 @@ mod tests {
                 got.push((format!("{name}-{end}"), hash));
             }
         }
-        reprisekit::pins::check_file(
-            &reprisekit::crate_dir!().join("tests/pins/body_cut_short.txt"),
-            &got,
-        );
+        reprisekit::check_pins!("body_cut_short", &got);
     }
 
     #[test]
