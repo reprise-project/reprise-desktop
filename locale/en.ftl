@@ -588,6 +588,7 @@ osd-airplane-off = Airplane mode off
 osd-rotation-on = Rotation lock on
 osd-rotation-off = Rotation lock off
 # A screen reader's name for the on-screen panel.
+osd-sound-on = Sound on
 osd-access-name = On-screen display
 # At a permission prompt that ignores a program controlling the desktop from afar; { $name } is
 # the program.

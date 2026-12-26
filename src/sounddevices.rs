@@ -60,6 +60,7 @@ impl SoundDevices {
         (last != sink.name && !quiet && !remote).then(|| Report::Volume {
             level: sink.volume,
             muted: sink.mute,
+            turned: false,
             device: Some(sink.label.clone()),
         })
     }
@@ -73,8 +74,8 @@ impl SoundDevices {
     /// Adds the default device's name when `r` has none.
     pub fn named(&self, r: Report) -> Report {
         match r {
-            Report::Volume { level, muted, device: None } => {
-                Report::Volume { level, muted, device: self.output_label.clone() }
+            Report::Volume { level, muted, turned, device: None } => {
+                Report::Volume { level, muted, turned, device: self.output_label.clone() }
             }
             Report::Mic { muted, device: None } => {
                 Report::Mic { muted, device: self.input_label.clone() }
@@ -319,7 +320,7 @@ mod tests {
     const LATER: u64 = 6;
 
     fn volume(level: f64, muted: bool, device: &str) -> Option<Report> {
-        Some(Report::Volume { level, muted, device: Some(device.into()) })
+        Some(Report::Volume { level, muted, turned: false, device: Some(device.into()) })
     }
 
     #[test]
@@ -397,7 +398,7 @@ mod tests {
     #[test]
     fn key_reports_name_the_exact_default_output_and_input() {
         let mut f = Feed::new();
-        let unnamed = Report::Volume { level: 0.5, muted: false, device: None };
+        let unnamed = Report::Volume { level: 0.5, muted: false, turned: false, device: None };
         assert_eq!(f.devices.named(unnamed.clone()), unnamed, "no devices known");
         f.take(0, &snap("bluez_output.headset", "mic"));
         assert_eq!(f.devices.named(unnamed.clone()), volume(0.5, false, "WH-1000XM4").unwrap());

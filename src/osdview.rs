@@ -2,8 +2,7 @@
 //! switch: one `reprisekit::controls::osd` box at the bottom centre of the desktop icons' output,
 //! replaced on every key and gone [`HOLD`] after the last. A key while it fades redraws it at the
 //! opacity it had reached. The pointer hits the panel only (the shadow passes it through); a click
-//! removes it. It stays hidden while locked, though the key still acted. Only a layout's name is
-//! told to a screen reader ([`access`]), which speaks the lock keys itself.
+//! removes it. It stays hidden while locked, though the key still acted.
 
 use std::time::Duration;
 
@@ -20,6 +19,7 @@ use smithay::utils::Rectangle;
 
 use crate::compositor::{SceneOwner, State};
 use crate::glass::{Backdrop, Pane, PaneShape};
+use crate::icon::IconWaiter;
 use crate::media::{Report, Value};
 use crate::output::upload_scaled;
 use crate::popupfade::PopupKey;
@@ -52,6 +52,29 @@ impl OsdView {
             _ => None,
         }
     }
+
+    /// What a screen reader says of the panel. It says the lock keys and itself on its own, and a
+    /// level that a held key moves would never end.
+    pub fn spoken(&self) -> Option<String> {
+        match self.showing.as_ref()? {
+            Shown::LockKey(..) | Shown::Lines(_) => None,
+            Shown::Report(r) => match r {
+                Report::Layout(name) => Some(tr!("osd-layout-access", name = name.as_str())),
+                Report::Volume { turned: true, muted: false, .. } => Some(tr!("osd-sound-on")),
+                Report::Volume { turned: true, .. }
+                | Report::Mic { .. }
+                | Report::Wifi(_)
+                | Report::Airplane(_)
+                | Report::Touchpad { .. }
+                | Report::RotationLock { .. } => describe(r, false).map(|(osd, _)| osd.title),
+                Report::Volume { .. }
+                | Report::Kbd { .. }
+                | Report::Player { .. }
+                | Report::ScreenReader(_)
+                | Report::Display(_) => None,
+            },
+        }
+    }
 }
 
 #[cfg(test)]
@@ -75,7 +98,7 @@ struct Panel {
 fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
     let meter = |fraction: f64, enabled: bool| Some(Meter::new(fraction, enabled));
     Some(match r {
-        Report::Volume { level, muted, device } => {
+        Report::Volume { level, muted, device, .. } => {
             let top = if boost || *level > 1.0 { repriseaudio::BOOST_TOP } else { 1.0 };
             let icon = if *muted {
                 "audio-volume-muted"
@@ -191,14 +214,14 @@ fn lock_change(
     None
 }
 
-/// The tree of the panel while it names a keyboard layout; its first one goes out as the bare root
+/// The tree of a panel that is [`OsdView::spoken`]; its first one goes out as the bare root
 /// (`access::staged`), so the alert is announced.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
-    let (name, panel) = (state.osd.layout()?, state.osd.panel.as_ref()?);
+    let (says, panel) = (state.osd.spoken()?, state.osd.panel.as_ref()?);
     let mut tree = crate::access::root(Role::Window, &tr!("osd-access-name"), panel.rect);
     let r = Rect::new(0, 0, panel.rect.width, panel.rect.height);
-    osd::access(&tr!("osd-layout-access", name = name), r, &mut tree, ROOT);
+    osd::access(&says, r, &mut tree, ROOT);
     Some(tree)
 }
 
@@ -241,11 +264,11 @@ impl State {
     }
 
     fn show_panel(&mut self, shown: Shown) {
-        let spoken = self.osd.layout().is_some();
+        let spoken = self.osd.spoken().is_some();
         if self.draw_panel(&shown, true) {
             self.osd.showing = Some(shown);
         }
-        if spoken || self.osd.layout().is_some() {
+        if spoken || self.osd.spoken().is_some() {
             crate::access::touch(self);
         }
     }
@@ -263,15 +286,14 @@ impl State {
             return false;
         };
         let (scale, text) = (target.scale(), self.text.for_target(target));
+        let waits = self.icons.waits();
         let (canvas, size) = match shown {
             Shown::Report(r) => {
                 let Some((osd, icon_name)) = describe(r, self.config.sounds.allow_boost) else {
                     return false;
                 };
-                let icon = self
-                    .icons
-                    .get(icon_name, 32 * scale)
-                    .unwrap_or_else(|| reprisekit::icon::fallback(&theme, 32 * scale));
+                let icon = crate::icon::unread(&mut self.icons, icon_name, 32 * scale)
+                    .unwrap_or_else(|| reprisekit::icon::fallback(&theme, 32 * scale).into());
                 (
                     osd::draw(&theme, text, &osd, Some(&icon)),
                     osd::size(theme.text, osd.device.is_some()),
@@ -286,6 +308,7 @@ impl State {
                 (osd::draw_lines(&theme, text, &lines), size)
             }
         };
+        self.note_icon_waits(waits, IconWaiter::Osd);
         self.show_canvas(canvas, size, restart_timer)
     }
 
@@ -369,7 +392,7 @@ impl State {
         if let Some(t) = self.osd.timer.take() {
             self.handle.remove(t);
         }
-        if self.osd.layout().is_some() {
+        if self.osd.spoken().is_some() {
             crate::access::touch(self);
         }
         self.osd.showing = None;
@@ -397,7 +420,12 @@ mod tests {
     #[test]
     fn a_muted_sink_greys_the_meter_says_so_and_names_the_device() {
         let (osd, icon) = describe(
-            &Report::Volume { level: 0.4, muted: true, device: Some("Speakers".into()) },
+            &Report::Volume {
+                level: 0.4,
+                muted: true,
+                turned: false,
+                device: Some("Speakers".into()),
+            },
             false,
         )
         .unwrap();
@@ -409,19 +437,72 @@ mod tests {
 
     #[test]
     fn a_boosted_volume_fills_its_bar_to_150() {
-        let (osd, _) =
-            describe(&Report::Volume { level: 1.2, muted: false, device: None }, true).unwrap();
+        let (osd, _) = describe(
+            &Report::Volume { level: 1.2, muted: false, turned: false, device: None },
+            true,
+        )
+        .unwrap();
         assert_eq!(osd.meter, Some(Meter { fraction: 1.2, enabled: true, top: 1.5 }));
     }
 
     #[test]
     fn the_volume_icon_follows_the_level() {
         let name = |level: f64| {
-            describe(&Report::Volume { level, muted: false, device: None }, false).unwrap().1
+            describe(&Report::Volume { level, muted: false, turned: false, device: None }, false)
+                .unwrap()
+                .1
         };
         assert_eq!(name(0.0), "audio-volume-low");
         assert_eq!(name(0.5), "audio-volume-medium");
         assert_eq!(name(1.0), "audio-volume-high");
+    }
+
+    #[test]
+    fn a_reader_hears_what_a_key_switched_and_no_level() {
+        use crate::access::{Surface, surfaces};
+        use reprisekit::access::accesskit::{Live, Role};
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let volume = |muted, turned| Report::Volume { level: 0.5, muted, turned, device: None };
+        let off = crate::screenreader::Switched::Off;
+        for (report, says) in [
+            (Report::Layout("German".into()), Some("Keyboard layout: German")),
+            (Report::Mic { muted: true, device: None }, Some("Microphone muted")),
+            (Report::Wifi(WifiTurn { on: false, held: false }), Some("Wireless off")),
+            (Report::Airplane(Mode::On), Some("Airplane mode on")),
+            (Report::Touchpad { on: false }, Some("Touchpad off")),
+            (Report::RotationLock { locked: true }, Some("Rotation lock on")),
+            (volume(true, true), Some("Muted")),
+            (volume(false, true), Some("Sound on")),
+            (volume(true, false), None),
+            (Report::Kbd { level: 0.5 }, None),
+            (Report::ScreenReader(off), None),
+        ] {
+            h.state.show_osd(&report);
+            assert_eq!(surfaces(&h.state).contains(&Surface::Osd), says.is_some(), "{report:?}");
+            let mut published = reprisekit::access::Published::default();
+            let nodes = access(&h.state).map(|t| published.update(t).nodes).unwrap_or_default();
+            let alert = nodes.iter().map(|(_, n)| n).find(|n| n.role() == Role::Alert);
+            assert_eq!(alert.and_then(|n| n.label()), says, "{report:?}");
+            assert_eq!(alert.and_then(|n| n.live()), says.map(|_| Live::Polite), "{report:?}");
+        }
+        h.state.show_osd(&Report::Touchpad { on: true });
+        h.dispatch();
+        assert!(!crate::access::sync_queued(&h.state));
+        h.state.hide_osd();
+        assert!(crate::access::sync_queued(&h.state), "the alert goes with its panel");
+    }
+
+    #[test]
+    fn a_panel_shows_at_once_and_its_icon_follows() {
+        let root = crate::icon::svg_theme(&["microphone-sensitivity-muted"], &[]);
+        let mut h = crate::icon::two_outputs("classic", &root);
+        let up = |h: &crate::harness::Harness| h.state.osd.panel.as_ref().expect("the panel").tree;
+        h.state.show_osd(&Report::Mic { muted: true, device: None });
+        let first = up(&h);
+        assert!(crate::icon::waits_on(&h, IconWaiter::Osd), "nothing waited for the picture");
+        crate::icon::land(&mut h);
+        assert_ne!(up(&h), first, "drawn again with it");
     }
 
     #[test]
