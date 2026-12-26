@@ -58,7 +58,7 @@ RDP clients log in with TLS or NLA (Network Level Authentication). With TLS, the
 | `reprise-login`, no Remote Desktop password | Your login password | Refused |
 | `reprise-login`, with Remote Desktop password | Your login password | Your Remote Desktop password |
 
-Most clients offer both TLS and NLA. Reprise picks NLA if you have a Remote Desktop password, and TLS otherwise. NLA-only clients need `reprise-login` and a Remote Desktop password. In `xfreerdp3`, `/sec:nla` forces NLA and `/sec:tls` forces TLS.
+Most clients offer both TLS and NLA. Reprise picks NLA if you have a Remote Desktop password, and TLS otherwise. `mstsc` first sends only nine characters of the name, so it also gets NLA when another user whose name starts the same has a Remote Desktop password. NLA-only clients need `reprise-login` and a Remote Desktop password. In `xfreerdp3`, `/sec:nla` forces NLA and `/sec:tls` forces TLS.
 
 See [Remote Desktop password](#remote-desktop-password) to set one and [security.md](security.md#remote-desktop-password) for how Reprise stores it.
 
@@ -152,7 +152,7 @@ Up to `max_viewers` computers (4 by default) can connect or log in at once. Extr
 
 Under `reprise-login`, any user in `reprise-remote` (the `Can log on to this computer from another one` check box in their User Accounts Properties) can log in over RDP whether logged in locally or not ([install.md](install.md#turn-on-remote-logins)). Machine settings live on Settings > Login Manager and require an administrator's password to save.
 
-Connect on port 3389 (unless changed) with your user name and the password from [Which password to use](#which-password-to-use). NLA accepts `user`, `.\user`, `HOST\user`, `user@host`, and `user@` ([security.md](security.md#remote-desktop-password)).
+Connect on port 3389 (unless changed) with your user name and the password from [Which password to use](#which-password-to-use). Under `reprise-login`, capital letters in the user name do not matter. NLA accepts `user`, `.\user`, `HOST\user`, `user@host`, and `user@` ([security.md](security.md#remote-desktop-password)).
 
 ### Remote Desktop password
 
