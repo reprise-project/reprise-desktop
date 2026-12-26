@@ -1190,7 +1190,7 @@ fn x11_key(pid: i32) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -2095,7 +2095,7 @@ mod tests {
     }
 
     /// [`send_ask`], and Reprise has heard it.
-    fn ask_active(h: &mut crate::harness::Harness, x: &X11Client, window: u32) {
+    pub(crate) fn ask_active(h: &mut crate::harness::Harness, x: &X11Client, window: u32) {
         use x11rb::protocol::xproto::PropMode;
         use x11rb::wrapper::ConnectionExt as _;
         send_ask(x, window);

@@ -141,7 +141,7 @@ fn claims(state: &State, owner: &Owner, win: &crate::window::Window) -> bool {
 
 fn seen(state: &State, owner: &Owner) -> Seen {
     let mut windows: Vec<Shown> = (state.windows.iter())
-        .filter(|w| w.mapped && !w.override_redirect && claims(state, owner, w))
+        .filter(|w| w.mapped && claims(state, owner, w))
         .map(|w| Shown {
             id: w.id,
             minimized: w.minimized && !w.tab_hidden,
@@ -218,10 +218,11 @@ mod tests {
 
     mod clicks {
 
-        use crate::harness::{Harness, TestClient, Toplevel};
+        use crate::focus::tests::ask_active;
+        use crate::harness::{Harness, TestClient, Toplevel, x11::X11Client};
         use crate::tray::{TrayCommand, TrayEvent, TrayItem};
 
-        use super::super::GRACE;
+        use super::super::{GRACE, WindowId};
 
         const PID: i32 = i32::MAX - 2805;
 
@@ -334,6 +335,33 @@ mod tests {
             wait_out(&mut h);
             assert!(minimized(&h, later));
             assert_eq!(h.state.focused, Some(main.id));
+        }
+
+        #[test]
+        fn an_x11_program_that_asks_for_its_window_or_opens_a_menu_has_answered() {
+            type Answer = fn(&mut Harness, &X11Client, WindowId);
+            let answers: [(&str, Answer, bool); 3] = [
+                ("nothing", |_, _, _| {}, false),
+                ("asks", |h, x, main| ask_active(h, x, h.x11_id(main)), true),
+                ("a menu", |h, x, _| _ = h.map_x11_override(x, 80, 40, None), true),
+            ];
+            for (what, answer, stays) in answers {
+                let mut h = Harness::new();
+                h.output("TEST-1", 1024, 768);
+                let x = h.connect_x11();
+                let [later, main] = [(); 2].map(|()| h.map_x11(&x, "test.chat", 300, 200));
+                h.state.set_minimized(later, true);
+                h.state.focus_window(main);
+                let pid = h.state.client_pid(main).expect("the program's process");
+                click(&mut h, pid);
+                // The grace ends below, however long the X server takes.
+                let restore = h.state.tray.as_ref().and_then(|t| t.restore.as_ref());
+                let timer = restore.expect("the grace").timer;
+                h.state.handle.remove(timer);
+                answer(&mut h, &x, main);
+                super::super::due(&mut h.state);
+                assert_eq!(h.state.win(later).expect("the window").minimized, stays, "{what}");
+            }
         }
 
         #[test]
