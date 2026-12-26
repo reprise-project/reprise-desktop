@@ -1077,6 +1077,13 @@ impl Logon {
         again.then(|| self.submit()).flatten()
     }
 
+    /// [`Logon::fail`] of a shutdown. It ends an administrator's form, where the next password, typed
+    /// to log on, would ask for the shutdown again.
+    pub fn power_failed(&mut self, text: String) -> Option<LogonAction> {
+        self.leave_admin();
+        self.fail(text)
+    }
+
     /// The conversation ended at a prompt nobody answered: the field takes a password again and
     /// nothing is said.
     pub fn reset(&mut self) {
