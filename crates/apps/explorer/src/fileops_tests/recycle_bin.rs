@@ -878,7 +878,7 @@ fn a_file_deleted_under_an_erased_items_name_before_the_empty_ends_keeps_its_und
     until("the job's thread returns", || std::sync::Arc::strong_count(&meter) == 3);
     std::fs::write(&a, "new").expect("write");
     let again = reprisefs::trash::trash(&a).expect("trash");
-    ex.undos.push(Undoable::Trash(again));
+    ex.undos.push(Undoable::trashed(again));
     ex.finish_puts(&mut ctx);
 
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
@@ -908,7 +908,7 @@ fn an_empty_that_fails_drops_the_undos_of_what_went_and_keeps_that_of_what_staye
     assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })));
     assert!(!home.path().join("Trash/files/a.txt").exists());
     let top = ex.undos.top(|_, u| match u {
-        Undoable::Trash(t) => t.original.clone(),
+        Undoable::Trash(t, _) => t.original.clone(),
         other => panic!("{other:?}"),
     });
     assert_eq!(top, Some(stuck));

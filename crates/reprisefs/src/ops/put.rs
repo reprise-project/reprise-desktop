@@ -113,8 +113,7 @@ impl Replace<'_> {
     }
 
     fn step(&self, old: Trashed) -> Undoable {
-        let at = self.shown.to_path_buf();
-        Undoable::Binned { old, at }
+        Undoable::displaced(old, self.shown.to_path_buf())
     }
 
     /// Sends the file, whose name another has by now, from `now` to its `bin`, or removes it for

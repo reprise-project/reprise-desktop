@@ -96,7 +96,7 @@ impl Trashing {
         let filled = (self.filled).get_or_insert_with(|| bins.history.hold_bins());
         let trashed = bins.trash_only(path, known)?;
         filled.deleted(&trashed.files);
-        self.trashed.push(Undoable::Trash(trashed.clone()));
+        self.trashed.push(Undoable::trashed(trashed.clone()));
         Ok(trashed)
     }
 }
@@ -428,6 +428,17 @@ impl Bins {
         Ok(t)
     }
 
+    /// The trash that takes `path` ([`Bins::bin_for`]) and the path it records there: by its real
+    /// folder off the home drive, so that the record is relative to the drive's top.
+    pub(crate) fn record_of(&self, path: &Path, make: bool) -> io::Result<(PathBuf, PathBuf)> {
+        let root = self.bin_for(path, make).ok_or_else(no_bin)?;
+        let path = match root == self.home {
+            true => std::path::absolute(path)?,
+            false => real(path)?,
+        };
+        Ok((root, path))
+    }
+
     /// [`Bins::trash`] erasing nothing to make room: the bin may be over its limit until
     /// [`SharedUndo::make_room`] or the next delete.
     pub(crate) fn trash_only(
@@ -440,14 +451,8 @@ impl Bins {
         if within_bin(path) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("trash-in-bin")));
         }
-        let root = self.bin_for(path, true).ok_or_else(no_bin)?;
+        let (root, path) = self.record_of(path, true)?;
         self.refuse_immediate(&root)?;
-        // By its real folder off the home trash's drive, so the record is
-        // relative to the drive's top.
-        let path = match root == self.home {
-            true => std::path::absolute(path)?,
-            false => real(path)?,
-        };
         // An item on another drive is refused before any walk or move.
         if !recyclable_in(&root, &path) {
             refuse_holding_mount(&path)?;
@@ -1081,6 +1086,16 @@ pub fn trashed(files: &Path) -> io::Result<Trashed> {
     }
     let name = shown_name(&original, files);
     Ok(Trashed { original, name, files: files.to_path_buf(), info, deleted: deletion_date(&body) })
+}
+
+/// What the trash at `root` holds, by where each item came from.
+pub(crate) fn by_origin(root: &Path) -> HashMap<PathBuf, Vec<Trashed>> {
+    let names = BinDir::open(root).and_then(|bin| bin.files()).unwrap_or_default();
+    let mut all: HashMap<_, Vec<_>> = HashMap::new();
+    for t in names.iter().filter_map(|n| trashed(&root.join("files").join(n)).ok()) {
+        all.entry(t.original.clone()).or_default().push(t);
+    }
+    all
 }
 
 /// `original`'s file name, or for a record of no name (`/`) the entry's own in `files/`.
@@ -2601,7 +2616,7 @@ mod tests {
         std::os::unix::fs::symlink(&outside, &work).unwrap();
 
         let mut out = crate::undo::Reversed::default();
-        let undone = crate::undo::Undoable::Trash(put.clone()).reverse(
+        let undone = crate::undo::Undoable::trashed(put.clone()).reverse(
             Some(&bins),
             false,
             crate::undo::Since::Restored,
@@ -4371,7 +4386,7 @@ mod tests {
         let (dir, put, back) = restore_merge(&bins, t.path(), &old, &new, &["a.txt", "b.txt"]);
         let held = |name: &str| {
             back.merged.iter().find_map(|u| match u {
-                Undoable::Binned { old, at } if at.ends_with(name) => Some(old.clone()),
+                Undoable::Binned { old, at, .. } if at.ends_with(name) => Some(old.clone()),
                 _ => None,
             })
         };
