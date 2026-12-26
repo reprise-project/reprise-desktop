@@ -469,6 +469,11 @@ fn example_config_parses() {
     assert_eq!(c.startmenu, Config::default().startmenu);
     assert_eq!(c.keybinds, Config::default().keybinds);
     assert!(c.outputs.is_empty());
+    let colors = c.theme.colors.pairs().into_iter().map(|(name, _)| name);
+    for name in colors.chain(c.theme.metrics.pairs().into_iter().map(|(name, _)| name)) {
+        let line = format!("# {name} = ");
+        assert!(text.lines().any(|l| l.starts_with(&line)), "the example names {name}");
+    }
 }
 
 #[test]

@@ -19,29 +19,62 @@ system_icons = ["documents", "computer", "home", "recycle-bin"]   # the desktop'
                               # the interface's own colour, so every line
                               # below is commented out: each already equals
                               # Classic's default scheme, Reprise Standard
-# active_title = "10 36 106"
-# gradient_active_title = "166 202 240"
+# active_title = "10 36 106"  # the focused window's title bar, left end
+# gradient_active_title = "166 202 240"    # its right end
 # inactive_title = "128 128 128"
 # gradient_inactive_title = "192 192 192"
+# title_text = "255 255 255"
+# inactive_title_text = "212 208 200"
+# button_face = "212 208 200"  # buttons, dialogs, the taskbar
+# button_hilight = "255 255 255"  # the four edges of a raised button: outer lit,
+# button_light = "212 208 200"    # inner lit,
+# button_shadow = "128 128 128"   # inner shaded,
+# button_dk_shadow = "64 64 64"   # outer shaded
+# button_text = "0 0 0"
 # background = "#3A6EA5"      # the desktop colour, behind [wallpaper]'s picture; the Background page sets it
-# button_face = "212 208 200"
+# window = "255 255 255"      # text fields, lists and documents
+# window_frame = "0 0 0"      # thin outlines, as round a tooltip
+# window_text = "0 0 0"
+# hilight = "10 36 106"       # what is selected, and the lit menu row
+# hilight_text = "255 255 255"
+# gray_text = "128 128 128"   # greyed labels
+# menu = "212 208 200"
+# menu_text = "0 0 0"
+# menu_band = "0 0 128"       # the band at the Start menu's left edge,
+# menu_band_top = "0 0 0"     # its top
+# gradient_menu_band = "0 0 255"  # and its brightest part
+# menu_band_text = "255 255 255"
 # desktop_text = "255 255 255" # desktop labels, over a 1 px black shadow (white under a dark colour)
 # info_bk = "255 255 225"      # tooltips and balloons
 # info_text = "0 0 0"
 # hot_light = "0 0 128"       # links
+# menu_hilight = "10 36 106"  # the lit menu row under Blue, in place of hilight
+# menu_bar = "212 208 200"    # the menu bar under Blue, in place of button_face
 
-[metrics]                    # pixels, except where noted; a key set here
+[metrics]                    # pixels, except where noted, 0 to 10000; a key set here
                               # overrides the interface's own metric, so
                               # every line below is commented out: each
                               # already equals Reprise Classic's built-in
                               # default
-# frame_width = 4
+# frame_width = 4             # round a window that can be resized
+# dialog_frame_width = 3      # round one that cannot
 # caption_height = 18
-# taskbar_height = 28
+# caption_button_width = 16
+# caption_button_height = 14
+# caption_button_right_margin = 2
 # caption_button_gap = 0       # extra space between minimize and maximize; Blue's own default is 2
+# taskbar_height = 28          # at least 22
+# task_button_max_width = 160
+# start_button_width = 54
+# menu_item_height = 20
+# menu_width = 0               # the least width; a longer row makes the menu wider
+# menu_shadow = 4               # drop shadow under menus, 0 for none
+# startmenu_item_height = 32
+# startmenu_width = 0          # the least width, as menu_width
+# startmenu_band_width = 21
+# resize_border = 4            # how far from its edge a window can be dragged to size, at least the frame
 # cascade_origin = 32
 # cascade_step = 24
-# menu_shadow = 4               # drop shadow under menus, 0 for none
 # double_click_ms = 500         # milliseconds, not scaled on HiDPI outputs
 # menu_hover_ms = 400           # milliseconds a hovered row waits before its submenu opens or closes
 # menu_fade_ms = 150            # milliseconds a menu takes to open ([effects] menu_animation), 0 for at once
@@ -51,7 +84,7 @@ system_icons = ["documents", "computer", "home", "recycle-bin"]   # the desktop'
                               # Glass sets ["Segoe UI", "Selawik", "Noto Sans", "DejaVu Sans"],
                               # 12 px, antialias = true
 # family = ["Tahoma", "DejaVu Sans"]
-# size_px = 11
+# size_px = 11                # 6 to 72
 # antialias = false           # Reprise's own text; false: hinted monochrome; true: hinted grayscale
 #                             # programs' text follows [toolkits] font_smoothing
 # subpixel = "off"            # off | auto | rgb | bgr: Reprise's own smoothed text on scale-1 screens;
@@ -257,7 +290,8 @@ interface = "classic"        # classic | blue | glass
 #                            # a new balloon
 # attention_flash = 30       # seconds a window's button flashes when it asks
 #                            # for attention, then it stays lit until the
-#                            # window is focused; 0: lit at once, no flashing.
+#                            # window is focused; 0: lit at once, no flashing;
+#                            # at most 3600.
 #                            # Settings > Pointer and Alerts
 
 [keyboard]                   # xkb model/layout/variant/options
@@ -1337,6 +1371,21 @@ action = "tab-prev"
 #[[keybinds]]
 #keys = "Super+F10"
 #action = "mute"
+
+# The shortcuts that programs ask for through the GlobalShortcuts portal. Its
+# prompt writes both blocks, and Settings > Shortcuts changes them. A program
+# you allowed has one entry for each of its shortcuts; `keys` is "" for one
+# that has none.
+#[[global_shortcuts]]
+#app = "com.obsproject.Studio"   # the program's app ID
+#id = "record"                   # its own name for the shortcut
+#description = "Start recording"
+#keys = "Ctrl+Alt+r"
+#
+#[portal]
+#shortcuts_denied = ["com.example.App"]   # refused without a prompt
+#shortcuts_sandboxed = ["com.obsproject.Studio"]   # a sandboxed program asked for their
+#                            # entries last; without that it is asked again
 
 # The Classic Start menu (`startmenu_style = "classic"`), top to bottom; the
 # Blue and Glass menus don't show it. An entry runs a `command` or `action`, or

@@ -14,59 +14,6 @@ If the file isn't valid TOML, Reprise ignores the whole save and keeps your prev
 
 If the file is broken when you log in, Reprise starts with the defaults.
 
-## Sections
-
-| Section | What it configures |
-| --- | --- |
-| `[appearance]` | `interface`, `color_scheme`, dark `mode` and its hours, and Classic's `dark_color_scheme` |
-| `[colors]`, `[metrics]` | Colour and size overrides over the active interface |
-| `[fonts]`, `[icons]`, `[cursor]` | UI font, icon theme and pointer theme |
-| `[toolkits]` | GTK and Qt theming |
-| `[glass]` | Glass colour, material, blur and `notification_style` |
-| `[wallpaper]` | Image, slideshow and water or fluid effects ([below](#wallpaper)) |
-| `[screensaver]`, `[idle]` | Screen savers and idle timeouts ([below](#screen-saver)) |
-| `[power]` | Turn Off commands, lid, buttons, battery alarms and external locker |
-| `[lock]` | Bluetooth away lock (`away_device`, `away_after_s`) and lock screen `media` |
-| `[taskbar]` | Edge position, button grouping, pinned apps, auto-hide and per-monitor buttons |
-| `[effects]` | Window, hover and taskbar animations, plus `reduce_motion` |
-| `[switcher]`, `[overview]` | Alt+Tab, 3D switcher and window overview |
-| `[workspaces]` | Virtual desktops, names, animation and desktop wheel switching |
-| `[window_snapping]`, `[windows]` | Snapping, layouts, tabs, shake, window memory and inactive dimming |
-| `[[window_rules]]` | Per-program size, position, screen, desktop and state (`from_menu = true`) |
-| `[session]` | Session restore and leftover programs |
-| `[updates]` | `restart_notice` for kernel updates, `/run/reboot-required` or a Reprise upgrade (on by default) |
-| `[keyboard]`, `[mouse]`, `[touchpad]`, `[touchscreen]`, `[gestures]` | Input device settings |
-| `[shortcut_overlay]` | Shortcut sheet shown when holding Super and its hold delay |
-| `[[tablets]]`, `[[tablet_pads]]` | Tablet output mapping, aspect ratio, pad buttons, rings and strips |
-| `[accessibility]` | Text size, StickyKeys, SlowKeys, BounceKeys, MouseKeys, magnifier and filters |
-| `[night_light]` | Night light schedule and colour warmth |
-| `[launcher]` | File, window and content search (content off by default) |
-| `[clipboard]` | In-memory clipboard history and `trusted_apps` ([security.md](security.md#the-clipboard-history)) |
-| `[screenshot]` | Folder, `format` (`png`, `jpg`, `jxl`), quality, `delay` (0 to 10 s), `screen` (`all`, or `pointer` for the screen under the pointer), `record_sound`, `record_microphone` |
-| `[previews]` | Live taskbar previews |
-| `[notifications]` | Balloon sounds, quiet hours, Do Not Disturb and per-app overrides |
-| `[sounds]` | Sound theme, bell, `events`, `allow_boost` (up to 150%) and `on_connect` |
-| `[privacy]` | Recent files, location and screen-sharing border |
-| `[time_zone]` | `automatic` location-based time zone (off by default) |
-| `[folders]` | Explorer window mode, click mode, hidden files and known file extensions (`hide_extensions`, for the desktop too), infotips |
-| `[recycle_bin]` | Delete behaviour, per-drive limits and `older_than_days` |
-| `[thumbnail_cache]` | Cache toggle, size cap and external thumbnailers |
-| `[storage]` | Low disk space warning |
-| `[bluetooth]` | `battery_warning` (default 15%, 0 off) and `receive_files` (off by default) |
-| `[recording]` | Video and audio codecs, encoder, rate control and FPS ([below](#recording)) |
-| `[remote_desktop]` | Port, quality, FPS, encoder, sound and lock behaviour ([below](#remote-desktop)) |
-| `[debug]` | Debug overlay |
-| `[osd]` | `caps_lock`, `num_lock` and `layout` on-screen indicators (all on by default); `layout` names the keyboard layout you switch to |
-| `[[keybinds]]` | Custom shortcuts layered over defaults (`action = "spawn"` or `"none"`); keys may end in a mouse wheel notch or button (`Super+Ctrl+WheelDown`, `Super+Back`) |
-| `[[global_shortcuts]]`, `[portal]` | Portal global shortcuts, `shortcuts_denied` and `shortcuts_sandboxed` |
-| `[[startmenu_changes]]`, `[[startmenu]]`, `startmenu_style` | Classic Start menu edits or full replacement, and Start menu style |
-| `startmenu_places`, `startmenu_power`, `startmenu_programs` | Blue and Glass Start menus: the places on the right, the power button's action, the number of frequent programs |
-| `[[outputs]]` | Per-monitor mode, scale, rotation, position, VRR and ICC profile ([features.md](features.md#displays)) |
-| `[display]` | Startup `gpu`, `all_gpus`, built-in screen `auto_rotate`, `overlay_planes` for windowed video, `shm_gpu_copy` and `xwayland_native_scale` for sharp X11 programs |
-| `desktop_widgets` | Desktop widgets: `clock`, `calendar`, `meter` (none by default) |
-| `terminal`, `script_open`, `script_terminal`, `confirm_scripts` | Default terminal and script execution prompts |
-| `task_manager` | Program launched by Ctrl+Shift+Escape and taskbar menu |
-
 ## Wallpaper
 
 `[wallpaper]` accepts an image file or a built-in wallpaper name (listed in `config.example.toml`). Built-ins render at screen resolution and cache in `$XDG_CACHE_HOME/reprise/wallpapers`. Glass-tinted built-ins redraw when the Glass colour or mode changes.
