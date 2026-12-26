@@ -5,10 +5,9 @@ use crate::raster::Rect;
 use crate::snap::ZoneLayout;
 use crate::window::WindowId;
 
-use super::{SavedApp, SavedTabs, TitleSalt};
-use crate::sessionsnap::SavedSnap;
+use super::{Lists, SavedApp, TitleSalt};
 
-type Saved = (Vec<SavedApp>, Vec<SavedTabs>, Vec<SavedSnap>, TitleSalt);
+type Saved = (Lists, TitleSalt);
 
 fn desk() -> (Harness, TestClient) {
     let mut h = Harness::new();
@@ -28,15 +27,15 @@ fn desk() -> (Harness, TestClient) {
 fn saved(h: &mut Harness) -> Saved {
     super::save(&mut h.state);
     let s = &h.state.session;
-    (s.apps.clone(), s.tabs.clone(), s.snaps.clone(), s.salt)
+    (s.lists.clone(), s.salt)
 }
 
 /// A fresh desktop restoring `saved`, as if restore had just started its apps.
-fn restoring((apps, tabs, snaps, salt): Saved) -> (Harness, TestClient) {
+fn restoring((lists, salt): Saved) -> (Harness, TestClient) {
     let (mut h, c) = desk();
     let s = &mut h.state.session;
-    (s.apps, s.tabs, s.snaps, s.salt) = (apps.clone(), tabs, snaps, salt);
-    super::await_windows(&mut h.state, &apps, &[], Instant::now());
+    (s.lists, s.salt) = (lists.clone(), salt);
+    super::await_windows(&mut h.state, &lists.apps, &[], Instant::now());
     (h, c)
 }
 
@@ -99,7 +98,7 @@ fn the_state_file_holds_no_window_title_and_still_tells_the_windows_apart() {
 
     let p = crate::state::load_from(&path);
     let salt = p.session_salt.expect("the file keeps its salt");
-    let (mut h, mut c) = restoring((p.session, p.session_tabs, p.session_snaps, salt));
+    let (mut h, mut c) = restoring((p.session_lists(), salt));
     let b = foot(&mut h, &mut c, "secret page b");
     let left = foot(&mut h, &mut c, "secret page left");
     let two = foot(&mut h, &mut c, "secret page two");
@@ -118,7 +117,7 @@ fn a_two_tab_group_comes_back_in_its_order_with_its_tab_shown() {
     h.state.join_tabs(b, a, usize::MAX, false);
     h.state.select_tab(a);
     let s = saved(&mut h);
-    assert_eq!(s.1.len(), 1, "one tab group saved");
+    assert_eq!(s.0.tabs.len(), 1, "one tab group saved");
     drop(h);
 
     let (mut h, mut c) = restoring(s);
@@ -181,7 +180,7 @@ fn the_focused_tab_a_new_title_moves_to_its_own_group_stays_in_front() {
 #[test]
 fn a_left_right_snap_pair_comes_back_into_its_zones_in_one_group() {
     let (s, zones) = snapped_pair();
-    assert_eq!(s.2.len(), 1, "one snap group saved");
+    assert_eq!(s.0.snaps.len(), 1, "one snap group saved");
     let (mut h, mut c) = restoring(s);
     let right = foot(&mut h, &mut c, "right");
     h.roundtrip(&mut c);
@@ -338,7 +337,7 @@ fn untitled_windows_fill_the_tab_group_first_and_then_the_snap_zones() {
     h.state.apply_layout(&out, halves(), false, left, 0);
     h.state.apply_layout(&out, halves(), false, right, 1);
     let s = saved(&mut h);
-    assert_eq!((s.1.len(), s.2.len()), (1, 1));
+    assert_eq!((s.0.tabs.len(), s.0.snaps.len()), (1, 1));
     let (mut h, mut c) = restoring(s);
     let w: Vec<WindowId> = (0..4).map(|_| foot(&mut h, &mut c, "~")).collect();
     h.roundtrip(&mut c);
@@ -353,7 +352,7 @@ fn untitled_windows_fill_the_tab_group_first_and_then_the_snap_zones() {
 #[test]
 fn a_snap_group_goes_back_to_its_desktop() {
     let (mut s, _) = snapped_pair();
-    s.2[0].desktop = 1;
+    s.0.snaps[0].desktop = 1;
     let (mut h, mut c) = restoring(s);
     let left = foot(&mut h, &mut c, "left");
     let right = foot(&mut h, &mut c, "right");
@@ -365,7 +364,7 @@ fn a_snap_group_goes_back_to_its_desktop() {
 #[test]
 fn a_snap_group_whose_monitor_is_gone_opens_its_windows_unsnapped() {
     let (mut s, _) = snapped_pair();
-    s.2[0].monitor = "Gone|Monitor|1".into();
+    s.0.snaps[0].monitor = "Gone|Monitor|1".into();
     let (mut h, mut c) = restoring(s);
     let left = foot(&mut h, &mut c, "left");
     let right = foot(&mut h, &mut c, "right");
@@ -385,7 +384,7 @@ fn windows_that_name_their_argument_each_start_their_program_with_it() {
         });
     }
     foot(&mut h, &mut c, "untitled");
-    let (apps, ..) = saved(&mut h);
+    let (Lists { apps, .. }, _) = saved(&mut h);
     let entry = &h.state.app_index[0];
     let argvs: Vec<Vec<String>> = super::start_argvs(&apps[0], entry, "")
         .into_iter()
@@ -398,7 +397,7 @@ fn windows_that_name_their_argument_each_start_their_program_with_it() {
     );
     crate::spawn::record();
     let (mut h, _c) = desk();
-    h.state.session.apps = apps;
+    h.state.session.lists.apps = apps;
     super::restore_now(&mut h.state, &[]);
     assert_eq!(crate::spawn::recorded().len(), 3);
 }
@@ -420,7 +419,7 @@ fn saved_ids(h: &mut Harness, windows: &[(&str, i32)]) -> Vec<String> {
         h.map_toplevel(&mut c, app, 400, 300);
         clients.push(c);
     }
-    let (apps, ..) = saved(h);
+    let (Lists { apps, .. }, _) = saved(h);
     apps.into_iter().map(|a| a.app_id).collect()
 }
 
@@ -446,7 +445,7 @@ fn a_flatpak_window_with_a_host_app_id_is_not_restored() {
     h.map_toplevel(&mut unproven, "foot", 400, 300);
     let mut snap = h.connect_in_snap("chromium_chromium");
     h.map_toplevel(&mut snap, "foot", 400, 300);
-    let (apps, ..) = saved(&mut h);
+    let (Lists { apps, .. }, _) = saved(&mut h);
     assert!(apps.is_empty(), "nothing saved, got {apps:?}");
 }
 
@@ -462,7 +461,7 @@ fn a_window_left_out_keeps_no_zone_in_its_snap_group() {
     h.roundtrip(&mut c);
     h.roundtrip(&mut other);
     assert!(h.state.wm.snap.shares_group(left, right.id));
-    let (apps, _, snaps, _) = saved(&mut h);
+    let (Lists { apps, snaps, .. }, _) = saved(&mut h);
     let places: Vec<_> = (apps.iter().flat_map(|a| &a.windows)).map(|w| w.place).collect();
     assert_eq!((places, snaps.len()), (vec![super::Place::Zone(0, 0)], 1));
 }
@@ -477,7 +476,7 @@ fn a_snap_window_under_its_own_snap_entry_is_restored() {
     h.state.app_index.push(parsed.unwrap());
     let mut firefox = h.connect_in_snap("firefox_firefox");
     h.map_toplevel(&mut firefox, "firefox", 400, 300);
-    let (apps, ..) = saved(&mut h);
+    let (Lists { apps, .. }, _) = saved(&mut h);
     let ids: Vec<_> = apps.iter().map(|a| a.app_id.as_str()).collect();
     assert_eq!(ids, ["firefox"]);
 }
@@ -488,7 +487,7 @@ fn a_flatpak_window_under_its_own_app_id_is_restored() {
     install(&mut h, "org.example.Chars", true);
     let mut chars = h.connect_in_flatpak("org.example.Chars");
     h.map_toplevel(&mut chars, "org.example.Chars", 400, 300);
-    let (apps, ..) = saved(&mut h);
+    let (Lists { apps, .. }, _) = saved(&mut h);
     let ids: Vec<_> = apps.iter().map(|a| a.app_id.as_str()).collect();
     assert_eq!(ids, ["org.example.Chars"]);
 }
@@ -550,7 +549,7 @@ fn two_windows_of_one_program_naming_nothing_each_come_back_on_their_desktop_in_
     h.roundtrip(&mut c);
     let at = frame(&h, one);
     let s = saved(&mut h);
-    assert_eq!(s.0[0].starts(), [None], "one plain start");
+    assert_eq!(s.0.apps[0].starts(), [None], "one plain start");
     let (mut h, mut c) = restoring(s);
     h.state.desktops.count = 2;
     let one = foot(&mut h, &mut c, "Untitled");
@@ -574,7 +573,7 @@ fn a_snapped_window_maximized_at_the_end_comes_back_maximized() {
     h.state.set_maximized(left, true);
     h.roundtrip(&mut c);
     let s = saved(&mut h);
-    let places: Vec<_> = s.0[0].windows.iter().map(|w| w.place).collect();
+    let places: Vec<_> = s.0.apps[0].windows.iter().map(|w| w.place).collect();
     assert_eq!(
         places,
         [super::Place::Loose, super::Place::Zone(0, 1)],
@@ -605,7 +604,7 @@ fn a_maximized_window_on_the_second_output_and_desktop_comes_back_there() {
     let mut s = saved(&mut h);
     // A normal frame near the output's right edge: a maximized first buffer there would centre
     // past it.
-    let kept = s.0[0].windows[0].frame.as_mut().unwrap();
+    let kept = s.0.apps[0].windows[0].frame.as_mut().unwrap();
     (kept.x, kept.width) = (1400, 100);
     let (mut h, mut c) = restoring(s);
     two(&mut h);
@@ -629,7 +628,7 @@ fn restore_starts_a_program_at_most_32_times() {
     };
     crate::spawn::record();
     let (mut h, _c) = desk();
-    h.state.session.apps = vec![foot];
+    h.state.session.lists.apps = vec![foot];
     super::restore_now(&mut h.state, &[]);
     assert_eq!(crate::spawn::recorded().len(), super::MAX_STARTS);
 }
@@ -664,7 +663,7 @@ fn two_windows_naming_one_folder_each_start_and_come_back_on_their_desktop_in_th
     h.roundtrip(&mut c);
     let at = frame(&h, other);
     let s = saved(&mut h);
-    assert_eq!(s.0[0].starts(), [Some("/etc"), Some("/etc")], "a start each");
+    assert_eq!(s.0.apps[0].starts(), [Some("/etc"), Some("/etc")], "a start each");
     let (mut h, mut c) = restoring(s);
     h.state.desktops.count = 2;
     // Both start at once: each plans the maximized window's place before either maps.
@@ -721,7 +720,7 @@ fn a_restored_program_back_under_another_app_id_from_its_entrys_scope_takes_its_
     h.roundtrip(&mut x11);
     let at = frame(&h, old);
     let s = saved(&mut h);
-    assert_eq!(s.0[0].app_id, "Gtk3-demo");
+    assert_eq!(s.0.apps[0].app_id, "Gtk3-demo");
     let (mut h, _c) = restoring(s);
     h.state.desktops.count = 2;
     let mut other = h.connect_as(i32::MAX - 101);
@@ -749,7 +748,7 @@ fn an_x11_window_drawing_its_own_shadow_is_saved_at_the_frame_it_shows_and_comes
     let w = h.map_x11_csd(&x, "Gtk3-demo", (852, 699), [26, 26, 23, 29]);
     h.state.move_to(w, 560, 320);
     let s = saved(&mut h);
-    let f = s.0[0].windows[0].frame.clone().expect("a saved frame");
+    let f = s.0.apps[0].windows[0].frame.clone().expect("a saved frame");
     assert_eq!((f.x, f.y, f.width, f.height), (586, 343, 800, 647), "the frame inside its shadow");
     drop(x);
     let (mut h, mut c) = restoring(s);
@@ -809,7 +808,7 @@ fn a_tab_group_back_under_another_app_id_from_its_entrys_scope_regroups() {
         h.state.join_tabs(b, a, usize::MAX, false);
         h.state.select_tab(a);
     });
-    assert_eq!(s.1.len(), 1, "one tab group saved");
+    assert_eq!(s.0.tabs.len(), 1, "one tab group saved");
     let (h, _c, a, b) = demo_pair_back(s);
     assert_eq!(h.state.tabs.groups.members_of(a), [a, b], "the saved tab order");
     assert_eq!(h.state.tabs.groups.shown_of(a), a, "the tab that showed");
@@ -822,7 +821,7 @@ fn a_snap_pair_back_under_another_app_id_from_its_entrys_scope_resnaps() {
         h.state.apply_layout(&out, halves(), false, a, 0);
         h.state.apply_layout(&out, halves(), false, b, 1);
     });
-    assert_eq!(s.2.len(), 1, "one snap group saved");
+    assert_eq!(s.0.snaps.len(), 1, "one snap group saved");
     let (h, _c, a, b) = demo_pair_back(s);
     assert!(h.state.wm.snap.shares_group(a, b), "one group again");
     assert_eq!([frame(&h, a), frame(&h, b)], zones);
@@ -860,14 +859,14 @@ fn restoring_apps(
     let open: Vec<WindowId> =
         (ids.iter()).map(|a| h.map_titled(&mut c, a, a, (500, 400)).id).collect();
     h.state.focus_window(open[active]);
-    let (apps, tabs, snaps, salt) = saved(&mut h);
+    let (lists, salt) = saved(&mut h);
     drop(h);
     let (mut h, c) = desk();
     index(&mut h, &[ids, &["foot"]].concat());
     let s = &mut h.state.session;
-    (s.apps, s.tabs, s.snaps, s.salt) = (apps.clone(), tabs, snaps, salt);
+    (s.lists, s.salt) = (lists.clone(), salt);
     let pick = |keep: &dyn Fn(&str) -> bool| -> Vec<SavedApp> {
-        apps.iter().filter(|a| keep(&a.app_id)).cloned().collect()
+        lists.apps.iter().filter(|a| keep(&a.app_id)).cloned().collect()
     };
     super::await_windows(&mut h.state, &pick(&started), &pick(&own), Instant::now());
     (h, c)
@@ -949,7 +948,7 @@ fn a_window_of_an_app_the_restore_left_out_is_weighed_as_any_window() {
 fn a_document_shortcut_does_not_start_again_with_the_session() {
     let (mut h, mut c) = desk();
     foot(&mut h, &mut c, "game");
-    let (apps, ..) = saved(&mut h);
+    let (Lists { apps, .. }, _) = saved(&mut h);
     let mut entry = h.state.app_index[0].clone();
     assert_eq!(super::start_argvs(&apps[0], &entry, "").len(), 1);
     entry.exec_line = "xdg-open /home/u/game.exe".into();
