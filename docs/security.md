@@ -15,7 +15,7 @@ The trust boundary is the Wayland socket in `$XDG_RUNTIME_DIR`. Unsandboxed clie
 - **Session lock** (`ext_session_lock_manager_v1`): locks the screen ([The lock screen](#the-lock-screen)).
 - **Idle notifications** (`ext_idle_notifier_v1`): tells when the user stops and resumes using the computer. A client holds at most 16 notifications.
 - **Outputs and gamma** (`zwlr_output_manager_v1`, `zwlr_output_power_manager_v1`, `zwlr_gamma_control_manager_v1`, `reprise_output_trial_manager_v1`): changes display layout, power and gamma. Trials revert after at most 60 s and block saving display changes while active.
-- **Own windows** (`reprise_window_v1`): what a program asks for and hears about its own windows, never another program's:
+- **Own windows** (`reprise_window_v1`): what a program asks for and hears about its own windows, never another program's. A request on this or any other protocol can name only an object of the connection it comes on; Reprise ends a connection that names another:
   - `set_on_top` keeps a window above others, below [consent prompts](#consent-prompts).
   - `set_reopen` registers up to 32 session-restore launch arguments per program in `$XDG_STATE_HOME/reprise/state.toml`.
   - `set_caption` leaves the window icon and title off a window's caption; the taskbar and Alt+Tab still name it.

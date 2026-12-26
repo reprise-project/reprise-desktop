@@ -22,8 +22,7 @@
     <request name="set">
       <description summary="the focused control in surface">
         In surface-local logical pixels. Kept only while follow is on; after
-        follow turns on again a program reports anew. Ignored when surface
-        belongs to another client.
+        follow turns on again a program reports anew.
       </description>
       <arg name="surface" type="object" interface="wl_surface"/>
       <arg name="x" type="int"/>
@@ -34,8 +33,7 @@
 
     <request name="clear">
       <description summary="surface has no focused control to hold">
-        The view holds the window instead. Ignored when surface belongs to
-        another client.
+        The view holds the window instead.
       </description>
       <arg name="surface" type="object" interface="wl_surface"/>
     </request>

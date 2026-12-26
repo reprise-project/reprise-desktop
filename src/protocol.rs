@@ -62,3 +62,50 @@ macro_rules! no_requests {
     };
 }
 pub(crate) use no_requests;
+
+#[cfg(test)]
+mod tests {
+    use wayland_client::{Proxy, backend::WaylandError, protocol::wl_display};
+
+    use crate::focusproto::proto::reprise_focus_v1 as focus;
+    use crate::harness::{Harness, focus_client::reprise_focus_v1::RepriseFocusV1};
+    use crate::tabsproto::proto::reprise_tabs_v1 as tabs;
+    use crate::windowproto::proto::reprise_window_v1 as window;
+
+    #[test]
+    fn a_program_that_names_another_ones_window_is_cut_off() {
+        let (mut h, mut c, _) = Harness::new().screen_and_window("test.app", 300, 200);
+        let theirs = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let shell = &c.side.shells[theirs.shell];
+        let toplevel = shell.toplevel.id().protocol_id();
+        let surface = shell.surface.id().protocol_id();
+        for (what, opcode, args) in [
+            ("reprise_tabs_v1", tabs::REQ_JOIN_OPCODE, &[toplevel, toplevel][..]),
+            ("reprise_window_v1", window::REQ_SET_ON_TOP_OPCODE, &[toplevel, 1]),
+            ("reprise_window_v1", window::REQ_SET_CAPTION_OPCODE, &[toplevel, 1]),
+            ("reprise_window_v1", window::REQ_SET_REOPEN_OPCODE, &[toplevel, 0]),
+            ("reprise_focus_v1", focus::REQ_SET_OPCODE, &[surface, 0, 0, 9, 9]),
+            ("reprise_focus_v1", focus::REQ_CLEAR_OPCODE, &[surface]),
+        ] {
+            let mut other = h.connect();
+            let manager = match what {
+                "reprise_tabs_v1" => other.bind_tabs().id(),
+                "reprise_window_v1" => other.bind_window().id(),
+                _ => other.bind::<RepriseFocusV1>(what, 1).id(),
+            };
+            h.roundtrip(&mut other);
+            let last = manager.protocol_id();
+            assert!(last < toplevel.min(surface), "no object of its own has that number");
+            other.send_raw(last, opcode, args);
+            h.dispatch();
+            let end = other.queue.prepare_read().expect("nothing is unread").read();
+            assert!(
+                matches!(&end, Err(WaylandError::Protocol(e))
+                    if e.code == wl_display::Error::InvalidObject as u32),
+                "{what}, request {opcode}: {end:?}"
+            );
+        }
+        let win = h.state.win(theirs.id).expect("the window");
+        assert!(!win.on_top && !win.bare_caption);
+    }
+}

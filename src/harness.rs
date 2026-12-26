@@ -1757,6 +1757,16 @@ impl TestClient {
         hang_up(&backend.poll_fd());
     }
 
+    /// Request `opcode` of object `id` with `args` as they are, past the checks of the client library.
+    pub fn send_raw(&self, id: u32, opcode: u16, args: &[u32]) {
+        let size = u32::try_from(8 + 4 * args.len()).expect("a short request");
+        let words = [id, size << 16 | u32::from(opcode)].into_iter().chain(args.iter().copied());
+        let bytes: Vec<u8> = words.flat_map(u32::to_ne_bytes).collect();
+        let registry = self.side.registry.as_ref().expect("wl_registry");
+        let backend = wc::Proxy::backend(registry).upgrade().expect("connected");
+        rustix::io::write(backend.poll_fd(), &bytes).expect("the request");
+    }
+
     /// Bind global `interface` at `version` for a protocol whose objects send no events.
     pub fn bind<I>(&self, interface: &str, version: u32) -> I
     where
