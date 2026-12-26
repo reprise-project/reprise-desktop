@@ -234,6 +234,7 @@ impl FileDlg {
         at: Option<(i32, i32)>,
         cm: &ControlMetrics,
     ) -> Event {
+        self.expected = None;
         if !matches!(hit, Some(Hit::Completion(_))) {
             self.complete.close();
         }
@@ -888,6 +889,7 @@ impl FileDlg {
         hit: Option<Hit>,
         at: (i32, i32),
     ) -> Event {
+        self.expected = None;
         self.context = None;
         if let Some((_, ed)) = &mut self.shell.edit {
             return match hit {

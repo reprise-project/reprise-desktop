@@ -180,6 +180,19 @@ fn a_new_folder_opens_in_the_rename_box_once_listed() {
     assert_eq!(ed.selected_text(), "New Folder", "a folder's whole name");
 
     d.shell.edit = None;
+    let picks: [fn(&mut FileDlg); 3] = [
+        |d| _ = d.click(R, entry_hit(2), Mods::default()),
+        |d| _ = d.key(R, form::Key::Down, None, Mods::default()),
+        |d| _ = d.right_click(&text(), 11, R, entry_hit(2), (300, 120)),
+    ];
+    for (i, pick) in picks.iter().enumerate() {
+        d.expect("late.txt", false);
+        pick(&mut d);
+        let kept = picked(&d).join(" ");
+        d.set_listing(folder(1, None, vec![dir("sub"), file("a.txt"), file("late.txt")]));
+        assert_eq!(picked(&d).join(" "), kept, "pick {i}");
+        d.set_listing(folder(1, None, vec![dir("New Folder"), dir("sub"), file("a.txt")]));
+    }
     d.expect("gone", false);
     d.set_listing(folder(2, None, vec![dir("gone")]));
     assert!(d.expected.is_none(), "another folder forgets it");
