@@ -552,6 +552,14 @@ fn while_run_greys_under_the_keyboard_the_reader_stays_off_the_list() {
     assert_eq!(reader_focus(&mut w.app), ACCESS_ROOT);
 }
 
+fn output_text(w: &Window) -> String {
+    let form = &w.app.output.as_ref().expect("the output").sheet.form;
+    match form.item("text").map(|i| &i.control) {
+        Some(Control::Memo(m)) => m.edit.text(),
+        _ => panic!("the output's text"),
+    }
+}
+
 #[test]
 fn view_output_shows_the_services_journal_read_only() {
     let mut w = window();
@@ -562,16 +570,15 @@ fn view_output_shows_the_services_journal_read_only() {
     assert_eq!(w.sent(), [Cmd::Output(latest("backup.service"))]);
     let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["Copy the photos Output"]);
-    let text = |w: &Window| w.app.output.as_ref().unwrap().text();
-    assert_eq!(text(&w), "Reading the journal...");
+    assert_eq!(output_text(&w), "Reading the journal...");
     w.tell(Update::Output(latest("cleanup.service"), Ok("not this one".into())));
-    assert_eq!(text(&w), "Reading the journal...", "another unit's lines");
+    assert_eq!(output_text(&w), "Reading the journal...", "another unit's lines");
     w.tell(Update::Output(
         latest("backup.service"),
         Ok(r#"{"__REALTIME_TIMESTAMP":"1764126001000000","MESSAGE":"sent 4 files"}"#.into()),
     ));
     let line = format!("{} sent 4 files", model::when(1_764_126_001_000_000, false));
-    assert_eq!(text(&w), line);
+    assert_eq!(output_text(&w), line);
     let mut ctx = ctx();
     let a = KeyInput {
         sym: 'a' as u32,
@@ -580,22 +587,25 @@ fn view_output_shows_the_services_journal_read_only() {
         edit: Some(reprisekit::textedit::EditKey::Insert("a".into())),
     };
     w.app.event(OUTPUT, Event::Key(a), &mut ctx);
-    assert_eq!(text(&w), line, "read only");
+    assert_eq!(output_text(&w), line, "read only");
     w.tell(Update::Output(latest("backup.service"), Ok(" \n".into())));
-    assert_eq!(text(&w), "The journal holds no lines for this task yet.");
+    assert_eq!(output_text(&w), "The journal holds no lines for this task yet.");
     w.tell(Update::Output(
         latest("backup.service"),
         Err("No such file or directory (os error 2)".into()),
     ));
-    assert_eq!(text(&w), "The journal could not be read: No such file or directory (os error 2)");
-    let mut refresh = || {
-        let o = w.app.output.as_mut().unwrap();
-        o.event(form::Event::Pressed(output::REFRESH))
-    };
-    assert!(matches!(refresh(), output::Outcome::Refresh));
-    let again = refresh();
-    assert!(matches!(again, output::Outcome::None), "one read at a time");
-    assert_eq!(text(&w), "Reading the journal...");
+    assert_eq!(
+        output_text(&w),
+        "The journal could not be read: No such file or directory (os error 2)"
+    );
+    for _ in 0..2 {
+        let edit = Some(reprisekit::textedit::EditKey::Insert("f".into()));
+        let mods = repriseapp::Mods::ALT;
+        let f = KeyInput { sym: 'f' as u32, utf8: Some("f".into()), mods, edit };
+        w.app.event(OUTPUT, Event::Key(f), &mut ctx);
+    }
+    assert_eq!(w.sent(), [Cmd::Output(latest("backup.service"))], "one read at a time");
+    assert_eq!(output_text(&w), "Reading the journal...");
     w.app.event(OUTPUT, Event::CloseRequest, &mut ctx);
     assert!(w.app.output.is_none());
 }
@@ -610,8 +620,7 @@ fn a_start_for_a_runs_output_opens_it_once_the_tasks_are_listed() {
     assert_eq!(w.sent(), [Cmd::Output(run.clone())]);
     assert_eq!(w.app.picked().unwrap().timer, made().timer);
     w.tell(Update::Output(latest(&made().service), Ok(String::new())));
-    let text = |w: &Window| w.app.output.as_ref().unwrap().text();
-    assert_eq!(text(&w), "Reading the journal...", "every run's lines");
+    assert_eq!(output_text(&w), "Reading the journal...", "every run's lines");
     w.app.output = None;
     w.tell(Update::Tasks(Ok(vec![backup(), made()])));
     assert!(w.app.output.is_none(), "only with the first list");
@@ -620,8 +629,9 @@ fn a_start_for_a_runs_output_opens_it_once_the_tasks_are_listed() {
     w.app.want_output = Some(run.clone());
     w.tell(Update::Tasks(Ok(vec![backup()])));
     let o = w.app.output.as_ref().expect("a deleted task's output");
-    let shown = (&o.source, o.title());
-    assert_eq!(shown, (&run, "reprise-task-back-up Output".into()));
+    assert_eq!(o.source, run);
+    let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
+    assert_eq!(titles, ["reprise-task-back-up Output"]);
 }
 
 #[test]
@@ -1019,7 +1029,8 @@ fn drawn() -> Vec<(String, Canvas)> {
     ));
     // The local time zone moves a journal time, so the pin shows fixed lines.
     let o = w.app.output.as_mut().unwrap();
-    o.put("2026-11-26 3:00 sent 4 files\n2026-11-26 3:00 Finished.");
+    let lines = "2026-11-26 3:00 sent 4 files\n2026-11-26 3:00 Finished.";
+    o.sheet.show(Err(lines.into()), "");
     let mut out = Vec::new();
     use reprisekit::interface::Interface;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -1033,8 +1044,9 @@ fn drawn() -> Vec<(String, Canvas)> {
         let mut c = Canvas::new(props::CLIENT.0 as u32, props::CLIENT.1 as u32);
         w.app.draw(PROPS, &mut c, &test_ctx(theme.clone(), props::CLIENT));
         out.push((format!("properties {i:?}"), c));
-        let mut c = Canvas::new(output::CLIENT.0 as u32, output::CLIENT.1 as u32);
-        w.app.draw(OUTPUT, &mut c, &test_ctx(theme.clone(), output::CLIENT));
+        let (width, height) = w.app.output.as_ref().unwrap().sheet.child(OUTPUT, &ctx).size;
+        let mut c = Canvas::new(width as u32, height as u32);
+        w.app.draw(OUTPUT, &mut c, &test_ctx(theme.clone(), (width, height)));
         out.push((format!("output {i:?}"), c));
         let mut c = Canvas::new(newtask::CLIENT.0 as u32, newtask::CLIENT.1 as u32);
         w.app.draw(NEW_TASK, &mut c, &test_ctx(theme.clone(), newtask::CLIENT));
@@ -1105,7 +1117,7 @@ fn the_buttons_fit_their_labels() {
             ("enable".to_string(), form),
             (
                 "output".to_string(),
-                output::Output::new(latest("backup.service"), "Copy the photos", false).form,
+                output::Output::new(latest("backup.service"), "Copy the photos", false).sheet.form,
             ),
         ]
     });

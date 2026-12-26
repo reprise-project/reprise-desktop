@@ -1,106 +1,29 @@
-//! Open Log: a service's last journal lines, newest at the bottom.
+//! Open Log: a service's last journal lines.
 
+use repriseapp::logsheet::LogSheet;
 use reprisebus::services::Manager;
 
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, CLOSE, Control, Form, Item};
-use reprisekit::controls::multiedit::{MultiEdit, Pos};
-use reprisekit::raster::Rect;
 use reprisekit::tr;
-
-pub const CLIENT: (i32, i32) = (600, 400);
-
-const MARGIN: i32 = 8;
-pub const TEXT: &str = "text";
-pub const REFRESH: &str = "refresh";
 
 pub struct Log {
     pub manager: Manager,
     /// The service shown, `pipewire.service`.
     pub name: String,
-    is_12h: bool,
-    pub form: Form,
-    pub reading: bool,
-}
-
-pub enum Outcome {
-    None,
-    Redraw,
-    Refresh,
-    Close,
+    pub sheet: LogSheet,
 }
 
 impl Log {
-    /// Says it is reading until [`Log::show`].
     pub fn new(manager: Manager, name: &str, is_12h: bool) -> Log {
-        let by = CLIENT.1 - MARGIN - BUTTON_H;
-        let memo = Rect::new(MARGIN, MARGIN, CLIENT.0 - 2 * MARGIN, by - 2 * MARGIN);
-        let refresh_x = CLIENT.0 - MARGIN - 2 * BUTTON_W - 6;
-        let items = vec![
-            Item::memo(TEXT, memo, "", true).read_only(),
-            Item::push_button(REFRESH, refresh_x, by, &tr!("log-refresh")),
-            Item::push_button(
-                CLOSE,
-                CLIENT.0 - MARGIN - BUTTON_W,
-                by,
-                &reprisekit::kit_tr!("close"),
-            )
-            .default(),
-        ];
-        let mut l =
-            Log { manager, name: name.into(), is_12h, form: Form::new(items), reading: false };
-        l.reading();
-        l
-    }
-
-    pub fn title(&self) -> String {
-        tr!("log-title", name = crate::services::shown_name(&self.name))
-    }
-
-    pub fn reading(&mut self) {
-        self.reading = true;
-        self.put(&tr!("log-reading"));
+        let title = tr!("log-title", name = crate::services::shown_name(name));
+        let sheet = LogSheet::new(title, &tr!("log-refresh"), tr!("log-reading"), is_12h);
+        Log { manager, name: name.into(), sheet }
     }
 
     pub fn show(&mut self, read: Result<String, String>) {
-        self.reading = false;
-        let text = match read.map(|json| reprisefs::journal::lines(&json, self.is_12h)) {
-            Ok(t) if t.trim().is_empty() => tr!("log-none"),
-            Ok(t) => t.trim_end().to_string(),
-            Err(why) if why.is_empty() => tr!("log-unread"),
-            Err(why) => format!("{}\n\n{why}", tr!("log-unread")),
-        };
-        self.put(&text);
-    }
-
-    fn put(&mut self, text: &str) {
-        if let Some(Control::Memo(m)) = self.form.item_mut(TEXT).map(|i| &mut i.control) {
-            m.edit = MultiEdit::new(text);
-            m.edit.set_read_only(true);
-            m.edit.place(Pos { line: usize::MAX, col: 0 }, false);
-        }
-    }
-
-    #[cfg(test)]
-    pub fn text(&self) -> String {
-        match self.form.item(TEXT).map(|i| &i.control) {
-            Some(Control::Memo(m)) => m.edit.text(),
-            _ => String::new(),
-        }
-    }
-
-    pub fn event(&mut self, ev: form::Event) -> Outcome {
-        match ev {
-            form::Event::Pressed(REFRESH) if self.reading => Outcome::None,
-            form::Event::Pressed(REFRESH) => {
-                self.reading();
-                Outcome::Refresh
-            }
-            form::Event::Pressed(CLOSE) | form::Event::Default | form::Event::Cancel => {
-                Outcome::Close
-            }
-            form::Event::None => Outcome::None,
-            _ => Outcome::Redraw,
-        }
+        let read = read.map_err(|why| match why.is_empty() {
+            true => tr!("log-unread"),
+            false => format!("{}\n\n{why}", tr!("log-unread")),
+        });
+        self.sheet.show(read, &tr!("log-none"));
     }
 }
