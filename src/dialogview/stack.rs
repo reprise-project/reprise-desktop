@@ -103,6 +103,16 @@ impl State {
         }
     }
 
+    /// [`State::open_dialog_over_id`] for an answer that can come late: once the user went on
+    /// elsewhere than in `parent`, it opens without the keyboard.
+    pub(crate) fn open_answer_over(&mut self, d: Dialog, parent: u64) {
+        if self.active_dialog_id() == Some(parent) {
+            self.open_dialog_over_id(d, Some(parent));
+        } else {
+            self.open_view_as(d, Some(parent), false);
+        }
+    }
+
     /// The output a dialog with no parent opens on: [`State::input_output`], else the first.
     pub(crate) fn new_dialog_output(&self) -> Option<Output> {
         (self.input_output()).or_else(|| self.scene.outputs().first().cloned())

@@ -409,6 +409,7 @@ start-refused = { $name } did not start: { $why }.
 start-crashed = { $name } closed unexpectedly
 start-again = Start Again
 dlg-run-not-found = Reprise cannot find '{ $word }'. Make sure you typed the name correctly, and then try again.
+dlg-run-waits = The place that you typed has not answered yet. Reprise opens it as soon as it does. To open something else, type it now.
 # $address is a file:// address such as file://nas/share, $share the same as smb://nas/share.
 dlg-run-other-computer = Reprise cannot open '{ $address }': it names a file on another computer. To open a shared folder there, type { $share }.
 # The path is a program whose file name is not valid UTF-8.
