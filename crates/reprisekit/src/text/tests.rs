@@ -1,6 +1,7 @@
 use super::fonts::needs_scan;
 use super::*;
 use std::path::PathBuf;
+use unicode_segmentation::UnicodeSegmentation;
 
 #[test]
 fn split_mnemonic_marks_one_char_and_unescapes_ampersand() {
@@ -45,7 +46,6 @@ fn ellipsize_keeps_fitting_text_and_trims_the_rest() {
 
 #[test]
 fn ellipsize_never_cuts_inside_a_grapheme_cluster() {
-    use unicode_segmentation::UnicodeSegmentation;
     let r = TextRenderer::load(&FontConfig::default());
     for text in ["कि कि कि", "a👩\u{200d}💻 build"] {
         let mut ends: Vec<usize> = text.grapheme_indices(true).map(|(i, _)| i).collect();
@@ -885,6 +885,28 @@ fn wrap_capped_keeps_the_head_of_the_wrap_and_ends_a_cut_in_an_ellipsis() {
     let blank = wrap_capped(&r, "\n\nfoo", 120, 11, false, 1);
     assert_eq!(blank, ["..."], "blank lines cut before the text still show the cut");
     assert!(wrap_capped(&r, " \n ", 120, 11, false, 1).is_empty());
+}
+
+#[test]
+fn a_wrapped_line_never_ends_inside_a_grapheme_cluster() {
+    let r = TextRenderer::load(&FontConfig::default());
+    for text in ["ทำ".repeat(6), "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}".repeat(3)] {
+        let ends: Vec<usize> = text.grapheme_indices(true).map(|(i, g)| i + g.len()).collect();
+        let whole = |lines: &[String], how: &str| {
+            let mut at = 0;
+            for line in lines {
+                at += line.trim_end_matches('.').len();
+                assert!(at == 0 || ends.contains(&at), "{how}: {lines:?}");
+            }
+        };
+        for width in 0..r.measure(&text, false, 11) {
+            whole(&wrap(&r, &text, width, 11), "wrap");
+            whole(&wrap_capped(&r, &text, width, 11, false, 2), "wrap_capped");
+        }
+        for cols in 0..text.chars().count() {
+            whole(&wrap_chars(&text, cols), "wrap_chars");
+        }
+    }
 }
 
 #[test]

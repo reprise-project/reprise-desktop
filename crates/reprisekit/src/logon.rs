@@ -1314,15 +1314,7 @@ pub fn message_lines(
     px: u32,
     room: usize,
 ) -> Vec<String> {
-    let mut lines = crate::text::wrap(text, msg, width, px);
-    if lines.len() > room {
-        lines.truncate(room);
-        if let Some(last) = lines.last_mut() {
-            while text.measure(&format!("{last}..."), false, px) > width && last.pop().is_some() {}
-            last.truncate(last.trim_end().len());
-            last.push_str("...");
-        }
-    }
+    let lines = crate::text::wrap_capped(text, msg, width, px, false, room);
     lines.iter().map(|l| text.ellipsize(l, width, false, px).into_owned()).collect()
 }
 
