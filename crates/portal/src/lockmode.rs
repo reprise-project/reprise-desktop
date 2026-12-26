@@ -282,10 +282,6 @@ pub(crate) mod tests {
 
     pub(crate) use reprisebus::testbus::{Bus, bus};
 
-    pub(crate) async fn connect(bus: &Bus) -> zbus::Connection {
-        zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap()
-    }
-
     type Listed = (String, String, u64);
 
     struct FakeServer(Vec<Monitor>, Vec<Listed>);
@@ -308,12 +304,10 @@ pub(crate) mod tests {
     }
 
     async fn server_listing(bus: &Bus, layout: &[Monitor], addresses: &[&str]) -> zbus::Connection {
-        zbus::connection::Builder::address(bus.1.as_str())
-            .name(SERVER)
-            .serve_at(SERVER_PATH, FakeServer(layout.to_vec(), listed(addresses)))
-            .build()
-            .await
-            .unwrap()
+        reprisebus::testbus::service(&bus.1, SERVER, |b| {
+            b.serve_at(SERVER_PATH, FakeServer(layout.to_vec(), listed(addresses)))
+        })
+        .await
     }
 
     fn listed(addresses: &[&str]) -> Vec<Listed> {
@@ -450,7 +444,7 @@ pub(crate) mod tests {
         let link = link_on(ours);
         let pick = zbus::block_on(async {
             let _server = server(&bus, layout).await;
-            let conn = connect(&bus).await;
+            let conn = reprisebus::testbus::connect(&bus.1).await;
             let begun = begin(&conn, Some(caller), trust, &link).await;
             begun.map(|locked| pick(locked.as_ref()))
         });
@@ -518,7 +512,7 @@ pub(crate) mod tests {
         let fake = compositor(theirs, never);
         let link = link_on(ours);
         let unowned = zbus::block_on(async {
-            let conn = connect(&bus).await;
+            let conn = reprisebus::testbus::connect(&bus.1).await;
             begin(&conn, Some(me), Trust::HandOver, &link).await
         });
         assert!(matches!(unowned, Err(NotBegun)), "nobody owns the name");
@@ -574,7 +568,7 @@ pub(crate) mod tests {
         let sessions = crate::Sessions::default();
         zbus::block_on(async {
             let server = server(&bus, &FIRST).await;
-            let conn = connect(&bus).await;
+            let conn = reprisebus::testbus::connect(&bus.1).await;
             let locked = begin(&conn, Some(std::process::id()), Trust::Own, &link)
                 .await
                 .unwrap()
@@ -619,7 +613,7 @@ pub(crate) mod tests {
             zbus::block_on(async {
                 let first = ["192.0.2.7:50000", "[::ffff:192.0.2.7]:50001", "[2001:db8::1]:3389"];
                 let server = server_listing(&bus, &FIRST, &first).await;
-                let conn = connect(&bus).await;
+                let conn = reprisebus::testbus::connect(&bus.1).await;
                 let locked = begin(&conn, Some(std::process::id()), Trust::Own, &link)
                     .await
                     .unwrap()
@@ -651,7 +645,11 @@ pub(crate) mod tests {
             let link = link_on(ours);
             let sessions = crate::Sessions::default();
             zbus::block_on(async {
-                let follow = held_in(&sessions, remote_one(&link), connect(&bus).await);
+                let follow = held_in(
+                    &sessions,
+                    remote_one(&link),
+                    reprisebus::testbus::connect(&bus.1).await,
+                );
                 within(follow).await;
             });
             assert!(sessions.lock().unwrap().is_empty(), "ended({reason}) closes the session");
@@ -671,7 +669,8 @@ pub(crate) mod tests {
         let link = link_on(ours);
         let sessions = crate::Sessions::default();
         zbus::block_on(async {
-            let follow = held_in(&sessions, remote_one(&link), connect(&bus).await);
+            let follow =
+                held_in(&sessions, remote_one(&link), reprisebus::testbus::connect(&bus.1).await);
             within(follow).await;
         });
         assert!(

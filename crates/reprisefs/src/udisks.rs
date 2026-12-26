@@ -2340,9 +2340,7 @@ pub(crate) mod tests {
                 }
                 b.build().await.expect("serve")
             });
-            let client = zbus::block_on(async {
-                zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("connect")
-            });
+            let client = zbus::block_on(async { reprisebus::testbus::connect(&bus.1).await });
             Fake {
                 udisks: Udisks { sys: dir.path().join("sys"), ..Udisks::on(client) },
                 state,
@@ -2729,9 +2727,7 @@ pub(crate) mod tests {
                 }
                 b.build().await.expect("serve")
             });
-            let client = zbus::block_on(async {
-                zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("connect")
-            });
+            let client = zbus::block_on(async { reprisebus::testbus::connect(&bus.1).await });
             let sys = tempfile::tempdir().unwrap();
             let mut udisks = Udisks::on(client);
             udisks.sys = sys.path().to_path_buf();

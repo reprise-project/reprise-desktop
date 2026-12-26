@@ -1026,15 +1026,14 @@ mod tests {
             let rows = (table.iter()).map(|(app, id)| row(Kind::Control, id, app, ID, &what));
             let apps: Vec<&str> = table.iter().map(|(app, _)| *app).collect();
             let table: Rows = Arc::new(Mutex::new(rows.collect()));
-            let fakes = zbus::connection::Builder::address(bus.1.as_str())
-                .name("org.freedesktop.Notifications")
-                .serve_at(
-                    "/org/freedesktop/Notifications",
-                    FakeNotifications(noted.clone(), closed.clone()),
-                )
-                .build()
-                .await
-                .unwrap();
+            let fakes =
+                reprisebus::testbus::service(&bus.1, "org.freedesktop.Notifications", |b| {
+                    b.serve_at(
+                        "/org/freedesktop/Notifications",
+                        FakeNotifications(noted.clone(), closed.clone()),
+                    )
+                })
+                .await;
             fakes.request_name("org.freedesktop.impl.portal.PermissionStore").await.unwrap();
             reprisebus::testbus::serve(
                 &fakes,
@@ -1042,7 +1041,7 @@ mod tests {
                 FakeStore(table.clone()),
             )
             .await;
-            let client = crate::lockmode::tests::connect(&bus).await;
+            let client = reprisebus::testbus::connect(&bus.1).await;
             let frontend = crate::Frontend::default();
             frontend.set(client.unique_name().map(|n| n.to_string()));
             let sessions = Sessions::default();
@@ -1515,7 +1514,7 @@ mod tests {
             }),
         });
         let started = zbus::block_on(async {
-            let client = crate::lockmode::tests::connect(&bus).await;
+            let client = reprisebus::testbus::connect(&bus.1).await;
             let frontend = crate::Frontend::default();
             frontend.set(client.unique_name().map(|n| n.to_string()));
             let sessions = Sessions::default();

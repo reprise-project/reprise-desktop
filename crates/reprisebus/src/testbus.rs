@@ -7,6 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use zbus::ObjectPath;
+use zbus::connection::Builder;
 use zbus::names::OwnedUniqueName;
 use zbus::object_server::Interface;
 
@@ -114,7 +115,17 @@ pub fn may_ask_mark(hdr: &zbus::message::Header<'_>) -> &'static str {
 pub const REPLY: Duration = Duration::from_secs(10);
 
 pub async fn connect(address: &str) -> zbus::Connection {
-    (zbus::connection::Builder::address(address).method_timeout(REPLY)).build().await.unwrap()
+    Builder::address(address).method_timeout(REPLY).build().await.unwrap()
+}
+
+/// A [`connect`] connection that owns `name` once what `objects` adds is served.
+pub async fn service(
+    address: &str,
+    name: &str,
+    objects: impl FnOnce(Builder<'static>) -> Builder<'static>,
+) -> zbus::Connection {
+    let builder = Builder::address(address).method_timeout(REPLY).name(name.to_string());
+    objects(builder).build().await.unwrap()
 }
 
 /// Serves `iface` at `path` and returns once `conn` answers calls to it: zbus drops a call that

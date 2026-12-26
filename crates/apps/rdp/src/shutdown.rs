@@ -89,7 +89,6 @@ mod tests {
     use std::os::unix::net::UnixStream;
     use std::sync::{Arc, Mutex};
     use tokio::sync::mpsc;
-    use zbus::connection::Builder;
     use zbus::object_server::SignalEmitter;
 
     /// logind's Manager as far as the delay lock goes: each Inhibit hands out one end of a new
@@ -120,12 +119,9 @@ mod tests {
         let (taken, mut takes) = mpsc::unbounded_channel();
         let logind = Logind { kept: kept.clone(), taken };
         zbus::block_on(async {
-            let server = Builder::address(bus.1.as_str())
-                .name(LOGIN1)
-                .serve_at(LOGIN1_PATH, logind)
-                .build()
-                .await
-                .unwrap();
+            let server =
+                reprisebus::testbus::service(&bus.1, LOGIN1, |b| b.serve_at(LOGIN1_PATH, logind))
+                    .await;
             let conn = reprisebus::testbus::connect(bus.1.as_str()).await;
             let (requests, mut got) = mpsc::unbounded_channel();
             let emit = async |start| {

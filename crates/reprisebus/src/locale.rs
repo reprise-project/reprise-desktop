@@ -148,12 +148,10 @@ mod tests {
     fn read(names: [&'static str; 3]) -> Result<Option<Keyboard>, String> {
         let bus = crate::testbus::bus();
         zbus::block_on(async {
-            let _localed = zbus::connection::Builder::address(bus.1.as_str())
-                .name(LOCALED)
-                .serve_at(LOCALED_PATH, Localed(names))
-                .build()
-                .await
-                .unwrap();
+            let _localed = crate::testbus::service(&bus.1, LOCALED, |b| {
+                b.serve_at(LOCALED_PATH, Localed(names))
+            })
+            .await;
             let conn = crate::testbus::connect(&bus.1).await;
             keyboard(&conn).await.map_err(|e| e.to_string())
         })

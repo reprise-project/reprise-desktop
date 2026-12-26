@@ -186,11 +186,7 @@ mod tests {
         assert_eq!(path, "/org/freedesktop/portal/desktop/request/1_42/reprise_1");
     }
 
-    use crate::testbus::bus;
-
-    async fn connect(address: &str) -> Connection {
-        zbus::connection::Builder::address(address).build().await.expect("connect")
-    }
+    use crate::testbus::{bus, connect, service};
 
     type Asked = HashMap<String, OwnedVariant>;
 
@@ -235,12 +231,7 @@ mod tests {
         let bus = bus();
         zbus::block_on(async {
             let fake = Fake { forger: connect(&bus.1).await };
-            let _portal = zbus::connection::Builder::address(bus.1.as_str())
-                .name(PORTAL)
-                .serve_at(PORTAL_PATH, fake)
-                .build()
-                .await
-                .unwrap();
+            let _portal = service(&bus.1, PORTAL, |b| b.serve_at(PORTAL_PATH, fake)).await;
             let conn = connect(&bus.1).await;
             let wait = Some(Duration::from_secs(5));
             let results: Asked =

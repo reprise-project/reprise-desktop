@@ -728,13 +728,11 @@ pub(crate) mod tests {
         async fn new() -> Desk {
             let bus = crate::lockmode::tests::bus();
             let rows = Rows::default();
-            let store = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(STORE_PATH, FakeStore(rows.clone()))
-                .name(STORE)
-                .build()
-                .await
-                .unwrap();
-            let portal = crate::lockmode::tests::connect(&bus).await;
+            let store = reprisebus::testbus::service(&bus.1, STORE, |b| {
+                b.serve_at(STORE_PATH, FakeStore(rows.clone()))
+            })
+            .await;
+            let portal = reprisebus::testbus::connect(&bus.1).await;
             Desk { _bus: bus, store, portal, rows, dir: tempfile::tempdir().unwrap() }
         }
 

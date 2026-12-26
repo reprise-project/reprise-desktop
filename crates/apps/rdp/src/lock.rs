@@ -453,7 +453,6 @@ async fn close_wait() {
 #[cfg(test)]
 pub(crate) mod fakelogind {
     use std::sync::{Arc, Mutex};
-    use zbus::connection::Builder;
     use zbus::{Connection, OwnedObjectPath, fdo};
 
     pub const ELECTED: &str = "2";
@@ -529,16 +528,14 @@ pub(crate) mod fakelogind {
         let locked = Arc::<Mutex<Vec<_>>>::default();
         let session = |id| Session { id, locked: locked.clone() };
         let conn = zbus::block_on(async {
-            Builder::address(address)
-                .name(super::LOGIN1)
-                .serve_at("/org/freedesktop/login1", Manager)
-                .serve_at(USER, User)
-                .serve_at(path(ELECTED), session(ELECTED))
-                .serve_at(path(SERVED), session(SERVED))
-                .build()
-                .await
-        })
-        .unwrap();
+            reprisebus::testbus::service(address, super::LOGIN1, |b| {
+                b.serve_at("/org/freedesktop/login1", Manager)
+                    .serve_at(USER, User)
+                    .serve_at(path(ELECTED), session(ELECTED))
+                    .serve_at(path(SERVED), session(SERVED))
+            })
+            .await
+        });
         Served { locked, _conn: conn }
     }
 }

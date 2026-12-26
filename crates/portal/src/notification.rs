@@ -797,24 +797,16 @@ mod tests {
             let got = Arc::new(Mutex::new(Vec::new()));
             let open = Arc::new(Mutex::new(HashMap::new()));
             let fake = FakeServer { got: got.clone(), open: open.clone(), delay };
-            let server = zbus::connection::Builder::address(bus.1.as_str())
-                .name(SERVER)
-                .serve_at(SERVER_PATH, fake)
-                .build()
-                .await
-                .unwrap();
+            let server =
+                reprisebus::testbus::service(&bus.1, SERVER, |b| b.serve_at(SERVER_PATH, fake))
+                    .await;
             let book = Shared::default();
-            let client = crate::lockmode::tests::connect(bus).await;
+            let client = reprisebus::testbus::connect(&bus.1).await;
             let frontend = crate::Frontend::default();
             frontend.set(client.unique_name().map(|n| n.to_string()));
-            let portal = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(
-                    crate::PATH,
-                    Notification { book: book.clone(), frontend: frontend.clone() },
-                )
-                .build()
-                .await
-                .unwrap();
+            let portal = reprisebus::testbus::connect(&bus.1).await;
+            let shown = Notification { book: book.clone(), frontend: frontend.clone() };
+            reprisebus::testbus::serve(&portal, crate::PATH, shown).await;
             let _ = frontend.conn.set(portal.clone());
             zruntime::spawn(watch(portal.clone(), book.clone())).detach();
             let dest = portal.unique_name().unwrap().to_string();
