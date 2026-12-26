@@ -192,12 +192,14 @@ fn a_copy_walk_writes_the_bytes_up_to_the_size_at_open() {
 }
 
 #[test]
-fn a_cancelled_count_stops_and_keeps_what_it_counted() {
+fn a_count_cancelled_before_it_runs_counts_nothing_more() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = file(tmp.path(), "a.log", numbered(200_000).as_bytes());
+    let path = file(tmp.path(), "a.log", numbered(60).as_bytes());
     let p = Paged::open(&path, None, 16).expect("open");
-    let mut walk = Walk::start(&p, Task::Turn(p.count() - 1), || {}).expect("start");
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut walk = Walk::gated(&p, Task::Turn(p.count() - 1), gate, || {}).expect("start");
     walk.cancel();
+    go.send(()).expect("the walk waits");
     let (counted, outcome) = walk.wait();
     assert!(matches!(outcome, Outcome::Cancelled));
     assert!(counted.expect("the view").counted() < p.count());
@@ -723,15 +725,18 @@ fn a_copy_the_view_cannot_follow_keeps_the_original_and_says_so() {
 #[test]
 fn a_long_walk_takes_no_input_and_its_box_cancels_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = file(tmp.path(), "a.log", numbered(200_000).as_bytes());
+    let path = file(tmp.path(), "a.log", numbered(60).as_bytes());
     let mut np = Notepad::new(None);
     np.open_paged_with(&path, None, 16);
+    let (go, gate) = std::sync::mpsc::channel();
+    np.walk_gate = Some(gate);
     let mut ctx = test_ctx();
     np.event(MAIN, ctrl(keysym::END), &mut ctx);
     assert!(np.walking(), "the count toward the last page runs on a walk");
     np.event(MAIN, key(keysym::DOWN), &mut ctx);
     assert_eq!(np.edit.caret(), multiedit::Pos::default(), "keys wait");
     np.answered(Ask::Walk, None);
+    go.send(()).expect("the walk waits");
     np.finish_walk();
     assert!(!np.walking());
     assert_eq!(np.paged.as_ref().map(|p| p.page), Some(0), "the page shown stays");

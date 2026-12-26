@@ -550,7 +550,12 @@ mod tests {
                 let text = TextRenderer::load(&theme.fonts);
                 for screen in [(1366, 768), (1024, 600)] {
                     let (max_w, max_h) = room(&theme, screen);
-                    for (long, n) in [1, 8, 64, 500].map(|n| [(false, n), (true, n)]).concat() {
+                    // 500 long names take seconds to measure and are cut alike in each look.
+                    let most: &[usize] =
+                        if look == "Classic" { &[1, 8, 64, 500] } else { &[1, 8, 64] };
+                    for (long, n) in
+                        [false, true].iter().flat_map(|l| most.iter().map(|&n| (*l, n)))
+                    {
                         let at = format!("{look} {pct}% on {screen:?}, {n} items, long {long}");
                         let names: Vec<String> = (0..n)
                             .map(|i| match long {

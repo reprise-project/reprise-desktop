@@ -1693,17 +1693,15 @@ fn zoom_in_and_zoom_out_grey_at_the_top_and_bottom_steps() {
         key(v, u32::from(sym), true, ctx);
         settle(v, ctx, 1);
     };
-    for _ in ZOOMS {
-        zoom(&mut v, &mut ctx, b'=');
-    }
+    v.set_zoom(Zoom::Ratio(ZOOMS[ZOOMS.len() - 2]), None);
+    zoom(&mut v, &mut ctx, b'=');
     assert_eq!(status(&mut v, &ctx)[1], "3200%");
     assert!(!zoom_live(&v, row::ZOOM_IN, "zoomin"), "Zoom In greys at 3200%");
     assert!(zoom_live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out is live at 3200%");
     zoom(&mut v, &mut ctx, b'-');
     assert!(zoom_live(&v, row::ZOOM_IN, "zoomin"), "Zoom In is live a step under 3200%");
-    for _ in ZOOMS {
-        zoom(&mut v, &mut ctx, b'-');
-    }
+    v.set_zoom(Zoom::Ratio(ZOOMS[1]), None);
+    zoom(&mut v, &mut ctx, b'-');
     assert_eq!(status(&mut v, &ctx)[1], "1%");
     assert!(!zoom_live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out greys at 1%");
     assert!(zoom_live(&v, row::ZOOM_IN, "zoomin"), "Zoom In is live at 1%");
@@ -1713,14 +1711,12 @@ fn zoom_in_and_zoom_out_grey_at_the_top_and_bottom_steps() {
 
 #[test]
 fn zoom_in_greys_at_the_top_ratio_a_large_page_allows() {
-    use reprisekit::controls::imageview::ZOOMS;
     let mut v = opened(fixture::pages(&[(14_400, 14_400)]));
     let mut ctx = test_ctx();
     settle(&mut v, &mut ctx, 1);
-    for _ in ZOOMS {
-        key(&mut v, u32::from(b'='), true, &mut ctx);
-        settle(&mut v, &mut ctx, 1);
-    }
+    v.set_zoom(Zoom::Ratio(3.0), None);
+    key(&mut v, u32::from(b'='), true, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
     assert_eq!(status(&mut v, &ctx)[1], "341%", "a 14400 pt page stops at 341%");
     assert!(!zoom_live(&v, row::ZOOM_IN, "zoomin"), "Zoom In greys at 341%");
     assert!(zoom_live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out is live at 341%");
