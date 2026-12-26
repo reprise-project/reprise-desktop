@@ -417,6 +417,22 @@ pub(crate) mod testfs {
         crate::ops::SYNCED.take().iter().filter_map(below).collect()
     }
 
+    /// Runs `f` on a FAT drive, where the file at `path` has to be open still as the one that
+    /// replaces it is flushed.
+    pub(crate) fn open_till_flushed(path: &std::path::Path, f: impl FnOnce()) {
+        let old = crate::undo::file_id(path).expect("the file to replace");
+        let id = |fd: &std::path::Path| {
+            use std::os::unix::fs::MetadataExt;
+            std::fs::metadata(fd).map(|m| (m.dev(), m.ino())).ok()
+        };
+        crate::ops::IN_FLUSH.set(Some(Box::new(move || {
+            let mut open = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
+            assert!(open.any(|fd| id(&fd.path()) == Some(old)), "freed before the flush");
+        })));
+        synced(0x4d44, path.parent().unwrap(), f);
+        assert!(crate::ops::IN_FLUSH.take().is_none(), "the new file is flushed");
+    }
+
     /// The file at `path` as FAT shows it once the kernel read it in again: with another inode
     /// number, and its size, mode and modification time as they were.
     pub fn renumber(path: &std::path::Path) {

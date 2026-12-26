@@ -314,12 +314,15 @@ pub fn write_beside(
     fill: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
     let (mut f, tmp) = create_temp_beside(path, mode)?;
+    let _old = super::at::keep_open(path);
     fill(&mut f)
         .and_then(|()| f.sync_all())
         .and_then(|()| std::fs::rename(&tmp, path))
         .inspect_err(|_| drop(std::fs::remove_file(&tmp)))?;
     // The new file has its name, so an error here would tell the caller that the old one stands.
-    if let Err(e) = std::fs::File::open(folder_of(path)).and_then(|d| d.sync_all()) {
+    let flushed = super::sync_renamed(path, path)
+        .and_then(|()| std::fs::File::open(folder_of(path))?.sync_all());
+    if let Err(e) = flushed {
         log::warn!("flush the folder of {}: {e}", path.display());
     }
     Ok(())

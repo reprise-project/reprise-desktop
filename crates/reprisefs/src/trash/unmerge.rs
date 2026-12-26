@@ -16,7 +16,7 @@ use super::{Bins, Trashed, bin_root, folder_of, info_name, item_name, topdir_of}
 use crate::bincap;
 use crate::bindir::{self, BinDir, with_owner_write};
 use crate::ops::LeftOut;
-use crate::ops::at::{c_name, open_at, proc_path, rename_free, stat_at, stat_fd};
+use crate::ops::at::{c_name, keep_open, open_at, proc_path, rename_free, stat_at, stat_fd};
 use crate::undo::FileId;
 
 /// Makes the bin folder `t` with `mode` unless it is still there as `t` lists it, and dates it now:
@@ -32,6 +32,7 @@ pub(crate) fn list_again(t: &Trashed, mode: u32) -> io::Result<()> {
     let body = super::trashinfo(stored, super::now());
     let (bin, name) = (BinDir::open_made(root)?, item_name(&t.files)?);
     let there = std::fs::symlink_metadata(&t.files).is_ok_and(|m| m.is_dir());
+    let _old = keep_open(&t.info);
     match there && super::check_listed(&t.files, Some(t)).is_ok() {
         true => bin.write_info(&info_name(name), &body)?,
         false => bin.make_entry(name, &body, mode).map_err(|e| match e.kind() {

@@ -4208,8 +4208,10 @@ mod tests {
         let (dir, put, back) = restore_merge(&bins, t.path(), &old, &[("r.txt", "new r")], &[]);
         assert_eq!(read(&put.files.join("r.txt")), "old r");
 
-        let (error, reversed) = undo_merge(back, &bins);
+        let mut undone = None;
+        crate::testfs::open_till_flushed(&put.info, || undone = Some(undo_merge(back, &bins)));
 
+        let (error, reversed) = undone.unwrap();
         assert!(error.is_none() && reversed.passed.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(names(&dir), ["r.txt"]);
         assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
