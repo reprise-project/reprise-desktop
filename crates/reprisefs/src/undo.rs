@@ -971,6 +971,19 @@ impl Undo {
         self.from.redoing
     }
 
+    /// The entry it took, whose id what it leaves keeps.
+    pub fn entry(&self) -> EntryId {
+        self.from.id
+    }
+
+    /// Puts `step`, which went back before the others, ahead of them; false once a later try took it.
+    fn first(&mut self, step: &Undoable) -> bool {
+        let kind = std::mem::discriminant(step);
+        let is_it = |s: &Undoable| std::mem::discriminant(s) == kind && s.path() == step.path();
+        let at = self.steps.iter().position(is_it);
+        at.map(|i| self.steps[..=i].rotate_right(1)).is_some()
+    }
+
     /// How a copied item its steps take away got there: one off the Redo list is one Undo put
     /// back from the bin.
     fn since(&self) -> Since {
@@ -2163,6 +2176,19 @@ impl UndoStack {
             Some((top, _)) if *top == id => self.take(),
             _ => None,
         }
+    }
+
+    /// Undo entry `id` wherever it is now, or the Redo entry on top.
+    pub fn take_late(&mut self, id: EntryId) -> Option<Undo> {
+        let Some(at) = self.entries.iter().position(|(e, _)| *e == id) else {
+            return self.take_redo(id);
+        };
+        let newer = self.entries.split_off(at + 1);
+        let mut undo = self.take()?;
+        // As before the newer ones came, so that it leaves nothing to redo past them.
+        undo.from.actions = undo.from.actions.saturating_sub(newer.len() as u64);
+        self.entries.extend(newer);
+        Some(undo)
     }
 
     /// What `undo` left once its first `done` steps were reversed ([`Undo::leftover`]), back

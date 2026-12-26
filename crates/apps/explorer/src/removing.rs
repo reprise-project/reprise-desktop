@@ -3,6 +3,7 @@
 
 use crate::Explorer;
 use crate::copydlg::Progress;
+use crate::departures::Departures;
 use crate::fileops::{AskedItem, BinItem};
 use crate::place::Place;
 use repriseapp::{Ctx, CutId, CutMoved, Reply};
@@ -13,7 +14,7 @@ use reprisefs::removal::{Removal, RemoveEvent, RemoveJob, Removed};
 use reprisefs::replace::Replacing;
 use reprisefs::rights::{Picked, Room};
 use reprisefs::trash::{Bins, Counted, Emptied};
-use reprisefs::undo::{Running, Undo, Undoable};
+use reprisefs::undo::{Running, SharedUndo, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
 use reprisekit::controls::copyprogress::Kind;
 use reprisekit::tr;
@@ -68,7 +69,7 @@ pub(crate) struct PendingRemoval {
 }
 
 pub(crate) struct Removing {
-    job: RemoveJob,
+    pub(crate) job: RemoveJob,
     paths: Vec<PathBuf>,
     /// The name each item's error box gives it ([`Removal::name`]).
     names: Vec<String>,
@@ -101,6 +102,93 @@ pub(crate) struct Removing {
     after_close: bool,
     /// The paste's cut and the bin paths restored so far.
     cut: Option<(CutId, Vec<PathBuf>)>,
+    stopped: Option<Stopped>,
+}
+
+/// The entry of an Undo, the step it stopped at, which goes back late when it is the stuck one,
+/// its [`Undoing::dirs`] and whether it is a Redo.
+type Stopped = (reprisefs::undo::EntryId, Undoable, Vec<PathBuf>, bool);
+
+impl Removing {
+    fn did(&mut self, index: usize, removed: Removed, departures: &mut Departures) {
+        if self.done == 0 {
+            self.first = index;
+        }
+        self.done += 1;
+        let path = self.paths[index].clone();
+        match removed {
+            Removed::Trashed { trashed } => {
+                departures.removed(path);
+                self.batch.push(Undoable::Trash(trashed));
+            }
+            Removed::Erased => {
+                departures.removed(path.clone());
+                if self.purpose == Purpose::Delete {
+                    self.erased.push(path.clone());
+                }
+                self.gone.push(path);
+            }
+            Removed::Restored { back, undo, stays } => {
+                if back.unrecorded {
+                    self.batch.clear();
+                    self.cleared = true;
+                }
+                self.batch.extend(undo.map(|u| *u));
+                for (path, name) in &back.kept {
+                    self.left_out.old_beside(path, name);
+                }
+                // A folder whose merge left files in the bin keeps its Undo Delete.
+                if !stays {
+                    departures.removed(path.clone());
+                    if let Some((_, moved)) = self.cut.as_mut() {
+                        moved.push(path.clone());
+                    }
+                    self.gone.push(path);
+                }
+                if !back.left.is_empty() {
+                    let (name, left) = (&self.names[index], &back.left);
+                    let told = DropOp::Move.left_out(name, left);
+                    self.left_out.left_out(told, name, left, Reason::Restore);
+                }
+            }
+            Removed::Emptied(Emptied { went, failed }) => {
+                for path in &went {
+                    departures.removed(path.clone());
+                }
+                self.gone.extend(went);
+                // A Cancel is no failure.
+                if let Some(e) = failed.filter(|_| !self.progress.meter.cancelled()) {
+                    self.done -= 1;
+                    self.failed.get_or_insert(empty_failure(&e));
+                }
+            }
+            Removed::Turned(done) => self.turned.turned(done.map(|t| *t)),
+            Removed::NotTurned(why) => {
+                self.done -= 1;
+                self.turned.left.push((path, why));
+            }
+            Removed::Allowed(done) => {
+                self.batch.extend(done.undo);
+                self.kept.extend(done.kept);
+            }
+            Removed::TooMuchToUndo(picked) => {
+                self.done -= 1;
+                self.no_undo = Some(picked);
+            }
+            Removed::Undone(done) => {
+                if let Some(u) = self.undo.as_mut() {
+                    if !done.passed.is_empty() {
+                        u.passed.push(index);
+                    } else if let Some(step) = u.undo.steps().get(index) {
+                        for path in step.vacates() {
+                            departures.removed(path);
+                        }
+                    }
+                    u.reversed.extend(done);
+                }
+            }
+        }
+    }
 }
 
 /// The box of an Empty Recycle Bin that could not erase everything.
@@ -384,6 +472,7 @@ impl Explorer {
             undo: p.undo,
             after_close: p.after_close,
             cut: p.cut.map(|read| (read, Vec::new())),
+            stopped: None,
         });
         if rotates {
             self.sync_undo();
@@ -394,17 +483,9 @@ impl Explorer {
     /// queued Undo or Redo is back in the history before the running job's end is recorded there.
     pub(crate) fn cancel_removals(&mut self, ctx: &Ctx) {
         for u in std::mem::take(&mut self.remove_queue).into_iter().filter_map(|p| p.undo) {
-            self.edit_undos(ctx, move |undos| {
-                let redoing = u.undo.redoing();
-                let left = undos.put_back(u.undo, u.running, 0, None, u.reversed);
-                Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                    ex.sync_undo();
-                    let Err(unsaved) = left else {
-                        return Reply::redraw();
-                    };
-                    let (title, text) = crate::fileops::undo_unsaved(None, unsaved, redoing);
-                    ex.message_box(&title, text, ctx)
-                })
+            let redoing = u.undo.redoing();
+            self.put_undo_back(ctx, redoing, move |undos| {
+                undos.put_back(u.undo, u.running, 0, None, u.reversed).map(drop)
             });
         }
         self.after_rotate = None;
@@ -414,89 +495,18 @@ impl Explorer {
     }
 
     pub(crate) fn poll_removal(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+        let polled = [self.poll_running_removal(ctx), self.poll_given_up(ctx)];
+        polled.into_iter().flatten().reduce(Reply::and)
+    }
+
+    fn poll_running_removal(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let r = self.removing.as_mut()?;
         let mut finished = false;
         let mut ask = None;
         for ev in r.job.poll() {
             match ev {
                 RemoveEvent::Done { index, removed } => {
-                    if r.done == 0 {
-                        r.first = index;
-                    }
-                    r.done += 1;
-                    let path = r.paths[index].clone();
-                    match removed {
-                        Removed::Trashed { trashed } => {
-                            self.departures.removed(path);
-                            r.batch.push(Undoable::Trash(trashed));
-                        }
-                        Removed::Erased => {
-                            self.departures.removed(path.clone());
-                            if r.purpose == Purpose::Delete {
-                                r.erased.push(path.clone());
-                            }
-                            r.gone.push(path);
-                        }
-                        Removed::Restored { back, undo, stays } => {
-                            if back.unrecorded {
-                                r.batch.clear();
-                                r.cleared = true;
-                            }
-                            r.batch.extend(undo.map(|u| *u));
-                            for (path, name) in &back.kept {
-                                r.left_out.old_beside(path, name);
-                            }
-                            // A folder whose merge left files in the bin keeps its Undo Delete.
-                            if !stays {
-                                self.departures.removed(path.clone());
-                                if let Some((_, moved)) = r.cut.as_mut() {
-                                    moved.push(path.clone());
-                                }
-                                r.gone.push(path);
-                            }
-                            if !back.left.is_empty() {
-                                let (name, left) = (&r.names[index], &back.left);
-                                let told = DropOp::Move.left_out(name, left);
-                                r.left_out.left_out(told, name, left, Reason::Restore);
-                            }
-                        }
-                        Removed::Emptied(Emptied { went, failed }) => {
-                            for path in &went {
-                                self.departures.removed(path.clone());
-                            }
-                            r.gone.extend(went);
-                            // A Cancel is no failure.
-                            if let Some(e) = failed.filter(|_| !r.progress.meter.cancelled()) {
-                                r.done -= 1;
-                                r.failed.get_or_insert(empty_failure(&e));
-                            }
-                        }
-                        Removed::Turned(done) => r.turned.turned(done.map(|t| *t)),
-                        Removed::NotTurned(why) => {
-                            r.done -= 1;
-                            r.turned.left.push((path, why));
-                        }
-                        Removed::Allowed(done) => {
-                            r.batch.extend(done.undo);
-                            r.kept.extend(done.kept);
-                        }
-                        Removed::TooMuchToUndo(picked) => {
-                            r.done -= 1;
-                            r.no_undo = Some(picked);
-                        }
-                        Removed::Undone(done) => {
-                            if let Some(u) = r.undo.as_mut() {
-                                if !done.passed.is_empty() {
-                                    u.passed.push(index);
-                                } else if let Some(step) = u.undo.steps().get(index) {
-                                    for path in step.vacates() {
-                                        self.departures.removed(path);
-                                    }
-                                }
-                                u.reversed.extend(done);
-                            }
-                        }
-                    }
+                    r.did(index, removed, &mut self.departures);
                 }
                 RemoveEvent::Failed { error, .. } if r.purpose == Purpose::Undo => {
                     if let Some(u) = r.undo.as_mut() {
@@ -614,50 +624,73 @@ impl Explorer {
         if r.purpose == Purpose::Empty && r.failed.is_none() && !r.progress.meter.cancelled() {
             repriseapp::sound::event(repriseapp::sound::Event::TrashEmpty);
         }
-        let undo = r.undo.take();
-        let gives_up = undo.as_ref().and_then(|u| {
-            let error = u.error.as_ref();
-            u.undo.gives_up(r.done, error, &u.reversed)
-        });
-        let unmerged = undo.as_ref().and_then(|u| {
-            let (title, text) = u.reversed.unmerged_box(u.error.as_ref())?;
-            Some((
-                title,
-                match gives_up.clone().filter(|_| u.error.is_none()) {
-                    Some(more) => text.then(more),
-                    None => text,
-                },
-            ))
-        });
-        let mut restored = Vec::new();
-        let mut moved = None;
-        if let Some(u) = &undo {
-            let steps = u.undo.steps().iter().take(r.done).enumerate();
-            let steps: Vec<&Undoable> =
-                (steps.filter(|(i, _)| !u.passed.contains(i))).map(|(_, step)| step).collect();
-            // A step undoing a rename moves `to` back to `from`; its nodes follow before their
-            // folders read again.
-            for step in &steps {
-                if let Undoable::Rename { from, to, .. } = step {
-                    moved = self.follow_rename(to, from, ctx).or(moved);
-                }
-            }
-            for d in &u.dirs {
-                self.refill_tree_node(&Place::from_path(d), ctx);
-            }
-            restored = (steps.iter().flat_map(|step| step.restores())).map(PathBuf::from).collect();
-        }
-        let (batch, mut gone, done, erased) = (r.batch, r.gone, r.done, r.erased);
-        let cleared = r.cleared;
-        let restoring = r.purpose == Purpose::Restore;
-        let reprisefs::turn::Turned { undos: turns, replaced, left: not_turned } = r.turned;
         // With nothing turned and no other Rotate queued, what is on top is an older action.
-        if r.purpose == Purpose::Rotate && turns.is_empty() && !self.rotating() {
+        if r.purpose == Purpose::Rotate && r.turned.undos.is_empty() && !self.rotating() {
             self.after_rotate = None;
         }
-        let turning = r.turning;
-        let filled = (undo.as_ref().map(|u| u.reversed.filled())).or_else(|| r.job.filled());
-        self.edit_undos(ctx, move |undos| {
+        let mut reply = match r.undo.take() {
+            Some(u) => {
+                let stopped = u.undo.steps().get(r.done).cloned();
+                r.stopped = stopped.map(|step| (u.undo.entry(), step, u.dirs.clone(), redoing));
+                self.undo_ended(u, r.done, ctx)
+            }
+            None => self.record_removal(&mut r, ctx),
+        };
+        if let Some((title, text)) = r.failed.take() {
+            reply = reply.and(self.message_box(&title, text, ctx));
+        }
+        if let Some(picked) = r.no_undo.take() {
+            let from = self.place.title_in(&self.shares.shares);
+            let job = PendingRemoval::allow(r.paths.clone(), picked, None, from);
+            reply = reply.and(self.ask_without_undo(job, ctx));
+        }
+        // Also one that ended by itself, whose thread returns in a moment.
+        self.given_up.push(r);
+        if let Some(next) = self.remove_queue.pop_front() {
+            self.remove(next, ctx);
+        }
+        if !self.rotating()
+            && let Some(redo) = self.after_rotate.take()
+        {
+            // An open menu may have kept the entry its row named.
+            (self.undo_entry, self.redo_entry) = (None, None);
+            reply = reply.and(self.reverse_last(redo, ctx));
+        }
+        Some(reply)
+    }
+
+    /// Records what the call that a removal was given up on for did once it returned.
+    fn poll_given_up(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+        let mut replies = Vec::new();
+        while let Some(at) = self.given_up.iter().position(|r| r.job.settled()) {
+            let mut r = self.given_up.swap_remove(at);
+            for ev in r.job.poll() {
+                let RemoveEvent::Done { index, removed } = ev else {
+                    continue;
+                };
+                replies.push(match (removed, r.stopped.take()) {
+                    (Removed::Undone(done), Some(at)) => self.went_back_late(at, done, ctx),
+                    (removed, _) => {
+                        r.did(index, removed, &mut self.departures);
+                        self.record_removal(&mut r, ctx)
+                    }
+                });
+            }
+        }
+        replies.into_iter().reduce(Reply::and)
+    }
+
+    /// Takes the results of `r` into the history and the window, with a box for what it left.
+    fn record_removal(&mut self, r: &mut Removing, ctx: &mut Ctx) -> Reply {
+        use std::mem::take;
+        let (batch, mut gone, erased) =
+            (take(&mut r.batch), take(&mut r.gone), take(&mut r.erased));
+        let cleared = take(&mut r.cleared);
+        let restoring = r.purpose == Purpose::Restore;
+        let reprisefs::turn::Turned { undos: turns, replaced, left: not_turned } =
+            take(&mut r.turned);
+        let turning = r.turning.take();
+        self.record_undos(ctx, move |undos| {
             undos.forget_erased(&erased);
             // A Restore erases nothing, so what it freed is forgotten before its own steps: a
             // file it sent to the bin may hold one of those names already.
@@ -671,22 +704,81 @@ impl Explorer {
             }
             undos.push_turned(turns, &replaced);
             drop(turning);
-            let undone = undo.map(|u| {
-                let items = u.undo.steps().len().saturating_sub(done);
-                let left = undos.put_back(u.undo, u.running, done, u.error.as_ref(), u.reversed);
-                // The erase question takes an entry off the history, never off the Redo list.
-                (u.error, left.map(|id| id.filter(|_| !redoing).map(|id| (id, items))))
-            });
             if !restoring {
                 // The history knows an item by its path, which one deleted since may have.
                 gone.retain(|path| std::fs::symlink_metadata(path).is_err());
                 undos.forget_gone(&gone);
             }
+        });
+        if let Some(filled) = r.job.filled() {
+            self.make_room(filled, ctx);
+        }
+        let mut reply = self.refresh(ctx);
+        if r.purpose == Purpose::Rights {
+            reply = reply.and(self.rights_written(&r.paths, ctx));
+        }
+        let warned = take(&mut r.left_out)
+            .into_box()
+            .or_else(|| reprisefs::turn::left_box(&not_turned))
+            .or_else(|| reprisefs::rights::kept_box(&take(&mut r.kept)));
+        if let Some((title, text)) = warned {
+            reply = reply.and(self.warning_over(None, &title, text, ctx));
+        }
+        if let Some((read, moved)) = &mut r.cut
+            && !moved.is_empty()
+        {
+            self.bin_cut.retain(|(p, _)| !moved.contains(p));
+            reply.cut_moved.push(CutMoved { read: *read, moved: take(moved) });
+        }
+        reply
+    }
+
+    /// The window follows the `steps` of an Undo or Redo that went back, which changed `dirs`.
+    fn follow_undone<'a>(
+        &mut self,
+        steps: impl Iterator<Item = &'a Undoable>,
+        dirs: &[PathBuf],
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let mut moved = None;
+        // A step undoing a rename moves `to` back to `from`; its nodes follow before their
+        // folders read again.
+        for step in steps {
+            if let Undoable::Rename { from, to, .. } = step {
+                moved = self.follow_rename(to, from, ctx).or(moved);
+            }
+        }
+        for d in dirs {
+            self.refill_tree_node(&Place::from_path(d), ctx);
+        }
+        moved.unwrap_or_else(|| self.refresh(ctx))
+    }
+
+    /// The first `done` steps of `u` ran: what it leaves goes back into the history.
+    fn undo_ended(&mut self, u: Undoing, done: usize, ctx: &mut Ctx) -> Reply {
+        let redoing = u.undo.redoing();
+        let gives_up = u.undo.gives_up(done, u.error.as_ref(), &u.reversed);
+        let unmerged = u.reversed.unmerged_box(u.error.as_ref()).map(|(title, text)| {
+            let more = gives_up.clone().filter(|_| u.error.is_none());
+            (title, more.map_or(text.clone(), |more| text.then(more)))
+        });
+        let steps = u.undo.steps().iter().take(done).enumerate();
+        let steps: Vec<&Undoable> =
+            (steps.filter(|(i, _)| !u.passed.contains(i))).map(|(_, step)| step).collect();
+        let restored: Vec<PathBuf> =
+            (steps.iter().flat_map(|step| step.restores())).map(PathBuf::from).collect();
+        let reply = self.follow_undone(steps.into_iter(), &u.dirs, ctx);
+        let filled = u.reversed.filled();
+        self.edit_undos(ctx, move |undos| {
+            let items = u.undo.steps().len().saturating_sub(done);
+            let left = undos.put_back(u.undo, u.running, done, u.error.as_ref(), u.reversed);
+            // The erase question takes an entry off the history, never off the Redo list.
+            let left = left.map(|id| id.filter(|_| !redoing).map(|id| (id, items)));
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 ex.sync_undo();
                 // What a step put back only in part is told first; a failure after it queues.
                 let warned = unmerged.map(|(title, text)| ex.warning_over(None, &title, text, ctx));
-                let failed = undone.and_then(|(error, left)| match (error, left) {
+                let failed = match (u.error, left) {
                     (error, Err(unsaved)) => {
                         let (title, text) =
                             crate::fileops::undo_unsaved(error.as_ref(), unsaved, redoing);
@@ -694,51 +786,52 @@ impl Explorer {
                     }
                     (Some(e), Ok(left)) => Some(ex.undo_failed(&e, left, redoing, gives_up, ctx)),
                     (None, Ok(_)) => None,
-                });
+                };
                 warned.or(failed).unwrap_or_else(Reply::redraw)
             })
         });
-        if let Some(filled) = filled {
-            self.make_room(filled, ctx);
-        }
-        let mut reply = moved.unwrap_or_else(|| self.refresh(ctx));
-        if r.purpose == Purpose::Rights {
-            reply = reply.and(self.rights_written(&r.paths, ctx));
-        }
+        self.make_room(filled, ctx);
         if !restored.is_empty() {
             self.select_once_listed(self.place.clone(), restored, ctx);
         }
-        let warned = r
-            .left_out
-            .into_box()
-            .or_else(|| reprisefs::turn::left_box(&not_turned))
-            .or_else(|| reprisefs::rights::kept_box(&r.kept))
-            .map(|(title, text)| self.warning_over(None, &title, text, ctx));
-        let failed = (r.failed).map(|(title, text)| self.message_box(&title, text, ctx));
-        if let Some(shown) = warned.or(failed) {
-            reply = shown;
+        reply
+    }
+
+    /// The step an Undo was stuck in went back after all, and did `reversed` besides.
+    fn went_back_late(
+        &mut self,
+        (entry, step, dirs, redoing): Stopped,
+        reversed: reprisefs::undo::Reversed,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let went = reversed.passed.is_empty().then_some(&step);
+        let mut reply = self.follow_undone(went.into_iter(), &dirs, ctx);
+        if let Some((title, text)) = reversed.unmerged_box(None) {
+            reply = reply.and(self.warning_over(None, &title, text, ctx));
         }
-        if let Some(picked) = r.no_undo {
-            let from = self.place.title_in(&self.shares.shares);
-            let job = PendingRemoval::allow(r.paths, picked, None, from);
-            reply = reply.and(self.ask_without_undo(job, ctx));
-        }
-        if let Some(next) = self.remove_queue.pop_front() {
-            self.remove(next, ctx);
-        }
-        if !self.rotating()
-            && let Some(redo) = self.after_rotate.take()
-        {
-            // An open menu may have kept the entry its row named.
-            (self.undo_entry, self.redo_entry) = (None, None);
-            reply = reply.and(self.reverse_last(redo, ctx));
-        }
-        if let Some((_, moved)) = &r.cut {
-            self.bin_cut.retain(|(p, _)| !moved.contains(p));
-        }
-        let cut_moved = (r.cut)
-            .filter(|(_, moved)| !moved.is_empty())
-            .map(|(read, moved)| CutMoved { read, moved });
-        Some(Reply { cut_moved: cut_moved.into_iter().collect(), ..reply })
+        let filled = reversed.filled();
+        self.put_undo_back(ctx, redoing, move |undos| undos.went_back_late(entry, &step, reversed));
+        self.make_room(filled, ctx);
+        reply
+    }
+
+    /// Runs `edit`, which puts back what an Undo or Redo left, with a box when it is not written.
+    fn put_undo_back(
+        &mut self,
+        ctx: &Ctx,
+        redoing: bool,
+        edit: impl FnOnce(&SharedUndo) -> Result<(), reprisefs::undo::Unsaved> + Send + 'static,
+    ) {
+        self.edit_undos(ctx, move |undos| {
+            let left = edit(undos);
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                ex.sync_undo();
+                let Err(unsaved) = left else {
+                    return Reply::redraw();
+                };
+                let (title, text) = crate::fileops::undo_unsaved(None, unsaved, redoing);
+                ex.message_box(&title, text, ctx)
+            })
+        });
     }
 }

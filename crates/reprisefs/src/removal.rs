@@ -102,6 +102,8 @@ pub struct RemoveJob {
     events: Receiver<RemoveEvent>,
     meter: Arc<Meter>,
     finished: bool,
+    /// See [`RemoveJob::settled`].
+    settled: Arc<AtomicBool>,
     filled: Arc<Mutex<Option<Filled>>>,
 }
 
@@ -388,6 +390,8 @@ impl RemoveJob {
         let m = meter.clone();
         let filled: Arc<Mutex<Option<Filled>>> = Arc::default();
         let fills = filled.clone();
+        let settled = Arc::new(AtomicBool::new(false));
+        let settle = crate::jobs::Settle { settled: settled.clone(), wake: wake.clone() };
         #[cfg(test)]
         let gvfs = crate::netshare::silent::ROOT.with_borrow(Clone::clone);
         #[cfg(test)]
@@ -405,11 +409,12 @@ impl RemoveJob {
                 progress::FLUSH_FAULT.set(flush_fault);
                 crate::places::PULLED.set(pulled);
             }
+            let _settle = settle;
             let mut holds = (history.filter(|_| items.iter().any(Removal::needs_bins)))
                 .map(|undos| undos.hold_bins());
             let finish = |holds: Option<Filled>| {
+                *lock(&fills) = holds;
                 if !ended.swap(true, Ordering::AcqRel) {
-                    *lock(&fills) = holds;
                     let _ = tx.send(RemoveEvent::Finished);
                     (*wake)();
                 }
@@ -520,20 +525,40 @@ impl RemoveJob {
             }
             finish(holds);
         });
-        RemoveJob { events, meter, finished: false, filled }
+        RemoveJob { events, meter, finished: false, settled, filled }
     }
 
-    /// What a Delete or a Restore sent to the bins and its hold on them, once it finished. None for
-    /// a job without a history, and for one given up on, whose stuck call keeps the hold.
+    /// What a Delete or a Restore sent to the bins and its hold on them, once it finished, or
+    /// [`Self::settled`] after the watch gave up on it. None for a job without a history.
     pub fn filled(&self) -> Option<Filled> {
         lock(&self.filled).take()
+    }
+
+    /// The removal's thread has returned, as [`crate::jobs::PutJob::settled`] has it: what the call
+    /// it was stuck in did waits in [`Self::poll`].
+    pub fn settled(&self) -> bool {
+        self.settled.load(Ordering::Acquire)
+    }
+
+    /// For tests in other crates: a settled job whose polls read `events`.
+    #[doc(hidden)]
+    pub fn replaying(events: Vec<RemoveEvent>) -> RemoveJob {
+        let (tx, rx) = mpsc::channel();
+        events.into_iter().for_each(|ev| drop(tx.send(ev)));
+        let settled = Arc::new(AtomicBool::new(true));
+        let (meter, filled) = Default::default();
+        RemoveJob { events: rx, meter, finished: false, settled, filled }
     }
 
     pub fn meter(&self) -> &Arc<Meter> {
         &self.meter
     }
 
+    /// Once the job finished, what the call that the watch gave up on did in the end.
     pub fn poll(&mut self) -> Vec<RemoveEvent> {
+        if self.finished {
+            return self.events.try_iter().collect();
+        }
         let mut out = Vec::new();
         while !self.finished {
             match self.events.try_recv() {
@@ -569,8 +594,8 @@ mod tests {
     use std::sync::mpsc::channel;
     use std::time::Duration;
 
-    fn run(job: RemoveJob, woke: Receiver<()>) -> Vec<RemoveEvent> {
-        run_held(job, woke, &Clock::Real, |_, _| false)
+    fn run(mut job: RemoveJob, woke: Receiver<()>) -> Vec<RemoveEvent> {
+        run_held(&mut job, &woke, &Clock::Real, |_, _| false)
     }
 
     #[test]
@@ -610,8 +635,8 @@ mod tests {
     /// Runs `job` to its end, moving `clock` an hour on at each turn once `stuck` holds, so only
     /// the step the test holds stands still past the watch's deadline.
     fn run_held(
-        mut job: RemoveJob,
-        woke: Receiver<()>,
+        job: &mut RemoveJob,
+        woke: &Receiver<()>,
         clock: &Clock,
         stuck: impl Fn(&Meter, &[RemoveEvent]) -> bool,
     ) -> Vec<RemoveEvent> {
@@ -778,9 +803,12 @@ mod tests {
         let stall = crate::bincap::stall_totals();
         let clock = Clock::held();
         let (wtx, woke) = channel();
-        let job = RemoveJob::start_metered(
+        let mut job = RemoveJob::start_metered(
             vec![Removal::Erase(a.clone()), Removal::Trash { path: b.clone(), known: None }],
-            (Some(Bins::new(root.clone(), Vec::new())), None),
+            (
+                Some(Bins::new(root.clone(), Vec::new())),
+                Some(SharedUndo::at(t.path().join("undo"))),
+            ),
             Arc::new(Meter::default()),
             Duration::from_millis(300),
             clock.clone(),
@@ -789,7 +817,7 @@ mod tests {
             },
         );
         let meter = job.meter().clone();
-        let got = run_held(job, woke, &clock, |m, got| {
+        let got = run_held(&mut job, &woke, &clock, |m, got| {
             m.at() == 1 && matches!(got, [RemoveEvent::Done { index: 0, .. }])
         });
         assert!(
@@ -805,7 +833,17 @@ mod tests {
         );
         assert!(meter.cancelled(), "the stuck call stops the job once it returns");
         assert!(b.exists(), "nothing goes past the stuck call");
+        assert!(!job.settled() && job.filled().is_none());
         drop(stall);
+        while !job.settled() {
+            let _ = woke.recv_timeout(Duration::from_secs(60));
+        }
+        let late = job.poll();
+        assert!(
+            matches!(&late[..], [RemoveEvent::Done { index: 1, removed: Removed::Trashed { .. } }]),
+            "{late:?}"
+        );
+        assert!(!b.exists() && job.filled().is_some(), "the bin may make room for it");
     }
 
     #[test]

@@ -1969,6 +1969,7 @@ impl Explorer {
     pub(crate) fn busy(&self) -> bool {
         self.put.is_some()
             || self.unsettled.iter().any(|u| !u.job.settled())
+            || !self.given_up.is_empty()
             || !self.clashing.is_empty()
             || self.removing.is_some()
             || self.extracting.is_some()
