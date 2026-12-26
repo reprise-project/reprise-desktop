@@ -1757,6 +1757,41 @@ fn an_opened_picture_goes_to_the_recent_files_and_its_neighbours_and_an_unreadab
 }
 
 #[test]
+fn a_recent_picture_in_the_file_menu_opens_and_exit_moves_below_it() {
+    let dir = folder(&[("a.bmp", 4, 4), ("b.bmp", 4, 4)]);
+    let a = dir.path().join("a.bmp");
+    let mut v = Viewer::new(None);
+    v.recent = Recent::at(DESKTOP, Some(dir.path().join("recently-used.xbel")));
+    v.show(a.clone());
+    v.go(Step::Next);
+    v.recent.settle();
+    v.sync_menus();
+    let ctx = test_ctx();
+    let exit = v.menu_files.exit_row();
+    assert_eq!(exit, menu::row::RECENT + 2);
+    assert!(v.command(menu::title::FILE, exit, &ctx).quit);
+    assert!(!v.command(menu::title::FILE, menu::row::RECENT, &ctx).quit);
+    assert_eq!(v.folder.current(), Some(a.as_path()));
+}
+
+#[test]
+fn the_status_bar_and_the_menu_bar_stay_as_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("imageviewer.toml");
+    let started = || {
+        let mut v = Viewer::new(None);
+        v.slides.restore(state.clone());
+        v
+    };
+    let ctx = test_ctx();
+    let mut v = started();
+    v.command(menu::title::VIEW, menu::row::STATUS_BAR, &ctx);
+    v.command(menu::title::LAYOUT, menu::row::MENU_BAR, &ctx);
+    let kept = started().slides.kept;
+    assert_eq!((kept.status_bar, kept.menu_bar), (false, true));
+}
+
+#[test]
 fn the_window_grows_once_to_show_the_picture_it_opened_on_at_full_size() {
     let dir = folder(&[("dunes.bmp", 600, 500), ("tiny.bmp", 4, 4)]);
     let mut v = opened(dir.path().join("dunes.bmp"));
@@ -1794,7 +1829,7 @@ fn page_setup_and_print_sit_above_exit_in_the_file_menu() {
     assert_eq!(label(menu::row::PAGE_SETUP), "Page Setup...");
     assert_eq!(label(menu::row::PREVIEW), "Print Preview...");
     assert_eq!(label(menu::row::PRINT), "Print...");
-    assert_eq!(label(menu::row::EXIT), "Exit");
+    assert_eq!(label(menu::row::RECENT), "Exit");
 }
 
 #[test]

@@ -48,7 +48,8 @@ pub(crate) mod row {
     pub const PAGE_SETUP: usize = 7;
     pub const PREVIEW: usize = 8;
     pub const PRINT: usize = 9;
-    pub const EXIT: usize = 11;
+    /// The first recent picture; Exit while there is none.
+    pub const RECENT: usize = 11;
     pub const COPY: usize = 0;
     pub const DELETE: usize = 1;
     pub const PREVIOUS: usize = 0;
@@ -138,7 +139,7 @@ impl Viewer {
     /// An accelerator reaches here without the menu, so a greyed row refuses it too.
     pub(crate) fn command(&mut self, title: usize, row: usize, ctx: &Ctx) -> Reply {
         if (title, row) == (title::LAYOUT, row::MENU_BAR) {
-            self.menu_kept = !self.menu_kept;
+            self.keep(|k| k.menu_bar = !k.menu_bar);
             return Reply::redraw();
         }
         if title == title::SLIDESHOW {
@@ -152,6 +153,12 @@ impl Viewer {
         }
         if !matches!(self.bar.menus[title][row], MenuItem::Entry { enabled: true, .. }) {
             return Reply::none();
+        }
+        if title == title::FILE
+            && let Some(path) = self.menu_files.file_at(row)
+        {
+            let path = path.to_path_buf();
+            return self.leave(save::Leave::Show(path));
         }
         match (title, row) {
             (title::FILE, row::OPEN) => self.open_dialog(),
@@ -167,7 +174,9 @@ impl Viewer {
             (title::FILE, row::PAGE_SETUP) => self.open_page_setup(),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
-            (title::FILE, row::EXIT) => return self.leave(save::Leave::Quit),
+            (title::FILE, r) if r == self.menu_files.exit_row() => {
+                return self.leave(save::Leave::Quit);
+            }
             (title::VIEW, row::PREVIOUS) => return self.go(Step::Previous),
             (title::VIEW, row::NEXT) => return self.go(Step::Next),
             (title::VIEW, row::FIRST) => return self.go(Step::First),
@@ -181,10 +190,7 @@ impl Viewer {
             }
             (title::VIEW, row::FULL_SCREEN) => return self.full_screen(!self.full),
             (title::VIEW, row::SLIDESHOW) => return self.slideshow(true),
-            (title::VIEW, row::STATUS_BAR) => {
-                self.status_bar = !self.status_bar;
-                self.bar.menus[title::VIEW][row::STATUS_BAR].set_checked(self.status_bar);
-            }
+            (title::VIEW, row::STATUS_BAR) => self.keep(|k| k.status_bar = !k.status_bar),
             (title::IMAGE, row::ROTATE_CW) => return self.turn(Orient::CW),
             (title::IMAGE, row::ROTATE_CCW) => return self.turn(Orient::CCW),
             (title::IMAGE, row::FLIP_H) => return self.turn(Orient::FLIP_H),
@@ -232,6 +238,12 @@ impl Viewer {
     }
 
     pub(crate) fn sync_menus(&mut self) {
+        // The rows of an open menu name these by their number.
+        if self.context.is_none() {
+            self.menu_files.show(&mut self.bar.menus[title::FILE], self.recent.files());
+        }
+        let status_bar = self.slides.kept.status_bar;
+        self.bar.menus[title::VIEW][row::STATUS_BAR].set_checked(status_bar);
         let file = self.folder.current().is_some();
         let given = self.file().is_some();
         let shown = self.picture.is_some();

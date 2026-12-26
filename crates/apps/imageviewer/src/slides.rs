@@ -55,11 +55,21 @@ pub(crate) struct Kept {
     /// Past the last picture the show starts over; without it the show pauses there.
     #[serde(rename = "loop")]
     pub(crate) looping: bool,
+    pub(crate) status_bar: bool,
+    /// The menu bar stays shown over the command bar.
+    pub(crate) menu_bar: bool,
 }
 
 impl Default for Kept {
     fn default() -> Kept {
-        Kept { slide_titles: true, pace: Pace::Medium, shuffle: false, looping: true }
+        Kept {
+            slide_titles: true,
+            pace: Pace::Medium,
+            shuffle: false,
+            looping: true,
+            status_bar: true,
+            menu_bar: false,
+        }
     }
 }
 
@@ -240,7 +250,7 @@ impl Viewer {
     }
 
     /// Makes `change`, for this run and later ones.
-    fn keep(&mut self, change: impl FnOnce(&mut Kept)) {
+    pub(crate) fn keep(&mut self, change: impl FnOnce(&mut Kept)) {
         let was = self.slides.kept;
         change(&mut self.slides.kept);
         if let Some(state) = &self.slides.state {

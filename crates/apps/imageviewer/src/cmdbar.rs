@@ -12,8 +12,8 @@ use reprisekit::textedit::keysym;
 /// its place in [`COMMANDS`].
 type Command = (fn() -> String, Option<(usize, usize)>, &'static [Option<(usize, usize)>]);
 
-/// File's Exit, which the » menu keeps last.
-const FILE_EXIT: Option<(usize, usize)> = Some((title::FILE, row::EXIT));
+/// The recent files and below them Exit, which the » menu keeps last.
+const RECENT: Option<(usize, usize)> = Some((title::FILE, row::RECENT));
 
 const COMMANDS: [Command; 3] = [
     (
@@ -30,7 +30,7 @@ const COMMANDS: [Command; 3] = [
             None,
             Some((title::LAYOUT, row::MENU_BAR)),
             None,
-            Some((title::FILE, row::EXIT)),
+            RECENT,
         ],
     ),
     (
@@ -74,10 +74,16 @@ impl Viewer {
 
     fn command_rows(&self, command: u32) -> Vec<(MenuItem, Option<(usize, usize)>)> {
         let rows = COMMANDS.get(command as usize).map_or(&[][..], |c| c.2);
-        rows.iter()
-            .map(|at| match *at {
+        let recent = (row::RECENT..=self.menu_files.exit_row()).map(|r| Some((title::FILE, r)));
+        (rows.iter())
+            .flat_map(|at| match *at {
+                RECENT => recent.clone().collect(),
+                at => vec![at],
+            })
+            .map(|at| match at {
                 Some((title::LAYOUT, r)) => {
-                    let item = MenuItem::item(&tr!("command-menu-bar")).checked(self.menu_kept);
+                    let item =
+                        MenuItem::item(&tr!("command-menu-bar")).checked(self.slides.kept.menu_bar);
                     (item, Some((title::LAYOUT, r)))
                 }
                 Some((t, r)) => self.bar.row(t, r),
@@ -94,9 +100,8 @@ impl Viewer {
                 Some((t, r)) => Fold::Row(self.bar.row(t, r)),
                 None => {
                     let mut menu = self.command_rows(i as u32);
-                    let exit_at = COMMANDS[i].2.iter().position(|at| *at == FILE_EXIT);
-                    if let Some(at) = exit_at {
-                        exit = menu.split_off(at);
+                    if COMMANDS[i].2.last() == Some(&RECENT) {
+                        exit = menu.split_off(menu.len() - 1);
                     }
                     Fold::Menu(menu)
                 }

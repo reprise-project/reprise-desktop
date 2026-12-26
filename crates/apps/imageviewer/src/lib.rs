@@ -32,7 +32,7 @@ use repriseapp::filedlg::Host;
 use repriseapp::keys::AltArm;
 use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::print::Printing;
-use repriseapp::recent::Recent;
+use repriseapp::recent::{MenuFiles, Recent};
 use repriseapp::{
     App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Poster, Reply, WinId,
 };
@@ -152,9 +152,6 @@ struct Viewer {
     printing: Printing,
     /// Page Setup laid the sheet the other way than the picture shown.
     sheet_picked: bool,
-    status_bar: bool,
-    /// File > Menu Bar keeps the menu bar shown in a look with a command bar.
-    menu_kept: bool,
     /// Full screen as asked of the compositor.
     full: bool,
     /// Device px per logical px of the main window's last draw.
@@ -197,6 +194,7 @@ struct Viewer {
     about: AboutBox,
     /// Takes each picture opened once it loads, not the ones stepped to beside it.
     recent: Recent,
+    menu_files: MenuFiles,
     /// The picture opened, until its decode lands.
     opening: Option<PathBuf>,
     /// An error box about a save is up.
@@ -260,8 +258,6 @@ impl Viewer {
             context: None,
             printing: print::printing(),
             sheet_picked: false,
-            status_bar: true,
-            menu_kept: false,
             full: false,
             scale: 1,
             fraction: None,
@@ -287,6 +283,7 @@ impl Viewer {
             config: repriseconf::config_path(),
             about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
+            menu_files: MenuFiles::new(menu::row::RECENT),
             opening: None,
             save_unread: false,
             unsaved: Arc::default(),
@@ -828,6 +825,7 @@ impl App for Viewer {
         self.jobs = Some(load::spawn(post.clone(), self.generation.clone()));
         self.timer = Some(Timer::spawn(post));
         self.msgs = Some(rx);
+        self.recent.start();
         self.load_current();
         self.list_folder();
         repriseapp::Start::Continue
@@ -876,7 +874,7 @@ impl App for Viewer {
             && matches!(ev, Event::Output(_))
             && std::mem::take(&mut self.slideshow_at_start);
         let woke = win == MAIN && matches!(ev, Event::Wake);
-        let printed = woke && self.printing.wake();
+        let changed = woke && (self.printing.wake() | self.recent.wake());
         let saved = woke.then(|| self.save_woke()).flatten();
         let reply = match win {
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
@@ -912,7 +910,7 @@ impl App for Viewer {
             true => reply.and(self.slideshow(true)),
             false => reply,
         };
-        Reply { redraw_all: reply.redraw_all || printed, ..reply }
+        Reply { redraw_all: reply.redraw_all || changed, ..reply }
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {

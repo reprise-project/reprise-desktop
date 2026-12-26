@@ -1,6 +1,6 @@
-//! Where the [`KEPT`] documents closed last were left, in `$XDG_STATE_HOME/reprise/docview.toml`.
-//! One whose size changed since opens at its first page. Nothing is kept with `[privacy]
-//! recent_files` off or for a file in the temporary folder.
+//! Where the [`KEPT`] documents closed last were left, in `$XDG_STATE_HOME/reprise/docview.toml`,
+//! and the bars shown ([`Bars`]). A document whose size changed since opens at its first page. No
+//! place is kept with `[privacy] recent_files` off or for a file in the temporary folder.
 
 use std::path::{Path, PathBuf};
 
@@ -37,9 +37,24 @@ struct Place {
     zoom: Zoom,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Bars {
+    pub(crate) status_bar: bool,
+    /// The menu bar stays shown over the command bar.
+    pub(crate) menu_bar: bool,
+}
+
+impl Default for Bars {
+    fn default() -> Bars {
+        Bars { status_bar: true, menu_bar: false }
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Places {
+    view: Bars,
     doc: Vec<Place>,
 }
 
@@ -51,6 +66,15 @@ impl Store {
             temp: std::fs::canonicalize(&temp).unwrap_or(temp),
             recent: || repriseconf::current().recent_files,
         }
+    }
+
+    pub(crate) fn bars(&self) -> Bars {
+        repriseconf::statefile::load::<Places>(&self.file).view
+    }
+
+    pub(crate) fn keep_bars(&self, was: Bars, now: Bars) {
+        let [was, now] = [was, now].map(|view| Places { view, doc: Vec::new() });
+        repriseconf::statefile::save_changes(&self.file, &was, &now);
     }
 
     /// None when the document's place is not kept.

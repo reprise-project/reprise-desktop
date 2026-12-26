@@ -414,6 +414,7 @@ impl Viewer {
         }
         match ev {
             Event::Focus(true) => {
+                self.recent.reread();
                 self.keyboard_entered();
                 Reply::redraw()
             }
