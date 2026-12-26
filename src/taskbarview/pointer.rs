@@ -144,7 +144,7 @@ impl State {
                 // As a menu button does; any other button acts on the release.
                 let listed = group && !pinned;
                 if listed {
-                    let list_was_open = closed == Some(MenuRoot::WindowList(i));
+                    let list_was_open = closed == Some(MenuRoot::WindowList(tree, i));
                     self.task_button_click(tree, i, list_was_open);
                 }
                 // A group whose list opened on the press is held too, so it can be dropped on a
@@ -245,7 +245,7 @@ impl State {
         closed: Option<MenuRoot>,
     ) {
         if self.config.taskbar.pinned && !shift {
-            if closed != Some(MenuRoot::JumpList(i)) {
+            if closed != Some(MenuRoot::JumpList(tree, i)) {
                 self.open_jump_list(tree, i, at);
             }
             return;
@@ -262,7 +262,7 @@ impl State {
                 }
             }
             _ => {
-                if closed != Some(MenuRoot::WindowList(i)) {
+                if closed != Some(MenuRoot::WindowList(tree, i)) {
                     self.open_window_list(tree, i);
                 }
             }
@@ -291,7 +291,7 @@ impl State {
                     .filter(|&(on, _)| dragging || travelled || on != tree);
                 if self.light_pager_drop(drop)
                     && drop.is_some()
-                    && matches!(self.menu_root(), Some(MenuRoot::WindowList(_)))
+                    && matches!(self.menu_root(), Some(MenuRoot::WindowList(..)))
                 {
                     // The press moves the group now, so its list goes.
                     self.close_menu();

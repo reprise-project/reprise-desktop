@@ -468,8 +468,8 @@ impl State {
     pub fn menu_root(&self) -> Option<MenuRoot> {
         Some(match &self.menus.first()?.kind {
             MenuKind::Window { window, .. } => MenuRoot::Window(*window),
-            MenuKind::WindowList { button, .. } => MenuRoot::WindowList(*button),
-            MenuKind::JumpList { button, .. } => MenuRoot::JumpList(*button),
+            MenuKind::WindowList { button: (bar, i), .. } => MenuRoot::WindowList(*bar, *i),
+            MenuKind::JumpList { button: (bar, i), .. } => MenuRoot::JumpList(*bar, *i),
             MenuKind::TaskOverflow { bar, .. } => MenuRoot::TaskOverflow(*bar),
             MenuKind::QuickOverflow { bar, .. } => MenuRoot::QuickOverflow(*bar),
             _ => MenuRoot::Other,

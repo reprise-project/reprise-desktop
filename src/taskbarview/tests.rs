@@ -1,4 +1,5 @@
 use super::*;
+use crate::menuview::MenuRoot;
 
 fn picture(h: &crate::harness::Harness) -> Canvas {
     (h.state.bars[0].picture(&h.state.scene)).expect("the bar's picture")
@@ -1398,7 +1399,7 @@ fn a_sandboxed_x11_programs_group_and_jump_list_go_by_its_entry() {
     }
     assert_eq!(name(&h), "Giraffe (2)");
     let (target, button) = h.state.jump_target_of(a.id).unwrap();
-    assert_eq!((target.name.as_str(), button), ("Giraffe", i));
+    assert_eq!((target.name.as_str(), button), ("Giraffe", (h.state.bars[0].tree, i)));
     assert_eq!(target.entry.map(|e| e.id), Some(id));
     assert_eq!(target.windows, [a.id, b.id]);
 
@@ -1444,13 +1445,12 @@ fn a_sandboxed_x11_program_runs_on_its_pins_button() {
 
 #[test]
 fn a_labelled_groups_button_dropped_on_a_pager_number_moves_all_its_windows_there() {
-    use crate::menuview::MenuRoot;
     let (mut h, _c, [a, b, o], i, (x, y)) = labelled_group();
     h.pointer_to(x, y);
     h.button(crate::harness::LEFT, true);
     assert_eq!(
         h.state.menu_root(),
-        Some(MenuRoot::WindowList(i)),
+        Some(MenuRoot::WindowList(h.state.bars[0].tree, i)),
         "the press lists the group's windows"
     );
     h.pointer_to(x - 6.0, y);
@@ -1469,7 +1469,6 @@ fn a_labelled_groups_button_dropped_on_a_pager_number_moves_all_its_windows_ther
 
 #[test]
 fn a_labelled_groups_list_opens_on_the_press_and_lights_its_rows_under_the_held_pointer() {
-    use crate::menuview::MenuRoot;
     let (mut h, _c, _, i, (x, y)) = labelled_group();
     h.pointer_to(x, y);
     h.button(crate::harness::LEFT, true);
@@ -1481,9 +1480,38 @@ fn a_labelled_groups_list_opens_on_the_press_and_lights_its_rows_under_the_held_
     h.button(crate::harness::LEFT, false);
     assert_eq!(
         h.state.menu_root(),
-        Some(MenuRoot::WindowList(i)),
+        Some(MenuRoot::WindowList(h.state.bars[0].tree, i)),
         "the release leaves the list open"
     );
+}
+
+#[test]
+fn a_button_opens_its_menu_while_that_of_the_same_button_on_another_bar_is_open() {
+    let (mut h, _c, _, i, _) = labelled_group();
+    h.output("TEST-2", 1024, 768);
+    h.state.redraw_taskbars();
+    let bars: Vec<_> = (h.state.bars.iter())
+        .map(|b| {
+            let (r, shown) = (b.layout.tasks[i], h.state.bar_drawn(&b.output).shown);
+            let at = (shown.x + r.x + r.width / 2, shown.y + r.y + r.height / 2);
+            (b.tree, f64::from(at.0), f64::from(at.1))
+        })
+        .collect();
+    assert_eq!(bars.len(), 2);
+    for (pinned, button) in [(false, crate::harness::LEFT), (true, crate::input::BTN_RIGHT)] {
+        h.state.config.taskbar.pinned = pinned;
+        for &(bar, x, y) in &bars {
+            h.pointer_to(x, y);
+            h.button(button, true);
+            h.button(button, false);
+            let want = match pinned {
+                false => MenuRoot::WindowList(bar, i),
+                true => MenuRoot::JumpList(bar, i),
+            };
+            assert_eq!(h.state.menu_root(), Some(want));
+        }
+        h.state.close_menu();
+    }
 }
 
 #[test]

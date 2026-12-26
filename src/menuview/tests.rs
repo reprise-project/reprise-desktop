@@ -1100,7 +1100,8 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
 
     let titles = ["a".to_string(), "b".to_string()];
     let (items, rows) = crate::taskbar::window_list(&titles, 2, true);
-    let kind = MenuKind::WindowList { windows: vec![window, WindowId::next()], rows, button: 0 };
+    let button = (h.state.bars[0].tree, 0);
+    let kind = MenuKind::WindowList { windows: vec![window, WindowId::next()], rows, button };
     (h.state).push_context_menu((10, 10), items.clone(), kind, MenuFrom::Elsewhere);
     let opens: Vec<bool> = (0..items.len()).map(|i| h.state.row_opens_submenu(0, i)).collect();
     assert_eq!(opens, arrows(&items), "Recent Files and Move to Desktop open submenus");
