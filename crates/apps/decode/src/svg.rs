@@ -10,7 +10,7 @@ pub fn serve(input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
     while let Some(r) = SvgRequest::read_from(input)? {
         let mut bytes = vec![0; r.len as usize];
         input.read_exact(&mut bytes)?;
-        let svg = caught(|| Svg::parse(&bytes, r.images));
+        let svg = caught(|| Svg::parse(&bytes));
         for &px in &r.sizes {
             let draw = |svg: &Svg| caught(|| svg.draw(px));
             let drawn = match svg.as_ref().map_err(String::clone).and_then(draw) {
@@ -42,8 +42,7 @@ mod tests {
     const HUGE_TILE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><pattern id="p" width="1e30" height="1"><rect width="1" height="1"/></pattern><rect width="1e30" height="1e30" fill="url(#p)"/></svg>"##;
 
     fn request(file: &[u8], sizes: &[u32]) -> Vec<u8> {
-        let mut b =
-            SvgRequest { len: file.len() as u64, images: false, sizes: sizes.to_vec() }.to_bytes();
+        let mut b = SvgRequest { len: file.len() as u64, sizes: sizes.to_vec() }.to_bytes();
         b.extend_from_slice(file);
         b
     }
@@ -59,7 +58,7 @@ mod tests {
         serve(&mut input.as_slice(), &mut out).unwrap();
         let mut out = out.as_slice();
         for px in [16, 48] {
-            let pixels = Svg::parse(ICON.as_bytes(), false).unwrap().draw(px).unwrap();
+            let pixels = Svg::parse(ICON.as_bytes()).unwrap().draw(px).unwrap();
             assert_eq!(
                 Drawn::read_from(&mut out, px).unwrap(),
                 Drawn::Picture { side: px, pixels }

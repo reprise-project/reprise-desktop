@@ -757,7 +757,7 @@ fn one_decode_of_an_items_names_reads_at_most_its_byte_budget() {
 }
 
 #[test]
-fn a_host_items_svg_embedding_a_raster_draws_and_a_sandboxed_ones_is_refused() {
+fn an_items_svg_embedding_a_raster_draws_from_the_host_and_from_a_sandbox() {
     // A 1x1 #ff0000 PNG.
     const DOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVQI12P4z8AAAAMBAQAY3Y2wAAAAAElFTkSuQmCC";
     let dir = crate::harness::scratch_dir("tray-embedded");
@@ -773,14 +773,11 @@ fn a_host_items_svg_embedding_a_raster_draws_and_a_sandboxed_ones_is_refused() {
         super::closest(&named, 16).map(|c| (c.get(4, 8), c.get(12, 8)))
     };
     let host = dir.join("tray.svg");
-    assert_eq!(
-        rect_and_picture(&super::IconFiles::Host, host.to_str().unwrap()),
-        Some((0xFF00_00FF, 0xFFFF_0000)),
-        "a host item's SVG draws its rect and its picture"
-    );
+    let both = Some((0xFF00_00FF, 0xFFFF_0000));
+    assert_eq!(rect_and_picture(&super::IconFiles::Host, host.to_str().unwrap()), both);
     let root = std::os::fd::OwnedFd::from(std::fs::File::open(&dir).unwrap());
     let confined = super::IconFiles::Confined(reprisefs::confined::Confined::Root(root));
-    assert_eq!(rect_and_picture(&confined, "/tray.svg"), None);
+    assert_eq!(rect_and_picture(&confined, "/tray.svg"), both);
 }
 
 #[test]

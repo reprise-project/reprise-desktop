@@ -18,28 +18,21 @@ pub const SIDE_MAX: u32 = 1024;
 /// a deadline of its own.
 pub const SERVE_CPU: u64 = 120;
 
-/// Each request's first bytes, which a reprise-decode of another build may read: a new frame is
-/// asked for by another word than `--serve`.
-const MARK: [u8; 2] = [1, 3];
-
-/// The bytes ahead of an [`SvgRequest`]'s sizes: [`MARK`], the file's length (little-endian),
-/// whether embedded pictures may draw, and how many sizes follow (each a little-endian word).
-const HEAD_LEN: usize = 12;
+/// The bytes ahead of an [`SvgRequest`]'s sizes: the file's length (little-endian), and how many
+/// sizes follow (each a little-endian word).
+const HEAD_LEN: usize = 9;
 
 /// An SVG icon drawn at each of `sizes`, square; its `len` bytes follow the request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SvgRequest {
     pub len: u64,
-    /// Embedded pictures draw; without, an SVG holding one is refused.
-    pub images: bool,
     pub sizes: Vec<u32>,
 }
 
 impl SvgRequest {
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut b = MARK.to_vec();
-        b.extend(self.len.to_le_bytes());
-        b.extend([u8::from(self.images), self.sizes.len() as u8]);
+        let mut b = self.len.to_le_bytes().to_vec();
+        b.push(self.sizes.len() as u8);
         for side in &self.sizes {
             b.extend(side.to_le_bytes());
         }
@@ -53,11 +46,11 @@ impl SvgRequest {
         if !read_or_closed(input, &mut head)? {
             return Ok(None);
         }
-        let [_, _, len @ .., images, count] = head;
+        let [len @ .., count] = head;
         let mut sizes = vec![[0; 4]; count.into()];
         input.read_exact(sizes.as_flattened_mut())?;
         let sizes = sizes.into_iter().map(u32::from_le_bytes).collect();
-        Ok(Some(SvgRequest { len: u64::from_le_bytes(len), images: images != 0, sizes }))
+        Ok(Some(SvgRequest { len: u64::from_le_bytes(len), sizes }))
     }
 }
 
@@ -154,7 +147,7 @@ mod tests {
 
     #[test]
     fn an_svg_request_reads_back_as_written() {
-        let r = SvgRequest { len: 0x0102_0304_0506, images: true, sizes: vec![16, 1024] };
+        let r = SvgRequest { len: 0x0102_0304_0506, sizes: vec![16, 1024] };
         let b = r.to_bytes();
         assert_eq!(b.len(), HEAD_LEN + 8);
         assert_eq!(SvgRequest::read_from(&mut b.as_slice()).unwrap(), Some(r));

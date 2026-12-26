@@ -425,9 +425,7 @@ fn launcher_icon(bytes: &[u8]) -> Option<Canvas> {
     );
     match raster.ok() {
         Some(d) => Some(d.canvas.resample_box(px, px)),
-        None => {
-            reprisekit::icontheme::decode_bytes(std::path::Path::new("launcher"), bytes, px, false)
-        }
+        None => reprisekit::icontheme::decode_bytes(std::path::Path::new("launcher"), bytes, px),
     }
 }
 

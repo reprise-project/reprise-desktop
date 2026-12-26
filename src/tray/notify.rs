@@ -377,7 +377,7 @@ pub fn picture_file_sources(path: &Path) -> Picture {
     if is_icon_file(path) && bytes.len() as u64 <= MAX_ICON_BYTES {
         let turn = exif_orientation(&bytes);
         let sizes = super::NOTIFY_SIZES.map(|px| px as u32);
-        icon = (decode_bytes_at(path, &bytes, &sizes, true).into_iter())
+        icon = (decode_bytes_at(path, &bytes, &sizes).into_iter())
             .flatten()
             .map(|c| IconSource::from(reprisefs::pictures::oriented(c, turn)))
             .collect();
