@@ -102,7 +102,7 @@ fn shown(ex: &Explorer) -> Option<String> {
 #[test]
 fn space_previews_the_one_selected_file_and_closes_it_again() {
     let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer_over(&["a.txt", "b.txt"], &mut ctx);
+    let (dir, mut ex) = explorer_over(&["a.txt", "b.txt"], &mut ctx);
     ex.key(press_space(), &mut ctx);
     assert!(ex.preview.is_none(), "nothing selected, nothing to show");
 
@@ -125,6 +125,13 @@ fn space_previews_the_one_selected_file_and_closes_it_again() {
     ex.key(press_space(), &mut ctx);
     assert!(ex.preview.is_none());
     assert!(ex.children().iter().all(|c| c.id != PREVIEW));
+
+    ctx.theme = ctx.theme.with_text_size(200);
+    std::fs::write(dir.path().join("a.txt"), b"PK\x03\x04\0\0").expect("write");
+    ex.key(press_space(), &mut ctx);
+    let (w, h) = filepreview::CARD;
+    let sizes: Vec<_> = ex.children().iter().map(|c| (c.id, c.size)).collect();
+    assert_eq!(sizes, [(PREVIEW, (2 * w, 2 * h))], "a card at 200% text");
 }
 
 #[test]

@@ -188,7 +188,7 @@ pub fn render_file_preview(scale: i32) -> Canvas {
             };
             let mut qv = FilePreview::new(facts, None);
             qv.set_body(body);
-            let (w, h) = qv.size(&mono, &m, (cell_w - 20, cell_h - 20));
+            let (w, h) = qv.size(p.text, &mono, &m, (cell_w - 20, cell_h - 20));
             let mut c = Canvas::with_scale(w as u32, h as u32, scale);
             let r = Rect::new(0, 0, w, h);
             c.fill_rect(r, p.cs.button_face);

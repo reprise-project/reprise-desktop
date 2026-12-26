@@ -11,6 +11,7 @@ use crate::raster::{Canvas, Rect, fit_size};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::Caret;
 use crate::textedit::keysym;
+use crate::theme::TextUnits;
 use accesskit::{Node, NodeId, Role};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -221,9 +222,16 @@ impl FilePreview {
     }
 
     /// The size the window opens at, inside `within`, the work area's share.
-    pub fn size(&self, mono: &TextRenderer, m: &Metrics, within: (i32, i32)) -> (i32, i32) {
+    pub fn size(
+        &self,
+        u: TextUnits,
+        mono: &TextRenderer,
+        m: &Metrics,
+        within: (i32, i32),
+    ) -> (i32, i32) {
+        let card = u.size(CARD);
         let want = match &self.body {
-            Body::Card | Body::Note(_) => CARD,
+            Body::Card | Body::Note(_) => card,
             Body::Picture(p) => (
                 (p.width as i32 + 2 * PAD).max(MIN_PICTURE.0),
                 (p.height as i32 + 2 * PAD).max(MIN_PICTURE.1),
@@ -236,7 +244,7 @@ impl FilePreview {
                 (w, h)
             }
         };
-        (want.0.min(within.0.max(CARD.0)), want.1.min(within.1.max(CARD.1)))
+        (want.0.min(within.0.max(card.0)), want.1.min(within.1.max(card.1)))
     }
 
     /// `None` without text.
@@ -365,12 +373,11 @@ impl FilePreview {
 }
 
 /// The icon and the lines, the name first.
-pub fn card_layout(r: Rect, lines: usize) -> (Rect, Vec<Rect>) {
+pub fn card_layout(u: TextUnits, r: Rect, lines: usize) -> (Rect, Vec<Rect>) {
     let icon = Rect::new(r.x + PAD + 4, r.y + PAD + 4, ICON_PX, ICON_PX);
-    let x = icon.right() + CARD_GAP;
-    let w = (r.right() - PAD - x).max(0);
-    let rows =
-        (0..lines).map(|i| Rect::new(x, icon.y + i as i32 * CARD_LINE, w, CARD_LINE)).collect();
+    let x = icon.right() + u.len(CARD_GAP);
+    let (w, line) = ((r.right() - PAD - x).max(0), u.len(CARD_LINE));
+    let rows = (0..lines).map(|i| Rect::new(x, icon.y + i as i32 * line, w, line)).collect();
     (icon, rows)
 }
 
@@ -420,7 +427,7 @@ pub fn draw(
         }
         Body::Card => {
             let lines = qv.facts.lines();
-            let (icon, rows) = card_layout(r, lines.len() + 1);
+            let (icon, rows) = card_layout(p.text, r, lines.len() + 1);
             if let Some(i) = &qv.icon {
                 let i = crate::icon::on_canvas(i, c, (icon.x, icon.y), cs.window_text, p.s);
                 c.blit_over(icon.x, icon.y, &i);
@@ -440,11 +447,12 @@ pub fn access(
     tree: &mut Tree,
     parent: NodeId,
     qv: &FilePreview,
+    u: TextUnits,
     mono: &TextRenderer,
     m: &Metrics,
     r: Rect,
 ) {
-    if let Some(text) = access_pane(tree, parent, qv, mono, m, r) {
+    if let Some(text) = access_pane(tree, parent, qv, u, mono, m, r) {
         tree.set_focus(text);
     }
 }
@@ -454,6 +462,7 @@ pub fn access_pane(
     tree: &mut Tree,
     parent: NodeId,
     qv: &FilePreview,
+    u: TextUnits,
     mono: &TextRenderer,
     m: &Metrics,
     r: Rect,
@@ -473,7 +482,7 @@ pub fn access_pane(
         Body::Note(_) => {}
         Body::Card => {
             let lines = qv.facts.lines();
-            let (icon, rows) = card_layout(r, lines.len() + 1);
+            let (icon, rows) = card_layout(u, r, lines.len() + 1);
             tree.push(parent, "icon", access::titled(Role::Image, icon, &qv.facts.kind));
             tree.push(parent, "name", value(rows[0], &qv.facts.name));
             for (i, (line, row)) in lines.iter().zip(&rows[1..]).enumerate() {

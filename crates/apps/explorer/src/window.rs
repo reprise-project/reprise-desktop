@@ -618,7 +618,7 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
         speak_outcome(ex, tree, Tree::id_of(pane, "subtitle"));
     }
     if let Some(r) = sl.preview {
-        ex.access_pane(tree, r);
+        ex.access_pane(tree, r, ctx);
     }
     let vl = ex.view_layout(sl.common.view, ctx);
     let name = ex.view_name();
