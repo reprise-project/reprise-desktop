@@ -3,10 +3,11 @@
 use super::*;
 use menu::{KEYS, row, title};
 use repriseapp::{BTN_LEFT, KeyInput, Mods, PointerInput};
-use reprisekit::controls::imageview::{self, LINE};
+use reprisekit::controls::explorerbar;
+use reprisekit::controls::imageview::{self, LINE, WHEEL_STEP};
 use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::statusbar;
-use reprisekit::pointer::{Nav, nav_button};
+use reprisekit::pointer::{Nav, Shape, nav_button};
 use reprisekit::textedit::keysym;
 
 /// The menu row key `sym` stands for with `held` down. Home, End and F3 take any modifiers.
@@ -74,9 +75,7 @@ impl Viewer {
         {
             return r;
         }
-        if !k.mods.ctrl
-            && let Some(r) = self.scroll_key(k.sym, k.mods.shift, ctx)
-        {
+        if let Some(r) = self.scroll_key(k.sym, k.mods, ctx) {
             return r;
         }
         match accel(k.sym, k.mods) {
@@ -85,24 +84,24 @@ impl Viewer {
         }
     }
 
-    fn scroll_key(&mut self, sym: u32, shift: bool, ctx: &Ctx) -> Option<Reply> {
+    fn scroll_key(&mut self, sym: u32, held: Mods, ctx: &Ctx) -> Option<Reply> {
         let f = self.frame(ctx)?;
         let line = imageview::device(LINE, self.d());
         let page = (f.lay.device_view().height - line).max(line);
-        let by = match sym {
-            keysym::UP | keysym::KP_UP => -line,
-            keysym::DOWN | keysym::KP_DOWN => line,
-            keysym::PAGE_UP | keysym::KP_PAGE_UP => -page,
-            keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => page,
-            keysym::SPACE if shift => -page,
-            keysym::SPACE => page,
+        let (dx, dy) = match sym {
+            keysym::LEFT | keysym::KP_LEFT if held.ctrl => (-line, 0),
+            keysym::RIGHT | keysym::KP_RIGHT if held.ctrl => (line, 0),
+            _ if held.ctrl => return None,
+            keysym::UP | keysym::KP_UP => (0, -line),
+            keysym::DOWN | keysym::KP_DOWN => (0, line),
+            keysym::PAGE_UP | keysym::KP_PAGE_UP => (0, -page),
+            keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => (0, page),
+            keysym::SPACE if held.shift => (0, -page),
+            keysym::SPACE => (0, page),
             _ => return None,
         };
-        Some(match self.pages.pan(0, by, &f.lay) {
-            true => {
-                self.scrolled(ctx);
-                Reply::redraw()
-            }
+        Some(match self.pan_pages(dx, dy, ctx) {
+            true => Reply::redraw(),
             false => Reply::none(),
         })
     }
@@ -275,9 +274,38 @@ impl Viewer {
                 };
                 r.and(picked)
             }
-            PointerInput::Motion { x, y } => self.motion(p, x, y, ctx),
-            PointerInput::Scroll { x, y, rows } => self.wheel(x, y, rows, ctx),
-            PointerInput::ScrollAcross { .. } | PointerInput::Wheel { .. } => Reply::none(),
+            PointerInput::Motion { x, y } => {
+                let reply = self.motion(p, x, y, ctx);
+                Reply { pointer: self.shape_at(x, y, ctx), ..reply }
+            }
+            PointerInput::Scroll { x, y, rows } => self.wheel((x, y), (0, rows), ctx),
+            PointerInput::ScrollAcross { x, y, cols } => self.wheel((x, y), (cols, 0), ctx),
+            PointerInput::Wheel { .. } => Reply::none(),
+        }
+    }
+
+    fn shape_at(&mut self, x: i32, y: i32, ctx: &Ctx) -> Shape {
+        if self.side_drag.is_some() {
+            return Shape::ColResize;
+        }
+        if self.selecting.is_some() {
+            return Shape::Text;
+        }
+        let held = self.pages.dragging() || self.thumbs.dragging() || self.outline_thumb.holding();
+        if held || self.bar.open.is_some() {
+            return Shape::Default;
+        }
+        if let Some(bl) = self.side_layout(ctx) {
+            match explorerbar::hit(&bl, x, y) {
+                explorerbar::Hit::Nothing => {}
+                hit => return hit.shape(),
+            }
+        }
+        let on_field = self.page_field(ctx).is_some_and(|(f, _)| f.edit.contains(x, y));
+        let on_view = self.frame(ctx).is_some_and(|f| f.lay.view.contains(x, y));
+        match on_field || (on_view && self.spot_at(x, y, false, ctx).is_some()) {
+            true => Shape::Text,
+            false => Shape::Default,
         }
     }
 
@@ -325,20 +353,22 @@ impl Viewer {
     }
 
     /// Scrolls what is under the pointer; with Ctrl held, zooms at the pointer a notch at a time.
-    fn wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Reply {
+    fn wheel(&mut self, at: (i32, i32), (cols, rows): (i32, i32), ctx: &Ctx) -> Reply {
         if ctx.ctrl_held {
             let notches = self.wheel_rows.notches(rows);
             if notches == 0 || self.doc.is_none() {
                 return Reply::none();
             }
             for _ in 0..notches.abs() {
-                self.zoom_step(notches < 0, Some((x, y)), ctx);
+                self.zoom_step(notches < 0, Some(at), ctx);
             }
             return Reply::redraw();
         }
-        let moved = match self.side_wheel(x, y, rows, ctx) {
+        let by = |n: i32| imageview::device(n * WHEEL_STEP, self.d());
+        let (dx, dy) = (by(cols), by(rows));
+        let moved = match self.side_wheel(at, (cols, rows), ctx) {
             Some(moved) => moved,
-            None => self.wheel_pages(rows, ctx),
+            None => self.pan_pages(dx, dy, ctx),
         };
         match moved {
             true => Reply::redraw(),
@@ -365,7 +395,11 @@ impl Viewer {
         let acts = matches!(
             ev,
             Event::Key(_)
-                | Event::Pointer(PointerInput::Press { .. } | PointerInput::Scroll { .. })
+                | Event::Pointer(
+                    PointerInput::Press { .. }
+                        | PointerInput::Scroll { .. }
+                        | PointerInput::ScrollAcross { .. }
+                )
         );
         if acts && !self.full {
             self.back = None;

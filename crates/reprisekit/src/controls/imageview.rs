@@ -21,6 +21,8 @@ pub const ZOOMS: [f64; 23] = [
 ];
 /// Device px an arrow on a scrollbar, or an arrow key, pans.
 pub const LINE: i32 = 32;
+/// Device px a row or column of the wheel scrolls, at output scale 1.
+pub const WHEEL_STEP: i32 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Zoom {

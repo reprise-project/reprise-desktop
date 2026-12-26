@@ -1779,6 +1779,73 @@ fn a_chapters_expander_box_opens_it_without_going_to_its_page() {
 }
 
 #[test]
+fn a_wide_page_and_long_bookmarks_scroll_sideways() {
+    let mut v = opened(fixture::with_outline());
+    let mut ctx = test_ctx();
+    v.outline.roots[0].label = "A chapter whose title is wider than the sidebar".into();
+    v.toggle_side(Side::Bookmarks, &ctx);
+    v.command(title::VIEW, row::ACTUAL, &ctx);
+    settle(&mut v, &mut ctx, 1);
+    v.pages.left = 0;
+    let across = |x, cols| PointerInput::ScrollAcross { x, y: 200, cols };
+    assert!(pointer(&mut v, across(400, 3), &mut ctx).redraw);
+    assert_eq!((v.pages.left, v.outline.left), (48, 0), "the page under the pointer");
+    assert!(!pointer(&mut v, across(400, 0), &mut ctx).redraw);
+    v.focus = Focus::Pages;
+    key(&mut v, keysym::RIGHT, true, &mut ctx);
+    assert_eq!((v.pages.left, v.current), (80, 0), "Ctrl+Right");
+    pointer(&mut v, across(400, -30), &mut ctx);
+    assert!(!key(&mut v, keysym::LEFT, true, &mut ctx).redraw, "Ctrl+Left at the edge");
+
+    pointer(&mut v, across(60, 1), &mut ctx);
+    assert_eq!((v.pages.left, v.outline.left), (0, 16), "the bookmarks under the pointer");
+    let tl = v.outline_layout(&ctx).unwrap();
+    let bar = tl.hscroll.expect("a title wider than the sidebar");
+    let y = bar.y + bar.height / 2;
+    let press = PointerInput::Press {
+        x: bar.x + bar.width / 2,
+        y,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    pointer(&mut v, press, &mut ctx);
+    let from = v.outline.left;
+    assert!(pointer(&mut v, PointerInput::Motion { x: bar.right(), y }, &mut ctx).redraw);
+    assert!(v.outline.left > from, "a drag of the thumb");
+}
+
+#[test]
+fn the_pointer_shows_the_splitter_and_where_text_is_picked() {
+    use reprisekit::pointer::Shape;
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    v.toggle_side(Side::Thumbnails, &ctx);
+    settle(&mut v, &mut ctx, 1);
+    let bl = v.side_layout(&ctx).unwrap();
+    let splitter = (bl.body.right() + 1, bl.body.y + 40);
+    let field = v.page_field(&ctx).unwrap().0.edit;
+    let on_text = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    let ground = on_page(&mut v, &ctx, 0, (-2.0, 50.0));
+    let mut shape =
+        |v: &mut Viewer, (x, y)| pointer(v, PointerInput::Motion { x, y }, &mut ctx).pointer;
+    for (at, want) in [
+        (splitter, Shape::ColResize),
+        ((bl.body.x + 5, bl.body.y + 5), Shape::Default),
+        ((field.x + 4, field.y + 4), Shape::Text),
+        (on_text, Shape::Text),
+        (ground, Shape::Default),
+    ] {
+        assert_eq!(shape(&mut v, at), want, "{at:?}");
+    }
+    v.pages.top = 60;
+    let under_toolbar = (on_text.0, v.frame(&ctx).unwrap().lay.view.y - 1);
+    assert_eq!(shape(&mut v, under_toolbar), Shape::Default, "a page scrolled under the toolbar");
+    v.side_drag = Some((splitter.0, bl.header.width));
+    assert_eq!(shape(&mut v, on_text), Shape::ColResize, "during the splitter's drag");
+}
+
+#[test]
 fn the_thumbnails_open_scrolled_to_the_current_page() {
     let mut v = opened(fixture::pages(&[(612, 792); 30]));
     let mut ctx = test_ctx();

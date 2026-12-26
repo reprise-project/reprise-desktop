@@ -20,8 +20,6 @@ use view::{POINT, held, max_ratio, piece, step};
 const SPACE: i32 = 8;
 /// Round the page, full screen.
 const BLACK: Color = Color::rgb(0, 0, 0);
-/// Device px a wheel row scrolls, at output scale 1.
-const WHEEL_STEP: i32 = 16;
 
 /// The last layout: enough to find where a point of its column went after a zoom.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -331,12 +329,12 @@ impl Viewer {
         }
     }
 
-    /// True when the pages moved.
-    pub(crate) fn wheel_pages(&mut self, rows: i32, ctx: &Ctx) -> bool {
+    /// By device px. True when the pages moved.
+    pub(crate) fn pan_pages(&mut self, dx: i32, dy: i32, ctx: &Ctx) -> bool {
         let Some(f) = self.frame(ctx) else {
             return false;
         };
-        let moved = (self.pages).pan(0, imageview::device(rows * WHEEL_STEP, self.d()), &f.lay);
+        let moved = self.pages.pan(dx, dy, &f.lay);
         if moved {
             self.scrolled(ctx);
         }

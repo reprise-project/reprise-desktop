@@ -218,6 +218,30 @@ fn the_layer_key_holds_over_a_hover_and_moves_with_the_zoom_and_the_frame() {
 }
 
 #[test]
+fn a_swipe_and_ctrl_arrows_move_a_wide_picture_sideways_and_step_to_no_other() {
+    let dir = folder(&[("big.bmp", 1200, 900), ("next.bmp", 4, 4)]);
+    let mut v = opened(dir.path().join("big.bmp"));
+    let mut ctx = test_ctx();
+    let across = |cols| Event::Pointer(PointerInput::ScrollAcross { x: 100, y: 100, cols });
+    let down = |rows| Event::Pointer(PointerInput::Scroll { x: 100, y: 100, rows });
+    assert!(!v.event(MAIN, across(3), &mut ctx).redraw, "a picture that fits");
+    ctrl(&mut v, u32::from(b'0'), &mut ctx);
+    v.view.left = 0;
+    assert!(v.event(MAIN, across(3), &mut ctx).redraw);
+    assert_eq!(v.view.left, 48);
+    ctrl(&mut v, keysym::RIGHT, &mut ctx);
+    assert_eq!(v.view.left, 80);
+    ctrl(&mut v, keysym::LEFT, &mut ctx);
+    assert_eq!(v.view.left, 48);
+    for _ in 0..3 {
+        v.event(MAIN, down(1), &mut ctx);
+        v.event(MAIN, across(-1), &mut ctx);
+    }
+    assert_eq!((v.view.left, name(&v)), (0, "big.bmp".into()), "a swipe that drifts down");
+    assert!(!v.event(MAIN, across(-1), &mut ctx).redraw, "at the edge");
+}
+
+#[test]
 fn ctrl_and_the_wheel_zoom_at_the_pointer() {
     let dir = folder(&[("big.bmp", 1200, 900), ("next.bmp", 4, 4)]);
     let mut v = opened(dir.path().join("big.bmp"));
