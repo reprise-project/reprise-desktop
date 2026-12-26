@@ -392,8 +392,8 @@ impl BtApp {
                 bz::BzMsg::Offer(o) => self.offer_in(o),
                 bz::BzMsg::OfferGone(transfer) => self.offer_gone(&transfer),
                 bz::BzMsg::Received { path, sender } => self.file_received(path, sender),
-                bz::BzMsg::NotReceived { name, sender } => {
-                    let (summary, body) = receive::not_received(&name, &sender);
+                bz::BzMsg::NotReceived { name, sender, why } => {
+                    let (summary, body) = receive::not_received(&name, &sender, why);
                     if let Some(t) = &self.tray {
                         t.notify(&summary, &body);
                     }
@@ -529,18 +529,31 @@ impl BtApp {
         Reply::redraw()
     }
 
-    fn apply_options(&self, o: devices::Options) {
-        if o.battery_warning != repriseconf::current().bluetooth.battery_warning
-            && let Err(e) = repriseconf::save_bt_battery_warning(o.battery_warning)
-        {
-            log::warn!("could not save the battery warning: {e}");
+    /// False when a box says that config.toml did not take one of them, which stays to apply.
+    fn apply_options(&mut self, o: devices::Options) -> bool {
+        let saved = repriseconf::current().bluetooth;
+        let mut unsaved = None;
+        if o.battery_warning != saved.battery_warning {
+            unsaved = repriseconf::save_bt_battery_warning(o.battery_warning).err();
         }
-        if o.receive != repriseconf::current().bluetooth.receive_files {
-            if let Err(e) = repriseconf::save_bt_receive_files(o.receive) {
-                log::warn!("could not save Receive files: {e}");
+        if o.receive != saved.receive_files {
+            match repriseconf::save_bt_receive_files(o.receive) {
+                Ok(()) => self.send(bz::Cmd::Receive { on: o.receive, asked: true }),
+                Err(e) => unsaved = Some(e),
             }
-            self.send(bz::Cmd::Receive { on: o.receive, asked: true });
         }
+        self.apply_radio(o);
+        let Some(why) = unsaved else {
+            return true;
+        };
+        let saved = repriseconf::current().bluetooth;
+        self.devices.unsaved(saved.battery_warning, saved.receive_files);
+        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+        self.error.show(&tr!("app-title"), why, icon);
+        false
+    }
+
+    fn apply_radio(&self, o: devices::Options) {
         let Some(a) = &self.snapshot.adapter else {
             return;
         };
@@ -734,14 +747,14 @@ impl BtApp {
                 self.open_props(&p);
                 Reply::redraw_all()
             }
-            devices::Outcome::Apply(o) => {
-                self.apply_options(o);
-                Reply::redraw()
-            }
-            devices::Outcome::ApplyAndClose(o) => {
-                self.apply_options(o);
-                self.close_main()
-            }
+            devices::Outcome::Apply(o) => match self.apply_options(o) {
+                true => Reply::redraw(),
+                false => Reply::redraw_all(),
+            },
+            devices::Outcome::ApplyAndClose(o) => match self.apply_options(o) {
+                true => self.close_main(),
+                false => Reply::redraw_all(),
+            },
             devices::Outcome::Close => self.close_main(),
         }
     }
@@ -2468,6 +2481,33 @@ mod tests {
         assert!(answer.is_closed());
         let sent = std::iter::from_fn(|| rx.try_recv().ok()).last();
         assert_eq!(sent, Some(bz::Cmd::Quit));
+    }
+
+    #[test]
+    fn an_option_config_toml_does_not_take_is_told_and_stays_to_apply() {
+        let dir = std::env::temp_dir().join(format!("reprise-bt-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.toml");
+        std::fs::write(&config, "[bluetooth").unwrap();
+        let (mut a, rx) = wired();
+        a.devices.set_obex(true);
+        let page = &mut a.devices.sheet.pages[devices::TAB_OPTIONS];
+        page.set_check("receive_files", true);
+        let changed = form::Event::Changed("receive_files");
+        a.devices.event(propsheet::Event::Page(devices::TAB_OPTIONS, changed));
+        reprisefs::configfile::set_path(Some(config));
+        let ok = a.devices.event(propsheet::Event::Ok);
+        let reply = a.outcome(ok);
+        reprisefs::configfile::set_path(None);
+        assert!(!reply.quit && !a.hidden, "the window stays");
+        assert!(a.error.is_shown());
+        assert!(matches!(
+            a.devices.event(propsheet::Event::Ok),
+            devices::Outcome::ApplyAndClose(_)
+        ));
+        let sent = std::iter::from_fn(|| rx.try_recv().ok());
+        assert_eq!(sent.filter(|c| matches!(c, bz::Cmd::Receive { .. })).count(), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

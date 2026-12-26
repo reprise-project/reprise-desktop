@@ -440,10 +440,12 @@ pub enum BzMsg {
         path: std::path::PathBuf,
         sender: String,
     },
-    /// An accepted file stopped before it was complete; `name` is the offered one.
+    /// `name` is the offered one. `why` says what kept a complete file out of Downloads; None for
+    /// one that stopped before it was complete.
     NotReceived {
         name: String,
         sender: String,
+        why: Option<String>,
     },
 }
 

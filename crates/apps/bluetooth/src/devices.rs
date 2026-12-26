@@ -270,6 +270,12 @@ impl Devices {
         self.write();
     }
 
+    /// Apply saved less than it was given: these are what config.toml holds.
+    pub fn unsaved(&mut self, battery_warning: u8, receive: bool) {
+        self.applied = Options { battery_warning, receive, ..self.applied };
+        self.write();
+    }
+
     fn write(&mut self) {
         let live = self.blank_text().is_none();
         let picked = self.selected().map(|d| d.connected);

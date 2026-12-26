@@ -129,11 +129,14 @@ pub fn open(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str, how:
     }
 }
 
-pub fn not_received(name: &str, sender: &str) -> (String, String) {
-    (
-        tr!("not-received-summary"),
-        tr!("not-received-body", name = shown_offered(name), sender = sender),
-    )
+/// `why` as [`crate::bz::BzMsg::NotReceived`] has it.
+pub fn not_received(name: &str, sender: &str, why: Option<String>) -> (String, String) {
+    let name = shown_offered(name);
+    let body = match why {
+        Some(why) => tr!("not-saved-body", name = name, sender = sender, why = why),
+        None => tr!("not-received-body", name = name, sender = sender),
+    };
+    (tr!("not-received-summary"), body)
 }
 
 #[cfg(test)]
@@ -312,7 +315,7 @@ mod tests {
             received(Path::new("/home/u/Downloads/a (2).jpg"), "Pixel"),
             ("File received".to_string(), "a (2).jpg from Pixel is in Downloads.".to_string())
         );
-        let (_, body) = not_received(&"x".repeat(100), "Pixel");
+        let (_, body) = not_received(&"x".repeat(100), "Pixel", None);
         assert!(body.starts_with(&format!("{}...", "x".repeat(57))), "{body}");
     }
 }
