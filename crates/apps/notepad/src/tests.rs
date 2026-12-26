@@ -3340,6 +3340,10 @@ fn a_pause_in_a_sentence_leaves_space_and_enter_to_the_text_while_the_recovery_b
     {
         assert_eq!(np.meant_for(prompt, &answers, later), MeantFor::Box);
     }
+    let (x, y, button) = (5, 5, BTN_LEFT);
+    let press = PointerInput::Press { x, y, button, time: 0, mods: Default::default() };
+    np.meant_for(prompt, &Event::Pointer(press), later);
+    assert_eq!(np.meant_for(prompt, &insert('d'), later), MeantFor::Box, "after a click");
 }
 
 #[test]
