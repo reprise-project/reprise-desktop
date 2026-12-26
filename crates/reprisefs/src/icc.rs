@@ -393,7 +393,12 @@ pub fn list(dirs: &[PathBuf], extra: &[PathBuf]) -> Vec<Listed> {
         if !p.display {
             continue;
         }
-        let name = if p.description.is_empty() { crate::names::of(&path) } else { p.description };
+        let shown = |text: &str| {
+            let line = crate::names::shown_line(text, crate::appimage::NAME_CHARS);
+            Some(line.trim().to_string()).filter(|line| !line.is_empty())
+        };
+        let name = shown(&p.description).or_else(|| shown(&crate::names::of(&path)));
+        let name = name.unwrap_or_default();
         out.push(Listed { path, name });
     }
     out.sort_by_key(|l| l.name.to_lowercase());

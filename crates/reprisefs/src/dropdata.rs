@@ -337,7 +337,7 @@ pub fn encode_files(paths: &[PathBuf], mime: &str) -> Option<Vec<u8>> {
 /// From a `file:///p`, `file://localhost/p` or `file:/p` URI; None for another scheme or host.
 pub fn file_uri_path(uri: &str) -> Option<PathBuf> {
     let (host, path) = file_uri_parts(uri)?;
-    if other_host(host) || path.is_empty() {
+    if !is_this_computer(host) || path.is_empty() {
         return None;
     }
     let bytes = crate::trash::percent_decode(path);
@@ -347,7 +347,7 @@ pub fn file_uri_path(uri: &str) -> Option<PathBuf> {
 /// The SMB address of what a `file://host/share` URI of another computer names; None for any other.
 pub fn file_uri_share(uri: &str) -> Option<String> {
     let (host, path) = file_uri_parts(uri)?;
-    other_host(host).then(|| format!("smb://{host}{path}"))
+    (!is_this_computer(host)).then(|| format!("smb://{host}{path}"))
 }
 
 /// A `file:` URI's host, empty when it names none, and its path with the escapes in.
@@ -362,8 +362,12 @@ fn file_uri_parts(uri: &str) -> Option<(&str, &str)> {
     }
 }
 
-fn other_host(host: &str) -> bool {
-    !host.is_empty() && !host.eq_ignore_ascii_case("localhost")
+/// Whether the host of a `file:` address names this computer; an empty one does.
+pub(crate) fn is_this_computer(host: &str) -> bool {
+    host.is_empty()
+        || host.eq_ignore_ascii_case("localhost")
+        || std::fs::read_to_string("/proc/sys/kernel/hostname")
+            .is_ok_and(|own| own.trim().eq_ignore_ascii_case(host))
 }
 
 fn entry(uri: &str, title: Option<String>) -> Option<Dropped> {
@@ -647,7 +651,17 @@ mod tests {
 
     #[test]
     fn a_file_uri_takes_any_case_and_one_slash_and_names_another_computers_share() {
-        for uri in ["file:///a%20b", "FILE:///a%20b", "file:/a%20b", "File://LocalHost/a%20b"] {
+        let own = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+        let [own, capitals] =
+            [own.clone(), own.to_uppercase()].map(|h| format!("file://{}/a%20b", h.trim()));
+        for uri in [
+            "file:///a%20b",
+            "FILE:///a%20b",
+            "file:/a%20b",
+            "File://LocalHost/a%20b",
+            &own,
+            &capitals,
+        ] {
             assert_eq!(file_uri_path(uri), Some("/a b".into()), "{uri}");
             assert_eq!(file_uri_share(uri), None, "{uri}");
         }

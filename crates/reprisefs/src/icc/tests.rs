@@ -227,6 +227,8 @@ fn the_list_names_display_profiles_in_folders_and_skips_the_rest() {
     let write = |name: &str, b: &[u8]| std::fs::write(d.join(name), b).unwrap();
     write("b.icc", &profile(2, b"mntr", &[(b"desc", desc("Bravo"))]));
     write("vendor/sub/a.ICM", &profile(4, b"mntr", &[]));
+    let long = format!("Zulu\n\u{202E}one {}", "x".repeat(200));
+    write("z.icc", &profile(4, b"mntr", &[(b"desc", mluc(&[(b"enUS", &long)]))]));
     write("scan.icc", &profile(2, b"scnr", &[(b"desc", desc("Scan"))]));
     write("junk.icc", b"not a profile");
     write("c.txt", &profile(2, b"mntr", &[(b"desc", desc("Text"))]));
@@ -239,8 +241,9 @@ fn the_list_names_display_profiles_in_folders_and_skips_the_rest() {
         [
             Listed { path: d.join("vendor/sub/a.ICM"), name: "a.ICM".into() },
             Listed { path: d.join("b.icc"), name: "Bravo".into() },
+            Listed { path: d.join("z.icc"), name: format!("Zuluone {}", "x".repeat(72)) },
         ],
-        "the file name stands in for a missing description; each path once"
+        "the file name stands in for a missing description; each path once, each name one line"
     );
 }
 
