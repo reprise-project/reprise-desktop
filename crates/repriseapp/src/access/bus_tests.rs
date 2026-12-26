@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
 
-use reprisebus::testbus::{Bus, CEILING, bus_with_no_services, connect, serve, until};
+use reprisebus::testbus::{CEILING, bus_with_no_services, connect, serve, until};
 use reprisekit::access::{ROOT, Tree, accesskit::Role, node};
 use reprisekit::raster::Rect;
 use smithay_client_toolkit::reexports::calloop::channel::{Channel, channel};
@@ -12,7 +12,6 @@ use crate::MAIN;
 
 /// Set in the child the test runs in, to the address of the parent's bus: accesskit_unix joins its
 /// process's session bus once, for good.
-const CHILD: &str = "REPRISEAPP_A11Y_BUS_CHILD";
 
 struct Status(bool);
 
@@ -131,17 +130,6 @@ fn notepad() -> Tree {
     tree
 }
 
-fn in_child(name: &str, bus: &Bus) {
-    let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name, "--nocapture"])
-        .env(CHILD, &bus.1)
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&out.stdout);
-    let failed = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success() && said.contains("1 passed"), "{said}{failed}");
-}
-
 /// The test session leaves its bus at the runtime folder's empty `bus`.
 fn join_session(address: &str) {
     let socket = address.split(',').next().unwrap();
@@ -152,11 +140,13 @@ fn join_session(address: &str) {
 
 #[test]
 fn a_window_with_the_keyboard_is_activated_once_each_time_a_reader_takes_its_tree() {
-    let Ok(address) = std::env::var(CHILD) else {
-        return in_child(std::thread::current().name().unwrap(), &bus_with_no_services());
-    };
-    join_session(&address);
-    let reader = Reader::new(&address);
+    if !reprisebus::testsession::alone(|_| ()) {
+        return;
+    }
+    let bus = bus_with_no_services();
+    let address = &bus.1;
+    join_session(address);
+    let reader = Reader::new(address);
     let (tx, rx) = channel();
     let mut win = SlotAccess::new(MAIN, None);
     win.window_focus(true);

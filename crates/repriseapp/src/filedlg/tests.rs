@@ -305,37 +305,11 @@ fn every_host_shares_one_worker_for_the_files_under_home() {
     assert!(std::ptr::eq(a.home_files(), b.home_files()));
 }
 
-/// Reruns in a child process with a home of its own, as the FIFO would block every other test.
 #[test]
 fn a_user_dirs_file_that_does_not_answer_leaves_listing_alone() {
     use std::time::{Duration, Instant};
-    const CHILD: &str = "REPRISEAPP_DEAD_USER_DIRS_CHILD";
-    const HANG: Duration = Duration::from_secs(30);
-    let name = "filedlg::tests::a_user_dirs_file_that_does_not_answer_leaves_listing_alone";
-    if std::env::var_os(CHILD).is_none() {
-        let out = tempfile::NamedTempFile::new().unwrap();
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", name, "--test-threads=1"])
-            .env(CHILD, "1")
-            .stdout(out.reopen().unwrap())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
-        let until = Instant::now() + HANG;
-        let status = loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                break status;
-            }
-            if Instant::now() > until {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("the listing hung on user-dirs.dirs");
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        let printed = std::fs::read_to_string(out.path()).unwrap_or_default();
-        assert!(status.success(), "the child failed:\n{printed}");
-        assert!(printed.contains("1 passed"), "the child ran the test");
+    // The FIFO would block every other test.
+    if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
     let t = tempfile::tempdir().unwrap();
@@ -355,7 +329,10 @@ fn a_user_dirs_file_that_does_not_answer_leaves_listing_alone() {
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let id = h.folder.expect("a folder");
     h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
-    assert!(start.elapsed() < HANG / 4, "the open waited on user-dirs.dirs");
+    assert!(
+        start.elapsed() < reprisebus::testbus::CEILING / 8,
+        "the open waited on user-dirs.dirs"
+    );
     assert!(has(&dlg, "sub"), "the folder listed");
     assert_eq!(shown(&h), own);
 }

@@ -828,12 +828,7 @@ mod tests {
     use reprisebus::testbus::{CEILING, until};
     #[test]
     fn a_type_only_homes_database_describes_lists_as_the_generic_type_while_home_does_not_answer() {
-        const INSIDE: &str = "REPRISE_LISTING_HOME_TYPE_TEST";
-        if std::env::var_os(INSIDE).is_none() {
-            crate::testfs::in_own_namespace(
-                "listing::tests::a_type_only_homes_database_describes_lists_as_the_generic_type_while_home_does_not_answer",
-                INSIDE,
-            );
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let t = tempfile::tempdir().unwrap();

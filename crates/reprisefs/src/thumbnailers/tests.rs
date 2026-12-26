@@ -437,12 +437,7 @@ fn the_jails_filter_refuses_the_calls_it_names_and_lets_the_others_through() {
 
 #[test]
 fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
-    const INSIDE: &str = "REPRISE_THUMBNAILERS_HOME_TEST";
-    if std::env::var_os(INSIDE).is_none() {
-        crate::testfs::in_own_namespace(
-            "thumbnailers::tests::a_stopped_home_leaves_the_system_thumbnailers_until_it_answers",
-            INSIDE,
-        );
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let t = tempfile::tempdir().unwrap();
@@ -904,17 +899,7 @@ fn a_file_a_run_leaves_while_its_folder_goes_is_removed_too() {
 
 #[test]
 fn the_first_run_of_a_process_sweeps_and_a_later_one_does_not() {
-    const INSIDE: &str = "REPRISE_THUMBNAILERS_SWEEP_TEST";
-    if std::env::var_os(INSIDE).is_none() {
-        let out = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "thumbnailers::tests::the_first_run_of_a_process_sweeps_and_a_later_one_does_not",
-            ])
-            .env(INSIDE, "1")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+    if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
     let [first, later] = [(); 2].map(|()| tempfile::tempdir().unwrap());

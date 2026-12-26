@@ -781,12 +781,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_folder_holding_a_dead_mount_is_left_out_whole_and_the_question_names_the_mount() {
-        const INSIDE: &str = "REPRISE_ZIP_DEAD_MOUNT_TEST";
-        if std::env::var_os(INSIDE).is_none() {
-            crate::testfs::in_own_namespace(
-                "compress::tests::a_folder_holding_a_dead_mount_is_left_out_whole_and_the_question_names_the_mount",
-                INSIDE,
-            );
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let t = tempfile::tempdir().unwrap();

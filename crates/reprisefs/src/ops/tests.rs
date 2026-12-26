@@ -1971,12 +1971,7 @@ fn a_replace_merge_by_move_whose_rename_crosses_mounts_refuses_a_read_only_folde
 
 #[test]
 fn two_mounts_of_one_drive_are_told_apart() {
-    const INSIDE: &str = "REPRISE_CROSSES_MOUNTS_TEST";
-    if std::env::var_os(INSIDE).is_none() {
-        crate::testfs::in_own_namespace(
-            "ops::tests::two_mounts_of_one_drive_are_told_apart",
-            INSIDE,
-        );
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let t = tempfile::tempdir().unwrap();
@@ -4388,12 +4383,7 @@ fn a_raced_openat2_is_retried_and_gives_up_after_its_tries() {
 
 #[test]
 fn removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_that_the_mount_check_missed() {
-    const INSIDE: &str = "REPRISE_ERASE_BIND_TEST";
-    if std::env::var_os(INSIDE).is_none() {
-        crate::testfs::in_own_namespace(
-            "ops::tests::removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_that_the_mount_check_missed",
-            INSIDE,
-        );
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let t = tempfile::tempdir().unwrap();
@@ -6063,10 +6053,7 @@ fn what_goes_to_the_bin_for_a_replace_or_its_undo_records_the_name_its_folder_li
 /// On a tmpfs that ignores case, where the kernel has one.
 #[test]
 fn undo_gives_a_replaced_file_its_own_name_back_where_case_does_not_count() {
-    const INSIDE: &str = "REPRISE_CASE_TEST";
-    if std::env::var_os(INSIDE).is_none() {
-        let name = "undo_gives_a_replaced_file_its_own_name_back_where_case_does_not_count";
-        crate::testfs::in_own_namespace(&format!("ops::tests::{name}"), INSIDE);
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let mount = tempfile::tempdir().unwrap();

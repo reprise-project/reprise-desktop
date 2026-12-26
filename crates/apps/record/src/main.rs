@@ -1948,23 +1948,10 @@ mod tests {
 
     #[test]
     fn a_file_that_cannot_grow_ends_the_recording_early_and_plays_what_fitted() {
-        const CHILD: &str = "REPRISE_TEST_RECORD_FULL";
-        let Some(dir) = std::env::var_os(CHILD).map(PathBuf::from) else {
-            let dir = tempfile::tempdir().unwrap();
-            // The size limit is the process's, so a child of its own runs the test under it.
-            let out = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "tests::a_file_that_cannot_grow_ends_the_recording_early_and_plays_what_fitted",
-                ])
-                .env(CHILD, dir.path())
-                .output()
-                .unwrap();
-            let printed = String::from_utf8_lossy(&out.stdout);
-            assert!(out.status.success(), "the child failed:\n{printed}");
-            assert!(printed.contains("1 passed"), "the child ran the test");
+        // The size limit is the process's.
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
-        };
+        }
         let full = libc::rlimit { rlim_cur: 200 << 10, rlim_max: 200 << 10 };
         // SAFETY: a valid limit, and SIGXFSZ ignored so a write past it fails instead.
         unsafe {
@@ -1974,7 +1961,8 @@ mod tests {
         ffmpeg::init().unwrap();
         ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
         let node = PathBuf::from(probe::RENDER_NODE);
-        let path = dir.join("a.mp4");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp4");
         let making = with_sound(Codec::H264, AudioCodec::Aac);
         let mut file = File::new(&path, &node, software(), None, (64, 64), making);
         let t0 = Instant::now();

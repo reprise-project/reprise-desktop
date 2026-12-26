@@ -4345,61 +4345,6 @@ fn every_control_in_the_window_has_a_name() {
     assert_eq!(edit.label(), Some(tr!("edit-name").as_str()));
 }
 
-/// Set in the child [`rerun`] runs a test in.
-pub(crate) const CHILD: &str = "NOTEPAD_DEAD_HOME_CHILD";
-
-/// True in the child; the parent reruns test `name` in one, failing it after [`HANG`].
-fn in_child(name: &str) -> bool {
-    rerun(&format!("tests::{name}"), &[])
-}
-
-/// `test` is the test's path in the crate; the child's command line goes after `wrap`.
-pub(crate) fn rerun(test: &str, wrap: &[&str]) -> bool {
-    use std::io::Write;
-    use std::time::{Duration, Instant};
-    const HANG: Duration = Duration::from_secs(30);
-    if std::env::var_os(CHILD).is_some() {
-        return true;
-    }
-    let out = tempfile::NamedTempFile::new().expect("a temp file");
-    let exe = std::env::current_exe().expect("this test");
-    let mut command = match wrap.split_first() {
-        Some((program, args)) => {
-            let mut c = std::process::Command::new(program);
-            c.args(args).arg(exe);
-            c
-        }
-        None => std::process::Command::new(exe),
-    };
-    let mut child = command
-        .args(["--exact", test])
-        .env(CHILD, "1")
-        .stdout(out.reopen().expect("reopen"))
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("rerun the test");
-    let until = Instant::now() + HANG;
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("wait") {
-            break status;
-        }
-        if Instant::now() > until {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("{test} hung on the stopped home");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let printed = std::fs::read_to_string(out.path()).unwrap_or_default();
-    assert!(status.success(), "the child failed:\n{printed}");
-    assert!(printed.contains("1 passed"), "the child ran the test");
-    // Past libtest's capture, so a passing run's log shows a skip in the child.
-    for skip in printed.lines().filter(|l| l.starts_with("skipped: ")) {
-        let _ = writeln!(std::io::stderr(), "{skip}");
-    }
-    false
-}
-
 /// Holds the home worker as a mount that stopped answering does, until the returned sender sends.
 pub(crate) fn stop_home(np: &mut Notepad) -> std::sync::mpsc::Sender<()> {
     let (go, gate) = std::sync::mpsc::channel::<()>();
@@ -4413,7 +4358,7 @@ pub(crate) fn stop_home(np: &mut Notepad) -> std::sync::mpsc::Sender<()> {
 /// The FIFO blocks the settings file's reader.
 #[test]
 fn a_start_on_a_home_that_does_not_answer_waits_for_nothing() {
-    if !in_child("a_start_on_a_home_that_does_not_answer_waits_for_nothing") {
+    if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
     let tmp = tempfile::tempdir().expect("tempdir");

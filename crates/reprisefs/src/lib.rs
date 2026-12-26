@@ -166,41 +166,6 @@ pub(crate) mod testfs {
         Some(String::from_utf8(out).unwrap())
     }
 
-    const HANG: std::time::Duration = std::time::Duration::from_secs(30);
-
-    /// Runs the test `name` again with `env` set, as root in a new user and mount namespace;
-    /// [`skipped`] where the host allows none. Kills the child and fails after [`HANG`].
-    pub fn in_own_namespace(name: &str, env: &str) {
-        let probe = std::process::Command::new("unshare")
-            .args(["--user", "--map-root-user", "--mount", "true"])
-            .status();
-        if !probe.is_ok_and(|s| s.success()) {
-            skipped("no user and mount namespace here");
-            return;
-        }
-        // Without `--fork`, unshare execs the test, so killing the child's pid kills the test.
-        let mut child = std::process::Command::new("unshare")
-            .args(["--user", "--map-root-user", "--mount"])
-            .arg(std::env::current_exe().unwrap())
-            .args(["--exact", name, "--quiet", "--nocapture"])
-            .env(env, "1")
-            .spawn()
-            .unwrap();
-        let until = std::time::Instant::now() + HANG;
-        let status = loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                break status;
-            }
-            if std::time::Instant::now() > until {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("{name} hung in its own namespace, as on a stopped mount");
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        };
-        assert!(status.success(), "{name} passes in its own namespace");
-    }
-
     /// Binds the folder `from` over `at`, in a test's own namespace.
     pub fn bind(from: &std::path::Path, at: &std::path::Path) {
         let c = |p: &std::path::Path| crate::ops::at::c_path(p).unwrap();
@@ -212,19 +177,6 @@ pub(crate) mod testfs {
         assert_eq!(mounted, 0, "{}", std::io::Error::last_os_error());
     }
 
-    /// Set (to anything but 0) where the host allows an unprivileged user namespace and FUSE: a
-    /// test that needs them fails there instead of skipping.
-    const REQUIRE_MOUNTS: &str = "REPRISE_TEST_MOUNTS";
-
-    /// Reports that a test could not run here: fails it under [`REQUIRE_MOUNTS`].
-    pub fn skipped(why: &str) {
-        let required = std::env::var_os(REQUIRE_MOUNTS).is_some_and(|v| v != "0");
-        assert!(!required, "{why}, and {REQUIRE_MOUNTS} is set");
-        use std::io::Write;
-        // Written past libtest's capture, so a passing run's log shows it.
-        let _ = writeln!(std::io::stderr(), "skipped: {why}");
-    }
-
     /// A FUSE mount over a folder that never answers, like a stopped network mount: a call under it
     /// blocks until the drop unmounts it, which fails the call with `ENOTCONN`.
     pub struct StoppedMount {
@@ -233,8 +185,7 @@ pub(crate) mod testfs {
     }
 
     impl StoppedMount {
-        /// In the child of [`in_own_namespace`]; None, [`skipped`], where the host allows no FUSE
-        /// mount.
+        /// Behind `testsession::alone_with_mounts`; None where the host allows no FUSE mount.
         pub fn over(dir: &Path) -> Option<StoppedMount> {
             use std::os::fd::AsRawFd;
             use std::os::unix::ffi::OsStrExt;
@@ -256,7 +207,7 @@ pub(crate) mod testfs {
                 done == 0
             });
             if mounted.is_none() {
-                skipped("no FUSE mount here");
+                reprisebus::testsession::no_mounts("no FUSE mount here");
             }
             Some(StoppedMount { dir: target, device: Some(mounted?) })
         }

@@ -3954,24 +3954,15 @@ pub(crate) mod tests {
         assert_eq!((s.items, s.bytes), (6, 7), "three folders and three files, seven bytes");
     }
 
-    /// Runs the umask test again in a process of its own under each umask, which is process-wide.
     #[test]
     fn a_copy_out_keeps_each_entrys_listed_date_and_its_mode_under_the_umask() {
-        const NAME: &str =
-            "archive::tests::a_copy_out_keeps_each_entrys_listed_date_and_its_mode_under_the_umask";
-        if let Ok(umask) = std::env::var("COPY_OUT_UMASK") {
-            let umask = u32::from_str_radix(&umask, 8).unwrap();
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        for umask in [0o022, 0o077] {
             // SAFETY: umask has no preconditions; this process runs this test alone.
             unsafe { libc::umask(umask) };
-            return copies_out_dated_under(umask);
-        }
-        for umask in ["022", "077"] {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME, "--quiet"])
-                .env("COPY_OUT_UMASK", umask)
-                .status()
-                .unwrap();
-            assert!(status.success(), "passes under umask {umask}");
+            copies_out_dated_under(umask);
         }
     }
 

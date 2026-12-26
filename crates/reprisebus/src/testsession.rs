@@ -5,8 +5,12 @@
 
 mod cursors;
 
+use crate::testbus::CEILING;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 #[macro_export]
 macro_rules! test_session {
@@ -177,6 +181,78 @@ pub fn enter() {
             std::env::remove_var(var);
         }
     }
+}
+
+/// Set in the process that runs one test for [`alone`].
+const ALONE: &str = "REPRISE_TEST_ALONE";
+
+/// True in a process that runs the calling test and no other. Else starts one, with what `set`
+/// gives it, fails unless the test passes there within [`CEILING`], and is false.
+#[track_caller]
+pub fn alone(set: impl FnOnce(&mut Command)) -> bool {
+    run_again(&[], set)
+}
+
+/// [`alone`] as root of a user and mount namespace of its own; false, as [`no_mounts`] reports,
+/// where the host allows none.
+#[track_caller]
+pub fn alone_with_mounts() -> bool {
+    // Without `--fork`, unshare becomes the test, so killing the child kills the test.
+    const UNSHARE: [&str; 4] = ["unshare", "--user", "--map-root-user", "--mount"];
+    if std::env::var_os(ALONE).is_none() {
+        let probe = Command::new(UNSHARE[0]).args(&UNSHARE[1..]).arg("true").status();
+        if !probe.is_ok_and(|s| s.success()) {
+            no_mounts("no user and mount namespace here");
+            return false;
+        }
+    }
+    run_again(&UNSHARE, |_| ())
+}
+
+#[track_caller]
+fn run_again(wrap: &[&str], set: impl FnOnce(&mut Command)) -> bool {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    if std::env::var_os(ALONE).is_some() {
+        return true;
+    }
+    let name = std::thread::current().name().expect("a test's own thread").to_string();
+    std::fs::create_dir_all(dir()).unwrap();
+    let said = dir().join(format!("alone-{}", NEXT.fetch_add(1, Relaxed)));
+    let out = std::fs::File::create(&said).unwrap();
+    let exe = std::env::current_exe().unwrap().into_os_string();
+    let mut words = wrap.iter().map(Into::into).chain([exe]);
+    let mut command = Command::new(words.next().unwrap());
+    command.args(words).args(["--exact", &name, "--quiet", "--nocapture"]);
+    command.env(ALONE, "1").stdout(out.try_clone().unwrap()).stderr(out);
+    set(&mut command);
+    let mut child = command.spawn().unwrap();
+    let end = Instant::now() + CEILING;
+    while child.try_wait().unwrap().is_none() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = child.kill();
+    let status = child.wait().unwrap();
+    let said = String::from_utf8_lossy(&std::fs::read(said).unwrap()).into_owned();
+    assert!(status.success() && said.contains("1 passed"), "{name} alone, {status}:\n{said}");
+    for skip in said.lines().filter(|l| l.contains("skipped: ")) {
+        past_capture(skip);
+    }
+    false
+}
+
+/// Reports a test that gets no mount of its own here: fails it where `REPRISE_TEST_MOUNTS` is set
+/// to anything but 0.
+#[track_caller]
+pub fn no_mounts(why: &str) {
+    let required = std::env::var_os("REPRISE_TEST_MOUNTS").is_some_and(|v| v != "0");
+    assert!(!required, "{why}, and REPRISE_TEST_MOUNTS is set");
+    past_capture(&format!("skipped: {why}"));
+}
+
+/// Prints `line` where a passing run's log shows it too.
+fn past_capture(line: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 #[cfg(test)]

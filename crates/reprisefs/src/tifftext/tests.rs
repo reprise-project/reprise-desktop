@@ -104,23 +104,13 @@ fn greedy() -> Vec<u8> {
 
 #[test]
 fn values_the_file_states_over_and_over_take_no_more_memory_than_is_carried() {
-    const INSIDE: &str = "REPRISE_TEST_GREEDY_TIFF";
-    if std::env::var_os(INSIDE).is_some() {
-        let file = greedy();
-        assert!(file.len() < 1 << 20);
-        assert!(exif(&file[..], VALUES_MAX * 2).unwrap().is_ok());
-        assert!(skips(&file[..]));
+    if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
-    let name =
-        "tifftext::tests::values_the_file_states_over_and_over_take_no_more_memory_than_is_carried";
-    let out = std::process::Command::new("prlimit")
-        .arg("--as=1073741824")
-        .arg(std::env::current_exe().unwrap())
-        .args(["--exact", name])
-        .env(INSIDE, "1")
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    let limit = rustix::process::Rlimit { current: Some(1 << 30), maximum: Some(1 << 30) };
+    rustix::process::setrlimit(rustix::process::Resource::As, limit).unwrap();
+    let file = greedy();
+    assert!(file.len() < 1 << 20);
+    assert!(exif(&file[..], VALUES_MAX * 2).unwrap().is_ok());
+    assert!(skips(&file[..]));
 }

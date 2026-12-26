@@ -104,16 +104,7 @@ mod tests {
     #[cfg(target_env = "gnu")]
     #[test]
     fn a_resident_program_s_threads_share_one_heap() {
-        if std::env::var_os(CHILD).is_none() {
-            let out = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "heap::tests::a_resident_program_s_threads_share_one_heap"])
-                .args(["--nocapture", "--test-threads=1"])
-                .env(CHILD, "1")
-                .output()
-                .unwrap();
-            let said = String::from_utf8_lossy(&out.stdout);
-            let why = String::from_utf8_lossy(&out.stderr);
-            assert!(out.status.success(), "{said}{why}");
+        if !reprisebus::testsession::alone(|c| _ = c.env(CHILD, "1")) {
             return;
         }
         let arenas = || {

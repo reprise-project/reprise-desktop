@@ -34,15 +34,7 @@ mod tests {
     #[test]
     fn a_block_after_a_larger_freed_one_is_still_mapped() {
         // Arenas the other tests left with large free tops would serve the block: run alone.
-        const ALONE: &str = "REPRISE_MALLOC_TEST_ALONE";
-        if std::env::var_os(ALONE).is_none() {
-            let name = "malloc::tests::a_block_after_a_larger_freed_one_is_still_mapped";
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", name, "--quiet"])
-                .env(ALONE, "1")
-                .status()
-                .unwrap();
-            assert!(status.success(), "the test passes in a process of its own");
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         pin_mmap_threshold();

@@ -1,7 +1,7 @@
 use super::*;
 use crate::document::write_recovery;
 use crate::pending::PendingAction;
-use crate::tests::{rerun, stop_home, test_ctx};
+use crate::tests::{stop_home, test_ctx};
 use repriseapp::{App, Event, Extended, KeyInput, MAIN};
 use reprisefs::recovery::Claim;
 use reprisekit::controls::multiedit::MultiEdit;
@@ -195,32 +195,6 @@ fn a_missing_name_opens_as_a_new_file_only_where_asked() {
     assert!(failed.is_err_and(|e| e.kind() == io::ErrorKind::NotFound));
 }
 
-const NAMESPACE: [&str; 4] = ["unshare", "--user", "--map-root-user", "--mount"];
-
-/// Set (to anything but 0), a stopped-mount test that cannot run here fails instead of skipping.
-const REQUIRE_MOUNTS: &str = "REPRISE_TEST_MOUNTS";
-
-fn skipped(why: &str) {
-    use std::io::Write;
-    let required = std::env::var_os(REQUIRE_MOUNTS).is_some_and(|v| v != "0");
-    assert!(!required, "{why}, and {REQUIRE_MOUNTS} is set");
-    // Past libtest's capture: the child's stdout is what its parent relays.
-    let _ = writeln!(std::io::stdout(), "skipped: {why}");
-}
-
-/// True in the child; the parent reruns `test` as root of its own user and mount namespace.
-fn in_namespace(test: &str) -> bool {
-    if std::env::var_os(crate::tests::CHILD).is_some() {
-        return true;
-    }
-    let probe = std::process::Command::new(NAMESPACE[0]).args(&NAMESPACE[1..]).arg("true").status();
-    if !probe.is_ok_and(|s| s.success()) {
-        skipped("no user and mount namespace here");
-        return false;
-    }
-    rerun(test, &NAMESPACE)
-}
-
 /// Never answers, as a network mount that stopped: a call under it blocks until the mount is
 /// dropped, which fails it with `ENOTCONN`.
 struct StoppedMount {
@@ -250,7 +224,7 @@ impl StoppedMount {
             done == 0
         });
         if mounted.is_none() {
-            skipped("no FUSE mount here");
+            reprisebus::testsession::no_mounts("no FUSE mount here");
         }
         Some(StoppedMount { dir: target, device: Some(mounted?) })
     }
@@ -267,7 +241,7 @@ impl Drop for StoppedMount {
 
 #[test]
 fn an_open_on_a_stopped_mount_never_holds_the_window() {
-    if !in_namespace("opening::tests::an_open_on_a_stopped_mount_never_holds_the_window") {
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let tmp = tempfile::tempdir().expect("tempdir");

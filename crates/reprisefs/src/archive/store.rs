@@ -490,11 +490,8 @@ mod tests {
 
     #[test]
     fn a_copy_goes_as_its_drive_is_unmounted_with_no_window_open() {
-        const CHILD: &str = "REPRISE_TEST_UNMOUNT";
-        if std::env::var_os(CHILD).is_none() {
-            let name =
-                "archive::store::tests::a_copy_goes_as_its_drive_is_unmounted_with_no_window_open";
-            return crate::testfs::in_own_namespace(name, CHILD);
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
         }
         let t = tempfile::tempdir().unwrap();
         let _bin = crate::trash::TempBin::at(t.path());
