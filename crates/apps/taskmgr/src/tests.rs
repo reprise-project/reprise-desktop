@@ -2714,7 +2714,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         let log = t.svc.log.as_mut().unwrap();
         // An entry's time follows the local time zone, which the pin environment leaves alone.
         log.show(Err("No journal files were found.".into()));
-        ctx.size = ctx.forms().text.size(servicelog::CLIENT);
+        ctx.size = log_window(&t, &ctx).expect("the log window").size;
         for d in [1, 2] {
             let (w, h) = ctx.size;
             let mut c = Canvas::with_scale(w as u32, h as u32, d);
@@ -3546,18 +3546,28 @@ fn a_list_read_before_the_box_changed_is_dropped() {
     );
 }
 
+fn log_window(t: &TaskMgr, ctx: &Ctx) -> Option<Child> {
+    t.children(ctx).into_iter().find(|c| c.id == LOG)
+}
+
+fn log_text(t: &TaskMgr) -> String {
+    let form = &t.svc.log.as_ref().expect("the log").sheet.form;
+    match form.item("text").map(|i| &i.control) {
+        Some(form::Control::Memo(m)) => m.edit.text(),
+        _ => panic!("the log's text"),
+    }
+}
+
 #[test]
 fn open_log_shows_the_journal_lines_of_the_one_service() {
     let (mut ctx, mut t) = services_mgr(ctx());
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
     assert_eq!(LOGS.take(), [(Manager::User, "pipewire.service".to_string())]);
-    let log = t.svc.log.as_ref().expect("the log window");
-    assert_eq!(log.text(), "Reading the journal...");
-    assert!(t.children(&ctx).iter().any(|c| c.id == LOG));
+    assert!(log_window(&t, &ctx).is_some());
+    assert_eq!(log_text(&t), "Reading the journal...");
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
-    let refresh = form::Event::Pressed(servicelog::REFRESH);
-    assert!(matches!(t.svc.log.as_mut().unwrap().event(refresh), servicelog::Outcome::None));
+    t.event(LOG, Event::Key(alt_key('r')), &mut ctx);
     assert!(LOGS.take().is_empty(), "one read at a time");
     let us = 1_764_219_292_000_000u64;
     let when = reprisefs::listing::date_text((us / 1_000_000) as i64, reprisefs::locale::is_12h());
@@ -3574,19 +3584,16 @@ fn open_log_shows_the_journal_lines_of_the_one_service() {
     t.svc.post.post(post("other.service", Ok("x".into())));
     t.svc.post.post(post("pipewire.service", Ok(json.clone())));
     t.event(MAIN, Event::Wake, &mut ctx);
-    assert_eq!(t.svc.log.as_ref().unwrap().text(), format!("{when} one\n{when} two"));
+    assert_eq!(log_text(&t), format!("{when} one\n{when} two"));
+    t.event(LOG, Event::Key(alt_key('r')), &mut ctx);
+    assert_eq!(LOGS.take(), [(Manager::User, "pipewire.service".to_string())]);
+    assert_eq!(log_text(&t), "Reading the journal...");
     t.svc.post.post(post("pipewire.service", Ok(String::new())));
     t.event(MAIN, Event::Wake, &mut ctx);
-    assert_eq!(
-        t.svc.log.as_ref().unwrap().text(),
-        "The journal holds no lines for this service that you may read."
-    );
+    assert_eq!(log_text(&t), "The journal holds no lines for this service that you may read.");
     t.svc.post.post(post("pipewire.service", Err("No journal files were found.".into())));
     t.event(MAIN, Event::Wake, &mut ctx);
-    assert_eq!(
-        t.svc.log.as_ref().unwrap().text(),
-        "The journal could not be read.\n\nNo journal files were found."
-    );
+    assert_eq!(log_text(&t), "The journal could not be read.\n\nNo journal files were found.");
     t.event(LOG, Event::CloseRequest, &mut ctx);
     assert!(t.svc.log.is_none());
 }
@@ -3644,7 +3651,8 @@ fn a_service_shows_its_unescaped_name_and_its_jobs_keep_the_real_one() {
     assert_eq!(JOBS.take(), [job(Manager::User, real, Verb::Start)]);
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
     assert_eq!(LOGS.take(), [(Manager::User, real.to_string())]);
-    assert_eq!(t.svc.log.as_ref().unwrap().title(), "app-reprise-bluetooth@1 - Log");
+    let title = log_window(&t, &ctx).map(|c| c.title);
+    assert_eq!(title.as_deref(), Some("app-reprise-bluetooth@1 - Log"));
 }
 
 fn backspace() -> Event {

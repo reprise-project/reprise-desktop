@@ -1,21 +1,13 @@
-//! View Output: the journal's last lines for a task's service, newest at the bottom.
+//! View Output: the journal's last lines for a task's service.
 
+use repriseapp::logsheet::LogSheet;
 use reprisefs::subprocess;
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, CLOSE, Control, Form, Item};
-use reprisekit::controls::multiedit::{MultiEdit, Pos};
-use reprisekit::raster::Rect;
 use reprisekit::tr;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-pub const CLIENT: (i32, i32) = (600, 400);
 pub const LINES: u32 = 200;
 const LIMIT: Duration = Duration::from_secs(10);
-
-const MARGIN: i32 = 8;
-pub const TEXT: &str = "text";
-pub const REFRESH: &str = "refresh";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
@@ -45,89 +37,19 @@ impl Source {
 
 pub struct Output {
     pub source: Source,
-    name: String,
-    is_12h: bool,
-    pub form: Form,
-    reading: bool,
-}
-
-pub enum Outcome {
-    None,
-    Redraw,
-    Refresh,
-    Close,
+    pub sheet: LogSheet,
 }
 
 impl Output {
     pub fn new(source: Source, name: &str, is_12h: bool) -> Output {
-        let by = CLIENT.1 - MARGIN - BUTTON_H;
-        let memo = Rect::new(MARGIN, MARGIN, CLIENT.0 - 2 * MARGIN, by - 2 * MARGIN);
-        let refresh_x = CLIENT.0 - MARGIN - 2 * BUTTON_W - 6;
-        let items = vec![
-            Item::memo(TEXT, memo, "", true).read_only().named(tr!("output-title", name = name)),
-            Item::push_button(REFRESH, refresh_x, by, &tr!("output-refresh")),
-            Item::push_button(
-                CLOSE,
-                CLIENT.0 - MARGIN - BUTTON_W,
-                by,
-                &reprisekit::kit_tr!("close"),
-            )
-            .default(),
-        ];
-        let mut o =
-            Output { source, name: name.into(), is_12h, form: Form::new(items), reading: false };
-        o.read();
-        o
-    }
-
-    fn read(&mut self) {
-        self.reading = true;
-        self.put(&tr!("output-reading"));
-    }
-
-    pub fn title(&self) -> String {
-        tr!("output-title", name = self.name.as_str())
+        let title = tr!("output-title", name = name);
+        let sheet = LogSheet::new(title, &tr!("output-refresh"), tr!("output-reading"), is_12h);
+        Output { source, sheet }
     }
 
     pub fn show(&mut self, read: Result<String, String>) {
-        self.reading = false;
-        let text = match read.map(|json| reprisefs::journal::lines(&json, self.is_12h)) {
-            Ok(t) if t.trim().is_empty() => tr!("output-none"),
-            Ok(t) => t.trim_end().to_string(),
-            Err(why) => tr!("output-unread", why = why),
-        };
-        self.put(&text);
-    }
-
-    pub(crate) fn put(&mut self, text: &str) {
-        if let Some(Control::Memo(m)) = self.form.item_mut(TEXT).map(|i| &mut i.control) {
-            m.edit = MultiEdit::new(text);
-            m.edit.set_read_only(true);
-            m.edit.place(Pos { line: usize::MAX, col: 0 }, false);
-        }
-    }
-
-    #[cfg(test)]
-    pub fn text(&self) -> String {
-        match self.form.item(TEXT).map(|i| &i.control) {
-            Some(Control::Memo(m)) => m.edit.text(),
-            _ => String::new(),
-        }
-    }
-
-    pub fn event(&mut self, ev: form::Event) -> Outcome {
-        match ev {
-            form::Event::Pressed(REFRESH) if self.reading => Outcome::None,
-            form::Event::Pressed(REFRESH) => {
-                self.read();
-                Outcome::Refresh
-            }
-            form::Event::Pressed(CLOSE) | form::Event::Default | form::Event::Cancel => {
-                Outcome::Close
-            }
-            form::Event::None => Outcome::None,
-            _ => Outcome::Redraw,
-        }
+        let read = read.map_err(|why| tr!("output-unread", why = why));
+        self.sheet.show(read, &tr!("output-none"));
     }
 }
 

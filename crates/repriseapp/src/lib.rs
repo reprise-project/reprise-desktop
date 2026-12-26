@@ -46,6 +46,7 @@ pub mod keys;
 mod layer;
 pub mod listicons;
 pub mod listjob;
+pub mod logsheet;
 mod look;
 mod menupopup;
 pub mod menutools;

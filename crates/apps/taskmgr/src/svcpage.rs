@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, Sender};
 
 use repriseapp::detailslist::List;
-use repriseapp::keys::dialog_input;
+use repriseapp::logsheet::Outcome;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{Ctx, Event, Poster, Reply};
 use reprisebus::services::{Failed, Manager, Reread, Verb};
@@ -18,7 +18,7 @@ use reprisekit::tr;
 
 use crate::columns::Kind::Text;
 use crate::columns::{self, Cols, Shown, Spec};
-use crate::servicelog::{self, Log};
+use crate::servicelog::Log;
 use crate::services::{self, Job, Msg, Read, Service};
 use crate::{Act, Ask, Page, Reach, TaskMgr};
 
@@ -303,7 +303,7 @@ impl TaskMgr {
         };
         let (manager, name) = (s.manager, s.name.clone());
         let same = |l: &Log| l.manager == manager && l.name == name;
-        if self.svc.log.as_ref().is_some_and(|l| same(l) && l.reading) {
+        if self.svc.log.as_ref().is_some_and(|l| same(l) && l.sheet.reading()) {
             return Reply::redraw_all();
         }
         let is_12h = reprisefs::locale::is_12h();
@@ -352,16 +352,15 @@ impl TaskMgr {
         let Some(l) = self.svc.log.as_mut() else {
             return Reply::none();
         };
-        let e = dialog_input(&mut l.form, &ev, ctx);
-        match l.event(e) {
-            servicelog::Outcome::None => Reply::none(),
-            servicelog::Outcome::Redraw => Reply::redraw(),
-            servicelog::Outcome::Refresh => {
+        match l.sheet.event(&ev, ctx) {
+            Outcome::None => Reply::none(),
+            Outcome::Redraw => Reply::redraw(),
+            Outcome::Refresh => {
                 let (manager, name) = (l.manager, l.name.clone());
                 (self.svc.read_log)(manager, name, self.svc.post.clone());
                 Reply::redraw()
             }
-            servicelog::Outcome::Close => {
+            Outcome::Close => {
                 self.svc.log = None;
                 Reply::redraw_all()
             }
