@@ -958,13 +958,7 @@ fn a_last_column_past_the_lists_width_keeps_its_width_and_the_list_scrolls_acros
     assert!(t.procs.layout(r, &ctx).hscroll.is_some());
     t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
     let mut got = Vec::new();
-    for d in [1, 2] {
-        t.follow_scale(MAIN, d, &mut ctx);
-        let (w, h) = ctx.size;
-        let mut c = Canvas::with_scale(w as u32, h as u32, d);
-        ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-        got.push((format!("Classic every column at 125% text @{d}"), fnv(&c)));
-    }
+    got.extend(shots(&mut t, &mut ctx, MAIN, "Classic every column at 125% text"));
     reprisekit::check_pins!("columns", &got);
 }
 
@@ -2550,6 +2544,17 @@ fn per_core_graphs_wrap_past_eight() {
 
 pub(crate) use reprisekit::pins::fnv;
 
+/// `win` at scale 1 and 2, as rows of a pin file.
+pub(crate) fn shots(t: &mut TaskMgr, ctx: &mut Ctx, win: WinId, name: &str) -> [(String, u64); 2] {
+    [1, 2].map(|d| {
+        t.follow_scale(win, d, ctx);
+        let (w, h) = ctx.size;
+        let mut c = Canvas::with_scale(w as u32, h as u32, d);
+        ctx.at_scale(d, |ctx| t.draw(win, &mut c, ctx));
+        (format!("{name} @{d}"), fnv(&c))
+    })
+}
+
 #[test]
 fn the_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
     let mut got = Vec::new();
@@ -2567,13 +2572,7 @@ fn the_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
             open(&mut t, &mut ctx, page);
             click_row(&mut t, &mut ctx, 0);
             t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
-            for d in [1, 2] {
-                t.follow_scale(MAIN, d, &mut ctx);
-                let (w, h) = ctx.size;
-                let mut c = Canvas::with_scale(w as u32, h as u32, d);
-                ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-                got.push((format!("{i:?} {page:?} wide @{d}"), fnv(&c)));
-            }
+            got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} {page:?} wide")));
         }
     }
     reprisekit::check_pins!("wide", &got);
@@ -2607,25 +2606,13 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
                 click_row(&mut t, &mut ctx, 0);
             }
             t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
-            for d in [1, 2] {
-                t.follow_scale(MAIN, d, &mut ctx);
-                let (w, h) = ctx.size;
-                let mut c = Canvas::with_scale(w as u32, h as u32, d);
-                ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-                got.push((format!("{i:?} {page:?} @{d}"), fnv(&c)));
-            }
+            got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} {page:?}")));
         }
         open(&mut t, &mut ctx, Page::Networking);
         t.event(MAIN, alt('l'), &mut ctx);
         t.event(MAIN, alt('g'), &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
-        for d in [1, 2] {
-            t.follow_scale(MAIN, d, &mut ctx);
-            let (w, h) = ctx.size;
-            let mut c = Canvas::with_scale(w as u32, h as u32, d);
-            ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-            got.push((format!("{i:?} Networking grouped @{d}"), fnv(&c)));
-        }
+        got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} Networking grouped")));
         open(&mut t, &mut ctx, Page::Services);
         let mut rows = service_rows();
         rows[1].status = services::Status::Failed;
@@ -2636,13 +2623,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
             t.event(MAIN, typed(ch), &mut ctx);
         }
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
-        for d in [1, 2] {
-            t.follow_scale(MAIN, d, &mut ctx);
-            let (w, h) = ctx.size;
-            let mut c = Canvas::with_scale(w as u32, h as u32, d);
-            ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-            got.push((format!("{i:?} Services filtered @{d}"), fnv(&c)));
-        }
+        got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} Services filtered")));
         t.event(MAIN, alt('a'), &mut ctx);
         t.event(MAIN, alt('i'), &mut ctx);
         for _ in 0..2 {
@@ -2653,23 +2634,11 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         open(&mut t, &mut ctx, Page::Applications);
         hang(&mut t, 41, true, &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
-        for d in [1, 2] {
-            t.follow_scale(MAIN, d, &mut ctx);
-            let (w, h) = ctx.size;
-            let mut c = Canvas::with_scale(w as u32, h as u32, d);
-            ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-            got.push((format!("{i:?} Applications not responding @{d}"), fnv(&c)));
-        }
+        got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} Applications not responding")));
         t.take(with_others(notepads()), &mut ctx);
         open_ark(&mut t, &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
-        for d in [1, 2] {
-            t.follow_scale(MAIN, d, &mut ctx);
-            let (w, h) = ctx.size;
-            let mut c = Canvas::with_scale(w as u32, h as u32, d);
-            ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-            got.push((format!("{i:?} Applications open @{d}"), fnv(&c)));
-        }
+        got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} Applications open")));
         t.exe_of = ark_file;
         open(&mut t, &mut ctx, Page::Processes);
         click_row(&mut t, &mut ctx, 0);
@@ -2686,12 +2655,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         t.act(Act::SelectColumns, &mut ctx);
         let main = ctx.size;
         ctx.size = ctx.forms().text.size(t.pick.as_ref().unwrap().1.size());
-        for d in [1, 2] {
-            let (w, h) = ctx.size;
-            let mut c = Canvas::with_scale(w as u32, h as u32, d);
-            ctx.at_scale(d, |ctx| t.draw(PICK, &mut c, ctx));
-            got.push((format!("{i:?} Select Columns @{d}"), fnv(&c)));
-        }
+        got.extend(shots(&mut t, &mut ctx, PICK, &format!("{i:?} Select Columns")));
         ctx.size = main;
         t.pick = None;
         open(&mut t, &mut ctx, Page::Services);
@@ -2712,25 +2676,14 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         // An entry's time follows the local time zone, which the pin environment leaves alone.
         log.show(Err("No journal files were found.".into()));
         ctx.size = log_window(&t, &ctx).expect("the log window").size;
-        for d in [1, 2] {
-            let (w, h) = ctx.size;
-            let mut c = Canvas::with_scale(w as u32, h as u32, d);
-            ctx.at_scale(d, |ctx| t.draw(LOG, &mut c, ctx));
-            got.push((format!("{i:?} Service log @{d}"), fnv(&c)));
-        }
+        got.extend(shots(&mut t, &mut ctx, LOG, &format!("{i:?} Service log")));
         ctx.size = main;
         t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
         open(&mut t, &mut ctx, Page::Applications);
         let app_net = [TreeCol::Name, TreeCol::Connections, TreeCol::TcpIn, TreeCol::TcpOut];
         t.set_cols(Page::Applications, app_net.map(at).into(), &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
-        for d in [1, 2] {
-            t.follow_scale(MAIN, d, &mut ctx);
-            let (w, h) = ctx.size;
-            let mut c = Canvas::with_scale(w as u32, h as u32, d);
-            ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-            got.push((format!("{i:?} Applications socket columns @{d}"), fnv(&c)));
-        }
+        got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} Applications socket columns")));
         let now = Instant::now();
         let cdn = "198.51.100.7".parse().unwrap();
         t.net.hosts.know(cdn, "cdn.example.net", now);
@@ -2747,13 +2700,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         ];
         t.set_cols(Page::Networking, optional.map(at).into(), &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
-        for d in [1, 2] {
-            t.follow_scale(MAIN, d, &mut ctx);
-            let (w, h) = ctx.size;
-            let mut c = Canvas::with_scale(w as u32, h as u32, d);
-            ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-            got.push((format!("{i:?} Networking optional columns @{d}"), fnv(&c)));
-        }
+        got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} Networking optional columns")));
     }
     reprisekit::check_pins!("pages", &got);
 }
