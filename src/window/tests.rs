@@ -3075,24 +3075,6 @@ fn a_modal_box_whose_role_was_made_before_its_sibling_comes_up_over_it_when_mapp
 }
 
 #[test]
-fn a_modal_dialog_remapped_over_its_own_modal_box_leaves_the_box_on_top() {
-    let mut h = forgetful();
-    let mut c = h.connect();
-    let main = h.map_toplevel(&mut c, "test.app", 400, 300);
-    let options = h.map_modal(&mut c, "test.app", main, (300, 200));
-    let confirm = h.map_modal(&mut c, "test.app", options, (120, 60));
-    unmap_self(&mut h, &mut c, options);
-    set_parent(&mut h, &mut c, options, main);
-    h.resize_self(&mut c, options, 300, 200);
-    assert!(h.state.is_owner_of(options.id, confirm.id), "the box keeps its owner");
-    for w in [main.id, options.id] {
-        click_in(&mut h, w);
-        assert_eq!(h.state.focused, Some(confirm.id), "a click under the box");
-        assert!(above(&h, confirm.id, options.id), "the box stays on top");
-    }
-}
-
-#[test]
 fn a_modal_dialog_remapped_over_a_sibling_brings_its_own_box_up_over_both() {
     let mut h = forgetful();
     let mut c = h.connect();
@@ -3103,6 +3085,7 @@ fn a_modal_dialog_remapped_over_a_sibling_brings_its_own_box_up_over_both() {
     let find = h.map_modal(&mut c, "test.app", main, (200, 150));
     set_parent(&mut h, &mut c, options, main);
     h.resize_self(&mut c, options, 300, 200);
+    assert!(h.state.is_owner_of(options.id, confirm.id));
     for w in [main.id, find.id, options.id, confirm.id] {
         assert_eq!(h.state.modal_target(w), confirm.id, "the box covers {w:?}");
     }
@@ -4319,10 +4302,18 @@ fn snap_assist_on_the_next_zone_still_goes_for_a_window_closed_on_the_zone_befor
 }
 
 #[test]
-fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab_over_the_bus() {
+fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab() {
     use reprisebus::tray::WindowAct;
+    use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server as wlr;
+    use wlr::zwlr_foreign_toplevel_handle_v1::Request;
     const KEY_A: u32 = 30;
-    for act in [WindowAct::Close, WindowAct::EndTask] {
+    type Way = (&'static str, fn(&mut crate::compositor::State, super::WindowId));
+    let ways: [Way; 3] = [
+        ("Close", |s, w| assert!(s.task_window(w.raw(), WindowAct::Close, None))),
+        ("End Task", |s, w| assert!(s.task_window(w.raw(), WindowAct::EndTask, None))),
+        ("a taskbar's Close", |s, w| s.wlr_toplevel_request(w, Request::Close)),
+    ];
+    for (way, close) in ways {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -4336,13 +4327,14 @@ fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab_over_th
             h.key(KEY_A, false);
         };
         typed(&mut h);
-        assert!(h.state.task_window(b.id.raw(), act, None));
+        close(&mut h.state, b.id);
         h.roundtrip(&mut c);
         typed(&mut h);
         h.map_modal(&mut c, "test.b", b, (200, 100));
-        assert_eq!(h.state.focused, Some(a.id), "{act:?}: the tab typed in keeps the keyboard");
+        assert_eq!(h.state.focused, Some(a.id), "{way}: the tab typed in keeps the keyboard");
         let tab = h.state.win(b.id).expect("the closed tab");
-        assert!(tab.tab_hidden, "{act:?}: the closed tab stays hidden");
+        assert!(tab.tab_hidden, "{way}: the closed tab stays hidden");
+        assert!(tab.attention.is_some(), "{way}: its button asks");
     }
 }
 

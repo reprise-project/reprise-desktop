@@ -250,17 +250,12 @@ mod tests {
     }
 
     #[test]
-    fn a_first_crash_restarts_and_one_within_a_minute_of_a_restart_exits() {
+    fn a_crash_restarts_but_within_a_minute_of_a_restart_or_while_the_session_ends() {
         let s = Duration::from_secs;
         assert_eq!(after_panic(None, s(1), false), AfterPanic::Restart(1));
         assert_eq!(after_panic(Some(1), s(59), false), AfterPanic::Exit(2));
         assert_eq!(after_panic(Some(1), s(60), false), AfterPanic::Restart(2));
         assert_eq!(after_panic(Some(3), s(600), false), AfterPanic::Restart(4));
-    }
-
-    #[test]
-    fn a_crash_while_the_session_ends_never_restarts() {
-        let s = Duration::from_secs;
         assert_eq!(after_panic(None, s(600), true), AfterPanic::Exit(1));
         assert_eq!(after_panic(Some(1), s(600), true), AfterPanic::Exit(2));
     }
@@ -300,36 +295,28 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_keeps_the_arguments_but_the_startup_command_and_replaces_the_crash_count() {
-        let args = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
-        assert_eq!(
-            restart_argv(args(&["reprise", "--config", "c.toml"]), 1, false),
-            args(&["reprise", "--config", "c.toml", "--after-crash", "1"])
-        );
-        assert_eq!(
-            restart_argv(args(&["reprise", "--after-crash", "1", "--startup", "foot"]), 2, false),
-            args(&["reprise", "--after-crash", "2"])
-        );
-        assert_eq!(
-            restart_argv(args(&["reprise", "--startup=foot", "--config=c.toml"]), 1, false),
-            args(&["reprise", "--config=c.toml", "--after-crash", "1"])
-        );
-        assert_eq!(
-            restart_argv(args(&["reprise", "--after-crash=2"]), 3, false),
-            args(&["reprise", "--after-crash", "3"])
-        );
-    }
-
-    #[test]
-    fn a_restart_while_locked_carries_one_locked_flag_and_an_unlocked_one_none() {
-        let args = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
-        assert_eq!(
-            restart_argv(args(&["reprise", "--locked", "--after-crash", "1"]), 2, true),
-            args(&["reprise", "--locked", "--after-crash", "2"])
-        );
-        assert_eq!(
-            restart_argv(args(&["reprise", "--locked", "--after-crash", "1"]), 2, false),
-            args(&["reprise", "--after-crash", "2"])
-        );
+    fn a_restart_keeps_the_arguments_but_the_startup_command_and_says_whether_it_is_locked() {
+        let restart = |line: &str, crashes, locked| {
+            let args = line.split(' ').map(OsString::from).collect::<Vec<_>>();
+            restart_argv(args, crashes, locked)
+                .join(std::ffi::OsStr::new(" "))
+                .into_string()
+                .unwrap()
+        };
+        for (line, crashes, locked, again) in [
+            ("reprise --config c.toml", 1, false, "reprise --config c.toml --after-crash 1"),
+            ("reprise --after-crash 1 --startup foot", 2, false, "reprise --after-crash 2"),
+            (
+                "reprise --startup=foot --config=c.toml",
+                1,
+                false,
+                "reprise --config=c.toml --after-crash 1",
+            ),
+            ("reprise --after-crash=2", 3, false, "reprise --after-crash 3"),
+            ("reprise --locked --after-crash 1", 2, true, "reprise --locked --after-crash 2"),
+            ("reprise --locked --after-crash 1", 2, false, "reprise --after-crash 2"),
+        ] {
+            assert_eq!(restart(line, crashes, locked), again);
+        }
     }
 }

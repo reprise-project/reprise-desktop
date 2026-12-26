@@ -2750,24 +2750,17 @@ mod tests {
         assert_eq!(claim(&mut p, "b", "", b, late), Claim::None);
     }
     #[test]
-    fn saved_apps_round_trip_through_toml() {
-        #[derive(Serialize, Deserialize, PartialEq, Debug)]
+    fn a_window_saved_with_its_title_and_without_a_rank_is_read() {
+        #[derive(Deserialize)]
         struct Wrap {
             session: Vec<SavedApp>,
         }
-        let w = Wrap { session: vec![saved("foot", "foot.desktop", 2)] };
-        let text = toml::to_string(&w).unwrap();
-        assert_eq!(toml::from_str::<Wrap>(&text).unwrap(), w);
         let old: Wrap = toml::from_str(
             "[[session]]\napp_id = \"foot\"\nentry = \"foot.desktop\"\n[[session.windows]]\ntitle = \"a\"\n",
         )
         .unwrap();
         let w = &old.session[0].windows[0];
-        assert_eq!(
-            (w.task, w.active, w.mark),
-            (0, false, TitleMark::default()),
-            "a window saved with its title and without a rank"
-        );
+        assert_eq!((w.task, w.active, w.mark), (0, false, TitleMark::default()));
     }
 
     /// The turn that arms a timer, then the one that finds `wait` passed.

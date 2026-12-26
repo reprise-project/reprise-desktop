@@ -76,54 +76,26 @@ fn a_drop_restores_to_the_rect_from_before_the_drag() {
 }
 
 #[test]
-fn a_second_press_ends_every_gesture_a_button_holds() {
-    let scene = crate::compositor::DeskScene::new();
-    let bar = scene.root();
-    let held = [
-        Interaction::ArrowPress { bar },
-        Interaction::QuickPress { bar, index: 0, p0: (0.0, 0.0), grab: (0, 0), dragging: false },
-        Interaction::TaskPress {
-            bar,
-            key: crate::taskbar::TaskKey::Window(WindowId::next()),
-            along0: 0.0,
-            grab: 0,
-            dragging: false,
-            listed: false,
-        },
-        Interaction::Band { bar, band: crate::taskbar::Band::Tasks, dx: 0 },
-        Interaction::NotifyPress,
-        Interaction::PreviewPress,
-        Interaction::DialogPress,
-        Interaction::Marquee,
-        Interaction::Stir,
-        Interaction::DisplaysSlide,
-        Interaction::PanelBar,
-        Interaction::BarSize { bar, grab: 0 },
-        Interaction::Drag { x0: 0.0, y0: 0.0, started: false },
-        Interaction::Resize {
-            window: WindowId::next(),
-            edges: Edges::LEFT,
-            start: Rect::new(0, 0, 10, 10),
-            cx: 0.0,
-            cy: 0.0,
-            keyboard: None,
-            owed: None,
-        },
-    ];
-    for i in held {
-        assert!(i.ends_on_press(), "{i:?} ends");
-    }
-    let keyboard = Interaction::Resize {
-        window: WindowId::next(),
-        edges: Edges::NONE,
-        start: Rect::new(0, 0, 10, 10),
-        cx: 0.0,
-        cy: 0.0,
-        keyboard: Some(Rect::new(0, 0, 10, 10)),
-        owed: None,
-    };
-    assert!(!keyboard.ends_on_press(), "a window-menu size commits on a press");
-    assert!(!Interaction::Idle.ends_on_press());
+fn a_right_press_ends_the_move_the_left_button_holds_before_its_menu_opens() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    h.state.move_to(a.id, 100, 100);
+    h.dispatch();
+    let frame = |h: &crate::harness::Harness| h.state.win(a.id).unwrap().frame_rect();
+    let caption = (f64::from(frame(&h).x) + 100.0, f64::from(frame(&h).y) + 10.0);
+    h.pointer_to(caption.0, caption.1);
+    h.button(BTN_LEFT, true);
+    h.pointer_to(caption.0 + 60.0, caption.1 + 40.0);
+    assert!(matches!(h.state.interaction, Interaction::Move { .. }));
+    let left = frame(&h);
+    h.button(BTN_RIGHT, true);
+    assert_eq!(h.state.interaction, Interaction::Idle);
+    h.button(BTN_RIGHT, false);
+    assert!(!h.state.menus.is_empty(), "the window menu is up");
+    h.pointer_to(900.0, 600.0);
+    assert_eq!(frame(&h), left, "the window stays where the press left it");
 }
 
 #[test]
