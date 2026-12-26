@@ -730,6 +730,8 @@ pub struct Explorer {
     pub(crate) closing: bool,
     /// Started for one job or box from the command line ([`Start::alone`]): the folder window never shows.
     pub(crate) alone: bool,
+    /// The window of the box that a running job put up, until another box is raised.
+    pub(crate) job_box: Option<WinId>,
     /// Started for the desktop's Delete or Empty Recycle Bin: its boxes ask for the desktop.
     pub(crate) for_desktop: bool,
     /// The thumbnail worker. Every listing bumps the generation, which drops
@@ -1175,6 +1177,7 @@ impl Explorer {
             closing: false,
             wait_end: None,
             alone: false,
+            job_box: None,
             for_desktop: false,
             thumbs: Thumbs::with_setting(thumb_setting, ctx.wake.clone()),
             look_thumbs: None,
@@ -2534,6 +2537,10 @@ impl repriseapp::Extended for Lazy {
 
     fn takes_password(&self, win: WinId) -> bool {
         self.inner.as_ref().is_some_and(|ex| ex.takes_password(win))
+    }
+
+    fn unasked(&self, win: WinId) -> bool {
+        self.inner.as_ref().is_some_and(|ex| ex.by_itself(win))
     }
 
     fn caption(&self, win: WinId) -> repriseapp::Caption {

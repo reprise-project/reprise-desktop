@@ -175,9 +175,13 @@ impl Host {
                 }
                 tag => tag.to_string(),
             };
-            match self.app.asked_by(id) {
+            let tag = match self.app.asked_by(id) {
                 Some(asker) => asker.onto(&tag),
                 None => tag,
+            };
+            match self.app.unasked(id) {
+                true => reprisebus::tagmark::UNASKED.onto(&tag),
+                false => tag,
             }
         };
         if let Some(tag) = retag(was, Tagged { caption, password }, own) {
@@ -1035,7 +1039,7 @@ pub(crate) fn retag(
         return None;
     }
     let tag = match now.password {
-        true => reprisebus::passwordbox::onto(&own()),
+        true => reprisebus::tagmark::PASSWORD.onto(&own()),
         false => own(),
     };
     (was.is_some() || !tag.is_empty()).then_some(tag)

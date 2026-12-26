@@ -1298,6 +1298,17 @@ impl State {
         })
     }
 
+    /// The program's field that takes what is typed, by its surface, with the caret it reported.
+    pub(crate) fn client_field(&self) -> Option<(WlSurface, Option<Rect>)> {
+        let mut found = None;
+        self.seat.text_input().with_active_text_input(|ti, surface| {
+            found = (self.ime.cursors.get(&ti.id()))
+                .filter(|t| t.enabled)
+                .map(|t| (surface.clone(), t.cursor));
+        });
+        found
+    }
+
     pub fn text_caret(&self) -> Option<Rect> {
         if let Some(pp) = self.ime.popup.as_ref().and_then(|p| p.popup.as_ref())
             && let Some(parent) = pp.get_parent()
@@ -1307,15 +1318,8 @@ impl State {
                 return self.surface_rect(&parent.surface, rect);
             }
         }
-        let mut found = None;
-        self.seat.text_input().with_active_text_input(|ti, surface| {
-            if let Some(TiState { enabled: true, cursor: Some(c), .. }) =
-                self.ime.cursors.get(&ti.id())
-            {
-                found = Some((surface.clone(), *c));
-            }
-        });
-        let (surface, c) = found?;
+        let (surface, cursor) = self.client_field()?;
+        let c = cursor?;
         self.surface_rect(&surface, Rectangle::new((c.x, c.y).into(), (c.width, c.height).into()))
     }
 

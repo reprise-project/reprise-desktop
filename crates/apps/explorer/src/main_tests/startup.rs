@@ -201,6 +201,7 @@ fn a_box_asked_for_alone_shows_without_a_folder_window_and_ends_with_it() {
         let mut ctx = test_ctx();
         let _ = app.event(MAIN, Event::Wake, &mut ctx);
         assert!(app.children(&ctx).iter().any(|c| c.id == shown), "{flag}");
+        assert!(!repriseapp::Extended::unasked(&app, shown), "{flag}: it takes the keyboard");
         let reply = app.event(shown, Event::CloseRequest, &mut ctx);
         assert!(reply.quit, "{flag}: closing the box ends the process");
     }

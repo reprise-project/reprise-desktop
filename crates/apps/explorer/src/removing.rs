@@ -892,11 +892,14 @@ impl Explorer {
             // The erase question takes an entry off the history, never off the Redo list.
             let left = left.filter(|_| !redoing).map(|id| (id, items));
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                ex.sync_undo();
-                // What a step put back only in part is told first; a failure after it queues.
-                let warned = unmerged.map(|(title, text)| ex.warning_over(None, &title, text, ctx));
-                let failed = u.error.map(|e| ex.undo_failed(&e, left, redoing, gives_up, ctx));
-                warned.or(failed).unwrap_or_else(Reply::redraw)
+                ex.of_job(|ex| {
+                    ex.sync_undo();
+                    // What a step put back only in part is told first; a failure after it queues.
+                    let warned =
+                        unmerged.map(|(title, text)| ex.warning_over(None, &title, text, ctx));
+                    let failed = u.error.map(|e| ex.undo_failed(&e, left, redoing, gives_up, ctx));
+                    warned.or(failed).unwrap_or_else(Reply::redraw)
+                })
             })
         });
         self.make_room(filled, ctx);

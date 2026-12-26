@@ -1,15 +1,12 @@
-//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program and the user has not turned since, follows its program's window that just left with the keyboard, is the next window of the program that took a drop within [`crate::activation::PICK_GRACE`], before the user turned or gave input to another client (the same grace in which that program could already raise its windows with a token it minted), is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), is a modal box of a `[focus] prompts` program right after the user's input ([`runs_listed_prompt`], [`PROMPT_INPUT`]), or nothing has focus and the user did not press the desktop since. A sticky note is the exception: it takes the keyboard only with a token (or a handover from its own program's window that left with the keyboard or was asked to close), never through a drop, so one restored at login or read late never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
+//! Whether a toplevel takes the keyboard when it first maps ([`takes_focus`]); docs/security.md,
+//! "Focus", lists the cases. Any other window maps behind the focused one, so a background program
+//! cannot pop up mid-typing and read the keys.
 //!
 //! A window shown again within 0.5 s of hiding keeps the keyboard and its stacking place while the
 //! keyboard is still on the window it fell to and the user only typed into that window since
-//! (`LastFrame::keeps_focus`), and a prompt keeps its input guard. A main window made again in a
-//! hidden or closed one's place within those 0.5 s keeps them the same way
-//! ([`Departure::made_again_by`]): drawn by the same Wayland connection with the same app id and
-//! title, or by the same X11 process under the same class, in the same X window or with the same
-//! title (the same X window of the same class where X-Resource names neither process). It is
-//! placed as a new window: the departed one's frame, maximized and fullscreen state stay behind.
-//! A new window takes the newest departure it matches and each departure has one heir. A box (a
-//! window another one owns, a modal or a tagged dialog) leaves no departure, since it closes once
+//! (`LastFrame::keeps_focus`), and a prompt keeps its input guard. So does a main window that is
+//! made again in its place ([`Departure::made_again_by`]), but it is placed as a new one: frame,
+//! maximized and fullscreen state stay behind. A box leaves no departure, since it closes once
 //! answered: the program's next box follows the handover ([`Handover`]).
 
 use crate::window::WindowId;
@@ -568,7 +565,7 @@ pub fn is_prompt_window(pid: i32, device_prompt: bool) -> bool {
 /// Bluetooth's pairing box, the network list's key prompt, Explorer's Confirm.
 const PROMPT_DIALOGS: &[&str] = &["reprise-bluetooth", "reprise-network", "reprise-explorer"];
 
-/// The installed programs whose boxes marked by [`reprisebus::passwordbox`] queue with the prompts.
+/// The installed programs whose boxes marked by [`reprisebus::tagmark::PASSWORD`] queue with the prompts.
 const PASSWORD_BOXES: &[&str] = &[
     "reprise-accounts",
     "reprise-docview",

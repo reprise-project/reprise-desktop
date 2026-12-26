@@ -119,8 +119,13 @@ pub trait Extended {
         false
     }
     /// Whether child `win` has a password field to type in: false once the password is on its way.
-    /// While true the compositor takes it for a prompt ([`reprisebus::passwordbox`]).
+    /// While true the compositor takes it for a prompt ([`reprisebus::tagmark::PASSWORD`]).
     fn takes_password(&self, _win: WinId) -> bool {
+        false
+    }
+    /// Whether `win` comes up by itself, as a job's progress does: it opens without the keyboard
+    /// while a field is typed into ([`reprisebus::tagmark::UNASKED`]).
+    fn unasked(&self, _win: WinId) -> bool {
         false
     }
     /// The program prompt `win` is for, sent in its xdg-toplevel-tag when the window is made. The

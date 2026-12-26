@@ -1,22 +1,29 @@
-//! The mark in a window's xdg-toplevel-tag that says a password is being typed into it, as the
-//! program that draws it tells the compositor.
+//! The marks behind a window's xdg-toplevel-tag, by which the program that draws the window tells
+//! the compositor more about it.
 
-const MARK: &str = "password-box";
+pub struct Mark(&'static str);
 
-/// Window tag `tag` with the mark behind it.
-pub fn onto(tag: &str) -> String {
-    match tag {
-        "" => MARK.to_owned(),
-        tag => format!("{tag} {MARK}"),
+/// A password is being typed into it.
+pub const PASSWORD: Mark = Mark("password-box");
+/// Its program put it up by itself, as the progress of a job.
+pub const UNASKED: Mark = Mark("unasked");
+
+impl Mark {
+    /// Window tag `tag` with the mark behind it.
+    pub fn onto(&self, tag: &str) -> String {
+        match tag {
+            "" => self.0.to_owned(),
+            tag => format!("{tag} {}", self.0),
+        }
     }
-}
 
-/// Splits [`onto`]'s tag; false for a tag without the mark.
-pub fn split(tag: &str) -> (&str, bool) {
-    match tag.strip_suffix(MARK) {
-        Some("") => ("", true),
-        Some(own) if own.ends_with(' ') => (&own[..own.len() - 1], true),
-        _ => (tag, false),
+    /// Splits [`Mark::onto`]'s tag; false for a tag without the mark.
+    pub fn split<'a>(&self, tag: &'a str) -> (&'a str, bool) {
+        match tag.strip_suffix(self.0) {
+            Some("") => ("", true),
+            Some(own) if own.ends_with(' ') => (&own[..own.len() - 1], true),
+            _ => (tag, false),
+        }
     }
 }
 
@@ -27,9 +34,9 @@ mod tests {
     #[test]
     fn a_tag_gives_back_its_mark() {
         for tag in ["", "fixed-dialog", "place of two words"] {
-            assert_eq!(split(&onto(tag)), (tag, true));
-            assert_eq!(split(tag), (tag, false));
+            assert_eq!(PASSWORD.split(&PASSWORD.onto(tag)), (tag, true));
+            assert_eq!(PASSWORD.split(tag), (tag, false));
         }
-        assert_eq!(split("no-password-box"), ("no-password-box", false));
+        assert_eq!(PASSWORD.split("no-password-box"), ("no-password-box", false));
     }
 }
