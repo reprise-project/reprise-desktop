@@ -50,4 +50,5 @@ pub const KEY_DELETE: u32 = 111;
 pub const KEY_VOLUMEUP: u32 = 115;
 pub const KEY_PAUSE: u32 = 119;
 pub const KEY_LEFTMETA: u32 = 125;
+pub const KEY_RIGHTMETA: u32 = 126;
 pub const KEY_COMPOSE: u32 = 127;
