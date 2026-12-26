@@ -17,6 +17,7 @@ use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
 use reprisefs::dropdata::Mark;
 use reprisefs::program::ScriptOpen;
+use reprisekit::controls::copyprogress::Rekey;
 
 #[test]
 fn the_home_trash_watch_follows_its_folder() {
@@ -943,104 +944,145 @@ fn the_arrange_menu_marks_the_sort_in_force_and_what_is_on() {
 }
 
 #[test]
-fn icon_menu_has_its_rows_with_open_bold() {
+fn an_icons_menu_follows_each_fact_of_the_icon_and_its_rows_run_their_commands() {
     use DesktopCommand::*;
-    let (items, commands) = icon_menu(IconMenu::default());
-    assert_eq!(
-        commands,
-        vec![
-            Some(Open),
-            Some(OpenWith),
-            None,
-            Some(SendTo),
-            None,
-            Some(Cut),
-            Some(Copy),
-            Some(CopyAsPath),
-            None,
-            Some(CreateShortcut),
-            Some(Trash),
-            Some(Rename),
-            None,
-            Some(IconProperties)
-        ]
-    );
-    assert!(matches!(items[0], MenuItem::Entry { bold: true, .. }));
-    assert!(matches!(items[2], MenuItem::Separator));
-    assert!(matches!(items[3], MenuItem::Entry { submenu: true, .. }));
-    assert!(matches!(items[8], MenuItem::Separator));
-    let (items, commands) =
-        icon_menu(IconMenu { is_dir: true, print: true, edit: true, ..Default::default() });
-    assert_eq!(commands[1], Some(Explore));
-    assert!(matches!(&items[1], MenuItem::Entry { label, .. } if label == "Explore"));
-    assert_eq!(commands[2], Some(OpenTerminal));
-    assert!(matches!(&items[2], MenuItem::Entry { label, .. } if label == "Open in Terminal"));
-    assert_eq!(commands[3], Some(DiskUsage));
-    assert!(matches!(&items[4], MenuItem::Separator));
-    assert!(matches!(
-        &items[5],
-        MenuItem::Entry { label, enabled: false, .. } if label == "Sharing and Security..."
-    ));
-    assert_eq!(commands[5], None);
-    assert_eq!(commands[7], Some(SendTo));
-    assert_eq!(commands[9], Some(Cut));
-    let (items, commands) = icon_menu(IconMenu::default());
-    assert_eq!(commands[1], Some(OpenWith));
-    assert!(matches!(&items[1], MenuItem::Entry { submenu: true, .. }));
-    let (_, commands) = icon_menu(IconMenu { print: true, edit: true, ..Default::default() });
-    assert_eq!(&commands[..4], &[Some(Open), Some(Print), Some(Edit), Some(OpenWith)]);
-    let (_, commands) = icon_menu(IconMenu { edit: true, ..Default::default() });
-    assert_eq!(&commands[..3], &[Some(Open), Some(Edit), Some(OpenWith)]);
-    let (items, commands) =
-        icon_menu(IconMenu { extract: Some("R&D/".into()), ..Default::default() });
     use reprisefs::extract::ExtractAt as At;
-    assert_eq!(
-        &commands[1..5],
-        &[
-            Some(OpenWith),
-            Some(Extract(At::All)),
-            Some(Extract(At::Here)),
-            Some(Extract(At::Folder)),
-        ]
-    );
-    let labels: Vec<&str> = (items[2..5].iter())
-        .filter_map(|i| match i {
-            MenuItem::Entry { label, .. } => Some(label.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(labels, ["Extract All...", "Extract Here", "Extract to R&D/"]);
-    let (items, commands) = icon_menu(IconMenu { rotate: true, ..Default::default() });
-    for (label, cw) in [("Rotate Clockwise", true), ("Rotate Counterclockwise", false)] {
-        let at = (commands.iter().position(|c| *c == Some(Rotate(cw)))).expect("a Rotate row");
-        assert!(matches!(&items[at], MenuItem::Entry { label: l, .. } if l == label));
+    // A greyed row's label is in brackets.
+    let rows = |set: fn(&mut IconMenu)| {
+        let mut m = IconMenu::default();
+        set(&mut m);
+        let (items, commands) = icon_menu(m);
+        let row = |(item, command)| match item {
+            MenuItem::Entry { label, enabled: true, .. } => Some((label, command)),
+            MenuItem::Entry { label, .. } => Some((format!("({label})"), command)),
+            MenuItem::Separator | MenuItem::Heading(_) => None,
+        };
+        items.into_iter().zip(commands).filter_map(row).collect::<Vec<_>>()
+    };
+    let file = [
+        ("Open", Open),
+        ("Open With", OpenWith),
+        ("Send To", SendTo),
+        ("Cut", Cut),
+        ("Copy", Copy),
+        ("Copy as Path", CopyAsPath),
+        ("Create Shortcut", CreateShortcut),
+        ("Delete", Trash),
+        ("Rename", Rename),
+        ("Properties", IconProperties),
+    ]
+    .map(|(label, command)| (label.to_string(), Some(command)));
+    assert_eq!(rows(|_| {}), file);
+
+    type Case<'a> = (fn(&mut IconMenu), &'a [(&'a str, Option<DesktopCommand>)]);
+    let beside_a_file: &[Case] = &[
+        (
+            |m| m.is_dir = true,
+            &[
+                ("Explore", Some(Explore)),
+                ("Open in Terminal", Some(OpenTerminal)),
+                ("Disk Usage", Some(DiskUsage)),
+                ("(Sharing and Security...)", None),
+                ("(Paste)", Some(PasteInto)),
+            ],
+        ),
+        (
+            |m| (m.is_dir, m.in_set) = (true, true),
+            &[
+                ("Explore", Some(Explore)),
+                ("Open in Terminal", Some(OpenTerminal)),
+                ("Disk Usage", Some(DiskUsage)),
+                ("(Paste)", Some(PasteInto)),
+            ],
+        ),
+        (
+            |m| m.launcher = true,
+            &[
+                ("(Run as...)", None),
+                ("Edit as Text", Some(EditText)),
+                ("(Paste)", Some(PasteOpen)),
+            ],
+        ),
+        (
+            |m| m.script = Some(ScriptOpen::Run),
+            &[
+                ("Run", Some(Run(ScriptOpen::Run))),
+                ("Run in Terminal", Some(Run(ScriptOpen::Terminal))),
+            ],
+        ),
+        (|m| m.print = true, &[("Print", Some(Print))]),
+        (|m| m.edit = true, &[("Edit", Some(Edit))]),
+        (
+            |m| m.rotate = true,
+            &[
+                ("Rotate Clockwise", Some(Rotate(true))),
+                ("Rotate Counterclockwise", Some(Rotate(false))),
+            ],
+        ),
+        (|m| m.play = true, &[("Play", Some(Play))]),
+        (|m| m.enqueue = true, &[("Add to Playlist", Some(Enqueue))]),
+        (|m| m.background = true, &[("Set as Desktop Background", Some(SetBackground))]),
+        (|m| m.allow_launching = true, &[("Allow Launching", Some(AllowLaunching))]),
+        (
+            |m| (m.allow_launching, m.in_set) = (true, true),
+            &[("(Allow Launching)", Some(AllowLaunching))],
+        ),
+        (|m| m.start_menu = Some(false), &[("Add to Start Menu", Some(StartMenu(true)))]),
+        (|m| m.start_menu = Some(true), &[("Remove from Start Menu", Some(StartMenu(false)))]),
+        (
+            |m| m.extract = Some("a/".into()),
+            &[
+                ("Extract All...", Some(Extract(At::All))),
+                ("Extract Here", Some(Extract(At::Here))),
+                ("Extract to a/", Some(Extract(At::Folder))),
+            ],
+        ),
+        (
+            |m| (m.extract, m.cannot_extract) = (Some("a/".into()), true),
+            &[
+                ("(Extract All...)", Some(Extract(At::All))),
+                ("(Extract Here)", Some(Extract(At::Here))),
+                ("(Extract to a/)", Some(Extract(At::Folder))),
+            ],
+        ),
+        (|m| m.zip_password = Some(false), &[("Add a Password...", Some(ZipPassword(Rekey::Add)))]),
+        (
+            |m| m.zip_password = Some(true),
+            &[
+                ("Remove Password...", Some(ZipPassword(Rekey::Remove))),
+                ("Change Password...", Some(ZipPassword(Rekey::Change))),
+            ],
+        ),
+        (|m| m.compress = Some("a.zip".into()), &[("Compress to 'a.zip'", Some(Compress))]),
+        (
+            |m| (m.compress, m.no_bsdtar) = (Some("a.zip".into()), true),
+            &[("(Compress to 'a.zip')", Some(Compress))],
+        ),
+        (|m| m.disk_image = true, &[("Mount", Some(Mount)), ("Open", Some(OpenInProgram))]),
+    ];
+    for (set, want) in beside_a_file {
+        let mut got = rows(*set);
+        got.retain(|row| !file.contains(row));
+        let want: Vec<_> = want.iter().map(|(l, c)| (l.to_string(), c.clone())).collect();
+        assert_eq!(got, want);
     }
+}
+
+#[test]
+fn open_with_lists_the_programs_and_ends_in_choose_program() {
+    use DesktopCommand::*;
+    let [vim, jerry]: [apps::DesktopId; 2] =
+        ["vim.desktop", "tj.desktop"].map(|id| id.parse().unwrap());
     let (items, commands) =
-        icon_menu(IconMenu { edit: true, allow_launching: true, ..Default::default() });
-    assert_eq!(commands[3], Some(AllowLaunching));
-    assert!(matches!(
-        &items[3],
-        MenuItem::Entry { label, mnemonic: Some(6), .. } if label == "Allow Launching"
-    ));
-    let (items, commands) = open_with_menu(&[
-        ("vim.desktop".parse().unwrap(), "Vim".into()),
-        ("tj.desktop".parse().unwrap(), "Tom & Jerry".into()),
-    ]);
-    assert_eq!(
-        commands,
-        vec![
-            Some(OpenWithApp("vim.desktop".parse().unwrap())),
-            Some(OpenWithApp("tj.desktop".parse().unwrap())),
-            None,
-            Some(ChooseProgram)
-        ]
-    );
+        open_with_menu(&[(vim.clone(), "Vim".into()), (jerry.clone(), "Tom & Jerry".into())]);
+    let want = [Some(OpenWithApp(vim)), Some(OpenWithApp(jerry)), None, Some(ChooseProgram)];
+    assert_eq!(commands, want);
     assert!(
         matches!(&items[1], MenuItem::Entry { label, mnemonic: None, .. } if label == "Tom & Jerry")
     );
     assert!(matches!(items[2], MenuItem::Separator));
     let (items, commands) = open_with_menu(&[]);
-    assert_eq!(commands, vec![Some(ChooseProgram)]);
+    assert_eq!(commands, [Some(ChooseProgram)]);
     assert!(matches!(&items[0], MenuItem::Entry { label, .. } if label == "Choose Program..."));
 }
 
@@ -1074,134 +1116,6 @@ fn paste_on_an_icon_greys_when_the_clipboard_holds_nothing_it_takes() {
         let clip = format!("{:?}", m.paste);
         assert_eq!(paste(m), live, "a {what}'s Paste with {clip} on the clipboard");
     }
-}
-
-#[test]
-fn a_folder_offers_paste_and_a_launcher_a_greyed_run_as() {
-    use DesktopCommand::*;
-    let label = |items: &[MenuItem], i: usize| match &items[i] {
-        MenuItem::Entry { label, enabled, .. } => (label.clone(), *enabled),
-        _ => (String::new(), false),
-    };
-    for in_set in [false, true] {
-        let (items, commands) = icon_menu(IconMenu {
-            is_dir: true,
-            in_set,
-            paste: Pastable::Files,
-            ..Default::default()
-        });
-        let copy = commands.iter().position(|c| *c == Some(Copy)).unwrap();
-        assert_eq!(label(&items, copy + 1), ("Paste".into(), true));
-        assert_eq!(commands[copy + 1], Some(PasteInto));
-        assert!(matches!(&items[copy + 1], MenuItem::Entry { mnemonic: Some(0), .. }));
-        assert_eq!(commands[copy + 2], Some(CopyAsPath));
-        assert!(matches!(items[copy + 3], MenuItem::Separator));
-    }
-    let (_, commands) = icon_menu(IconMenu::default());
-    assert!(!commands.contains(&Some(PasteInto)));
-    for open in [ScriptOpen::Run, ScriptOpen::Terminal] {
-        let (items, commands) = icon_menu(IconMenu { script: Some(open), ..Default::default() });
-        assert_eq!(label(&items, 0), ("Run".into(), true));
-        assert_eq!(label(&items, 1), ("Run in Terminal".into(), true));
-        assert_eq!(
-            &commands[..3],
-            &[Some(Run(ScriptOpen::Run)), Some(Run(ScriptOpen::Terminal)), Some(OpenWith)]
-        );
-        let bold = |i: usize| matches!(&items[i], MenuItem::Entry { bold: true, .. });
-        assert_eq!((bold(0), bold(1)), (open == ScriptOpen::Run, open == ScriptOpen::Terminal));
-    }
-    let (items, commands) = icon_menu(IconMenu { launcher: true, ..Default::default() });
-    assert_eq!(label(&items, 1), ("Run as...".into(), false));
-    assert!(matches!(&items[1], MenuItem::Entry { mnemonic: Some(4), .. }));
-    assert_eq!(&commands[..3], &[Some(Open), None, Some(EditText)]);
-    let (items, _) = icon_menu(IconMenu::default());
-    assert!(
-        items.iter().all(|i| !matches!(i, MenuItem::Entry { label, .. } if label == "Run as..."))
-    );
-}
-
-#[test]
-fn a_launcher_has_paste_under_copy_and_no_open_with() {
-    use DesktopCommand::*;
-    let (items, commands) = icon_menu(IconMenu {
-        launcher: true,
-        takes_files: true,
-        edit: true,
-        paste: Pastable::Files,
-        ..Default::default()
-    });
-    assert_eq!(
-        commands,
-        vec![
-            Some(Open),
-            None,
-            Some(Edit),
-            Some(EditText),
-            None,
-            Some(SendTo),
-            None,
-            Some(Cut),
-            Some(Copy),
-            Some(PasteOpen),
-            Some(CopyAsPath),
-            None,
-            Some(CreateShortcut),
-            Some(Trash),
-            Some(Rename),
-            None,
-            Some(IconProperties)
-        ]
-    );
-    assert!(matches!(
-        &items[9],
-        MenuItem::Entry { label, enabled: true, mnemonic: Some(0), .. } if label == "Paste"
-    ));
-}
-
-#[test]
-fn an_icon_in_a_set_keeps_its_own_menu_less_sharing() {
-    use DesktopCommand::*;
-    let (items, commands) =
-        icon_menu(IconMenu { is_dir: true, in_set: true, ..Default::default() });
-    assert_eq!(
-        commands,
-        vec![
-            Some(Open),
-            Some(Explore),
-            Some(OpenTerminal),
-            Some(DiskUsage),
-            None,
-            Some(SendTo),
-            None,
-            Some(Cut),
-            Some(Copy),
-            Some(PasteInto),
-            Some(CopyAsPath),
-            None,
-            Some(CreateShortcut),
-            Some(Trash),
-            Some(Rename),
-            None,
-            Some(IconProperties)
-        ]
-    );
-    assert!(
-        items
-            .iter()
-            .all(|i| !matches!(i, MenuItem::Entry { label, .. } if label.starts_with("Sharing")))
-    );
-    let set = icon_menu(IconMenu {
-        print: true,
-        allow_launching: true,
-        in_set: true,
-        ..Default::default()
-    })
-    .1;
-    assert_eq!(
-        set,
-        icon_menu(IconMenu { print: true, allow_launching: true, ..Default::default() }).1
-    );
-    assert_eq!(&set[..4], &[Some(Open), Some(Print), Some(OpenWith), Some(AllowLaunching)]);
 }
 
 #[test]
@@ -3673,7 +3587,6 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
 
 #[test]
 fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explorer() {
-    use reprisekit::controls::copyprogress::Rekey;
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-zip-password", &["box.zip", "lock.zip", "shut.zip"]);
     for (name, writes, locked) in

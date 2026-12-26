@@ -387,18 +387,6 @@ fn customize_this_folder_is_live_where_the_folder_has_that_page() {
     }
 }
 
-#[test]
-fn a_printable_file_has_print_under_open() {
-    let plain = MenuState::default();
-    let printable = MenuState { print: true, ..MenuState::default() };
-    let m = item_menu(&printable, ItemKind::File, &[], &[]);
-    assert_eq!(label(m.items(), 1), "Print");
-    assert_eq!(m.command(&[1]), Command::Print);
-    assert_eq!(label(m.items(), 2), "Open With");
-    let m = item_menu(&plain, ItemKind::File, &[], &[]);
-    assert_eq!(label(m.items(), 1), "Open With", "no Print row without print");
-}
-
 fn notepad() -> OpenWithRow {
     ("notepad.desktop".parse().unwrap(), "Notepad".into(), None)
 }
@@ -481,6 +469,177 @@ fn a_drives_tree_menu_offers_disk_usage_eject_and_its_sheet() {
     assert_eq!(rows(share)[3], named("Disconnect", Command::Node(Verb::Eject)));
 }
 
+/// Greyed rows in brackets.
+fn named(m: &Menu) -> Vec<(String, Command)> {
+    let row = |i| match &m.items()[i] {
+        MenuItem::Entry { label, enabled: true, .. } => Some((label.clone(), m.command(&[i]))),
+        MenuItem::Entry { label, .. } => Some((format!("({label})"), m.command(&[i]))),
+        MenuItem::Separator | MenuItem::Heading(_) => None,
+    };
+    (0..m.items().len()).filter_map(row).collect()
+}
+
+#[test]
+fn an_items_menu_follows_each_fact_of_the_selection_and_its_rows_run_their_commands() {
+    use Command as C;
+    use ItemKind::{File, Folder, Launcher, Script};
+    use reprisekit::controls::copyprogress::Rekey;
+    let rows = |set: fn(&mut MenuState), kind| {
+        let mut s = MenuState { selection: 1, local_paths: true, ..MenuState::default() };
+        set(&mut s);
+        named(&item_menu(&s, kind, &[], &[]))
+    };
+    let folder = [
+        ("Open", C::Open),
+        ("Open in New Tab", C::OpenInNewTab),
+        ("Open in New Window", C::OpenInNewWindow),
+        ("Explore", C::Explore),
+        ("Open in Terminal", C::OpenTerminal),
+        ("Disk Usage", C::DiskUsage),
+        ("(Sharing and Security...)", C::Nothing),
+        ("(Send To)", C::Nothing),
+        ("Cut", C::Cut),
+        ("Copy", C::Copy),
+        ("(Paste)", C::PasteOnItem),
+        ("Copy as Path", C::CopyAsPath),
+        ("Create Shortcut", C::CreateShortcut),
+        ("Delete", C::Delete { erase: false }),
+        ("Rename", C::Rename),
+        ("Properties", C::Properties),
+    ];
+    assert_eq!(rows(|_| {}, Folder), folder.map(|(l, c)| (l.to_string(), c)));
+
+    type Case<'a> = (ItemKind, fn(&mut MenuState), &'a [(&'a str, Command)]);
+    let beside_a_plain_item: &[Case] = &[
+        (
+            Launcher { takes_files: true },
+            |_| {},
+            &[
+                ("(Run as...)", C::Nothing),
+                ("Edit as Text", C::EditText),
+                ("(Paste)", C::PasteOnItem),
+            ],
+        ),
+        (
+            Script(ScriptOpen::Run),
+            // What only a plain file takes.
+            |s| (s.rotate, s.extract, s.zip_password) = (true, Some("a/".into()), Some(true)),
+            &[("Run", C::Run(ScriptOpen::Run)), ("Run in Terminal", C::Run(ScriptOpen::Terminal))],
+        ),
+        (File, |s| s.print = true, &[("Print", C::Print)]),
+        (File, |s| s.edit = true, &[("Edit", C::Edit)]),
+        (File, |s| s.play = true, &[("Play", C::PlaySelection)]),
+        (File, |s| s.enqueue = true, &[("Add to Playlist", C::AddToPlaylist)]),
+        (
+            File,
+            |s| s.rotate = true,
+            &[("Rotate Clockwise", C::Rotate(true)), ("Rotate Counterclockwise", C::Rotate(false))],
+        ),
+        (File, |s| s.sort_photos = true, &[("Sort into Folders by Date...", C::SortPhotos)]),
+        (File, |s| s.background = true, &[("Set as Desktop Background", C::SetBackground)]),
+        (
+            File,
+            |s| s.extract = Some("a/".into()),
+            &[
+                ("Extract All...", C::ExtractAll),
+                ("Extract Here", C::Extract { here: true }),
+                ("Extract to a/", C::Extract { here: false }),
+            ],
+        ),
+        (
+            File,
+            |s| (s.extract, s.cannot_extract) = (Some("a/".into()), true),
+            &[
+                ("(Extract All...)", C::ExtractAll),
+                ("(Extract Here)", C::Extract { here: true }),
+                ("(Extract to a/)", C::Extract { here: false }),
+            ],
+        ),
+        (File, |s| s.zip_password = Some(false), &[("Add a Password...", C::Password(Rekey::Add))]),
+        (
+            File,
+            |s| s.zip_password = Some(true),
+            &[
+                ("Remove Password...", C::Password(Rekey::Remove)),
+                ("Change Password...", C::Password(Rekey::Change)),
+            ],
+        ),
+        (File, |s| s.allow_launching = true, &[("Allow Launching", C::Open)]),
+        (File, |s| (s.allow_launching, s.selection) = (true, 2), &[("(Allow Launching)", C::Open)]),
+        (File, |s| s.start_menu = Some(false), &[("Add to Start Menu", C::StartMenu(true))]),
+        (File, |s| s.start_menu = Some(true), &[("Remove from Start Menu", C::StartMenu(false))]),
+        (File, |s| s.disk_image = true, &[("Mount", C::MountImage)]),
+        (File, |s| s.compress = Some("a.zip".into()), &[("Compress to 'a.zip'", C::Compress)]),
+        (
+            File,
+            |s| (s.compress, s.no_bsdtar) = (Some("a.zip".into()), true),
+            &[("(Compress to 'a.zip')", C::Compress)],
+        ),
+        (File, |s| s.local_paths = false, &[("(Copy as Path)", C::CopyAsPath)]),
+        (File, |s| s.no_copy = true, &[("(Copy)", C::Copy)]),
+        (File, |s| s.sheetless = true, &[("(Properties)", C::Properties)]),
+        (
+            File,
+            |s| s.read_only = true,
+            &[
+                ("(Cut)", C::Cut),
+                ("(Create Shortcut)", C::CreateShortcut),
+                ("(Delete)", C::Delete { erase: false }),
+                ("(Rename)", C::Rename),
+            ],
+        ),
+        (
+            File,
+            |s| (s.read_only, s.relabel) = (true, true),
+            &[
+                ("(Cut)", C::Cut),
+                ("(Create Shortcut)", C::CreateShortcut),
+                ("(Delete)", C::Delete { erase: false }),
+            ],
+        ),
+        (Folder, |s| s.eject = true, &[("Eject", C::Eject)]),
+        (Folder, |s| (s.eject, s.share) = (true, true), &[("Disconnect", C::Eject)]),
+        (Folder, |s| s.no_usage = true, &[("(Disk Usage)", C::DiskUsage)]),
+        (Folder, |s| s.pinned = Some(false), &[("Pin to Places", C::Pin(true))]),
+        (Folder, |s| s.pinned = Some(true), &[("Unpin from Places", C::Pin(false))]),
+    ];
+    for (kind, set, want) in beside_a_plain_item {
+        let plain = rows(|_| {}, if *kind == Folder { Folder } else { File });
+        let mut got = rows(*set, *kind);
+        got.retain(|row| !plain.contains(row));
+        let want: Vec<_> = want.iter().map(|(l, c)| (l.to_string(), c.clone())).collect();
+        assert_eq!(got, want);
+    }
+}
+
+#[test]
+fn an_items_paste_is_live_where_what_the_clipboard_holds_can_go() {
+    use ItemKind::{File, Folder, Launcher};
+    for (what, kind, want) in [
+        ("files", Folder, Some(true)),
+        ("a picture", Folder, Some(true)),
+        ("files, read-only", Folder, Some(false)),
+        ("files", File, None),
+        ("files, a zip", File, Some(true)),
+        ("a picture, a zip", File, Some(false)),
+        ("files, a zip, read-only", File, Some(false)),
+        ("files, read-only", Launcher { takes_files: true }, Some(true)),
+        ("a picture", Launcher { takes_files: true }, Some(false)),
+        ("files", Launcher { takes_files: false }, Some(false)),
+    ] {
+        let s = MenuState {
+            can_paste: what.contains("files"),
+            can_paste_image: what.contains("picture"),
+            paste_into_zip: what.contains("zip"),
+            read_only: what.contains("read-only"),
+            ..MenuState::default()
+        };
+        let m = item_menu(&s, kind, &[], &[]);
+        let at = (0..m.items().len()).find(|&i| m.command(&[i]) == Command::PasteOnItem);
+        assert_eq!(at.map(|i| enabled(m.items(), i)), want, "{what} on {kind:?}");
+    }
+}
+
 #[test]
 fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
     let s = MenuState {
@@ -497,36 +656,29 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
         ("Mail Recipient".to_string(), false, None),
     ];
     let m = tree_folder_menu(false, true, true, &s, &targets);
-    let rows: Vec<(String, bool, Command)> = (0..m.items().len())
-        .filter(|&i| !label(m.items(), i).is_empty())
-        .map(|i| {
-            let l = label(m.items(), i).to_string();
-            (l, enabled(m.items(), i), m.command(&[i]))
-        })
-        .collect();
     let want = [
-        ("Expand", true, Command::ToggleNode),
-        ("Open", true, Command::OpenNode),
-        ("Open in New Tab", true, Command::Node(Verb::OpenInNewTab)),
-        ("Open in New Window", true, Command::Node(Verb::OpenInNewWindow)),
-        ("Open in Terminal", true, Command::Node(Verb::OpenTerminal)),
-        ("Pin to Places", true, Command::NodePin(true)),
-        ("Disk Usage", true, Command::Node(Verb::DiskUsage)),
-        ("Sort into Folders by Date...", true, Command::Node(Verb::SortPhotos)),
-        ("Sharing and Security...", false, Command::Nothing),
-        ("Compress to 'src.zip'", true, Command::Node(Verb::Compress)),
-        ("Send To", true, Command::Nothing),
-        ("Cut", true, Command::NodeCut),
-        ("Copy", true, Command::NodeCopy),
-        ("Paste", true, Command::Node(Verb::Paste)),
-        ("Copy as Path", true, Command::Node(Verb::CopyAsPath)),
-        ("Create Shortcut", true, Command::Node(Verb::CreateShortcut)),
-        ("Delete", true, Command::NodeDelete { erase: false }),
-        ("Rename", true, Command::NodeRename),
-        ("Properties", true, Command::NodeProperties),
+        ("Expand", Command::ToggleNode),
+        ("Open", Command::OpenNode),
+        ("Open in New Tab", Command::Node(Verb::OpenInNewTab)),
+        ("Open in New Window", Command::Node(Verb::OpenInNewWindow)),
+        ("Open in Terminal", Command::Node(Verb::OpenTerminal)),
+        ("Pin to Places", Command::NodePin(true)),
+        ("Disk Usage", Command::Node(Verb::DiskUsage)),
+        ("Sort into Folders by Date...", Command::Node(Verb::SortPhotos)),
+        ("(Sharing and Security...)", Command::Nothing),
+        ("Compress to 'src.zip'", Command::Node(Verb::Compress)),
+        ("Send To", Command::Nothing),
+        ("Cut", Command::NodeCut),
+        ("Copy", Command::NodeCopy),
+        ("Paste", Command::Node(Verb::Paste)),
+        ("Copy as Path", Command::Node(Verb::CopyAsPath)),
+        ("Create Shortcut", Command::Node(Verb::CreateShortcut)),
+        ("Delete", Command::NodeDelete { erase: false }),
+        ("Rename", Command::NodeRename),
+        ("Properties", Command::NodeProperties),
     ]
-    .map(|(l, on, c)| (l.to_string(), on, c));
-    assert_eq!(rows, want);
+    .map(|(l, c)| (l.to_string(), c));
+    assert_eq!(named(&m), want);
     let favorite = tree_folder_menu(false, true, false, &s, &targets);
     let rename = (0..favorite.items().len())
         .find(|&i| label(favorite.items(), i) == "Rename")
@@ -542,43 +694,6 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
     let m = tree_folder_menu(true, true, true, &empty, &[]);
     let paste = (0..m.items().len()).find(|&i| label(m.items(), i) == "Paste");
     assert!(paste.is_some_and(|i| !enabled(m.items(), i)), "Paste greys");
-}
-
-#[test]
-fn a_folders_menu_explores_and_a_files_opens_with() {
-    let s = MenuState::default();
-    let m = item_menu(&s, ItemKind::Folder, &[], &[]);
-    assert_eq!(label(m.items(), 1), "Open in New Tab");
-    assert_eq!(m.command(&[1]), Command::OpenInNewTab);
-    assert_eq!(label(m.items(), 2), "Open in New Window");
-    assert_eq!(m.command(&[2]), Command::OpenInNewWindow);
-    assert_eq!(label(m.items(), 3), "Explore");
-    assert_eq!(m.command(&[3]), Command::Explore);
-    assert_eq!(label(m.items(), 5), "Disk Usage");
-    assert_eq!(m.command(&[5]), Command::DiskUsage);
-    assert_eq!(label(m.items(), 7), "Sharing and Security...");
-    let m = item_menu(&s, ItemKind::File, &[notepad()], &[]);
-    assert_eq!(label(m.items(), 1), "Open With");
-    assert!(enabled(m.items(), 1));
-}
-
-#[test]
-fn an_archives_menu_extracts_all_here_or_into_its_folder() {
-    let s = MenuState::default();
-    let plain = item_menu(&s, ItemKind::File, &[], &[]);
-    let rows = |m: &Menu| {
-        (0..m.items().len()).map(|i| label(m.items(), i).to_string()).collect::<Vec<_>>()
-    };
-    assert!(!rows(&plain).iter().any(|r| r.starts_with("Extract")));
-    let s = MenuState { extract: Some("pack/".into()), ..MenuState::default() };
-    let m = item_menu(&s, ItemKind::File, &[], &[]);
-    let at = rows(&m).iter().position(|r| r == "Extract Here").expect("Extract Here");
-    assert_eq!(label(m.items(), at - 2), "Open With", "under Open With");
-    assert_eq!(label(m.items(), at - 1), "Extract All...");
-    assert_eq!(m.command(&[at - 1]), Command::ExtractAll);
-    assert_eq!(m.command(&[at]), Command::Extract { here: true });
-    assert_eq!(label(m.items(), at + 1), "Extract to pack/");
-    assert_eq!(m.command(&[at + 1]), Command::Extract { here: false });
 }
 
 #[test]
@@ -707,168 +822,6 @@ fn a_zip_that_takes_files_deletes_and_renames_its_entries() {
 }
 
 #[test]
-fn compress_to_names_its_zip_above_send_to_on_files_and_folders() {
-    let rows = |m: &Menu| {
-        (0..m.items().len()).map(|i| label(m.items(), i).to_string()).collect::<Vec<_>>()
-    };
-    let plain = item_menu(&MenuState::default(), ItemKind::File, &[], &[]);
-    assert!(!rows(&plain).iter().any(|r| r.starts_with("Compress")));
-    let s = MenuState {
-        extract: Some("pack/".into()),
-        compress: Some("R&D.zip".into()),
-        ..MenuState::default()
-    };
-    for kind in [ItemKind::File, ItemKind::Folder] {
-        let m = item_menu(&s, kind, &[], &[]);
-        let at = rows(&m).iter().position(|r| r == "Compress to 'R&D.zip'").expect("Compress to");
-        assert_eq!(m.command(&[at]), Command::Compress);
-        assert_eq!(label(m.items(), at + 1), "Send To", "{kind:?}");
-    }
-    let m = item_menu(&s, ItemKind::File, &[], &[]);
-    let at = rows(&m).iter().position(|r| r == "Extract to pack/");
-    assert_eq!(
-        at.map(|i| label(m.items(), i + 2)),
-        Some("Compress to 'R&D.zip'"),
-        "past the separator under Extract"
-    );
-}
-
-#[test]
-fn compress_to_and_extract_grey_without_their_programs() {
-    let live = |no_bsdtar, cannot_extract| {
-        let s = MenuState {
-            extract: Some("pack/".into()),
-            compress: Some("pack.zip".into()),
-            no_bsdtar,
-            cannot_extract,
-            ..MenuState::default()
-        };
-        let m = item_menu(&s, ItemKind::File, &[], &[]);
-        ["Extract All...", "Extract Here", "Extract to pack/", "Compress to 'pack.zip'"].map(
-            |want| {
-                let i = (0..m.items().len()).find(|&i| label(m.items(), i) == want);
-                enabled(m.items(), i.expect(want))
-            },
-        )
-    };
-    assert_eq!(live(false, false), [true; 4]);
-    assert_eq!(live(true, false), [true, true, true, false]);
-    assert_eq!(live(false, true), [false, false, false, true]);
-}
-
-#[test]
-fn a_zip_that_takes_writes_has_add_a_password_under_its_extract_rows() {
-    use reprisekit::controls::copyprogress::Rekey;
-    let rows = |zip_password: Option<bool>| {
-        let s = MenuState { extract: Some("pack/".into()), zip_password, ..MenuState::default() };
-        let m = item_menu(&s, ItemKind::File, &[], &[]);
-        let at = (0..m.items().len()).position(|i| label(m.items(), i) == "Extract to pack/");
-        let at = at.expect("Extract to");
-        (at + 1..m.items().len())
-            .map(|i| (label(m.items(), i).to_string(), m.command(&[i])))
-            .take_while(|(_, c)| matches!(c, Command::Password(_)))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        rows(Some(false)),
-        [("Add a Password...".to_string(), Command::Password(Rekey::Add))]
-    );
-    assert_eq!(
-        rows(Some(true)),
-        [
-            ("Remove Password...".to_string(), Command::Password(Rekey::Remove)),
-            ("Change Password...".to_string(), Command::Password(Rekey::Change)),
-        ],
-        "a zip with a password"
-    );
-    assert!(rows(None).is_empty(), "no zip that takes writes");
-}
-
-#[test]
-fn a_disk_images_menu_mounts_by_default_and_still_opens() {
-    let bold = |m: &Menu, i: usize| matches!(&m.items()[i], MenuItem::Entry { bold: true, .. });
-    let s = MenuState { disk_image: true, ..MenuState::default() };
-    let m = item_menu(&s, ItemKind::File, &[], &[]);
-    assert_eq!(label(m.items(), 0), "Mount");
-    assert!(bold(&m, 0), "the default row");
-    assert_eq!(m.command(&[0]), Command::MountImage);
-    assert_eq!(label(m.items(), 1), "Open");
-    assert!(!bold(&m, 1));
-    assert_eq!(m.command(&[1]), Command::Open);
-    let plain = item_menu(&MenuState::default(), ItemKind::File, &[], &[]);
-    assert_eq!(label(plain.items(), 0), "Open");
-    assert!(bold(&plain, 0));
-    assert_eq!(label(plain.items(), 1), "Open With", "no Mount row");
-}
-
-#[test]
-fn a_launcher_has_paste_under_copy_and_no_open_with() {
-    let s = MenuState { selection: 1, can_paste: true, read_only: true, ..Default::default() };
-    let m = item_menu(&s, ItemKind::Launcher { takes_files: true }, &[notepad()], &[]);
-    let labels: Vec<&str> = (0..m.items().len()).map(|i| label(m.items(), i)).collect();
-    assert_eq!(
-        labels,
-        [
-            "Open",
-            "Run as...",
-            "Edit as Text",
-            "",
-            "Send To",
-            "",
-            "Cut",
-            "Copy",
-            "Paste",
-            "Copy as Path",
-            "",
-            "Create Shortcut",
-            "Delete",
-            "Rename",
-            "",
-            "Properties"
-        ]
-    );
-    assert_eq!(m.command(&[8]), Command::PasteOnItem);
-    assert!(enabled(m.items(), 8), "Paste opens files, so a read-only place keeps it");
-    let file = item_menu(&s, ItemKind::File, &[], &[]);
-    assert!(
-        (0..file.items().len()).all(|i| file.command(&[i]) != Command::PasteOnItem),
-        "a plain file has no Paste"
-    );
-    let no_files = item_menu(&s, ItemKind::Launcher { takes_files: false }, &[], &[]);
-    assert_eq!(no_files.command(&[8]), Command::PasteOnItem);
-    assert!(!enabled(no_files.items(), 8), "Paste greys on a launcher whose command takes no file");
-}
-
-#[test]
-fn a_folder_has_paste_into_it_under_copy() {
-    let s = MenuState { selection: 1, can_paste: true, ..Default::default() };
-    let m = item_menu(&s, ItemKind::Folder, &[], &[]);
-    let copy = (0..m.items().len()).position(|i| label(m.items(), i) == "Copy").expect("Copy");
-    assert_eq!(label(m.items(), copy + 1), "Paste");
-    assert_eq!(m.command(&[copy + 1]), Command::PasteOnItem);
-    assert!(enabled(m.items(), copy + 1));
-    let read_only = MenuState { read_only: true, ..s };
-    let m = item_menu(&read_only, ItemKind::Folder, &[], &[]);
-    assert!(!enabled(m.items(), copy + 1), "a drive under Computer takes no paste");
-}
-
-#[test]
-fn a_read_only_place_greys_every_writing_row() {
-    let s = MenuState { read_only: true, selection: 1, can_paste: true, ..Default::default() };
-    let m = item_menu(&s, ItemKind::File, &[], &[]);
-    for (i, _) in m.items().iter().enumerate() {
-        let c = m.command(&[i]);
-        if matches!(
-            c,
-            Command::Cut | Command::Delete { .. } | Command::Rename | Command::CreateShortcut
-        ) {
-            assert!(!enabled(m.items(), i), "row {i} ({c:?})");
-        }
-    }
-    assert!(!enabled(background_menu(&s).items(), 7), "Paste");
-}
-
-#[test]
 fn send_to_rows_carry_their_icons() {
     let s = MenuState::default();
     let send_to = [
@@ -910,25 +863,6 @@ fn an_ampersand_in_a_program_or_target_name_shows_and_is_no_access_key() {
 }
 
 #[test]
-fn only_a_removable_drives_menu_has_eject() {
-    let fixed = MenuState { read_only: true, selection: 1, ..Default::default() };
-    let has_eject = |m: &Menu| (0..m.items().len()).any(|i| m.command(&[i]) == Command::Eject);
-    assert!(!has_eject(&item_menu(&fixed, ItemKind::Folder, &[], &[])));
-    let s = MenuState { eject: true, ..fixed };
-    let m = item_menu(&s, ItemKind::Folder, &[], &[]);
-    let rows = m.items();
-    let at = (0..rows.len()).find(|&i| m.command(&[i]) == Command::Eject).expect("an Eject row");
-    assert_eq!(label(rows, at), "Eject");
-    assert!(enabled(rows, at));
-    assert!(matches!(rows[at], MenuItem::Entry { mnemonic: Some(1), .. }));
-    assert!(matches!(rows[at - 1], MenuItem::Separator));
-    assert!(matches!(rows[at + 1], MenuItem::Separator));
-    assert_eq!(label(rows, 4), "Disk Usage", "on a drive too");
-    assert_eq!(label(rows, 6), "Sharing and Security...");
-    assert_eq!(label(rows, at + 3), "Copy", "Cut then Copy follow Eject");
-}
-
-#[test]
 fn the_file_menu_ejects_a_removable_drive() {
     let fixed = MenuState { read_only: true, selection: 1, ..Default::default() };
     let file = bar_rows(&fixed, 0);
@@ -967,19 +901,6 @@ fn a_recycle_bin_items_menu_is_restore_cut_delete_properties() {
             Some(want),
             "bin item menu + {key}"
         );
-    }
-}
-
-#[test]
-fn copy_as_path_follows_copy_and_greys_without_local_paths() {
-    for local in [true, false] {
-        let s = MenuState { selection: 1, local_paths: local, ..Default::default() };
-        let m = item_menu(&s, ItemKind::File, &[], &[]);
-        let rows = m.items();
-        let copy = (0..rows.len()).find(|&i| label(rows, i) == "Copy").expect("Copy");
-        assert_eq!(label(rows, copy + 1), "Copy as Path");
-        assert_eq!(m.command(&[copy + 1]), Command::CopyAsPath);
-        assert_eq!(enabled(rows, copy + 1), local);
     }
 }
 
@@ -1026,25 +947,6 @@ fn the_recycle_bin_deletes_for_good_and_copies_nothing() {
 }
 
 #[test]
-fn a_scripts_menu_runs_it_in_place_of_open_with_the_default_bold() {
-    use reprisefs::program::ScriptOpen::{Run, Terminal};
-    let bold =
-        |items: &[MenuItem], i: usize| matches!(&items[i], MenuItem::Entry { bold: true, .. });
-    let s = MenuState::default();
-    let m = item_menu(&s, ItemKind::Script(Terminal), &[], &[]);
-    assert_eq!(label(m.items(), 0), "Run");
-    assert_eq!(label(m.items(), 1), "Run in Terminal");
-    assert_eq!(m.command(&[0]), Command::Run(Run));
-    assert_eq!(m.command(&[1]), Command::Run(Terminal));
-    assert!(!bold(m.items(), 0) && bold(m.items(), 1));
-    assert_eq!(label(m.items(), 2), "Open With", "a script is still a file");
-    let m = item_menu(&s, ItemKind::Script(Run), &[], &[]);
-    assert!(bold(m.items(), 0) && !bold(m.items(), 1));
-    let m = item_menu(&s, ItemKind::File, &[], &[]);
-    assert_eq!(label(m.items(), 0), "Open", "a binary or document keeps Open");
-}
-
-#[test]
 fn open_in_terminal_shows_on_a_folder_and_the_background_of_a_place_on_disk() {
     let rows = |m: &Menu| -> Vec<(String, Command)> {
         (0..m.items().len()).map(|i| (label(m.items(), i).to_string(), m.command(&[i]))).collect()
@@ -1071,20 +973,6 @@ fn open_in_terminal_shows_on_a_folder_and_the_background_of_a_place_on_disk() {
     let bin = MenuState { read_only: true, bin: Some(1), ..MenuState::default() };
     assert!(!has(&background_menu(&bin), Command::OpenTerminalHere));
     assert!(!has(&item_menu(&bin, ItemKind::Folder, &[], &[]), Command::OpenTerminal));
-}
-
-#[test]
-fn a_lone_folders_menu_pins_or_unpins_it() {
-    let pinned = |p| MenuState { pinned: p, ..MenuState::default() };
-    let m = item_menu(&pinned(Some(false)), ItemKind::Folder, &[], &[]);
-    assert_eq!(label(m.items(), 5), "Pin to Places");
-    assert_eq!(m.command(&[5]), Command::Pin(true));
-    let m = item_menu(&pinned(Some(true)), ItemKind::Folder, &[], &[]);
-    assert_eq!(label(m.items(), 5), "Unpin from Places");
-    assert_eq!(m.command(&[5]), Command::Pin(false));
-    assert_eq!(label(m.items(), 6), "Disk Usage", "under the pin row");
-    let m = item_menu(&pinned(None), ItemKind::Folder, &[], &[]);
-    assert_eq!(label(m.items(), 5), "Disk Usage", "no pin row");
 }
 
 #[test]
@@ -1398,20 +1286,6 @@ fn every_views_row_wears_its_glyph_and_the_current_one_stays_checked() {
         panic!("not an entry");
     };
     assert!(checked, "Details is the current mode");
-}
-
-#[test]
-fn a_text_files_menu_has_edit_under_print_and_copy_as_path_under_copy() {
-    let s = MenuState { print: true, edit: true, local_paths: true, ..MenuState::default() };
-    let m = item_menu(&s, ItemKind::File, &[], &[]);
-    assert_eq!(label(m.items(), 2), "Edit");
-    assert_eq!(m.command(&[2]), Command::Edit);
-    assert_eq!(label(m.items(), 3), "Open With");
-    let at = (0..m.items().len())
-        .find(|&i| m.command(&[i]) == Command::CopyAsPath)
-        .expect("Copy as Path");
-    assert_eq!(label(m.items(), at - 1), "Copy");
-    assert!(enabled(m.items(), at));
 }
 
 #[test]

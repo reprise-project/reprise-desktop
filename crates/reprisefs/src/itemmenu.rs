@@ -341,134 +341,97 @@ pub fn eject_label(share: bool) -> String {
 mod tests {
     use super::*;
 
-    fn labels(f: &Facts) -> Vec<String> {
-        rows(f)
-            .iter()
-            .map(|(item, _)| match item {
-                MenuItem::Entry { label, .. } => label.clone(),
-                _ => "-".into(),
-            })
-            .collect()
+    /// The default row starred, greyed rows in brackets.
+    fn shown(f: &Facts) -> String {
+        let row = |(item, _): (MenuItem, _)| match item {
+            MenuItem::Entry { label, bold: true, .. } => format!("*{label}"),
+            MenuItem::Entry { label, enabled: false, .. } => format!("({label})"),
+            MenuItem::Entry { label, .. } => label,
+            MenuItem::Separator | MenuItem::Heading(_) => "|".into(),
+        };
+        rows(f).into_iter().map(row).collect::<Vec<_>>().join(", ").replace(", |, ", " | ")
     }
 
     #[test]
-    fn an_appimage_is_added_to_the_start_menu_or_removed_from_it() {
-        for (there, label) in [(false, "Add to Start Menu"), (true, "Remove from Start Menu")] {
-            let f = Facts { start_menu: Some(there), ..Facts::new(Kind::File) };
-            assert_eq!(labels(&f)[..3], ["Open", "Open With", label]);
+    fn each_kind_of_item_has_its_rows_in_their_order() {
+        const PLAIN: &str = "Send To | Cut, Copy, Copy as Path";
+        const PASTE: &str = "Send To | Cut, Copy, Paste, Copy as Path";
+        const EXTRACT: &str = "*Open, Open With, Extract All..., Extract Here, Extract to R&D/";
+        let file = || Facts::new(Kind::File);
+        let zip = || Facts { extract: Some("R&D/".into()), ..file() };
+        let folder = || Facts { tabs: true, ..Facts::new(Kind::Folder) };
+        let script = |open| Facts::new(Kind::Script(open));
+        for (f, top, rest) in [
+            (
+                Facts { print: true, edit: true, compress: Some("R&D.zip".into()), ..file() },
+                "*Open, Print, Edit, Open With",
+                "Compress to 'R&D.zip', Send To | Cut, Copy, Copy as Path",
+            ),
+            (
+                Facts { edit: true, rotate: true, background: true, ..file() },
+                "*Open, Edit, Rotate Clockwise, Rotate Counterclockwise, \
+                 Set as Desktop Background, Open With",
+                PLAIN,
+            ),
+            (
+                Facts { start_menu: Some(false), ..file() },
+                "*Open, Open With, Add to Start Menu",
+                PLAIN,
+            ),
+            (
+                Facts { start_menu: Some(true), ..file() },
+                "*Open, Open With, Remove from Start Menu",
+                PLAIN,
+            ),
+            (Facts { disk_image: true, ..file() }, "*Mount, Open, Open With", PLAIN),
+            (script(ScriptOpen::Run), "*Run, Run in Terminal, Open With", PLAIN),
+            (script(ScriptOpen::Terminal), "Run, *Run in Terminal, Open With", PLAIN),
+            (
+                Facts { cannot_extract: true, ..zip() },
+                "*Open, Open With, (Extract All...), (Extract Here), (Extract to R&D/)",
+                PLAIN,
+            ),
+            (
+                Facts { compress: Some("a.zip".into()), no_bsdtar: true, ..zip() },
+                EXTRACT,
+                "(Compress to 'a.zip'), Send To | Cut, Copy, Copy as Path",
+            ),
+            (
+                Facts { zip_password: Some(false), paste: Some(true), ..zip() },
+                &format!("{EXTRACT}, Add a Password..."),
+                PASTE,
+            ),
+            (
+                Facts { zip_password: Some(true), paste: Some(true), ..zip() },
+                &format!("{EXTRACT}, Remove Password..., Change Password..."),
+                PASTE,
+            ),
+            (
+                Facts { paste: Some(true), ..Facts::new(Kind::Launcher) },
+                "*Open, (Run as...), Edit as Text",
+                PASTE,
+            ),
+            (
+                Facts { pinned: Some(false), paste: Some(true), ..folder() },
+                "*Open, Open in New Tab, Open in New Window, Explore, Open in Terminal, \
+                 Pin to Places, Disk Usage | (Sharing and Security...)",
+                PASTE,
+            ),
+            (
+                Facts { pinned: Some(true), eject: Some(false), paste: Some(false), ..folder() },
+                "*Open, Open in New Tab, Open in New Window, Explore, Open in Terminal, \
+                 Unpin from Places, Disk Usage | (Sharing and Security...)",
+                "Send To | Eject | Cut, Copy, (Paste), Copy as Path",
+            ),
+            (
+                Facts { in_set: true, eject: Some(true), copy_as_path: false, ..folder() },
+                "*Open, Open in New Tab, Open in New Window, Explore, Open in Terminal, Disk Usage",
+                "Send To | Disconnect | Cut, Copy, (Copy as Path)",
+            ),
+        ] {
+            let want = format!("{top} | {rest} | Create Shortcut, Delete, Rename | Properties");
+            assert_eq!(shown(&f), want);
         }
-    }
-
-    #[test]
-    fn a_text_file_has_print_edit_compress_and_copy_as_path() {
-        let f = Facts {
-            print: true,
-            edit: true,
-            compress: Some("notes.zip".into()),
-            ..Facts::new(Kind::File)
-        };
-        assert_eq!(
-            labels(&f),
-            [
-                "Open",
-                "Print",
-                "Edit",
-                "Open With",
-                "-",
-                "Compress to 'notes.zip'",
-                "Send To",
-                "-",
-                "Cut",
-                "Copy",
-                "Copy as Path",
-                "-",
-                "Create Shortcut",
-                "Delete",
-                "Rename",
-                "-",
-                "Properties",
-            ]
-        );
-    }
-
-    #[test]
-    fn compress_to_and_the_extract_rows_grey_without_their_programs() {
-        let live = |no_bsdtar, cannot_extract| {
-            let f = Facts {
-                extract: Some("pack/".into()),
-                compress: Some("pack.zip".into()),
-                no_bsdtar,
-                cannot_extract,
-                ..Facts::new(Kind::File)
-            };
-            rows(&f)
-                .into_iter()
-                .filter_map(|(item, verb)| match (item, verb?) {
-                    (MenuItem::Entry { enabled, .. }, Verb::Extract(_) | Verb::Compress) => {
-                        Some(enabled)
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(live(false, false), [true; 4]);
-        assert_eq!(live(true, false), [true, true, true, false]);
-        assert_eq!(live(false, true), [false, false, false, true]);
-    }
-
-    #[test]
-    fn a_picture_has_rotate_and_set_as_desktop_background_after_edit() {
-        let f = Facts { edit: true, rotate: true, background: true, ..Facts::new(Kind::File) };
-        assert_eq!(
-            labels(&f)[..6],
-            [
-                "Open",
-                "Edit",
-                "Rotate Clockwise",
-                "Rotate Counterclockwise",
-                "Set as Desktop Background",
-                "Open With"
-            ]
-        );
-    }
-
-    #[test]
-    fn only_a_launcher_has_the_greyed_run_as_and_no_open_with() {
-        let launcher = rows(&Facts::new(Kind::Launcher));
-        let run_as = launcher.iter().find(|(_, v)| *v == Some(Verb::RunAs));
-        assert!(matches!(run_as, Some((MenuItem::Entry { enabled: false, .. }, _))));
-        assert!(!launcher.iter().any(|(_, v)| *v == Some(Verb::OpenWith)));
-        assert!(launcher.iter().any(|(_, v)| *v == Some(Verb::EditText)));
-        let file = rows(&Facts::new(Kind::File));
-        assert!(!file.iter().any(|(_, v)| *v == Some(Verb::RunAs)));
-        assert!(!file.iter().any(|(_, v)| *v == Some(Verb::EditText)));
-    }
-
-    #[test]
-    fn a_folder_has_its_own_rows_and_sharing_only_alone() {
-        let f = Facts {
-            tabs: true,
-            pinned: Some(false),
-            paste: Some(true),
-            ..Facts::new(Kind::Folder)
-        };
-        let verbs: Vec<Verb> = rows(&f).into_iter().filter_map(|(_, v)| v).collect();
-        assert_eq!(
-            verbs[..8],
-            [
-                Verb::Open,
-                Verb::OpenInNewTab,
-                Verb::OpenInNewWindow,
-                Verb::Explore,
-                Verb::OpenTerminal,
-                Verb::Pin(true),
-                Verb::DiskUsage,
-                Verb::Sharing
-            ]
-        );
-        assert!(verbs.contains(&Verb::Paste));
-        let set = Facts { in_set: true, ..f };
-        assert!(!rows(&set).iter().any(|(_, v)| *v == Some(Verb::Sharing)));
     }
 
     /// One per kind of file, each alone and in a set.
