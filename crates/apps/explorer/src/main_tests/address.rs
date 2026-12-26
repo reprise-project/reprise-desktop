@@ -143,7 +143,7 @@ fn a_typed_launcher_runs_and_a_typed_disk_image_asks_to_mount() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let launcher = dir.path().join("a.foot.desktop");
     let bin = tempfile::tempdir().expect("a temp dir");
-    let foot = crate::tests::program_in(bin.path(), "foot");
+    let foot = reprisebus::testbus::script(bin.path(), "foot", "");
     reprisefs::apps::write_launcher(
         &launcher,
         &format!("[Desktop Entry]\nType=Application\nName=Terminal\nExec={}\n", foot.display()),

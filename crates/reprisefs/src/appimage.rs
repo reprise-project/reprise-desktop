@@ -468,19 +468,9 @@ mod tests {
         assert_eq!(names, ["b.desktop", "c d.desktop"]);
     }
 
-    /// A stand-in unsquashfs in `dir` that runs `body`, its last argument in `$name`. A child
-    /// writes it: a write handle opened here would leak into a child a parallel test forks,
-    /// failing the exec with ETXTBSY.
+    /// A stand-in unsquashfs in `dir` that runs `body`, its last argument in `$name`.
     fn unsquashfs(dir: &Path, body: &str) -> PathBuf {
-        let path = dir.join("unsquashfs");
-        let text = format!("#!/bin/sh\nfor name; do :; done\n{body}\n");
-        let ok = Command::new("sh")
-            .args(["-c", r#"printf %s "$1" >"$2" && chmod 755 "$2""#, "sh", &text])
-            .arg(&path)
-            .status()
-            .is_ok_and(|s| s.success());
-        assert!(ok, "the stand-in is written");
-        path
+        reprisebus::testbus::script(dir, "unsquashfs", &format!("for name; do :; done\n{body}"))
     }
 
     #[test]

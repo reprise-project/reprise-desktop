@@ -587,11 +587,9 @@ const AVIF: &[u8] = b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf\0\0\x01\x0ameta";
 /// Decodes JPEG XL and AVIF with a stand-in that runs `body` after reading its request.
 fn with_fake_helper(dir: &Path, body: &str) -> Paint {
     use repriseapp::decode::{Format, HelperDecoder};
-    let path = dir.join("reprise-decode");
     // A 1-byte core limit skips the core dump handler; a limit of 0 still runs it.
-    let script = format!("#!/bin/sh\nprlimit --core=1 --pid $$\ncat >/dev/null\n{body}\n");
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let body = format!("prlimit --core=1 --pid $$\ncat >/dev/null\n{body}");
+    let path = reprisebus::testbus::script(dir, "reprise-decode", &body);
     let mut p = Paint::new(None);
     p.decoders = Decoders::built_in();
     for format in [Format::Jxl, Format::Avif] {

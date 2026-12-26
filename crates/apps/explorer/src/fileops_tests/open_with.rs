@@ -290,7 +290,7 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
     std::fs::write(real.join("setup.exe"), "MZ").expect("write");
     std::fs::write(real.join("tool"), b"\x7fELF\x02\x01\x01").expect("write");
-    crate::tests::program_in(&real, "Holiday.jpg");
+    reprisebus::testbus::script(&real, "Holiday.jpg", "");
     std::os::unix::fs::symlink(real.join("Holiday.jpg"), real.join("link")).expect("link");
     let mut ctx = test_ctx();
     for name in ["setup.exe", "tool", "Holiday.jpg", "link"] {

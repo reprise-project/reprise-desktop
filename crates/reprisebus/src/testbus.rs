@@ -41,6 +41,17 @@ pub fn oriented(v: u8) -> Vec<u8> {
     [&b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0"[..], &[v, 0, 0, 0, 0, 0, 0]].concat()
 }
 
+/// Runs `body` under sh. A child writes it: another test's fork would inherit a write handle opened
+/// here, and the exec fails with ETXTBSY.
+#[track_caller]
+pub fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let path = dir.join(name);
+    let write = r#"printf '#!/bin/sh\n%s\n' "$1" >"$2" && chmod 755 "$2""#;
+    let written = Command::new("sh").args(["-c", write, "sh", body]).arg(&path).status();
+    assert!(written.is_ok_and(|s| s.success()), "{} is written", path.display());
+    path
+}
+
 /// A named pipe, which blocks its reader as a file on a drive that stopped answering does.
 #[track_caller]
 pub fn mkfifo(path: &Path) {

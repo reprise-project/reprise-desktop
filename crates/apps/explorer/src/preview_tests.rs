@@ -14,15 +14,12 @@ fn key(sym: u32) -> Event {
 
 /// A helper script copying `sample` to its output, run unconfined in `dir`.
 fn fake_helper(dir: &Path, sample: &Path) -> Jailed {
-    use std::os::unix::fs::PermissionsExt;
-    let exe = dir.join("helper");
     let body = format!(
-        "#!/bin/sh\ncase \"$1\" in\n--font-sample) [ \"$4\" = 1 ] && cp '{0}' \"$6\" ;;\n\
-         --decode-thumbnail) cp '{0}' \"$5\" ;;\nesac\n",
+        "case \"$1\" in\n--font-sample) [ \"$4\" = 1 ] && cp '{0}' \"$6\" ;;\n\
+         --decode-thumbnail) cp '{0}' \"$5\" ;;\nesac",
         sample.display()
     );
-    std::fs::write(&exe, body).expect("write");
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let exe = reprisebus::testbus::script(dir, "helper", &body);
     Jailed {
         runner: Some(reprisefs::thumbnailers::Runner::new(
             dir,

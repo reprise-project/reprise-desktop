@@ -794,6 +794,7 @@ fn abandon(mut child: std::process::Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus;
 
     fn q(root: &str, depth: Option<usize>) -> Query {
         Query {
@@ -841,20 +842,6 @@ mod tests {
         assert!(!v.iter().any(|a| a == "--max-depth"), "no depth, no cap");
     }
 
-    /// A child shell writes it: a write handle opened here would leak into a child a parallel test
-    /// forks, failing the exec with ETXTBSY.
-    fn tool(dir: &Path, name: &str, body: &str) -> PathBuf {
-        let path = dir.join(name);
-        let ok = Command::new("sh")
-            .arg("-c")
-            .arg(r#"printf '#!/bin/sh\n%s\n' "$1" > "$2" && chmod 755 "$2""#)
-            .args([OsStr::new("sh"), OsStr::new(body), path.as_os_str()])
-            .status()
-            .is_ok_and(|s| s.success());
-        assert!(ok, "the tool is written");
-        path
-    }
-
     #[test]
     fn fd_walks_the_whole_folder_after_plocate_answered() {
         let t = tempfile::tempdir().unwrap();
@@ -863,8 +850,16 @@ mod tests {
         std::fs::write(&hit, "x").unwrap();
         let args = root.join("args");
         let engines = [
-            Engine::Plocate(tool(root, "plocate", &format!("printf '%s\\0' {}", hit.display()))),
-            Engine::Fd(tool(root, "fd", &format!("printf '%s\\n' \"$@\" > {}", args.display()))),
+            Engine::Plocate(testbus::script(
+                root,
+                "plocate",
+                &format!("printf '%s\\0' {}", hit.display()),
+            )),
+            Engine::Fd(testbus::script(
+                root,
+                "fd",
+                &format!("printf '%s\\n' \"$@\" > {}", args.display()),
+            )),
         ];
         for query in [Query::folder("note", root), Query::launcher("note", root)] {
             // The launcher's own budget is short for a tool this test starts as a shell.
@@ -966,7 +961,11 @@ u@h:/ /home/u nfs rw 0 0
         let root = std::fs::canonicalize(t.path()).unwrap();
         let local = root.join("note-local");
         std::fs::write(&local, "x").unwrap();
-        let fd = Engine::Fd(tool(&root, "fd", &format!("printf '%s\\0' {}", local.display())));
+        let fd = Engine::Fd(testbus::script(
+            &root,
+            "fd",
+            &format!("printf '%s\\0' {}", local.display()),
+        ));
         let mounts = format!(
             "u@h:/ {0}/Notes-nas fuse.sshfs rw 0 0\nu@h:/ {0}/other fuse.sshfs rw 0 0\n",
             root.display()
@@ -991,7 +990,7 @@ u@h:/ /home/u nfs rw 0 0
     fn a_network_mount_inside_another_is_no_hit_and_a_cancel_finds_none() {
         let t = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(t.path()).unwrap();
-        let fd = Engine::Fd(tool(&root, "fd", "true"));
+        let fd = Engine::Fd(testbus::script(&root, "fd", "true"));
         let mounts = format!(
             "u@h:/ {0}/Notes-nas fuse.sshfs rw 0 0\nu@h:/b {0}/Notes-nas/notes-b fuse.sshfs rw 0 0\n",
             root.display()
@@ -1034,7 +1033,7 @@ u@h:/ /home/u nfs rw 0 0
         std::fs::write(&remote, "x").unwrap();
         std::fs::write(&local, "x").unwrap();
         let body = format!("printf '%s\\0%s\\0' {} {}", remote.display(), local.display());
-        let plocate = Engine::Plocate(tool(&root, "plocate", &body));
+        let plocate = Engine::Plocate(testbus::script(&root, "plocate", &body));
         let mounts = format!("u@h:/ {}/nas fuse.sshfs rw 0 0\n", root.display());
         let found = run_engines(
             &[plocate],
@@ -1057,7 +1056,7 @@ u@h:/ /home/u nfs rw 0 0
             root.join("note-gone").display(),
             root.join("note-kept").display()
         );
-        let plocate = Engine::Plocate(tool(root, "plocate", &body));
+        let plocate = Engine::Plocate(testbus::script(root, "plocate", &body));
         let query = q(&root.to_string_lossy(), None);
         let found =
             run_engines(&[plocate], &query, &AtomicBool::new(false), Arc::new(|_| true), b"").paths;
@@ -1078,8 +1077,10 @@ u@h:/ /home/u nfs rw 0 0
             indexed.display(),
         );
         let plocate = format!("printf '%s\\0' {}", indexed.display());
-        let engines =
-            [Engine::Plocate(tool(root, "plocate", &plocate)), Engine::Fd(tool(root, "fd", &fd))];
+        let engines = [
+            Engine::Plocate(testbus::script(root, "plocate", &plocate)),
+            Engine::Fd(testbus::script(root, "fd", &fd)),
+        ];
         let query = q(&root.to_string_lossy(), None);
         let found =
             run_engines(&engines, &query, &AtomicBool::new(false), Arc::new(|_| true), b"").paths;
@@ -1105,8 +1106,10 @@ u@h:/ /home/u nfs rw 0 0
             home.display(),
             own.display(),
         );
-        let engines =
-            [Engine::Plocate(tool(&root, "plocate", &system)), Engine::Fd(tool(&root, "fd", &fd))];
+        let engines = [
+            Engine::Plocate(testbus::script(&root, "plocate", &system)),
+            Engine::Fd(testbus::script(&root, "fd", &fd)),
+        ];
         let query = Query { limit: 10, home: Some(home), ..q(&root.to_string_lossy(), None) };
         let run = |engines: &[Engine]| {
             let cancel = AtomicBool::new(false);
@@ -1115,7 +1118,7 @@ u@h:/ /home/u nfs rw 0 0
         let found = run(&engines);
         assert!(found.contains(&own), "{found:?}");
         assert_eq!(found.len(), 10);
-        let silent = Engine::Fd(tool(&root, "none", "true"));
+        let silent = Engine::Fd(testbus::script(&root, "none", "true"));
         let found = run(&[engines[0].clone(), silent]);
         assert_eq!(found.len(), 10, "fd's share goes back to plocate's hits");
         assert_eq!(run(&engines[..1]).len(), 10);
@@ -1359,8 +1362,8 @@ u@h:/ /home/u nfs rw 0 0
             plain.display(),
             plain.display()
         );
-        let plocate = tool(root, "plocate", &script);
-        let fd = |name, body| Some(Engine::Fd(tool(root, name, body)));
+        let plocate = testbus::script(root, "plocate", &script);
+        let fd = |name, body| Some(Engine::Fd(testbus::script(root, name, body)));
         let mut query = Query { text: "odegaard".into(), ..q(&root.to_string_lossy(), None) };
         let run = |fd: Option<Engine>, query: &Query| {
             let plocate = [Engine::Plocate(plocate.clone()), Engine::Scan(plocate.clone())];
@@ -1393,7 +1396,7 @@ u@h:/ /home/u nfs rw 0 0
             plain.display(),
             accented.display(),
         );
-        let plocate = tool(root, "plocate", &script);
+        let plocate = testbus::script(root, "plocate", &script);
         let engines = [Engine::Plocate(plocate.clone()), Engine::Scan(plocate)];
         let query = Query { text: "odegaard".into(), limit: 2, ..q(&root.to_string_lossy(), None) };
         let found =
@@ -1521,8 +1524,8 @@ u@h:/ /home/u nfs rw 0 0
     #[test]
     fn a_search_says_when_its_time_ran_out_before_a_tool_was_done() {
         let t = tempfile::tempdir().unwrap();
-        let slow = Engine::Fd(tool(t.path(), "slow", "printf '/r/note-a\\0'; sleep 60"));
-        let fast = Engine::Fd(tool(t.path(), "fast", "printf '/r/note-a\\0'"));
+        let slow = Engine::Fd(testbus::script(t.path(), "slow", "printf '/r/note-a\\0'; sleep 60"));
+        let fast = Engine::Fd(testbus::script(t.path(), "fast", "printf '/r/note-a\\0'"));
         let all = |engine, budget, limit| {
             let query = Query { budget: Duration::from_secs(budget), limit, ..q("/r", None) };
             run_engines(&[engine], &query, &AtomicBool::new(false), Arc::new(|_| true), b"")

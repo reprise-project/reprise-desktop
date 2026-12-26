@@ -982,7 +982,7 @@ fn paste_on_a_folder_lands_the_clipboards_files_inside_it() {
 fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let bin = tempfile::tempdir().expect("a temp dir");
-    let editor = crate::tests::program_in(bin.path(), "editor");
+    let editor = reprisebus::testbus::script(bin.path(), "editor", "");
     let own = dir.path().join("editor.desktop");
     reprisefs::apps::write_launcher(
         &own,
@@ -1022,7 +1022,7 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
 fn paste_on_launcher(exec: &str) -> (Vec<Vec<OsString>>, PathBuf, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("a temp dir");
     let bin = tempfile::tempdir().expect("a temp dir");
-    let prog = crate::tests::program_in(bin.path(), "prog");
+    let prog = reprisebus::testbus::script(bin.path(), "prog", "");
     let exec = exec.replace("{prog}", &prog.display().to_string());
     reprisefs::apps::write_launcher(
         &dir.path().join("prog.desktop"),

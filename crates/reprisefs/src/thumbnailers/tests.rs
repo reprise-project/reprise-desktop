@@ -1,5 +1,5 @@
 use super::*;
-use reprisebus::testbus::until;
+use reprisebus::testbus::{script, until};
 use std::os::unix::fs::PermissionsExt;
 
 fn entry(exec: &str, mimes: &str) -> String {
@@ -15,13 +15,6 @@ fn png(w: u32, h: u32) -> Vec<u8> {
     wr.write_image_data(&vec![0x80; (w * h * 4) as usize]).unwrap();
     wr.finish().unwrap();
     out
-}
-
-fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    let p = dir.join(name);
-    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    p
 }
 
 /// For a run that is to finish: at idle priority on a busy machine a short script can take seconds.

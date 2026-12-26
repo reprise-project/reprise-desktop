@@ -1369,7 +1369,6 @@ async fn read_worker(id: WorkerId, rd: tokio::net::unix::OwnedReadHalf, events: 
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
 
     use repriselogin::greeter::ErrorKind;
     use tokio::sync::mpsc::UnboundedReceiver;
@@ -1402,10 +1401,7 @@ mod tests {
     }
 
     fn script(dir: &Path, body: &str) -> PathBuf {
-        let path = dir.join("worker");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
+        reprisebus::testbus::script(dir, "worker", body)
     }
 
     fn login(user: &str) -> Job {

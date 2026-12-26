@@ -56,7 +56,6 @@ pub fn answer(device: &Path) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::tests::SCRIPTS;
     use crate::encode::probe::Backend;
 
     const LONG: Duration = Duration::from_secs(60);
@@ -73,7 +72,6 @@ mod tests {
 
     #[test]
     fn a_whole_find_counts_however_the_probe_ends_and_whatever_a_driver_printed() {
-        let _scripts = SCRIPTS.blocking_lock();
         let found = Some(software());
         assert_eq!(sh("printf %s \"$1\"", LONG), found);
         assert_eq!(sh("printf %s \"$1\"; exit 1", LONG), found);
@@ -84,7 +82,6 @@ mod tests {
 
     #[test]
     fn a_probe_that_ends_hangs_or_floods_before_its_find_is_whole_fails() {
-        let _scripts = SCRIPTS.blocking_lock();
         let part = "echo encoder software 0x0;";
         assert_eq!(sh(part, LONG), None);
         assert_eq!(sh(&format!("{part} kill -KILL $$"), LONG), None);
