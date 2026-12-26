@@ -11,8 +11,8 @@
 //! `Expect` and `Expects` are answered from [`Expected`], never through the model, so two agents
 //! asking each other never wait on each other.
 
-use reprisebus::PROPERTIES;
 use reprisebus::mutex::lock;
+use reprisebus::{On, PROPERTIES, Signal};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::pin::pin;
@@ -462,7 +462,7 @@ async fn follow_front(
     session: &str,
     report: impl Fn(Option<bool>),
 ) -> String {
-    let on = reprisebus::On::changed_under(SEATS, SEAT_IFACE);
+    let on = On::changed_under(SEATS, SEAT_IFACE);
     let mut signals = match reprisebus::required_signals(conn, LOGIN, &[on]).await {
         Ok(signals) => signals,
         Err(e) => return format!("cannot follow the seats: {e}"),
@@ -740,13 +740,23 @@ async fn mark_shared(
 /// The receiver closes once the marks are written.
 async fn scan_shared(
     conn: &zbus::Connection,
-    (expected, marks): Marks<'_>,
+    marks: Marks<'_>,
     me: &str,
 ) -> Option<async_channel::Receiver<()>> {
     let listed: Option<Vec<OwnedObjectPath>> =
         call(conn, NM, SETTINGS_PATH, SETTINGS_MANAGER, "ListConnections", &()).await;
+    read_shared(conn, marks, me, listed.unwrap_or_default()).await
+}
+
+/// The receiver closes once the marks are written.
+async fn read_shared(
+    conn: &zbus::Connection,
+    (expected, marks): Marks<'_>,
+    me: &str,
+    paths: impl IntoIterator<Item = OwnedObjectPath>,
+) -> Option<async_channel::Receiver<()>> {
     let mut marked = Vec::new();
-    for path in listed.unwrap_or_default() {
+    for path in paths {
         marked.extend(mark_shared(conn, expected, me, path.as_str()).await);
     }
     marks.map(|marks| marks.queue(marked))
@@ -789,66 +799,68 @@ async fn prune_shared(
     marks.map(|marks| marks.remove(&gone))
 }
 
-/// Subscribed first, so no profile added or changed is missed. Sends `scanned` once the first
-/// scan is done. A signal only prompts a read, so a forged one changes nothing.
+/// How many of the signals already here are taken at a time.
+const SIGNALS: usize = 64;
+
+/// Subscribed first, so no profile added or changed is missed. Sends `scanned` once the first scan
+/// is done. Signals that come during a read are taken together after it, with one prune for all.
 async fn follow_shared(
     conn: &zbus::Connection,
     marks: Marks<'_>,
     me: &str,
     scanned: async_channel::Sender<()>,
 ) {
-    let from_nm = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NM);
-    let rules = (|| {
-        let manager = || from_nm().path(SETTINGS_PATH).interface(SETTINGS_MANAGER);
-        let added = manager().member("NewConnection").build()?;
-        let removed = manager().member("ConnectionRemoved").build()?;
-        let updated = (from_nm().path_namespace(SETTINGS_PATH).interface(SETTINGS_IFACE))
-            .member("Updated")
-            .build()?;
-        zbus::Result::Ok(vec![added, removed, updated])
-    })();
-    let changes = match rules {
-        Ok(rules) => subscribe(conn, rules).await,
-        Err(e) => {
-            log::warn!("cannot follow NetworkManager's profiles: {e}");
-            None
-        }
+    let manager = |member| On::signal(SETTINGS_PATH, SETTINGS_MANAGER, member);
+    let updated = On::under(SETTINGS_PATH, SETTINGS_IFACE, "Updated");
+    let on = [manager("NewConnection"), manager("ConnectionRemoved"), updated];
+    let mut changes = reprisebus::signals(conn, NM, &on).await.ready_chunks(SIGNALS);
+    let mut early: Vec<Signal> = Vec::new();
+    let first = async {
+        scan_shared(conn, marks, me).await;
+        prune_shared(conn, marks).await;
     };
-    scan_shared(conn, marks, me).await;
-    prune_shared(conn, marks).await;
+    reprisebus::draining(&mut changes, first, |s| early.extend(s)).await;
     drop(scanned);
-    let Some(changes) = changes else {
-        return;
-    };
-    changes
-        .for_each(|m| async move {
-            let Ok(m) = m else {
+    loop {
+        if early.is_empty() {
+            let Some(next) = changes.next().await else {
                 return;
             };
-            // Nothing here waits for a write: a stalled home would hold back the reads of later
-            // profiles until after they changed again.
+            early = next;
+        }
+        let (mut restarted, mut removed, mut paths) = (false, false, HashSet::new());
+        for signal in early.drain(..) {
+            let Signal::Message(m) = signal else {
+                restarted = true;
+                continue;
+            };
             let header = m.header();
-            let path = match header.member().map(|n| n.as_str()) {
+            match header.member().map(|n| n.as_str()) {
                 Some("ConnectionRemoved") => {
                     if let (Some(nm), Ok(gone)) =
                         (header.sender(), m.body().deserialize::<OwnedObjectPath>())
                     {
                         lock(marks.0).removed(nm.as_str(), gone.as_str());
                     }
-                    prune_shared(conn, marks).await;
-                    return;
+                    removed = true;
                 }
-                Some("NewConnection") => m.body().deserialize::<OwnedObjectPath>().ok(),
-                _ => header.path().map(|p| p.to_owned().into()),
-            };
-            if let Some(path) = path
-                && let Some(uuid) = mark_shared(conn, marks.0, me, path.as_str()).await
-                && let Some(w) = marks.1
-            {
-                w.queue([uuid]);
+                Some("NewConnection") => paths.extend(m.body().deserialize::<OwnedObjectPath>()),
+                _ => paths.extend(header.path().map(|p| p.to_owned().into())),
             }
-        })
-        .await;
+        }
+        // Nothing here waits for a write: a stalled home would hold back the reads of later
+        // profiles until after they changed again.
+        let read = async {
+            if restarted {
+                scan_shared(conn, marks, me).await;
+            }
+            read_shared(conn, marks, me, paths).await;
+            if restarted || removed {
+                prune_shared(conn, marks).await;
+            }
+        };
+        reprisebus::draining(&mut changes, read, |s| early.extend(s)).await;
+    }
 }
 
 struct Agent {
