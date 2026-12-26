@@ -126,7 +126,7 @@ pub struct PowerState {
     lid_timer: Option<RegistrationToken>,
     /// A hold refused the lid's sleep, which runs again without it.
     lid_waits: bool,
-    /// The internal panels a shut lid darkened under remote control, with the brightness each had.
+    /// The panels in the layout that a shut lid darkened, with the brightness each had.
     darkened: Vec<(String, u8)>,
     /// What `remote_control_changed` last saw of `State::remote_controlled`.
     remote: bool,
@@ -999,6 +999,8 @@ pub fn follow_lid(state: &mut State) {
         }
         if shown != want {
             if !want {
+                // Before it goes: `displays::set` reaches only a panel in the layout.
+                restore_panels(state);
                 state.power.lid_took.push(name);
             }
             state.set_in_layout(&panel, want);
@@ -1777,7 +1779,7 @@ mod tests {
             let mut h = Harness::with_config(config);
             setup(&mut h);
             let jobs = h.state.key_input.media.capture();
-            h.output("eDP-1", 800, 600);
+            h.head("eDP-1", 800, 600);
             let asked: Vec<Job> = jobs.try_iter().collect();
             for job in asked {
                 if let Job::Display(DisplayJob::Read { display, seq }) = job {
@@ -1824,6 +1826,11 @@ mod tests {
             assert_eq!(panel_sets(&jobs), [0], "the panel goes dark");
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::Off);
             assert_eq!(panel_sets(&jobs), [60], "opening the lid brings back 60%");
+            switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+            assert_eq!(panel_sets(&jobs), [0]);
+            let dp = h.head("DP-1", 1920, 1080);
+            assert_eq!(h.state.scene.outputs(), [dp], "docked, the panel leaves the layout");
+            assert_eq!(panel_sets(&jobs), [60], "for the lid to open on");
         }
 
         #[test]
