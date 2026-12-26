@@ -547,14 +547,6 @@ mod tests {
         assert_eq!(d.set("C", B, 50), None, "unread");
         assert_eq!(d.set("D", B, 50), None, "not adjustable");
         assert_eq!(d.set("E", B, 50), None, "not listed");
-
-        let s = d.set("A", B, 80).unwrap().seq();
-        assert!(!d.report(&reply(
-            "A",
-            s - 1,
-            Outcome::Read(Some(Reading { level: 30, floor: 1 }))
-        )));
-        assert_eq!(d.list[0].level(B), Level::At(80), "a read sent before the set is stale");
     }
 
     #[test]

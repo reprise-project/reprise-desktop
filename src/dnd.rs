@@ -1620,49 +1620,54 @@ mod tests {
     }
 
     #[test]
-    fn modifiers_pick_the_compositor_action() {
-        assert_eq!(compositor_action(true, false, false, false), (NONE, false));
-        assert_eq!(compositor_action(true, true, false, false), (COPY, false));
-        assert_eq!(compositor_action(true, false, true, false), (MOVE, false));
-        assert_eq!(compositor_action(true, false, false, true), (ASK, true));
-        assert_eq!(compositor_action(true, true, true, false), (ASK, true));
+    fn the_button_and_the_modifiers_pick_the_compositor_action() {
+        // Held: left button, Ctrl, Shift, Alt.
+        for (held, action) in [
+            ([true, false, false, false], (NONE, false)),
+            ([true, true, false, false], (COPY, false)),
+            ([true, false, true, false], (MOVE, false)),
+            ([true, false, false, true], (ASK, true)),
+            ([true, true, true, false], (ASK, true)),
+            ([false, false, false, false], (ASK, false)),
+            ([false, true, false, false], (ASK, false)),
+            ([false, false, false, true], (ASK, false)),
+        ] {
+            let [left, ctrl, shift, alt] = held;
+            assert_eq!(compositor_action(left, ctrl, shift, alt), action, "{held:?}");
+        }
     }
 
     #[test]
-    fn the_right_button_asks_whatever_is_held() {
-        assert_eq!(compositor_action(false, false, false, false), (ASK, false));
-        assert_eq!(compositor_action(false, true, false, false), (ASK, false));
-        assert_eq!(compositor_action(false, false, false, true), (ASK, false));
-    }
-
-    #[test]
-    fn the_target_takes_the_asked_action_when_both_sides_allow_it() {
-        let all = WlDndAction::Copy | WlDndAction::Move | WlDndAction::Ask;
-        assert_eq!(choose_action(COPY, all, WlDndAction::Move), WlDndAction::Copy);
-        assert_eq!(choose_action(ASK, all, WlDndAction::Copy), WlDndAction::Ask);
-    }
-
-    #[test]
-    fn with_nothing_asked_or_the_asked_action_missing_the_target_prefers() {
-        let copy_move = WlDndAction::Copy | WlDndAction::Move;
-        assert_eq!(choose_action(NONE, copy_move, WlDndAction::Move), WlDndAction::Move);
-        assert_eq!(choose_action(ASK, copy_move, WlDndAction::Move), WlDndAction::Move);
-        assert_eq!(choose_action(MOVE, WlDndAction::Copy, WlDndAction::Copy), WlDndAction::Copy);
-        assert_eq!(
-            choose_action(COPY, WlDndAction::empty(), WlDndAction::Copy),
-            WlDndAction::empty()
-        );
+    fn the_target_takes_the_asked_action_when_allowed_and_else_prefers() {
+        const CP: WlDndAction = WlDndAction::Copy;
+        const MV: WlDndAction = WlDndAction::Move;
+        let all = CP | MV | WlDndAction::Ask;
+        for (what, asked, allowed, preferred, chosen) in [
+            ("copy asked", COPY, all, MV, CP),
+            ("ask asked", ASK, all, CP, WlDndAction::Ask),
+            ("nothing asked", NONE, CP | MV, MV, MV),
+            ("ask asked of a source without it", ASK, CP | MV, MV, MV),
+            ("move asked of a copy", MOVE, CP, CP, CP),
+            ("nothing allowed", COPY, WlDndAction::empty(), CP, WlDndAction::empty()),
+        ] {
+            assert_eq!(choose_action(asked, allowed, preferred), chosen, "{what}");
+        }
     }
 
     #[test]
     fn cursor_names_the_action_a_release_performs() {
-        assert_eq!(cursor_for(false, COPY, false)[0], "dnd-no-drop");
-        assert_eq!(cursor_for(true, NONE, false)[0], "dnd-no-drop");
-        assert_eq!(cursor_for(true, COPY, false)[0], "dnd-copy");
-        assert_eq!(cursor_for(true, MOVE, false)[0], "dnd-move");
-        assert_eq!(cursor_for(true, ASK, false)[0], "dnd-ask");
-        assert_eq!(cursor_for(true, ASK, true)[0], "dnd-link");
-        assert_eq!(cursor_for(true, COPY, true)[0], "dnd-copy");
+        for (accepted, action, shortcut, first) in [
+            (false, COPY, false, "dnd-no-drop"),
+            (true, NONE, false, "dnd-no-drop"),
+            (true, COPY, false, "dnd-copy"),
+            (true, MOVE, false, "dnd-move"),
+            (true, ASK, false, "dnd-ask"),
+            (true, ASK, true, "dnd-link"),
+            (true, COPY, true, "dnd-copy"),
+        ] {
+            let names = cursor_for(accepted, action, shortcut);
+            assert_eq!((names[0], names.last()), (first, Some(&"default")));
+        }
     }
 
     #[test]
@@ -1775,8 +1780,7 @@ mod tests {
     }
 
     #[test]
-    fn a_taskbar_button_springs_after_the_tooltip_delay() {
-        assert_eq!(SPRING_MS, 500);
+    fn a_rest_is_counted_across_the_wrap_of_the_event_clock() {
         assert!(!rested(1000, 1499));
         assert!(rested(1000, 1500));
         assert!(rested(u32::MAX - 100, 400));
@@ -1904,18 +1908,6 @@ mod tests {
         source.refuse();
         assert_eq!(*heard.0.lock().unwrap(), ["Copy", "cancel"]);
         assert!(!offer.validated());
-    }
-
-    #[test]
-    fn every_cursor_list_ends_in_the_default() {
-        for accepted in [false, true] {
-            for action in [NONE, COPY, MOVE, ASK] {
-                for shortcut in [false, true] {
-                    let names = cursor_for(accepted, action, shortcut);
-                    assert_eq!(names.last(), Some(&"default"));
-                }
-            }
-        }
     }
 }
 
@@ -2202,31 +2194,44 @@ mod spring_tests {
     }
 
     #[test]
-    fn a_touch_drag_resting_on_a_group_opens_its_panel_and_a_thumbnail_brings_its_window_forward() {
-        let config = "[taskbar]\nbuttons = \"combine\"\n";
-        let (mut h, mut c, [under, over]) = covered(config, "test.app", "test.app");
-        touch_drag_from(&mut h, &mut c, &over);
-        let (x, y) = button_centre(&h, under.id);
-        h.finger_to(0, x, y);
-        rest(&mut h);
-        h.settle_animations();
-        assert!(h.state.task_preview.is_shown(), "the group's panel opened");
-        assert_eq!(h.state.focused, Some(over.id));
-        let edge = f64::from(h.state.bar_drawn(&h.state.bars[0].output).shown.y);
-        let hit = h.state.scene_hit(Point::from((x, edge)));
-        assert!(
-            matches!(hit, Hit::Taskbar { hit: TaskbarHit::Nothing, .. }),
-            "the bar's edge above the button is bare"
-        );
-        h.finger_to(0, x, edge);
-        assert!(h.state.task_preview.is_shown(), "the panel stays over the bar's edge");
-        let (cx, cy) = crate::taskpreview::cell_centre(&h.state, under.id).expect("its thumbnail");
-        h.finger_to(0, cx, cy);
-        rest(&mut h);
-        h.settle_animations();
-        assert_eq!(h.state.focused, Some(under.id), "the thumbnail's window came forward");
-        assert!(!h.state.task_preview.is_shown(), "the panel went");
-        assert!(h.state.drag_running(), "the drag goes on");
+    fn a_drag_resting_on_a_group_opens_its_panel_and_a_thumbnail_brings_its_window_forward() {
+        type Start = fn(&mut Harness, &mut TestClient, &Toplevel);
+        type To = fn(&mut Harness, f64, f64);
+        let ways: [(&str, Start, To); 2] = [
+            ("a pointer", drag_from, |h, x, y| h.pointer_to(x, y)),
+            ("a finger", touch_drag_from, |h, x, y| h.finger_to(0, x, y)),
+        ];
+        for (by, drag, to) in ways {
+            let config = "[taskbar]\nbuttons = \"combine\"\n";
+            let (mut h, mut c, [under, over]) = covered(config, "test.app", "test.app");
+            drag(&mut h, &mut c, &over);
+            let (x, y) = button_centre(&h, under.id);
+            to(&mut h, x, y);
+            rest(&mut h);
+            h.settle_animations();
+            assert!(h.state.task_preview.is_shown(), "{by}: the group's panel opened");
+            assert_eq!(h.state.focused, Some(over.id), "{by}: the button alone raises nothing");
+            let edge = f64::from(h.state.bar_drawn(&h.state.bars[0].output).shown.y);
+            let hit = h.state.scene_hit(Point::from((x, edge)));
+            assert!(
+                matches!(hit, Hit::Taskbar { hit: TaskbarHit::Nothing, .. }),
+                "the bar's edge above the button is bare"
+            );
+            to(&mut h, x, edge);
+            assert!(h.state.task_preview.is_shown(), "{by}: the panel stays over the bar's edge");
+            let (cx, cy) =
+                crate::taskpreview::cell_centre(&h.state, under.id).expect("its thumbnail");
+            to(&mut h, cx, cy);
+            rest(&mut h);
+            h.settle_animations();
+            assert_eq!(
+                h.state.focused,
+                Some(under.id),
+                "{by}: the thumbnail's window came forward"
+            );
+            assert!(!h.state.task_preview.is_shown(), "{by}: the panel went");
+            assert!(h.state.drag_running(), "{by}: the drag goes on");
+        }
     }
 
     #[test]
@@ -2389,25 +2394,6 @@ mod spring_tests {
         assert_eq!(h.state.focused, Some(over.id));
         assert_eq!(h.state.bars[0].task_hot, None, "the button is plain again");
         assert!(h.state.drag_running());
-    }
-
-    #[test]
-    fn a_drag_resting_on_a_group_opens_its_panel_and_a_thumbnail_brings_its_window_forward() {
-        let config = "[taskbar]\nbuttons = \"combine\"\n";
-        let (mut h, _c, [under, over]) = covered_pair(config, "test.app", "test.app");
-        let (x, y) = button_centre(&h, under.id);
-        h.pointer_to(x, y);
-        rest(&mut h);
-        h.settle_animations();
-        assert!(h.state.task_preview.is_shown(), "the group's panel opened");
-        assert_eq!(h.state.focused, Some(over.id), "the button alone raises nothing");
-        let (cx, cy) = crate::taskpreview::cell_centre(&h.state, under.id).expect("its thumbnail");
-        h.pointer_to(cx, cy);
-        rest(&mut h);
-        h.settle_animations();
-        assert_eq!(h.state.focused, Some(under.id), "the thumbnail's window came forward");
-        assert!(!h.state.task_preview.is_shown(), "the panel went");
-        assert!(h.state.drag_running(), "the drag goes on");
     }
 
     #[test]

@@ -406,10 +406,6 @@ mod tests {
     #[test]
     fn the_keymap_maps_each_key_to_its_unicode_keysym_and_compiles() {
         let src = keymap_source(&['😀', '\u{fe0f}']);
-        assert!(src.contains("<K0> = 9;"));
-        assert!(src.contains("<K1> = 10;"));
-        assert!(src.contains("key <K0> { [ U1F600 ] };"));
-        assert!(src.contains("key <K1> { [ UFE0F ] };"));
         let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let km = xkb::Keymap::new_from_string(
             &ctx,
@@ -418,9 +414,11 @@ mod tests {
             xkb::KEYMAP_COMPILE_NO_FLAGS,
         )
         .expect("the keymap compiles");
-        let syms = km.key_get_syms_by_level(Keycode::new(9), 0, 0);
-        assert_eq!(syms.len(), 1);
-        assert_eq!(xkb::keysym_to_utf32(syms[0]), 0x1F600);
+        for (code, c) in [(9, '😀'), (10, '\u{fe0f}')] {
+            let syms = km.key_get_syms_by_level(Keycode::new(code), 0, 0);
+            let typed: Vec<u32> = syms.iter().map(|&s| xkb::keysym_to_utf32(s)).collect();
+            assert_eq!(typed, [c as u32], "key {code}");
+        }
     }
 
     #[test]
