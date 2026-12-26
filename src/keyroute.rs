@@ -236,11 +236,11 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     let disarm = |r| Routed { arm_super: Some(false), ..plain(r) };
     // The login screen runs no machine keys, so the power key goes to it like any other.
     if modes.greeter {
+        if let Some(aid) = aid_at_password(k, binds) {
+            return plain(aid);
+        }
         return plain(match vt_switch(modes, k) {
             Some(n) => KeyRoute::VtSwitch(n),
-            None if k.pressed && bound(k, binds).contains(&Action::ScreenReader) => {
-                KeyRoute::Binds(vec![Action::ScreenReader])
-            }
             None if modes.dialog_has_keyboard && k.pressed => KeyRoute::Field(Editor::Dialog),
             None if modes.up(Popup::Menu) && k.pressed => menu_key(k),
             None => KeyRoute::Greeter,
@@ -280,9 +280,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         return plain(KeyRoute::VtSwitch(n));
     }
     if modes.locked {
-        // The lock screen publishes a tree: the reader may start and stop there too.
-        if k.pressed && bound(k, binds).contains(&Action::ScreenReader) {
-            return plain(KeyRoute::Binds(vec![Action::ScreenReader]));
+        if let Some(aid) = aid_at_password(k, binds) {
+            return plain(aid);
         }
         return plain(match modes.lock_menu && k.pressed {
             true => lock_menu_key(k),
@@ -894,6 +893,13 @@ pub(crate) fn desktop_close(mut actions: Vec<Action>, modes: &Modes) -> Vec<Acti
         }
     }
     actions
+}
+
+/// The binds that run at the lock and the login screen, for who cannot see the field otherwise.
+fn aid_at_password(k: &KeyPress, binds: &[Keybind]) -> Option<KeyRoute> {
+    let mut aids = bound(k, binds).into_iter().filter(|_| k.pressed);
+    aids.find(|a| matches!(a, Action::ScreenReader | Action::Zoom(_)))
+        .map(|a| KeyRoute::Binds(vec![a]))
 }
 
 fn bound(k: &KeyPress, binds: &[Keybind]) -> Vec<Action> {

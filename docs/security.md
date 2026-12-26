@@ -63,7 +63,7 @@ No program can read the history directly. Compositor memory is not locked agains
 
 ## The lock screen
 
-Locking uses `ext-session-lock-v1`. While locked, regular windows receive no input and virtual keyboards are dropped. Only power, sleep, media (not Wi-Fi), VT switch, layout switch and screen reader keys work. App RemoteDesktop sessions cannot type into the lock screen, press hardware/VT keys or let go of a key they do not hold, though Reprise's own RDP server can unlock via the remote viewer.
+Locking uses `ext-session-lock-v1`. While locked, regular windows receive no input and virtual keyboards are dropped. Only power, sleep, media (not Wi-Fi), VT switch, layout switch, screen reader and magnifier zoom (in, out, reset) keys work. App RemoteDesktop sessions cannot type into the lock screen, press hardware/VT keys or let go of a key they do not hold, though Reprise's own RDP server can unlock via the remote viewer.
 
 The built-in lock screen locks to the session user and verifies passwords via `reprise --password-conversation=USER` using PAM's `reprise` service (`/etc/pam.d/reprise`, fallback `login`), running `auth` only (90 s timeout). What a PAM module says shows there at once; the helper marks each line of it as text, so none can pass for the verdict. With `/etc/pam.d/reprise-fingerprint`, a second helper handles fingerprints. Password buffers are zeroed. An older Reprise lost an accent key (a dead key) and the key after it (a letter, digit or sign) when the two did not combine, also as you set a password in one of its own windows: type such a password without both keys, then set it anew.
 

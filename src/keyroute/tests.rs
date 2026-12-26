@@ -1,5 +1,6 @@
 use super::*;
 use crate::config::Trigger;
+use crate::magnifier::ZoomStep;
 
 #[test]
 fn every_media_key_is_reserved_for_the_desktop() {
@@ -1036,7 +1037,6 @@ fn a_menu_key_mid_drag_spends_no_held_modifier() {
 #[test]
 fn only_the_binds_that_bring_a_target_within_reach_run_during_a_drag() {
     use crate::desktops::Step;
-    use crate::magnifier::ZoomStep;
     use crate::snap::Dir;
     for a in [
         Action::Cycle,
@@ -1069,7 +1069,6 @@ fn only_the_binds_that_bring_a_target_within_reach_run_during_a_drag() {
 #[test]
 fn a_bind_that_opens_a_surface_ends_a_held_gesture() {
     use crate::desktops::Step;
-    use crate::magnifier::ZoomStep;
     use crate::snap::Dir;
     let menus = Modes { popups: vec![Popup::Menu], ..Modes::default() };
     for m in [Modes::default(), menus] {
@@ -1755,20 +1754,25 @@ fn the_greeters_open_menu_takes_its_presses() {
 }
 
 #[test]
-fn the_screen_reader_switch_works_at_the_lock_and_the_login_screen_and_no_other_bind_does() {
-    let reader = crate::config::keybinds::bind("Super+Alt+s", Action::ScreenReader);
-    let mut b = binds();
-    b.push(reader);
+fn the_screen_reader_and_zoom_keys_work_at_the_lock_and_the_login_screen_and_no_other_bind_does() {
+    let b = crate::config::Config::default().keybinds;
     let locked = Modes { locked: true, ..Modes::default() };
     let greeter = Modes { greeter: true, ..Modes::default() };
     for (modes, screen) in [(locked, KeyRoute::Lock), (greeter, KeyRoute::Greeter)] {
         let at = |k: &KeyPress| route(&modes, k, &b, &[]).route;
-        assert_eq!(
-            at(&press(KEY_s, MOD_LOGO | MOD_ALT)),
-            KeyRoute::Binds(vec![Action::ScreenReader])
-        );
-        assert_eq!(at(&release(KEY_s)), screen);
+        let mut run = Vec::new();
+        for bind in b.iter().filter(|b| !b.is_chord()) {
+            let Some(key) = bind.key() else {
+                continue;
+            };
+            match at(&press(key, bind.mods)) {
+                KeyRoute::Binds(actions) => run.extend(actions),
+                route => assert_eq!(route, screen, "{bind:?}"),
+            }
+            assert_eq!(at(&release(key)), screen, "{bind:?}");
+        }
+        let zoom = [ZoomStep::In, ZoomStep::Out, ZoomStep::Reset].map(Action::Zoom);
+        assert_eq!(run, [&zoom[..], &[Action::ScreenReader]].concat(), "{screen:?}");
         assert_eq!(at(&press(KEY_s, 0)), screen, "a letter of the password");
-        assert_eq!(at(&press(KEY_Tab, MOD_ALT)), screen);
     }
 }

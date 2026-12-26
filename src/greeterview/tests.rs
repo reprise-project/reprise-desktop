@@ -14,6 +14,7 @@ const LEFTMETA: u32 = 125;
 const LEFTCTRL: u32 = 29;
 const LEFTALT: u32 = 56;
 const DELETE: u32 = 111;
+const EQUAL: u32 = 13;
 
 fn greeter() -> Harness {
     let mut config = crate::config::Config {
@@ -1069,8 +1070,22 @@ fn render_greeter_preview() {
     }
 }
 
+/// After a frame, zoomed to `level`, `o` shows all of the control with the keyboard.
+fn shows_field(h: &mut Harness, o: &smithay::output::Output, level: f64) -> bool {
+    let focus = h.state.magnifier_focus(o);
+    let pointer = h.state.pointer_location();
+    h.state.magnifier.still = true;
+    h.state.magnifier.follow(o, pointer, focus);
+    let zoom = h.state.magnifier.zoom_of(o);
+    assert_eq!(zoom.level(), level);
+    let size = reprisescene::output_rect(o).size;
+    let view = zoom.view_size((size.w.into(), size.h.into()));
+    let (x, y, w, ht) = focus.expect("a field");
+    x >= zoom.x && y >= zoom.y && x + w <= zoom.x + view.0 && y + ht <= zoom.y + view.1
+}
+
 #[test]
-fn the_screen_goes_on_the_greetings_primary_output_while_it_is_connected() {
+fn the_screen_and_a_zoom_go_on_the_greetings_primary_output_while_it_is_connected() {
     let primary = |name: &str| crate::config::OutputConfig {
         name: name.into(),
         scale: Some(1.0),
@@ -1092,12 +1107,21 @@ fn the_screen_goes_on_the_greetings_primary_output_while_it_is_connected() {
             .map(|c| c.output.name())
             .collect();
         assert_eq!(screens, [on], "{named} primary");
-        let o = (h.state.scene.outputs().iter()).find(|o| o.name() == on);
-        assert_eq!(
-            g.view.layout.as_ref().unwrap().output,
-            h.state.layout_box(o),
-            "{named} primary"
-        );
+        let o = (h.state.scene.outputs().iter()).find(|o| o.name() == on).cloned().unwrap();
+        let b = h.state.layout_box(Some(&o));
+        assert_eq!(g.view.layout.as_ref().unwrap().output, b, "{named} primary");
+
+        let zoom_in = |h: &mut Harness| chord(h, &[LEFTMETA, EQUAL]);
+        for _ in 0..3 {
+            zoom_in(&mut h);
+        }
+        assert!(shows_field(&mut h, &o, 2.5), "{on}: the pointer lies in TEST-1's corner");
+        h.pointer_to(f64::from(b.x + 1), f64::from(b.y + 1));
+        assert!(!shows_field(&mut h, &o, 2.5), "{on}: the pointer pushes the view");
+        zoom_in(&mut h);
+        assert!(!shows_field(&mut h, &o, 3.0), "{on}: the pointer moved last");
+        h.tap_key(KEY_A);
+        assert!(shows_field(&mut h, &o, 3.0), "{on}: a key typed");
     }
 }
 
