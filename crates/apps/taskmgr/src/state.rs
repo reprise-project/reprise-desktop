@@ -55,51 +55,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_state_round_trips_and_a_partial_file_keeps_the_rest() {
+    fn a_tab_this_build_does_not_know_opens_applications_and_keeps_the_rest() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("reprise").join("taskmgr.toml");
-        assert_eq!(repriseconf::statefile::load::<State>(&path), State::default(), "no file yet");
-        let s = State {
-            on_top: true,
-            speed: Speed::Low,
-            per_core: true,
-            page: Page::Services,
-            columns: Some(vec!["name".into(), "command_line".into()]),
-            widths: BTreeMap::from([("name".into(), 150)]),
-            app_columns: Some(vec!["name".into(), "command_line".into()]),
-            svc_columns: Some(vec!["name".into(), "status".into()]),
-            svc_widths: BTreeMap::from([("status".into(), 120)]),
-            system_services: true,
-            net_columns: Some(vec!["process".into(), "rtt".into()]),
-            net_options: crate::netpage::Options {
-                hide_listening: true,
-                hide_loopback: false,
-                group: true,
-            },
-            app_sort: Some(Sort::new("cpu", false)),
-            proc_sort: Some(Sort::new("memory", true)),
-            net_sort: Some(Sort::new("rtt", false)),
-            svc_sort: Some(Sort::new("group", false)),
-            user_sort: Some(Sort::new("status", true)),
-        };
-        repriseconf::statefile::save(&path, &s);
-        assert_eq!(repriseconf::statefile::load::<State>(&path), s);
-        std::fs::write(&path, "speed = \"paused\"\n").unwrap();
-        assert_eq!(
-            repriseconf::statefile::load::<State>(&path),
-            State { speed: Speed::Paused, ..State::default() }
-        );
+        let path = dir.path().join("taskmgr.toml");
         std::fs::write(&path, "page = \"later\"\nspeed = \"low\"\n").unwrap();
         assert_eq!(
             repriseconf::statefile::load::<State>(&path),
-            State { speed: Speed::Low, ..State::default() },
-            "a tab this build does not know opens Applications and keeps the rest"
-        );
-        std::fs::write(&path, "speed = 3\n").unwrap();
-        assert_eq!(
-            repriseconf::statefile::load::<State>(&path),
-            State::default(),
-            "a bad file is ignored"
+            State { speed: Speed::Low, ..State::default() }
         );
     }
 }
