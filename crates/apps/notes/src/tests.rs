@@ -455,8 +455,11 @@ fn x_deletes_an_empty_note_at_once_and_asks_for_one_with_text() {
     assert_eq!(n.notes.len(), 1);
     click(&mut n, first, x, &mut ctx);
     let ask = n.notes[0].asks.win().expect("asked again");
-    n.draw(ask, &mut c, &ctx);
-    let reply = n.event(ask, sym_key(keysym::RETURN), &mut ctx);
+    n.event(ask, sym_key(keysym::RETURN), &mut ctx);
+    assert_eq!((n.notes.len(), n.notes[0].asks.len()), (1, 0), "Enter keeps the note");
+    click(&mut n, first, x, &mut ctx);
+    let ask = n.notes[0].asks.win().expect("asked a third time");
+    let reply = n.event(ask, typed("y"), &mut ctx);
     assert!(n.notes.is_empty());
     assert!(reply.quit, "the last note gone ends the program");
     assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
@@ -481,7 +484,7 @@ fn a_delete_question_stays_on_its_note_and_answers_for_it_when_another_note_asks
     assert_eq!(n.parent(ask_b), Some(b));
     let kids: Vec<WinId> = n.children(&ctx).iter().map(|k| k.id).collect();
     assert!(kids.contains(&ask_a) && kids.contains(&ask_b));
-    n.event(ask_a, sym_key(keysym::RETURN), &mut ctx);
+    n.event(ask_a, typed("y"), &mut ctx);
     assert_eq!(n.notes.len(), 1);
     assert_eq!(n.notes[0].win, b);
     assert_eq!(n.notes[0].asks.win(), Some(ask_b));
