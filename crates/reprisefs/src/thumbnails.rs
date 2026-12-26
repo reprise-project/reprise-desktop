@@ -123,11 +123,12 @@ impl Thumbnails {
         })
     }
 
-    /// Only this program's own failures. A hit counts as a use for the cap.
-    pub fn failed(&self, path: &Path, meta: &Metadata) -> bool {
+    /// Only this program's own failures, and with `external` only one that a program outside this
+    /// one had its try at. A hit counts as a use for the cap.
+    pub fn failed(&self, path: &Path, meta: &Metadata, external: bool) -> bool {
         self.fail_entry(path)
             .and_then(|e| read_valid(&e, path, meta, self.volume, max_entry(1)))
-            .is_some()
+            .is_some_and(|(_, text)| !external || key_of(&text, EXTERNAL_KEY).is_some())
     }
 
     /// `dims` is the picture's size; None when the thumbnailer that made it told none. A failure is
@@ -152,12 +153,14 @@ impl Thumbnails {
         self.store(&entry, path, meta, thumb, &text, max_entry(edge));
     }
 
-    pub fn put_failed(&mut self, path: &Path, meta: &Metadata) {
+    /// `external` when a thumbnailer or the decoding helper failed at it.
+    pub fn put_failed(&mut self, path: &Path, meta: &Metadata, external: bool) {
         let Some(entry) = self.fail_entry(path) else {
             return;
         };
         let clear = Rgba { width: 1, height: 1, pixels: &[0; 4] };
-        self.store(&entry, path, meta, clear, &[], max_entry(1));
+        let tried = external.then(|| (EXTERNAL_KEY, "1".to_string()));
+        self.store(&entry, path, meta, clear, tried.as_slice(), max_entry(1));
     }
 
     fn store(
@@ -392,8 +395,11 @@ type Text = Vec<(String, String)>;
 /// this one's pictures.
 const VOLUME_KEY: &str = "X-Reprise-Volume";
 
+/// On a failure: not only the built-in decoders tried.
+const EXTERNAL_KEY: &str = "X-Reprise-External";
+
 /// The texts this module reads. Another program writes the PNG, so no other one is unpacked.
-const KEYS: [&str; 7] = [
+const KEYS: [&str; 8] = [
     "Thumb::URI",
     "Thumb::MTime",
     "Thumb::Size",
@@ -401,6 +407,7 @@ const KEYS: [&str; 7] = [
     "Thumb::Image::Height",
     "Software",
     VOLUME_KEY,
+    EXTERNAL_KEY,
 ];
 
 /// How long [`volume_uuid`] trusts its list of devices.
@@ -543,12 +550,12 @@ mod tests {
         let meta = std::fs::metadata(&src).unwrap();
         cache.volume = |_| Some("AAAA-0001".into());
         put(&mut cache, &src, &meta);
-        cache.put_failed(&src, &meta);
+        cache.put_failed(&src, &meta, false);
         assert!(cache.get(&src, &meta, EDGE).is_some());
-        assert!(cache.failed(&src, &meta));
+        assert!(cache.failed(&src, &meta, false));
         cache.volume = |_| Some("BBBB-0002".into());
         assert!(cache.get(&src, &meta, EDGE).is_none(), "another stick mounted at the same path");
-        assert!(!cache.failed(&src, &meta));
+        assert!(!cache.failed(&src, &meta, false));
         cache.volume = |_| None;
         assert!(cache.get(&src, &meta, EDGE).is_none());
     }
@@ -586,21 +593,21 @@ mod tests {
         let (dir, src, mut cache) = setup(1 << 20);
         let meta = std::fs::metadata(&src).unwrap();
         put(&mut cache, &src, &meta);
-        cache.put_failed(&src, &meta);
+        cache.put_failed(&src, &meta, false);
         let ours = cache.measure();
         let other = dir.path().join("b.png");
         std::fs::write(&other, b"another picture").unwrap();
         let other_meta = std::fs::metadata(&other).unwrap();
         let mut theirs = Thumbnails::at(cache.root.clone(), "gnome-thumbnail-factory", 1 << 20);
         put(&mut theirs, &other, &other_meta);
-        theirs.put_failed(&other, &other_meta);
+        theirs.put_failed(&other, &other_meta, false);
 
         assert_eq!(clear_written_by(&cache.root, "reprise-"), Cleared { files: 2, bytes: ours });
         assert!(cache.get(&src, &meta, EDGE).is_none());
-        assert!(!cache.failed(&src, &meta));
+        assert!(!cache.failed(&src, &meta, false));
         assert!(!cache.fail_dir().exists(), "the empty failure folder goes");
         assert!(theirs.get(&other, &other_meta, EDGE).is_some());
-        assert!(theirs.failed(&other, &other_meta));
+        assert!(theirs.failed(&other, &other_meta, false));
         assert_eq!(clear_written_by(&cache.root, "reprise-"), Cleared::default());
     }
 
@@ -752,14 +759,14 @@ mod tests {
                 let thumb = Rgba { width: 1, height: 1, pixels: &[1; 4] };
                 cache.put(p, &meta, edge, thumb, None);
             }
-            cache.put_failed(p, &meta);
-            other.put_failed(p, &meta);
+            cache.put_failed(p, &meta, false);
+            other.put_failed(p, &meta, false);
         }
         forget_in(&root, &a);
         let held = |p: &Path| {
             let meta = std::fs::metadata(p).unwrap();
             let sizes = SIZES.map(|(_, edge)| cache.get(p, &meta, edge).is_some());
-            (sizes, cache.failed(p, &meta), other.failed(p, &meta))
+            (sizes, cache.failed(p, &meta, false), other.failed(p, &meta, false))
         };
         assert_eq!(held(&a), ([false; 4], false, false));
         assert_eq!(held(&b), ([true; 4], true, true));
@@ -769,9 +776,9 @@ mod tests {
     fn a_failure_is_remembered_until_the_picture_changes() {
         let (_dir, src, mut cache) = setup(1 << 20);
         let meta = std::fs::metadata(&src).unwrap();
-        assert!(!cache.failed(&src, &meta));
-        cache.put_failed(&src, &meta);
-        assert!(cache.failed(&src, &meta));
+        assert!(!cache.failed(&src, &meta, false));
+        cache.put_failed(&src, &meta, false);
+        assert!(cache.failed(&src, &meta, false));
         let entry = cache.fail_entry(&src).unwrap();
         let k = keys(&entry);
         assert_eq!(k["Thumb::URI"], file_uri(&src));
@@ -780,11 +787,11 @@ mod tests {
         assert!(cache.get(&src, &meta, EDGE).is_none());
 
         let other = Thumbnails::at(cache.root.clone(), "someone-else-2.0", 1 << 20);
-        assert!(!other.failed(&src, &meta));
+        assert!(!other.failed(&src, &meta, false));
 
         std::fs::write(&src, b"now a longer, fixed picture").unwrap();
         let fixed = std::fs::metadata(&src).unwrap();
-        assert!(!cache.failed(&src, &fixed));
+        assert!(!cache.failed(&src, &fixed, false));
     }
 
     #[test]
@@ -796,7 +803,7 @@ mod tests {
         std::fs::write(&inner, b"x").unwrap();
         let inner_meta = std::fs::metadata(&inner).unwrap();
         cache.put(&inner, &inner_meta, EDGE, rgba(2, 2, &px), Some(DIMS));
-        cache.put_failed(&inner, &inner_meta);
+        cache.put_failed(&inner, &inner_meta, false);
         let files: Vec<PathBuf> = cache.scan().into_iter().map(|(_, _, p)| p).collect();
         assert_eq!(files, [inner], "the picture itself, and no thumbnail of it");
     }
