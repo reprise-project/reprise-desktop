@@ -321,22 +321,64 @@ pub fn follow_links<T: Default + Send + 'static>(
     wait: Duration,
     halt: Option<Halt>,
 ) -> Vec<T> {
-    let mut out: Vec<T> = std::iter::repeat_with(T::default).take(links.len()).collect();
     if links.is_empty() {
-        return out;
+        return Vec::new();
     }
-    let network = places::network_mounts(std::fs::read("/proc/self/mounts").unwrap_or_default());
-    let keys: Arc<Vec<PathBuf>> = Arc::new(links.iter().map(|l| stuck_key(l, &network)).collect());
-    let links = Arc::new(links);
+    let network = network_now();
+    let asked = (links.into_iter())
+        .map(|path| Asked { key: stuck_key(&path, &network), folder: folder_of(&path), path })
+        .collect();
+    ask(asked, follow, wait, halt)
+}
+
+/// [`follow_links`] for `paths` themselves, one on a stuck mount of `network` left out too.
+/// `folder` is what a [`Relist`] hears of when that mount answers.
+pub(crate) fn read_paths<T: Default + Send + 'static>(
+    paths: &[PathBuf],
+    folder: &Path,
+    read: fn(&Path) -> T,
+    wait: Duration,
+    network: &std::collections::HashSet<PathBuf>,
+) -> Vec<T> {
+    let asked = (paths.iter())
+        .map(|p| Asked {
+            path: p.clone(),
+            key: network_mount_of(p, network).unwrap_or_else(|| p.clone()),
+            folder: folder.to_path_buf(),
+        })
+        .collect();
+    ask(asked, read, wait, None)
+}
+
+pub(crate) fn network_now() -> std::collections::HashSet<PathBuf> {
+    places::network_mounts(std::fs::read("/proc/self/mounts").unwrap_or_default())
+}
+
+struct Asked {
+    path: PathBuf,
+    /// What a stuck read of it is remembered by in [`STUCK`].
+    key: PathBuf,
+    /// Listed again when that read returns.
+    folder: PathBuf,
+}
+
+fn ask<T: Default + Send + 'static>(
+    asked: Vec<Asked>,
+    follow: fn(&Path) -> T,
+    wait: Duration,
+    halt: Option<Halt>,
+) -> Vec<T> {
+    let mut out: Vec<T> = std::iter::repeat_with(T::default).take(asked.len()).collect();
+    let asked = Arc::new(asked);
     let mut from = 0;
     loop {
         {
             let mut s = lock(&STUCK);
-            if from >= links.len() || halt.is_some_and(|h| h.reached(Instant::now())) {
+            if from >= asked.len() || halt.is_some_and(|h| h.reached(Instant::now())) {
                 break;
             }
             if s.keys.len() >= MAX_STUCK_LINKS {
-                s.capped.extend(links[from..].iter().map(|l| folder_of(l)));
+                s.capped.extend(asked[from..].iter().map(|a| a.folder.clone()));
                 break;
             }
         }
@@ -345,17 +387,17 @@ pub fn follow_links<T: Default + Send + 'static>(
         let following: Arc<Mutex<Option<(usize, Instant)>>> = Arc::new(Mutex::new(None));
         // Raised under STUCK when the caller halts, so the thread starts no further follow.
         let quit = Arc::new(AtomicBool::new(false));
-        let (l, k, f, q) = (links.clone(), keys.clone(), following.clone(), quit.clone());
+        let (all, f, q) = (asked.clone(), following.clone(), quit.clone());
         let spawned = std::thread::Builder::new().name("listing-links".into()).spawn(move || {
-            for i in from..l.len() {
+            for (i, a) in all.iter().enumerate().skip(from) {
                 let skip = {
                     let mut s = lock(&STUCK);
                     if q.load(Ordering::Relaxed) {
                         break;
                     }
-                    match s.keys.get_mut(&k[i]) {
+                    match s.keys.get_mut(&a.key) {
                         Some(folders) => {
-                            folders.insert(folder_of(&l[i]));
+                            folders.insert(a.folder.clone());
                             true
                         }
                         None => {
@@ -364,12 +406,12 @@ pub fn follow_links<T: Default + Send + 'static>(
                         }
                     }
                 };
-                let t = (!skip).then(|| follow(&l[i]));
+                let t = (!skip).then(|| follow(&a.path));
                 // Held over the send, so a caller giving up on `i` sees either the answer or
                 // the follow still under way.
                 let mut s = lock(&STUCK);
                 *lock(&f) = None;
-                let due = match t.as_ref().and_then(|_| s.keys.remove(&k[i])) {
+                let due = match t.as_ref().and_then(|_| s.keys.remove(&a.key)) {
                     Some(mut folders) => {
                         folders.append(&mut s.capped);
                         folders
@@ -390,7 +432,7 @@ pub fn follow_links<T: Default + Send + 'static>(
         let mut next = from;
         let mut since = Instant::now();
         let mut halted = false;
-        while next < links.len() {
+        while next < asked.len() {
             let now = Instant::now();
             halted = halt.is_some_and(|h| h.reached(now));
             let until = since + wait;
@@ -407,7 +449,7 @@ pub fn follow_links<T: Default + Send + 'static>(
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                        next = links.len();
+                        next = asked.len();
                         break;
                     }
                 }
@@ -437,11 +479,12 @@ pub fn follow_links<T: Default + Send + 'static>(
                 since = started;
                 continue;
             }
-            (s.keys.entry(keys[next].clone()).or_default()).insert(folder_of(&links[next]));
+            let a = &asked[next];
+            (s.keys.entry(a.key.clone()).or_default()).insert(a.folder.clone());
             next += 1;
             break;
         }
-        from = if halted { links.len() } else { next };
+        from = if halted { asked.len() } else { next };
     }
     out
 }
@@ -453,12 +496,11 @@ fn stuck_key(link: &Path, network: &std::collections::HashSet<PathBuf>) -> PathB
         return link.to_path_buf();
     };
     let at = crate::ops::lexical(&link.parent().unwrap_or(Path::new("/")).join(target));
-    network
-        .iter()
-        .filter(|m| at.starts_with(m))
-        .max_by_key(|m| m.components().count())
-        .cloned()
-        .unwrap_or_else(|| link.to_path_buf())
+    network_mount_of(&at, network).unwrap_or_else(|| link.to_path_buf())
+}
+
+fn network_mount_of(at: &Path, network: &std::collections::HashSet<PathBuf>) -> Option<PathBuf> {
+    network.iter().filter(|m| at.starts_with(m)).max_by_key(|m| m.components().count()).cloned()
 }
 
 pub fn item_at(path: &Path, globs: &MimeDb) -> Item {
