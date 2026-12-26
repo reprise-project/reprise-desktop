@@ -638,6 +638,14 @@ impl Explorer {
         })
     }
 
+    /// Empties the field. With the focus in it, it would open its list of terms over the folder.
+    pub(crate) fn leave_search_field(&mut self) {
+        self.navrow.search.clear();
+        if self.focus == Focus::Search {
+            self.focus = Focus::View;
+        }
+    }
+
     /// Stops a search under way or drops its results, and empties the field. A run that showed
     /// nothing puts back the whole listing it started over. `None` when there was neither.
     pub(crate) fn end_search(&mut self, ctx: &mut Ctx) -> Option<Reply> {
@@ -646,7 +654,7 @@ impl Explorer {
             return None;
         }
         self.search_job = None;
-        self.navrow.search.clear();
+        self.leave_search_field();
         self.refresh_chrome(ctx);
         Some(match shown {
             true => Reply::redraw(),
