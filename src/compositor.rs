@@ -297,7 +297,8 @@ pub struct State {
     /// The Glass shadow's pieces, shared by every window's shadow nodes.
     pub shadows: crate::window::ShadowCache,
     pub text: TextRenderer,
-    pub caption_text: Rc<TextRenderer>,
+    /// None under Classic, which draws captions and the Start label in `text`.
+    pub caption_text: Option<Rc<TextRenderer>>,
     /// The move, size or caption button press the pointer is in.
     pub interaction: Interaction,
     /// Left presses on a frame's caption or icon, paired into double clicks.
@@ -433,7 +434,7 @@ pub struct State {
     pub quick_watch: crate::dirwatch::JobWatch,
     /// Reads the session proxy file again when Settings writes it (`proxywatch`).
     pub proxy_watch: crate::dirwatch::JobWatch,
-    pub start_text: TextRenderer,
+    pub start_text: Option<TextRenderer>,
     pub start_panel_text: TextRenderer,
     /// `reprisekit::text::fonts_landed` when the fonts were last loaded (`configwatch::fonts_landed`).
     pub fonts_landed: u64,
@@ -719,8 +720,9 @@ impl State {
         let fonts_landed = reprisekit::text::fonts_landed();
         reprisekit::text::set_contrast(config.text_contrast, config.theme.fonts.antialias);
         let text = TextRenderer::load(&config.theme.fonts);
-        let caption_text = caption_text(&config.theme);
-        let start_text = start_text(&config.theme);
+        let style = config.theme.look.style();
+        let caption_text = style.map(reprisekit::look::caption_text);
+        let start_text = style.map(|s| TextRenderer::load(&s.start_text.font()));
         let start_panel_text = reprisekit::interfaces::start_panel_text();
         let roots = if matches!(host, Host::Session | Host::Greeter) {
             IconTheme::default_roots()
@@ -1396,32 +1398,6 @@ pub struct Globals {
     pub system_bell: crate::bell::Bell,
 }
 
-/// The caption renderer for `theme`'s look: the style's own font, or the
-/// body font for Classic, which sets both in it. A style's is the one the kit's
-/// popups draw with (`look::caption_text`), so the font loads once.
-pub fn caption_text(theme: &crate::theme::Theme) -> Rc<TextRenderer> {
-    match theme.look.style() {
-        Some(s) => reprisekit::look::caption_text(s),
-        None => {
-            // Classic sets no dialog, so it loads no second dialog font.
-            let fonts = crate::theme::FontConfig { shell_dlg: None, ..theme.fonts.clone() };
-            Rc::new(TextRenderer::load(&fonts))
-        }
-    }
-}
-
-/// The font Start's label draws with: the style's own, or the body font
-/// for Classic.
-pub fn start_text(theme: &crate::theme::Theme) -> TextRenderer {
-    match theme.look.style() {
-        Some(s) => TextRenderer::load(&s.start_text.font()),
-        None => {
-            let fonts = crate::theme::FontConfig { shell_dlg: None, ..theme.fonts.clone() };
-            TextRenderer::load(&fonts)
-        }
-    }
-}
-
 /// How far a client may fall behind on its events, past the ~280 writes its
 /// socket holds, before the backend drops it. The buffer grows only as needed.
 const CLIENT_BUFFER_MAX: usize = 4 << 20;
@@ -1586,13 +1562,6 @@ mod tests {
             "the backend's own 4 KiB buffer drops it"
         );
         assert!(connected_after(new_display().unwrap(), 2000));
-    }
-
-    #[test]
-    fn a_styled_caption_renderer_is_the_one_the_kits_popups_draw_with() {
-        let theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
-        let style = theme.look.style().unwrap();
-        assert!(Rc::ptr_eq(&caption_text(&theme), &reprisekit::look::caption_text(style)));
     }
 
     #[test]

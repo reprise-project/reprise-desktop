@@ -258,7 +258,7 @@ fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streame
             &mut whole,
             &h.state.config.theme.scaled(target.scale()),
             h.state.text.for_target(target),
-            h.state.start_text.for_target(target),
+            h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(target),
             &d.layout,
             &d.state,
         );

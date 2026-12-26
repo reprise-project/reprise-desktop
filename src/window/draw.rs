@@ -342,6 +342,8 @@ impl State {
         let strips = win.geom.strips();
         let count = if only_top { 1 } else { strips.len() };
         let mut drawn = Vec::new();
+        let text = self.text.for_target(target);
+        let caption_text = self.caption_text.as_deref().unwrap_or(&self.text).for_target(target);
         for (i, r) in geom.strips().iter().enumerate().take(count) {
             if r.is_empty() {
                 drawn.push((i, None));
@@ -350,24 +352,9 @@ impl State {
             let (cw, ch) = frame_canvas_size((r.width, r.height));
             let mut canvas = Canvas::new(cw, ch);
             let at = geom.translated(r.x, r.y);
-            reprisekit::look::draw_frame(
-                &mut canvas,
-                &theme,
-                self.text.for_target(target),
-                self.caption_text.for_target(target),
-                &at,
-                &state,
-            );
+            reprisekit::look::draw_frame(&mut canvas, &theme, text, caption_text, &at, &state);
             if let Some(tabs) = &tabs {
-                captiontabs::draw(
-                    &mut canvas,
-                    &theme,
-                    self.text.for_target(target),
-                    self.caption_text.for_target(target),
-                    &at,
-                    tabs,
-                    active,
-                );
+                captiontabs::draw(&mut canvas, &theme, text, caption_text, &at, tabs, active);
             }
             drawn.push((i, Some(canvas)));
         }

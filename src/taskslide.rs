@@ -564,7 +564,7 @@ mod tests {
             &mut want,
             &h.state.config.theme.scaled(d.target.scale()),
             h.state.text.for_target(d.target),
-            h.state.start_text.for_target(d.target),
+            h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(d.target),
             &d.layout,
             &d.state,
         );

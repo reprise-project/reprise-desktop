@@ -568,7 +568,7 @@ fn a_redraw_draws_again_only_the_cells_that_changed() {
                 &mut want,
                 &theme,
                 h.state.text.for_target(d.target),
-                h.state.start_text.for_target(d.target),
+                h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(d.target),
                 &d.layout,
                 &d.state,
             );
@@ -644,7 +644,7 @@ fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_ro
                 &mut want,
                 &theme,
                 h.state.text.for_target(d.target),
-                h.state.start_text.for_target(d.target),
+                h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(d.target),
                 &d.layout,
                 &d.state,
             );
@@ -909,7 +909,7 @@ fn a_font_landing_draws_the_whole_bar_again() {
         &mut want,
         &h.state.config.theme.scaled(d.target.scale()),
         h.state.text.for_target(d.target),
-        h.state.start_text.for_target(d.target),
+        h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(d.target),
         &d.layout,
         &d.state,
     );
@@ -1569,7 +1569,7 @@ fn starts_fade_draws_only_starts_cell_and_shows_the_whole_bars_mix() {
             &mut c,
             &h.state.config.theme.scaled(d.target.scale()),
             h.state.text.for_target(d.target),
-            h.state.start_text.for_target(d.target),
+            h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(d.target),
             &d.layout,
             &d.state,
         );

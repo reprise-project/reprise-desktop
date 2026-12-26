@@ -890,7 +890,7 @@ fn opening_and_closing_start_redraws_only_starts_part_of_the_bar() {
                 &mut want,
                 &theme,
                 s.text.for_output(theme.scale),
-                s.start_text.for_output(theme.scale),
+                s.start_text.as_ref().unwrap_or(&s.text).for_output(theme.scale),
                 &d.layout,
                 &d.state,
             );
