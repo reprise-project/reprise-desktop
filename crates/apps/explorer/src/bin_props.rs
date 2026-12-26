@@ -32,7 +32,8 @@ pub(crate) struct BinProps {
     /// The tab reads still out. A drive that never answers keeps its read, and no second one
     /// starts.
     reads: Vec<(PathBuf, Job<Option<Drive>>)>,
-    /// Some bin held an item as the sheet opened, so its window wears the full bin.
+    /// Some bin held an item as the sheet opened, so its window wears the full bin. One on a drive
+    /// that did not answer at once counts as empty.
     full: bool,
     pub(crate) id: SheetId,
 }
@@ -68,7 +69,7 @@ impl Explorer {
         let work = |_: &Gate| {
             let bins = Bins::system()?;
             let home = home_drive(&bins);
-            let full = (bins.files_dirs().iter()).any(|f| !reprisefs::places::trash_empty(f));
+            let full = reprisefs::binage::any_items(&bins, repriseapp::listjob::WAIT);
             Some((bins, bincap::file_is_blank(), home, full))
         };
         self.act(ctx, Action::reads(title()), work, |ex, read, ctx| {

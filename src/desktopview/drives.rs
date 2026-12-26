@@ -142,7 +142,7 @@ impl State {
                 };
                 let (again, stat) = view.drives.land(scanner, listed);
                 for top in stat {
-                    state.stat_drive(top, |_, _| {});
+                    state.stat_drive(top, |_| {});
                 }
                 if again {
                     state.scan_drives();
@@ -158,16 +158,15 @@ impl State {
             return;
         };
         for top in view.drives.restat() {
-            self.stat_drive(top, |_, _| {});
+            self.stat_drive(top, |_| {});
         }
     }
 
-    /// Stats drive `top` (its stat already counted as out) on a file job, then runs `then` with
-    /// whether it is usable.
+    /// Stats drive `top` (its stat already counted as out) on a file job, then runs `then`.
     pub(super) fn stat_drive(
         &mut self,
         top: PathBuf,
-        then: impl FnOnce(&mut State, bool) + Send + 'static,
+        then: impl FnOnce(&mut State) + Send + 'static,
     ) {
         self.spawn_fs_job(move || {
             let usable = places::usable_drive(&top);
@@ -176,7 +175,7 @@ impl State {
                     return;
                 };
                 view.drives.land_stat(top, usable);
-                then(state, usable);
+                then(state);
             })
         });
     }

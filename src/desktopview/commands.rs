@@ -84,8 +84,9 @@ impl State {
                     Some(true) => {
                         let sources = sources.to_vec();
                         let settled = self.send_to_deadline(dir.clone());
-                        self.stat_drive(dir.clone(), move |state, usable| {
-                            if !settled.swap(true, std::sync::atomic::Ordering::AcqRel) && usable {
+                        // To a drive that is gone or read-only too: the copy's box says why it failed.
+                        self.stat_drive(dir.clone(), move |state| {
+                            if !settled.swap(true, std::sync::atomic::Ordering::AcqRel) {
                                 state.perform_all(&sources, &DropTarget::Folder(dir), DropOp::Copy);
                             }
                         });

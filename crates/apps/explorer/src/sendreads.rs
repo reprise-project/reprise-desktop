@@ -185,7 +185,8 @@ impl Explorer {
             let (go, wait) =
                 std::mem::take(&mut self.send.sends).into_iter().partition(|s| s.top == top);
             self.send.sends = wait;
-            for s in go.into_iter().filter(|_| usable) {
+            // To a drive that is gone or read-only too: the copy's box says why it failed.
+            for s in go {
                 and(self.put_all(&s.paths, &s.top, DropOp::Copy, false, ctx));
             }
         }

@@ -33,6 +33,7 @@ use reprisekit::controls::replacebox::Answer;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The chooser's "Always use" writes of `mimeapps.list`, run in the order they were chosen, so
@@ -2438,7 +2439,7 @@ impl Explorer {
     }
 
     /// The Recycle Bin's Restore: the selection (or every item) back where `.trashinfo` says
-    /// ([`Explorer::restore_items`]). Runs on a job; the first failure stops the rest.
+    /// ([`Explorer::restore_items`]).
     pub fn restore(&mut self, ctx: &mut Ctx) -> Reply {
         if self.place != Place::RecycleBin {
             return Reply::none();
@@ -2618,8 +2619,7 @@ impl Explorer {
     }
 
     /// Yes on the Confirm box raised in the Recycle Bin: delete `items` for good on a job, each
-    /// while it is the one asked about. The first failure stops the rest; what went has its Delete
-    /// undo dropped.
+    /// while it is the one asked about. What went has its Delete undo dropped.
     pub(crate) fn erase_from_bin(&mut self, items: Vec<AskedItem>, ctx: &mut Ctx) -> Reply {
         self.remove(crate::removing::PendingRemoval::from_bin(items), ctx);
         Reply::none()
