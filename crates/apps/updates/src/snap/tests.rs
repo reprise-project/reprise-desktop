@@ -154,7 +154,8 @@ fn a_refresh_request_posts_json_that_may_prompt_and_reads_the_body() {
     let mut p =
         peer("HTTP/1.0 202 Accepted\r\nContent-Type: application/json\r\n\r\n{\"type\":\"async\"}");
     let body = br#"{"action":"refresh","snaps":["core24"]}"#;
-    let got = exchange(&mut p, "POST", "/v2/snaps", Some(body)).unwrap();
+    ask(&mut p, "POST", "/v2/snaps", Some(body)).unwrap();
+    let got = reply(&mut p, &mut Vec::new()).unwrap();
     assert_eq!(got, b"{\"type\":\"async\"}");
     let sent = String::from_utf8(p.sent).unwrap();
     assert_eq!(
@@ -167,9 +168,9 @@ fn a_refresh_request_posts_json_that_may_prompt_and_reads_the_body() {
 
 #[test]
 fn a_reply_without_a_header_end_or_past_the_limit_is_refused() {
-    assert!(exchange(&mut peer("HTTP/1.0 200 OK\r\n"), "GET", "/v2/snaps", None).is_err());
+    assert!(exchange(&mut peer("HTTP/1.0 200 OK\r\n"), "/v2/snaps").is_err());
     let long = format!("HTTP/1.0 200 OK\r\n\r\n{}", "x".repeat(MAX_REPLY));
-    assert!(exchange(&mut peer(&long), "GET", "/v2/snaps", None).is_err());
+    assert!(exchange(&mut peer(&long), "/v2/snaps").is_err());
 }
 
 const RUNNING: &str = r#"{"type":"sync","result":{"status":"Doing","ready":false,"tasks":[{"status":"Doing","progress":{"label":"snapd","done":1,"total":2}}]}}"#;

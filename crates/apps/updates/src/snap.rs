@@ -33,16 +33,9 @@ pub fn present() -> bool {
     Path::new(SOCKET).exists()
 }
 
-/// One request to snapd: its reply's body, or why there is none.
-fn request(
-    socket: &Path,
-    method: &str,
-    path: &str,
-    body: Option<&[u8]>,
-    timeout: Duration,
-) -> Result<Vec<u8>, String> {
-    (connect(socket, timeout).and_then(|mut s| exchange(&mut s, method, path, body)))
-        .map_err(unreachable)
+/// The body of snapd's reply to a GET, or why there is none.
+fn request(socket: &Path, path: &str, timeout: Duration) -> Result<Vec<u8>, String> {
+    (connect(socket, timeout).and_then(|mut s| exchange(&mut s, path))).map_err(unreachable)
 }
 
 fn connect(socket: &Path, timeout: Duration) -> std::io::Result<UnixStream> {
@@ -60,13 +53,8 @@ fn timed_out(e: &std::io::Error) -> bool {
     matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
 }
 
-fn exchange(
-    s: &mut (impl Read + Write),
-    method: &str,
-    path: &str,
-    body: Option<&[u8]>,
-) -> std::io::Result<Vec<u8>> {
-    ask(s, method, path, body)?;
+fn exchange(s: &mut (impl Read + Write), path: &str) -> std::io::Result<Vec<u8>> {
+    ask(s, "GET", path, None)?;
     reply(s, &mut Vec::new())
 }
 
@@ -225,9 +213,8 @@ fn parse_refreshes(
 pub fn updates() -> Result<Vec<Update>, String> {
     let read = || -> Result<Vec<Update>, Failure> {
         let installed = installed()?.into_iter().map(|s| (s.name, s.version)).collect();
-        let found =
-            request(Path::new(SOCKET), "GET", "/v2/find?select=refresh", None, FIND_TIMEOUT)
-                .map_err(Failure::Text)?;
+        let found = request(Path::new(SOCKET), "/v2/find?select=refresh", FIND_TIMEOUT)
+            .map_err(Failure::Text)?;
         parse_refreshes(&found, &installed)
     };
     read().map_err(|e| match e {
@@ -435,7 +422,7 @@ fn parse_installed(body: &[u8]) -> Result<Vec<Snap>, Failure> {
 }
 
 pub fn installed() -> Result<Vec<Snap>, Failure> {
-    let body = request(Path::new(SOCKET), "GET", "/v2/snaps", None, TIMEOUT);
+    let body = request(Path::new(SOCKET), "/v2/snaps", TIMEOUT);
     parse_installed(&body.map_err(Failure::Text)?)
 }
 
@@ -463,7 +450,7 @@ fn follow(socket: &Path, id: &str, running: &mut dyn FnMut(&Change)) -> Result<(
     let path = format!("/v2/changes/{id}");
     let mut follow = Follow::new(Instant::now());
     loop {
-        let reply = request(socket, "GET", &path, None, TIMEOUT);
+        let reply = request(socket, &path, TIMEOUT);
         match follow.next(reply, Instant::now()) {
             ControlFlow::Break(end) => return end,
             ControlFlow::Continue(Some(change)) => running(&change),

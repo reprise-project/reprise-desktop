@@ -159,7 +159,7 @@ fn a_click_lands_on_the_row_under_it() {
     let lay = layout(&text, &m, &t, box_for(&text, &m, "xx xx", 200), 1);
     let x2 = 1 + text.measure("xx", false, m.font_px);
     let row_y = |r: i32| 1 + r * m.line_h + m.line_h / 2;
-    let at = |x, y| pos_at(&text, &m, &t, &lay, View::default(), x, y, 1);
+    let at = |x, y| pos_at(&text, &m, &t, &lay, View::default(), x, y);
     assert_eq!(at(x2, row_y(1)), p(0, 8));
     assert_eq!(at(lay.inner.right() - 1, row_y(0)), p(0, 5), "past a soft row's text");
     assert_eq!(at(1, row_y(2)), p(1, 0));

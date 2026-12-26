@@ -121,7 +121,7 @@ impl Explorer {
         let hit = navrow::hit(&self.navrow, &row, field, &ctx.text, px, &cm, x, y)?;
         if let navrow::Hit::Field(h) = hit {
             let al = addressbar::field_layout(&self.address, sl.row.address, &cm);
-            let ev = self.address.click(h, x, shift, &al, &ctx.text, px, 1);
+            let ev = self.address.click(h, x, shift, &al, &ctx.text, px);
             return Some(self.address_event(ev, ctx));
         }
         if hit == navrow::Hit::Splitter {

@@ -117,13 +117,8 @@ impl Measured {
                 .client();
                 let mut form = match &t.field {
                     Some(f) => {
-                        let mut form = dlgtemplate::field_form(
-                            &lay,
-                            None,
-                            f.field.clone(),
-                            &t.buttons,
-                            t.default,
-                        );
+                        let mut form =
+                            dlgtemplate::field_form(&lay, f.field.clone(), &t.buttons, t.default);
                         if let Some(pc) = &f.complete {
                             form.set_completion(FIELD, pc.clone());
                         }

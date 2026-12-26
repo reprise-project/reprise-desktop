@@ -58,15 +58,11 @@ pub struct AddUser {
     busy: bool,
 }
 
-fn field(id: &'static str, y: i32, secret: bool) -> Item {
+fn field(id: &'static str, y: i32) -> Item {
     Item::new(
         id,
         Rect::new(FIELD_X, y, FIELD_W, FIELD_H),
-        Control::Edit {
-            edit: if secret { TextEdit::secret() } else { TextEdit::new("", false) },
-            first: Cell::new(0),
-            enabled: true,
-        },
+        Control::Edit { edit: TextEdit::new("", false), first: Cell::new(0), enabled: true },
     )
 }
 
@@ -131,9 +127,9 @@ impl AddUser {
         let items = vec![
             Item::lines_at("intro", X, 12, CLIENT.0 - 2 * X, &intro.lines().collect::<Vec<_>>()),
             Item::label_at("full_l", X, 52, 100, &tr!("props-full-name")),
-            field(FULL, 48, false),
+            field(FULL, 48),
             Item::label_at("login_l", X, 80, 100, &tr!("add-account-user-name")),
-            field(LOGIN, 76, false),
+            field(LOGIN, 76),
             Item::group(
                 "kind_g",
                 Rect::new(X, gy, CLIENT.0 - 2 * X, 94),

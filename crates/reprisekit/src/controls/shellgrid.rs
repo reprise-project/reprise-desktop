@@ -167,7 +167,7 @@ fn line_rect(at: (i32, i32), width: i32, k: usize, px: u32, u: TextUnits, s: i32
 /// Down to where the last line's descent ends; `px` is the font as drawn.
 pub(crate) fn block_h(text: &TextRenderer, n: usize, px: u32, u: TextUnits, s: i32) -> i32 {
     let last = line_rect((0, 0), 1, n.max(1) - 1, px, u, s);
-    let foot = text.line_bottom(last, false, px).unwrap_or(0);
+    let foot = text.line_bottom(last, px).unwrap_or(0);
     foot.max(last.y + px as i32)
 }
 

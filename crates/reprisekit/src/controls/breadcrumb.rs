@@ -147,8 +147,7 @@ impl Breadcrumb {
     }
 
     /// A press on what [`hit`] returned. `x` is the pointer's, for the caret, and `extend` as in
-    /// [`AddressBar::click`]; `px` and `s` are the ones the field was drawn with.
-    #[expect(clippy::too_many_arguments)]
+    /// [`AddressBar::click`]; `px` is the one the field was drawn with.
     pub fn press(
         &mut self,
         hit: Hit,
@@ -157,7 +156,6 @@ impl Breadcrumb {
         lay: &Layout,
         text: &TextRenderer,
         px: u32,
-        s: i32,
     ) -> Event {
         match hit {
             Hit::Icon | Hit::Empty => {
@@ -190,7 +188,7 @@ impl Breadcrumb {
                 }
                 Event::OpenHistory
             }
-            Hit::Edit(h) => self.edit_event(|ab| ab.click(h, x, extend, &lay.edit, text, px, s)),
+            Hit::Edit(h) => self.edit_event(|ab| ab.click(h, x, extend, &lay.edit, text, px)),
             Hit::None => Event::None,
         }
     }

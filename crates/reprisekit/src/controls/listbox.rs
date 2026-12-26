@@ -690,7 +690,7 @@ pub fn draw_focused<I: Borrow<Canvas>>(
         let label_w = row_room(lb, lay, icons, i, label_w, s);
         let item = lb.items[i].as_str();
         let label = match lb.names_mark.and_then(|m| Some((m, item.split_once(m)?))) {
-            Some((mark, (a, b))) => text.ellipsize_names((a, mark, b), label_w, false, px),
+            Some((mark, (a, b))) => text.ellipsize_names((a, mark, b), label_w, px),
             None => {
                 let keep = lb.keep.get(i).copied().unwrap_or(0);
                 text.ellipsize_keeping(item, keep, label_w, false, px)

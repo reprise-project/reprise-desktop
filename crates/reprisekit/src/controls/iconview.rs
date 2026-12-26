@@ -483,7 +483,7 @@ fn wrap_label_within(
     let fit = |s: &str, last: bool| {
         let w = if text.cuts(s, max_w, false, size_px) { cut_w } else { max_w };
         match file && last {
-            true => String::from(text.ellipsize_name(s, w, false, size_px)),
+            true => String::from(text.ellipsize_name(s, w, size_px)),
             false => String::from(text.ellipsize(s, w, false, size_px)),
         }
     };
@@ -660,8 +660,8 @@ pub fn edit_layout_at(
 fn edit_ink_bottom(s: i32, font: u32, u: TextUnits, text: &TextRenderer, name: &str) -> i32 {
     let pen = Rect::new(0, 0, 0, line_h(font, s, u));
     let baseline = text.baseline(pen, false, font).unwrap_or(font as i32);
-    let below = text.ink_below(DESCENDERS, false, font);
-    baseline + below.max(text.ink_below(name, false, font))
+    let below = text.ink_below(DESCENDERS, font);
+    baseline + below.max(text.ink_below(name, font))
 }
 
 impl EditLayout {

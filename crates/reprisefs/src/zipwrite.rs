@@ -11,9 +11,7 @@
 
 use crate::archive::{self, Entry, Key, Kind, Scratch, Store, io};
 use crate::compress::{Surveyed, tell_left};
-use crate::extract::{
-    self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, STDERR_TAIL, Written,
-};
+use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, Written};
 use crate::flock::Locked;
 use crate::ops::LeftOut;
 use crate::progress::{Meter, Phase, Totals};
@@ -1989,7 +1987,7 @@ fn run(
         match (last, err) {
             (true, err) => last_err = err,
             (false, Some(mut err)) => {
-                drains.push(std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL)))
+                drains.push(std::thread::spawn(move || extract::tail(&mut err)))
             }
             (false, None) => {}
         }

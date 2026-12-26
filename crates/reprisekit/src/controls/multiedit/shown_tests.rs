@@ -85,11 +85,11 @@ impl Window<'_> {
                 self.edit.key(key(), text, &m);
             }
             Step::Click(x, y) => {
-                let at = pos_at(text, &m, &self.edit, &lay, self.view, x, y, 1);
+                let at = pos_at(text, &m, &self.edit, &lay, self.view, x, y);
                 self.edit.place(at, false);
             }
             Step::Drag(x, y) => {
-                select_drag(text, &m, &mut self.edit, &lay, &mut self.view, x, y, 1, false);
+                select_drag(text, &m, &mut self.edit, &lay, &mut self.view, x, y, false);
                 return;
             }
             Step::Paste(s) => {

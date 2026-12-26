@@ -286,7 +286,7 @@ impl FilePreview {
             return false;
         }
         self.selecting = true;
-        let pos = multiedit::pos_at(mono, m, edit, &lay, self.view, at.0, at.1, 1);
+        let pos = multiedit::pos_at(mono, m, edit, &lay, self.view, at.0, at.1);
         edit.place(pos, extend)
     }
 
@@ -300,7 +300,7 @@ impl FilePreview {
         };
         if self.selecting {
             let (x, y) = at;
-            let step = multiedit::select_drag(mono, m, edit, &lay, &mut self.view, x, y, 1, false);
+            let step = multiedit::select_drag(mono, m, edit, &lay, &mut self.view, x, y, false);
             return step.changed;
         }
         match multiedit::drag_bar(mono, m, edit, &lay, self.view, &self.thumb, at) {

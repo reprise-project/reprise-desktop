@@ -1109,7 +1109,7 @@ fn wind_down(state: &mut State, goal: Goal, end: OnLoop) {
     let tells =
         goal == Goal::LogOff && (crate::console::remote_side(state) || state.standby.rdp_on());
     let sounding = repriseaudio::sounds::playing();
-    fade_out(state, !tells, !sounding, SAVE_SHOTS, end);
+    fade_out(state, !tells, !sounding, end);
     if sounding {
         hear_out(state);
     }
@@ -1124,13 +1124,13 @@ fn wind_down(state: &mut State, goal: Goal, end: OnLoop) {
     crate::timers::once(&state.handle, TELL_CLIENTS, |state| arrive(state, |w| w.told = true));
 }
 
-/// Wait for screenshot files under way (`saves` at most) with the desktop up, then fade out; `end`
-/// runs once the screen is black, the clients are `told` and the log off sound is `heard`.
-fn fade_out(state: &mut State, told: bool, heard: bool, saves: Duration, end: OnLoop) {
+/// Wait for screenshot files under way with the desktop up, then fade out; `end` runs once the
+/// screen is black, the clients are `told` and the log off sound is `heard`.
+fn fade_out(state: &mut State, told: bool, heard: bool, end: OnLoop) {
     state.leaving = Some(Wait { faded: false, told, heard, end });
     crate::screenshot::when_saved(
         state,
-        saves,
+        SAVE_SHOTS,
         Box::new(|state| {
             crate::sessionfade::out(state, Box::new(|state| arrive(state, |w| w.faded = true)));
         }),
@@ -1190,7 +1190,7 @@ pub fn quit(state: &mut State) {
     }
     // The black of a Turn Off fading out would end the wait for a screenshot file under way.
     crate::sessionfade::drop_out_action(state);
-    fade_out(state, true, true, SAVE_SHOTS, Box::new(stop));
+    fade_out(state, true, true, Box::new(stop));
 }
 
 fn stop(state: &mut State) {
@@ -4061,7 +4061,7 @@ mod tests {
         let end: OnLoop = Box::new(move |_| {
             counted.fetch_add(1, Ordering::Relaxed);
         });
-        fade_out(&mut h.state, true, true, SAVE_SHOTS, end);
+        fade_out(&mut h.state, true, true, end);
         h.run_for(300);
         assert!(!h.state.session_fade.fading_out(), "no fade while the file is under way");
         let notice = h.state.notify.log.get(crate::notifyview::last_own(&h.state));

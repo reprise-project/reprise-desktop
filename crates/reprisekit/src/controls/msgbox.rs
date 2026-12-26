@@ -79,7 +79,7 @@ fn lines(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> 
     let wrapped = |body: &str| {
         let mut out = Vec::new();
         for line in body.split('\n') {
-            if text.ink_reach(line, false, px) > room {
+            if text.ink_reach(line, px) > room {
                 let wrapped = crate::text::wrap(text, line, room, px);
                 out.extend(wrapped.into_iter().map(String::from));
             } else {
@@ -188,7 +188,7 @@ pub fn alert(tree: &mut crate::access::Tree) {
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let lines = lines(f, text, px, u);
     let body = text.lang_of(&f.text);
-    let widest = lines.iter().map(|l| body.ink_reach(l, false, px)).max().unwrap_or(0);
+    let widest = lines.iter().map(|l| body.ink_reach(l, px)).max().unwrap_or(0);
     let (tx, step) = text_x(f);
     let msg = u.design(u.len(tx) + step + widest) + MARGIN_X;
     let row = MARGIN_X * 2 + button_row_w(&button_ws(f, text, px, u));

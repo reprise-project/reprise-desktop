@@ -243,7 +243,7 @@ impl Notes {
                     return Reply::redraw();
                 }
                 if el.inner.contains(x, y) {
-                    let pos = multiedit::pos_at(text, &m, &n.edit, &el, n.view, x, y, 1);
+                    let pos = multiedit::pos_at(text, &m, &n.edit, &el, n.view, x, y);
                     if n.clicks.press((), ctx.theme.metrics.click(x, y, time)) {
                         n.edit.select_word_at(pos);
                     } else {
@@ -264,12 +264,12 @@ impl Notes {
                     return Reply::none();
                 }
                 n.dragging = None;
-                let pos = multiedit::pos_at(text, &m, &n.edit, &el, n.view, x, y, 1);
+                let pos = multiedit::pos_at(text, &m, &n.edit, &el, n.view, x, y);
                 Reply { redraw: true, paste_primary: n.edit.press_middle(pos), ..Reply::none() }
             }
             PointerInput::Press { x, y, button: BTN_RIGHT, .. } => {
                 if el.inner.contains(x, y) {
-                    let pos = multiedit::pos_at(text, &m, &n.edit, &el, n.view, x, y, 1);
+                    let pos = multiedit::pos_at(text, &m, &n.edit, &el, n.view, x, y);
                     let (start, end) = n.edit.selection();
                     if !(n.edit.has_selection() && (start..=end).contains(&pos)) {
                         n.edit.place(pos, false);
@@ -347,8 +347,7 @@ impl Notes {
         let Some((x, y)) = n.dragging else {
             return Reply::none();
         };
-        let step =
-            multiedit::select_drag(&ctx.text, &m, &mut n.edit, &el, &mut n.view, x, y, 1, tick);
+        let step = multiedit::select_drag(&ctx.text, &m, &mut n.edit, &el, &mut n.view, x, y, tick);
         Reply { redraw: step.changed, tick: step.scrolling, ..Reply::none() }
     }
 }

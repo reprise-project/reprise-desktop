@@ -322,7 +322,7 @@ impl TextBox {
             let hook =
                 multiedit::line_text(r, line).hook_room(&line[row.start..row.end], bold, px, w);
             // The kit's text starts a px into its box.
-            multiedit::pos_at(r, &m, edit, &lay, View::default(), x - hook + 1, y + 1, 1)
+            multiedit::pos_at(r, &m, edit, &lay, View::default(), x - hook + 1, y + 1)
         })
     }
 

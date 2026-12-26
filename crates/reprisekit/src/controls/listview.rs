@@ -1084,7 +1084,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         px: u32,
     ) -> Cut<'t> {
         match self.rows.file_names() {
-            true => text.ellipsize_name(name, room, false, px),
+            true => text.ellipsize_name(name, room, px),
             false => self.cut_cell(name, (row, 0), room, text, px),
         }
     }

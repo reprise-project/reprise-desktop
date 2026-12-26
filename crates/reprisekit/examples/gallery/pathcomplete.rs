@@ -109,7 +109,7 @@ pub fn render_run(scale: i32) -> Canvas {
             let mut combo = Combo::new(&["notepad"], 0, 8);
             combo.edit = Some(TextEdit::new("", true));
             let field = Field { label: "&Open:".into(), combo };
-            let mut f = dlgtemplate::field_form(&lay, None, field, &buttons, 0);
+            let mut f = dlgtemplate::field_form(&lay, field, &buttons, 0);
             f.set_completion(FIELD_IDS[1], PathComplete::new(Scope::Shell));
             for ch in "~/Do".chars() {
                 f.key(FormKey::Edit(EditKey::Insert(ch.to_string())));

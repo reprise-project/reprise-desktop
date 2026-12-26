@@ -273,8 +273,8 @@ impl State {
                         .send(Box::new(move |state: &mut State| state.raise_heard(stamp, owner)));
                 }
                 let opened = match &what {
-                    Open::Result(m) => bus::activate(&conn, &addr, &m.id, &terms, 0).await,
-                    Open::Search => bus::launch_search(&conn, &addr, &terms, 0).await,
+                    Open::Result(m) => bus::activate(&conn, &addr, &m.id, &terms).await,
+                    Open::Search => bus::launch_search(&conn, &addr, &terms).await,
                 };
                 if let Err(e) = opened {
                     log::warn!("search provider {}: {e}", addr.bus_name);

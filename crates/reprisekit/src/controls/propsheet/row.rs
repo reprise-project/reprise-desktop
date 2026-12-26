@@ -271,7 +271,7 @@ impl PropSheet {
                 if let Hit::Field(h) = hit {
                     let edit = &mut self.row.crumbs.edit;
                     let al = addressbar::field_layout(edit, lay.address, &cm);
-                    let ev = match edit.click(h, x, extend, &al, text, px, 1) {
+                    let ev = match edit.click(h, x, extend, &al, text, px) {
                         addressbar::Event::Navigate(t) => {
                             self.leave_address();
                             self.go(t)

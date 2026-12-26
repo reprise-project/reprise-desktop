@@ -146,7 +146,7 @@ impl TrayCustomize {
         let w = self.words();
         let link = |r: Rect, label: &str| {
             let r = on_page(r);
-            Rect::new(r.x, r.y, text.ink_reach(label, false, px), r.height)
+            Rect::new(r.x, r.y, text.ink_reach(label, px), r.height)
         };
         let restore = link(g.restore(), &w.restore());
         let system = (self.focusable(Focus::System)).then(|| link(g.system(), &w.system()));

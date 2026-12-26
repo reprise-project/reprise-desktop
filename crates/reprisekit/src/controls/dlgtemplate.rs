@@ -415,14 +415,8 @@ pub fn form(lay: &Layout, icon: Option<Canvas>, buttons: &[String], default: usi
 
 /// [`form`] with `field` at `lay.field`: the field has the focus and the `default`-th button the
 /// ring.
-pub fn field_form(
-    lay: &Layout,
-    icon: Option<Canvas>,
-    field: Field,
-    buttons: &[String],
-    default: usize,
-) -> Form {
-    build(lay, icon, Some(field), buttons, default)
+pub fn field_form(lay: &Layout, field: Field, buttons: &[String], default: usize) -> Form {
+    build(lay, None, Some(field), buttons, default)
 }
 
 fn build(

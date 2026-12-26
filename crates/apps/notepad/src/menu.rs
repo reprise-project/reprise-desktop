@@ -3,8 +3,8 @@
 use super::*;
 use reprisekit::controls::accel::{self, Accel};
 
-fn mi(label: &str, shortcut: Option<&str>, enabled: bool) -> MenuItem {
-    MenuItem::item(label).enabled(enabled).shortcut(shortcut.map(str::to_string))
+fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
+    MenuItem::item(label).shortcut(shortcut.map(str::to_string))
 }
 
 /// The Ctrl keys that run a row without the menu, and those rows' shortcut text.
@@ -71,22 +71,17 @@ pub(crate) const ZOOM_MAX: u32 = 500;
 pub(crate) fn menus() -> Vec<(String, MenuTree)> {
     let mut view = MenuTree::new();
     view.push_sub(
-        mi(&tr!("menu-zoom"), None, true),
+        mi(&tr!("menu-zoom"), None),
         MenuTree::flat(vec![
-            mi(&tr!("menu-zoom-in"), Some("Ctrl+Plus"), true),
-            mi(&tr!("menu-zoom-out"), Some("Ctrl+Minus"), true),
-            mi(&tr!("menu-zoom-reset"), Some("Ctrl+0"), true),
+            mi(&tr!("menu-zoom-in"), Some("Ctrl+Plus")),
+            mi(&tr!("menu-zoom-out"), Some("Ctrl+Minus")),
+            mi(&tr!("menu-zoom-reset"), Some("Ctrl+0")),
         ]),
     );
-    view.push(mi(&tr!("menu-status-bar"), None, true));
-    let mut format = MenuTree::flat(vec![
-        mi(&tr!("menu-word-wrap"), None, true),
-        mi(&tr!("menu-font"), None, true),
-    ]);
-    format.push_sub(
-        mi(&tr!("menu-read-again"), None, true),
-        MenuTree::flat(encoding_rows().collect()),
-    );
+    view.push(mi(&tr!("menu-status-bar"), None));
+    let mut format =
+        MenuTree::flat(vec![mi(&tr!("menu-word-wrap"), None), mi(&tr!("menu-font"), None)]);
+    format.push_sub(mi(&tr!("menu-read-again"), None), MenuTree::flat(encoding_rows().collect()));
     let flat = |title: String, items: Vec<MenuItem>| (title, MenuTree::flat(items));
     let (help, help_rows) = repriseapp::about::help_menu(&tr!("menu-about"));
     vec![
@@ -98,31 +93,31 @@ pub(crate) fn menus() -> Vec<(String, MenuTree)> {
                 accel::item(&tr!("menu-save"), KEYS, (title::FILE, row::SAVE)),
                 accel::item(&tr!("menu-save-as"), KEYS, (title::FILE, row::SAVE_AS)),
                 MenuItem::Separator,
-                mi(&tr!("menu-page-setup"), None, true),
-                mi(&tr!("menu-print-preview"), None, true),
+                mi(&tr!("menu-page-setup"), None),
+                mi(&tr!("menu-print-preview"), None),
                 accel::item(&tr!("menu-print"), KEYS, (title::FILE, row::PRINT)),
                 MenuItem::Separator,
-                mi(&tr!("menu-exit"), None, true),
+                mi(&tr!("menu-exit"), None),
             ],
         ),
         flat(
             tr!("menu-edit"),
             vec![
-                mi(&tr!("menu-undo"), Some("Ctrl+Z"), true),
-                mi(&tr!("menu-redo"), Some("Ctrl+Y"), true),
+                mi(&tr!("menu-undo"), Some("Ctrl+Z")),
+                mi(&tr!("menu-redo"), Some("Ctrl+Y")),
                 MenuItem::Separator,
-                mi(&tr!("menu-cut"), Some("Ctrl+X"), true),
-                mi(&tr!("menu-copy"), Some("Ctrl+C"), true),
-                mi(&tr!("menu-paste"), Some("Ctrl+V"), true),
-                mi(&tr!("menu-delete"), Some("Del"), true),
+                mi(&tr!("menu-cut"), Some("Ctrl+X")),
+                mi(&tr!("menu-copy"), Some("Ctrl+C")),
+                mi(&tr!("menu-paste"), Some("Ctrl+V")),
+                mi(&tr!("menu-delete"), Some("Del")),
                 MenuItem::Separator,
                 accel::item(&tr!("menu-find"), KEYS, (title::EDIT, row::FIND)),
-                mi(&tr!("menu-find-next"), Some("F3"), true),
+                mi(&tr!("menu-find-next"), Some("F3")),
                 accel::item(&tr!("menu-replace"), KEYS, (title::EDIT, row::REPLACE)),
                 accel::item(&tr!("menu-go-to"), KEYS, (title::EDIT, row::GOTO)),
                 MenuItem::Separator,
-                mi(&tr!("menu-select-all"), Some("Ctrl+A"), true),
-                mi(&tr!("menu-time-date"), Some("F5"), true),
+                mi(&tr!("menu-select-all"), Some("Ctrl+A")),
+                mi(&tr!("menu-time-date"), Some("F5")),
             ],
         ),
         (tr!("menu-format"), format),
