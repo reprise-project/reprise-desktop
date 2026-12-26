@@ -276,7 +276,6 @@ const RULES: &[Rule] = &[
         right: &[
             // What turns the text round, not what is invisible.
             ("crates/reprisekit/src/text/bidi.rs", "matches!(c,"),
-            ("crates/reprisefs/src/locale.rs", "let bidi ="),
             ("crates/reprisefs/src/ops/left.rs", "matches!(c,"),
             // The joiners stay in a page's text and a web page's title.
             ("crates/apps/docview/src/proto.rs", "'\\u{20"),
