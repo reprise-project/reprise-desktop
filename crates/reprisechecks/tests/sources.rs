@@ -205,14 +205,10 @@ const RULES: &[Rule] = &[
         under: "",
         home: "crates/reprisefs/src/subprocess.rs",
         right: &[
-            ("crates/portal/src/dialog.rs", "SIGTERM"),
-            ("crates/reprisefs/src/extract.rs", "SIGKILL"),
-            ("src/screenreader.rs", "SIGTERM"),
             // More than the signal is asked for between fork and exec.
             ("crates/repriseconfine/src/helper.rs", "SIGKILL"),
-            ("src/lockfinger.rs", "SIGKILL"),
         ],
-        instead: "reprisefs::subprocess::die_with_thread",
+        instead: "reprisefs::subprocess::die_with_thread or die_with_thread_by",
     },
     Rule {
         banned: &["edit: TextEdit::secret()"],

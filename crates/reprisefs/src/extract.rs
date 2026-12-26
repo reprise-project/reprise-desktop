@@ -1687,14 +1687,13 @@ pub(crate) fn spawn_io(
     let mut cmd = Command::new(&argv[0]);
     env(&mut cmd);
     // No terminal also means no terminal's signals, so the child dies with the thread that
-    // started it instead. SAFETY: setsid and prctl are async-signal-safe.
+    // started it instead.
+    crate::subprocess::die_with_thread(&mut cmd);
+    // SAFETY: setsid is async-signal-safe.
     unsafe {
-        cmd.pre_exec(|| {
-            if libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-            Ok(())
+        cmd.pre_exec(|| match libc::setsid() {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
         });
     }
     cmd.args(&argv[1..]).stdin(stdin).stdout(stdout);

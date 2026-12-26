@@ -162,22 +162,11 @@ impl Conversation {
         stdin.write_all(b"\n")
     }
 
-    /// Spawn `c` as the child: stdout piped, stdin piped with `input` or else /dev/null, empty signal mask, SIGINT at its default action (an ignored SIGINT survives exec) and SIGKILL when the compositor dies. A restart after a panic execs in place, which sends no death signal: `spawn::adopt_orphans` interrupts a fingerprint child then, so it lets go of the reader.
+    /// A restart after a panic execs in place, which sends no death signal: `spawn::adopt_orphans`
+    /// interrupts a fingerprint child then, so it lets go of the reader.
     fn spawn(mut c: Command, input: bool) -> std::io::Result<Conversation> {
         c.stdin(if input { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped());
-        // SAFETY: runs between fork and exec; sigemptyset, pthread_sigmask, signal and prctl are
-        // async-signal-safe and nothing allocates.
-        unsafe {
-            c.pre_exec(|| {
-                let mut set: libc::sigset_t = std::mem::zeroed();
-                libc::sigemptyset(&mut set);
-                libc::pthread_sigmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
-                libc::signal(libc::SIGINT, libc::SIG_DFL);
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-                Ok(())
-            });
-        }
-        let mut child = c.spawn()?;
+        let mut child = repriseconfine::helper::spawn(c)?;
         let Some(stdout) = child.stdout.take() else {
             let _ = child.kill();
             let _ = child.wait();

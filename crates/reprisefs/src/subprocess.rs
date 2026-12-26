@@ -43,7 +43,7 @@ impl std::fmt::Display for Error {
 
 /// SIGKILL when the spawning thread or the process ends. A set-id program drops the signal at exec.
 pub fn die_with_thread(cmd: &mut Command) {
-    die_by(cmd, libc::SIGKILL);
+    die_with_thread_by(cmd, libc::SIGKILL);
 }
 
 /// Leaves the descriptor `fd` open across `cmd`'s exec, under its number. The caller holds it open
@@ -58,7 +58,8 @@ pub fn keep_open(cmd: &mut Command, fd: std::os::fd::RawFd) {
     }
 }
 
-fn die_by(cmd: &mut Command, signal: libc::c_int) {
+/// [`die_with_thread`] by another signal.
+pub fn die_with_thread_by(cmd: &mut Command, signal: libc::c_int) {
     let parent = std::process::id() as libc::pid_t;
     // SAFETY: prctl and getppid are async-signal-safe, and nothing allocates between fork and
     // exec. A parent gone before prctl leaves the child reparented, which getppid catches.
@@ -156,7 +157,7 @@ pub fn run_streamed(
     mut each: impl FnMut(&[u8]) -> Option<Instant>,
 ) -> Result<(), Error> {
     cmd.process_group(0);
-    die_by(cmd, libc::SIGTERM);
+    die_with_thread_by(cmd, libc::SIGTERM);
     let mut child = cmd.spawn().map_err(Error::Spawn)?;
     let group = child.id() as libc::pid_t;
     let (tx, rx) = mpsc::channel::<Vec<u8>>();

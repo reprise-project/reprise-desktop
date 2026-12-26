@@ -10,7 +10,6 @@ use std::io;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command};
 use std::sync::Arc;
@@ -175,23 +174,8 @@ impl State {
         let mut c = Command::new(program);
         c.env_clear().envs(greeter_reader_env(own, fd));
         crate::spawn::detach(&mut c);
-        let parent = std::process::id();
-        // SAFETY: runs between fork and exec; fcntl, prctl and getppid are async-signal-safe and
-        // nothing allocates.
-        unsafe {
-            c.pre_exec(move || {
-                if libc::fcntl(fd, libc::F_SETFD, 0) != 0
-                    || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
-                // The login screen died before the death signal was set.
-                if libc::getppid() as u32 != parent {
-                    return Err(io::Error::from_raw_os_error(libc::ESRCH));
-                }
-                Ok(())
-            });
-        }
+        reprisefs::subprocess::keep_open(&mut c, fd);
+        reprisefs::subprocess::die_with_thread_by(&mut c, libc::SIGTERM);
         let spawned = c.spawn();
         drop(theirs);
         if spawned.is_err() {
