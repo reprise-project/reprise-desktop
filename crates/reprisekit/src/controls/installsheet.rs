@@ -185,11 +185,19 @@ impl Sheet {
         })
     }
 
-    /// Gives the note room for all its lines, up to [`MOST_NOTE_LINES`]. The room never shrinks, so
-    /// the buttons stay in place through the stages.
+    /// Why it failed, else the note.
+    fn body(&self) -> &str {
+        match &self.stage {
+            Stage::Failed(why) => why,
+            _ => &self.note,
+        }
+    }
+
+    /// Gives the text under the facts room for all its lines, up to [`MOST_NOTE_LINES`]. The room
+    /// never shrinks, so the buttons stay in place through the stages.
     pub fn make_room(&mut self, text: &TextRenderer, px: u32, u: TextUnits) {
         let most = MOST_NOTE_LINES;
-        let lines = crate::text::wrap_capped(text, &self.note, u.len(COL_W), px, false, most);
+        let lines = crate::text::wrap_capped(text, self.body(), u.len(COL_W), px, false, most);
         self.note_lines = self.note_lines.max(lines.len());
     }
 
@@ -300,13 +308,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             let done = fraction.unwrap_or(0.0).clamp(0.0, 1.0) * f64::from(BAR_OF);
             items.push(Item::progress(BAR, bar_rect(s), done.round() as u32, BAR_OF).running());
         }
-        stage => {
-            let body = match stage {
-                Stage::Failed(why) => why.as_str(),
-                _ => s.note.as_str(),
-            };
-            items.push(wrapped(NOTE, y, body, s.note_lines, text, px, u));
-        }
+        _ => items.push(wrapped(NOTE, y, s.body(), s.note_lines, text, px, u)),
     }
     let by = button_y(s);
     let right = Rect::new(W - MARGIN - BUTTON_W, by, BUTTON_W, BUTTON_H);

@@ -1764,10 +1764,11 @@ impl Installer {
         self.form.get_or_insert_with(|| Form::new(Vec::new()))
     }
 
-    /// The question to uninstall grows until it says whole what else goes and what uses it, and the
-    /// one to install until it says whole what the program gets access to.
+    /// The sheet grows until it says whole what else an uninstall takes and what uses it, what the
+    /// program gets access to, or why it failed.
     fn make_room(&mut self, ctx: &Ctx) {
-        if self.sheet.verb == Verb::Uninstall || self.tells_access {
+        let failed = matches!(self.sheet.stage, Stage::Failed(_));
+        if failed || self.sheet.verb == Verb::Uninstall || self.tells_access {
             let forms = ctx.forms();
             let had = self.sheet.note_lines;
             (self.sheet).make_room(&ctx.text, forms.fonts.size_px, forms.text);
@@ -2712,6 +2713,12 @@ mod tests {
         let mut app = asking();
         app.worker_msg(Msg::Ended(Err(Failure::Text(cancelled_text(Verb::Install)))));
         assert_eq!(app.sheet.stage, Stage::Failed(stays.into()));
+        let ctx = test_ctx(100);
+        let had = app.initial_size(&ctx).1;
+        let reason: Vec<String> = (1..=6).map(|i| format!("foot needs libfoo{i}.")).collect();
+        app.set_stage(Stage::Failed(reason.join("\n")));
+        app.make_room(&ctx);
+        assert!(app.initial_size(&ctx).1 > had, "room for the whole reason");
         let mut app = asking();
         app.worker_msg(Msg::Ended(Err(Failure::Dismissed)));
         assert!(!app.choose(Choice::Cancel).quit, "it tells first");
