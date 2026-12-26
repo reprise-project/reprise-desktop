@@ -60,13 +60,13 @@ impl Popped<'_> {
 
     fn context_levels(&self) -> Vec<super::context::Level> {
         let (w, h) = self.dlg.size;
-        let u = self.dlg.drawn.0.get().text;
+        let u = self.dlg.drawn.controls.get().text;
         (self.dlg).context_levels(&self.text, self.px, Rect::new(0, 0, w, h), u)
     }
 
     fn layout(&self) -> Layout {
         let (w, h) = self.dlg.size;
-        let cm = self.dlg.drawn.0.get();
+        let cm = self.dlg.drawn.controls.get();
         self.dlg.layout(&self.text, self.px, Rect::new(0, 0, w, h), &cm)
     }
 }
@@ -159,13 +159,13 @@ impl Hosted for Popped<'_> {
         text: &TextRenderer,
     ) {
         if let Some(Open::Context) = self.open() {
-            self.dlg.drawn.6.set(c.scale());
+            self.dlg.drawn.icon_scale.set(c.scale());
             let levels = self.context_levels();
             let Some(l) = levels.get(level) else {
                 return;
             };
             let keys = self.dlg.context.as_ref().is_some_and(|c| c.keys);
-            let p = Paint { text: self.dlg.drawn.0.get().text, s: 1, ..theme.paint() };
+            let p = Paint { text: self.dlg.drawn.controls.get().text, s: 1, ..theme.paint() };
             crate::controls::menu::draw_menu_at(
                 c,
                 (l.rect.x + by.0, l.rect.y + by.1),
@@ -190,7 +190,7 @@ impl Hosted for Popped<'_> {
         };
         let lay = self.layout();
         // As the dialog's own draw painted it.
-        let p = Paint { text: self.dlg.drawn.0.get().text, s: 1, ..theme.paint() };
+        let p = Paint { text: self.dlg.drawn.controls.get().text, s: 1, ..theme.paint() };
         let moved = |r: Rect| Rect::new(r.x + by.0, r.y + by.1, r.width, r.height);
         let list = |c: &mut Canvas, combo: &Combo, l: &combo::Layout| {
             combo::draw_list(c, text, &p, combo, &l.list_moved(by), None, self.px);

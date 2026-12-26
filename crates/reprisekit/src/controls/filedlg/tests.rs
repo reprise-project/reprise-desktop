@@ -96,7 +96,7 @@ const CTRL: Mods = Mods { ctrl: true, shift: false };
 const SHIFT: Mods = Mods { ctrl: false, shift: true };
 
 fn divider_at(d: &FileDlg, r: Rect) -> (i32, i32) {
-    let lay = d.shell_layout(r, &d.drawn.0.get());
+    let lay = d.shell_layout(r, &d.drawn.controls.get());
     let f = lay.frame;
     (f.y..f.bottom())
         .flat_map(|y| (f.x..f.right()).map(move |x| (x, y)))

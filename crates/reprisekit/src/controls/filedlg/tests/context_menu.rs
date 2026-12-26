@@ -242,7 +242,7 @@ fn shift_f10_opens_the_menu_from_the_keyboard_and_the_arrows_walk_it() {
     d.click(R, entry_hit(2), Mods::default());
     assert!(matches!(d.shortcut(R, keysym::F10, false, true, false), Some(Event::Redraw)));
     let c = d.context.clone().unwrap();
-    let cm = d.drawn.0.get();
+    let cm = d.drawn.controls.get();
     let cell = d.shell_layout(R, &cm).cells[2];
     assert_eq!(c.at, (cell.x + 8, cell.bottom()), "under the focused entry");
     assert!(c.keys);

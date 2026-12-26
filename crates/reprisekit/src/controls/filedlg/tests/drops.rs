@@ -1,7 +1,7 @@
 use super::*;
 
 fn name_field(d: &FileDlg, t: &TextRenderer, px: u32) -> Rect {
-    d.layout(t, px, R, &d.drawn.0.get()).filename
+    d.layout(t, px, R, &d.drawn.controls.get()).filename
 }
 
 #[test]

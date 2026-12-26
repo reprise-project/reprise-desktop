@@ -8,7 +8,7 @@ fn picked(d: &FileDlg) -> Vec<&str> {
 
 /// The list's layout, and a point on its background at the body's lower right.
 fn list(d: &FileDlg) -> (Rc<shellview::Layout>, (i32, i32)) {
-    let lay = d.shell_layout(R, &d.drawn.0.get());
+    let lay = d.shell_layout(R, &d.drawn.controls.get());
     let corner = (lay.body.right() - 5, lay.body.bottom() - 5);
     (lay, corner)
 }

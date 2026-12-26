@@ -33,7 +33,7 @@ impl FileDlg {
     }
 
     pub fn hit(&self, text: &TextRenderer, px: u32, r: Rect, x: i32, y: i32) -> Option<Hit> {
-        let lay_cm = self.drawn.0.get();
+        let lay_cm = self.drawn.controls.get();
         let levels = self.context_levels(text, px, r, lay_cm.text);
         if let Some(h) = self.context_hit(&levels, x, y) {
             return Some(h);
@@ -134,7 +134,7 @@ impl FileDlg {
         (x, y): (i32, i32),
         row: usize,
     ) -> Event {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let moved = match self.hit(text, px, r, x, y) {
             Some(Hit::Shell(_)) => {
                 let lay = self.shell_layout(r, &cm);
@@ -199,7 +199,7 @@ impl FileDlg {
     /// `r` is what [`FileDlg::hit`] was given.
     pub fn click(&mut self, r: Rect, hit: Option<Hit>, mods: Mods) -> Event {
         let before = self.filetype.selected;
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let ev = self.click_inner(r, hit, mods, None, &cm);
         self.filter_event(before, ev)
     }
@@ -208,7 +208,7 @@ impl FileDlg {
     /// a dialog that picks several.
     pub fn click_at(&mut self, r: Rect, hit: Option<Hit>, mods: Mods, at: (i32, i32)) -> Event {
         let before = self.filetype.selected;
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let ev = self.click_inner(r, hit, mods, Some(at), &cm);
         self.filter_event(before, ev)
     }
@@ -395,7 +395,7 @@ impl FileDlg {
         r: Rect,
         (x, y): (i32, i32),
     ) -> bool {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let (down, across) = (thumb.grab(Axis::Vertical), thumb.grab(Axis::Horizontal));
         match bar {
             Bar::Shell => {
@@ -521,7 +521,7 @@ impl FileDlg {
 
     /// A held divider drags on from the fitted width. Whether the width changed.
     fn fit_column(&mut self, text: &TextRenderer, px: u32, col: usize) -> bool {
-        let theme = self.menu_theme(self.drawn.0.get().text);
+        let theme = self.menu_theme(self.drawn.controls.get().text);
         if !shellview::fit_column(&mut self.shell, col, text, &theme.paint(), px, theme.text) {
             return false;
         }
@@ -561,7 +561,7 @@ impl FileDlg {
         if !matches!(hit, Some(Hit::Shell(_))) {
             return Event::None;
         }
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let lay = self.shell_layout(r, &cm);
         if shellview::scroll_across(&mut self.shell, cols, &lay) {
             self.shell.hot = None;
@@ -600,18 +600,18 @@ impl FileDlg {
         };
         match hit {
             Some(Hit::Shell(_)) => {
-                let cm = self.drawn.0.get();
+                let cm = self.drawn.controls.get();
                 let lay = self.shell_layout(r, &cm);
                 redraw(shellview::wheel(&mut self.shell, rows, &lay))
             }
             Some(Hit::Places(_) | Hit::PlacesBar(_)) => {
-                let cm = self.drawn.0.get();
+                let cm = self.drawn.controls.get();
                 let bar = self.places_rect(r, &cm);
                 let notches = self.wheel.notches(Focus::Places, rows);
                 redraw(self.places.scroll(notches as isize, bar, &cm))
             }
             Some(Hit::NavPane(_)) => {
-                let cm = self.drawn.0.get();
+                let cm = self.drawn.controls.get();
                 let frame = self.chrome_frame(r, &cm);
                 let Some(pane) = frame.pane else {
                     return Event::None;
@@ -650,7 +650,7 @@ impl FileDlg {
     }
 
     fn marquee_motion(&mut self, text: &TextRenderer, px: u32, r: Rect, at: (i32, i32)) -> Event {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let lay = self.shell_layout(r, &cm);
         let Some(m) = &mut self.marquee else {
             return Event::None;
@@ -668,13 +668,13 @@ impl FileDlg {
         let Some(m) = &self.marquee else {
             return false;
         };
-        let lay = self.shell_layout(r, &self.drawn.0.get());
+        let lay = self.shell_layout(r, &self.drawn.controls.get());
         m.edge(&self.shell, &lay).is_some()
     }
 
     /// Scrolls the list a step toward the pointer. True when it scrolled.
     pub fn marquee_tick(&mut self, text: &TextRenderer, px: u32, r: Rect) -> bool {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let lay = self.shell_layout(r, &cm);
         let Some(m) = &mut self.marquee else {
             return false;
@@ -760,7 +760,7 @@ impl FileDlg {
         let place = self.places.pressed.take().is_some();
         if sorted.is_some()
             || self.toolbar.pressed.take().is_some()
-            || ((column || place) && self.drawn.1.get())
+            || ((column || place) && self.drawn.lights.get())
         {
             Event::Redraw
         } else {
@@ -779,7 +779,7 @@ impl FileDlg {
             return self.marquee_motion(text, px, r, (x, y));
         }
         if let Some((col, from, width)) = self.resizing {
-            let u = self.drawn.0.get().text;
+            let u = self.drawn.controls.get().text;
             return match shellview::resize_column(&mut self.shell, col, width, x - from, u) {
                 true => Event::Redraw,
                 false => Event::None,
@@ -822,7 +822,7 @@ impl FileDlg {
         y: i32,
     ) -> Option<bool> {
         if self.rename_press.holding() {
-            let cm = self.drawn.0.get();
+            let cm = self.drawn.controls.get();
             let lay = self.shell_layout(r, &cm);
             let at = shellview::edit_index_at(&self.shell, &lay, x, y, text, px)?;
             let (_, ed) = self.shell.edit.as_mut()?;
@@ -831,7 +831,7 @@ impl FileDlg {
         if !self.name_press.holding() {
             return None;
         }
-        let field = self.layout(text, px, r, &self.drawn.0.get()).filename;
+        let field = self.layout(text, px, r, &self.drawn.controls.get()).filename;
         let at = match x {
             _ if x < field.x => 0,
             _ if x >= field.right() => self.filename.text().len(),
@@ -910,7 +910,7 @@ impl FileDlg {
         if self.glass() {
             return self.chrome_extra_origin(r);
         }
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let shift = self.places_shift(r, &cm);
         (r.x + shift, rows(r, &cm).y + self.grow(r, &cm))
     }
@@ -953,7 +953,9 @@ impl FileDlg {
             _ => None,
         };
         let entry = match hit {
-            Some(Hit::Shell(shellview::Hit::Entry(i))) if self.drawn.0.get().item_box => Some(i),
+            Some(Hit::Shell(shellview::Hit::Entry(i))) if self.drawn.controls.get().item_box => {
+                Some(i)
+            }
             _ => None,
         };
         let entry = std::mem::replace(&mut self.shell.hot, entry) != entry;
@@ -975,6 +977,6 @@ impl FileDlg {
     }
 
     fn lit(&self, changed: bool) -> Event {
-        if changed && self.drawn.1.get() { Event::Redraw } else { Event::None }
+        if changed && self.drawn.lights.get() { Event::Redraw } else { Event::None }
     }
 }

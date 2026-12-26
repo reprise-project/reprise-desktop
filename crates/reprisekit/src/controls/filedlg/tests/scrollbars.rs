@@ -51,10 +51,10 @@ fn the_file_lists_thumb_follows_the_pointer_to_the_last_file() {
     let t = text();
     for mode in [Mode::List, Mode::Details, Mode::Icons] {
         let mut d = many(mode);
-        let lay = d.shell_layout(R, &d.drawn.0.get());
+        let lay = d.shell_layout(R, &d.drawn.controls.get());
         let bar = lay.vscroll.or(lay.hscroll).expect("a bar");
         drag_to_end(&mut d, &t, 11, R, bar);
-        let lay = d.shell_layout(R, &d.drawn.0.get());
+        let lay = d.shell_layout(R, &d.drawn.controls.get());
         let end = match mode {
             Mode::List => (0, lay.content.0 - lay.body.width),
             _ => (lay.max_top, 0),
@@ -81,7 +81,7 @@ fn the_places_bars_thumb_follows_the_pointer() {
     let mut d = sample();
     let place = d.places.places[0].clone();
     d.set_places(vec![place; 20], vec![None; 20]);
-    let cm = d.drawn.0.get();
+    let cm = d.drawn.controls.get();
     let lay = d.layout(&t, 11, R, &cm);
     let bar = Rect::new(lay.places.right() - 20, lay.places.y, 20, lay.places.height);
     drag_to_end(&mut d, &t, 11, R, bar);
@@ -97,7 +97,7 @@ fn the_dropped_lists_thumbs_follow_the_pointer() {
     let mut d = multi(DlgMode::Open, false);
     (d.lookin.items, d.filetype.items) = (rows.clone(), rows);
     d.filetype.rows = 8;
-    let cm = d.drawn.0.get();
+    let cm = d.drawn.controls.get();
 
     d.click(R, Some(Hit::LookIn(combo::Hit::Drop)), Mods::default());
     let bar = d.layout(&t, 11, R, &cm).lookin.scrollbar.expect("a bar");

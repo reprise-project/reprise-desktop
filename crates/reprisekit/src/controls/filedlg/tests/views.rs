@@ -109,7 +109,7 @@ fn the_glass_views_menu_is_drawn_as_pinned() {
         d.shell.mode = Mode::Tiles;
         let mut c = Canvas::with_scale(w as u32, h as u32, s);
         d.draw(&mut c, &text, &theme.paint(), r, theme.fonts.size_px);
-        let views = d.drawn.5.borrow().as_ref().and_then(|l| l.bar.views);
+        let views = d.drawn.chrome_layout.borrow().as_ref().and_then(|l| l.bar.views);
         let (_, drop) = views.expect("the command bar shows Views");
         let at = (drop.x + 2, drop.y + 2);
         let hit = d.hit(&text, theme.fonts.size_px, r, at.0, at.1);
@@ -566,7 +566,7 @@ fn hits_on_an_unchanged_dialog_lay_the_shell_view_out_once() {
     let mut d = sample();
     d.set_listing(folder(1, None, (0..20_000).map(|i| file(&format!("f{i}.txt"))).collect()));
     let before = shellview::LAYOUTS.get();
-    let body = d.layout(&t, px, R, &d.drawn.0.get()).shell.body;
+    let body = d.layout(&t, px, R, &d.drawn.controls.get()).shell.body;
     for i in 0..100 {
         d.hit(&t, px, R, body.x + i % body.width, body.y + body.height / 2);
     }
@@ -625,7 +625,7 @@ fn a_hit_before_the_next_draw_lands_on_the_column_drawn() {
     let short = (0..40).map(|i| file(&format!("{i}.txt"))).collect();
     d.set_listing(folder(1, None, short));
     d.draw(&mut c, &t, &p, R, 11);
-    let cm = d.drawn.0.get();
+    let cm = d.drawn.controls.get();
     let before = d.shell_layout(R, &cm);
     let long = (0..40).map(|i| file(&format!("a much longer name of file {i}.txt"))).collect();
     d.set_listing(folder(2, None, long));
@@ -658,7 +658,7 @@ fn a_relist_keeps_a_list_view_scrolled_right() {
     let t = text();
     let mut d = multi(DlgMode::Open, false);
     d.set_listing(folder(1, None, long_names(80)));
-    let cm = d.drawn.0.get();
+    let cm = d.drawn.controls.get();
     let lay = d.layout(&t, 11, R, &cm).shell;
     let end = lay.content.0 - lay.body.width;
     let fixed = shellview::layout(&d.shell, lay.frame, &cm);
@@ -675,7 +675,7 @@ fn an_expected_rename_shows_in_the_fitted_columns() {
     let t = text();
     let mut d = multi(DlgMode::Open, false);
     d.set_listing(folder(1, None, long_names(80)));
-    let cm = d.drawn.0.get();
+    let cm = d.drawn.controls.get();
     d.layout(&t, 11, R, &cm);
     d.expect("zz new name.txt", true);
     let mut more = long_names(80);

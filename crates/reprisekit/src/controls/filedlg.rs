@@ -609,9 +609,6 @@ pub struct FileDlg {
     rename_press: FieldPress,
     /// An entry to select once a listing has it, and whether to rename it ([`FileDlg::expect`]).
     expected: Option<(String, bool)>,
-    /// The look's control sizes of the last `draw`, which `hit`, `access`,
-    /// the keys and the clicks lay the dialog out with, and whether that
-    /// look lights what the pointer rests on.
     drawn: Drawn,
     /// How its 100% layout grows with the text ([`FileDlg::set_text`]).
     text: TextUnits,
@@ -659,26 +656,25 @@ struct KeptThumb {
     detail: Vec<String>,
 }
 
-/// The sizes a `FileDlg` was last drawn with, whether its look lights
-/// the pointer's part, the shell view's last layout and the look its Views menu lays out in. Not
-/// dialog state: it compares equal and debug-prints as nothing.
+/// What the last draw left for `hit`, `access`, the keys and the clicks, which lay the dialog out
+/// without a theme, and some without text. Not dialog state: it compares equal.
 #[derive(Clone, Default)]
-struct Drawn(
-    Cell<ControlMetrics>,
-    Cell<bool>,
-    shellview::LayoutCache,
-    RefCell<crate::look::Look>,
-    /// The look takes the shell's chrome ([`chrome`]).
-    Cell<bool>,
-    /// The chrome's last layout, for the keys, which have no text renderer.
-    RefCell<Option<chrome::Layout>>,
-    /// The device px per logical px the menus' icons were last drawn at.
-    Cell<i32>,
+struct Drawn {
+    controls: Cell<ControlMetrics>,
+    /// The look lights the part under the pointer.
+    lights: Cell<bool>,
+    view: shellview::LayoutCache,
+    look: RefCell<crate::look::Look>,
+    /// The look takes the shell's chrome.
+    chrome: Cell<bool>,
+    chrome_layout: RefCell<Option<chrome::Layout>>,
+    /// In device px per logical px, for the menus' icons.
+    icon_scale: Cell<i32>,
     /// The crumbs « held when it last opened.
-    Cell<usize>,
-    /// File name's first byte shown at the last draw, which clicks and drops count from.
-    Cell<usize>,
-);
+    folded: Cell<usize>,
+    /// File name's first byte shown.
+    name_first: Cell<usize>,
+}
 
 impl PartialEq for Drawn {
     fn eq(&self, _: &Drawn) -> bool {
@@ -695,7 +691,7 @@ impl std::fmt::Debug for Drawn {
 impl FileDlg {
     /// File name's first byte as last drawn, kept to the text it holds now.
     fn name_first(&self) -> usize {
-        let n = self.drawn.8.get();
+        let n = self.drawn.name_first.get();
         let t = &self.filename.text();
         if n <= t.len() && t.is_char_boundary(n) { n } else { 0 }
     }
@@ -706,7 +702,7 @@ impl FileDlg {
     }
 
     fn completion_layout(&self, lay: &Layout, room: Option<Rect>) -> droplist::Layout {
-        droplist::layout(&self.complete.list, lay.filename, room, &self.drawn.0.get())
+        droplist::layout(&self.complete.list, lay.filename, room, &self.drawn.controls.get())
     }
 }
 
@@ -953,7 +949,7 @@ impl FileDlg {
     }
 
     fn scroll_to(&mut self, i: usize) {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let lay = self.shell_layout(Rect::new(0, 0, self.size.0, self.size.1), &cm);
         shellview::ensure_visible(&mut self.shell, i, &lay);
     }
@@ -995,7 +991,7 @@ impl FileDlg {
             anchor: name(sv.selection.anchor),
             placed: sv.selection.placed,
             edit: (sv.edit.as_ref()).and_then(|(i, ed)| Some((name(Some(*i))?, ed.clone()))),
-            scroll: (sv.left, self.drawn.2.shown_top(sv)),
+            scroll: (sv.left, self.drawn.view.shown_top(sv)),
             thumbs: (sv.entries.iter())
                 .filter(|e| e.thumb.is_some() || e.detail != shellview::tile_detail(e))
                 .map(|e| {
@@ -1035,7 +1031,7 @@ impl FileDlg {
             }
         }
         (sv.left, sv.top) = kept.scroll;
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let lay = self.shell_layout(Rect::new(0, 0, self.size.0, self.size.1), &cm);
         shellview::scroll(&mut self.shell, 0, &lay);
         shellview::hscroll(&mut self.shell, 0, &lay);
@@ -1159,7 +1155,7 @@ impl FileDlg {
 
     fn places_shown(&self) -> bool {
         let r = Rect::new(0, 0, self.size.0, self.size.1);
-        !self.places_rect(r, &self.drawn.0.get()).is_empty()
+        !self.places_rect(r, &self.drawn.controls.get()).is_empty()
     }
 
     /// How far `r` is taller than `min_client`: the shell view and the places bar grow by
@@ -1604,7 +1600,7 @@ impl FileDlg {
 
     /// The view's layout at the last drawn control sizes.
     fn view_layout(&self) -> Rc<shellview::Layout> {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         self.shell_layout(Rect::new(0, 0, self.size.0, self.size.1), &cm)
     }
 
