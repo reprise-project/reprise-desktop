@@ -596,15 +596,8 @@ pub(crate) fn redraw_panels(state: &mut State) {
 /// Hands the look to programs: the session environment, the toolkit themes, the GTK portal,
 /// XSETTINGS and the tray.
 fn publish_look(state: &mut State) {
-    let c = &state.config;
-    let look = state.env.set_look(
-        c.theme.colors.to_env(),
-        c.interface,
-        c.blue_variant,
-        (c.look_mode(), c.glass.material, c.glass.style, c.glass.opaque_when_maximized),
-        &c.icons.theme,
-        c.cursor.effective(),
-    );
+    let look = repriseconf::look::text(&state.config_file, state.config.dark);
+    let look = state.env.set_look(look, state.config.cursor.effective());
     // The generated GTK theme lands in its slot before the portal names it.
     let qt = crate::toolkits::refresh(state);
     if look || qt {

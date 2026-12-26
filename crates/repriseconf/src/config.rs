@@ -271,14 +271,6 @@ impl Config {
                 .is_some()
     }
 
-    pub fn look_mode(&self) -> reprisekit::glass::Mode {
-        if self.looks_dark() {
-            reprisekit::glass::Mode::Dark
-        } else {
-            reprisekit::glass::Mode::Light
-        }
-    }
-
     pub fn warn_retired(&self) {
         if !self.retired.is_empty() {
             log::warn!("{} no longer has an effect", self.retired.join(", "));

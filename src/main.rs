@@ -466,6 +466,8 @@ fn run(
         event_loop.get_signal(),
         compositor::Host::Session,
     )?;
+    state.env.look = repriseconf::look::text(&config_file, state.config.dark);
+    state.config_file = config_file;
     state.saved_layouts.may_seed =
         first_login && std::env::var_os(repriselogin::SOCKET_ENV).is_some();
     sandbox::set_trusted(&state.config.clipboard.trusted_apps);
@@ -557,8 +559,8 @@ fn run(
     netspeed::sync(&mut state);
     state.apply_wallpaper_config();
     // A test's `--config` names other pictures than the session's.
-    let whole =
-        cli.config.is_none() && config::Config::read_whole(config_notice.as_ref(), &config_file);
+    let whole = cli.config.is_none()
+        && config::Config::read_whole(config_notice.as_ref(), &state.config_file);
     state.keep_wallpaper_files(whole);
 
     log::info!("running on WAYLAND_DISPLAY={}", state.socket().to_string_lossy());
@@ -575,7 +577,6 @@ fn run(
         let bare = spawn::Launch::at_login();
         spawn::spawn(cmd, &state.env, Some(&bare));
     }
-    state.config_file = config_file;
     darkmode::config_changed(&mut state);
     reprisefs::binage::start();
     if let Some(notice) = config_notice {

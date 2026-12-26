@@ -191,15 +191,7 @@ const INKS: &[(&[&str], &str)] = &[
     (&["info_bk"], "info_text"),
 ];
 
-/// The effective colour scheme a compositor hands its clients: `field=#rrggbb` pairs separated by
-/// `;`, in [`ColorScheme::pairs`] order.
-pub const COLORS_ENV: &str = "REPRISE_COLORS";
-
 impl ColorScheme {
-    pub fn to_env(&self) -> String {
-        self.pairs().iter().map(|(n, c)| format!("{n}={}", c.hex())).collect::<Vec<_>>().join(";")
-    }
-
     pub fn is_dark(&self) -> bool {
         self.window.luminance() < 0.5
     }
@@ -238,23 +230,6 @@ impl ColorScheme {
             }
         }
         unknown.map_or(Ok(()), |name| Err(name.to_string()))
-    }
-
-    /// A [`COLORS_ENV`] value laid over `base`, skipping unparsable pairs and unknown names; `None`
-    /// only for an empty value.
-    pub fn from_env_over(base: ColorScheme, s: &str) -> Option<ColorScheme> {
-        if s.trim().is_empty() {
-            return None;
-        }
-        let mut cs = base;
-        for pair in s.split(';') {
-            if let Some((name, value)) = pair.split_once('=')
-                && let Some(c) = Color::parse(value)
-            {
-                cs.set(name.trim(), c);
-            }
-        }
-        Some(cs)
     }
 }
 
@@ -837,30 +812,6 @@ mod tests {
         let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
         let side = |pct| blue.with_text_size(pct).metrics.caption_button_height;
         assert_eq!((side(100), side(150), side(200)), (21, 28, 34));
-    }
-
-    #[test]
-    fn colors_round_trip_through_the_environment() {
-        let dark = crate::schemes::scheme("Dracula").unwrap();
-        let s = dark.to_env();
-        assert!(s.starts_with("active_title=#bd93f9;"));
-        assert_eq!(ColorScheme::from_env_over(ColorScheme::default(), &s), Some(dark));
-        let own_menu = ColorScheme {
-            menu_hilight: Color::rgb(0x31, 0x6A, 0xC5),
-            menu_bar: Color::rgb(0xEC, 0xE9, 0xD8),
-            ..ColorScheme::default()
-        };
-        let s = own_menu.to_env();
-        assert!(s.ends_with(";menu_hilight=#316ac5;menu_bar=#ece9d8"), "{s}");
-        assert_eq!(ColorScheme::from_env_over(ColorScheme::default(), &s), Some(own_menu));
-        let cs = ColorScheme::from_env_over(
-            ColorScheme::default(),
-            "bogus=#010203;window=nope;background=#010203",
-        )
-        .unwrap();
-        assert_eq!(cs.background, Color::rgb(1, 2, 3));
-        assert_eq!(cs.window, Color::rgb(255, 255, 255));
-        assert_eq!(ColorScheme::from_env_over(ColorScheme::default(), "  "), None);
     }
 
     #[test]

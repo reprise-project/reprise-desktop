@@ -100,7 +100,7 @@ impl TaskMgr {
 
     pub(crate) fn details_children(&self, ctx: &Ctx) -> Vec<Child> {
         (self.details.iter())
-            .map(|s| Child::sheet(s.win, s.title(), ctx.form_units().size(super::CLIENT)))
+            .map(|s| Child::sheet(s.win, s.title(), ctx.form_units().size(s.sheet.size)))
             .collect()
     }
 

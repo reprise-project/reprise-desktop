@@ -322,7 +322,7 @@ pub fn run_dialog() {
         arm: Arm::prompt(Instant::now()),
         picked: false,
     };
-    app.resolve_icons(grouplist::icon_px(dialog::start_forms().controls().text));
+    app.resolve_icons(grouplist::icon_px(repriseapp::start_forms().controls().text));
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
     dialog::answer(&*out.lock().unwrap());
 }

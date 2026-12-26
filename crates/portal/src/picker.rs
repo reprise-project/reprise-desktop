@@ -256,7 +256,7 @@ pub fn run_dialog() {
     let Input { purpose, parent, app, preselect, remember, delay, frame, rows } = input;
     let chosen: Arc<Mutex<Option<Choice>>> = Arc::new(Mutex::new(None));
     let mut icons = dialog::icons();
-    let px = treeview::icon_px(dialog::start_forms().controls().text);
+    let px = treeview::icon_px(repriseapp::start_forms().controls().text);
     let form = build_form(purpose, &rows, preselect, remember, delay, frame, app.trim(), |name| {
         icons.get(name, px)
     });

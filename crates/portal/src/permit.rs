@@ -459,7 +459,7 @@ pub fn run_dialog() {
     };
     let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
     let icon = dialog::icons().get(kind.icon(), dialog::ICON_PX);
-    let forms = dialog::start_forms();
+    let forms = repriseapp::start_forms();
     let form = build_form(kind, &input, &TextRenderer::load(&forms.fonts), &forms);
     let size = client_size(&input);
     let mut p = prompt(kind, form, size, icon, input.parent, answer.clone());

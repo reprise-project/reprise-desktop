@@ -166,6 +166,25 @@ mod tests {
     }
 
     #[test]
+    fn programs_hear_the_look_in_force_on_the_bus_and_at_their_start() {
+        use crate::tray::TrayCommand;
+        let mut h = crate::harness::Harness::new();
+        let (_events, heard) = crate::tray::headless(&mut h.state);
+        let (cfg, table) = read(&format!("{HOURS}interface = \"blue\"\n"));
+        h.state.config_file = table.clone();
+        for dark in [false, true] {
+            crate::configwatch::reload(&mut h.state, with_dark(cfg.clone(), &table, dark));
+            let told = std::iter::from_fn(|| heard.try_recv().ok()).filter_map(|c| match c {
+                TrayCommand::Appearance(a) => Some(a.look),
+                _ => None,
+            });
+            let look = repriseconf::look::text(&table, dark);
+            assert_eq!(told.last(), Some(look.clone()));
+            assert_eq!(h.state.env.look, look);
+        }
+    }
+
+    #[test]
     fn a_moved_clock_reads_the_schedule_at_once() {
         let mut h = crate::harness::Harness::new();
         clock_moved(&mut h.state);

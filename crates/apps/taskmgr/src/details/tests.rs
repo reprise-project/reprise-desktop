@@ -516,6 +516,8 @@ fn alt_enter_on_a_program_opens_its_process() {
     t.event(MAIN, alt_enter(), &mut ctx);
     assert_eq!(t.details.len(), 1);
     assert_eq!(t.details[0].key, (p.pid, p.start));
+    let win = t.details[0].win;
+    repriseapp::check_bar_room_for_tests(&mut t, win, &mut ctx);
 }
 
 #[test]

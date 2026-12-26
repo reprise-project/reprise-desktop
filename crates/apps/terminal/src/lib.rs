@@ -1288,7 +1288,7 @@ impl App for Terminal {
             })
             .collect();
         if let Some(o) = &self.options {
-            out.push(Child::sheet(OPTIONS, tr!("options-title"), u.size(options::CLIENT)));
+            out.push(Child::sheet(OPTIONS, tr!("options-title"), u.size(o.sheet.size)));
             if o.editing.is_some() {
                 out.push(Child::modal(
                     PROFILE,

@@ -152,12 +152,6 @@ impl Host {
         if self.ctx.want_export.take() {
             self.export_main();
         }
-        let sheet = keys::take_sheet_size();
-        if let Some(size) = sheet
-            && win == MAIN
-        {
-            reply.size = reply.size.or(Some(size));
-        }
         let tip = keys::take_tip_waits();
         if let Some(s) = self.slot_mut(win) {
             // A program answers a blink by ticking its forms itself, past this note.
@@ -174,13 +168,6 @@ impl Host {
             self.reread(win, &reply);
         }
         self.apply(win, reply);
-        if let Some(size) = sheet
-            && win != MAIN
-            && let Some(s) = self.slot_mut(win)
-        {
-            s.sheet = Some(size);
-            self.refit(win);
-        }
     }
 
     fn reread(&mut self, win: WinId, reply: &Reply) {

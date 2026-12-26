@@ -35,9 +35,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
-/// Carries the icon theme name from the compositor; clients without it load `hicolor`.
-pub const ENV: &str = "REPRISE_ICONS";
-
 const WARM_THREADS: usize = 4;
 
 const EXTENSIONS: [&str; 3] = ["png", "svg", "xpm"];

@@ -84,7 +84,7 @@ mod windows;
 pub mod wire;
 
 use drag::{Asked, Incoming, Outgoing};
-use look::Look;
+use repriseconf::look::Look;
 use reprisekit::cues::Cues;
 use reprisekit::raster::Canvas;
 use reprisekit::textedit::TextSpot;
@@ -151,7 +151,7 @@ pub use event::{
 pub use fielddrop::{DropForm, FileDrop};
 pub use flyout::FlyoutPoint;
 #[doc(hidden)]
-pub use framecheck::{Frame, FrameCheck, check_blink_for_tests};
+pub use framecheck::{Frame, FrameCheck, check_bar_room_for_tests, check_blink_for_tests};
 pub use hangup::{compositor_pid, rescue_wait};
 pub use heap::resident;
 
@@ -160,8 +160,8 @@ pub const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 pub use input::caps_lock;
 pub use look::{
     box_icon, caption_fit, dark_theme, dialog_max_h, dialog_max_w, light_theme, program_icon,
-    session_dark, set_dialog_room, set_session_dark, start_forms, start_icons, start_px,
-    start_text, start_text_size, start_theme,
+    session_dark, set_dialog_room, set_session_dark, start_forms, start_icon_theme, start_icons,
+    start_px, start_text, start_text_size, start_theme,
 };
 #[doc(hidden)]
 pub use pastewait::{Held, PASTE_HOLD, PasteId, PasteWait};
@@ -233,9 +233,6 @@ struct Slot {
     maximized: bool,
     /// [`Child::size`], as last asked for.
     wanted: (i32, i32),
-    /// The client size a property sheet in the child asked for ([`keys::sheet_input`]), standing
-    /// in for its [`Child::size`] until that changes.
-    sheet: Option<(i32, i32)>,
     /// What `declare_limits` last told the compositor.
     declared: Option<windows::Limits>,
     /// A toplevel's; a flyout goes by the keyboard.

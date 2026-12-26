@@ -136,8 +136,6 @@ thread_local! {
     static TIP_WAITS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The pointer's shape a form asks for ([`take_pointer`]).
     static POINTER: std::cell::Cell<Shape> = const { std::cell::Cell::new(Shape::Default) };
-    /// The client size a sheet asks its window for ([`PropSheet::fit_bar_room`]).
-    static SHEET_SIZE: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
 }
 
 pub(crate) fn note_pointer(shape: Shape) {
@@ -146,10 +144,6 @@ pub(crate) fn note_pointer(shape: Shape) {
 
 pub(crate) fn take_pointer() -> Shape {
     POINTER.take()
-}
-
-pub(crate) fn take_sheet_size() -> Option<(i32, i32)> {
-    SHEET_SIZE.take()
 }
 
 /// A form's label tip waits to show, for a program that feeds its form without [`form_input`] or
@@ -216,18 +210,18 @@ pub fn take_clipboard_for_tests() -> Reply {
     take_clipboard()
 }
 
-/// One event fed to a property sheet; `None` is an event the host answers itself. The sheet fits
-/// the window first ([`PropSheet::fit`], [`PropSheet::fit_tabs`]): a short or narrow window scrolls
-/// the page, a narrow one wraps the tabs. A window at its program's pick that the compositor cut
-/// short grows by the page's scrollbar ([`PropSheet::fit_bar_room`]). While an arrow is held the
-/// host keeps ticking (`Ctx::want_tick`).
+/// None is an event the host answers itself. In a window at its pick, `sheet.size` grows by the bar
+/// of a page cut short: the program sizes the window by it. A held arrow sets `Ctx::want_tick`.
 pub fn sheet_input(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet::Event> {
+    if *ev == Event::Resized {
+        // A change of look comes as a resize, before the next draw.
+        sheet.drawn_with(&ctx.forms().paint());
+    }
     let u = ctx.form_units();
     let (ox, oy) = sheet.origin();
     let h = u.within(ctx.size.1 - oy);
-    if ctx.at_pick && sheet.fit_bar_room(h) {
-        let (w, full) = u.size(sheet.size);
-        SHEET_SIZE.set(Some((ox + w, oy + full)));
+    if ctx.at_pick {
+        sheet.fit_bar_room(h);
     }
     sheet.fit((u.within(ctx.size.0 - ox), h));
     sheet.fit_tabs(&ctx.text, sheet.open().units().px(ctx.base_px()));
@@ -645,9 +639,8 @@ mod tests {
         assert!(!ctx.want_tick.take(), "the release stops it");
     }
 
-    /// It asks to go back once it is tall enough; a window the user sized asks nothing.
     #[test]
-    fn a_sheet_cut_short_asks_its_window_for_its_bar() {
+    fn a_sheet_cut_short_grows_by_its_bar_until_the_window_is_tall_enough() {
         use reprisekit::controls::form::Item;
         use reprisekit::controls::propsheet::PropSheet;
         use reprisekit::raster::Rect;
@@ -669,25 +662,27 @@ mod tests {
             Item::check("low", 20, 420, "Low"),
         ]);
         let mut sheet = PropSheet::new(&["General"], vec![page], (361, 482));
-        sheet.drawn_with(&ctx.forms().paint());
+        // Its last draw was before the text grew.
+        sheet.drawn_with(&reprisekit::theme::Theme::default().with_text_size(150).paint());
         let leave = Event::Pointer(PointerInput::Leave);
-        let _ = sheet_input(&mut sheet, &leave, &ctx);
-        assert_eq!(take_sheet_size(), None, "not at its pick");
+        let _ = sheet_input(&mut sheet, &Event::Resized, &ctx);
+        let size = |sheet: &PropSheet, ctx: &Ctx| ctx.form_units().size(sheet.size);
+        assert_eq!(size(&sheet, &ctx), (722, 964), "not at its pick");
 
         ctx.at_pick = true;
         let bar = ctx.forms().controls().scroll;
-        let _ = sheet_input(&mut sheet, &leave, &ctx);
-        assert_eq!(take_sheet_size(), Some((722 + bar, 964)));
-        ctx.size = (722 + bar, 800);
-        let _ = sheet_input(&mut sheet, &leave, &ctx);
-        assert_eq!(take_sheet_size(), None, "asked once");
+        for w in [722, 722 + bar] {
+            ctx.size = (w, 800);
+            let _ = sheet_input(&mut sheet, &leave, &ctx);
+            assert_eq!(size(&sheet, &ctx), (722 + bar, 964));
+        }
         let px = sheet.open().units().px(ctx.base_px());
         let l = sheet.layout(&ctx.text, px);
         assert!(l.bar.is_some() && l.hbar.is_none(), "scrolls down only");
 
         ctx.size = (722 + bar, 964);
         let _ = sheet_input(&mut sheet, &leave, &ctx);
-        assert_eq!(take_sheet_size(), Some((722, 964)), "whole again");
+        assert_eq!(size(&sheet, &ctx), (722, 964), "whole again");
     }
 
     #[test]

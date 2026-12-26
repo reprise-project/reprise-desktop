@@ -9,7 +9,7 @@ use crate::draw::{
     Stale, changed_rects, copy_pixels, copy_rects, last_frame, stale_copy, surface_damage,
 };
 use crate::motion::{self, Drawn, FrameStart, Moving, Only, Sides, SlotMotion};
-use crate::{App, Ctx, Event, WinId};
+use crate::{App, Ctx, Event, MAIN, WinId};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Frame {
@@ -175,6 +175,19 @@ fn draw(app: &mut dyn App, win: WinId, c: &mut Canvas, ctx: &mut Ctx) -> (Drawn,
         sides: Sides { glass_top: c.take_glass_top(), ..Sides::default() },
     };
     (drawn, Moving::take(c))
+}
+
+/// Cuts property sheet `win` short; panics unless its program asks for a window wider by the bar.
+/// `ctx` keeps the short size.
+pub fn check_bar_room_for_tests(app: &mut dyn App, win: WinId, ctx: &mut Ctx) {
+    let asked = |app: &dyn App, ctx: &Ctx| match win {
+        MAIN => app.initial_size(ctx),
+        _ => app.children(ctx).into_iter().find(|c| c.id == win).expect("its window").size,
+    };
+    let (w, h) = asked(app, ctx);
+    (ctx.size, ctx.at_pick) = ((w, h - 40), true);
+    app.event(win, Event::Resized, ctx);
+    assert_eq!(asked(app, ctx), (w + ctx.forms().controls().scroll, h));
 }
 
 /// Blinks the caret off and on as the host does; panics when a frame differs from the whole window

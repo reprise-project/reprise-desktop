@@ -323,7 +323,7 @@ fn pick(input: Input, out: Arc<Mutex<Output>>) -> Pick {
         mode,
         multiple: input.multiple,
     };
-    let forms = dialog::start_forms();
+    let forms = repriseapp::start_forms();
     host.set_forms(forms.clone());
     let mut dlg = match input.start.is_empty() {
         true => host.open_last(
