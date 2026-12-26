@@ -40,7 +40,7 @@ impl SettingsApp {
             .collect()
     }
 
-    fn bg_target(&self) -> backgroundpage::Target {
+    pub(crate) fn bg_target(&self) -> backgroundpage::Target {
         let page = &self.sheet.pages[Page::Background.index()];
         backgroundpage::target(page, &self.want, &self.bg_monitors())
     }
@@ -56,7 +56,8 @@ impl SettingsApp {
     pub(crate) fn follow_use_for(&mut self) {
         let monitors = self.bg_monitors();
         let page = &mut self.sheet.pages[Page::Background.index()];
-        backgroundpage::follow_use_for(page, &self.want, &monitors);
+        backgroundpage::follow_use_for(page, &self.want, &monitors, &self.use_for);
+        self.use_for = self.bg_target();
     }
 
     /// For all, every connected monitor gives up a picture of its own.

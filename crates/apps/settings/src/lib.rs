@@ -596,6 +596,8 @@ struct SettingsApp {
     face_picked: bool,
     display: displayhost::DisplayHost,
     wallpapers: Vec<PathBuf>,
+    /// Use for's pick, whatever row it moves to.
+    use_for: backgroundpage::Target,
     picture: Option<backgroundpage::Picture>,
     wallpaper_icons: Option<backgroundpage::RowIcons>,
     /// Of the last lookup ([`reprisekit::controls::listbox::icon_px`]); None before the first.
@@ -1031,6 +1033,7 @@ impl SettingsApp {
                 ..Default::default()
             },
             wallpapers,
+            use_for: backgroundpage::Target::All,
             picture: None,
             wallpaper_icons: None,
             list_icon_px: None,

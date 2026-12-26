@@ -824,7 +824,7 @@ fn the_use_for_row_with_monitors_pins_its_pixels_at_scale_1_and_2() {
         let mut f = page(crate::pages::Area::MIN);
         let s = Settings { desktops, ..Settings::default() };
         follow(&mut f, &s);
-        follow_use_for(&mut f, &s, monitors);
+        follow_use_for(&mut f, &s, monitors, &backgroundpage::Target::All);
         f.set_combo(USE_FOR, pick);
         f
     };

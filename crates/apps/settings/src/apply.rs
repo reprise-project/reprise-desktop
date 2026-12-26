@@ -44,7 +44,7 @@ impl Restorable {
 pub(crate) fn restore_question(p: Page, r: &Restorable) -> Message {
     let mut names = pages::key_labels(p, &r.keys);
     for (monitor, key) in &r.outputs {
-        let label = p.control_label(key.control()).unwrap_or(key.key());
+        let label = p.control_label(key.key()).unwrap_or(key.key());
         names.push(tr!(
             "apply-restore-monitor-setting",
             setting = label,
