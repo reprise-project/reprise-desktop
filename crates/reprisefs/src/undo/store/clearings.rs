@@ -53,7 +53,7 @@ impl Seen {
         let (head, _) = text.split_once("DeletionDate=").unwrap();
         std::fs::write(&old.info, format!("{head}DeletionDate=2001-01-01T00:00:00\n")).unwrap();
         let old = trash::trashed(&old.files).unwrap();
-        seen.history.push(Undoable::Trash(old.clone()));
+        seen.history.push(Undoable::trashed(old.clone()));
         (seen, old)
     }
 
@@ -70,7 +70,7 @@ impl Seen {
         let mut filled = self.history.hold_bins();
         let gone = self.bins.trash_only(&self.dir.join(name), None).unwrap();
         filled.deleted(&gone.files);
-        self.history.push(Undoable::Trash(gone.clone()));
+        self.history.push(Undoable::trashed(gone.clone()));
         self.history.make_room(&self.bins, filled);
         gone
     }
@@ -334,7 +334,7 @@ fn a_clearing_erases_nothing_after_someone_else_changed_the_bin() {
     for name in ["one", "stick/two"] {
         let gone = seen.bins.trash_only(&seen.file(name, 6), None).unwrap();
         delete.deleted(&gone.files);
-        seen.history.push(Undoable::Trash(gone));
+        seen.history.push(Undoable::trashed(gone));
     }
     let put = std::rc::Rc::new(std::cell::OnceCell::new());
     let (at, window, told) = (seen.file("stick/x", 6), Seen::new(t.path()), put.clone());
@@ -344,7 +344,7 @@ fn a_clearing_erases_nothing_after_someone_else_changed_the_bin() {
             let mut put = window.history.hold_bins();
             let replaced = bins.trash_only(&at, None).unwrap();
             put.add([replaced.files.clone()]);
-            window.history.push(Undoable::Trash(replaced.clone()));
+            window.history.push(Undoable::trashed(replaced.clone()));
             window.history.make_room(&bins, put);
             told.set(replaced).unwrap();
         }
@@ -404,7 +404,7 @@ fn the_items_that_one_look_takes_leave_the_history_together_before_the_first_is_
     let (seen, _) = Seen::full(t.path());
     for name in ["b", "c"] {
         let gone = seen.bins.trash_only(&seen.file(name, 5), None).unwrap();
-        seen.history.push(Undoable::Trash(gone));
+        seen.history.push(Undoable::trashed(gone));
     }
     seen.file("new", 9);
     let looks = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));

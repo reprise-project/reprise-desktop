@@ -47,7 +47,7 @@ const LOOK: Duration = Duration::from_millis(if cfg!(test) { 30_000 } else { 50 
 /// For `.putting`, held alone only while a history is read.
 const PUT_PATIENCE: Duration = Duration::from_secs(5);
 
-const MAGIC: &[u8] = b"reprise-undo 13";
+const MAGIC: &[u8] = b"reprise-undo 14";
 
 /// Holds [`MAGIC`] and twice the longest [`Label::name`] and [`EntryId`], the history's and Redo's.
 const HEAD: u64 = 256;
@@ -873,6 +873,8 @@ fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
 
 #[cfg(test)]
 mod clearings;
+#[cfg(test)]
+mod killed_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1041,7 +1043,7 @@ mod tests {
                 link: Some("../caf\u{e9}/x".into()),
             },
             Undoable::Rename { from: "/a/y".into(), to: "/a/z".into(), id: None },
-            Undoable::Trash(Trashed {
+            Undoable::trashed(Trashed {
                 original: "/a/t.txt".into(),
                 name: "t.txt".into(),
                 files: "/T/files/t.txt".into(),
@@ -1246,7 +1248,7 @@ mod tests {
                 link: None,
             },
             Undoable::Rename { from: "/a/y".into(), to: "/a/z".into(), id: None },
-            Undoable::Trash(trashed.clone()),
+            Undoable::trashed(trashed.clone()),
             Undoable::Landed(
                 "/a/e".into(),
                 Some(Landed { id: (1, 2), contents: 3 }),
@@ -1592,7 +1594,7 @@ mod tests {
             let replaced = bin.trash("replaced");
             put.add([replaced.files.clone()]);
             let end_put = || {
-                b.push(Undoable::Trash(replaced));
+                b.push(Undoable::trashed(replaced));
                 b.make_room(&bin.bins, put);
             };
             let end_undo = || {
@@ -1622,7 +1624,7 @@ mod tests {
         let mut bin = FullBin::new(t.path());
         bin.bins.history = b.clone();
         let old = crate::trash::trashed(&t.path().join("Trash/files/older")).unwrap();
-        a.push(Undoable::Trash(old));
+        a.push(Undoable::trashed(old));
         let (undo, running) = a.take().unwrap();
         let deleted = bin.bins.trash(&bin.file("deleted"), None).unwrap();
         assert_eq!(bin.names(), ["deleted", "older"]);
@@ -1630,7 +1632,7 @@ mod tests {
         let (done, error, reversed) = undo.reverse(Some(&bin.bins), false);
         assert!(error.is_none(), "{error:?}");
         assert!(t.path().join("older").exists());
-        b.push(Undoable::Trash(deleted));
+        b.push(Undoable::trashed(deleted));
         let undone = reversed.filled();
         a.put_back(undo, running, done, None, reversed);
         assert_eq!(bin.names(), ["deleted", "next"]);
@@ -1650,10 +1652,10 @@ mod tests {
         let deleted = bin.trash("deleted");
         delete.deleted(&deleted.files);
         let replaced = bin.trash("replaced");
-        a.push(Undoable::Trash(replaced.clone()));
+        a.push(Undoable::trashed(replaced.clone()));
         bin.end_put(&a, &replaced.files);
         assert_eq!(bin.names(), ["deleted", "older", "replaced"]);
-        b.push(Undoable::Trash(deleted));
+        b.push(Undoable::trashed(deleted));
         // As if killed: its hold goes and nothing else happens.
         drop(delete);
         bin.end_put(&a, &replaced.files);
@@ -1694,7 +1696,7 @@ mod tests {
         // The child's copy of the open file keeps the lock.
         drop(other);
         let replaced = bin.trash("replaced");
-        a.push(Undoable::Trash(replaced.clone()));
+        a.push(Undoable::trashed(replaced.clone()));
         bin.end_put(&a, &replaced.files);
         assert_eq!(bin.names(), ["older", "replaced"], "the child still runs");
         drop(child);

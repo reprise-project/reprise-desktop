@@ -134,7 +134,7 @@ impl Removing {
         match removed {
             Removed::Trashed { trashed } => {
                 departures.removed(path);
-                self.batch.push(Undoable::Trash(trashed));
+                self.batch.push(Undoable::trashed(trashed));
             }
             Removed::Erased => {
                 departures.removed(path.clone());
@@ -415,7 +415,7 @@ impl PendingRemoval {
             Some(Undoable::Rename { to, .. }) => (Kind::Rename, title(to), title(to)),
             Some(Undoable::Turned { path, .. }) => (Kind::Rotate, title(path), None),
             Some(Undoable::Allowed { path, .. }) => (Kind::Rights, title(path), None),
-            Some(Undoable::Trash(t) | Undoable::Binned { old: t, .. }) => {
+            Some(Undoable::Trash(t, _) | Undoable::Binned { old: t, .. }) => {
                 (Kind::Restore, Some(Place::RecycleBin.title()), title(&t.original))
             }
             Some(Undoable::InZip { zip, wrote, .. }) => {

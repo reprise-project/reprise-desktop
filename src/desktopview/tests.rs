@@ -4173,7 +4173,7 @@ fn an_undone_move_delete_or_rename_selects_the_icon_explorer_puts_back_and_f2_re
             link: None,
         }),
         ("desktop-undo-delete-select", false, |back, away| {
-            Undoable::Trash(reprisefs::trash::Trashed {
+            Undoable::trashed(reprisefs::trash::Trashed {
                 original: back,
                 name: "x.txt".into(),
                 info: away.with_extension("trashinfo"),

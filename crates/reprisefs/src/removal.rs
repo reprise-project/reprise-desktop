@@ -146,7 +146,7 @@ impl Removal {
                     Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
                         (to, from.parent())
                     }
-                    Undoable::Trash(t) | Undoable::Binned { old: t, .. } => {
+                    Undoable::Trash(t, _) | Undoable::Binned { old: t, .. } => {
                         (&t.files, t.original.parent())
                     }
                     Undoable::Landed(p, ..) | Undoable::New(p, _) => (p, None),
@@ -284,7 +284,7 @@ impl Removal {
                     _ if back.unrecorded || back.overtaken => None,
                     Some(old) if back.left.is_empty() => {
                         let at = back.to.clone();
-                        Some(named(vec![Undoable::Binned { old, at }, restored()]))
+                        Some(named(vec![Undoable::displaced(old, at), restored()]))
                     }
                     None if !back.merge && back.left.is_empty() => Some(restored()),
                     _ => (!merged.is_empty()).then(|| named(merged)),
@@ -1004,7 +1004,7 @@ mod tests {
             std::fs::write(&at, "old").unwrap();
             let old = bins.trash_only(&at, None).unwrap();
             std::fs::write(&at, "new").unwrap();
-            batch.push(Undoable::Binned { old, at: at.clone() });
+            batch.push(Undoable::displaced(old, at.clone()));
             batch.push(Undoable::Move {
                 from: p("src").join(n),
                 id: crate::undo::item_id(&at),
@@ -1647,7 +1647,7 @@ mod tests {
         let filled = job.filled().expect("a Delete holds the bins");
         let b = bins.trash(&sized("b"), None).unwrap();
         assert!(trashed.files.exists() && b.files.exists());
-        ours.push(Undoable::Trash(trashed.clone()));
+        ours.push(Undoable::trashed(trashed.clone()));
         ours.make_room(&bins, filled);
         assert!(trashed.files.exists() && !b.files.exists(), "all but its own file");
         assert!(ours.label().is_some());
