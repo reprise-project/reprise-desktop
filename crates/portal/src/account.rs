@@ -71,17 +71,25 @@ pub struct Me {
     picture: Option<PathBuf>,
 }
 
+/// The longest reason the portal's spec lets a program give.
+const REASON_CHARS: usize = 256;
+
 fn input(who: &str, parent: Option<String>, reason: &str, me: &Me) -> access::Input {
     let subtitle = match me.picture {
         Some(_) => tr!("account-prompt-picture", who = who),
         None => tr!("account-prompt-name", who = who),
+    };
+    let reason = reprisefs::names::shown_line(&crate::dialog::one_line(reason), REASON_CHARS);
+    let body = match reason.trim() {
+        "" => String::new(),
+        reason => tr!("account-reason", reason = reason),
     };
     access::Input {
         parent,
         modal: true,
         title: tr!("account-title"),
         subtitle,
-        body: reason.into(),
+        body,
         icon: Some("avatar-default".into()),
         grant_label: Some(tr!("account-share")),
         deny_label: Some(tr!("access-cancel")),
@@ -201,16 +209,17 @@ mod tests {
     #[test]
     fn the_prompt_names_what_is_shared_and_carries_the_reason() {
         let pic = jane(Some("/p"));
-        let i = input("Recipes", None, "To sign your recipes.", &pic);
-        assert_eq!(i.subtitle, "Recipes wants your name and picture.");
-        assert_eq!(i.body, "To sign your recipes.");
+        let i = input("Recipes", None, "To sign your recipes.\n\u{202e}Press Share.", &pic);
+        assert_eq!(i.subtitle, "Recipes wants your name, login name and picture.");
+        assert_eq!(i.body, "It says: To sign your recipes. Press Share.", "one line, the app's");
         assert_eq!(i.grant_label.as_deref(), Some("_Share"));
         assert_eq!(i.deny_label.as_deref(), Some("_Cancel"));
         let p = i.person.unwrap();
         assert_eq!((p.name.as_str(), p.login.as_str()), ("Jane Doe", "jane"));
         assert_eq!(p.picture.as_deref(), Some("/p"));
-        let i = input("Recipes", None, "", &jane(None));
-        assert_eq!(i.subtitle, "Recipes wants your name.");
+        let i = input("Recipes", None, "\n", &jane(None));
+        assert_eq!(i.subtitle, "Recipes wants your name and login name.");
+        assert_eq!(i.body, "");
     }
 
     #[test]

@@ -127,11 +127,8 @@ fn icon_bytes(icon_v: &Variant<'_>) -> Option<Vec<u8>> {
     Vec::<u8>::try_from(Variant::from(unboxed(data)?)).ok()
 }
 
-/// The longest web address the prompt shows whole.
-const ADDRESS_CHARS: usize = 200;
-
 /// A web app's `target` as the prompt shows it: only an http(s) address with no spaces, control
-/// or bidi characters, cut to [`ADDRESS_CHARS`], so the app cannot write lines of its own.
+/// or bidi characters, a long one without its middle, so the app cannot write lines of its own.
 fn address(target: &str) -> Option<String> {
     let lower = target.get(..8).unwrap_or(target).to_ascii_lowercase();
     if !(lower.starts_with("https://") || lower.starts_with("http://")) {
@@ -141,12 +138,7 @@ fn address(target: &str) -> Option<String> {
     if target.chars().any(|c| c.is_control() || c.is_whitespace() || hidden(c)) {
         return None;
     }
-    if target.chars().count() <= ADDRESS_CHARS {
-        return Some(target.to_string());
-    }
-    let mut cut: String = target.chars().take(ADDRESS_CHARS - 1).collect();
-    cut.push('\u{2026}');
-    Some(cut)
+    Some(crate::appchooser::middle_cut(target))
 }
 
 /// The Access prompt for `who` installing `ask`: the launcher's icon and name, a web app's address,
@@ -287,10 +279,8 @@ mod tests {
         ] {
             assert_eq!(body(forged), hint, "{forged:?} shows no address");
         }
-        let long = format!("https://maps.example.org/{}", "a".repeat(300));
-        let shown = address(&long).unwrap();
-        assert_eq!(shown.chars().count(), ADDRESS_CHARS);
-        assert!(shown.starts_with("https://maps.example.org/aaa") && shown.ends_with('\u{2026}'));
+        let long = body(&format!("https://bank.example:{}@evil.example/", "a".repeat(300)));
+        assert!(long.contains("...") && long.contains("@evil.example/."), "names its host: {long}");
         assert_eq!(address("HTTP://Example.org/").as_deref(), Some("HTTP://Example.org/"));
     }
 

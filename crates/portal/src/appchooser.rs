@@ -285,7 +285,7 @@ const LINK_CHARS: usize = 240;
 /// Of those, how many of its end.
 const LINK_END: usize = 80;
 
-fn middle_cut(link: &str) -> String {
+pub(crate) fn middle_cut(link: &str) -> String {
     let n = link.chars().count();
     if n <= LINK_CHARS {
         return link.into();
