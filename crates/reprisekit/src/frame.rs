@@ -4,7 +4,7 @@
 use crate::access::{self, Tree, accesskit};
 use crate::raster::{Canvas, Rect};
 use crate::theme::{Color, Metrics};
-use accesskit::{Action, HasPopup, NodeId, Role};
+use accesskit::{HasPopup, NodeId, Role};
 
 /// Laid over the client of a window whose program stopped answering; each look names its own
 /// (`look::hung_veil`).
@@ -503,23 +503,21 @@ pub fn access(
         (CaptionButton::ALL.into_iter()).filter(|&b| geom.chrome.buttons.has(b)).collect();
     let all = (shown.iter()).fold(geom.caption, |u, &b| u.union(&geom.button_rect(b)));
     let bar = tree.push(parent, "caption", access::titled(Role::TitleBar, all, title));
-    let press = |r: Rect, label: &str| {
-        let mut n = access::titled(Role::Button, r, label);
-        n.add_action(Action::Click);
-        n
-    };
     match strip {
         Some(add) => add(tree, bar),
         None if geom.chrome.icon => {
             let c = geom.caption;
-            let mut n = press(Rect::new(c.x, c.y, icon_area, c.height), &tr!("frame-window-menu"));
+            let mut n = access::press_only(
+                Rect::new(c.x, c.y, icon_area, c.height),
+                &tr!("frame-window-menu"),
+            );
             n.set_has_popup(HasPopup::Menu);
             tree.push(bar, "menu", n);
         }
         None => {}
     }
     for b in shown {
-        tree.push(bar, b as u8, press(geom.button_rect(b), &b.name(maximized)));
+        tree.push(bar, b as u8, access::press_only(geom.button_rect(b), &b.name(maximized)));
     }
 }
 
@@ -548,8 +546,16 @@ mod tests {
         for &c in n.children() {
             let n = t.get(c).expect("child");
             if n.role() == Role::Button {
-                assert!(n.supports_action(Action::Click), "{:?} offers Click", n.label());
-                assert!(!n.supports_action(Action::Focus), "{:?} takes no focus", n.label());
+                assert!(
+                    n.supports_action(accesskit::Action::Click),
+                    "{:?} offers Click",
+                    n.label()
+                );
+                assert!(
+                    !n.supports_action(accesskit::Action::Focus),
+                    "{:?} takes no focus",
+                    n.label()
+                );
             }
             v.push((n.role(), n.label().unwrap_or("").to_string(), rect(n)));
         }

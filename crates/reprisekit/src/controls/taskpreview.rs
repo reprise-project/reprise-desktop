@@ -1,7 +1,7 @@
 //! Classic's task button preview panel, and the media buttons under a well for every look. Layout,
 //! hit tests and [`fit`] are in [`crate::taskpreview`], re-exported here.
 
-use crate::access::accesskit::{NodeId, Role};
+use crate::access::accesskit::NodeId;
 use crate::access::{self, Tree};
 use crate::art::glyph::Glyph;
 use crate::classic::widgets::{CLOSE_H, CLOSE_W, draw_caption_button};
@@ -183,12 +183,12 @@ pub fn access(
     parent: NodeId,
 ) {
     for (i, (cell, title)) in layout.cells.iter().zip(titles).enumerate() {
-        let id = tree.push(parent, i, access::titled(Role::Button, *cell, title));
+        let id = tree.push(parent, i, access::press_only(*cell, title));
         if keys && hot == Some(i) && media.focus.is_none() {
             tree.set_focus(id);
         }
         if let Some(close) = layout.close(i).filter(|_| hot == Some(i)) {
-            tree.push(id, "close", access::named(Role::Button, close, &tr!("close")));
+            tree.push(id, "close", access::press_only(close, &tr!("close")));
         }
         let Some(Some(np)) = media.players.get(i) else {
             continue;
@@ -210,6 +210,7 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::access::accesskit::Role;
     use crate::taskbar::Edge;
 
     #[test]
