@@ -1,10 +1,11 @@
 //! Writes clipboard answers into pipes off the caller's thread with a bounded wait: the receiver
 //! picks the pipe size and whether it ever reads.
 
+use std::io::{ErrorKind, Read};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{Duration, Instant};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -28,8 +29,17 @@ pub fn paste_fits(have: usize, more: usize) -> bool {
 #[derive(Default)]
 pub struct PasteBuf(Vec<u8>, Option<usize>);
 
+/// What [`PasteBuf::read_some`] came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Got {
+    More,
+    /// The writer closed the pipe.
+    Done,
+    TooLarge,
+}
+
 impl PasteBuf {
-    /// A buffer that takes up to `max` bytes instead of [`MAX_PASTE_BYTES`], for a picture.
+    /// A buffer that takes up to `max` bytes instead of [`MAX_PASTE_BYTES`].
     pub fn capped(max: usize) -> PasteBuf {
         PasteBuf(Vec::new(), Some(max))
     }
@@ -50,8 +60,30 @@ impl PasteBuf {
         true
     }
 
+    /// One read of what `pipe` holds now.
+    pub fn read_some(&mut self, mut pipe: impl Read) -> Got {
+        let mut chunk = Zeroizing::new([0u8; 16 * 1024]);
+        match pipe.read(&mut chunk[..]) {
+            Ok(0) => Got::Done,
+            Ok(n) if self.push(&chunk[..n]) => Got::More,
+            Ok(_) => Got::TooLarge,
+            Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {
+                Got::More
+            }
+            Err(e) => {
+                log::debug!("clipboard: read: {e}");
+                Got::Done
+            }
+        }
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.0
+    }
+
+    /// Unwiped from here on.
+    pub fn into_bytes(mut self) -> Vec<u8> {
+        std::mem::take(&mut self.0)
     }
 
     /// Invalid UTF-8 is replaced. Valid text keeps the buffer, so the caller zeroizes the only
@@ -603,5 +635,19 @@ mod tests {
         let mut picture = PasteBuf::capped(MAX_PASTE_BYTES + 2);
         assert!(picture.push(&vec![0; MAX_PASTE_BYTES + 1]));
         assert!(!picture.push(&[0, 0]), "a capped buffer stops at its own cap");
+        assert_eq!(picture.read_some(&b"ab"[..]), Got::TooLarge);
+    }
+
+    #[test]
+    fn a_paste_reads_until_the_owner_closes() {
+        let (r, mut w) = std::io::pipe().unwrap();
+        let mut buf = PasteBuf::default();
+        std::io::Write::write_all(&mut w, b"abc").unwrap();
+        assert_eq!(buf.read_some(&r), Got::More);
+        std::io::Write::write_all(&mut w, b"def").unwrap();
+        drop(w);
+        assert_eq!(buf.read_some(&r), Got::More);
+        assert_eq!(buf.read_some(&r), Got::Done);
+        assert_eq!(buf.bytes(), b"abcdef");
     }
 }

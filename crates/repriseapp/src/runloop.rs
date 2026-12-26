@@ -48,7 +48,6 @@ use smithay_client_toolkit::{
     shm::Shm,
     subcompositor::SubcompositorState,
 };
-use std::sync::Arc;
 use std::time::Duration;
 use wayland_client::globals::{GlobalList, registry_queue_init};
 use wayland_client::{Connection, Proxy, QueueHandle};
@@ -192,10 +191,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         shm,
         data_device_manager,
         data_device: None,
-        copy_source: None,
+        copied: None,
         primary: primary::Primary::bind(&globals, &qh),
-        copy_text: Arc::default(),
-        copy_clip: None,
         copy_later: Default::default(),
         cut_reads: crate::clipboard::CutReads::new(),
         drag_out: None,

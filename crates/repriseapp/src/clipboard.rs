@@ -5,7 +5,7 @@ use crate::pastewait::{Held, PASTE_HOLD, PasteId};
 use crate::{Event, FileClip, Host, KeyInput, MAIN, Reply, WinId};
 use reprisefs::dropdata::{self, FILE_TRANSFER, Mark};
 use reprisefs::fileclip::Files;
-use reprisefs::pipe::{PASTE_TIMEOUT, PasteBuf};
+use reprisefs::pipe::{Got, PASTE_TIMEOUT, PasteBuf};
 use reprisekit::controls::form::Event::Changed;
 use reprisekit::textedit::EditKey;
 use smithay_client_toolkit::{
@@ -14,14 +14,15 @@ use smithay_client_toolkit::{
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{HashSet, VecDeque};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use zeroize::Zeroizing;
 
 pub(crate) const TEXT_MIME: &str = "text/plain;charset=utf-8";
+
+/// Each type with its bytes.
+pub(crate) type Offers = Vec<(&'static str, Arc<[u8]>)>;
 
 impl Host {
     /// Read off the live offer, as `CLIPBOARD_TEXT` is.
@@ -78,15 +79,8 @@ impl Host {
 
     pub(crate) fn copy(&mut self, text: String) {
         self.copies_anew();
-        let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
-            return;
-        };
-        let source =
-            manager.create_copy_paste_source(&self.qh, [TEXT_MIME, "text/plain", "UTF8_STRING"]);
-        source.set_selection(device, self.last_serial);
-        self.copy_text = text.into_bytes().into();
-        self.copy_clip = None;
-        self.copy_source = Some(source);
+        let text: Arc<[u8]> = text.into_bytes().into();
+        self.offer([TEXT_MIME, "text/plain", "UTF8_STRING"].map(|m| (m, text.clone())).into());
     }
 
     pub(crate) fn copy_primary(&mut self, text: String) {
@@ -96,7 +90,8 @@ impl Host {
     pub(crate) fn paste_primary(&mut self, win: WinId) {
         if let Some(pipe) = self.primary.receive() {
             let id = self.await_paste(win);
-            self.read_paste(id, pipe, PASTE_TIMEOUT, PasteBuf::default(), |buf| {
+            let buf = PasteBuf::capped(MAX_TEXT_BYTES);
+            self.read_paste(id, pipe, PASTE_TIMEOUT, buf, |buf| {
                 buf.map(|b| Event::PastedPrimary(b.into_text().into()))
             });
         }
@@ -113,7 +108,7 @@ impl Host {
     /// program copies something before the files are there.
     pub(crate) fn copy_later(&mut self, taken: CopyLater) {
         self.copies_anew();
-        self.offer(Vec::new());
+        self.offer_own(Vec::new());
         self.copy_later.wait(taken);
     }
 
@@ -127,20 +122,23 @@ impl Host {
     /// Keeps the cut reads, for a trim of a cut this program offered.
     fn offer_files(&mut self, clip: FileClip) {
         if let Some(offers) = reprisefs::fileclip::offers(&clip) {
-            self.offer(offers);
+            self.offer_own(offers);
         }
     }
 
-    fn offer(&mut self, offers: Vec<(&'static str, Vec<u8>)>) {
+    fn offer_own(&mut self, files: Vec<(&'static str, Vec<u8>)>) {
+        let files = files.into_iter().map(|(m, b)| (m, b.into()));
+        self.offer(files.chain([(own_files_mime(), Arc::default())]).collect());
+    }
+
+    fn offer(&mut self, offers: Offers) {
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
             return;
         };
-        let types = offers.iter().map(|(m, _)| *m).chain([own_files_mime()]);
+        let types = offers.iter().map(|(m, _)| *m);
         let source = manager.create_copy_paste_source(&self.qh, types);
         source.set_selection(device, self.last_serial);
-        self.copy_clip = Some(offers);
-        self.copy_text = Arc::default();
-        self.copy_source = Some(source);
+        self.copied = Some((source, offers));
     }
 
     pub(crate) fn paste(&mut self, win: WinId) {
@@ -154,7 +152,8 @@ impl Host {
             return;
         };
         let id = self.await_paste(win);
-        self.read_paste(id, read_pipe, PASTE_TIMEOUT, PasteBuf::default(), move |buf| {
+        let buf = PasteBuf::capped(MAX_TEXT_BYTES);
+        self.read_paste(id, read_pipe, PASTE_TIMEOUT, buf, move |buf| {
             buf.map(|b| Event::Pasted(pasted_text(mime, b).into()))
         });
     }
@@ -256,7 +255,7 @@ impl Host {
                 let clip = pasted_files(mime, buf.bytes(), kde_cut);
                 return host.files_pasted(id, offer, clip);
             };
-            let bytes = buf.bytes().to_vec();
+            let bytes = buf.into_bytes();
             host.off_loop(
                 move || {
                     let clip = pasted_files(mime, &bytes, kde_cut);
@@ -354,16 +353,9 @@ impl Host {
         });
     }
 
-    pub(crate) fn copy_image(&mut self, png: Arc<Vec<u8>>) {
+    pub(crate) fn copy_image(&mut self, png: Arc<[u8]>) {
         self.copies_anew();
-        let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
-            return;
-        };
-        let source = manager.create_copy_paste_source(&self.qh, [PNG_MIME]);
-        source.set_selection(device, self.last_serial);
-        self.copy_clip = Some(vec![(PNG_MIME, png.to_vec())]);
-        self.copy_text = Arc::default();
-        self.copy_source = Some(source);
+        self.offer(vec![(PNG_MIME, png)]);
     }
 
     /// Read the clipboard's picture for `win`; an empty `Event::PastedImage` when there is none
@@ -380,7 +372,7 @@ impl Host {
         let id = self.await_paste(win);
         let buf = PasteBuf::capped(MAX_IMAGE_BYTES);
         self.read_paste(id, pipe, PASTE_TIMEOUT, buf, |buf| {
-            Some(Event::PastedImage(buf.map(|b| b.bytes().to_vec()).unwrap_or_default()))
+            Some(Event::PastedImage(buf.map(PasteBuf::into_bytes).unwrap_or_default()))
         });
     }
 
@@ -474,21 +466,19 @@ pub(crate) fn read_capped_in<D: 'static>(
         }
     };
     let on_read = done.clone();
-    let token = handle.insert_source(pipe, move |_, pipe, data: &mut D| {
-        let mut chunk = Zeroizing::new([0u8; 4096]);
-        match (&**pipe).read(&mut chunk[..]) {
-            Ok(0) | Err(_) => {
+    let token =
+        handle.insert_source(pipe, move |_, pipe, data: &mut D| match buf.read_some(&**pipe) {
+            Got::More => PostAction::Continue,
+            Got::Done => {
                 finish(&on_read, data, Some(std::mem::take(&mut buf)));
                 PostAction::Remove
             }
-            Ok(n) if buf.push(&chunk[..n]) => PostAction::Continue,
-            Ok(_) => {
+            Got::TooLarge => {
                 log::warn!("paste: offer too large; dropped");
                 finish(&on_read, data, None);
                 PostAction::Remove
             }
-        }
-    });
+        });
     let Ok(token) = token else {
         return false;
     };
@@ -503,6 +493,9 @@ pub(crate) fn read_capped_in<D: 'static>(
 const PNG_MIME: &str = "image/png";
 
 const MAX_IMAGE_BYTES: usize = 256 << 20;
+
+/// The largest file Notepad opens, cut whole.
+const MAX_TEXT_BYTES: usize = 32 << 20;
 
 /// Best first: PNG, then the others the `image` crate reads, then JPEG XL and AVIF, which take a
 /// reprise-decode run.
