@@ -475,8 +475,6 @@ fn a_remembered_frame_under_the_minimum_reopens_at_the_minimum() {
     );
 }
 
-/// A window growing with the text size past the taskbar moves up as far as it overran; one
-/// the user left partly off screen, or one that shrank, stays put.
 #[test]
 fn a_dialog_centres_on_its_owner() {
     let parent = Rect::new(100, 100, 400, 300);
@@ -807,11 +805,9 @@ fn a_closing_window_with_the_keyboard_hands_it_to_the_top_one() {
     assert_eq!(h.state.focused, Some(a.id));
 }
 
-/// A child whose parent is set before its first commit, as Reprise's programs do, hears its
-/// owner's output's bounds while the pointer is on a larger output, so a child sized for the
-/// larger one is held inside the work area it opens on.
 #[test]
 fn a_child_hears_the_bounds_of_its_owners_output() {
+    // Reprise's programs set the parent before the first commit; the pointer is on a larger output.
     let mut h = crate::harness::Harness::new();
     let small = h.output("TEST-1", 1366, 768);
     let large = h.output("TEST-2", 2560, 1440);
@@ -2590,8 +2586,6 @@ fn a_click_on_a_window_a_modal_box_covers_leaves_the_box_on_top_with_the_keyboar
     }
 }
 
-/// A job's progress box is a prompt that is not modal: it takes clicks, its X and the keyboard
-/// beside a box over its parent, while the box stays over the parent.
 #[test]
 fn a_progress_box_beside_a_modal_box_takes_clicks_and_its_close_box() {
     let mut h = forgetful();

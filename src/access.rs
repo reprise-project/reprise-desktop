@@ -240,9 +240,8 @@ fn popup_at(route: &KeyRoute) -> Option<Surface> {
     }))
 }
 
-/// The focused control of the compositor's surface that has the
-/// keyboard, in layout coordinates: what a zoomed view holds
-/// (`magnifier`). Builds that one tree, reader or not.
+/// The focused control of the compositor's surface that has the keyboard, in layout coordinates:
+/// what a zoomed view holds (`magnifier`). Builds that one tree, reader or not.
 pub fn focus_rect(state: &State) -> Option<Rect> {
     let surface = holder(state)?;
     // A moved or sized window's pointer leads the view.

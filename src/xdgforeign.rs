@@ -52,7 +52,6 @@ struct Exported {
     child: Option<(WlSurface, ObjectId)>,
 }
 
-/// What a handle names.
 #[derive(Clone, Debug, PartialEq)]
 enum Target {
     Surface(WlSurface),

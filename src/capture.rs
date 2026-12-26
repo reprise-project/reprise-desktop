@@ -2705,10 +2705,9 @@ mod tests {
         assert!(h.state.captures.waiting.is_empty(), "a frame anything else asked for fills it");
     }
 
-    /// A change outside a zoomed monitor's view draws an empty frame; a capture shows the whole
-    /// picture.
     #[test]
     fn an_empty_frame_fills_the_captures_waiting_on_its_monitor_and_a_lost_one_leaves_them_owed() {
+        // A change outside a zoomed monitor's view draws an empty frame; a capture shows it all.
         use super::{Drew, Ended, frame_ended};
         let mut h = drawing();
         let output = h.output("TEST-1", 64, 48);

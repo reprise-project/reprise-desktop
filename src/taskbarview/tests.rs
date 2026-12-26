@@ -830,9 +830,9 @@ fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_
     assert_eq!(more_said(&h), None);
 }
 
-/// The font changes no state, which is what a redraw goes by.
 #[test]
 fn a_font_landing_draws_the_whole_bar_again() {
+    // The font changes no state, which is what a redraw goes by.
     let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     h.map_titled(&mut c, "editor", "one", (300, 200));
     h.dispatch();

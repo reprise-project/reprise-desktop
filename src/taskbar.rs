@@ -171,7 +171,6 @@ pub fn plan_buttons(
     buttons
 }
 
-/// A dialog with a task button of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DialogTask {
     pub id: u64,

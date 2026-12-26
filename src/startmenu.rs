@@ -23,8 +23,7 @@ impl State {
 
     /// The keyboard way in: the Super tap and the `start_menu` action.
     pub fn toggle_start_from_keys(&mut self) {
-        // Opening: an auto-hidden bar heads out first, so the menu or the
-        // Start panel docks on it.
+        // Opening: an auto-hidden bar heads out first, so the menu or the Start panel docks on it.
         if self.start_panel.is_none()
             && self.menus.is_empty()
             && let Some(o) = self.keys_output()
@@ -299,7 +298,6 @@ pub fn jump_file_menu(
     v
 }
 
-/// A Start menu place that has a context menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlaceMenu {
     Folder(std::path::PathBuf),

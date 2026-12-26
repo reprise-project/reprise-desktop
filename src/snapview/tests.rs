@@ -2550,8 +2550,6 @@ fn a_press_in_a_window_under_snap_assist_closes_it_and_reaches_the_program() {
     assert_ne!(w.frame_rect(), r, "and moves it");
 }
 
-/// `a` fills a half, its split moved right; a corner drop's quarters hold `b`, and held `c`, which
-/// floats again. Snap assist offers no quarter the half fills.
 #[test]
 fn over_quarters_a_corner_drop_made_super_right_takes_a_floating_window_to_the_right_half() {
     let mut h = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n");

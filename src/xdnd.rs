@@ -3,13 +3,12 @@
 //! As a drag target ([`DndFocus`]) [`PointerFocus`] speaks XDND to X11 windows and
 //! `wl_data_device` to other clients, handing both the drag's [`DragSource`].
 //!
-//! An X11 drag is started by the X11 window manager under its own grab.
-//! When that grab first offers the drag to a target, Reprise takes it up
-//! ([`State::x11_drag_started`]) and routes motion, cursor, keys and drops
-//! as for any other drag (`dnd`). Its source is wrapped like a client's
-//! ([`crate::dnd::Origin::X11`]). Over Reprise's drawing the focus is
-//! [`PointerFocus::Reprise`], whose offer holds when Reprise takes the drop.
-//! An X11 drag over its own program's windows stays that program's.
+//! An X11 drag is started by the X11 window manager under its own grab. When that grab first offers
+//! the drag to a target, Reprise takes it up ([`State::x11_drag_started`]) and routes motion,
+//! cursor, keys and drops as for any other drag (`dnd`). Its source is wrapped like a client's
+//! ([`crate::dnd::Origin::X11`]). Over Reprise's drawing the focus is [`PointerFocus::Reprise`],
+//! whose offer holds when Reprise takes the drop. An X11 drag over its own program's windows stays
+//! that program's.
 
 use reprisebus::mutex::lock;
 use std::{

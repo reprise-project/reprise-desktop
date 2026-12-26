@@ -488,9 +488,9 @@ fn the_console_password_ends_lock_mode_and_the_remote_lock_with_it() {
     assert!(!h.state.desktop_locked());
 }
 
-/// The key was down when lock mode began.
 #[test]
 fn a_key_let_go_in_lock_mode_leaves_the_ctrl_tap_ringing_after() {
+    // The key was down when lock mode began.
     let mut config = Config::default();
     config.accessibility.locate_pointer = true;
     let mut h = Harness::with_config(config);

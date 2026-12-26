@@ -852,8 +852,7 @@ impl State {
                 }
             }
             EisRequest::ScrollDiscrete(s) => {
-                // libei's discrete unit is 120 per notch, the same as
-                // Wayland's v120.
+                // libei's discrete unit is 120 per notch, the same as Wayland's v120.
                 let mut frame = AxisFrame::new(time).source(AxisSource::Wheel);
                 for (axis, d) in
                     [(Axis::Horizontal, s.discrete_dx), (Axis::Vertical, s.discrete_dy)]
@@ -867,8 +866,7 @@ impl State {
                 }
             }
             EisRequest::ScrollStop(_) | EisRequest::ScrollCancel(_) => {
-                // A sender's scroll carries no finger source, so a stop
-                // has nothing to end.
+                // A sender's scroll carries no finger source, so a stop has nothing to end.
             }
             EisRequest::KeyboardKey(k) => {
                 let pressed = k.state == eis::keyboard::KeyState::Press;

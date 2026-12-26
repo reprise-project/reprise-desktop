@@ -489,10 +489,10 @@ mod tests {
         assert!(matches!(&items[10], MenuItem::Entry { mnemonic: None, .. }));
     }
 
-    /// Writes target/winmenu-preview.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_window_menu() {
+        // Writes target/winmenu-preview.png for a visual check.
         use crate::startmenu::{MenuLayout, MenuStyle, draw_menu};
         use crate::text::TextRenderer;
         use crate::theme::{FontConfig, Theme};

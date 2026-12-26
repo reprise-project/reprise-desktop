@@ -381,8 +381,7 @@ void main() {
 }
 "#;
 
-/// Downsamples `tex` (`size` texels) by four bilinear taps, keeping only light
-/// above `threshold`.
+/// Downsamples `tex` (`size` texels) by four bilinear taps, keeping only light above `threshold`.
 const DOWN: &str = r#"
 uniform float threshold;
 

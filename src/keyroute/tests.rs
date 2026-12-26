@@ -952,16 +952,14 @@ fn the_open_clock_popup_takes_every_press_but_binds_and_global_shortcuts() {
 fn escape_cancels_a_drag_and_no_client_hears_a_press() {
     let m = Modes { dragging: true, ..Modes::default() };
     assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::DragCancel);
-    // Held with the copy modifier too, and ahead of Ctrl+Escape's
-    // Start menu.
+    // Held with the copy modifier too, and ahead of Ctrl+Escape's Start menu.
     let mut b = binds();
     b.push(crate::config::keybinds::bind("Ctrl+Escape", Action::StartMenu));
     let ctrl_escape = press(KEY_Escape, MOD_CTRL);
     assert_eq!(route(&m, &ctrl_escape, &b, &[]).route, KeyRoute::DragCancel);
     assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::Swallow);
     assert_eq!(r(&m, &release(KEY_n)), KeyRoute::Client);
-    // Binds with nothing to drop on wait for the drop; the launcher's
-    // and Run's fields take it.
+    // Binds with nothing to drop on wait for the drop; the launcher's and Run's fields take it.
     let routed = route(&m, &press(KEY_v, MOD_LOGO), &binds(), &[]);
     assert_eq!(routed.route, KeyRoute::Swallow);
     assert_eq!(routed.arm_super, Some(false));

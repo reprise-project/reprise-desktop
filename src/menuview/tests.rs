@@ -1419,10 +1419,9 @@ fn resting_on_a_submenus_frame_keeps_it_open_with_its_lead_row_lit() {
     assert_eq!(h.state.menus[0].hovered, Some(programs));
 }
 
-/// An Unpin waits for the Pin before it, so the Pin's scan never lands last and brings the unpinned
-/// button back.
 #[test]
 fn quick_launch_pins_and_unpins_land_in_the_order_asked() {
+    // Else the Pin's scan could land last and bring the unpinned button back.
     if !reprisebus::testsession::alone(|_| ()) {
         return;
     }

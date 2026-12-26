@@ -202,9 +202,9 @@ mod tests {
             .collect()
     }
 
-    /// No stat: a path that is gone keeps the rows it was found with.
     #[test]
     fn a_found_paths_menu_comes_from_its_facts() {
+        // No stat: a path that is gone keeps the rows it was found with.
         let gone = Path::new("/nonexistent/reprise-found/tool.desktop");
         let rows = |facts: &desktop::FileFacts| {
             split(file_menu(&found_menu(gone, facts, ScriptOpen::Run, None, true))).1

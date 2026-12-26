@@ -1,8 +1,7 @@
-//! Desktop water on the GPU: a quarter-size height field in two ping-pong RGBA8
-//! textures, a normals texture, and the element drawing the wallpaper through
-//! them. A texel holds the height in R/G (high/low byte) and the previous one in
-//! B/A, so no float render targets are needed. Passes draw opaque so blending
-//! never touches A. The model is `reprisekit::water`.
+//! Desktop water on the GPU: a quarter-size height field in two ping-pong RGBA8 textures, a normals
+//! texture, and the element drawing the wallpaper through them. A texel holds the height in R/G
+//! (high/low byte) and the previous one in B/A, so no float render targets are needed. Passes draw
+//! opaque so blending never touches A. The model is `reprisekit::water`.
 
 use std::cell::Cell;
 

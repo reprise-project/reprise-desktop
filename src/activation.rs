@@ -30,9 +30,8 @@ const TOKENS_PER_CLIENT: usize = 32;
 /// Why a token is trusted, stamped at mint with [`Turns::count`] then.
 #[derive(Debug)]
 enum Trust {
-    /// Reprise minted it for the user's own act (a launch, a tray click, a notification action)
-    /// or for a process the keyboard's holder started; it raises a window while the count is
-    /// `turns`.
+    /// Reprise minted it for the user's own act (a launch, a tray click, a notification action) or
+    /// for a process the keyboard's holder started; it raises a window while the count is `turns`.
     Reprise { turns: u64 },
     /// A client's token minted on the user's input.
     Input { turns: u64, minter: Option<Minter> },
@@ -1038,14 +1037,13 @@ impl State {
     /// The line typed in Run box `from`: one that names a folder opens it in Explorer, a document
     /// opens as its icon does ([`State::open_document`]), anything else runs as
     /// [`State::spawn_command_activated`]. A path may stand in quotes, or with its spaces bare when
-    /// it is there ([`crate::spawn::spaced_path`]). Each closes the box. A line whose program is not there
-    /// keeps the box open under a notice, a name typed from habit runs the Reprise program
-    /// instead, and a line that is a Start menu name starts that entry ([`program_line`]). A
-    /// `file://` address is read as its path, and any other as [`address_line`] says. The paths are
-    /// checked off the loop on a [`State::spawn_job`], so a mount that does not answer
-    /// stalls neither the loop nor the launch.
-    /// The box takes no second OK while its line is checked, and a check that lands after the box
-    /// closed runs nothing.
+    /// it is there ([`crate::spawn::spaced_path`]). Each closes the box. A line whose program is
+    /// not there keeps the box open under a notice, a name typed from habit runs the Reprise
+    /// program instead, and a line that is a Start menu name starts that entry ([`program_line`]).
+    /// A `file://` address is read as its path, and any other as [`address_line`] says. The paths
+    /// are checked off the loop on a [`State::spawn_job`], so a mount that does not answer stalls
+    /// neither the loop nor the launch. The box takes no second OK while its line is checked, and a
+    /// check that lands after the box closed runs nothing.
     pub fn run_line_activated(&mut self, cmd: &str, from: u64) {
         if self.dialogs.checking.contains(&from) {
             return;
@@ -4134,10 +4132,9 @@ pub(crate) mod tests {
         assert!(b.flashed());
     }
 
-    /// The menu withholds the keyboard from the program's window and gives it back as it closes,
-    /// after the pick asked the program.
     #[test]
     fn a_tray_menu_pick_over_its_programs_window_lets_it_raise_another_window_after_the_menu() {
+        // The menu gives the keyboard back as it closes, after the pick asked the program.
         const PID: i32 = i32::MAX - 413;
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);

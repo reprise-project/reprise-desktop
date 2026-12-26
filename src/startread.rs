@@ -574,10 +574,9 @@ mod tests {
         state.quicklaunch.iter().map(|q| q.file.as_str()).collect()
     }
 
-    /// The trust key lives in the state folder: the bar's launcher stays refused until the key is
-    /// read.
     #[test]
     fn a_state_folder_that_does_not_answer_leaves_the_quick_launch_bar_filled() {
+        // The trust key lives in the state folder: the launcher stays refused until it is read.
         if !reprisebus::testsession::alone_with_mounts() {
             return;
         }

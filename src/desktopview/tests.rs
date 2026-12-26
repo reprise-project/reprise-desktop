@@ -142,9 +142,9 @@ fn mail_recipient_with_a_browser_for_mail_shows_why_in_a_box() {
     );
 }
 
-/// So drops, menus and the first draw ask neither the folders nor the files again.
 #[test]
 fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
+    // So drops, menus and the first draw ask neither the folders nor the files again.
     let dir = crate::harness::scratch_dir("desk-read");
     std::fs::create_dir_all(dir.join("Art")).unwrap();
     dir.file("notes.txt", "");
@@ -1303,9 +1303,9 @@ fn wine_index(types: &str) -> Vec<reprisefs::apps::AppEntry> {
     vec![reprisefs::apps::parse_desktop(&text, &"w.desktop".parse().unwrap()).unwrap()]
 }
 
-/// Allow and Run sets the owner's bit alone, only on the file the box showed.
 #[test]
 fn opening_a_program_without_its_execute_bit_asks_to_allow_it() {
+    // Allow and Run sets the owner's bit alone, only on the file the box showed.
     use reprisefs::program::{Asked, Question};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1415,8 +1415,6 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
     }
 }
 
-/// Allow Launching marks and launches only the bytes the box showed: a file rewritten while the box
-/// is up is asked about again, unmarked and with its mode kept.
 #[test]
 fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_showed() {
     use reprisekit::controls::form::{Event, Key};
@@ -2007,10 +2005,9 @@ fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
     assert!(!said.contains("remove this entry"), "{said}");
 }
 
-/// The start folder stays, as a program in use leaves files there; the uninstaller took the
-/// shortcuts.
 #[test]
 fn the_entries_a_wine_program_left_go_in_one_step_and_no_other_does() {
+    // The start folder stays, as a program in use leaves files there.
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -3988,9 +3985,9 @@ fn last_box(h: &crate::harness::Harness) -> String {
     v.dialog.text.clone()
 }
 
-/// Nothing but a folder reaches `xdg-open`, which would start a program's handler unasked.
 #[test]
 fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_xdg_open() {
+    // Nothing but a folder reaches `xdg-open`, which would start a program's handler unasked.
     crate::harness::stand_in_xdg_open();
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
@@ -4139,7 +4136,6 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
     }
 }
 
-/// Changed in place, or restored without its xattr.
 #[test]
 fn a_quick_launch_copy_that_lost_its_marker_is_refused_and_says_why() {
     use std::io::Write;
@@ -4488,9 +4484,9 @@ fn a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_o
     drop(stopped);
 }
 
-/// An unselected label, on a clear canvas, stays grey either way.
 #[test]
 fn the_rename_box_draws_per_subpixel_once_its_outputs_target_has_an_order() {
+    // An unselected label, on a clear canvas, stays grey either way.
     use reprisekit::raster::{Order, Subpixel};
     let toml = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\n";
     let config = crate::config::Config::parse(toml).expect("the config");

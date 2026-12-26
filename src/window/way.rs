@@ -207,9 +207,8 @@ pub fn room(area: Rect, over: [i32; 4]) -> Rect {
     Rect::new(area.x - l, area.y - t, area.width + l + r, area.height + t + b)
 }
 
-/// A `size` frame wanted at `at` held inside `room` on each axis; on an axis where it is
-/// longer than the room, its top edge meets the room's, and its right edge, or its left one when
-/// `grown`.
+/// A `size` frame wanted at `at` held inside `room` on each axis; on an axis where it is longer
+/// than the room, its top edge meets the room's, and its right edge, or its left one when `grown`.
 pub fn held(at: (i32, i32), size: (i32, i32), room: Rect, grown: bool) -> (i32, i32) {
     let axis = |v: i32, len: i32, lo: i32, span: i32, far: bool| {
         if len > span {

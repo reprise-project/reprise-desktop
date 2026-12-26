@@ -1038,8 +1038,7 @@ impl Harness {
         })
     }
 
-    /// [`Harness::map_toplevel`] running `setup` between the initial commit and the first
-    /// buffer.
+    /// [`Harness::map_toplevel`] running `setup` between the initial commit and the first buffer.
     pub fn map_toplevel_after(
         &mut self,
         c: &mut TestClient,
@@ -2344,8 +2343,7 @@ impl Shell {
     }
 }
 
-/// A `wl_keyboard` event: a key's evdev code and whether it went down, or the depressed
-/// modifiers.
+/// A `wl_keyboard` event: a key's evdev code and whether it went down, or the depressed modifiers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyHeard {
     Key(u32, bool),

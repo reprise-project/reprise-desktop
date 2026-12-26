@@ -708,9 +708,9 @@ mod tests {
         assert_eq!(loaded.cut, Some(cut(Position::Stretch, 16, 12)));
     }
 
-    /// An 8x4 RGB picture decodes into 96 bytes; a quarter turn copies them once more.
     #[test]
     fn a_quarter_turn_counts_its_copy_against_the_decode_cap() {
+        // An 8x4 RGB picture decodes into 96 bytes; a quarter turn copies them once more.
         let mut plain = Vec::new();
         image::RgbImage::new(8, 4)
             .write_to(&mut std::io::Cursor::new(&mut plain), image::ImageFormat::Jpeg)
@@ -727,9 +727,9 @@ mod tests {
         assert_eq!(decode(TURNED, 200).ok(), Some((4, 8)));
     }
 
-    /// Only the PNG decoder reads RGB there, and only it keeps to a memory limit.
     #[test]
     fn an_icos_picture_is_read_by_the_png_decoder() {
+        // Only the PNG decoder reads RGB there, and only it keeps to a memory limit.
         let mut png = Vec::new();
         image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)

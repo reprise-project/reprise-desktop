@@ -6,9 +6,7 @@
 //! commit (`Kept`). A commit that holds the same pixels and changed nothing else about how its
 //! window shows (`Commit::shows_nothing_new`) asks for no frame: its frame callbacks are answered
 //! on the screen's pace (`backend::answer_frames`), and the surface keeps the damage, so the next
-//! frame rendered for another reason uploads it.
-//!
-//! `Kept` remembers a rect only while nothing else has touched it: a commit whose damage meets it
+//! frame rendered for another reason uploads it. `Kept` remembers a rect only while nothing else has touched it: a commit whose damage meets it
 //! in any other shape forgets it, and a buffer of another size or format, surface-coordinate damage
 //! or a non-shm buffer forgets all of them.
 

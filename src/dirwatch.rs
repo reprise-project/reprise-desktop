@@ -521,8 +521,7 @@ fn covered(watched: &[(PathBuf, WatchMask)], dir: &PathBuf, mask: WatchMask) -> 
     (watched.iter()).any(|(d, m)| d == dir && m.contains(mask))
 }
 
-/// `want` with each path once: masks joined, `only` joined (empty, meaning
-/// every event, wins).
+/// `want` with each path once: masks joined, `only` joined (empty, meaning every event, wins).
 fn merged(want: &[Want]) -> Vec<Want> {
     let mut out: Vec<Want> = Vec::with_capacity(want.len());
     for w in want {
@@ -645,10 +644,9 @@ mod tests {
         assert!(w.drain(), "the first want's name: rescan");
     }
 
-    /// A full queue loses events, so an overflow counts even when none that arrived named a wanted
-    /// entry.
     #[test]
     fn a_queue_overflow_calls_for_a_rescan() {
+        // A full queue loses events, so it counts even when none that came named a wanted entry.
         let dir = crate::harness::scratch_dir("dirwatch-ovf");
         let mut w = DirWatch::new().unwrap();
         w.sync(&[Want {

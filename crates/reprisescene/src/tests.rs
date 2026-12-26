@@ -1213,10 +1213,9 @@ fn opaque_region_is_reported_in_whole_physical_pixels() {
     s.buffer_set_opaque_region(b, vec![rect(1, 1, 8, 8), rect(-5, -5, 6, 6)]);
     let v = View::new(rect(0, 0, 100, 100), 1.5);
     let els = s.render_elements(&mut TestRenderer, &v);
-    // At x = 1.5 physical the element starts at 2; (1,1)-(9,9) is
-    // (3.0,1.5)-(15.0,13.5), whole pixels (3,2)-(15,13), so (1,2) 12x11.
-    // The second rect is clipped to (0,0) 1x1: (1.5,0)-(3,1.5) gives
-    // (2,0)-(3,1), so (0,0) 1x1.
+    // At x = 1.5 physical the element starts at 2; (1,1)-(9,9) is (3.0,1.5)-(15.0,13.5), whole
+    // pixels (3,2)-(15,13), so (1,2) 12x11. The second rect is clipped to (0,0) 1x1:
+    // (1.5,0)-(3,1.5) gives (2,0)-(3,1), so (0,0) 1x1.
     let opaque: Vec<_> = els[0].opaque_regions(v.scale).into_iter().collect();
     assert_eq!(opaque, vec![prect(1, 2, 12, 11), prect(0, 0, 1, 1)]);
     s.set_opacity(b, 0.9);
@@ -1337,10 +1336,9 @@ fn the_backdrop_leaves_out_the_marked_subtrees_and_custom_nodes() {
     assert_eq!(back.len(), 2, "the frame is back, the custom node never");
 }
 
-/// Two windows on a wallpaper under a popup layer, each window a tree
-/// holding its chrome (left out of the backdrop: glass and a frame) and
-/// a client. Ids: the wallpaper, the lower window's frame and client, the
-/// upper's, the popup.
+/// Two windows on a wallpaper under a popup layer, each window a tree holding its chrome (left out
+/// of the backdrop: glass and a frame) and a client. Ids: the wallpaper, the lower window's frame
+/// and client, the upper's, the popup.
 struct Stack {
     s: TestScene,
     lower: crate::TreeId,

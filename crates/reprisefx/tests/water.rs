@@ -1,6 +1,5 @@
-//! Desktop water's field stepped on a real GLES renderer and read back.
-//! Runs on the first hardware EGL device, or Mesa's software one with
-//! `LIBGL_ALWAYS_SOFTWARE=1`.
+//! Desktop water's field stepped on a real GLES renderer and read back. Runs on the first hardware
+//! EGL device, or Mesa's software one with `LIBGL_ALWAYS_SOFTWARE=1`.
 
 use reprisefx::headless;
 use reprisefx::water::{Pool, WaterFx};

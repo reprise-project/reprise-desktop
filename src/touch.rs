@@ -1,15 +1,13 @@
-//! Touchscreens. A finger on a surface whose client bound wl_touch goes to
-//! that client as touch. Everywhere else (taskbar, frame, menu, desktop, a
-//! client without wl_touch), and while Reprise has the pointer, a finger
-//! drives the pointer: the cursor jumps to it and the left button is held
-//! until it lifts. Only a finger that lands with no other down does that;
-//! the rest are ignored until every finger is up. Fluid desktop: all stir.
+//! Touchscreens. A finger on a surface whose client bound wl_touch goes to that client as touch.
+//! Everywhere else (taskbar, frame, menu, desktop, a client without wl_touch), and while Reprise
+//! has the pointer, a finger drives the pointer: the cursor jumps to it and the left button is held
+//! until it lifts. Only a finger that lands with no other down does that; the rest are ignored
+//! until every finger is up. Fluid desktop: all stir.
 //!
-//! Each touchscreen covers one output: the one `[touchscreen] output`
-//! names, else the one udev tags the device with (`WL_OUTPUT`), else the
-//! laptop's own panel when there is exactly one, else the whole layout.
-//! No finger reaches a client under the lock or while an input capture
-//! holds the input.
+//! Each touchscreen covers one output: the one `[touchscreen] output` names, else the one udev tags
+//! the device with (`WL_OUTPUT`), else the laptop's own panel when there is exactly one, else the
+//! whole layout. No finger reaches a client under the lock or while an input capture holds the
+//! input.
 //!
 //! The first finger down on a client holds the seat's touch grab under its
 //! down's serial, so the client may start a drag (`dnd`) or a move or size
@@ -105,9 +103,8 @@ fn ignore_stirs(
     stir_moves.clear();
 }
 
-/// Which output a touchscreen maps to: `configured` when in the layout,
-/// else `device` (udev's `WL_OUTPUT`), else the one built-in panel among
-/// `outputs`. None spans the layout.
+/// Which output a touchscreen maps to: `configured` when in the layout, else `device` (udev's
+/// `WL_OUTPUT`), else the one built-in panel among `outputs`. None spans the layout.
 pub fn target_output<'a>(
     configured: Option<&str>,
     device: Option<&str>,
@@ -192,9 +189,8 @@ impl TouchGrab<State> for EachFinger {
     fn unset(&mut self, _data: &mut State) {}
 }
 
-/// The implicit grab of the first finger down: its serial and start data
-/// let that finger's client start a drag or a move. Ends when that finger
-/// lifts or the clients' touch is cancelled.
+/// The implicit grab of the first finger down: its serial and start data let that finger's client
+/// start a drag or a move. Ends when that finger lifts or the clients' touch is cancelled.
 pub(crate) struct FirstFinger(EachFinger);
 
 impl TouchGrab<State> for FirstFinger {
@@ -369,10 +365,9 @@ impl State {
         self.modal_target(w) == w
     }
 
-    /// A client asks to move or size its window from the touch it holds on
-    /// `surface`: whether `serial` is that touch's down (`FirstFinger`).
-    /// The finger then drives the pointer and the clients' touch is
-    /// cancelled; the finger's lift ends the move or size.
+    /// A client asks to move or size its window from the touch it holds on `surface`: whether
+    /// `serial` is that touch's down (`FirstFinger`). The finger then drives the pointer and the
+    /// clients' touch is cancelled; the finger's lift ends the move or size.
     pub fn take_for_grab(&mut self, surface: &WlSurface, serial: Serial) -> bool {
         let Some(touch) = self.seat.get_touch() else {
             return false;
@@ -545,9 +540,8 @@ impl State {
         self.finger_cancelled(ev.slot(), Event::time(ev));
     }
 
-    /// libinput gave up on a finger (a palm, say). The clients hear their
-    /// sequences are cancelled; the pointer's button comes up, after
-    /// cancelling a drag the finger held.
+    /// libinput gave up on a finger (a palm, say). The clients hear their sequences are cancelled;
+    /// the pointer's button comes up, after cancelling a drag the finger held.
     fn finger_cancelled(&mut self, slot: TouchSlot, time: InputTime) {
         match self.route(slot) {
             Some(Route::Client { .. }) => {

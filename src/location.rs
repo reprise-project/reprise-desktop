@@ -1,27 +1,22 @@
-//! Location: Reprise is the session's geoclue agent. It asks the user
-//! before a program gets the location, and shows a location pin in the
-//! tray while one reads it.
+//! Location: Reprise is the session's geoclue agent. It asks the user before a program gets the
+//! location, and shows a location pin in the tray while one reads it.
 //!
 //! A thread on the system bus serves `org.freedesktop.GeoClue2.Agent` at
-//! `/org/freedesktop/GeoClue2/Agent` and registers it with geoclue's
-//! manager (`AddAgent`) whenever geoclue starts; geoclue exits when idle
-//! and is started again by the next program, so the thread watches its
-//! name. geoclue takes the agent only if `reprise` is in its agent
-//! whitelist, which the package's `/etc/geoclue/conf.d/90-reprise.conf`
-//! adds; without an agent geoclue refuses every program.
+//! `/org/freedesktop/GeoClue2/Agent` and registers it with geoclue's manager (`AddAgent`) whenever
+//! geoclue starts; geoclue exits when idle and is started again by the next program, so the thread
+//! watches its name. geoclue takes the agent only if `reprise` is in its agent whitelist, which the
+//! package's `/etc/geoclue/conf.d/90-reprise.conf` adds; without an agent geoclue refuses every
+//! program.
 //!
-//! `MaxAccuracyLevel` is the switch: 0 while `[privacy] location` is off,
-//! which makes geoclue refuse every program and stop the running ones.
-//! For a sandboxed program geoclue calls `AuthorizeApp`, which lands here
-//! as an [`Ask`]: a remembered answer (`repriseconf::location`) is given
-//! at once, else the location prompt (`reprisekit::controls::
-//! locationprompt`) asks, and its answer goes back to geoclue and, with
-//! its check box ticked, into the file. geoclue lets programs outside a
-//! sandbox through without asking the agent.
+//! `MaxAccuracyLevel` is the switch: 0 while `[privacy] location` is off, which makes geoclue
+//! refuse every program and stop the running ones. For a sandboxed program geoclue calls
+//! `AuthorizeApp`, which lands here as an [`Ask`]: a remembered answer (`repriseconf::location`) is
+//! given at once, else the location prompt (`reprisekit::controls:: locationprompt`) asks, and its
+//! answer goes back to geoclue and, with its check box ticked, into the file. geoclue lets programs
+//! outside a sandbox through without asking the agent.
 //!
-//! Only geoclue's current owner is heard: an `AuthorizeApp` or a property
-//! change from any other peer is ignored. One prompt shows at a time; a
-//! second program asking meanwhile is refused.
+//! Only geoclue's current owner is heard: an `AuthorizeApp` or a property change from any other
+//! peer is ignored. One prompt shows at a time; a second program asking meanwhile is refused.
 //!
 //! The pin shows while geoclue's `InUse` is true. Its tooltip names the
 //! programs from the `DesktopId` and `Active` changes geoclue's clients
@@ -54,9 +49,8 @@ const EXACT: u32 = 8;
 /// How long the thread waits for the bus before it tries again, and how
 /// often the pin's state is read again while it shows.
 const RETRY: Duration = Duration::from_secs(5);
-/// How long `AuthorizeApp` waits for the prompt. geoclue calls with the
-/// default D-Bus timeout (25 s); answering just before it lets geoclue hear
-/// the refusal, and the prompt closes with it.
+/// How long `AuthorizeApp` waits for the prompt. geoclue calls with the default D-Bus timeout (25
+/// s); answering just before it lets geoclue hear the refusal, and the prompt closes with it.
 const ANSWER_WITHIN: Duration = Duration::from_secs(24);
 /// How long the remembered answers may take to read before the person is asked.
 const READ_WITHIN: Duration = Duration::from_secs(1);
@@ -70,8 +64,7 @@ enum FromAgent {
     Ask(Ask),
     /// An `AuthorizeApp` for this desktop id gave up waiting.
     Expired(String),
-    /// geoclue's `InUse`, and the desktop ids of the clients known to be
-    /// active.
+    /// geoclue's `InUse`, and the desktop ids of the clients known to be active.
     Usage {
         in_use: bool,
         apps: Vec<String>,
@@ -126,16 +119,14 @@ impl Location {
     }
 }
 
-/// `[privacy] location` changed: geoclue is told through the agent's
-/// `MaxAccuracyLevel`.
+/// `[privacy] location` changed: geoclue is told through the agent's `MaxAccuracyLevel`.
 pub fn config_changed(state: &mut State) {
     if let Some(tx) = &state.location.enabled {
         let _ = tx.try_send(state.config.location);
     }
 }
 
-/// The pin's tooltip: who reads the location, by the name in their
-/// desktop entries.
+/// The pin's tooltip: who reads the location, by the name in their desktop entries.
 pub fn tip(state: &State) -> String {
     let mut names: Vec<String> = state
         .location
@@ -259,8 +250,7 @@ pub(crate) fn asker(d: &crate::dialog::Dialog) -> Option<&str> {
     }
 }
 
-/// The open location prompts: their index among the dialogs and the
-/// desktop id each asks about.
+/// The open location prompts: their index among the dialogs and the desktop id each asks about.
 fn prompts(state: &State) -> Vec<(usize, String)> {
     state
         .dialogs
@@ -464,8 +454,7 @@ async fn follow(
                 let up = follow_owner(&conn, &geoclue).await;
                 present = up;
                 if up {
-                    // The first client's changes may have come in already;
-                    // they are kept.
+                    // The first client's changes may have come in already; they are kept.
                     register(&conn).await;
                     clients.in_use = in_use(&conn).await;
                 } else {
@@ -540,8 +529,7 @@ struct Clients {
 }
 
 impl Clients {
-    /// Take in one `PropertiesChanged` from geoclue; true when the pin's
-    /// state moved.
+    /// Take in one `PropertiesChanged` from geoclue; true when the pin's state moved.
     fn changed(&mut self, msg: &zbus::Message) -> bool {
         let Some(path) = msg.header().path().map(|p| p.to_string()) else {
             return false;
@@ -560,8 +548,7 @@ impl Clients {
             match p {
                 Prop::InUse(b) if path == MANAGER_PATH => {
                     self.in_use = *b;
-                    // geoclue announces no client going away; with none in
-                    // use, none is active.
+                    // geoclue announces no client going away; with none in use, none is active.
                     if !b {
                         self.active.clear();
                     }

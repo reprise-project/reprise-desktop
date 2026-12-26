@@ -758,9 +758,9 @@ fn a_busy_programs_item_waits_for_its_answer_and_a_path_without_an_item_goes_at_
     assert_eq!(titles, 3, "a read that timed out, one call that waited, and the read after it");
 }
 
-/// The item holds both by the time the click opens a window.
 #[test]
 fn a_click_by_key_hands_the_token_then_the_by_key_mark_then_activates() {
+    // The item holds both by the time the click opens a window.
     let heard = drive(async |h| {
         register(&h.wakes, "/answering").await;
         let Some(TrayEvent::Added(item)) = next_event(&h.events, CEILING).await else {
@@ -816,10 +816,9 @@ fn an_item_with_a_menu_and_no_activate_says_so_on_a_click() {
     assert!(!told("/answering", ClickKind::Activate));
 }
 
-/// zbus stops reading the socket while any match queue (64 deep) is full, and `add_match` waits on
-/// the reader's lock.
 #[test]
 fn a_signal_flood_before_the_loop_drains_it_does_not_stall_the_connection() {
+    // zbus stops reading while a match queue (64) is full; `add_match` waits on the reader's lock.
     let (tx, events) = test_events();
     let added = zbus::block_on(async {
         let (ours, item) = peers(Duration::from_secs(10)).await;
@@ -862,10 +861,9 @@ fn a_signal_flood_before_the_loop_drains_it_does_not_stall_the_connection() {
     assert_eq!(added.as_deref(), Some(":1.1/answering"));
 }
 
-/// A bus call holds zbus's write lock until its message is out, so a read must run while the loop
-/// awaits a call of its own.
 #[test]
 fn an_item_read_reaches_the_item_while_the_loop_is_busy() {
+    // A bus call holds zbus's write lock until its message is out.
     let (tx, _events) = test_events();
     let titles = AtomicUsize::new(0);
     zbus::block_on(async {

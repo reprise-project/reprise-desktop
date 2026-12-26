@@ -519,9 +519,9 @@ fn a_window_focused_under_a_menu_draws_active_once_the_menu_gives_the_keys_back(
     assert_eq!(caption(&h, a.id), a_active, "redrawn active");
 }
 
-/// The still is taken inside the release, before any idle runs.
 #[test]
 fn an_area_shot_of_the_focused_window_takes_its_caption_active() {
+    // The still is taken inside the release, before any idle runs.
     use crate::input::BTN_LEFT;
     let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
     settle(&mut h, &mut c);

@@ -71,8 +71,7 @@ pub struct Xwayland {
     /// xwayland-shell-v1, through which Xwayland ties its surfaces to X
     /// windows; offered to Xwayland alone.
     shell: XWaylandShellState,
-    /// The window manager, from Xwayland's ready signal until its
-    /// connection drops.
+    /// The window manager, from Xwayland's ready signal until its connection drops.
     wm: Option<X11Wm>,
     /// The focus and icon connection, while the window manager runs.
     helper: Option<helper::Helper>,
@@ -83,8 +82,7 @@ pub struct Xwayland {
     told: Option<u32>,
     /// The look the running server's programs were told through XSETTINGS.
     look: Option<Vec<(&'static str, xsettings::Setting)>>,
-    /// The Xwayland server's pid, which End Program never kills; 0 while
-    /// none is known.
+    /// The Xwayland server's pid, which End Program never kills; 0 while none is known.
     pid: i32,
     /// The Xwayland server's pidfd, through which `stop` signals it.
     pidfd: Option<OwnedFd>,
@@ -96,8 +94,7 @@ pub struct Xwayland {
     cookie: Option<auth::Cookie>,
     /// The watches on the sockets while no server runs.
     watches: Vec<RegistrationToken>,
-    /// The server's event source on the loop while one runs: removing it
-    /// stops the server.
+    /// The server's event source on the loop while one runs: removing it stops the server.
     source: Option<RegistrationToken>,
     /// When the last server was spawned (`RESTART_AFTER`).
     started: Option<Instant>,
@@ -209,8 +206,7 @@ impl Xwayland {
         self.wm.as_ref().map(|wm| wm.id())
     }
 
-    /// Read the running X11 drag's listed actions; they come back to
-    /// `State::x11_drag_actions`.
+    /// Read the running X11 drag's listed actions; they come back to `State::x11_drag_actions`.
     pub fn read_drag_actions(&self) {
         self.send(helper::Req::DragActions);
     }
@@ -333,8 +329,7 @@ fn watch(state: &mut State) {
     }
 }
 
-/// An X11 program connected: spawn Xwayland with the display's sockets,
-/// so it answers the program.
+/// An X11 program connected: spawn Xwayland with the display's sockets, so it answers the program.
 fn spawn(state: &mut State) {
     if state.xwayland.watches.is_empty() {
         return;
@@ -406,9 +401,8 @@ fn spawn(state: &mut State) {
     }
 }
 
-/// No X11 program has been connected for a while: stop the server. Its
-/// window manager hears it go (`disconnected`), and the display waits
-/// for the next program (`restart`).
+/// No X11 program has been connected for a while: stop the server. Its window manager hears it go
+/// (`disconnected`), and the display waits for the next program (`restart`).
 ///
 /// A signal, not dropping Smithay's handle: that only marks Xwayland's
 /// Wayland connection dead, and the connection closes on the next client
@@ -455,9 +449,8 @@ fn restart(state: &mut State) {
     watch(state);
 }
 
-/// X11 programs cannot run: refuse connections on the display, which stays
-/// held so no other server takes it, take `DISPLAY` out of the session and
-/// say so once.
+/// X11 programs cannot run: refuse connections on the display, which stays held so no other server
+/// takes it, take `DISPLAY` out of the session and say so once.
 fn give_up(state: &mut State, why: &str) {
     log::warn!("{why}; X11 programs will not run");
     crate::notifyview::notice(
@@ -976,8 +969,7 @@ impl State {
         }
     }
 
-    /// A server that just started learns the Wayland selections set
-    /// before it.
+    /// A server that just started learns the Wayland selections set before it.
     fn selections_to_new_x11(&mut self) {
         for target in [SelectionTarget::Clipboard, SelectionTarget::Primary] {
             if let Some(mimes) = self.xwayland.selections[slot(target)].clone() {
@@ -1020,9 +1012,8 @@ impl State {
         }
     }
 
-    /// An X11 client asked for `window`'s state `on` or off: applied when
-    /// its window is mapped, else kept in its `_NET_WM_STATE` for
-    /// `map_window` to read.
+    /// An X11 client asked for `window`'s state `on` or off: applied when its window is mapped,
+    /// else kept in its `_NET_WM_STATE` for `map_window` to read.
     fn x11_maximize(&mut self, x: &X11Surface, on: bool) {
         match self.mapped_x11(x) {
             Some(w) => {
@@ -1062,9 +1053,8 @@ impl State {
         }
     }
 
-    /// Whether an X11 `_NET_WM_MOVERESIZE` for `w` may start a move or
-    /// resize. The message carries no serial, so it needs a button down on
-    /// the seat and `w` holding the focus.
+    /// Whether an X11 `_NET_WM_MOVERESIZE` for `w` may start a move or resize. The message carries
+    /// no serial, so it needs a button down on the seat and `w` holding the focus.
     fn x11_grab_allowed(&self, w: WindowId) -> bool {
         self.buttons_down > 0 && self.focused == Some(w)
     }
@@ -1152,9 +1142,8 @@ impl XWaylandShellHandler for State {
         if or && untyped {
             self.xwayland.send(helper::Req::Grabbed(id));
         }
-        // The class and title are known now and the surface has no buffer
-        // yet: the first one has the size the rules or the app's memory
-        // give it.
+        // The class and title are known now and the surface has no buffer yet: the first one has
+        // the size the rules or the app's memory give it.
         if !or {
             self.configure_initial(w);
         }
@@ -1320,11 +1309,10 @@ impl State {
     }
 }
 
-/// The size an X11 window asking for `want` gets, in layout units at
-/// X11 client scale `scale`: each side from 1 px to twice the layout's
-/// side (`layout`), but never under 4096 or over 16384 X pixels. Xwayland
-/// allocates the whole window, so a client asking for 32767x32767 would
-/// otherwise take gigabytes.
+/// The size an X11 window asking for `want` gets, in layout units at X11 client scale `scale`: each
+/// side from 1 px to twice the layout's side (`layout`), but never under 4096 or over 16384 X
+/// pixels. Xwayland allocates the whole window, so a client asking for 32767x32767 would otherwise
+/// take gigabytes.
 fn cap_x11_size(want: (i32, i32), layout: (i32, i32), scale: f64) -> (i32, i32) {
     let limit = |l: i32| {
         let px = (f64::from(l) * scale * 2.0).clamp(4096.0, 16384.0);
@@ -1342,10 +1330,9 @@ impl XwmHandler for State {
 
     fn new_override_redirect_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
 
-    /// Every managed window may map; `map_window` places it on its first
-    /// buffer. A window created larger than `cap_x11_size` allows is
-    /// shrunk first, before Xwayland allocates its picture, and one a rule
-    /// or the app's memory sizes gets that size, so its first frame has it.
+    /// Every managed window may map; `map_window` places it on its first buffer. A window created
+    /// larger than `cap_x11_size` allows is shrunk first, before Xwayland allocates its picture,
+    /// and one a rule or the app's memory sizes gets that size, so its first frame has it.
     fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
         self.xwayland.called.remove(&window.window_id());
         (self.xwayland.asked).entry(window.window_id()).or_insert_with(|| user_size(&window));
@@ -1462,8 +1449,7 @@ impl XwmHandler for State {
                 s.on_parent_changed(w);
                 s.redraw_taskbars();
             }),
-            // New size hints can make a window fixed-size: its chrome
-            // follows.
+            // New size hints can make a window fixed-size: its chrome follows.
             WmWindowProperty::NormalHints => {
                 if self.win(w).is_some_and(|w| w.mapped) {
                     self.redraw_changed(|s| {
@@ -1667,9 +1653,8 @@ impl XwmHandler for State {
         self.x11_pong(window.window_id());
     }
 
-    /// The X server went away: its windows and the selections its
-    /// programs held with it. The display waits for the next program from
-    /// the loop's next turn (`restart`).
+    /// The X server went away: its windows and the selections its programs held with it. The
+    /// display waits for the next program from the loop's next turn (`restart`).
     fn disconnected(&mut self, xwm: XwmId) {
         log::info!("the X11 window manager lost Xwayland");
         self.selection_gone(xwm, SelectionTarget::Clipboard, SelectionGone::OwnerGone);
@@ -2285,9 +2270,9 @@ mod tests {
         }
     }
 
-    /// Wine shows a setup window of its own before a program's first start in a session.
     #[test]
     fn a_start_a_closed_setup_window_took_goes_to_the_programs_own_window() {
+        // Wine shows a setup window of its own before a program's first start in a session.
         let (mut h, x, (_files, files)) = typing_beside_x11();
         let turns = h.state.turns.count();
         let start = |h: &mut crate::harness::Harness, pid| {
@@ -2394,8 +2379,7 @@ mod tests {
         assert_held(display);
     }
 
-    /// No other X server can take `display`: its lock file and abstract
-    /// name are taken.
+    /// No other X server can take `display`: its lock file and abstract name are taken.
     fn assert_held(display: u32) {
         use std::io::ErrorKind;
         use std::os::unix::net::{SocketAddr, UnixListener};
@@ -2573,10 +2557,9 @@ mod tests {
         assert_eq!(early, [at(601)]);
     }
 
-    /// Motif hints: dropping either the border or the title leaves the
-    /// chrome to the client; no hint, or ALL, keeps ours.
     #[test]
     fn a_window_without_border_or_title_draws_its_own_chrome() {
+        // Motif hints: without a border or a title the client draws; no hint, or ALL, keeps ours.
         let hints =
             |d: Option<MwmDecorationsHint>| MwmHints { decorations: d, ..Default::default() };
         assert!(decorated(&hints(None)));
@@ -2760,10 +2743,9 @@ mod tests {
         holder_answers_late(&mut h, read);
     }
 
-    /// GTK's selection window is InputOnly: a copy too big for one property still reaches it,
-    /// a chunk each time it deletes the property.
     #[test]
     fn an_x11_client_reads_a_large_wayland_copy_in_chunks_on_an_input_only_window() {
+        // GTK's selection window is InputOnly; each chunk comes as it deletes the property.
         use x11rb::protocol::xproto::{
             AtomEnum, CreateWindowAux, EventMask, Property, WindowClass,
         };

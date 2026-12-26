@@ -79,8 +79,7 @@ impl Key {
         Rectangle::new(self.area.loc, (t.w * f, t.h * f).into())
     }
 
-    /// How far a texel's blur reads, output pixels: `2·pairs` texels
-    /// either way along each pass.
+    /// How far a texel's blur reads, output pixels: `2·pairs` texels either way along each pass.
     fn reach(self) -> i32 {
         self.plan.factor * 2 * self.plan.pairs as i32
     }
@@ -91,8 +90,7 @@ pub struct Update<'a> {
     /// The output as seen, upright, at `1 / d` of its resolution, rounded up, with `d` the
     /// [`blur::backdrop_downscale`] of `scale`.
     pub backdrop: &'a GlesTexture,
-    /// Where the backdrop changed since the last update, output physical
-    /// pixels as seen.
+    /// Where the backdrop changed since the last update, output physical pixels as seen.
     pub changed: &'a [Rectangle<i32, Physical>],
     pub settings: &'a Settings,
     pub quality: Quality,
@@ -355,8 +353,7 @@ impl Picture {
     }
 }
 
-/// What glass blurs when the host draws it: its output's [`Picture`] as it
-/// stands.
+/// What glass blurs when the host draws it: its output's [`Picture`] as it stands.
 #[derive(Clone)]
 pub struct Source {
     pub(crate) picture: GlesTexture,

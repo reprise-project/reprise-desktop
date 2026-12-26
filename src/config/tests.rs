@@ -307,9 +307,9 @@ fn load_unreadable_file_gives_defaults_and_a_notice() {
     assert!(notice.is_some(), "a path that cannot be read gets a notice");
 }
 
-/// `Config::parse` refuses the same file whole.
 #[test]
 fn load_drops_only_the_keys_that_fail() {
+    // `Config::parse` refuses the same file whole.
     let text = "terminal = \"foot\"\n\
                 future_key = 1\n\
                 adaptive_sync = true\n\

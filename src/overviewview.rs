@@ -4,14 +4,8 @@
 //! The tree in `layers.menu` is tagged `SceneOwner::Overview`: a dim rect per output, then a cells'
 //! tree per output (the look's chrome in one buffer, a `livepreview` picture per window above it).
 //! While open the overview owns the pointer and the keyboard; typed text closes it and goes on to
-//! the launcher's search.
-//!
-//! The desktops row has a buffer of its own outside the grids, so it stays put while a swipe slides
-//! them. Each desktop shows its top [`DESK_LIVE`] windows live and the rest as outlines, over a
-//! still of its wallpaper (`State::desk_still`) made on a job. Until a new still lands the desk
-//! shows the last one of the same picture, resampled; a picture that does not decode leaves the
-//! colour. Live pictures redraw only when their window commits, at `[previews] fps` at most, and
-//! keep a window on another desktop awake while the overview is open.
+//! the launcher's search. The desktops row has a buffer of its own outside the grids, so it stays
+//! put while a swipe slides them.
 //!
 //! Snap assist is the same model in a zone: after a snap that leaves zones free (`apply_layout`,
 //! `key_into_zone`), the first free zone shows a card per other window of the desktop, and picking

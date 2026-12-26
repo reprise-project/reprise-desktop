@@ -710,9 +710,9 @@ mod tests {
         assert_eq!(z.at_screen((30.0, 30.0)), (110.0, 60.0));
     }
 
-    /// A 4x view of 480x270 at 400,200: margin 60 across and 33.75 down.
     #[test]
     fn holding_a_caret_moves_the_view_just_enough() {
+        // A 4x view of 480x270 at 400,200: margin 60 across and 33.75 down.
         let z = at(8, 400.0, 200.0);
         assert_eq!(z.hold((600.0, 300.0, 2.0, 16.0), SIZE), z, "inside: no pan");
         let right = z.hold((900.0, 300.0, 2.0, 16.0), SIZE);

@@ -34,9 +34,8 @@ pub fn cascade(count: usize, usable: Rect, step: i32) -> Vec<Rect> {
         .collect()
 }
 
-/// The narrowest and the lowest tile before a second row or column opens: a
-/// window drawn wider than its tile runs under the next one, its caption
-/// buttons with it.
+/// The narrowest and the lowest tile before a second row or column opens: a window drawn wider than
+/// its tile runs under the next one, its caption buttons with it.
 const TILE_MIN: (i32, i32) = (500, 200);
 
 /// Full-width bands, in as many columns as keep them [`TILE_MIN`] high.

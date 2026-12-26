@@ -147,9 +147,9 @@ mod tests {
         assert!(!Arc::ptr_eq(&lists.get_from(answers), &read));
     }
 
-    /// Even while its worker is not stuck: the worker counts a job done before it sends the answer.
     #[test]
     fn a_late_read_is_kept_until_its_answer_comes() {
+        // The worker counts a job done before it sends the answer.
         let mut lists = MimeLists::default();
         let (go, gate) = std::sync::mpsc::channel::<()>();
         lists.late = Some(lists.worker.send(move || {
@@ -167,10 +167,9 @@ mod tests {
         assert!(!Arc::ptr_eq(&lists.get_from(|| None), &before), "the late answer is taken");
     }
 
-    /// `mimeapps.list` turns into a FIFO, which blocks its reader as a file on a stopped network
-    /// mount does.
     #[test]
     fn a_desktop_icons_open_with_waits_on_no_mime_apps_list() {
+        // A FIFO blocks its reader as a file on a stopped network mount does.
         if !reprisebus::testsession::alone(|_| ()) {
             return;
         }

@@ -1,26 +1,13 @@
-//! `reprise_output_trial_v1`: a display change on trial. A client begins a trial before its
-//! wlr-output-management apply; the compositor notes every head as it runs then and puts the heads
-//! back when the trial ends without `keep`: on `revert`, when its seconds run out, when the object
-//! is destroyed, or when its client goes for any reason. One trial is held at a time; a `begin`
-//! meanwhile ends `busy` and notes nothing.
+//! `reprise_output_trial_v1`, a display change on trial; protocols/reprise-output-trial-v1.xml
+//! states what clients see.
 //!
-//! A client `cover`s its configuration with the trial before applying it. `outputmgmt::answer`, the
-//! one place a configuration is applied, applies a covered one only while its trial is held,
-//! checked in the same turn it applies; else it is cancelled. So a trial's configuration that
-//! reaches the compositor after the trial ended (its client stalled, or it was sent again after a
-//! cancel) changes nothing and is saved nowhere.
-//!
-//! While a trial is held or its put back waits, no layout is saved (`State::save_layout`), from any
-//! path; applies from any client go through, and the noted heads stay what is put back. `keep`
-//! saves the layout, and so does a put back that went through, so displays.toml ends on the kept or
-//! the restored outputs; an `[[outputs]]` pin refused on trial and still refused at its end drops
-//! the set's layout in place of that save, as it would have with no trial. A put back runs as an
-//! apply does (`outputmgmt::resolve`, `apply_unsaved`), leaving out a head gone since or one that
-//! no longer lists its noted mode (a changed monitor). A panel the closed lid held out as the
-//! trial began is left to the lid. Adaptive sync goes back as the policy it was, unless the head
-//! lost it. The put back waits while the session is off its seat or modes settle, then runs before
-//! any other configuration; applies waiting behind it, or resolved before it ran, are cancelled. A
-//! failed put back is tried once more once modes settle, then the trial ends `failed`. An unplug
+//! `outputmgmt::answer`, the one place a configuration is applied, checks a covered one's trial in
+//! the same turn it applies. While a trial is held or its put back waits, no layout is saved from
+//! any path (`State::save_layout`). `keep` saves, and so does a put back that went through, so
+//! displays.toml ends on the kept or the restored outputs; an `[[outputs]]` pin refused on trial
+//! and still refused at its end drops the set's layout instead. A put back leaves out a head that
+//! no longer lists its noted mode (a changed monitor), and a panel the closed lid held out as the
+//! trial began; adaptive sync goes back as the policy it was, unless the head lost it. An unplug
 //! does not end a trial.
 
 use std::time::Duration;

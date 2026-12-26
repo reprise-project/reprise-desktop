@@ -1,7 +1,6 @@
-//! The blur: what lies behind a piece of glass, copied out of the frame
-//! being drawn at half its resolution (a quarter at output scale 2 and
-//! up), blurred by a separable Gaussian in two passes, with the reflection
-//! streaks laid over it.
+//! The blur: what lies behind a piece of glass, copied out of the frame being drawn at half its
+//! resolution (a quarter at output scale 2 and up), blurred by a separable Gaussian in two passes,
+//! with the reflection streaks laid over it.
 //!
 //! The copy out of the frame (`blit`) follows niri's
 //! `src/render_helpers/framebuffer_effect.rs` (GPL-3.0-or-later).

@@ -385,8 +385,6 @@ fn panel_origin_follows_the_dock() {
     assert_eq!((y, y - layout::OVERHANG), (26, 0));
 }
 
-/// On a 768-line screen a panel as tall as its room stands whole by every bar, its picture
-/// on the screen.
 #[test]
 fn a_panel_of_its_room_stands_whole_with_its_picture_on_the_screen() {
     let screen = Rect::new(0, 0, 1024, 768);
@@ -1142,8 +1140,6 @@ fn the_panels_fade_in_steps_on_its_outputs_frames_over_its_time() {
     assert_eq!(h.state.scene.opacity(tree), Some(1.0), "shown whole at its end");
 }
 
-/// At 200% text the Blue menu asks for its program icons at the text size it stands at: the full
-/// size on a screen tall enough, the stepped-down size its fit picks on a short one.
 #[test]
 fn the_blue_menus_icons_load_at_the_text_size_it_fits_at() {
     let file = "/srv/icons/chess.png";
@@ -1198,8 +1194,6 @@ fn an_output_scale_change_under_the_open_panel_asks_its_icons_at_the_new_scale()
     assert!(asked.contains(&px), "asked {asked:?} for {px} px");
 }
 
-/// At 200% text on a 540-line screen the Glass menu steps its text down until every place shows
-/// and the panel stands in its room.
 #[test]
 fn the_glass_menu_on_a_short_screen_shows_every_place() {
     let mut h = crate::harness::Harness::with_toml(
@@ -1218,10 +1212,6 @@ fn the_glass_menu_on_a_short_screen_shows_every_place() {
     assert_eq!(shown, m.places.len(), "every place shows at {:?}", m.text);
 }
 
-/// At 200% text on a short screen Recent Items is wider than the room beside its row: it narrows
-/// to that room, cutting a long name, and keeps clear of the panel, also once a longer name is
-/// listed while it is open. With less room than its least width there it stands left of its
-/// row over the program list, and keeps that edge when a longer name is listed.
 #[test]
 fn recent_items_narrows_to_the_room_beside_its_row() {
     let dir = crate::harness::scratch_dir("recent-items-room");
@@ -1557,11 +1547,6 @@ fn a_list_of_recent_files_that_cannot_be_written_is_told_in_a_box_with_the_keybo
     }
 }
 
-/// With the taskbar on the screen's right edge, Recent Items has no room right of its row and
-/// stands left of the panel in Glass and Blue at 200% text: whole on a 1920x1080 screen, narrowed
-/// to the room on a 1300x700 one, and its right edge stays on the panel's left when a longer
-/// name is listed while it is open. The pointer crossing the program rows on its way keeps it
-/// open.
 #[test]
 fn by_a_right_edge_taskbar_recent_items_stands_left_of_the_panel() {
     let dir = crate::harness::scratch_dir("recent-items-left");
@@ -1630,9 +1615,6 @@ fn by_a_right_edge_taskbar_recent_items_stands_left_of_the_panel() {
     }
 }
 
-/// Blue's All Programs at 200% text with a folder per category, by a bottom and a right-edge
-/// taskbar on 720x450 and 960x540 screens: it stands at its row's right edge, over the panel's
-/// right column and inside the work area's width, without flipping back over its row.
 #[test]
 fn on_short_screens_blues_all_programs_stands_right_of_its_row() {
     let categories = [
@@ -1742,9 +1724,6 @@ fn keys_cross_columns(h: &mut crate::harness::Harness, depth: usize, at: &str) {
     }
 }
 
-/// At 200% text on short screens, scale 1 and 2, Blue's All Programs with a folder per category
-/// stays in the work area, wrapped into columns where it is too tall, and a folder of thirty
-/// programs opened from the keys wraps too; the keys cross both menus' columns.
 #[test]
 fn on_short_screens_blues_all_programs_and_its_folders_wrap_into_columns() {
     for (sw, sh) in [(720, 450), (960, 540)] {
@@ -1772,8 +1751,6 @@ fn on_short_screens_blues_all_programs_and_its_folders_wrap_into_columns() {
     }
 }
 
-/// At 200% text on short screens, scale 1 and 2, Classic's Programs and a folder of thirty
-/// programs stay in the work area in columns, and the keys cross them.
 #[test]
 fn on_short_screens_classics_programs_cascades_wrap_into_columns() {
     for (sw, sh) in [(720, 450), (960, 540)] {
@@ -1805,8 +1782,6 @@ fn on_short_screens_classics_programs_cascades_wrap_into_columns() {
     }
 }
 
-/// At 200% text on a 720x450 screen, scale 1 and 2, Classic's Start menu stays one column while
-/// it fits under the work area's top; with four more rows it wraps into a second column there.
 #[test]
 fn on_a_short_screen_classics_start_menu_wraps_once_it_outgrows_the_work_area() {
     let columns = |h: &crate::harness::Harness, at: &str| {
@@ -1845,11 +1820,9 @@ fn fifteen_recent(name: &str) -> std::path::PathBuf {
     dir.file("recently-used.xbel", format!("<xbel>{marks}</xbel>"))
 }
 
-/// At 200% text on short screens, scale 1 and 2, Glass's Recent Items with fifteen files stays in
-/// the work area clear of its row, one column that scrolls: Clear Recent Items would not fit a
-/// column's share.
 #[test]
 fn on_short_screens_glass_recent_items_stays_in_the_work_area() {
+    // It scrolls in one column: Clear Recent Items would not fit a column's share.
     let xbel = fifteen_recent("recent-items-columns");
     for (sw, sh) in [(720, 450), (960, 540)] {
         for scale in [1, 2] {
@@ -1875,10 +1848,6 @@ fn on_short_screens_glass_recent_items_stays_in_the_work_area() {
     }
 }
 
-/// In Glass and Blue, Right on Recent Items opens it on its first row, and Left closes it with
-/// the keyboard back on its row. The pointer on another place closes a clicked Recent Items
-/// in Blue, which opens it on hover, and leaves it open in Glass. Glass's Shut down options
-/// close on Left the same way.
 #[test]
 fn left_in_a_flyout_closes_it_back_to_its_row() {
     use crate::keys::KEY_Left;
@@ -1926,8 +1895,6 @@ const MAIL: &str = "[Desktop Entry]\nType=Application\nName=Mail\nExec=mail %u\n
                     [Desktop Action compose]\nName=Write Message\nExec=mail-compose\n\
                     [Desktop Action book]\nName=Address Book\nExec=mail-book --open\n";
 
-/// A pinned program with desktop actions and no recent files gets a jump list of its Tasks;
-/// Right opens it on the first task, Down walks to the next and Enter runs that action.
 #[test]
 fn a_programs_tasks_list_in_its_start_jump_list_and_enter_runs_one() {
     let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
@@ -2045,8 +2012,6 @@ fn a_super_bind_over_the_open_panel_closes_it_and_runs_while_plain_keys_search()
     assert_eq!(h.state.dialogs.views.len(), 1);
 }
 
-/// The Blue menu opened by the Start key or by Enter on the focused Start button underlines its
-/// rows' letters; opened by the pointer it does not, and Glass never does.
 #[test]
 fn the_blue_menu_opened_from_the_keyboard_underlines_its_letters() {
     let keys = |h: &crate::harness::Harness| h.state.start_panel.as_ref().map(|v| v.model.keys);
@@ -2100,8 +2065,6 @@ fn the_start_menu_keys_pick_the_places_the_program_count_and_the_power_button() 
     );
 }
 
-/// Pin to this list moves a Start jump list file under Pinned, Unpin brings it back, and Remove
-/// takes it off the program's recent files.
 #[test]
 fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
     let dir = crate::harness::scratch_dir("start-jump-file-menu");
@@ -2315,9 +2278,6 @@ fn a_found_files_row_opens_the_file_menu() {
     assert!(commands.contains(&Some(crate::desktopview::DesktopCommand::OpenFileLocation)));
 }
 
-/// Add to Desktop copies the program's file off the loop: with the user's applications folder on
-/// a mount that stopped answering the click returns at once, and once the folder answers the
-/// program's launcher lands on the desktop.
 #[test]
 fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
     if !reprisebus::testsession::alone_with_mounts() {
@@ -2391,10 +2351,6 @@ fn add_to_desktop_names_two_programs_of_one_name_as_the_menus_show_them() {
     assert_ne!(shown[0], shown[1], "the two launchers read apart");
 }
 
-/// A program's rows take its file, subtitle and comment from the app index's scan: with the
-/// user's applications folder on a mount that stopped answering, opening the panel, the row's
-/// tooltip, the program's menu with its on-desktop check, and its Properties, Open File Location
-/// and Uninstall rows all return at once.
 #[test]
 fn program_rows_never_wait_on_a_stopped_applications_folder() {
     if !reprisebus::testsession::alone_with_mounts() {
@@ -2435,10 +2391,9 @@ fn program_rows_never_wait_on_a_stopped_applications_folder() {
     drop(stopped);
 }
 
-/// `user-dirs.dirs` turns into a FIFO, which blocks its reader as a file on a stopped home does:
-/// Start, its search, the launcher and Documents write folders by what the last check read of it.
 #[test]
 fn lists_name_folders_without_waiting_on_a_stopped_home() {
+    // A FIFO blocks its reader as a file on a stopped home does.
     if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
@@ -2548,8 +2503,6 @@ fn lists_name_folders_without_waiting_on_a_stopped_home() {
     assert_eq!(details, named, "Documents");
 }
 
-/// Unpin from Taskbar removes the button's file and reads the Quick Launch folder on a file job:
-/// with that folder on a mount that stopped answering, the row returns at once.
 #[test]
 fn unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder() {
     if !reprisebus::testsession::alone_with_mounts() {

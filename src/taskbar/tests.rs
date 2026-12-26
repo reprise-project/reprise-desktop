@@ -82,10 +82,10 @@ fn render_taskbar_menu() {
     crate::raster::write_preview(&c, "taskbarmenu-preview.png");
 }
 
-/// Writes target/windowlist-preview.png.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_window_list() {
+    // Writes target/windowlist-preview.png.
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
     let titled = ["~/projects - foot", "~/notes - foot", "htop - foot"]
@@ -224,10 +224,9 @@ fn a_side_bar_groups_when_its_column_is_full() {
     assert_eq!(plan.len(), 10, "a 1920 px row has room for each");
 }
 
-/// Icons only, 2 px apart: grouped once full buttons no longer fit, so none waits behind the »
-/// cell.
 #[test]
 fn an_icon_only_glass_column_groups_by_its_icon_buttons_gap() {
+    // 2 px apart, and grouped once full buttons no longer fit, so none waits behind the » cell.
     use reprisekit::interface::Interface;
     let glass = reprisekit::interfaces::theme_for(Interface::Glass);
     let (m, shape) = (&glass.metrics, glass.taskbar_shape());
@@ -604,9 +603,9 @@ fn a_full_row_or_column_swaps_the_active_windows_button_into_the_last_place_show
     }
 }
 
-/// The active one, on p5, is shown in place 2 of 3.
 #[test]
 fn a_drag_on_an_overflowing_row_keeps_the_stored_pin_order() {
+    // The active one, on p5, is shown in place 2 of 3.
     let stored = row_of(&[Some(0), Some(1), Some(2), Some(3), Some(4), Some(5)], &[]);
     let shown = Shown::swap(2, 5);
     let row = shown.order(&stored);
@@ -641,10 +640,9 @@ fn a_drag_on_an_overflowing_row_keeps_the_stored_pin_order() {
     );
 }
 
-/// Pins A, B (two windows), C and D; the active window on D is shown in place 2 of 3, which splits
-/// B's buttons.
 #[test]
 fn the_gap_after_a_pinned_app_the_overflow_split_stands_after_its_buttons() {
+    // D's active window is shown in place 2 of 3, which splits B's two buttons.
     let stored = row_of(&[Some(0), Some(1), Some(1), Some(2), Some(3)], &[]);
     let shown = Shown::swap(2, 4);
     let row = shown.order(&stored);
@@ -902,9 +900,9 @@ fn a_held_task_button_is_found_again_after_the_row_changes() {
     assert_eq!(find_task(&keyed(&buttons, &[], &[]), &dialog), None, "closed");
 }
 
-/// The neighbour sliding into its place stays dark until the pointer moves.
 #[test]
 fn a_hot_task_button_that_closes_lights_no_neighbour() {
+    // The neighbour sliding into its place stays dark until the pointer moves.
     let buttons = vec![vec![10], vec![20], vec![30]];
     let pins = vec![None; 3];
     let hot = task_key(&keyed(&buttons, &pins, &[]), 1).unwrap();
@@ -1087,7 +1085,6 @@ fn a_dialogs_button_goes_in_creation_order() {
     assert_eq!(grouped[1].dialog, Some(7));
 }
 
-/// On a 28 px bar: 160x22 at x 222, three past its window's.
 #[test]
 fn a_dialogs_button_draws_as_a_task_button() {
     let mut theme = Theme::default();
