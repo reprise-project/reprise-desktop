@@ -32,9 +32,11 @@ impl Key {
             keysym::ISO_LEFT_TAB => Key::Prev,
             keysym::RETURN | keysym::KP_ENTER => Key::Enter,
             keysym::ESCAPE => Key::Escape,
-            _ => Key::Char(
-                utf8.and_then(|s| s.chars().next()).filter(|c| c.is_alphanumeric() || *c == ' ')?,
-            ),
+            _ => {
+                let typed = utf8.and_then(|s| s.chars().next()).filter(|c| !c.is_control())?;
+                let c = crate::keycap::latin_twin(sym, typed).unwrap_or(typed);
+                Key::Char(Some(c).filter(|c| c.is_alphanumeric() || *c == ' ')?)
+            }
         })
     }
 }

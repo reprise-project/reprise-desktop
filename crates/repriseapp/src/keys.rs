@@ -35,7 +35,7 @@ impl AltArm {
 }
 
 /// The dialog key a press stands for, otherwise the editing key. Alt with a printable character is
-/// the access key whatever has the focus.
+/// the access key whatever has the focus, on a non-Latin layout the key's Latin letter.
 pub fn dialog_key(k: &KeyInput) -> Option<form::Key> {
     if let Some(special) = form::special_key(k.sym, k.mods.shift, k.mods.alt) {
         return Some(special);
@@ -45,7 +45,10 @@ pub fn dialog_key(k: &KeyInput) -> Option<form::Key> {
             Some(EditKey::Insert(s)) => {
                 let mut chars = s.chars();
                 match (chars.next(), chars.next()) {
-                    (Some(c), None) if !c.is_whitespace() => Some(form::Key::Access(c)),
+                    (Some(c), None) if !c.is_whitespace() => {
+                        let latin = reprisekit::keycap::latin_twin(k.sym, c);
+                        Some(form::Key::Access(latin.unwrap_or(c)))
+                    }
                     _ => None,
                 }
             }
@@ -928,6 +931,7 @@ mod tests {
             Some(form::Key::Edit(EditKey::Insert("b".into())))
         );
         assert_eq!(dialog_key(&press(0x62, "b", true)), Some(form::Key::Access('b')));
+        assert_eq!(dialog_key(&press(0x62, "и", true)), Some(form::Key::Access('b')), "Russian");
         // Alt+Down still drops a combo; a bare Alt is nothing.
         assert_eq!(dialog_key(&press(keysym::DOWN, "", true)), Some(form::Key::Drop));
         assert_eq!(dialog_key(&press(0xffe9, "", true)), None);

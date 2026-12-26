@@ -129,20 +129,25 @@ impl State {
         let Some(depth) = depth else {
             return !panel_takes;
         };
-        let stops = KeyStops::of(&self.config.theme);
-        let takes = |d: usize| {
-            let m = &self.menus[d];
-            !matches!(
-                key_act_in(&m.items, &m.layout, m.hovered, key, stops, d > 0),
-                KeyAct::Nothing
-            )
-        };
         let parent_takes = match depth {
             0 => self.menus[0].from == MenuFrom::StartPanel && panel_takes,
-            d => takes(d - 1),
+            d => self.menu_takes(d - 1, key),
         };
         let hover_opened = self.menus[depth].hovered.is_none();
-        !takes(depth) && !(hover_opened && parent_takes)
+        !self.menu_takes(depth, key) && !(hover_opened && parent_takes)
+    }
+
+    fn menu_takes(&self, depth: usize, key: MenuKey) -> bool {
+        let m = &self.menus[depth];
+        let stops = KeyStops::of(&self.config.theme);
+        key_act_in(&m.items, &m.layout, m.hovered, key, stops, depth > 0) != KeyAct::Nothing
+    }
+
+    /// Whether the letter `sym` picks a row of the top menu.
+    pub fn top_menu_has(&self, sym: u32) -> bool {
+        let depth = self.menus.len().checked_sub(1);
+        let key = keys::key_char(sym).map(MenuKey::Char);
+        depth.zip(key).is_some_and(|(depth, key)| self.menu_takes(depth, key))
     }
 
     /// The letters Start took before the key ([`StartWord`]) go into the field. The key then takes
