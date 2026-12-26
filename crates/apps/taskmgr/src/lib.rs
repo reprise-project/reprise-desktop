@@ -42,10 +42,11 @@ use repriseapp::ctxmenu::{self, Menu, Popup};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::headermenu::HeaderAct;
 use repriseapp::keys::{AltArm, dialog_input, form_input};
-use repriseapp::oneshot::{self, MsgBox, NoticeBox};
+use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::tip::Tips;
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, Event, KeyInput, PointerInput, Poster, Reply, WinId,
+    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, Event, KeyInput, PointerInput, Poster,
+    ReaderForm, Reply, WinId,
 };
 use reprisebus::instance::{self, Claim};
 use reprisebus::services::Verb;
@@ -2360,19 +2361,10 @@ impl App for TaskMgr {
         if self.draw_details(win, c, ctx) {
             return;
         }
-        if win == LOG {
-            if let Some(l) = &self.svc.log {
-                oneshot::draw_form(c, &l.form, ctx);
-            }
-            return;
+        match win {
+            LOG | PICK => repriseapp::draw_form_of(self, win, c, ctx),
+            _ => pages::draw(self, c, ctx),
         }
-        if win == PICK {
-            if let Some((_, pick)) = &self.pick {
-                oneshot::draw_form(c, &pick.form, ctx);
-            }
-            return;
-        }
-        pages::draw(self, c, ctx);
     }
 }
 
@@ -2383,6 +2375,15 @@ impl repriseapp::Extended for TaskMgr {
 
     fn on_top(&self) -> Option<bool> {
         Some(self.on_top)
+    }
+
+    fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
+        let form = match win {
+            LOG => &mut self.svc.log.as_mut()?.form,
+            PICK => &mut self.pick.as_mut()?.1.form,
+            _ => return None,
+        };
+        Some(ReaderForm::Form(DropForm { form, px: None }))
     }
 
     fn cancel_pointer(&mut self, win: WinId) {
@@ -2428,21 +2429,13 @@ impl repriseapp::Extended for TaskMgr {
         if self.access_details(win, tree, ctx) {
             return;
         }
-        if win == LOG {
-            if let Some(l) = &self.svc.log {
-                let px = ctx.forms().fonts.size_px;
-                oneshot::access_form(&l.form, tree, &ctx.text, px);
-            }
-            return;
+        match win {
+            LOG | PICK => repriseapp::access_form_of(self, win, tree, ctx),
+            _ => return pages::access(self, tree, ctx),
         }
-        if win == PICK {
-            if let Some((_, p)) = &self.pick {
-                oneshot::access_form(&p.form, tree, &ctx.text, ctx.theme.fonts.size_px);
-                p.access(tree);
-            }
-            return;
+        if let (PICK, Some((_, p))) = (win, &self.pick) {
+            p.access(tree);
         }
-        pages::access(self, tree, ctx);
     }
 }
 
