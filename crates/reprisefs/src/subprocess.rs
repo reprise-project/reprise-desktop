@@ -68,21 +68,23 @@ pub fn run(cmd: &mut Command, within: Duration) -> Result<Ran, Error> {
 
 /// [`run`] that fails with [`Error::TooMuch`] once a pipe passes `max` bytes.
 pub fn run_capped(cmd: &mut Command, within: Duration, max: u64) -> Result<Ran, Error> {
-    let out = run_until(cmd, within, max, &|| false)?;
+    let out = run_until(cmd, within, max, &|| false, Duration::ZERO)?;
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
     Ok(Ran { status: out.status, stdout: text(out.stdout), stderr: text(out.stderr) })
 }
 
-/// [`run_capped`] whose deadline is also there once `stop` says so, with the bytes as written.
+/// [`run_capped`] whose deadline is also there once `stop` says so, with the bytes as written. A
+/// program ended early gets SIGTERM and has `ending` to act on it; at zero it is killed at once.
 pub fn run_until(
     cmd: &mut Command,
     within: Duration,
     max: u64,
     stop: &dyn Fn() -> bool,
+    ending: Duration,
 ) -> Result<Output, Error> {
     let end = Instant::now() + within;
     cmd.process_group(0);
-    die_with_thread(cmd);
+    die_with_thread_by(cmd, if ending.is_zero() { libc::SIGKILL } else { libc::SIGTERM });
     let mut child = cmd.spawn().map_err(Error::Spawn)?;
     let group = child.id() as libc::pid_t;
     // On threads of their own, so a full pipe cannot hold the program up.
@@ -90,32 +92,40 @@ pub fn run_until(
     let stdout = read(child.stdout.take(), max, &over);
     let stderr = read(child.stderr.take(), max, &over);
     let mut ours = true;
-    loop {
+    let early = loop {
         if over.load(Ordering::Relaxed) {
-            kill_group(group);
-            std::thread::spawn(move || child.wait());
-            return Err(Error::TooMuch);
+            break Some(Error::TooMuch);
         }
         match ended(group) {
             Some(false) => {}
-            Some(true) => break,
+            Some(true) => break None,
             None => {
                 ours = false;
-                break;
+                break None;
             }
         }
         if Instant::now() >= end || stop() {
-            kill_group(group);
-            // It may outlive SIGKILL for a while on a dead mount.
-            std::thread::spawn(move || child.wait());
-            return Err(Error::Timeout);
+            break Some(Error::Timeout);
         }
         std::thread::sleep(POLL);
+    };
+    if early.is_some() && !ending.is_zero() {
+        signal_group(group, libc::SIGTERM);
+        let end = Instant::now() + ending;
+        while ended(group) == Some(false) && Instant::now() < end {
+            std::thread::sleep(POLL);
+        }
+        ours = ended(group).is_some();
     }
     // While unreaped, its pid still names its group. Once someone else reaped it, the group may
     // be another program's.
     if ours {
         kill_group(group);
+    }
+    if let Some(e) = early {
+        // It may outlive SIGKILL for a while on a dead mount.
+        std::thread::spawn(move || child.wait());
+        return Err(e);
     }
     let status = child.wait().map_err(Error::Wait)?;
     let left = |rx: mpsc::Receiver<Vec<u8>>| {
@@ -196,7 +206,8 @@ pub fn run_streamed(
     failed.map_or(Ok(()), Err)
 }
 
-/// Passing `max` bytes sets `over` and closes the pipe. Sends nothing written for no pipe.
+/// Passing `max` bytes sets `over`; the rest is read and dropped, as a closed pipe would end a
+/// program that is still stopping. Sends nothing written for no pipe.
 fn read(
     pipe: Option<impl Read + Send + 'static>,
     max: u64,
@@ -207,15 +218,16 @@ fn read(
         None => {
             let _ = tx.send(Vec::new());
         }
-        Some(pipe) => {
+        Some(mut pipe) => {
             let over = over.clone();
             std::thread::spawn(move || {
                 let mut bytes = Vec::new();
-                let _ = pipe.take(max.saturating_add(1)).read_to_end(&mut bytes);
+                let _ = pipe.by_ref().take(max.saturating_add(1)).read_to_end(&mut bytes);
                 if bytes.len() as u64 > max {
                     over.store(true, Ordering::Relaxed);
                 }
                 let _ = tx.send(bytes);
+                let _ = std::io::copy(&mut pipe, &mut std::io::sink());
             });
         }
     }
@@ -235,10 +247,14 @@ pub fn ended(pid: libc::pid_t) -> Option<bool> {
     }
 }
 
-pub fn kill_group(group: libc::pid_t) {
+fn kill_group(group: libc::pid_t) {
+    signal_group(group, libc::SIGKILL);
+}
+
+fn signal_group(group: libc::pid_t, signal: libc::c_int) {
     // SAFETY: a plain system call; the group may already be gone.
     unsafe {
-        libc::kill(-group, libc::SIGKILL);
+        libc::kill(-group, signal);
     }
 }
 
@@ -309,8 +325,32 @@ mod tests {
         assert!(gone(dir.path()));
         // Past the program's own end, which would be Ok.
         let within = Duration::from_secs(600);
-        let ran = run_until(&mut sh("sleep 60"), within, 1, &|| true);
+        let ran = run_until(&mut sh("sleep 60"), within, 1, &|| true, Duration::ZERO);
         assert!(matches!(ran, Err(Error::Timeout)), "told to stop: {ran:?}");
+    }
+
+    #[test]
+    fn a_program_ended_early_is_asked_first_and_killed_when_it_goes_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let (up, left) = (dir.path().join("up"), dir.path().join("left"));
+        let go = format!("touch {}; while :; do printf 0123456789; done", up.display());
+        let polite = format!("trap 'echo asked >{}; exit 0' TERM; {go}", left.display());
+        let deaf = format!("trap '' TERM; echo $$ >{}; {go}", left.display());
+        let day = Duration::from_secs(86_400);
+        for (script, max, ending) in [
+            (&polite, u64::MAX, day),
+            // Its next write would end it, were its pipe closed.
+            (&polite, 16, day),
+            (&deaf, u64::MAX, Duration::from_millis(200)),
+        ] {
+            let _ = (std::fs::remove_file(&up), std::fs::remove_file(&left));
+            let ran = run_until(&mut sh(script), day, max, &|| up.exists(), ending);
+            assert!(matches!(ran, Err(Error::TooMuch | Error::Timeout)), "{ran:?}");
+            match script == &polite {
+                true => assert_eq!(std::fs::read_to_string(&left).unwrap(), "asked\n", "{max}"),
+                false => assert!(gone(dir.path())),
+            }
+        }
     }
 
     #[test]
