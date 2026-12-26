@@ -9,7 +9,7 @@ use repriseapp::iconjobs::IconWaits;
 use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
 use reprisefs::compress;
-use reprisefs::itemmenu::Verb;
+use reprisefs::itemmenu::{Facts, Kind, Verb};
 use reprisefs::ops::DropOp;
 use reprisefs::pins::Target;
 use reprisefs::sendto::SendTo;
@@ -475,12 +475,15 @@ impl Explorer {
         let pictures = |place| crate::pane::is_pictures(&self.roots, place);
         let state = menus::MenuState {
             selection: 1,
-            sort_photos: place.as_ref().is_some_and(pictures),
             can_paste: repriseapp::clipboard().files,
             can_paste_image: repriseapp::clipboard().image,
-            pinned,
-            compress: zip.and_then(|c| Some(c.zip.file_name()?.to_string_lossy().into_owned())),
-            no_bsdtar: !reprisefs::archive::has_bsdtar(),
+            facts: Facts {
+                sort_photos: place.as_ref().is_some_and(pictures),
+                pinned,
+                compress: zip.and_then(|c| Some(c.zip.file_name()?.to_string_lossy().into_owned())),
+                no_bsdtar: !reprisefs::archive::has_bsdtar(),
+                ..Facts::new(Kind::Folder)
+            },
             local_paths: true,
             ..Default::default()
         };

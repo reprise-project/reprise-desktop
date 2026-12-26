@@ -103,7 +103,7 @@ fn the_menu_of_a_zip_says_whether_it_has_a_password_as_it_opens() {
     ex.select_paths(std::slice::from_ref(&zip));
     let said = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
         let i = ex.index_of(&zip).expect("the zip is listed");
-        ex.item_menu_state(i, &mut Default::default(), ctx).zip_password
+        ex.item_menu_state(i, &mut Default::default(), ctx).facts.zip_password
     };
     assert_eq!(said(&mut ex, &mut ctx), Some(false));
     let locks = std::process::Command::new("bsdtar")

@@ -745,6 +745,7 @@ impl Explorer {
     ) -> crate::menus::MenuState {
         use crate::fileops::PasteTo;
         use crate::menus::ItemKind;
+        use reprisefs::itemmenu::{Facts, Kind};
         use reprisefs::program::Program;
         if self.items.get(i).is_some_and(|it| it.mime.as_deref() == Some("application/zip")) {
             self.defaults(ctx);
@@ -786,23 +787,26 @@ impl Explorer {
         let plays = self.picked_plays().is_some() && !self.picked().any(|(_, it)| it.is_dir);
         let play = plays || self.picked_song_folder().is_some();
         crate::menus::MenuState {
-            extract: self.extract_label(),
-            compress: self.compress_label(),
-            no_bsdtar: !reprisefs::archive::has_bsdtar(),
-            cannot_extract: !self.can_extract(),
-            disk_image: self.selected_disk_image().is_some(),
-            play,
-            enqueue: play && self.enqueuer(ctx).is_some(),
-            print: !plays && self.offers_print(i),
-            edit: !plays && self.offers_edit(i),
-            rotate: !plays && self.offers_rotate(),
-            sort_photos: !plays && self.offers_sort_photos(),
-            background: !plays && self.offers_background(i),
-            allow_launching: self.offers_allow_launching(i),
-            start_menu: self.lone_startable().map(|p| reprisefs::startentry::present(&p)),
+            facts: Facts {
+                extract: self.extract_label(),
+                compress: self.compress_label(),
+                no_bsdtar: !reprisefs::archive::has_bsdtar(),
+                cannot_extract: !self.can_extract(),
+                disk_image: self.selected_disk_image().is_some(),
+                play,
+                enqueue: play && self.enqueuer(ctx).is_some(),
+                print: !plays && self.offers_print(i),
+                edit: !plays && self.offers_edit(i),
+                rotate: !plays && self.offers_rotate(),
+                sort_photos: !plays && self.offers_sort_photos(),
+                background: !plays && self.offers_background(i),
+                allow_launching: self.offers_allow_launching(i),
+                start_menu: self.lone_startable().map(|p| reprisefs::startentry::present(&p)),
+                zip_password,
+                pinned,
+                ..Facts::new(Kind::File)
+            },
             paste_into_zip: matches!(self.menu_paste, Some(PasteTo::Zip(_))),
-            zip_password,
-            pinned,
             item: Some(crate::menus::ItemRows { kind, open_with, send_to }),
             ..self.menu_state()
         }

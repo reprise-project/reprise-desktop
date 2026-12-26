@@ -85,6 +85,7 @@ use repriseapp::{
 };
 use reprisebus::instance::Handoff;
 use reprisefs::folderwatch::Watch;
+use reprisefs::itemmenu::{Facts, Kind};
 use reprisefs::listing::Item;
 use reprisefs::netshare::Address;
 use reprisefs::ops::DropOp;
@@ -1703,7 +1704,6 @@ impl Explorer {
     fn menu_state(&self) -> MenuState {
         let single = self.sv.selection.single();
         MenuState {
-            sort_photos: false,
             sort_photos_here: self.offers_sort_photos_here(),
             sort_files_here: self.offers_sort_files_here(),
             mode: self.sv.mode,
@@ -1742,30 +1742,16 @@ impl Explorer {
             bin: (self.place == Place::RecycleBin).then_some(self.items.len()),
             can_back: self.can_back(),
             can_forward: self.history.can_forward(),
-            extract: None,
             archive: matches!(self.place, Place::Archive(..)),
             extract_entries: self.extract_entries_label(),
             customize: !self.place.read_only()
                 && (self.place.path()).is_some_and(|p| !self.drive_mounts.contains(&p)),
             local_paths: self.selected_local().is_some(),
-            compress: None,
-            no_bsdtar: false,
-            cannot_extract: false,
-            disk_image: false,
-            play: false,
-            enqueue: false,
-            print: false,
-            edit: false,
-            rotate: false,
-            background: false,
-            allow_launching: false,
-            start_menu: None,
+            facts: Facts::new(Kind::File),
             paste_into_zip: false,
-            zip_password: None,
             choose_details: self.folder_columns(),
             into_zip: self.zip_view().is_some(),
             relabel: (self.sv.selection.single()).is_some_and(|i| self.relabel_target(i).is_some()),
-            pinned: None,
             eject: single.is_some_and(|i| self.ejectable(i) || self.share_selected(i)),
             share: single.is_some_and(|i| self.share_selected(i)),
             can_connect: self.shares.gio,
@@ -4850,20 +4836,6 @@ impl repriseapp::Extended for Lazy {
 /// folder still to be checked to exist, and the entry to select once it is listed.
 #[derive(Clone, Debug, PartialEq)]
 struct Start {
-impl Start {
-    fn at(place: Place) -> Start {
-        Start {
-            place,
-            dir: None,
-            select: Vec::new(),
-            connect: None,
-            alone: None,
-            search: None,
-            tabs: None,
-        }
-    }
-}
-
     place: Place,
     dir: Option<PathBuf>,
     select: Vec<PathBuf>,
@@ -4876,6 +4848,20 @@ impl Start {
     search: Option<String>,
     /// `--tabs=`: the window's tabs at session restore, `place` the shown one's.
     tabs: Option<tabs::Restored>,
+}
+
+impl Start {
+    fn at(place: Place) -> Start {
+        Start {
+            place,
+            dir: None,
+            select: Vec::new(),
+            connect: None,
+            alone: None,
+            search: None,
+            tabs: None,
+        }
+    }
 }
 
 /// A start that shows one box, or runs one file job, without a folder window.

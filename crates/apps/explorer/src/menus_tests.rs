@@ -523,23 +523,26 @@ fn an_items_menu_follows_each_fact_of_the_selection_and_its_rows_run_their_comma
         (
             Script(ScriptOpen::Run),
             // What only a plain file takes.
-            |s| (s.rotate, s.extract, s.zip_password) = (true, Some("a/".into()), Some(true)),
+            |s| {
+                (s.facts.rotate, s.facts.extract, s.facts.zip_password) =
+                    (true, Some("a/".into()), Some(true))
+            },
             &[("Run", C::Run(ScriptOpen::Run)), ("Run in Terminal", C::Run(ScriptOpen::Terminal))],
         ),
-        (File, |s| s.print = true, &[("Print", C::Print)]),
-        (File, |s| s.edit = true, &[("Edit", C::Edit)]),
-        (File, |s| s.play = true, &[("Play", C::PlaySelection)]),
-        (File, |s| s.enqueue = true, &[("Add to Playlist", C::AddToPlaylist)]),
+        (File, |s| s.facts.print = true, &[("Print", C::Print)]),
+        (File, |s| s.facts.edit = true, &[("Edit", C::Edit)]),
+        (File, |s| s.facts.play = true, &[("Play", C::PlaySelection)]),
+        (File, |s| s.facts.enqueue = true, &[("Add to Playlist", C::AddToPlaylist)]),
         (
             File,
-            |s| s.rotate = true,
+            |s| s.facts.rotate = true,
             &[("Rotate Clockwise", C::Rotate(true)), ("Rotate Counterclockwise", C::Rotate(false))],
         ),
-        (File, |s| s.sort_photos = true, &[("Sort into Folders by Date...", C::SortPhotos)]),
-        (File, |s| s.background = true, &[("Set as Desktop Background", C::SetBackground)]),
+        (File, |s| s.facts.sort_photos = true, &[("Sort into Folders by Date...", C::SortPhotos)]),
+        (File, |s| s.facts.background = true, &[("Set as Desktop Background", C::SetBackground)]),
         (
             File,
-            |s| s.extract = Some("a/".into()),
+            |s| s.facts.extract = Some("a/".into()),
             &[
                 ("Extract All...", C::ExtractAll),
                 ("Extract Here", C::Extract { here: true }),
@@ -548,31 +551,47 @@ fn an_items_menu_follows_each_fact_of_the_selection_and_its_rows_run_their_comma
         ),
         (
             File,
-            |s| (s.extract, s.cannot_extract) = (Some("a/".into()), true),
+            |s| (s.facts.extract, s.facts.cannot_extract) = (Some("a/".into()), true),
             &[
                 ("(Extract All...)", C::ExtractAll),
                 ("(Extract Here)", C::Extract { here: true }),
                 ("(Extract to a/)", C::Extract { here: false }),
             ],
         ),
-        (File, |s| s.zip_password = Some(false), &[("Add a Password...", C::Password(Rekey::Add))]),
         (
             File,
-            |s| s.zip_password = Some(true),
+            |s| s.facts.zip_password = Some(false),
+            &[("Add a Password...", C::Password(Rekey::Add))],
+        ),
+        (
+            File,
+            |s| s.facts.zip_password = Some(true),
             &[
                 ("Remove Password...", C::Password(Rekey::Remove)),
                 ("Change Password...", C::Password(Rekey::Change)),
             ],
         ),
-        (File, |s| s.allow_launching = true, &[("Allow Launching", C::Open)]),
-        (File, |s| (s.allow_launching, s.selection) = (true, 2), &[("(Allow Launching)", C::Open)]),
-        (File, |s| s.start_menu = Some(false), &[("Add to Start Menu", C::StartMenu(true))]),
-        (File, |s| s.start_menu = Some(true), &[("Remove from Start Menu", C::StartMenu(false))]),
-        (File, |s| s.disk_image = true, &[("Mount", C::MountImage)]),
-        (File, |s| s.compress = Some("a.zip".into()), &[("Compress to 'a.zip'", C::Compress)]),
+        (File, |s| s.facts.allow_launching = true, &[("Allow Launching", C::Open)]),
         (
             File,
-            |s| (s.compress, s.no_bsdtar) = (Some("a.zip".into()), true),
+            |s| (s.facts.allow_launching, s.selection) = (true, 2),
+            &[("(Allow Launching)", C::Open)],
+        ),
+        (File, |s| s.facts.start_menu = Some(false), &[("Add to Start Menu", C::StartMenu(true))]),
+        (
+            File,
+            |s| s.facts.start_menu = Some(true),
+            &[("Remove from Start Menu", C::StartMenu(false))],
+        ),
+        (File, |s| s.facts.disk_image = true, &[("Mount", C::MountImage)]),
+        (
+            File,
+            |s| s.facts.compress = Some("a.zip".into()),
+            &[("Compress to 'a.zip'", C::Compress)],
+        ),
+        (
+            File,
+            |s| (s.facts.compress, s.facts.no_bsdtar) = (Some("a.zip".into()), true),
             &[("(Compress to 'a.zip')", C::Compress)],
         ),
         (File, |s| s.local_paths = false, &[("(Copy as Path)", C::CopyAsPath)]),
@@ -600,8 +619,8 @@ fn an_items_menu_follows_each_fact_of_the_selection_and_its_rows_run_their_comma
         (Folder, |s| s.eject = true, &[("Eject", C::Eject)]),
         (Folder, |s| (s.eject, s.share) = (true, true), &[("Disconnect", C::Eject)]),
         (Folder, |s| s.no_usage = true, &[("(Disk Usage)", C::DiskUsage)]),
-        (Folder, |s| s.pinned = Some(false), &[("Pin to Places", C::Pin(true))]),
-        (Folder, |s| s.pinned = Some(true), &[("Unpin from Places", C::Pin(false))]),
+        (Folder, |s| s.facts.pinned = Some(false), &[("Pin to Places", C::Pin(true))]),
+        (Folder, |s| s.facts.pinned = Some(true), &[("Unpin from Places", C::Pin(false))]),
     ];
     for (kind, set, want) in beside_a_plain_item {
         let plain = rows(|_| {}, if *kind == Folder { Folder } else { File });
@@ -645,10 +664,13 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
     let s = MenuState {
         selection: 1,
         can_paste: true,
-        pinned: Some(false),
-        compress: Some("src.zip".into()),
         local_paths: true,
-        sort_photos: true,
+        facts: Facts {
+            pinned: Some(false),
+            compress: Some("src.zip".into()),
+            sort_photos: true,
+            ..Facts::new(itemmenu::Kind::File)
+        },
         ..MenuState::default()
     };
     let targets = [
@@ -744,15 +766,18 @@ fn a_compressed_folder_offers_extract_all_in_file_and_the_background_menu() {
 fn file_starts_with_the_selected_files_own_rows_then_its_own() {
     let s = MenuState {
         selection: 1,
-        print: true,
-        edit: true,
         local_paths: true,
-        compress: Some("notes.zip".into()),
         item: Some(ItemRows {
             kind: ItemKind::File,
             open_with: vec![notepad()],
             send_to: vec![("Desktop".into(), true, None)],
         }),
+        facts: Facts {
+            print: true,
+            edit: true,
+            compress: Some("notes.zip".into()),
+            ..Facts::new(itemmenu::Kind::File)
+        },
         ..MenuState::default()
     };
     let file = &bar_menus(&s)[0].1;
@@ -853,7 +878,8 @@ fn an_ampersand_in_a_program_or_target_name_shows_and_is_no_access_key() {
         assert_eq!(label(rows, 0), want);
         assert_eq!(rows[0].access_key(), Some('r'), "{want}: the first letter, not D");
     }
-    let s = MenuState { extract: Some("R&D/".into()), ..s };
+    let mut s = s;
+    s.facts.extract = Some("R&D/".into());
     let m = item_menu(&s, ItemKind::File, &[], &[]);
     let row = (m.items().iter())
         .find(|r| matches!(r, MenuItem::Entry { label, .. } if label.starts_with("Extract to")))
@@ -1078,6 +1104,7 @@ fn shared_keys(tree: &reprisekit::controls::menu::MenuTree, path: &str, out: &mu
 
 #[test]
 fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
+    let lone = |facts| MenuState { selection: 1, local_paths: true, facts, ..MenuState::default() };
     let states = [
         MenuState::default(),
         MenuState { songs: crate::settings::SONG_FIELDS.to_vec(), ..MenuState::default() },
@@ -1091,52 +1118,52 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             can_paste: true,
             can_undo: Some(reprisefs::undo::Label::Delete),
             can_redo: Some(reprisefs::undo::Label::Delete),
-            extract: Some("photos".into()),
-            compress: Some("photos.zip".into()),
             local_paths: true,
-            disk_image: true,
             relabel: true,
-            pinned: Some(false),
             eject: true,
             can_connect: true,
             can_add_favorite: true,
+            facts: Facts {
+                extract: Some("photos".into()),
+                compress: Some("photos.zip".into()),
+                disk_image: true,
+                pinned: Some(false),
+                ..Facts::new(itemmenu::Kind::File)
+            },
             ..MenuState::default()
         },
         MenuState {
             selection: 1,
             eject: true,
             share: true,
-            pinned: Some(true),
+            facts: Facts { pinned: Some(true), ..Facts::new(itemmenu::Kind::File) },
             ..MenuState::default()
         },
-        MenuState {
-            selection: 1,
+        lone(Facts {
             print: true,
             edit: true,
             allow_launching: true,
             compress: Some("notes.zip".into()),
-            local_paths: true,
-            ..MenuState::default()
-        },
-        MenuState {
-            selection: 1,
+            ..Facts::new(itemmenu::Kind::File)
+        }),
+        lone(Facts {
             print: true,
             edit: true,
             rotate: true,
             background: true,
             compress: Some("photo.zip".into()),
-            local_paths: true,
-            ..MenuState::default()
-        },
+            ..Facts::new(itemmenu::Kind::File)
+        }),
         MenuState {
             selection: 2,
-            print: true,
-            edit: true,
-            rotate: true,
-            sort_photos: true,
-            compress: Some("photos.zip".into()),
-            local_paths: true,
-            ..MenuState::default()
+            ..lone(Facts {
+                print: true,
+                edit: true,
+                rotate: true,
+                sort_photos: true,
+                compress: Some("photos.zip".into()),
+                ..Facts::new(itemmenu::Kind::File)
+            })
         },
         MenuState {
             can_paste: true,
@@ -1146,22 +1173,18 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             sort_files_here: true,
             ..MenuState::default()
         },
-        MenuState {
-            selection: 1,
+        lone(Facts {
             sort_photos: true,
             pinned: Some(false),
             compress: Some("Pictures.zip".into()),
-            local_paths: true,
-            ..MenuState::default()
-        },
-        MenuState {
-            selection: 1,
+            ..Facts::new(itemmenu::Kind::File)
+        }),
+        lone(Facts {
             play: true,
             enqueue: true,
             compress: Some("song.zip".into()),
-            local_paths: true,
-            ..MenuState::default()
-        },
+            ..Facts::new(itemmenu::Kind::File)
+        }),
         MenuState { bin: Some(2), selection: 1, ..MenuState::default() },
         MenuState {
             selection: 1,
@@ -1196,9 +1219,10 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
         for kind in kinds {
             // A launcher's type never prints or plays, so its Paste has P alone.
             let launcher = matches!(kind, ItemKind::Launcher { .. });
-            let s =
-                &MenuState { print: s.print && !launcher, play: s.play && !launcher, ..s.clone() };
-            let m = item_menu(s, kind, &apps, &targets);
+            let mut s = s.clone();
+            s.facts.print &= !launcher;
+            s.facts.play &= !launcher;
+            let m = item_menu(&s, kind, &apps, &targets);
             shared_keys(&m.tree(), &format!("{n} {kind:?}"), &mut found);
         }
     }
