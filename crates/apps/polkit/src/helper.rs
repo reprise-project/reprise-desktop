@@ -934,17 +934,7 @@ mod tests {
             // Returns once the agent hangs up.
             let _ = std::io::Read::read_to_end(&mut r, &mut rest);
         });
-        let (poster, rx) = Poster::channel(repriseapp::waker());
-        let session = authenticate_at(
-            sock,
-            || Some("alice".into()),
-            |_| true,
-            failures(),
-            "alice".into(),
-            "c-5".into(),
-            poster,
-        )
-        .expect("the thread starts");
+        let (session, rx) = start(&sock, |_| true, failures());
         accepted.recv_timeout(Duration::from_secs(5)).expect("the thread connects");
         drop(session);
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Unreachable)));
@@ -982,21 +972,8 @@ mod tests {
         let sock = dir.join("agent-helper.socket");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         listener.set_nonblocking(true).unwrap();
-        let start = |poster| {
-            authenticate_at(
-                sock.clone(),
-                || Some("alice".into()),
-                |_| false,
-                failures(),
-                "alice".into(),
-                "c-8".into(),
-                poster,
-            )
-            .expect("the thread starts")
-        };
 
-        let (poster, rx) = Poster::channel(repriseapp::waker());
-        let session = start(poster);
+        let (session, rx) = start(&sock, |_| false, failures());
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(
             listener.accept().map(|_| ()).map_err(|e| e.kind()),
@@ -1015,8 +992,7 @@ mod tests {
             "no connection after the drop"
         );
 
-        let (poster, rx) = Poster::channel(repriseapp::waker());
-        let session = start(poster);
+        let (session, rx) = start(&sock, |_| false, failures());
         assert!(session.answer(own_field(), Zeroizing::new("hunter2".into())));
         listener.set_nonblocking(false).unwrap();
         let (conn, _) = listener.accept().unwrap();
@@ -1033,7 +1009,7 @@ mod tests {
         r.read_line(&mut line).unwrap();
         got.push(line.trim_end().to_string());
         w.write_all(b"SUCCESS\n").unwrap();
-        assert_eq!(got, ["alice", "c-8", "hunter2"]);
+        assert_eq!(got, ["alice", "c-1", "hunter2"]);
         let reports: Vec<Report> =
             (0..2).map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap()).collect();
         assert_eq!(
@@ -1073,6 +1049,18 @@ mod tests {
         }
         assert_eq!(*lock(&ASKED), ["alice"]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn start(
+        sock: &Path,
+        finger: fn(&str) -> bool,
+        failures: &'static Failures,
+    ) -> (Session, Receiver<Report>) {
+        let (poster, rx) = Poster::channel(repriseapp::waker());
+        let user = || Some("alice".into());
+        let (sock, cookie) = (sock.to_path_buf(), "c-1".into());
+        let session = authenticate_at(sock, user, finger, failures, "alice".into(), cookie, poster);
+        (session.expect("the thread starts"), rx)
     }
 
     fn failures() -> &'static Failures {
@@ -1157,17 +1145,11 @@ mod tests {
             };
             let (helper, go) =
                 prompting_helper(dir.join("agent-helper.socket"), prompts, &["424242", "hunter2"]);
-            let (poster, rx) = Poster::channel(repriseapp::waker());
-            let session = authenticate_at(
-                dir.join("agent-helper.socket"),
-                || Some("alice".into()),
+            let (session, rx) = start(
+                &dir.join("agent-helper.socket"),
                 if finger { |_| true } else { |_| false },
                 failures(),
-                "alice".into(),
-                "c-10".into(),
-                poster,
-            )
-            .expect("the thread starts");
+            );
             assert!(session.answer(own_field(), Zeroizing::new("hunter2".into())));
             go.send(()).unwrap();
             let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -1185,7 +1167,7 @@ mod tests {
             assert_eq!(next(), Report::Done(Verdict::Success), "{case}");
             assert_eq!(
                 helper.join().unwrap(),
-                ["alice", "c-10", "424242", "hunter2"],
+                ["alice", "c-1", "424242", "hunter2"],
                 "the code prompt gets the code and the password prompt the password ({case})"
             );
             let _ = std::fs::remove_dir_all(dir);
@@ -1207,17 +1189,7 @@ mod tests {
     fn remembered_code_answers_it(echo: bool, line: &'static [&'static str]) {
         let dir = scratch(&format!("remembered-{echo}"));
         let (helper, go) = prompting_helper(dir.join("agent-helper.socket"), line, &["424242"]);
-        let (poster, rx) = Poster::channel(repriseapp::waker());
-        let session = authenticate_at(
-            dir.join("agent-helper.socket"),
-            || Some("alice".into()),
-            |_| false,
-            failures(),
-            "alice".into(),
-            "c-11".into(),
-            poster,
-        )
-        .expect("the thread starts");
+        let (session, rx) = start(&dir.join("agent-helper.socket"), |_| false, failures());
         assert!(
             session.answer(tag(1, "Verification code:", echo), Zeroizing::new("424242".into()))
         );
@@ -1225,7 +1197,7 @@ mod tests {
         let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(next(), Report::Prompt { .. }));
         assert_eq!(next(), Report::Done(Verdict::Success));
-        assert_eq!(helper.join().unwrap(), ["alice", "c-11", "424242"]);
+        assert_eq!(helper.join().unwrap(), ["alice", "c-1", "424242"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1239,17 +1211,7 @@ mod tests {
             &["PAM_PROMPT_ECHO_OFF Password: ", "PAM_PROMPT_ECHO_OFF Password: "],
             &["first", "second"],
         );
-        let (poster, rx) = Poster::channel(repriseapp::waker());
-        let session = authenticate_at(
-            dir.join("agent-helper.socket"),
-            || Some("alice".into()),
-            |_| false,
-            failures(),
-            "alice".into(),
-            "c-12".into(),
-            poster,
-        )
-        .expect("the thread starts");
+        let (session, rx) = start(&dir.join("agent-helper.socket"), |_| false, failures());
         let pw = |s: &str| Zeroizing::new(s.to_string());
         assert!(session.answer(own_field(), pw("first")));
         go.send(()).unwrap();
@@ -1261,7 +1223,7 @@ mod tests {
         assert!(session.answer(tag(2, "Password:", true), pw("stale echo")));
         assert!(session.answer(tag(2, "Password:", false), pw("second")));
         assert_eq!(next(), Report::Done(Verdict::Success));
-        assert_eq!(helper.join().unwrap(), ["alice", "c-12", "first", "second"]);
+        assert_eq!(helper.join().unwrap(), ["alice", "c-1", "first", "second"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1433,17 +1395,7 @@ mod tests {
         let dir = scratch("late-success");
         let sock = dir.join("agent-helper.socket");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
-        let (poster, rx) = Poster::channel(repriseapp::waker());
-        let session = authenticate_at(
-            sock,
-            || Some("alice".into()),
-            |_| true,
-            failures(),
-            "alice".into(),
-            "c-15".into(),
-            poster,
-        )
-        .expect("the thread starts");
+        let (session, rx) = start(&sock, |_| true, failures());
         let mut helper = accept(&listener);
         helper.write_all(b"PAM_TEXT_INFO Place your finger on the reader\n").unwrap();
         assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Info(_))));
@@ -1460,19 +1412,7 @@ mod tests {
         let sock = dir.join("agent-helper.socket");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         let failures = failures();
-        let start = || {
-            let (poster, rx) = Poster::channel(repriseapp::waker());
-            let session = authenticate_at(
-                sock.clone(),
-                || Some("alice".into()),
-                |_| true,
-                failures,
-                "alice".into(),
-                "c-16".into(),
-                poster,
-            );
-            (session.expect("the thread starts"), rx)
-        };
+        let start = || start(&sock, |_| true, failures);
         let (cancelled, cancelled_rx) = start();
         let _helper = accept(&listener);
         let (untouched, rx) = start();
@@ -1534,19 +1474,7 @@ mod tests {
         let sock = dir.join("agent-helper.socket");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         let failures = failures();
-        let start = || {
-            let (poster, rx) = Poster::channel(repriseapp::waker());
-            let session = authenticate_at(
-                sock.clone(),
-                || Some("alice".into()),
-                |_| true,
-                failures,
-                "alice".into(),
-                "c-18".into(),
-                poster,
-            );
-            (session.expect("the thread starts"), rx)
-        };
+        let start = || start(&sock, |_| true, failures);
         let (cancelled, rx) = start();
         let _helper = accept(&listener);
         drop(cancelled);
@@ -1577,19 +1505,7 @@ mod tests {
         let sock = dir.join("agent-helper.socket");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         let failures = failures();
-        let start = || {
-            let (poster, rx) = Poster::channel(repriseapp::waker());
-            let session = authenticate_at(
-                sock.clone(),
-                || Some("alice".into()),
-                |_| true,
-                failures,
-                "alice".into(),
-                "c-17".into(),
-                poster,
-            );
-            (session.expect("the thread starts"), rx)
-        };
+        let start = || start(&sock, |_| true, failures);
         let (session, rx) = start();
         assert!(session.answer(own_field(), Zeroizing::new("wrong".into())));
         let mut helper = accept(&listener);
