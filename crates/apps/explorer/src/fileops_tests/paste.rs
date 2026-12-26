@@ -26,6 +26,9 @@ fn paste_greys_with_no_files_on_the_clipboard_but_ctrl_v_still_asks() {
         repriseapp::Mods { ctrl: true, shift: false, alt: false },
     );
     assert!(ex.key_inner(ctrl_v, &mut ctx).paste_files, "Ctrl+V asks the clipboard anyway");
+
+    ex.pasted(FileClip::default(), &mut ctx);
+    assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })), "a box says none came");
 }
 
 /// Pastes `paths` as a cut (or a copy) and runs it to its end, a failure box answered Cancel:
