@@ -6,7 +6,7 @@ use crate::Explorer;
 use crate::dialogs::Dialog;
 use crate::fileops::{JobDone, Pending, PendingPut};
 use crate::place::Place;
-use repriseapp::thumbs::{WITHIN, budget_full, named_read_within};
+use repriseapp::thumbs::{WITHIN, named_read_in_turn};
 use repriseapp::{Ctx, Reply};
 use reprisefs::apps::MimeDb;
 use reprisefs::batchrename::Folder;
@@ -28,7 +28,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub struct SortPhotos {
     pub form: Form,
@@ -41,7 +41,7 @@ pub struct SortPhotos {
     /// By the date taken and by the date changed, each read once it is chosen.
     read: [Read; 2],
     /// Ends the reads once the dialog goes.
-    stop: StopOnDrop,
+    pub(crate) stop: StopOnDrop,
 }
 
 #[derive(Default)]
@@ -139,35 +139,8 @@ fn list(dir: &Path, globs: &MimeDb) -> io::Result<([Vec<PathBuf>; 2], Beside)> {
     Ok(([pictures, films], beside))
 }
 
-/// How long the list of a folder may take that Rename waits for: without it no file is renamed that
-/// others may belong to, and a large folder on a slow share takes longer than [`WITHIN`].
+/// How long the list of a folder may take, which on a slow share can be longer than [`WITHIN`].
 const LIST_WITHIN: Duration = Duration::from_secs(30);
-
-/// [`read_within`] the deadline of a small read.
-fn read_in_turn<T: Send + 'static>(
-    path: &Path,
-    call: impl FnOnce() -> io::Result<T> + Clone + Send + 'static,
-) -> io::Result<T> {
-    read_within(path, WITHIN, call)
-}
-
-/// [`named_read_within`], waiting up to the deadline for a place while the window's other reads (its
-/// thumbnails and columns) hold all of the drive's.
-fn read_within<T: Send + 'static>(
-    path: &Path,
-    within: Duration,
-    call: impl FnOnce() -> io::Result<T> + Clone + Send + 'static,
-) -> io::Result<T> {
-    let until = Instant::now() + within;
-    loop {
-        match named_read_within(path, within, call.clone()) {
-            Err(e) if budget_full(&e) && Instant::now() < until => {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            read => return read,
-        }
-    }
-}
 
 /// The date each of `paths` was taken, or `changed`, each read under a deadline of its own. None
 /// once `stop` is set.
@@ -182,7 +155,7 @@ pub(crate) fn dates(
     };
     bydate::read_all(paths, stop, |path| {
         let at = path.to_path_buf();
-        read_in_turn(path, move || Ok(date(&at)))
+        named_read_in_turn(path, WITHIN, WITHIN, stop, move || Ok(date(&at)))
     })
 }
 
@@ -235,19 +208,18 @@ fn live(
 }
 
 /// The photos right in `dir` by name, films among them but those of Live Photos, and what is beside
-/// them. Only films with one of the names `of` are looked at, or all. Each read has a deadline of
-/// its own, the list `within`. None once `stop` is set.
+/// them. Only films with one of the names `of` are looked at, or all. None once `stop` is set.
 fn listed(
     dir: &Path,
-    within: Duration,
     of: Option<&HashSet<OsString>>,
     unread: Unread,
     globs: &Arc<MimeDb>,
     stop: &Arc<AtomicBool>,
 ) -> Option<io::Result<(Vec<PathBuf>, Beside)>> {
     let (at, globs) = (dir.to_path_buf(), globs.clone());
+    let list = move || list(&at, &globs);
     let ([mut pictures, films], mut beside) =
-        match read_within(dir, within, move || list(&at, &globs)) {
+        match named_read_in_turn(dir, LIST_WITHIN, LIST_WITHIN, stop, list) {
             Ok(listed) => listed,
             Err(e) => return Some(Err(e)),
         };
@@ -259,7 +231,8 @@ fn listed(
         .map(OsStr::to_owned);
     let length = |film: &OsStr| {
         let path = dir.join(film);
-        read_in_turn(dir, move || Ok(film::read(&path).and_then(|f| f.seconds)))
+        let seconds = move || Ok(film::read(&path).and_then(|f| f.seconds));
+        named_read_in_turn(dir, WITHIN, WITHIN, stop, seconds)
     };
     beside.live = match live(films_of, unread, stop, length)? {
         Ok(live) => live,
@@ -278,7 +251,8 @@ pub(crate) fn picky(dirs: BTreeSet<PathBuf>, stop: &AtomicBool) -> HashMap<PathB
         .take_while(|_| !stop.load(Ordering::Relaxed))
         .filter_map(|dir| {
             let at = dir.clone();
-            let picky = read_in_turn(&dir, move || Ok(unfit::picky(&at)));
+            let picky =
+                named_read_in_turn(&dir, WITHIN, WITHIN, stop, move || Ok(unfit::picky(&at)));
             Some((dir, picky.ok()??))
         })
         .collect()
@@ -297,7 +271,7 @@ pub(crate) fn folders(
         if stop.load(Ordering::Relaxed) {
             return None;
         }
-        match listed(&dir, LIST_WITHIN, Some(of), Unread::Alone, globs, stop)? {
+        match listed(&dir, Some(of), Unread::Alone, globs, stop)? {
             Ok((pictures, beside)) => out.push(Folder { dir, pictures, beside }),
             Err(e) => return Some(Err((dir, e))),
         }
@@ -315,11 +289,10 @@ fn read(
     stop: &Arc<AtomicBool>,
 ) -> Option<io::Result<(Vec<Photo>, Beside)>> {
     let of = (picked.as_ref()).map(|picked| stems(picked.iter().map(|(p, _)| p.as_path())));
-    let (pictures, mut beside) =
-        match listed(dir, WITHIN, of.as_ref(), Unread::Fails, &globs, stop)? {
-            Ok(listed) => listed,
-            Err(e) => return Some(Err(e)),
-        };
+    let (pictures, mut beside) = match listed(dir, of.as_ref(), Unread::Fails, &globs, stop)? {
+        Ok(listed) => listed,
+        Err(e) => return Some(Err(e)),
+    };
     if let Some(picked) = &picked {
         let picked: HashSet<&OsStr> = picked.iter().filter_map(|(p, _)| p.file_name()).collect();
         let files = beside.files.iter();
@@ -347,7 +320,7 @@ fn read(
     };
     for name in bydate::folder_names(&photos) {
         let at = dir.join(&name);
-        match read_in_turn(dir, move || Ok(bydate::in_way(&at))) {
+        match named_read_in_turn(dir, WITHIN, WITHIN, stop, move || Ok(bydate::in_way(&at))) {
             Ok(true) => beside.in_way.insert(name),
             Ok(false) => continue,
             Err(e) => return Some(Err(e)),
@@ -462,9 +435,6 @@ impl Explorer {
         let Some(files) = files else {
             return Reply::none();
         };
-        if !self.dialogs.is_empty() {
-            return Reply::none();
-        }
         let photos = match &files {
             Files::Picked(_, files) => files.iter().any(|(_, photo)| *photo),
             Files::In(dir) => self.sorted_folder().as_ref() != Some(dir) || self.holds(dated),
@@ -483,20 +453,22 @@ impl Explorer {
         if picked.is_none() {
             sortbox::set_whole(&mut form);
         }
+        let stop = StopOnDrop::default();
+        let asked = stop.flag();
         let reply = self.raise(Dialog::SortPhotos(Box::new(SortPhotos {
             form,
             dir,
             picked,
             photos,
             read: Default::default(),
-            stop: StopOnDrop::default(),
+            stop,
         })));
-        self.read_sort_dates(ctx);
+        self.read_sort_dates(&asked, ctx);
         reply
     }
 
-    fn read_sort_dates(&mut self, ctx: &Ctx) {
-        let Some(Dialog::SortPhotos(s)) = self.dialogs.up_mut() else {
+    fn read_sort_dates(&mut self, stop: &Arc<AtomicBool>, ctx: &Ctx) {
+        let Some(Dialog::SortPhotos(s)) = self.dialog_reading(stop) else {
             return;
         };
         let changed = sortbox::choice(&s.form).changed;
@@ -524,12 +496,9 @@ impl Explorer {
         read: io::Result<(Vec<Photo>, Beside)>,
         ctx: &mut Ctx,
     ) -> Reply {
-        let Some(Dialog::SortPhotos(s)) = self.dialogs.up_mut() else {
+        let Some(Dialog::SortPhotos(s)) = self.dialog_reading(stop) else {
             return Reply::none();
         };
-        if !s.stop.is(stop) {
-            return Reply::none();
-        }
         match read {
             Ok(read) => {
                 s.read[usize::from(changed)] = Read::Done(Box::new(read));
@@ -537,7 +506,10 @@ impl Explorer {
                 Reply::redraw_all()
             }
             Err(e) => {
-                self.take_up();
+                let ours = |d: &Dialog| matches!(d, Dialog::SortPhotos(s) if s.stop.is(stop));
+                if self.take_up_if(ours).is_none() {
+                    self.dialogs.withdraw(ours);
+                }
                 self.message_box(&title(), reprisekit::ioerr::why(&e), ctx)
             }
         }
@@ -550,7 +522,8 @@ impl Explorer {
         match out {
             form::Event::Changed(id) if id != sortbox::FOLDERS => {
                 s.replan();
-                self.read_sort_dates(ctx);
+                let stop = s.stop.flag();
+                self.read_sort_dates(&stop, ctx);
                 Reply::redraw()
             }
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => self.dismiss_up(ctx),
@@ -758,6 +731,35 @@ pub(crate) mod tests {
             .collect();
         out.sort();
         out
+    }
+
+    #[test]
+    fn a_sort_behind_another_box_gets_what_it_read_and_one_that_fails_leaves_that_box_up() {
+        for gone in [false, true] {
+            let mut ctx = test_ctx();
+            let (t, mut ex) = folder(&mut ctx);
+            ex.message_box("Explorer", "Up first", &mut ctx);
+            let kept = t.path().with_extension("kept");
+            if gone {
+                std::fs::rename(t.path(), &kept).unwrap();
+            }
+            ex.run(Command::SortPhotosHere, &mut ctx);
+            ex.finish_puts(&mut ctx);
+            let texts = |ex: &Explorer| -> Vec<String> {
+                let text = |d: &Dialog| match d {
+                    Dialog::Message { text, .. } => text.to_string(),
+                    _ => "the Sort dialog".into(),
+                };
+                ex.dialogs.iter().map(text).collect()
+            };
+            assert_eq!(texts(&ex)[0], "Up first");
+            assert_eq!(ex.dialogs.len(), 2, "{:?}", texts(&ex));
+            ex.dismiss_up(&mut ctx);
+            assert_eq!(shown(&ex).is_some_and(|rows| !rows.is_empty()), !gone, "{:?}", texts(&ex));
+            if gone {
+                std::fs::rename(&kept, t.path()).unwrap();
+            }
+        }
     }
 
     const UNDATED: &str = "undated.jpg: no date, stays";
@@ -1302,40 +1304,6 @@ pub(crate) mod tests {
             before.insert(n.to_string(), bytes);
         }
         undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
-    }
-
-    #[test]
-    fn a_read_waits_for_a_place_while_others_hold_all_of_the_drives() {
-        let t = tempfile::tempdir().unwrap();
-        let open = Arc::new(AtomicBool::new(false));
-        let mut held = Vec::new();
-        loop {
-            let (dir, open) = (t.path().to_path_buf(), open.clone());
-            let (tx, rx) = std::sync::mpsc::channel();
-            held.push(std::thread::spawn(move || {
-                let read = repriseapp::thumbs::named_read(&dir, move || {
-                    let _ = tx.send(());
-                    while !open.load(Ordering::Relaxed) {
-                        std::thread::sleep(Duration::from_millis(1));
-                    }
-                    Ok(())
-                });
-                read.is_err_and(|e| budget_full(&e))
-            }));
-            // Refused untried: every place is taken.
-            if rx.recv().is_err() {
-                break;
-            }
-        }
-        let release = open.clone();
-        let later = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(100));
-            release.store(true, Ordering::Relaxed);
-        });
-        assert_eq!(read_in_turn(t.path(), || Ok(7)).unwrap(), 7);
-        later.join().unwrap();
-        let refused = held.into_iter().map(|h| h.join().unwrap());
-        assert_eq!(refused.filter(|&r| r).count(), 1);
     }
 
     #[test]
