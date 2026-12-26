@@ -305,7 +305,7 @@ lock_on_sleep = true         # lock before the machine sleeps, whoever asked
 battery_low = 10             # percent, for a balloon
 low_battery_saver = true     # the power saver profile from battery_low until plugged in; one you pick meanwhile wins
 battery_critical = 3         # percent, for a balloon and then critical_action
-critical_action = "hibernate" # nothing | standby | hibernate | turnoff; a sleep logind cannot do shuts down
+critical_action = "hibernate" # nothing | standby | hibernate | turnoff; a sleep the computer cannot do shuts down
 always_show_icon = false     # true: the tray icon on a machine without a battery too
 
 [idle]                       # seconds of no input; 0 disables the step

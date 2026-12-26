@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::settings::cannot;
+use crate::settings::Commands;
 use crate::sheet::Sleeps;
 
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -11,8 +11,11 @@ pub fn can(method: &str) -> Option<String> {
 }
 
 /// Blocks for up to twice [`TIMEOUT`].
-pub fn sleeps() -> Sleeps {
-    Sleeps { no_standby: cannot(can("CanSuspend")), no_hibernation: cannot(can("CanHibernate")) }
+pub fn sleeps(commands: &Commands) -> Sleeps {
+    Sleeps {
+        no_standby: commands.cannot("standby", can),
+        no_hibernation: commands.cannot("hibernate", can),
+    }
 }
 
 async fn ask(method: &str) -> zbus::Result<String> {
