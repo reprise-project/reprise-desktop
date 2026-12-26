@@ -29,11 +29,11 @@ use crate::pointer::Lit;
 use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
 use crate::selection::{TypeAhead, scroll_into_view, step_index};
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, FaceStamp, TextRenderer};
 use crate::textedit::TextEdit;
 use crate::theme::{Color, TextUnits};
 use accesskit::{NodeId, Role};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -180,7 +180,7 @@ pub struct TreeView {
     rows: RefCell<Option<Rc<Vec<VisibleRow>>>>,
     /// As last measured, keyed on a hash of its inputs, so an unchanged tree is not re-measured per
     /// pointer motion.
-    content_w: Cell<Option<(u64, i32)>>,
+    content_w: RefCell<Option<(FaceStamp, u64, i32)>>,
 }
 
 /// Driven by the host's clock.
@@ -480,12 +480,10 @@ impl TreeView {
             return Hit::Nothing;
         }
         let rows = self.visible();
-        let row_h = lay.row_h;
-        let i = self.top + ((y - lay.body.y) / row_h) as usize;
-        let Some(row) = rows.get(i).filter(|r| !r.is_gap()) else {
+        let Some(i) = self.row_at(lay, &rows, y) else {
             return Hit::Nothing;
         };
-        let ix = lay.body.x - self.left_in(lay) + self.icon_x(row.depth, lay.icon);
+        let ix = lay.body.x - self.left_in(lay) + self.icon_x(rows[i].depth, lay.icon);
         if self.expander(lay, &rows, i).is_some_and(|e| e.contains(x, y)) {
             return Hit::Expander(i);
         }
@@ -495,6 +493,13 @@ impl TreeView {
             return Hit::Row(i);
         }
         Hit::Nothing
+    }
+
+    /// `None` on a gap and on the strip under the last whole row, where nothing is drawn.
+    fn row_at(&self, lay: &Layout, rows: &[VisibleRow], y: i32) -> Option<usize> {
+        let k = ((y - lay.body.y) / lay.row_h) as usize;
+        let i = self.top + k;
+        (k < lay.rows && rows.get(i).is_some_and(|r| !r.is_gap())).then_some(i)
     }
 
     /// As tall as the row; None for a leaf or a row its style draws no box for.
@@ -626,11 +631,7 @@ impl TreeView {
     /// For a boxing look, which lights [`TreeView::over`]. True when that changed.
     pub fn track(&mut self, lay: &Layout, x: i32, y: i32) -> bool {
         let rows = self.visible();
-        let row = lay
-            .body
-            .contains(x, y)
-            .then(|| self.top + ((y - lay.body.y) / lay.row_h) as usize)
-            .filter(|&i| rows.get(i).is_some_and(|r| !r.is_gap()));
+        let row = lay.body.contains(x, y).then(|| self.row_at(lay, &rows, y)).flatten();
         let over = Over {
             inside: lay.frame.contains(x, y),
             row,
@@ -911,17 +912,19 @@ pub fn layout(tv: &TreeView, text: &TextRenderer, px: u32, r: Rect, cm: &Control
     let visible = tv.visible();
     let icon = (tv.icon_slot(cm.text), tv.bare());
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (std::ptr::from_ref(text) as usize, px, tv.style, icon).hash(&mut h);
+    (px, tv.style, icon).hash(&mut h);
     for row in visible.iter() {
         row.depth.hash(&mut h);
         tv.node(&row.path).map(|n| n.label.as_str()).hash(&mut h);
     }
     let key = h.finish();
-    let content_w = match tv.content_w.get() {
-        Some((at, w)) if at == key => w,
+    let face = text.face_stamp();
+    let mut held = tv.content_w.borrow_mut();
+    let content_w = match &*held {
+        Some((f, at, w)) if *f == face && *at == key => *w,
         _ => {
             let w = visible.iter().map(|row| row_width(tv, row, icon, text, px)).max().unwrap_or(0);
-            tv.content_w.set(Some((key, w)));
+            *held = Some((face, key, w));
             w
         }
     };
@@ -1287,6 +1290,11 @@ fn push_access(
     // The node of each depth's last row: a row hangs under the one at the depth above.
     let mut at_depth: Vec<NodeId> = Vec::new();
     for i in picked {
+        // A row that is not drawn lies past the frame, so a reader's press scrolls it in first.
+        let place = |r: Rect| match i < tv.top + lay.rows {
+            true => access::row_bounds(lay.body, r),
+            false => access::bounds(Rect { y: lay.frame.bottom(), ..r }),
+        };
         let row = &rows[i];
         let Some(node) = tv.node(&row.path) else {
             continue;
@@ -1305,7 +1313,7 @@ fn push_access(
                 true => accesskit::Action::Collapse,
                 false => accesskit::Action::Expand,
             });
-            access::expander(&node.label, node.expanded, access::row_bounds(lay.body, e))
+            access::expander(&node.label, node.expanded, place(e))
         });
         let selected = tv.selected.as_ref() == Some(&row.path);
         item.set_selected(selected);
@@ -1317,7 +1325,7 @@ fn push_access(
         let y = lay.body.y + (i as i32 - tv.top as i32) * rh;
         let x = lay.body.x - tv.left_in(lay) + tv.label_x(row.depth, lay.icon, lay.bare);
         let r = Rect::new(x, y, (lay.body.right() - x).max(0), rh);
-        item.set_bounds(access::row_bounds(lay.body, r));
+        item.set_bounds(place(r));
         let up = row.depth.checked_sub(1).and_then(|d| at_depth.get(d)).copied().unwrap_or(id);
         let item_id = tree.push(up, &row.path, item);
         if let Some(t) = expander {
