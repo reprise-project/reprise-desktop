@@ -171,6 +171,18 @@ fn the_login_manager_page_reads_the_machine_settings() {
 }
 
 #[test]
+fn a_page_read_again_and_again_waits_while_nothing_of_the_window_shows() {
+    let mut a = app(&tmp("hidden"));
+    let mut ctx = tests::test_ctx();
+    open_login(&mut a);
+    for hidden in [true, false] {
+        a.event(repriseapp::MAIN, repriseapp::Event::Suspended(hidden), &mut ctx);
+        a.wake();
+        assert_eq!(a.login_poll.is_none(), hidden);
+    }
+}
+
+#[test]
 fn apply_on_the_login_page_carries_the_shield_only_for_a_standard_account() {
     let shielded = |a: &SettingsApp, p: Page| {
         let apply = a.sheet.pages[p.index()].item(propsheet::APPLY);

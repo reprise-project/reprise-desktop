@@ -3,7 +3,7 @@
 
 use crate::registry::Page;
 use crate::wake::landed;
-use crate::{Reply, SettingsApp, loginhost, pages, registry};
+use crate::{Reply, SettingsApp, loginhost, pages};
 use reprisebus::remote::{self, Status, Stopped};
 use reprisekit::controls::form::Form;
 use reprisekit::tr;
@@ -112,9 +112,8 @@ impl SettingsApp {
         }
     }
 
-    /// After `delay`, while the page is open.
     fn read_remote(&mut self, delay: Duration) {
-        if registry::open(&self.sheet) == Page::RemoteDesktop {
+        if self.polls(Page::RemoteDesktop) {
             self.remote_job = self.spawn_outside(move || {
                 std::thread::sleep(delay);
                 Reading { remote: read(), failed: None }

@@ -9,11 +9,12 @@ mod sheet;
 mod timedate;
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use repriseapp::keys::sheet_input;
-use repriseapp::listjob::thread;
+use repriseapp::listjob::{StopOnDrop, thread};
 use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisebus::polkit::Told;
@@ -52,6 +53,8 @@ struct DateTimeApp {
     /// Each zone's offset from UTC, from a worker thread; None until the Time Zone page opens.
     offsets: Option<Receiver<HashMap<String, i32>>>,
     waker: Option<repriseapp::Waker>,
+    /// None while nothing of the window shows.
+    ticker: Option<StopOnDrop>,
     error: NoticeBox,
     quit: bool,
 }
@@ -129,14 +132,21 @@ fn work_out_offsets(
     thread("datetime-zones", Some(waker), move || sheet::zone_offsets(&zones, at))
 }
 
-fn start_ticker(waker: repriseapp::Waker) {
+/// Wakes the loop as each second begins, until it is dropped.
+fn start_ticker(waker: repriseapp::Waker) -> StopOnDrop {
+    let stop = StopOnDrop::default();
+    let stopped = stop.flag();
     std::thread::spawn(move || {
         loop {
             let into = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
             std::thread::sleep(Duration::from_nanos(u64::from(1_000_000_000 - into)));
+            if stopped.load(Ordering::Acquire) {
+                return;
+            }
             waker.wake();
         }
     });
+    stop
 }
 
 impl DateTimeApp {
@@ -281,7 +291,7 @@ impl App for DateTimeApp {
                 self.system.auto_zone = repriseconf::current().auto_time_zone;
             }
         }
-        start_ticker(waker.clone());
+        self.ticker = Some(start_ticker(waker.clone()));
         let (tx, rx) = channel();
         timedate::follow_zone(tx, waker.clone());
         self.zones_moved = Some(rx);
@@ -292,6 +302,10 @@ impl App for DateTimeApp {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         if matches!(ev, Event::Wake) {
             return self.wake();
+        }
+        if let (repriseapp::MAIN, Event::Suspended(on)) = (win, &ev) {
+            self.ticker = self.waker.clone().filter(|_| !on).map(start_ticker);
+            return if *on { Reply::none() } else { self.wake() };
         }
         if self.error.owns(win) {
             return self.error.event(win, &ev, &ctx.text, &ctx.forms());
@@ -560,6 +574,17 @@ mod tests {
         };
         assert_eq!(press(reprisekit::textedit::keysym::SHIFT_L), (TAB_DATE, false));
         assert_eq!(press(reprisekit::textedit::keysym::TAB), (TAB_ZONE, true));
+    }
+
+    #[test]
+    fn the_clock_stands_while_nothing_of_the_window_shows_and_is_right_once_it_does() {
+        let mut app = DateTimeApp { waker: Some(repriseapp::waker()), ..on(budapest(true)) };
+        let mut show = |on: bool| {
+            let reply = app.event(MAIN, Event::Suspended(!on), &mut test_ctx());
+            (app.ticker.is_some(), reply.redraw)
+        };
+        assert_eq!(show(true), (true, true));
+        assert_eq!(show(false), (false, false));
     }
 
     #[test]

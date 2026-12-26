@@ -810,6 +810,10 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
     due_at(&mut v, first);
     assert_eq!(v.frame, 1);
     assert_eq!(v.frame_due, Some(first + Duration::from_millis(250)));
+    v.event(MAIN, Event::Suspended(true), &mut test_ctx());
+    assert_eq!(v.next_due(), None, "nothing of the window shows");
+    v.event(MAIN, Event::Suspended(false), &mut test_ctx());
+    assert_eq!(v.next_due(), v.frame_due);
     due_at(&mut v, first + Duration::from_millis(250));
     assert_eq!(v.frame, 0);
     v.handle(Msg::Opened {
