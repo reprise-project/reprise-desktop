@@ -121,37 +121,44 @@ mod tests {
     fn an_x11_window_that_sets_no_cursor_shows_the_themes_arrow() {
         use crate::harness::x11::x_answer;
         use x11rb::protocol::xfixes::ConnectionExt as _;
-        let pixels: Vec<u8> = (0..24).map(|i| if i % 4 == 3 { 0xff } else { i * 10 }).collect();
-        let arrow = reprisekit::cursortheme::Image {
-            size: 24,
-            width: 3,
-            height: 2,
-            hotspot: (2, 1),
-            delay: 0,
-            pixels: &pixels,
-        };
         let icons = reprisexdg::data_home().expect("a data home").join("icons");
-        let theme = icons.join("x11-arrow/cursors");
-        std::fs::create_dir_all(&theme).expect("mkdir");
-        std::fs::write(theme.join("default"), reprisekit::cursortheme::file_of(&[arrow]))
-            .expect("write");
-        let mut config = crate::config::Config::default();
-        config.cursor.theme = "x11-arrow".into();
-        let mut h = crate::harness::Harness::with_config(config);
+        let themes = [("x11-arrow", 10), ("x11-arrow-b", 5)].map(|(name, shade)| {
+            let of = |i: u8| if i % 4 == 3 { 0xff } else { i * shade };
+            let pixels: Vec<u8> = (0..24).map(of).collect();
+            let arrow = reprisekit::cursortheme::Image {
+                size: 24,
+                width: 3,
+                height: 2,
+                hotspot: (2, 1),
+                delay: 0,
+                pixels: &pixels,
+            };
+            let dir = icons.join(name).join("cursors");
+            std::fs::create_dir_all(&dir).expect("mkdir");
+            std::fs::write(dir.join("default"), reprisekit::cursortheme::file_of(&[arrow]))
+                .expect("write");
+            let mut config = crate::config::Config::default();
+            config.cursor.theme = name.into();
+            (config, ((3, 2), (2, 1), pixels))
+        });
+        let mut h = crate::harness::Harness::with_config(themes[0].0.clone());
         h.output("TEST-1", 640, 480);
         let x = h.connect_x11();
         let w = h.map_x11(&x, "gitk", 300, 200);
         h.x11_settle(w);
         let (ox, oy) = h.state.win(w).expect("the window").client_origin();
         h.pointer_to(f64::from(ox + 50), f64::from(oy + 50));
-        let want = ((3, 2), (2, 1), pixels.clone());
-        let shown = x_answer(&mut h, &x, &want, |c| {
-            c.xfixes_query_version(5, 0).unwrap().reply().unwrap();
-            let i = c.xfixes_get_cursor_image().unwrap().reply().unwrap();
-            let pixels = i.cursor_image.iter().flat_map(|p| p.to_le_bytes()).collect();
-            ((i.width, i.height), (i.xhot, i.yhot), pixels)
-        });
-        assert_eq!(shown, want);
+        for (config, want) in themes {
+            let theme = config.cursor.theme.clone();
+            crate::configwatch::reload(&mut h.state, config);
+            let shown = x_answer(&mut h, &x, &want, |c| {
+                c.xfixes_query_version(5, 0).unwrap().reply().unwrap();
+                let i = c.xfixes_get_cursor_image().unwrap().reply().unwrap();
+                let pixels = i.cursor_image.iter().flat_map(|p| p.to_le_bytes()).collect();
+                ((i.width, i.height), (i.xhot, i.yhot), pixels)
+            });
+            assert_eq!(shown, want, "{theme}");
+        }
     }
 
     #[test]
