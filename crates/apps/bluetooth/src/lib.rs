@@ -1060,14 +1060,11 @@ impl BtApp {
     fn file_received(&mut self, path: PathBuf, (summary, body): (String, String)) {
         let tag = self.next_tag;
         self.next_tag = self.next_tag.wrapping_add(1);
+        let buttons = receive::balloon_buttons(&path);
         self.received.insert(tag, path);
         if let Some(t) = &self.tray {
-            t.notify_buttons(
-                &summary,
-                &body,
-                tag,
-                &[&tr!("received-open"), &tr!("received-show-in-folder")],
-            );
+            let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
+            t.notify_buttons(&summary, &body, tag, &buttons);
         }
     }
 
