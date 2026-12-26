@@ -2,7 +2,7 @@
 //! Backup page's Export... and Import....
 
 use crate::{SettingsApp, wallpapers};
-use repriseapp::filedlg::{Driven, type_keep};
+use repriseapp::filedlg::{Driven, path_text, type_keep};
 use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg};
 use std::path::PathBuf;
 
@@ -175,11 +175,11 @@ impl SettingsApp {
                 None => self.login_picture(path),
             },
             Pick::SlideFolder => self.slide_folder(path),
-            Pick::SaverFolder => {
-                if let Some(d) = &mut self.saver_dlg {
-                    d.set_folder(&path.to_string_lossy());
-                }
-            }
+            Pick::SaverFolder => match (path_text(&path), &mut self.saver_dlg) {
+                (Ok(text), Some(d)) => d.set_folder(&text),
+                (Err(why), Some(_)) => self.fail(&why),
+                (_, None) => {}
+            },
             Pick::Program | Pick::Prompt if !path.is_file() => {
                 log::warn!("{} is not a file", path.display());
                 return Reply::none();

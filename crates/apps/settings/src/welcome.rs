@@ -196,7 +196,7 @@ pub fn row_icons(icons: &mut IconCache, px: i32) -> RowIcons {
 }
 
 pub use crate::backgroundpage::{Picture as MonitorPicture, decode};
-pub use crate::wallpapers::{add_missing, config_text, filter, refusal, scan};
+pub use crate::wallpapers::{add_missing, filter, refusal, scan};
 
 pub fn ready_keys(text: &str) -> ReadyKeys {
     let s = model::load(text);

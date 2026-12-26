@@ -748,7 +748,7 @@ impl WelcomeApp {
             self.failed(why);
             return;
         }
-        let text = match settings::config_text(&path) {
+        let text = match repriseapp::filedlg::path_text(&path) {
             Ok(text) => text,
             Err(why) => return self.failed(why),
         };

@@ -37,7 +37,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
 use repriseapp::asks::{Answer, Asks};
-use repriseapp::filedlg::{Driven, Host};
+use repriseapp::filedlg::{Driven, Host, path_text};
 use repriseapp::formscroll;
 use repriseapp::keys::{dialog_input, has_password_field, sheet_dialog_input};
 use repriseapp::listjob::Job;
@@ -231,6 +231,8 @@ enum Over {
     /// The TCP/IP Properties sheet.
     Ip4,
     Chooser,
+    /// The key dialog of a network that logs on with a name.
+    Eap,
 }
 
 enum Notice {
@@ -474,6 +476,7 @@ impl NetApp {
         match over {
             Over::Main => Some(repriseapp::MAIN),
             Over::Vpn(n) => (self.vpn.is_some() && *n == self.vpn_opened).then_some(VPN),
+            Over::Eap => self.eap.as_ref().map(|_| EAP),
             Over::Props => self.props.as_ref().map(|_| PROPS),
             Over::Ip4 => matches!(self.status_box, Some(StatusBox::Ip4(_))).then_some(STATUS_BOX),
             Over::Chooser => self.chooser.as_ref().map(|_| CHOOSER),
@@ -483,7 +486,7 @@ impl NetApp {
     fn browse_over(&self) -> Option<WinId> {
         match self.import {
             Some((_, Some(Browse::Ovpn { sheet, .. }))) => self.window_of(&Over::Vpn(sheet)),
-            Some((_, Some(Browse::Eap(_)))) => self.eap.as_ref().map(|_| EAP),
+            Some((_, Some(Browse::Eap(_)))) => self.window_of(&Over::Eap),
             _ => Some(repriseapp::MAIN),
         }
     }
@@ -1363,21 +1366,30 @@ impl NetApp {
     }
 
     fn picked(&mut self, picked: Option<PathBuf>) {
-        match (picked, self.import.take().and_then(|(_, browse)| browse)) {
-            (Some(path), Some(Browse::Ovpn { field, sheet })) => {
-                if let Some(VpnWin::OpenVpn(s)) = &mut self.vpn
-                    && sheet == self.vpn_opened
-                {
-                    s.set_path(field, &path.to_string_lossy());
-                }
+        let browse = self.import.take().and_then(|(_, browse)| browse);
+        let (path, browse) = match (picked, browse) {
+            (Some(path), Some(browse)) => (path, browse),
+            (Some(path), None) => return self.import_file(path),
+            (None, _) => return,
+        };
+        let text = match path_text(&path) {
+            Ok(text) => text,
+            Err(why) => {
+                let over = match browse {
+                    Browse::Ovpn { sheet, .. } => Over::Vpn(sheet),
+                    Browse::Eap(_) => Over::Eap,
+                };
+                return self.tell_over(over, &tr!("network-choose-file-title"), &why);
             }
-            (Some(path), Some(Browse::Eap(field))) => {
-                if let Some(d) = &mut self.eap {
-                    d.set_path(field, &path);
-                }
+        };
+        match (browse, &mut self.vpn, &mut self.eap) {
+            (Browse::Ovpn { field, sheet }, Some(VpnWin::OpenVpn(s)), _)
+                if sheet == self.vpn_opened =>
+            {
+                s.set_path(field, &text);
             }
-            (Some(path), None) => self.import_file(path),
-            (None, _) => {}
+            (Browse::Eap(field), _, Some(d)) => d.set_path(field, &path),
+            _ => {}
         }
     }
 
@@ -2263,6 +2275,11 @@ mod tests {
         let sheet = app.vpn_opened;
         app.open_browse(Browse::Ovpn { field: "ca", sheet }, u);
         assert_eq!(app.parent(IMPORT), Some(VPN), "Browse covers its sheet");
+        let odd: &std::ffi::OsStr = std::os::unix::ffi::OsStrExt::from_bytes(b"/certs/caf\xe9.crt");
+        app.picked(Some(odd.into()));
+        assert_eq!(ca_of(&app), None, "a name that no field can hold");
+        assert!(matches!(app.notices.up(), Some((_, Notice::Tell(Over::Vpn(n)))) if *n == sheet));
+        app.open_browse(Browse::Ovpn { field: "ca", sheet }, u);
         app.picked(Some("/certs/b.crt".into()));
         assert_eq!(ca_of(&app), Some("/certs/b.crt".into()));
     }

@@ -22,7 +22,7 @@ use repriseapp::asks::{self, Asks};
 use repriseapp::cmdbar::{self, Bar};
 use repriseapp::ctxmenu::{self, Menu, Popup, item};
 use repriseapp::detailslist::{List, Press};
-use repriseapp::filedlg::{Driven, Host};
+use repriseapp::filedlg::{Driven, Host, path_text};
 use repriseapp::keys::{dialog_input, sheet_dialog_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, BTN_RIGHT, Child, Ctx, Event, KeyInput, MAIN, PointerInput, Reply, WinId};
@@ -918,14 +918,26 @@ impl SchedTasks {
             Driven::Picked(path) => Some(path),
         };
         self.browse = None;
-        if let (Some(path), Some(n)) = (picked, self.new_task.as_mut()) {
-            match std::mem::replace(&mut self.picks, Picks::Program) {
-                Picks::Program => n.browsed(&path),
-                Picks::CopyFrom => {
-                    return self.browse_for(Picks::CopyInto(path), newtask::home, ctx);
-                }
-                Picks::CopyInto(from) => n.copies(&foldercopy::Job::new(&from, &path)),
-            }
+        match picked {
+            Some(path) => self.picked_path(path, ctx),
+            None => Reply::redraw_all(),
+        }
+    }
+
+    fn picked_path(&mut self, path: std::path::PathBuf, ctx: &Ctx) -> Reply {
+        let picks = std::mem::replace(&mut self.picks, Picks::Program);
+        let Some(n) = self.new_task.as_mut() else {
+            return Reply::redraw_all();
+        };
+        if let Err(why) = path_text(&path) {
+            let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+            self.note.show_over(NEW_TASK, &picks.title(), why, icon);
+            return Reply::redraw_all();
+        }
+        match picks {
+            Picks::Program => n.browsed(&path),
+            Picks::CopyFrom => return self.browse_for(Picks::CopyInto(path), newtask::home, ctx),
+            Picks::CopyInto(from) => n.copies(&foldercopy::Job::new(&from, &path)),
         }
         Reply::redraw_all()
     }

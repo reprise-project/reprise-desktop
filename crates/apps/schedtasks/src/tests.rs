@@ -891,6 +891,22 @@ fn the_ready_copy_picks_the_folder_then_its_place_and_fills_the_task() {
 }
 
 #[test]
+fn a_program_or_folder_whose_name_is_not_utf8_is_refused_when_picked() {
+    use std::os::unix::ffi::OsStrExt;
+    let odd = std::ffi::OsStr::from_bytes(b"/srv/caf\xe9");
+    let mut w = window();
+    w.app.open_new();
+    for picks in [Picks::Program, Picks::CopyFrom, Picks::CopyInto("/srv".into())] {
+        w.app.picks = picks;
+        w.app.picked_path(odd.into(), &ctx());
+        assert!(w.app.note.is_shown() && w.app.browse.is_none());
+        let form = &w.app.new_task.as_ref().expect("New Task stays").form;
+        assert_eq!(form.edit_text(newtask::PROGRAM), "");
+        w.app.note.close();
+    }
+}
+
+#[test]
 fn delete_asks_first_and_only_for_a_task_new_task_made() {
     let mut w = window();
     w.tell(Update::Tasks(Ok(vec![backup(), made()])));

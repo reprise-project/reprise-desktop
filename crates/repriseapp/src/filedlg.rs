@@ -2481,6 +2481,12 @@ fn waited<T: Send + 'static>(dir: &Path, job: Job<T>) -> Option<T> {
     done
 }
 
+/// `path` for a field or a file that holds text. Err is the sentence for a box.
+pub fn path_text(path: &Path) -> Result<String, String> {
+    let shown = || path.display().to_string();
+    (path.to_str().map(str::to_string)).ok_or_else(|| tr!("file-dialog-not-utf8", path = shown()))
+}
+
 /// How long [`Host::resolve`] waits on a typed path's folders before it calls them dead.
 const RESOLVE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 

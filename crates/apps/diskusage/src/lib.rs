@@ -151,7 +151,8 @@ impl Rows for Lines {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Act {
     Open(PathBuf),
-    Explore(PathBuf),
+    /// With whether it is a folder, as [`explore`] takes it.
+    Explore(PathBuf, bool),
     Trash(PathBuf),
     /// A command folded into the command bar's », by its index in [`button_rows`].
     Command(u32),
@@ -492,7 +493,7 @@ impl DiskUsage {
                 self.sync();
                 Reply::redraw()
             }
-            Act::Explore(path) => explore(&path),
+            Act::Explore(path, folder) => explore(&path, folder),
             Act::Trash(path) => self.ask_trash(path),
             Act::Command(i) => self.command(i, ctx),
         }
@@ -501,7 +502,7 @@ impl DiskUsage {
     fn open_picked(&mut self, ctx: &Ctx) -> Reply {
         match (self.picked().filter(|l| l.opens()), self.picked_path()) {
             (Some(_), Some(path)) => self.act(Act::Open(path), ctx),
-            (None, Some(path)) => explore(&path),
+            (None, Some(path)) => explore(&path, false),
             _ => Reply::none(),
         }
     }
@@ -735,7 +736,7 @@ impl DiskUsage {
         let trashable = line.kind != Kind::Mount;
         let rows = vec![
             (item(&tr!("menu-open"), line.opens()), line.opens().then(|| Act::Open(path.clone()))),
-            (item(&tr!("explore"), true), Some(Act::Explore(path.clone()))),
+            (item(&tr!("explore"), true), Some(Act::Explore(path.clone(), line.opens()))),
             (MenuItem::Separator, None),
             (item(&tr!("menu-trash"), trashable), trashable.then_some(Act::Trash(path))),
         ];
@@ -790,7 +791,7 @@ impl DiskUsage {
                 self.rescan(root);
                 self.at = at;
             }
-            "explore" => return explore(&self.at),
+            "explore" => return explore(&self.at, true),
             "cleanup" => return self.open_cleanup(Places::system(), First::Usual),
             _ => return Reply::none(),
         }
@@ -956,9 +957,9 @@ impl DiskUsage {
     }
 }
 
-/// Explorer on folder `path`, or on the folder holding file `path` with it picked.
-fn explore(path: &Path) -> Reply {
-    let argv: Vec<OsString> = match path.is_dir() {
+/// Explorer on `path` when it is a `folder`, else on the folder holding it with it picked.
+fn explore(path: &Path, folder: bool) -> Reply {
+    let argv: Vec<OsString> = match folder {
         true => vec!["reprise-explorer".into(), path.into()],
         false => vec!["reprise-explorer".into(), "--select".into(), path.into()],
     };
