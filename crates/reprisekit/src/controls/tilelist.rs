@@ -9,11 +9,11 @@ use crate::controls::form;
 use crate::controls::listview;
 use crate::controls::listview::{GROUP_H, GroupRule, draw_group_header, list_rule};
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::scrollbar::RowScroll;
+use crate::controls::scrollbar::{RowBar, RowScroll};
 use crate::look::Paint;
 use crate::look::widgets::item::{self, Mark};
 use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar};
-use crate::pointer::{Click, DoubleClick, Lit, Pointer};
+use crate::pointer::{Click, DoubleClick, Lit};
 use crate::raster::{Canvas, Rect};
 use crate::selection::TypeAhead;
 use crate::text::{Align, TextRenderer};
@@ -56,8 +56,7 @@ pub struct TileList {
     pub typed: TypeAhead,
     /// The host sets it while the list holds the keyboard.
     pub focus_ring: bool,
-    thumb_drag: Option<i32>,
-    bars: Pointer<ScrollHit>,
+    bar: RowBar,
     clicks: DoubleClick<usize>,
 }
 
@@ -107,8 +106,7 @@ impl TileList {
             labels: Vec::new(),
             typed: TypeAhead::default(),
             focus_ring: false,
-            thumb_drag: None,
-            bars: Pointer::new(),
+            bar: RowBar::default(),
             clicks: DoubleClick::default(),
         }
     }
@@ -250,26 +248,10 @@ impl TileList {
                 false
             }
         };
-        let bar = match h {
-            Some(Hit::Scroll(b)) => b.part(),
-            _ => None,
-        };
-        self.bars.press(bar, bar == Some(ScrollHit::Thumb));
         match h {
             Some(Hit::Scroll(b)) => {
-                let page = lay.page as i32;
-                let delta = match b {
-                    BarHit::Back => -1,
-                    BarHit::Forward => 1,
-                    BarHit::PageBack => -page,
-                    BarHit::PageForward => page,
-                    BarHit::Thumb(grab) => {
-                        self.thumb_drag = Some(grab);
-                        return Press::None;
-                    }
-                    BarHit::Track => return Press::None,
-                };
-                if self.scroll(delta, rect, cm.text) { Press::Redraw } else { Press::None }
+                let by = self.bar.press(b).by(1, lay.page as i64) as i32;
+                if self.scroll(by, rect, cm.text) { Press::Redraw } else { Press::None }
             }
             Some(Hit::Row(entry)) => {
                 let Entry::Row(row) = self.entries[entry] else {
@@ -308,7 +290,7 @@ impl TileList {
     }
 
     pub fn drag(&mut self, rect: Rect, y: i32, cm: &ControlMetrics) -> bool {
-        let Some(grab) = self.thumb_drag else {
+        let Some(grab) = self.bar.grab() else {
             return false;
         };
         let lay = layout(self, rect, cm);
@@ -320,27 +302,24 @@ impl TileList {
     }
 
     pub fn bar_lit(&self) -> Lit<ScrollHit> {
-        self.bars.lit()
+        self.bar.lit()
     }
 
     pub fn release(&mut self) -> bool {
-        self.thumb_drag = None;
-        let before = self.bars.lit();
-        self.bars.release();
-        self.bars.lit() != before
+        self.bar.release()
     }
 
     pub fn hover(&mut self, rect: Rect, x: i32, y: i32, cm: &ControlMetrics) -> bool {
         let lay = layout(self, rect, cm);
         let bar = match hit(self, &lay, x, y) {
-            Some(Hit::Scroll(b)) => b.part(),
+            Some(Hit::Scroll(b)) => Some(b),
             _ => None,
         };
-        self.bars.motion(bar)
+        self.bar.hover(bar)
     }
 
     pub fn leave(&mut self) -> bool {
-        self.bars.leave()
+        self.bar.leave()
     }
 
     pub fn scroll(&mut self, rows: i32, rect: Rect, u: TextUnits) -> bool {
@@ -457,7 +436,7 @@ pub fn draw(
             list.top,
             lay.page,
             list.entries.len(),
-            list.bars.lit(),
+            list.bar.lit(),
         );
     }
 }

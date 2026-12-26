@@ -255,8 +255,11 @@ impl Notes {
                 }
                 if let Some((bar, hit)) = multiedit::bar_hit(text, &m, &n.edit, &el, n.view, x, y) {
                     n.thumb.press(bar, hit);
+                    if n.thumb.ticking() {
+                        n.view.bars.press_bar(hit.part().map(|p| (bar, p)));
+                    }
                     n.view = n.view.press_bar(text, &m, &n.edit, &el, bar, hit);
-                    return Reply::redraw();
+                    return Reply { tick: n.thumb.ticking(), ..Reply::redraw() };
                 }
                 Reply::none()
             }
@@ -314,6 +317,11 @@ impl Notes {
                     }
                     return Reply::redraw();
                 }
+                if n.thumb.ticking() {
+                    let over = multiedit::bar_hit(text, &m, &n.edit, &el, n.view, x, y);
+                    let over = over.and_then(|(bar, hit)| Some((bar, hit.part()?)));
+                    return Reply::redraw_if(n.view.bars.motion(over));
+                }
                 if n.dragging.is_some() {
                     n.dragging = Some((x, y));
                     return self.select_drag(win, false, ctx);
@@ -328,7 +336,7 @@ impl Notes {
         }
     }
 
-    /// Scrolls while the pointer rests outside.
+    /// Scrolls while the pointer rests outside, or on a held arrow of a bar.
     fn select_drag(&mut self, win: WinId, tick: bool, ctx: &Ctx) -> Reply {
         let Some(n) = self.note(win) else {
             return Reply::none();
@@ -338,6 +346,13 @@ impl Notes {
         let Some(n) = self.note_mut(win) else {
             return Reply::none();
         };
+        if tick && n.thumb.ticking() {
+            let step = n.thumb.tick(std::time::Instant::now(), n.view.bars.lit());
+            if let Some((bar, hit)) = step {
+                n.view = n.view.press_bar(&ctx.text, &m, &n.edit, &el, bar, hit);
+            }
+            return Reply { redraw: step.is_some(), tick, ..Reply::none() };
+        }
         let Some((x, y)) = n.dragging else {
             return Reply::none();
         };

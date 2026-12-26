@@ -4,7 +4,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BarHit, ScrollParts, axis_lit, bar_hit, scrollbar_parts};
-use crate::controls::scrollbar::ThumbDrag;
+use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::look::widgets::{draw_hscrollbar, draw_scroll_corner, draw_scrollbar};
 use crate::metrics::ControlMetrics;
 use crate::paint::Paint;
@@ -13,6 +13,7 @@ use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 use accesskit::{NodeId, Role};
+use std::time::Instant;
 
 /// Device px per picture px.
 pub const ZOOMS: [f64; 23] = [
@@ -243,19 +244,32 @@ impl ImageView {
     pub fn press(&mut self, x: i32, y: i32, lay: &Layout) -> bool {
         if let Some((axis, hit)) = bar_press_at(self, lay, x, y) {
             let lit = self.bars.press_bar(hit.part().map(|p| (axis, p)));
-            let b = lay.device_view();
-            let page = if axis == Axis::Horizontal { b.width } else { b.height };
-            let by = self.thumb.press(axis, hit).by(LINE as i64, page as i64);
-            let moved = match axis {
-                Axis::Horizontal => self.pan(by as i32, 0, lay),
-                Axis::Vertical => self.pan(0, by as i32, lay),
-            };
-            return moved || lit;
+            let by = self.thumb.press(axis, hit);
+            return self.bar_by(axis, by, lay) || lit;
         }
         if lay.view.contains(x, y) && lay.range() != (0, 0) {
             self.grab = Some(((x, y), (self.left, self.top)));
         }
         false
+    }
+
+    fn bar_by(&mut self, axis: Axis, by: Press, lay: &Layout) -> bool {
+        let b = lay.device_view();
+        match axis {
+            Axis::Horizontal => self.pan(by.by(LINE.into(), b.width.into()) as i32, 0, lay),
+            Axis::Vertical => self.pan(0, by.by(LINE.into(), b.height.into()) as i32, lay),
+        }
+    }
+
+    /// Whether an arrow is held: the host sends [`ImageView::tick`] until the release.
+    pub fn ticking(&self) -> bool {
+        self.thumb.ticking()
+    }
+
+    /// True when the view changed.
+    pub fn tick(&mut self, now: Instant, lay: &Layout) -> bool {
+        let step = self.thumb.tick(now, self.bars.lit());
+        step.is_some_and(|(axis, hit)| self.bar_by(axis, Press::of(hit), lay))
     }
 
     /// True when the view changed.

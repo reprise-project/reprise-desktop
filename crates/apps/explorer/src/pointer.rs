@@ -24,6 +24,7 @@ use reprisekit::look::widgets::item;
 use reprisekit::pointer::{COLUMN_PX, Nav, Shape};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
+use std::time::Instant;
 
 type BarPart = (Axis, ScrollHit);
 
@@ -399,16 +400,13 @@ impl Explorer {
                         treeview::Hit::VBar(bar) => {
                             match self.tree_thumb.press(Axis::Vertical, bar) {
                                 Press::Grab => return Reply::none(),
-                                press => self.tree.scroll(press.by(1, tl.rows as i64), &tl),
+                                by => self.tree_bar_by(Axis::Vertical, by, &tl),
                             };
                         }
                         treeview::Hit::HBar(bar) => {
-                            let page = tl.body.width as i64;
                             match self.tree_thumb.press(Axis::Horizontal, bar) {
                                 Press::Grab => return Reply::none(),
-                                press => self
-                                    .tree
-                                    .hscroll(press.by(HSCROLL_STEP as i64, page) as i32, &tl),
+                                by => self.tree_bar_by(Axis::Horizontal, by, &tl),
                             };
                         }
                         _ => {}
@@ -481,16 +479,12 @@ impl Explorer {
                     return Reply::none();
                 }
                 shellview::Hit::VBar(bar) => match self.thumb.press(Axis::Vertical, bar) {
-                    Press::Lines(n) => _ = shellview::scroll(&mut self.sv, n as i32, &sl),
-                    Press::Pages(n) => _ = shellview::page(&mut self.sv, n as i32, &sl),
                     Press::Grab => return Reply::none(),
-                    Press::Nothing => {}
+                    by => self.view_bar_by(Axis::Vertical, by, &sl),
                 },
                 shellview::Hit::HBar(bar) => match self.thumb.press(Axis::Horizontal, bar) {
-                    Press::Lines(n) => _ = shellview::hstep(&mut self.sv, n as i32, &sl),
-                    Press::Pages(n) => _ = shellview::hpage(&mut self.sv, n as i32, &sl),
                     Press::Grab => return Reply::none(),
-                    Press::Nothing => {}
+                    by => self.view_bar_by(Axis::Horizontal, by, &sl),
                 },
                 _ => {}
             }
@@ -908,10 +902,56 @@ impl Explorer {
         self.sv.hover(&sl, x, y, &ctx.text, ctx.theme.fonts.size_px)
     }
 
-    /// The folder tree's and the view's part, each `None` off its bars, under an open menu, or
-    /// under a look that draws no part lit (which skips the layouts).
+    fn view_bar_by(&mut self, axis: Axis, by: Press, sl: &shellview::Layout) {
+        match (axis, by) {
+            (Axis::Vertical, Press::Lines(n)) => shellview::scroll(&mut self.sv, n as i32, sl),
+            (Axis::Vertical, Press::Pages(n)) => shellview::page(&mut self.sv, n as i32, sl),
+            (Axis::Horizontal, Press::Lines(n)) => shellview::hstep(&mut self.sv, n as i32, sl),
+            (Axis::Horizontal, Press::Pages(n)) => shellview::hpage(&mut self.sv, n as i32, sl),
+            (_, Press::Grab | Press::Nothing) => false,
+        };
+    }
+
+    fn tree_bar_by(&mut self, axis: Axis, by: Press, tl: &treeview::Layout) {
+        let page = i64::from(tl.body.width);
+        match axis {
+            Axis::Vertical => self.tree.scroll(by.by(1, tl.rows as i64), tl),
+            Axis::Horizontal => self.tree.hscroll(by.by(HSCROLL_STEP.into(), page) as i32, tl),
+        };
+    }
+
+    /// Whether a scroll bar's arrow is held, which [`Explorer::bars_tick`] repeats.
+    pub(crate) fn arrow_held(&self) -> bool {
+        self.thumb.ticking() || self.tree_thumb.ticking() || self.taskpane.bar.ticking()
+    }
+
+    pub(crate) fn bars_tick(&mut self, now: Instant, ctx: &mut Ctx) -> Reply {
+        if let Some((axis, hit)) = self.thumb.tick(now, self.sv.bars.lit()) {
+            let frame = self.layout(ctx).view;
+            let sl = self.view_layout(frame, ctx);
+            let was = self.sv.place(&sl);
+            self.view_bar_by(axis, Press::of(hit), &sl);
+            return self.view_moved(was, ctx);
+        }
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        let lay = self.layout(ctx);
+        if let Some(r) = lay.tasks.filter(|_| self.taskpane.bar.ticking()) {
+            let tl = taskpane::layout(&self.taskpane, &ctx.text, px, r, &cm);
+            return Reply::redraw_if(self.taskpane.tick(now, &tl));
+        }
+        if let Some(frame) = lay.tree
+            && let Some((axis, hit)) = self.tree_thumb.tick(now, self.tree.bars.lit())
+        {
+            let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &cm);
+            self.tree_bar_by(axis, Press::of(hit), &tl);
+            return Reply::redraw();
+        }
+        Reply::none()
+    }
+
+    /// The folder tree's and the view's part, each `None` off its bars or under an open menu.
     fn bars_at(&self, x: i32, y: i32, ctx: &Ctx) -> (Option<BarPart>, Option<BarPart>) {
-        if self.menu_open() || !ctx.styled() {
+        if self.menu_open() {
             return (None, None);
         }
         let on = |r: Option<Rect>| r.is_some_and(|r| r.contains(x, y));

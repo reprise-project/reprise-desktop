@@ -601,3 +601,39 @@ fn a_motion_on_a_form_with_a_check_box_measures_no_list_rows() {
     let read = crate::text::take_scanned();
     assert!((1..600).contains(&read), "{read} bytes");
 }
+
+#[test]
+fn a_held_list_arrow_scrolls_on_ticks_until_the_release() {
+    use crate::classic::widgets::BarHit;
+    use crate::controls::scrollbar::{REPEAT_AFTER, REPEAT_EVERY};
+    let names: Vec<String> = (0..20).map(|i| format!("item {i}")).collect();
+    let icons = iconlist::IconList::new(names.clone(), vec![None; 20], None);
+    let r = Rect::new(10, 10, 140, 80);
+    let bar = BarHit::Forward;
+    let cases = [
+        (
+            Control::ListBox { list: ListBox::new(names, None), icons: Vec::new() },
+            Part::List(listbox::Hit::Bar(bar)),
+        ),
+        (Control::IconList(Box::new(icons)), Part::IconList(iconlist::Hit::Bar(bar))),
+    ];
+    for (control, part) in cases {
+        let mut f = Form::new(vec![Item::new("list", r, control)]);
+        drawn(&f, &Theme::default());
+        let at = |f: &Form| match &f.items[0].control {
+            Control::ListBox { list, .. } => list.top,
+            Control::IconList(l) => l.left,
+            _ => unreachable!(),
+        };
+        let t0 = std::time::Instant::now();
+        f.click(Some(Hit { item: 0, part }));
+        assert!(f.ticking());
+        assert_eq!(f.tick(t0), Event::None, "the first tick sets the pause");
+        assert_eq!(f.tick(t0 + REPEAT_AFTER), Event::Redraw);
+        assert_eq!(at(&f), 2, "{part:?}");
+        f.motion(0, 0, None);
+        assert_eq!(f.tick(t0 + REPEAT_AFTER + REPEAT_EVERY), Event::None, "off the arrow");
+        f.release();
+        assert!(!f.ticking());
+    }
+}

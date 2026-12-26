@@ -410,7 +410,7 @@ pub fn form_input(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event>
     let out = form_event(form, ev, ctx);
     note_tip(form.tip_waiting());
     // An armed form greys until its wait passes, which a tick notes.
-    if form.arm_waits() {
+    if form.arm_waits() || form.ticking() {
         ctx.want_tick.set(true);
     }
     out
@@ -487,6 +487,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
         Event::Focus(true) => return None,
         Event::Pointer(PointerInput::Scroll { .. }) if form.hotkey_focused() => return None,
         Event::Tick | Event::FocusKept if form.consent_settle(now) => form::Event::Redraw,
+        Event::Tick if form.ticking() => form.tick(now),
         Event::Focus(false) | Event::ShortcutsInactive => {
             form.blur_hotkey().then_some(form::Event::Redraw)?
         }

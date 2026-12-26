@@ -5,13 +5,12 @@ use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BarHit, ScrollParts, bar_hit, scrollbar_parts};
 use crate::controls::form;
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::scrollbar::{ArrowRepeat, PageScroll, ThumbDrag, held};
+use crate::controls::scrollbar::{PageScroll, RowBar, held};
 use crate::controls::tabstrip::TabStrip;
 use crate::look::Paint;
 use crate::look::widgets::item::{self, Mark};
 use crate::look::widgets::page;
 use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar, group_label_ink};
-use crate::pointer::{Axis, Interaction, Pointer, ScrollHit};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use accesskit::{NodeId, Role};
@@ -75,9 +74,7 @@ pub struct PageList {
     pub cursor: Option<usize>,
     /// Px scrolled up; read it through the layout, which holds it to the rows' range.
     pub top: i32,
-    pub drag: ThumbDrag,
-    pub bars: Pointer<ScrollHit>,
-    repeat: ArrowRepeat,
+    pub bar: RowBar,
     /// The page or link under the pointer, which a look with page inks underlines.
     pub hot: Option<Pick>,
 }
@@ -113,9 +110,7 @@ impl PageList {
             filter: None,
             cursor: None,
             top: 0,
-            drag: ThumbDrag::default(),
-            bars: Pointer::new(),
-            repeat: ArrowRepeat::default(),
+            bar: RowBar::default(),
             hot: None,
         }
     }
@@ -158,54 +153,21 @@ impl PageList {
 
     /// An arrow steps a row and starts to repeat, the track pages. True when the rows moved.
     pub fn bar_press(&mut self, hit: BarHit, lay: &Layout) -> bool {
-        self.bars.press(hit.part(), matches!(hit, BarHit::Thumb(_)));
-        self.repeat.press(hit);
-        let by = self.drag.press(Axis::Vertical, hit);
-        let dy = by.by(lay.row_h as i64, lay.inner.height as i64) as i32;
-        self.scroll(dy, lay)
-    }
-
-    /// A held part draws pressed only while the pointer is on it, the thumb wherever it goes. True
-    /// when what draws changed.
-    pub fn bar_hover(&mut self, hit: Option<BarHit>) -> bool {
-        self.bars.motion(hit.and_then(BarHit::part))
-    }
-
-    pub fn bar_leave(&mut self) -> bool {
-        self.bars.leave()
-    }
-
-    /// True when what draws changed.
-    pub fn bar_release(&mut self) -> bool {
-        self.drag.release();
-        self.repeat.release();
-        let before = self.bars.lit();
-        self.bars.release();
-        self.bars.lit() != before
-    }
-
-    pub fn repeating(&self) -> bool {
-        self.repeat.held()
+        let by = self.bar.press(hit).by(lay.row_h as i64, lay.inner.height as i64);
+        self.scroll(by as i32, lay)
     }
 
     /// A host tick while an arrow is held; true when the rows moved.
     pub fn bar_tick(&mut self, now: Instant, lay: &Layout) -> bool {
-        if !self.repeat.due(now) {
-            return false;
-        }
-        let dy = match self.bars.lit() {
-            Some((ScrollHit::Back, Interaction::Pressed)) => -lay.row_h,
-            Some((ScrollHit::Forward, Interaction::Pressed)) => lay.row_h,
-            _ => return false,
-        };
-        self.scroll(dy, lay)
+        let by = self.bar.tick(now) as i32;
+        self.scroll(by * lay.row_h, lay)
     }
 
     /// `None` unless the thumb is held, else whether the rows moved.
     pub fn bar_drag(&mut self, x: i32, y: i32, lay: &Layout) -> Option<bool> {
         let parts = bar_parts(lay)?;
         let (visible, total) = (lay.inner.height as usize, lay.total as usize);
-        let top = self.drag.pos(Axis::Vertical, &parts, (x, y), visible, total)?;
+        let top = self.bar.drag(&parts, (x, y), visible, total)?;
         Some(self.scroll_to(top as i32, lay))
     }
 
@@ -417,7 +379,7 @@ pub fn draw(
     if let Some(sb) = lay.scrollbar {
         let (visible, total) = (lay.inner.height as usize, lay.total as usize);
         let top = lay.top as usize;
-        draw_scrollbar(c, p, sb.scaled(s), top, visible, total, list.bars.lit());
+        draw_scrollbar(c, p, sb.scaled(s), top, visible, total, list.bar.lit());
     }
     let inner = lay.inner.scaled(s);
     let current = list.current(strip.open);
@@ -655,6 +617,7 @@ mod tests {
     use crate::controls::scrollbar::{REPEAT_AFTER, REPEAT_EVERY};
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
+    use crate::pointer::{Interaction, ScrollHit};
     use crate::theme::{Color, FontConfig};
     use std::time::Duration;
 
@@ -820,7 +783,7 @@ mod tests {
         assert!(!list.bar_press(grab, &lay), "the press moves nothing");
         assert_eq!(list.bar_drag(135, thumb.y + 3 + 100, &lay), Some(true));
         assert_eq!(list.top, 33, "dragged past the end");
-        list.drag.release();
+        list.bar.release();
         assert_eq!(list.bar_drag(135, thumb.y, &lay), None, "let go");
     }
 
@@ -832,7 +795,7 @@ mod tests {
         let t0 = Instant::now();
         assert!(list.bar_press(BarHit::Forward, &lay));
         assert_eq!(list.top, 17, "the press steps once");
-        assert!(list.repeating());
+        assert!(list.bar.ticking());
         let lay = layout(&list, SHORT, &cm);
         assert!(!list.bar_tick(t0, &lay), "the first tick sets the pause");
         assert!(!list.bar_tick(t0 + REPEAT_AFTER - Duration::from_millis(1), &lay));
@@ -840,25 +803,25 @@ mod tests {
         assert_eq!(list.top, 33, "a row, held to the end");
         let lay = layout(&list, SHORT, &cm);
         let t1 = t0 + REPEAT_AFTER;
-        list.bar_release();
-        assert!(!list.repeating(), "the release stops it");
+        list.bar.release();
+        assert!(!list.bar.ticking(), "the release stops it");
         assert!(!list.bar_tick(t1 + REPEAT_EVERY, &lay));
 
         list.bar_press(BarHit::Back, &lay);
         assert_eq!(list.top, 16);
         let lay = layout(&list, SHORT, &cm);
         list.bar_tick(t0, &lay);
-        list.bar_hover(None);
+        list.bar.hover(None);
         assert!(!list.bar_tick(t0 + REPEAT_AFTER, &lay), "off the arrow");
         assert_eq!(list.top, 16);
-        list.bar_hover(Some(BarHit::Back));
+        list.bar.hover(Some(BarHit::Back));
         assert!(list.bar_tick(t0 + REPEAT_AFTER + REPEAT_EVERY, &lay));
         assert_eq!(list.top, 0, "back on it, it steps again");
 
         let lay = layout(&list, SHORT, &cm);
-        list.bar_release();
+        list.bar.release();
         list.bar_press(BarHit::PageForward, &lay);
-        assert!(!list.repeating());
+        assert!(!list.bar.ticking());
     }
 
     #[test]
@@ -894,8 +857,8 @@ mod tests {
         };
         assert_eq!(pixels(&got), pixels(&pressed), "the pressed arrow");
         assert_ne!(pixels(&got), pixels(&rest), "pressed is not at rest");
-        list.bar_release();
-        list.bar_leave();
+        list.bar.release();
+        list.bar.leave();
         assert_eq!(pixels(&draw_list(&list)), pixels(&rest), "let go and left");
     }
 

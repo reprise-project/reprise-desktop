@@ -218,13 +218,12 @@ impl TrayCustomize {
         self.pointer.holding()
             || self.thumb.holding()
             || self.combo_thumb.holding()
-            || self.page_scroll.holding()
-            || self.page_scroll.ticking()
+            || self.page_scroll.bar.holding()
     }
 
     /// While the page's arrow is held the host sends [`TrayCustomize::tick`].
     pub fn ticking(&self) -> bool {
-        self.page_scroll.ticking()
+        self.page_scroll.bar.ticking()
     }
 
     /// A held page arrow steps once it repeats.
@@ -235,7 +234,7 @@ impl TrayCustomize {
 
     /// `None` with no thumb held.
     pub fn drag(&mut self, lay: &Layout, y: i32) -> Option<Event> {
-        if let (Some(bar), true) = (lay.page_bar, self.page_scroll.holding()) {
+        if let (Some(bar), true) = (lay.page_bar, self.page_scroll.bar.grab().is_some()) {
             let g = self.page_geo();
             let (visible, total) = (g.view_h(), g.content_h());
             let parts = self.page_scroll.parts(bar, visible, total, lay.thumb_min);
@@ -267,7 +266,7 @@ impl TrayCustomize {
     pub fn motion(&mut self, hit: Option<Hit>) -> Event {
         let held = self.pointer.holding();
         let mut changed = self.pointer.motion(Self::button(hit));
-        changed |= self.page_scroll.motion(match hit {
+        changed |= self.page_scroll.bar.hover(match hit {
             Some(Hit::PageBar(b)) => Some(b),
             _ => None,
         });
@@ -293,13 +292,13 @@ impl TrayCustomize {
 
     pub fn leave(&mut self) -> Event {
         let changed =
-            self.pointer.leave() | self.hot_row.take().is_some() | self.page_scroll.leave();
+            self.pointer.leave() | self.hot_row.take().is_some() | self.page_scroll.bar.leave();
         redraw_if(changed)
     }
 
     /// The held push button or box acts if the release lands on it.
     pub fn release(&mut self, hit: Option<Hit>) -> Event {
-        if self.thumb.release() | self.combo_thumb.release() | self.page_scroll.release() {
+        if self.thumb.release() | self.combo_thumb.release() | self.page_scroll.bar.release() {
             return Event::Redraw;
         }
         if !self.pointer.holding() {

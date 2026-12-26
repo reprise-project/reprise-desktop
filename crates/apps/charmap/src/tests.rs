@@ -174,3 +174,25 @@ fn a_search_names_a_font_that_has_what_the_one_shown_lacks() {
     assert!(search(&mut w, "arrow left", &mut ctx).contains(" more character"));
     assert_eq!(search(&mut w, "", &mut ctx), "");
 }
+
+#[test]
+fn a_held_scroll_arrow_goes_on_until_the_release() {
+    let (mut w, mut ctx) = (window(), test_ctx());
+    w.map = CharMap::new('!'..='\u{2000}');
+    let sb = w.grid(&ctx).expect("the grid").bar;
+    let (x, y) = (sb.x + 3, sb.bottom() - 3);
+    assert!(w.event(MAIN, press((x, y), 0), &mut ctx).tick);
+    assert_eq!(w.map.top, 1);
+    assert!(w.event(MAIN, Event::Tick, &mut ctx).tick);
+    std::thread::sleep(reprisekit::controls::scrollbar::REPEAT_AFTER);
+    w.event(MAIN, Event::Pointer(PointerInput::Motion { x: x - 40, y }), &mut ctx);
+    assert!(w.event(MAIN, Event::Tick, &mut ctx).tick);
+    assert_eq!(w.map.top, 1, "off the arrow");
+    w.event(MAIN, Event::Pointer(PointerInput::Motion { x, y }), &mut ctx);
+    std::thread::sleep(reprisekit::controls::scrollbar::REPEAT_EVERY);
+    w.event(MAIN, Event::Tick, &mut ctx);
+    assert_eq!(w.map.top, 2);
+    let mods = Mods::default();
+    w.event(MAIN, Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, mods }), &mut ctx);
+    assert!(!w.event(MAIN, Event::Tick, &mut ctx).tick);
+}

@@ -161,7 +161,7 @@ impl TrayCustomize {
         if let Some(bar) = lay.page_bar {
             let g = self.page_geo();
             let (top, visible, total) = (g.top as usize, g.view_h() as usize, g.content_h());
-            let lit = self.page_scroll.lit();
+            let lit = self.page_scroll.bar.lit();
             draw_scrollbar(c, p, bar.scaled(s), top, visible, total as usize, lit);
         }
         if let Some(band) = lay.band {

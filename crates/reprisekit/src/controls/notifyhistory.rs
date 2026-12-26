@@ -670,7 +670,7 @@ impl History {
                 None => Event::None,
             },
             Hit::List(h) => {
-                let by = h.bar().map_or(0, |b| self.bar.press(b, self.page as _));
+                let by = h.bar().map_or(0, |b| self.bar.press(b).by(1, self.page as _));
                 if self.scroll_list(by as i32) { Event::Redraw } else { Event::None }
             }
             _ => Event::None,

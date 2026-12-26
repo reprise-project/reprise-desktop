@@ -737,7 +737,7 @@ impl PropSheet {
             Some(Hit::PageHBar(b)) => Some(scrollview::Hit::Across(b)),
             _ => None,
         };
-        let lit = self.on_list(|list, _| list.bar_hover(bar)) | self.scroll.motion(page_bar);
+        let lit = self.on_list(|list, _| list.bar.hover(bar)) | self.scroll.motion(page_bar);
         if let Some(moved) = self.page_bar_drag(x, y) {
             return if moved || lit { Event::Redraw } else { Event::None };
         }
@@ -804,7 +804,7 @@ impl PropSheet {
 
     pub fn leave(&mut self) -> Event {
         self.row.end_sweep();
-        let bar = self.on_list(|list, _| list.bar_leave()) | self.scroll.leave();
+        let bar = self.on_list(|list, _| list.bar.leave()) | self.scroll.leave();
         let i = self.tabs.open;
         let row = self.on_list(|list, _| list.hover(None)) && self.pages[i].styled();
         let lit = (self.tabs.hover(None) && self.pages[i].styled()) || bar || row;
@@ -818,7 +818,7 @@ impl PropSheet {
     pub fn release(&mut self) -> Event {
         self.row.end_sweep();
         let bar = match &mut self.nav {
-            Nav::List(list) => list.bar_release(),
+            Nav::List(list) => list.bar.release(),
             Nav::Tabs => false,
         };
         let bar = self.release_bars() || bar;
@@ -834,7 +834,7 @@ impl PropSheet {
     pub fn cancel_pointer(&mut self) {
         self.row.end_sweep();
         if let Nav::List(list) = &mut self.nav {
-            list.bar_release();
+            list.bar.release();
         }
         self.release_bars();
         self.open_mut().cancel_pointer();
@@ -848,13 +848,15 @@ impl PropSheet {
 
     /// While true the host sends [`PropSheet::tick`].
     pub fn ticking(&self) -> bool {
-        self.scroll.ticking() || matches!(&self.nav, Nav::List(list) if list.repeating())
+        self.scroll.ticking()
+            || self.open().ticking()
+            || matches!(&self.nav, Nav::List(list) if list.bar.ticking())
     }
 
     /// A host tick at `now`: a held arrow steps once it repeats, while the pointer is on it.
     pub fn tick(&mut self, now: std::time::Instant) -> Event {
         let by = self.scroll.tick(&self.view_frame(), now);
-        let page = self.moved(by);
+        let page = self.moved(by) | (self.open_mut().tick(now) == form::Event::Redraw);
         if self.on_list(|list, lay| list.bar_tick(now, lay)) || page {
             Event::Redraw
         } else {

@@ -297,7 +297,7 @@ impl State {
         out
     }
 
-    /// Steps the tray's Customize page while one of its arrows is held.
+    /// Steps dialog `id` while a scroll bar's arrow is held.
     fn tick_page(&mut self, id: u64) {
         let every = reprisekit::controls::scrollbar::REPEAT_EVERY;
         crate::timers::every(&self.handle, every, move |state| {

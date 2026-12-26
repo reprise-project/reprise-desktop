@@ -6,12 +6,14 @@ use repriseapp::KeyInput;
 use repriseapp::detailslist::typed_char;
 use reprisekit::access::ROOT;
 use reprisekit::access::accesskit::NodeId;
+use reprisekit::classic::widgets::BarHit;
 use reprisekit::controls::explorerbar::{self, Layout as BarLayout};
 use reprisekit::controls::imageview::{self, Layout, WHEEL_STEP};
 use reprisekit::controls::pagecolumn::{self, Column, SELECTION_PAD};
 use reprisekit::controls::scrollbar::{PageScroll, Press};
 use reprisekit::controls::treeview::{self, Node};
 use reprisekit::pointer::Axis;
+use std::time::Instant;
 
 /// The thumbnails' box side, logical px.
 const THUMB: i32 = 96;
@@ -238,23 +240,35 @@ impl Viewer {
                 self.outline.click_row(i, tl);
                 self.go_to_entry(ctx);
             }
-            treeview::Hit::VBar(bar) => match self.outline_thumb.press(Axis::Vertical, bar) {
-                Press::Grab => {}
-                press => {
-                    self.outline.scroll(press.by(1, tl.rows as i64), tl);
-                }
-            },
-            treeview::Hit::HBar(bar) => {
-                let page = i64::from(tl.body.width);
-                match self.outline_thumb.press(Axis::Horizontal, bar) {
-                    Press::Grab => {}
-                    press => {
-                        self.outline.hscroll(press.by(16, page) as i32, tl);
-                    }
-                }
-            }
+            treeview::Hit::VBar(bar) => self.outline_bar(Axis::Vertical, bar, tl),
+            treeview::Hit::HBar(bar) => self.outline_bar(Axis::Horizontal, bar, tl),
             treeview::Hit::Nothing => {}
         }
+    }
+
+    fn outline_bar(&mut self, axis: Axis, bar: BarHit, tl: &treeview::Layout) {
+        let by = self.outline_thumb.press(axis, bar);
+        if self.outline_thumb.ticking() {
+            self.outline.bars.press_bar(bar.part().map(|p| (axis, p)));
+        }
+        self.outline_by(axis, by, tl);
+    }
+
+    fn outline_by(&mut self, axis: Axis, by: Press, tl: &treeview::Layout) -> bool {
+        let page = i64::from(tl.body.width);
+        match axis {
+            Axis::Vertical => self.outline.scroll(by.by(1, tl.rows as i64), tl),
+            Axis::Horizontal => self.outline.hscroll(by.by(16, page) as i32, tl),
+        }
+    }
+
+    /// While an arrow of its bars is held. True when something moved.
+    pub(crate) fn side_tick(&mut self, now: Instant, ctx: &Ctx) -> bool {
+        if let Some(tl) = self.outline_layout(ctx) {
+            let step = self.outline_thumb.tick(now, self.outline.bars.lit());
+            return step.is_some_and(|(axis, hit)| self.outline_by(axis, Press::of(hit), &tl));
+        }
+        self.thumbs_frame(ctx).is_some_and(|t| self.thumbs.tick(now, &t.lay))
     }
 
     fn go_to_entry(&mut self, ctx: &Ctx) {
@@ -273,6 +287,10 @@ impl Viewer {
             return std::mem::replace(&mut self.side_bar.width, w) != w;
         }
         if let Some(tl) = self.outline_layout(ctx) {
+            if self.outline_thumb.ticking() {
+                let over = self.outline.hit(&tl, x, y).bar();
+                return self.outline.bars.motion(over);
+            }
             if let Some(grab) = self.outline_thumb.grab(Axis::Vertical) {
                 let top = self.outline.top_at(&tl, y, grab);
                 return std::mem::replace(&mut self.outline.top, top) != top;
@@ -291,7 +309,9 @@ impl Viewer {
 
     /// True when it held something.
     pub(crate) fn side_release(&mut self) -> bool {
-        let held = self.side_drag.take().is_some() | self.outline_thumb.release();
+        let held = self.side_drag.take().is_some()
+            | self.outline_thumb.release()
+            | self.outline.bars.release_bar();
         self.thumbs.release() | held
     }
 

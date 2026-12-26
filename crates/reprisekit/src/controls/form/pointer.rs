@@ -7,13 +7,14 @@ use crate::controls::hotkey;
 use crate::controls::iconlist;
 use crate::controls::listbox;
 use crate::controls::multiedit;
-use crate::controls::scrollbar::ThumbDrag;
+use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::controls::timefield;
 use crate::controls::treeview;
 use crate::controls::updown;
-use crate::pointer::{Click, Interaction, Lit, Shape};
+use crate::pointer::{Click, Interaction, Lit, Shape, WHEEL_ROWS};
 use crate::text::TextRenderer;
 use crate::trackbar;
+use std::time::Instant;
 
 use super::field::{as_shown, unmasked_index, visible_from};
 use super::layout::{check_parts, choice_area, icon_list_layout, radio_parts};
@@ -67,6 +68,12 @@ impl Form {
             (Control::Combo(c), Part::Edit(_)) if c.enabled => Light::Field,
             (Control::HotKey(h), Part::Body) if h.enabled => Light::Body,
             (Control::Memo(m), Part::Memo(_)) if m.enabled => Light::Body,
+            // Only a vertical bar steps on a tick, which has no text to measure a cell with.
+            (Control::Memo(m), Part::MemoBar { hit, span, .. })
+                if m.enabled && span.axis() == Axis::Vertical =>
+            {
+                Light::Bar(hit.part()?)
+            }
             (Control::IconList(_), Part::IconList(iconlist::Hit::Bar(b))) => Light::Bar(b.part()?),
             (Control::IconList(_), Part::IconList(_)) => Light::Body,
             (Control::Arrange(a), Part::Tile { .. }) if a.enabled => Light::Body,
@@ -645,7 +652,7 @@ impl Form {
                 memo.view.set(to);
                 let mut thumb = ThumbDrag::default();
                 thumb.press(span.axis(), hit);
-                if thumb.holding() {
+                if thumb.holding() || thumb.ticking() {
                     self.drag = Some(Drag::Memo { item: i, thumb, span });
                 }
                 if moved { Event::Redraw } else { Event::None }
@@ -1036,9 +1043,39 @@ impl Form {
     }
 
     fn grab_bar(&mut self, i: usize, thumb: ThumbDrag) {
-        if thumb.holding() {
+        if thumb.holding() || thumb.ticking() {
             self.drag = Some(Drag::Bar { item: i, thumb });
         }
+    }
+
+    /// Whether the arrow of a list or a memo is held: the host sends [`Form::tick`] until the
+    /// release.
+    pub fn ticking(&self) -> bool {
+        matches!(self.drag, Some(Drag::Bar { thumb, .. } | Drag::Memo { thumb, .. })
+            if thumb.ticking())
+    }
+
+    /// A host tick at `now`: a held arrow scrolls its control once it repeats.
+    pub fn tick(&mut self, now: Instant) -> Event {
+        let lit = self.pointer.lit().and_then(|((_, l), how)| match l {
+            Light::Bar(part) => Some(((Axis::Vertical, part), how)),
+            _ => None,
+        });
+        let Some(Drag::Bar { item, thumb } | Drag::Memo { item, thumb, .. }) = &mut self.drag
+        else {
+            return Event::None;
+        };
+        let item = *item;
+        let Some((_, hit)) = thumb.tick(now, lit) else {
+            return Event::None;
+        };
+        // An icon list steps a column, which the wheel takes a notch for.
+        let line = match self.items[item].control {
+            Control::IconList(_) => WHEEL_ROWS,
+            _ => 1,
+        };
+        let by = Press::of(hit).by(line.into(), 0) as i32;
+        self.wheel(Some(Hit { item, part: Part::Body }), by)
     }
 
     /// A held push button, check box or radio acts only when released over it; everything else
