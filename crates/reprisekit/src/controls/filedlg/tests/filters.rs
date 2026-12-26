@@ -430,7 +430,7 @@ fn a_relist_for_a_type_the_name_moved_to_keeps_the_name_being_typed() {
 }
 
 #[test]
-fn a_pasted_dropped_or_completed_name_in_save_picks_its_type() {
+fn a_pasted_or_dropped_name_in_save_picks_its_type() {
     let mut d = pictures_save();
     d.focus = Focus::FileName;
     d.ask_paste();
@@ -445,10 +445,47 @@ fn a_pasted_dropped_or_completed_name_in_save_picks_its_type() {
     assert!(drop_line(&mut d, &t, px, ".bmp"));
     assert_eq!(d.file_name(), "photo.bmp");
     assert_eq!(d.filter(), 2, "dropped text picks Bitmap");
+}
 
-    d.completion().1.set_selected("photo.png");
-    d.name_edited();
-    assert_eq!(d.filter(), 0, "a completed name picks PNG");
+#[test]
+fn only_a_completion_that_was_taken_counts_as_typed() {
+    use crate::controls::pathcomplete;
+    use form::Key;
+    let edit = |ek| Key::Edit(ek);
+    let right = edit(EditKey::Right { word: false, select: false });
+    let steps: [(&str, &[Key], &str, usize); 7] = [
+        ("phot", &[], "phot", 0),
+        ("phot", &[Key::Escape], "phot", 0),
+        ("phot", &[right], "photo.jpg", 1),
+        ("phot", &[Key::Tab { back: false }], "photo.jpg", 1),
+        ("phot", &[Key::Down, Key::Enter], "photo.jpg", 1),
+        // What Save takes picks its type.
+        ("phot", &[Key::Enter], "phot", 1),
+        // The folder's own name, which its entering takes out of the field.
+        ("ol", &[Key::Escape, edit(EditKey::Insert("d".into()))], "", 0),
+    ];
+    for (name, keys, after, filter) in steps {
+        let mut d = pictures_save();
+        d.set_listing(folder(1, None, vec![dir("old"), file("photo.jpg")]));
+        d.focus = Focus::FileName;
+        let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
+        for c in name.chars() {
+            key(&mut d, edit(EditKey::Insert(c.into())));
+        }
+        let (pc, field) = d.completion();
+        let want = pc.take_want().expect("it asks for the folder");
+        let entry = |name: &str, dir| pathcomplete::Entry { name: name.into(), dir };
+        pc.set_listing(field, &want, vec![entry("old", true), entry("photo.jpg", false)]);
+        assert_ne!(d.file_name(), name, "a tail shows");
+        for k in keys {
+            key(&mut d, k.clone());
+        }
+        assert_eq!(d.filter(), filter, "{name}, {keys:?}");
+        d.focus = Focus::Shell;
+        d.shell.selection.set_only(Some(0));
+        assert!(matches!(key(&mut d, Key::Enter), Event::NeedListing(900)));
+        assert_eq!(d.file_name(), after, "{name}, {keys:?}");
+    }
 }
 
 #[test]

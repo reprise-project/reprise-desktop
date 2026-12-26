@@ -84,6 +84,15 @@ impl PathComplete {
         self.inline.tail().is_some()
     }
 
+    /// `edit`'s text less a shown tail, which nobody took yet.
+    pub fn typed<'a>(&self, edit: &'a TextEdit) -> &'a str {
+        let text = edit.text();
+        match self.inline.tail() {
+            Some(t) if edit.selection() == (t..text.len()) => &text[..t],
+            _ => text,
+        }
+    }
+
     /// The list closes until the next edit; a shown tail stays as typed text.
     pub fn close(&mut self) {
         self.clear();

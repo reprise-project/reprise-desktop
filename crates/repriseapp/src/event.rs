@@ -285,10 +285,8 @@ pub enum Event {
         source: Actions,
         drop: DropId,
     },
-    /// A drag dropped on a field of the window's `Extended::drop_form` changed it (`Changed`
-    /// with the field's id), as a key or paste in it would; `Extended::drop_file_dialog`'s File
-    /// name reports `fielddrop::FILE_NAME`, also after a paste or completion moved its Files of
-    /// type, so the dialog's drive lists the folder again before it draws.
+    /// `Changed` with the id of the `Extended::drop_form` field that a drop changed. A file
+    /// dialog's is `fielddrop::FILE_NAME`, also after a paste that moved its Files of type.
     FieldDropped(reprisekit::controls::form::Event),
     /// The `Ask` drop this window was answering is gone, or the answer was an action the source
     /// does not allow. Nothing was finished.
