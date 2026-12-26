@@ -693,8 +693,9 @@ pub struct Explorer {
     pub(crate) acting: Vec<acting::Acting>,
     /// How long an action waits on the file system: [`acting::ACTION_DEADLINE`], shorter in tests.
     pub(crate) action_deadline: std::time::Duration,
-    /// Set by a change that landed past its deadline; the next wake re-lists.
-    pub(crate) landed_late: Arc<std::sync::atomic::AtomicBool>,
+    /// While what follows an action that gave up runs: it leaves the selection, the keyboard and
+    /// an open sheet as they are.
+    pub(crate) late: bool,
     /// Close came while a put or job was out: the program quits at the wake that finds them all done.
     pub(crate) closing: bool,
     /// Started for one job or box from the command line ([`Start::alone`]): the folder window never shows.
@@ -1442,7 +1443,7 @@ impl Explorer {
             reads: Vec::new(),
             acting: Vec::new(),
             action_deadline: acting::ACTION_DEADLINE,
-            landed_late: Arc::default(),
+            late: false,
             closing: false,
             alone: false,
             for_desktop: false,
@@ -2184,6 +2185,9 @@ impl Explorer {
 
     /// Selects `paths` in `place`, the first scrolled into view ([`Explorer::once_listed`]).
     pub(crate) fn select_once_listed(&mut self, place: Place, paths: Vec<PathBuf>, ctx: &mut Ctx) {
+        if self.late {
+            return;
+        }
         let _ = self.once_listed(place, AfterRead::Select(paths), ctx);
     }
 

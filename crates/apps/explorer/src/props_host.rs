@@ -1067,7 +1067,8 @@ impl Explorer {
                 Action::changes(tr!("props-title")).of(sheet),
                 work,
                 move |ex, (), ctx| {
-                    if attrs.is_empty() && hidden.is_none() {
+                    // A late answer leaves the rest to the next OK.
+                    if ex.late || attrs.is_empty() && hidden.is_none() {
                         return ex.finish_set_props(paths.clone(), &paths, close, sheet, ctx);
                     }
                     ex.apply_set_props(paths, attrs, hidden, close, sheet, ctx)
@@ -1144,7 +1145,7 @@ impl Explorer {
                     return ex.message_over(Some(sheet), &tr!("props-title"), text, ctx);
                 }
             };
-            if new_name.is_none() && attrs.is_empty() && hidden.is_none() {
+            if ex.late || new_name.is_none() && attrs.is_empty() && hidden.is_none() {
                 return ex.finish_props(&path, &path, close, sheet, ctx);
             }
             if !ask {
@@ -1313,8 +1314,8 @@ impl Explorer {
         reply.and(self.reread_sheet(target, was, action, read, ctx))
     }
 
-    /// The folder is read again after a write for `was`, and sheet `sheet`, while it is up,
-    /// closes on OK. The sheet to read again, if one is left ([`Explorer::sheet_showing`]).
+    /// `sheet` closes on OK. The sheet to read again after the write for `was`
+    /// ([`Explorer::sheet_showing`]): None once something may have been typed into it since.
     fn sheet_written(
         &mut self,
         was: &[PathBuf],
@@ -1323,7 +1324,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> (Reply, Option<SheetId>) {
         let reply = Reply { redraw_all: true, ..self.refresh(ctx) };
-        let target = self.sheet_showing(sheet, was);
+        let target = self.sheet_showing(sheet, was).filter(|_| !self.late);
         if close && target == Some(sheet) {
             return (reply.and(self.close_props(ctx)), None);
         }

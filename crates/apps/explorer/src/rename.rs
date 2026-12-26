@@ -544,7 +544,7 @@ impl Explorer {
                 std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidFilename
             );
             // A rename box the user opened meanwhile keeps what they type there.
-            if name_refused && !self.renaming() {
+            if name_refused && !self.renaming() && !self.late {
                 match t.tree {
                     false => {
                         if let Some(i) = self.index_of(&t.from) {
@@ -579,6 +579,9 @@ impl Explorer {
     /// Selects the item renamed to `to` in the listing or search just asked for, which kept the
     /// selection by path and so lost it.
     pub(crate) fn select_renamed(&mut self, to: PathBuf, ctx: &mut Ctx) {
+        if self.late {
+            return;
+        }
         if self.reading.is_some() {
             self.select_once_listed(self.place.clone(), vec![to], ctx);
         } else if self.search_job.is_some() {
@@ -669,8 +672,7 @@ impl Explorer {
     }
 }
 
-/// Labels the shortcut at `path` `typed`, which has no undo and so ends the history `undos`: here,
-/// since the answer of a rename past its deadline is dropped.
+/// Labels the shortcut at `path` `typed`, which has no undo and so ends the history `undos`.
 fn label_shortcut(
     path: &Path,
     typed: &str,
@@ -1138,6 +1140,7 @@ impl Explorer {
         }
         match self.reading {
             Some(_) => self.select_once_listed(self.place.clone(), landed, ctx),
+            None if self.late => {}
             None => {
                 self.select_paths(&landed);
                 self.refresh_chrome(ctx);

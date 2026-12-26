@@ -1976,7 +1976,7 @@ impl Explorer {
             || !self.picks.is_empty()
             || !self.launches.is_empty()
             || self.dialogs.iter().any(|d| matches!(d, Dialog::Reading(_)))
-            || !self.acting.is_empty()
+            || self.acting.iter().any(|a| !a.told)
             || !self.send.sends.is_empty()
             || self.drag_copies.iter().any(crate::drag::DragCopy::holds)
             || !self.browse_left.is_empty()
@@ -2711,7 +2711,7 @@ impl Explorer {
     /// Selects the new item at `path`, with its rename begun when `rename`, unless a rename box is
     /// open by then.
     pub(crate) fn pick_made(&mut self, path: PathBuf, rename: bool, ctx: &mut Ctx) {
-        if self.index_of(&path).is_some() && !self.renaming() {
+        if self.index_of(&path).is_some() && !self.renaming() && !self.late {
             self.select_shown(std::slice::from_ref(&path), ctx);
             self.focus = Focus::View;
             if rename {
