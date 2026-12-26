@@ -688,7 +688,8 @@ impl BtApp {
             {
                 list.hover(rect, *x, *y, &cm)
             }
-            Event::Pointer(PointerInput::Motion { .. } | PointerInput::Leave) => list.leave(),
+            Event::Pointer(PointerInput::Motion { .. }) => list.unhover(),
+            Event::Pointer(PointerInput::Leave) => list.leave(),
             Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => list.release(),
             _ => false,
         };
@@ -765,7 +766,8 @@ impl BtApp {
                     let r = w.list_rect();
                     w.list.hover(r, *x, *y, &ctx.theme.controls())
                 }
-                Event::Pointer(PointerInput::Motion { .. } | PointerInput::Leave) => w.list.leave(),
+                Event::Pointer(PointerInput::Motion { .. }) => w.list.unhover(),
+                Event::Pointer(PointerInput::Leave) => w.list.leave(),
                 Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => w.list.release(),
                 _ => false,
             };
@@ -1948,6 +1950,9 @@ mod tests {
             mods: repriseapp::Mods::default(),
         };
         a.main_event(ptr(press), &mut ctx);
+        a.main_event(ptr(PointerInput::Motion { x: 1, y: 1 }), &mut ctx);
+        assert!(a.devices.list.bar.holding(), "off the list with the button down");
+        a.main_event(ptr(PointerInput::Motion { x, y }), &mut ctx);
         assert!(matches!(a.devices.list.bar_lit(), Some((_, Interaction::Pressed))));
         let release =
             PointerInput::Release { x, y, button: BTN_LEFT, mods: repriseapp::Mods::default() };
@@ -1991,6 +1996,9 @@ mod tests {
             mods: repriseapp::Mods::default(),
         };
         a.wizard_event(ptr(press), &ctx);
+        a.wizard_event(ptr(PointerInput::Motion { x: 1, y: 1 }), &ctx);
+        assert!(a.wizard.as_ref().unwrap().list.bar.holding(), "off the list with the button down");
+        a.wizard_event(ptr(PointerInput::Motion { x, y }), &ctx);
         let release =
             PointerInput::Release { x, y, button: BTN_LEFT, mods: repriseapp::Mods::default() };
         assert!(a.wizard_event(ptr(release), &ctx).redraw);

@@ -219,8 +219,10 @@ impl Notepad {
                 }
             }
             PointerInput::Leave => {
+                self.dragging = None;
+                self.thumb.release();
                 let title = self.bar.leave();
-                Reply::redraw_if((self.view.bars.leave() || title) && ctx.styled())
+                Reply::redraw_if((self.view.bars.clear() || title) && ctx.styled())
             }
             PointerInput::Motion { x, y } => {
                 if self.bar.open.is_some() {

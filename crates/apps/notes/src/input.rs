@@ -281,14 +281,14 @@ impl Notes {
                 }
                 n.dragging = None;
                 n.thumb.release();
-                n.view.bars.release_bar();
+                n.view.bars.clear();
                 self.open_menu(win, (x, y), false, ctx);
                 Reply::redraw()
             }
             PointerInput::Release { x, y, button, .. } => {
                 n.dragging = None;
                 n.thumb.release();
-                n.view.bars.release_bar();
+                n.view.bars.clear();
                 let picked = n.edit.settle_pick();
                 let clicked = match button {
                     BTN_LEFT => {
@@ -331,7 +331,11 @@ impl Notes {
             PointerInput::Scroll { rows, .. } => {
                 Reply::redraw_if(n.view.scroll_lines(rows as i64, &el))
             }
-            PointerInput::Leave => Reply::redraw_if(n.strip.leave()),
+            PointerInput::Leave => {
+                n.dragging = None;
+                n.thumb.release();
+                Reply::redraw_if(n.strip.leave() | n.view.bars.clear())
+            }
             _ => Reply::none(),
         }
     }

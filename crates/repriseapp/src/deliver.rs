@@ -58,6 +58,8 @@ impl Host {
         self.ctx.aim(s);
         crate::cover(&mut *self.app, win, &self.ctx);
         self.mark_dirty(win);
+        // The gate drops the leave too, by which a program's own bars let go.
+        self.deliver(win, Event::Pointer(crate::PointerInput::Leave));
     }
 
     pub(crate) fn gated(&self, win: WinId, ev: &Event) -> bool {

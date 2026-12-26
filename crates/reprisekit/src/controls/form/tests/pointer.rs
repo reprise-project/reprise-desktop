@@ -1,5 +1,6 @@
 use super::*;
-use crate::controls::scrollbar::REPEAT_AFTER;
+use crate::classic::widgets::BarHit;
+use crate::controls::scrollbar::{REPEAT_AFTER, REPEAT_EVERY};
 
 fn lit_form() -> Form {
     let mut f = form();
@@ -605,8 +606,6 @@ fn a_motion_on_a_form_with_a_check_box_measures_no_list_rows() {
 
 #[test]
 fn a_held_list_arrow_scrolls_on_ticks_until_the_release() {
-    use crate::classic::widgets::BarHit;
-    use crate::controls::scrollbar::REPEAT_EVERY;
     let names: Vec<String> = (0..20).map(|i| format!("item {i}")).collect();
     let icons = iconlist::IconList::new(names.clone(), vec![None; 20], None);
     let r = Rect::new(10, 10, 140, 80);
@@ -667,7 +666,6 @@ fn a_held_arrow_of_a_memos_bottom_bar_goes_on_by_the_presss_step() {
 
 #[test]
 fn a_held_arrow_of_a_drop_list_ends_as_escape_closes_the_list() {
-    use crate::classic::widgets::BarHit;
     let mut c = Combo::new(&["row"; 20], 0, 5);
     c.open = Some(0);
     let mut f = Form::new(vec![Item::new("c", Rect::new(10, 10, 140, 22), Control::Combo(c))]);

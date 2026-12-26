@@ -287,7 +287,7 @@ impl Viewer {
             }
             PointerInput::Leave => {
                 let picked = self.drag_ended();
-                let tools = self.tools.leave() | self.command_leave();
+                let tools = self.tools.leave() | self.command_leave() | self.side_release();
                 let title = self.bar.leave();
                 let lit = self.pages.leave() | self.thumbs.leave() | title;
                 let r = match tools {

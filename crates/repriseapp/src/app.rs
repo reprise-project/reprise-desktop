@@ -263,9 +263,8 @@ pub trait Extended {
             _ => false,
         }
     }
-    /// A modal child mapped over window `win`, which will see no pointer event until it closes,
-    /// the release included: whatever `win` holds lets go. Its popups closed just before
-    /// ([`cover`]). Defaults to [`reader_cancel_pointer`].
+    /// A modal child mapped over window `win`, which will not see the release: whatever it holds
+    /// lets go. Its popups closed just before ([`cover`]), and a Leave follows.
     fn cancel_pointer(&mut self, win: WinId) {
         reader_cancel_pointer(self, win);
     }

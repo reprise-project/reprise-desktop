@@ -168,9 +168,10 @@ impl RowBar {
         self.bars.motion(hit.and_then(BarHit::part).map(|p| (self.axis, p)))
     }
 
-    /// The pointer left the bar's surface. True when the lit part changed.
+    /// The pointer left the bar's surface, or a box covers that: what was held lets go. True as
+    /// for [`RowBar::release`].
     pub fn leave(&mut self) -> bool {
-        self.bars.motion(None)
+        self.release() | self.bars.leave()
     }
 
     pub fn lit(&self) -> Lit<ScrollHit> {
@@ -333,10 +334,13 @@ mod tests {
         assert!(!b.holding());
         assert_eq!(b.tick(t0 + REPEAT_AFTER + 3 * REPEAT_EVERY), 0);
         b.press(BarHit::Back);
-        b.leave();
-        assert_eq!((b.ticking(), b.lit()), (true, None), "off the bar's surface");
+        b.hover(None);
+        assert_eq!((b.ticking(), b.lit()), (true, None), "off the bar");
         assert_eq!(b.press(BarHit::PageBack).by(1, 6), -6, "the track pages");
         assert!(!b.holding(), "the track holds nothing");
+        b.press(BarHit::Forward);
+        assert!(b.leave());
+        assert!(!b.ticking() && b.lit().is_none());
     }
 
     #[test]

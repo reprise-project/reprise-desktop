@@ -319,6 +319,11 @@ impl TileList {
         self.bar.hover(bar)
     }
 
+    /// The pointer is on something else of the window: a held thumb or arrow stays held.
+    pub fn unhover(&mut self) -> bool {
+        self.bar.hover(None)
+    }
+
     pub fn leave(&mut self) -> bool {
         self.bar.leave()
     }
