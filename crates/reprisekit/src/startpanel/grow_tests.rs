@@ -87,7 +87,7 @@ fn glass_modes() -> Vec<(&'static str, StartPanel)> {
     let mut tree = base.clone();
     tree.set_mode(Mode::Programs);
     let mut search = base.clone();
-    search.key(Key::Char(crate::textedit::EditKey::Insert("no".into())));
+    search.key(Key::Edit(crate::textedit::EditKey::Insert("no".into())));
     search.set_results(vec![ResultGroup {
         title: "Programs (2)".into(),
         rows: vec![row("Notepad"), row("Notes")],

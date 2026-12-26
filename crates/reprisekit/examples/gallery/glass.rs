@@ -15,6 +15,7 @@ use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameStat
 use reprisekit::controls::{switcher, taskpreview};
 use reprisekit::glass::shadow;
 use reprisekit::interface::Interface;
+use reprisekit::keys::Key;
 use reprisekit::look;
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, Rect};
@@ -253,10 +254,10 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
         }
         p
     };
-    let search = |keys: &[sp::Key]| {
+    let search = |keys: &[Key]| {
         let mut p = start(Spot::Program(0), false);
         p.pointer(None);
-        p.key(sp::Key::Char(reprisekit::textedit::EditKey::Insert("zz".into())));
+        p.key(Key::Edit(reprisekit::textedit::EditKey::Insert("zz".into())));
         for k in keys {
             p.key(k.clone());
         }
@@ -268,8 +269,8 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
         start(Spot::Shutdown, false),
         start(Spot::Shutdown, true),
         start(Spot::ShutdownArrow, true),
-        search(&[sp::Key::Tab { back: false }]),
-        search(&[sp::Key::Tab { back: false }, sp::Key::Right]),
+        search(&[Key::Tab { back: false }]),
+        search(&[Key::Tab { back: false }, Key::Right]),
     ];
     for (k, p) in panels.iter().enumerate() {
         let l = sp::layout::layout(p).scaled(2);

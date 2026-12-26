@@ -7,6 +7,7 @@
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{Arrow, LINE_H};
 use crate::flyout;
+use crate::keys::Key;
 use crate::look::Paint;
 use crate::look::widgets::{
     draw_calendar_arrow, draw_calendar_band, draw_calendar_frame, draw_calendar_hot_day,
@@ -234,14 +235,14 @@ impl Calendar {
     /// Page Up and Page Down step the month; Home focuses today. The first arrow starts from the
     /// listed day or today when the month shows it, else focuses the 1st. Returns whether anything
     /// changed.
-    pub fn popup_key(&mut self, key: PopupKey) -> bool {
+    pub fn popup_key(&mut self, key: Key) -> bool {
         let before = (self.year, self.month, self.day);
-        let arrow = matches!(key, PopupKey::Left | PopupKey::Right | PopupKey::Up | PopupKey::Down);
+        let arrow = matches!(key, Key::Left | Key::Right | Key::Up | Key::Down);
         if arrow && self.stop != PopupStop::Grid {
             return false;
         }
         let delta = match key {
-            PopupKey::Tab { back } => {
+            Key::Tab { back } => {
                 const ORDER: [PopupStop; 4] =
                     [PopupStop::Grid, PopupStop::Settings, PopupStop::Prev, PopupStop::Next];
                 let at = ORDER.iter().position(|&s| s == self.stop).unwrap_or(0);
@@ -249,19 +250,20 @@ impl Calendar {
                 self.stop = ORDER[next % ORDER.len()];
                 return true;
             }
-            PopupKey::Left => -1,
-            PopupKey::Right => 1,
-            PopupKey::Up => -7,
-            PopupKey::Down => 7,
-            PopupKey::PageUp | PopupKey::PageDown => {
-                self.step_month(if key == PopupKey::PageUp { -1 } else { 1 });
+            Key::Left => -1,
+            Key::Right => 1,
+            Key::Up => -7,
+            Key::Down => 7,
+            Key::PageUp | Key::PageDown => {
+                self.step_month(if key == Key::PageUp { -1 } else { 1 });
                 return true;
             }
-            PopupKey::Home => {
+            Key::Home => {
                 self.show_today();
                 self.day = self.today.map(|(.., d)| d);
                 return before != (self.year, self.month, self.day);
             }
+            _ => return false,
         };
         match self.day.or_else(|| self.listed_day()) {
             Some(d) => self.move_day(d, delta),
@@ -333,18 +335,6 @@ impl Calendar {
             None => tr!("calendar-title", month = month, year = self.year as i64),
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PopupKey {
-    Left,
-    Right,
-    Up,
-    Down,
-    PageUp,
-    PageDown,
-    Home,
-    Tab { back: bool },
 }
 
 impl Calendar {
@@ -972,30 +962,30 @@ mod tests {
     fn the_popups_keys_move_a_focused_day_across_months_and_home_returns_to_today() {
         let mut cal = Calendar::new(2026, 11, None, 0);
         cal.today = Some((2026, 11, 30));
-        assert!(cal.popup_key(PopupKey::Right), "from today");
+        assert!(cal.popup_key(Key::Right), "from today");
         assert_eq!((cal.year, cal.month, cal.day), (2026, 12, Some(1)));
-        cal.popup_key(PopupKey::Up);
+        cal.popup_key(Key::Up);
         assert_eq!((cal.month, cal.day), (11, Some(24)), "a week back");
-        cal.popup_key(PopupKey::PageDown);
+        cal.popup_key(Key::PageDown);
         assert_eq!((cal.month, cal.day), (12, Some(24)), "the next month");
-        cal.popup_key(PopupKey::Down);
-        cal.popup_key(PopupKey::Down);
+        cal.popup_key(Key::Down);
+        cal.popup_key(Key::Down);
         assert_eq!((cal.year, cal.month, cal.day), (2027, 1, Some(7)));
-        cal.popup_key(PopupKey::PageUp);
+        cal.popup_key(Key::PageUp);
         assert_eq!((cal.year, cal.month, cal.day), (2026, 12, Some(7)));
-        assert!(cal.popup_key(PopupKey::Home));
+        assert!(cal.popup_key(Key::Home));
         assert_eq!((cal.year, cal.month, cal.day), (2026, 11, Some(30)));
-        assert!(!cal.popup_key(PopupKey::Home), "already there");
-        cal.popup_key(PopupKey::PageDown);
+        assert!(!cal.popup_key(Key::Home), "already there");
+        cal.popup_key(Key::PageDown);
         cal.day = None;
-        cal.popup_key(PopupKey::Right);
+        cal.popup_key(Key::Right);
         assert_eq!((cal.month, cal.day), (12, Some(1)), "a month without today starts on the 1st");
         assert!(cal.show_today());
         assert_eq!((cal.month, cal.day), (11, None), "the date line shows today unfocused");
         let mut listed = Calendar::new(2026, 11, None, 0);
         listed.today = Some((2026, 11, 30));
         listed.agenda = Some(agenda::Agenda::new((2026, 11, 14), false));
-        listed.popup_key(PopupKey::Left);
+        listed.popup_key(Key::Left);
         assert_eq!(listed.day, Some(13), "from the listed day");
     }
 
@@ -1026,7 +1016,7 @@ mod tests {
         cal.today = Some((2026, 11, 26));
         let theme = Theme::default();
         let unfocused = draw_popup(&theme, &text, &cal, PopupHit::Panel);
-        cal.popup_key(PopupKey::Right);
+        cal.popup_key(Key::Right);
         let mut t = Tree::window("", popup_size(&cm, false));
         let grid = popup_access(&cal, &cm, &text, 11, &mut t, access::ROOT);
         let run = t.get(grid).unwrap().children()[0];
@@ -1047,14 +1037,14 @@ mod tests {
     fn tab_walks_the_popup_and_arrows_move_the_day_only_on_the_grid() {
         let mut cal = Calendar::new(2026, 12, Some(9), 0);
         let tab = |cal: &mut Calendar, back| {
-            assert!(cal.popup_key(PopupKey::Tab { back }));
+            assert!(cal.popup_key(Key::Tab { back }));
             cal.stop
         };
         assert_eq!(cal.popup_activate(), None, "Enter on the grid clicks nothing");
         assert_eq!(tab(&mut cal, false), PopupStop::Settings);
         assert_eq!(cal.popup_activate(), Some(PopupHit::Settings));
         assert_eq!(tab(&mut cal, false), PopupStop::Prev);
-        assert!(!cal.popup_key(PopupKey::Right));
+        assert!(!cal.popup_key(Key::Right));
         assert_eq!(cal.day, Some(9));
         assert_eq!(tab(&mut cal, false), PopupStop::Next);
         assert_eq!(cal.popup_activate(), Some(PopupHit::Next));
@@ -1063,7 +1053,7 @@ mod tests {
         assert_eq!(tab(&mut cal, true), PopupStop::Prev);
         assert_eq!(tab(&mut cal, true), PopupStop::Settings);
         assert_eq!(tab(&mut cal, true), PopupStop::Grid);
-        assert!(cal.popup_key(PopupKey::Right));
+        assert!(cal.popup_key(Key::Right));
         assert_eq!(cal.day, Some(10));
     }
 

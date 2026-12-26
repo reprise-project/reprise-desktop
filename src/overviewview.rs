@@ -21,8 +21,9 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use reprisekit::anim::{Ease, Tween};
-use reprisekit::controls::overview::{self, Event, Key, Overview, OverviewLayout, Spot};
+use reprisekit::controls::overview::{self, Event, Overview, OverviewLayout, Spot};
 use reprisekit::interfaces;
+use reprisekit::keys::Key;
 use reprisekit::taskpreview::fit;
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
@@ -255,24 +256,11 @@ impl GridDrawn {
     }
 }
 
+/// None for a key that closes it, and starts the launcher when it types.
 fn key_of(k: &DialogKey) -> Option<Key> {
-    let shift = k.mods & keys::MOD_SHIFT != 0;
-    k.syms.iter().find_map(|&sym| {
-        Some(match sym {
-            keys::KEY_Left | keys::KEY_KP_Left => Key::Left,
-            keys::KEY_Right | keys::KEY_KP_Right => Key::Right,
-            keys::KEY_Up | keys::KEY_KP_Up => Key::Up,
-            keys::KEY_Down | keys::KEY_KP_Down => Key::Down,
-            keys::KEY_Home | keys::KEY_KP_Home => Key::Home,
-            keys::KEY_End | keys::KEY_KP_End => Key::End,
-            keys::KEY_ISO_Left_Tab => Key::BackTab,
-            keys::KEY_Tab if shift => Key::BackTab,
-            keys::KEY_Tab => Key::Tab,
-            keys::KEY_Return | keys::KEY_KP_Enter => Key::Enter,
-            keys::KEY_Escape => Key::Escape,
-            _ => return None,
-        })
-    })
+    use Key::{Edit, Menu, PageDown, PageUp, Space};
+    k.panel_key(|k| !matches!(k, PageUp | PageDown | Space | Menu))
+        .filter(|k| !matches!(k, Edit(_)))
 }
 
 impl State {
@@ -1863,13 +1851,9 @@ mod tests {
     #[test]
     fn keys_map_to_the_overview_s_own() {
         assert_eq!(key_of(&press(&[keys::KEY_Left], 0)), Some(Key::Left));
-        assert_eq!(key_of(&press(&[keys::KEY_KP_Down], 0)), Some(Key::Down));
-        assert_eq!(key_of(&press(&[keys::KEY_Tab], 0)), Some(Key::Tab));
-        assert_eq!(key_of(&press(&[keys::KEY_Tab], keys::MOD_SHIFT)), Some(Key::BackTab));
-        assert_eq!(key_of(&press(&[keys::KEY_ISO_Left_Tab], keys::MOD_SHIFT)), Some(Key::BackTab));
-        assert_eq!(key_of(&press(&[keys::KEY_Return], 0)), Some(Key::Enter));
-        assert_eq!(key_of(&press(&[keys::KEY_Escape], 0)), Some(Key::Escape));
-        assert_eq!(key_of(&press(&[keys::KEY_a], 0)), None, "text goes on");
+        for typed in [keys::KEY_a, keys::KEY_space, keys::KEY_Page_Up, keys::KEY_Menu] {
+            assert_eq!(key_of(&press(&[typed], 0)), None, "{typed:#x} goes on");
+        }
     }
 
     #[test]

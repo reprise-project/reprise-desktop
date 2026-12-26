@@ -10,6 +10,7 @@ use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
 use crate::controls::searchfield::{self, SearchField};
 use crate::flyout;
+use crate::keys::Key;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::{Caret, EditKey, FieldPress, Preedit, TextEdit};
@@ -65,17 +66,6 @@ pub struct ClipHistory {
     /// Parallel to `list.items`.
     icons: Vec<Option<Canvas>>,
     bar: RowBar,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Key {
-    Char(EditKey),
-    Up,
-    Down,
-    PageUp,
-    PageDown,
-    Enter,
-    Escape,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,12 +151,12 @@ impl ClipHistory {
 
     pub fn key(&mut self, k: Key) -> Event {
         match k {
-            Key::Char(EditKey::Delete { word: false })
+            Key::Edit(EditKey::Delete { word: false })
                 if self.list.selected.is_some() && !self.field.edit.has_selection() =>
             {
                 self.remove_selected()
             }
-            Key::Char(ek) => {
+            Key::Edit(ek) => {
                 let before = self.field.edit.text().to_string();
                 self.field.edit.key(ek);
                 if self.field.edit.text() != before {
@@ -186,6 +176,7 @@ impl ClipHistory {
             }
             Key::Enter => self.selected().map_or(Event::Close, Event::Pick),
             Key::Escape => Event::Close,
+            _ => Event::None,
         }
     }
 
@@ -485,11 +476,11 @@ mod tests {
     }
 
     fn typed(m: &mut ClipHistory, s: &str) -> Event {
-        m.key(Key::Char(EditKey::Insert(s.into())))
+        m.key(Key::Edit(EditKey::Insert(s.into())))
     }
 
-    const DEL: Key = Key::Char(EditKey::Delete { word: false });
-    const CUT: Key = Key::Char(EditKey::Cut);
+    const DEL: Key = Key::Edit(EditKey::Delete { word: false });
+    const CUT: Key = Key::Edit(EditKey::Cut);
 
     #[test]
     fn opens_on_the_newest_row_and_enter_picks_the_highlight() {
@@ -511,8 +502,8 @@ mod tests {
         assert_eq!(typed(&mut m, "lo"), Event::None);
         assert_eq!(m.list.items, vec!["git log", "hello world"]);
         assert_eq!(m.selected(), Some(102));
-        m.key(Key::Char(EditKey::Backspace { word: false }));
-        m.key(Key::Char(EditKey::Backspace { word: false }));
+        m.key(Key::Edit(EditKey::Backspace { word: false }));
+        m.key(Key::Edit(EditKey::Backspace { word: false }));
         assert_eq!(m.list.items, vec!["cargo build", "hello world", "git log"]);
         typed(&mut m, "zzz");
         assert!(m.list.items.is_empty());
@@ -543,7 +534,7 @@ mod tests {
         assert_eq!(m.key(DEL), Event::Remove(100));
         assert!(m.rows.is_empty());
         typed(&mut m, "xy");
-        m.key(Key::Char(EditKey::Home { select: false }));
+        m.key(Key::Edit(EditKey::Home { select: false }));
         assert_eq!(m.key(DEL), Event::None);
         assert_eq!(m.edit().text(), "y");
     }
@@ -555,11 +546,11 @@ mod tests {
         assert_eq!(m.key(DEL), Event::Remove(102));
         assert!(m.list.items.is_empty());
         assert_eq!(m.edit().text(), "gam");
-        m.key(Key::Char(EditKey::SelectAll));
+        m.key(Key::Edit(EditKey::SelectAll));
         assert_eq!(m.key(CUT), Event::None);
         assert_eq!(m.edit().text(), "", "the cut takes the filter");
         typed(&mut m, "alp");
-        m.key(Key::Char(EditKey::SelectAll));
+        m.key(Key::Edit(EditKey::SelectAll));
         assert_eq!(m.key(DEL), Event::None, "Delete takes what is picked in the filter first");
         assert_eq!((m.edit().text(), m.rows.len()), ("", 2));
         assert_eq!(m.rows.len(), 2);

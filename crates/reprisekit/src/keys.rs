@@ -26,6 +26,8 @@ pub enum Key {
     Access(char),
     Edit(EditKey),
     Drop,
+    /// The Menu key or Shift+F10, for a panel; a form's host opens its menus itself.
+    Menu,
     /// Ctrl+Enter: a new line in a focused memo (Enter in one whose `enter_breaks` is on), Enter
     /// anywhere else.
     NewLine,

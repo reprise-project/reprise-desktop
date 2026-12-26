@@ -842,7 +842,7 @@ mod tests {
                 p.set_mode(mode);
                 on_panel(&p);
             }
-            p.key(Key::Char(EditKey::Insert("n".into())));
+            p.key(Key::Edit(EditKey::Insert("n".into())));
             p.results = vec![ResultGroup { title: "Programs".into(), rows: vec![row("Notepad")] }];
             let l = on_panel(&p);
             let (clear, field) = (l.rect(Spot::Clear).unwrap(), l.rect(Spot::Search).unwrap());
@@ -874,7 +874,7 @@ mod tests {
         assert_eq!(l.jump_pane.unwrap().right(), 391);
 
         p.set_mode(Mode::Home);
-        p.key(Key::Char(EditKey::Insert("n".into())));
+        p.key(Key::Edit(EditKey::Insert("n".into())));
         p.results = vec![ResultGroup { title: "Programs".into(), rows: vec![row("Notepad")] }];
         let l = layout(&p);
         assert_eq!(p.mode(), Mode::Search);
@@ -888,7 +888,7 @@ mod tests {
     fn search_mode_widens_the_pane_and_hides_the_places() {
         let mut p = StartPanel::new();
         p.places = vec![place("Documents")];
-        p.key(Key::Char(EditKey::Insert("x".into())));
+        p.key(Key::Edit(EditKey::Insert("x".into())));
         p.set_results(vec![
             ResultGroup { title: "Programs (2)".into(), rows: vec![row("Xterm"), row("Xed")] },
             ResultGroup { title: "Files (1)".into(), rows: vec![row("x.txt")] },
@@ -912,7 +912,7 @@ mod tests {
     #[test]
     fn the_rule_and_see_more_results_span_the_results_in_any_room() {
         let mut p = StartPanel::new();
-        p.key(Key::Char(EditKey::Insert("x".into())));
+        p.key(Key::Edit(EditKey::Insert("x".into())));
         p.set_results(vec![ResultGroup { title: "Programs (1)".into(), rows: vec![row("Xterm")] }]);
         for (room, right) in [(None, 395), (Some((340, 1000)), 324)] {
             p.room = room;
@@ -930,7 +930,7 @@ mod tests {
     #[test]
     fn results_stop_above_the_rule_over_see_more_results() {
         let mut p = StartPanel::new();
-        p.key(Key::Char(EditKey::Insert("a".into())));
+        p.key(Key::Edit(EditKey::Insert("a".into())));
         let full = || ResultGroup {
             title: "G".into(),
             rows: (0..8).map(|k| row(&format!("r{k}"))).collect(),
@@ -1047,7 +1047,7 @@ mod tests {
     #[test]
     fn onyx_keeps_its_pane_and_places_in_search_mode() {
         let mut p = onyx(1, 3);
-        p.key(Key::Char(EditKey::Insert("no".into())));
+        p.key(Key::Edit(EditKey::Insert("no".into())));
         p.set_results(vec![ResultGroup { title: "Programs".into(), rows: vec![row("Notepad")] }]);
         let l = layout(&p);
         assert_eq!(l.pane.width, 250);

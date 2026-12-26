@@ -1,8 +1,9 @@
 //! The emoji picker as a panel on the menu layer. A pick is typed through a keymap with one key per
 //! code point, then the seat's own keymap and modifiers come back; the clipboard is left alone.
 
-use reprisekit::controls::emojipicker::{self, EmojiPicker, Event, Hit, Key, RECENT};
+use reprisekit::controls::emojipicker::{self, EmojiPicker, Event, Hit, RECENT};
 use reprisekit::emoji::{self, EmojiFont};
+use reprisekit::keys::Key;
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
@@ -15,7 +16,6 @@ use crate::dialogview::DialogKey;
 use crate::glass::{self, Backdrop};
 use crate::input::Interaction;
 use crate::keyroute::KeyRoute;
-use crate::keys;
 use crate::output::upload_scaled;
 use crate::panels::Picker;
 use crate::raster::{Rect, Target};
@@ -68,20 +68,7 @@ pub fn open_on(state: &State) -> Option<Output> {
 
 /// None for a key the picker does not use.
 fn key_of(k: &DialogKey) -> Option<Key> {
-    let special = k.syms.iter().find_map(|&sym| match sym {
-        keys::KEY_Return | keys::KEY_KP_Enter => Some(Key::Enter),
-        keys::KEY_Escape => Some(Key::Escape),
-        keys::KEY_Tab => Some(Key::Tab),
-        keys::KEY_ISO_Left_Tab => Some(Key::BackTab),
-        keys::KEY_Left | keys::KEY_KP_Left => Some(Key::Left),
-        keys::KEY_Right | keys::KEY_KP_Right => Some(Key::Right),
-        keys::KEY_Up | keys::KEY_KP_Up => Some(Key::Up),
-        keys::KEY_Down | keys::KEY_KP_Down => Some(Key::Down),
-        keys::KEY_Page_Up | keys::KEY_KP_Page_Up => Some(Key::PageUp),
-        keys::KEY_Page_Down | keys::KEY_KP_Page_Down => Some(Key::PageDown),
-        _ => None,
-    });
-    special.or_else(|| k.edit.clone().map(Key::Char))
+    k.panel_key(|k| !matches!(k, Key::Home | Key::End | Key::Space | Key::Menu))
 }
 
 /// Key `i` (xkb keycode `i + 9`, evdev `i + 1`) types `chars[i]`.
@@ -183,7 +170,7 @@ impl State {
         let Some(key) = key_of(k) else {
             return;
         };
-        if let Key::Char(e) = &key {
+        if let Key::Edit(e) = &key {
             self.clip_edit_key(e);
         }
         let Some(v) = self.panels.emojiview.as_mut() else {
@@ -394,6 +381,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys;
     use reprisekit::textedit::EditKey;
     use smithay::input::keyboard::{Keycode, xkb};
 
@@ -473,11 +461,10 @@ mod tests {
             mods: 0,
             edit: Some(EditKey::Insert("x".into())),
         };
-        assert_eq!(key_of(&press(keys::KEY_KP_Enter)), Some(Key::Enter));
-        assert_eq!(key_of(&press(keys::KEY_Left)), Some(Key::Left));
         assert_eq!(key_of(&press(keys::KEY_KP_Page_Down)), Some(Key::PageDown));
-        assert_eq!(key_of(&press(keys::KEY_Tab)), Some(Key::Tab));
-        assert_eq!(key_of(&press(keys::KEY_ISO_Left_Tab)), Some(Key::BackTab));
-        assert_eq!(key_of(&press(keys::KEY_x)), Some(Key::Char(EditKey::Insert("x".into()))));
+        assert_eq!(key_of(&press(keys::KEY_Tab)), Some(Key::Tab { back: false }));
+        for field in [keys::KEY_x, keys::KEY_space, keys::KEY_Home, keys::KEY_Menu] {
+            assert_eq!(key_of(&press(field)), Some(Key::Edit(EditKey::Insert("x".into()))));
+        }
     }
 }

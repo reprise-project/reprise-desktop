@@ -19,6 +19,7 @@ pub(crate) mod tests;
 use std::sync::atomic::AtomicU64;
 
 use reprisekit::cues::Cues;
+use reprisekit::keys::{Key, special_key};
 use reprisekit::pointer::DoubleClick;
 use reprisescene::{BufferId, TreeId};
 use smithay::input::keyboard::{KeysymHandle, ModifiersState};
@@ -127,7 +128,30 @@ pub struct DialogKey {
     pub edit: Option<EditKey>,
 }
 
+/// The key of a panel that `sym` is, keypad included and whatever else is held.
+#[expect(non_upper_case_globals)] // xkb keysym names in patterns
+pub fn panel_key(sym: u32, mods: u32) -> Option<Key> {
+    use crate::keys::*;
+    Some(match sym {
+        KEY_Left | KEY_KP_Left => Key::Left,
+        KEY_Right | KEY_KP_Right => Key::Right,
+        KEY_Home | KEY_KP_Home => Key::Home,
+        KEY_End | KEY_KP_End => Key::End,
+        KEY_space => Key::Space,
+        KEY_Menu => Key::Menu,
+        KEY_F10 if mods & !(MOD_CAPS | MOD_MOD2) == MOD_SHIFT => Key::Menu,
+        KEY_F4 => return None,
+        _ => return special_key(sym, mods & MOD_SHIFT != 0, false),
+    })
+}
+
 impl DialogKey {
+    /// The first keysym's [`panel_key`] that `takes` lets by, else the edit, for the panel's field.
+    pub fn panel_key(&self, takes: impl Fn(&Key) -> bool) -> Option<Key> {
+        (self.syms.iter().find_map(|&s| panel_key(s, self.mods).filter(&takes)))
+            .or_else(|| self.edit.clone().map(Key::Edit))
+    }
+
     /// The press `handle` stands for under `mods`; the key route sets the editing key from xkb state.
     pub fn of(mods: &ModifiersState, handle: &KeysymHandle<'_>) -> DialogKey {
         DialogKey {

@@ -2,9 +2,11 @@
 //! backdrop over every other output. It takes every key press and the pointer while up and locks
 //! nothing by itself; the lock, losing a covered output and a reload that moves the bar close it.
 
+use crate::dialogview::panel_key;
 use reprisekit::controls::endsession::Goal;
 use reprisekit::interfaces::security::{draw_security, security_layout};
-use reprisekit::security::{self, Event, Item, Key, Part, Security, SecurityLayout};
+use reprisekit::keys::Key;
+use reprisekit::security::{self, Event, Item, Part, Security, SecurityLayout};
 use reprisescene::BufferId;
 use smithay::output::Output;
 
@@ -197,22 +199,15 @@ pub fn press(state: &mut State, part: Option<Part>, button: u32) {
 pub fn key(state: &mut State, sym: u32, mods: u32) {
     // Alt alone (Meta_L once Shift is down) or held with a key brings out the underlines.
     if crate::keyroute::alt_press(&[sym], mods) {
-        let e = state.security.shown.as_mut().map(|s| s.model.key(Key::Alt));
+        let e = state.security.shown.as_mut().map(|s| s.model.alt());
         act(state, e);
     }
-    let back = mods & keys::MOD_SHIFT != 0;
-    let key = match sym {
-        keys::KEY_Up | keys::KEY_KP_Up | keys::KEY_Left | keys::KEY_KP_Left => Key::Up,
-        keys::KEY_Down | keys::KEY_KP_Down | keys::KEY_Right | keys::KEY_KP_Right => Key::Down,
-        keys::KEY_Tab => Key::Tab { back },
-        keys::KEY_ISO_Left_Tab => Key::Tab { back: true },
-        keys::KEY_Return | keys::KEY_KP_Enter | keys::KEY_space => Key::Enter,
-        keys::KEY_Escape => Key::Escape,
-        _ if mods & !(keys::MOD_ALT | keys::MOD_SHIFT) != 0 => return,
-        _ => match char::from_u32(sym).filter(char::is_ascii_alphanumeric) {
-            Some(c) => Key::Letter(c),
-            None => return,
-        },
+    let typed = || {
+        let bare = mods & !(keys::MOD_ALT | keys::MOD_SHIFT) == 0;
+        char::from_u32(sym).filter(|c| bare && c.is_ascii_alphanumeric()).map(Key::Char)
+    };
+    let Some(key) = panel_key(sym, mods).or_else(typed) else {
+        return;
     };
     let e = state.security.shown.as_mut().map(|s| s.model.key(key));
     act(state, e);

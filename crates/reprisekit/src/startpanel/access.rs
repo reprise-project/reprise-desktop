@@ -192,7 +192,7 @@ mod tests {
             tree.tree = vec![TreeRow::Folder { name: "Games".into(), open: false, icon: None }];
             tree.press(Spot::AllPrograms, Button::Left);
             let mut search = home.clone();
-            search.key(Key::Char(EditKey::Insert("n".into())));
+            search.key(Key::Edit(EditKey::Insert("n".into())));
             search.set_results(vec![ResultGroup {
                 title: "Programs".into(),
                 rows: vec![row("Notepad")],
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn results_hang_in_groups_named_by_their_headers() {
         let mut p = StartPanel::new();
-        p.key(Key::Char(EditKey::Insert("no".into())));
+        p.key(Key::Edit(EditKey::Insert("no".into())));
         let said = |t: &Tree| {
             t.nodes().any(|(_, n)| n.value() == Some(no_results().as_str()) && n.live().is_some())
         };

@@ -1,8 +1,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use reprisekit::keys::Key;
 use reprisekit::startpanel::layout;
-use reprisekit::startpanel::{Button, Event, Key, Mode, PowerButton, Shape, Spot, StartPanel};
+use reprisekit::startpanel::{Button, Event, Mode, PowerButton, Shape, Spot, StartPanel};
 
 use crate::compositor::State;
 use crate::config::Action;
@@ -17,28 +18,17 @@ use super::search::ResultKind;
 
 const ACCOUNTS: &str = "reprise-accounts";
 
+/// Left, Right, Home and End only bare: modified, they are the search field's.
 pub(super) fn key_of(k: &DialogKey) -> Option<Key> {
     let mods = k.mods & !(keys::MOD_CAPS | keys::MOD_MOD2);
-    let bare = mods == 0;
-    let special = k.syms.iter().find_map(|&sym| match sym {
-        keys::KEY_Return | keys::KEY_KP_Enter => Some(Key::Enter),
-        keys::KEY_Escape => Some(Key::Escape),
-        keys::KEY_Up | keys::KEY_KP_Up => Some(Key::Up),
-        keys::KEY_Down | keys::KEY_KP_Down => Some(Key::Down),
-        keys::KEY_Left | keys::KEY_KP_Left if bare => Some(Key::Left),
-        keys::KEY_Right | keys::KEY_KP_Right if bare => Some(Key::Right),
-        keys::KEY_Home | keys::KEY_KP_Home if bare => Some(Key::Home),
-        keys::KEY_End | keys::KEY_KP_End if bare => Some(Key::End),
-        keys::KEY_Tab if bare => Some(Key::Tab { back: false }),
-        keys::KEY_Tab | keys::KEY_ISO_Left_Tab if mods == keys::MOD_SHIFT => {
-            Some(Key::Tab { back: true })
-        }
-        keys::KEY_Menu => Some(Key::Menu),
-        keys::KEY_F10 if mods == keys::MOD_SHIFT => Some(Key::Menu),
-        _ => None,
+    let key = k.panel_key(|key| match key {
+        Key::Left | Key::Right | Key::Home | Key::End => mods == 0,
+        Key::Tab { back } => mods == if *back { keys::MOD_SHIFT } else { 0 },
+        Key::PageUp | Key::PageDown | Key::Space => false,
+        _ => true,
     });
     let tab = k.syms.iter().any(|&s| s == keys::KEY_Tab || s == keys::KEY_ISO_Left_Tab);
-    special.or_else(|| k.edit.clone().filter(|_| !tab).map(Key::Char))
+    key.filter(|key| !(tab && matches!(key, Key::Edit(_))))
 }
 
 /// Well under an argument's size limit.
@@ -86,7 +76,7 @@ impl State {
             self.list_start_tree();
         }
         if shape != Shape::Blue {
-            if let Key::Char(e) = &key {
+            if let Key::Edit(e) = &key {
                 self.clip_edit_key(e);
             }
             self.restart_caret();

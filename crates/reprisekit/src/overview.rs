@@ -6,6 +6,7 @@
 //! [`OverviewLayout::compute_assist`] and draws them with `interfaces::draw_snap_assist`.
 
 use crate::access::{self, Tree, accesskit};
+use crate::keys::Key;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
@@ -458,20 +459,6 @@ fn first_of(grids: &[OverviewLayout], g: usize) -> usize {
     grids[..g].iter().map(|l| l.cells.len()).sum()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Left,
-    Right,
-    Up,
-    Down,
-    Home,
-    End,
-    Tab,
-    BackTab,
-    Enter,
-    Escape,
-}
-
 /// Window `i`'s cell or desktop `n`'s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spot {
@@ -585,8 +572,8 @@ impl Overview {
         let (n, at) = (self.len, self.selected.min(self.len - 1));
         let to = match key {
             Key::Enter => return Event::Activate(at),
-            Key::Tab => (at + 1) % n,
-            Key::BackTab => (at + n - 1) % n,
+            Key::Tab { back: false } => (at + 1) % n,
+            Key::Tab { back: true } => (at + n - 1) % n,
             _ => match locate(grids, at) {
                 Some((g, j)) => {
                     let base = first_of(grids, g);
@@ -611,7 +598,7 @@ impl Overview {
                             return self.focus_desk(g, d);
                         }
                         // At the edge: the next grid that way, else on in reading order.
-                        (None, _) => cross(grids, g, mid, key).unwrap_or(match key {
+                        (None, _) => cross(grids, g, mid, &key).unwrap_or(match key {
                             Key::Left => base + j.saturating_sub(1),
                             Key::Right => base + (j + 1).min(last),
                             _ => at,
@@ -660,8 +647,8 @@ impl Overview {
                         .and_then(|l| nearest_across(l, 0, mid.0))
                         .map(|k| first_of(grids, r) + k)
                         .or(Some(self.selected)),
-                    Key::Up if r < grids.len() => cross(grids, r, mid, key),
-                    Key::Tab | Key::BackTab => Some(self.selected),
+                    Key::Up if r < grids.len() => cross(grids, r, mid, &key),
+                    Key::Tab { back: false } | Key::Tab { back: true } => Some(self.selected),
                     _ => None,
                 };
                 let Some(i) = window.filter(|&i| i < self.len) else {
@@ -778,7 +765,7 @@ fn nearest_across(l: &OverviewLayout, r: usize, x: i32) -> Option<usize> {
 /// The window `key` reaches from `(cx, cy)` across grid `g`'s edge, in the nearest grid with
 /// windows lying wholly that way: Left and Right enter at its near end, Up and Down at the cell
 /// nearest across.
-fn cross(grids: &[OverviewLayout], g: usize, (cx, cy): (i32, i32), key: Key) -> Option<usize> {
+fn cross(grids: &[OverviewLayout], g: usize, (cx, cy): (i32, i32), key: &Key) -> Option<usize> {
     let from = grids[g].area;
     let gap = |o: Rect| match key {
         Key::Left => from.x - o.right(),
@@ -805,10 +792,10 @@ fn cross(grids: &[OverviewLayout], g: usize, (cx, cy): (i32, i32), key: Key) -> 
         Key::Left | Key::Right => {
             let r = (0..l.rows.len()).min_by_key(|&r| (mid_y(l.rows[r]) - cy).abs())?;
             let row = l.row(r);
-            if key == Key::Left { row.end - 1 } else { row.start }
+            if *key == Key::Left { row.end - 1 } else { row.start }
         }
         _ => {
-            let r = if key == Key::Up { l.rows.len() - 1 } else { 0 };
+            let r = if *key == Key::Up { l.rows.len() - 1 } else { 0 };
             nearest_across(l, r, cx)?
         }
     };
@@ -1163,9 +1150,9 @@ mod tests {
         o.key(std::slice::from_ref(&l), &[], Key::Right);
         assert_eq!(o.selected, 2);
         assert_eq!(o.key(std::slice::from_ref(&l), &[], Key::Right), Event::None);
-        o.key(std::slice::from_ref(&l), &[], Key::Tab);
+        o.key(std::slice::from_ref(&l), &[], Key::Tab { back: false });
         assert_eq!(o.selected, 0);
-        o.key(std::slice::from_ref(&l), &[], Key::BackTab);
+        o.key(std::slice::from_ref(&l), &[], Key::Tab { back: true });
         assert_eq!(o.selected, 2);
         o.key(std::slice::from_ref(&l), &[], Key::Home);
         assert_eq!(o.selected, 0);
@@ -1327,11 +1314,11 @@ mod tests {
         assert_eq!(o.selected, 3);
         o.key(&g, &[], Key::End);
         assert_eq!(o.selected, 4);
-        o.key(&g, &[], Key::Tab);
+        o.key(&g, &[], Key::Tab { back: false });
         assert_eq!(o.selected, 0);
         o.key(&g, &[], Key::End);
         assert_eq!(o.selected, 2);
-        o.key(&g, &[], Key::Tab);
+        o.key(&g, &[], Key::Tab { back: false });
         assert_eq!(o.selected, 3);
     }
 
@@ -1558,10 +1545,10 @@ mod tests {
         assert_eq!(o.selected, near, "the top row's window nearest across");
         o.desk_focus = Some((0, 2));
         o.selected = 4;
-        assert_eq!(o.key(&g, &r, Key::Tab), Event::Redraw);
+        assert_eq!(o.key(&g, &r, Key::Tab { back: false }), Event::Redraw);
         assert_eq!((o.desk_focus, o.selected), (None, 4), "back to the selected window");
         o.desk_focus = Some((0, 2));
-        o.key(&g, &r, Key::BackTab);
+        o.key(&g, &r, Key::Tab { back: true });
         assert_eq!((o.desk_focus, o.selected), (None, 4));
     }
 
@@ -1572,7 +1559,7 @@ mod tests {
         assert_eq!(o.key(&g, &r, Key::Down), Event::Redraw);
         assert_eq!(o.desk_focus, Some((0, 1)), "the middle desktop");
         assert_eq!(o.key(&g, &r, Key::Down), Event::None);
-        assert_eq!(o.key(&g, &r, Key::Tab), Event::None);
+        assert_eq!(o.key(&g, &r, Key::Tab { back: false }), Event::None);
         assert_eq!(o.key(&g, &r, Key::Enter), Event::Switch(1));
         let mut o = Overview::new(0);
         assert_eq!(o.key(&g, &[], Key::Up), Event::None, "no row, nowhere to go");

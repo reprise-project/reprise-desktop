@@ -3,7 +3,8 @@
 //! entry back on the clipboard and sends the focused window its paste key: Ctrl+V, or Ctrl+Shift+V
 //! for an app id in `[clipboard] terminal_apps`.
 
-use reprisekit::controls::cliphistory::{self, ClipHistory, Event, Hit, Key, Row};
+use reprisekit::controls::cliphistory::{self, ClipHistory, Event, Hit, Row};
+use reprisekit::keys::Key;
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::input::keyboard::{Keycode, xkb};
@@ -50,20 +51,14 @@ fn row_picture(thumb: &Canvas, theme: &reprisekit::theme::Theme, scale: i32) -> 
 
 /// A press the filter caught; None for a key the popup does not use.
 fn key_of(k: &DialogKey) -> Option<Key> {
-    let special = k.syms.iter().find_map(|&sym| match sym {
-        keys::KEY_Return | keys::KEY_KP_Enter => Some(Key::Enter),
-        keys::KEY_Escape => Some(Key::Escape),
-        keys::KEY_Up | keys::KEY_KP_Up => Some(Key::Up),
-        keys::KEY_Down | keys::KEY_KP_Down => Some(Key::Down),
-        keys::KEY_Page_Up | keys::KEY_KP_Page_Up => Some(Key::PageUp),
-        keys::KEY_Page_Down | keys::KEY_KP_Page_Down => Some(Key::PageDown),
-        // Shift+Delete, which cuts in a text field.
-        keys::KEY_Delete | keys::KEY_KP_Delete if k.edit == Some(EditKey::Cut) => {
-            Some(Key::Char(EditKey::Delete { word: false }))
-        }
-        _ => None,
-    });
-    special.or_else(|| k.edit.clone().map(Key::Char))
+    use Key::{Down, Enter, Escape, PageDown, PageUp, Up};
+    // Shift+Delete, which cuts in a text field.
+    if k.edit == Some(EditKey::Cut)
+        && (k.syms.iter()).any(|s| matches!(*s, keys::KEY_Delete | keys::KEY_KP_Delete))
+    {
+        return Some(Key::Edit(EditKey::Delete { word: false }));
+    }
+    k.panel_key(|k| matches!(k, Up | Down | PageUp | PageDown | Enter | Escape))
 }
 
 /// evdev's code for the V key, for a layout without a v.
@@ -148,7 +143,7 @@ impl State {
             return;
         };
         // Paste asks for the clipboard's text, which lands back here through `clipview_paste`.
-        if let Key::Char(e) = &key {
+        if let Key::Edit(e) = &key {
             self.clip_edit_key(e);
         }
         let Some(v) = self.panels.clipview.as_mut() else {
@@ -369,9 +364,9 @@ mod tests {
             let key = DialogKey { syms: vec![sym], mods: 0, edit: Some(EditKey::Cut) };
             key_of(&key)
         };
-        let delete = Some(Key::Char(EditKey::Delete { word: false }));
+        let delete = Some(Key::Edit(EditKey::Delete { word: false }));
         assert_eq!(of(keys::KEY_Delete), delete);
-        assert_eq!(of(keys::KEY_x), Some(Key::Char(EditKey::Cut)));
+        assert_eq!(of(keys::KEY_x), Some(Key::Edit(EditKey::Cut)));
     }
 
     #[test]

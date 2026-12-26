@@ -4,6 +4,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::art::icons::Icon;
 use crate::controls::osd::{self, Level};
 use crate::flyout;
+use crate::keys::Key;
 use crate::look::widgets::{
     Interaction, draw_checkbox, draw_checkbox_disabled, draw_focus_ring, draw_link, draw_trackbar,
 };
@@ -42,23 +43,6 @@ pub enum Hit {
     Night,
     Settings,
     Panel,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Tab,
-    BackTab,
-    Left,
-    Right,
-    Up,
-    Down,
-    PageUp,
-    PageDown,
-    Home,
-    End,
-    Space,
-    Enter,
-    Escape,
 }
 
 /// `Set` a display's level (already shown), or `Step` one by wheel notches at the host's step.
@@ -179,16 +163,16 @@ impl DisplayPanel {
     }
 
     pub fn key(&mut self, k: Key) -> Event {
-        match (k, self.focus) {
+        match (&k, self.focus) {
             (Key::Escape, _) => Event::Close,
-            (Key::Tab | Key::BackTab, _) => {
+            (Key::Tab { back: false } | Key::Tab { back: true }, _) => {
                 let list = self.focusable();
                 let n = list.len();
                 let at = list.iter().position(|&f| f == self.focus);
                 let next = match (at, k) {
                     (None, _) => list[0],
                     (Some(_), _) if n == 1 => return Event::None,
-                    (Some(i), Key::Tab) => list[(i + 1) % n],
+                    (Some(i), Key::Tab { back: false }) => list[(i + 1) % n],
                     (Some(i), _) => list[(i + n - 1) % n],
                 };
                 self.focus = next;
@@ -548,14 +532,14 @@ mod tests {
         );
         assert_eq!(p.focus, Focus::Row(0));
         for want in [Focus::Row(2), Focus::Night, Focus::Settings, Focus::Row(0)] {
-            assert_eq!(p.key(Key::Tab), Event::Redraw);
+            assert_eq!(p.key(Key::Tab { back: false }), Event::Redraw);
             assert_eq!(p.focus, want);
         }
-        p.key(Key::BackTab);
+        p.key(Key::Tab { back: true });
         assert_eq!(p.focus, Focus::Settings);
         let mut off = DisplayPanel::new(rows(&[Level::Fixed]), night(false, false));
         assert_eq!(off.focus, Focus::Settings, "nothing else takes the focus");
-        assert_eq!(off.key(Key::Tab), Event::None);
+        assert_eq!(off.key(Key::Tab { back: false }), Event::None);
     }
 
     #[test]

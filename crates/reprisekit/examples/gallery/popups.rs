@@ -7,6 +7,7 @@ use reprisekit::controls::{
     volumepopup,
 };
 use reprisekit::interface::Interface;
+use reprisekit::keys::Key;
 use reprisekit::look::widgets::{BUTTON_ICON, item};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::schemes;
@@ -1023,7 +1024,7 @@ pub fn display_panel(tabs: usize) -> displaypanel::DisplayPanel {
     let night = displaypanel::Night { enabled: true, on: true, state: "until 07:00".to_string() };
     let mut p = displaypanel::DisplayPanel::new(rows, night);
     for _ in 0..tabs {
-        p.key(displaypanel::Key::Tab);
+        p.key(Key::Tab { back: false });
     }
     p
 }
@@ -1058,7 +1059,7 @@ pub fn render_popups_text_size(pct: u32) -> Canvas {
                 .collect();
             let recent = ["👍", "🎉"].into_iter().filter_map(emoji::get).collect();
             let mut picker = emojipicker::EmojiPicker::new(recent, catalog(font.as_ref()));
-            picker.key(emojipicker::Key::Down);
+            picker.key(Key::Down);
             vec![
                 osd::draw(&theme, &text, &volume, None),
                 osd::draw_lock_key(&theme, &text, osd::LockKey::Caps, true),
@@ -1124,7 +1125,7 @@ fn launcher_sample() -> launcher::Launcher {
     let mut small = Canvas::new(16, 16);
     small.fill_rect(Rect::new(1, 1, 14, 14), Color::rgb(40, 120, 220));
     let mut l = launcher::Launcher::new();
-    l.key(launcher::Key::Char(EditKey::Insert("no".into())));
+    l.key(Key::Edit(EditKey::Insert("no".into())));
     let row = |name: &str, detail: &str| launcher::Row {
         name: name.to_string(),
         detail: detail.to_string(),
@@ -1176,7 +1177,7 @@ pub fn render_glass_launcher_dark(n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let m = reprisekit::look::panel::margin(&theme);
     let mut l = launcher_sample();
-    l.key(launcher::Key::Down);
+    l.key(Key::Down);
     let mut icon = Canvas::new(32 * n as u32, 32 * n as u32);
     icon.fill_rect(Rect::new(4 * n, 6 * n, 24 * n, 20 * n), Color::rgb(80, 193, 255));
     let panel = launcher::draw(&theme, &text, &l, Some(&icon), true, None);
@@ -1190,7 +1191,7 @@ pub fn render_launchers(pct: u32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let l = launcher_sample();
     let mut none = launcher::Launcher::new();
-    none.key(launcher::Key::Char(EditKey::Insert("zzqx".into())));
+    none.key(Key::Edit(EditKey::Insert("zzqx".into())));
     none.set_matches(Default::default());
     let mut icon = Canvas::new(32, 32);
     icon.fill_rect(Rect::new(4, 6, 24, 20), Color::rgb(80, 193, 255));

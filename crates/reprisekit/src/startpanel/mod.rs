@@ -6,6 +6,7 @@ pub mod bluelayout;
 pub mod layout;
 pub mod search;
 
+use crate::keys::Key;
 use std::cell::Cell;
 
 use crate::raster::Canvas;
@@ -163,23 +164,6 @@ pub enum Spot {
     ShutdownArrow,
     Lock,
     LogOff,
-}
-
-/// `Left`, `Right`, `Home` and `End` are the bare keys: they move the caret while the keyboard is
-/// in the search field, else walk the rows. Modified edit keys (Shift+Left) come as `Char`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Key {
-    Char(EditKey),
-    Up,
-    Down,
-    Left,
-    Right,
-    Home,
-    End,
-    Enter,
-    Escape,
-    Tab { back: bool },
-    Menu,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -390,13 +374,15 @@ impl StartPanel {
         rows
     }
 
+    /// Left, Right, Home and End are the bare keys, which move the caret in the search field and walk
+    /// the rows elsewhere. Modified ones (Shift+Left) come as `Edit`.
     pub fn key(&mut self, k: Key) -> Event {
         if self.shape == Shape::Blue {
             return self.blue_key(k);
         }
         let in_field = self.mode == Mode::Search && self.focus == Spot::Search;
         match k {
-            Key::Char(ek) => self.edit_key(ek),
+            Key::Edit(ek) => self.edit_key(ek),
             Key::Left if in_field => self.edit_key(EditKey::Left { select: false, word: false }),
             Key::Right if in_field => self.edit_key(EditKey::Right { select: false, word: false }),
             Key::Home if in_field => self.edit_key(EditKey::Home { select: false }),
@@ -414,6 +400,7 @@ impl StartPanel {
                 Some(s) if self.has_context(s) => Event::Context(s),
                 _ => Event::None,
             },
+            _ => Event::None,
         }
     }
 
@@ -971,11 +958,11 @@ impl StartPanel {
 impl StartPanel {
     fn blue_key(&mut self, k: Key) -> Event {
         match k {
-            Key::Char(EditKey::Insert(s)) => match s.chars().next() {
+            Key::Edit(EditKey::Insert(s)) => match s.chars().next() {
                 Some(c) if !c.is_control() && !c.is_whitespace() => self.letter(c),
                 _ => Event::None,
             },
-            Key::Char(_) => Event::None,
+            Key::Edit(_) => Event::None,
             Key::Up => self.walk(Step::By(-1)),
             Key::Down => self.walk(Step::By(1)),
             Key::Home => self.walk(Step::First),
@@ -989,6 +976,7 @@ impl StartPanel {
                 Some(s) if self.has_context(s) => Event::Context(s),
                 _ => Event::None,
             },
+            _ => Event::None,
         }
     }
 
@@ -1100,7 +1088,7 @@ pub(crate) mod tests {
     }
 
     fn typed(s: &str) -> Key {
-        Key::Char(EditKey::Insert(s.into()))
+        Key::Edit(EditKey::Insert(s.into()))
     }
 
     fn folder(name: &str) -> TreeRow {
@@ -1129,7 +1117,7 @@ pub(crate) mod tests {
         p.set_mode(Mode::Programs);
         p.key(typed("n"));
         assert_eq!(p.mode(), Mode::Search);
-        assert_eq!(p.key(Key::Char(EditKey::Backspace { word: false })), Event::QueryChanged);
+        assert_eq!(p.key(Key::Edit(EditKey::Backspace { word: false })), Event::QueryChanged);
         assert_eq!(p.mode(), Mode::Programs);
         assert_eq!(p.paste("x"), Event::QueryChanged);
         assert_eq!((p.mode(), p.query()), (Mode::Search, "x"));
@@ -1863,7 +1851,7 @@ pub(crate) mod tests {
         assert_eq!(p.pointer(Some(Spot::ShutdownArrow)), Event::Redraw);
         let mut glass = StartPanel::new();
         assert_eq!(glass.pointer(Some(Spot::ShutdownArrow)), Event::ArmHover(Spot::ShutdownArrow));
-        p.key(Key::Char(EditKey::Insert("no".into())));
+        p.key(Key::Edit(EditKey::Insert("no".into())));
         assert_eq!(p.mode(), Mode::Search);
         p.key(Key::Tab { back: false });
         assert_eq!(p.focus(), Spot::Place(0), "Tab reaches the places in Search");

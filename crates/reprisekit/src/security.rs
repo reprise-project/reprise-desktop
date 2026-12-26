@@ -5,6 +5,7 @@
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self as ax, Tree};
 use crate::interface::Interface;
+use crate::keys::Key;
 use crate::pointer::Interaction;
 use crate::raster::Rect;
 use crate::text::access_key;
@@ -42,21 +43,6 @@ pub enum Part {
     Power,
     /// Glass's arrow half of the power button.
     PowerMenu,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Up,
-    Down,
-    Tab {
-        back: bool,
-    },
-    Enter,
-    Escape,
-    /// Typed alone, or with Alt.
-    Letter(char),
-    /// Alone or before a key: the labels underline their access keys.
-    Alt,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,15 +128,10 @@ impl Security {
         let step = |by: isize| stops[(at as isize + by).rem_euclid(stops.len() as isize) as usize];
         let to = match key {
             Key::Escape => return Event::Close,
-            Key::Alt if self.underlined => return Event::None,
-            Key::Alt => {
-                self.underlined = true;
-                return Event::Redraw;
-            }
-            Key::Enter => return self.activate(self.focus),
-            Key::Up | Key::Tab { back: true } => step(-1),
-            Key::Down | Key::Tab { back: false } => step(1),
-            Key::Letter(c) => {
+            Key::Enter | Key::Space => return self.activate(self.focus),
+            Key::Up | Key::Left | Key::Tab { back: true } => step(-1),
+            Key::Down | Key::Right | Key::Tab { back: false } => step(1),
+            Key::Char(c) => {
                 let c = c.to_lowercase().next();
                 let hit = (self.items().into_iter())
                     .find(|i| access_key(&i.label()) == c && self.live(Part::Item(*i)));
@@ -159,8 +140,17 @@ impl Security {
                     None => Event::None,
                 };
             }
+            _ => return Event::None,
         };
         self.focus_on(to)
+    }
+
+    /// Alt went down, alone or before a key: the labels underline their access keys.
+    pub fn alt(&mut self) -> Event {
+        match std::mem::replace(&mut self.underlined, true) {
+            true => Event::None,
+            false => Event::Redraw,
+        }
     }
 
     /// `None` is off the page's parts.
