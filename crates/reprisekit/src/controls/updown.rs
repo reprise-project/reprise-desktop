@@ -172,10 +172,10 @@ impl UpDown {
         self.follow()
     }
 
-    /// Take the edited digits' value, clamped, or `min` for an empty field. Whether it changed.
+    /// Take the edited digits' value, 0 for an empty field, clamped. Whether it changed.
     fn follow(&mut self) -> bool {
         let typed = self.edit.as_ref().and_then(|e| e.text().parse::<i32>().ok());
-        let next = self.bound(typed.unwrap_or(self.min));
+        let next = self.bound(typed.unwrap_or(0));
         let changed = next != self.value;
         self.value = next;
         changed
@@ -542,6 +542,16 @@ mod tests {
         ud.enter();
         assert!(ud.digit('1'));
         assert_eq!((ud.value(), ud.shown().as_str()), (1, "1"));
+    }
+
+    #[test]
+    fn an_emptied_field_is_0_or_the_number_nearest_to_it() {
+        for ((min, max), want) in [((-100, 100), 0), ((1, 9), 1)] {
+            let mut ud = UpDown::new(5, min, max);
+            ud.enter();
+            assert!(ud.key(&EditKey::Cut));
+            assert_eq!((ud.value(), ud.shown().as_str()), (want, ""), "{min}..={max}");
+        }
     }
 
     #[test]
