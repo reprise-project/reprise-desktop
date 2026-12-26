@@ -2,8 +2,8 @@
 //! it every vertical rib is a small cylindrical lens showing a mirrored, squeezed slice of what is
 //! behind, a little wider in red than in blue. Drawn in linear light.
 
-use super::noise::hash32;
-use super::noise::light::{ffloor, unit};
+use super::noise::light::unit;
+use super::noise::{ffloor, hash32};
 use super::tone::{C, add, lit, mix, mul, oklch, quantise_shoulder, smooth};
 use super::{HUES, Variant, centred, hue_of, par_rows};
 

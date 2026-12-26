@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use super::noise::Rng;
 use super::noise::form::perlin;
 use super::tone::{C, Ramp, hex, mul, quantise, sat as clamp01, smooth as smoothstep};
-use super::{SEED, Variant, each};
+use super::{SEED, Variant, par_rows};
 
 pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let var = match v {
@@ -102,7 +102,7 @@ fn draw(w: usize, h: usize, v: &str) -> Vec<C> {
     let paint = |t: f32, id: (i32, i32)| {
         if id == pick { mul(accent, 0.86 + 0.45 * (t - 0.5)) } else { ramp.at(t) }
     };
-    each(w, h, |_, _, x, y| {
+    let colour = |x: f32, y: f32| {
         let lift =
             0.07 * (-x * 0.25 - y * 0.7) + pal.grain * perlin(x * 420.0, y * 420.0, SEED ^ 0x9a1);
         let (t, id, near) = tone(x, y);
@@ -117,5 +117,13 @@ fn draw(w: usize, h: usize, v: &str) -> Vec<C> {
             c = [c[0] + k[0] * 0.25, c[1] + k[1] * 0.25, c[2] + k[2] * 0.25];
         }
         c
-    })
+    };
+    let mut img = vec![[0.0; 3]; w * h];
+    par_rows(&mut img, w, |j, row| {
+        let y = (j as f32 + 0.5 - h as f32 * 0.5) * px;
+        for (i, o) in row.iter_mut().enumerate() {
+            *o = colour((i as f32 + 0.5 - w as f32 * 0.5) * px, y);
+        }
+    });
+    img
 }

@@ -20,7 +20,7 @@ const SEED: u32 = 7;
 
 /// Bump when any design draws different pixels for the same inputs, so cached pictures are drawn
 /// again.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 pub const SCHEME: &str = "reprise:";
 
@@ -290,24 +290,11 @@ pub fn par_bands<T: Send>(out: &mut [T], row_len: usize, f: impl Fn(usize, &mut 
     });
 }
 
-#[inline]
 /// In picture heights from the centre.
+#[inline]
 fn centred(x: usize, y: usize, w: usize, h: usize) -> (f32, f32) {
     let s = h as f32;
     ((x as f32 + 0.5 - w as f32 * 0.5) / s, (y as f32 + 0.5 - h as f32 * 0.5) / s)
-}
-
-fn each(w: usize, h: usize, f: impl Fn(usize, usize, f32, f32) -> tone::C + Sync) -> Vec<tone::C> {
-    let inv = 1.0 / h as f32;
-    let mut px = vec![[0.0; 3]; w * h];
-    par_rows(&mut px, w, |j, row| {
-        let y = (j as f32 + 0.5 - h as f32 * 0.5) * inv;
-        for (i, o) in row.iter_mut().enumerate() {
-            let x = (i as f32 + 0.5 - w as f32 * 0.5) * inv;
-            *o = f(i, j, x, y);
-        }
-    });
-    px
 }
 
 #[cfg(test)]

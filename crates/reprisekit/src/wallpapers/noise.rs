@@ -69,17 +69,55 @@ fn catmull_rom(t: f32) -> [f32; 4] {
     ]
 }
 
-/// 16 gradient directions, about -1..1, with a libm-free floor and sine for the per-pixel loops.
-pub mod light {
-    use super::hash32;
-    use std::f32::consts::TAU;
+/// floor without a libm call (baseline x86-64 has no roundss).
+#[inline]
+pub fn ffloor(x: f32) -> f32 {
+    let i = x as i32 as f32;
+    if x < i { i - 1.0 } else { i }
+}
 
-    /// floor without a libm call (baseline x86-64 has no roundss).
-    #[inline]
-    pub fn ffloor(x: f32) -> f32 {
-        let i = x as i32 as f32;
-        if x < i { i - 1.0 } else { i }
-    }
+/// cos and sin of k * 22.5 degrees; the pictures are pinned to these values.
+#[allow(clippy::approx_constant)]
+const GRADS: [(f32, f32); 16] = [
+    (1.0, 0.0),
+    (0.923_879_5, 0.382_683_4),
+    (0.707_106_8, 0.707_106_8),
+    (0.382_683_4, 0.923_879_5),
+    (0.0, 1.0),
+    (-0.382_683_4, 0.923_879_5),
+    (-0.707_106_8, 0.707_106_8),
+    (-0.923_879_5, 0.382_683_4),
+    (-1.0, 0.0),
+    (-0.923_879_5, -0.382_683_4),
+    (-0.707_106_8, -0.707_106_8),
+    (-0.382_683_4, -0.923_879_5),
+    (0.0, -1.0),
+    (0.382_683_4, -0.923_879_5),
+    (0.707_106_8, -0.707_106_8),
+    (0.923_879_5, -0.382_683_4),
+];
+
+/// Perlin noise, about -0.7..0.7; the low four bits of `hash` pick a lattice point's direction.
+#[inline]
+fn gradient(x: f32, y: f32, hash: impl Fn(i32, i32) -> u32) -> f32 {
+    let (xf, yf) = (ffloor(x), ffloor(y));
+    let (ix, iy) = (xf as i32, yf as i32);
+    let (fx, fy) = (x - xf, y - yf);
+    let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    let (u, v) = (fade(fx), fade(fy));
+    let g = |i: i32, j: i32| {
+        let (gx, gy) = GRADS[(hash(ix + i, iy + j) & 15) as usize];
+        gx * (fx - i as f32) + gy * (fy - j as f32)
+    };
+    let a = g(0, 0) + (g(1, 0) - g(0, 0)) * u;
+    let b = g(0, 1) + (g(1, 1) - g(0, 1)) * u;
+    a + (b - a) * v
+}
+
+/// [`gradient`] at about -1..1, and a libm-free sine for the per-pixel loops.
+pub mod light {
+    use super::{ffloor, gradient, hash32};
+    use std::f32::consts::TAU;
 
     /// sin(x) to about 1e-3: a parabola refined once, after reducing to one turn.
     #[inline]
@@ -102,41 +140,8 @@ pub mod light {
         (h >> 8) as f32 * (1.0 / 16_777_216.0)
     }
 
-    /// k * 22.5 degrees, to five places: the pictures are pinned to these values.
-    #[allow(clippy::approx_constant)]
-    const GRADS: [(f32, f32); 16] = [
-        (1.0, 0.0),
-        (0.923_88, 0.382_68),
-        (0.707_11, 0.707_11),
-        (0.382_68, 0.923_88),
-        (0.0, 1.0),
-        (-0.382_68, 0.923_88),
-        (-0.707_11, 0.707_11),
-        (-0.923_88, 0.382_68),
-        (-1.0, 0.0),
-        (-0.923_88, -0.382_68),
-        (-0.707_11, -0.707_11),
-        (-0.382_68, -0.923_88),
-        (0.0, -1.0),
-        (0.382_68, -0.923_88),
-        (0.707_11, -0.707_11),
-        (0.923_88, -0.382_68),
-    ];
-
     pub fn noise(x: f32, y: f32, seed: u32) -> f32 {
-        let xf = ffloor(x);
-        let yf = ffloor(y);
-        let (ix, iy) = (xf as i32, yf as i32);
-        let (fx, fy) = (x - xf, y - yf);
-        let g = |i: i32, j: i32| {
-            let (gx, gy) = GRADS[(hash2(ix + i, iy + j, seed) & 15) as usize];
-            gx * (fx - i as f32) + gy * (fy - j as f32)
-        };
-        let u = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0);
-        let v = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0);
-        let a = g(0, 0) + (g(1, 0) - g(0, 0)) * u;
-        let b = g(0, 1) + (g(1, 1) - g(0, 1)) * u;
-        (a + (b - a) * v) * 1.4
+        gradient(x, y, |x, y| hash2(x, y, seed)) * 1.4
     }
 }
 
@@ -249,54 +254,12 @@ pub mod land {
     }
 }
 
-/// Perlin over 16 directions (about -0.7..0.7), normalised fbm, and a coarse field in picture
-/// units.
+/// [`gradient`], a normalised fbm of it, and a coarse field in picture units.
 pub mod form {
-    use super::{hash_form, par_rows};
-
-    /// cos and sin of k * 22.5 degrees; the pictures are pinned to these values.
-    #[allow(clippy::approx_constant)]
-    const GRADS: [(f32, f32); 16] = {
-        let mut g = [(0.0, 0.0); 16];
-        let c = [
-            1.0,
-            0.923_879_5,
-            0.707_106_8,
-            0.382_683_4,
-            0.0,
-            -0.382_683_4,
-            -0.707_106_8,
-            -0.923_879_5,
-            -1.0,
-            -0.923_879_5,
-            -0.707_106_8,
-            -0.382_683_4,
-            0.0,
-            0.382_683_4,
-            0.707_106_8,
-            0.923_879_5,
-        ];
-        let mut i = 0;
-        while i < 16 {
-            g[i] = (c[i], c[(i + 12) % 16]);
-            i += 1;
-        }
-        g
-    };
+    use super::{gradient, hash_form, par_rows};
 
     pub fn perlin(x: f32, y: f32, s: u32) -> f32 {
-        let (fx0, fy0) = (x.floor(), y.floor());
-        let (ix, iy) = (fx0 as i32, fy0 as i32);
-        let (fx, fy) = (x - fx0, y - fy0);
-        let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-        let (u, v) = (fade(fx), fade(fy));
-        let g = |dx: i32, dy: i32| {
-            let (gx, gy) = GRADS[(hash_form(ix + dx, iy + dy, s) & 15) as usize];
-            gx * (fx - dx as f32) + gy * (fy - dy as f32)
-        };
-        let a = g(0, 0) + (g(1, 0) - g(0, 0)) * u;
-        let b = g(0, 1) + (g(1, 1) - g(0, 1)) * u;
-        a + (b - a) * v
+        gradient(x, y, |x, y| hash_form(x, y, s))
     }
 
     /// `oct` octaves, rotated between octaves so the lattice never lines up.
