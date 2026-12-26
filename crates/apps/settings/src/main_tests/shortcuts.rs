@@ -235,6 +235,21 @@ fn super_shift_d_presses_no_access_key_on_the_shortcuts_page() {
 }
 
 #[test]
+fn a_shortcut_on_a_french_number_key_says_which_one_the_key_loses() {
+    let mut a = app("shortcuts-french-one");
+    let mut ctx = test_ctx();
+    ctx.logo_held = true;
+    a.shortcut = Some((shortcutdlg::ShortcutDialog::new(None, a.taken_keys(None)), None));
+    ctx.stands_for = Some(0x31);
+    let one = key_input(0x26, Mods::default(), Some("&"));
+    a.shortcut_event(Event::SuperKey(one), &ctx);
+    let (d, _) = a.shortcut.as_ref().expect("the box");
+    assert_eq!(d.value().keys, "Super+ampersand");
+    let note = d.form.lines("note").expect("the note");
+    assert_eq!(note[0], "On this key, Super+1 will no longer do");
+}
+
+#[test]
 fn a_bind_on_the_high_contrast_chord_says_what_takes_it_while_that_shortcut_is_on() {
     let path = tmp("shortcut-high-contrast").join("config.toml");
     std::fs::write(

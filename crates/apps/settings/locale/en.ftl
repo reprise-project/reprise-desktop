@@ -1013,6 +1013,10 @@ shortcutdlg-change-shortcut = Change Shortcut
 shortcutdlg-remove-a-shortcut-you-added-instead = Remove a shortcut you added instead.
 shortcutdlg-already-used = { $shown } is already used for
 shortcutdlg-already-used-press = "{ $what }". Press other keys.
+# These two are one sentence on two lines. $shown is a shortcut, as in Super+1, that the key has as
+# long as nothing is on the sign it types.
+shortcutdlg-key-loses = On this key, { $shown } will no longer do
+shortcutdlg-key-loses-action = "{ $what }".
 shortcutdlg-only-default = Only a default shortcut can be set to "{ $what }".
 
 wallpapers-background-files-bmp-jpg-jpeg-dib = Background Files (*.bmp;*.jpg;*.jpeg;*.dib;*.png;*.jxl;*.avif)

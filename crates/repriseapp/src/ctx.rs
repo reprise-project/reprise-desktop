@@ -63,6 +63,9 @@ pub struct Ctx {
     /// The sign the last key pressed types and the keysym a chord on it reads instead, for a
     /// hot-key field (`Layouts::before_sign`).
     pub(crate) before_sign: Option<(u32, u32)>,
+    /// What a chord on the last key pressed goes by while no shortcut is on the sign it types, as 1
+    /// on the French `&` (`Layouts::stands_for`).
+    pub stands_for: Option<u32>,
     /// Through ext-background-effect-v1.
     pub blur_offered: bool,
 }
@@ -99,6 +102,7 @@ impl Ctx {
             logo_held: false,
             ctrl_held: false,
             before_sign: None,
+            stands_for: None,
             blur_offered: false,
         }
     }
