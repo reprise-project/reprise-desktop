@@ -8,7 +8,7 @@ mod outputs;
 
 /// Every `key = value` line of config.example.toml, commented out or not, as (`section.key`, the
 /// value, a file of that line alone). Entries of lists and tables of other readers are left out.
-fn example_lines() -> Vec<(String, &'static str, String)> {
+pub(crate) fn example_lines() -> Vec<(String, &'static str, String)> {
     let (mut lines, mut section) = (Vec::new(), "");
     for line in include_str!("../../../../config.example.toml").lines() {
         let line = line.strip_prefix("# ").unwrap_or(line);

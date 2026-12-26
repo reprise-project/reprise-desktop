@@ -44,11 +44,7 @@ fn with_dark(cfg: Config, table: &toml::Table, dark: bool) -> Config {
         return cfg;
     }
     let mut t = table.clone();
-    let appearance =
-        t.entry("appearance").or_insert_with(|| toml::Value::Table(toml::Table::new()));
-    if let Some(a) = appearance.as_table_mut() {
-        a.insert("mode".into(), toml::Value::String(name(dark).into()));
-    }
+    repriseconf::look::set_mode(&mut t, dark);
     match Config::from_table(t) {
         Ok(mut c) => {
             c.mode = cfg.mode;
