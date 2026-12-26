@@ -107,9 +107,37 @@ where
     B: Serialize + DynamicType,
     R: DeserializeOwned + Type,
 {
-    let asked = portal::request(conn, SCREENCAST, method, Some(ANSWER), body);
-    zbus::block_on(asked).map_err(|e| match e {
-        portal::Error::Bus(e) if reprisebus::error::no_service(&e) => tr!("no-portal"),
-        e => format!("{method}: {e}"),
+    zbus::block_on(async {
+        match portal::request(conn, SCREENCAST, method, Some(ANSWER), body).await {
+            // A portal whose start failed has no owner either, as in the first second of a session.
+            Err(portal::Error::Bus(e)) if reprisebus::error::no_service(&e) => {
+                Err(match reprisebus::startable(conn, PORTAL).await {
+                    true => tr!("portal-not-started"),
+                    false => tr!("no-portal"),
+                })
+            }
+            answer => answer.map_err(|e| format!("{method}: {e}")),
+        }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reprisebus::testbus;
+
+    #[test]
+    fn a_portal_that_did_not_start_is_not_called_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = format!("[D-BUS Service]\nName={PORTAL}\nExec=/bin/false\n");
+        std::fs::write(dir.path().join(format!("{PORTAL}.service")), service).unwrap();
+        for (bus, said) in [
+            (testbus::bus_with_no_services(), tr!("no-portal")),
+            (testbus::bus_with_services_in(dir.path()), tr!("portal-not-started")),
+        ] {
+            let conn = zbus::block_on(testbus::connect(&bus.1));
+            let asked = request::<_, Ignored>(&conn, "Start", |options| (options,));
+            assert_eq!(asked.map(drop), Err(said));
+        }
+    }
 }
