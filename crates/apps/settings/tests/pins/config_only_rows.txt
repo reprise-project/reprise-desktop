@@ -3,13 +3,13 @@ session exclude Blue dc4ae00fc0f9f1f0 fa7235a3a6455521
 session exclude Glass 8c4a427296dc1f26 6396a15f3ad8286a
 session exclude greyed Classic 7766ddaa9049eb88 ccf3203c94fc7946
 session exclude greyed Blue 1ca501d90fa9879a d2c386e2f94a93a6
-session exclude greyed Glass 3a7e00b83c80186d 44788f8e69db5a55
+session exclude greyed Glass 75a3742c07169d55 279b447902d27824
 terminal apps Classic f6c2de60953474e8 0915e8986a438ee7
 terminal apps Blue 69d9274316ac2b07 9f7f7711a2fe8141
 terminal apps Glass 55b34ce5e4c95bee 9c2e3119034d37c2
 terminal apps greyed Classic c217d63ef5936fe0 a4383edca21a5766
 terminal apps greyed Blue c186ae79545ead2e af79810b3ac3b1a7
-terminal apps greyed Glass 8b54c31de8911405 a11ec0279baa3a6f
+terminal apps greyed Glass 3b27725123e15530 302a4b9785cf31d9
 attention flash 30 Classic c8d591c2d3c8cd7f 381ccd1ca3f0363a
 attention flash 30 Blue ad06b997fd9ea2c2 a96cf9c3fb917f89
 attention flash 30 Glass cabaccaf86a31a87 c39ce327ed3a0e06

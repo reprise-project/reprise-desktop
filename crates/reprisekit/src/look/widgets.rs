@@ -757,7 +757,7 @@ pub fn combo_list_ink(p: &Paint, ptr: Interaction) -> Color {
 }
 
 /// `up` and `down` are the buttons' rects, which [`draw_spin_buttons`] draws over it. Greyed, a
-/// style leaves the fill to what is behind the field, or puts `window` in its Disabled frame
+/// style leaves the fill to what is behind the field, or puts `button_face` in its Disabled frame
 /// (`greyed_field_frame`).
 pub fn draw_spin_field(c: &mut Canvas, p: &Paint, r: Rect, up: Rect, down: Rect, enabled: bool) {
     if let Some(st) = p.look.style()
@@ -794,7 +794,7 @@ pub fn draw_edit_field(
 }
 
 /// Returns the inner rect for text. A style fills with what sits behind the field
-/// ([`Paint::fill_back`]), or with `window` when it has `greyed_field_frame`.
+/// ([`Paint::fill_back`]), or with `button_face` when it has `greyed_field_frame`.
 pub fn draw_disabled_field(c: &mut Canvas, p: &Paint, r: Rect) -> Rect {
     if let Some(st) = p.look.style()
         && let Some(inner) = styled::field::draw_disabled_field(st, c, p, r)

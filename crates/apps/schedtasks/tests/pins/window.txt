@@ -11,6 +11,6 @@ date Blue f7d6ced397e78cb9
 window Glass a1d9b9e99f694511
 properties Glass 4bc64d06e198e331
 output Glass 98bdc41e12626a8d
-new task Glass 3fd5f7c92e9c87d4
+new task Glass c6001184f5b930b7
 date Glass d6c1dd75f6d0981f
 window Glass, its bar folded b51b0e2dcc93816f
