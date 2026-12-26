@@ -264,8 +264,10 @@ pub(crate) struct DeskStill {
     pub(crate) picture: PictureKey,
     out: Output,
     size: (u32, u32),
+    /// At 0, 0: a still outlasts its output's move.
     layout: Rect,
-    /// The box the picture is placed over ([`State::placed_box`]): `layout` but under Span.
+    /// The box the picture is placed over ([`State::placed_box`]) from there: `layout` but under
+    /// Span.
     whole: Rect,
     scale: i32,
     position: Position,
@@ -477,14 +479,13 @@ impl Wallpaper {
         let p = self.picture_at(&out.name(), fit.position);
         // A picture whose file went missing stays as its outputs show it, stretched.
         let stretched = p.is_some_and(|p| p.missing.is_some());
-        let size = ((fit.rect.width * fit.scale) as u32, (fit.rect.height * fit.scale) as u32);
         match node {
             Some(n) if n.fit == Some(fit) || (stretched && n.fit.is_some()) => match &n.texture {
                 Some(t) => LockSource::Shown(t.clone()),
                 None => LockSource::Buffer(n.buffer),
             },
             // A built-in drawn at the output's size composes here.
-            _ if p.is_some_and(|p| p.builtin.is_some() && p.source(size).is_some()) => {
+            _ if p.is_some_and(|p| p.builtin.is_some() && p.source(fit.size()).is_some()) => {
                 LockSource::Here
             }
             // A refit composes it on a job, or decodes or draws it first, and its landing
@@ -620,6 +621,11 @@ impl WallpaperNode {
     }
 }
 
+/// `r` with the corner of `origin` at 0, 0.
+fn seen_from(r: Rect, origin: Rect) -> Rect {
+    Rect::new(r.x - origin.x, r.y - origin.y, r.width, r.height)
+}
+
 fn staged_of(staged: &[Staged], size: (u32, u32)) -> Option<Staged> {
     staged.iter().find(|p| staged_size(p) == size).cloned()
 }
@@ -648,6 +654,16 @@ impl Fit {
         (w as u32, h as u32)
     }
 
+    /// Whether a picture composed for `other` shows the same at any place in the layout.
+    fn same_pixels(self, other: Fit) -> bool {
+        let placeless = |f: Fit| Fit {
+            rect: seen_from(f.rect, f.rect),
+            whole: seen_from(f.whole, f.rect),
+            ..f
+        };
+        placeless(self) == placeless(other)
+    }
+
     /// `img` composed for the output's `size` device pixels; `opaque` as in `composed_known`.
     fn compose<'a>(
         &self,
@@ -671,14 +687,9 @@ type PictureKey = (PathBuf, Option<Position>);
 /// One output's part in a refit.
 struct Shown {
     out: Output,
-    rect: Rect,
-    whole: Rect,
-    scale: i32,
-    size: (u32, u32),
-    px: (u32, u32),
+    fit: Fit,
     /// Its picture in [`Wallpaper::pictures`]; None for the desktop colour alone.
     picture: Option<usize>,
-    position: Position,
 }
 
 impl State {
@@ -1274,11 +1285,28 @@ impl State {
         (px.w as u32, px.h as u32)
     }
 
-    /// An output whose fit has not changed keeps its buffer. A picture is decoded once for all its
+    /// None for an output without a place in the layout.
+    fn fit(&self, paths: &Paths, out: &Output) -> Option<Fit> {
+        let rect = self.layout_box(Some(out));
+        if rect.width <= 0 {
+            return None;
+        }
+        let mut fit = Fit {
+            rect,
+            whole: self.placed_box(paths, out),
+            scale: self.draw_scale_at(Some(out)),
+            px: (0, 0),
+            position: self.placement(paths, &out.name()),
+            bg: self.config.theme.colors.background,
+        };
+        fit.px = self.shown_px(out, rect, fit.size());
+        Some(fit)
+    }
+
+    /// An output whose picture only moved keeps its buffer. A picture is decoded once for all its
     /// outputs (a built-in drawn once per size); pictures and sizes no output shows are dropped.
     pub fn refit_wallpaper(&mut self) {
         let outputs: Vec<Output> = self.own_outputs();
-        let bg = self.config.theme.colors.background;
         // Taken out so the pictures are borrowed, not cloned; put back below.
         let Some(mut w) = self.wallpaper.take() else {
             self.water_configured();
@@ -1295,19 +1323,13 @@ impl State {
         (w.desk_stills).retain(|s| outputs.contains(&s.of.out));
         let mut shown: Vec<(Shown, Option<PictureKey>)> = Vec::new();
         for out in outputs {
-            let rect = self.layout_box(Some(&out));
-            let scale = self.draw_scale_at(Some(&out));
-            let size = ((rect.width * scale) as u32, (rect.height * scale) as u32);
-            if rect.width <= 0 {
+            let Some(fit) = self.fit(&w.paths, &out) else {
                 continue;
-            }
+            };
             let name = out.name();
             let configured = self.config.wallpaper.position_for(&name);
             let key = (w.paths.of(&name)).map(|p| (p.to_path_buf(), placing(p, configured)));
-            let position = placed(w.paths.of(&name), configured);
-            let whole = self.placed_box(&w.paths, &out);
-            let px = self.shown_px(&out, rect, size);
-            let s = Shown { out, rect, whole, scale, size, px, picture: None, position };
+            let s = Shown { out, fit, picture: None };
             shown.push((s, key));
         }
         w.pictures.retain(|p| {
@@ -1335,7 +1357,7 @@ impl State {
         let (ready, wants): (Vec<bool>, Vec<Option<Cut>>) = (w.pictures.iter_mut().enumerate())
             .map(|(i, p)| {
                 let mine: Vec<&Shown> = shown.iter().filter(|s| s.picture == Some(i)).collect();
-                let sizes: Vec<(u32, u32)> = mine.iter().map(|s| s.size).collect();
+                let sizes: Vec<(u32, u32)> = mine.iter().map(|s| s.fit.size()).collect();
                 p.staged.retain(|s| sizes.contains(&staged_size(s)));
                 if p.failed {
                     return (false, None);
@@ -1354,9 +1376,9 @@ impl State {
                         let position = p.position.unwrap_or_default();
                         let mut want = Cut { position, w: 0, h: 0 };
                         for s in &mine {
-                            let scale = if position.scales_to_screen() { s.scale } else { 1 };
-                            want.w = want.w.max((s.whole.width * scale) as u32);
-                            want.h = want.h.max((s.whole.height * scale) as u32);
+                            let scale = if position.scales_to_screen() { s.fit.scale } else { 1 };
+                            want.w = want.w.max((s.fit.whole.width * scale) as u32);
+                            want.h = want.h.max((s.fit.whole.height * scale) as u32);
                         }
                         // A cut whose decode failed after the picture showed is not tried again.
                         let covered = p.image.covers(want) || p.missing == Some(want);
@@ -1381,7 +1403,8 @@ impl State {
             shown.iter().map(|s| (s.out.clone(), s.picture)).collect();
         let water = self.water_on();
         for s in shown {
-            let Shown { out, rect: b, whole, scale, size, px, picture, position } = s;
+            let Shown { out, fit, picture } = s;
+            let (b, size) = (fit.rect, fit.size());
             let at = w.nodes.iter().position(|(o, _)| *o == out);
             let Some(p) = picture.map(|i| (i, &w.pictures[i])).filter(|(_, p)| !p.failed) else {
                 // The desktop colour alone: no picture here, or one that did not decode.
@@ -1399,70 +1422,52 @@ impl State {
                 Some((_, drawn)) => (drawn.get(size).map(|p| &**p), Some(true)),
                 None => (p.image.held().map(|l| &l.image), None),
             };
-            let fit = Fit { rect: b, whole, scale, px, position, bg };
+            // A built-in, opaque at the output's size, is the same over any background colour.
+            let same = |n: &WallpaperNode| {
+                n.fit.is_some_and(|f| match p.builtin {
+                    Some(_) => f.size() == size && f.px == fit.px,
+                    None => f.same_pixels(fit),
+                })
+            };
+            let recalls = source.is_none() && p.recalls(size);
+            if let Some(at) = at.filter(|&at| ready[i] && !recalls && same(&w.nodes[at].1)) {
+                let node = &mut w.nodes[at].1;
+                changed |= node.place(&mut self.scene, b);
+                node.shown(fit, node.texture.clone());
+                continue;
+            }
             let Some(source) = source else {
-                // Pixels let go: an output showing them at this fit keeps them, and a missing
-                // file's outputs stretch what they or a sibling show; any other recalls them.
+                // Pixels let go: a missing file's outputs stretch what they or a sibling show, and
+                // one beside an output that shows the same shares its buffer. Others recall them.
                 if ready[i] {
-                    let shows = at.is_some_and(|at| w.nodes[at].1.fit == Some(fit));
-                    if p.builtin.is_some() && !p.recalls(size) {
-                        let sized = |n: &WallpaperNode| {
-                            n.fit.is_some_and(|f| f.size() == size && f.px == px)
-                        };
-                        if let Some(at) = at.filter(|&at| sized(&w.nodes[at].1)) {
-                            // Opaque at the output's size: the same pixels at any place or
-                            // background colour.
-                            let node = &mut w.nodes[at].1;
-                            changed |= node.place(&mut self.scene, b);
-                            node.shown(fit, node.texture.clone());
-                            continue;
-                        }
-                        // The desktop water takes the shared pixels only as a texture; without
-                        // one the output recalls them, so the water gets their canvas.
-                        if at.is_none()
-                            && let Some((_, from)) = (w.nodes.iter()).find(|(o, n)| {
-                                sized(n)
-                                    && (!water || n.texture.is_some())
-                                    && pictured.contains(&(o.clone(), Some(i)))
-                            })
-                        {
-                            let (texture, from) = (from.texture.clone(), from.buffer);
-                            let mut node = self.wallpaper_node(&w.fading);
-                            self.scene.buffer_share(node.buffer, from);
-                            self.scene.set_position(node.buffer, b.x, b.y);
-                            let dest = Some((b.width, b.height).into());
-                            self.scene.buffer_set_dest_size(node.buffer, dest);
-                            node.shown(fit, texture.clone());
-                            if let Some(t) = texture {
-                                let t = crate::waterview::Picture::Texture(t);
-                                self.water_picture(&out, Pane::Desktop, t, false);
-                            }
-                            w.nodes.push((out, node));
-                            changed = true;
-                            continue;
-                        }
+                    let missing = p.missing.is_some();
+                    if missing && let Some(at) = at {
+                        let node = &mut w.nodes[at].1;
+                        node.composing = None;
+                        changed |= node.place(&mut self.scene, b);
+                        continue;
                     }
-                    if p.missing.is_some() || (shows && !p.recalls(size)) {
-                        if let Some(at) = at {
-                            let node = &mut w.nodes[at].1;
-                            node.composing = None;
-                            changed |= node.place(&mut self.scene, b);
-                        } else if let Some((_, from)) = (w.nodes.iter()).find(|(o, n)| {
-                            n.fit.is_some() && pictured.contains(&(o.clone(), Some(i)))
-                        }) {
-                            let (fit, texture, from) =
-                                (from.fit, from.texture.clone(), from.buffer);
-                            let mut node = self.wallpaper_node(&w.fading);
-                            self.scene.buffer_share(node.buffer, from);
-                            node.fit = fit;
-                            node.texture = texture;
-                            self.scene.set_position(node.buffer, b.x, b.y);
-                            let size = Some((b.width, b.height).into());
-                            self.scene.buffer_set_dest_size(node.buffer, size);
-                            node.placed = Some(b);
-                            w.nodes.push((out, node));
-                            changed = true;
+                    // The desktop water takes the shared pixels only as a texture; without one
+                    // the output recalls them, so the water gets their canvas.
+                    let from = (w.nodes.iter()).find(|(o, n)| {
+                        pictured.contains(&(o.clone(), Some(i)))
+                            && match missing {
+                                true => n.fit.is_some(),
+                                false => !recalls && same(n) && (!water || n.texture.is_some()),
+                            }
+                    });
+                    if at.is_none()
+                        && let Some((_, from)) = from
+                    {
+                        let mut node = self.share_node(&w.fading, &out, from, b);
+                        if !missing {
+                            node.fit = Some(fit);
                         }
+                        w.nodes.push((out, node));
+                        changed = true;
+                        continue;
+                    }
+                    if missing {
                         continue;
                     }
                     recalled.push((i, size));
@@ -1485,15 +1490,10 @@ impl State {
             // A built-in's texture another output of the same sizes shows holds the same pixels.
             let twin = (w.nodes.iter())
                 .filter(|_| p.builtin.is_some())
-                .filter(|(_, n)| n.fit.is_some_and(|f| f.size() == size && f.px == px))
+                .filter(|(_, n)| same(n))
                 .find(|(o, n)| n.texture.is_some() && pictured.contains(&(o.clone(), Some(i))))
                 .and_then(|(_, n)| n.texture.clone());
             let node = &mut w.nodes[i_node].1;
-            if node.fit == Some(fit) {
-                node.composing = None;
-                changed |= node.place(&mut self.scene, b);
-                continue;
-            }
             let fading_in = node.fit.is_none() && node.fades;
             // A file's picture is composed and staged on a job, so the desktop water samples
             // the texture it shows.
@@ -1518,10 +1518,10 @@ impl State {
                     Some(t)
                 }
                 (_, renderer, Some(st)) if drawn => {
-                    st.show(&mut self.scene, renderer, node.buffer, &canvas, scale, px)
+                    st.show(&mut self.scene, renderer, node.buffer, &canvas, fit.scale, fit.px)
                 }
                 _ => {
-                    upload_scaled(&mut self.scene, node.buffer, &canvas, scale);
+                    upload_scaled(&mut self.scene, node.buffer, &canvas, fit.scale);
                     None
                 }
             };
@@ -1606,6 +1606,28 @@ impl State {
         }
     }
 
+    /// A node for `out` with the buffer that `from` shows on another output, stretched over `b`.
+    fn share_node(
+        &mut self,
+        fading: &[(Output, BufferId)],
+        out: &Output,
+        from: &WallpaperNode,
+        b: Rect,
+    ) -> WallpaperNode {
+        let mut node = self.wallpaper_node(fading);
+        self.scene.buffer_share(node.buffer, from.buffer);
+        self.scene.set_position(node.buffer, b.x, b.y);
+        self.scene.buffer_set_dest_size(node.buffer, Some((b.width, b.height).into()));
+        node.fit = from.fit;
+        node.texture = from.texture.clone();
+        node.placed = Some(b);
+        if let Some(t) = &from.texture {
+            let t = crate::waterview::Picture::Texture(t.clone());
+            self.water_picture(out, Pane::Desktop, t, false);
+        }
+        node
+    }
+
     /// Dropped when the picture or the fit wanted changed meanwhile. The last output's to land
     /// starts the fade; until then `fading_in` holds the water's old picture under it.
     fn compose_wallpaper(
@@ -1683,53 +1705,35 @@ impl State {
         let Some(w) = self.wallpaper.as_ref() else {
             return LockWall::None;
         };
-        let scale = self.draw_scale_at(Some(out));
-        let rect = self.layout_box(Some(out));
-        let size = ((rect.width * scale) as u32, (rect.height * scale) as u32);
-        let fit = Fit {
-            rect,
-            whole: self.placed_box(&w.paths, out),
-            scale,
-            px: self.shown_px(out, rect, size),
-            position: self.placement(&w.paths, &out.name()),
-            bg: self.config.theme.colors.background,
+        let Some(fit) = self.fit(&w.paths, out) else {
+            return LockWall::None;
         };
         match w.lock_source(out, fit) {
             LockSource::Shown(t) => LockWall::Shown(t),
             LockSource::Buffer(b) => LockWall::Shared(b),
             LockSource::Composing => LockWall::Composing,
             LockSource::Here => {
-                self.wallpaper_canvas(out, scale).map_or(LockWall::None, LockWall::Composed)
+                self.wallpaper_canvas(out).map_or(LockWall::None, LockWall::Composed)
             }
         }
     }
 
-    /// The wallpaper as `out` shows it, at `scale`: a copy of its buffer in memory, else composed
+    /// The wallpaper as `out` shows it: a copy of its buffer in memory, else composed
     /// from the decode; None once the pixels were let go and the buffer cannot stand in.
-    pub fn wallpaper_canvas(&self, out: &Output, scale: i32) -> Option<Canvas> {
-        let b = self.layout_box(Some(out));
-        let size = ((b.width * scale) as u32, (b.height * scale) as u32);
+    pub fn wallpaper_canvas(&self, out: &Output) -> Option<Canvas> {
         let w = self.wallpaper.as_ref()?;
         let name = out.name();
-        let position = self.placement(&w.paths, &name);
-        let fit = Fit {
-            rect: b,
-            whole: self.placed_box(&w.paths, out),
-            scale,
-            px: self.shown_px(out, b, size),
-            position,
-            bg: self.config.theme.colors.background,
-        };
+        let fit = self.fit(&w.paths, out)?;
+        let size = fit.size();
         // A missing file's outputs show what they hold, stretched.
-        let stretched = (w.picture_at(&name, position)).is_some_and(|p| p.missing.is_some());
+        let stretched = (w.picture_at(&name, fit.position)).is_some_and(|p| p.missing.is_some());
         let node = (w.nodes.iter())
             .find(|(o, n)| o == out && (n.fit == Some(fit) || (stretched && n.fit.is_some())));
         if let Some((_, n)) = node
             && let Some(held) = n.fit
             && let Some(px) = self.scene.buffer_canvas(n.buffer)
         {
-            let held =
-                ((held.rect.width * held.scale) as u32, (held.rect.height * held.scale) as u32);
+            let held = held.size();
             if px.len() == held.0 as usize * held.1 as usize {
                 let c = Canvas::from_pixels(held.0, held.1, px);
                 return Some(match held == size {
@@ -1738,7 +1742,7 @@ impl State {
                 });
             }
         }
-        let source = w.source(&name, position, size)?;
+        let source = w.source(&name, fit.position, size)?;
         Some(fit.compose(source, size, None).into_owned())
     }
 
@@ -1826,8 +1830,8 @@ impl State {
             picture: (path.to_path_buf(), placing(path, self.config.wallpaper.position_for(&name))),
             out: out.clone(),
             size: (w as u32, h as u32),
-            layout,
-            whole: self.placed_box(paths, out),
+            layout: seen_from(layout, layout),
+            whole: seen_from(self.placed_box(paths, out), layout),
             scale: self.draw_scale_at(Some(out)),
             position: self.placement(paths, &name),
             bg: self.config.theme.colors.background,
@@ -2348,8 +2352,30 @@ mod tests {
                     .is_some_and(|w| w.nodes[0].1.fit.is_some_and(|f| f.scale == 2))
         });
         assert_eq!(node_of(&h, "A-1"), buffer);
-        let c = h.state.wallpaper_canvas(&a, 2).expect("the decode held again");
+        let c = h.state.wallpaper_canvas(&a).expect("the decode held again");
         assert!(c.pixels.iter().all(|&p| p == 0xFF28_5078));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_output_that_only_moves_keeps_its_picture_and_still_and_a_like_one_shares_them() {
+        let (mut h, dir) = file_shown("moved");
+        let a = out(&h, "A-1");
+        let still = h.state.wallpaper_thumbnail(&a, 32, 20);
+        h.state.wallpaper_warm();
+        let buffer = node_of(&h, "A-1");
+        let b = h.add_output("B-1", 320, 200, Some((0, 0)));
+        crate::output::set_placement(&a, Some((320, 0).into()));
+        h.state.update_layout();
+        assert_eq!(h.state.layout_box(Some(&a)).x, 320);
+        let w = h.state.wallpaper.as_ref().unwrap();
+        assert!(w.pictures[0].loading.is_none(), "no decode again");
+        assert_eq!(node_of(&h, "A-1"), buffer);
+        let placed = |o: &Output| w.nodes.iter().find(|(n, _)| n == o).and_then(|(_, n)| n.placed);
+        assert_eq!(placed(&a), Some(Rect::new(320, 0, 320, 200)));
+        assert_eq!(placed(&b), Some(Rect::new(0, 0, 320, 200)));
+        assert_eq!(canvas(&h, "B-1"), canvas(&h, "A-1"));
+        assert!(Rc::ptr_eq(&h.state.wallpaper_thumbnail(&a, 32, 20), &still));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2372,7 +2398,7 @@ mod tests {
             matches!(h.state.lock_wallpaper(&a), LockWall::Shared(_) | LockWall::Shown(_)),
             "the lock screen shows it too"
         );
-        let water = (h.state.wallpaper_canvas(&a, 2)).expect("the buffer at scale 1");
+        let water = (h.state.wallpaper_canvas(&a)).expect("the buffer at scale 1");
         assert_eq!((water.width, water.height), (320, 200), "160x100 at scale 2");
         let (sw, sh) = (32, 20);
         h.state.wallpaper_thumbnail(&a, sw, sh);
@@ -2407,7 +2433,7 @@ mod tests {
         unplug(&mut h, &b);
         let stills = &h.state.wallpaper.as_ref().unwrap().stills;
         assert!(stills.iter().all(|s| s.of.out != b));
-        let b = h.output("B-1", 320, 200);
+        let b = h.output("B-1", 240, 200);
         assert!(first_picture(&h).missing.is_some());
         let shared = node_of(&h, "B-1");
         assert!(shared.is_some() && shared != node_of(&h, "A-1"));
@@ -2415,13 +2441,13 @@ mod tests {
             matches!(h.state.lock_wallpaper(&b), LockWall::Shared(_) | LockWall::Shown(_)),
             "the lock screen shows what B-1 shows"
         );
-        let water = h.state.wallpaper_canvas(&b, 1).expect("B-1's picture");
+        let water = h.state.wallpaper_canvas(&b).expect("B-1's picture");
         assert!(water.pixels.iter().all(|&p| p == 0xFF28_5078));
         h.state.refit_wallpaper();
         assert!(first_picture(&h).loading.is_none(), "not tried again");
         std::fs::write(&file, png).unwrap();
         unplug(&mut h, &b);
-        let b = h.output("B-1", 320, 200);
+        let b = h.output("B-1", 240, 200);
         h.until("B-1 composed", settled);
         assert!(first_picture(&h).missing.is_none());
         let w = h.state.wallpaper.as_ref().unwrap();
@@ -2868,7 +2894,7 @@ mod tests {
 
     fn canvas(h: &crate::harness::Harness, name: &str) -> Vec<u32> {
         let o = out(h, name);
-        h.state.wallpaper_canvas(&o, 1).expect("a picture").pixels
+        h.state.wallpaper_canvas(&o).expect("a picture").pixels
     }
 
     fn node_of(h: &crate::harness::Harness, name: &str) -> Option<BufferId> {
@@ -2890,7 +2916,7 @@ mod tests {
         assert_eq!(w.paths.of("A-1"), Some(Path::new("reprise:tarn/blue")));
         let b = out(&h, "B-1");
         assert!(h.state.wallpaper_ready(&b), "nothing to wait for");
-        assert!(h.state.wallpaper_canvas(&b, 1).is_none());
+        assert!(h.state.wallpaper_canvas(&b).is_none());
     }
 
     #[test]
@@ -3057,7 +3083,7 @@ mod tests {
         assert_eq!((loaded.image.width, loaded.image.height), (1280, 400));
         let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
         assert!(canvas(&h, "A-1").iter().all(|&p| p == red), "A-1 shows the left half");
-        let right = h.state.wallpaper_canvas(&b, 2).unwrap();
+        let right = h.state.wallpaper_canvas(&b).unwrap();
         assert_eq!((right.width, right.height), (640, 400), "B-1 at scale 2");
         assert!(right.pixels.iter().all(|&p| p == blue), "B-1 shows the right half");
         h.state.scene.remove_output(&b);
