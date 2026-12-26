@@ -43,10 +43,10 @@ pub struct RegionSelect {
     record: bool,
     /// The display name of the app the screenshot goes to.
     app: Option<String>,
-    /// The windows Tab steps through, topmost first.
-    windows: Vec<Rect>,
-    /// The screens S steps through, left to right.
-    screens: Vec<Rect>,
+    /// The windows Tab steps through, topmost first, each with its title.
+    windows: Vec<(Rect, String)>,
+    /// The screens S steps through, left to right, each with its name.
+    screens: Vec<(Rect, String)>,
     /// What the keys marked, while no drag is going.
     keyed: Option<Keyed>,
     /// The last layout put the mode tip at the screen bottom ([`keep_mode`](Self::keep_mode)).
@@ -82,14 +82,14 @@ impl RegionSelect {
         RegionSelect { pointer, app: Some(app.to_string()), ..RegionSelect::default() }
     }
 
-    /// The windows Tab steps through, topmost first, each the area it takes.
-    pub fn with_windows(self, windows: Vec<Rect>) -> RegionSelect {
+    /// The windows Tab steps through, topmost first, each the area it takes and its title.
+    pub fn with_windows(self, windows: Vec<(Rect, String)>) -> RegionSelect {
         RegionSelect { windows, ..self }
     }
 
-    pub fn with_screens(self, mut screens: Vec<Rect>) -> RegionSelect {
-        screens.sort_by_key(|r| (r.x, r.y));
-        screens.dedup();
+    pub fn with_screens(self, mut screens: Vec<(Rect, String)>) -> RegionSelect {
+        screens.sort_by_key(|(r, _)| (r.x, r.y));
+        screens.dedup_by_key(|(r, _)| *r);
         RegionSelect { screens, ..self }
     }
 
@@ -205,13 +205,13 @@ impl RegionSelect {
 
     /// A `screen` not in the list (the tips in a gap between screens) marks the first.
     fn step_screen(&mut self, screen: Rect) -> Event {
-        let at = |r: Rect| self.screens.iter().position(|s| *s == r);
+        let at = |r: Rect| self.screens.iter().position(|(s, _)| *s == r);
         let i = match self.keyed {
             Some(Keyed::Screen(r)) => at(r).map_or(0, |i| (i + 1) % self.screens.len()),
             _ => at(screen).unwrap_or(0),
         };
         match self.screens.get(i) {
-            Some(&r) if self.anchor.is_none() => {
+            Some(&(r, _)) if self.anchor.is_none() => {
                 self.keyed = Some(Keyed::Screen(r));
                 Event::Redraw
             }
@@ -238,12 +238,22 @@ impl RegionSelect {
     pub fn selection(&self) -> Option<Rect> {
         let Some((ax, ay)) = self.anchor.filter(|_| self.dragging) else {
             return match self.keyed? {
-                Keyed::Window(i) => self.windows.get(i).copied(),
+                Keyed::Window(i) => self.windows.get(i).map(|(r, _)| *r),
                 Keyed::Area(r) | Keyed::Screen(r) => Some(r),
             };
         };
         let (px, py) = self.pointer;
         Some(Rect::new(ax.min(px), ay.min(py), (px - ax).abs(), (py - ay).abs()))
+    }
+
+    /// The name of the window or the screen that the keys marked.
+    fn marked(&self) -> Option<&str> {
+        let (_, name) = match self.keyed? {
+            Keyed::Window(i) => self.windows.get(i),
+            Keyed::Screen(r) => self.screens.iter().find(|(s, _)| *s == r),
+            Keyed::Area(_) => None,
+        }?;
+        Some(name).filter(|n| !n.is_empty()).map(String::as_str)
     }
 
     /// The pointer, or the bottom right corner of what the keys marked, on its main screen.
@@ -404,7 +414,12 @@ pub fn draw_mode(theme: &Theme, text: &TextRenderer, lay: &Layout) -> Canvas {
 pub fn access(m: &RegionSelect, lay: &Layout, tree: &mut Tree, parent: NodeId) {
     tree.push(parent, "mode", access::static_text(lay.mode, &mode_text(m), true));
     if let (Some(r), Some(sel)) = (lay.readout, m.selection()) {
-        tree.push(parent, "size", access::static_text(r, &label(sel), true));
+        let size = label(sel);
+        let said = match m.marked() {
+            Some(name) => tr!("regionselect-marked", name = name, size = size),
+            None => size,
+        };
+        tree.push(parent, "size", access::live_text(r, &said));
     }
 }
 
@@ -548,13 +563,18 @@ mod tests {
     const WINDOWS: [Rect; 3] =
         [Rect::new(10, 10, 200, 100), Rect::new(300, 50, 400, 300), Rect::new(500, 400, 100, 100)];
 
+    /// "1" and on, by the place in `rects`.
+    fn named(rects: &[Rect]) -> Vec<(Rect, String)> {
+        (1..).zip(rects).map(|(n, &r)| (r, n.to_string())).collect()
+    }
+
     fn keyed(m: &mut RegionSelect, sym: u32, shift: bool) -> Event {
         m.key(sym, shift, SCREEN, SCREEN)
     }
 
     #[test]
     fn tab_and_the_arrows_step_round_the_windows_and_enter_takes_the_marked_one() {
-        let mut m = RegionSelect::new((0, 0), false).with_windows(WINDOWS.to_vec());
+        let mut m = RegionSelect::new((0, 0), false).with_windows(named(&WINDOWS));
         assert_eq!(keyed(&mut m, keysym::RETURN, false), Event::None);
         assert_eq!(keyed(&mut m, keysym::TAB, false), Event::Redraw);
         assert_eq!(m.selection(), Some(WINDOWS[0]));
@@ -577,7 +597,7 @@ mod tests {
     #[test]
     fn a_window_hanging_past_the_layout_puts_the_spot_on_its_shown_corner() {
         let past = Rect::new(600, 500, 400, 300);
-        let mut m = RegionSelect::new((0, 0), false).with_windows(vec![past]);
+        let mut m = RegionSelect::new((0, 0), false).with_windows(named(&[past]));
         keyed(&mut m, keysym::TAB, false);
         assert_eq!(m.spot(&[SCREEN]), (799, 599));
     }
@@ -586,18 +606,18 @@ mod tests {
     fn a_window_hanging_off_the_shorter_screen_puts_the_spot_on_that_screen() {
         let screens = [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1280, 1024)];
         let hanging = Rect::new(2400, 800, 400, 400);
-        let mut m = RegionSelect::new((0, 0), false).with_windows(vec![hanging]);
+        let mut m = RegionSelect::new((0, 0), false).with_windows(named(&[hanging]));
         keyed(&mut m, keysym::TAB, false);
         assert_eq!(m.spot(&screens), (2799, 1023));
         let straddling = Rect::new(1800, 100, 400, 200);
-        let mut m = RegionSelect::new((0, 0), false).with_windows(vec![straddling]);
+        let mut m = RegionSelect::new((0, 0), false).with_windows(named(&[straddling]));
         keyed(&mut m, keysym::TAB, false);
         assert_eq!(m.spot(&screens), (2199, 299), "the screen it covers most");
     }
 
     #[test]
     fn shift_arrows_size_an_area_from_the_screen_middle_and_the_arrows_move_it() {
-        let mut m = RegionSelect::new((0, 0), false).with_windows(WINDOWS.to_vec());
+        let mut m = RegionSelect::new((0, 0), false).with_windows(named(&WINDOWS));
         keyed(&mut m, keysym::TAB, false);
         assert_eq!(keyed(&mut m, keysym::RIGHT, true), Event::Redraw);
         assert_eq!(m.selection(), Some(Rect::new(400, 300, KEY_STEP, 0)));
@@ -650,7 +670,7 @@ mod tests {
     fn s_marks_the_tips_screen_then_steps_round_the_screens_left_to_right() {
         let (left, right) = (Rect::new(0, 0, 800, 600), Rect::new(800, 0, 1024, 768));
         let area = Rect::new(0, 0, 1824, 768);
-        let mut m = RegionSelect::new((900, 100), false).with_screens(vec![right, left]);
+        let mut m = RegionSelect::new((900, 100), false).with_screens(named(&[right, left]));
         assert_eq!(m.key(S, false, right, area), Event::Redraw);
         assert_eq!(m.selection(), Some(right));
         assert_eq!(m.spot(&[left, right]), (1823, 767), "the tips follow the mark");
@@ -658,7 +678,7 @@ mod tests {
         assert_eq!(m.selection(), Some(left), "the next one wraps round");
         m.key(S, false, left, area);
         assert_eq!(m.key(keysym::RETURN, false, right, area), Event::Region(right));
-        let mut m = RegionSelect::for_app((0, 0), "Paint").with_screens(vec![left]);
+        let mut m = RegionSelect::for_app((0, 0), "Paint").with_screens(named(&[left]));
         m.key(S, false, left, area);
         assert_eq!(
             m.key(keysym::RETURN, false, left, area),
@@ -671,13 +691,13 @@ mod tests {
     fn s_steps_over_a_mirrored_screen_and_marks_the_first_from_a_gap() {
         let (a, b) = (Rect::new(0, 0, 800, 600), Rect::new(800, 0, 800, 600));
         let area = Rect::new(0, 0, 1600, 600);
-        let mut m = RegionSelect::new((0, 0), false).with_screens(vec![a, b, a]);
+        let mut m = RegionSelect::new((0, 0), false).with_screens(named(&[a, b, a]));
         m.key(S, false, a, area);
         m.key(S, false, a, area);
         assert_eq!(m.selection(), Some(b), "the mirror of a is not a stop");
         m.key(S, false, b, area);
         assert_eq!(m.selection(), Some(a));
-        let mut m = RegionSelect::new((0, 0), false).with_screens(vec![b, a]);
+        let mut m = RegionSelect::new((0, 0), false).with_screens(named(&[b, a]));
         m.key(S, false, area, area);
         assert_eq!(m.selection(), Some(a), "tips off every screen mark the first");
         let mut m = RegionSelect::new((0, 0), false);
@@ -686,7 +706,7 @@ mod tests {
 
     #[test]
     fn an_apps_screenshot_steps_through_no_window_by_keys_but_takes_an_area() {
-        let mut m = RegionSelect::for_app((0, 0), "Paint").with_windows(WINDOWS.to_vec());
+        let mut m = RegionSelect::for_app((0, 0), "Paint").with_windows(named(&WINDOWS));
         assert_eq!(keyed(&mut m, keysym::TAB, false), Event::None);
         assert_eq!(keyed(&mut m, keysym::RIGHT, false), Event::None);
         assert_eq!(m.selection(), None);
@@ -700,7 +720,7 @@ mod tests {
 
     #[test]
     fn escape_and_v_work_by_key_and_a_press_drops_the_keyed_mark() {
-        let mut m = RegionSelect::new((0, 0), false).with_windows(WINDOWS.to_vec());
+        let mut m = RegionSelect::new((0, 0), false).with_windows(named(&WINDOWS));
         assert_eq!(keyed(&mut m, b'v' as u32, false), Event::Redraw);
         assert!(m.records());
         keyed(&mut m, keysym::TAB, false);
@@ -774,7 +794,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let screen = Rect::new(0, 0, 1280, 720);
         let windows = vec![Rect::new(100, 30, 1000, 400), Rect::new(900, 400, 200, 200), screen];
-        let mut m = RegionSelect::new((0, 0), false).with_windows(windows.clone());
+        let mut m = RegionSelect::new((0, 0), false).with_windows(named(&windows));
         let tab = |m: &mut RegionSelect| {
             m.key(keysym::TAB, false, screen, screen);
             layout(m, &text, &Theme::default(), screen, screen, 1).mode
@@ -817,15 +837,30 @@ mod tests {
     }
 
     #[test]
-    fn a_reader_hears_the_mode_and_the_size() {
+    fn a_reader_hears_the_mode_the_size_and_what_the_keys_marked() {
         let text = TextRenderer::load(&FontConfig::default());
-        let area = Rect::new(0, 0, 800, 600);
-        let m = dragged((100, 100), (300, 200));
-        let lay = layout(&m, &text, &Theme::default(), area, area, 1);
-        let mut tree = Tree::window("Screenshot", (800, 600));
-        access(&m, &lay, &mut tree, access::ROOT);
-        assert!(tree.find(Role::Label, &mode_text(&m)).is_some());
-        assert!(tree.find(Role::Label, "200 x 100").is_some());
+        let said = |m: &RegionSelect| {
+            let lay = layout(m, &text, &Theme::default(), SCREEN, SCREEN, 1);
+            let mut tree = Tree::window("Screenshot", (800, 600));
+            access(m, &lay, &mut tree, access::ROOT);
+            assert!(tree.find(Role::Label, &mode_text(m)).is_some());
+            let live = tree.nodes().filter(|(_, n)| n.live().is_some());
+            live.filter_map(|(_, n)| n.value().map(str::to_owned)).collect::<String>()
+        };
+        assert_eq!(said(&dragged((100, 100), (300, 200))), "200 x 100");
+        let mut windows = named(&WINDOWS);
+        windows[1].1.clear();
+        let mut m = RegionSelect::new((0, 0), false)
+            .with_windows(windows)
+            .with_screens(vec![(SCREEN, "2. Beamer".into())]);
+        keyed(&mut m, keysym::TAB, false);
+        assert_eq!(said(&m), "1, 200 x 100");
+        keyed(&mut m, keysym::TAB, false);
+        assert_eq!(said(&m), "400 x 300", "a window without a title");
+        keyed(&mut m, u32::from('s'), false);
+        assert_eq!(said(&m), "2. Beamer, 800 x 600");
+        keyed(&mut m, keysym::RIGHT, true);
+        assert_eq!(said(&m), "10 x 0", "an area has no name");
     }
 
     #[test]
