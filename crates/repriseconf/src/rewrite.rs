@@ -540,6 +540,7 @@ system_icons = [ # shown
         let example = include_str!("../../../config.example.toml");
         let (b_c, c_new) = (format!("# under b\n\n{C}"), format!("{C}\n{NEW}"));
         let last = example.split_inclusive('\n').next_back().unwrap();
+        let terminal = example.split_inclusive('\n').find(|l| l.starts_with("terminal")).unwrap();
         let tail = format!("\n{NEW}");
         let rows: &[Row] = &[
             // Keys.
@@ -758,7 +759,7 @@ system_icons = [ # shown
                     push(d, &key("", "window_rules"), row("new"));
                 },
                 &[
-                    (example.split_inclusive('\n').nth(2).unwrap(), ""),
+                    (terminal, ""),
                     ("\"computer\", \"home\", \"recycle", "\"home\", \"recycle"),
                     ("theme = \"hicolor\"", "theme = \"gnome\""),
                     (last, &format!("{last}{tail}")),
