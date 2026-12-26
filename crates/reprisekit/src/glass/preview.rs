@@ -74,12 +74,12 @@ const TEXT_X: i32 = 29;
 const BASELINE: i32 = 20;
 const TEXT_END: i32 = 189;
 
-/// Without the cells.
-pub fn draw_frame(canvas: &mut Canvas, style: &Style, layout: &TaskPreviewLayout) {
+/// Without the cells. `part` is [`Part::PreviewFrame`] or Onyx's.
+pub fn draw_frame(canvas: &mut Canvas, style: &Style, part: Part, layout: &TaskPreviewLayout) {
     let area = layout.canvas();
     let whole = Rect::new(0, 0, area.width, area.height);
     let s = layout.scale.max(1);
-    style.draw(canvas, whole, Part::PreviewFrame, State::Normal, s);
+    style.draw(canvas, whole, part, State::Normal, s);
 }
 
 /// Over a frame drawn apart ([`draw_frame`]).
@@ -196,14 +196,13 @@ pub fn onyx_grid(picture: Option<(i32, i32)>) -> Grid {
     }
 }
 
-/// Without the wells.
-pub fn draw_onyx_frame(canvas: &mut Canvas, s: &Settings, layout: &TaskPreviewLayout) {
-    let d = layout.scale.max(1);
-    let (w, h) = (layout.rect.width / d, layout.rect.height / d);
-    canvas.blit_over(0, 0, &panel::draw(&ONYX_PANEL, s, w, h, d));
+/// [`EDGE`] is four sigmas of its shadow, so the middle is one colour.
+pub fn onyx_frame_part(s: &Settings, d: i32) -> PartImage {
+    let n = 2 * EDGE + 1;
+    panel::part(&ONYX_PANEL, s, n, n, Insets::new(EDGE, EDGE, EDGE, EDGE), d)
 }
 
-/// Over a frame drawn apart ([`draw_onyx_frame`]).
+/// Over a frame drawn apart ([`draw_frame`]).
 pub fn draw_onyx_cells(
     canvas: &mut Canvas,
     layout: &TaskPreviewLayout,
@@ -318,7 +317,7 @@ mod tests {
         c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
         let cells: Vec<Cell> =
             (0..n).map(|_| Cell { title: "", icon: None, active: false, picture: None }).collect();
-        draw_frame(&mut c, &style, &l);
+        draw_frame(&mut c, &style, Part::PreviewFrame, &l);
         draw_cells(&mut c, &style, &text, 12, &l, &cells, hot);
         (l, c)
     }
@@ -344,7 +343,7 @@ mod tests {
             let mut c = Canvas::new(a.width as u32, a.height as u32);
             let cells =
                 [0, 1].map(|_| Cell { title: "Notepad", icon: None, active: false, picture: None });
-            draw_frame(&mut c, style, &l);
+            draw_frame(&mut c, style, Part::PreviewFrame, &l);
             draw_cells(&mut c, style, &text, 12, &l, &cells, Some(1));
             let ink = theme.colors.button_text.argb();
             let [rest, lit] = [0, 1].map(|i| {
@@ -370,7 +369,7 @@ mod tests {
             let a = l.canvas();
             let mut c = Canvas::new(a.width as u32, a.height as u32);
             c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
-            draw_frame(&mut c, st, l);
+            draw_frame(&mut c, st, Part::PreviewFrame, l);
             draw_cells(&mut c, st, &text, 12, l, &cells, Some(1));
             c
         };
@@ -432,7 +431,7 @@ mod tests {
         let cells: Vec<Cell> = (0..n)
             .map(|_| Cell { title: "Untitled - Notepad", icon: None, active: false, picture: None })
             .collect();
-        draw_onyx_frame(&mut c, &onyx(), &l);
+        draw_frame(&mut c, &glass::style(&onyx()).at_scale(d), Part::OnyxPreviewFrame, &l);
         draw_onyx_cells(&mut c, &l, &cells, hot);
         (l, c)
     }
@@ -447,6 +446,24 @@ mod tests {
             }
         }
         crate::pins::check("glass/onyx_preview", &hashes);
+    }
+
+    #[test]
+    fn an_onyx_panels_frame_stretches_to_any_size_as_it_is_painted_there() {
+        let m = ONYX_SHADOW;
+        for d in [1, 2] {
+            let st = glass::style(&onyx()).at_scale(d);
+            for (w, h) in [(54, 34), (174, 134), (522, 134)] {
+                let want = panel::draw(&ONYX_PANEL, &onyx(), w, h, d);
+                let mut got = Canvas::new(want.width, want.height);
+                let whole = Rect::new(0, 0, w + m.left + m.right, h + m.top + m.bottom).scaled(d);
+                st.draw(&mut got, whole, Part::OnyxPreviewFrame, State::Normal, d);
+                let off = (got.pixels.iter().zip(&want.pixels)).flat_map(|(a, b)| {
+                    [24, 16, 8, 0].map(|sh| ((a >> sh) & 0xFF).abs_diff((b >> sh) & 0xFF))
+                });
+                assert!(off.max() <= Some(1), "{w}x{h}@{d}");
+            }
+        }
     }
 
     #[test]

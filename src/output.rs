@@ -1117,7 +1117,7 @@ impl State {
 }
 
 /// The parts of the popups a key, click or hover opens, painted ahead by `warm_popup_parts`.
-const POPUP_PARTS: [Part; 12] = [
+const POPUP_PARTS: [Part; 13] = [
     Part::SwitcherFrame,
     Part::SwitcherIconFrame,
     Part::SwitcherSelect,
@@ -1125,6 +1125,7 @@ const POPUP_PARTS: [Part; 12] = [
     Part::SwitcherShadow,
     Part::PreviewFrame,
     Part::InkPanel,
+    Part::OnyxPreviewFrame,
     Part::PreviewThumb,
     Part::PreviewClose,
     Part::SnapFrame,

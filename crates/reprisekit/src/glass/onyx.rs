@@ -205,6 +205,7 @@ pub(super) fn restyle(
     let mut st = st
         .with_painted(Part::Taskbar, move || taskbar(&s, h, d))
         .with_painted(Part::TaskButton, move || buttons((w, h), d))
+        .with_painted(Part::OnyxPreviewFrame, move || super::preview::onyx_frame_part(&s, d))
         .without_part(Part::TrayArea)
         .without_part(Part::LabelRow)
         .without_part(Part::TaskLabel)

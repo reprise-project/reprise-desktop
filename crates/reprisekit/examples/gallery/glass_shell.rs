@@ -624,7 +624,8 @@ pub fn render_onyx_preview(n: i32) -> Canvas {
     use reprisekit::glass::{Settings, Style};
     let n = n.max(1);
     let onyx = Settings { style: Style::Onyx, ..Settings::default() };
-    let theme = cued(interfaces::theme_for(Interface::Glass)).scaled(n);
+    let theme =
+        cued(interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx)).scaled(n);
     let text = TextRenderer::load(&theme.fonts);
     let (w, h) = (760, 280);
     let mut c = blurred_stripes(w * n, h * n);
