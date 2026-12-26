@@ -243,6 +243,7 @@ impl FileDlg {
     /// `ch` is the keystroke's literal character, for the shell view's type-ahead; `r` is the rect
     /// `draw` was given.
     pub fn key(&mut self, r: Rect, key: form::Key, ch: Option<char>, mods: Mods) -> Event {
+        self.expected = None;
         let before = self.filetype.selected;
         let cm = self.drawn.controls.get();
         let ev = self.key_inner(r, key, ch, mods, &cm);

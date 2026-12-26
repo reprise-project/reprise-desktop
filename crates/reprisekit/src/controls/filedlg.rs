@@ -595,7 +595,8 @@ pub struct FileDlg {
     name_press: FieldPress,
     /// The left button in the rename box.
     rename_press: FieldPress,
-    /// An entry to select once a listing has it, and whether to rename it ([`FileDlg::expect`]).
+    /// An entry to select once a listing has it, and whether to rename it ([`FileDlg::expect`]); a
+    /// key or press drops it, as what the person picks stays.
     expected: Option<(String, bool)>,
     drawn: Drawn,
     /// How its 100% layout grows with the text ([`FileDlg::set_text`]).
