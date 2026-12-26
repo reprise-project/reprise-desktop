@@ -68,11 +68,12 @@ pub struct Appearance {
     pub reduce_motion: bool,
 }
 
+/// Namespace, key and value.
+type Row = (&'static str, &'static str, zbus::Variant<'static>);
+
 impl Appearance {
     pub fn of(cfg: &Config) -> Appearance {
         let colors = &cfg.theme.colors;
-        let high_contrast =
-            reprisekit::schemes::name_of(colors).is_some_and(|n| n.starts_with("High Contrast"));
         let a = if cfg.interface == Interface::Glass {
             cfg.glass.accent()
         } else {
@@ -81,7 +82,7 @@ impl Appearance {
         let (cursor_theme, cursor_size) = cfg.cursor.effective();
         Appearance {
             color_scheme: if cfg.looks_dark() { 1 } else { 2 },
-            contrast: high_contrast as u32,
+            contrast: reprisekit::schemes::is_high_contrast(colors).into(),
             accent: (a.r as f64 / 255.0, a.g as f64 / 255.0, a.b as f64 / 255.0),
             interface: cfg.interface,
             blue_variant: cfg.blue_variant,
@@ -141,82 +142,59 @@ impl Appearance {
             && self.gtk_generated.is_some()
     }
 
-    fn keys(&self) -> Vec<(&'static str, &'static str, zbus::Variant<'static>)> {
+    fn keys(&self) -> Vec<Row> {
         let (antialiasing, hinting) = self.font_smoothing.gnome_keys();
+        fn fdo(key: &'static str, v: impl Into<zbus::Variant<'static>>) -> Row {
+            (NAMESPACE, key, v.into())
+        }
+        fn ours(key: &'static str, v: impl Into<zbus::Variant<'static>>) -> Row {
+            (look::NAMESPACE, key, v.into())
+        }
+        fn gnome(key: &'static str, v: impl Into<zbus::Variant<'static>>) -> Row {
+            (GNOME, key, v.into())
+        }
         vec![
-            (NAMESPACE, "color-scheme", zbus::Variant::U32(self.color_scheme)),
-            (NAMESPACE, "contrast", zbus::Variant::U32(self.contrast)),
-            (NAMESPACE, "reduced-motion", zbus::Variant::U32(self.reduce_motion.into())),
-            (NAMESPACE, "accent-color", zbus::Variant::from(self.accent)),
-            (look::NAMESPACE, look::INTERFACE, zbus::Variant::from(self.interface.name())),
-            (look::NAMESPACE, look::BLUE_VARIANT, zbus::Variant::from(self.blue_variant.as_str())),
-            (look::NAMESPACE, look::COLORS, zbus::Variant::from(self.colors.clone())),
-            (look::NAMESPACE, look::ICON_THEME, zbus::Variant::from(self.icon_theme.clone())),
-            (look::NAMESPACE, look::SHELL_DLG, zbus::Variant::from(self.shell_dlg.clone())),
-            (look::NAMESPACE, look::FONT_FAMILY, zbus::Variant::from(self.font_family.clone())),
-            (
-                look::NAMESPACE,
-                look::FONT_ANTIALIAS,
-                zbus::Variant::from(self.font_antialias.to_string()),
-            ),
-            (look::NAMESPACE, look::FONT_SUBPIXEL, zbus::Variant::from(self.font_subpixel.name())),
-            (look::NAMESPACE, look::FONT_CONTRAST, zbus::Variant::from(self.font_contrast.name())),
-            (look::NAMESPACE, look::MODE, zbus::Variant::from(self.mode.name())),
-            (
-                look::NAMESPACE,
-                look::GLASS_MATERIAL,
-                zbus::Variant::from(self.glass_material.name()),
-            ),
-            (look::NAMESPACE, look::GLASS_STYLE, zbus::Variant::from(self.glass_style.name())),
-            (
-                look::NAMESPACE,
-                look::GLASS_OPAQUE_MAXIMIZED,
-                zbus::Variant::from(self.glass_opaque_max.to_string()),
-            ),
-            (look::NAMESPACE, look::GLASS_COLOR, zbus::Variant::from(self.glass_color.hex())),
-            (
-                look::NAMESPACE,
-                look::GLASS_INTENSITY,
-                zbus::Variant::from(self.glass_intensity.to_string()),
-            ),
-            (
-                look::NAMESPACE,
-                look::GLASS_CONTRAST,
-                zbus::Variant::from(self.glass_contrast.map_or("", |c| c.name())),
-            ),
-            (look::NAMESPACE, look::TEXT_SIZE, zbus::Variant::from(self.text_size.to_string())),
-            (
-                look::NAMESPACE,
-                look::DOUBLE_CLICK_MS,
-                zbus::Variant::from(self.double_click_ms.to_string()),
-            ),
-            (
-                look::NAMESPACE,
-                look::REDUCE_MOTION,
-                zbus::Variant::from(self.reduce_motion.to_string()),
-            ),
-            (
-                GNOME,
-                "color-scheme",
-                zbus::Variant::from(if self.dark() { "prefer-dark" } else { "default" }),
-            ),
-            (GNOME, "gtk-theme", zbus::Variant::from(self.gtk_theme().to_string())),
+            fdo("color-scheme", self.color_scheme),
+            fdo("contrast", self.contrast),
+            fdo("reduced-motion", u32::from(self.reduce_motion)),
+            fdo("accent-color", self.accent),
+            ours(look::INTERFACE, self.interface.name()),
+            ours(look::BLUE_VARIANT, self.blue_variant.as_str()),
+            ours(look::COLORS, self.colors.clone()),
+            ours(look::ICON_THEME, self.icon_theme.clone()),
+            ours(look::SHELL_DLG, self.shell_dlg.clone()),
+            ours(look::FONT_FAMILY, self.font_family.clone()),
+            ours(look::FONT_ANTIALIAS, self.font_antialias.to_string()),
+            ours(look::FONT_SUBPIXEL, self.font_subpixel.name()),
+            ours(look::FONT_CONTRAST, self.font_contrast.name()),
+            ours(look::MODE, self.mode.name()),
+            ours(look::GLASS_MATERIAL, self.glass_material.name()),
+            ours(look::GLASS_STYLE, self.glass_style.name()),
+            ours(look::GLASS_OPAQUE_MAXIMIZED, self.glass_opaque_max.to_string()),
+            ours(look::GLASS_COLOR, self.glass_color.hex()),
+            ours(look::GLASS_INTENSITY, self.glass_intensity.to_string()),
+            ours(look::GLASS_CONTRAST, self.glass_contrast.map_or("", |c| c.name())),
+            ours(look::TEXT_SIZE, self.text_size.to_string()),
+            ours(look::DOUBLE_CLICK_MS, self.double_click_ms.to_string()),
+            ours(look::REDUCE_MOTION, self.reduce_motion.to_string()),
+            gnome("color-scheme", if self.dark() { "prefer-dark" } else { "default" }),
+            gnome("gtk-theme", self.gtk_theme().to_string()),
             // Classic's generated theme draws its scroll bars beside the content.
-            (GNOME, "overlay-scrolling", zbus::Variant::Bool(!self.classic_gtk_theme())),
-            (GNOME, "icon-theme", zbus::Variant::from(self.toolkit_icon_theme.clone())),
-            (GNOME, "cursor-theme", zbus::Variant::from(self.cursor_theme.clone())),
-            (GNOME, "cursor-size", zbus::Variant::I32(self.cursor_size)),
-            (GNOME, "font-name", zbus::Variant::from(self.font_name.clone())),
+            gnome("overlay-scrolling", !self.classic_gtk_theme()),
+            gnome("icon-theme", self.toolkit_icon_theme.clone()),
+            gnome("cursor-theme", self.cursor_theme.clone()),
+            gnome("cursor-size", self.cursor_size),
+            gnome("font-name", self.font_name.clone()),
             // GTK3 leaves text unsmoothed and unhinted at 0 dpi until the
             // portal names these, so every one is answered.
-            (GNOME, "font-antialiasing", zbus::Variant::from(antialiasing)),
-            (GNOME, "font-hinting", zbus::Variant::from(hinting)),
-            (GNOME, "font-rgba-order", zbus::Variant::from(self.rgba_order)),
-            (GNOME, "text-scaling-factor", zbus::Variant::F64(self.text_size as f64 / 100.0)),
-            (GNOME, "enable-animations", zbus::Variant::Bool(!self.reduce_motion)),
+            gnome("font-antialiasing", antialiasing),
+            gnome("font-hinting", hinting),
+            gnome("font-rgba-order", self.rgba_order),
+            gnome("text-scaling-factor", self.text_size as f64 / 100.0),
+            gnome("enable-animations", !self.reduce_motion),
             // GTK4 falls back to its simple module when the namespace lacks
             // this key; empty lets it pick text-input-v3 (input methods).
-            (GNOME, "gtk-im-module", zbus::Variant::from("")),
+            gnome("gtk-im-module", ""),
             // GTK's fallback is close only, which client-drawn captions
             // (Chromium, libadwaita) then show.
             (GNOME_WM, "button-layout", zbus::Variant::from(":minimize,maximize,close")),
@@ -402,10 +380,7 @@ pub async fn update(conn: &zbus::Connection, current: &Mutex<Appearance>, next: 
     }
 }
 
-fn changed(
-    prev: &Appearance,
-    next: &Appearance,
-) -> Vec<(&'static str, &'static str, zbus::Variant<'static>)> {
+fn changed(prev: &Appearance, next: &Appearance) -> Vec<Row> {
     next.keys()
         .into_iter()
         .zip(prev.keys())
