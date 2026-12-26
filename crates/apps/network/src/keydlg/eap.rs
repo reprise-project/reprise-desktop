@@ -15,7 +15,7 @@ use reprisekit::{kit_tr, tr};
 
 use crate::nm::{AgentLogin, CaSource, Eap, Enterprise, Inner, Psk, Ssid};
 
-pub const CLIENT: (i32, i32) = (420, 507);
+pub const CLIENT: (i32, i32) = (420, 520);
 
 const MARGIN: i32 = 12;
 const TEXT_W: i32 = CLIENT.0 - 2 * MARGIN;
@@ -49,7 +49,8 @@ const PKEY_Y: i32 = CERT_Y + PITCH;
 const PKEY_PW_Y: i32 = PKEY_Y + PITCH;
 const SHOW_Y: i32 = PKEY_PW_Y + FIELD_H + 7;
 const REMEMBER_Y: i32 = SHOW_Y + CHECK + 6;
-const STATUS_Y: i32 = REMEMBER_Y + CHECK + 6;
+const CAPS_Y: i32 = REMEMBER_Y + CHECK + 6;
+const STATUS_Y: i32 = CAPS_Y + LINE_H;
 
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
@@ -124,6 +125,7 @@ impl EapDialog {
             secret("pkey_pw", PKEY_PW_Y),
             Item::check("show", FIELD_X, SHOW_Y, &tr!("eap-show")),
             Item::check("remember", FIELD_X, REMEMBER_Y, &tr!("eap-remember")).checked(true),
+            crate::caps_note(MARGIN, CAPS_Y, TEXT_W),
             super::status(STATUS_Y, TEXT_W, 1),
             Item::push_button("connect", CONNECT_X, BTN_Y, &tr!("folder-connect"))
                 .enabled(false)
@@ -445,7 +447,7 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
     for it in &mut form.items {
         let r = &mut it.rect;
         match it.id {
-            "intro" | "warning" | "status" => r.width = TEXT_W - narrow,
+            "intro" | "warning" | crate::CAPS | "status" => r.width = TEXT_W - narrow,
             "ca" | "cert" | "pkey" => r.width = PATH_W - narrow,
             "ca_browse" | "cert_browse" | "pkey_browse" => r.x = BROWSE_X - narrow,
             "connect" => r.x = CONNECT_X - narrow,

@@ -1,4 +1,4 @@
-reprisekit-gallery@1 405a99224cbbdf63
+reprisekit-gallery@1 a29adf2a242bb8aa
 file-dialog-glass 74244c90dbb8ff56 2549224dd22a502f
 file-dialog-onyx 21997ba783c7a824 85fad59f03a31507
 tray-arrow-blue-schemes 7b6d06c39dd06bdb 89e8eacf7af520ac
@@ -50,7 +50,7 @@ ribbon a4739b24f08578b6 b6643254947b4832
 picture-strip c9a264b73e5cab8a 1883c42d0eaa06a4
 rename fc73a4bc6475f80c 3c28f58ee662038d
 netconnect 06fd019e2529b970 8ca85aad50278ef1
-welcome ecb659de4a46bc2d 4ae2fec0accf40e3
+welcome d1a0da4b6b872c09 7ccbd31398a64bbf
 remote-password e49ac1a0571008c9 3550c07f8bdca36c
 fingerprints d8aea385609aff65 f47d5e7dfc09961a
 checksums b127ddbedf5f4002 7598092d382d2279
@@ -67,7 +67,7 @@ perf f9a1692c0dd2f8ec 596310c3b992e989
 usage-list e61e1db6deb9b208 5873cb200d8bfd47
 copy-progress 7a3936e5ba48e99a 9fc7d055b3a4b16f
 task-progress c14c45456a119dc2 b0e7df828bab249d
-task-attention 461f3d968300aace 488bfb5079282db4
+task-attention 71518deb116a798e 401b2d26679dee35
 task-fade 43b54f1ca7f87181 abce175ead75e114
 glass-contrast 827ebc219a615482 6f48b70dd9a78d8a
 glass-contrast-lit 0e19be6b62a122fe 04f0f0fd6bfeb9fb
@@ -80,7 +80,7 @@ drives c88464a208df2169 c586069ce813b0fa
 grouped-views 03f79c713c2f4043 6cf9a5cb38e1d8cc
 view-note 9c089edc0b3e3916 c12ce76e7d53dc8f
 locate-pointer 54e4e048544c8fd2 ef81570a9df738d0
-windowed-dialog d6878bb55796841c e92c72f57e9a1810
+windowed-dialog a6ba71fb3575aee8 456e0b088928c2c6
 label-ellipsis a843cc3de61050b3 46329ab52edd297f
 desktop-labels 81da69ea075ac7f4 de7ec1e61da384ce
 blue-start-menu e68c8179f6c41a9e 9cffc407387aa2e6
@@ -152,8 +152,8 @@ tray-customize@1 00424748caf4dafa
 system-icons@1 1cf8cd0383bff535
 backgrounds@1 0339b027d6c47c8c
 screensavers@1 8d88a2963b942665
-caption-tabs@1 16673fa762f10dc1
-blue-variants@1 000f7df684c4a79b
-blue-variants-dark@1 ee5f967d386f0e53
+caption-tabs@1 ef9e06fa0c0d1045
+blue-variants@1 769f33ed12a96c62
+blue-variants-dark@1 aeb6ff444b441153
 blue-dark-surfaces@1 7429056a5f82829b
 file-dialog-blue-dark@1 77d1afcfa216557c

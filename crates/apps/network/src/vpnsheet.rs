@@ -157,6 +157,7 @@ fn iface_page(cfg: &wg::Config) -> Form {
             FIELD_W - 80,
             &tr!("wg-port-hint"),
         ),
+        crate::caps_note(FIELD_X, row_y(6) + FIELD_H + 2, FIELD_W),
         Item::lines_at(
             "note",
             LABEL_X,
@@ -229,6 +230,7 @@ fn peers_page(peers: &[wg::Peer]) -> Form {
             PEER_FIELD_W - 70,
             &tr!("wg-keepalive-hint"),
         ),
+        crate::caps_note(PEER_FIELD_X, GROUP.bottom() + 4, PEER_FIELD_W),
     ])
 }
 
@@ -635,6 +637,7 @@ fn general_page(cfg: &ovpn::Config) -> Form {
         edit("user", FIELD_X, row_y(3), FIELD_W, &cfg.user, false),
         label("password_l", 4, &tr!("ovpn-password")),
         edit("password", FIELD_X, row_y(4), FIELD_W, "", true),
+        crate::caps_note(FIELD_X, row_y(4) + FIELD_H + 2, FIELD_W),
         Item::lines_at(
             "note",
             LABEL_X,
@@ -686,6 +689,7 @@ fn auth_page(cfg: &ovpn::Config) -> Form {
         &cfg.remote_ip,
         false,
     ));
+    items.push(crate::caps_note(FIELD_X, STATIC_GROUP.bottom() + 4, FIELD_W));
     let mut f = Form::new(items);
     f.set_combo("direction", cfg.direction);
     f

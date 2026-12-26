@@ -38,7 +38,7 @@ use std::sync::mpsc::Receiver;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host, path_text};
 use repriseapp::formscroll;
-use repriseapp::keys::{dialog_input, has_password_field, sheet_dialog_input};
+use repriseapp::keys::{dialog_input, has_password_field, sheet_dialog_input, show_caps_note};
 use repriseapp::listjob::Job;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{
@@ -293,7 +293,28 @@ struct NetApp {
     hidden: bool,
 }
 
+const CAPS: &str = "caps_lock";
+
+/// Says that Caps Lock is on ([`show_caps_note`]).
+fn caps_note(x: i32, y: i32, w: i32) -> form::Item {
+    form::Item::label_at(CAPS, x, y, w, "").live()
+}
+
 impl NetApp {
+    /// A sheet's open page.
+    fn open_form(&mut self, win: WinId) -> Option<&mut form::Form> {
+        Some(match repriseapp::Extended::reader_form(self, win)? {
+            ReaderForm::Form(d) => d.form,
+            ReaderForm::Sheet(s) => s.open_mut(),
+        })
+    }
+
+    fn show_caps_lock(&mut self, win: WinId, on: bool) {
+        if let Some(form) = self.open_form(win) {
+            show_caps_note(form, CAPS, on);
+        }
+    }
+
     fn send(&self, cmd: nm::Cmd) {
         if let Some(h) = &self.nm {
             h.send(cmd);
@@ -1793,6 +1814,7 @@ impl App for NetApp {
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         self.follow_look(ctx);
+        self.show_caps_lock(win, repriseapp::caps_lock());
         match win {
             CHOOSER => {
                 if let Some(ch) = &mut self.chooser {
@@ -2031,6 +2053,65 @@ mod tests {
             repriseapp::waker(),
         )
         .with_size(size)
+    }
+
+    fn lab_row() -> chooser::NetRow {
+        let saved = nm::SavedProfile {
+            uuid: "uuid-Lab".into(),
+            id: "Lab".into(),
+            key_mgmt: "wpa-psk".into(),
+            remembered: true,
+            ..nm::SavedProfile::default()
+        };
+        chooser::NetRow {
+            ap: nm::AccessPoint {
+                path: "/ap/1".into(),
+                ssid: "Lab".into(),
+                strength: 70,
+                security: nm::Security::Psk,
+                known: true,
+                profiles: vec![saved],
+                ..nm::AccessPoint::default()
+            },
+            tag: String::new(),
+        }
+    }
+
+    #[test]
+    fn caps_lock_is_told_in_every_box_that_hides_a_password() {
+        fn told(app: &mut NetApp, win: WinId, id: &str) {
+            for (on, want) in [(true, kit_tr!("caps-lock-on")), (false, String::new())] {
+                app.open_form(win).unwrap().focus_id(id);
+                app.show_caps_lock(win, on);
+                assert_eq!(app.open_form(win).unwrap().label(CAPS), Some(&*want), "{win:?} {id}");
+            }
+        }
+        let key = keydlg::KeyDialog::new("/dev/1", &"Lab".into(), "/ap/7", nm::Security::Psk);
+        let mut app = NetApp {
+            hotspot: Some(hotspot::HotspotDialog::new("/dev/1", "desk", None)),
+            key: Some(key),
+            eap: Some(keydlg::eap::EapDialog::new("/dev/1", &"Lab".into(), "/ap/8")),
+            props: wifiprops::WifiProps::new("/dev/1", &lab_row()),
+            ..NetApp::default()
+        };
+        for (win, id) in [(HOTSPOT, "password"), (KEY, "key"), (EAP, "password"), (PROPS, "key")] {
+            told(&mut app, win, id);
+        }
+        app.key = Some(keydlg::KeyDialog::hidden("/dev/1"));
+        told(&mut app, KEY, "key");
+        let both = ("connection-type".to_string(), "password-tls".to_string());
+        let guard = wg::Config { peers: vec![wg::Peer::default()], ..wg::Config::default() };
+        let ovpn = ovpn::from_data("Office", &[both]);
+        for (sheet, ids) in [
+            (VpnWin::WireGuard(vpnsheet::WgSheet::new(&guard, None)), ["key", "psk"]),
+            (VpnWin::OpenVpn(vpnsheet::OvpnSheet::new("uuid-5", &ovpn)), ["password", "keypass"]),
+        ] {
+            app.vpn = Some(sheet);
+            for (page, id) in ids.into_iter().enumerate() {
+                app.vpn.as_mut().unwrap().sheet_mut().tabs.open = page;
+                told(&mut app, VPN, id);
+            }
+        }
     }
 
     #[test]
@@ -3591,7 +3672,7 @@ mod tests {
         let child = app.children(&ctx).into_iter().find(|c| c.id == HOTSPOT).unwrap();
         let u = reprisekit::theme::TextUnits::new(17, 11);
         assert_eq!(child.size, u.size(hotspot::CLIENT));
-        assert_eq!(child.size, (556, 331));
+        assert_eq!(child.size, (556, 351));
     }
 
     #[test]
@@ -3962,25 +4043,7 @@ mod tests {
         check(&mut app, &mut found, &[KEY]);
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
         check(&mut app, &mut found, &[EAP]);
-        let saved = nm::SavedProfile {
-            uuid: "uuid-Lab".into(),
-            id: "Lab".into(),
-            key_mgmt: "wpa-psk".into(),
-            ..nm::SavedProfile::default()
-        };
-        let row = chooser::NetRow {
-            ap: nm::AccessPoint {
-                path: "/ap/1".into(),
-                ssid: "Lab".into(),
-                strength: 70,
-                security: nm::Security::Psk,
-                known: true,
-                profiles: vec![saved],
-                ..nm::AccessPoint::default()
-            },
-            tag: String::new(),
-        };
-        app.props = wifiprops::WifiProps::new("/dev/1", &row);
+        app.props = wifiprops::WifiProps::new("/dev/1", &lab_row());
         check(&mut app, &mut found, &[PROPS]);
         app.snapshot.devices.push(nm::Device { path: "/dev/9".into(), ..wired_on_dhcp() });
         app.open_status("/dev/9");
