@@ -1085,7 +1085,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            crate::Waker::noop(),
+            crate::waker(),
         )
         .with_size((640, 480))
     }

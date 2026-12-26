@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn a_store_over_the_cap_is_dropped() {
         let inbox = Arc::new(Mutex::new(Inbox::default()));
-        let proxy = Proxy { inbox: inbox.clone(), waker: Waker::noop() };
+        let proxy = Proxy { inbox: inbox.clone(), waker: repriseapp::waker() };
         let store = |n| TermEvent::ClipboardStore(ClipboardType::Clipboard, "x".repeat(n));
         proxy.send_event(store(STORE_MAX + 1));
         assert_eq!(inbox.lock().unwrap().copied.clipboard, None);

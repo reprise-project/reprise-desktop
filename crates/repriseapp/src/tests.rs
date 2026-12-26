@@ -414,7 +414,7 @@ impl crate::Extended for Picker {
 
 fn test_ctx(theme: Theme) -> Ctx {
     let text = Rc::new(TextRenderer::load(&theme.fonts));
-    Ctx::new(theme, text, IconCache::new(IconTheme::load("test", &[])), Waker::noop())
+    Ctx::new(theme, text, IconCache::new(IconTheme::load("test", &[])), crate::waker())
 }
 
 #[test]
@@ -614,7 +614,7 @@ fn a_tool_window_frame_counts_as_moved_only_when_it_changes() {
         theme.clone(),
         Rc::new(TextRenderer::load(&theme.fonts)),
         IconCache::new(IconTheme::load("test", &[])),
-        Waker::noop(),
+        crate::waker(),
     );
     let (fonts, colors) = (WinId::named("fonts"), WinId::named("colors"));
     let at = |x| Rect::new(x, 10, 200, 30);
@@ -633,7 +633,7 @@ fn a_moved_tool_window_frame_redraws_every_window() {
         theme.clone(),
         Rc::new(TextRenderer::load(&theme.fonts)),
         IconCache::new(IconTheme::load("test", &[])),
-        Waker::noop(),
+        crate::waker(),
     );
     let fonts = WinId::named("fonts");
     let at = |x| Rect::new(x, 10, 200, 30);
@@ -655,7 +655,7 @@ fn forms_within_take_the_largest_text_that_fits() {
         theme.with_text_size(200),
         Rc::new(TextRenderer::load(&theme.fonts)),
         IconCache::new(IconTheme::load("test", &[])),
-        Waker::noop(),
+        crate::waker(),
     )
     .with_size((40, 30))
     .with_text_size(200);
@@ -675,7 +675,7 @@ fn a_text_sized_theme_grows_form_units_once() {
         theme.with_text_size(150),
         Rc::new(TextRenderer::load(&theme.fonts)),
         IconCache::new(IconTheme::load("test", &[])),
-        Waker::noop(),
+        crate::waker(),
     )
     .with_size((40, 30))
     .with_text_size(150);
@@ -694,7 +694,7 @@ fn a_window_at_scale_2_paints_glass_parts_at_2() {
         theme.clone(),
         Rc::new(TextRenderer::load(&theme.fonts)),
         IconCache::new(IconTheme::load("test", &[])),
-        Waker::noop(),
+        crate::waker(),
     )
     .with_size((40, 30));
     let r = Rect::new(5, 4, 30, 20);
@@ -730,7 +730,7 @@ fn a_window_at_scale_2_paints_the_blue_status_bar_at_2() {
         theme.clone(),
         Rc::new(TextRenderer::load(&theme.fonts)),
         IconCache::new(IconTheme::load("test", &[])),
-        Waker::noop(),
+        crate::waker(),
     )
     .with_size((120, 30));
     let r = Rect::new(0, 8, 120, 22);
@@ -1135,7 +1135,7 @@ fn a_configure_at_a_new_size_moves_the_flyouts_anchor_for_the_program() {
         Theme::default(),
         TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
         IconCache::new(IconTheme::load("test", &[])),
-        crate::Waker::noop(),
+        crate::waker(),
     );
     assert_eq!(ctx.anchor(), (0, 0), "no flyout");
     ctx.flyout = Some(FlyoutPoint::on_output((1727, 1057), (1920, 1080)));

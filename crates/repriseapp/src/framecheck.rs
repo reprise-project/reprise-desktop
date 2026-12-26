@@ -284,7 +284,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            crate::Waker::noop(),
+            crate::waker(),
         );
         ctx.size = app.initial_size(&ctx);
         (app, ctx)

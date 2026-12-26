@@ -668,7 +668,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            repriseapp::Waker::noop(),
+            repriseapp::waker(),
         );
         let app = UpdatesApp::new(true);
         assert!(!app.fixed(), "its border drags and it maximizes");
@@ -1123,7 +1123,7 @@ mod tests {
         };
         let theme = reprisekit::theme::Theme::default();
         let text = std::rc::Rc::new(reprisekit::text::TextRenderer::deferred(&theme.fonts));
-        let mut ctx = Ctx::new(theme, text, icons, repriseapp::Waker::noop());
+        let mut ctx = Ctx::new(theme, text, icons, repriseapp::waker());
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = UpdatesApp { msgs: Some(rx), ..UpdatesApp::new(true) };
         app.worker_msg(found(Ok(vec![update("a")])));

@@ -884,7 +884,7 @@ mod tests {
         use reprisekit::icontheme::{IconCache, IconTheme};
         let text = reprisekit::text::TextRenderer::load(&theme.fonts).into();
         let icons = IconCache::new(IconTheme::load("test", &[]));
-        Ctx::new(theme, text, icons, repriseapp::Waker::noop()).with_size((10, 10))
+        Ctx::new(theme, text, icons, repriseapp::waker()).with_size((10, 10))
     }
 
     #[test]
@@ -941,7 +941,7 @@ mod tests {
             ..profiles::Profiles::default()
         };
         tx.send(told.clone()).unwrap();
-        let waker = repriseapp::Waker::noop();
+        let waker = repriseapp::waker();
         let setter = profiles::Setter::start(move || Ok(me.clone()), tx, waker);
         let mut app =
             PowerApp { profile_snapshots: Some(rx), setter: Some(setter), ..PowerApp::default() };

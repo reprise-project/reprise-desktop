@@ -8,7 +8,7 @@ fn test_ctx(theme: reprisekit::theme::Theme, size: (i32, i32)) -> Ctx {
         theme,
         reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size(size)
 }

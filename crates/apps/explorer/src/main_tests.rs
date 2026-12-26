@@ -131,7 +131,7 @@ pub(crate) fn test_ctx() -> Ctx {
         Theme::default(),
         TextRenderer::load(&FontConfig::default()).into(),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size((792, 573))
 }

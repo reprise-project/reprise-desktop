@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Mods, Waker};
+use crate::Mods;
 use reprisekit::interface::Interface;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::EditKey;
@@ -14,7 +14,7 @@ fn ctx() -> Ctx {
         theme,
         text,
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        Waker::noop(),
+        crate::waker(),
     )
     .with_size((792, 400))
 }

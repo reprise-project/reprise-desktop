@@ -24,7 +24,7 @@ pub(crate) fn test_ctx() -> Ctx {
         Theme::default(),
         Rc::new(TextRenderer::load(&Theme::default().fonts)),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size(view::INITIAL_SIZE)
 }

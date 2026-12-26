@@ -1104,7 +1104,7 @@ fn thumbs_without_cache(h: &mut Host) {
         std::sync::Arc::new(crate::decode::Decoders::default_set()),
         None,
         false,
-        crate::Waker::noop(),
+        crate::waker(),
     ));
 }
 
@@ -1271,7 +1271,7 @@ fn a_new_icon_theme_gives_the_listed_entries_its_icons() {
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
-    let wake = crate::Waker::noop();
+    let wake = crate::waker();
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
     let sizes = |dlg: &FileDlg, name: &str| {
         let e = entry(dlg, name);
@@ -1433,7 +1433,7 @@ fn a_new_draw_scale_replaces_the_thumbnails_made_at_the_old_one() {
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
     view(&mut h, &mut dlg, Mode::Thumbnails);
     settle_thumbs(&mut h, &mut dlg, &mut icons);
-    let wake = crate::Waker::noop();
+    let wake = crate::waker();
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
     assert!(h.thumbs.as_mut().unwrap().drain().is_empty(), "same scale");
 
@@ -1453,7 +1453,7 @@ fn a_new_draw_scale_fetches_the_places_and_toolbar_icons_again() {
     let mut h = host_in(&t.path().join("list"));
     h.icons.prime(&mut icons);
     let mut dlg = open_dlg(&mut h);
-    let wake = crate::Waker::noop();
+    let wake = crate::waker();
     let fresh = |icons: &mut IconCache| {
         let mut f = Host::default();
         f.icons.prime(icons);
@@ -1485,7 +1485,7 @@ fn a_text_size_change_fetches_the_places_and_toolbar_icons_grown() {
     let mut h = host_in(&t.path().join("list"));
     h.icons.prime(&mut icons);
     let mut dlg = open_dlg(&mut h);
-    let wake = crate::Waker::noop();
+    let wake = crate::waker();
     let widths = |h: &Host| {
         [&h.icons.places[5], &h.icons.toolbar[1], &h.icons.toolbar[3]]
             .map(|c| c.as_ref().map(|c| c.width))
@@ -1510,7 +1510,7 @@ fn a_text_size_change_fetches_the_places_and_toolbar_icons_grown() {
 fn the_look_in_field_wears_a_folder_icon() {
     let t = pictures_folder();
     let mut icons = flat_icons(t.path());
-    let wake = crate::Waker::noop();
+    let wake = crate::waker();
     let worn = |h: &Host, dlg: &FileDlg| {
         let mut want = dlg.clone();
         want.set_folder_icon(h.icons.folder.clone());
@@ -1559,7 +1559,7 @@ fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
     let mut h = host_in(&t.path().join("list"));
     h.icons.prime(&mut icons);
     let mut dlg = open_dlg(&mut h);
-    let wake = crate::Waker::noop();
+    let wake = crate::waker();
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
 
     let other = t.path().join("other");
@@ -1606,7 +1606,7 @@ fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
     let listing = h.pictures.generation;
-    let wake = crate::Waker::noop();
+    let wake = crate::waker();
     assert_eq!(
         icon_sizes(entry(&dlg, "notes.txt")),
         [Some((1, 16, TEXT)), Some((1, 32, TEXT)), Some((1, 48, TEXT))]
@@ -1663,7 +1663,7 @@ fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
-    let wake = crate::Waker::noop();
+    let wake = crate::waker();
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
     let listing = h.pictures.generation;
     let list = |dlg: &FileDlg, name: &str| icon_sizes(entry(dlg, name))[0];
@@ -1818,12 +1818,12 @@ fn every_programs_file_dialog_shows_thumbnails_without_wiring() {
     let mut host = host_in(&t.path().join("list"));
     let dlg = open_dlg(&mut host);
     let mut app = Program { host, dlg, closed: false };
-    thumbs_on(&mut app, crate::MAIN, &crate::Waker::noop());
+    thumbs_on(&mut app, crate::MAIN, &crate::waker());
     assert!(app.host.thumbs.is_none(), "a window without a dialog starts nothing");
-    thumbs_on(&mut app, DLG, &crate::Waker::noop());
+    thumbs_on(&mut app, DLG, &crate::waker());
     assert!(app.host.thumbs.is_some(), "the dialog's window starts the worker");
     thumbs_without_cache(&mut app.host);
-    thumbs_on(&mut app, DLG, &crate::Waker::noop());
+    thumbs_on(&mut app, DLG, &crate::waker());
     let Program { host, dlg, .. } = &mut app;
     host.ensure_listed(dlg, &mut icons, &|_| true);
     view(host, dlg, Mode::Thumbnails);
@@ -1848,7 +1848,7 @@ fn a_changed_cache_setting_restarts_the_worker_at_the_next_dialog() {
     assert!(h.thumbs.is_some(), "the same setting keeps the worker");
     h.follow_cache(ThumbnailCache::DEFAULT);
     assert!(h.thumbs.is_none(), "a new setting stops it");
-    h.thumbs_on(&crate::Waker::noop());
+    h.thumbs_on(&crate::waker());
     assert!(h.thumbs.is_some());
     assert_eq!(h.cache, Some(ThumbnailCache::DEFAULT));
 }
@@ -1938,7 +1938,7 @@ fn a_folder_made_or_removed_in_the_folder_shown_lists_without_a_refresh() {
     let mut h = host_in(t.path());
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
-    h.thumbs_on(&crate::Waker::noop());
+    h.thumbs_on(&crate::waker());
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     until_watched(&h);
     assert!(dlg.select_named("sub"));
@@ -2007,7 +2007,7 @@ fn the_folder_shown_renamed_lists_under_its_new_name() {
     let mut h = host_in(&dir);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
-    h.thumbs_on(&crate::Waker::noop());
+    h.thumbs_on(&crate::waker());
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     until_watched(&h);
 
@@ -2029,7 +2029,7 @@ fn the_folder_shown_deleted_lists_the_nearest_folder_above_it() {
     let mut h = host_in(&dir);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
-    h.thumbs_on(&crate::Waker::noop());
+    h.thumbs_on(&crate::waker());
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     until_watched(&h);
 
@@ -2156,7 +2156,7 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
     let mut h = host_in(&dir);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
-    h.thumbs_on(&crate::Waker::noop());
+    h.thumbs_on(&crate::waker());
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
 
     send(&mut h, &mut dlg, &press('N' as u32, true, true, Some("N")));
@@ -2243,7 +2243,7 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
     let mut h = host_in(&dir);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
-    h.thumbs_on(&crate::Waker::noop());
+    h.thumbs_on(&crate::waker());
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     let shift_delete = press(keysym::DELETE, false, true, None);
     focus_list(&mut h, &mut dlg);
@@ -2294,7 +2294,7 @@ fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
     let mut h = host_in(t.path());
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
-    h.thumbs_on(&crate::Waker::noop());
+    h.thumbs_on(&crate::waker());
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     let delete = press(keysym::DELETE, false, false, None);
     focus_list(&mut h, &mut dlg);
@@ -2340,7 +2340,7 @@ fn a_question_raised_while_an_error_is_up_waits_behind_it_and_each_answer_runs_i
     let mut h = host_in(t.path());
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
-    h.thumbs_on(&crate::Waker::noop());
+    h.thumbs_on(&crate::waker());
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     focus_list(&mut h, &mut dlg);
 
@@ -2380,7 +2380,7 @@ fn ctx() -> crate::Ctx {
         Theme::default(),
         std::rc::Rc::new(TextRenderer::load(&reprisekit::theme::FontConfig::default())),
         IconCache::new(IconTheme::load("test", &[])),
-        crate::Waker::noop(),
+        crate::waker(),
     )
     .with_size(CLIENT)
 }

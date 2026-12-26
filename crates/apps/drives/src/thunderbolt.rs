@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn a_change_whose_thread_cannot_start_ends_at_once_with_why() {
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let refuse = |_| Err(std::io::Error::other("no threads left"));
         start(&poster, dev("dock", Status::Connected), Change::Authorize, refuse);
         match rx.try_recv() {

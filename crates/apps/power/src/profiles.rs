@@ -355,7 +355,7 @@ mod tests {
         let (bus, _daemon) = served(Arc::clone(&set), asked, gate.clone());
         let me = reprisebus::wait(testbus::connect(&bus.1));
         let (tx, _states) = std::sync::mpsc::channel();
-        let setter = Setter::start(move || Ok(me.clone()), tx, repriseapp::Waker::noop());
+        let setter = Setter::start(move || Ok(me.clone()), tx, repriseapp::waker());
         let pick = |p: &str| assert!(setter.set(p.into(), Profiles::default()));
         let shut = reprisebus::wait(gate.lock());
         pick("power-saver");

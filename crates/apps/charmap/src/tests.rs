@@ -6,7 +6,7 @@ fn test_ctx() -> Ctx {
         reprisekit::theme::Theme::default(),
         TextRenderer::load(&FontConfig::default()).into(),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        repriseapp::waker(),
     )
     .with_size(charmap::CLIENT)
 }

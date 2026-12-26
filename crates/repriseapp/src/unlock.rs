@@ -565,7 +565,7 @@ mod tests {
             Theme::default(),
             std::rc::Rc::new(TextRenderer::load(&fonts)),
             IconCache::new(IconTheme::load(name, &[themes.to_path_buf()])),
-            crate::Waker::noop(),
+            crate::waker(),
         )
         .with_size(CLIENT)
         .with_text_size(text_size)

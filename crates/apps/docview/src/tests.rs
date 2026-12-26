@@ -208,7 +208,7 @@ fn print_starts_a_spent_renderer_again_and_not_one_its_page_brought_down() {
 }
 
 fn opening(program: Program, deadlines: Deadlines, path: PathBuf) -> Worker {
-    Worker::open(program, deadlines, path, Password::default(), repriseapp::Waker::noop())
+    Worker::open(program, deadlines, path, Password::default(), repriseapp::waker())
 }
 
 fn opened(w: &Worker) -> Result<Opened, OpenError> {

@@ -183,7 +183,7 @@ fn agent_registering(address: &str) -> Receiver<Msg> {
 
 fn agent_keeping(address: &str, owner: Owner) -> Receiver<Msg> {
     let address = address.to_owned();
-    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
     std::thread::spawn(move || {
         zbus::block_on(async {
             let conn = connect(&address).await;
@@ -227,7 +227,7 @@ fn the_first_registration_waits_until_the_sessions_state_is_known() {
     let _nm = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
     let (known, first_read) = async_channel::bounded::<()>(1);
     let (address, (poster, _msgs)) =
-        (bus.1.clone(), repriseapp::Poster::channel(repriseapp::Waker::noop()));
+        (bus.1.clone(), repriseapp::Poster::channel(repriseapp::waker()));
     std::thread::spawn(move || {
         zbus::block_on(async {
             let conn = connect(&address).await;
@@ -253,7 +253,7 @@ fn a_networkmanager_restart_during_the_wait_cancels_nothing_after_the_registrati
     let first = zbus::block_on(networkmanager(&bus.1, seen_tx.clone(), 0, false));
     let (known, first_read) = async_channel::bounded::<()>(1);
     let (address, owner) = (bus.1.clone(), Owner::default());
-    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
     let held = owner.clone();
     std::thread::spawn(move || {
         zbus::block_on(async {
@@ -389,7 +389,7 @@ fn following(address: &str) -> Receiver<Msg> {
 
 fn following_compositor(address: &str, compositor: u32) -> Receiver<Msg> {
     let address = address.to_owned();
-    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
     std::thread::spawn(move || {
         zbus::block_on(async {
             let conn = connect(&address).await;
@@ -430,7 +430,7 @@ fn a_session_bus_connection_that_ends_leaves_the_state_unknown() {
     let _shell = zbus::block_on(compositor(&bus.1));
     let session_bus = zbus::block_on(connect(&bus.1));
     let (followed, address) = (session_bus.clone(), bus.1.clone());
-    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
     std::thread::spawn(move || {
         zbus::block_on(async {
             let system = connect(&address).await;
@@ -511,7 +511,7 @@ fn the_state_is_set_for_requests_before_it_counts_as_known() {
     let _login = zbus::block_on(logind(&bus.1, true));
     let _shell = zbus::block_on(compositor(&bus.1));
     let (address, expected) = (bus.1.clone(), Shared::default());
-    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
     let (known, first_read) = async_channel::bounded::<()>(1);
     let followed = expected.clone();
     std::thread::spawn(move || {
@@ -611,7 +611,7 @@ fn world_judged(
 ) -> World {
     let bus = bus_with_no_services();
     let keyring = keyring.map(|state| fakesecrets::start(&bus.1, state));
-    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
     let owner = Owner::default();
     let (balloons, offers) = balloon::Offers::channel();
     let (agent, nm, expected) = zbus::block_on(async {
@@ -1981,7 +1981,7 @@ fn a_cancel_dismisses_the_unlock_prompt() {
 #[test]
 fn networkmanager_leaving_dismisses_the_unlock_prompt() {
     let (w, rx) = prompt_up();
-    let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::waker());
     w.owner.changed(None, &poster);
     assert_eq!(reply(&rx), error("AgentCanceled"));
     assert!(called(&w, "Dismiss"));
@@ -2465,7 +2465,7 @@ fn a_save_waits_for_the_store_of_its_uuid_ahead_of_it() {
     reprisebus::testbus::until("the store's prompt is up", || called(&w, "Prompt"));
     let save = call(&w.nm, &w.to, "SaveSecrets", (home("wpa-psk"), conn_path()));
     assert!(save.recv_timeout(Duration::from_millis(300)).is_err(), "the save waits for the store");
-    let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::waker());
     let nm = lock(&w.owner.0).name.clone();
     w.owner.changed(nm, &poster);
     assert_eq!(reply(&save), Ok(Dict::new()));
@@ -2876,7 +2876,7 @@ fn a_key_whose_activation_failed_or_outlived_networkmanager_is_not_kept() {
         let nm = saved(&w, profile.clone(), Fake::default());
         checked(&w, &profile);
         if restarted {
-            w.owner.changed(None, &repriseapp::Poster::channel(repriseapp::Waker::noop()).0);
+            w.owner.changed(None, &repriseapp::Poster::channel(repriseapp::waker()).0);
         }
         nm.set(if restarted { ACTIVATED } else { DEACTIVATED });
         nm.no_update();

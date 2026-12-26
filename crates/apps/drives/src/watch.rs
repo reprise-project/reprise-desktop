@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn a_mount_and_an_unlock_that_cannot_run_still_end() {
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let calls = Calls { udisks: None, poster };
         calls.mount("sdc1".into());
         calls.unlock("sdd".into(), Zeroizing::new("secret".into()));
@@ -254,7 +254,7 @@ mod tests {
                 .serve_at("/org/freedesktop/UDisks2", Late(Mutex::new(wait))),
         );
         let client = connect(zbus::connection::Builder::address(bus.1.as_str()));
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let calls = Calls { udisks: Some(Udisks::on(client)), poster };
         assert!(calls.remove(Target::Disk("stick".into())));
         let first = rx.recv_timeout(std::time::Duration::from_secs(60));

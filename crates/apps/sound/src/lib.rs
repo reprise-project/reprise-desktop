@@ -1292,7 +1292,7 @@ mod tests {
             reprisekit::theme::Theme::default(),
             reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
             IconCache::new(IconTheme::load("test", &[])),
-            repriseapp::Waker::noop(),
+            repriseapp::waker(),
         )
     }
 

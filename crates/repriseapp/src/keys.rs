@@ -591,7 +591,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            crate::Waker::noop(),
+            crate::waker(),
         )
         .with_size((398, 300));
         let page = Form::new(vec![
@@ -645,7 +645,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            crate::Waker::noop(),
+            crate::waker(),
         )
         .with_size((722, 800))
         .with_text_size(200);
@@ -847,7 +847,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            crate::Waker::noop(),
+            crate::waker(),
         )
         .with_size((200, 100))
     }
@@ -951,7 +951,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            crate::Waker::noop(),
+            crate::waker(),
         )
         .with_size((200, 100))
     }
@@ -1130,7 +1130,7 @@ mod tests {
                 "test",
                 &[],
             )),
-            crate::Waker::noop(),
+            crate::waker(),
         )
         .with_size((544, 424));
         let ctrl = |ch: u8| {

@@ -2,7 +2,7 @@
 //! the check is a global allocator that scans every block it frees.
 
 use repriseapp::keys::{dialog_key, form_input};
-use repriseapp::{Ctx, Event, KeyInput, Waker};
+use repriseapp::{Ctx, Event, KeyInput};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::raster::Rect;
@@ -28,7 +28,7 @@ fn what_goes_into_a_password_field_leaves_no_copy_in_freed_memory() {
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts).into();
     let icons = IconCache::new(IconTheme::load("test", &[]));
-    let ctx = Ctx::new(theme, text, icons, Waker::noop());
+    let ctx = Ctx::new(theme, text, icons, repriseapp::waker());
     let left = copies_freed_by(|| {
         let mut form = Form::new(vec![form::Item::new(
             "pw",
