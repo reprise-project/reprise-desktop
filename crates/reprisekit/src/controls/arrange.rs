@@ -1,3 +1,4 @@
+use super::regionselect::DRAG_PX;
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::draw_focus_ring;
 use crate::look::widgets::draw_field_frame;
@@ -46,6 +47,8 @@ struct Held {
     start: (i32, i32),
     /// Kept so the well does not zoom while a tile moves.
     fit: Fit,
+    /// Once the pointer has gone [`DRAG_PX`]: before it a click that slips would snap the tile away.
+    moving: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -507,13 +510,24 @@ impl Arrange {
             return;
         }
         self.selected = k;
-        self.held = Some(Held { tile: k, from: (x, y), start: self.tiles[k].pos, fit: lay.fit });
+        self.held = Some(Held {
+            tile: k,
+            from: (x, y),
+            start: self.tiles[k].pos,
+            fit: lay.fit,
+            moving: false,
+        });
     }
 
     pub fn drag(&mut self, x: i32, y: i32) -> bool {
-        let Some(h) = self.held else {
+        let Some(h) = &mut self.held else {
             return false;
         };
+        h.moving |= (x - h.from.0).abs().max((y - h.from.1).abs()) >= DRAG_PX;
+        if !h.moving {
+            return false;
+        }
+        let h = *h;
         let s = h.fit.scale.max(1e-6);
         let want = (
             h.start.0 + (f64::from(x - h.from.0) / s).round() as i32,
@@ -1192,6 +1206,20 @@ mod tests {
         assert!(a.drop_held());
         assert!(!a.held.is_some() && !a.drop_held());
         assert!(touches(a.tiles[0].rect(), a.tiles[1].rect()));
+    }
+
+    #[test]
+    fn a_click_that_slips_a_pixel_leaves_a_monitor_off_its_neighbours_edges_where_it_is() {
+        let tiles = vec![tile(1, (0, 0), (2560, 1440)), tile(2, (2560, 180), (1920, 1080))];
+        let mut a = Arrange::new(tiles, 0);
+        let lay = layout(Rect::new(0, 0, 358, 98), &a);
+        let r = a.tile_rect(&lay, 1);
+        a.press(&lay, 1, r.x + 9, r.y + 9);
+        assert!(!a.drag(r.x + 11, r.y + 10));
+        assert_eq!(a.tiles[1].pos, (2560, 180));
+        assert!(a.drag(r.x + 9, r.y + 49));
+        assert_ne!(a.tiles[1].pos, (2560, 180));
+        assert!(a.drag(r.x + 9, r.y + 10), "back beside the press point it still follows");
     }
 
     #[test]
