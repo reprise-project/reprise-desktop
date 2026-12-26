@@ -54,13 +54,13 @@ pub(crate) fn remove_xattr(dir: &CStr, name: &CStr) -> io::Result<()> {
     }
 }
 
-pub(crate) fn get_xattr(dir: &CStr, name: &CStr) -> Option<PathBuf> {
+pub(crate) fn get_xattr(dir: &CStr, name: &CStr) -> io::Result<PathBuf> {
     let mut buf = vec![0u8; libc::PATH_MAX as usize];
     // SAFETY: `dir` and `name` are NUL-terminated, and `buf` is writable for its length.
     let got =
         unsafe { libc::getxattr(dir.as_ptr(), name.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
-    buf.truncate(usize::try_from(got).ok()?);
-    Some(PathBuf::from(OsString::from_vec(buf)))
+    buf.truncate(usize::try_from(got).map_err(|_| io::Error::last_os_error())?);
+    Ok(PathBuf::from(OsString::from_vec(buf)))
 }
 
 /// The compressed folder `path` was copied out of, when it is an archive copy whose folder
@@ -69,7 +69,7 @@ pub fn origin(path: &Path) -> Option<PathBuf> {
     if !is_copy(path) {
         return None;
     }
-    let archive = get_xattr(&c_path(path.parent()?).ok()?, ORIGIN)?;
+    let archive = get_xattr(&c_path(path.parent()?).ok()?, ORIGIN).ok()?;
     archive.is_absolute().then_some(archive)
 }
 
@@ -86,14 +86,14 @@ pub fn holder(path: &Path) -> Option<(PathBuf, PathBuf)> {
         return None;
     }
     match get_xattr(&c_path(path.parent()?).ok()?, HOLDER) {
-        Some(holder) if is_copy(&holder) => Some((holder, entry(path, HOLDER_ENTRY)?)),
+        Ok(holder) if is_copy(&holder) => Some((holder, entry(path, HOLDER_ENTRY)?)),
         _ => origin_entry(path),
     }
 }
 
 /// The path inside an archive that the copy `path`'s folder notes as `name`.
 fn entry(path: &Path, name: &CStr) -> Option<PathBuf> {
-    let entry = get_xattr(&c_path(path.parent()?).ok()?, name)?;
+    let entry = get_xattr(&c_path(path.parent()?).ok()?, name).ok()?;
     let plain = (entry.components()).all(|c| matches!(c, std::path::Component::Normal(_)));
     (plain && entry.file_name().is_some() && entry.file_name() == path.file_name()).then_some(entry)
 }

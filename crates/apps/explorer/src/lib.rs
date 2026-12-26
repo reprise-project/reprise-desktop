@@ -3375,7 +3375,7 @@ impl Explorer {
                 let copy = match copied {
                     Ok(copy) => copy,
                     Err(why) => {
-                        let _ = std::fs::remove_dir(&dir);
+                        reprisefs::archive::discard(&dir);
                         return Opened::NotCopied(why);
                     }
                 };
