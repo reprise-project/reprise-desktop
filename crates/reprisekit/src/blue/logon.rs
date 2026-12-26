@@ -696,10 +696,10 @@ fn draw_mark(c: &mut Canvas, m: &Logon, f: &Frame, k: Lines, pen: &Pen, whole: b
     let words = if m.unlocking() { tr!("logon-unlock-begin") } else { tr!("logon-begin") };
     pen.line(c, begin, &words, false, pen.px, Align::Right);
     if m.screen == Screen::Tiles
-        && let Some(msg) = &m.message
+        && let Some(msg) = m.said()
     {
         let r = tiles_said(f, k);
-        let lines = pen.wrapped(msg, r.width, MESSAGE_LINES);
+        let lines = pen.wrapped(&msg, r.width, MESSAGE_LINES);
         pen.lines(c, &lines, (r.x, r.y, r.width), k, Align::Right);
     }
 }

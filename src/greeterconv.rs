@@ -17,8 +17,7 @@ pub enum Step {
     Started,
     /// Turning off needs an administrator, since others are logged on.
     Admin(logon::PowerAction),
-    /// An administrator's power request succeeded.
-    GoingDown,
+    GoingDown(logon::PowerAction),
     Idle,
 }
 
@@ -30,8 +29,6 @@ pub enum Failure {
     Pam(String),
     /// The login could not run; the daemon's reason is for the journal.
     Failed,
-    /// Others are logged on, or the account may not.
-    PowerRefused,
     PowerFailed,
     /// After failed passwords.
     Backoff,
@@ -69,19 +66,19 @@ pub struct Conversation {
     held: Vec<GreeterRequest>,
     /// Waits for its result. It goes out only while no login runs, so a result in `Idle` is its
     /// own.
-    power: bool,
+    power: Option<PowerAction>,
     /// This login's, cleaned like the lock screen's.
     notes: Vec<String>,
     /// The last [`NOTES_SHOWN`] since the last answer, shown on the screen.
     recent: Vec<String>,
-    /// A `PowerAs` runs, so its success turns the computer off.
-    admin: bool,
+    /// A `PowerAs` for it runs, so its success turns the computer off.
+    admin: Option<PowerAction>,
 }
 
 impl Conversation {
     /// Whether a new login may start.
     pub fn idle(&self) -> bool {
-        self.phase == Phase::Idle && !self.power
+        self.phase == Phase::Idle && self.power.is_none()
     }
 
     /// Under [`Purpose::Admin`] `user` asks for the power action as an administrator, in the same
@@ -100,13 +97,14 @@ impl Conversation {
         self.recent.clear();
         match purpose {
             Purpose::Login => {
-                self.admin = false;
+                self.admin = None;
                 GreeterRequest::CreateSession { user }
             }
             Purpose::Unlock { .. } => unreachable!("the greeter's screen is never a lock"),
             Purpose::Admin(action) => {
-                self.admin = true;
-                GreeterRequest::PowerAs { action: wire(action), user }
+                let action = wire(action);
+                self.admin = Some(action);
+                GreeterRequest::PowerAs { action, user }
             }
         }
     }
@@ -155,11 +153,11 @@ impl Conversation {
 
     /// A login still authenticating is cancelled first; one that is starting keeps the machine up.
     pub fn power(&mut self, action: PowerAction) -> Vec<GreeterRequest> {
-        if matches!(self.phase, Phase::Starting | Phase::GoingDown) || self.power {
+        if matches!(self.phase, Phase::Starting | Phase::GoingDown) || self.power.is_some() {
             return Vec::new();
         }
         let mut out: Vec<GreeterRequest> = self.cancel().into_iter().collect();
-        self.power = true;
+        self.power = Some(action);
         out.extend(self.send(GreeterRequest::Power { action }));
         out
     }
@@ -179,11 +177,13 @@ impl Conversation {
         let answered = std::mem::take(&mut self.asked);
         match (self.phase, reply) {
             // An administrator's success the held requests crossed: the computer is going down.
-            (Phase::Cancelling, GreeterReply::Success) if answered && self.admin => {
+            (Phase::Cancelling, GreeterReply::Success)
+                if let Some(action) = self.admin.filter(|_| answered) =>
+            {
                 self.held.clear();
-                self.power = false;
+                self.power = None;
                 self.phase = Phase::GoingDown;
-                vec![Step::GoingDown]
+                vec![Step::GoingDown(kit(action))]
             }
             // The reply the held cancel waited out; after an error there is no login to cancel.
             (Phase::Cancelling, reply) if answered => {
@@ -223,10 +223,10 @@ impl Conversation {
                     ]
                 }
             },
-            (Phase::Authenticating, GreeterReply::Success) if self.admin => {
+            (Phase::Authenticating, GreeterReply::Success) if let Some(action) = self.admin => {
                 self.phase = Phase::GoingDown;
                 self.password = None;
-                vec![Step::GoingDown]
+                vec![Step::GoingDown(kit(action))]
             }
             (Phase::Authenticating, GreeterReply::Success) => {
                 self.phase = Phase::Starting;
@@ -249,7 +249,6 @@ impl Conversation {
                 self.password = None;
                 vec![Step::Fail(self.failure(kind, &text))]
             }
-            // The administrator's power action failed.
             (Phase::GoingDown, GreeterReply::Error { .. }) => {
                 self.phase = Phase::Idle;
                 vec![Step::Fail(Failure::PowerFailed)]
@@ -258,21 +257,14 @@ impl Conversation {
                 self.phase = Phase::Idle;
                 vec![Step::Idle]
             }
-            (Phase::Idle, GreeterReply::Success) if self.power => {
-                self.power = false;
-                Vec::new()
-            }
-            (Phase::Idle, GreeterReply::AdminNeeded { action }) if self.power => {
-                self.power = false;
-                vec![Step::Admin(kit(action))]
-            }
-            (Phase::Idle, GreeterReply::Error { kind, .. }) if self.power => {
-                self.power = false;
-                vec![Step::Fail(match kind {
-                    ErrorKind::Refused => Failure::PowerRefused,
-                    _ => Failure::PowerFailed,
-                })]
-            }
+            (Phase::Idle, reply) if let Some(action) = self.power.take() => match reply {
+                GreeterReply::Success => {
+                    self.phase = Phase::GoingDown;
+                    vec![Step::GoingDown(kit(action))]
+                }
+                GreeterReply::AdminNeeded { action } => vec![Step::Admin(kit(action))],
+                _ => vec![Step::Fail(Failure::PowerFailed)],
+            },
             _ => Vec::new(),
         }
     }
@@ -283,8 +275,7 @@ impl Conversation {
         let said = [&self.recent, &self.notes].into_iter().find(|n| !n.is_empty());
         let notes = said.map(|n| n.join("\n"));
         match kind {
-            ErrorKind::Refused if self.admin => Failure::PowerRefused,
-            ErrorKind::Failed if self.admin => Failure::PowerFailed,
+            ErrorKind::Refused | ErrorKind::Failed if self.admin.is_some() => Failure::PowerFailed,
             ErrorKind::Auth => notes.map_or(Failure::Incorrect, Failure::Pam),
             ErrorKind::Account => {
                 Failure::Pam(notes.unwrap_or_else(|| repriselogin::clean_prompt(text).join("\n")))
@@ -307,7 +298,6 @@ pub fn show(m: &mut Logon, step: Step) -> Option<LogonAction> {
                 Failure::Incorrect => kit_tr!("logon-incorrect"),
                 Failure::Pam(text) => text,
                 Failure::Failed => kit_tr!("logon-failed"),
-                Failure::PowerRefused => kit_tr!("logon-power-refused"),
                 Failure::PowerFailed => kit_tr!("logon-power-failed"),
                 Failure::Backoff => kit_tr!("logon-backoff"),
                 Failure::Checking => kit_tr!("logon-checking"),
@@ -317,7 +307,7 @@ pub fn show(m: &mut Logon, step: Step) -> Option<LogonAction> {
         Step::Starting => m.starting(),
         Step::Idle => m.set_busy(false),
         Step::Admin(action) => m.admin(action),
-        Step::GoingDown => m.going_down(),
+        Step::GoingDown(action) => m.going_down(action),
     }
     None
 }
@@ -480,20 +470,6 @@ mod tests {
         assert!(!c.idle(), "the power request is still out");
         assert_eq!(
             c.on_reply(GreeterReply::Error {
-                kind: ErrorKind::Refused,
-                text: "other users are logged on".into()
-            }),
-            vec![Step::Fail(Failure::PowerRefused)]
-        );
-        assert!(c.idle());
-    }
-
-    #[test]
-    fn a_failed_power_request_is_a_power_failure() {
-        let mut c = Conversation::default();
-        c.power(PowerAction::Reboot);
-        assert_eq!(
-            c.on_reply(GreeterReply::Error {
                 kind: ErrorKind::Failed,
                 text: "org.freedesktop.DBus.Error.AccessDenied".into()
             }),
@@ -536,8 +512,11 @@ mod tests {
             "the prompt goes unanswered"
         );
         assert_eq!(c.on_reply(GreeterReply::Success), vec![Step::Idle]);
-        assert_eq!(c.on_reply(GreeterReply::Success), vec![]);
-        assert!(c.idle());
+        assert_eq!(
+            c.on_reply(GreeterReply::Success),
+            vec![Step::GoingDown(logon::PowerAction::Reboot)]
+        );
+        assert!(!c.idle(), "no login starts while the computer goes down");
     }
 
     #[test]

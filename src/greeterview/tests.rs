@@ -519,18 +519,10 @@ fn turned_off() -> (Harness, Daemon) {
 
 #[test]
 fn a_power_action_that_does_not_run_shows_a_fixed_message_and_not_loginds_text() {
-    for (kind, text, shown) in [
-        (ErrorKind::Refused, "other users are logged on", kit_tr!("logon-power-refused")),
-        (
-            ErrorKind::Failed,
-            "org.freedesktop.DBus.Error.AccessDenied: Permission denied",
-            kit_tr!("logon-power-failed"),
-        ),
-    ] {
-        let (mut h, mut d) = turned_off();
-        d.says(&mut h, GreeterReply::Error { kind, text: text.into() });
-        assert_eq!(model(&h).message, Some(shown), "{kind:?}");
-    }
+    let (mut h, mut d) = turned_off();
+    let text = "org.freedesktop.DBus.Error.AccessDenied: Permission denied";
+    d.says(&mut h, GreeterReply::Error { kind: ErrorKind::Failed, text: text.into() });
+    assert_eq!(model(&h).message, Some(kit_tr!("logon-power-failed")));
 }
 
 #[test]

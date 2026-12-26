@@ -52,6 +52,10 @@ pub const TERMINATE_TRIES: u32 = 4;
 pub const TERMINATE_RETRY: Duration = Duration::from_secs(1);
 /// How long a greeter told to end gets before its session is killed.
 pub const KILL_WAIT: Duration = Duration::from_secs(5);
+
+/// How long the login screen may say that the computer goes down. A shutdown that logind took can
+/// still be cancelled or fail, and programs may hold it up (30 s on Ubuntu).
+pub const POWER_WAIT: Duration = Duration::from_secs(2 * 60);
 /// Most users one `Greeting` lists; fewer when their entries would not fit one frame.
 pub const MAX_USERS: usize = 100;
 /// The login screen's High Contrast switch changes at most once in this long; a request sooner
@@ -87,6 +91,8 @@ pub enum Timer {
     Terminate(String),
     /// `KILL_WAIT` after greeter worker `.0` was told to end.
     GreeterKill(WorkerId),
+    /// `POWER_WAIT` after logind took a shutdown or a restart.
+    StillUp,
     /// `REFUSE_DELAY` after front conn `.0`'s `Authenticate`.
     Refuse(u64),
     /// `REFUSE_DELAY` after the last answer to check worker `.0`'s conversation.
@@ -805,7 +811,15 @@ impl Daemon {
                     out.push(Effect::TerminateSession(id));
                 }
             }
-            Input::PowerDone(Ok(())) => out.push(Effect::Reply(GreeterReply::Success)),
+            Input::PowerDone(Ok(())) => {
+                out.push(Effect::Reply(GreeterReply::Success));
+                out.push(Effect::Arm { timer: Timer::StillUp, after: POWER_WAIT });
+            }
+            Input::Timer(Timer::StillUp) => {
+                if self.conversation.is_none() {
+                    out.push(Effect::Reply(error(ErrorKind::Failed, POWER_FAILED.into())));
+                }
+            }
             Input::PowerDone(Err(text)) => {
                 log::warn!("turning off or restarting: {text}");
                 out.push(Effect::Reply(error(ErrorKind::Failed, POWER_FAILED.into())));

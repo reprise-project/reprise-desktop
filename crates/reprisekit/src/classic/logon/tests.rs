@@ -53,7 +53,7 @@ fn admin(action: PowerAction, name: &str) -> Logon {
 
 fn going_down() -> Logon {
     let mut m = admin(PowerAction::PowerOff, "anna");
-    m.going_down();
+    m.going_down(PowerAction::PowerOff);
     m
 }
 

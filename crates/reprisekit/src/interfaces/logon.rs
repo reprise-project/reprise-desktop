@@ -503,7 +503,7 @@ mod tests {
 
     type Step = (&'static str, fn(&mut Logon));
 
-    const LIVED: [Step; 21] = [
+    const LIVED: [Step; 24] = [
         ("busy", |m| m.set_busy(true)),
         ("ring turned", |m| m.spin = 7),
         ("failed", |m| drop(m.fail(tr!("logon-incorrect")))),
@@ -535,8 +535,13 @@ mod tests {
         }),
         ("admin", |m| m.admin(crate::logon::PowerAction::PowerOff)),
         ("admin busy", |m| m.set_busy(true)),
-        ("going down", |m| m.going_down()),
+        ("going down", |m| m.going_down(crate::logon::PowerAction::PowerOff)),
         ("admin failed", |m| drop(m.fail(tr!("logon-power-failed")))),
+        ("message read", |m| drop(m.click(Part::MessageOk))),
+        ("admin left", |m| {
+            m.key(LogonKey::Escape);
+        }),
+        ("restarting", |m| m.going_down(crate::logon::PowerAction::Reboot)),
     ];
 
     /// The screens to start [`LIVED`] from, each with its badge.

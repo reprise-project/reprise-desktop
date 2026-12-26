@@ -82,9 +82,18 @@ fn an_administrators_password_shuts_down() {
         vec![Effect::Reply(GreeterReply::Success), Effect::Power(PowerAction::PowerOff),],
         "Success goes out before the power action"
     );
-    assert_eq!(run.on(Input::PowerDone(Ok(()))), reply(GreeterReply::Success));
-    assert!(run.d.conversation.is_none());
+    assert_eq!(
+        run.on(Input::PowerDone(Ok(()))),
+        vec![
+            Effect::Reply(GreeterReply::Success),
+            Effect::Arm { timer: Timer::StillUp, after: POWER_WAIT },
+        ]
+    );
+    let still_up = || Input::Timer(Timer::StillUp);
+    let failed = vec![Effect::Reply(error(ErrorKind::Failed, POWER_FAILED.into()))];
+    assert_eq!(run.on(still_up()), failed, "the login screen gets its form back");
     assert_eq!(run.greeter(create("bert")), spawn(3, Mode::Login, "bert"));
+    assert_eq!(run.on(still_up()), vec![], "a login under way is left alone");
 }
 
 /// `user`'s check up to its password's answer, with the clock then at the answer.
