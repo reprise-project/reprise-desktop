@@ -2,10 +2,11 @@
 //! keyring, else asks in a box, and hands every request it may not box on to the next agent.
 //!
 //! No main window: the process lives for the session, and each box is a new window, one at a time,
-//! so the next one never takes over the focus a closed one had. A box takes the focus as it maps
+//! so the next one never takes over the focus a closed one had. A box asks for the focus as it maps
 //! (`device-prompt`) only while this session's network program still expects its connection and the
-//! request has just come ([`model::TAG_WITHIN`]). A slow activation can map a box while the user
-//! types elsewhere, so every box is armed ([`form::Form::set_armed`]).
+//! request has just come ([`model::TAG_WITHIN`]); the compositor gives it none once the user turned
+//! to another program. A box can map while the user types elsewhere, so every one is armed
+//! ([`form::Form::set_armed`]).
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -181,7 +182,7 @@ struct NetAgent {
     waiting: HashMap<Id, async_channel::Sender<Answer>>,
     shown: Option<(Id, Prompt)>,
     expected: agent::Shared,
-    /// The shown box takes the focus as it maps.
+    /// The shown box asks for the focus as it maps.
     tagged: bool,
     /// A box closed since the last reply: the pastes it asked for must not reach the next one.
     ended: bool,

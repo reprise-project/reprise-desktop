@@ -821,9 +821,25 @@ impl State {
             || (holder.and_then(|h| h.pid)).is_some_and(|f| mapfocus::serves(&lineage, f))
     }
 
+    /// Whether box `w`, coming up over `front`, gets no keyboard: the user types into `front`
+    /// (docs/security.md).
+    pub(crate) fn keys_meant_elsewhere(&self, w: WindowId, front: Option<WindowId>) -> bool {
+        self.handed_over_elsewhere(w, front) || self.turned_from_join(w, front)
+    }
+
+    /// Whether `w` is the box for the key of a network the user is joining, and they turned to
+    /// another program since.
+    fn turned_from_join(&self, w: WindowId, front: Option<WindowId>) -> bool {
+        self.win(w).is_some_and(|x| x.device_prompt)
+            && self.prompt_pid(w).is_some_and(mapfocus::joins_networks)
+            && !self.turns.joining()
+            && (self.holder_in(front, w))
+                .is_some_and(|h| !h.pid.is_some_and(mapfocus::joins_networks))
+    }
+
     /// Whether `w`, coming up over `front`, is reprise-portal's box about a file that another
-    /// program handed over, right after input: it gets no keyboard (docs/security.md).
-    pub(crate) fn handed_over_elsewhere(&self, w: WindowId, front: Option<WindowId>) -> bool {
+    /// program handed over, right after input.
+    fn handed_over_elsewhere(&self, w: WindowId, front: Option<WindowId>) -> bool {
         let asker = (self.win(w).filter(|x| x.consent)).and_then(|x| x.asked_by.as_ref());
         let Some(asker) = asker else {
             return false;

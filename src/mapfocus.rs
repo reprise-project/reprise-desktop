@@ -608,8 +608,14 @@ pub fn arms_on_enter(pid: i32, device_prompt: bool, dialog: bool) -> bool {
 /// install path on Arch and on Debian.
 const KEYRING_PROMPTERS: &[&str] = &["/usr/lib/gcr-prompter", "/usr/libexec/gcr-prompter"];
 
-/// The installed programs any window of which may hand the keyboard to the keyring's prompt.
-const KEYRING_CALLERS: &[&str] = &["reprise-network", "reprise-netagent"];
+/// The installed programs any window of which may hand the keyboard to the keyring's prompt and to
+/// the box for a network's key.
+const NETWORK_PROGRAMS: &[&str] = &["reprise-network", "reprise-netagent"];
+
+/// Whether process `pid` runs one of [`NETWORK_PROGRAMS`].
+pub fn joins_networks(pid: i32) -> bool {
+    NETWORK_PROGRAMS.iter().any(|p| runs_installed(pid, p))
+}
 
 pub use reprisebus::view::KEYRING_GRANT;
 
@@ -681,7 +687,7 @@ impl KeyringGrant {
         }
     }
 
-    /// The prompt's serial and whether `w` takes the keyboard, only from a [`KEYRING_CALLERS`]
+    /// The prompt's serial and whether `w` takes the keyboard, only from a [`NETWORK_PROGRAMS`]
     /// window `focused`. None for a window that is not the armed prompt's.
     pub fn map(
         &mut self,
@@ -696,7 +702,7 @@ impl KeyringGrant {
         if !runs_prompter(pid) {
             return None;
         }
-        let focus = focused.is_some_and(|f| KEYRING_CALLERS.iter().any(|p| runs_installed(f, p)));
+        let focus = focused.is_some_and(joins_networks);
         s.stage = Stage::Mapped { window: w, focus };
         let serial = s.serial;
         if focus {
@@ -757,7 +763,7 @@ fn runs_installed(pid: i32, program: &str) -> bool {
     #[cfg(test)]
     match pid {
         TEST_BLUETOOTH_PID => return program == "reprise-bluetooth",
-        TEST_NETWORK_PID => return program == "reprise-network",
+        TEST_NETWORK_PID | TEST_ASKED_NETWORK_PID => return program == "reprise-network",
         TEST_DRIVES_PID => return program == "reprise-drives",
         TEST_NETAGENT_PID => return program == "reprise-netagent",
         _ => {}
@@ -773,6 +779,9 @@ pub const TEST_BLUETOOTH_PID: i32 = i32::MAX - 2;
 /// reprise-netagent and the keyring's prompter.
 #[cfg(test)]
 pub const TEST_NETWORK_PID: i32 = i32::MAX - 4;
+/// [`TEST_NETWORK_PID`] for a test that records its launch, which every test sees.
+#[cfg(test)]
+pub const TEST_ASKED_NETWORK_PID: i32 = i32::MAX - 43;
 /// In tests, the pid taken for the installed reprise-drives.
 #[cfg(test)]
 pub const TEST_DRIVES_PID: i32 = i32::MAX - 9;

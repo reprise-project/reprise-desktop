@@ -745,6 +745,7 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
         let owner = primary.then(|| restore::owner(state, item)).flatten();
         if let Some(pid) = pid {
             crate::mapfocus::grant(pid, state.turns.at_act());
+            state.turns.picked_for(pid);
         }
         let app = app.and_then(|a| state.desktop_id_of(&a));
         state.grant_raise(app, pid);

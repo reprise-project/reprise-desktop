@@ -259,7 +259,7 @@ impl Requests {
 
 /// Counted from the `Expect`; once seen activating, from each read and request for it.
 pub const EXPECT_FOR: Duration = Duration::from_secs(120);
-/// How soon after its request an expected box must open to take the focus. One that waited behind
+/// How soon after its request an expected box opens to ask for the focus. One that waited behind
 /// another box waited for a person, and its focus would land mid-typing.
 pub const TAG_WITHIN: Duration = Duration::from_secs(5);
 /// The longest uuid an `Expect` takes: NetworkManager's are 36 bytes.
@@ -303,7 +303,7 @@ impl Expected {
         self.facts.is_some_and(|f| f.allow(self.expects(uuid, now)).is_ok())
     }
 
-    /// Whether `ask`'s box takes the focus as it opens.
+    /// Whether `ask`'s box asks for the focus as it opens.
     pub fn tags(&self, ask: &Ask, now: Instant) -> bool {
         ask.expected
             && !self.unconfirmed
