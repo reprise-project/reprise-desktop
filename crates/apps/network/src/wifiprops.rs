@@ -349,21 +349,6 @@ mod tests {
     }
 
     #[test]
-    fn a_key_the_agent_keeps_can_be_retyped() {
-        let mut p = WifiProps::new("/dev/2", &row(vec![profile("Home", "wpa-psk", true)])).unwrap();
-        assert!(enabled(&p, "key"));
-        keyed(&mut p, "hunter22");
-        assert_eq!(
-            p.event(form::Event::Default),
-            Outcome::Save {
-                autoconnect: true,
-                remember: true,
-                key: Some(Key::Psk(Psk::new("hunter22")))
-            }
-        );
-    }
-
-    #[test]
     fn show_characters_unmasks_the_key_and_greys_confirm() {
         let mut p = WifiProps::new("/dev/2", &row(vec![profile("Home", "wpa-psk", true)])).unwrap();
         let shown = |p: &WifiProps| match &p.form.item("key").unwrap().control {

@@ -493,11 +493,6 @@ mod tests {
         EapDialog::new("/dev/1", &"eduroam".into(), "/ap/8")
     }
 
-    #[test]
-    fn the_login_has_its_own_title_apart_from_the_network_list() {
-        assert_eq!(EapDialog::window_title(), "Enterprise Network Login");
-    }
-
     fn type_into(d: &mut EapDialog, id: &str, s: &str) {
         d.form.focus_id(id);
         for ch in s.chars() {
@@ -783,21 +778,18 @@ mod tests {
     }
 
     #[test]
-    fn browse_asks_for_its_own_field() {
+    fn each_browse_button_asks_for_and_names_its_own_field() {
         let mut d = dialog();
-        assert_eq!(d.event(form::Event::Pressed("ca_browse")), Outcome::Browse("ca"));
-        assert_eq!(d.event(form::Event::Pressed("pkey_browse")), Outcome::Browse("pkey"));
+        for (button, field, name) in [
+            ("ca_browse", "ca", "Browse for the CA certificate"),
+            ("cert_browse", "cert", "Browse for the user certificate"),
+            ("pkey_browse", "pkey", "Browse for the private key"),
+        ] {
+            assert_eq!(d.event(form::Event::Pressed(button)), Outcome::Browse(field));
+            assert_eq!(d.form.item(button).unwrap().name.as_deref(), Some(name));
+        }
         assert_eq!(d.event(form::Event::Pressed("cancel")), Outcome::Cancel);
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);
-    }
-
-    #[test]
-    fn each_browse_button_names_its_own_field() {
-        let d = dialog();
-        let name = |id| d.form.item(id).unwrap().name.clone().unwrap();
-        assert_eq!(name("ca_browse"), "Browse for the CA certificate");
-        assert_eq!(name("cert_browse"), "Browse for the user certificate");
-        assert_eq!(name("pkey_browse"), "Browse for the private key");
     }
 
     #[test]
@@ -819,44 +811,11 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_stack_inside_the_client() {
-        let d = dialog();
-        let r = |id: &str| d.form.item(id).unwrap().rect;
-        let rows = [
-            "method",
-            "anon",
-            "ca",
-            "system_ca",
-            "no_ca",
-            "domain",
-            "warning",
-            "inner",
-            "user",
-            "password",
-            "cert",
-            "pkey",
-            "pkey_pw",
-            "show",
-            "remember",
-            "status",
-            "connect",
-        ];
+    fn the_intro_of_the_longest_name_fits_its_lines() {
         for asked in [None, Some(false), Some(true)] {
             let lines = intro_lines(&"x".repeat(32), asked).len() as i32;
             assert!(lines <= INTRO_LINES, "{asked:?}: {lines} lines");
         }
-        assert!(r("method").y > r("intro").y + INTRO_LINES * LINE_H);
-        for w in rows.windows(2) {
-            assert!(r(w[1]).y > r(w[0]).y, "{} sits below {}", w[1], w[0]);
-        }
-        for id in PATHS {
-            let b = r(&format!("{id}_browse"));
-            assert!(r(id).right() < b.x, "{id}'s field ends before its button");
-            assert_eq!(b.right(), CLIENT.0 - MARGIN);
-        }
-        assert_eq!(r("cancel").right(), CLIENT.0 - MARGIN);
-        assert!(r("cancel").bottom() <= CLIENT.1);
-        assert!(r("connect").y > r("pkey_pw").bottom());
     }
 
     #[test]

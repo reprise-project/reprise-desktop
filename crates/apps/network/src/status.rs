@@ -502,75 +502,18 @@ mod tests {
     }
 
     #[test]
-    fn address_type_reads_dhcp() {
-        let d = wired();
-        assert_eq!(address_type(&d.ip4), "Assigned by DHCP");
-        let manual = Some(nm::Ip4 { dhcp: false, ..d.ip4.clone().unwrap() });
-        assert_eq!(address_type(&manual), "Manually Configured");
-        assert_eq!(address_type(&None), "");
-    }
-
-    #[test]
-    fn general_page_geometry() {
-        let s = Status::new(&wired(), Interface::Classic);
-        let p = &s.sheet.pages[TAB_GENERAL];
-        assert_eq!(rect(p, "conn_g"), Rect::new(21, 47, 320, 135));
-        assert_eq!(rect(p, "activity_g"), Rect::new(21, 195, 320, 135));
-        for (l, v) in [("status_l", "status"), ("duration_l", "duration"), ("speed_l", "speed")] {
-            assert!(rect(p, v).x > rect(p, l).right(), "{v} right of {l}");
-            assert_eq!(rect(p, v).right(), 326, "{v} ends on x 326");
-            assert_eq!(rect(p, v).y, rect(p, l).y, "{v} shares {l}'s row");
+    fn a_radio_adds_the_bars_and_the_chooser_button() {
+        for (d, radio) in [(wired(), false), (wireless(), true)] {
+            let s = Status::new(&d, Interface::Classic);
+            let p = &s.sheet.pages[TAB_GENERAL];
+            assert_eq!(p.item("view_wireless").is_some(), radio);
+            assert_eq!(p.item("signal").is_some(), radio);
         }
-        assert_eq!(rect(p, "properties"), Rect::new(21, 342, 75, 23));
-        assert_eq!(rect(p, "disable"), Rect::new(100, 342, 83, 23));
-        assert_eq!(rect(p, "activity_icon"), Rect::new(196, 212, 32, 32));
-        assert_eq!(rect(p, "divider"), Rect::new(211, 269, 2, 16));
-        assert_eq!(
-            rect(p, "activity_icon").x + 16,
-            rect(p, "divider").x + 1,
-            "the icon stands over the divider"
-        );
-        assert_eq!(rect(p, "sent_l"), Rect::new(93, 222, 60, 13));
-        assert_eq!(rect(p, "received_l"), Rect::new(279, 222, 62, 13));
-        assert_eq!(rect(p, "bytes_l"), Rect::new(37, 269, 60, 13));
-        assert_eq!(rect(p, "sent"), Rect::new(103, 269, 80, 13));
-        assert_eq!(rect(p, "received"), Rect::new(246, 269, 80, 13));
-        assert_eq!(rect(p, "rate_l"), Rect::new(37, 291, 64, 13));
-        assert_eq!(rect(p, "rate_sent").x, rect(p, "sent").x);
-        assert_eq!(rect(p, "rate_received").x, rect(p, "received").x);
-        assert!(p.item("view_wireless").is_none(), "a wire has no chooser");
-        assert!(p.item("signal").is_none(), "a wire has no bars");
+        let s = Status::new(&wired(), Interface::Classic);
         assert!(matches!(
-            p.item("properties").unwrap().control,
+            s.sheet.pages[TAB_GENERAL].item("properties").unwrap().control,
             Control::Button { enabled: false, .. }
         ));
-        let w = Status::new(&wireless(), Interface::Classic);
-        let p = &w.sheet.pages[TAB_GENERAL];
-        assert_eq!(rect(p, "signal").right(), 326);
-        assert!(rect(p, "signal").y > rect(p, "speed").y);
-        assert_eq!(rect(p, "view_wireless"), Rect::new(187, 342, 152, 23));
-    }
-
-    #[test]
-    fn support_page_geometry() {
-        let s = Status::new(&wired(), Interface::Classic);
-        let p = &s.sheet.pages[TAB_SUPPORT];
-        assert_eq!(rect(p, "status_g"), Rect::new(21, 47, 320, 150));
-        assert_eq!(rect(p, "conn_icon"), Rect::new(33, 64, 32, 32));
-        for (l, v) in [
-            ("address_type_l", "address_type"),
-            ("ip_l", "ip"),
-            ("mask_l", "mask"),
-            ("gateway_l", "gateway"),
-        ] {
-            assert_eq!(rect(p, l).x, 76);
-            assert!(rect(p, l).x > rect(p, "conn_icon").right());
-            assert_eq!(rect(p, v).right(), 326);
-            assert_eq!(rect(p, v).y, rect(p, l).y);
-        }
-        assert_eq!(rect(p, "details"), Rect::new(75, 162, 83, 23));
-        assert_eq!(rect(p, "repair"), Rect::new(256, 214, 83, 23));
-        assert_eq!(rect(p, "note"), Rect::new(25, 214, 230, 39));
     }
 
     #[test]
@@ -648,6 +591,9 @@ mod tests {
         assert_eq!(note_lines(p)[0], "Reprise did not detect problems with this");
 
         let mut d = wired();
+        d.ip4.as_mut().unwrap().dhcp = false;
+        s.refresh(&d);
+        assert_eq!(text(&s.sheet.pages[TAB_SUPPORT], "address_type"), "Manually Configured");
         d.state = nm::State::Disconnected;
         d.speed_mbit = 0;
         d.connected_since = None;

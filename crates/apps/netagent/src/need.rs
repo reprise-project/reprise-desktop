@@ -483,46 +483,8 @@ mod tests {
         assert_eq!(w(Some("hunter22"), 0, rules::REQUEST_NEW), Some(Secret::Psk));
         assert_eq!(w(Some("hunter22"), rules::NOT_SAVED, 0), Some(Secret::Psk));
         assert_eq!(w(Some("hunter22"), rules::AGENT_OWNED, 0), None);
-    }
-
-    #[test]
-    fn an_interactive_request_asks_even_when_nothing_is_computed() {
-        let s = wifi("wpa-psk", Some("hunter22"), 0);
-        assert_eq!(wanted(&s, WIRELESS_SECURITY, ASK, &[]), Some(Secret::Psk));
-    }
-
-    #[test]
-    fn a_secret_not_required_is_never_asked() {
-        let s = wifi("wpa-psk", None, rules::NOT_REQUIRED);
-        assert_eq!(wanted(&s, WIRELESS_SECURITY, ASK | rules::REQUEST_NEW, &[]), None);
-    }
-
-    #[test]
-    fn an_sae_password_is_wanted_when_empty() {
-        let w = |psk, flags| wanted(&wifi("sae", psk, 0), WIRELESS_SECURITY, flags, &[]);
-        assert_eq!(w(None, 0), Some(Secret::Sae));
-        assert_eq!(w(Some("x"), 0), None);
-        assert_eq!(w(Some("x"), rules::REQUEST_NEW), Some(Secret::Sae));
-        assert_eq!(w(Some("x"), ASK), Some(Secret::Sae));
-    }
-
-    #[test]
-    fn a_leap_password_is_wanted_when_empty() {
-        let leap = |password: Option<&str>| {
-            let mut s = wifi("ieee8021x", None, 0);
-            let g = s.0.get_mut(WIRELESS_SECURITY).unwrap();
-            g.insert("auth-alg".into(), Value::Str("leap".into()));
-            if let Some(p) = password {
-                let p = Value::Secret(Zeroizing::new(p.to_owned()));
-                g.insert("leap-password".into(), p);
-            }
-            s
-        };
-        assert_eq!(wanted(&leap(None), WIRELESS_SECURITY, 0, &[]), Some(Secret::Leap));
-        assert_eq!(wanted(&leap(Some("pw")), WIRELESS_SECURITY, 0, &[]), None);
-        let refused = wanted(&leap(Some("pw")), WIRELESS_SECURITY, rules::REQUEST_NEW, &[]);
-        assert_eq!(refused, Some(Secret::Leap));
-        assert_eq!(Secret::Leap.key(), "leap-password");
+        assert_eq!(w(Some("hunter22"), 0, ASK), Some(Secret::Psk), "NetworkManager's call asks");
+        assert_eq!(w(None, rules::NOT_REQUIRED, ASK | rules::REQUEST_NEW), None);
     }
 
     #[test]
@@ -900,7 +862,11 @@ mod tests {
         let mut g: HashMap<String, Value> = (keys.iter())
             .map(|(k, v)| {
                 let v = match *k {
-                    "password" | "pin" | "initial-eps-bearer-password" => {
+                    "password"
+                    | "psk"
+                    | "leap-password"
+                    | "pin"
+                    | "initial-eps-bearer-password" => {
                         Value::Secret(Zeroizing::new((*v).to_owned()))
                     }
                     _ => Value::Str((*v).to_owned()),
@@ -913,36 +879,32 @@ mod tests {
     }
 
     #[test]
-    fn an_adsl_password_is_wanted_like_a_pppoe_one() {
-        let want = Some(Secret::AdslPassword);
-        let missing = dial(ADSL, &[("username", "ann")], &[]);
-        assert_eq!(wanted(&missing, ADSL, 0, &[]), want);
-        let set = dial(ADSL, &[("username", "ann"), ("password", "pw")], &[]);
-        assert_eq!(wanted(&set, ADSL, 0, &[]), None);
-        assert_eq!(wanted(&set, ADSL, rules::REQUEST_NEW, &[]), want);
-        let never = dial(ADSL, &[("password", "pw")], &[("password-flags", 2)]);
-        assert_eq!(wanted(&never, ADSL, 0, &[]), want, "never saved");
-        let optional = dial(ADSL, &[], &[("password-flags", rules::NOT_REQUIRED)]);
-        assert_eq!(wanted(&optional, ADSL, ASK | rules::REQUEST_NEW, &[]), None);
-        assert_eq!(wanted(&missing, ADSL, ASK, &hints(&["password"])), want);
-        assert_eq!(Secret::AdslPassword.key(), "password");
-        assert_eq!(Secret::AdslPassword.flags_key(), "password-flags");
-    }
-
-    #[test]
-    fn a_pppoe_password_is_wanted_when_missing_refused_or_never_saved() {
-        let want = Some(Secret::DslPassword);
+    fn a_password_is_wanted_when_missing_refused_or_never_saved() {
+        let leap = [("key-mgmt", "ieee8021x"), ("auth-alg", "leap")];
+        for (secret, setting, key, beside) in [
+            (Secret::Sae, WIRELESS_SECURITY, "psk", &[("key-mgmt", "sae")][..]),
+            (Secret::Leap, WIRELESS_SECURITY, "leap-password", &leap),
+            (Secret::DslPassword, PPPOE, "password", &[]),
+            (Secret::AdslPassword, ADSL, "password", &[]),
+        ] {
+            assert_eq!((secret.key(), secret.flags_key()), (key, format!("{key}-flags")));
+            let w = |password: Option<&str>, own, flags, hinted: &[&str]| {
+                let mut keys = beside.to_vec();
+                keys.extend(password.map(|p| (key, p)));
+                let s = dial(setting, &keys, &[(&secret.flags_key(), own)]);
+                wanted(&s, setting, flags, &hints(hinted))
+            };
+            let want = Some(secret);
+            assert_eq!(w(None, 0, 0, &[]), want);
+            assert_eq!(w(None, 0, ASK, &[key]), want, "hinted");
+            assert_eq!(w(Some("x"), 0, 0, &[]), None, "{secret:?}");
+            assert_eq!(w(Some("x"), 0, rules::REQUEST_NEW, &[]), want);
+            assert_eq!(w(Some("x"), 0, ASK, &[]), want, "NetworkManager's call asks");
+            assert_eq!(w(Some("x"), rules::NOT_SAVED, 0, &[]), want, "never saved");
+            let optional = w(None, rules::NOT_REQUIRED, ASK | rules::REQUEST_NEW, &[]);
+            assert_eq!(optional, None, "{secret:?}");
+        }
         let missing = dial(PPPOE, &[("username", "ann")], &[]);
-        assert_eq!(wanted(&missing, PPPOE, 0, &[]), want);
-        let set = dial(PPPOE, &[("username", "ann"), ("password", "pw")], &[]);
-        assert_eq!(wanted(&set, PPPOE, 0, &[]), None);
-        assert_eq!(wanted(&set, PPPOE, rules::REQUEST_NEW, &[]), want);
-        assert_eq!(wanted(&set, PPPOE, ASK, &[]), want, "NetworkManager's call asks");
-        let never = dial(PPPOE, &[("password", "pw")], &[("password-flags", 2)]);
-        assert_eq!(wanted(&never, PPPOE, 0, &[]), want);
-        let optional = dial(PPPOE, &[], &[("password-flags", rules::NOT_REQUIRED)]);
-        assert_eq!(wanted(&optional, PPPOE, ASK | rules::REQUEST_NEW, &[]), None);
-        assert_eq!(wanted(&missing, PPPOE, ASK, &hints(&["password"])), want);
         assert_eq!(asked(&missing, PPPOE, ASK, &[]), Some(Asked::One(Secret::DslPassword)));
     }
 

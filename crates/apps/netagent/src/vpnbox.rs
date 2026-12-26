@@ -62,14 +62,12 @@ pub fn rows(asked: &Asked, intro: usize) -> Vec<secretbox::Field> {
 mod tests {
     use super::*;
     use crate::need;
+    use crate::secretbox::tests::pin_in_every_look;
     use crate::secretbox::{ICON, MARGIN, Outcome, SecretBox};
     use crate::vpn::Row;
     use reprisekit::controls::form::{self, Control};
-    use reprisekit::interface::Interface;
     use reprisekit::kit_tr;
-    use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
-    use reprisekit::theme::Theme;
     use zeroize::Zeroizing;
 
     const INTRO_COLS: usize = 52;
@@ -278,58 +276,14 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    fn drawn() -> Vec<(String, Canvas)> {
-        let one = asked(vec![row("password", "Password", "", true)]);
+    #[test]
+    fn the_box_pins_its_pixels_in_every_look() {
         let two = asked(vec![
             row("password", "Password", "", true),
             row("cert-pass", "Certificate password", "", true),
         ]);
-        let bare = Asked { rows: vec![row("password", "Password", "", true)], ..Asked::default() };
-        let states: [(&str, &Asked, &str, bool, bool); 6] = [
-            ("empty", &one, "", false, false),
-            ("typed", &one, "hunter22", false, false),
-            ("shown", &one, "hunter22", true, false),
-            ("two", &two, "", false, false),
-            ("caps", &one, "", false, true),
-            ("bare", &bare, "", false, false),
-        ];
-        let mut out = Vec::new();
-        for (name, a, typed, show, caps) in states {
-            for (look, i) in [
-                ("Classic", Interface::Classic),
-                ("Blue", Interface::Blue),
-                ("Glass", Interface::Glass),
-            ] {
-                let theme = Theme { access_keys: true, ..reprisekit::interfaces::theme_for(i) };
-                let text = TextRenderer::load(&theme.fonts);
-                let px = theme.fonts.size_px;
-                let lines = intro_lines(&text, a, INTRO_W, px);
-                let mut b = boxed(&lines, a);
-                type_into(&mut b, "row0", typed);
-                if show {
-                    b.form.focus_id("show");
-                    let ev = b.form.key(form::Key::Space);
-                    b.event(ev);
-                    b.form.focus_id("row0");
-                }
-                b.set_caps_lock(caps);
-                for s in [1, 2] {
-                    let (w, h) = b.size;
-                    let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                    c.fill_rect(c.bounds(), theme.colors.button_face);
-                    form::draw(&mut c, &text, &theme.paint(), &b.form, true, px);
-                    out.push((format!("{name} {look} {s}"), c));
-                }
-            }
-        }
-        out
-    }
-
-    #[test]
-    fn the_box_pins_its_pixels_in_every_look() {
-        let got: Vec<(String, u64)> =
-            (drawn().iter()).map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c))).collect();
-        let file = reprisekit::crate_dir!().join("tests/pins/vpn.txt");
-        reprisekit::pins::check_file(&file, &got);
+        pin_in_every_look("vpn.txt", |text, px| {
+            vec![("two", boxed(&intro_lines(text, &two, INTRO_W, px), &two))]
+        });
     }
 }

@@ -189,6 +189,8 @@ mod tests {
         assert_eq!(w(&[(PEER_A, None, Some(1))], 0), Some(vec![psk(PEER_A)]));
         assert_eq!(w(&[(PEER_A, None, Some(0))], 0), Some(vec![psk(PEER_A)]));
         assert_eq!(w(&[(PEER_A, Some(KEY), Some(0))], 0), None);
+        let never = w(&[(PEER_A, Some(KEY), Some(rules::NOT_SAVED))], 0);
+        assert_eq!(never, Some(vec![psk(PEER_A)]), "never saved, even when given");
         assert_eq!(w(&[(PEER_A, Some("nope"), Some(0))], 0), Some(vec![psk(PEER_A)]));
         assert_eq!(w(&[("not a key", None, Some(1))], 0), None, "an invalid peer");
         let both = w(&[(PEER_A, None, Some(2)), (PEER_B, None, Some(1))], 0);
@@ -216,12 +218,6 @@ mod tests {
         assert!(carried(&[psk(PEER_B)], 0).is_empty(), "a read");
         let bad = profile(Some(KEY), 0, &[(PEER_A, Some("short="), Some(0))]);
         assert!(preshared(&bad, SETTING).is_empty(), "only keys NetworkManager takes");
-    }
-
-    #[test]
-    fn a_preshared_key_never_saved_is_wanted_even_when_given() {
-        let never = profile(Some(KEY), 0, &[(PEER_A, Some(KEY), Some(rules::NOT_SAVED))]);
-        assert_eq!(wanted(&never, 0), Some(vec![psk(PEER_A)]));
     }
 
     #[test]

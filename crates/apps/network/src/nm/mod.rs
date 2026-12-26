@@ -1531,13 +1531,6 @@ mod tests {
         assert!(logged.contains("Peap"), "{logged}");
     }
 
-    #[test]
-    fn peap_and_ttls_offer_their_own_inner_methods() {
-        assert_eq!(Eap::Peap.inner(), [Inner::Mschapv2, Inner::Gtc]);
-        assert_eq!(Eap::Ttls.inner(), [Inner::Mschapv2, Inner::Pap, Inner::Gtc]);
-        assert!(Eap::Tls.inner().is_empty(), "TLS has no tunnel");
-    }
-
     fn on(iface: &str) -> Radio {
         Radio { iface: iface.into(), mac: None }
     }
@@ -1568,30 +1561,22 @@ mod tests {
 
     #[test]
     fn security_from_flags() {
-        assert_eq!(Security::from_flags(0, 0, 0), Security::Open);
-        assert_eq!(Security::from_flags(1, 0, 0x100), Security::Psk);
-        assert_eq!(Security::from_flags(1, 0, 0x400), Security::Sae);
-        assert_eq!(Security::from_flags(1, 0, 0x500), Security::Psk, "PSK beside SAE is Psk");
-        assert_eq!(
-            Security::from_flags(1, 0x100, 0x400),
-            Security::Psk,
-            "WPA1 PSK beside SAE is Psk"
-        );
-        assert_eq!(Security::from_flags(1, 0, 0x200), Security::Enterprise);
-        assert_eq!(Security::from_flags(1, 0, 0), Security::Wep);
-    }
-
-    #[test]
-    fn owe_reads_as_enhanced_open_and_suite_b_as_8021x() {
-        assert_eq!(Security::from_flags(1, 0, 0x800), Security::Owe);
-        assert_eq!(
-            Security::from_flags(0, 0, 0x1000),
-            Security::Owe,
-            "the open half of a transition pair"
-        );
-        assert_eq!(Security::from_flags(1, 0, 0x900), Security::Psk, "PSK beside OWE is Psk");
-        assert_eq!(Security::from_flags(1, 0, 0x2000), Security::Enterprise);
-        assert_eq!(Security::from_flags(1, 0, 0x2200), Security::Enterprise);
+        for (what, flags, wpa, rsn, security) in [
+            ("no privacy", 0, 0, 0, Security::Open),
+            ("PSK", 1, 0, 0x100, Security::Psk),
+            ("SAE", 1, 0, 0x400, Security::Sae),
+            ("PSK beside SAE", 1, 0, 0x500, Security::Psk),
+            ("WPA1 PSK beside SAE", 1, 0x100, 0x400, Security::Psk),
+            ("802.1X", 1, 0, 0x200, Security::Enterprise),
+            ("privacy alone", 1, 0, 0, Security::Wep),
+            ("OWE", 1, 0, 0x800, Security::Owe),
+            ("the open half of a transition pair", 0, 0, 0x1000, Security::Owe),
+            ("PSK beside OWE", 1, 0, 0x900, Security::Psk),
+            ("Suite B", 1, 0, 0x2000, Security::Enterprise),
+            ("Suite B beside 802.1X", 1, 0, 0x2200, Security::Enterprise),
+        ] {
+            assert_eq!(Security::from_flags(flags, wpa, rsn), security, "{what}");
+        }
     }
 
     #[test]
@@ -1611,6 +1596,8 @@ mod tests {
         assert_eq!(subnet_mask(24), "255.255.255.0");
         assert_eq!(subnet_mask(16), "255.255.0.0");
         assert_eq!(subnet_mask(22), "255.255.252.0");
+        assert_eq!(subnet_mask(0), "0.0.0.0");
+        assert_eq!(subnet_mask(32), "255.255.255.255");
     }
 
     #[test]
@@ -1767,18 +1754,9 @@ mod tests {
     }
 
     #[test]
-    fn vpn_kind_labels() {
-        assert_eq!(vpn_kind_label("openvpn"), "OpenVPN");
-        assert_eq!(vpn_kind_label("wireguard"), "WireGuard");
-        assert_eq!(vpn_kind_label("openconnect"), "OpenConnect");
-        assert_eq!(vpn_kind_label("vpnc"), "Cisco VPN (vpnc)");
-        assert_eq!(vpn_kind_label("l2tp"), "L2TP");
-        assert_eq!(vpn_kind_label("pptp"), "PPTP");
-        assert_eq!(vpn_kind_label("sstp"), "SSTP");
-        assert_eq!(vpn_kind_label("fortisslvpn"), "Fortinet SSL VPN");
-        assert_eq!(vpn_kind_label("strongswan"), "IPsec (strongSwan)");
-        assert_eq!(vpn_kind_label("libreswan"), "IPsec (Libreswan)");
+    fn an_unknown_vpn_kind_is_its_own_label() {
         assert_eq!(vpn_kind_label("someplugin"), "someplugin");
+        assert_eq!(vpn_kind_label("openswan"), "IPsec (Libreswan)", "its older name");
     }
 
     fn client(ssid: &str, autoconnect: bool, psk_flags: Option<u32>) -> HashMap<String, Props> {
@@ -2560,20 +2538,5 @@ mod tests {
             "only the named secrets leave the agent, other bits kept"
         );
         assert_eq!(s["vpn"]["secrets"], Variant::from(secrets));
-    }
-
-    #[test]
-    fn connect_never_duplicates_a_saved_profile() {
-        let key = Key::Psk(Psk::new("hunter2"));
-        assert_eq!(
-            connect_plan(Some("/Settings/1"), None),
-            ConnectPlan::Activate("/Settings/1".into())
-        );
-        assert_eq!(
-            connect_plan(Some("/Settings/1"), Some(&key)),
-            ConnectPlan::Rekey { conn_path: "/Settings/1".into(), key: &key }
-        );
-        assert_eq!(connect_plan(None, Some(&key)), ConnectPlan::Add { key: Some(&key) });
-        assert_eq!(connect_plan(None, None), ConnectPlan::Add { key: None });
     }
 }

@@ -2185,24 +2185,12 @@ mod tests {
         app.ask_delete("/conn/a");
         app.tell("Import", "unreadable");
         assert!(matches!(app.notices.up(), Some((_, Notice::Delete(u)))if u == "uuid-a"));
-        let (_, win) = shown(&app).unwrap();
-        app.event(win, Event::CloseRequest, &mut ctx);
-        assert!(next_cmd(&sent).is_err(), "closing the question deletes nothing");
-        assert_eq!(shown(&app).map(|(t, _)| t).as_deref(), Some("unreadable"));
-    }
-
-    #[test]
-    fn confirm_delete_wears_the_question_icon_and_a_notice_the_warning_icon() {
-        let mut ctx = test_ctx(folder::CLIENT);
-        let (mut app, _sent) = with_vpns(&["/conn/a"]);
-        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        app.ask_delete("/conn/a");
-        app.tell("Import", "unreadable");
         let icon = |app: &NetApp| app.notices.up().and_then(|(b, _)| b.fields.icon.clone());
         assert_eq!(icon(&app), Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)));
         let (_, win) = shown(&app).unwrap();
         app.event(win, Event::CloseRequest, &mut ctx);
-        assert_eq!(shown(&app).unwrap().0, "unreadable");
+        assert!(next_cmd(&sent).is_err(), "closing the question deletes nothing");
+        assert_eq!(shown(&app).map(|(t, _)| t).as_deref(), Some("unreadable"));
         assert_eq!(icon(&app), Some(repriseapp::box_icon(repriseapp::WARNING_ICON)));
     }
 
@@ -2306,37 +2294,28 @@ mod tests {
     }
 
     #[test]
-    fn a_rename_networkmanager_refuses_is_told_in_a_box_over_the_folder() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp { nm_rx: Some(rx), ..NetApp::default() };
-        tx.send(nm::NmMsg::RenameRefused {
+    fn what_networkmanager_answers_to_a_change_is_told_in_a_box_over_the_folder() {
+        let refused = nm::NmMsg::RenameRefused {
             device: "/dev/1".into(),
             why: "Insufficient privileges.".into(),
-        })
-        .unwrap();
-        app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT));
-        let (text, _) = shown(&app).expect("a box is up");
-        assert_eq!(text, "Insufficient privileges.");
-        let (b, _) = app.notices.up().unwrap();
-        assert_eq!(b.title, "Could not rename Network Connections");
-    }
-
-    #[test]
-    fn a_vpn_saved_with_its_secret_in_the_profile_says_so_in_a_box_named_for_it() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp { nm_rx: Some(rx), ..NetApp::default() };
-        tx.send(nm::NmMsg::VpnSaved {
+        };
+        let saved = nm::NmMsg::VpnSaved {
             sheet: 1,
             name: "Office".into(),
             why: None,
             note: Some("In the keyfile.".into()),
-        })
-        .unwrap();
-        app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT));
-        let (text, _) = shown(&app).expect("a box is up");
-        assert_eq!(text, "In the keyfile.");
-        let (b, _) = app.notices.up().unwrap();
-        assert_eq!(b.title, "Office");
+        };
+        for (msg, title, text) in [
+            (refused, "Could not rename Network Connections", "Insufficient privileges."),
+            (saved, "Office", "In the keyfile."),
+        ] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut app = NetApp { nm_rx: Some(rx), ..NetApp::default() };
+            tx.send(msg).unwrap();
+            app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT));
+            assert_eq!(shown(&app).expect("a box is up").0, text);
+            assert_eq!(app.notices.up().unwrap().0.title, title);
+        }
     }
 
     #[test]
@@ -3968,41 +3947,25 @@ mod tests {
     }
 
     #[test]
-    fn status_and_the_chooser_picked_again_for_their_radio_come_forward_as_they_are() {
+    fn status_and_the_chooser_picked_again_come_forward() {
         let ctx = test_ctx(folder::CLIENT);
         let mut app = NetApp { snapshot: radios(&["/dev/1", "/dev/2"]), ..NetApp::default() };
         let mut pick = |out| app.folder_outcome(out, &ctx).raise;
         assert_eq!(pick(folder::Outcome::OpenStatus("/dev/1".into())), None);
         assert_eq!(pick(folder::Outcome::OpenStatus("/dev/1".into())), Some(STATUS));
+        assert_eq!(pick(folder::Outcome::OpenStatus("/dev/2".into())), Some(STATUS));
         assert_eq!(pick(folder::Outcome::ViewWireless("/dev/1".into())), None);
+        let device = app.status.as_ref().map(|s| s.device_path.clone());
+        assert_eq!(device.as_deref(), Some("/dev/2"), "another device replaces it");
         app.chooser.as_mut().unwrap().connecting = Some("Neighbour".into());
         let mut pick = |out| app.folder_outcome(out, &ctx).raise;
         assert_eq!(pick(folder::Outcome::ViewWireless("/dev/1".into())), Some(CHOOSER));
         let connecting = app.chooser.as_ref().and_then(|c| c.connecting.clone());
         assert_eq!(connecting, Some("Neighbour".into()), "the chooser stays");
-        app.folder_outcome(folder::Outcome::ViewWireless("/dev/2".into()), &ctx);
+        let other = folder::Outcome::ViewWireless("/dev/2".into());
+        assert_eq!(app.folder_outcome(other, &ctx).raise, Some(CHOOSER));
         let radio = app.chooser.as_ref().map(|c| c.device_path.clone());
         assert_eq!(radio.as_deref(), Some("/dev/2"), "another radio replaces it");
-    }
-
-    #[test]
-    fn a_status_sheet_moved_to_another_device_comes_forward() {
-        let ctx = test_ctx(folder::CLIENT);
-        let mut app = NetApp { snapshot: radios(&["/dev/1", "/dev/2"]), ..NetApp::default() };
-        let open = |device: &str| folder::Outcome::OpenStatus(device.into());
-        assert_eq!(app.folder_outcome(open("/dev/1"), &ctx).raise, None);
-        assert_eq!(app.folder_outcome(open("/dev/2"), &ctx).raise, Some(STATUS));
-        let device = app.status.as_ref().map(|s| s.device_path.clone());
-        assert_eq!(device.as_deref(), Some("/dev/2"));
-    }
-
-    #[test]
-    fn a_chooser_moved_to_another_radio_comes_forward() {
-        let ctx = test_ctx(folder::CLIENT);
-        let mut app = NetApp { snapshot: radios(&["/dev/1", "/dev/2"]), ..NetApp::default() };
-        let view = |radio: &str| folder::Outcome::ViewWireless(radio.into());
-        assert_eq!(app.folder_outcome(view("/dev/1"), &ctx).raise, None);
-        assert_eq!(app.folder_outcome(view("/dev/2"), &ctx).raise, Some(CHOOSER));
     }
 
     #[test]

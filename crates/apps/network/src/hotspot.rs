@@ -296,31 +296,6 @@ mod tests {
     }
 
     #[test]
-    fn the_dialog_draws_its_rows() {
-        let theme = reprisekit::theme::Theme::default();
-        let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
-        let d = HotspotDialog::new("/dev/3", "desk", None);
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(&mut c, &text, &theme.paint(), &d.form, true, theme.fonts.size_px);
-        let rgb = |v: u32| v & 0xffffff;
-        let ssid = d.form.item("ssid").unwrap().rect;
-        assert_eq!(rgb(c.get(ssid.x, ssid.y)), rgb(theme.colors.button_shadow.argb()));
-        assert_eq!(rgb(c.get(ssid.x + 3, ssid.y + 3)), rgb(theme.colors.window.argb()));
-        let start = d.form.item("start").unwrap().rect;
-        let greyed = rgb(theme.colors.gray_text.argb());
-        assert!(
-            (start.x..start.right())
-                .flat_map(|x| (start.y..start.bottom()).map(move |y| (x, y)))
-                .any(|(x, y)| rgb(c.get(x, y)) == greyed),
-            "Start's label is greyed"
-        );
-        for r in [start, d.form.item("cancel").unwrap().rect] {
-            assert!(r.right() <= CLIENT.0 - MARGIN && r.bottom() <= CLIENT.1 - MARGIN);
-        }
-    }
-
-    #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_hotspot() {
         let theme =

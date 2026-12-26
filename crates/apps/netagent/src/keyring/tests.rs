@@ -45,50 +45,37 @@ fn stored(slots: &[Slot]) -> BTreeSet<Slot> {
 }
 
 #[test]
-fn a_key_no_longer_agent_owned_loses_its_item() {
-    let s = wifi(NOT_SAVED, None);
-    assert_eq!(diff(&s, &stored(&[psk()])), [Change::Delete(psk())]);
-    let s = wifi(0, Some("hunter22"));
-    assert_eq!(diff(&s, &stored(&[psk()])), [Change::Delete(psk())]);
-}
-
-#[test]
-fn an_agent_owned_key_with_a_value_is_written() {
-    let s = wifi(AGENT_OWNED, Some("hunter22"));
-    assert_eq!(diff(&s, &stored(&[])), [Change::Write(psk(), "hunter22")]);
-    assert_eq!(diff(&s, &stored(&[psk()])), [Change::Write(psk(), "hunter22")]);
-}
-
-#[test]
-fn an_agent_owned_key_without_a_value_keeps_its_item() {
-    let s = wifi(AGENT_OWNED, None);
-    assert_eq!(diff(&s, &stored(&[psk()])), []);
-}
-
-#[test]
-fn a_key_gone_from_the_profile_loses_its_item() {
-    let s = profile(vec![]);
-    let eap = Slot::new(DOT1X, "password");
-    assert_eq!(
-        diff(&s, &stored(&[psk(), eap.clone()])),
-        [Change::Delete(psk()), Change::Delete(eap)]
-    );
+fn an_item_follows_the_flags_and_the_value_of_its_key() {
+    let ca = |value: Option<&str>| {
+        let mut keys = vec![("ca-cert-password-flags", Value::U32(AGENT_OWNED))];
+        keys.extend(value.map(|v| ("ca-cert-password", secret(v))));
+        profile(vec![(DOT1X, keys)])
+    };
+    let (ca_slot, eap_slot) = (Slot::new(DOT1X, "ca-cert-password"), Slot::new(DOT1X, "password"));
+    let typed = || wifi(AGENT_OWNED, Some("hunter22"));
+    let write = || Change::Write(psk(), "hunter22");
+    let gone = || Change::Delete(psk());
+    for (what, s, kept, want) in [
+        ("never saved", wifi(NOT_SAVED, None), vec![psk()], vec![gone()]),
+        ("in the profile", wifi(0, Some("hunter22")), vec![psk()], vec![gone()]),
+        ("typed", typed(), vec![], vec![write()]),
+        ("typed again", typed(), vec![psk()], vec![write()]),
+        ("no value sent", wifi(AGENT_OWNED, None), vec![psk()], vec![]),
+        (
+            "gone from the profile",
+            profile(vec![]),
+            vec![psk(), eap_slot.clone()],
+            vec![gone(), Change::Delete(eap_slot)],
+        ),
+        ("a certificate's, no value sent", ca(None), vec![ca_slot.clone()], vec![]),
+        ("a certificate's, typed", ca(Some("1234")), vec![], vec![Change::Write(ca_slot, "1234")]),
+    ] {
+        assert_eq!(diff(&s, &stored(&kept)), want, "{what}");
+    }
 }
 
 fn eap(keys: Vec<(&str, Value)>) -> Settings {
     profile(vec![(DOT1X, keys)])
-}
-
-#[test]
-fn an_agent_owned_cert_password_keeps_its_item_and_is_written() {
-    let ca = Slot::new(DOT1X, "ca-cert-password");
-    let s = eap(vec![("ca-cert-password-flags", Value::U32(AGENT_OWNED))]);
-    assert_eq!(diff(&s, &stored(std::slice::from_ref(&ca))), []);
-    let s = eap(vec![
-        ("ca-cert-password-flags", Value::U32(AGENT_OWNED)),
-        ("ca-cert-password", secret("1234")),
-    ]);
-    assert_eq!(diff(&s, &stored(&[])), [Change::Write(ca, "1234")]);
 }
 
 #[test]
@@ -112,7 +99,7 @@ fn a_vpn_secret_takes_its_flags_from_the_plugins_data() {
         let m = pairs.iter().map(|(k, v)| (k.to_string(), Zeroizing::new(v.to_string()))).collect();
         Value::Map(m)
     };
-    let s = profile(vec![(
+    let mut s = profile(vec![(
         vpn::SETTING,
         vec![
             ("service-type", Value::Str("org.freedesktop.NetworkManager.openvpn".into())),
@@ -131,23 +118,10 @@ fn a_vpn_secret_takes_its_flags_from_the_plugins_data() {
     let cert = Slot::new(vpn::SETTING, "cert-pass");
     assert_eq!(
         diff(&s, &stored(std::slice::from_ref(&cert))),
-        [Change::Delete(cert), Change::Write(password, "pw")]
+        [Change::Delete(cert), Change::Write(password.clone(), "pw")]
     );
-}
-
-#[test]
-fn an_unchanged_vpn_password_keeps_its_item() {
-    let s = profile(vec![(
-        vpn::SETTING,
-        vec![(
-            "data",
-            Value::Map(HashMap::from([(
-                "password-flags".to_owned(),
-                Zeroizing::new("1".to_owned()),
-            )])),
-        )],
-    )]);
-    assert_eq!(diff(&s, &stored(&[Slot::new(vpn::SETTING, "password")])), []);
+    s.0.get_mut(vpn::SETTING).unwrap().remove("secrets");
+    assert_eq!(diff(&s, &stored(&[password])), [], "a save that sends no value");
 }
 
 #[test]
@@ -164,7 +138,7 @@ fn a_wireguard_peers_key_is_kept_under_its_public_key() {
 }
 
 #[test]
-fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
+fn dial_up_passwords_a_sim_pin_and_a_macsec_key_are_kept_by_their_flags() {
     let s = profile(vec![
         (PPPOE, vec![("password", secret("dsl")), ("password-flags", Value::U32(AGENT_OWNED))]),
         (
@@ -176,6 +150,7 @@ fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
                 ("sim-id", Value::Str("8944".into())),
             ],
         ),
+        (MACSEC, vec![("mka-cak", secret("0011")), ("mka-cak-flags", Value::U32(AGENT_OWNED))]),
     ]);
     let pin = |sim: Option<&str>| Slot { sim: sim.map(str::to_owned), ..Slot::new(GSM, "pin") };
     let stale = [Slot::new(GSM, "password"), Slot::new(need::CDMA, "password"), pin(Some("other"))];
@@ -186,6 +161,7 @@ fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
             Change::Delete(Slot::new(GSM, "password")),
             Change::Delete(pin(Some("other"))),
             Change::Write(pin(Some("8944")), "1234"),
+            Change::Write(Slot::new(MACSEC, "mka-cak"), "0011"),
             Change::Write(Slot::new(PPPOE, "password"), "dsl"),
         ],
         "a CDMA item its profile no longer defines and another SIM's PIN go too"
@@ -199,7 +175,7 @@ fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
             .any(|c| matches!(c, Change::Write(slot, _) if slot.is_sim_pin()))
     );
     assert!(diff(&no_sim, &stored(&[pin(None)])).contains(&Change::Delete(pin(None))));
-    for kind in ["pppoe", "adsl", "gsm", "cdma", "bluetooth"] {
+    for kind in ["pppoe", "adsl", "gsm", "cdma", "bluetooth", "macsec"] {
         assert!(kept_type(kind), "{kind}");
     }
 }
@@ -228,23 +204,6 @@ fn an_adsl_password_is_kept_by_its_flags_and_bound_to_its_circuit() {
     assert_eq!(bound.len(), 1);
     assert_eq!(bound[0].0, "adsl");
     assert_ne!(binding(&adsl(8), false), bound, "another circuit");
-}
-
-#[test]
-fn a_macsec_key_is_kept_by_its_flags() {
-    let s = profile(vec![(
-        MACSEC,
-        vec![
-            ("mka-cak", secret("00112233445566778899aabbccddeeff")),
-            ("mka-cak-flags", Value::U32(AGENT_OWNED)),
-            ("mka-ckn", Value::Str("ab".into())),
-        ],
-    )]);
-    assert_eq!(
-        diff(&s, &stored(&[])),
-        [Change::Write(Slot::new(MACSEC, "mka-cak"), "00112233445566778899aabbccddeeff")]
-    );
-    assert!(kept_type("macsec"));
 }
 
 #[test]
@@ -438,13 +397,18 @@ fn a_save_follows_the_flags_against_the_service() {
 }
 
 #[test]
-fn a_save_into_a_locked_keyring_fails_without_a_prompt() {
-    let (_bus, fake, conn) = keyring(State::with(&[], true));
-    let out = zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("hunter22")), (true, None), None));
-    assert!(out.is_err());
-    let state = fake.state.lock();
-    assert!(state.items.is_empty());
-    assert!(!state.calls.iter().any(|c| c == "Prompt"), "{:?}", state.calls);
+fn a_save_into_a_keyring_that_would_have_to_ask_fails_without_a_prompt() {
+    for (what, state, asks) in [
+        ("locked", State::with(&[], true), "Prompt"),
+        ("no default collection", State::with(&[], false).without_default(), "CreateCollection"),
+    ] {
+        let (_bus, fake, conn) = keyring(state);
+        let typed = wifi(AGENT_OWNED, Some("hunter22"));
+        assert!(zbus::block_on(save(&conn, &typed, (true, None), None)).is_err(), "{what}");
+        let state = fake.state.lock();
+        assert!(state.items.is_empty(), "{what}");
+        assert!(!state.calls.iter().any(|c| c == asks), "{what}: {:?}", state.calls);
+    }
 }
 
 #[test]
@@ -512,15 +476,6 @@ fn a_store_deletes_the_keys_older_items_so_a_lookup_reads_the_new_one() {
 }
 
 #[test]
-fn a_save_into_a_keyring_without_a_default_collection_asks_for_none() {
-    let (_bus, fake, conn) = keyring(State::with(&[], false).without_default());
-    let out = zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("hunter22")), (true, None), None));
-    assert!(out.is_err());
-    let state = fake.state.lock();
-    assert!(!state.calls.iter().any(|c| c == "CreateCollection"), "{:?}", state.calls);
-}
-
-#[test]
 fn a_lookup_past_its_deadline_still_closes_its_session() {
     let state = State::with(&[item("psk", "hunter22")], true).hanging();
     let (_bus, fake, conn) = keyring(state);
@@ -549,14 +504,6 @@ fn a_profile_only_this_user_may_change_binds_nothing() {
     assert_eq!(bound, [("ssid", "486f6d65".to_owned()), ("key-mgmt", "wpa-psk".to_owned())]);
 }
 
-#[test]
-fn a_wifi_item_is_bound_to_its_key_management() {
-    let mut sae = wifi_on(b"Home", "k");
-    let security = sae.0.get_mut(WIRELESS_SECURITY).unwrap();
-    security.insert("key-mgmt".into(), Value::Str("sae".into()));
-    assert_ne!(binding(&sae, false), binding(&wifi_on(b"Home", "k"), false));
-}
-
 fn peap(more: Vec<(&str, Value)>) -> Settings {
     let mut keys = vec![
         ("eap", Value::List(vec!["peap".into()])),
@@ -581,32 +528,12 @@ fn an_8021x_item_is_bound_to_every_setting_but_its_secrets() {
         base,
         "a dropped server name"
     );
+    let key = |uri: &[u8]| moved(vec![("private-key", bytes(uri))]);
+    assert_ne!(key(b"pkcs11:token=A\0"), key(b"pkcs11:token=B\0"), "another card's key");
+    let cert = |uri: &[u8]| moved(vec![("client-cert", bytes(uri))]);
+    assert_ne!(cert(b"pkcs11:object=ann\0"), cert(b"pkcs11:object=bob\0"));
     assert_eq!(moved(vec![("password-flags", Value::U32(0))]), base);
     assert_eq!(moved(vec![("password", secret("p"))]), base);
-}
-
-#[test]
-fn a_smart_card_pin_is_bound_to_the_pkcs11_objects() {
-    let tls = |key: &[u8], cert: &[u8]| {
-        let keys = vec![
-            ("eap", Value::List(vec!["tls".into()])),
-            ("private-key", bytes(key)),
-            ("client-cert", bytes(cert)),
-            ("private-key-password-flags", Value::U32(1)),
-        ];
-        binding(&profile(vec![("802-1x", keys)]), false)
-    };
-    let base = tls(b"pkcs11:token=A;object=ann\0", b"pkcs11:token=A;object=ann\0");
-    assert_ne!(
-        tls(b"pkcs11:token=B;object=ann\0", b"pkcs11:token=A;object=ann\0"),
-        base,
-        "another card's key"
-    );
-    assert_ne!(
-        tls(b"pkcs11:token=A;object=ann\0", b"pkcs11:token=A;object=bob\0"),
-        base,
-        "another certificate"
-    );
 }
 
 #[test]
