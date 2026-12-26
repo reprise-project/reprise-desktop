@@ -1126,22 +1126,6 @@ mod tests {
     }
 
     #[test]
-    fn the_offsets_wanted_cover_a_zone_timedated_did_not_list() {
-        let s = Sheet::new(
-            &System { zone: "Etc/GMT+5".into(), ..system() },
-            &zones(),
-            now(),
-            0,
-            DateNames::english(),
-            true,
-            REGIONAL,
-        );
-        let (wanted, at) = s.offsets_wanted();
-        assert!(wanted.iter().any(|z| z == "Etc/GMT+5"), "{wanted:?}");
-        assert_eq!(at, noon(now()));
-    }
-
-    #[test]
     fn a_zone_timedated_did_not_list_is_still_in_the_combo() {
         let s = Sheet::new(
             &System { zone: "Etc/GMT+5".into(), ..system() },
@@ -1154,6 +1138,9 @@ mod tests {
         );
         assert_eq!(s.pending_zone(), "Etc/GMT+5");
         assert!(!s.dirty());
+        let (wanted, at) = s.offsets_wanted();
+        assert!(wanted.iter().any(|z| z == "Etc/GMT+5"), "{wanted:?}");
+        assert_eq!(at, noon(now()));
     }
 
     #[test]

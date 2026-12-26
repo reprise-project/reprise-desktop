@@ -287,7 +287,7 @@ mod tests {
         use crate::sheet::Local;
         use zbus::zvariant::OwnedVariant;
 
-        #[derive(Clone, Copy, PartialEq)]
+        #[derive(Clone, Copy, Debug, PartialEq)]
         enum Prompt {
             /// polkit keeps the password typed for `set-time` (`auth_admin_keep`).
             Kept,
@@ -477,17 +477,15 @@ mod tests {
         }
 
         #[test]
-        fn a_dismissed_first_prompt_changes_nothing() {
-            let (answer, calls) = applied(Prompt::Dismissed, &off_and_set());
-            assert_eq!(answer, Err(None));
-            assert_eq!(calls, ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]);
-        }
-
-        #[test]
-        fn a_refused_first_prompt_changes_nothing() {
-            let (answer, calls) = applied(Prompt::Refused, &off_and_set());
-            assert_eq!(answer, Err(Some(Told::NotAllowed)));
-            assert_eq!(calls, ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]);
+        fn a_first_prompt_that_is_not_answered_with_a_password_changes_nothing() {
+            for (prompt, told) in
+                [(Prompt::Dismissed, None), (Prompt::Refused, Some(Told::NotAllowed))]
+            {
+                let (answer, calls) = applied(prompt, &off_and_set());
+                assert_eq!(answer, Err(told), "{prompt:?}");
+                let asked = ["CheckAuthorization flags=0", "CheckAuthorization flags=1"];
+                assert_eq!(calls, asked, "{prompt:?}");
+            }
         }
 
         #[test]

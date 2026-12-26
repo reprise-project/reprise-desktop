@@ -471,10 +471,12 @@ mod tests {
     #[test]
     fn ok_pressed_while_an_apply_waits_stays_with_the_error_when_it_fails() {
         let (mut app, tx) = applying();
+        app.event(MAIN, Event::Focus(true), &mut test_ctx());
         let _ = app.answer(ok());
         tx.send(Err((Some(Told::Text("no timedated".into())), None))).unwrap();
         assert!(!app.wake().quit);
-        assert!(app.error.is_shown());
+        let icon = reprisekit::art::standin::draw(&["dialog-error"], 32, 1);
+        assert_eq!(app.error.shown().map(|b| b.fields.icon.clone()), Some(Some(icon)));
     }
 
     const ZONES: [&str; 3] = ["Asia/Tokyo", "Europe/Budapest", "Europe/London"];
@@ -578,16 +580,6 @@ mod tests {
         };
         assert_eq!(show(true), (true, true));
         assert_eq!(show(false), (false, false));
-    }
-
-    #[test]
-    fn a_failed_apply_box_wears_the_error_icon() {
-        let (mut app, tx) = applying();
-        app.event(MAIN, Event::Focus(true), &mut test_ctx());
-        let error = reprisekit::art::standin::draw(&["dialog-error"], 32, 1);
-        tx.send(Err((Some(Told::Text("no timedated".into())), None))).unwrap();
-        let _ = app.wake();
-        assert_eq!(app.error.shown().and_then(|b| b.fields.icon.clone()), Some(error));
     }
 
     #[test]

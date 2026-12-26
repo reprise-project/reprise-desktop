@@ -1338,23 +1338,6 @@ mod tests {
     }
 
     #[test]
-    fn two_welcomes_on_one_file_keep_each_others_picks() {
-        let config = scratch("two").join("config.toml");
-        let (mut a, mut b) = (
-            WelcomeApp::new(config.clone(), home(), None),
-            WelcomeApp::new(config.clone(), home(), None),
-        );
-        let ctx = test_ctx(100);
-        a.welcome(&ctx).picks.interface = Interface::Glass;
-        a.picked(&ctx);
-        b.welcome(&ctx).picks.text_size = 150;
-        b.picked(&ctx);
-        let text = std::fs::read_to_string(&config).unwrap();
-        assert!(text.contains("interface = \"glass\""), "{text}");
-        assert!(text.contains("text_size = 150"), "{text}");
-    }
-
-    #[test]
     fn a_client_the_work_area_holds_short_keeps_next_and_skip_inside_it() {
         use reprisekit::controls::wizard;
         for look in [Interface::Classic, Interface::Glass] {

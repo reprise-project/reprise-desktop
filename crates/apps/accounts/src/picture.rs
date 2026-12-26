@@ -165,14 +165,8 @@ mod tests {
 
     #[test]
     fn a_saved_stock_picture_reads_back_square() {
-        let dir =
-            std::env::temp_dir().join(format!("reprise-accounts-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        // SAFETY: the test sets the variable before anything reads it, and
-        // no other test in this crate reads XDG_RUNTIME_DIR.
-        unsafe { std::env::set_var("XDG_RUNTIME_DIR", &dir) };
         let path = save(&Source::Stock(Picture::Planet)).unwrap();
-        assert!(path.starts_with(&dir));
+        assert!(path.starts_with(std::env::var_os("XDG_RUNTIME_DIR").unwrap()));
         let mut u = User { icon: path.to_string_lossy().into_owned(), ..User::default() };
         u.face = file_of(&u);
         let (back, stock) = own(&u, Interface::Glass, 48);
@@ -183,7 +177,6 @@ mod tests {
             userpic::draw(Picture::Planet, 48).get(2, 2),
             "the dark sky survives the round trip"
         );
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(load_file(Path::new("/nonexistent/picture.png")).is_none());
     }
 }
