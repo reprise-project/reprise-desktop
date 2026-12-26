@@ -411,6 +411,7 @@ fn main() {
     if let Some(path) = spawn::take_user_bin() {
         log::info!("PATH with the user's bin folder: {path:?}");
     }
+    startread::read_shader_index_ahead();
     crash::install(cli.after_crash);
     if let Err(e) = fdlimit::raise() {
         log::warn!("open-file limit not raised: {e}");
