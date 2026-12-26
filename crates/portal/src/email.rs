@@ -15,26 +15,55 @@ use reprisefs::sendto::MAILTO;
 
 /// The least time between two of one app's balloons: a sandboxed app may call as often as it likes.
 const BALLOON_GAP: Duration = Duration::from_secs(60);
+/// The least time between two programs that one app starts here, none of which asks the person.
+const START_GAP: Duration = Duration::from_secs(2);
 
 pub struct Email {
     pub frontend: crate::Frontend,
     pub balloons: Balloons,
+    pub starts: Starts,
 }
 
-/// When each app last got a balloon.
+/// When each app last did what it may do once in a while.
 #[derive(Default)]
-pub struct Balloons(Mutex<HashMap<String, Instant>>);
+struct Gaps(Mutex<HashMap<String, Instant>>);
 
-impl Balloons {
-    /// Whether `app` may have a balloon at `now`, taking it as shown when so.
-    pub(crate) fn due(&self, app: &str, now: Instant) -> bool {
+impl Gaps {
+    /// Whether `app`'s last time lies at least `gap` before `now`, which then is its last.
+    fn due(&self, app: &str, gap: Duration, now: Instant) -> bool {
         let mut last = self.0.lock().unwrap();
-        last.retain(|_, at| now.duration_since(*at) < BALLOON_GAP);
+        last.retain(|_, at| now.duration_since(*at) < gap);
         if last.contains_key(app) {
             return false;
         }
         last.insert(app.to_string(), now);
         true
+    }
+}
+
+/// The programs that calls of apps start.
+#[derive(Default)]
+pub struct Starts(Gaps);
+
+impl Starts {
+    /// Err while `app` is held off. Programs outside a sandbox may share the empty id, so nothing
+    /// holds it off.
+    pub(crate) fn take(&self, app: &str) -> zbus::fdo::Result<()> {
+        match app.is_empty() || self.0.due(app, START_GAP, Instant::now()) {
+            true => Ok(()),
+            false => Err(zbus::fdo::Error::LimitsExceeded("one start each 2 seconds".into())),
+        }
+    }
+}
+
+/// What tells the person that an app's call failed.
+#[derive(Default)]
+pub struct Balloons(Gaps);
+
+impl Balloons {
+    /// Whether `app` may have a balloon, taking it as shown when so.
+    pub(crate) fn due(&self, app: &str) -> bool {
+        self.0.due(app, BALLOON_GAP, Instant::now())
     }
 
     /// Tells the person in a balloon, its title and text from `words`, what failed for `app`.
@@ -44,7 +73,7 @@ impl Balloons {
         icon: &'static str,
         words: impl FnOnce(&str) -> (String, String) + Send + 'static,
     ) {
-        if !self.due(app, Instant::now()) {
+        if !self.due(app) {
             return;
         }
         let app = app.to_string();
@@ -76,6 +105,7 @@ impl Email {
         };
         let mail = Mail::from_options(&options).map_err(refuse)?;
         let mail = blocking::unblock(move || mail.unlinked()).await.map_err(refuse)?;
+        self.starts.take(&app_id)?;
         let token = activation_token(&options);
         match blocking::unblock(move || compose(&mail, token.as_deref())).await {
             Ok(client) => {
@@ -272,20 +302,24 @@ fn compose_argv(
     Ok((argv, as_uri))
 }
 
+/// Starts `argv` in the scope of `app`, where it outlives the portal. Blocks on the session bus.
 pub(crate) fn start(argv: &[OsString], app: &AppId, token: Option<&str>) -> std::io::Result<()> {
-    let Some((program, args)) = argv.split_first() else {
-        return Err(std::io::ErrorKind::InvalidInput.into());
-    };
-    let mut c = std::process::Command::new(program);
-    c.args(args).stdin(std::process::Stdio::null());
-    if let Some(t) = token {
-        c.env("XDG_ACTIVATION_TOKEN", t).env("DESKTOP_STARTUP_ID", t);
-    }
+    let mut c = command(argv, token).ok_or(std::io::ErrorKind::InvalidInput)?;
     reprisefs::scope::hold(&mut c, app)?;
     let mut child = c.spawn()?;
     // Reap it when it exits; the portal outlives it.
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// With the request's activation token and never the portal's own. None without a program.
+fn command(argv: &[OsString], token: Option<&str>) -> Option<std::process::Command> {
+    let (program, args) = argv.split_first()?;
+    let mut c = std::process::Command::new(program);
+    c.args(args).stdin(std::process::Stdio::null());
+    let token = token.map(str::to_string);
+    reprisebus::instance::Handoff { token, by_key: false }.apply(&mut c);
+    Some(c)
 }
 
 fn encode(s: &[u8]) -> String {
@@ -356,13 +390,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_app_gets_one_balloon_a_minute() {
-        let b = Balloons::default();
+    fn an_app_is_held_off_for_the_gap_and_holds_off_no_other() {
+        let g = Gaps::default();
         let t = Instant::now();
-        assert!(b.due("org.example.App", t));
-        assert!(!b.due("org.example.App", t + Duration::from_secs(59)));
-        assert!(b.due("org.example.Other", t + Duration::from_secs(59)));
-        assert!(b.due("org.example.App", t + BALLOON_GAP));
+        let due = |app: &str, at| g.due(app, START_GAP, t + at);
+        assert!(due("org.example.App", Duration::ZERO));
+        assert!(!due("org.example.App", START_GAP - Duration::from_millis(1)));
+        assert!(due("org.example.Other", START_GAP - Duration::from_millis(1)));
+        assert!(due("org.example.App", START_GAP));
+    }
+
+    #[test]
+    fn a_started_program_gets_the_requests_token_and_never_the_portals() {
+        for token in [Some("t1"), None] {
+            let c = command(&["x".into()], token).unwrap();
+            for var in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
+                let set = c.get_envs().find(|(k, _)| *k == var).map(|(_, v)| v);
+                assert_eq!(set, Some(token.map(std::ffi::OsStr::new)), "None: removed");
+            }
+        }
+    }
+
+    #[test]
+    fn a_mail_within_the_gap_of_the_apps_last_start_is_refused() {
+        let bus = crate::lockmode::tests::bus();
+        zbus::block_on(async {
+            let starts = Starts::default();
+            starts.take("org.example.App").unwrap();
+            let serve = |frontend| Email { frontend, balloons: Balloons::default(), starts };
+            let (client, portal) = crate::tests::portal_with(&bus, serve).await;
+            let handle = format!("{}1_1/mail", crate::REQUEST_PREFIX);
+            let handle = ObjectPath::try_from(handle.as_str()).unwrap();
+            let body = (handle, "org.example.App", "", options(&[]));
+            let second =
+                crate::tests::call_portal(&client, &portal, "Email", "ComposeEmail", &body);
+            let refused = second.await.unwrap_err().to_string();
+            assert!(refused.contains("LimitsExceeded"), "{refused}");
+        });
+        let starts = Starts::default();
+        assert!(starts.take("").is_ok() && starts.take("").is_ok(), "no app of one id");
     }
 
     fn options<'a>(pairs: &[(&str, Variant<'a>)]) -> HashMap<String, Variant<'a>> {
@@ -443,7 +509,11 @@ mod tests {
         assert!(sent.unlinked().is_err());
         let bus = crate::lockmode::tests::bus();
         let refused = zbus::block_on(async {
-            let serve = |frontend| Email { frontend, balloons: Balloons::default() };
+            let serve = |frontend| Email {
+                frontend,
+                balloons: Balloons::default(),
+                starts: Starts::default(),
+            };
             let (client, portal) = crate::tests::portal_with(&bus, serve).await;
             let handle = format!("{}1_1/mail", crate::REQUEST_PREFIX);
             let handle = ObjectPath::try_from(handle.as_str()).unwrap();
