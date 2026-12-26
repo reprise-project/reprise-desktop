@@ -1041,7 +1041,7 @@ pub fn draw_doc_arrow(
     let small = &p.small(&look);
     match small.look.style().filter(|st| st.part(part).is_some()) {
         Some(st) => st.draw(c, r, part, styled::state(enabled, ptr), small.s),
-        None => classic::widgets::draw_arrow_button(c, p, r, arrow, enabled),
+        None => classic::widgets::draw_arrow_button(c, small, r, arrow, enabled),
     }
 }
 
