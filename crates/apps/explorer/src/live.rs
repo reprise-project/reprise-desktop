@@ -452,10 +452,8 @@ impl Explorer {
             dirty = true;
         }
         if !arrived.is_empty() {
-            if thumbnails {
-                let view = self.view_layout(self.layout(ctx).view, ctx);
-                shellview::trim_thumbs(&mut self.sv, &view);
-            }
+            let view = self.view_layout(self.layout(ctx).view, ctx);
+            shellview::trim_thumbs(&mut self.sv, &view);
             self.sync_details(ctx);
         }
         // A finished put already re-listed.
@@ -697,6 +695,12 @@ impl Explorer {
         if self.tip.is_some() {
             return Reply::none();
         }
+        if let HoverOn::Entry(i) = h.on
+            && self.folders.tips
+            && h.due(now, POINT)
+        {
+            self.read_dims(i, true, ctx);
+        }
         let mut pointed = false;
         if let HoverOn::Entry(i) = h.on
             && self.points_at(i)
@@ -849,18 +853,19 @@ impl Explorer {
         self.tip_walk.as_ref().is_some_and(|w| w.rx.is_some())
     }
 
-    /// Reads a file's Title, and an image's size, date taken and camera from its first bytes, on a
-    /// job. Each file is asked for once per listing; the answer rewrites a tip already up and the
-    /// panes.
-    pub(crate) fn read_dims(&mut self, i: usize, ctx: &Ctx) {
+    /// Once per listing for each file, unless its mount had no time for it. `picture` reads an
+    /// image's facts too.
+    pub(crate) fn read_dims(&mut self, i: usize, picture: bool, ctx: &Ctx) {
         let Some(it) = self.items.get(i).filter(|it| !it.is_dir) else {
             return;
         };
-        if !self.dims_asked.insert(it.path.clone()) {
+        let picture = picture && it.is_image();
+        let asked = (it.path.clone(), picture);
+        if !self.dims_asked.insert(asked.clone()) {
             return;
         }
-        let picture = it.is_image()
-            && (!self.image_dims.contains_key(&it.path) || self.media.unread_picture(it));
+        let picture =
+            picture && (!self.image_dims.contains_key(&it.path) || self.media.unread_picture(it));
         let it = it.clone();
         self.spawn_read_job(ctx, move || {
             let read = picture.then(|| crate::mediaprobe::read_picture(&it.path));
@@ -869,25 +874,26 @@ impl Explorer {
                 true => Ok(None),
                 false => read_title(&it.path),
             };
-            let path = it.path.clone();
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 // A listing since forgets what it asked.
-                if !ex.dims_asked.contains(&path) {
+                if !ex.dims_asked.contains(&asked) {
                     return Reply::none();
                 }
-                let media = read.and_then(|read| ex.media.picture_read(&it, read));
+                if title.is_err() || matches!(read, Some(reprisefs::media::Probe::Later)) {
+                    ex.dims_asked.remove(&asked);
+                }
+                let path = asked.0;
+                let read = read.is_some_and(|read| ex.picture_read(&it, read));
                 // A mount too slow to answer says nothing about the title.
                 let title = title.unwrap_or_else(|_| ex.titles.get(&path).cloned());
-                if media.is_none() && ex.titles.get(&path) == title.as_ref() {
+                if !read && ex.titles.get(&path) == title.as_ref() {
                     return Reply::none();
-                }
-                if let Some(dims) = media.and_then(|m| m.dimensions) {
-                    ex.image_dims.insert(path.clone(), dims);
                 }
                 match title {
                     Some(title) => ex.titles.insert(path.clone(), title),
                     None => ex.titles.remove(&path),
                 };
+                let reply = ex.show_answers(ex.index_of(&path).into_iter().collect(), ctx);
                 let hovered = match ex.hover {
                     Some(crate::Hover { on: HoverOn::Entry(i), .. }) => {
                         ex.items.get(i).is_some_and(|it| it.path == path)
@@ -897,9 +903,7 @@ impl Explorer {
                 if hovered && ex.tip.is_some() {
                     ex.show_tip(ctx);
                 }
-                ex.build_taskpane(ctx);
-                ex.sync_details(ctx);
-                Reply::redraw()
+                reply
             })
         });
     }
@@ -943,9 +947,6 @@ impl Explorer {
         if self.hover.is_none_or(|h| h.on != on) {
             self.tip_walk = None;
             self.folder_tip = None;
-            if let HoverOn::Entry(i) = on {
-                self.read_dims(i, ctx);
-            }
         }
         self.hover = rest;
         self.tip.take().is_some()
@@ -1399,6 +1400,9 @@ pub(crate) mod tests {
         png.extend(800u32.to_be_bytes());
         png.extend(600u32.to_be_bytes());
         std::fs::write(dir.path().join("a.png"), png).expect("write");
+        ex.settings.folders = false;
+        ex.refresh(&mut ctx);
+        ex.finish_puts(&mut ctx);
         ex.sv.set_mode(Mode::List);
         let i = index_of(&ex, "a.png");
 
@@ -1407,24 +1411,34 @@ pub(crate) mod tests {
         let px = ctx.theme.fonts.size_px;
         let name = shellview::label_rect(&ex.sv, &sl, i, &ctx.text, px);
         ex.hover_view(name.x + 2, name.y + name.height / 2, &lay, &ctx);
+        let since = ex.hover.expect("a hover is armed").since;
+        ex.tip_tick(since + POINT - Duration::from_millis(1), &mut ctx);
+        assert!(ex.reads.is_empty(), "a photo the pointer passes is not read");
+        ex.tip_tick(since + POINT, &mut ctx);
         ex.finish_puts(&mut ctx);
         settle(&mut ex, &mut ctx);
         let lines = &ex.tip.as_ref().expect("a tip").lines;
         assert_eq!(lines[0], "Dimensions: 800 x 600");
         assert!(ex.sv.entries[i].thumb.is_none(), "List decodes nothing");
 
-        ex.hide_tip();
-        ex.image_dims.clear();
-        ex.dims_asked.clear();
-        ex.sv.selection.clear();
-        ex.sv.selection.set.insert(i);
-        ex.build_taskpane(&mut ctx);
-        ex.finish_puts(&mut ctx);
-        let details = match &ex.taskpane.sections.last().expect("Details").body {
-            taskpane::Body::Lines(lines) => lines.clone(),
-            taskpane::Body::Links(_) => panic!("Details holds lines"),
-        };
-        assert!(details.contains(&("Dimensions: 800 x 600".to_string(), false)), "{details:?}");
+        for known in [true, false] {
+            ex.hide_tip();
+            ex.image_dims.clear();
+            if !known {
+                ex.media = Default::default();
+            }
+            ex.refresh(&mut ctx);
+            ex.finish_puts(&mut ctx);
+            ex.sv.selection.set_only(Some(i));
+            ex.build_taskpane(&mut ctx);
+            ex.finish_puts(&mut ctx);
+            let details = match &ex.taskpane.sections.last().expect("Details").body {
+                taskpane::Body::Lines(lines) => lines.clone(),
+                taskpane::Body::Links(_) => panic!("Details holds lines"),
+            };
+            let line = ("Dimensions: 800 x 600".to_string(), false);
+            assert!(details.contains(&line), "read before {known}: {details:?}");
+        }
     }
 
     /// Waits for every [`Explorer::spawn_read_job`] read to answer.
@@ -1478,7 +1492,7 @@ pub(crate) mod tests {
         ex.sv.set_mode(Mode::List);
         let i = index_of(&ex, "x.png");
 
-        ex.read_dims(i, &ctx);
+        ex.read_dims(i, true, &ctx);
         assert!(!ex.busy(), "a size read is not work a close waits for");
         let reply = ex.close(&mut ctx);
         assert!(reply.quit, "the window quits at once");

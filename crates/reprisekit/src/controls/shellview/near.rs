@@ -1,6 +1,6 @@
 //! Which thumbnails a host fetches and keeps: those of the cells on and near the view.
 
-use super::{Layout, ShellView};
+use super::{Entry, Layout, ShellView};
 use crate::raster::Rect;
 
 /// How many view sizes past the edge a cell's thumbnail is fetched ahead and kept.
@@ -33,15 +33,19 @@ pub fn near_view(lay: &Layout) -> Vec<usize> {
     near.into_iter().map(|(_, i)| i).collect()
 }
 
-pub fn thumb_bytes(sv: &ShellView) -> usize {
-    (sv.entries.iter())
-        .filter_map(|e| e.thumb.as_ref())
+/// The bytes of `e`'s thumbnail and its tile's picture.
+fn picture_bytes(e: &Entry) -> usize {
+    ([&e.thumb, &e.tile].into_iter().flatten())
         .map(|t| std::mem::size_of_val(t.pixels.as_slice()))
         .sum()
 }
 
-/// Drops thumbnails past [`NEAR_SCREENS`] of the view, farthest first, until the rest hold at most
-/// [`THUMB_BUDGET`] bytes. The focused entry keeps its own. True when one went.
+pub fn thumb_bytes(sv: &ShellView) -> usize {
+    sv.entries.iter().map(picture_bytes).sum()
+}
+
+/// Drops the pictures of the entries farthest from the view, past [`NEAR_SCREENS`], until the rest
+/// hold at most [`THUMB_BUDGET`] bytes. The focused entry keeps its own. True when one went.
 pub fn trim_thumbs(sv: &mut ShellView, lay: &Layout) -> bool {
     let mut held = thumb_bytes(sv);
     if held <= THUMB_BUDGET {
@@ -58,7 +62,7 @@ pub fn trim_thumbs(sv: &mut ShellView, lay: &Layout) -> bool {
     }
     let b = lay.body;
     let mut far: Vec<(i32, usize)> = (sv.entries.iter().enumerate())
-        .filter(|&(i, e)| e.thumb.is_some() && !kept[i])
+        .filter(|&(i, e)| picture_bytes(e) > 0 && !kept[i])
         .map(|(i, _)| match lay.cells.get(i) {
             Some(&c) => (off_view(b, c).0 + off_view(b, c).1, i),
             None => (i32::MAX, i),
@@ -70,10 +74,10 @@ pub fn trim_thumbs(sv: &mut ShellView, lay: &Layout) -> bool {
         if held <= THUMB_BUDGET {
             break;
         }
-        if let Some(t) = sv.entries[i].thumb.take() {
-            held -= std::mem::size_of_val(t.pixels.as_slice());
-            dropped = true;
-        }
+        let e = &mut sv.entries[i];
+        held -= picture_bytes(e);
+        (e.thumb, e.tile) = (None, None);
+        dropped = true;
     }
     dropped
 }
@@ -82,7 +86,7 @@ pub fn trim_thumbs(sv: &mut ShellView, lay: &Layout) -> bool {
 mod tests {
     use super::*;
     use crate::controls::metrics::ControlMetrics;
-    use crate::controls::shellview::{Entry, Mode, layout};
+    use crate::controls::shellview::{Mode, layout};
     use crate::raster::Canvas;
 
     fn view(n: usize) -> ShellView {
@@ -119,8 +123,12 @@ mod tests {
     #[test]
     fn trim_thumbs_drops_the_farthest_until_under_the_budget_and_keeps_the_near_and_focus() {
         let mut sv = view(2000);
-        for e in &mut sv.entries {
-            e.thumb = Some(Canvas::new(94, 94).into());
+        for (i, e) in sv.entries.iter_mut().enumerate() {
+            let picture = Some(Canvas::new(94, 94).into());
+            match i % 2 {
+                0 => e.thumb = picture,
+                _ => e.tile = picture,
+            }
         }
         sv.selection.focus = Some(1000);
         let l = lay(&sv);
@@ -129,8 +137,9 @@ mod tests {
         assert!(trim_thumbs(&mut sv, &l));
         assert!(thumb_bytes(&sv) <= THUMB_BUDGET);
         assert!(sv.entries[1000].thumb.is_some(), "the focused entry keeps its own");
-        assert!(near_view(&l).iter().all(|&i| sv.entries[i].thumb.is_some()));
-        assert!(sv.entries[1999].thumb.is_none(), "the last entry is the farthest");
+        assert!(near_view(&l).iter().all(|&i| picture_bytes(&sv.entries[i]) > 0));
+        assert!(sv.entries[1998].thumb.is_none(), "the last entries are the farthest");
+        assert!(sv.entries[1999].tile.is_none(), "a tile goes as a thumbnail does");
         assert!(!trim_thumbs(&mut sv, &l), "nothing more goes under the budget");
     }
 }

@@ -408,7 +408,7 @@ pub fn sections(
 impl Explorer {
     pub fn build_taskpane(&mut self, ctx: &mut Ctx) {
         if let Some(i) = self.sv.selection.single() {
-            self.read_dims(i, ctx);
+            self.read_dims(i, false, ctx);
         }
         self.read_media(self.sv.selection.single(), ctx);
         let sel = self.pane_selection();
