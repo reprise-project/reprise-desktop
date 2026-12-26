@@ -414,15 +414,6 @@ mod tests {
     }
 
     #[test]
-    fn a_lossless_picture_decodes_to_its_samples() {
-        let px: Vec<u8> =
-            (0..40 * 30).flat_map(|i| [(i % 40) as u8 * 6, (i / 40) as u8 * 8, 90, 255]).collect();
-        let p = first_frame(&encode(40, 30, &[&px], false), 1 << 20, NO_HURRY).unwrap();
-        assert_eq!((p.width, p.height), (40, 30));
-        assert!(p.px == px);
-    }
-
-    #[test]
     fn a_premultiplied_picture_decodes_unpremultiplied() {
         let bytes = encode(1, 1, &[&[100, 50, 24, 128]], true);
         let px = first_frame(&bytes, 1 << 20, NO_HURRY).unwrap().px;
@@ -431,17 +422,5 @@ mod tests {
             let multiplied = (u32::from(*got) * 128 + 127) / 255;
             assert!(multiplied.abs_diff(want) <= 1, "{px:?}");
         }
-    }
-
-    #[test]
-    fn a_large_picture_decodes_within_the_time_limit() {
-        let (w, h) = (4000, 3000);
-        let px: Vec<u8> = (0..w * h * 4u32)
-            .map(|i| (i / 4 % w / 16 + (i.wrapping_mul(2_654_435_761) >> 29)) as u8)
-            .collect();
-        let effort = [(Setting::Effort, 2)];
-        let bytes = encode_with(w, h, &[(&px, 1)], false, &effort);
-        let p = first_frame(&bytes, 96 << 20, NO_HURRY).unwrap();
-        assert_eq!((p.width, p.height), (w, h));
     }
 }

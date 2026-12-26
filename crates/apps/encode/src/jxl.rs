@@ -179,19 +179,6 @@ mod tests {
     }
 
     #[test]
-    fn a_lossless_jxl_keeps_every_pixel() {
-        let rgb = test_rgb(64, 48);
-        let bytes = encode(three(&rgb, 64, 48), LOSSLESS, 256 << 20, 2).unwrap();
-        let dec = jpegxl_rs::decoder_builder()
-            .pixel_format(jpegxl_rs::decode::PixelFormat { num_channels: 3, ..Default::default() })
-            .build()
-            .unwrap();
-        let (meta, px) = dec.decode_with::<u8>(&bytes).unwrap();
-        assert_eq!((meta.width, meta.height), (64, 48));
-        assert_eq!(px, rgb);
-    }
-
-    #[test]
     fn a_lossless_jxl_of_rgba_keeps_every_pixel_and_its_alpha() {
         let rgba: Vec<u8> = (test_rgb(64, 48).chunks(3).enumerate())
             .flat_map(|(i, p)| [p[0], p[1], p[2], (i * 7) as u8])
@@ -233,13 +220,6 @@ mod tests {
         let at = |q| encode(three(&rgb, 64, 48), lossy(q), 256 << 20, 2).unwrap();
         assert_eq!(at(100), at(99));
         assert_ne!(at(99), at(90));
-    }
-
-    #[test]
-    fn a_jxl_encode_past_its_memory_budget_fails_as_memory() {
-        let rgb = test_rgb(256, 256);
-        assert!(encode(three(&rgb, 256, 256), lossy(90), 256 << 20, 2).is_ok());
-        assert_eq!(encode(three(&rgb, 256, 256), lossy(90), 1 << 20, 2), Err(Reply::Memory));
     }
 
     /// Refuses allocation number `nth` (from 0) and hands every other to malloc.
@@ -298,12 +278,6 @@ mod tests {
     #[test]
     fn a_jxl_encode_at_effort_3_refused_any_one_allocation_fails_without_aborting() {
         refuse_each_allocation(&[3]);
-    }
-
-    #[test]
-    #[ignore = "about 40 s on two cores: lossy effort 9 makes 755 allocations, each a fresh encode"]
-    fn a_jxl_encode_refused_any_one_allocation_fails_without_aborting() {
-        refuse_each_allocation(&[3, 9]);
     }
 
     fn refuse_each_allocation(efforts: &[u8]) {

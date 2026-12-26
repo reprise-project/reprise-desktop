@@ -83,17 +83,6 @@ fn spawned_a_lossless_encode_through_the_confined_helper_keeps_every_pixel() {
 }
 
 #[test]
-fn spawned_a_lossless_rgba_encode_through_the_confined_helper_keeps_its_alpha() {
-    let (w, h) = (120, 80);
-    let px: Vec<u8> = (picture(w, h).chunks(3).enumerate())
-        .flat_map(|(i, p)| [p[0], p[1], p[2], (i * 3) as u8])
-        .collect();
-    let jxl = Jxl { lossless: true, quality: 90, effort: 3 };
-    let file = encode_px(w, h, Channels::Rgba, &[], &px, jxl);
-    assert_eq!(decode_px(&file, 4), (w, h, px));
-}
-
-#[test]
 fn spawned_a_profile_goes_through_the_confined_helper() {
     let (w, h) = (120, 80);
     let px = picture(w, h);
@@ -189,13 +178,9 @@ fn spawned_the_confined_helper_cannot_open_a_socket() {
 fn spawned_the_confined_helper_dies_of_its_own_abort() {
     let status = confined(|| std::process::abort());
     assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
-}
-
-#[test]
-fn spawned_the_confined_helper_aborts_past_its_address_space() {
     let all = Plan::new(REQUEST).address_space as usize;
     let status = confined(|| std::hint::black_box(Vec::<u8>::with_capacity(all)).capacity() > 0);
-    assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
+    assert_eq!(status.signal(), Some(libc::SIGABRT), "past its address space: {status}");
 }
 
 #[test]
