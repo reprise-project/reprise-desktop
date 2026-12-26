@@ -13,6 +13,7 @@
 
 use crate::config::file::{FileMenuChange, FileMenuEntry};
 use crate::config::{is_default_row, rows_in};
+use crate::rewrite::top;
 use crate::{Key, key as k, remove};
 use reprisekit::tr;
 use serde::de::DeserializeOwned;
@@ -435,7 +436,8 @@ pub fn write(
     if unread || whole && plain(want) != plain(&default_menu()) {
         check_list(doc, &STARTMENU)?;
         let old = array(doc, &STARTMENU);
-        let tables = rewritten(&old, &read_list(&old), want, alike, table);
+        let mut tables = rewritten(&old, &read_list(&old), want, alike, table);
+        carry(&old, &mut tables);
         if tables.is_empty() {
             // Without the key Start shows the default menu, so an emptied list stays as `[]`.
             doc[STARTMENU.name] = toml_edit::value(toml_edit::Array::new());
@@ -465,15 +467,14 @@ pub fn write(
     let placed = made.into_iter().zip(&made_from).map(|(mut t, from)| {
         let Some(was) = from.map(|j| &old[j]) else { return t };
         t.set_position(was.position());
-        if let Some([Some(e)]) =
-            t.contains_key("items").then(|| read_list(std::slice::from_ref(&t))).as_deref()
-        {
-            t["items"] = table(e, Some(was))["items"].clone();
+        if let Some(items) = own_row(&t).and_then(|e| table(&e, Some(was)).remove("items")) {
+            t["items"] = items;
         }
         t
     });
     let tables = (lone.into_iter()).chain(placed).chain(idle.iter().map(|&i| old[i].clone()));
-    let tables = tables.collect();
+    let mut tables: Vec<Table> = tables.collect();
+    carry(&old, &mut tables);
     remove(doc, &STARTMENU);
     set_tables(doc, &CHANGES, tables);
     Ok(())
@@ -537,36 +538,44 @@ fn blocks(list: &Item) -> Vec<Table> {
     list.clone().into_array_of_tables().map_or_else(|_| Vec::new(), |a| a.into_iter().collect())
 }
 
-/// For each of `want`, the index of the item in `old` it takes the place of: the one at the same
-/// place, else the first not taken, that `same` matches in the lowest of `passes` passes.
+/// For each of `want`, the index of its item in `old`, by the lowest of `passes` that `same`
+/// matches: as many as keep their order, then the one at the same place, then the first left.
 pub fn paired<O, W>(
     old: &[O],
     want: &[W],
     passes: usize,
     same: impl Fn(usize, &O, &W) -> bool,
 ) -> Vec<Option<usize>> {
-    let mut from: Vec<Option<usize>> = vec![None; want.len()];
-    let mut used = vec![false; old.len()];
-    for pass in 0..passes {
-        for (i, (w, f)) in want.iter().zip(&mut from).enumerate().filter(|(_, (_, f))| f.is_none())
-        {
-            let mut near = (i..old.len()).take(1).chain(0..old.len());
-            *f = near.find(|&j| !used[j] && same(pass, &old[j], w));
-            if let Some(j) = *f {
-                used[j] = true;
-            }
+    let mut like: Vec<(usize, usize, usize)> = Vec::new();
+    for (i, w) in want.iter().enumerate() {
+        let pass = |j: usize| (0..passes).find(|&pass| same(pass, &old[j], w));
+        like.extend((0..old.len()).rev().filter_map(|j| Some((pass(j)?, i, j))));
+    }
+    // One more pair in pass 0 is worth more than all the others can be.
+    let worth = |n: usize| match like[n].0 {
+        0 => want.len() * passes,
+        pass => passes - pass,
+    };
+    let run = increasing(&like.iter().map(|&(.., j)| Some(j)).collect::<Vec<_>>(), worth);
+    let mut like: Vec<_> = like.into_iter().zip(run).collect();
+    like.sort_by_key(|&((pass, i, j), run)| (pass, !run, i, i != j, j));
+    let (mut from, mut used) = (vec![None; want.len()], vec![false; old.len()]);
+    for ((_, i, j), _) in like {
+        if from[i].is_none() && !used[j] {
+            from[i] = Some(j);
+            used[j] = true;
         }
     }
     from
 }
 
-/// Whether `r` is `w`'s row in `pass`: 0 reads as it, 1 has its label, 2 its command, action or
-/// submenu, or as a folder one of its rows.
+/// Whether `r` is `w`'s row in `pass`: 0 reads as it, 1 has its label and is a folder as it is,
+/// 2 has its command, action or submenu, or as a folder one of its rows.
 fn alike(pass: usize, r: &Entry, w: &Entry) -> bool {
     let shared = |r: &[Entry], w: &[Entry]| r.iter().any(|e| e.label().is_some() && w.contains(e));
     match (pass, r, w) {
         (0, ..) => r == w,
-        (1, ..) => r.label().is_some() && r.label() == w.label(),
+        (1, ..) => r.label().is_some() && r.label() == w.label() && r.is_folder() == w.is_folder(),
         (_, Entry::Item { target: r, .. }, Entry::Item { target: w, .. }) => match (r, w) {
             (Target::Folder(r), Target::Folder(w)) => r == w || shared(r, w),
             _ => r == w,
@@ -616,6 +625,59 @@ fn rewritten<T: PartialEq>(
         out.insert(at, old[j].clone());
     }
     out
+}
+
+/// A row of `now` that is new to its list and equal to one that left a list of `old` is that one,
+/// moved: it takes its table along.
+fn carry(old: &[Table], now: &mut [Table]) {
+    let stays = |now: &[Table], t: &Table| every(now).iter().any(|n| n.position() == t.position());
+    let mut left = every(old);
+    left.retain(|t| t.position().is_some() && !stays(now, t));
+    // A folder comes before every row in it, so its rows stay with it.
+    left.sort_by_cached_key(|t| std::cmp::Reverse(every(std::slice::from_ref(t)).len()));
+    for t in left {
+        if stays(now, &t) {
+            continue;
+        }
+        let row = own_row(&t);
+        let new = row.and_then(|row| new_row(now.iter_mut(), &row));
+        if let Some(new) = new {
+            let place = ["folder", "after"].map(|k| (k, new.remove(k)));
+            *new = t;
+            for (k, v) in place {
+                new.remove(k);
+                new.extend(v.map(|v| (k, v)));
+            }
+        }
+    }
+}
+
+/// The rows of `list` and of the folders in it, each under the comment that goes along with it.
+fn every(list: &[Table]) -> Vec<Table> {
+    let rows = list.iter().enumerate().flat_map(|(i, t)| {
+        let above = t.decor().prefix().and_then(|p| p.as_str()).unwrap_or_default();
+        let mut row = t.clone();
+        row.decor_mut().set_prefix(format!("\n{}", &above[top(above, i == 0, above.len())..]));
+        [vec![row], every(&t.get("items").map_or_else(Vec::new, blocks))].concat()
+    });
+    rows.collect()
+}
+
+/// `t` as the row it makes, wherever it stands; None for a change to a default row.
+fn own_row(t: &Table) -> Option<Entry> {
+    let read = read_rows(&CHANGES, std::slice::from_ref(t), FileMenuChange::check).pop()??;
+    read.default.is_none().then(|| from_file(&read.entry()))
+}
+
+/// The first row like `row` in `list` or a folder in it that has no old table.
+fn new_row<'a>(
+    mut list: impl Iterator<Item = &'a mut Table>,
+    row: &Entry,
+) -> Option<&'a mut Table> {
+    list.find_map(|t| match t.position().is_none() && own_row(t).as_ref() == Some(row) {
+        true => Some(t),
+        false => new_row(t.get_mut("items")?.as_array_of_tables_mut()?.iter_mut(), row),
+    })
 }
 
 /// Err, worded for a box, when `key` holds anything but a list of tables, block or inline.
@@ -682,7 +744,7 @@ fn diff(folder: &str, defaults: &[Entry], want: &[Entry], out: &mut Vec<Table>) 
             })
         })
         .collect();
-    let staying = increasing(&found);
+    let staying = increasing(&found, |_| 1);
     for (i, d) in defaults.iter().enumerate() {
         if let Some(id) = d.id().filter(|_| !seen.contains(&i)) {
             let mut t = Table::new();
@@ -736,17 +798,17 @@ fn diff(folder: &str, defaults: &[Entry], want: &[Entry], out: &mut Vec<Table>) 
     }
 }
 
-/// Which of `found`'s default rows stay put: the longest run of them in increasing order.
-fn increasing(found: &[Option<usize>]) -> Vec<bool> {
+/// Which of `found` stay put: the run in increasing order that is worth the most.
+pub fn increasing(found: &[Option<usize>], worth: impl Fn(usize) -> usize) -> Vec<bool> {
     let n = found.len();
     let mut len = vec![0usize; n];
     let mut prev = vec![None; n];
     for j in 0..n {
         let Some(v) = found[j] else { continue };
-        len[j] = 1;
+        len[j] = worth(j);
         for i in 0..j {
-            if found[i].is_some_and(|u| u < v) && len[i] + 1 > len[j] {
-                len[j] = len[i] + 1;
+            if found[i].is_some_and(|u| u < v) && len[i] + worth(j) > len[j] {
+                len[j] = len[i] + worth(j);
                 prev[j] = Some(i);
             }
         }
@@ -1327,6 +1389,19 @@ items = [
 ]
 "
         );
+
+        let folder = "# all of it\n[[startmenu]] # box\nlabel = \"GIMP\" # its folder\n";
+        let row = |name: &str| {
+            format!("\n# to draw\n[[{name}]] # row\nlabel = \"GIMP\" # one\ncommand = \"gimp\"\n")
+        };
+        let text = format!("{folder}\n# the list\n{}", row("startmenu.items"));
+        let mut menu = load(&text);
+        let gimp = take(&mut menu, &[0, 0]).unwrap();
+        menu.push(gimp);
+        assert_eq!(
+            saved(&text, &menu),
+            format!("{folder}items = []\n\n# the list\n{}", row("startmenu"))
+        );
     }
 
     #[test]
@@ -1552,19 +1627,115 @@ items = []
         };
         let mut at = folder.clone();
         at.push(roll(len + 1));
-        match roll(8) {
+        match roll(9) {
             0 => drop(take(m, &at)),
             1 => drop(shift(m, &at, if roll(2) == 0 { -1 } else { 2 })),
             2 => {
                 let back = get(m, &at).and_then(|e| default_label(e.id()));
                 let to = back.filter(|_| roll(2) == 0);
-                rename(m, &at, to.as_deref().unwrap_or("Re&named"));
+                rename(m, &at, &to.unwrap_or_else(|| format!("Re&named {}", roll(50))));
             }
             3 | 4 => drop(put(m, &at, Entry::program("Mine", "", "mine".into()))),
-            5 => drop(put(m, &at, Entry::item("New Folder", "", Target::Folder(Vec::new())))),
+            5 => {
+                let name = format!("New Folder {}", roll(50));
+                put(m, &at, Entry::item(&name, "", Target::Folder(Vec::new())));
+            }
             6 if roll(4) == 0 => level(m, &folder).unwrap().clear(),
+            8 => drop(move_row(m, roll)),
             _ => drop(put(m, &at, Entry::program("Other", "x", "other".into()))),
         }
+    }
+
+    /// `e` as it reads back from a folder that is not its own.
+    fn away(e: Entry) -> Entry {
+        match e {
+            Entry::Item { label, icon, tip, target, .. } => {
+                let target = match target {
+                    Target::Folder(v) => Target::Folder(v.into_iter().map(away).collect()),
+                    target => target,
+                };
+                Entry::Item { id: None, label, icon, tip, target }
+            }
+            Entry::Separator { .. } => Entry::Separator { id: None },
+        }
+    }
+
+    /// Which of two folders of one name a row left cannot be told from the rows.
+    fn told_apart(m: &[Entry]) -> bool {
+        let mut all = Vec::new();
+        folders(m, &mut Vec::new(), &mut all);
+        let mut names: Vec<_> = all.iter().map(|at| get(m, at).and_then(Entry::label)).collect();
+        names.sort();
+        names.windows(2).all(|two| two[0] != two[1])
+    }
+
+    /// Moves a row of any list to a place in any list: whether it was one of the user's own.
+    fn move_row(m: &mut Vec<Entry>, roll: &mut impl FnMut(usize) -> usize) -> Option<bool> {
+        let mut place = |m: &mut Vec<Entry>, more: usize| {
+            let mut all = vec![vec![]];
+            folders(m, &mut Vec::new(), &mut all);
+            let mut at = all.swap_remove(roll(all.len()));
+            let len = level(m, &at)?.len();
+            at.push(roll(len + more));
+            Some(at)
+        };
+        let from = place(m, 0)?;
+        let e = take(m, &from)?;
+        let own = e.id().is_none();
+        let to = place(m, 1)?;
+        let home = from[..from.len() - 1] == to[..to.len() - 1];
+        put(m, &to, if home { e } else { away(e) })?;
+        Some(own)
+    }
+
+    /// The keys of a change that tell where its row stands.
+    const PLACE: [&str; 2] = ["folder = ", "after = "];
+
+    fn keeps_comments(was: &str, now: &str) {
+        for line in was.lines().filter(|l| !PLACE.iter().any(|k| l.starts_with(k))) {
+            let Some((_, c)) = line.split_once('#') else { continue };
+            let kept = now.lines().filter(|l| l.ends_with(&format!("#{c}"))).count();
+            assert_eq!(kept, 1, "#{c} in:\n{was}\nas\n{now}");
+        }
+    }
+
+    /// `now` is `was` with the lines of one row in another place. What tells where a row stands is
+    /// left out: the name in its header, [`PLACE`], and the `items = []` of an empty folder.
+    fn one_row_moved(was: &str, now: &str) {
+        let lines = |text: &str| -> Vec<String> {
+            (text.lines().filter(|l| !PLACE.iter().any(|k| l.starts_with(k))))
+                .map(|l| l.replace(".items", "").replace("items = []", "").trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect()
+        };
+        let (mut a, mut b) = (lines(was), lines(now));
+        for _ in 0..2 {
+            let same = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
+            a.drain(..same);
+            b.drain(..same);
+            a.reverse();
+            b.reverse();
+        }
+        let turned = (0..a.len().max(1)).any(|n| [&a[n..], &a[..n]].concat() == b);
+        assert!(
+            turned || was.contains("[{"),
+            "more than a row moved:\n{was}\nas\n{now}\n{a:#?}\n{b:#?}"
+        );
+    }
+
+    /// `text` saved after a random move, which moves only the lines of its row.
+    fn after_a_move(text: &str, roll: &mut impl FnMut(usize) -> usize) -> String {
+        let mut menu = load(text);
+        let told = told_apart(&menu);
+        let own = move_row(&mut menu, roll);
+        let next = saved(text, &menu);
+        assert_eq!(load(&next), menu, "moved over:\n{text}\nas\n{next}");
+        each_comment_once(&next);
+        if told && own == Some(true) {
+            keeps_comments(text, &next);
+            one_row_moved(text, &next);
+        }
+        next
     }
 
     #[test]
@@ -1603,7 +1774,8 @@ items = []
         for line in text.lines() {
             *n += 1;
             if line.starts_with("[[") {
-                out += &format!("# h{n}\n{line}\n");
+                let beside = if line.contains('#') { "" } else { &format!(" # b{n}") };
+                out += &format!("# h{n}\n{line}{beside}\n");
             } else if line.contains(" = ") && !line.contains('#') {
                 out += &format!("{line} # c{n}\n");
             } else {
@@ -1632,6 +1804,7 @@ items = []
         for _ in 0..100 {
             let mut text = commented(&whole(&plain(&default_menu())[1..]), &mut n);
             for _ in 0..4 {
+                text = commented(&after_a_move(&text, &mut roll), &mut n);
                 let mut again = load(&text);
                 for _ in 0..4 {
                     edit(&mut again, &mut roll);
@@ -1665,6 +1838,7 @@ items = []
             }
             let mut text = commented(&saved("", &m), &mut n);
             for _ in 0..4 {
+                text = commented(&after_a_move(&text, &mut roll), &mut n);
                 let mut again = load(&text);
                 for _ in 0..4 {
                     edit(&mut again, &mut roll);

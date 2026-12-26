@@ -1,10 +1,11 @@
 //! How an edit reaches config.toml: [`change`] takes the values from the edited document and every
 //! other byte from the file. A key keeps its form and its line until its value changes. A row of a
-//! list that goes takes along what stands on it: a comment beside it, inside it, or right above it
-//! with no blank line between. Every other comment stays, one above a key or a list's first row too.
+//! list that goes or moves takes along what stands on it: a comment beside it, inside it, or right
+//! above it with no blank line between. Every other comment stays, one above a key or a list's
+//! first row too.
 //! A file of a form this cannot place is written anew as a whole: the values count, not the lines.
 
-use crate::startmenu::paired;
+use crate::startmenu::{increasing, paired};
 use std::collections::BTreeMap;
 use std::ops::Range;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value};
@@ -111,6 +112,16 @@ impl<'a> Patch<'a> {
             let new = now.get(name).cloned();
             path.push(name.into());
             match (old, new) {
+                // A row with a place in the file moved here, and its comments need a table.
+                (Item::Value(v), Some(Item::ArrayOfTables(rows)))
+                    if !self.old[at(v)].contains('#')
+                        && rows.iter().any(|t| !headed(t).is_empty()) =>
+                {
+                    let lines = self.line(at(v).start)..self.after(at(v).end);
+                    let beside = self.old[at(v).end..lines.end].trim_start();
+                    self.edits.push((lines, beside.into()));
+                    self.block(path, Item::ArrayOfTables(rows), end);
+                }
                 (Item::Value(v), new) => {
                     let key = was.key(name).and_then(|k| k.span()).unwrap_or_default();
                     let lines = self.line(key.start)..self.after(at(v).end);
@@ -205,9 +216,14 @@ impl<'a> Patch<'a> {
                 row.table(old, new, &mut path.to_vec(), 0, cells[j].end);
             }
         };
-        self.arrange(&cells, &from, front, gone, kept, |i, to| {
-            let row = printed(path, Item::ArrayOfTables(now.get(i).into_iter().cloned().collect()));
-            if to == front { row + "\n" } else { "\n".to_string() + &row }
+        let listed = self.old[..front].lines().last().is_some_and(says);
+        let apart = cells.get(1).is_none_or(|c| self.old[..c.start].ends_with("\n\n"));
+        self.arrange(&cells, &from, front, gone, kept, |i, to, moved| {
+            let row = || Item::ArrayOfTables(now.get(i).into_iter().cloned().collect());
+            let row = moved.unwrap_or_else(|| printed(path, row()));
+            let gap = if to != front && apart || listed && says(&row) { "\n" } else { "" };
+            let end = if to == front && apart { "\n" } else { "" };
+            format!("{gap}{row}{end}")
         });
     }
 
@@ -278,14 +294,18 @@ impl<'a> Patch<'a> {
             None => self.line(close),
         };
         let gone = |_: &Patch, j: usize| vec![cells[j].clone()];
-        self.arrange(&cells, &from, front, gone, kept, |i, to| match old[..to].ends_with('\n') {
-            true => format!("{indent}{},\n", bare(now[i])),
-            false => format!(" {},", bare(now[i])),
+        self.arrange(&cells, &from, front, gone, kept, |i, to, moved| {
+            let item = moved.unwrap_or_else(|| format!("{},", bare(now[i])));
+            match old[..to].ends_with('\n') {
+                true if item.ends_with('\n') => item,
+                true => format!("{indent}{item}\n"),
+                false => format!(" {}", item.trim_start()),
+            }
         });
     }
 
-    /// Puts item `j = from[i]` of `cells`, as `kept(_, i, j)` edits it, in place `i`, or `made(i,
-    /// where)`; an item that goes is `gone(_, j)`. `front` is before the cells.
+    /// Puts the item `from[i]` of `cells`, or a new one, in place `i`. What is between the cells
+    /// stays, and as many items as can. `made` gets the place and a moved item's text.
     fn arrange(
         &mut self,
         cells: &[Range<usize>],
@@ -293,34 +313,26 @@ impl<'a> Patch<'a> {
         front: usize,
         gone: impl Fn(&Patch, usize) -> Vec<Range<usize>>,
         kept: impl Fn(&mut Patch, usize, usize),
-        made: impl Fn(usize, usize) -> String,
+        made: impl Fn(usize, usize, Option<String>) -> String,
     ) {
-        let mut slots: Vec<usize> = from.iter().flatten().copied().collect();
-        slots.sort_unstable();
-        for j in (0..cells.len()).filter(|j| slots.binary_search(j).is_err()) {
+        let stays = increasing(from, |_| 1);
+        let stay = |j| from.iter().zip(&stays).any(|(from, stays)| *stays && *from == Some(j));
+        for j in (0..cells.len()).filter(|&j| !stay(j)) {
             let pieces = gone(self, j);
             self.edits.extend(pieces.into_iter().map(|r| (r, String::new())));
         }
-        let (mut slots, mut under) = (slots.into_iter(), front);
+        let mut under = front;
         for (i, from) in from.iter().enumerate() {
-            let Some((j, slot)) = from.and_then(|j| Some((j, slots.next()?))) else {
-                self.edits.push((under..under, made(i, under)));
-                continue;
-            };
             let mut item = Patch::new(self.old);
-            kept(&mut item, i, j);
-            if j == slot {
+            from.iter().for_each(|&j| kept(&mut item, i, j));
+            if let Some(j) = from.filter(|_| stays[i]) {
                 // Before a table that goes to the same place.
                 self.edits.splice(0..0, item.edits);
+                under = self.past(cells[j].end);
             } else {
-                let mut moved = item.text(cells[j].clone());
-                let above = self.old[..cells[slot].start].lines().last();
-                if says(&moved) && above.is_some_and(says) {
-                    moved.insert(0, '\n');
-                }
-                self.edits.push((cells[slot].clone(), moved));
+                let moved = from.map(|j| gone(self, j).into_iter().map(|r| item.text(r)).collect());
+                self.edits.push((under..under, made(i, under, moved)));
             }
-            under = self.past(cells[slot].end);
         }
     }
 
@@ -347,14 +359,9 @@ impl<'a> Patch<'a> {
         out + &self.old[from..range.end]
     }
 
-    /// The lines of the item from `start` to `end`. The comment right above a list's `first` one
-    /// is the list's, unless another stands above that.
+    /// The lines of the item from `start` to `end`.
     fn cell(&self, first: bool, start: usize, end: usize) -> Range<usize> {
-        let line = self.line(start);
-        let above = self.old[..line].split_inclusive('\n').rev().take_while(|l| says(l));
-        let own = line - above.map(str::len).sum::<usize>();
-        let head = first && !self.old[..own].trim_end().lines().last().is_some_and(says);
-        (if head { line } else { own })..self.after(end)
+        top(self.old, first, start)..self.after(end)
     }
 
     /// `at`, or what follows the comment that starts there when nothing stands right under it.
@@ -372,6 +379,16 @@ impl<'a> Patch<'a> {
     fn after(&self, at: usize) -> usize {
         self.old[at..].find('\n').map_or(self.old.len(), |n| at + n + 1)
     }
+}
+
+/// Where the lines of the item at `start` begin. The comment right above a list's `first` one is
+/// the list's, unless another stands above that.
+pub fn top(text: &str, first: bool, start: usize) -> usize {
+    let line = text[..start].rfind('\n').map_or(0, |n| n + 1);
+    let above = text[..line].split_inclusive('\n').rev().take_while(|l| says(l));
+    let own = line - above.map(str::len).sum::<usize>();
+    let head = first && !text[..own].trim_end().lines().last().is_some_and(says);
+    if head { line } else { own }
 }
 
 fn says(line: &str) -> bool {
@@ -520,7 +537,7 @@ system_icons = [ # shown
     #[test]
     fn an_edit_moves_only_the_bytes_of_what_it_changes() {
         let example = include_str!("../../../config.example.toml");
-        let (b_c, c_new) = (format!("{B}# under b\n\n{C}"), format!("{C}\n{NEW}"));
+        let (b_c, c_new) = (format!("# under b\n\n{C}"), format!("{C}\n{NEW}"));
         let last = example.split_inclusive('\n').next_back().unwrap();
         let tail = format!("\n{NEW}");
         let rows: &[Row] = &[
@@ -615,7 +632,11 @@ system_icons = [ # shown
             (RULES, |d| drop_rule(d, "b"), &[(B, "")]),
             (RULES, |d| drop_rule(d, "c"), &[(&format!("\n{C}"), "")]),
             (RULES, |d| push(d, &key("", "window_rules"), row("new")), &[(C, &c_new)]),
-            (RULES, |d| order(d, &[0, 2, 1]), &[(&b_c, &format!("{C}# under b\n\n{B}"))]),
+            (
+                RULES,
+                |d| order(d, &[0, 2, 1]),
+                &[(&b_c, "# under b\n"), ("# hold = 1\n", &format!("# hold = 1\n\n{C}"))],
+            ),
             (
                 RULES,
                 |d| {
@@ -643,9 +664,9 @@ system_icons = [ # shown
                  [[window_rules]]\nx = 2\n\n[[window_rules]]\nx = 3\n",
                 |d| order(d, &[2, 1]),
                 &[
-                    ("[[window_rules]]\nx = 1\n\n", ""),
+                    ("\n[[window_rules]]\nx = 3\n", ""),
+                    ("[[window_rules]]\nx = 1\n", "[[window_rules]]\nx = 3\n"),
                     ("[[window_rules.items]]\n\n", ""),
-                    ("2\n\n[[window_rules]]\nx = 3\n", "3\n\n[[window_rules]]\nx = 2\n"),
                 ],
             ),
             // Lists of a form that has the whole file written anew.
@@ -698,10 +719,8 @@ system_icons = [ # shown
                 ICONS,
                 |d| icons(d, &["computer", "documents", "home", "bin", "new"]),
                 &[
-                    (
-                        "  \"documents\", # mine\n\n  # my machine\n  \"computer\",\n",
-                        "  # my machine\n  \"computer\",\n\n  \"documents\", # mine\n",
-                    ),
+                    ("  \"documents\", # mine\n", ""),
+                    ("  \"computer\",\n", "  \"computer\",\n  \"documents\", # mine\n"),
                     ("\"bin\" # both", "\"bin\", \"new\", # both"),
                 ],
             ),
