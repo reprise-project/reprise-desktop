@@ -98,7 +98,7 @@ pub fn hide(state: &mut State) {
     crate::access::touch(state);
 }
 
-/// The page's output, or a covered one the scene lost, so `Popup::close_off_scene` closes the page
+/// The page's output, or a covered one the scene lost, so `Popup::close_misplaced` closes the page
 /// with any of them.
 pub fn open_on(state: &State) -> Option<Output> {
     let s = state.security.shown.as_ref()?;

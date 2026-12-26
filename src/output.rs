@@ -833,7 +833,7 @@ impl State {
         });
         // A locked or confined pointer stays where it is over its window, which keeps its place.
         let pointed = pointed.filter(|_| self.pointers.constrained.is_none());
-        self.place_outputs();
+        let moved = self.place_outputs();
         self.note_primary();
         self.drop_unused_scales();
         self.warm_popup_parts();
@@ -846,7 +846,7 @@ impl State {
         self.show_consent_forms();
         crate::tray::forget_output(self);
         crate::tray::sync_icon_sizes(self);
-        crate::popups::Popup::close_off_scene(self);
+        crate::popups::Popup::close_misplaced(self, &moved);
         crate::displays::outputs_changed(self);
         crate::netspeed::sync(self);
         crate::screenrecord::outputs_changed(self);
@@ -909,8 +909,8 @@ impl State {
     }
 
     /// The physical outputs, shown further right or down than their places while one is below 0,
-    /// then the remote screens beside them.
-    fn place_outputs(&mut self) {
+    /// then the remote screens beside them. Returns those that had another box before.
+    fn place_outputs(&mut self) -> Vec<Output> {
         let outputs = self.scene.outputs().to_vec();
         let before: Vec<(Output, Rect)> =
             outputs.iter().filter_map(|o| Some((o.clone(), spot(o).laid_out.get()?))).collect();
@@ -946,6 +946,10 @@ impl State {
             spot(o).laid_out.set(Some(*r));
         }
         self.carry_windows(&before, &after);
+        (before.into_iter())
+            .filter(|(o, was)| after.iter().any(|(a, now)| a == o && now != was))
+            .map(|(o, _)| o)
+            .collect()
     }
 
     /// On Remote outputs windows keep their relative place (`homes::refit_remote`,

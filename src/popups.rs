@@ -96,10 +96,35 @@ impl Popup {
         }
     }
 
-    /// Left up on a gone output, a popup would stay at stale coordinates, taking the keys.
-    pub fn close_off_scene(state: &mut State) {
+    /// Whether each layout pass lays it out again on its output.
+    fn follows_output(self) -> bool {
+        match self {
+            Popup::Projector
+            | Popup::Menu
+            | Popup::StartPanel
+            | Popup::Switcher
+            | Popup::Overview
+            | Popup::Security => true,
+            Popup::TrayFlyout
+            | Popup::TaskPreview
+            | Popup::SnapPicker
+            | Popup::NotifyCenter
+            | Popup::Calendar
+            | Popup::Displays
+            | Popup::Launcher
+            | Popup::ClipView
+            | Popup::EmojiView => false,
+        }
+    }
+
+    /// Left up where an output was that is gone or among the `moved`, a popup would stay at stale
+    /// coordinates, taking the keys.
+    pub fn close_misplaced(state: &mut State, moved: &[Output]) {
         for p in Self::ALL {
-            if p.output(state).is_some_and(|o| !state.scene.outputs().contains(&o)) {
+            let misplaced = |o: Output| {
+                !state.scene.outputs().contains(&o) || !p.follows_output() && moved.contains(&o)
+            };
+            if p.output(state).is_some_and(misplaced) {
                 p.close(state);
             }
         }
@@ -304,6 +329,23 @@ mod tests {
             h.tap_key(30);
             h.roundtrip(&mut c);
             assert_eq!(c.side.keys, [(30, true), (30, false)], "after {p:?}: the window hears A");
+        }
+    }
+
+    #[test]
+    fn a_popup_whose_output_moves_closes_unless_it_moves_along() {
+        // Any layout pass closes the displays flyout here, as no tray cell shows it.
+        let left_out = [Popup::Displays, Popup::Overview, Popup::Security];
+        for p in Popup::ALL.into_iter().filter(|p| !left_out.contains(p)) {
+            let (mut h, _c, two, _tray) = two_windows_on_two("");
+            open_on(&mut h, p, &two);
+            h.state.update_layout();
+            assert!(p.output(&h.state).is_some(), "{p:?} stays while nothing moves");
+            let one = h.state.scene.outputs()[0].clone();
+            h.unplug(&one);
+            assert_eq!(h.state.layout_box(Some(&two)).x, 0, "TEST-2 takes TEST-1's place");
+            let along = [Popup::Projector, Popup::Menu, Popup::StartPanel, Popup::Switcher];
+            assert_eq!(p.output(&h.state).is_some(), along.contains(&p), "{p:?}");
         }
     }
 
