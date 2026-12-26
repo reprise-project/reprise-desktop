@@ -481,6 +481,7 @@ fn the_quick_launch_rows_icons_load_at_the_text_size_and_again_when_it_changes()
     }];
     let page = Page::StartMenu.index();
     quickpage::fill(&mut a.sheet.pages[page], &a.quick, None);
+    a.sheet.tabs.open = page;
     a.quick_icons_due = true;
     let side = |a: &SettingsApp| match &a.sheet.pages[page].item(quickpage::LIST).unwrap().control {
         form::Control::ListBox { icons, .. } => icons[0].as_ref().map(|c| (c.width, c.height)),
@@ -604,6 +605,7 @@ fn the_start_menu_tree_permission_rows_and_chooser_rows_load_their_icons_at_the_
         row_icons: Vec::new(),
         icons_due: true,
     });
+    a.sheet.tabs.open = Page::StartMenu.index();
     a.menu_icons_due = true;
     let sides = |a: &SettingsApp| {
         let side = |c: Option<&Canvas>| c.map(|c| c.width);

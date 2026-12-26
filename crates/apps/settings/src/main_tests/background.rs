@@ -19,6 +19,13 @@ fn settle(a: &mut SettingsApp) -> Option<String> {
     a.picture.as_ref().map(|p| p.path.clone())
 }
 
+/// As once the page has opened.
+fn opened(path: PathBuf) -> SettingsApp {
+    let mut a = SettingsApp::open(path, "us".into());
+    a.wallpaper_icons = Some(Default::default());
+    a
+}
+
 /// Under Blue "(None)" is an empty image, which stands for none rather than Blue's default.
 #[test]
 fn the_background_list_picks_and_writes_a_builtin() {
@@ -102,7 +109,7 @@ fn a_slideshow_folder_survives_a_switch_to_picture_and_its_first_picture_reaches
     let path = dir.join("config.toml");
     let wall = walls.join("dunes.jpg");
     std::fs::write(&path, format!("[wallpaper]\nimage = {:?}\n", wall)).unwrap();
-    let mut a = SettingsApp::open(path, "us".into());
+    let mut a = opened(path);
     let state = dir.join("settings.toml");
     a.state_path = Some(state.clone());
     let bg = Page::Background.index();
@@ -137,7 +144,7 @@ fn a_picture_added_to_the_slideshow_folder_becomes_the_monitors_first_slide() {
     std::fs::write(trips.join("coast.jpg"), b"x").unwrap();
     let path = dir.join("config.toml");
     std::fs::write(&path, format!("[wallpaper]\nslideshow = {:?}\n", trips)).unwrap();
-    let mut a = SettingsApp::open(path, "us".into());
+    let mut a = opened(path);
     let name = |p: &Path| Some(p.to_string_lossy().into_owned());
     a.want_preview();
     assert_eq!(settle(&mut a), name(&trips.join("coast.jpg")));
@@ -161,7 +168,7 @@ fn the_monitor_follows_the_running_slideshows_picture() {
     }
     let path = dir.join("config.toml");
     std::fs::write(&path, format!("[wallpaper]\nslideshow = {trips:?}\n")).unwrap();
-    let mut a = SettingsApp::open(path, "us".into());
+    let mut a = opened(path);
     let state = dir.join("state.toml");
     a.compositor_state = Some(state.clone());
     let slide = |a: &mut SettingsApp, p: &Path| {
@@ -310,7 +317,7 @@ fn a_desktop_without_its_own_picture_shows_the_slideshow() {
         format!("[workspaces]\ncount = 2\n[wallpaper]\nimage = {wall:?}\nslideshow = {trips:?}\n"),
     )
     .unwrap();
-    let mut a = SettingsApp::open(path, "us".into());
+    let mut a = opened(path);
     a.wallpapers = vec![wall.clone()];
     let bg = Page::Background.index();
     let name = |p: &Path| Some(p.to_string_lossy().into_owned());
@@ -600,7 +607,7 @@ fn the_monitor_drops_the_old_looks_picture_when_the_look_changes_in_the_file() {
     let path = tmp("look-external").join("config.toml");
     let look = |i: &str| std::fs::write(&path, format!("[appearance]\ninterface = \"{i}\"\n"));
     look("glass").unwrap();
-    let mut a = SettingsApp::open(path.clone(), "us".into());
+    let mut a = opened(path.clone());
     let shows_picture = |a: &mut SettingsApp| {
         for _ in 0..500 {
             a.wake();

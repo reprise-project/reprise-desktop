@@ -423,9 +423,6 @@ impl SettingsApp {
             return self.wake();
         }
         self.fit_columns(&ctx.forms(), &ctx.text);
-        if self.wallpaper_icons.is_none() {
-            self.load_wallpaper_icons(ctx);
-        }
         self.add_host.icons.prime(&mut ctx.icons);
         if let Some(reason) = self.open_error.take() {
             self.fail(&reason);

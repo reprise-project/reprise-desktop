@@ -1,7 +1,7 @@
 //! The Start Menu and Quick Launch pages with their Add Item and Rename dialogs.
 
 use crate::homeread::Then;
-use crate::registry::Page;
+use crate::registry::{self, Page};
 use crate::{SettingsApp, additem, menupage, pages, quickpage, renamedlg, startmenu};
 use repriseapp::keys::dialog_input;
 use repriseapp::{Ctx, Event, Reply};
@@ -139,8 +139,9 @@ impl SettingsApp {
                 self.load_wallpaper_icons(ctx);
             }
         }
+        let menu_open = registry::open(&self.sheet) == Page::StartMenu;
         let mut get = |name: &str| ctx.icons.get(name, px);
-        if self.quick_icons_due {
+        if menu_open && self.quick_icons_due {
             quickpage::set_icons(
                 &mut self.sheet.pages[Page::StartMenu.index()],
                 &self.quick,
@@ -163,7 +164,7 @@ impl SettingsApp {
             self.menu_icons_due = true;
         }
         let mut get = |name: &str| ctx.icons.get(name, treeview::icon_px(u));
-        if self.menu_icons_due {
+        if menu_open && self.menu_icons_due {
             menupage::set_icons(
                 &mut self.sheet.pages[Page::StartMenu.index()],
                 &self.want.startmenu,

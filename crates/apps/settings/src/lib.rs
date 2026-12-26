@@ -1320,7 +1320,8 @@ impl App for SettingsApp {
         self.ensure_airplane();
         self.ensure_region();
         self.ensure_installed();
-        self.ensure_sensor();
+        self.ensure_background(ctx);
+        self.ensure_display();
         self.ensure_thunderbolt();
         self.ensure_login();
         if win == repriseapp::MAIN
@@ -1366,23 +1367,13 @@ impl App for SettingsApp {
         let touched = self.layouts_touched.clone();
         let layouts = &self.display.layouts;
         configwatch::spawn("reprise-settings-layouts", layouts, touched, waker.waking());
-        if let Some(path) = &self.compositor_state {
-            let moved = self.slide_moved.clone();
-            configwatch::spawn("reprise-settings-state", path, moved, waker.waking());
-        }
-        match configwatch::FolderWatch::spawn(self.slides_touched.clone(), waker.waking()) {
-            Ok(watch) => self.folder_watch = Some(watch),
-            Err(e) => log::warn!("the slideshow folder is not watched: {e}"),
-        }
         self.waker = Some(waker);
         self.units_reading = Some(self.spawn(reprisebus::units::session_programs));
         if std::mem::take(&mut self.localed_layout_due) {
             self.localed_reading = Some(self.spawn(keyboardhost::read_localed));
         }
-        let had = self.wallpapers.clone();
-        self.scan = Some(self.spawn(move || wallpapers::scan(&had)));
-        self.want_preview();
-        self.scan_profiles();
+        // `wallpapers::pictures` never reads on the loop, and any page may ask for it.
+        let _ = self.spawn(wallpapers::dirs);
         repriseapp::Start::Continue
     }
 }

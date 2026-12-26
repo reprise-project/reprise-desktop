@@ -205,7 +205,8 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    pub(crate) fn ensure_sensor(&mut self) {
+    /// Looks for a sensor and the colour profiles once the page opens.
+    pub(crate) fn ensure_display(&mut self) {
         let d = &self.display;
         if registry::open(&self.sheet) == Page::Display
             && d.model.sensor.is_none()
@@ -215,6 +216,9 @@ impl SettingsApp {
                 reprisebus::system()
                     .is_ok_and(|c| reprisebus::wait(reprisebus::sensorproxy::has_accelerometer(&c)))
             });
+            if self.display.sensor_job.is_some() {
+                self.scan_profiles();
+            }
         }
     }
 
