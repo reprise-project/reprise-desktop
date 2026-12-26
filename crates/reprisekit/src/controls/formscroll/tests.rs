@@ -328,6 +328,22 @@ fn a_note_that_rewraps_taller_scrolls_to_its_last_line_and_what_it_pushed_down()
 }
 
 #[test]
+fn a_client_as_wide_as_the_form_and_the_bar_scrolls_only_down_at_every_text_size() {
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(i);
+        for pct in [100, 125, 150, 175, 200] {
+            let t = theme.with_form_text(pct);
+            let mut f = form();
+            f.item_mut("note").unwrap().rect.width = SIZE.0 - 9;
+            let (w, h) = t.text.size((SIZE.0, 141));
+            let (f, fs) = fit_form(f, &theme, pct, (w + t.controls().scroll, h), as_built);
+            assert!(fs.bar(&f).is_some(), "{i:?} {pct}");
+            assert_eq!(fs.hbar(&f), None, "{i:?} {pct}");
+        }
+    }
+}
+
+#[test]
 fn at_grown_text_the_view_ends_at_the_bar_and_over_the_buttons_in_px() {
     let (f, fs) = fitted(&classic(), 200, (380, 300), as_built);
     let u = f.units();
