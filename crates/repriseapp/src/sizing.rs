@@ -26,40 +26,6 @@ pub(crate) fn bounded(size: (i32, i32), bounds: Option<(i32, i32)>) -> (i32, i32
     }
 }
 
-/// The size a window of `now` takes for limits `min` and `max`, and the given size that `min` holds
-/// it above, which comes back once `min` drops. A fixed window (`max`) takes its size, a resizable
-/// one at its pick the new pick (`natural`), any other the size it was given (`given`, else `now`).
-pub(crate) fn regrown(
-    now: (i32, i32),
-    given: Option<(i32, i32)>,
-    min: (i32, i32),
-    max: Option<(i32, i32)>,
-    natural: Option<(i32, i32)>,
-) -> ((i32, i32), Option<(i32, i32)>) {
-    let grown = |(w, h): (i32, i32)| (w.max(min.0), h.max(min.1));
-    match (max, natural) {
-        (Some(max), _) => (max, None),
-        (None, Some(natural)) => (grown(natural), None),
-        (None, None) => {
-            let given = given.unwrap_or(now);
-            let size = grown(given);
-            (size, (size != given).then_some(given))
-        }
-    }
-}
-
-/// Under new bounds a side `held` at its program's pick takes the pick, any other keeps its length;
-/// both inside `now`.
-pub(crate) fn rebounded(
-    size: (i32, i32),
-    picked: (i32, i32),
-    held: (bool, bool),
-    now: Option<(i32, i32)>,
-) -> (i32, i32) {
-    let side = |v: i32, pick: i32, held: bool| if held { pick } else { v };
-    bounded((side(size.0, picked.0, held.0), side(size.1, picked.1, held.1)), now)
-}
-
 /// A side's [`Fit::held`] once its length and pick went from `was` to `now`, where `at` is the
 /// pick held inside the bounds. Under the same pick, a length the bounds cut it to keeps `held`.
 fn held_side(held: bool, was: (i32, i32), (len, pick): (i32, i32), at: i32) -> bool {
@@ -85,23 +51,6 @@ pub(crate) fn opening_size(app: &dyn App, ctx: &Ctx) -> ((i32, i32), (i32, i32))
 pub(crate) fn wants_size(app: &dyn App, ctx: &Ctx, last: &mut (i32, i32)) -> Option<(i32, i32)> {
     let size = app.fixed().then(|| opening_size(app, ctx).0)?;
     (std::mem::replace(last, size) != size).then_some(size)
-}
-
-/// The size a configure leaves, and whether the program still owns it. `asked` is per side (`None`
-/// leaves it to the window), `last` what the configure before asked. A size the program picked
-/// (`own`) stands against a configure that repeats `last` outside a resize drag: that one is about
-/// the window's state and still carries the old size.
-pub(crate) fn configured_size(
-    now: (i32, i32),
-    asked: (Option<i32>, Option<i32>),
-    last: (Option<i32>, Option<i32>),
-    own: bool,
-    resizing: bool,
-) -> ((i32, i32), bool) {
-    if own && asked == last && !resizing {
-        return (now, true);
-    }
-    ((asked.0.unwrap_or(now.0), asked.1.unwrap_or(now.1)), false)
 }
 
 /// What a window's configures leave it at. `asked` is the compositor's last ask, `own` whether the
@@ -151,10 +100,21 @@ impl Fit {
             _ => false,
         };
         let last = if stale { asked } else { self.asked };
-        let (size, mut own) = configured_size(self.size, asked, last, self.own, resizing);
+        // An ask repeated outside a resize drag is about the window's state and still carries the
+        // old size, so it leaves a size of the program's own.
+        let mut own = self.own && asked == last && !resizing;
+        let size = match own {
+            true => self.size,
+            false => (asked.0.unwrap_or(self.size.0), asked.1.unwrap_or(self.size.1)),
+        };
         let size = match moved_bounds && size == self.size && !stated {
             true => {
-                let to = rebounded(size, self.picked, self.held, bounds);
+                let side = |v, pick, held| if held { pick } else { v };
+                let to = (
+                    side(size.0, self.picked.0, self.held.0),
+                    side(size.1, self.picked.1, self.held.1),
+                );
+                let to = bounded(to, bounds);
                 own |= to != size;
                 to
             }
@@ -192,14 +152,8 @@ impl Fit {
         Fit { held: (side(self.held.0, |v| v.0), side(self.held.1, |v| v.1)), ..next }
     }
 
-    /// The fit after the limits, the pick `natural` or the text size changed. A fixed window takes
-    /// its size, one at its pick the new pick, any other the size it was given ([`regrown`]). That
-    /// scales toward the pick at another text size ([`rescaled`]) and comes back with its own;
-    /// until then no side is [`Fit::held`], even where the scaled size lands on the pick.
-    ///
-    /// A maximized, snapped or full-screen window keeps the compositor's size, at least `min`,
-    /// until the text size changes. A fixed window's pick is `natural` as asked, so bounds that
-    /// grow give back what they cut.
+    /// The fit after the limits, the pick `natural` or the text size changed. A given size comes
+    /// back once `min` drops or the text size it was given at returns.
     pub(crate) fn refitted(
         self,
         min: (i32, i32),
@@ -208,23 +162,25 @@ impl Fit {
         text: u32,
     ) -> Fit {
         let pick = natural;
+        // A maximized, snapped or full-screen window keeps the compositor's size.
         let zoned = self.stated && text == self.text;
         let natural = natural.filter(|_| self.at_pick() && !zoned);
         let (base, base_text) = self.given.unwrap_or((self.size, self.text));
+        let grown = |(w, h): (i32, i32)| (w.max(min.0), h.max(min.1));
         let (size, given) = match (max, natural, pick) {
             (None, None, Some(pick)) if base_text != text => {
-                let to = rescaled(base, base_text, text, pick);
-                let size = (to.0.max(min.0), to.1.max(min.1));
-                (size, Some((base, base_text)))
+                (grown(rescaled(base, base_text, text, pick)), Some((base, base_text)))
             }
-            _ => {
-                let given_text = self.given.map_or(self.text, |g| g.1);
-                let (size, given) = regrown(self.size, self.given.map(|g| g.0), min, max, natural);
-                (size, given.map(|g| (g, given_text)))
+            (Some(max), ..) => (max, None),
+            (None, Some(natural), _) => (grown(natural), None),
+            (None, None, _) => {
+                let size = grown(base);
+                (size, (size != base).then_some((base, base_text)))
             }
         };
         let size = bounded(size, self.bounds);
         let picked = match max {
+            // As asked, so bounds that grow give back what they cut.
             Some(_) => pick.unwrap_or(size),
             None => natural.unwrap_or(self.picked),
         };
@@ -233,6 +189,7 @@ impl Fit {
             true => fit,
             false => Fit { size, own: true, left: Some(self.size), ..fit },
         };
+        // A scaled size is no pick, even where it lands on it.
         match next.given.is_some_and(|g| g.1 != text) {
             true => Fit { held: (false, false), ..next },
             false => self.holding(next),
