@@ -403,7 +403,9 @@ pub fn clear_cache() -> Cleared {
 }
 
 const PROGRAM_PREFIX: &str = "reprise-";
-const PROGRAM: &str = concat!("reprise-", env!("CARGO_PKG_VERSION"));
+/// Its last number goes up when files that the decoders here failed at can now be read, so that
+/// their marks no longer count.
+const PROGRAM: &str = concat!("reprise-", env!("CARGO_PKG_VERSION"), "-2");
 
 struct Make<'a> {
     decoders: &'a Decoders,

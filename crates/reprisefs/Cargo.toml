@@ -21,6 +21,7 @@ futures-util.workspace = true
 hmac = "0.13"
 # Screenshots' and pasted pictures' PNG and JPEG files.
 image.workspace = true
+jpeg-decoder = { version = "0.3", default-features = false }
 inotify.workspace = true
 libc.workspace = true
 log.workspace = true
