@@ -245,20 +245,13 @@ mod tests {
     }
 
     #[test]
-    fn a_band_for_a_large_view_still_holds_the_part_shown() {
-        let shown = [1000, 5000, 7680, 4320];
-        let r = piece(LETTER, 20.0, shown, (7680, 4320), proto::MAX_AREA);
-        assert!(holds(r, shown), "{r:?}");
-        assert!(u64::from(r[2]) * u64::from(r[3]) <= proto::MAX_AREA);
-    }
-
-    #[test]
     fn a_capped_band_holds_the_part_shown_within_its_cap() {
-        let shown = [1000, 5000, 7680, 2000];
-        let cap = 7680 * 3000;
-        let r = piece(LETTER, 20.0, shown, (7680, 4320), cap);
-        assert!(holds(r, shown), "{r:?}");
-        assert!(u64::from(r[2]) * u64::from(r[3]) <= cap, "{r:?}");
+        for (height, cap) in [(2000, 7680 * 3000), (4320, proto::MAX_AREA)] {
+            let shown = [1000, 5000, 7680, height];
+            let r = piece(LETTER, 20.0, shown, (7680, 4320), cap);
+            assert!(holds(r, shown), "{height} high: {r:?}");
+            assert!(u64::from(r[2]) * u64::from(r[3]) <= cap, "{height} high: {r:?}");
+        }
         let whole = piece(LETTER, 2.0, [0, 0, 1224, 100], (1224, 100), 1224 * 400);
         assert_eq!(whole, [0, 0, 1224, 100], "a page past its cap is not drawn whole");
     }

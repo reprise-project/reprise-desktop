@@ -157,6 +157,7 @@ mod tests {
             status(&t, Some(reprisefs::usage::ROOT), true, false),
             format!("{} in 2 files", short_size(t.node(0).size))
         );
+        assert!(status(&t, t.find(&r.join("big")), true, false).ends_with(" in 1 file"));
     }
 
     fn counted(root: &std::path::Path) -> reprisefs::usage::Scan {
@@ -219,13 +220,5 @@ mod tests {
         );
         assert_eq!(disk(Some((0, 0))), "", "a file system without a size");
         assert_eq!(disk(None), "");
-    }
-
-    #[test]
-    fn one_file_is_one_file() {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::write(d.path().join("one"), b"1").unwrap();
-        let s = counted(d.path());
-        assert!(status(&s.tree(), Some(0), true, false).ends_with(" in 1 file"));
     }
 }

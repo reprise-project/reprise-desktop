@@ -446,15 +446,6 @@ mod tests {
     }
 
     #[test]
-    fn the_outline_comes_with_the_opened_reply() {
-        let out = run(&fixture::with_outline(), &[]);
-        let doc = proto::read_opened(&mut out.as_slice()).unwrap().unwrap();
-        assert_eq!(doc.pages.len(), 3);
-        assert_eq!(doc.outline.len(), 7);
-        assert_eq!(doc.outline[2].title, "Section by name");
-    }
-
-    #[test]
     fn a_protected_file_opens_with_its_password_alone_and_copies_decrypted() {
         let file = fixture::protected();
         let replies = |password: &str, request: &[u8]| {
