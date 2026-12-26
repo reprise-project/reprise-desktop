@@ -91,7 +91,7 @@ pub fn prompt(o: &Offer) -> String {
         tr!("offer-file", name = shown_offered(&o.name)),
     ];
     if let Some(size) = o.size {
-        lines.push(tr!("offer-size", size = reprisefs::replace::size_text(size)));
+        lines.push(tr!("offer-size", size = reprisefs::props::short_size(size)));
     }
     lines.push(String::new());
     lines.push(tr!("offer-destination"));
