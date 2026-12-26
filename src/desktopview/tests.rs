@@ -3517,6 +3517,33 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
     assert_eq!(selected(&h), ["c.txt"], "the user's pick since the paste stays");
 }
 
+/// What a person does to an icon that is selected and stays so.
+const ICON_ACTS: [(&str, fn(&mut State, usize)); 2] = [
+    ("click", |s, i| _ = s.desktop_press(Some(i), (9, 9), 0, Mods::default())),
+    ("menu", |s, i| s.open_icon_menu(i, (50, 50))),
+];
+
+#[test]
+fn delete_on_an_icon_clicked_or_in_its_menu_leaves_the_file_that_landed_after_it() {
+    for (row, act) in ICON_ACTS {
+        crate::spawn::record();
+        let (mut h, desk) = desktop_in(&format!("desktop-land-then-{row}"), &[]);
+        let files = ["a.txt", "b.txt"].map(|n| DragSource::file(desk.join("../elsewhere").join(n)));
+        let target = DropTarget::Desktop((3, 1).into());
+        h.state.put_all(&files, &target, DropOp::Copy, &Default::default());
+        let a = desk.file("a.txt", "");
+        h.state.rescan_desktop();
+        assert_eq!(picked_names(&h), ["a.txt"], "{row}");
+        let i = icon(&h, "a.txt");
+        act(&mut h.state, i);
+        desk.file("b.txt", "");
+        h.state.rescan_desktop();
+        h.state.trash_selection(icon(&h, "a.txt"));
+        let deleted = h.job_args().pop().expect("the Delete");
+        assert_eq!(deleted, ["--delete", &a.display().to_string()], "{row}");
+    }
+}
+
 #[test]
 fn a_pasted_launcher_beside_its_source_is_selected_once_the_desktop_lists_it() {
     crate::spawn::record();
@@ -3869,13 +3896,8 @@ fn a_picture_alone_lights_paste_but_not_paste_shortcut() {
 }
 
 #[test]
-fn a_pasted_picture_lands_as_a_new_file_in_its_rename() {
+fn a_pasted_picture_lands_in_its_rename_unless_an_icon_was_picked_since() {
     use reprisefs::stillfile::{Pixels, PngLevel, Still};
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let desk = crate::harness::scratch_dir("desktop-paste-picture");
-    create(&mut h.state, desk.clone(), Default::default(), None);
-    h.state.config.screenshot.format = repriseconf::config::ShotFormat::Jpg;
     let png = reprisefs::stillfile::encode(
         Pixels::Rgb(&[0, 128, 255]),
         1,
@@ -3883,20 +3905,34 @@ fn a_pasted_picture_lands_as_a_new_file_in_its_rename() {
         &Still::Png(PngLevel::Fast),
     );
     let png: std::sync::Arc<[u8]> = png.unwrap().into();
-    h.state.clip_offer_each(vec![("image/png".to_string(), png)], Mark::Host);
-    assert!(h.state.clip_has_image() && !h.state.clip_has_files());
+    let [click, menu] = ICON_ACTS.map(|(name, act)| (name, Some(act)));
+    for (row, act) in [("nothing", None), click, menu] {
+        let (mut h, desk) = desktop_in(&format!("desktop-paste-picture-{row}"), &["keep.txt"]);
+        h.state.config.screenshot.format = repriseconf::config::ShotFormat::Jpg;
+        h.state.clip_offer_each(vec![("image/png".to_string(), png.clone())], Mark::Host);
+        assert!(h.state.clip_has_image() && !h.state.clip_has_files());
+        crate::fsjobs::setup(&mut h.state);
+        h.state.fsjobs.hold(Queue::Files, true);
 
-    h.state.desktop_command(DesktopCommand::Paste, None);
+        h.state.desktop_command(DesktopCommand::Paste, None);
+        let keep = icon(&h, "keep.txt");
+        if let Some(act) = act {
+            act(&mut h.state, keep);
+        }
+        h.state.fsjobs.hold(Queue::Files, false);
+        let made = |s: &State| {
+            let entries = &s.desktop.as_ref().unwrap().entries;
+            entries.iter().position(|e| e.name.starts_with("Pasted image "))
+        };
+        h.until("the picture's icon", |s| made(s).is_some());
 
-    let names: Vec<String> = std::fs::read_dir(&desk)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    let [name] = &names[..] else { panic!("one file: {names:?}") };
-    assert!(name.starts_with("Pasted image ") && name.ends_with(".jpg"), "{name}");
-    let view = h.state.desktop.as_ref().unwrap();
-    let (i, _) = view.rename.as_ref().expect("its rename begins");
-    assert_eq!(&view.entries[*i].name, name);
+        let i = made(&h.state).unwrap();
+        let view = h.state.desktop.as_ref().unwrap();
+        let name = &view.entries[i].name;
+        assert!(name.ends_with(".jpg") && desk.join(name).exists(), "{name}");
+        let renames = act.is_none().then_some(i);
+        assert_eq!(view.rename.as_ref().map(|r| r.0), renames, "{row}");
+    }
 }
 
 #[test]
