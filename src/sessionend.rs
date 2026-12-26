@@ -222,7 +222,8 @@ fn check(
     if critical || goal == Goal::LogOff {
         if state.powering.give_up_all() {
             log::info!("session end: {goal:?} gives up the power action under way");
-            withdraw_prompts(state, true);
+            // A critical battery asks for a password itself, which `ending` would refuse for 3 s.
+            withdraw_prompts(state, goal == Goal::LogOff);
         }
     } else if state.powering.busy() {
         log::info!("session end: {goal:?} while a power action is under way; ignored");
