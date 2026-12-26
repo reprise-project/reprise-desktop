@@ -384,6 +384,8 @@ pub struct TaskMgr {
     /// Image Name is to fill what the others leave.
     refit: bool,
     all_users: bool,
+    /// The check box as the user left it: Go To Process ticks it for this run only.
+    all_users_kept: bool,
     uid: u32,
     cpu: History,
     cores: Vec<History>,
@@ -492,6 +494,7 @@ impl TaskMgr {
             columns: Shown { sort: (ProcColumn::Cpu, false), ..Shown::new() },
             refit: false,
             all_users: false,
+            all_users_kept: false,
             uid,
             cpu: History::new(HISTORY),
             cores: Vec::new(),
@@ -817,6 +820,8 @@ impl TaskMgr {
             .filter_map(|(k, &w)| Some((columns::by_key(k)?, kept_width(w))))
             .filter(|&(c, _)| c != ProcColumn::Name)
             .collect();
+        self.all_users_kept = s.all_users;
+        self.all_users = s.all_users;
         self.show_columns();
         self.set_menus();
         self.state = Some((path, self.kept()));
@@ -845,6 +850,7 @@ impl TaskMgr {
             system_services: self.svc.system,
             net_columns,
             net_options: self.net.options,
+            all_users: self.all_users_kept,
             app_sort,
             proc_sort,
             net_sort,
@@ -1719,7 +1725,9 @@ impl TaskMgr {
             form::Event::Pressed(pages::NEW_TASK) => self.act(Act::NewTask, ctx),
             form::Event::Pressed(pages::END_PROCESS) => self.ask_end_process(),
             form::Event::Changed(pages::ALL_USERS) => {
-                self.show_all_users(self.form.checked(pages::ALL_USERS).unwrap_or(false));
+                self.all_users_kept = self.form.checked(pages::ALL_USERS).unwrap_or(false);
+                self.show_all_users(self.all_users_kept);
+                self.persist();
                 Reply::redraw()
             }
             form::Event::Pressed(pages::START) => self.service_verb(Verb::Start),
@@ -2322,6 +2330,7 @@ impl App for TaskMgr {
         if let Some(mut s) = self.sampler.take() {
             let apps = self.page() == Page::Applications;
             s.disk = apps || self.columns.order.iter().any(|c| c.reads_disk());
+            s.kernel_disk = self.all_users;
             s.programs = apps;
             s.net = self.wants_net();
             if let Some(d) = s.devices.as_mut() {

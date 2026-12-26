@@ -263,7 +263,7 @@ Open it with `Ctrl+Shift+Escape` or from the taskbar menu. `task_manager` names 
 - **Applications** lists running programs, then the `Background` ones, `Reprise processes` and your other processes. Each row opens to its processes.
   - `End Task` closes a program and `End Process` ends a process. `End Now` comes when a program does not respond for 5 s.
   - A right click has `Switch To`, `Go To Process`, `End Process Tree`, `Show in Folder` and more. `New Task...` opens the Run box.
-- **Processes** lists every process. `Connections` counts its TCP and UDP sockets. `TCP In` and `TCP Out` leave out UDP (QUIC, HTTP/3), for which the kernel keeps no numbers. All three are blank for other users' processes.
+- **Processes** lists your processes, and every user's with `Show processes from all users`. `Connections` counts its TCP and UDP sockets. `TCP In` and `TCP Out` leave out UDP (QUIC, HTTP/3), for which the kernel keeps no numbers. All three are blank for other users' processes.
 - **Details...** (`Alt+Enter`) opens a sheet for one process: times, memory, threads, open files and network connections. What the system keeps from you reads `Access denied`.
 - **Performance** graphs CPU, memory, disk, network, GPU (NVIDIA needs NVML) and sensors. A disk's pane warns when its slot or cable holds it back.
 - **Networking** lists every TCP and UDP socket with its process, addresses and traffic. `Hide listening`, `Hide loopback` and `Group by process` shorten the list, and `Remote Host` looks up names.

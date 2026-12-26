@@ -25,6 +25,7 @@ pub struct State {
     pub system_services: bool,
     pub net_columns: Option<Vec<String>>,
     pub net_options: crate::netpage::Options,
+    pub all_users: bool,
     pub app_sort: Option<Sort>,
     pub proc_sort: Option<Sort>,
     pub net_sort: Option<Sort>,
