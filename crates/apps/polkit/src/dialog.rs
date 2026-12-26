@@ -5,6 +5,7 @@
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::combo::{self, Combo, ListItem};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
+use reprisekit::controls::formscroll::FormScroll;
 #[cfg(test)]
 use reprisekit::person;
 use reprisekit::person::Named;
@@ -177,7 +178,11 @@ impl RunAs {
             Item::push_button(OK, OK_X, BTN_Y + extra, &kit_tr!("ok")).enabled(false).default(),
             Item::push_button(CANCEL, CANCEL_X, BTN_Y + extra, &kit_tr!("cancel")),
         ];
-        let mut form = Form::new(items);
+        let fit = FormScroll::new(&[OK, CANCEL], |form, _| {
+            let moved = form.item(CANCEL).map_or(0, |it| it.rect.y - BTN_Y);
+            (CLIENT.0, CLIENT.1 + moved)
+        });
+        let mut form = Form::new(items).fits(fit.head(&["message"]).inset(0, 0));
         form.focus_id("password");
         // Any program can start a request while the user types; a queued one opens in the
         // window the last one had, which gets no new focus, so its wait starts here.

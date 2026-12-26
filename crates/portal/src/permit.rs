@@ -6,8 +6,9 @@ use crate::dialog::{self, Prompt, TEXT_X};
 use crate::inputlink::Asks;
 use repriseapp::decode::{Budget, Decoders};
 use reprisekit::classic::assets::MONITOR_SIZE;
-use reprisekit::classic::widgets::LINE_H;
+use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item, Screen};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -22,6 +23,7 @@ use std::sync::{Arc, Mutex};
 const CLIENT: (i32, i32) = (391, 131);
 const BUTTON_Y: i32 = 97;
 const REMEMBER_Y: i32 = 64;
+const NARROW_MOST: i32 = 24;
 /// The "Share the clipboard" check box takes Remember's row and moves the rows under it down by
 /// this.
 const CHECK_H: i32 = 20;
@@ -597,6 +599,27 @@ fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> 
     f
 }
 
+/// Who asks stays in view over the lines a client cut short scrolls.
+fn fit() -> FormScroll {
+    FormScroll::new(&["allow", "deny"], lay).head(&["prompt"])
+}
+
+/// The lines and the buttons end left of a bar.
+fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
+    let right = |id| form.item(id).map_or(0, |it| it.rect.right());
+    let (was, narrow) = (right("prompt"), (CLIENT.0 - room.0).clamp(0, NARROW_MOST));
+    let by = CLIENT.0 - 11 - narrow - was;
+    for it in &mut form.items {
+        match it.control {
+            Control::Button { .. } => it.rect.x += by,
+            _ if it.rect.right() == was => it.rect.width += by,
+            _ => {}
+        }
+    }
+    let buttons = form.item("deny").map_or(0, |it| it.rect.bottom());
+    (CLIENT.0 - narrow, buttons + CLIENT.1 - BUTTON_Y - BUTTON_H)
+}
+
 /// The dialog window, `size` large and modal on `parent`: Allow records the
 /// answer, with the check boxes, into `answer`, and the Deny button records Deny.
 /// Any other close leaves `answer` as it was (Dismissed).
@@ -640,7 +663,7 @@ fn prompt(
         others: Vec::new(),
         on_change: None,
         job: None,
-        fit: None,
+        fit: Some(fit()),
         on_token: None,
         asked_by: None,
         answered: false,
@@ -683,18 +706,25 @@ mod tests {
             ..Default::default()
         };
         for kind in KINDS {
-            let over =
-                crate::dialog::overflows(|theme, text| build_form(kind, &input, text, theme));
+            let over = crate::dialog::overflows(|theme, text| {
+                build_form(kind, &input, text, theme).fits(fit())
+            });
             assert!(over.is_empty(), "{kind:?}:\n{}", over.join("\n"));
         }
-        let previewed = Input { preview: Some("/proc/1/fd/9".into()), ..input };
+        let previewed = Input {
+            preview: Some("/proc/1/fd/9".into()),
+            offer_clipboard: false,
+            offer_prompts: false,
+            items: vec!["Reprise-desktop-wallpaper-in-the-largest-size.jpeg".into()],
+            ..input
+        };
         for status in [loading(), tr!("permit-preview-cannot-show")] {
             let over = crate::dialog::overflows(|theme, text| {
                 let mut f = build_form(Kind::Wallpaper, &previewed, text, theme);
                 if status == tr!("permit-preview-cannot-show") {
                     show_preview(&mut f, None);
                 }
-                f
+                f.fits(fit())
             });
             assert!(over.is_empty(), "{status:?}:\n{}", over.join("\n"));
         }
