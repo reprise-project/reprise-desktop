@@ -234,8 +234,8 @@ fn arm_frame(state: &mut State, head: Head, fires: std::time::Instant, ask: Ask)
     };
     let armed = s.frame_timer;
     match armed {
-        Some((_, at, _)) if at <= fires => return,
-        Some((t, _, _)) => state.handle.remove(t),
+        Some((_, at)) if at <= fires => return,
+        Some((t, _)) => state.handle.remove(t),
         None => {}
     }
     let wait = fires.saturating_duration_since(std::time::Instant::now());
@@ -249,7 +249,7 @@ fn arm_frame(state: &mut State, head: Head, fires: std::time::Instant, ask: Ask)
         }
     });
     if let Some(s) = surface_mut(state, head) {
-        s.frame_timer = Some((token, fires, ask));
+        s.frame_timer = Some((token, fires));
     }
 }
 

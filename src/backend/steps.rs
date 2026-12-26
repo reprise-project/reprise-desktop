@@ -10,7 +10,7 @@ use smithay::{
 use crate::compositor::State;
 
 use super::inherit::First;
-use super::links::{check_links, link_statuses, retrain_link};
+use super::links::{check_links, link_props, retrain_link};
 use super::outputs::{Probe, clear_unclaimed, scan_connectors, set_mode};
 use super::render::{callbacks_after_a_frame, render_waiting};
 use super::session::{first_frame, reset_device, reset_outputs};
@@ -299,7 +299,7 @@ fn quiet_step(state: &mut State) {
                 .filter_map(|(node, d)| Some((node, d.probe.take()?.infos)))
                 .collect();
             log::debug!("connector scan");
-            let links = link_statuses(state);
+            let links = link_props(state);
             for (node, infos) in probed {
                 scan_connectors(state, node, &infos);
             }

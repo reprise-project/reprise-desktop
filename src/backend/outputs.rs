@@ -21,7 +21,7 @@ use smithay_drm_extras::{display_info, drm_scanner::DrmScanEvent};
 
 use crate::{compositor::State, output::ModeInfo, outputlayouts::ConnectorChanges};
 
-use super::gamma::{find_gamma, flush_gamma, read_lut};
+use super::gamma::{Gamma, find_gamma, flush_gamma, read_lut};
 use super::render::send_job;
 use super::session::reset_outputs;
 use super::steps::{PendingMode, gated, on_quiet, watch};
@@ -683,6 +683,7 @@ fn new_compositor(
 }
 
 pub fn disable(state: &mut State, output: &Output) -> bool {
+    use smithay::reexports::drm::control::Device as _;
     let head = match screen_of(output) {
         Some(Screen::Monitor(head)) => head,
         #[cfg(test)]
@@ -705,6 +706,7 @@ pub fn disable(state: &mut State, output: &Output) -> bool {
         track,
         render_timer,
         frame_timer,
+        hw,
         ..
     } = s;
     if track.busy() {
@@ -715,8 +717,12 @@ pub fn disable(state: &mut State, output: &Output) -> bool {
     if let Some(h) = thread.exit() {
         b.retiring.insert(head, h);
     }
+    // The CRTC keeps its own reference to a table it still shows.
+    if let (Some(Gamma::Lut { blob: Some(id), .. }), Some(d)) = (hw.gamma, b.devices.of(head)) {
+        let _ = d.drm.destroy_property_blob(id);
+    }
     b.parked.insert(head, Parked { output: output.clone(), connector, vrr_capable });
-    for t in [render_timer, frame_timer.map(|(t, _, _)| t)].into_iter().flatten() {
+    for t in [render_timer, frame_timer.map(|(t, _)| t)].into_iter().flatten() {
         state.handle.remove(t);
     }
     state.scene.remove_output(&output);

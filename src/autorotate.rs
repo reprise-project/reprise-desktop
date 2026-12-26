@@ -22,10 +22,8 @@ impl AutoRotate {
     /// The thread is not started yet.
     pub fn new(handle: &LoopHandle<'static, State>) -> AutoRotate {
         let tx = on_loop(handle, "auto-rotate", |state, o| {
-            if let Some(o) = o {
-                state.auto_rotate.held = Some(o);
-                follow(state);
-            }
+            state.auto_rotate.held = Some(o);
+            follow(state);
         });
         AutoRotate {
             sensor: OnDemand::new("auto-rotate", move |live| run(live, tx.clone())),
@@ -98,7 +96,7 @@ enum Wake {
     Proxy(reprisebus::Signal),
 }
 
-async fn run(live: async_channel::Receiver<()>, tx: Sender<Option<Orientation>>) {
+async fn run(live: async_channel::Receiver<()>, tx: Sender<Orientation>) {
     let conn = match zbus::Connection::system().await {
         Ok(c) => c,
         Err(e) => {
@@ -127,7 +125,7 @@ async fn run(live: async_channel::Receiver<()>, tx: Sender<Option<Orientation>>)
                 let Some(c) = sensorproxy::change(&m) else {
                     continue;
                 };
-                if let Some(o) = c.orientation.filter(|_| claimed) {
+                if let Some(o) = c.orientation.flatten().filter(|_| claimed) {
                     let _ = tx.send(o);
                 }
                 if c.has_accelerometer == Some(false) {
@@ -146,7 +144,7 @@ async fn run(live: async_channel::Receiver<()>, tx: Sender<Option<Orientation>>)
 }
 
 /// False when there is no sensor to take.
-async fn claim(conn: &zbus::Connection, tx: &Sender<Option<Orientation>>) -> bool {
+async fn claim(conn: &zbus::Connection, tx: &Sender<Orientation>) -> bool {
     if !sensorproxy::has_accelerometer(conn).await {
         log::info!("auto-rotate: no accelerometer reported; the screen does not turn");
         return false;
@@ -157,9 +155,10 @@ async fn claim(conn: &zbus::Connection, tx: &Sender<Option<Orientation>>) -> boo
     }
     log::info!("auto-rotate: following the accelerometer");
     match sensorproxy::orientation(conn).await {
-        Ok(o) => {
+        Ok(Some(o)) => {
             let _ = tx.send(o);
         }
+        Ok(None) => {}
         Err(e) => log::info!("auto-rotate: orientation: {e}"),
     }
     true
