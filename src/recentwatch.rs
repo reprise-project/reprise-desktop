@@ -7,17 +7,11 @@ use std::path::{Path, PathBuf};
 
 /// The file's directory, waking only for the file: GLib and KDE replace the xbel by a rename.
 fn wants(file: &Path) -> Vec<Want> {
-    let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
-        return Vec::new();
-    };
-    vec![Want {
-        dir: dir.to_path_buf(),
-        mask: WatchMask::CLOSE_WRITE
-            | WatchMask::MOVED_TO
-            | WatchMask::MOVED_FROM
-            | WatchMask::DELETE,
-        only: vec![name.to_os_string()],
-    }]
+    let mask =
+        WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO | WatchMask::MOVED_FROM | WatchMask::DELETE;
+    (repriseconf::watch_targets(file).into_iter())
+        .map(|(dir, only)| Want { dir, mask, only })
+        .collect()
 }
 
 pub fn setup(state: &mut State) {
@@ -72,15 +66,18 @@ mod tests {
     fn a_replaced_xbel_wakes_the_watch_and_a_neighbour_does_not() {
         let dir = std::env::temp_dir().join(format!("reprise-recentwatch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let xbel = dir.join("recently-used.xbel");
-        let mut w = DirWatch::new().unwrap();
-        w.sync(&wants(&xbel));
-        std::fs::write(dir.join("other.txt"), "").unwrap();
-        assert!(!w.drain(), "another file in the folder");
-        std::fs::write(dir.join("recently-used.xbel.TMP"), "<xbel/>").unwrap();
-        std::fs::rename(dir.join("recently-used.xbel.TMP"), &xbel).unwrap();
-        assert!(w.drain(), "the xbel replaced by a rename");
+        std::fs::create_dir_all(dir.join("dotfiles")).unwrap();
+        let (real, link) = (dir.join("dotfiles/recent.xbel"), dir.join("recently-used.xbel"));
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        for xbel in [real.clone(), link] {
+            let mut w = DirWatch::new().unwrap();
+            w.sync(&wants(&xbel));
+            std::fs::write(dir.join("dotfiles/other.txt"), "").unwrap();
+            assert!(!w.drain(), "another file in the folder");
+            std::fs::write(dir.join("dotfiles/recent.xbel.TMP"), "<xbel/>").unwrap();
+            std::fs::rename(dir.join("dotfiles/recent.xbel.TMP"), &real).unwrap();
+            assert!(w.drain(), "{} replaced by a rename", xbel.display());
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

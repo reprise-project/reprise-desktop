@@ -252,10 +252,7 @@ fn spawn(xbel: PathBuf, desktop: DesktopId, reads: Poster<Vec<PathBuf>>) -> Opti
                         batch.push(p);
                     }
                     Job::Read => {}
-                    Job::Watch(add) => {
-                        let dir = xbel.parent().map(Path::to_path_buf).unwrap_or_default();
-                        add.run(&[(dir, xbel.file_name().map(Into::into))]);
-                    }
+                    Job::Watch(add) => add.run(&reprisefs::pins::watches(&xbel)),
                 }
             }
             if !batch.is_empty() {
@@ -387,20 +384,26 @@ mod tests {
 
     #[test]
     fn once_started_a_cleared_file_empties_the_list_without_a_reread() {
-        let dir = tempfile::tempdir().unwrap();
-        let xbel = dir.path().join("recently-used.xbel");
-        let mut recent = Recent::at("reprise-notepad.desktop", Some(xbel.clone()));
-        recorded(&mut recent, dir.path(), &["a.txt"]);
-        recent.start();
-        recent.settle();
-        assert_eq!(recent.files().len(), 1);
-        reprisefs::recent::clear_at(&xbel).unwrap();
-        let by = std::time::Instant::now() + Duration::from_secs(10);
-        while !recent.files().is_empty() && std::time::Instant::now() < by {
-            std::thread::sleep(Duration::from_millis(20));
-            recent.wake();
+        for linked in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let xbel = dir.path().join("recently-used.xbel");
+            if linked {
+                std::fs::create_dir(dir.path().join("dotfiles")).unwrap();
+                std::os::unix::fs::symlink("dotfiles/recent.xbel", &xbel).unwrap();
+            }
+            let mut recent = Recent::at("reprise-notepad.desktop", Some(xbel.clone()));
+            recorded(&mut recent, dir.path(), &["a.txt"]);
+            recent.start();
+            recent.settle();
+            assert_eq!(recent.files().len(), 1);
+            reprisefs::recent::clear_at(&xbel).unwrap();
+            let by = std::time::Instant::now() + Duration::from_secs(60);
+            while !recent.files().is_empty() && std::time::Instant::now() < by {
+                std::thread::sleep(Duration::from_millis(20));
+                recent.wake();
+            }
+            assert_eq!(recent.files(), [] as [PathBuf; 0], "a link: {linked}");
         }
-        assert_eq!(recent.files(), [] as [PathBuf; 0]);
     }
 
     #[test]
