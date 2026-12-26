@@ -50,7 +50,7 @@ fn the_least_recently_stored_app_goes_past_the_cap() {
     k.store("s", "app0", frame(2));
     k.store("s", "new", frame(1));
     assert_eq!(k.sets["s"].len(), APPS_MAX);
-    assert!(k.get("s", "app0").is_some(), "stored again, so kept");
+    assert!(k.get("s", "app0").is_some());
     assert!(k.get("s", "app1").is_none(), "the oldest went");
 }
 
@@ -96,7 +96,7 @@ fn a_frame_under_the_smallest_kept_size_is_neither_stored_nor_read_back() {
     let mut k = kept();
     assert!(k.store("s", "a", frame(1)));
     assert!(!k.store("s", "a", tiny), "75x32 is not stored");
-    assert_eq!(k.get("s", "a"), Some(&frame(1)), "the kept frame stays");
+    assert_eq!(k.get("s", "a"), Some(&frame(1)));
     let text = "[s.a]\noutput = \"DP-1\"\nx = 1\ny = 2\nwidth = 75\nheight = 32\nused = 1\n\
                 [s.b]\noutput = \"DP-1\"\nx = 1\ny = 2\nwidth = 640\nheight = 32\nused = 2\n\
                 [s.c]\noutput = \"DP-1\"\nx = 1\ny = 2\nwidth = 100\nheight = 50\nused = 3\n";
@@ -181,7 +181,7 @@ fn a_program_reopens_where_and_at_the_size_its_last_window_closed() {
     let r = frame_of(&h, t);
     assert_eq!((r.x, r.y), (400, 300));
     assert_ne!((first.x, first.y), (400, 300), "not where a new one opens");
-    assert_eq!(asked(&h, t), (left.width, left.height), "the size it was left at");
+    assert_eq!(asked(&h, t), (left.width, left.height));
     let again = h.map_toplevel(&mut c, APP, 300, 200);
     let r2 = frame_of(&h, again);
     assert!(
@@ -258,11 +258,7 @@ fn an_x11_window_maximized_before_its_shadow_is_known_restores_to_the_frame_it_s
     h.state.set_maximized(t, true);
     shadow_comes(&mut h, &x, t);
     let win = h.state.win(t).unwrap();
-    assert_eq!(
-        win.shown_frame(win.normal_frame()),
-        crate::raster::Rect::new(400, 300, 600, 500),
-        "the normal frame shows where it did"
-    );
+    assert_eq!(win.shown_frame(win.normal_frame()), crate::raster::Rect::new(400, 300, 600, 500));
     h.state.set_maximized(t, false);
     let asked = h.state.win(t).unwrap().x11().unwrap().last_configure();
     assert_eq!(
@@ -468,7 +464,7 @@ fn an_x11_window_asking_a_new_user_size_keeps_it_and_the_same_one_takes_the_kept
         plan(Some((484, 316))).0.is_some(),
         "the user size it asked last time takes the kept size"
     );
-    assert!(plan(None).0.is_some(), "no user size takes the kept size");
+    assert!(plan(None).0.is_some());
 }
 
 #[test]
@@ -527,7 +523,7 @@ fn a_maximized_program_reopens_maximized_on_the_screen_it_was_on() {
     let r = win.frame_rect();
     assert!(b.contains(r.x + r.width / 2, r.y + r.height / 2), "on TEST-2: {r:?}");
     let saved = win.saved.expect("a frame to restore to");
-    assert_eq!((saved.x, saved.y), (b.x + 50, b.y + 60), "restores where it was");
+    assert_eq!((saved.x, saved.y), (b.x + 50, b.y + 60));
 }
 
 #[test]
@@ -543,7 +539,7 @@ fn a_program_closed_while_snapped_reopens_at_its_frame_from_before_the_snap() {
     close(&mut h, &mut c, t);
     let t = h.map_toplevel(&mut c, APP, 300, 200);
     let r = frame_of(&h, t);
-    assert_eq!((r.x, r.y), (400, 300), "where it was before the snap");
+    assert_eq!((r.x, r.y), (400, 300));
     assert_eq!(asked(&h, t), (before.width, before.height), "the size from before the snap");
 }
 
@@ -556,11 +552,7 @@ fn each_set_of_screens_keeps_its_own_place() {
     let two = h.output("TEST-2", 1280, 1024);
     assert_ne!(h.state.output_set(), undocked);
     let t = h.map_toplevel(&mut c, APP, 300, 200);
-    assert_ne!(
-        (frame_of(&h, t).x, frame_of(&h, t).y),
-        (400, 300),
-        "nothing kept for two screens yet"
-    );
+    assert_ne!((frame_of(&h, t).x, frame_of(&h, t).y), (400, 300));
     let b = h.state.layout_box(Some(&two));
     h.state.move_to(t.id, b.x + 100, b.y + 100);
     close(&mut h, &mut c, t);
@@ -1003,7 +995,7 @@ fn a_frame_size_from_an_older_file_opens_as_that_frame_once_and_is_kept_as_the_c
     let kept = h.state.wm.kept.get(&set, APP).unwrap();
     assert_eq!((kept.width, kept.height, kept.client), (client.0, client.1, true));
     let back = KeptFrames::parse(PathBuf::from("/nowhere"), &h.state.wm.kept.text());
-    assert_eq!(back.get(&set, APP), Some(kept), "the file says the size is the client's");
+    assert_eq!(back.get(&set, APP), Some(kept));
 }
 
 fn text_size(h: &mut Harness, size: u32) {
@@ -1025,18 +1017,10 @@ fn a_size_is_kept_at_the_text_size_it_was_set_at_not_the_one_it_closed_at() {
     h.resize_self(&mut c, t, 1136, 656);
     text_size(&mut h, 100);
     close(&mut h, &mut c, t);
-    assert_eq!(
-        kept_size(&h),
-        (1136, 656, 200),
-        "a size set at 200 and closed under 100 is kept at 200"
-    );
+    assert_eq!(kept_size(&h), (1136, 656, 200));
     let t = h.map_toplevel(&mut c, APP, 300, 200);
     h.resize_self(&mut c, t, 600, 400);
     text_size(&mut h, 200);
     close(&mut h, &mut c, t);
-    assert_eq!(
-        kept_size(&h),
-        (600, 400, 100),
-        "a size set at 100 and closed under 200 is kept at 100"
-    );
+    assert_eq!(kept_size(&h), (600, 400, 100));
 }

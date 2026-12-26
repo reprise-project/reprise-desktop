@@ -126,7 +126,7 @@ mod tests {
         std::fs::remove_file(dir.join(ZONE_LINK)).unwrap();
         std::os::unix::fs::symlink("/usr/share/zoneinfo/Europe/Paris", dir.join(ZONE_LINK))
             .unwrap();
-        assert_eq!(drain(&mut ino), ZONE, "the link removed and made again");
+        assert_eq!(drain(&mut ino), ZONE);
         std::fs::remove_file(dir.join(ZONE_LINK)).unwrap();
         std::fs::write(dir.join(ZONE_LINK), "TZif").unwrap();
         assert_eq!(drain(&mut ino), ZONE, "a plain file written in place");

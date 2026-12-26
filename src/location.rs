@@ -726,7 +726,7 @@ mod tests {
             p.emojiview.is_some() || p.waits_for(crate::panels::Picker::Emoji)
         };
         h.state.run_action(&crate::config::Action::Run, 0);
-        assert!(super_period(&mut h), "over Run");
+        assert!(super_period(&mut h));
         h.state.close_emoji();
         let _rx = ask_about(&mut h, "maps-app");
         assert!(!super_period(&mut h), "over the question");
@@ -793,11 +793,7 @@ mod tests {
         h.click_dialog_close(i);
         assert_eq!(rx.try_recv(), Ok(false), "refused before the wait runs out");
         assert!(prompts(&h.state).is_empty());
-        assert_eq!(
-            repriseconf::location::load().get("org.example.Maps"),
-            None,
-            "nothing is remembered"
-        );
+        assert_eq!(repriseconf::location::load().get("org.example.Maps"), None);
     }
 
     #[test]
@@ -808,11 +804,7 @@ mod tests {
         let power = h.state.config.power.clone();
         h.state.open_dialog(crate::dialog::Dialog::turn_off(&power, false));
         assert_eq!(rx.try_recv(), Ok(false), "refused before the wait runs out");
-        assert_eq!(
-            repriseconf::location::load().get("org.example.Maps"),
-            None,
-            "nothing is remembered"
-        );
+        assert_eq!(repriseconf::location::load().get("org.example.Maps"), None);
     }
 
     #[test]
@@ -853,7 +845,7 @@ mod tests {
         let (second, second_rx) = async_channel::bounded::<bool>(1);
         let mut replies = vec![first, second];
         drop(first_rx);
-        assert!(!abandoned(&mut replies), "the second caller still waits");
+        assert!(!abandoned(&mut replies));
         assert_eq!(replies.len(), 1);
         drop(second_rx);
         assert!(abandoned(&mut replies));

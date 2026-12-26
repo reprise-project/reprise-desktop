@@ -580,13 +580,13 @@ mod tests {
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         h.swipe_with(3, &[(60.0, 0.0); 3], |h| {
-            assert!(h.state.pointers.swipe.is_some(), "the swipe is kept");
+            assert!(h.state.pointers.swipe.is_some());
             // The harness renders no stills, so a bare tree stands in for the slide.
             let tree = h.state.scene.tree_create(h.state.layers.switching);
             h.state.switch_anim.tree = Some(tree);
             h.state.switch_anim.drag = Some((1, 0.4));
             crate::lockview::lock(&mut h.state);
-            assert!(h.state.pointers.swipe.is_none(), "the lock drops the swipe");
+            assert!(h.state.pointers.swipe.is_none());
             assert_eq!(h.state.switch_anim.drag, None, "and its slide");
             assert_eq!(h.state.switch_anim.tree, None, "with the slide's stills");
         });

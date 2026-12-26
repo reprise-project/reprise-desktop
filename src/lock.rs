@@ -273,7 +273,7 @@ mod tests {
             code(authenticate_then_account(true, wrong(), acct(ffi::PAM_SUCCESS))),
             Err(ffi::PAM_AUTH_ERR)
         );
-        assert!(!account_ran.take(), "a wrong password ends it");
+        assert!(!account_ran.take());
         assert_eq!(
             code(authenticate_then_account(false, ok(), acct(ACCT_EXPIRED))),
             Ok(Passed::Current),
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(m.message.as_deref(), Some("Failed to match fingerprint"));
         assert_eq!(m.password.text(), "hunt", "a miss keeps what was typed");
         m.message = None;
-        assert_eq!(m.said().as_deref(), Some(prompt), "the prompt shows again");
+        assert_eq!(m.said().as_deref(), Some(prompt));
         assert!(finger(&mut m, Line::Result(ffi::PAM_SUCCESS)));
     }
 

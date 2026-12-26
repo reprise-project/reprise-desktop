@@ -425,7 +425,7 @@ fn a_maximized_window_at_its_largest_size_restores_with_its_buttons_on_a_screen_
     assert_settled(&mut h, &mut c);
     replug_v2(&mut h, &mut c);
     assert_eq!(frame(&h, t), was, "back at its place once V-2 returns");
-    assert_eq!(h.state.win(t.id).unwrap().way, None, "its way goes");
+    assert_eq!(h.state.win(t.id).unwrap().way, None);
     assert_settled(&mut h, &mut c);
 }
 
@@ -448,8 +448,8 @@ fn a_window_pulled_in_for_its_buttons_goes_back_to_its_place_when_their_screen_r
     let (x, y) = buttons(&h, t);
     assert!(v1.contains(x, y), "its buttons ({x}, {y}) are on V-1 {v1:?}");
     replug_v2(&mut h, &mut c);
-    assert_eq!(frame(&h, t), was, "back at its place once V-2 returns");
-    assert_eq!(h.state.win(t.id).unwrap().way, None, "its way goes");
+    assert_eq!(frame(&h, t), was);
+    assert_eq!(h.state.win(t.id).unwrap().way, None);
     assert_settled(&mut h, &mut c);
 }
 
@@ -491,7 +491,7 @@ fn a_window_straddling_the_seam_keeps_its_title_bar_on_a_screen_when_the_screens
     let (mut h, mut c) = glass_two();
     let t = open(&mut h, &mut c, 968, 860, (1920 - 483, 20));
     let user = frame(&h, t);
-    assert!(centred_on(&h, t, "V-2"), "its centre is on V-2");
+    assert!(centred_on(&h, t, "V-2"));
     reload(&mut h, &mut c, SWAPPED);
     let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
     let r = frame(&h, t);
@@ -521,17 +521,13 @@ fn a_window_whose_title_bar_hangs_onto_the_screen_above_drops_only_its_top_overh
     // 15 past V-2's left edge, its title bar on V-1 above.
     let t = open(&mut h, &mut c, 968, 860, (-15, 1050));
     let user = frame(&h, t);
-    assert!(centred_on(&h, t, "V-2"), "its centre is on V-2");
+    assert!(centred_on(&h, t, "V-2"));
     reload(&mut h, &mut c, V1_ABOVE_APART);
     let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
     let r = frame(&h, t);
     let (x, y) = crate::window::way::title_end(r, buttons(&h, t));
     assert!(v2.contains(x, y), "its title bar's left end ({x}, {y}) is on V-2 {v2:?}");
-    assert_eq!(
-        (r.x, r.y, r.width),
-        (user.x, v2.y, user.width),
-        "it keeps its left overhang and moves down onto V-2"
-    );
+    assert_eq!((r.x, r.y, r.width), (user.x, v2.y, user.width));
 }
 
 #[test]
@@ -572,7 +568,7 @@ fn a_window_whose_buttons_hang_on_a_short_screen_stays_on_its_spot_rather_than_s
     let width = frame(&h, b).width;
     h.state.move_to(b.id, user.right() - width, zone);
     h.roundtrip(&mut c);
-    assert_eq!(buttons(&h, b), (bx, by + zone), "the other window's buttons hold that spot");
+    assert_eq!(buttons(&h, b), (bx, by + zone));
     h.pointer_to(500.0, 500.0);
     h.map_reserving_panel(&mut c, zone);
     h.roundtrip(&mut c);
@@ -823,10 +819,7 @@ fn a_border_click_on_a_displaced_window_answering_another_size_keeps_its_way_bac
     let displaced = frame(&h, t);
     let (x, y) = (f64::from(displaced.x + 1), f64::from(displaced.y + displaced.height / 2));
     answer_under_the_press(&mut h, &mut c, t, (x, y));
-    assert!(
-        matches!(h.state.interaction, crate::input::Interaction::Resize { .. }),
-        "the press is on the left border"
-    );
+    assert!(matches!(h.state.interaction, crate::input::Interaction::Resize { .. }));
     h.pointer_to(x + 0.3, y);
     h.state.settle_moves();
     h.button(LEFT, false);
@@ -857,7 +850,7 @@ fn a_border_drag_on_a_displaced_window_drops_its_way_back() {
     h.roundtrip(&mut c);
     let sized = frame(&h, t);
     assert_eq!(sized.width, displaced.width - 40, "the user's size");
-    assert!(h.state.win(t.id).unwrap().way.is_none(), "the way is gone");
+    assert!(h.state.win(t.id).unwrap().way.is_none());
     reload(&mut h, &mut c, "");
     assert_eq!(frame(&h, t), sized, "at 100% it stays as the user left it");
 }
@@ -906,7 +899,7 @@ fn a_displaced_window_dragged_by_its_title_stays_where_it_was_dropped() {
     assert_eq!((dropped.x, dropped.y), (displaced.x - 60, displaced.y + 30), "dragged");
     reload(&mut h, &mut c, "");
     let r = frame(&h, t);
-    assert_eq!((r.x, r.y), (dropped.x, dropped.y), "the dragged window stays where it was dropped");
+    assert_eq!((r.x, r.y), (dropped.x, dropped.y));
 }
 
 #[test]
@@ -921,7 +914,7 @@ fn a_window_growing_past_its_work_area_on_its_own_keeps_its_top_left_corner_in_i
         grown.width > area.width && grown.height > area.height,
         "{grown:?} outgrew V-2's work area {area:?}"
     );
-    assert_eq!((grown.x, grown.y), (area.x, area.y), "its top-left corner");
+    assert_eq!((grown.x, grown.y), (area.x, area.y));
     reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
     assert_eq!(frame(&h, t), grown, "another setting leaves it there");
 }
@@ -941,7 +934,7 @@ fn a_window_moved_in_by_its_first_growth_keeps_its_top_left_corner_when_it_outgr
     h.resize_self(&mut c, t, 900, 600);
     let grown = frame(&h, t);
     assert!(grown.width > area.width, "{grown:?} outgrew {area:?}");
-    assert_eq!((grown.x, grown.y), (area.x, area.y), "its top-left corner");
+    assert_eq!((grown.x, grown.y), (area.x, area.y));
 }
 
 #[test]
@@ -955,7 +948,7 @@ fn a_program_that_grew_past_the_work_area_is_not_cut_by_another_setting() {
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
     assert!(grown.width > area.width, "it grew past V-2's work area");
     reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
-    assert_eq!(c.side.shells[t.shell].size, (900, 600), "its own size stays");
+    assert_eq!(c.side.shells[t.shell].size, (900, 600));
     assert_eq!(frame(&h, t), grown, "and its place");
     let win = h.state.win(t.id).unwrap();
     let pending = (win.xdg()).and_then(|x| x.with_pending_state(|s| s.size));
@@ -989,7 +982,7 @@ fn a_window_on_a_screen_stacked_above_keeps_its_place_through_its_scale_and_an_u
     assert!(centred_on(&h, t, "V-1"), "lodged on V-1");
     plug(&mut h, &mut c, "V-2", (1440, 900), Some((240, -900)));
     assert_eq!(frame(&h, t), user, "back at its place once V-2 returns");
-    assert_eq!(h.state.win(t.id).unwrap().way, None, "its way goes");
+    assert_eq!(h.state.win(t.id).unwrap().way, None);
 }
 
 #[test]
@@ -1140,7 +1133,7 @@ fn a_snapped_window_off_its_zone_moves_with_its_screen_when_the_screen_left_of_i
     let before = frame(&h, t);
     reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
     let moved = h.state.layout_box(Some(&output(&h, "V-2")));
-    assert_eq!(moved.x, 960, "V-2 moved left");
+    assert_eq!(moved.x, 960);
     let r = frame(&h, t);
     assert_eq!(
         (r.x - moved.x, r.y - moved.y, r.width, r.height),
@@ -1234,7 +1227,7 @@ fn a_lone_snapped_window_carried_maximized_stays_on_the_screen_it_went_to() {
     h.state.key_snap(crate::snap::Dir::Up);
     h.roundtrip(&mut c);
     let w = h.state.win(t.id).unwrap();
-    assert!(w.maximized && w.snapped.is_some(), "maximized, its snap kept");
+    assert!(w.maximized && w.snapped.is_some());
     h.state.move_to_output(t.id, &output(&h, "V-2"));
     h.roundtrip(&mut c);
     h.state.key_snap(crate::snap::Dir::Down);
@@ -1340,7 +1333,7 @@ fn a_lodged_window_that_resizes_itself_keeps_its_spot() {
     assert!(lodged.right() <= 1920, "lodged on A-1: {lodged:?}");
     h.resize_self(&mut c, t, 600, 400);
     let r = frame(&h, t);
-    assert_eq!((r.x, r.y), (lodged.x, lodged.y), "it keeps its spot");
+    assert_eq!((r.x, r.y), (lodged.x, lodged.y));
     assert_settled(&mut h, &mut c);
 }
 
@@ -1853,7 +1846,7 @@ fn a_window_that_opened_larger_than_its_work_area_keeps_its_top_left_corner_at_a
     let r = frame(&h, t);
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
     assert!(r.width > area.width, "{r:?} is wider than {area:?}");
-    assert_eq!((r.x, r.y), (area.x, area.y), "its top-left corner stays");
+    assert_eq!((r.x, r.y), (area.x, area.y));
     reload(&mut h, &mut c, &v2_scale("1.5"));
     assert_eq!(frame(&h, t), opened, "back where it opened");
 }

@@ -947,10 +947,7 @@ fn only_frosted_glass_shows_the_streaks() {
         let (p, _) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &black);
         p.px.iter().map(|c| u64::from(c[0]) + u64::from(c[1]) + u64::from(c[2])).sum::<u64>()
     };
-    assert!(
-        lit(Material::Frosted, true) > lit(Material::Frosted, false),
-        "Frosted shows streaks over black"
-    );
+    assert!(lit(Material::Frosted, true) > lit(Material::Frosted, false));
     for material in [Material::Smoked, Material::Molten] {
         assert_eq!(lit(material, true), lit(material, false), "{material:?} shows no streaks");
     }

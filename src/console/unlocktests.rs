@@ -105,7 +105,7 @@ fn a_console_unlock_mid_drag_cancels_it_and_returns_the_windows() {
     assert!(keyboard.pressed_keys().is_empty(), "the seat holds no key");
     assert!(h.state.key_input.held.is_empty(), "no key is held back");
     let pointer = h.state.pointer();
-    assert!(!pointer.is_grabbed(), "no grab is left");
+    assert!(!pointer.is_grabbed());
     let at = frame(&h, t.id);
     h.from(InputSource::Remote, |s| {
         s.handle_button(BTN_LEFT, ButtonState::Released, InputTime::now())
@@ -182,7 +182,7 @@ fn the_computers_input_stays_off_clients_in_lock_mode_even_with_the_console_unlo
     // Breaks "lock mode means the console is locked" on purpose: each gate checks the source.
     h.state.lock.console = None;
     h.from(InputSource::Physical, |s| {
-        assert!(s.console_holds_input(), "the console keeps the computer's input");
+        assert!(s.console_holds_input());
         assert!(!s.clients_may_have_touch(), "no finger reaches a client");
         assert!(!s.clients_may_have_tool(), "no pen reaches a client");
         s.pad_action(&Action::Desktop(Step::Next));
@@ -476,10 +476,7 @@ fn a_console_unlock_cuts_every_remote_desktop_session_off() {
     assert_lock_mode_over(&h);
     assert!(h.state.inputproto.eis.get(peer.id).is_none(), "the session's EIS client is gone");
     h.ei_hear(&mut peer);
-    assert!(
-        (peer.heard.iter()).any(|e| matches!(e, EiEvent::Disconnected(_))),
-        "the session hears it is disconnected"
-    );
+    assert!((peer.heard.iter()).any(|e| matches!(e, EiEvent::Disconnected(_))));
     assert_eq!(keyboard_window(&h), Some(t.id));
     h.roundtrip(&mut c);
     c.side.key_log.clear();
@@ -508,7 +505,7 @@ fn a_sender_asked_for_before_the_portal_heard_the_console_unlock_is_refused() {
     let mut theirs = portal.connect_eis(Kind::RemoteSession, DEVICE_KEYBOARD | DEVICE_POINTER);
     h.roundtrip(&mut portal);
     assert_eq!(ended(&lock), [Reason::ConsoleUnlocked as u32]);
-    assert!(h.state.inputproto.eis.is_empty(), "no sender is made");
+    assert!(h.state.inputproto.eis.is_empty());
     // A child another test forks may hold the compositor's end until it execs.
     let ceiling = std::time::Duration::from_secs(10);
     theirs.set_read_timeout(Some(ceiling)).expect("read timeout");
@@ -589,8 +586,8 @@ fn a_finished_lockers_unlock_leaves_the_console_lock_and_lock_mode_up() {
     lock.unlock_and_destroy();
     h.roundtrip(&mut locker);
     h.roundtrip(&mut portal);
-    assert!(h.state.console_locked(), "the console stays locked");
-    assert!(remote_side(&h.state), "lock mode goes on");
+    assert!(h.state.console_locked());
+    assert!(remote_side(&h.state));
     assert!(ended(&screen).is_empty(), "the object hears no end");
 }
 
@@ -636,11 +633,11 @@ fn a_session_that_lost_its_seat_takes_a_client_in_lock_mode_and_brings_its_windo
     let rel = RelRect::of(home, home_area);
 
     crate::backend::pause_session(&mut h.state);
-    assert!(h.state.console_locked(), "a session off the seat locks");
+    assert!(h.state.console_locked());
     let (mut portal, _lock) = h.begin_lock_mode(&[(0, 0, 1600, 900, 100)]);
     h.roundtrip(&mut c);
-    assert!(remote_side(&h.state), "the client takes the session in lock mode");
-    assert!(h.state.console_locked(), "the console stays locked");
+    assert!(remote_side(&h.state));
+    assert!(h.state.console_locked());
     let remote = crate::virtualout::remote_outputs(&h.state);
     let want = rel.at(h.state.usable_area(remote.first()));
     let got = frame(&h, t.id);
@@ -656,5 +653,5 @@ fn a_session_that_lost_its_seat_takes_a_client_in_lock_mode_and_brings_its_windo
     h.roundtrip(&mut c);
     assert!(!h.state.console_locked());
     assert_lock_mode_over(&h);
-    assert_eq!(frame(&h, t.id), home, "the window is back where it was");
+    assert_eq!(frame(&h, t.id), home);
 }

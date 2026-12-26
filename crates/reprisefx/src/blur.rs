@@ -409,11 +409,7 @@ mod tests {
         assert_eq!((full.factor, coarse.factor), (2, 4));
         assert_eq!(coarse.sigma * 2.0, full.sigma, "the same spread on screen");
         assert!(coarse.pairs < full.pairs, "fewer reads per pass");
-        assert_eq!(
-            Plan::new(1, F, Quality::Coarse, 1.0),
-            Plan::new(1, F, Quality::Full, 1.0),
-            "blur 1 stays full"
-        );
+        assert_eq!(Plan::new(1, F, Quality::Coarse, 1.0), Plan::new(1, F, Quality::Full, 1.0));
         assert!(Plan::new(5, F, Quality::Full, 1.0).pairs <= MAX_PAIRS);
         assert_eq!(quality(true, true), Quality::Coarse);
         assert_eq!(quality(true, false), Quality::Full);

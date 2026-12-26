@@ -264,7 +264,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
 
         h.state.toggle_greeter_reader(&dir.join("missing"));
-        assert!(h.state.greeter.reader.is_none(), "nothing to start");
+        assert!(h.state.greeter.reader.is_none());
         assert!(!h.state.osd.is_up(), "and nothing to say");
 
         h.state.toggle_greeter_reader(&reader);

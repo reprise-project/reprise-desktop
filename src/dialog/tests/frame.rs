@@ -254,11 +254,7 @@ fn a_glass_dialog_wears_the_window_frame_with_a_lone_close_box() {
     let down = |r: Rect| Rect::new(r.x + 5, r.y + 9, r.width, r.height);
     assert_eq!(gl.icon, cl.icon.map(down));
     assert_eq!(gl.hit(&d, w - 30, 10, &text, px), Some(DialogHit::Close), "the close box");
-    assert_eq!(
-        gl.hit(&d, w - 70, 10, &text, px),
-        Some(DialogHit::Caption),
-        "left of the close box is caption"
-    );
+    assert_eq!(gl.hit(&d, w - 70, 10, &text, px), Some(DialogHit::Caption));
     let c = draw_at(&glass, &text, &gl, None, None, &d, Cues::NONE, true, None, None);
     for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
         assert_eq!(c.get(x, y) >> 24, 0, "corner ({x}, {y}) is clear");

@@ -241,9 +241,9 @@ fn a_drive_bin_read_watches_the_bins_there_and_says_whether_one_holds_something(
     assert!(full, "a.txt is in STICK's bin");
     let (wants, full) = read_drive_bin(&bins, &card);
     let dirs: Vec<PathBuf> = wants.into_iter().map(|w| w.dir).collect();
-    assert_eq!((dirs, full), (vec![card], false), "CARD has no bin");
+    assert_eq!((dirs, full), (vec![card], false));
     std::fs::remove_file(bin.join("files/a.txt")).unwrap();
-    assert!(!read_drive_bin(&bins, &stick).1, "STICK's bin is empty");
+    assert!(!read_drive_bin(&bins, &stick).1);
 }
 
 #[test]
@@ -284,11 +284,7 @@ fn one_drive_list_read_runs_at_a_time_and_one_asked_for_meanwhile_reads_again() 
     let mut bins = DriveBins::default();
     let first = bins.start(now).unwrap();
     assert_eq!(bins.start(now), None, "a read is under way");
-    assert_eq!(
-        bins.land(first, Vec::new()),
-        (false, true, Vec::new()),
-        "a read was asked for meanwhile"
-    );
+    assert_eq!(bins.land(first, Vec::new()), (false, true, Vec::new()));
     let second = bins.start(now).unwrap();
     assert_eq!(bins.land(second, Vec::new()), (false, false, Vec::new()));
 }
@@ -308,13 +304,13 @@ fn a_drive_that_never_answers_keeps_its_one_read_and_the_others_still_land() {
     assert_eq!(bins.wants, [want("/media/B/.Trash-1000")]);
     let id = bins.start(now).unwrap();
     let (_, _, read) = bins.land(id, vec![a.clone(), b.clone()]);
-    assert_eq!(read, std::slice::from_ref(&b), "A's read is still out");
+    assert_eq!(read, std::slice::from_ref(&b));
     assert!(bins.land_drive(a.clone(), first, vec![want("/media/A")], false));
     assert_eq!(bins.wants, [want("/media/A"), want("/media/B/.Trash-1000")]);
     let last = bins.start(now).unwrap();
     let (changed, _, _) = bins.land(last, vec![a.clone()]);
     assert!(changed && !bins.full, "B was ejected");
-    assert!(!bins.land_drive(b, id, Vec::new(), true), "an answer from B is dropped");
+    assert!(!bins.land_drive(b, id, Vec::new(), true));
 }
 
 #[test]
@@ -1509,7 +1505,7 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     assert_eq!(enter, Outcome::Close, "Enter presses Cancel");
     assert!(crate::spawn::recorded().is_empty(), "nothing opens before the answer");
     h.state.apply_dialog(as_text);
-    assert_eq!(crate::spawn::recorded(), ["reprise-notepad"], "Open as Text");
+    assert_eq!(crate::spawn::recorded(), ["reprise-notepad"]);
 
     h.state.open_document(&path, None, Confirm::Ask, false);
     let (.., allow_shown, _) = up(&mut h);
@@ -1525,7 +1521,7 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     assert_ne!(allow_new, allow_shown);
     assert_eq!(crate::spawn::recorded(), ["reprise-notepad"], "nothing launched");
     assert!(reprisefs::apps::read_trusted(&path).is_none(), "nothing marked");
-    assert_eq!(mode(), 0o644, "the mode is kept");
+    assert_eq!(mode(), 0o644);
 
     std::fs::write(&path, entry("true")).unwrap();
     h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
@@ -1661,7 +1657,7 @@ fn a_broken_links_icon_is_drawn_with_the_mark_and_a_live_links_is_not() {
     });
     let [[file, live, broken], [.., broken_at_2]] = marks;
     assert_eq!([file, live], [0, 0]);
-    assert!(broken > 20, "the mark is on the icon");
+    assert!(broken > 20);
     assert!(
         broken_at_2 > 3 * broken,
         "the mark keeps its size at scale 2: {broken} and {broken_at_2} pixels"
@@ -1792,7 +1788,7 @@ fn edit_as_text_and_add_to_start_menu_are_for_launchers_only() {
     assert_eq!(start(&mut h, at), Some(Item(Verb::StartMenu(true))));
     let photo = icon(&h, "photo.jpg");
     h.state.desktop.as_mut().unwrap().selection.set = [photo].into();
-    assert_eq!(start(&mut h, photo), None, "it starts nothing");
+    assert_eq!(start(&mut h, photo), None);
 }
 
 #[test]
@@ -1934,7 +1930,7 @@ fn a_file_opened_in_an_appimage_of_the_menu_waits_for_the_appimages_question() {
 
     h.state.close_all_dialogs();
     h.state.print_or_edit(docs.to_vec(), false);
-    assert_eq!(asked_to_open_in(&h), (image, docs.to_vec()), "Edit asks once for all");
+    assert_eq!(asked_to_open_in(&h), (image, docs.to_vec()));
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }
 
@@ -2211,7 +2207,7 @@ fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
     let digest = [0; 32];
     assert!(reprisefs::apps::allow_shown(&link, &digest).is_err());
     let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
-    assert_eq!(mode, 0o600, "the target's mode is kept");
+    assert_eq!(mode, 0o600);
     assert!(reprisefs::apps::read_trusted(&target).is_none(), "and it is not marked");
 }
 
@@ -2500,7 +2496,7 @@ fn a_file_arriving_from_outside_takes_the_next_free_cell_and_moves_no_icon() {
     assert_eq!(cell(&h, "todo.txt"), todo);
     let view = h.state.desktop.as_ref().unwrap();
     let taken: HashSet<_> = view.cells.iter().map(|r| (r.x, r.y)).collect();
-    assert_eq!(taken.len(), view.entries.len(), "every icon has a cell of its own");
+    assert_eq!(taken.len(), view.entries.len());
     let next = |r: Rect| r.y > todo.y || r.x > todo.x;
     assert!(next(cell(&h, "fresh.txt")) && next(cell(&h, "Shortcut to plans.txt")));
 
@@ -2620,7 +2616,7 @@ fn a_place_and_a_file_of_its_name_each_keep_a_saved_cell_of_their_own() {
     let documents = desktop::place("documents").unwrap();
     let folder = file("Documents");
     let bin = desktop::recycle_bin(PathBuf::from("/t/files"), true);
-    assert_eq!(documents.name, folder.name, "the place's name is the folder's");
+    assert_eq!(documents.name, folder.name);
     let entries = [documents.clone(), bin, folder.clone(), file("Recycle Bin")];
     let positions = BTreeMap::from([
         ("/documents".to_string(), (2, 2)),
@@ -2661,7 +2657,7 @@ fn a_file_named_like_a_system_icon_deleted_with_none_shown_parks_its_cell() {
     h.state.rescan_desktop();
     h.until("Documents gone", |s| !listed_on(s, "Documents"));
     let view = h.state.desktop.as_ref().unwrap();
-    assert!(!view.positions.keys().any(|k| k.starts_with('/')), "no system key takes the cell");
+    assert!(!view.positions.keys().any(|k| k.starts_with('/')));
     assert_eq!(view.parked.get("Documents"), Some(&(3, 3)));
     desk.file("Documents", "");
     h.state.rescan_desktop();
@@ -2762,7 +2758,7 @@ fn a_file_missing_at_the_first_scan_parks_its_cell_and_the_next_session_drops_it
     ]);
     let (mut h, desk) = desktop_saved("desktop-gone-session", &["a.txt"], positions);
     let view = h.state.desktop.as_ref().unwrap();
-    assert!(!view.positions.contains_key("gone.txt"), "not saved while gone");
+    assert!(!view.positions.contains_key("gone.txt"));
     assert_eq!(view.positions.get("a.txt"), Some(&(2, 2)));
     assert_eq!(view.positions.get("/computer"), Some(&(4, 4)), "system keys stay");
     let gone = desktop::cell_rect(h.state.desktop_grid(), h.state.desktop_area(), 3, 3);
@@ -2981,7 +2977,7 @@ fn undo_hands_the_top_entry_to_explorer_and_no_other() {
         ctrl_z(&mut h);
         assert_eq!(h.job_args(), [["--undo", &top.to_string()]]);
         assert!(x.exists(), "the desktop changed nothing");
-        assert_eq!(undos.label(), Some(label), "Explorer takes the entry");
+        assert_eq!(undos.label(), Some(label));
     }
 }
 
@@ -3203,10 +3199,7 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
     );
     assert_eq!(h.state.drop_target_at(&files, on(&h, 1)), None, "no drop");
     let with_zip = [dragged("a.txt"), dragged("box.zip")];
-    assert!(
-        !matches!(h.state.drop_target_at(&with_zip, on(&h, 0)), Some(DropTarget::Zip(_))),
-        "the zip never takes itself"
-    );
+    assert!(!matches!(h.state.drop_target_at(&with_zip, on(&h, 0)), Some(DropTarget::Zip(_))));
 
     h.state.drop_hilite(Some(&boxed));
     assert_eq!(h.state.desktop.as_ref().unwrap().drop_hilite, Some(0));
@@ -3415,7 +3408,7 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
             ("Change Password...".into(), Rekey::Change),
         ]
     );
-    assert_eq!(rows(&mut h, "shut.zip"), [], "a read-only zip takes no password");
+    assert_eq!(rows(&mut h, "shut.zip"), []);
 
     let zip = desk.join("box.zip");
     h.state.desktop_command(
@@ -3486,7 +3479,7 @@ fn a_pasted_file_that_keep_both_numbers_lands_beside_the_old_one_and_is_selected
     assert_eq!(at("z.txt"), (col, row + 1));
     let next = "the free cell nearest the old one";
     assert_eq!(at("a (2).txt"), (col, row + 2), "{next}");
-    assert_eq!(at("b.txt"), (3, 1), "where it was pasted");
+    assert_eq!(at("b.txt"), (3, 1));
     let view = h.state.desktop.as_ref().unwrap();
     let picked = ["a (2).txt", "b.txt"].map(|n| icon(&h, n));
     assert_eq!(view.selection.set, BTreeSet::from(picked));
@@ -3524,7 +3517,7 @@ fn a_pasted_folder_or_a_name_two_files_want_lands_beside_the_old_icon_and_is_sel
     let next = "the next free cell down the column of the old one";
     assert_eq!(at("photos.2024 (2)"), (col, row + 2), "{next}");
     assert_eq!(at("a (3).txt"), (col, row + 3), "{next}");
-    assert_eq!(at("a (2).txt"), (3, 1), "where it was pasted");
+    assert_eq!(at("a (2).txt"), (3, 1));
     let view = h.state.desktop.as_ref().unwrap();
     assert_eq!(view.selection.set, BTreeSet::from(landed.map(|n| icon(&h, n))));
 }
@@ -3689,7 +3682,7 @@ fn single_click_opens_an_icon_on_a_release_without_a_drag() {
     assert_eq!(pending(&h), Some(0));
     assert!(h.state.desktop.as_ref().unwrap().selection.is(0), "the press selects");
     h.state.settle_click(true);
-    assert_eq!(pending(&h), None, "a drag opens nothing");
+    assert_eq!(pending(&h), None);
     let ctrl = Mods { ctrl: true, ..Mods::default() };
     h.state.desktop_press(Some(1), (10, 10), 10000, ctrl);
     assert_eq!(pending(&h), None, "a Ctrl click only selects");
@@ -3749,7 +3742,7 @@ fn a_held_back_click_selects_the_icon_pressed_after_a_file_lands_before_it() {
     h.state.desktop_press(Some(b), (10, 10), 5000, Mods::default());
     take_away(&mut h, &desk, "b.txt");
     h.state.settle_click(false);
-    assert_eq!(picked_names(&h), ["c.txt"], "a gone icon gets no click");
+    assert_eq!(picked_names(&h), ["c.txt"]);
 }
 
 #[test]
@@ -3790,7 +3783,7 @@ fn single_click_selects_the_icon_the_pointer_rests_on() {
     h.run_for(rest - 150);
     assert_eq!(picked(&h), None, "too soon");
     h.run_for(300);
-    assert_eq!(picked(&h), Some(0), "the rest selects it");
+    assert_eq!(picked(&h), Some(0));
 
     let (x, y) = centre(&h, 1);
     h.pointer_to(x, y);
@@ -4505,7 +4498,7 @@ fn a_picture_that_answers_late_draws_then_and_the_one_shown_stays_until_it_does(
     late(&mut h, true);
     h.state.rescan_desktop();
     h.until("the launcher", |s| shown(s, "l.desktop"));
-    assert!(!wears(&h.state, green), "its picture is still out");
+    assert!(!wears(&h.state, green));
     late(&mut h, false);
     h.until("the late picture", |s| wears(s, green));
 
@@ -4615,14 +4608,11 @@ fn the_rename_box_draws_per_subpixel_once_its_outputs_target_has_an_order() {
         })
     };
     let (grey, label) = drawn(&h);
-    assert!(!coloured(&grey), "the rename box is grey with subpixel off");
+    assert!(!coloured(&grey));
     h.state.config.subpixel = Subpixel::Rgb;
     h.state.update_layout();
     let (fringed, unselected) = drawn(&h);
-    assert!(
-        coloured(&fringed),
-        "the rename box draws per subpixel once its output's target has an order"
-    );
+    assert!(coloured(&fringed));
     assert_eq!(unselected, label, "an unselected label stays grey");
 }
 

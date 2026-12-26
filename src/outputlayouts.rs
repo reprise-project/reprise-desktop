@@ -804,7 +804,7 @@ mod tests {
         h.state.turn_panels(Transform::_90);
         assert_eq!(panel.current_transform(), Transform::_90);
         h.state.save_layout();
-        assert_eq!(saved_transform(&h), Some(T::Normal), "the turn is not saved");
+        assert_eq!(saved_transform(&h), Some(T::Normal));
 
         let req = HeadRequest {
             enabled: true,
@@ -831,7 +831,7 @@ mod tests {
 
         h.state.config.auto_rotate = false;
         crate::autorotate::config_changed(&mut h.state);
-        assert_eq!(saved_transform(&h), Some(T::Rotate90), "the lock keeps the panel as turned");
+        assert_eq!(saved_transform(&h), Some(T::Rotate90));
     }
 
     #[test]
@@ -1308,7 +1308,7 @@ mod tests {
         show_only(&mut h, 1, &b);
         h.state.test_enable = vec![(0, Enable::Queued)];
         unplug_scan(&mut h, &b);
-        assert_eq!(queued(&h), ["eDP-1"], "only the panel, as saved");
+        assert_eq!(queued(&h), ["eDP-1"]);
         assert!(h.state.saved_layout_of(&a).is_some_and(|m| !m.enabled));
         h.state.test_enable = vec![(0, Enable::Refused)];
         crate::backend::fake::retired(&mut h.state, &panel);
@@ -1523,7 +1523,7 @@ mod tests {
         assert_eq!(primary_on_file(&h).as_deref(), Some("DP-1"));
         turn(&mut h, "DP-1", Some(0));
         assert!(h.state.scene.outputs().contains(&a));
-        assert_eq!(h.state.first_output(), Some(a), "DP-1 is primary again");
+        assert_eq!(h.state.first_output(), Some(a));
         assert_eq!(h.state.saved_primary(), Some("DP-1"));
         assert_eq!(primary_on_file(&h).as_deref(), Some("DP-1"));
     }
@@ -1538,7 +1538,7 @@ mod tests {
         assert_eq!(h.state.first_output(), Some(a), "DP-1 stands in");
         assert_eq!(primary_on_file(&h).as_deref(), Some("DP-2"));
         turn(&mut h, "DP-2", Some(1920));
-        assert_eq!(h.state.first_output(), Some(b), "DP-2 is primary again");
+        assert_eq!(h.state.first_output(), Some(b));
         assert_eq!(primary_on_file(&h).as_deref(), Some("DP-2"));
     }
 
@@ -1575,7 +1575,7 @@ mod tests {
         h.state.test_enable = vec![(1, Enable::Queued)];
         h.state.set_in_layout(&out, true);
         assert!(!h.state.scene.outputs().contains(&out), "not in the layout yet");
-        assert_eq!(out.current_scale().fractional_scale(), 2.0, "keeps the configured scale 2");
+        assert_eq!(out.current_scale().fractional_scale(), 2.0);
     }
 
     fn login_output(name: &str, mode: &str) -> repriselogin::machine::LoginOutput {

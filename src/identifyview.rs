@@ -127,6 +127,6 @@ mod tests {
         h.state.config.subpixel = Subpixel::Rgb;
         let (fringed, scale) = draw_badge(&h.state, &out, &[1]);
         assert_eq!(scale, 1);
-        assert!(fringed.pixels != grey.pixels, "the number draws per subpixel");
+        assert!(fringed.pixels != grey.pixels);
     }
 }

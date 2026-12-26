@@ -350,8 +350,8 @@ mod tests {
         h.run_for(80);
         assert!(h.state.key_sheet_shown());
         h.key(KEY_LEFTMETA, false);
-        assert!(!h.state.key_sheet_shown(), "the release takes it down");
-        assert!(h.state.menus.is_empty(), "and opens no Start menu");
+        assert!(!h.state.key_sheet_shown());
+        assert!(h.state.menus.is_empty());
     }
 
     #[test]
@@ -394,7 +394,7 @@ mod tests {
         let (x, y) = centre(two);
         h.pointer_to(x, y);
         h.state.redraw_key_sheet();
-        assert_eq!(rect(&h), shown, "it stays on its output");
+        assert_eq!(rect(&h), shown);
     }
 
     #[test]

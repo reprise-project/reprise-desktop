@@ -834,6 +834,6 @@ mod tests {
             "a Flatpak's zombie connector hides it"
         );
         assert!(!x11_census_clears(&[Ours, Host], Ours), "the window manager's window");
-        assert!(!x11_census_clears(&[Ours, Host], Unplaced), "an owner gone or none");
+        assert!(!x11_census_clears(&[Ours, Host], Unplaced));
     }
 }

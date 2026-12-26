@@ -374,7 +374,7 @@ mod tests {
         arm(&mut h);
         h.state.color_pick_button(BTN_LEFT, true);
         h.state.color_pick_button(BTN_LEFT, false);
-        assert!(h.state.panels.colorpick.is_none(), "an armed click picks");
+        assert!(h.state.panels.colorpick.is_none());
     }
 
     #[test]

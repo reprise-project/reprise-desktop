@@ -1308,7 +1308,7 @@ mod tests {
                 Err(e) => panic!("{e}"),
             }
         }
-        assert!(!relay.forward().unwrap(), "the client's socket is full");
+        assert!(!relay.forward().unwrap());
         let mut received = 0;
         while received < written {
             received += recv_with_fds(&client).0;
@@ -1733,7 +1733,7 @@ mod tests {
         h.state.keys_pointer(keys, Pointer::Button(0x110, true));
         h.state.keys_pointer(keys, Pointer::Button(0x110, false));
         h.roundtrip(&mut c);
-        assert_eq!(h.state.pointer_location(), before, "the pointer stays");
+        assert_eq!(h.state.pointer_location(), before);
         assert_eq!(c.side.buttons, [], "no click reaches the lock");
         assert_eq!(c.side.keys, [], "no key reaches the lock");
     }
@@ -1922,11 +1922,11 @@ mod tests {
         crate::lockview::engage(&mut h.state);
         h.key(KEY_LEFTSHIFT, true);
         let shift = |h: &crate::harness::Harness| h.state.keyboard().modifier_state().shift;
-        assert!(shift(&h), "the seat's Shift is down");
+        assert!(shift(&h));
         crate::idle::idle_for(&mut h.state, std::time::Duration::from_secs(59));
         assert!(!h.state.idle.steps.screen_off);
         h.state.keys_key(keys, KEY_LEFTSHIFT, false);
-        assert!(shift(&h), "the seat's Shift stays down");
+        assert!(shift(&h));
         crate::idle::idle_for(&mut h.state, std::time::Duration::from_secs(2));
         assert!(h.state.idle.steps.screen_off, "the release is no activity");
         h.key(KEY_LEFTSHIFT, false);

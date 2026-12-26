@@ -699,8 +699,8 @@ mod harness_tests {
         h.run_for(20);
         h.roundtrip(&mut c);
         h.roundtrip(&mut m);
-        assert!(!c.side.text_input_entered[ti], "the window's text input is left");
-        assert!(h.state.ime.field.active(), "the Run box's field has it");
+        assert!(!c.side.text_input_entered[ti]);
+        assert!(h.state.ime.field.active());
         assert!(m.side.ims[0].active());
 
         h.tap_key(KEY_ESC);
@@ -734,7 +734,7 @@ mod harness_tests {
         assert_eq!(h.state.editor(), Some(Editor::Rename));
         m.grab_keyboard(0);
         h.roundtrip(&mut m);
-        assert!(h.state.ime_takes_field_keys(), "the rename has it");
+        assert!(h.state.ime_takes_field_keys());
 
         h.key(KEY_LEFTMETA, true);
         h.key(KEY_R, true);
@@ -752,9 +752,9 @@ mod harness_tests {
             "the grab hears Super go up: {:?}",
             m.side.ims[0].grab_mods
         );
-        assert_eq!(h.state.editor(), Some(Editor::Dialog), "the Run box is up");
+        assert_eq!(h.state.editor(), Some(Editor::Dialog));
         assert!(m.side.ims[0].active(), "{:?}", m.side.ims[0].events);
-        assert!(h.state.ime_takes_field_keys(), "the Run box has it");
+        assert!(h.state.ime_takes_field_keys());
         m.side.ims[0].grab_keys.clear();
         h.tap_key(KEY_A);
         h.roundtrip(&mut m);

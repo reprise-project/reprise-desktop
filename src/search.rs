@@ -1358,11 +1358,7 @@ mod tests {
         assert_eq!(found("letter"), ["Writer"]);
         assert!(rank_settings("letter", &[], &[], 8).is_empty(), "no settings page");
         let email = rank_settings("email", &[], &[], 8);
-        assert_eq!(
-            email.first(),
-            Some(&Setting::Page(Page::DefaultPrograms)),
-            "where no program is one"
-        );
+        assert_eq!(email.first(), Some(&Setting::Page(Page::DefaultPrograms)));
     }
 
     #[test]
@@ -1554,7 +1550,7 @@ mod tests {
             "Power Options by name, then the Start menu's power button"
         );
         let dis = rank("dis");
-        assert_eq!(dis[0], Setting::Page(Page::Display), "Display by name");
+        assert_eq!(dis[0], Setting::Page(Page::Display));
         assert!(
             dis.contains(&Setting::Page(Page::NightLight)),
             "the start of Night Light's keyword \"display\""
@@ -1794,7 +1790,7 @@ mod tests {
         f.set(2, vec![result("a"), result("b")]);
         let (provider, meta) = f.result(2, 1).expect("a program's result");
         assert_eq!((provider, meta.id.as_str()), (&p, "b"));
-        assert_eq!(f.path(2, 0), None, "a result is no file");
+        assert_eq!(f.path(2, 0), None);
         assert_eq!(f.result(0, 0), None);
     }
 
@@ -1830,11 +1826,7 @@ mod tests {
         f.keep(1, vec![result("2+3")]);
         assert!(f.open_now(0, 0), "a file is no program result");
         assert!(!f.open_now(1, 0), "kept from older text");
-        assert_eq!(
-            f.landed(1, vec![named("2+34", "2+3 = 5")]),
-            Some(0),
-            "the row still holds the result picked"
-        );
+        assert_eq!(f.landed(1, vec![named("2+34", "2+3 = 5")]), Some(0));
         assert_eq!(f.result(1, 0).unwrap().1.id, "2+34");
 
         f.keep(1, vec![named("a", "budget.ods"), named("b", "notes.txt")]);
@@ -1851,7 +1843,7 @@ mod tests {
         assert_eq!(f.landed(1, vec![result("2+45")]), None, "newer text drops the pick");
         f.keep(1, vec![result("2+45")]);
         assert!(!f.open_now(1, 0));
-        assert_eq!(f.landed(1, Vec::new()), None, "no row to open in the answer");
+        assert_eq!(f.landed(1, Vec::new()), None);
     }
 
     #[test]

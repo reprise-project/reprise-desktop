@@ -159,7 +159,7 @@ mod tests {
         let (made, offered, census) = claims.take(0, mimes(&TEXT), true);
         assert!(made.marked && dropdata::sandboxed(&offered), "the focus rule marks it");
         assert!(!census);
-        assert_eq!(claims.read(0, made, TEXT[1]), Plan::Send, "its text is read at once");
+        assert_eq!(claims.read(0, made, TEXT[1]), Plan::Send);
     }
 
     #[test]

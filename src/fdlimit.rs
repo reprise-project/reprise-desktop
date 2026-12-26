@@ -80,6 +80,6 @@ mod tests {
         assert_eq!(raise().unwrap(), hard, "the soft limit rises to the hard one");
         assert_eq!(nofile().rlim_cur, hard);
         assert_eq!(raise().unwrap(), hard, "a second raise keeps the soft limit at the hard one");
-        assert_eq!(nofile().rlim_max, hard, "the hard limit stays");
+        assert_eq!(nofile().rlim_max, hard);
     }
 }

@@ -41,7 +41,7 @@ fn the_switcher_takes_the_keyboard_from_the_window_and_gives_it_back_with_alt_up
     settle(&mut h, &mut c);
     assert!(h.state.switcher.is_open());
     assert_eq!(c.side.keyboard_focus, None, "the window hears a leave");
-    assert_eq!(seat_focus(&h), held, "the seat's focus stays on the window");
+    assert_eq!(seat_focus(&h), held);
     c.side.key_log.clear();
     keys(&mut h, &[(KEY_A, true), (KEY_A, false)]);
     settle(&mut h, &mut c);
@@ -80,11 +80,7 @@ fn a_window_of_another_client_picked_in_the_switcher_alone_hears_an_enter() {
     settle(&mut h, &mut cb);
     assert_eq!(h.state.focused, Some(a.id));
     assert_eq!(ca.side.keyboard_focus.as_ref(), Some(&picked));
-    assert_eq!(
-        (ca.side.enters, ca.side.leaves),
-        (a_heard.0 + 1, a_heard.1),
-        "the picked window hears one enter"
-    );
+    assert_eq!((ca.side.enters, ca.side.leaves), (a_heard.0 + 1, a_heard.1));
     assert_eq!(cb.side.leaves, b_leaves + 1, "the window left behind hears no second leave");
     assert_eq!(last_mods(&ca), Some(0), "Alt is up");
 }
@@ -173,8 +169,8 @@ fn a_client_menu_holding_the_keyboard_hears_a_leave_under_start_and_its_window_t
     keys(&mut h, &[(KEY_LEFTMETA, true), (KEY_LEFTMETA, false)]);
     settle(&mut h, &mut c);
     assert!(h.state.key_modes().up(Popup::Menu), "Start is open");
-    assert_eq!(c.side.keyboard_focus, None, "the client hears a leave");
-    assert!(!crate::popupgrab::open(&h.state), "the client's menu closed");
+    assert_eq!(c.side.keyboard_focus, None);
+    assert!(!crate::popupgrab::open(&h.state));
 
     keys(&mut h, &[(KEY_ESC, true), (KEY_ESC, false)]);
     settle(&mut h, &mut c);
@@ -268,7 +264,7 @@ fn escape_from_start_over_a_bars_closed_menu_gives_the_window_the_keyboard() {
     keys(&mut h, &[(KEY_LEFTMETA, true), (KEY_LEFTMETA, false)]);
     settle(&mut h, &mut c);
     assert!(h.state.key_modes().up(Popup::Menu), "Start is open");
-    assert!(!crate::popupgrab::open(&h.state), "the bar's menu closed");
+    assert!(!crate::popupgrab::open(&h.state));
     keys(&mut h, &[(KEY_ESC, true), (KEY_ESC, false)]);
     settle(&mut h, &mut c);
     assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
@@ -514,7 +510,7 @@ fn a_window_focused_under_a_menu_draws_active_once_the_menu_gives_the_keys_back(
     h.state.focus_window(a.id);
     settle(&mut h, &mut c);
     assert_eq!(h.state.focused, Some(a.id));
-    assert!(!h.state.draws_active(a.id), "the menu still holds the keys");
+    assert!(!h.state.draws_active(a.id));
     assert_ne!(caption(&h, a.id), a_active);
 
     h.state.close_menu();

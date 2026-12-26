@@ -1672,7 +1672,7 @@ mod tests {
         }
         h.state.set_fullscreen(f.id, false);
         h.roundtrip(&mut c);
-        assert!(asks(&mut h, &mut c, t), "the window left fullscreen");
+        assert!(asks(&mut h, &mut c, t));
     }
 
     #[test]

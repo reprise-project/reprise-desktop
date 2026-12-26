@@ -1328,7 +1328,7 @@ mod tests {
         tabs.join(&shells[b2.shell].toplevel, &shells[b1.shell].toplevel);
         h.roundtrip(&mut b);
         assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id, b2.id]);
-        assert_eq!(h.state.tabs.groups.shown_of(t), t, "t still shows");
+        assert_eq!(h.state.tabs.groups.shown_of(t), t);
         assert_eq!(h.state.focused, Some(t), "t keeps the focus");
     }
 
@@ -1342,7 +1342,7 @@ mod tests {
         tabs.join(&shells[b2.shell].toplevel, &shells[b1.shell].toplevel);
         h.roundtrip(&mut b);
         assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id]);
-        assert_eq!(h.state.tabs.groups.shown_of(t), t, "t still shows");
+        assert_eq!(h.state.tabs.groups.shown_of(t), t);
         assert_eq!(h.state.focused, Some(b2.id), "b2 keeps the focus");
     }
 
@@ -1357,7 +1357,7 @@ mod tests {
         });
         h.roundtrip(&mut b);
         assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id, b2.id]);
-        assert_eq!(h.state.tabs.groups.shown_of(t), t, "t still shows");
+        assert_eq!(h.state.tabs.groups.shown_of(t), t);
         assert_eq!(h.state.focused, Some(t), "t keeps the focus");
     }
 
@@ -1414,11 +1414,11 @@ mod tests {
         };
         h.state.join_tabs(b, a, 1, true);
         h.roundtrip(&mut c);
-        assert!(suspended(&h, a), "a, behind b, is suspended");
-        assert!(!suspended(&h, b), "b shows");
+        assert!(suspended(&h, a));
+        assert!(!suspended(&h, b));
         h.state.select_tab(a);
         assert!(!suspended(&h, a), "a shows again");
-        assert!(suspended(&h, b), "b went behind");
+        assert!(suspended(&h, b));
     }
 
     #[test]
@@ -1432,7 +1432,7 @@ mod tests {
         let b = h.map_toplevel(&mut c, "b", 300, 200).id;
         h.state.join_tabs(b, a, 1, true);
         h.roundtrip(&mut c);
-        assert_eq!(h.state.tabs.groups.shown_of(a), b, "b shows in a's group");
+        assert_eq!(h.state.tabs.groups.shown_of(a), b);
         take_asked_outputs();
         // Every bar shows the task buttons; held, the asks are the windows' own.
         let asked = h.state.hold_taskbars(|s| {
@@ -1451,9 +1451,9 @@ mod tests {
         t.groups.select(a);
         assert!(t.ask_fullscreen(a, true), "the shown tab goes fullscreen");
         assert!(t.ask_fullscreen(lone, true), "a window in no group too");
-        assert!(!t.ask_fullscreen(b, true), "the hidden tab waits");
+        assert!(!t.ask_fullscreen(b, true));
         assert!(!t.take_fullscreen(a));
-        assert!(t.take_fullscreen(b), "b goes fullscreen as it shows");
+        assert!(t.take_fullscreen(b));
         assert!(!t.take_fullscreen(b), "taken once");
     }
 
@@ -1464,7 +1464,7 @@ mod tests {
         t.groups.join(b, a);
         t.groups.select(a);
         assert!(!t.ask_fullscreen(b, true));
-        assert!(!t.ask_fullscreen(b, false), "b stays hidden");
+        assert!(!t.ask_fullscreen(b, false));
         assert!(!t.take_fullscreen(b));
     }
 
@@ -1484,7 +1484,7 @@ mod tests {
         };
         h.state.set_fullscreen(a.id, true);
         h.state.select_tab(b.id);
-        assert!(!full(&h, b.id), "b shows as it was");
+        assert!(!full(&h, b.id));
         assert_eq!(at(&h, b.id), (200, 100), "in the group's place");
         h.state.move_to(b.id, 300, 150);
         h.state.select_tab(a.id);

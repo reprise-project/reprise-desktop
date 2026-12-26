@@ -431,7 +431,7 @@ mod tests {
         h.state.slide_release(tree);
         let end = Instant::now() + std::time::Duration::from_millis(u64::from(GLIDE_MS));
         crate::animclock::assert_steps_until(&mut h.state, Anim::TaskSlide, &[&output], from, end);
-        assert!(h.state.bar(tree).unwrap().task_float.is_none(), "it landed");
+        assert!(h.state.bar(tree).unwrap().task_float.is_none());
     }
 
     #[test]
@@ -466,7 +466,7 @@ mod tests {
         let bar = h.state.bar(tree).unwrap();
         let i = crate::taskbar::find_task(&bar.slots, &key).unwrap();
         assert!(i >= bar.layout.tasks.len(), "the dragged button is hidden");
-        assert!(bar.task_float.is_none(), "its float is dropped");
+        assert!(bar.task_float.is_none());
     }
 
     /// Three windows' buttons at rest under a held clock; the harness, its output's name and the
@@ -493,7 +493,7 @@ mod tests {
         c.destroy(tops.remove(1));
         h.roundtrip(&mut c);
         let bar = h.state.bar(tree).unwrap();
-        assert_eq!(bar.task_ghosts.len(), 1, "the closed button fades out");
+        assert_eq!(bar.task_ghosts.len(), 1);
         let (key, x) = row(bar)[1];
         assert_eq!(x, last_x, "the last button's slot is the closed one's at once");
         let motion = draw_state(h.state.bar_mut(tree).unwrap(), from, 1);
@@ -577,10 +577,10 @@ mod tests {
         c.destroy(tops.remove(1));
         h.roundtrip(&mut c);
         let bar = h.state.bar(tree).unwrap();
-        assert_eq!(bar.task_ghosts.len(), 1, "the button closed mid-slide fades out");
+        assert_eq!(bar.task_ghosts.len(), 1);
         let ghost = &bar.task_ghosts[0];
-        assert_eq!(ghost.at, slot, "where it was drawn");
-        assert!(ghost.picture.pixels == picture.pixels, "the ghost holds that button's picture");
+        assert_eq!(ghost.at, slot);
+        assert!(ghost.picture.pixels == picture.pixels);
     }
 
     #[test]
@@ -730,14 +730,14 @@ mod tests {
             !glow.settled(crate::animclock::now())
         };
         h.pointer_to(4.0, 764.0);
-        assert!(fading(&h), "Start's glow fades in");
+        assert!(fading(&h));
         settle(&mut h);
         assert!(
             shown(&h).pixels
                 == h.bar_whole(h.state.bars[0].drawn.as_ref().expect("drawn").target).pixels
         );
         h.pointer_to(512.0, 300.0);
-        assert!(fading(&h), "Start's glow fades out");
+        assert!(fading(&h));
         let at = {
             let d = h.state.bars[0].drawn.as_ref().expect("the bar is drawn");
             let (l, st) = (&d.layout, &d.state);

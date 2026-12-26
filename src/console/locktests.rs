@@ -134,7 +134,7 @@ fn the_remote_password_unlocks_the_remote_side_and_not_the_console() {
     h.remote_key(KEY_ENTER, true);
     h.remote_key(KEY_ENTER, false);
     h.until("the remote side unlocks", |s| !s.desktop_locked());
-    assert!(h.state.console_locked(), "the console stays locked");
+    assert!(h.state.console_locked());
     assert_eq!(covers(&h, Side::Console), ["eDP-1"]);
     let console = h.state.lock.console.as_ref().unwrap();
     assert!(!console.verifying() && console.pending.is_none());
@@ -154,7 +154,7 @@ fn a_remote_password_that_must_be_changed_unlocks_with_a_notice_and_no_back_off(
         settle(&mut h);
         assert!(!h.state.desktop_locked(), "the remote side unlocks");
     }
-    assert!(h.state.console_locked(), "the console stays locked");
+    assert!(h.state.console_locked());
     assert!(crate::notifyview::balloon_up(&h.state), "a notice says the password has expired");
     assert!(
         (h.state.lock.remote_backoff.delay((), Instant::now())).is_zero(),
@@ -210,7 +210,7 @@ fn a_session_off_the_seat_is_seen_while_a_lock_mode_client_is_joined() {
     assert_eq!(views_sent(&mut h, &heard), [SEEN], "a client joined");
     lock.object.destroy();
     h.roundtrip(&mut portal);
-    assert_eq!(views_sent(&mut h, &heard), [unseen], "the client left");
+    assert_eq!(views_sent(&mut h, &heard), [unseen]);
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn a_session_off_the_seat_is_seen_while_a_remote_client_drives_it() {
     drop(peer);
     h.run_for(20);
     assert!(!h.state.remote_controlled());
-    assert_eq!(views_sent(&mut h, &heard), [unseen], "the client left");
+    assert_eq!(views_sent(&mut h, &heard), [unseen]);
 }
 
 #[test]
@@ -239,9 +239,9 @@ fn leaving_lock_mode_drops_the_remote_lock() {
     assert!(h.state.lock.remote.is_some());
     lock.object.destroy();
     h.roundtrip(&mut portal);
-    assert!(!super::remote_side(&h.state), "lock mode ends");
-    assert!(h.state.lock.remote.is_none(), "the remote lock goes");
-    assert!(h.state.console_locked(), "the console lock stays");
+    assert!(!super::remote_side(&h.state));
+    assert!(h.state.lock.remote.is_none());
+    assert!(h.state.console_locked());
     assert_eq!(covers(&h, Side::Console), ["eDP-1"]);
 }
 
@@ -410,7 +410,7 @@ fn the_computers_keys_follow_a_changed_layout_and_keep_their_modifiers() {
     h.key(LEFT_SHIFT, false);
     tap(&mut h, &[Y, CAPS_LOCK]);
     set(&mut h, "de");
-    assert!(h.state.console.keys.caps_lock, "Caps Lock stays on");
+    assert!(h.state.console.keys.caps_lock);
     tap(&mut h, &[Y]);
     assert_eq!(field(&h, Side::Console), "zYyZ");
 }
@@ -434,7 +434,7 @@ fn the_remote_screen_checks_its_password_under_the_remote_service() {
     h.from(InputSource::Remote, lockview::lock_desktop);
     remote_submit(&mut h, "hunter2");
     settle(&mut h);
-    assert!(!h.state.desktop_locked(), "the remote service takes the password");
+    assert!(!h.state.desktop_locked());
 }
 
 #[test]
@@ -483,8 +483,8 @@ fn the_console_password_ends_lock_mode_and_the_remote_lock_with_it() {
     tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!h.state.console_locked(), "the console unlocks");
-    assert!(!super::remote_side(&h.state), "lock mode ends");
-    assert!(h.state.lock.remote.is_none(), "the remote lock goes");
+    assert!(!super::remote_side(&h.state));
+    assert!(h.state.lock.remote.is_none());
     assert!(!h.state.desktop_locked());
 }
 
@@ -506,7 +506,7 @@ fn a_key_let_go_in_lock_mode_leaves_the_ctrl_tap_ringing_after() {
     tap(&mut h, &HUNTER2);
     tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
-    assert!(!super::remote_side(&h.state), "lock mode ends");
+    assert!(!super::remote_side(&h.state));
     assert!(!h.state.console_locked(), "the console unlocks");
     tap(&mut h, &[KEY_LEFTCTRL]);
     assert!(h.state.locate_rings.showing(), "a lone Ctrl tap rings");
@@ -540,7 +540,7 @@ fn both_sides_verifying_at_once_each_get_their_own_verdict() {
     settle(&mut h);
     let _ = std::fs::remove_file(verdict_gate());
     assert!(!h.state.desktop_locked(), "the remote side unlocks");
-    assert!(h.state.console_locked(), "the console stays locked");
+    assert!(h.state.console_locked());
     assert_eq!(message(&h, Side::Console).as_deref(), Some(lock::incorrect().as_str()));
 }
 
@@ -551,7 +551,7 @@ fn a_physical_lock_key_in_lock_mode_keeps_the_console_screen_and_leaves_the_remo
     h.tap_key(KEY_L);
     h.key(KEY_LEFTMETA, false);
     let console = h.state.lock.console.as_ref().expect("the console stays locked");
-    assert!(console.screen_shown(), "the console's screen is up");
+    assert!(console.screen_shown());
     assert_eq!(covers(&h, Side::Console), ["eDP-1"]);
     assert!(!h.state.desktop_locked(), "the remote side stays unlocked");
     assert!(covers(&h, Side::Remote).is_empty());
@@ -593,7 +593,7 @@ fn the_remote_sides_lock_neither_enters_nor_fades() {
     hunter2(&mut h);
     h.from(InputSource::Remote, lockview::lock_desktop);
     let remote = h.state.lock.on(Side::Remote).expect("the remote side is locked");
-    assert!(remote.view.play.is_none(), "nothing plays on the remote side");
+    assert!(remote.view.play.is_none());
     remote_submit(&mut h, "hunter2");
     settle(&mut h);
     assert!(!h.state.desktop_locked(), "the remote side unlocks");
@@ -637,11 +637,11 @@ fn a_key_bounced_before_lock_mode_and_let_go_in_it_comes_up_after() {
     tap(&mut h, &HUNTER2);
     tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
-    assert!(!super::remote_side(&h.state), "lock mode ends");
+    assert!(!super::remote_side(&h.state));
     h.run_for(150);
     tap(&mut h, &[KEY_X]);
     let keyboard = h.state.keyboard();
-    assert_eq!(keyboard.pressed_keys(), Default::default(), "x is up");
+    assert_eq!(keyboard.pressed_keys(), Default::default());
 }
 
 #[test]
@@ -658,7 +658,7 @@ fn in_lock_mode_only_the_remote_sides_lock_suspends_windows() {
     remote_submit(&mut h, "hunter2");
     settle(&mut h);
     h.roundtrip(&mut c);
-    assert!(h.state.console_locked(), "the console stays locked");
+    assert!(h.state.console_locked());
     assert!(!c.heard_suspended(t), "the remote side unlocked");
 }
 
@@ -673,6 +673,6 @@ fn lock_mode_ending_under_the_remote_lock_never_wakes_a_window() {
     lock.object.destroy();
     h.roundtrip(&mut portal);
     h.roundtrip(&mut c);
-    assert!(h.state.console_locked(), "the console's lock stays");
+    assert!(h.state.console_locked());
     assert!(!c.side.shells[t.shell].suspended[heard..].contains(&false), "no configure wakes it");
 }

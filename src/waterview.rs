@@ -1430,7 +1430,7 @@ mod tests {
         assert_eq!(r[0], Rectangle::new((2, 2).into(), (20, 20).into()), "rounded outward");
         assert_eq!(r.len(), 2);
         let dragged = obstacle_rects(&cells, &[1], (0, 0), 1.0);
-        assert_eq!(dragged.len(), 1, "the dragged icon is no obstacle");
+        assert_eq!(dragged.len(), 1);
         let scaled = obstacle_rects(&cells, &[], (0, 0), 2.0);
         assert_eq!(scaled[0], Rectangle::new((5, 5).into(), (38, 38).into()));
     }

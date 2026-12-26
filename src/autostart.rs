@@ -554,7 +554,7 @@ mod tests {
         helpers_ended(&mut h.state, &[Ended { pid: 0, clean: true, code: Some(0), signal: None }]);
         helpers_ended(&mut h.state, &[killed(0)]);
         h.run_for(RESTART_DELAY.as_millis() as u64 + 200);
-        assert_eq!(crate::spawn::recorded().len(), 1, "it quit, nothing to start");
+        assert_eq!(crate::spawn::recorded().len(), 1);
     }
 
     #[test]
@@ -681,7 +681,7 @@ mod tests {
         h.until("the second start", |_| HELD.starts() == 2);
         h.until("the watch", |s| !s.helpers.running.is_empty());
         assert_eq!(watched(&h), [HELD_PID]);
-        assert!(h.state.helpers.early.is_empty(), "no ends kept once the starts answered");
+        assert!(h.state.helpers.early.is_empty());
     }
 
     #[test]

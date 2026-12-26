@@ -439,12 +439,12 @@ mod tests {
         h.button(LEFT, true);
         h.button(LEFT, false);
         h.roundtrip(&mut portal);
-        assert_eq!(heard(&log), [], "a click picks nothing");
+        assert_eq!(heard(&log), []);
         assert!(h.state.panels.region.is_some(), "a click leaves it open");
         drag(&mut h, (100.0, 100.0), (300.0, 200.0));
         h.roundtrip(&mut portal);
         assert_eq!(heard(&log), [Heard::Picked(100, 100, 200, 100)]);
-        assert!(h.state.panels.region.is_none(), "the pick closes it");
+        assert!(h.state.panels.region.is_none());
     }
 
     #[test]
@@ -718,7 +718,7 @@ mod tests {
         h.roundtrip(&mut portal);
         let step = regionselect::KEY_STEP;
         assert_eq!(heard(&log), [Heard::Picked(512, 384, step, step)]);
-        assert!(h.state.panels.region.is_none(), "the pick closes it");
+        assert!(h.state.panels.region.is_none());
     }
 
     #[test]

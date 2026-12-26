@@ -653,7 +653,7 @@ mod tests {
             panic!("only the shape inside the picture stays: {:?}", cut.shapes);
         };
         assert_eq!(s.rect, Rect::new(0, 10, 210, 700));
-        assert!(s.square_left, "the cut left side is square");
+        assert!(s.square_left);
         assert!(!s.square_top && !s.square_right && !s.square_bottom);
         assert_eq!(cut.holes, vec![Rect::new(0, 40, 200, 660)]);
     }
@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(h.state.scene.opacity(tree), Some(1.0));
         crate::backend::take_asks();
         h.state.window_anims_frame(&out);
-        assert_eq!(crate::backend::take_asks(), [], "a frame after it asks none");
+        assert_eq!(crate::backend::take_asks(), []);
     }
 
     #[test]
@@ -932,7 +932,7 @@ mod tests {
         h.state.set_minimized(w, true);
         h.state.window_anims.blank_stills = true;
         h.state.set_minimized(w, false);
-        assert_eq!(h.state.desktops.current, 1, "its desktop shows");
+        assert_eq!(h.state.desktops.current, 1);
         assert_eq!(h.state.window_anims_running(), 0, "no restore still");
         let tree = h.state.win(w).unwrap().tree;
         assert_eq!(h.state.scene.opacity(tree), Some(1.0));
@@ -992,7 +992,7 @@ mod tests {
         h.state.window_anims.blank_stills = true;
         c.destroy(gone);
         h.roundtrip(&mut c);
-        assert_eq!(h.state.window_anims_running(), 1, "the closed window fades");
+        assert_eq!(h.state.window_anims_running(), 1);
         assert_eq!(h.state.focused, Some(w));
         h.state.set_minimized(w, true);
         assert_eq!(h.state.focused, Some(next));

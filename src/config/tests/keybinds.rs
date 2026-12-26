@@ -94,11 +94,7 @@ fn every_listed_action_parses_and_names_itself() {
         assert_eq!(a.name(), Some(*id));
     }
     let numbered = TASKBAR_ITEMS.len() + DESKTOP_ITEMS.len() + DESKTOP_CARRY_ITEMS.len();
-    assert_eq!(
-        NAMED_ACTIONS.len() + numbered,
-        ACTION_NAMES.len(),
-        "ACTION_NAMES lists every action once"
-    );
+    assert_eq!(NAMED_ACTIONS.len() + numbered, ACTION_NAMES.len());
     assert_eq!(Action::Spawn("x".into()).name(), None);
 }
 

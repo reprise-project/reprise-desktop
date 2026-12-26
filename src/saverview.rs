@@ -571,7 +571,7 @@ mod tests {
         let album = Album::default();
         let listed = album.0.clone();
         drop(album);
-        assert!(listed.under(&folder).is_empty(), "no folder is read");
+        assert!(listed.under(&folder).is_empty());
     }
 
     #[test]
@@ -836,7 +836,7 @@ mod tests {
         h.state.config.screensaver.folder = Some(moved.clone());
         outputs_changed(&mut h.state);
         assert_eq!(kind(&h), Some(Kind::Starfield));
-        assert_eq!(folder(&h), Some(moved), "the idle saver reads the folder set now");
+        assert_eq!(folder(&h), Some(moved));
         let page = crate::harness::scratch().join("saver-photos-page");
         let saver = ScreensaverConfig {
             kind: Kind::Starfield,
@@ -845,7 +845,7 @@ mod tests {
         };
         preview(&mut h.state, saver);
         outputs_changed(&mut h.state);
-        assert_eq!(folder(&h), Some(page), "the Preview keeps its page's folder");
+        assert_eq!(folder(&h), Some(page));
     }
 
     #[test]

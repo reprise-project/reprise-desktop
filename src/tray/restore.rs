@@ -289,7 +289,7 @@ mod tests {
             let (mut h, _app, chat, _busy) = minimized_behind();
             click(&mut h, PID);
             h.run_for(GRACE.as_millis() as u64 - 50);
-            assert!(minimized(&h, chat), "not before the grace is over");
+            assert!(minimized(&h, chat));
             h.run_for(100);
             assert!(!minimized(&h, chat));
             assert_eq!(h.state.focused, Some(chat.id));
@@ -378,7 +378,7 @@ mod tests {
             let (mut h, _app, chat, (_other, busy)) = minimized_behind();
             h.state.win_mut(busy.id).expect("busy").prompt = true;
             click(&mut h, PID);
-            assert_eq!(h.state.focused, Some(busy.id), "the prompt has the keyboard");
+            assert_eq!(h.state.focused, Some(busy.id));
             wait_out(&mut h);
             assert!(minimized(&h, chat));
             assert_eq!(h.state.focused, Some(busy.id));
@@ -407,7 +407,7 @@ mod tests {
             click_on(&mut h, item);
             wait_out(&mut h);
             assert!(minimized(&h, impostor), "the unsandboxed window stays down");
-            assert!(!minimized(&h, chat), "the app's own window comes up");
+            assert!(!minimized(&h, chat));
         }
 
         fn chat_entry() -> reprisefs::apps::AppEntry {

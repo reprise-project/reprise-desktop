@@ -135,7 +135,7 @@ mod tests {
         fds.close_restricted(null());
         assert_eq!(s.closed.get(), 0, "a close is held, not released at once");
         release(&mut s, &held);
-        assert_eq!(s.closed.get(), 0, "nothing is released while paused");
+        assert_eq!(s.closed.get(), 0);
         s.active.set(true);
         release(&mut s, &held);
         assert_eq!(s.closed.get(), 2, "both devices are released on return");
@@ -155,7 +155,7 @@ mod tests {
         assert_eq!(release_one(&mut s, &held), Back::Released);
         assert_eq!(s.closed.get(), 2);
         assert_eq!(release_one(&mut s, &held), Back::Resume);
-        assert_eq!(s.closed.get(), 2, "resume is its own turn");
+        assert_eq!(s.closed.get(), 2);
     }
 
     #[test]
@@ -169,7 +169,7 @@ mod tests {
         assert_eq!(release_one(&mut s, &held), Back::Released);
         s.active.set(false);
         assert_eq!(release_one(&mut s, &held), Back::Paused);
-        assert_eq!(s.closed.get(), 1, "nothing is released while paused");
+        assert_eq!(s.closed.get(), 1);
         assert_eq!(held.borrow().len(), 1, "the rest stays held for the next return");
     }
 
@@ -181,7 +181,7 @@ mod tests {
         let mut fds = InputFds::new(s.clone(), held.clone());
         fds.close_restricted(null());
         fds.open_restricted(Path::new("/dev/input/event0"), 0).unwrap();
-        assert_eq!(s.closed.get(), 1, "the held device is released before the open");
+        assert_eq!(s.closed.get(), 1);
         assert_eq!(s.opened.get(), 1);
     }
 }

@@ -2159,7 +2159,7 @@ mod tests {
         assert_eq!(first, (whole(1280, 720), whole(1280, 720)), "the first frame changed it all");
         let (changed, drawn) = frame(&mut d, hd(), 2, &[solid(&id, (10, 10, 20, 20))]);
         assert_eq!(changed, Rects::new(), "nothing changed");
-        assert_eq!(drawn, whole(1280, 720), "but buffer 2 holds no frame yet");
+        assert_eq!(drawn, whole(1280, 720));
     }
 
     #[test]
@@ -2427,7 +2427,7 @@ mod tests {
         assert_eq!(super::rows_of(&[r(10, 100, 2, 16)], size), 100..116);
         assert_eq!(super::rows_of(&[r(10, 100, 2, 16), r(500, 40, 9, 9)], size), 40..116);
         assert_eq!(super::rows_of(&[r(0, 700, 5, 50)], size), 700..720, "cut at the bottom");
-        assert!(super::rows_of(&[], size).is_empty(), "nothing drawn, nothing read");
+        assert!(super::rows_of(&[], size).is_empty());
     }
 
     #[test]
@@ -2451,7 +2451,7 @@ mod tests {
         h.state.captures.waiting.clear();
         h.state.captures.drawing.push(drawn);
         client.ext_frame(&mut h, &mut s);
-        assert!(!tracked(), "the next frame is whole");
+        assert!(!tracked());
         assert!(h.state.captures.drawing.is_empty());
         assert!(
             h.state.captures.waiting.is_empty(),
@@ -2570,7 +2570,7 @@ mod tests {
         assert_eq!(cached(&h), [2, 3, 4, 0], "0 copied again, 1 the least lately");
         let three = sessions.remove(3);
         client.ext_end(&mut h, three);
-        assert_eq!(cached(&h), [2, 4, 0], "a closed session's caches go with it");
+        assert_eq!(cached(&h), [2, 4, 0]);
     }
 
     fn drawing() -> Harness {
@@ -2633,7 +2633,7 @@ mod tests {
         client.ext_frame(&mut h, &mut session);
         land(&mut h);
         assert!(expire(&mut h.state, Instant::now()).is_some(), "still kept");
-        assert!(h.state.freeing.is_none(), "nothing is freed yet");
+        assert!(h.state.freeing.is_none());
         crate::backend::take_asked_outputs();
         assert_eq!(expire(&mut h.state, later()), None);
         assert!(h.state.freeing.is_some(), "a single frame is a screenshot");
@@ -2655,7 +2655,7 @@ mod tests {
         let first = client.wlr_copy_with_damage_into(&mut h, &buffer);
         land(&mut h);
         client.roundtrip(&mut h);
-        assert!(client.wlr_ready(&first).is_some(), "the first copy comes ready");
+        assert!(client.wlr_ready(&first).is_some());
         let _second = client.wlr_copy_with_damage_into(&mut h, &buffer);
         assert_eq!(
             h.state.captures.waiting.len(),
@@ -2720,8 +2720,8 @@ mod tests {
         assert_eq!(h.state.captures.waiting.len(), 1, "the next frame waits");
         let (_c, _) = h.client("test.app", 20, 20);
         let owed = frame_ended(&mut h.state, &output, false, Ended::Lost(Drew::Scene));
-        assert!(owed, "a lost scene frame leaves the captures owed the scene");
-        assert_eq!(h.state.captures.waiting.len(), 1, "the frame waits on");
+        assert!(owed);
+        assert_eq!(h.state.captures.waiting.len(), 1);
         let owed = frame_ended(&mut h.state, &output, owed, Ended::Empty(Drew::Scene));
         assert!(
             h.state.captures.waiting.is_empty(),
@@ -2746,7 +2746,7 @@ mod tests {
             1,
             "the output drew nothing the capture shows, and its buffer holds the latest picture"
         );
-        assert!(h.state.captures.drawing.is_empty(), "nothing is drawn");
+        assert!(h.state.captures.drawing.is_empty());
         let (_c, _) = h.client("test.app", 20, 20);
         super::output_drawn(&mut h.state, &output, super::Drew::Scene);
         assert!(h.state.captures.waiting.is_empty(), "a change it shows fills it");
@@ -2807,7 +2807,7 @@ mod tests {
             land(&mut h);
             client.ext_frame(&mut h, &mut s);
         }
-        assert_eq!(h.state.captures.waiting.len(), 1, "a frame waits");
+        assert_eq!(h.state.captures.waiting.len(), 1);
         crate::virtualout::ask(&mut h.state, &o, crate::backend::Ask::Pointer);
         let surface = c.side.shells[t.shell].surface.clone();
         let manager: WpFifoManagerV1 = c.bind("wp_fifo_manager_v1", 1);
@@ -2837,7 +2837,7 @@ mod tests {
         let first = client.wlr_copy_with_damage_into(&mut h, &buffer);
         land(&mut h);
         client.roundtrip(&mut h);
-        assert!(client.wlr_ready(&first).is_some(), "the first copy comes ready");
+        assert!(client.wlr_ready(&first).is_some());
         for _ in 0..3 {
             let waits = client.wlr_copy_with_damage_into(&mut h, &buffer);
             assert_eq!(h.state.captures.waiting.len(), 1, "a copy waits");
@@ -2855,7 +2855,7 @@ mod tests {
         let id = s.client().expect("its client");
         h.state.drop_client(id);
         h.dispatch();
-        assert!(h.state.captures.waiting.is_empty(), "nor does a copy whose client went");
+        assert!(h.state.captures.waiting.is_empty());
     }
 
     /// 64x48, its first frames over.
@@ -2948,7 +2948,7 @@ mod tests {
         land(&mut h);
         client.roundtrip(&mut h);
         let waiting = client.wlr_copy_with_damage_into(&mut h, &buffer);
-        assert_eq!(h.state.captures.waiting.len(), 1, "a copy waits");
+        assert_eq!(h.state.captures.waiting.len(), 1);
         assert!(super::stop_sharer(&mut h.state, &super::Sharer::App(String::new())));
         client.roundtrip(&mut h);
         assert!(client.wlr_failed(&waiting));
@@ -2968,17 +2968,17 @@ mod tests {
         client.roundtrip(&mut h);
         assert!(client.wlr_ready(&latest).is_some(), "a copy into a new buffer comes ready");
         let resumed = client.wlr_copy_with_damage_into(&mut h, &buffer);
-        assert_eq!(h.state.captures.waiting.len(), 1, "a copy waits");
+        assert_eq!(h.state.captures.waiting.len(), 1);
         run_past_hold(&mut h);
         let recorded = |h: &Harness| crate::captureborder::recorded_wlr(&h.state).len();
         assert_eq!(recorded(&h), 1, "recorded while the copy waits");
         let _ = refresh_shown(&mut h, &mut c, (t, 0xff00_8000), &o);
         land(&mut h);
         client.roundtrip(&mut h);
-        assert!(client.wlr_ready(&resumed).is_some(), "the waiting copy fills");
+        assert!(client.wlr_ready(&resumed).is_some());
         assert_eq!(recorded(&h), 1, "recorded between the filled copy and the recorder's next");
         run_past_hold(&mut h);
-        assert_eq!(recorded(&h), 0, "the hold ends after the filled copy");
+        assert_eq!(recorded(&h), 0);
     }
 
     #[test]
@@ -3042,10 +3042,7 @@ mod tests {
             }
             copy = client.wlr_copy_with_damage_into(&mut h, &buffer);
         }
-        assert!(
-            ext_waits(&h) && client.wlr_ready(&copy).is_none(),
-            "on a still screen an ext frame and a wlr copy wait for a change"
-        );
+        assert!(ext_waits(&h) && client.wlr_ready(&copy).is_none());
         assert_eq!(
             crate::backend::take_asks(),
             [],
@@ -3053,7 +3050,7 @@ mod tests {
         );
         h.run_for(200);
         client.roundtrip(&mut h);
-        assert!(ext_waits(&h) && client.wlr_ready(&copy).is_none(), "they wait on");
+        assert!(ext_waits(&h) && client.wlr_ready(&copy).is_none());
         let (_c, _) = h.client("test.app", 20, 20);
         h.run_for(100);
         land(&mut h);
@@ -3086,7 +3083,7 @@ mod tests {
         }
         assert!(waits(&h), "on a still screen a frame waits for a change");
         client.ext_frame_into(&mut h, &mut ext, &buffer);
-        assert!(!waits(&h), "the frame asked after the withdrawn one is filled at once");
+        assert!(!waits(&h));
         let session = h.state.captures.sessions[0].as_ref();
         assert_eq!(
             super::kept(&session).damage.borrow().buffers.len(),
@@ -3095,7 +3092,7 @@ mod tests {
         );
         land(&mut h);
         client.ext_frame_clean_into(&mut h, &mut ext, &buffer);
-        assert!(waits(&h), "the one after it waits again");
+        assert!(waits(&h));
     }
 
     #[test]
@@ -3107,13 +3104,13 @@ mod tests {
         let first = client.wlr_copy_with_damage_into(&mut h, &buffer);
         land(&mut h);
         client.roundtrip(&mut h);
-        assert!(client.wlr_ready(&first).is_some(), "the first copy comes ready");
+        assert!(client.wlr_ready(&first).is_some());
         // The first copy that waits borders the recording, which asks for a frame of its own.
         client.wlr_copy_with_damage_into(&mut h, &buffer).destroy();
         client.roundtrip(&mut h);
         crate::backend::take_asks();
         let _again = client.wlr_copy_with_damage_into(&mut h, &buffer);
-        assert_eq!(h.state.captures.waiting.len(), 1, "a copy waits");
+        assert_eq!(h.state.captures.waiting.len(), 1);
         assert_eq!(
             crate::backend::take_asks(),
             [("TEST-1".to_string(), crate::backend::Ask::Pointer)],
@@ -3150,14 +3147,14 @@ mod tests {
         let first = client.wlr_copy_with_damage_into(&mut h, &buffer);
         land(&mut h);
         client.roundtrip(&mut h);
-        assert!(client.wlr_ready(&first).is_some(), "the copy comes ready");
+        assert!(client.wlr_ready(&first).is_some());
         let held = |h: &Harness| -> usize {
             (h.state.captures.wlr_streams.iter()).map(|(_, d)| d.borrow().buffers.len()).sum()
         };
         assert_eq!(held(&h), 1, "the view keeps the buffer it filled");
         buffer.destroy();
         client.roundtrip(&mut h);
-        assert_eq!(held(&h), 0, "a destroyed buffer is let go");
+        assert_eq!(held(&h), 0);
     }
 
     #[test]
@@ -3178,7 +3175,7 @@ mod tests {
         assert!(!c.heard_suspended(t));
         client.ext_end(&mut h, s);
         h.roundtrip(&mut c);
-        assert!(c.heard_suspended(t), "the capture ended");
+        assert!(c.heard_suspended(t));
         let s = client.window_session(&mut h);
         h.roundtrip(&mut c);
         assert!(!c.heard_suspended(t), "a new capture wakes it");
@@ -3435,7 +3432,7 @@ mod tests {
         assert!(s.frame().is_some());
         assert_eq!(s.at((0, 0)), 0x0080_1010);
         assert_eq!(s.at((100, 50)), 0x0020_4060);
-        assert!(!s.pixels().contains(&0), "nothing stays blank");
+        assert!(!s.pixels().contains(&0));
     }
 
     #[test]
@@ -3507,7 +3504,7 @@ mod tests {
         let session = h.state.captures.sessions[0].as_ref();
         super::kept(&session).shown.set(true);
         client.ext_frame(&mut h, &mut s);
-        assert_eq!(h.state.captures.waiting.len(), 1, "the frame waits");
+        assert_eq!(h.state.captures.waiting.len(), 1);
 
         c.side.shells[t.shell].surface.commit();
         h.roundtrip(&mut c);
@@ -3639,7 +3636,7 @@ mod tests {
             wlr(&mut d, buffer, true, &caret(0));
         }
         assert_eq!(wlr(&mut d, 1, true, &caret(0)), None, "1 waits while idle");
-        assert_eq!(wlr(&mut d, 2, true, &caret(0)), None, "and so does 2");
+        assert_eq!(wlr(&mut d, 2, true, &caret(0)), None);
         let first = wlr(&mut d, 1, true, &caret(100)).expect("the change reaches 1");
         let second = wlr(&mut d, 2, true, &caret(100)).expect("and 2");
         assert_eq!(area(&first), 2 * 2 * 16, "the caret's two places: {first:?}");
@@ -3684,12 +3681,8 @@ mod tests {
             );
         }
         d.lost(&1);
-        assert_eq!(
-            wlr(&mut d, 1, true, &caret(200)),
-            Some(whole(1280, 720)),
-            "the lost frame's buffer goes whole"
-        );
-        assert_eq!(wlr(&mut d, 2, true, &caret(200)), None, "the other kept its frame");
+        assert_eq!(wlr(&mut d, 1, true, &caret(200)), Some(whole(1280, 720)));
+        assert_eq!(wlr(&mut d, 2, true, &caret(200)), None);
     }
 
     #[test]

@@ -256,11 +256,7 @@ mod tests {
     fn a_frame_for_a_time_starts_a_quarter_refresh_after_the_refresh_before_it_shows() {
         let flip = Instant::now();
         let start = |shows: Instant| shows - HZ60 * 3 / 4;
-        assert_eq!(
-            start_for(flip + HZ60 * 2 - ms(1), Some(flip), HZ60),
-            start(flip + HZ60 * 2),
-            "a time just before a refresh shows at it"
-        );
+        assert_eq!(start_for(flip + HZ60 * 2 - ms(1), Some(flip), HZ60), start(flip + HZ60 * 2));
         assert_eq!(
             start_for(flip + HZ60 + ms(1), Some(flip), HZ60),
             start(flip + HZ60 * 2),

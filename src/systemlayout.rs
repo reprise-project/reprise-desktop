@@ -162,7 +162,7 @@ mod tests {
         system.env_options = true;
         assert_eq!(names(&system.fill(&empty)), ["hu", "qwerty", ""]);
         system.env_layout = true;
-        assert_eq!(names(&system.fill(&empty)), ["", "", ""], "xkb reads it");
+        assert_eq!(names(&system.fill(&empty)), ["", "", ""]);
     }
 
     #[test]

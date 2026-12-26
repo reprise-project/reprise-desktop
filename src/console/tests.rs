@@ -25,7 +25,7 @@ fn the_first_lock_screen_object_creates_its_screens_and_locks_the_console() {
     let (_portal, lock) = h.begin_lock_mode(&[(0, 0, 2560, 1440, 100), (2560, 0, 1920, 1080, 100)]);
     assert_eq!(lock.take_screens(), ["REMOTE-1", "REMOTE-2"]);
     assert_eq!(remote_names(&h), ["REMOTE-1", "REMOTE-2"]);
-    assert!(h.state.console_locked(), "the console is locked");
+    assert!(h.state.console_locked());
     assert!(remote_side(&h.state), "the remote side holds the desktop");
     let remotes = crate::virtualout::remote_outputs(&h.state);
     assert_eq!(size_and_scale(&remotes[0]), ((2560, 1440), 1.0));
@@ -54,7 +54,7 @@ fn lock_mode_lasts_until_the_last_object_goes() {
     assert!(!remote_side(&h.state));
     assert!(remote_names(&h).is_empty(), "the remote screens go");
     assert_eq!(output_names(&h), ["eDP-1"]);
-    assert!(h.state.console_locked(), "the console lock stays");
+    assert!(h.state.console_locked());
 }
 
 #[test]
@@ -371,7 +371,7 @@ fn a_locker_client_taking_the_lock_ends_lock_mode() {
     assert_eq!(second.heard(), [Heard::Ended(3)]);
     assert!(!remote_side(&h.state));
     assert_eq!(output_names(&h), ["eDP-1"], "the remote screens go");
-    assert!(crate::sessionlock::holds_input(&h.state), "the locker holds the lock");
+    assert!(crate::sessionlock::holds_input(&h.state));
     first.set_layout(&[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut portal);
     assert_eq!(first.heard(), [Heard::Ended(3)], "an ended object does nothing");
@@ -392,9 +392,9 @@ fn dropping_the_portal_connection_ends_lock_mode_and_keeps_the_lock() {
     drop((first, second));
     portal.hang_up();
     h.run_for(50);
-    assert!(!remote_side(&h.state), "lock mode ends");
+    assert!(!remote_side(&h.state));
     assert_eq!(output_names(&h), ["eDP-1"], "the remote screens go");
-    assert!(h.state.console_locked(), "the console lock stays");
+    assert!(h.state.console_locked());
 }
 
 /// eDP-1 at 1920x1080 and one 1280x720 Remote output at x 1920.
@@ -484,7 +484,7 @@ fn in_lock_mode_the_remote_focus_moves_while_the_console_stays_locked() {
     h.state.enter_keyboard(Some(s.clone()));
     assert_eq!(keyboard_focus(&h), Some(s));
     assert!(h.state.console_locked());
-    assert_eq!(covered(&h), ["eDP-1"], "the cover stays up");
+    assert_eq!(covered(&h), ["eDP-1"]);
     h.key(30, true);
     assert_eq!(lock_input(&h), "a", "the computer's keys still go to the lock");
 }
@@ -526,7 +526,7 @@ fn outside_lock_mode_every_check_is_as_before() {
         assert!(!probe(&mut h, t.id, &s), "unlocked, {row} does not hold");
     }
     crate::lockview::lock(&mut h.state);
-    assert!(h.state.desktop_locked(), "the desktop is locked");
+    assert!(h.state.desktop_locked());
     for (row, probe) in &rows {
         assert!(probe(&mut h, t.id, &s), "locked, {row}");
     }
@@ -538,7 +538,7 @@ fn in_lock_mode_the_turn_off_dialog_opens_for_the_desktop_only() {
     crate::power::run_action(&mut h.state, PowerAction::Ask, Origin::Console);
     assert!(h.state.dialogs.views.is_empty(), "a power key asks nothing");
     crate::power::run_action(&mut h.state, PowerAction::Ask, Origin::Desktop);
-    assert_eq!(h.state.dialogs.views.len(), 1, "the desktop's ask opens it");
+    assert_eq!(h.state.dialogs.views.len(), 1);
 }
 
 pub(crate) fn lock_input(h: &Harness) -> String {
@@ -559,7 +559,7 @@ fn in_lock_mode_a_click_with_the_overview_open_goes_to_the_lock() {
     let (_c, t) = h.client("test.app", 400, 300);
     h.state.move_to(t.id, 2100, 200);
     h.state.open_overview();
-    assert!(h.state.overview.view.is_some(), "the overview opens");
+    assert!(h.state.overview.view.is_some());
     click_lock_cancel(&mut h);
     assert_eq!(lock_input(&h), "", "Cancel cleared the field");
 }
@@ -587,13 +587,13 @@ fn leaving_lock_mode_while_locked_closes_what_the_remote_opened() {
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
     h.state.enter_keyboard(Some(s.clone()));
     h.state.open_overview();
-    assert!(h.state.overview.view.is_some(), "the overview opens");
+    assert!(h.state.overview.view.is_some());
     assert_eq!(keyboard_focus(&h), Some(s), "the window has the keyboard");
     lock.object.destroy();
     h.roundtrip(&mut portal);
-    assert!(!remote_side(&h.state), "lock mode ends");
+    assert!(!remote_side(&h.state));
     assert!(h.state.console_locked());
-    assert!(h.state.overview.view.is_none(), "the overview closed");
+    assert!(h.state.overview.view.is_none());
     assert_eq!(keyboard_focus(&h), None, "no client has the keyboard");
 }
 
@@ -715,5 +715,5 @@ fn lock_mode_wakes_the_windows_the_console_lock_suspended_until_it_ends() {
     lock.object.destroy();
     h.roundtrip(&mut portal);
     h.roundtrip(&mut c);
-    assert!(c.heard_suspended(t), "lock mode ended under the console's lock");
+    assert!(c.heard_suspended(t));
 }

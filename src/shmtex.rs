@@ -658,7 +658,7 @@ mod tests {
         client_side.destroy();
         h.roundtrip(&mut c);
         prune(&mut seen);
-        assert!(seen.is_empty(), "a destroyed surface's entry goes");
+        assert!(seen.is_empty());
     }
 
     /// None where `renderer` has no render node.

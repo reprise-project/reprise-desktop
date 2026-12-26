@@ -275,7 +275,7 @@ mod tests {
         h.roundtrip(&mut c);
         h.state.move_to(main.id, 500, 300);
         let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (600, 400));
-        assert_eq!(h.state.file_dialog_size(d.id), None, "only moved");
+        assert_eq!(h.state.file_dialog_size(d.id), None);
         assert_eq!(at_of(&h, d.id), (40, 60), "where it was dragged, wherever its owner went");
         let f = h.state.win(d.id).unwrap().frame_rect();
         let corner = (f64::from(f.right()) - 1.0, f64::from(f.bottom()) - 1.0);
@@ -354,7 +354,7 @@ mod tests {
         c.destroy(d);
         h.roundtrip(&mut c);
         let (d, _) = dialog(&mut h, &mut c, "org.example.B", b);
-        assert_eq!(at_of(&h, d.id), over(&h, d.id, b.id), "B has nothing kept");
+        assert_eq!(at_of(&h, d.id), over(&h, d.id, b.id));
         drag(&mut h, d.id, (300, 100));
         c.destroy(d);
         h.roundtrip(&mut c);
@@ -388,7 +388,7 @@ mod tests {
             k.geometry.get("org.example.A"),
             Some(&Geometry { at: Some((5, 6)), size: Some((600, 400)) })
         );
-        assert_eq!(k.geometry.get("org.example.B"), None, "no geometry kept");
+        assert_eq!(k.geometry.get("org.example.B"), None);
         assert!(k.geometry.contains_key(OWN_APP));
     }
 

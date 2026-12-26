@@ -707,7 +707,7 @@ mod tests {
             "the move starts where the finger is"
         );
         assert_eq!(points[1].1, Route::Pointer);
-        assert_eq!(points[0].1, client(10.0), "the other finger stays");
+        assert_eq!(points[0].1, client(10.0));
         assert_eq!(hand_to_pointer(&mut points, slot(0)), None, "one finger drives the pointer");
         assert_eq!(points[0].1, client(10.0));
         let mut points = vec![(slot(0), Route::Ignored)];
@@ -740,7 +740,7 @@ mod tests {
             vec![(slot(0), Point::from((1.0, 2.0))), (slot(2), Point::from((3.0, 4.0)))];
         ignore_stirs(&mut points, &mut moved);
         assert_eq!(points[0].1, Route::Ignored);
-        assert_eq!(points[1].1, client(20.0), "a client finger stays");
+        assert_eq!(points[1].1, client(20.0));
         assert_eq!(points[2].1, Route::Ignored);
         assert!(moved.is_empty(), "no buffered motion reaches the fluid");
     }

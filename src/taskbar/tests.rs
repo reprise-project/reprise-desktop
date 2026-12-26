@@ -57,7 +57,7 @@ fn entering_a_task_button_fades_its_spot_in_from_dark() {
     assert_eq!(kept, entered, "moving inside the button keeps its fade");
     let next = spot_fade(entered, Some(1), Some(2), mid, 100);
     assert_eq!(next.value(mid), 0.0, "the next button starts dark");
-    assert!(!next.settled(mid + ms / 2), "and fades over its own 100 ms");
+    assert!(!next.settled(mid + ms / 2));
     let left = spot_fade(next, Some(2), None, mid, 100);
     assert!(left.settled(mid), "leaving the row settles the fade");
     let still = spot_fade(left, None, Some(3), mid, 0);
@@ -263,7 +263,7 @@ fn an_icon_only_glass_column_groups_by_its_icon_buttons_gap() {
     let mut l = column(apps.len());
     let plan = lay_buttons(&mut l, m, &shape, &apps, TaskbarButtons::WhenFull);
     assert_eq!(plan.len(), apps.len() - 1, "the two a windows share a button");
-    assert_eq!(l.tasks.len(), plan.len(), "every button shows");
+    assert_eq!(l.tasks.len(), plan.len());
     assert_eq!(l.more, None);
 }
 
@@ -382,7 +382,7 @@ fn a_window_finds_its_pin_by_desktop_id_then_class_then_file_name() {
         pin("org.gnome.Nautilus.desktop", None),
     ];
     assert_eq!(pin_for(&pins, "org.gnome.Nautilus", Some("org.gnome.Nautilus.desktop")), Some(4));
-    assert_eq!(pin_for(&pins, "FOOT", None), Some(0), "by file name");
+    assert_eq!(pin_for(&pins, "FOOT", None), Some(0));
     assert_eq!(
         pin_for(&pins, "foot", Some("footclient.desktop")),
         Some(1),
@@ -763,7 +763,7 @@ fn a_group_keeps_its_first_buttons_place_and_the_joined_one_fades() {
     assert_eq!(c.removed, [1], "the second window's button goes");
     assert_eq!(c.slides, [(k(1), k(1), 0, 0), (k(3), k(3), 324, 162)]);
     let split = row_change((&new, &along(&[160; 2])), (&old, &along(&[160; 3]))).unwrap();
-    assert_eq!(split.added, [k(2)], "a split fades the new button in");
+    assert_eq!(split.added, [k(2)]);
 }
 
 #[test]
@@ -892,7 +892,7 @@ fn a_held_task_button_is_found_again_after_the_row_changes() {
     assert_eq!(find_task(&keyed(&buttons, &pins, &[]), &pinned), Some(1));
     let mut added = keyed(&buttons, &pins, &[]);
     added[1].pin = Some(4);
-    assert_eq!(find_task(&added, &pinned), Some(1), "a pin was added before it");
+    assert_eq!(find_task(&added, &pinned), Some(1));
     let buttons = vec![vec![20], vec![30, 31]];
     assert_eq!(find_task(&keyed(&buttons, &pins, &[]), &pinned), Some(1), "same slot");
     assert_eq!(find_task(&keyed(&buttons, &pins, &[]), &TaskKey::Window(31)), Some(1));

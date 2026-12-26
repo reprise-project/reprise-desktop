@@ -1026,7 +1026,7 @@ mod tests {
         let (mut last, t) = (None, Instant::now());
         assert!(rings(&mut last, t), "the first bell is passed on");
         assert!(!rings(&mut last, t + BELL_GAP / 2), "inside the gap");
-        assert!(rings(&mut last, t + BELL_GAP), "the gap has passed");
+        assert!(rings(&mut last, t + BELL_GAP));
         assert!(
             !rings(&mut last, t + BELL_GAP + BELL_GAP / 2),
             "the gap runs from the last bell passed on"
@@ -1119,7 +1119,7 @@ mod tests {
         let t = Instant::now();
         let s = |secs| t + Duration::from_secs(secs);
         let mut clock = IdleClock::default();
-        assert!(!clock.note(1, t), "a program is connected");
+        assert!(!clock.note(1, t));
         assert!(!clock.note(0, s(2)), "the last program just went");
         assert!(!clock.note(0, s(11)), "9 s without one");
         assert!(clock.note(0, s(12)), "10 s without one");

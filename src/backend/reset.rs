@@ -148,7 +148,7 @@ mod tests {
         let mut r = Return::default();
         let t = Instant::now();
         r.activated(t);
-        assert_eq!(r.master_wait(false, t), Some(MASTER_POLL), "waits for master");
+        assert_eq!(r.master_wait(false, t), Some(MASTER_POLL));
         assert_eq!(r.master_wait(false, t + MASTER_WAIT / 2), Some(MASTER_POLL));
         assert_eq!(r.master_wait(true, t), None, "master: the reset goes now");
         assert_eq!(

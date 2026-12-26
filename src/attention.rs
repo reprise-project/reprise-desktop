@@ -197,7 +197,7 @@ mod tests {
         let (mut h, a, b) = two_windows();
         h.state.x11_urgency(a.id, true);
         let asked = h.state.win(a.id).unwrap().attention;
-        assert!(asked.is_some(), "urgency asks for attention");
+        assert!(asked.is_some());
         h.state.x11_urgency(a.id, true);
         assert_eq!(h.state.win(a.id).unwrap().attention, asked, "staying urgent asks no more");
         h.state.x11_urgency(a.id, false);
@@ -276,7 +276,7 @@ mod tests {
         let draws = |h: &Harness| h.state.bars[0].draws;
         let lit = draws(&h);
         h.state.focus_window(a.id);
-        assert_eq!(h.state.focused, Some(d.id), "the dialog keeps the focus");
+        assert_eq!(h.state.focused, Some(d.id));
         assert!(h.state.win(a.id).is_some_and(|w| w.attention.is_none()));
         assert!(draws(&h) > lit, "the bar draws a's button out");
     }

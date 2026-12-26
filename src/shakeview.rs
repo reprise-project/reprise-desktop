@@ -220,7 +220,7 @@ mod tests {
         assert_eq!(h.state.focused, Some(find.id));
         h.state.run_action(&Action::MinimizeOthers, 0);
         assert!(minimized(&h, explorer.id) && minimized(&h, terminal.id));
-        assert!(!minimized(&h, notepad.id), "the dialog's owner stays up");
+        assert!(!minimized(&h, notepad.id));
         c.destroy(find);
         h.roundtrip(&mut c);
         h.state.focus_window(notepad.id);

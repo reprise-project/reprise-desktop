@@ -895,7 +895,7 @@ mod tests {
         let leave = crate::console::leave_offered(&h.state);
         h.state.open_dialog(crate::dialog::Dialog::log_off(leave));
         h.until("drawn without it under a dialog", |s| !keyed(s));
-        assert!(h.state.is_renaming(), "the rename waits");
+        assert!(h.state.is_renaming());
     }
 
     #[test]
@@ -918,7 +918,7 @@ mod tests {
 
         assert!(h.state.open_edit_menu(Some((10, 10))));
         h.dispatch();
-        assert!(keyed(&h.state), "its own edit menu leaves the rename lit");
+        assert!(keyed(&h.state));
         h.state.close_menu();
 
         h.key(KEY_LEFTALT, true);
@@ -953,7 +953,7 @@ mod tests {
         assert!(h.state.is_renaming(), "the flyout's Esc leaves the rename open");
         applet.hang_up();
         h.dispatch();
-        assert!(h.state.layers_shell.surfaces.is_empty(), "the flyout is gone");
+        assert!(h.state.layers_shell.surfaces.is_empty());
         assert!(h.state.focused.is_none(), "no window takes the keyboard");
         let held = h.state.keyboard().current_focus();
         assert!(held.is_none(), "the desktop holds the keyboard");

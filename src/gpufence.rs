@@ -363,7 +363,7 @@ mod tests {
         let mut h = held(true);
         let long_ago = Instant::now() - STUCK * 2;
         renders(&r).borrow_mut().issued(h.sync.clone(), long_ago);
-        assert!(ready(&r).is_err(), "the render is lost");
+        assert!(ready(&r).is_err());
         h.signal();
         assert_eq!(ready(&r), Ok(()), "the GPU caught up");
     }

@@ -429,7 +429,7 @@ mod tests {
     fn a_kept_trial_stays_applied_and_is_saved() {
         let (mut h, a, _, mut c) = two_heads();
         let t = on_trial(&mut h, &mut c, &a);
-        assert!(!saved(&mut h).contains("1280x720"), "nothing saved on trial");
+        assert!(!saved(&mut h).contains("1280x720"));
         t.object.keep();
         h.roundtrip(&mut c);
         assert_eq!(t.heard(), ["started", "kept"]);
@@ -479,7 +479,7 @@ mod tests {
         h.run_for(500);
         assert_eq!(width(&a), 1280, "held for its second");
         h.run_for(700);
-        assert_eq!(width(&a), 1920, "the trial runs out");
+        assert_eq!(width(&a), 1920);
         h.roundtrip(&mut c);
         assert_eq!(t.heard(), ["started", "reverted"]);
     }
@@ -538,7 +538,7 @@ mod tests {
         t.object.revert();
         h.roundtrip(&mut c);
         assert_eq!(t.heard(), ["started", "reverted"]);
-        assert_eq!(width(&b), 1920, "the head still there goes back");
+        assert_eq!(width(&b), 1920);
     }
 
     #[test]
@@ -578,7 +578,7 @@ mod tests {
         assert_eq!(h.state.outputs_mgmt.trial.put_backs - before, 2, "tried twice");
         let next = c.begin_trial(15);
         h.roundtrip(&mut c);
-        assert_eq!(next.heard(), ["started"], "a failed trial holds nothing");
+        assert_eq!(next.heard(), ["started"]);
     }
 
     #[test]
@@ -610,7 +610,7 @@ mod tests {
         h.roundtrip(&mut randr);
         assert_eq!(answered(&applied), Some("succeeded"));
         assert_eq!(width(&b), 1280);
-        assert_eq!(saved(&mut h), before, "nothing saved on trial");
+        assert_eq!(saved(&mut h), before);
         t.object.revert();
         h.roundtrip(&mut c);
         assert_eq!((width(&a), width(&b)), (1920, 1920));
@@ -744,7 +744,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(answered(&late), Some("cancelled"));
         assert_eq!(width(&a), 1920);
-        assert_eq!(saved(&mut h), before, "nothing saved");
+        assert_eq!(saved(&mut h), before);
         let plain = c.apply_mode("DP-1", 1280, 720);
         h.roundtrip(&mut c);
         assert_eq!(answered(&plain), Some("succeeded"), "an uncovered apply");
@@ -768,7 +768,7 @@ mod tests {
         assert_eq!(answered(&held), Some("cancelled"));
         assert_eq!(t.heard(), ["started", "reverted"]);
         assert_eq!(width(&a), 1920);
-        assert!(!saved(&mut h).contains("1280x720"), "nothing saved");
+        assert!(!saved(&mut h).contains("1280x720"));
     }
 
     /// The interface and code of the protocol error `c` caused.
@@ -829,7 +829,7 @@ mod tests {
         });
         h.state.apply_output_config(&old);
         assert!(h.state.mode_refused("DP-2"));
-        assert_eq!(saved(&mut h), before, "nothing written on trial");
+        assert_eq!(saved(&mut h), before);
         h.state.test_modes = crate::backend::fake::Modes::Taken;
         t.object.revert();
         h.roundtrip(&mut c);
@@ -933,7 +933,7 @@ mod tests {
         let t = c.begin_trial(15);
         h.roundtrip(&mut c);
         lid(&mut h, SwitchState::Off);
-        assert!(h.state.scene.outputs().contains(&panel), "the lid is open");
+        assert!(h.state.scene.outputs().contains(&panel));
         t.object.revert();
         h.roundtrip(&mut c);
         assert_eq!(t.heard(), ["started", "reverted"]);
@@ -975,6 +975,6 @@ mod tests {
         h.run_for(500);
         assert_eq!(t.heard(), ["started"], "a trial of 0 s is held for 1 s");
         h.run_for(700);
-        assert_eq!(width(&a), 1920, "the trial runs out");
+        assert_eq!(width(&a), 1920);
     }
 }

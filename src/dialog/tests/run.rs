@@ -150,7 +150,7 @@ fn run_s_field_has_the_focus_after_browse_returns() {
     let mut d = run(&[]);
     d.key(Key::Edit(EditKey::Insert("b".into())));
     d.key(Key::Tab { back: true });
-    assert_eq!(focused(&d), Some("btn2"), "Browse... has the focus");
+    assert_eq!(focused(&d), Some("btn2"));
     assert_eq!(d.key(Key::Enter), Outcome::BrowseRun);
     assert_eq!(focused(&d), Some(form::FIELD), "once the picker is cancelled");
     assert_eq!(d.key(Key::Enter), Outcome::Run("b".into()), "Enter is OK");
@@ -168,7 +168,7 @@ fn run_focuses_its_labelled_field_and_names_its_buttons() {
     let combo = t.nodes().find(|(_, n)| n.role() == Role::EditableComboBox);
     let (_, combo) = combo.expect("the field is an editable combo");
     let label = t.get(combo.labelled_by()[0]).unwrap();
-    assert_eq!(label.value(), Some("Open:"), "the field is labelled");
+    assert_eq!(label.value(), Some("Open:"));
     for name in ["OK", "Cancel", "Browse..."] {
         assert!(t.nodes().any(|(_, n)| n.label() == Some(name)), "{name} is a button");
     }

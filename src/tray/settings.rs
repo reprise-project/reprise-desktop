@@ -426,8 +426,7 @@ mod tests {
         let a = c.theme.colors.active_title;
         assert_eq!(
             Appearance::of(&c).accent,
-            (a.r as f64 / 255.0, a.g as f64 / 255.0, a.b as f64 / 255.0),
-            "Classic keeps its caption colour"
+            (a.r as f64 / 255.0, a.g as f64 / 255.0, a.b as f64 / 255.0)
         );
     }
 
@@ -447,7 +446,7 @@ mod tests {
         let rgb = |c: reprisekit::theme::Color| {
             (c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0)
         };
-        assert_eq!(black.accent, rgb(h), "the accent is the scheme's highlight");
+        assert_eq!(black.accent, rgb(h));
     }
 
     #[test]
@@ -566,7 +565,7 @@ mod tests {
         };
         assert_eq!(font_name(&fonts, 1.0, opens), "DejaVu Sans 8.25");
         fonts.family = vec!["Tahoma".into(), "Wine Only".into()];
-        assert_eq!(font_name(&fonts, 1.0, opens), "Sans 8.25", "none left gives Sans");
+        assert_eq!(font_name(&fonts, 1.0, opens), "Sans 8.25");
         let _ = std::fs::remove_dir_all(root);
     }
 

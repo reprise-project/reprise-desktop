@@ -830,7 +830,7 @@ mod tests {
         h.state.focus_window(t.id);
         let want = h.state.win(t.id).map(|w| w.wl_surface().clone());
         let got = h.state.keyboard().current_focus();
-        assert_eq!(got, want, "the window holds the keyboard");
+        assert_eq!(got, want);
     }
 
     #[test]
@@ -981,7 +981,7 @@ mod tests {
         let classic = crate::config::Config::parse("[appearance]\ninterface = \"classic\"\n");
         crate::configwatch::reload(&mut h.state, classic.unwrap());
         h.roundtrip(&mut c);
-        assert_eq!(layer_glass(&h), (None, true), "Classic has no glass");
+        assert_eq!(layer_glass(&h), (None, true));
         assert_eq!(c.side.blur_offers, [true, false]);
         crate::configwatch::reload(&mut h.state, glass_config(""));
         h.roundtrip(&mut c);
@@ -1013,8 +1013,8 @@ mod tests {
         assert_eq!(take_asked_outputs(), ["TEST-1"], "it maps on TEST-1");
         c.hang_up();
         h.dispatch();
-        assert!(h.state.layers_shell.surfaces.is_empty(), "the flyout is gone");
-        assert_eq!(take_asked_outputs(), ["TEST-1"], "it goes from TEST-1");
+        assert!(h.state.layers_shell.surfaces.is_empty());
+        assert_eq!(take_asked_outputs(), ["TEST-1"]);
     }
 
     #[test]
@@ -1025,13 +1025,13 @@ mod tests {
         take_asked_outputs();
         let menu = h.map_layer_popup(&mut c, 120, 90);
         let shown = h.state.layers_shell.surfaces.iter().map(|l| l.popups.len());
-        assert_eq!(shown.sum::<usize>(), 1, "the menu shows");
+        assert_eq!(shown.sum::<usize>(), 1);
         assert_eq!(take_asked_outputs(), ["TEST-1"], "the panel and menu map on TEST-1");
         c.hide_popup(&menu);
         h.roundtrip(&mut c);
         let shown = h.state.layers_shell.surfaces.iter().map(|l| l.popups.len());
-        assert_eq!(shown.sum::<usize>(), 0, "the menu is gone");
-        assert_eq!(take_asked_outputs(), ["TEST-1"], "it goes from TEST-1");
+        assert_eq!(shown.sum::<usize>(), 0);
+        assert_eq!(take_asked_outputs(), ["TEST-1"]);
     }
 
     #[test]
@@ -1043,12 +1043,12 @@ mod tests {
         assert!(h.state.bar_shared.keys.is_some(), "the tray has the keyboard");
         let mut applet = h.connect();
         h.map_flyout(&mut applet);
-        assert!(h.state.bar_shared.keys.is_none(), "the flyout took it");
+        assert!(h.state.bar_shared.keys.is_none());
         applet.hang_up();
         h.dispatch();
         assert_eq!(h.state.focused, Some(t.id));
         let held = h.state.keyboard().current_focus();
         let window = h.state.win(t.id).map(|w| w.wl_surface().clone());
-        assert_eq!(held, window, "the window has the keyboard again");
+        assert_eq!(held, window);
     }
 }

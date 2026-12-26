@@ -656,7 +656,7 @@ mod tests {
         assert_eq!(on.level(), 2.0);
         assert_eq!(on.on_screen(p), p, "the pointer's point stays put");
         let stepped = Zoom::OFF.step(ZoomStep::In, p, SIZE).step(ZoomStep::In, p, SIZE);
-        assert_eq!(stepped, on, "two steps in");
+        assert_eq!(stepped, on);
         assert_eq!(on.step(ZoomStep::Toggle, p, SIZE), Zoom::OFF);
         let deep = at(12, 400.0, 300.0);
         assert_eq!(deep.step(ZoomStep::Toggle, p, SIZE), Zoom::OFF, "6x turns off, not down to 2x");
@@ -783,7 +783,7 @@ mod tests {
         z = track(z, &mut t, ptr, caret(950.0), SIZE, t1 + PAN * 2, PAN);
         assert_eq!(z.x, 532.0);
         z = track(z, &mut t, Some((520.0, 300.0)), caret(100.0), SIZE, t1 + PAN * 3, PAN);
-        assert!(t.pan.is_none(), "the pointer wins");
+        assert!(t.pan.is_none());
         assert_eq!(z.x, 520.0, "pushed by the pointer, not panned to the caret");
     }
 

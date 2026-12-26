@@ -309,7 +309,7 @@ fn fit_resizes_and_clears() {
     let dye = p.dye(&mut r).unwrap();
     assert_eq!(dye.len(), (800 / DYE_DIV * 600 / DYE_DIV) as usize);
     assert!(dye.iter().all(|t| *t == [0.0; 4]), "the new pool is empty");
-    assert!(!p.fit(&mut r, &fx, Size::from((800, 600))).unwrap(), "the same size keeps it");
+    assert!(!p.fit(&mut r, &fx, Size::from((800, 600))).unwrap());
 }
 
 #[test]

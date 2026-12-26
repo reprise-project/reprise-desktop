@@ -368,7 +368,7 @@ mod tests {
         f.take(0, &snap("bluez_output.headset", "mic"));
         f.run = 2;
         let back = 60;
-        assert_eq!(f.take(back, &Snapshot::default()), None, "PipeWire gone");
+        assert_eq!(f.take(back, &Snapshot::default()), None);
         assert_eq!(f.take(back + 1, &snap("speakers", "mic")), None, "a stand-in default");
         let headset = snap("bluez_output.headset", "mic");
         assert_eq!(f.take(back + 4, &headset), None, "the headset back");

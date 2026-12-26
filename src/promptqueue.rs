@@ -1491,7 +1491,7 @@ mod tests {
         assert!(over(&h), "a box that opens by itself");
         h.state.raise_dialog(0);
         assert_eq!(h.state.focused, None);
-        assert!(!over(&h), "the box has the keyboard now");
+        assert!(!over(&h));
         let menu = h.state.scene.tree_create(h.state.layers.menu);
         h.click_into(&mut a, one);
         assert!(over(&h), "clicked");

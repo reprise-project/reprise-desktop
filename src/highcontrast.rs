@@ -289,7 +289,7 @@ mod tests {
         h.roundtrip(&mut c);
         let _inhibitor = c.inhibit_shortcuts(game);
         h.roundtrip(&mut c);
-        assert!(h.state.key_input.inhibit.active(), "the game takes them");
+        assert!(h.state.key_input.inhibit.active());
         chord(&mut h);
         assert!(h.state.dialogs.views.is_empty(), "the game gets the H");
     }

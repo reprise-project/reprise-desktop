@@ -1232,7 +1232,7 @@ pub(crate) mod tests {
         let token = ask(&mut h, own).expect("the focused program's process gets one");
         c.activate(&token, explorer);
         h.roundtrip(&mut c);
-        assert_eq!(h.state.focused, Some(explorer.id), "the token raises");
+        assert_eq!(h.state.focused, Some(explorer.id));
 
         let token = ask(&mut h, own).unwrap();
         let mut d = h.connect_as(i32::MAX - 640);
@@ -1243,7 +1243,7 @@ pub(crate) mod tests {
         let (x, y) = (w.x + r.x + r.width - 8, w.y + r.y + r.height - 8);
         h.click(f64::from(x), f64::from(y));
         h.roundtrip(&mut d);
-        assert_eq!(h.state.focused, Some(notes.id), "the user clicks into notes");
+        assert_eq!(h.state.focused, Some(notes.id));
         c.activate(&token, browser);
         h.roundtrip(&mut c);
         assert_eq!(
@@ -1349,7 +1349,7 @@ pub(crate) mod tests {
     #[test]
     fn a_fullscreen_window_keeps_its_screen_while_another_screen_has_the_keyboard() {
         let mut two = TwoScreens::new();
-        assert_eq!(two.bars_reached(), [false, true], "a window there has it");
+        assert_eq!(two.bars_reached(), [false, true]);
         let at = reprisescene::output_rect(&two.outputs[1]).loc;
         two.h.click(f64::from(at.x + 900), f64::from(at.y + 600));
         assert_eq!(two.h.state.focused, None, "the desktop took it");
@@ -1362,7 +1362,7 @@ pub(crate) mod tests {
         two.h.state.dismiss_dialog();
         two.h.state.set_fullscreen(two.show.id, false);
         two.h.roundtrip(&mut two.c);
-        assert_eq!(two.bars_reached(), [true, true], "it left fullscreen");
+        assert_eq!(two.bars_reached(), [true, true]);
     }
 
     #[test]
@@ -1507,7 +1507,7 @@ pub(crate) mod tests {
         let main = two.open_on(0);
         two.set_owner(two.work, main);
         two.h.state.focus_window(two.work.id);
-        assert_eq!(two.bars_reached(), [true, true], "the owner has its screen");
+        assert_eq!(two.bars_reached(), [true, true]);
         two.c.destroy(two.work);
         two.h.roundtrip(&mut two.c);
         assert_eq!(two.h.state.focused, Some(main.id));
@@ -1582,7 +1582,7 @@ pub(crate) mod tests {
         let mut two = TwoScreens::new();
         two.h.state.focus_window(two.show.id);
         two.h.state.focus_taskbar(false);
-        assert!(two.h.state.bar_shared.keys.is_some(), "the bar holds the keyboard");
+        assert!(two.h.state.bar_shared.keys.is_some());
         assert_eq!(two.bars_reached(), [false, true]);
     }
 
@@ -1605,13 +1605,9 @@ pub(crate) mod tests {
         h.state.focus_window(first.id);
         job.destroy(first);
         h.roundtrip(&mut job);
-        assert_eq!(h.state.focused, Some(terminal.id), "the terminal has it back");
+        assert_eq!(h.state.focused, Some(terminal.id));
         let next = h.map_dialog(&mut job, "explorer", None, FIXED_DIALOG_TAG, (200, 100));
-        assert_eq!(
-            h.state.focused,
-            Some(next.id),
-            "the box after it takes the keyboard its program had"
-        );
+        assert_eq!(h.state.focused, Some(next.id));
     }
 
     #[test]
@@ -1663,8 +1659,8 @@ pub(crate) mod tests {
         let click = notes.side.button_serial;
 
         let late = h.map_toplevel(&mut notes, NOTE_APP_ID, 200, 180);
-        assert_eq!(h.state.focused, Some(typing.id), "the note being typed keeps it");
-        assert!(h.state.win(late.id).is_some_and(|x| !x.minimized), "the late note shows");
+        assert_eq!(h.state.focused, Some(typing.id));
+        assert!(h.state.win(late.id).is_some_and(|x| !x.minimized));
         let order = h.state.scene.children(h.state.layers.windows);
         let at = |id| {
             let tree = h.state.win(id).map(|w| w.tree.node());
@@ -1712,7 +1708,7 @@ pub(crate) mod tests {
         assert!(h.state.switchable_windows().contains(&late.id), "Alt+Tab lists it");
         crate::lockview::unlock(&mut h.state);
         h.dispatch();
-        assert_eq!(h.state.focused, Some(terminal.id), "the terminal keeps it");
+        assert_eq!(h.state.focused, Some(terminal.id));
         term.destroy(terminal);
         h.roundtrip(&mut term);
         assert_eq!(h.state.focused, Some(late.id), "the keyboard falls to it");
@@ -1939,7 +1935,7 @@ pub(crate) mod tests {
         click_middle(&mut h, palette);
         let active = ("_NET_WM_USER_TIME", &[1][..]);
         let find = h.map_x11_owned_set(&x, "editor", (120, 80), owner, active);
-        assert_eq!(h.state.focused, Some(find), "another time takes it");
+        assert_eq!(h.state.focused, Some(find));
     }
 
     #[test]
@@ -2027,7 +2023,7 @@ pub(crate) mod tests {
         assert_eq!(h.state.opens_unfocused(splash, true, false), Some(true));
         assert!(h.state.takes_focus_on_map(main, false));
         h.state.win_mut(main).expect("the viewer").launch = None;
-        assert!(!h.state.takes_focus_on_map(main, false), "it counts once");
+        assert!(!h.state.takes_focus_on_map(main, false));
     }
 
     #[test]
@@ -2315,7 +2311,7 @@ pub(crate) mod tests {
         h.state.focus_window(asker);
         let none = x11rb::NONE;
         let at = x_answer(&mut h, &x, &none, x_focus);
-        assert_eq!(at, none, "before it answers");
+        assert_eq!(at, none);
         move_x_focus(&x, thief_xid);
         let at = x_answer(&mut h, &x, &none, x_focus);
         assert_eq!(at, none, "taken before it answers");

@@ -559,7 +559,7 @@ mod tests {
         for _ in 0..10 {
             h.dispatch();
         }
-        assert_eq!(h.state.toplevels.refreshes, 0, "idle turns refresh nothing");
+        assert_eq!(h.state.toplevels.refreshes, 0);
         h.state.set_maximized(t.id, true);
         h.dispatch();
         assert_eq!(h.state.toplevels.refreshes, 1, "a maximize refreshes once");
@@ -582,7 +582,7 @@ mod tests {
         h.dispatch();
         h.state.set_maximized(t.id, true);
         h.dispatch();
-        assert!(h.state.toplevels.wlr.windows.is_empty(), "no window is kept for no one");
+        assert!(h.state.toplevels.wlr.windows.is_empty());
         h.state.toplevels.refreshes = 0;
         h.state.set_maximized(t.id, false);
         h.dispatch();

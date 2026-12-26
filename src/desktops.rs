@@ -667,10 +667,10 @@ mod tests {
         h.state.move_to_desktop(&[top.id], 2);
         c.destroy(middle);
         h.roundtrip(&mut c);
-        assert_eq!(h.state.desktop_of(last.id), Some(2), "the middle closed");
+        assert_eq!(h.state.desktop_of(last.id), Some(2));
         c.destroy(top);
         h.roundtrip(&mut c);
-        assert_eq!(h.state.desktop_of(last.id), Some(2), "the top closed too");
+        assert_eq!(h.state.desktop_of(last.id), Some(2));
     }
 
     #[test]

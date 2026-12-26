@@ -509,9 +509,9 @@ mod tests {
         assert_ne!(first, "c");
         send(&mut h, TrayEvent::Removed(first));
         let v = view(&mut h.state).expect("the flyout is open");
-        assert_eq!(v.ids.len(), 5, "the removed item is gone");
+        assert_eq!(v.ids.len(), 5);
         let on = v.keys.map(|k| v.ids[k].as_str());
-        assert_eq!(on, Some("c"), "the keyboard stays on c");
+        assert_eq!(on, Some("c"));
     }
 
     #[test]

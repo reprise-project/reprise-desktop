@@ -695,10 +695,7 @@ mod tests {
         assert_eq!(header, Some(Some("org.example.Mail")));
         key(&mut h.state, crate::keys::KEY_Menu, 0);
         let menu = h.state.menus.first().expect("the Menu key opens the group's menu");
-        assert!(
-            matches!(&menu.kind, MenuKind::NotifyProgram(k) if k == "org.example.Mail"),
-            "the menu is Mail's"
-        );
+        assert!(matches!(&menu.kind, MenuKind::NotifyProgram(k) if k == "org.example.Mail"));
         let checked = |i: &MenuItem| matches!(i, MenuItem::Entry { checked: true, .. });
         let checks: Vec<bool> = menu.items.iter().map(checked).collect();
         assert_eq!(checks[..2], [false, false], "both on to begin with");
@@ -710,7 +707,7 @@ mod tests {
         assert_eq!((checked(&items[0]), checked(&items[1])), (true, false));
         close(&mut h.state);
         crate::notifyview::show(&mut h.state, mail(2));
-        assert!(!crate::notifyview::balloon_up(&h.state), "Mail's balloons are off");
+        assert!(!crate::notifyview::balloon_up(&h.state));
         assert!(h.state.notify.log.get(2).is_some(), "it is in the history");
     }
 
@@ -763,7 +760,7 @@ mod tests {
         assert_eq!(menu.items, [MenuItem::entry("Accept")]);
         h.state.close_menu();
         toggle_answering(&mut h.state);
-        assert!(!is_open(&h.state), "the key again closes it");
+        assert!(!is_open(&h.state));
     }
 
     #[test]
@@ -816,13 +813,13 @@ mod tests {
         press(&mut h.state, x, y, BTN_LEFT);
         let v = h.state.notify.center.as_ref().unwrap();
         assert_eq!(v.model.list.selected.and_then(|i| v.model.note_at(i)), Some(2));
-        assert!(h.state.notify.log.get(2).is_some(), "only selected");
+        assert!(h.state.notify.log.get(2).is_some());
 
         let (x, y) = row_of(&h, 1).expect("the invite's row");
         press(&mut h.state, x, y, BTN_LEFT);
         let gone = (h.state.notify.log.get(1)).is_none_or(|e| !e.can_invoke(DEFAULT_ACTION));
         assert!(gone, "one click ran View and closed the invite");
-        assert!(h.state.notify.center.is_none(), "the history closed after it");
+        assert!(h.state.notify.center.is_none());
     }
 
     #[test]
@@ -882,7 +879,7 @@ mod tests {
         };
         let fringed = drawn(&h);
         h.state.zoom(ZoomStep::In);
-        assert_ne!(drawn(&h), fringed, "drawn again in grey");
+        assert_ne!(drawn(&h), fringed);
         h.state.toggle_magnifier();
         assert_eq!(drawn(&h), fringed, "per subpixel again");
     }
@@ -961,7 +958,7 @@ mod tests {
         key(&mut h.state, KEY_F10, MOD_SHIFT);
         let menu = h.state.menus.first().expect("the row's menu");
         assert_eq!(menu.hovered, Some(0), "Open is lit");
-        assert!(h.state.menu_keys, "the menu takes the keys");
+        assert!(h.state.menu_keys);
         h.state.menu_key(KEY_Return);
         let said: Vec<String> = std::iter::from_fn(|| heard.try_recv().ok())
             .filter_map(|cmd| match cmd {
@@ -971,7 +968,7 @@ mod tests {
             .collect();
         assert_eq!(said, ["ok"]);
         assert!(h.state.menus.is_empty());
-        assert!(!is_open(&h.state), "the history closed after it");
+        assert!(!is_open(&h.state));
     }
 
     #[test]
@@ -986,6 +983,6 @@ mod tests {
         press(&mut h.state, x, y, BTN_RIGHT);
         let menu = h.state.menus.first().expect("the row's menu");
         assert_eq!(menu.items, [MenuItem::entry("Open"), MenuItem::entry("Remind me later")]);
-        assert!(h.state.notify.log.get(1).is_some_and(|e| e.open), "still open");
+        assert!(h.state.notify.log.get(1).is_some_and(|e| e.open));
     }
 }

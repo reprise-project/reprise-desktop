@@ -132,7 +132,7 @@ fn an_open_customize_list_repictures_its_rows_for_a_new_interface_and_a_landed_f
     repicture(&mut t, live, &choices, &mut icons, Interface::Glass);
     let glass = past_art(Interface::Glass, &phone, list).expect("Glass draws the phone");
     assert_eq!(*t.entries[1].icon, glass[..], "Glass's picture");
-    assert_eq!(t.entries[0].icon, live_icon, "a live row takes what it draws");
+    assert_eq!(t.entries[0].icon, live_icon);
     assert!(t.entries[2].icon.is_empty());
     icons.put_file(kept, 16, Some(Canvas::new(16, 16)));
     repicture(&mut t, live, &choices, &mut icons, Interface::Classic);
@@ -555,7 +555,7 @@ fn another_app_is_not_muted() {
         Remembered { behaviour: Behaviour::Hide, ..mute(Some("org.example.Mail")) },
     )]);
     let own = balloon("Mail", Some("org.example.Mail"), 100);
-    assert!(!muted(&hidden, [&item], &own), "Hide keeps the balloons");
+    assert!(!muted(&hidden, [&item], &own));
 }
 
 #[test]
@@ -786,7 +786,7 @@ fn a_host_items_svg_embedding_a_raster_draws_and_a_sandboxed_ones_is_refused() {
     );
     let root = std::os::fd::OwnedFd::from(std::fs::File::open(&dir).unwrap());
     let confined = super::IconFiles::Confined(reprisefs::confined::Confined::Root(root));
-    assert_eq!(rect_and_picture(&confined, "/tray.svg"), None, "a sandbox's is refused");
+    assert_eq!(rect_and_picture(&confined, "/tray.svg"), None);
 }
 
 #[test]
@@ -1004,7 +1004,7 @@ fn only_a_change_to_what_the_cell_draws_redraws_the_tray() {
     a.icon.pixmaps = Arc::from([red]);
     assert!(!merge(&mut bar, &mut hidden, a.clone()), "the same pixels in a new Arc");
     a.icon.name = Some("battery-low".into());
-    assert!(merge(&mut bar, &mut hidden, a.clone()), "an icon name");
+    assert!(merge(&mut bar, &mut hidden, a.clone()));
     a.icon_theme_path = Some("/opt/icons".into());
     assert!(merge(&mut bar, &mut hidden, a.clone()), "a theme path");
     a.icon.named = Arc::from([IconSource { width: 1, height: 1, pixels: vec![0xFF00_FF00] }]);
@@ -1061,7 +1061,7 @@ fn item_pixmaps_keeps_an_entry_per_drawn_size_of_at_most_1024_px_shrunk_to_it() 
     let kept = item_pixmaps(&big, &[16, 32]);
     let widths: Vec<u32> = kept.iter().map(|p| p.width).collect();
     assert_eq!(widths, [32], "one 256 px entry out of 30, shrunk to 32");
-    assert!(item_pixmaps(&[entry(1025)], &[16]).is_empty(), "1025 px is dropped");
+    assert!(item_pixmaps(&[entry(1025)], &[16]).is_empty());
 }
 
 fn node(id: i32, label: &str) -> MenuNode {
@@ -1250,7 +1250,7 @@ fn the_screen_entries_zoom_record_and_open_the_picker_and_refuse_another_session
         "a pick in another Reprise desktop of the user zooms nothing here"
     );
     assert!(!super::show_picker(&mut h.state, another));
-    assert!(h.state.panels.region.is_none(), "nor opens the picker here");
+    assert!(h.state.panels.region.is_none());
     assert!(!super::toggle_recording(&mut h.state, another));
     assert!(h.state.recording.is_none(), "nor records here");
     assert!(super::toggle_magnifier(&mut h.state, &own));

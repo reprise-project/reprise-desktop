@@ -875,8 +875,8 @@ mod tests {
     fn a_window_restoring_itself_takes_the_keyboard_only_from_nobody_or_its_own_process() {
         let held = |pid| Some(Holder { pid, ..Holder::default() });
         let restores = |pid, focused| takes_focus_on_restore(false, true, pid, focused);
-        assert!(restores(Some(700), None), "no window has the keyboard");
-        assert!(restores(Some(700), held(Some(700))), "its own process has it");
+        assert!(restores(Some(700), None));
+        assert!(restores(Some(700), held(Some(700))));
         assert!(!restores(Some(700), held(Some(500))), "another program has it");
         assert!(!restores(None, held(None)), "a Reprise dialog or the taskbar has it");
         assert!(!restores(None, held(Some(500))), "no pid matches none");
@@ -1119,7 +1119,7 @@ mod tests {
         assert!(holds_focus(&[700], Some(500), editor_focused()), "in its session");
         assert!(!holds_focus(STRANGER, Some(800), editor_focused()));
         assert!(!holds_focus(&[500], None, holder(true, editor_focused())), "a dialog holds it");
-        assert!(!holds_focus(&[500], None, None), "nothing has focus");
+        assert!(!holds_focus(&[500], None, None));
     }
 
     #[test]
@@ -1232,7 +1232,7 @@ mod tests {
         let mut v = vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None }];
         let late = t0 + LAUNCH_GRACE;
         assert_eq!(take_launch(&mut v, &[42], None, None, 0, late), None, "expected expiry");
-        assert!(v.is_empty(), "the expired launch is dropped");
+        assert!(v.is_empty());
     }
 
     #[test]
@@ -1269,7 +1269,7 @@ mod tests {
         );
         let tag = crate::window::DEVICE_PROMPT_TAG;
         let prompt = h.map_dialog(&mut bt, "reprise.bluetooth", None, tag, (300, 150));
-        assert_eq!(h.state.focused, Some(prompt.id), "a device-prompt takes focus");
+        assert_eq!(h.state.focused, Some(prompt.id));
         let place = h.state.win(prompt.id).and_then(|w| w.place_tag.clone());
         assert_eq!(place, None, "the tag names no place to keep");
         let buttons = h.state.win(prompt.id).map(|w| w.chrome().buttons);
@@ -1398,10 +1398,10 @@ mod tests {
         h.state.keyring_call(Close(serial.wrapping_add(1)));
         h.state.keyring_call(Disarm(serial.wrapping_sub(1)));
         h.roundtrip(&mut gcr);
-        assert!(gcr.side.closes.is_empty(), "another serial leaves it up");
+        assert!(gcr.side.closes.is_empty());
         withdraw(&mut h, serial);
         h.roundtrip(&mut gcr);
-        assert_eq!(gcr.side.closes, [unlock.shell], "its own close closes it");
+        assert_eq!(gcr.side.closes, [unlock.shell]);
 
         h.state.focus_window(chooser.id);
         let serial = arm(&mut h);
@@ -1441,7 +1441,7 @@ mod tests {
         h.roundtrip(&mut gcr);
         assert_eq!(gcr.side.closes, [unlock.shell], "its withdrawal closes it");
         h.state.unmap_window(unlock.id);
-        assert_eq!(h.state.focused, Some(editor.id), "the editor keeps the keyboard");
+        assert_eq!(h.state.focused, Some(editor.id));
     }
 
     #[test]
@@ -1493,11 +1493,7 @@ mod tests {
         let unlock = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
         assert_eq!(h.state.focused, Some(unlock.id));
         let buttons = |w: crate::window::WindowId| h.state.win(w).map(|x| x.chrome().buttons);
-        assert_eq!(
-            buttons(unlock.id),
-            Some(ButtonSet::Close),
-            "the granted prompt has the close box alone"
-        );
+        assert_eq!(buttons(unlock.id), Some(ButtonSet::Close));
         assert_ne!(
             buttons(behind.id),
             Some(ButtonSet::Close),
@@ -1618,7 +1614,7 @@ mod tests {
         let (_, [_c, mut kio]) = typed_into_editor(&mut h);
         crate::fsjobs::setup(&mut h.state);
         h.state.open_dialog(crate::dialog::Dialog::run(&[]));
-        assert!(h.state.dialogs.active, "Run has the keyboard");
+        assert!(h.state.dialogs.active);
         let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
         assert_ne!(h.state.focused, Some(login.id), "the box maps behind");
         assert!(h.state.dialogs.active, "Run keeps the keyboard");
@@ -1638,15 +1634,9 @@ mod tests {
         let mut kio = h.connect_as(TEST_LISTED_PROMPT_PID);
         let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
         assert_eq!(h.state.focused, Some(prompt.id), "the login box waits for the keyboard");
-        assert!(
-            h.state.keyring_grant.arm_of(prompt.id).is_some(),
-            "the keyring prompt keeps its arm"
-        );
-        assert!(h.state.keyring_grant.arm_of(login.id).is_some(), "the login box has its own");
+        assert!(h.state.keyring_grant.arm_of(prompt.id).is_some());
+        assert!(h.state.keyring_grant.arm_of(login.id).is_some());
         h.state.keyring_grant.forget(login.id);
-        assert!(
-            h.state.keyring_grant.arm_of(prompt.id).is_some(),
-            "the login box leaving takes only its own arm"
-        );
+        assert!(h.state.keyring_grant.arm_of(prompt.id).is_some());
     }
 }

@@ -1773,7 +1773,7 @@ mod tests {
         (x.conn().configure_window(h.x11_id(picture), &to)).expect("configure_window");
         x.conn().flush().expect("X flush");
         h.until("the picture moves", |s| s.win(picture).is_some_and(|w| (w.x, w.y) == (300, 200)));
-        assert!(on_desktop(&h), "once moved");
+        assert!(on_desktop(&h));
     }
 
     /// `x`'s program asks for the client of its window `xid` at `to`.
@@ -2535,7 +2535,7 @@ mod tests {
             limits: SizeLimits { min: (300, 200), max: (Some(300), Some(200)) },
             ..xterm()
         };
-        assert!(fixed.subject().fixed, "a fixed-size window keeps its size");
+        assert!(fixed.subject().fixed);
     }
 
     #[test]

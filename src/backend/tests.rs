@@ -86,7 +86,7 @@ fn a_pointer_only_frame_shows_captures_only_the_pointer_while_scene_and_water_ke
     assert_eq!(capture_drew(true, true, &still), Drew::Pointer);
     assert_eq!(capture_drew(false, true, &still), Drew::Scene, "other asks");
     assert_eq!(capture_drew(true, false, &still), Drew::Scene, "a scene edit");
-    assert_eq!(capture_drew(true, true, &moved), Drew::Scene, "water moved");
+    assert_eq!(capture_drew(true, true, &moved), Drew::Scene);
     assert_eq!(capture_drew(true, true, &fell), Drew::Scene, "a water pane fell");
 }
 
@@ -131,8 +131,8 @@ fn pending(asks: &[Ask], capture: bool) -> Pending {
 #[test]
 fn a_capture_alone_asks_a_pointer_frame_that_shows_captures_the_scene() {
     let p = pending(&[], true);
-    assert!(p.captures_owed, "captures are owed the scene");
-    assert!(p.asked.redraw, "one frame is asked");
+    assert!(p.captures_owed);
+    assert!(p.asked.redraw);
     assert!(p.asked.pointer_only, "the frame draws nothing new for the screen");
     assert_eq!(p.asked.backdrop, crate::glass::Under::Nothing);
 }
@@ -147,12 +147,8 @@ fn a_capture_merged_with_a_content_ask_draws_one_whole_frame_that_fills_it() {
     assert_eq!(content_first, capture_first, "the order of the asks does not matter");
     let p = content_first;
     assert!(p.captures_owed && p.asked.redraw);
-    assert!(!p.asked.pointer_only, "the content ask draws the whole frame");
-    assert_eq!(
-        capture_drew(p.asked.pointer_only, true, &Stepped::default()),
-        Drew::Scene,
-        "the whole frame fills the capture"
-    );
+    assert!(!p.asked.pointer_only);
+    assert_eq!(capture_drew(p.asked.pointer_only, true, &Stepped::default()), Drew::Scene);
 }
 
 #[test]
@@ -238,7 +234,7 @@ fn a_late_glass_change_asks_a_whole_frame_that_keeps_the_blur_caps_phase() {
     let a = asked(&[Ask::Glass]);
     assert!(a.redraw && !a.pointer_only, "a whole frame");
     assert_eq!(a.backdrop, crate::glass::Under::Nothing, "nothing new under glass");
-    assert!(!a.scene, "no scene change");
+    assert!(!a.scene);
     let cap = Some(Duration::from_millis(33));
     let content_only = !a.scene && !a.catch_up;
     assert!(
@@ -459,7 +455,7 @@ fn a_held_monitor_is_replaced_when_its_connector_stays_connected_with_another_ed
     let replaced = |edid: PhysicalProperties| replaced_monitor(&held, true, false, Some(&edid));
     assert!(replaced(monitor("BBC", "1")), "another make");
     assert!(replaced(monitor("AOC", "2")), "another serial");
-    assert!(!replaced(monitor("AOC", "1")), "the same monitor stays");
+    assert!(!replaced(monitor("AOC", "1")));
     assert!(
         !replaced_monitor(&held, true, false, None),
         "an EDID that reads none keeps the output"
@@ -543,7 +539,7 @@ fn a_drm_fd_that_keeps_failing_ends_the_session_and_leaves_the_loop() {
         h.dispatch();
     }
     assert_eq!(calls.get(), super::DRM_ERRORS_GONE, "the source is removed at the limit");
-    assert!(h.state.session_fade.fading_out(), "the session fades out to end");
+    assert!(h.state.session_fade.fading_out());
     assert!(crate::crash::is_ending(), "a panic in the fade ends the process");
 }
 

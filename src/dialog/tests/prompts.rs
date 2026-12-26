@@ -20,10 +20,7 @@ fn a_message_box_focuses_its_default_button_and_reads_its_text() {
     let yes = t.get(focus).unwrap();
     assert_eq!(yes.role(), Role::DefaultButton);
     assert_eq!(yes.label(), Some("Yes"));
-    assert!(
-        t.nodes().any(|(_, n)| n.value().is_some_and(|v| v.contains("Turn on StickyKeys?"))),
-        "the text is there"
-    );
+    assert!(t.nodes().any(|(_, n)| n.value().is_some_and(|v| v.contains("Turn on StickyKeys?"))));
     let (t, focus) = tree_of(&turn_off());
     let list = t.get(focus).unwrap();
     assert_eq!(list.label(), Some("What do you want the computer to do?"));
@@ -361,7 +358,7 @@ fn a_key_aid_prompt_without_settings_greys_settings_and_leaves_s_inert() {
     let l = laid(&theme, &text, &mut d);
     let (label, live, _) = &d.message_buttons()[2];
     assert_eq!(label, "&Settings...");
-    assert!(!live, "Settings... is greyed");
+    assert!(!live);
     assert_eq!(click_button(&mut d, &l, 2, &text), Outcome::Nothing);
     assert_eq!(focused(&d), Some("btn0"), "the press leaves the focus");
     assert_eq!(d.key(Key::Edit(EditKey::Insert("s".into()))), Outcome::Nothing);

@@ -814,7 +814,7 @@ fn only_moving_glass_draws_from_an_output_sized_backdrop_and_two_at_most() {
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
     let mut one = still.clone();
     one[2] = Some(true);
-    assert_eq!(sized(&ctx), one, "the glass moved again");
+    assert_eq!(sized(&ctx), one);
 }
 
 #[test]
@@ -1072,17 +1072,14 @@ fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
         ctx.update_screen_backdrop(renderer, scene, &output, clear, true, Under::Anywhere);
     };
     frame(&mut renderer, &scene, Hold::No);
-    assert_eq!(ctx.capture_hold(&output), Hold::No, "nothing held");
+    assert_eq!(ctx.capture_hold(&output), Hold::No);
     scene.set_enabled(spot, true);
     frame(&mut renderer, &scene, Hold::Keep(Under::Anywhere));
     assert!(ctx.owes(&output), "the skipped change waits for a blur");
     let capture = ctx.capture_hold(&output);
     assert!(capture.keeps(), "the screen held a change");
     frame(&mut renderer, &scene, capture);
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (70, 60)) > 230,
-        "the capture blurred nothing the screen held"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) > 230);
     frame(&mut renderer, &scene, Hold::No);
     assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the next free frame draws the spot");
     assert!(!ctx.owes(&output));
@@ -1660,17 +1657,13 @@ fn a_trailing_frame_shows_the_last_picture_and_blurs_the_change_after_it() {
     scene.set_enabled(spot, true);
     let late = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &at);
     assert!(late.late, "a drag's frame trails");
-    assert_eq!(late.red, first.red, "it shows the picture as it was");
+    assert_eq!(late.red, first.red);
     assert!(late.changed, "the update after it blurred the spot");
     assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the spot is in the backdrop");
     let next = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &at);
     assert!(next.red[0] < first.red[0], "the next frame shows it: {:?}", next.red);
     assert!(!next.changed, "nothing changed since: no frame is asked");
-    assert_eq!(
-        ctx.backdrops.borrow()["test"].texture.tex_id(),
-        texture,
-        "the backdrop keeps its texture"
-    );
+    assert_eq!(ctx.backdrops.borrow()["test"].texture.tex_id(), texture);
     assert_eq!(shown_picture(&ctx), picture, "and glass its picture");
 }
 
@@ -1769,7 +1762,7 @@ fn a_new_size_scale_or_look_updates_the_picture_before_the_frame() {
     };
     assert!(!shows_last(&output, settings), "no picture yet");
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-    assert!(shows_last(&output, settings), "the same output and settings show the last picture");
+    assert!(shows_last(&output, settings));
     let scheme = Settings { color: reprisekit::theme::Color::rgb(200, 40, 40), ..settings };
     assert!(!shows_last(&output, scheme), "another colour");
     let blur = Settings { blur: settings.blur % 5 + 1, ..settings };
@@ -1800,7 +1793,7 @@ fn a_coarse_pass_draws_the_backdrop_a_lead_past_what_its_glass_reads() {
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &[]);
     assert!(backdrop_red(&mut renderer, &ctx, past) < 20, "a full pass leaves {past:?} clear");
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-    assert!(backdrop_red(&mut renderer, &ctx, past) > 230, "a coarse pass draws it");
+    assert!(backdrop_red(&mut renderer, &ctx, past) > 230);
 }
 
 /// During a drag, as `capture::render_scene_into` makes it.
@@ -1823,7 +1816,7 @@ fn a_capture_between_trailing_frames_of_a_still_drag_changes_no_picture() {
     let private = |ctx: &GlassCtx| ctx.beneath.borrow()[&lower].backdrop.texture.tex_id();
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
     let first = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-    assert!(first.late && !first.changed, "a still drag trails and changes nothing");
+    assert!(first.late && !first.changed);
     let texture = private(&ctx);
     capture_update(&mut renderer, &ctx, &scene, &output);
     let next = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
@@ -1901,7 +1894,7 @@ fn only_the_output_a_drag_shows_on_trails() {
     scene.set_position(dragged, 10, 100);
     scene.set_enabled(spot, true);
     let on_a = drag_frame(&mut renderer, &ctx, &scene, &a, dragged, &[]);
-    assert!(on_a.late, "the output the drag shows on trails");
+    assert!(on_a.late);
     let on_b = drag_frame(&mut renderer, &ctx, &scene, &b, dragged, &at);
     assert!(!on_b.late, "the other output draws its glass first");
     assert!(
@@ -1989,7 +1982,7 @@ fn glass_past_what_the_last_update_drew_draws_first() {
     assert!(!frame(&scene, &mut renderer), "a move past the lead draws first");
     assert!(frame(&scene, &mut renderer), "and the next frame trails again");
     let _new = glass_window(&mut scene, &ctx, windows, (10, 140), (60, 40), None);
-    assert!(!frame(&scene, &mut renderer), "new glass draws first");
+    assert!(!frame(&scene, &mut renderer));
 }
 
 #[test]
@@ -2108,7 +2101,7 @@ fn a_commit_no_glass_reads_leaves_the_backdrop_and_one_in_a_glass_or_its_margin_
     );
     scene.set_enabled(spot, false);
     asked_frame(&mut renderer, &ctx, &scene, drew(60, 40, 20, 20, None));
-    assert!(backdrop_red(&mut renderer, &ctx, (70, 50)) > 230, "a commit under the glass draws it");
+    assert!(backdrop_red(&mut renderer, &ctx, (70, 50)) > 230);
 }
 
 /// Window-local, in the glass of [`holed_window`].
@@ -2150,15 +2143,9 @@ fn a_windows_own_glass_reads_what_the_window_draws_only_outside_its_client() {
     asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
     scene.set_enabled(spot, true);
     asked_frame(&mut renderer, &ctx, &scene, drew(20, 40, 160, 100, Some(window)));
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (30, 30)) > 230,
-        "the window drawing in its client leaves its own glass's backdrop as it was"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (30, 30)) > 230);
     asked_frame(&mut renderer, &ctx, &scene, drew(20, 40, 160, 100, None));
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (30, 30)) < 20,
-        "another window drawing there draws it"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (30, 30)) < 20);
     scene.set_enabled(spot, false);
     asked_frame(&mut renderer, &ctx, &scene, drew(20, 30, 160, 110, Some(window)));
     assert!(
@@ -2441,7 +2428,7 @@ fn glass_an_opaque_window_hides_keeps_no_backdrop_and_shows_its_blur_at_once_whe
     );
     h.scene.set_enabled(h.cover, false);
     let back = screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
-    assert!(back == open, "uncovered glass shows what it showed before");
+    assert!(back == open);
 }
 
 #[test]
@@ -2564,7 +2551,7 @@ fn hidden_glass_that_a_shown_windows_ring_reads_keeps_its_backdrop() {
     assert!(own(&edge), "within the blur's reach of the ring");
     let middle = lay((290, 220), true);
     screen_pixels(&mut renderer, &middle.0, &middle.1, &output, NOW);
-    assert!(!own(&middle), "clear of all the ring reads");
+    assert!(!own(&middle));
     assert_eq!(middle.0.unseen.borrow().len(), 1);
 }
 
@@ -2753,7 +2740,7 @@ fn a_popup_that_closed_leaves_the_bars_strip_again() {
     let popup = d.area_after(r, 301);
     assert!(popup.contains_rect(bar) && popup != bar && popup != d.whole());
     d.scene.set_enabled(d.window, false);
-    assert_eq!(d.area_after(r, 1), popup, "just closed");
+    assert_eq!(d.area_after(r, 1), popup);
     assert_eq!(d.area_after(r, 301), bar, "closed for a while");
 }
 
@@ -2796,7 +2783,7 @@ fn an_output_without_glass_holds_a_cell_until_some_shows() {
     assert_eq!(d.area_after(r, 1), d.whole());
     d.scene.set_enabled(d.window, false);
     d.scene.set_enabled(d.bar, false);
-    assert_eq!(d.area_after(r, 1), d.whole(), "all glass just gone");
+    assert_eq!(d.area_after(r, 1), d.whole());
     assert_eq!(d.area_after(r, 301), cell, "gone for a while");
     d.scene.set_position(d.window, 200, 704);
     d.scene.set_enabled(d.window, true);

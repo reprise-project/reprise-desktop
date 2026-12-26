@@ -465,9 +465,9 @@ fn a_surface_node_is_found_by_its_surface() {
     let t = scene.tree_create(scene.root());
     let s = scene.surface_create(t, a.clone());
     assert_eq!(scene.surface_node(&a), Some(s));
-    assert_eq!(scene.surface_node(&b), None, "b has no node");
+    assert_eq!(scene.surface_node(&b), None);
     scene.destroy(s);
-    assert_eq!(scene.surface_node(&a), None, "its node is gone");
+    assert_eq!(scene.surface_node(&a), None);
 }
 
 #[test]
@@ -555,7 +555,7 @@ fn a_surface_hidden_on_an_output_is_not_shown_by_it_and_takes_no_frames_from_it(
     );
     assert_eq!(scene.outputs_of(s), vec![w.right.clone()]);
     assert_eq!(scene.primary_output(s), Some(w.right.clone()));
-    assert_eq!(w.rendered(&mut scene), [] as [String; 0], "it stays on both outputs");
+    assert_eq!(w.rendered(&mut scene), [] as [String; 0]);
     let at = Duration::from_millis(16);
     scene.send_frames(&scene.surface_pass(&w.left), at, None);
     assert_eq!(w.events(), [] as [String; 0], "no frame from the left");
@@ -698,7 +698,7 @@ fn a_surface_under_opaque_leaves_is_covered_unless_glass_shown_or_read_reads_it(
     let low_grow = Rc::new(Cell::new(25));
     let low = reading(&mut scene, (40, 5), (10, 60), &low_grow);
     scene.place_below(low, cover);
-    assert_eq!(scene.unseen_on(&left), [low.into()], "nor glass reads it");
+    assert_eq!(scene.unseen_on(&left), [low.into()]);
     assert_eq!(
         scene.outputs_showing(&surface),
         covered,
@@ -771,7 +771,7 @@ fn a_surface_glass_reads_only_through_an_opaque_window_below_the_glass_is_covere
     scene.destroy(ring);
 
     scene.set_in_backdrop(body, false);
-    assert_eq!(scene.outputs_showing(&surface), shown, "the body left out of the backdrop");
+    assert_eq!(scene.outputs_showing(&surface), shown);
     scene.set_in_backdrop(body, true);
 
     scene.destroy(body);
@@ -976,12 +976,12 @@ fn a_frame_or_a_surface_gone_notices_what_changed_without_a_commit_asking() {
     let (covered, shown) = (Some(vec![]), Some(vec![left.clone()]));
     assert_eq!(scene.outputs_showing(&surface), shown);
     w.set_opaque(&client, Some((0, 0, 100, 100)));
-    assert_eq!(scene.outputs_showing(&surface), shown, "not asked yet");
+    assert_eq!(scene.outputs_showing(&surface), shown);
     scene.surface_pass(&left);
     assert_eq!(scene.outputs_showing(&surface), covered, "after a frame");
     w.set_opaque(&client, None);
     scene.surface_gone();
-    assert_eq!(scene.outputs_showing(&surface), shown, "after a surface went");
+    assert_eq!(scene.outputs_showing(&surface), shown);
 }
 
 #[test]
@@ -1096,7 +1096,7 @@ fn frames_come_from_the_primary_output_only() {
     assert_eq!(scene.primary_output(s), Some(w.left.clone()));
     w.rendered(&mut scene);
     scene.send_frames(&scene.surface_pass(&w.right), Duration::from_millis(16), None);
-    assert_eq!(w.events(), [] as [String; 0], "the right output is not primary");
+    assert_eq!(w.events(), [] as [String; 0]);
     scene.send_frames(&scene.surface_pass(&w.left), Duration::from_millis(16), None);
     assert_eq!(w.events(), ["frame"]);
     w.request_frame();

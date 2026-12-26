@@ -87,6 +87,6 @@ mod tests {
     fn the_title_serves_when_no_process_matches() {
         let windows = [win(10, "World of Warcraft Launcher"), win(11, "World of Warcraft")];
         assert_eq!(pick(&[vec![99]], "World of Warcraft", &windows), Some(1));
-        assert_eq!(pick(&[vec![99]], "", &[win(12, "")]), None, "an empty title matches nothing");
+        assert_eq!(pick(&[vec![99]], "", &[win(12, "")]), None);
     }
 }

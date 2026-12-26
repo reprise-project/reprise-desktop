@@ -2782,10 +2782,7 @@ mod tests {
         let record = "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=sddm\n";
         let session = own_session(SESSION_3, 1000, session_3_record(record));
         let sddm = SessionEnv { logind_session: session, ..env(None) };
-        assert!(
-            !end_commands(&sddm, true, &Beside::Nothing).iter().any(|c| c[0] == "loginctl"),
-            "the session is not terminated"
-        );
+        assert!(!end_commands(&sddm, true, &Beside::Nothing).iter().any(|c| c[0] == "loginctl"));
         assert_eq!(leftovers_session(&sddm, true), Some("3"));
         assert_eq!(leftovers_session(&sddm, false), None, "end_processes off");
         let login = SessionEnv { reprise_login: true, ..sddm };
@@ -3572,7 +3569,7 @@ mod tests {
     fn an_unknown_start_counts_as_before() {
         let at = Some(Started { ticks: 10, pid: 1 });
         assert!(started_before(None, at), "an unknown start gives way");
-        assert!(started_before(at, None), "so does an unknown own start");
+        assert!(started_before(at, None));
     }
 
     const LOGIN_MANAGERS: [&str; 4] = [
@@ -3909,7 +3906,7 @@ mod tests {
             "\"reprise\" without qt6ct or qt5ct stays on the portal"
         );
         e.set_qt("reprise", Some("qt6ct"), 150);
-        assert_eq!(dpi(&e), ["QT_FONT_DPI="], "qt6ct.conf's font has the size");
+        assert_eq!(dpi(&e), ["QT_FONT_DPI="]);
         assert_eq!(e.qt_font_dpi(), None);
         e.set_qt("reprise", Some("qt5ct"), 150);
         assert_eq!(dpi(&e), ["QT_FONT_DPI=144"], "Qt 6 programs cannot load qt5ct");
@@ -4014,9 +4011,9 @@ mod tests {
         // SAFETY: getsid(0) only reads the calling process's session id.
         let ours = unsafe { libc::getsid(0) };
         assert_ne!(sid, ours, "the child's session is not the test's");
-        assert_eq!(lines.next(), Some("/dev/null"), "stdin is /dev/null");
+        assert_eq!(lines.next(), Some("/dev/null"));
         let ignored = u64::from_str_radix(lines.next().unwrap(), 16).unwrap();
-        assert_eq!(ignored & (1 << (libc::SIGINT - 1)), 0, "SIGINT is not ignored");
+        assert_eq!(ignored & (1 << (libc::SIGINT - 1)), 0);
     }
 
     /// Returns what `c` printed through [`spawn_detached`].
@@ -4053,7 +4050,7 @@ mod tests {
         assert_ne!(sid, ours, "the child's session is not the test's");
         assert_eq!(lines.next(), Some("/dev/null"), "stdin is /dev/null");
         assert_eq!(lines.next(), Some("yes unset"), "LAUNCHED set, HOME removed");
-        assert_eq!(lines.next(), Some("/"), "runs in /");
+        assert_eq!(lines.next(), Some("/"));
     }
 
     #[test]
@@ -4078,7 +4075,7 @@ mod tests {
             u64::from_str_radix(line[key.len()..].trim(), 16).unwrap()
         };
         assert_eq!(mask("SigBlk:"), 0, "no signal is blocked");
-        assert_eq!(mask("SigIgn:") & (1 << (libc::SIGINT - 1)), 0, "SIGINT is not ignored");
+        assert_eq!(mask("SigIgn:") & (1 << (libc::SIGINT - 1)), 0);
     }
 
     #[test]

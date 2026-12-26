@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(says_now(&h).as_deref(), Some(says));
         let (_, r) = h.state.prompt_notice.up.as_ref().unwrap().panel.unwrap();
         assert!(r.intersect(&frame).is_empty(), "{r:?} covers {frame:?}");
-        assert_eq!(h.state.focused, Some(prompt.id), "the focus stays");
+        assert_eq!(h.state.focused, Some(prompt.id));
 
         hide(&mut h.state);
         h.state.keys_key(keys, KEY_A, true);
@@ -342,7 +342,7 @@ mod tests {
         surface.commit();
         h.roundtrip(&mut p);
         h.dispatch();
-        assert!(!is_up(&h.state), "the prompt closed");
+        assert!(!is_up(&h.state));
         assert!(h.state.prompt_notice.timer.is_none());
     }
 

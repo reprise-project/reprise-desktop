@@ -198,7 +198,7 @@ mod tests {
         assert!(!h.is_empty());
         assert_eq!(h.remove(":1.5", a), Some("deskflow".to_string()));
         assert!(h.is_empty());
-        assert_eq!(h.remove(":1.5", a), None, "a released cookie is gone");
+        assert_eq!(h.remove(":1.5", a), None);
     }
 
     #[test]
@@ -208,7 +208,7 @@ mod tests {
         h.add(":1.5", ":1.5", "deskflow").unwrap();
         h.add(":1.6", ":1.6", "mpv").unwrap();
         assert_eq!(h.forget(":1.5"), 2);
-        assert!(!h.is_empty(), "the other peer's cookie stays");
+        assert!(!h.is_empty());
         assert_eq!(h.forget(":1.6"), 1);
         assert!(h.is_empty());
     }

@@ -339,10 +339,10 @@ mod tests {
         };
 
         let late = reprisebus::testsession::StoppedMount::over(&remote);
-        assert!(!listed(), "a walk goes on without the late folder");
+        assert!(!listed());
         drop(late);
         answered.recv_timeout(Duration::from_secs(60)).expect("the late answer runs the hooks");
-        assert!(listed(), "a walk lists it again once it answers");
+        assert!(listed());
 
         let stopped = reprisebus::testsession::StoppedMount::over(&remote);
         let started = std::time::Instant::now();
@@ -609,7 +609,7 @@ mod tests {
             started.elapsed() < Duration::from_secs(2),
             "the loop turned while the lookups hung"
         );
-        assert!(h.state.apps_watch.watch.syncing(), "the sync is still out");
+        assert!(h.state.apps_watch.watch.syncing());
         rescan(&mut h.state);
         assert!(
             h.state.apps_watch.scan_again && !h.state.apps_watch.scanning,

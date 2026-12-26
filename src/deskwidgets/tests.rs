@@ -107,7 +107,7 @@ fn the_widgets_menu_ticks_what_stands_and_a_widget_menu_ends_in_remove() {
     );
     assert_eq!(commands.last(), Some(&Some(DesktopCommand::RemoveWidget(Kind::Clock))));
     let (items, _) = split(widget_menu(Kind::Calendar, &store));
-    assert_eq!(items.len(), 1, "the calendar has only Remove");
+    assert_eq!(items.len(), 1);
 }
 
 #[test]
@@ -212,9 +212,9 @@ fn a_covered_desktop_ticks_each_minute_and_a_relayout_keeps_the_timer() {
     let timer = h.state.widgets.timer;
     assert_eq!(timer.map(|t| t.1), Some(true), "the meter ticks each second");
     h.state.relayout_desktop();
-    assert_eq!(h.state.widgets.timer, timer, "a relayout keeps the timer");
+    assert_eq!(h.state.widgets.timer, timer);
     crate::lockview::lock(&mut h.state);
-    assert_eq!(h.state.widgets.timer.map(|t| t.1), Some(false), "locked, it ticks each minute");
+    assert_eq!(h.state.widgets.timer.map(|t| t.1), Some(false));
     crate::lockview::unlock(&mut h.state);
     let each_second = |h: &Harness| h.state.widgets.timer.map(|t| t.1) == Some(true);
     assert!(each_second(&h), "unlocked, each second again");
@@ -320,7 +320,7 @@ fn a_desktop_made_after_the_widgets_stand_lies_under_them() {
     };
     let desktop = at(|o| matches!(o, SceneOwner::Desktop)).expect("the desktop's tree");
     let widget = at(|o| matches!(o, SceneOwner::DeskWidget(_))).expect("the clock's tree");
-    assert!(desktop < widget, "the desktop's tree lies under the clock's");
+    assert!(desktop < widget);
 }
 
 #[test]

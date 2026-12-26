@@ -320,7 +320,7 @@ fn shown_and_queued_notes_are_held_when_fullscreen_starts() {
     h.state.set_fullscreen(t.id, true);
     h.roundtrip(&mut c);
     suppress_changed(&mut h.state);
-    assert!(!balloon_up(&h.state), "the shown balloon comes down");
+    assert!(!balloon_up(&h.state));
     assert!(h.state.notify.queue.is_empty(), "the chip counts nothing");
     show(&mut h.state, note(3, "News"));
     let held: Vec<u32> = h.state.notify.log.held.iter().map(|n| n.id).collect();
@@ -402,9 +402,9 @@ fn a_share_holds_the_shown_balloons_with_their_time_left_and_a_critical_one_stay
     suppress_changed(&mut h.state);
     let shown: Vec<u32> =
         (h.state.notify.stack.iter()).filter_map(|b| b.item.note().map(|n| n.id)).collect();
-    assert_eq!(shown, [1], "the critical balloon stays");
+    assert_eq!(shown, [1]);
     let held = &h.state.notify.log.held;
-    assert_eq!(held.len(), 1, "the other is held");
+    assert_eq!(held.len(), 1);
     assert!(
         (2000..=3000).contains(&held[0].expire_timeout),
         "it keeps about 3000 ms, got {}",
@@ -426,16 +426,13 @@ fn a_balloon_arriving_over_a_focused_modal_dialog_waits_until_it_loses_the_focus
     assert_eq!(h.state.focused, Some(save.id));
     show(&mut h.state, note(1, "Updates"));
     assert!(!balloon_up(&h.state), "no balloon over the dialog");
-    assert_eq!(h.state.notify.log.held.len(), 1, "it waits");
+    assert_eq!(h.state.notify.log.held.len(), 1);
     let mut urgent = note(2, "Power");
     urgent.urgency = crate::tray::notify::Urgency::Critical;
     show(&mut h.state, urgent);
     assert!(balloon_up(&h.state), "a critical one shows at once");
     h.state.focus_window(other.id);
-    assert!(
-        h.state.notify.log.held.is_empty(),
-        "the waiting one shows once the dialog loses the focus"
-    );
+    assert!(h.state.notify.log.held.is_empty());
 }
 
 #[test]
@@ -613,7 +610,7 @@ fn a_critical_balloon_up_20_s_steps_aside_for_the_queue_and_comes_back_after_it(
     let v = &h.state.notify;
     assert!(v.stack.len() == 1 && v.stack[0].item.is(2), "Mail shows");
     assert_eq!(v.parked.iter().map(|n| n.id).collect::<Vec<_>>(), [1]);
-    assert!(v.log.get(1).is_some_and(|e| e.open), "it stays open");
+    assert!(v.log.get(1).is_some_and(|e| e.open));
     let mut update = note(1, "Power");
     (update.urgency, update.summary) = (Urgency::Critical, "Battery at 2%".into());
     show(&mut h.state, update);
@@ -623,7 +620,7 @@ fn a_critical_balloon_up_20_s_steps_aside_for_the_queue_and_comes_back_after_it(
     h.state.notify.stack[0].clock = Clock::start(1, past);
     clock::due(&mut h.state);
     let v = &h.state.notify;
-    assert!(v.stack.len() == 1 && v.stack[0].item.is(1), "it comes back");
+    assert!(v.stack.len() == 1 && v.stack[0].item.is(1));
     assert!(v.parked.is_empty() && v.queue.is_empty());
     h.state.notify.stack[0].up_since = past;
     show(&mut h.state, note(3, "Chat"));
@@ -714,7 +711,7 @@ fn the_switcher_unlights_the_reply_field_until_it_closes_and_a_picked_window_tak
     h.tap_key(KEY_TAB);
     assert!(h.state.switcher.is_open());
     h.until("drawn unlit under the switcher", |s| !keyed(s));
-    assert!(reply_focused(&h.state), "the field keeps the keyboard");
+    assert!(reply_focused(&h.state));
     h.tap_key(KEY_ESC);
     h.key(KEY_LEFTALT, false);
     assert!(!h.state.switcher.is_open());
@@ -725,7 +722,7 @@ fn the_switcher_unlights_the_reply_field_until_it_closes_and_a_picked_window_tak
     h.tap_key(KEY_TAB);
     h.key(KEY_LEFTALT, false);
     assert!(h.state.focused.is_some(), "the release picks a window");
-    assert!(!reply_focused(&h.state), "the picked window takes the keyboard");
+    assert!(!reply_focused(&h.state));
     h.until("drawn unlit under the window", |s| !keyed(s));
     h.tap_key(KEY_B);
     let v = &h.state.notify;
@@ -755,8 +752,8 @@ fn super_tab_opens_the_3d_switcher_over_the_reply_field_and_its_pick_takes_the_k
 
     h.key(KEY_LEFTMETA, true);
     h.tap_key(KEY_TAB);
-    assert!(h.state.switcher.stack.is_some(), "Super+Tab opens the stack");
-    assert_eq!(typed(&h.state).as_deref(), Some("a"), "the Tab is not typed");
+    assert!(h.state.switcher.stack.is_some());
+    assert_eq!(typed(&h.state).as_deref(), Some("a"));
     h.until("drawn unlit under the stack", |s| !keyed(s));
     h.tap_key(KEY_ESC);
     h.key(KEY_LEFTMETA, false);
@@ -899,7 +896,7 @@ fn a_reply_queued_behind_a_balloon_opens_its_field_and_sends_once_shown() {
     });
     let (x, y) = button_spot(&h.state.notify, 0, 0);
     h.click(x, y);
-    assert!(reply_focused(&h.state), "Reply opens the focused field");
+    assert!(reply_focused(&h.state));
     assert_eq!(signals_to(&heard, 2), Vec::<String>::new());
     for code in [KEY_A, KEY_ENTER] {
         h.tap_key(code);
@@ -938,7 +935,7 @@ fn a_classic_balloon_under_the_pointer_keeps_its_time_left_until_the_pointer_lea
     assert!(balloon_up(&h.state), "held past its 7 s under the pointer");
     h.pointer_to(10.0, 10.0);
     h.run_for(1000);
-    assert!(balloon_up(&h.state), "the time it had left still runs");
+    assert!(balloon_up(&h.state));
     h.run_for(DEFAULT_MS as u64);
     assert!(!balloon_up(&h.state), "gone once its time left ran out");
 }
@@ -1302,7 +1299,7 @@ fn a_fonts_redraw_drops_the_opening_layers_and_the_job_out_for_them() {
     assert!(!wants(&mut stack[0]));
     let (out, _) = warm_layers(&stack[0]);
     forget_openings(&mut stack);
-    assert!(wants(&mut stack[0]), "the layers went");
+    assert!(wants(&mut stack[0]));
     land_warm(&mut stack, 1, 1, out);
     stack[0].opening.forget_job();
     assert!(wants(&mut stack[0]), "a job sent before is dropped");
@@ -1338,10 +1335,10 @@ fn a_switch_away_from_droplets_frees_the_layers_and_glass_the_new_look_leaves_un
         );
         (built, b.opening.builds(), b.glass.builds())
     };
-    assert_eq!(warm(&mut stack[0], true), (true, 1, 2), "layers and the lit ends");
+    assert_eq!(warm(&mut stack[0], true), (true, 1, 2));
     assert_eq!(warm(&mut stack[0], false), (true, 2, 4), "the plain ends");
     shed(&mut stack, true, true);
-    assert_eq!(warm(&mut stack[0], true), (false, 2, 4), "Droplets keep both");
+    assert_eq!(warm(&mut stack[0], true), (false, 2, 4));
     shed(&mut stack, true, false);
     assert_eq!(warm(&mut stack[0], true), (true, 1, 4), "the layers went; sheets keep their glass");
     shed(&mut stack, false, false);
@@ -1461,7 +1458,7 @@ fn a_sheet_sliding_away_from_a_still_pointer_lets_the_stack_go_once_settled() {
     assert!(!hold_at(&mut v, x, y, now));
     assert!(hovered(&v), "held while a sheet is drawn under the pointer");
     assert!(hold_at(&mut v, x, y, now + Duration::from_millis(300)));
-    assert!(!hovered(&v), "let go once the sheets settle clear of the pointer");
+    assert!(!hovered(&v));
 }
 
 #[test]
@@ -1525,7 +1522,7 @@ fn a_sheet_slid_out_from_under_a_still_pointer_loses_its_lit_close() {
     assert_eq!(rest_point(&mut v, x, y, true, settled), Some((true, false)));
     assert_eq!(v.stack[0].hot, None, "the sheet slid away is dark");
     assert!(!v.stack[0].pointer_in);
-    assert_eq!(v.stack[1].hot, Some(NotifyHit::Close), "the sheet slid under it is lit");
+    assert_eq!(v.stack[1].hot, Some(NotifyHit::Close));
     assert!(v.stack[1].pointer_in && hovered(&v));
 }
 
@@ -1576,8 +1573,8 @@ fn a_droplet_slid_away_from_a_still_pointer_closes() {
     let settled = open + Duration::from_millis(300);
     rest_point(&mut v, x, y, true, settled);
     assert!(aim_stack(&mut v.stack, &e, settled));
-    assert_eq!(v.stack[0].motion.open.target(), 0.0, "slid away, it closes");
-    assert_eq!(v.stack[1].motion.open.target(), 1.0, "slid under, it opens");
+    assert_eq!(v.stack[0].motion.open.target(), 0.0);
+    assert_eq!(v.stack[1].motion.open.target(), 1.0);
 }
 
 #[test]
@@ -1783,7 +1780,7 @@ fn under_reduce_motion_sheets_and_droplets_arrive_open_and_leave_at_once() {
     let mut drip = Motion::drip(&e, t0);
     assert!(drip.settled(t0));
     assert!(drip.aim_open(1.0, &e, t0));
-    assert!(drip.settled(t0), "a Droplet opens at once");
+    assert!(drip.settled(t0));
     drip.leave(&e, t0);
     assert!(drip.settled(t0));
     assert_eq!(drip.k.value(t0), 0.0, "gone at once");
@@ -2285,7 +2282,7 @@ fn a_program_with_balloons_off_goes_to_the_history_and_its_critical_ones_show() 
     h.output("TEST-1", 1024, 768);
     show(&mut h.state, note(1, "Mail"));
     assert!(!balloon_up(&h.state), "no balloon for Mail");
-    assert!(h.state.notify.log.get(1).is_some_and(|e| e.open), "in the history, open");
+    assert!(h.state.notify.log.get(1).is_some_and(|e| e.open));
     assert!(h.state.notify.log.held.is_empty(), "not waiting to show later");
     let mut crit = note(2, "Mail");
     crit.urgency = Urgency::Critical;
@@ -2379,13 +2376,13 @@ fn a_cold_information_icon_lands_on_an_open_sheet() {
     let mut h = shown_with_icons(GLASS_STILL, &root);
     assert!(matches!(h.state.notify.stack[0].drawn, Some(Drawn::Sheet(_))));
     let (blank, waited) = shown_icon(&mut h);
-    assert!(waited, "the icon is cold");
+    assert!(waited);
     assert!(blank.is_some_and(|c| c.pixels.iter().all(|&p| p == 0)));
     crate::backend::take_asks();
     crate::icon::land(&mut h);
     assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
     let (icon, waited) = shown_icon(&mut h);
-    assert!(!waited, "the sheet's icon is in");
+    assert!(!waited);
     assert!(icon.is_some_and(|c| crate::icon::red(&c)));
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -2448,14 +2445,14 @@ fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
     let mut h = shown_with_icons(&config, &root);
     crate::icon::land(&mut h);
     h.dispatch();
-    assert!(!shown_icon(&mut h).1, "the shut droplet has its icon");
+    assert!(!shown_icon(&mut h).1);
     // A theme read again drops its icons and leaves the drawn sheets as they are.
     h.state.icons.set_theme(IconTheme::load("test", std::slice::from_ref(&root)));
     let waits = h.state.icons.waits();
     paint(&mut h.state);
     assert_eq!(h.state.icons.waits(), waits, "the paint draws nothing new");
     h.dispatch();
-    assert_ne!(h.state.icons.waits(), waits, "the warm-up asked the icon");
+    assert_ne!(h.state.icons.waits(), waits);
     let asked = h.state.notify.stack[0].warm_gen;
     crate::icon::land(&mut h);
     h.dispatch();
@@ -2474,7 +2471,7 @@ fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
     let [_, open] = ends.expect("droplet ends");
     let waits = h.state.icons.waits();
     let (icon, _) = sheet_icons(&mut h.state.icons, b, &open, Interface::Glass);
-    assert_eq!(h.state.icons.waits(), waits, "the open droplet's icon is in");
+    assert_eq!(h.state.icons.waits(), waits);
     assert!(icon.is_some_and(|c| crate::icon::red(&c)));
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -2542,7 +2539,7 @@ fn an_own_notice_runs_the_action_its_button_names() {
     assert!(!up.contains(&saved), "its balloon gave way to the new one: {up:?}");
     crate::spawn::record();
     invoke(&mut h.state, plain, "folder");
-    assert!(crate::spawn::recorded().is_empty(), "the plain notice has none");
+    assert!(crate::spawn::recorded().is_empty());
     invoke(&mut h.state, saved, "folder");
     assert_eq!(
         crate::spawn::recorded(),
@@ -2594,7 +2591,7 @@ fn an_arriving_sheet_steps_on_its_outputs_frames_until_it_rests() {
     h.output("TEST-2", 1024, 768);
     let from = Instant::now();
     show(&mut h.state, note(1, "Mail"));
-    assert!(!still(&h.state.notify, from), "the sheet comes in");
+    assert!(!still(&h.state.notify, from));
     crate::animclock::assert_steps_until(
         &mut h.state,
         crate::animclock::Anim::Notify,
@@ -2639,7 +2636,7 @@ fn a_classic_balloon_shows_the_picture_under_its_text_and_the_app_icon_above_it(
     let Some(Drawn::Balloon(lay)) = b.drawn.clone() else {
         panic!("Classic draws a balloon");
     };
-    assert_eq!(lay.picture, None, "an icon is no picture");
+    assert_eq!(lay.picture, None);
     let header = balloon_icon(&mut h.state.icons, b, 16, Interface::Classic).expect("an icon");
     assert_eq!(header.pixels, red.pixels, "it heads the balloon");
 }
@@ -2723,7 +2720,7 @@ fn a_balloon_draws_grey_while_its_output_is_magnified() {
     let fringed = drawn(&h);
     h.state.zoom(ZoomStep::In);
     assert_eq!(h.state.notify.stack[0].target.lcd(), None);
-    assert_ne!(drawn(&h), fringed, "drawn again in grey");
+    assert_ne!(drawn(&h), fringed);
     h.state.toggle_magnifier();
     assert_eq!(drawn(&h), fringed, "per subpixel again");
 }
@@ -2768,7 +2765,7 @@ fn a_timed_out_balloon_leaves_its_notification_open_and_a_button_on_its_row_runs
     h.state.notify.stack[0].clock = Clock::start(MIN_MS, Instant::now() - Duration::from_secs(10));
     super::clock::due(&mut h.state);
     assert!(!balloon_up(&h.state), "the balloon timed out");
-    assert_eq!(signals_to(&heard, 1), Vec::<String>::new(), "still open");
+    assert_eq!(signals_to(&heard, 1), Vec::<String>::new());
 
     crate::notifycenter::toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
     let row = crate::notifycenter::row_spot(&h.state, 1).expect("its row");
@@ -2781,7 +2778,7 @@ fn a_timed_out_balloon_leaves_its_notification_open_and_a_button_on_its_row_runs
     let (x, y) = crate::notifycenter::action_spot(&h.state, 1, 1).expect("Remind me later");
     crate::notifycenter::hover(&mut h.state, Some((x, y)));
     crate::notifycenter::press(&mut h.state, x, y, crate::input::BTN_LEFT);
-    assert_eq!(signals_to(&heard, 1), Vec::<String>::new(), "a press runs nothing yet");
+    assert_eq!(signals_to(&heard, 1), Vec::<String>::new());
     crate::notifycenter::release(&mut h.state, x, y);
     assert_eq!(signals_to(&heard, 1), ["later", "closed 2"]);
     assert!(!crate::notifycenter::is_open(&h.state));
@@ -2795,7 +2792,7 @@ fn a_screenshot_still_leaves_the_balloons_out_and_puts_them_back() {
     let tree = h.state.notify.stack[0].tree;
     let shown = |s: &State| s.scene.coords(tree).is_some_and(|(_, on)| on);
     assert!(shown(&h.state), "the balloon is on screen");
-    assert!(!without_balloons(&mut h.state, |s| shown(s)), "the still has no balloon");
+    assert!(!without_balloons(&mut h.state, |s| shown(s)));
     assert!(shown(&h.state), "the balloon is back on screen after the still");
 }
 
@@ -2851,7 +2848,7 @@ fn the_pointer_places_sweeps_and_takes_a_word_in_the_reply_field() {
     assert_eq!(picked(&h), "Sounds good", "a held press sweeps past the balloon");
     h.button(crate::input::BTN_LEFT, false);
     h.pointer_to(x + 1.0, y);
-    assert_eq!(picked(&h), "Sounds good", "the button is up");
+    assert_eq!(picked(&h), "Sounds good");
     h.pointer_to(x + 20.0, y);
     for pressed in [true, false, true, false] {
         h.button(crate::input::BTN_LEFT, pressed);

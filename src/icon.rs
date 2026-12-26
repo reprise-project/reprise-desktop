@@ -682,7 +682,7 @@ pub(crate) mod tests {
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
         let blank = help_icon(&h).expect("a stand-in in the icon's place");
-        assert!(blank.pixels.iter().all(|&p| p == 0), "the stand-in is blank");
+        assert!(blank.pixels.iter().all(|&p| p == 0));
         h.dispatch();
         assert!(h.state.icon_jobs.decoding.contains_key("help-browser"), "a job decodes it");
         crate::backend::take_asks();
@@ -733,7 +733,7 @@ pub(crate) mod tests {
         let waits = h.state.icons.waits();
         h.state.toggle_start(bar);
         assert!(help_icon(&h).is_some_and(|c| red(&c)), "drawn on open");
-        assert_eq!(h.state.icons.waits(), waits, "nothing waited on");
+        assert_eq!(h.state.icons.waits(), waits);
         assert!(h.state.icons.take_wanted().is_empty());
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -751,7 +751,7 @@ pub(crate) mod tests {
         assert!(home(&h).is_some_and(|c| c.pixels.iter().all(|&p| p == 0)));
         crate::backend::take_asks();
         land(&mut h);
-        assert!(home(&h).is_some_and(|c| red(&c)), "the place took the icon");
+        assert!(home(&h).is_some_and(|c| red(&c)));
         assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -777,7 +777,7 @@ pub(crate) mod tests {
         assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
         let px = reprisekit::icon::ICON_SIZE;
         let icon = crate::tray::item_icon(&mut h.state, &item, px);
-        assert!(icon.is_some_and(|c| red(&c.icon)), "the stand-in landed");
+        assert!(icon.is_some_and(|c| red(&c.icon)));
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -798,7 +798,7 @@ pub(crate) mod tests {
         assert!(row(&h).pixels.iter().all(|&p| p == 0), "the stand-in is blank");
         crate::backend::take_asks();
         land(&mut h);
-        assert!(red(&row(&h)), "the file row took the icon once it landed");
+        assert!(red(&row(&h)));
         assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -831,7 +831,7 @@ pub(crate) mod tests {
             "the name that panicked decodes at no size"
         );
         let home = h.state.icons.get_unread("user-home", 16).flatten();
-        assert!(home.is_some_and(|c| red(&c)), "its batch landed");
+        assert!(home.is_some_and(|c| red(&c)));
         assert!(h.state.icons.take_wanted().is_empty(), "nothing waits on it");
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -845,7 +845,7 @@ pub(crate) mod tests {
         h.state.toggle_start(bar);
         assert!(help_icon(&h).is_some_and(|c| c.pixels.iter().all(|&p| p == 0)));
         h.dispatch();
-        assert!(h.state.icon_jobs.decoding.is_empty(), "no job holds it");
+        assert!(h.state.icon_jobs.decoding.is_empty());
         assert!(help_icon(&h).is_some_and(|c| red(&c)), "the row took the icon");
         std::fs::remove_dir_all(&root).unwrap();
     }

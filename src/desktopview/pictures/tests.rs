@@ -205,7 +205,7 @@ fn a_helper_that_cannot_start_gives_none_for_the_whole_round() {
     let got = fetched(missing, &paths, Duration::from_secs(5));
     let gave_none: Vec<PathBuf> =
         got.into_iter().map(|(p, t)| (p, t.is_none())).filter(|x| x.1).map(|x| x.0).collect();
-    assert_eq!(gave_none, paths, "every path gives none");
+    assert_eq!(gave_none, paths);
     assert_eq!(starts.get(), 1, "one try");
 }
 

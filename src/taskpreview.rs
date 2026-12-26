@@ -1468,7 +1468,7 @@ mod tests {
             "the pointer crosses the one-window button"
         );
         h.pointer_to(x, y);
-        assert_eq!(armed_for(&h.state), Some((tree, gi)), "the group's panel stays");
+        assert_eq!(armed_for(&h.state), Some((tree, gi)));
         h.run_for(2 * SHOW_MS);
         assert_eq!(armed_for(&h.state), Some((tree, gi)), "a rest on the crossed button keeps it");
         let w = cell_window(&h.state, 1).expect("the group's second window");
@@ -1509,7 +1509,7 @@ mod tests {
         assert!(p.tip.is_none(), "no title tip as the panel opens");
         h.run_for(TITLE_TIP_MS + 100);
         let p = h.state.task_preview.shown.as_ref().expect("the panel stays");
-        assert!(p.tip.is_some(), "the title tip once the panel has stayed up");
+        assert!(p.tip.is_some());
     }
 
     #[test]
@@ -1628,11 +1628,8 @@ mod tests {
             f64::from(rect.x + rect.width / 2),
             f64::from(rect.y + rect.height / 2),
         ));
-        assert!(
-            !matches!(h.state.scene_hit(mid), crate::input::Hit::TaskPreview { .. }),
-            "and takes no input"
-        );
-        assert!(h.state.live_previews.shows(a.id), "its picture stays live");
+        assert!(!matches!(h.state.scene_hit(mid), crate::input::Hit::TaskPreview { .. }));
+        assert!(h.state.live_previews.shows(a.id));
         let (from, end) = (start + out_ms / 2, hidden_at + out_ms);
         assert_steps_until(&mut h.state, Anim::PreviewFade, &["TEST-1"], from, end);
         assert!(h.state.scene.extents(tree).is_none(), "gone once faded");
@@ -1743,7 +1740,7 @@ mod tests {
             start + ms(GLIDE_MS / 2),
             start + ms(GLIDE_MS),
         );
-        assert!(h.state.task_preview.frame.is_none(), "the frame goes once it lands");
+        assert!(h.state.task_preview.frame.is_none());
         let p = h.state.task_preview.shown.as_ref().unwrap();
         assert!(!p.framed, "the panel draws its own frame again");
         assert_eq!(h.state.scene.position(p.tree), Some((to.x, to.y).into()));
@@ -1802,7 +1799,7 @@ mod tests {
             );
         }
         step(&mut h.state, start + ms(GLIDE_MS));
-        assert!(h.state.scene.extents(old_tree).is_none(), "the old cells go");
+        assert!(h.state.scene.extents(old_tree).is_none());
         assert!(!h.state.live_previews.shows(o), "with their picture");
     }
 
@@ -1832,7 +1829,7 @@ mod tests {
         assert_eq!(h.state.task_preview.leaving.len(), 1, "one panel's cells leave");
         reaim(&mut h, now);
         step(&mut h.state, now + ms(GLIDE_MS));
-        assert!(!h.state.task_preview.fading(), "the glide ended");
+        assert!(!h.state.task_preview.fading());
         assert_eq!(shown_rect(&h), home);
         let p = h.state.task_preview.shown.as_ref().unwrap();
         assert_eq!(h.state.scene.position(p.inner), Some((0, 0).into()));
@@ -1866,7 +1863,7 @@ mod tests {
             crate::animclock::fading_in(now, GLIDE_MS, GLIDE_MS);
         reaim(&mut h, now);
         step(&mut h.state, now + ms(GLIDE_MS));
-        assert!(!h.state.task_preview.fading(), "the glide ended");
+        assert!(!h.state.task_preview.fading());
         assert_eq!(h.state.task_preview.shown.as_ref().unwrap().button, third);
     }
 
@@ -1981,7 +1978,7 @@ mod tests {
         let running = |h: &crate::harness::Harness| {
             h.state.anim_clock.running(crate::animclock::Anim::PreviewFade)
         };
-        assert!(!running(&h), "nothing fades");
+        assert!(!running(&h));
         let b = h.map_titled(&mut c, "viewer", "Beta", (300, 200));
         h.dispatch();
         let (ib, _, _) = centre(&h, b.id);
@@ -1994,7 +1991,7 @@ mod tests {
         hide(&mut h.state);
         assert!(h.state.scene.extents(tree).is_none(), "gone at once");
         assert!(!h.state.live_previews.shows(a.id), "with its picture");
-        assert!(!running(&h), "nothing fades out");
+        assert!(!running(&h));
     }
 
     #[test]
@@ -2018,7 +2015,7 @@ mod tests {
         let retitled = drawn(&h);
         assert!(retitled != before, "the panel redrew");
         show(&mut h.state, tree, i);
-        assert!(retitled == drawn(&h), "as a panel opened on the new title");
+        assert!(retitled == drawn(&h));
     }
 
     #[test]
@@ -2134,7 +2131,7 @@ mod tests {
         assert!(on(&h.state, i + 1), "the next button's panel at once");
         h.tap_key(KEY_LEFT);
         h.tap_key(KEY_LEFT);
-        assert!(!h.state.task_preview.is_shown(), "off the task buttons it goes");
+        assert!(!h.state.task_preview.is_shown());
         h.tap_key(KEY_RIGHT);
         h.until("the panel once back on the button", |s| on(s, i));
         h.tap_key(KEY_ESC);
@@ -2149,7 +2146,7 @@ mod tests {
     fn enter_on_a_group_opens_its_panel_and_the_arrows_pick_the_window_enter_brings_up() {
         let (mut h, _c, [a, b, _], i) = group_with_keys(true);
         h.tap_key(KEY_ENTER);
-        assert!(on(&h.state, i), "the panel opens at once");
+        assert!(on(&h.state, i));
         assert!(has_keys(&h.state));
         assert_eq!(h.state.focused, None, "no window is brought up yet");
         let first = hot_window(&h.state).expect("a hot cell");
@@ -2157,7 +2154,7 @@ mod tests {
         h.tap_key(KEY_RIGHT);
         assert_eq!(hot_window(&h.state), Some(a.id));
         h.pointer_to(600.0, 200.0);
-        assert_eq!(hot_window(&h.state), Some(a.id), "the pointer takes nothing");
+        assert_eq!(hot_window(&h.state), Some(a.id));
         h.tap_key(KEY_ENTER);
         assert_eq!(h.state.focused, Some(a.id));
         assert!(!h.state.task_preview.is_shown());
@@ -2182,7 +2179,7 @@ mod tests {
         h.tap_key(KEY_ESC);
         assert!(!h.state.task_preview.is_shown());
         let at = h.state.bar_shared.keys.map(|k| k.at);
-        assert_eq!(at, Some(TaskbarHit::Task(i)), "Escape goes back to the button");
+        assert_eq!(at, Some(TaskbarHit::Task(i)));
         assert_eq!(h.state.focused, None);
         h.tap_key(KEY_RIGHT);
         let at = h.state.bar_shared.keys.map(|k| k.at);
@@ -2191,7 +2188,7 @@ mod tests {
         assert_eq!(c.side.keyboard_focus, None);
         assert!(c.side.keys.is_empty(), "no window hears the arrows");
         h.tap_key(KEY_ESC);
-        assert_eq!(h.state.focused, Some(o.id), "Escape gives it back");
+        assert_eq!(h.state.focused, Some(o.id));
     }
 
     #[test]
@@ -2205,7 +2202,7 @@ mod tests {
             c.destroy(w);
             h.roundtrip(&mut c);
         }
-        assert!(!h.state.task_preview.is_shown(), "no window left to show");
+        assert!(!h.state.task_preview.is_shown());
     }
 
     #[test]
@@ -2225,7 +2222,7 @@ mod tests {
         assert!(!h.state.win(b.id).expect("the window").minimized, "restored");
         assert!(!h.state.task_preview.is_shown());
         let tree = h.state.win(prompt.id).expect("the prompt").tree;
-        assert!(h.state.scene.enabled(tree), "the save prompt shows");
+        assert!(h.state.scene.enabled(tree));
         let at = h.state.bar_shared.keys.map(|k| k.at);
         assert_eq!(at, Some(TaskbarHit::Task(i)), "the button keeps the keys, as with any window");
     }
@@ -2256,9 +2253,9 @@ mod tests {
         h.roundtrip(&mut c);
         let mut other = h.connect_as(4_000_001);
         h.map_titled(&mut other, "test.chat", "Chat", (300, 200));
-        assert!(on(&h.state, i), "another program's window leaves the panel up");
+        assert!(on(&h.state, i));
         h.map_titled(&mut c, "test.app", "Save changes?", (200, 100));
-        assert!(!h.state.task_preview.is_shown(), "a window of the closing program takes it down");
+        assert!(!h.state.task_preview.is_shown());
         assert!(h.state.win(b.id).is_some());
     }
 
@@ -2282,12 +2279,9 @@ mod tests {
         h.tap_key(KEY_ENTER);
         h.tap_key(KEY_DELETE);
         h.dispatch();
-        assert!(on(&h.state, i), "the panel waits on the close");
+        assert!(on(&h.state, i));
         h.state.ping_runs_out(b.id);
-        assert!(
-            (h.state.dialogs.views.iter()).any(|v| v.dialog.end_program_pid() == Some(PID)),
-            "End Program for the window that did not close"
-        );
+        assert!((h.state.dialogs.views.iter()).any(|v| v.dialog.end_program_pid() == Some(PID)));
         assert!(!h.state.task_preview.is_shown());
     }
 
@@ -2385,7 +2379,7 @@ mod tests {
         h.roundtrip(&mut c);
         let moved = at(&h.state, b.id).expect("the group's button");
         assert!(moved > at(&h.state, o.id).unwrap(), "the group moved past the other button");
-        assert!(on(&h.state, moved), "the panel is over the group's button");
+        assert!(on(&h.state, moved));
         let p = h.state.task_preview.shown.as_ref().unwrap();
         assert_eq!(p.windows.len(), 2);
         assert!(p.windows.contains(&b.id) && p.windows.contains(&g.id));
@@ -2500,7 +2494,7 @@ mod tests {
         assert!(sent(&h).is_empty(), "nothing before the release");
         h.button(crate::input::BTN_LEFT, false);
         assert_eq!(sent(&h), [(PLAYER.to_string(), "PlayPause")]);
-        assert!(h.state.task_preview.is_shown(), "the panel stays");
+        assert!(h.state.task_preview.is_shown());
         for (button, off, what) in [
             (Transport::Previous, 0.0, "a greyed Previous"),
             (Transport::Next, 40.0, "a press let go beside its button"),
@@ -2533,7 +2527,7 @@ mod tests {
         assert_eq!(none, None);
         h.state.preview_players.players = player(by_pid(PID), "Playing", true);
         players_changed(&mut h.state);
-        assert_eq!(height(&h), (plain + 28, Some(true)), "a player came");
+        assert_eq!(height(&h), (plain + 28, Some(true)));
         h.state.preview_players.players = player(by_pid(PID), "Paused", true);
         players_changed(&mut h.state);
         assert_eq!(height(&h), (plain + 28, Some(false)), "it paused");
@@ -2582,7 +2576,7 @@ mod tests {
             Some(TaskbarHit::Task(i + 1)),
             "past the last, the bar's focus moves on"
         );
-        assert_eq!(h.state.focused, None, "no window came up");
+        assert_eq!(h.state.focused, None);
     }
 
     #[test]
@@ -2620,7 +2614,7 @@ mod tests {
         assert!(h.state.task_preview.is_shown(), "Escape went back to the cell");
         h.tap_key(KEY_ESC);
         assert!(!h.state.task_preview.is_shown());
-        assert_eq!(h.state.focused, None, "no window came up");
+        assert_eq!(h.state.focused, None);
     }
 
     #[test]

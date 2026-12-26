@@ -295,7 +295,7 @@ fn only_a_file_that_is_there_and_loads_without_a_notice_is_read_whole() {
     };
     assert!(whole(Some("[wallpaper]\nimage = \"/p/a.png\"\n")));
     assert!(!whole(Some("terminal = \n")), "not TOML");
-    assert!(!whole(Some("future_key = 1\n")), "a key dropped");
+    assert!(!whole(Some("future_key = 1\n")));
     assert!(!whole(None), "no file");
 }
 
@@ -345,7 +345,7 @@ fn load_drops_only_the_keys_that_fail() {
     assert_eq!(c.idle.lock_after, 0);
     assert_eq!(c.outputs.len(), 1, "outputs keeps Virtual-1");
     assert_eq!(c.power.lid_close, PowerAction::Standby, "power keeps the keys that parse");
-    assert_eq!(c.keybinds, Config::default().keybinds, "keybinds are at their defaults");
+    assert_eq!(c.keybinds, Config::default().keybinds);
 
     let path =
         std::env::temp_dir().join(format!("reprise-skew-config-{}.toml", std::process::id()));
@@ -443,7 +443,7 @@ fn a_reload_keeps_the_running_value_of_a_key_that_fails() {
         panic!("the file reloads, got {read:?}");
     };
     assert_eq!(c.outputs.len(), 1);
-    assert_eq!(c.outputs[0].scale, Some(2.0), "the output keeps scale 2");
+    assert_eq!(c.outputs[0].scale, Some(2.0));
     assert_eq!(c.terminal, "foot", "the other keys in the file apply");
     let notice = notice.expect("the dropped key gets a notice").body;
     assert!(notice.contains("outputs") && notice.contains("previous"), "{notice}");

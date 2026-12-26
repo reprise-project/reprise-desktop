@@ -1022,7 +1022,7 @@ mod tests {
         h.draw_opaque(&mut c, f, 0xff00_0000);
         assert!(!asks(&mut h, &mut c, t), "covered before the stack");
         h.state.open_flip(crate::keys::MOD_LOGO);
-        assert!(stacked(&h).is_some(), "the stack is up");
+        assert!(stacked(&h).is_some());
         assert!(!asks(&mut h, &mut c, t), "the cards' node over it before they show");
     }
 
@@ -1032,7 +1032,7 @@ mod tests {
         let (mut c, _) = h.client("one", 300, 200);
         h.map_toplevel(&mut c, "two", 300, 200);
         h.state.open_flip(crate::keys::MOD_LOGO);
-        assert!(stacked(&h).is_some(), "the stack is up");
+        assert!(stacked(&h).is_some());
         let mut calmer = h.state.config.clone();
         calmer.effects.hover_fade = !calmer.effects.hover_fade;
         crate::configwatch::reload(&mut h.state, calmer);
@@ -1135,7 +1135,7 @@ mod tests {
         h.state.switcher_cancel();
         assert!(h.state.freeing.is_some(), "a tap shows no stack");
         open(&mut h);
-        assert!(h.state.freeing.is_none(), "open again");
+        assert!(h.state.freeing.is_none());
         h.state.switcher_cancel();
     }
 
@@ -1192,7 +1192,7 @@ mod tests {
         let end = Instant::now() + std::time::Duration::from_millis(u64::from(super::OPEN_MS));
         h.state.flip_draw(false, end);
         let st = h.state.switcher.stack.as_ref().expect("the stack is up");
-        assert!(st.entries.contains(&Entry::Window(there)), "it holds both windows");
+        assert!(st.entries.contains(&Entry::Window(there)));
         let screens: Vec<crate::raster::Rect> =
             (h.state.scene.outputs().iter()).map(|o| h.state.layout_box(Some(o))).collect();
         assert_eq!(screens.len(), 2);

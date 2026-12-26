@@ -1041,8 +1041,7 @@ mod tests {
             places(true, &[], &StartPlace::ALL)
                 .iter()
                 .filter(|e| e.opens_submenu())
-                .all(|e| matches!(e, MenuEntry::Item { label, .. } if label == "Recent Items")),
-            "only Recent Items opens a list of its own"
+                .all(|e| matches!(e, MenuEntry::Item { label, .. } if label == "Recent Items"))
         );
     }
 

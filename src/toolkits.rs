@@ -254,8 +254,7 @@ mod tests {
                 &cfg.theme.colors,
                 cfg.interface,
                 cfg.accessibility.text_size
-            )),
-            "GTK4 reads the same theme"
+            ))
         );
         assert_eq!(
             std::fs::read_to_string(d.data_home.join("themes/Reprise/gtk-4.0/gtk-dark.css")).ok(),

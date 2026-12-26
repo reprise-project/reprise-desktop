@@ -528,7 +528,7 @@ mod tests {
         h.state.display_homes(&[]);
         let queued = crate::state::QUEUED.get();
         h.state.save_taskbar_state();
-        assert_eq!(crate::state::QUEUED.get(), queued, "no save goes out");
+        assert_eq!(crate::state::QUEUED.get(), queued);
         crate::session::restore(&mut h.state, &[]);
         assert!(h.state.session.held.is_some(), "the restore waits for the state file");
         drop(stopped);
@@ -586,10 +586,10 @@ mod tests {
         std::fs::create_dir_all(&folder).expect("mkdir");
         let stopped = StoppedMount::over(&folder);
         let h = Harness::with_host(crate::config::Config::default(), Host::Session);
-        assert!(h.state.quick_read, "the Quick Launch folder is read");
+        assert!(h.state.quick_read);
         assert_eq!(files(&h.state), ["a.desktop", "b.desktop"]);
         let owed = h.state.start_owed.as_ref().expect("the start's reads");
-        assert!(owed.quick_key, "the bar is read again once the key is");
+        assert!(owed.quick_key);
         let crate::config::Action::Exec { argv: Err(refused), .. } =
             &h.state.quicklaunch[1].entry.action
         else {
@@ -665,7 +665,7 @@ mod tests {
     #[test]
     fn a_state_file_that_does_not_read_is_an_error_not_the_defaults() {
         own_state("state-unreadable", None);
-        assert!(Saved::read(&Paths::now()).is_err(), "a read error lands nothing");
+        assert!(Saved::read(&Paths::now()).is_err());
     }
 
     #[test]
@@ -710,11 +710,11 @@ mod tests {
         mode(&path, 0o600).expect("chmod");
         let saved = saved.expect("the defaults");
         assert!(saved.persisted.run_history.is_empty());
-        assert!(crate::state::held(&path), "no save goes over the file");
+        assert!(crate::state::held(&path));
         assert!(!path.with_extension("toml.bad").exists());
         let again = Saved::read(&Paths::now()).expect("the file once it reads");
         assert_eq!(again.persisted.run_history, ["calc"]);
-        assert!(!crate::state::held(&path), "saves go to the file once it reads");
+        assert!(!crate::state::held(&path));
     }
 
     #[test]
@@ -733,7 +733,7 @@ mod tests {
         let path = own_state("state-refused", Some("run_history = [\"calc\"]\n"));
         let refused = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
         assert!(or_lasting::<Persisted>(&path, Err(refused)).is_err());
-        assert!(path.exists(), "the file stays");
+        assert!(path.exists());
         assert!(!path.with_extension("toml.bad").exists());
     }
 
@@ -754,7 +754,7 @@ mod tests {
         assert!(h.state.state_read().is_none(), "the defaults never land");
         let queued = crate::state::QUEUED.get();
         h.state.save_taskbar_state();
-        assert_eq!(crate::state::QUEUED.get(), queued, "no save goes out");
+        assert_eq!(crate::state::QUEUED.get(), queued);
         std::fs::remove_file(&path).expect("unlink");
         std::fs::write(&path, "run_history = [\"calc\"]\n").expect("write");
         h.until("a later read lands", |s| s.state_read().is_some());
@@ -852,7 +852,7 @@ mod tests {
         let saved = Saved { persisted, ..Saved::empty(&Paths::now()) };
         landed(&mut h.state, saved);
         assert!(h.state.state_read().is_some());
-        assert!(!h.state.bar_shared.locked, "the bar takes the saved lock");
+        assert!(!h.state.bar_shared.locked);
         assert_eq!(h.state.dialogs.run_history, ["calc"]);
         assert!(h.state.session.held.is_none(), "the held restore ran");
         assert!(h.state.session.started);

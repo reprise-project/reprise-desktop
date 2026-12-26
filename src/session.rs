@@ -2144,16 +2144,8 @@ mod tests {
         let mut p = waiting(&[&demo], t);
         let restored = in_unit(GTK3_DEMO_SCOPE);
         let elsewhere = in_unit(r"app-reprise-foot-s2x1ax2x1.scope");
-        assert_eq!(
-            p.app_of("org.gtk.Demo3", |_| true, elsewhere, t),
-            "org.gtk.Demo3",
-            "a window from another entry's scope keeps its app id"
-        );
-        assert_eq!(
-            p.app_of("org.gtk.Demo3", |_| true, String::new, t),
-            "org.gtk.Demo3",
-            "a window in no scope keeps its app id"
-        );
+        assert_eq!(p.app_of("org.gtk.Demo3", |_| true, elsewhere, t), "org.gtk.Demo3");
+        assert_eq!(p.app_of("org.gtk.Demo3", |_| true, String::new, t), "org.gtk.Demo3");
         assert_eq!(desk(&p, "org.gtk.Demo3", None, "", true), None);
         let app = p.app_of("org.gtk.Demo3", |_| true, restored, t).to_string();
         assert_eq!(app, "Gtk3-demo");
@@ -2613,8 +2605,7 @@ mod tests {
         assert_eq!(p.joining(a), Claim::Join { target: c, before: Some(c), show: Some(a) });
         assert_eq!(
             claim(&mut p, "ed", "b.txt", b, t),
-            Claim::Join { target: a, before: Some(c), show: Some(a) },
-            "the tab the guess left"
+            Claim::Join { target: a, before: Some(c), show: Some(a) }
         );
         p.retitle("ed", mark("b.txt"), c, t);
         assert!(moved(&mut p).is_empty());
@@ -2689,7 +2680,7 @@ mod tests {
         assert_eq!(claim(&mut p, "a", "", a, t), Claim::First);
         p.forget(a);
         assert_eq!(claim(&mut p, "b", "", b, t), Claim::First);
-        assert_eq!(claim(&mut p, "a", "", again, t), Claim::None, "a's tab is gone");
+        assert_eq!(claim(&mut p, "a", "", again, t), Claim::None);
         assert_eq!(
             claim(&mut p, "c", "", c, t),
             Claim::Join { target: b, before: None, show: None }
@@ -2918,12 +2909,12 @@ mod tests {
         );
         let apps = vec![app("foot", "foot", None), app("calc", "calc", None)];
         crate::appindex::indexed(&mut h.state, apps);
-        assert!(crate::spawn::recorded().is_empty(), "foot does not start");
+        assert!(crate::spawn::recorded().is_empty());
         let (_c, _) = h.client("calc", 300, 200);
         end(&mut h.state);
         let ids: Vec<&str> =
             (h.state.session.lists.apps.iter()).map(|a| a.app_id.as_str()).collect();
-        assert_eq!(ids, ["calc"], "a log off saves the window open then");
+        assert_eq!(ids, ["calc"]);
     }
 
     #[test]
@@ -2969,11 +2960,7 @@ mod tests {
         h.map_toplevel(&mut c, "ed", 300, 200);
         let apps = ["foot", "calc", "ed"].map(|a| app(a, a, None)).to_vec();
         crate::appindex::indexed(&mut h.state, apps);
-        assert_eq!(
-            crate::spawn::recorded(),
-            ["calc", "ed"],
-            "the open foot does not start again, and ed starts for one of its two windows"
-        );
+        assert_eq!(crate::spawn::recorded(), ["calc", "ed"]);
         assert!(h.state.session.started);
     }
 
@@ -3001,7 +2988,7 @@ mod tests {
         h.state.session.lists.apps = vec![saved(id, &format!("{id}.desktop"), 0)];
         h.state.fsjobs.hold(Queue::FolderStarts, true);
         restore_now(&mut h.state, &[]);
-        assert_eq!(h.state.fsjobs.waiting(Queue::FolderStarts), 1, "it waits for a thread");
+        assert_eq!(h.state.fsjobs.waiting(Queue::FolderStarts), 1);
         assert!(!crate::spawn::refused(id), "it was not started on the loop");
         h.state.fsjobs.hold(Queue::FolderStarts, false);
         h.until("the start", |_| crate::spawn::refused(id));
@@ -3035,7 +3022,7 @@ mod tests {
         assert!(!h.state.session.restore_unfinished, "the list is new");
         let notice = crate::notifyview::last_own(&h.state);
         crate::notifyview::invoke(&mut h.state, notice, "open");
-        assert_eq!(crate::spawn::recorded(), ["foot"], "Open Them starts it");
+        assert_eq!(crate::spawn::recorded(), ["foot"]);
         assert_eq!(ids(&h), ["calc", "foot"], "and a log off now keeps both");
     }
 
@@ -3146,7 +3133,7 @@ mod tests {
         h.roundtrip(&mut c);
         h.until("the fade", |s| s.session_fade.darkens());
         after(&mut h, SAVE_EVERY);
-        assert_eq!(saved_ids(), ["foot"], "foot closed for the signal and stays");
+        assert_eq!(saved_ids(), ["foot"]);
     }
 
     #[test]
@@ -3174,10 +3161,6 @@ mod tests {
         };
         assert_eq!(taken, libc::SIGTERM);
         crate::sessionend::quit(&mut h.state);
-        assert_eq!(
-            saved_ids(),
-            ["foot", "calc"],
-            "calc closed as the signal came, before the loop read it"
-        );
+        assert_eq!(saved_ids(), ["foot", "calc"]);
     }
 }

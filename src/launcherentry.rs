@@ -305,7 +305,7 @@ mod tests {
         assert!(!e.apply(update(":1.5", 50, "app", Some(0.3), None)).redraw, "not visible yet");
         assert!(e.apply(update(":1.5", 50, "app", None, Some(true))).redraw);
         assert_eq!(e.progress(None, "App", &[], no_windows), shown(0.3));
-        assert!(!e.apply(Msg::Gone(":1.9".into())).redraw, "another sender left");
+        assert!(!e.apply(Msg::Gone(":1.9".into())).redraw);
         assert!(e.apply(Msg::Gone(":1.5".into())).redraw);
         assert_eq!(e.progress(None, "app", &[], no_windows), None);
     }
@@ -448,12 +448,12 @@ mod tests {
         assert_eq!(e.badge(&keys(&["other", "mail"])), Some(3));
         assert!(e.any_badge());
         e.apply(props(":1.5", "mail", counted(Some(0), None)));
-        assert_eq!(e.badge(&keys(&["mail"])), None, "0 shows no badge");
+        assert_eq!(e.badge(&keys(&["mail"])), None);
         e.apply(props(":1.5", "mail", counted(Some(4), None)));
         e.apply(props(":1.6", "mail", counted(Some(9), Some(true))));
         assert_eq!(e.badge(&keys(&["mail"])), Some(9), "the newer sender's count");
         e.apply(Msg::Gone(":1.6".into()));
-        assert_eq!(e.badge(&keys(&["mail"])), Some(4), "the other sender's count stays");
+        assert_eq!(e.badge(&keys(&["mail"])), Some(4));
         assert!(e.apply(props(":1.7", "mail", counted(None, Some(false)))).redraw);
         assert_eq!(e.badge(&keys(&["mail"])), None, "a newer sender hiding the count hides it");
         assert!(

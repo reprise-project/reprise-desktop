@@ -388,7 +388,7 @@ mod tests {
         assert_eq!(f.presented(&2, t0 + ms(700)), Next::Idle, "another output's frame");
         assert_eq!(f.frame(&1, true, t0 + ms(1000)), (1.0, Next::Idle), "not on the screen yet");
         assert_eq!(f.presented(&1, t0 + ms(1000)), Next::Frame);
-        assert_eq!(f.presented(&1, t0 + ms(1000)), Next::Idle, "starts once");
+        assert_eq!(f.presented(&1, t0 + ms(1000)), Next::Idle);
         assert_eq!(f.frame(&1, true, t0 + ms(1016)).1, Next::Frame);
         let half = frames(&mut f, 1, t0 + ms(1000), t0 + ms(1300));
         assert!((half - 0.5).abs() < 1e-3, "{half}");

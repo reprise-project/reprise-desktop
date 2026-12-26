@@ -486,7 +486,7 @@ mod tests {
         c.destroy(confirm);
         h.roundtrip(&mut c);
         let progress = h.map_dialog(&mut c, "reprise-explorer", None, "prompt", (400, 160));
-        assert!(button(&h, progress.id), "the progress window keeps its button");
+        assert!(button(&h, progress.id));
 
         let _ = sleeper.kill();
         let _ = sleeper.wait();

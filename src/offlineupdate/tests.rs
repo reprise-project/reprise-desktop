@@ -186,7 +186,7 @@ fn skip_takes_back_only_a_trigger_made_elsewhere_and_one_that_stays_holds_the_ac
     assert_eq!(fake.calls(), ["status", "cancel"]);
     let fake = Fake::new(false, Ok(()));
     assert_eq!(run(&fake, Updates::Skip, &|| true, false), (Ok(None), true));
-    assert_eq!(fake.calls(), ["status"], "nothing to take back");
+    assert_eq!(fake.calls(), ["status"]);
     let fake = Fake::new(true, Err(Some("Not allowed.".into())));
     let held = run(&fake, Updates::Skip, &|| true, false);
     assert_eq!(held, (Err(Held::StillSet), false));
@@ -275,7 +275,7 @@ fn nothing_prepared_leaves_the_panel_and_the_log_off_panel_alone() {
     h.state.close_dialog_at(0);
     h.state.offline.known.prepared = true;
     h.state.run_action(&crate::config::Action::LogOff, 0);
-    assert_eq!(panel_updates(&h), None, "Log Off has none");
+    assert_eq!(panel_updates(&h), None);
 }
 
 fn answered(h: &mut Harness) {

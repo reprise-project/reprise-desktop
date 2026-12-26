@@ -231,7 +231,7 @@ mod tests {
         h.state.open_region(false);
         h.button(BTN_LEFT, false);
         h.state.close_region();
-        assert!(rang(&mut h).is_some(), "the button is up");
+        assert!(rang(&mut h).is_some());
     }
 
     #[test]

@@ -552,7 +552,7 @@ mod tests {
             *g = dropped.recv_timeout(Duration::from_secs(10)).unwrap();
         }
         gone.sort();
-        assert_eq!(gone, [1, 2], "both dropped while the census stalls");
+        assert_eq!(gone, [1, 2]);
         go.send(()).unwrap();
         drop(census);
         assert!(answers.recv().is_err(), "nothing answered late");
