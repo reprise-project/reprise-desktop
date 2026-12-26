@@ -14,7 +14,6 @@ use reprisebus::mutex::lock;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::editmenu;
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::menu::MenuCtx;
 
 use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, View};
 use reprisekit::controls::scrollbar::ThumbDrag;
@@ -476,10 +475,6 @@ impl Notes {
 
     fn menu_on(&self, win: WinId) -> bool {
         self.menu.is_some() && self.menu_win == win
-    }
-
-    fn menu_ctx<'a>(&self, ctx: &'a Ctx) -> MenuCtx<'a> {
-        MenuCtx { text: &ctx.text, theme: &ctx.theme, within: ctx.menu_within() }
     }
 
     fn client(ctx: &Ctx) -> Rect {

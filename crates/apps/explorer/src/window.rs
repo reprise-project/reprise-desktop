@@ -677,7 +677,7 @@ impl Popup {
     /// `by_keyboard` (Shift+F10, the Menu key) picks the first row and underlines the access keys.
     pub fn new(at: (i32, i32), menu: crate::commands::Menu, ctx: &Ctx, by_keyboard: bool) -> Popup {
         let tree = menu.tree();
-        let chain = menu::PopupMenu::open(&tree, at, &popup_ctx(ctx), by_keyboard);
+        let chain = menu::PopupMenu::open(&tree, at, &ctx.menu_ctx(), by_keyboard);
         Popup {
             menu,
             tree,
@@ -761,16 +761,16 @@ impl Popup {
     }
 
     pub fn key(&mut self, key: menu::MenuKey, ctx: &Ctx) -> menu::MenuAction {
-        self.chain.key(&self.tree, key, &popup_ctx(ctx))
+        self.chain.key(&self.tree, key, &ctx.menu_ctx())
     }
 
     pub fn click(&mut self, x: i32, y: i32, ctx: &Ctx) -> menu::MenuAction {
-        self.chain.click(&self.tree, x, y, &popup_ctx(ctx))
+        self.chain.click(&self.tree, x, y, &ctx.menu_ctx())
     }
 
     /// True when the hover changed.
     pub fn motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
-        self.chain.motion(&self.tree, x, y, &popup_ctx(ctx))
+        self.chain.motion(&self.tree, x, y, &ctx.menu_ctx())
     }
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
@@ -785,10 +785,6 @@ impl Chain for Popup {
     fn chain_mut(&mut self) -> &mut menu::PopupMenu {
         &mut self.chain
     }
-}
-
-fn popup_ctx(ctx: &Ctx) -> menu::MenuCtx<'_> {
-    menu::MenuCtx { text: &ctx.text, theme: &ctx.theme, within: ctx.menu_within() }
 }
 
 /// The count, size (blank for `None`) and zone panels.

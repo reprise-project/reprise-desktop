@@ -6,7 +6,7 @@ use crate::doc::TOOLS;
 use crate::menu::{row, title};
 use crate::view::{self, Options, options_of};
 use reprisekit::art::cmdglyph::{self, CmdGlyph};
-use reprisekit::controls::menu::{MenuCtx, MenuItem};
+use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::ribbon::{self, Action, Command, Group, Icon, Kind, Ribbon, Size, Tab};
 use reprisekit::style::Part;
 use reprisekit::text::split_mnemonic;
@@ -530,7 +530,7 @@ impl Paint {
             return (None, false);
         }
         let rl = self.ribbon_layout(r, ctx);
-        let cx = Paint::menu_ctx(ctx);
+        let cx = ctx.menu_ctx();
         let over = |x: i32, y: i32, rb: &Ribbon| r.contains(x, y) || rb.hit(&rl, x, y).is_some();
         match p {
             PointerInput::Press { x, y, button, time, .. }
@@ -578,16 +578,12 @@ impl Paint {
         }
     }
 
-    pub(crate) fn menu_ctx<'a>(ctx: &'a Ctx) -> MenuCtx<'a> {
-        MenuCtx { text: &ctx.text, theme: &ctx.theme, within: ctx.menu_within() }
-    }
-
     /// F10, Ctrl+F1 and Alt+letter reach the ribbon always, the rest but the window's Ctrl
     /// shortcuts while it holds the keyboard. None leaves the key to the window.
     pub(crate) fn ribbon_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let l = self.lay(ctx);
         let rl = self.ribbon_layout(l.ribbon?, ctx);
-        let cx = Paint::menu_ctx(ctx);
+        let cx = ctx.menu_ctx();
         if k.sym == keysym::F10 && !k.mods.ctrl {
             let a = self.ribbon.alt();
             return Some(self.ribbon_act(a, ctx));

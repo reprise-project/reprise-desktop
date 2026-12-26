@@ -5,22 +5,13 @@
 
 use std::path::PathBuf;
 
+use repriseapp::fielddrop::accept_as;
 use repriseapp::print::cups::{self as print, NoTarget};
-use repriseapp::{Accept, Actions, App, Ctx, DragAction, DropKind, Dropped, Event, Reply};
+use repriseapp::{Actions, App, Ctx, DragAction, DropKind, Dropped, Event, Reply};
 use reprisekit::tr;
 
 use crate::PrintersApp;
 use crate::worker::Cmd;
-
-/// The drag answer over a printer row: a copy, `Ask` answered as one.
-fn accept() -> Accept {
-    Accept {
-        kind: DropKind::Files,
-        actions: Actions { copy: true, move_: false, ask: true },
-        preferred: Some(DragAction::Copy),
-        in_place: false,
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Landed {
@@ -90,7 +81,7 @@ impl PrintersApp {
         let at = at.filter(|_| self.drag_files);
         let lit = self.folder.drop_target(at, ctx);
         let takes = self.folder.drop_printer().is_some() || self.folder.drop_nowhere().is_some();
-        let accept = takes.then(accept);
+        let accept = takes.then(|| accept_as(DropKind::Files, Actions::default()));
         Reply { redraw: lit, ..Reply::drag_accept(accept) }
     }
 

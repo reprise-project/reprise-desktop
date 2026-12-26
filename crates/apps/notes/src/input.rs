@@ -81,7 +81,7 @@ impl Notes {
 
     fn key(&mut self, win: WinId, k: &KeyInput, ctx: &Ctx) -> Reply {
         if self.menu_on(win) {
-            let cx = self.menu_ctx(ctx);
+            let cx = ctx.menu_ctx();
             let Some(menu) = &mut self.menu else {
                 return Reply::none();
             };
@@ -165,7 +165,7 @@ impl Notes {
             read_only: false,
         };
         let rows = menu_rows(n.colour);
-        let menu = editmenu::Menu::open_with(live, rows, at, &self.menu_ctx(ctx), by_keyboard);
+        let menu = editmenu::Menu::open_with(live, rows, at, &ctx.menu_ctx(), by_keyboard);
         self.menu = Some(menu);
         self.menu_win = win;
     }
@@ -213,7 +213,7 @@ impl Notes {
 
     fn pointer(&mut self, win: WinId, p: PointerInput, ctx: &Ctx) -> Reply {
         if self.menu_on(win) {
-            let cx = self.menu_ctx(ctx);
+            let cx = ctx.menu_ctx();
             let Some(menu) = &mut self.menu else {
                 return Reply::none();
             };

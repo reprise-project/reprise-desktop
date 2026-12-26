@@ -6,7 +6,6 @@ use crate::sizing::{bounded, sane_size, wants_size};
 use crate::windows::send_tag;
 use crate::{DropForm, Event, Host, MAIN, Reply, WinId, editmenu, fielddrop, filedlg, keys};
 use reprisekit::anim::CaretBlink;
-use reprisekit::controls::menu::MenuCtx;
 use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_toplevel;
 use std::time::Duration;
 
@@ -202,8 +201,7 @@ impl Host {
         if self.app.keeps_canvas(win) {
             return false;
         }
-        let within = self.ctx.menu_within();
-        let cx = MenuCtx { text: &self.ctx.text, theme: &self.ctx.theme, within };
+        let cx = self.ctx.menu_ctx();
         let paste = self.clipboard_text();
         let out = self.edit_menu.event(win, ev, self.slots[i].spot.as_ref(), paste, &cx);
         self.slots[i].dirty |= self.edit_menu.is_pending(win);

@@ -278,10 +278,6 @@ impl Notepad {
         self.follow(ctx);
     }
 
-    fn menu_ctx<'a>(&self, ctx: &'a Ctx) -> MenuCtx<'a> {
-        MenuCtx { text: &ctx.text, theme: &ctx.theme, within: ctx.menu_within() }
-    }
-
     /// `at` is its top-left.
     pub(crate) fn open_context(&mut self, at: (i32, i32), by_keyboard: bool, ctx: &Ctx) -> Reply {
         let live = editmenu::Live {
@@ -292,7 +288,7 @@ impl Notepad {
             secret: false,
             read_only: self.edit.is_read_only(),
         };
-        self.context = Some(editmenu::Menu::open(live, at, &self.menu_ctx(ctx), by_keyboard));
+        self.context = Some(editmenu::Menu::open(live, at, &ctx.menu_ctx(), by_keyboard));
         Reply::redraw()
     }
 
@@ -301,7 +297,7 @@ impl Notepad {
         let mut rows = vec![MenuItem::heading(tr!("read-again-heading"))];
         rows.extend(encoding_rows());
         mark_encoding(&mut rows[1..], self.format.encoding);
-        self.context = Some(editmenu::Menu::of_rows(rows, part, &self.menu_ctx(ctx)));
+        self.context = Some(editmenu::Menu::of_rows(rows, part, &ctx.menu_ctx()));
     }
 
     /// `i` is a row of [`READ_AS`]; unsaved changes are asked about first.
@@ -348,7 +344,7 @@ impl Notepad {
 
     /// A press anywhere picks a row or closes the menu.
     pub(crate) fn context_pointer(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
-        let cx = self.menu_ctx(ctx);
+        let cx = ctx.menu_ctx();
         let Some(menu) = self.context.as_mut() else {
             return Reply::none();
         };
@@ -364,7 +360,7 @@ impl Notepad {
 
     /// Keys the menu has no use for do nothing.
     pub(crate) fn context_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Reply {
-        let cx = self.menu_ctx(ctx);
+        let cx = ctx.menu_ctx();
         let Some(menu) = self.context.as_mut() else {
             return Reply::none();
         };
