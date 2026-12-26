@@ -97,7 +97,7 @@ impl Nav {
         (self.error_icon).follow_px(&[ERROR_ICON], ERROR_ICON_PX, &mut ctx.icons);
     }
 
-    /// The icon of the box an [`panel::unknown`] address gets.
+    /// The icon of the box an address gets that names nothing.
     pub fn error_icon(&self) -> Option<Canvas> {
         self.error_icon.icon().cloned()
     }
