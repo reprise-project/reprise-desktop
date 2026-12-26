@@ -1294,11 +1294,8 @@ impl Host {
     /// Stops a worker started under another `[thumbnail_cache]` than `want`; the next event
     /// starts one under `want`.
     fn follow_cache(&mut self, want: repriseconf::ThumbnailCache) {
-        if self.cache.replace(want).is_some_and(|had| had != want)
-            && let Some(old) = self.thumbs.take()
-        {
-            // Dropping joins the worker, which first decodes what the last listing queued.
-            std::thread::spawn(move || drop(old));
+        if self.cache.replace(want).is_some_and(|had| had != want) {
+            self.thumbs = None;
         }
     }
 

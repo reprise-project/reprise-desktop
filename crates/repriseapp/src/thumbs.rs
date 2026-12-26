@@ -18,9 +18,8 @@ use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Well past a large photo's read on a slow network mount, short enough that a dead mount holds the
@@ -73,17 +72,24 @@ pub struct Done {
     pub scale: i32,
 }
 
-/// The requests out. The worker skips a queued one no longer in it.
-type Pending = Arc<std::sync::Mutex<HashSet<Asked>>>;
 type Asked = (PathBuf, i32, u32);
+
+/// What [`Thumbs`] and its worker both hold.
+#[derive(Default)]
+struct Shared {
+    /// The requests out. The worker skips a queued one no longer in it.
+    pending: Mutex<HashSet<Asked>>,
+    /// Locked while a picture out of a compressed folder lies unpacked for its jail; true once
+    /// [`Thumbs`] is gone, when none is unpacked any more.
+    closed: Mutex<bool>,
+}
 
 pub struct Thumbs {
     tx: Option<Sender<Request>>,
     rx: Receiver<(u32, Done)>,
-    pending: Pending,
+    shared: Arc<Shared>,
     side: u32,
     generation: u64,
-    worker: Option<JoinHandle<()>>,
     done_tx: Sender<(u32, Done)>,
     wake: Waker,
     /// For [`Thumbs::follow_thumbnailers`].
@@ -107,25 +113,18 @@ impl Thumbs {
         let (done_tx, rx) = channel();
         let test_tx = done_tx.clone();
         let waker = wake.clone();
-        let pending = Pending::default();
-        let wanted = pending.clone();
+        let shared = Arc::<Shared>::default();
+        let ours = shared.clone();
         let worker = std::thread::Builder::new()
             .name("thumbs".to_string())
-            .spawn(move || work(decoders, external, cache, req_rx, done_tx, waker, wanted));
-        let worker = match worker {
-            Ok(h) => Some(h),
-            Err(e) => {
-                log::warn!("no thumbnail worker: {e}");
-                None
-            }
-        };
+            .spawn(move || work(decoders, external, cache, req_rx, done_tx, waker, ours))
+            .inspect_err(|e| log::warn!("no thumbnail worker: {e}"));
         Thumbs {
-            tx: worker.is_some().then_some(tx),
+            tx: worker.is_ok().then_some(tx),
             rx,
-            pending,
+            shared,
             side: shellview::THUMB_INNER,
             generation: 0,
-            worker,
             done_tx: test_tx,
             wake,
             thumbnailers: None,
@@ -152,7 +151,7 @@ impl Thumbs {
             return false;
         }
         self.thumbnailers = None;
-        lock(&self.pending).clear();
+        lock(&self.shared.pending).clear();
         true
     }
 
@@ -165,7 +164,7 @@ impl Thumbs {
     /// their answers dropped.
     pub fn set_side(&mut self, side: u32) {
         if std::mem::replace(&mut self.side, side) != side {
-            lock(&self.pending).retain(|asked| asked.2 == side);
+            lock(&self.shared.pending).retain(|asked| asked.2 == side);
         }
     }
 
@@ -182,7 +181,7 @@ impl Thumbs {
     fn ask(&mut self, path: PathBuf, held: Option<Held>, generation: u64, scale: i32) {
         self.generation = generation;
         let side = self.side;
-        if !lock(&self.pending).insert((path.clone(), scale, side)) {
+        if !lock(&self.shared.pending).insert((path.clone(), scale, side)) {
             return;
         }
         let Some(tx) = &self.tx else {
@@ -197,12 +196,12 @@ impl Thumbs {
 
     /// Whether the thumbnail is asked for and has not arrived.
     pub fn asked(&self, path: &std::path::Path, scale: i32) -> bool {
-        lock(&self.pending).contains(&(path.to_path_buf(), scale, self.side))
+        lock(&self.shared.pending).contains(&(path.to_path_buf(), scale, self.side))
     }
 
     /// The worker skips forgotten requests still queued; one asked for again is queued afresh.
     pub fn retain(&mut self, keep: impl Fn(&std::path::Path, i32) -> bool) {
-        lock(&self.pending).retain(|(path, scale, _)| keep(path, *scale));
+        lock(&self.shared.pending).retain(|(path, scale, _)| keep(path, *scale));
     }
 
     /// Asks for `wanted` at `scale` and forgets every other request.
@@ -217,7 +216,7 @@ impl Thumbs {
     /// Only answers asked for at `generation` or later pass [`Thumbs::drain`].
     pub fn cancel_all(&mut self, generation: u64) {
         self.generation = generation;
-        lock(&self.pending).clear();
+        lock(&self.shared.pending).clear();
     }
 
     pub fn drain(&mut self) -> Vec<Done> {
@@ -225,7 +224,7 @@ impl Thumbs {
         loop {
             match self.rx.try_recv() {
                 Ok((side, done)) => {
-                    lock(&self.pending).remove(&(done.path.clone(), done.scale, side));
+                    lock(&self.shared.pending).remove(&(done.path.clone(), done.scale, side));
                     if done.generation == self.generation && side == self.side {
                         out.push(done);
                     }
@@ -236,12 +235,11 @@ impl Thumbs {
     }
 }
 
+/// The worker ends by itself after the picture in hand; only an unpacked one is waited for, as a
+/// program that exits would leave it behind.
 impl Drop for Thumbs {
     fn drop(&mut self) {
-        self.tx = None;
-        if let Some(h) = self.worker.take() {
-            let _ = h.join();
-        }
+        *lock(&self.shared.closed) = true;
     }
 }
 
@@ -252,7 +250,7 @@ fn work(
     rx: Receiver<Request>,
     tx: Sender<(u32, Done)>,
     wake: Waker,
-    pending: Pending,
+    shared: Arc<Shared>,
 ) {
     let mut queue: VecDeque<Request> = VecDeque::new();
     let mut newest = 0u64;
@@ -270,7 +268,7 @@ fn work(
                 return;
             }
             let wanted = || {
-                let pending = lock(&pending);
+                let pending = lock(&shared.pending);
                 pending.contains(&(req.path.clone(), req.scale, req.side))
             };
             if req.generation < newest || !wanted() {
@@ -280,7 +278,7 @@ fn work(
             // stays pending, so it is not read again until the listing or the view lets it go.
             let edge = edge_for(req.side * req.scale as u32);
             let made = match req.held {
-                Some(held) => held_thumbnail(&make, edge, held, &fs),
+                Some(held) => held_thumbnail(&make, edge, held, &fs, &shared.closed),
                 None => thumbnail(&mut make, edge, cache.as_mut(), &req.path, &fs),
             };
             let Some(made) = made else {
@@ -673,7 +671,13 @@ fn decoded(
 
 /// Reads the picture out of the archive with bsdtar. None past [`HELD_MAX`] or when the size is not
 /// the one the archive lists. Nothing goes into the cache.
-fn held_thumbnail(make: &Make, edge: u32, held: Held, fs: &Deadlines) -> Option<Made> {
+fn held_thumbnail(
+    make: &Make,
+    edge: u32,
+    held: Held,
+    fs: &Deadlines,
+    closed: &Mutex<bool>,
+) -> Option<Made> {
     if held.size == 0 || held.size > HELD_MAX {
         return None;
     }
@@ -698,6 +702,10 @@ fn held_thumbnail(make: &Make, edge: u32, held: Held, fs: &Deadlines) -> Option<
         return Some(Made { dims: (img.width, img.height), thumb: img.canvas, sized: true });
     }
     let (runner, decoder) = (make.runner.as_ref()?, make.decoder()?);
+    let closed = lock(closed);
+    if *closed {
+        return None;
+    }
     match runner.run_bytes(&decoder, &bytes, edge) {
         Ok(png) => made_from(&png, edge),
         Err(e) => {
@@ -771,7 +779,7 @@ fn mount_of(path: &std::path::Path) -> PathBuf {
 
 /// The calls started and not yet returned, by mount point.
 #[derive(Default)]
-struct Stuck(std::sync::Mutex<std::collections::HashMap<PathBuf, usize>>);
+struct Stuck(Mutex<std::collections::HashMap<PathBuf, usize>>);
 
 impl Stuck {
     /// `None` when the mount or the process is full.
@@ -835,10 +843,9 @@ mod tests {
             Thumbs {
                 tx: None,
                 rx,
-                pending: Pending::default(),
+                shared: Arc::default(),
                 side: shellview::THUMB_INNER,
                 generation: 0,
-                worker: None,
                 done_tx: keep,
                 wake: crate::waker(),
                 thumbnailers: None,
@@ -918,10 +925,10 @@ mod tests {
         thumbs.request(PathBuf::from("/pics/a.png"), 1, 1);
         assert!(thumbs.asked(std::path::Path::new("/pics/a.png"), 1));
         thumbs.request(PathBuf::from("/pics/a.png"), 1, 1);
-        assert_eq!(lock(&thumbs.pending).len(), 1);
+        assert_eq!(lock(&thumbs.shared.pending).len(), 1);
         tx.send((shellview::THUMB_INNER, done("/pics/a.png", 1))).expect("send");
         assert_eq!(thumbs.drain().len(), 1);
-        assert!(lock(&thumbs.pending).is_empty());
+        assert!(lock(&thumbs.shared.pending).is_empty());
     }
 
     struct Counting(Arc<std::sync::atomic::AtomicUsize>);
@@ -1168,11 +1175,48 @@ mod tests {
         }
         drop(tx);
         let (done_tx, done) = channel();
-        let pending = Pending::default();
-        pending.lock().unwrap().extend((1..=3).map(|s| (src.clone(), s, shellview::THUMB_INNER)));
-        work(Arc::new(decoders), false, None, rx, done_tx, crate::waker(), pending);
+        let shared = Arc::<Shared>::default();
+        lock(&shared.pending).extend((1..=3).map(|s| (src.clone(), s, shellview::THUMB_INNER)));
+        work(Arc::new(decoders), false, None, rx, done_tx, crate::waker(), shared);
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 0);
         assert!(done.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_closed_window_does_not_wait_for_the_picture_being_made() {
+        struct Blocks(Sender<()>, Mutex<Receiver<()>>);
+        impl crate::decode::ImageDecoder for Blocks {
+            fn probe(&self, bytes: &[u8]) -> bool {
+                bytes.starts_with(b"FAKE")
+            }
+            fn decode(
+                &self,
+                _: &[u8],
+                _: (u32, u32),
+                _: crate::decode::Budget,
+            ) -> Result<crate::decode::Decoded, crate::decode::Unread> {
+                self.0.send(()).unwrap();
+                let _ = lock(&self.1).recv();
+                Err(crate::decode::Unread::Unreadable)
+            }
+        }
+        let minute = Duration::from_secs(60);
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.fake");
+        std::fs::write(&src, b"FAKE picture").unwrap();
+        let ((has, decoding), (end, ends)) = (channel(), channel());
+        let mut decoders = Decoders::default_set();
+        decoders.register(Box::new(Blocks(has, Mutex::new(ends))));
+        let mut thumbs = Thumbs::new(Arc::new(decoders), None, false, crate::waker());
+        thumbs.request(src, 0, 1);
+        decoding.recv_timeout(minute).expect("the decoder has it");
+        let (gone, dropped) = channel();
+        std::thread::spawn(move || {
+            drop(thumbs);
+            gone.send(())
+        });
+        dropped.recv_timeout(minute).expect("gone while the decoder still blocks");
+        drop(end);
     }
 
     #[test]
@@ -1180,13 +1224,13 @@ mod tests {
         let (dir, src, decoders, count, _) = counted(b"FAKE picture");
         let kept = dir.path().join("b.fake");
         std::fs::write(&kept, b"FAKE picture").unwrap();
-        let pending = Pending::default();
-        pending.lock().unwrap().insert((kept.clone(), 1, shellview::THUMB_INNER));
+        let shared = Arc::<Shared>::default();
+        lock(&shared.pending).insert((kept.clone(), 1, shellview::THUMB_INNER));
         let (tx, rx) = channel();
         let (done_tx, done) = channel();
-        let wanted = pending.clone();
+        let ours = shared.clone();
         let worker = std::thread::spawn(move || {
-            work(Arc::new(decoders), false, None, rx, done_tx, crate::waker(), wanted)
+            work(Arc::new(decoders), false, None, rx, done_tx, crate::waker(), ours)
         });
         for path in [&src, &kept] {
             let req = Request {
@@ -1390,6 +1434,22 @@ mod tests {
         assert_eq!((t.width, t.height, t.dims), (128, 64, None));
     }
 
+    /// The folder `trip` in `dir`, zipped.
+    fn zip_trip(dir: &std::path::Path, name: &str, lock: &[&str]) -> PathBuf {
+        let archive = dir.join(name);
+        let made = std::process::Command::new("bsdtar")
+            .arg("--format=zip")
+            .args(lock)
+            .arg("-cf")
+            .arg(&archive)
+            .arg("trip")
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        archive
+    }
+
     #[test]
     fn a_picture_in_a_zip_gets_its_thumbnail_and_one_too_large_or_misstated_none() {
         use reprisefs::archive::{Key, Listings};
@@ -1398,20 +1458,6 @@ mod tests {
         let bytes = png(300, 150);
         std::fs::create_dir(dir.path().join("trip")).unwrap();
         std::fs::write(dir.path().join("trip/a.png"), &bytes).unwrap();
-        let zip = |name: &str, lock: &[&str]| {
-            let archive = dir.path().join(name);
-            let made = std::process::Command::new("bsdtar")
-                .arg("--format=zip")
-                .args(lock)
-                .arg("-cf")
-                .arg(&archive)
-                .arg("trip")
-                .current_dir(dir.path())
-                .status()
-                .unwrap();
-            assert!(made.success());
-            archive
-        };
         let decoders = Decoders::default_set();
         let make = Make::new(&decoders, false);
         let listings = Listings::default();
@@ -1422,17 +1468,17 @@ mod tests {
                 listings: listings.clone(),
                 size,
             };
-            held_thumbnail(&make, 128, held, &fs())
+            held_thumbnail(&make, 128, held, &fs(), &Mutex::default())
         };
         let size = bytes.len() as u64;
-        let album = zip("album.zip", &[]);
+        let album = zip_trip(dir.path(), "album.zip", &[]);
         let made = of(&album, size).expect("made");
         assert_eq!(made.thumb.device_size(), (128, 64));
         assert_eq!((made.dims, made.sized), ((300, 150), true));
         for wrong in [0, size - 1, size + 1, HELD_MAX + 1] {
             assert!(of(&album, wrong).is_none(), "{wrong}");
         }
-        let private = zip("private.zip", &locked);
+        let private = zip_trip(dir.path(), "private.zip", &locked);
         assert!(of(&private, size).is_none(), "no password typed yet");
         let key = Key::new(zeroize::Zeroizing::new("pw".into())).unwrap();
         listings.keep(listings.check_key(&private, key).unwrap().expect("opens"));
@@ -1555,6 +1601,47 @@ mod tests {
     fn jxl_runs(dir: &std::path::Path) -> Vec<String> {
         let runs = std::fs::read_to_string(dir.join("jxl-runs")).unwrap_or_default();
         runs.lines().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn a_closed_window_leaves_no_picture_out_of_a_zip_unpacked() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("trip")).unwrap();
+        std::fs::write(dir.path().join("trip/a.jxl"), JXL_BYTES).unwrap();
+        let held = Held {
+            archive: zip_trip(dir.path(), "album.zip", &[]),
+            entry: "trip/a.jxl".into(),
+            listings: Default::default(),
+            size: JXL_BYTES.len() as u64,
+        };
+        let go = dir.path().join("go");
+        let mut decoders = Decoders::default_set();
+        let body = format!("while [ ! -e '{}' ]; do sleep 0.01; done; exit 1", go.display());
+        let (make, _) = with_jxl_helper(&mut decoders, dir.path(), &body);
+        let (_tx, thumbs) = stub();
+        let shared = thumbs.shared.clone();
+        std::thread::scope(|s| {
+            let (h, shared) = (held.clone(), &shared);
+            let worker = s.spawn(move || {
+                held_thumbnail(&make, 128, h, &fs(), &shared.closed);
+                make
+            });
+            let end = std::time::Instant::now() + Duration::from_secs(60);
+            while jxl_runs(dir.path()).is_empty() {
+                assert!(std::time::Instant::now() < end, "the helper runs");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            std::fs::write(&go, b"").unwrap();
+            drop(thumbs);
+            let left = std::fs::read_dir(dir.path()).unwrap().flatten();
+            let left: Vec<_> = (left.map(|e| e.file_name().into_string().unwrap()))
+                .filter(|n| n.starts_with("reprise-thumbnailer-") && !n.ends_with(".lock"))
+                .collect();
+            assert!(left.is_empty(), "{left:?}");
+            let make = worker.join().unwrap();
+            assert!(held_thumbnail(&make, 128, held, &fs(), &shared.closed).is_none());
+        });
+        assert_eq!(jxl_runs(dir.path()).len(), 1, "none is unpacked once the window is gone");
     }
 
     /// Signatures and nothing a decoder could read.
