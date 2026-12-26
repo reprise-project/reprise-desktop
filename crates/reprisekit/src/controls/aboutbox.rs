@@ -22,7 +22,7 @@ const ORANGE_X: i32 = 210;
 
 /// Every About box paints the same banner, so its wordmark and copyright are not in `Fields`.
 pub const BANNER_MARK: &str = "Reprise";
-/// Years, then the organisation; not the copyright row under the banner.
+/// Years, then the organisation.
 pub fn banner_copyright() -> [String; 2] {
     [tr!("about-banner-years"), tr!("about-banner-holder")]
 }
@@ -128,10 +128,9 @@ const SEP_X1: i32 = 403;
 const SEP_Y: i32 = 240;
 const OK_X: i32 = 330;
 const OK_Y: i32 = 290;
-// Baselines; the top three are about 16.5 px apart, rounded to 17 and 16.
+// Baselines.
 const PRODUCT_BASE: i32 = 100;
 const VERSION_BASE: i32 = 117;
-const COPYRIGHT_BASE: i32 = 133;
 const FACT_BASE: [i32; 3] = [182, 195, 214];
 const MEMORY_BASE: i32 = 258;
 
@@ -140,7 +139,6 @@ const FACT_IDS: [&str; 3] = ["fact0", "fact1", "fact2"];
 pub struct Fields {
     pub product: String,
     pub version: String,
-    pub copyright: String,
     /// An empty entry leaves its row blank, so the separator does not move.
     pub facts: [String; 3],
     pub memory_label: String,
@@ -181,7 +179,6 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32) -> Form {
     let text_row = |id, base, s: &str| Item::label(id, Rect::new(TEXT_X, row(base), w, line_h), s);
     items.push(text_row("product", PRODUCT_BASE, &f.product));
     items.push(text_row("version", VERSION_BASE, &f.version));
-    items.push(text_row("copyright", COPYRIGHT_BASE, &f.copyright));
     for (i, fact) in f.facts.iter().enumerate() {
         items.push(text_row(FACT_IDS[i], FACT_BASE[i], fact));
     }
@@ -471,7 +468,7 @@ mod tests {
         let with = form(&with_icon, &text, px);
         let x = |fm: &Form, id: &str| fm.item(id).expect("item exists").rect.x;
         for fm in [&without, &with] {
-            for id in ["product", "version", "copyright", "fact0", "fact1", "fact2", "memlabel"] {
+            for id in ["product", "version", "fact0", "fact1", "fact2", "memlabel"] {
                 assert_eq!(x(fm, id), 53, "{id}");
             }
             assert_eq!(x(fm, "memvalue"), 252);
@@ -505,7 +502,6 @@ mod tests {
         let caps = Fields {
             product: "ACE".into(),
             version: "ACE".into(),
-            copyright: "ACE".into(),
             facts: ["ACE".into(), "ACE".into(), "ACE".into()],
             memory_label: "ACE".into(),
             memory_value: "ACE".into(),
@@ -530,11 +526,6 @@ mod tests {
             last_ink_near(VERSION_BASE),
             Some(VERSION_BASE),
             "version ink ends on its base row"
-        );
-        assert_eq!(
-            last_ink_near(COPYRIGHT_BASE),
-            Some(COPYRIGHT_BASE),
-            "copyright ink ends on its base row"
         );
         for base in FACT_BASE {
             assert_eq!(last_ink_near(base), Some(base), "fact ink ends on its base row");
@@ -832,7 +823,6 @@ mod tests {
         Fields {
             product: "Reprise".into(),
             version: "Version 0.1.0 (Build a1b2c3d : 6.9.0-generic)".into(),
-            copyright: "Copyright (C) 2026".into(),
             facts: [
                 "Example CPU @ 2.00GHz".into(),
                 "Video:  amdgpu".into(),
