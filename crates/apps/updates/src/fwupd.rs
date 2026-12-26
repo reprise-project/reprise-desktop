@@ -1,6 +1,7 @@
 //! fwupd on the system bus. It downloads nothing itself: `curl` fetches the files here, and the
 //! daemon gets them as file descriptors.
 
+use reprisekit::names::sentence;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -175,14 +176,6 @@ fn at_device(s: u32) -> bool {
 
 fn unfinished() -> String {
     tr!("fwupd-unfinished")
-}
-
-fn sentence(s: &str) -> String {
-    let mut s = s.trim().to_string();
-    if !s.ends_with('.') {
-        s.push('.');
-    }
-    s
 }
 
 fn nothing_newer(e: &zbus::Error) -> bool {

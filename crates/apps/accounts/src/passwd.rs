@@ -169,14 +169,7 @@ impl Dialogue {
         let last = last.trim();
         let last = last.strip_prefix("passwd: ").unwrap_or(last);
         let last = last.strip_prefix("BAD PASSWORD: ").unwrap_or(last);
-        let mut s = last.to_string();
-        if let Some(c) = s.get(0..1) {
-            s.replace_range(0..1, &c.to_uppercase());
-        }
-        if !s.ends_with('.') {
-            s.push('.');
-        }
-        s
+        reprisekit::names::sentence(last)
     }
 }
 
