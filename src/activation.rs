@@ -998,9 +998,8 @@ impl State {
         }
     }
 
-    /// For a command line, in its [`crate::spawn::command_app`] scope. One that is a desktop
-    /// entry's own start, with no file, starts as the entry ([`State::spawn_app_activated`]); a
-    /// file is left to the shell, which may expand it.
+    /// In its [`crate::spawn::command_app`] scope. An entry's own start, with no file, goes as in
+    /// [`State::spawn_app_activated`]; a file is left to the shell, which may expand it.
     pub fn spawn_command_activated(&mut self, cmd: &str) {
         let app = crate::spawn::command_app(cmd, &self.app_index);
         let tells = app.as_ref().and_then(|a| self.told_of_line(cmd, a));
