@@ -413,7 +413,6 @@ pub fn read_bounded(fd: &OwnedFd, max: usize, timeout: Duration) -> std::io::Res
 mod tests {
     use super::*;
     use reprisebus::testbus::{CEILING, until};
-    use std::io::Read;
 
     fn pipe() -> (OwnedFd, OwnedFd) {
         let (read, write) = std::io::pipe().unwrap();

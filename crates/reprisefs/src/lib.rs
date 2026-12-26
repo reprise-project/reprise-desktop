@@ -128,9 +128,9 @@ pub mod zipwrite;
 mod fakesecrets;
 #[cfg(test)]
 pub(crate) mod testfs {
+    use std::os::unix::fs::MetadataExt;
     /// Two temp folders, each on a file system of its own.
     pub fn two_drives() -> (tempfile::TempDir, tempfile::TempDir) {
-        use std::os::unix::fs::MetadataExt;
         let (near, far) = (tempfile::tempdir(), tempfile::tempdir_in("/dev/shm"));
         let drives = (near.unwrap(), far.unwrap());
         let dev = |t: &tempfile::TempDir| t.path().metadata().unwrap().dev();
@@ -325,10 +325,7 @@ pub(crate) mod testfs {
     /// replaces it is flushed.
     pub(crate) fn open_till_flushed(path: &std::path::Path, f: impl FnOnce()) {
         let old = crate::undo::file_id(path).expect("the file to replace");
-        let id = |fd: &std::path::Path| {
-            use std::os::unix::fs::MetadataExt;
-            std::fs::metadata(fd).map(|m| (m.dev(), m.ino())).ok()
-        };
+        let id = |fd: &std::path::Path| std::fs::metadata(fd).map(|m| (m.dev(), m.ino())).ok();
         crate::ops::IN_FLUSH.set(Some(Box::new(move || {
             let mut open = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
             assert!(open.any(|fd| id(&fd.path()) == Some(old)), "freed before the flush");

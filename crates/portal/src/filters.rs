@@ -71,7 +71,6 @@ pub fn with_current(mut filters: Vec<Filter>, current: Option<Filter>) -> (Vec<F
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zbus::Variant;
 
     fn f(label: &str, pats: Vec<Pattern>) -> Filter {
         Filter { label: label.into(), patterns: pats }

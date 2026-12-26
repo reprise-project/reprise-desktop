@@ -293,6 +293,7 @@ impl<'de> Deserialize<'de> for Dict {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::StreamExt;
 
     fn signal<B: serde::Serialize + zbus::DynamicType>(body: &B) -> Message {
         Message::signal("/a", "org.example.A", "Update").build(body).unwrap()
@@ -360,7 +361,6 @@ mod tests {
 
     /// The peer answers every call with `value`.
     fn read_property<T: DeserializeOwned + Type>(value: Variant<'static>) -> Result<T, Refused> {
-        use futures_util::StreamExt;
         zbus::block_on(async {
             let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
             let (server, client) = futures_util::join!(
@@ -388,7 +388,6 @@ mod tests {
 
     #[test]
     fn an_oversized_getall_falls_back_to_each_property_and_drops_only_the_large_one() {
-        use futures_util::StreamExt;
         let art = "x".repeat(MAX_BODY + 1);
         let value = |name: &str| match name {
             "PlaybackStatus" => Some(Variant::from("Playing")),

@@ -276,10 +276,10 @@ fn gone(file: &Path, e: std::io::Error) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn a_file_written_is_found_by_its_extension_in_a_private_folder() {
-        use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("reprise").join("paint");
         let kept = write(&dir, 42, "Untitled", "png", b"picture").unwrap();
@@ -320,7 +320,6 @@ mod tests {
 
     #[test]
     fn a_kept_file_is_offered_to_no_other_instance_until_its_claim_drops() {
-        use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("notepad");
         let first = keep(&dir, 42, "notes", "txt", b"one", None, None).unwrap();

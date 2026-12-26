@@ -830,11 +830,11 @@ fn existing_names(dir: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testfs::waker;
+    use crate::testfs::{dead, waker};
     use reprisebus::testbus::{CEILING, until};
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::fs::PermissionsExt;
     use std::sync::mpsc::channel;
-    use std::time::Duration;
 
     fn item(src: PathBuf, op: DropOp) -> PutItem {
         PutItem {
@@ -1326,7 +1326,6 @@ mod tests {
     /// nothing needs. Until both are in the history, clearing the bin could erase the other's.
     #[test]
     fn of_two_puts_at_once_the_last_makes_room_and_spares_what_both_replaced() {
-        use crate::testfs::dead;
         for first_ends_first in [true, false] {
             let t = tempfile::tempdir().unwrap();
             let p = |n: &str| t.path().join(n);
@@ -1562,7 +1561,6 @@ mod tests {
     /// A folder holding `a.txt`, `sub/b.txt` (mode 000) and `sub/c.txt`, copied into `dest` on a
     /// job that answers `pick` on each failure.
     fn copy_with_a_locked_file(t: &Path, pick: Decision) -> Vec<PutEvent> {
-        use std::os::unix::fs::PermissionsExt;
         let (src, dest) = (t.join("src"), t.join("dest"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
@@ -1701,7 +1699,7 @@ mod tests {
         t: &Path,
         answer: impl Fn(&PutJob),
     ) -> Option<(Vec<PutEvent>, PathBuf, PathBuf)> {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::os::unix::fs::MetadataExt;
         let (src, dest) = (shm.join("src"), t.join("dest"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
@@ -1735,7 +1733,6 @@ mod tests {
         locked: &str,
         answer: impl Fn(&PutJob),
     ) -> (Vec<PutEvent>, PathBuf, PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
         let (src, dest) = (t.join("src"), t.join("dest"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
         std::fs::create_dir_all(dest.join("src/sub")).unwrap();
@@ -1788,7 +1785,6 @@ mod tests {
 
     #[test]
     fn a_retry_in_a_replace_merge_merges_the_file_once_it_reads() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let locked = t.path().join("src/sub/b.txt");
         let decide = move |job: &PutJob| {
@@ -1893,7 +1889,6 @@ mod tests {
 
     #[test]
     fn a_replace_merge_failing_on_an_entry_tells_whether_part_had_merged() {
-        use std::os::unix::fs::PermissionsExt;
         // A job that does not ask ends at the failure; returns its `merged` and the merged tree.
         let fail_at = |locked: &str| {
             let t = tempfile::tempdir().unwrap();
@@ -1934,7 +1929,6 @@ mod tests {
 
     #[test]
     fn a_merge_failing_after_the_watch_gave_up_tells_in_the_give_up_that_part_merged() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         std::fs::create_dir_all(&src).unwrap();
@@ -2075,7 +2069,6 @@ mod tests {
             );
             assert_eq!(tree(&src), ["a.txt", "ln", "sub", "sub/b.txt", "sub/c.txt"]);
             assert_eq!(tree(&dest), Vec::<String>::new(), "the part copied so far is removed");
-            use std::os::unix::fs::PermissionsExt;
             let locked = src.join("sub/b.txt");
             std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o644)).unwrap();
             std::fs::remove_dir_all(&shm).unwrap();
@@ -2181,7 +2174,6 @@ mod tests {
 
     #[test]
     fn a_drive_folder_that_cannot_be_read_is_flushed_through_the_folder_above() {
-        use std::os::unix::fs::PermissionsExt;
         ONTO_A_DRIVE.set(Some(true));
         let t = tempfile::tempdir().unwrap();
         let dest = t.folder("dest");
@@ -2673,7 +2665,6 @@ mod tests {
 
     #[test]
     fn a_link_into_a_stopped_mount_moves_without_asking_the_mount() {
-        use crate::testfs::dead;
         let t = tempfile::tempdir().unwrap();
         let mount = t.path().join("mount");
         let (desktop, dest) = (t.path().join("Desktop"), t.path().join("Documents"));

@@ -2657,6 +2657,7 @@ pub(crate) mod tests {
     use super::*;
     use reprisebus::testbus::until;
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::process::Command;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
@@ -2801,7 +2802,6 @@ pub(crate) mod tests {
 
     #[test]
     fn every_name_lists_as_stored_and_opens_its_own_bytes() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let work = t.path().join("work");
         std::fs::create_dir_all(work.join("dir")).unwrap();
@@ -3408,7 +3408,6 @@ pub(crate) mod tests {
 
     #[test]
     fn scratch_folders_are_private_and_old_ones_go() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let base = t.path().join("archives");
         let one = scratch_in(&base, 3600, &Store::Cache).unwrap();
@@ -3920,7 +3919,6 @@ pub(crate) mod tests {
 
     #[test]
     fn picked_files_and_folders_copy_out_whole_as_plain_files_and_folders() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let archive = pack(t.path());
         let entries = listed(&archive);
@@ -3955,7 +3953,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_copy_out_of_an_entry_dated_before_1970_keeps_the_date() {
-        use std::os::unix::fs::MetadataExt;
         let file = tempfile::tempfile().unwrap();
         for secs in [-300_000_000, 0, 300_000_000] {
             let e = Entry {
@@ -3973,7 +3970,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_zip_entry_a_year_back_lists_and_copies_with_its_seconds() {
-        use std::os::unix::fs::MetadataExt;
         let t = tempfile::tempdir().unwrap();
         let old = (now() - 400 * 24 * 60 * 60) | 1;
         let f = std::fs::File::create(t.path().join("old.txt")).unwrap();
@@ -4027,7 +4023,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_zip_lists_and_copies_out_the_time_bsdtar_extracts_whatever_fields_it_carries() {
-        use std::os::unix::fs::MetadataExt;
         let (a, b) = (1_577_930_645u32, 1_600_000_000u32);
         let field = |id: u16, data: &[u8]| {
             let mut f = id.to_le_bytes().to_vec();
@@ -4072,7 +4067,6 @@ pub(crate) mod tests {
     }
 
     fn copies_out_dated_under(umask: u32) {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let t = tempfile::tempdir().unwrap();
         let work = t.path().join("work");
         std::fs::create_dir_all(work.join("d/inner")).unwrap();
@@ -4306,7 +4300,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_copy_job_lands_each_picked_copy_in_its_private_scratch_folder() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let base = t.path().join("archives");
         let archive = pack(t.path());
@@ -4412,7 +4405,6 @@ pub(crate) mod tests {
 
     /// `docs/a.txt` in `dir`, as the copy of a folder that its owner may not write.
     fn copied_docs(dir: &Path) {
-        use std::os::unix::fs::PermissionsExt;
         dir.file("docs/a.txt", "a");
         std::fs::set_permissions(dir.join("docs"), PermissionsExt::from_mode(0o500)).unwrap();
     }

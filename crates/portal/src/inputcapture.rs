@@ -470,7 +470,6 @@ async fn relay(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inputlink::{Barrier, Zone};
 
     #[test]
     fn a_remembered_allow_names_each_device_it_grants() {

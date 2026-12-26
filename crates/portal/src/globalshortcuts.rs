@@ -578,6 +578,7 @@ fn shortcuts_page(options: &HashMap<String, Variant<'_>>) -> std::process::Comma
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inputlink::tests::{fake_compositor, link_on, request};
 
     #[test]
     fn the_shortcuts_page_gets_the_requests_token_and_never_the_portals() {
@@ -723,7 +724,6 @@ mod tests {
 
     #[test]
     fn a_host_program_s_write_takes_the_chords_from_the_sandboxed_sessions_of_its_id() {
-        use crate::inputlink::tests::{fake_compositor, link_on, request};
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {
             fake_compositor(&mut theirs, 2, 15);
@@ -765,7 +765,6 @@ mod tests {
 
     #[test]
     fn a_sandbox_that_only_opens_a_session_over_a_host_program_s_shortcuts_gets_none_of_them() {
-        use crate::inputlink::tests::{fake_compositor, link_on, request};
         let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {
@@ -874,7 +873,6 @@ mod tests {
         config: Config,
         gate: &'static crate::tests::Gate,
     ) -> (u32, Results, bool) {
-        use crate::inputlink::tests::{fake_compositor, link_on, request};
         let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         std::thread::spawn(move || {

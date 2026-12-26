@@ -362,6 +362,7 @@ fn install(
 mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::fs::MetadataExt;
 
     #[test]
     fn the_preview_reads_the_bytes_it_was_given_and_cannot_be_rewritten() {
@@ -539,7 +540,6 @@ mod tests {
 
     /// A memfd for a fake read, its inode noted in `held`.
     fn held_memfd(held: &std::sync::atomic::AtomicU64) -> File {
-        use std::os::unix::fs::MetadataExt;
         let file = sealed_copy(&b"picture"[..], 64).unwrap();
         let ino = file.metadata().unwrap().ino();
         held.store(ino, std::sync::atomic::Ordering::SeqCst);
@@ -548,7 +548,6 @@ mod tests {
 
     /// Whether this process still holds the memfd [`held_memfd`] noted in `held`.
     fn holds_the_memfd(held: &std::sync::atomic::AtomicU64) -> bool {
-        use std::os::unix::fs::MetadataExt;
         let ino = held.load(std::sync::atomic::Ordering::SeqCst);
         std::fs::read_dir("/proc/self/fd").unwrap().flatten().any(|fd| {
             let memfd = std::fs::read_link(fd.path())

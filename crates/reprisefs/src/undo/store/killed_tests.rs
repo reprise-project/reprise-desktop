@@ -4,8 +4,6 @@
 use super::*;
 use crate::undo::{item_id, landed};
 use reprisekit::wallpapers::noise::Rng;
-use std::collections::BTreeMap;
-use std::time::Instant;
 
 const NAMES: [&str; 8] = ["a", "b", "c.txt", "d.txt", "e", "f", "g.txt", "h"];
 

@@ -597,7 +597,6 @@ pub(crate) mod tests {
     use crate::encode::probe::RENDER_NODE;
     use crate::stream::XRGB8888;
     use crate::testgpu::{Need, lacks};
-    use ::ffmpeg::frame;
     use std::sync::Arc;
 
     fn silence() {

@@ -299,7 +299,6 @@ impl FileChooser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::ffi::OsStrExt;
 
     #[test]
     fn a_path_from_ay_loses_one_trailing_nul() {

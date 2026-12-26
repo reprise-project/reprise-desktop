@@ -151,7 +151,6 @@ pub fn choice_answers(choices: &[Choice], form: &Form) -> Vec<(String, String)> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::controls::form::Control;
     use reprisekit::theme::FontConfig;
 
     fn check(id: &str, initial: &str) -> Choice {

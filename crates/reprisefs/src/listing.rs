@@ -827,6 +827,7 @@ mod tests {
     use super::*;
     use reprisebus::testbus::{CEILING, until};
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::fs::FileTypeExt;
     #[test]
     fn a_type_only_homes_database_describes_lists_as_the_generic_type_while_home_does_not_answer() {
         if !reprisebus::testsession::alone_with_mounts() {
@@ -1278,7 +1279,6 @@ mod tests {
     }
 
     fn waits_on_a_pipe(p: &Path) -> Target {
-        use std::os::unix::fs::FileTypeExt;
         if std::fs::metadata(p).is_ok_and(|m| m.file_type().is_fifo()) {
             let _ = std::fs::File::open(p);
         }
@@ -1320,7 +1320,6 @@ mod tests {
 
     #[test]
     fn relisting_a_dead_link_twenty_times_keeps_live_links_and_one_blocked_follow() {
-        use std::os::unix::fs::FileTypeExt;
         use std::sync::atomic::AtomicUsize;
         static BLOCKED: AtomicUsize = AtomicUsize::new(0);
         fn follow(p: &Path) -> Target {

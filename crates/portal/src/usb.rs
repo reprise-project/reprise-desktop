@@ -295,7 +295,8 @@ fn unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::permit::{Consent, consent, held_for};
+    use crate::inputlink::tests::link_on;
+    use crate::permit::{consent, held_for};
 
     fn props(pairs: &[(&str, &str)]) -> Info {
         let map = (pairs.iter())
@@ -523,7 +524,7 @@ mod tests {
 
     #[test]
     fn a_remembered_allow_answers_without_exporting_the_x11_parent() {
-        use crate::inputlink::tests::{fake_x11_exports_until, link_on};
+        use crate::inputlink::tests::fake_x11_exports_until;
         const LAST: u32 = 1;
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let compositor = fake_x11_exports_until(theirs, LAST);
@@ -551,7 +552,7 @@ mod tests {
 
     #[test]
     fn a_device_the_store_lacks_is_asked_under_the_exported_parent_offering_remember() {
-        use crate::inputlink::tests::{fake_x11_export, link_on};
+        use crate::inputlink::tests::fake_x11_export;
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let compositor = fake_x11_export(theirs, "abc");
         let mut other = STICK;

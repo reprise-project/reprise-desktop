@@ -515,7 +515,7 @@ pub fn recorded(
 mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
-    use std::path::Path;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn recent_files_follow_the_xbel_file() {
@@ -562,7 +562,6 @@ mod tests {
 
     #[test]
     fn clearing_leaves_an_xbel_with_no_bookmarks_and_its_mode() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let (a, xbel) = (dir.path().join("a.txt"), dir.path().join("recently-used.xbel"));
         std::fs::write(&a, "").unwrap();
@@ -946,7 +945,6 @@ mod tests {
 
     #[test]
     fn removing_rewrites_the_xbel_only_when_a_bookmark_goes() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let file = |n: &str| {
             let p = dir.path().join(n);

@@ -1327,7 +1327,6 @@ pub(crate) fn sync_done() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::fd::AsRawFd;
 
     fn offering(shm_formats: Vec<wl_shm::Format>) -> Constraints {
         Constraints {

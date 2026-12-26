@@ -2278,6 +2278,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inputlink::tests::link_on;
 
     /// Run `dialog` with the `Request` at `handle` served, as a call's box runs.
     async fn with_request<T: Send + 'static>(
@@ -2535,7 +2536,7 @@ mod tests {
 
     #[test]
     fn a_restored_share_the_picker_skips_exports_no_x11_parent() {
-        use crate::inputlink::tests::{fake_x11_exports_until, link_on};
+        use crate::inputlink::tests::fake_x11_exports_until;
         const WINDOW: u32 = 0x3a0_0007;
         const LAST: u32 = 1;
         let listed: Listed = (vec![at("DP-1", 0, 0)], Vec::new());
@@ -2920,7 +2921,7 @@ mod tests {
         I: zbus::object_server::Interface,
         B: serde::Serialize + zbus::zvariant::DynamicType,
     {
-        use crate::inputlink::tests::{link_on, never_exports};
+        use crate::inputlink::tests::never_exports;
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let exported = never_exports(theirs);
         let mut served = None;

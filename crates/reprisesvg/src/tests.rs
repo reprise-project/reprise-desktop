@@ -2,6 +2,7 @@ use super::{
     MAX_SIDE, SPENT, SVG_MAX_BYTES, SVG_MAX_IMAGES, SVG_MAX_PICTURE_PIXELS, SVG_MAX_WORK, Svg,
     parse_xml, svg_over_budget, svg_side,
 };
+use resvg::tiny_skia::{IntRect, Transform};
 use std::fs;
 
 struct Image {
@@ -652,7 +653,7 @@ fn thread_time() -> f64 {
 
 /// resvg's CPU time to draw `tree` at `px` square, in ns: the median of `runs` after one warm-up.
 fn draw_time(tree: &resvg::usvg::Tree, px: u32, runs: usize) -> f64 {
-    use resvg::tiny_skia::{Pixmap, Transform};
+    use resvg::tiny_skia::Pixmap;
     let ts =
         Transform::from_scale(px as f32 / tree.size().width(), px as f32 / tree.size().height());
     let mut times: Vec<f64> = (0..=runs)
@@ -1007,7 +1008,6 @@ fn resvg_filter_layer(
     region: resvg::tiny_skia::Rect,
     bound: resvg::tiny_skia::IntRect,
 ) -> Option<(resvg::tiny_skia::IntRect, f64, resvg::tiny_skia::Transform)> {
-    use resvg::tiny_skia::{IntRect, Transform};
     let sx = ts.sx.hypot(ts.ky);
     let sy = ts.kx.hypot(ts.sy);
     let rest = Transform::from_row(ts.sx / sx, ts.ky / sx, ts.kx / sy, ts.sy / sy, 0.0, 0.0);
@@ -1075,7 +1075,7 @@ fn cargo_lock_holds_the_resvg_the_svg_price_was_checked_against() {
 
 /// The wide region at 16 px: its canvas bound and region.
 fn wide_region() -> (resvg::tiny_skia::IntRect, resvg::tiny_skia::Rect) {
-    use resvg::tiny_skia::{IntRect, Rect};
+    use resvg::tiny_skia::Rect;
     let bound = IntRect::from_xywh(-32, -32, 80, 80).unwrap();
     (bound, Rect::from_xywh(-1e5, -1e5, 2e5, 2e5).unwrap())
 }
@@ -1103,7 +1103,6 @@ fn a_steeply_skewed_filter_region_draws_smaller_or_is_refused() {
 /// through.
 #[test]
 fn a_skewed_or_rotated_filter_region_is_priced_at_least_at_the_layer_resvg_draws() {
-    use resvg::tiny_skia::Transform;
     let (bound, region) = wide_region();
     let covers = |transform: &str, ts: Transform| {
         let price = least_budget(&wide_filter_tree(transform), 16);
@@ -1138,7 +1137,6 @@ fn a_skewed_or_rotated_filter_region_is_priced_at_least_at_the_layer_resvg_draws
 /// A skewed filtered group inside another stretches the bound again.
 #[test]
 fn nested_skewed_filter_regions_are_priced_at_least_at_the_layers_resvg_draws() {
-    use resvg::tiny_skia::Transform;
     let (bound, region) = wide_region();
     for angle in [10.0f32, 30.0, 45.0, 60.0, 70.0, 75.0, 80.0] {
         let tree = budget_tree(&format!(

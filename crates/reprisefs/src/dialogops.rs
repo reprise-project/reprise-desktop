@@ -168,6 +168,7 @@ pub fn not_responding_text(path: &Path) -> String {
 mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::ffi::OsStrExt;
 
     #[test]
     fn an_error_box_says_why_without_the_errno() {
@@ -181,7 +182,6 @@ mod tests {
 
     #[test]
     fn a_typed_name_resolves_from_home_the_root_an_alias_or_the_folder() {
-        use std::os::unix::ffi::OsStrExt;
         let (home, base) = (Path::new("/home/u"), Path::new("/home/u/Documents"));
         let raw = std::ffi::OsStr::from_bytes(b"caf\xe9.txt").to_os_string();
         let found = Path::new("/srv").join(&raw);
@@ -217,7 +217,6 @@ mod tests {
 
     #[test]
     fn an_alias_is_a_link_target_or_a_raw_name() {
-        use std::os::unix::ffi::OsStrExt;
         let dir = Path::new("/d");
         assert_eq!(alias(dir, Path::new("/d/a.txt")), None);
         assert_eq!(alias(dir, Path::new("/srv/a.txt")), Some("/srv/a.txt".into()));

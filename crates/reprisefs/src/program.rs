@@ -899,8 +899,9 @@ pub fn run_failed_text(name: &str, e: &io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
-    use std::path::PathBuf;
+    use std::os::unix::process::CommandExt;
 
     fn dir(test: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("reprise-program-{test}-{}", std::process::id()));
@@ -1222,7 +1223,6 @@ mod tests {
 
     #[test]
     fn the_stay_wrapper_runs_the_script_until_enter_closes_it_and_again_on_r() {
-        use std::io::Write;
         let d = dir("stay").join("a b $x 'q\"");
         std::fs::create_dir_all(&d).unwrap();
         let run = |body: &[u8]| {
@@ -1253,8 +1253,7 @@ mod tests {
     /// Runs `argv` with a terminal of its own as its session's, typing each of `typed` once the
     /// output holds the text before it. Returns the output once it ends.
     fn typed_into(argv: Vec<OsString>, typed: &[(&str, &[u8])]) -> String {
-        use std::io::{Read, Write};
-        use std::os::unix::process::CommandExt;
+        use std::io::Read;
         let (ours, theirs) = crate::pty::open_pty(None).unwrap();
         let mut c = command(argv);
         c.stdin(theirs.try_clone().unwrap());
@@ -1336,7 +1335,6 @@ mod tests {
 
     #[test]
     fn the_close_wrapper_waits_only_when_the_script_fails() {
-        use std::io::Write;
         let d = dir("close");
         let run = |name: &str, body: &[u8]| {
             let script = file(&d, name, body, 0o755);
@@ -1372,7 +1370,6 @@ mod tests {
 
     #[test]
     fn the_close_wrapper_outlasts_a_setsid_child_until_it_leaves_the_group() {
-        use std::os::unix::process::CommandExt;
         let d = dir("close-group");
         let pid_file = d.join("pid");
         let body = format!(

@@ -2,7 +2,8 @@ use crate::trash::{self, Bins};
 use reprisebus::testsession::TestDir as _;
 use std::fs;
 use std::io;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::fd::AsFd;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 fn uid() -> u32 {
@@ -136,8 +137,6 @@ fn making_room_never_walks_a_linked_files() {
 /// What a drive that goes away keeps of it cannot be shown here.
 #[test]
 fn every_record_is_handed_to_the_drive_as_it_is_written() {
-    use std::os::fd::AsFd;
-    use std::os::unix::fs::MetadataExt;
     let t = tempfile::tempdir().unwrap();
     let bins = Bins::new(t.path().join("Trash"), Vec::new());
     let x = t.file("x.txt", "x");
@@ -181,8 +180,6 @@ fn an_expunged_that_is_a_link_or_a_file_takes_nothing_and_goes_with_an_empty() {
 #[test]
 fn a_folder_of_another_owner_or_on_another_mount_is_not_the_trashs_own() {
     use super::{Sub, own_sub};
-    use std::os::fd::AsFd;
-    use std::os::unix::fs::MetadataExt;
     let sub = |dir: &Path, name: &str| {
         let name = std::ffi::CString::new(name).unwrap();
         own_sub(fs::File::open(dir).unwrap().as_fd(), &name).unwrap()
@@ -268,7 +265,6 @@ fn a_drive_restore_never_follows_a_link_on_the_drive() {
 /// still the folder, though the kernel names it otherwise, and by where it is once it moved.
 #[test]
 fn a_restore_into_an_open_folder_names_it_as_opened_until_it_moves() {
-    use std::os::fd::AsFd;
     let d = drive();
     let real = d.top.folder("Work");
     let linked = d.t.path().join("linked");

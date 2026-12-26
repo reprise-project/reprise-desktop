@@ -1,5 +1,8 @@
 use super::*;
+use crate::rights::{Access, Change, Kept};
 use reprisebus::testsession::TestDir as _;
+use std::fs;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
     let moves = AttrMoves { read_only: Some(on), ..Default::default() };
@@ -72,7 +75,6 @@ fn a_folders_counts_read_as_the_delete_box_reads_its_count() {
 
 #[test]
 fn hidden_renames_a_name_that_is_not_utf8_by_its_bytes() {
-    use std::os::unix::ffi::OsStrExt;
     let t = tempfile::tempdir().unwrap();
     let plain = t.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9.txt"));
     let dotted = t.path().join(std::ffi::OsStr::from_bytes(b".caf\xe9.txt"));
@@ -95,7 +97,6 @@ fn hiding_adds_one_dot_and_showing_takes_it() {
 
 #[test]
 fn a_properties_rename_keeps_a_name_that_is_not_utf8_by_its_bytes() {
-    use std::os::unix::ffi::OsStrExt;
     let raw = |b: &[u8]| std::ffi::OsStr::from_bytes(b).to_os_string();
     let plain = Path::new("/d").join(raw(b"caf\xe9.txt"));
     let dotted = Path::new("/d").join(raw(b".caf\xe9.txt"));
@@ -446,7 +447,6 @@ fn in_terminal(id: &str, mimes: &[&str]) -> AppEntry {
 
 #[test]
 fn a_script_that_opens_as_text_opens_in_a_program_with_a_window_that_declares_its_type() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let file = |name: &str, text: &str, mode| {
         let p = dir.path().join(name);
@@ -538,7 +538,6 @@ fn a_song_opens_in_a_player_before_the_browser_that_also_declares_it() {
 
 #[test]
 fn a_script_that_may_not_run_opens_in_notepad_unless_a_program_was_chosen_for_its_type_or_text() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let file = |name: &str, bytes: &[u8], mode| {
         let p = dir.path().join(name);
@@ -815,7 +814,6 @@ fn a_web_link_is_an_internet_shortcut() {
 
 #[test]
 fn an_untrusted_launcher_is_the_plain_file_it_lists_as() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let app = "[Desktop Entry]\nType=Application\nName=Terminal\nExec=foot\n";
     let plain = dir.file("plain.desktop", app);
@@ -1074,7 +1072,6 @@ fn a_symlink_to_a_document_shows_what_opens_its_target() {
 
 #[test]
 fn an_executable_script_opens_with_nothing_and_is_described_by_its_name() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let f = dir.file("hi.sh", "#!/bin/sh\n");
     let db = apps::MimeDb::parse(["50:application/x-shellscript:*.sh\n"]);
@@ -1109,7 +1106,6 @@ fn an_executable_script_opens_with_nothing_and_is_described_by_its_name() {
 
 #[test]
 fn read_only_clears_and_restores_the_write_bits() {
-    use std::os::unix::fs::PermissionsExt;
     let base = std::env::temp_dir().join(format!("reprise-attrs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let f = base.file("a.txt", "x");
@@ -1126,7 +1122,6 @@ fn read_only_clears_and_restores_the_write_bits() {
 
 #[test]
 fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
-    use std::os::unix::fs::PermissionsExt;
     let base = std::env::temp_dir().join(format!("reprise-exec-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let f = base.file("hi.sh", "#!/bin/sh\n");
@@ -1152,8 +1147,6 @@ fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
 /// In a sticky folder only the owner of the file or the folder renames it.
 #[test]
 fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
-    use std::fs;
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let me = rustix::process::geteuid().as_raw();
     let t = tempfile::tempdir().unwrap();
     let file = t.file("a.txt", "x");
@@ -1183,8 +1176,6 @@ fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
 
 #[test]
 fn a_folder_that_may_not_be_opened_is_denied_and_one_below_makes_the_totals_a_floor() {
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let shut = t.folder("shut");
     shut.file("a.txt", "x");
@@ -1303,7 +1294,6 @@ fn the_hidden_tree_lists_names_and_never_renames() {
 
 #[test]
 fn a_tree_write_names_the_folder_whose_listing_breaks_off_and_leaves_what_is_in_it() {
-    use std::os::unix::fs::MetadataExt;
     let base = tempfile::tempdir().unwrap();
     let tree = base.path().join("tree");
     let (broken, sound) = (tree.join("a/broken"), tree.join("a/sound"));
@@ -1335,7 +1325,6 @@ fn a_tree_write_names_the_folder_whose_listing_breaks_off_and_leaves_what_is_in_
 
 #[test]
 fn a_tree_write_goes_on_past_what_it_cannot_change_and_says_how_much_that_is() {
-    use std::os::unix::fs::PermissionsExt;
     let lock = AttrMoves { read_only: Some(true), ..Default::default() };
     for (shut, said) in [
         (&["a"][..], "a: Access is denied"),
@@ -1362,7 +1351,6 @@ fn a_tree_write_goes_on_past_what_it_cannot_change_and_says_how_much_that_is() {
 
 #[test]
 fn a_tree_write_enters_no_link_that_takes_a_listed_folders_place() {
-    use std::os::unix::fs::PermissionsExt;
     let index = AttrMoves { index: Some(false), ..Default::default() };
     let lock = AttrMoves { read_only: Some(true), ..Default::default() };
     for (moves, hidden) in [(&index, None), (&lock, None), (&index, Some(true))] {
@@ -1422,7 +1410,6 @@ fn read_only_and_hidden_land_together_down_a_tree() {
 
 #[test]
 fn the_read_only_tree_leaves_symlinked_files_and_folders_alone() {
-    use std::os::unix::fs::PermissionsExt;
     let base = tempfile::tempdir().unwrap();
     let tree = base.path().join("tree");
     let outside = base.path().join("outside");
@@ -1452,7 +1439,6 @@ fn the_read_only_tree_leaves_symlinked_files_and_folders_alone() {
 
 #[test]
 fn apply_to_subfolders_skips_a_folder_link() {
-    use std::os::unix::fs::PermissionsExt;
     let base = tempfile::tempdir().unwrap();
     let real = base.path().join("real");
     let outside = base.path().join("outside");
@@ -1478,7 +1464,6 @@ fn apply_to_subfolders_skips_a_folder_link() {
 
 #[test]
 fn a_folder_link_is_no_real_dir_and_its_tree_is_not_entered() {
-    use std::os::unix::fs::PermissionsExt;
     let base = tempfile::tempdir().unwrap();
     let outside = base.path().join("outside");
     let link = base.path().join("link");
@@ -1587,7 +1572,6 @@ fn the_task_panes_date_names_yesterday_and_drops_the_seconds() {
 
 #[test]
 fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
-    use std::os::unix::fs::PermissionsExt;
     if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
@@ -1693,8 +1677,6 @@ fn open_runs_the_default_program_else_shows_the_file_in_its_folder() {
 
 #[test]
 fn a_hidden_item_of_the_home_folder_among_others_gets_no_new_rights() {
-    use crate::rights::{Access, Change, Kept};
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let paths = [".netrc", ".ssh", "Music", "song"].map(|n| t.path().join(n));
     let [netrc, ssh, music, song] = &paths;
@@ -1735,8 +1717,7 @@ fn a_hidden_item_of_the_home_folder_among_others_gets_no_new_rights() {
 
 #[test]
 fn an_item_left_alone_among_others_stays_read_only_with_its_note() {
-    use crate::rights::{Access, Change, Kept};
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
     let t = tempfile::tempdir().unwrap();
     let paths = [".netrc", "keys", "song"].map(|n| t.path().join(n));
     let mode = |p: &PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;

@@ -658,6 +658,10 @@ fn prompt(
 mod tests {
     use super::*;
     use crate::dialog::tests::drawn;
+    use repriseapp::{App, MAIN};
+    use reprisekit::controls::form::{Event, Key};
+    use reprisekit::interface::Interface;
+    use reprisekit::theme::FontConfig;
 
     const KINDS: [Kind; 12] = [
         Kind::RemoteControl(Devices::Keyboard),
@@ -751,7 +755,6 @@ mod tests {
 
     #[test]
     fn a_bare_letter_answers_no_permission_prompt() {
-        use reprisekit::controls::form::{Event, Key};
         let input = Input { app: "Chromium".into(), offer_remember: true, ..Default::default() };
         for kind in KINDS {
             let mut f = built(kind, &input);
@@ -765,7 +768,6 @@ mod tests {
 
     #[test]
     fn up_then_enter_answers_no_permission_prompt_with_allow() {
-        use reprisekit::controls::form::{Event, Key};
         for kind in KINDS {
             let mut f = built(kind, &Input::default());
             f.key(Key::Up);
@@ -825,7 +827,6 @@ mod tests {
             p.decide(ev);
             answer.lock().unwrap().answer
         };
-        use reprisekit::controls::form::Event;
         assert_eq!(answer_to(Event::Pressed("deny")), Answer::Deny);
         assert_eq!(answer_to(Event::Pressed("allow")), Answer::Allow { remember: false });
         assert_eq!(answer_to(Event::Cancel), Answer::Dismissed);
@@ -834,7 +835,7 @@ mod tests {
 
     #[test]
     fn enter_and_space_close_the_prompt_unanswered_and_alt_d_denies() {
-        use repriseapp::{App, Event, KeyInput, MAIN, Mods};
+        use repriseapp::{Event, KeyInput, Mods};
         use reprisekit::textedit::keysym;
         let answer_to = |sym: u32, ch: &str, mods: Mods| {
             let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
@@ -865,7 +866,6 @@ mod tests {
 
     #[test]
     fn a_press_after_the_prompt_answered_or_closed_changes_nothing() {
-        use reprisekit::controls::form::Event;
         let answer_to = |events: [Event; 2]| {
             let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
             let kind = Kind::Shortcuts;
@@ -983,7 +983,7 @@ mod tests {
 
     #[test]
     fn a_double_click_on_a_listed_line_answers_nothing() {
-        use repriseapp::{App, Event, MAIN, PointerInput};
+        use repriseapp::{Event, PointerInput};
         let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
         let input = listing(10);
         let mut p = waited(&input, &answer);
@@ -1017,8 +1017,6 @@ mod tests {
 
     #[test]
     fn every_prompt_and_note_fit_the_text_column() {
-        use reprisekit::text::TextRenderer;
-        use reprisekit::theme::FontConfig;
         let column = CLIENT.0 - TEXT_X - 11;
         for face in ["Tahoma", "DejaVu Sans"] {
             let cfg = FontConfig { family: vec![face.into()], ..FontConfig::default() };
@@ -1077,7 +1075,6 @@ mod tests {
 
     #[test]
     fn only_an_allow_with_a_box_ticked_grants_what_the_box_says() {
-        use reprisekit::controls::form::Event;
         let answer_to = |ticked: &'static str, ev| {
             let input = Input { offer_prompts: true, ..sharing(true).0 };
             let kind = Kind::RemoteControl(Devices::Both);
@@ -1114,8 +1111,6 @@ mod tests {
 
     #[test]
     fn remote_prompt_with_prompts_pixels() {
-        use reprisekit::interface::Interface;
-        reprisekit::pins::fonts();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for (pct, scale) in [(100, 1), (200, 1), (100, 2)] {
@@ -1150,7 +1145,7 @@ mod tests {
     fn allow_answers(f: Form) -> Answer {
         let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
         let mut p = prompt(Kind::Wallpaper, f, CLIENT, None, None, answer.clone());
-        p.decide(reprisekit::controls::form::Event::Pressed("allow"));
+        p.decide(Event::Pressed("allow"));
         answer.lock().unwrap().answer
     }
 
@@ -1173,7 +1168,6 @@ mod tests {
 
     #[test]
     fn a_previewed_prompt_greys_allow_until_the_picture_shows() {
-        use reprisekit::controls::form::{Event, Key};
         let (_, mut f) = wallpaper();
         assert!(!allow_enabled(&f));
         assert_eq!(status(&f), [loading()]);
@@ -1216,7 +1210,6 @@ mod tests {
 
     #[test]
     fn a_picture_that_cannot_be_previewed_cannot_be_allowed() {
-        use reprisekit::controls::form::{Event, Key};
         let (_, mut f) = wallpaper();
         show_preview(&mut f, None);
         assert!(!allow_enabled(&f));
@@ -1236,9 +1229,6 @@ mod tests {
 
     #[test]
     fn wallpaper_prompt_pixels() {
-        use reprisekit::interface::Interface;
-        use reprisekit::text::TextRenderer;
-        reprisekit::pins::fonts();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [100, 150] {
@@ -1265,8 +1255,6 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_wallpaper() {
-        use reprisekit::text::TextRenderer;
-        use reprisekit::theme::{FontConfig, Theme};
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
         for state in ["loading", "shown", "cannot-show"] {
@@ -1297,8 +1285,6 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_shortcuts() {
-        use reprisekit::text::TextRenderer;
-        use reprisekit::theme::{FontConfig, Theme};
         let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let input = Input {

@@ -884,7 +884,6 @@ mod tests {
     use crate::trash::Trashed;
     use crate::undo::{Dates, ItemId, Landed, ZipFile};
     use crate::zipwrite::{Entries, ZipUndo};
-    use std::ffi::OsStr;
 
     fn two_windows() -> (tempfile::TempDir, SharedUndo, SharedUndo) {
         let t = tempfile::tempdir().unwrap();

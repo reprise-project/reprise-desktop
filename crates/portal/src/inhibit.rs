@@ -922,6 +922,7 @@ impl Monitor {
 mod tests {
     use super::*;
     use crate::tests::{call_portal, close_request, portal_with};
+    use futures_lite::StreamExt;
     use reprisebus::testbus::Compositor;
     use reprisebus::testbus::{Bus, bus, connect, serve, service};
     use reprisebus::view::View;
@@ -1366,7 +1367,6 @@ mod tests {
 
     /// Whether the frontend hears (screensaver-active, session-state) `want` within 5 s.
     async fn hears(states: &mut zbus::MessageStream, want: (bool, u32)) -> bool {
-        use futures_lite::StreamExt;
         let until = async_io::Timer::after(std::time::Duration::from_secs(5));
         let heard = async {
             while let Some(Ok(m)) = states.next().await {
@@ -1391,7 +1391,6 @@ mod tests {
     /// Every (screensaver-active, session-state) the frontend hears up to the first query-end,
     /// within 5 s.
     async fn heard_until_query_end(states: &mut zbus::MessageStream) -> Vec<(bool, u32)> {
-        use futures_lite::StreamExt;
         let mut heard = Vec::new();
         let until = async_io::Timer::after(std::time::Duration::from_secs(5));
         let listen = async {
@@ -1724,7 +1723,6 @@ mod tests {
     /// monitor made before it or, with `late`, while it waits: the program holds at query-end,
     /// then answers. What the query lists.
     async fn first_query(bus: &Bus, late: bool) -> Vec<(String, String, u32)> {
-        use futures_lite::StreamExt;
         let mut shared = super::shared();
         let waits = Arc::get_mut(&mut shared).unwrap();
         waits.query_end_answer = std::time::Duration::from_secs(30);
@@ -1809,7 +1807,6 @@ mod tests {
 
     #[test]
     fn a_monitor_first_hears_locked_before_any_reading() {
-        use futures_lite::StreamExt;
         let bus = bus();
         zbus::block_on(async {
             let shared = super::shared();

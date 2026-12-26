@@ -1,17 +1,20 @@
 use super::fileio::{LinkRefused, save_error, write_in_place};
 use super::mounts::mount_under;
 use super::put::{
-    FAIL_KEEP_ASIDE, FAIL_LOOK, FAIL_PUT_BACK, FAIL_SWAP_BACK, FS_TYPE, NO_EXCHANGE, NO_LINK,
-    PLAIN_RENAME, PlainRename, REBORN, Replace, Swap, preflight_merge, refuse_read_only_folders,
-    refuse_stuck_original,
+    FAIL_KEEP_ASIDE, FAIL_LOOK, FAIL_PUT_BACK, FAIL_SWAP_BACK, PLAIN_RENAME, PlainRename, REBORN,
+    Replace, Swap, preflight_merge, refuse_read_only_folders, refuse_stuck_original,
 };
 use super::*;
+use crate::progress::{Decision, Meter, asking_entries, metered};
 use crate::replace::{Replacing, Seen};
+use crate::testfs::dead;
 use reprisebus::testbus::mkfifo;
 use reprisebus::testsession::TestDir as _;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// [`super::put_in_until`] over what is gone for good once replaced.
@@ -102,7 +105,6 @@ fn read_and_open_regular_refuse_a_fifo_a_folder_and_a_file_over_the_cap() {
 
 #[test]
 fn an_open_with_its_stat_tells_the_file_a_link_leads_to_and_the_link_where_nothing_opens() {
-    use std::os::unix::fs::MetadataExt;
     let t = tempfile::tempdir().unwrap();
     let at = |name: &str| t.path().join(name);
     fs::write(at("file"), "text").unwrap();
@@ -252,7 +254,6 @@ fn shell_paths_reach_a_shell_as_one_literal_argument_each() {
 #[test]
 fn zip_members_keep_a_name_that_is_not_utf8() {
     use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
     let path = Path::new(OsStr::from_bytes(b"/d/\xff dir/a\xff.txt"));
     let paths = [path.to_path_buf()];
     let (dir, names) = members(&paths);
@@ -298,7 +299,6 @@ fn put_in_moves_copies_and_names_a_copy_in_the_same_folder() {
 
 #[test]
 fn put_in_keeps_a_non_utf8_name() {
-    use std::os::unix::ffi::OsStrExt;
     let t = tempfile::tempdir().unwrap();
     let (a, b, c) = (t.path().join("a"), t.path().join("b"), t.path().join("c"));
     for d in [&a, &b, &c] {
@@ -652,7 +652,6 @@ fn put_in_with_replace_numbers_a_file_onto_a_folder() {
 
 #[test]
 fn a_folder_kept_beside_another_numbers_its_whole_name() {
-    use std::os::unix::ffi::OsStrExt;
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     fs::create_dir_all(a.join("photos.2024")).unwrap();
@@ -820,7 +819,6 @@ fn a_stale_answer_numbers_instead_of_replacing() {
 
 #[test]
 fn a_merge_with_an_unreadable_folder_changes_nothing() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("src/R"), t.path().join("dest"));
     fs::create_dir_all(src.join("locked")).unwrap();
@@ -939,8 +937,6 @@ fn stopped_in_swap(
     expect: Option<(u64, u64)>,
     meanwhile: impl FnOnce(),
 ) -> Result<Swap, PutError> {
-    use crate::testfs::dead;
-    use std::os::unix::fs::MetadataExt;
     let (a, b) = (t.join("a"), t.join("b"));
     fs::create_dir_all(&a).unwrap();
     fs::create_dir_all(&b).unwrap();
@@ -1041,7 +1037,6 @@ fn a_swap_back_failure_moves_the_other_file_aside_on_a_second_try() {
 
 #[test]
 fn a_replace_by_move_whose_rename_crosses_mounts_refuses_a_stuck_original_before_the_copy() {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     fs::create_dir_all(&a).unwrap();
@@ -1099,8 +1094,6 @@ fn plain_replace_left(
     seams: impl FnOnce() + Send + 'static,
     meanwhile: impl FnOnce(),
 ) -> Result<(Swap, LeftOut), PutError> {
-    use crate::testfs::dead;
-    use std::os::unix::fs::MetadataExt;
     let (a, b) = (t.join("a"), t.join("b"));
     fs::create_dir_all(&a).unwrap();
     fs::create_dir_all(&b).unwrap();
@@ -1197,7 +1190,6 @@ fn a_plain_replace_whose_name_another_writer_took_after_the_give_up_leaves_their
 #[test]
 fn a_moved_plain_replace_whose_name_another_writer_took_while_it_linked_back_leaves_theirs_overtaken()
  {
-    use crate::testfs::dead;
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     let x = b.join("x.txt");
@@ -1261,7 +1253,6 @@ fn a_replaced_file_that_cannot_take_its_name_back_is_kept_under_a_visible_name()
 #[test]
 fn a_moved_plain_replace_whose_name_another_writer_took_before_a_failed_put_back_keeps_the_source()
 {
-    use crate::testfs::dead;
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     let x = b.join("x.txt");
@@ -1337,7 +1328,6 @@ fn a_plain_replace_whose_answer_and_next_looks_are_lost_keeps_the_original_under
 
 #[test]
 fn a_failed_put_back_keeps_the_original_while_the_name_holds_what_looks_like_the_moved_file() {
-    use crate::testfs::dead;
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     let x = b.join("x.txt");
@@ -1372,7 +1362,6 @@ fn a_failed_put_back_keeps_the_original_while_the_name_holds_what_looks_like_the
 
 #[test]
 fn a_put_back_onto_a_name_another_client_freed_puts_the_original_there() {
-    use crate::testfs::dead;
     for moving in [false, true] {
         let t = tempfile::tempdir().unwrap();
         let (a, x) = (t.path().join("a"), t.path().join("b/x.txt"));
@@ -1473,7 +1462,6 @@ impl Other {
 
 /// Holds the put back onto `t`'s `b/x.txt` at each of `steps` in turn while another client acts.
 fn other_client(t: &Path, steps: &[(&'static str, Other)]) -> std::thread::JoinHandle<()> {
-    use crate::testfs::dead;
     let (t, x, steps) = (t.to_path_buf(), t.join("b/x.txt"), steps.to_vec());
     for (step, _) in &steps {
         dead::hold(step, &x);
@@ -1530,7 +1518,6 @@ fn a_moved_plain_replace_whose_landing_another_client_removed_while_it_linked_ba
 
 #[test]
 fn a_replacing_move_another_client_removed_before_the_link_back_lands_overtaken() {
-    use crate::testfs::dead;
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     fs::create_dir_all(&a).unwrap();
@@ -1809,7 +1796,6 @@ fn without_hard_links_a_plain_replace_that_returned_after_the_give_up_stays_done
 
 #[test]
 fn the_target_asked_about_is_swapped_out() {
-    use std::os::unix::fs::MetadataExt;
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     fs::create_dir_all(&a).unwrap();
@@ -1834,7 +1820,6 @@ fn the_target_asked_about_is_swapped_out() {
 
 #[test]
 fn a_stuck_original_refuses_the_move_to_another_drive() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     fs::create_dir_all(src.join("R/locked")).unwrap();
@@ -1857,7 +1842,6 @@ fn a_stuck_original_refuses_the_move_to_another_drive() {
 /// Steps keep a slow drive from reading as stuck.
 #[test]
 fn the_read_only_check_steps_per_folder_and_stops_on_cancel() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("proj");
     fs::create_dir_all(src.join("a/c")).unwrap();
@@ -1879,7 +1863,6 @@ fn the_read_only_check_steps_per_folder_and_stops_on_cancel() {
 /// One it cannot even read is left to the copy, which asks about it.
 #[test]
 fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy() {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let shm = tempfile::tempdir_in("/dev/shm").unwrap();
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("proj");
@@ -1914,7 +1897,6 @@ fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy()
 /// `EXDEV` also comes between two mounts of one file system (a bind mount).
 #[test]
 fn a_move_whose_rename_crosses_mounts_refuses_a_read_only_folder_before_the_copy() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("proj");
     fs::create_dir_all(src.join("locked")).unwrap();
@@ -1934,7 +1916,6 @@ fn a_move_whose_rename_crosses_mounts_refuses_a_read_only_folder_before_the_copy
 
 #[test]
 fn a_replace_merge_by_move_whose_rename_crosses_mounts_refuses_a_read_only_folder_up_front() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("proj"), t.path().join("dest"));
     fs::create_dir_all(src.join("locked")).unwrap();
@@ -1980,7 +1961,6 @@ fn two_mounts_of_one_drive_are_told_apart() {
 
 #[test]
 fn a_file_moved_across_mounts_out_of_a_read_only_folder_is_refused_before_the_copy() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (locked, dest) = (t.path().join("locked"), t.path().join("dest"));
     fs::create_dir_all(&locked).unwrap();
@@ -2001,7 +1981,6 @@ fn a_file_moved_across_mounts_out_of_a_read_only_folder_is_refused_before_the_co
 
 #[test]
 fn an_empty_read_only_folder_moves_to_another_drive() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("proj");
     let dest = t.path().join("dest");
@@ -2022,7 +2001,6 @@ fn an_empty_read_only_folder_moves_to_another_drive() {
 
 #[test]
 fn the_read_only_check_never_follows_a_link_out_of_the_folder() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (src, locked) = (t.path().join("proj"), t.path().join("locked"));
     fs::create_dir_all(&src).unwrap();
@@ -2239,7 +2217,7 @@ fn put_in_refuses_a_fifo_or_a_socket_as_the_source() {
 
 #[test]
 fn a_copy_of_a_sparse_file_keeps_its_holes() {
-    use std::os::unix::fs::{FileExt, MetadataExt};
+    use std::os::unix::fs::FileExt;
     const SIZE: u64 = 64 << 20;
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("disk.img"), t.path().join("dest"));
@@ -2306,7 +2284,6 @@ fn copy_dir_all_copies_a_link_as_a_link_instead_of_following_it() {
 
 #[test]
 fn a_failed_copy_removes_what_it_made() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("Reports");
     src.file("open/a.txt", "1");
@@ -2323,7 +2300,6 @@ fn a_failed_copy_removes_what_it_made() {
 
 #[test]
 fn can_write_follows_the_folders_write_and_search_bits() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     assert!(can_write(t.path()), "a fresh temp dir is writable");
     fs::set_permissions(t.path(), fs::Permissions::from_mode(0o555)).unwrap();
@@ -2372,7 +2348,6 @@ fn a_stopped_put_moves_copies_and_links_nothing() {
 
 #[test]
 fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
-    use std::os::unix::fs::MetadataExt;
     let shm = tempfile::tempdir_in("/dev/shm").unwrap();
     let t = tempfile::tempdir().unwrap();
     let dev = |p: &Path| fs::metadata(p).unwrap().dev();
@@ -2416,7 +2391,6 @@ fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
 
 #[test]
 fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
-    use std::os::unix::fs::MetadataExt;
     let shm = tempfile::tempdir_in("/dev/shm").unwrap();
     let t = tempfile::tempdir().unwrap();
     let dev = |p: &Path| fs::metadata(p).unwrap().dev();
@@ -2471,7 +2445,6 @@ fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
 
 #[test]
 fn a_file_saved_into_while_the_new_one_is_copied_stays_with_that_one_beside_it() {
-    use std::os::unix::fs::PermissionsExt;
     let put = |src: &Path, dir: &Path| {
         let over = yes_all(src, &dir.join(src.file_name().unwrap()));
         let stop = AtomicBool::new(false);
@@ -2546,7 +2519,6 @@ fn a_merge_back_puts_a_link_back_as_a_link() {
 
 #[test]
 fn a_merge_back_cut_short_keeps_each_file_in_one_folder_and_may_run_again() {
-    use std::os::unix::fs::PermissionsExt;
     const FILES: [&str; 3] = ["a.txt", "locked/x.txt", "z.txt"];
     let cases = [("part goes back", false, false), ("none", true, false), ("cancel", false, true)];
     for (case, taken, cancel) in cases {
@@ -2597,7 +2569,6 @@ fn a_merge_back_cut_short_keeps_each_file_in_one_folder_and_may_run_again() {
 
 #[test]
 fn a_merge_back_stopped_once_everything_went_back_is_done() {
-    use crate::testfs::dead;
     let t = tempfile::tempdir().unwrap();
     let (from, into) = (t.path().join("moved"), t.path().join("proj"));
     fs::create_dir_all(&from).unwrap();
@@ -2758,7 +2729,6 @@ fn a_folder_copy_is_not_at_its_name_until_it_is_whole() {
 
 #[test]
 fn a_move_to_another_drive_whose_name_is_taken_during_the_flush_lands_numbered() {
-    use std::os::unix::fs::MetadataExt;
     let shm = tempfile::tempdir_in("/dev/shm").unwrap();
     let t = tempfile::tempdir().unwrap();
     let dev = |p: &Path| fs::metadata(p).unwrap().dev();
@@ -2794,7 +2764,6 @@ fn a_move_to_another_drive_whose_name_is_taken_during_the_flush_lands_numbered()
 
 #[test]
 fn a_failed_copy_of_a_read_only_folder_leaves_nothing_behind() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("Module");
     let locked = src.join("a-locked");
@@ -2812,7 +2781,6 @@ fn a_failed_copy_of_a_read_only_folder_leaves_nothing_behind() {
 
 #[test]
 fn a_copy_of_a_folder_whose_listing_breaks_off_fails_and_names_that_folder() {
-    use std::os::unix::fs::MetadataExt;
     let t = tempfile::tempdir().unwrap();
     let (src, dir) = (t.path().join("src"), t.path().join("to"));
     fs::create_dir_all(src.join("sub")).unwrap();
@@ -2839,7 +2807,6 @@ fn copy_failure(src: &Path, dir: &Path, replace: Option<&Replacing>) -> (String,
 
 #[test]
 fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     fs::create_dir_all(src.join("sub")).unwrap();
@@ -2880,7 +2847,6 @@ fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
 
 #[test]
 fn a_merge_paste_names_the_folder_it_cannot_read_by_its_path_under_the_folder() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     fs::create_dir_all(src.join("a/sub")).unwrap();
@@ -2914,7 +2880,6 @@ fn a_merge_paste_names_the_folder_it_cannot_read_by_its_path_under_the_folder() 
 
 #[test]
 fn a_copied_read_only_folder_keeps_its_mode() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("Module");
     src.file("locked/inner/a.txt", "a");
@@ -3114,7 +3079,6 @@ fn trash_in_keeps_a_record_and_takes_a_gone_path_as_done() {
 
 #[test]
 fn delete_erases_a_name_that_is_not_utf8() {
-    use std::os::unix::ffi::OsStrExt;
     let t = tempfile::tempdir().unwrap();
     let raw = t.path().join(std::ffi::OsStr::from_bytes(b"a\xffb.txt"));
     let lossy = t.path().join("a\u{fffd}b.txt");
@@ -3181,7 +3145,6 @@ fn copy_new_keeps_the_mtime_and_xattrs() {
 
 #[test]
 fn copy_dir_all_keeps_folder_modes_and_mtimes() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("private");
     let inner = src.folder("inner");
@@ -3266,7 +3229,6 @@ fn a_files_mount_id_names_the_mount_it_is_on() {
 
 #[test]
 fn copy_new_keeps_a_read_only_launcher_trusted() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let from = t.file("app.desktop", "[Desktop Entry]\nType=Application\nExec=true\n");
     crate::apps::set_trusted(&from).unwrap();
@@ -3281,7 +3243,6 @@ fn copy_new_keeps_a_read_only_launcher_trusted() {
 
 #[test]
 fn a_copied_file_drops_its_set_id_bits() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (share, mine) = (t.path().join("share"), t.path().join("mine"));
     fs::create_dir_all(share.join("tools")).unwrap();
@@ -3375,7 +3336,6 @@ fn a_failed_save_names_the_folder_as_picked_through_a_linked_folder() {
 
 #[test]
 fn write_document_keeps_mode_and_symlinks() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path();
     let real = dir.file("real.txt", "old");
@@ -3419,7 +3379,6 @@ fn is_empty_dir(dir: &Path) -> bool {
 
 #[test]
 fn write_document_below_the_document_root_writes_and_keeps_mode() {
-    use std::os::unix::fs::PermissionsExt;
     let (_tmp, root) = document_portal();
     let doc = root.file("id/dir/a.txt", "old");
     std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o600)).expect("chmod");
@@ -3563,7 +3522,6 @@ fn an_edit_clears_old_temp_files_of_its_file() {
 
 #[test]
 fn write_document_replaces_a_symlink_target_and_writes_hard_links_in_place() {
-    use std::os::unix::fs::MetadataExt;
     let dir = std::env::temp_dir().join(format!("reprisefs-document-links-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("store")).expect("mkdir");
@@ -3630,7 +3588,6 @@ fn write_document_leaves_a_planted_temp_symlink_alone() {
 
 #[test]
 fn write_document_refuses_a_read_only_file() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("reprisefs-document-ro-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let doc = dir.file("doc.txt", "old");
@@ -3646,7 +3603,6 @@ fn write_document_refuses_a_read_only_file() {
 
 #[test]
 fn is_read_only_is_true_for_a_file_without_write_permission() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("tempdir");
     let doc = dir.file("doc.txt", "old");
     assert!(!is_read_only(&doc));
@@ -3678,7 +3634,6 @@ fn write_document_fills_a_file_with_no_name_so_a_kill_leaves_none() {
 
 #[test]
 fn write_document_writes_in_place_in_a_folder_it_cannot_write() {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.folder("shared");
     let doc = dir.file("doc.txt", "old");
@@ -3702,7 +3657,6 @@ fn write_document_writes_in_place_in_a_folder_it_cannot_write() {
 
 #[test]
 fn write_document_writes_another_users_file_in_place_so_it_keeps_its_owner() {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let tmp = tempfile::tempdir().expect("tempdir");
     let doc = tmp.file("doc.txt", "old");
     std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o664)).expect("chmod");
@@ -3733,7 +3687,6 @@ fn write_document_writes_another_users_file_in_place_so_it_keeps_its_owner() {
 
 /// A document `doc.txt` holding "old" with `mode`, in a fresh folder.
 fn old_doc(mode: u32) -> (tempfile::TempDir, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let doc = tmp.file("doc.txt", "old");
     std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(mode)).expect("chmod");
@@ -3752,7 +3705,6 @@ fn texts(dir: &Path) -> BTreeMap<String, String> {
 
 #[test]
 fn a_save_on_a_drive_without_modes_replaces_the_file_and_opens_it_to_no_one_else() {
-    use std::os::unix::fs::MetadataExt;
     for errno in [libc::EOPNOTSUPP, libc::ENOSYS] {
         let (tmp, doc) = old_doc(0o600);
         super::fileio::MODE_FAILS.set(Some(errno));
@@ -3769,7 +3721,6 @@ fn a_save_on_a_drive_without_modes_replaces_the_file_and_opens_it_to_no_one_else
 
 #[test]
 fn a_save_whose_mode_is_refused_writes_in_place_and_keeps_the_mode() {
-    use std::os::unix::fs::MetadataExt;
     let (tmp, doc) = old_doc(0o664);
     let before = std::fs::metadata(&doc).expect("stat");
     super::fileio::MODE_FAILS.set(Some(libc::EPERM));
@@ -3834,7 +3785,6 @@ fn a_save_whose_drive_went_away_between_its_two_steps_names_the_file_with_the_ne
 
 #[test]
 fn a_save_in_place_that_leaves_neither_text_whole_names_the_file_that_holds_one() {
-    use std::os::unix::fs::PermissionsExt;
     let no_rename = |_: &Path| super::fileio::RENAME_FAILS.set(&[(libc::EEXIST, false)]);
     let links = tempfile::tempdir().unwrap();
     let linked = |doc: &Path| std::fs::hard_link(doc, links.path().join("also")).unwrap();
@@ -3863,7 +3813,6 @@ fn a_save_in_place_that_leaves_neither_text_whole_names_the_file_that_holds_one(
 
 #[test]
 fn a_file_in_its_place_counts_as_written_though_its_folder_cannot_be_flushed() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
     // No right to open the folder, which a flush needs.
     std::fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o300)).unwrap();
@@ -3881,7 +3830,6 @@ fn a_save_whose_drive_removed_the_old_file_and_then_failed_still_lands_the_new_o
 
 /// A file of another uid at `doc` in a fresh folder, with `secret` beside the folder.
 fn others_file() -> (tempfile::TempDir, PathBuf, PathBuf) {
-    use std::os::unix::fs::MetadataExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.folder("shared");
     let doc = dir.file("doc.txt", "old");
@@ -3892,7 +3840,6 @@ fn others_file() -> (tempfile::TempDir, PathBuf, PathBuf) {
 
 #[test]
 fn a_failed_in_place_write_restores_from_its_own_backup_when_the_name_is_swapped_for_a_link() {
-    use std::os::unix::fs::PermissionsExt;
     let (_tmp, doc, secret) = others_file();
     let dir = doc.parent().expect("folder").to_path_buf();
     let failed = write_document_with(&doc, |_| {
@@ -3972,7 +3919,6 @@ fn an_in_place_write_refuses_another_file_renamed_in_after_the_stat() {
 
 #[test]
 fn a_save_keeps_a_name_too_long_for_its_temp_name_beside_it() {
-    use std::os::unix::fs::MetadataExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     for name in ["a".repeat(250), "é".repeat(127)] {
         let doc = tmp.path().join(&name);
@@ -4005,7 +3951,6 @@ fn a_temp_file_beside_a_255_byte_name_is_named_within_255_bytes() {
 
 #[test]
 fn write_document_replaces_a_file_of_the_saving_uid() {
-    use std::os::unix::fs::MetadataExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let doc = tmp.file("doc.txt", "old");
     let before = std::fs::metadata(&doc).expect("stat");
@@ -4027,7 +3972,6 @@ const OTHER: u32 = 5003;
 /// A tempdir holding `secret` and a folder `shared` of `mode`. Saves run as [`SAVER`], every
 /// folder is [`OWNER`]'s and every link [`OTHER`]'s.
 fn links_folder(mode: u32) -> (tempfile::TempDir, PathBuf, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let shared = tmp.folder("shared");
     fs::set_permissions(&shared, fs::Permissions::from_mode(mode)).expect("chmod");
@@ -4104,7 +4048,6 @@ fn a_save_making_folders_makes_them_under_a_trusted_link() {
 /// second is another user's in a shared folder.
 #[test]
 fn a_save_refuses_a_chain_whose_later_link_is_another_users_in_a_shared_folder() {
-    use std::os::unix::fs::PermissionsExt;
     let (tmp, shared, secret) = links_folder(0o1777);
     let mine = tmp.folder("mine");
     fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -4137,7 +4080,6 @@ fn a_save_refuses_a_folder_another_user_swapped_for_a_link() {
 /// The user's own link leads into `shared/proj`, which is another user's link to `home`.
 #[test]
 fn a_save_refuses_another_users_folder_link_on_a_later_hop() {
-    use std::os::unix::fs::PermissionsExt;
     let (tmp, shared, _) = links_folder(0o1777);
     let home = tmp.folder("home");
     std::os::unix::fs::symlink(&home, shared.join("proj")).expect("symlink");
@@ -4155,7 +4097,6 @@ fn a_save_refuses_another_users_folder_link_on_a_later_hop() {
 /// in the folder it checked, by a rename and in place, the in-place backup beside it there.
 #[test]
 fn a_save_lands_in_the_folder_it_checked_though_the_folder_is_swapped_after() {
-    use std::os::unix::fs::MetadataExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let me = fs::metadata(tmp.path()).expect("stat").uid();
     for saver in [me, SAVER] {
@@ -4258,7 +4199,6 @@ fn a_save_follows_the_link_it_checked_not_one_renamed_over_it() {
 
 #[test]
 fn a_hard_linked_file_keeps_its_bytes_and_inode_when_the_write_fails_midway() {
-    use std::os::unix::fs::MetadataExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let (a, b) = (tmp.path().join("a.txt"), tmp.path().join("b.txt"));
     std::fs::write(&a, "original text").expect("write");
@@ -4470,7 +4410,6 @@ fn removing_a_built_tree_takes_one_past_path_max_through_closed_folders() {
 
 #[test]
 fn erasing_what_was_made_goes_on_past_a_folder_it_cannot_write_and_names_it() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("src");
     src.file("locked/in.txt", "in");
@@ -4648,7 +4587,6 @@ fn phones_and_smb_shares_give_no_modes_and_an_sftp_server_does() {
 
 #[test]
 fn a_copy_off_a_camera_takes_new_modes_under_the_umask_and_no_zero_dates() {
-    use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, UNIX_EPOCH};
     let t = tempfile::tempdir().unwrap();
     let (src, home) = (t.path().join("camera"), t.path().join("home"));
@@ -4869,7 +4807,6 @@ fn a_part_folder_owned_by_a_third_account_where_any_account_may_rename_fails_the
 
 #[test]
 fn a_copy_lands_in_a_folder_its_owner_can_write_but_not_list() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let src = t.folder("Pack");
     src.file("a.txt", "a");
@@ -4919,7 +4856,6 @@ fn a_source_folder_swapped_for_a_link_is_not_copied() {
 
 #[test]
 fn a_private_folder_copy_stays_private_while_it_runs() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let src = t.folder("Private");
     src.file("a.txt", "a");
@@ -4943,7 +4879,6 @@ fn a_private_folder_copy_stays_private_while_it_runs() {
 
 #[test]
 fn a_file_copied_where_modes_cannot_be_set_has_no_group_or_other_bits() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (src, phone) = (t.path().join("notes.txt"), t.path().join("phone"));
     fs::write(&src, "notes").unwrap();
@@ -5064,7 +4999,6 @@ fn a_merge_puts_nothing_through_a_destination_folder_swapped_for_a_link() {
 
 #[test]
 fn a_merge_names_a_failed_entry_of_a_folder_it_copies_whole_by_its_own_path() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("src/R"), t.path().join("dest"));
     fs::create_dir_all(src.join("new")).unwrap();
@@ -5124,7 +5058,6 @@ fn cut_copy_in(
     sub: &'static str,
     answer: impl Fn(usize, &Path) -> crate::progress::Decision + 'static,
 ) -> (tempfile::TempDir, io::Result<LeftOut>) {
-    use crate::progress::{Meter, asking_entries, metered};
     let t = tempfile::tempdir().unwrap();
     let (src, drive) = (t.path().join("Project"), t.path().join("drive"));
     let files = src.join(sub);
@@ -5163,7 +5096,6 @@ fn left_named(left: &LeftOut) -> Vec<(&str, &Why)> {
 
 #[test]
 fn a_skip_once_the_drive_is_back_removes_the_unfinished_file() {
-    use crate::progress::Decision;
     let (t, copied) = cut_copy(|_, big| {
         assert!(big.exists(), "the drive kept it");
         LOST.set(false);
@@ -5176,7 +5108,6 @@ fn a_skip_once_the_drive_is_back_removes_the_unfinished_file() {
 
 #[test]
 fn a_retry_writes_the_unfinished_file_again_once_the_drive_is_back() {
-    use crate::progress::Decision;
     let (t, copied) = cut_copy(|nth, _| {
         LOST.set(nth == 0);
         Decision::Retry
@@ -5188,7 +5119,6 @@ fn a_retry_writes_the_unfinished_file_again_once_the_drive_is_back() {
 
 #[test]
 fn a_drive_back_after_the_skip_loses_the_unfinished_file_before_the_folder_lands() {
-    use crate::progress::Decision;
     let (t, copied) = cut_copy(|_, _| {
         super::copy::BEFORE_ENTRY.set(Some(Box::new(|p: &Path| {
             if p.ends_with("c.txt") {
@@ -5204,7 +5134,6 @@ fn a_drive_back_after_the_skip_loses_the_unfinished_file_before_the_folder_lands
 
 #[test]
 fn an_unfinished_file_in_a_subfolder_goes_before_the_folder_takes_its_date() {
-    use crate::progress::Decision;
     let (t, copied) = cut_copy_in("sub", |_, _| {
         super::copy::BEFORE_ENTRY.set(Some(Box::new(|p: &Path| {
             if p.ends_with("c.txt") {
@@ -5223,7 +5152,6 @@ fn an_unfinished_file_in_a_subfolder_goes_before_the_folder_takes_its_date() {
 
 #[test]
 fn a_cancel_with_unfinished_files_left_takes_the_copy_back() {
-    use crate::progress::{Decision, Meter, asking_entries, metered};
     let t = tempfile::tempdir().unwrap();
     let (src, to) = (t.path().join("src"), t.path().join("to"));
     fs::create_dir(&src).unwrap();
@@ -5265,7 +5193,6 @@ fn an_unfinished_file_that_cannot_be_removed_is_named() {
 
 #[test]
 fn skipping_the_rest_of_a_copy_to_a_lost_drive_keeps_few_descriptors_and_no_file_once_it_is_back() {
-    use crate::progress::{Decision, Meter, asking_entries, metered};
     let t = tempfile::tempdir().unwrap();
     let (src, drive) = (t.path().join("Project"), t.path().join("drive"));
     fs::create_dir_all(src.join("sub")).unwrap();
@@ -5301,7 +5228,6 @@ fn skipping_the_rest_of_a_copy_to_a_lost_drive_keeps_few_descriptors_and_no_file
 
 #[test]
 fn a_file_that_took_the_unfinished_ones_name_stays() {
-    use crate::progress::Decision;
     let (t, copied) = cut_copy(|nth, big| {
         if nth == 0 {
             LOST.set(false);
@@ -5319,7 +5245,6 @@ fn a_file_that_took_the_unfinished_ones_name_stays() {
 
 #[test]
 fn a_put_that_ends_with_its_drive_gone_names_the_part_and_one_back_in_time_removes_it() {
-    use crate::progress::{Meter, metered};
     let t = tempfile::tempdir().unwrap();
     let (src, drive) = (t.path().join("big.bin"), t.path().join("drive"));
     fs::create_dir(&drive).unwrap();
@@ -5463,7 +5388,6 @@ impl Binned {
 
     /// Every file under `src` and `dest` with its text, and every folder with its mode.
     fn tree(&self) -> Vec<(PathBuf, String)> {
-        use std::os::unix::fs::PermissionsExt;
         let (mut out, mut dirs) = (Vec::new(), vec![self.p("src"), self.p("dest")]);
         while let Some(dir) = dirs.pop() {
             let mode = fs::metadata(&dir).unwrap().permissions().mode();
@@ -6149,7 +6073,6 @@ fn a_cancel_while_a_merge_is_checked_moves_nothing() {
 
 #[test]
 fn a_copy_out_of_a_folder_staged_beside_it_moves_the_bytes() {
-    use std::os::unix::fs::MetadataExt;
     let t = tempfile::tempdir().unwrap();
     let dest = t.path().join("dest");
     fs::create_dir_all(dest.join("docs")).unwrap();

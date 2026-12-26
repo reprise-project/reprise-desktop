@@ -508,7 +508,11 @@ mod tests {
     use crate::dialog::tests::drawn;
     use repriseapp::KeyInput;
     use repriseapp::keys::dialog_key;
+    use reprisekit::access::{Act, Gesture, Request, Route, gesture};
     use reprisekit::controls::form;
+    use reprisekit::controls::form::{Event, Key};
+    use reprisekit::interface::Interface;
+    use reprisekit::text::TextRenderer;
     use reprisekit::textedit::keysym;
     use std::time::Duration;
 
@@ -658,8 +662,6 @@ mod tests {
     #[test]
     fn a_short_work_area_keeps_the_buttons_in_the_window() {
         use reprisekit::frame::{Chrome, FrameGeometry};
-        use reprisekit::interface::Interface;
-        use reprisekit::text::TextRenderer;
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [100, 150, 200] {
                 let base = reprisekit::interfaces::theme_for(i);
@@ -773,8 +775,6 @@ mod tests {
 
     #[test]
     fn screenshot_picker_pixels() {
-        use reprisekit::interface::Interface;
-        use reprisekit::text::TextRenderer;
         reprisekit::pins::fonts();
         let hash = reprisekit::pins::fnv;
         let mut got = Vec::new();
@@ -838,8 +838,6 @@ mod tests {
 
     #[test]
     fn picker_pixels_at_full_size() {
-        use reprisekit::interface::Interface;
-        use reprisekit::text::TextRenderer;
         reprisekit::pins::fonts();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -948,7 +946,6 @@ mod tests {
 
     #[test]
     fn a_bare_letter_shares_nothing() {
-        use reprisekit::controls::form::{Event, Key};
         for (mut f, accept) in both_forms() {
             let delay = delay_of(&f);
             for c in ['s', 't', 'r', 'd', 'f'] {
@@ -962,7 +959,6 @@ mod tests {
 
     #[test]
     fn tab_then_enter_or_space_shares_nothing() {
-        use reprisekit::controls::form::{Event, Key};
         for (mut f, accept) in both_forms() {
             for _ in 0..4 {
                 f.key(Key::Tab { back: false });
@@ -1190,7 +1186,6 @@ mod tests {
         ctx: &repriseapp::Ctx,
         name: &str,
     ) -> (usize, usize) {
-        use reprisekit::access::{Act, Request, Route};
         let (tree, published) = published(p, ctx);
         let px = p.form.units().px(ctx.base_px());
         let u = p.form.units();
@@ -1248,7 +1243,6 @@ mod tests {
 
     #[test]
     fn a_readers_click_lands_on_the_control_it_names_at_every_short_size() {
-        use reprisekit::interface::Interface;
         let mut hidden = 0;
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [100, 150, 200] {
@@ -1274,7 +1268,6 @@ mod tests {
 
     #[test]
     fn a_share_after_a_cancel_in_one_dispatch_shares_nothing() {
-        use reprisekit::interface::Interface;
         let mut ctx = crate::dialog::test_ctx(100);
         let chosen = Arc::new(Mutex::new(None));
         let mut open = || {
@@ -1293,8 +1286,7 @@ mod tests {
     /// The narrow client moves Share to where Cancel was.
     #[test]
     fn a_readers_cancel_between_a_resize_and_its_draw_cancels() {
-        use reprisekit::access::{Act, Gesture, Request, Route, accesskit::Role, gesture};
-        use reprisekit::interface::Interface;
+        use reprisekit::access::accesskit::Role;
         let mut ctx = crate::dialog::test_ctx(100);
         let i = Interface::Classic;
         let full = fitted(&mut ctx, i, CLIENT, Purpose::Share, "", Arc::default());
@@ -1346,8 +1338,6 @@ mod tests {
 
     #[test]
     fn a_readers_click_on_a_hidden_source_scrolls_it_in_and_shares_nothing() {
-        use reprisekit::access::{Act, Gesture, Request, Route, gesture};
-        use reprisekit::interface::Interface;
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [150, 200] {
                 let mut ctx = crate::dialog::test_ctx(pct);
@@ -1444,7 +1434,6 @@ mod tests {
 
     #[test]
     fn no_key_shares_in_a_scrolled_dialog() {
-        use reprisekit::interface::Interface;
         const SPACE: u32 = 0x20;
         let key = |sym: u32, utf8: Option<&str>| {
             repriseapp::Event::Key(KeyInput {
@@ -1504,7 +1493,6 @@ mod tests {
 
     #[test]
     fn a_long_app_name_wraps_the_prompt_inside_the_view() {
-        use reprisekit::interface::Interface;
         let app = "org.chromium.Chromium";
         let mut ctx = crate::dialog::test_ctx(200);
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -1570,7 +1558,6 @@ mod tests {
     /// and the row the tree's first.
     #[test]
     fn the_dialog_opens_with_the_consent_line_and_then_the_picked_source_in_view() {
-        use reprisekit::interface::Interface;
         let mut long = rows();
         long.extend((0..12).map(|k| Row {
             screen: false,
@@ -1671,7 +1658,6 @@ mod tests {
     /// dialog where it is while the picked source shows whole, wherever it is scrolled to.
     #[test]
     fn a_readers_focus_that_moves_nothing_scrolls_nothing() {
-        use reprisekit::interface::Interface;
         let mut checked = 0;
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [125, 150, 175, 200] {
