@@ -402,6 +402,9 @@ fn on_result(state: &mut State, side: Side) -> PostAction {
                 l.view.model.info(notices.join("\n"));
             }
             redraw(state);
+        } else if !p.answer.notices().is_empty() {
+            l.view.model.info(p.answer.notices().join("\n"));
+            update(state);
         }
         return PostAction::Continue;
     }
@@ -1693,9 +1696,17 @@ mod tests {
     }
 
     #[test]
-    fn a_rejection_shows_the_conversations_text() {
-        let mut h = locked(|_, _| sh("read p; echo 'E Account locked.'; echo '= 7'"));
-        check(&mut h, "hunter2");
+    fn what_pam_says_shows_during_the_check_and_as_the_reason_of_a_rejection() {
+        let mut h = locked(|_, _| sh("read p; echo 'E Account locked.'; read go; echo '= 7'"));
+        h.state.lock.console.as_mut().expect("locked").set_input("hunter2");
+        submit(&mut h.state, Side::Console);
+        turn_until(&mut h, "the text shows", |l| {
+            l.view.model.said().as_deref() == Some("Account locked.")
+        });
+        let l = h.state.lock.console.as_mut().unwrap();
+        assert!(l.verifying());
+        l.pending.as_mut().unwrap().helper.conversation.answer(b"").unwrap();
+        verified(&mut h);
         assert!(h.state.console_locked());
         assert_eq!(message(&h).as_deref(), Some("Account locked."));
     }
@@ -1739,16 +1750,15 @@ mod tests {
     #[test]
     fn the_notices_before_a_second_prompt_show_with_it() {
         let mut h = locked(|_, _| {
-            sh(
-                "read p; echo 'I Code sent to your phone'; echo '?? Verification code:'; exec sleep 60",
-            )
+            let lines = lockfinger::tests::told_then_asked();
+            sh(&format!("read p; printf '{lines}'; exec sleep 60"))
         });
         let l = h.state.lock.console.as_mut().expect("locked");
         l.set_input("hunter2");
         submit(&mut h.state, Side::Console);
         turn_until(&mut h, "the prompt arrives", |l| l.view.model.prompt.is_some());
         let l = h.state.lock.console.as_ref().unwrap();
-        assert_eq!(l.message().as_deref(), Some("Code sent to your phone"));
+        assert_eq!(l.message().as_deref(), Some("Code sent to your phone\n= 0"));
         unlock(&mut h.state);
     }
 

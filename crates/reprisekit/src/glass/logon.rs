@@ -241,7 +241,9 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, laid: Laid) -> Geometry {
     match m.screen {
         _ if m.busy => {
             let h = u.len(SPINNER);
-            g.busy = Some(centred(text_w, top(h), h));
+            let r = centred(text_w, top(h), h);
+            g.busy = Some(r);
+            g.notice = m.told().then(|| centred(text_w, r.bottom() + ROW_GAP, note_h));
         }
         Screen::Tile(i) => {
             let h = frame + PICTURE_GAP + name_h + note_h + ROW_GAP + field_h + note_h + more;

@@ -121,7 +121,7 @@ pub enum Verdict {
 }
 
 /// The helper's verdict: `= 0`, or `= 12` (`PAM_NEW_AUTHTOK_REQD`, expired) accepts unless a `?`
-/// or `??` prompt came first; `E` lines before another code are PAM's reason.
+/// or `??` prompt came first; `I` and `E` lines before another code are PAM's reason.
 pub fn helper_verdict(lines: &str) -> Verdict {
     let mut verdict = Verdict::Rejected;
     let mut notices = Vec::new();
@@ -129,8 +129,8 @@ pub fn helper_verdict(lines: &str) -> Verdict {
         if line.starts_with('?') {
             return Verdict::Prompted;
         }
-        if let Some(notice) = line.strip_prefix("E ") {
-            notices.push(notice);
+        if let Some(notice) = line.strip_prefix("I ").or_else(|| line.strip_prefix("E ")) {
+            repriselogin::add_prompt_lines(&mut notices, notice);
         }
         if let Some(rc) = line.strip_prefix("= ") {
             verdict = match rc {
@@ -639,7 +639,7 @@ pub(crate) mod tests {
         assert_eq!(helper_verdict("= 7\n"), Verdict::Rejected);
         assert_eq!(helper_verdict("= 12\n"), Verdict::Expired);
         assert_eq!(
-            helper_verdict("E Your account has expired.\nE Ask the admin.\n= 7\n"),
+            helper_verdict("I Your account has expired.\nE Ask the admin.\n= 7\n"),
             Verdict::Refused("Your account has expired. Ask the admin.".into())
         );
         assert_eq!(helper_verdict("? Verification code:\n"), Verdict::Prompted);
