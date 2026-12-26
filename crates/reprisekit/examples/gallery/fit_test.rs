@@ -25,5 +25,5 @@ fn every_page_pins_and_without_tahoma_fits_the_text_it_fits_with_tahoma() {
     let pins = reprisekit::crate_dir!().join("tests/pins");
     let what = "lines DejaVu Sans cuts and Tahoma does not";
     pins::check_list(&pins.join("text_fit_without_tahoma.txt"), &found, what);
-    pins::check_file(&pins.join("gallery.txt"), &drawn.into_inner().unwrap());
+    reprisekit::check_pins!("gallery", &drawn.into_inner().unwrap());
 }

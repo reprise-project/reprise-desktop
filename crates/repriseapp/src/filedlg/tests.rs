@@ -2662,8 +2662,7 @@ fn a_folder_with_a_picture_wears_it_in_thumbnails_view_only() {
     let (cx, cy) = (cover.x + cover.width / 2, cover.y + cover.height / 2);
     let (x0, y0) = (cx - frame / 2, cy - frame / 2);
     let hash = reprisekit::pins::fnv_in(&c, Rect::new(x0, y0, frame, frame));
-    let file = reprisekit::crate_dir!().join("tests/pins/folder_picture_cell.txt");
-    reprisekit::pins::check_file(&file, &[("scale 1".into(), hash)]);
+    reprisekit::check_pins!("folder_picture_cell", &[("scale 1".into(), hash)]);
 }
 
 #[test]
@@ -3069,7 +3068,7 @@ fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_prima
         .flat_map(|y| (0..CLIENT.0).map(move |x| (x, y)))
         .find(|&(x, y)| dlg.hit(&text, 11, r, x, y) == Some(Hit::FileName))
         .expect("File name is drawn");
-    let shift = crate::Mods { shift: true, ..crate::Mods::default() };
+    let shift = crate::Mods::SHIFT;
     dlg.click(r, Some(Hit::FileName), reprisekit::selection::Mods::default());
     let end = reprisekit::textedit::EditKey::End { select: false };
     let plain = reprisekit::selection::Mods::default();
@@ -3078,7 +3077,7 @@ fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_prima
         r,
         reprisekit::controls::form::Key::Edit(reprisekit::textedit::EditKey::Home { select: true }),
         None,
-        reprisekit::selection::Mods { ctrl: false, shift: true },
+        reprisekit::selection::Mods::SHIFT,
     );
     let up =
         Event::KeyUp(crate::KeyInput { sym: keysym::SHIFT_L, utf8: None, mods: shift, edit: None });

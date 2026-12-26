@@ -959,15 +959,14 @@ pub fn on_dim(cs: &ColorScheme) -> Color {
 #[cfg(test)]
 pub(crate) fn high_contrast_themes() -> Vec<(String, crate::theme::Theme)> {
     use crate::glass::{Settings, contrast::Contrast};
-    use crate::interface::Interface;
-    use crate::interfaces::theme_with;
+
     use crate::theme::Theme;
     [Contrast::Black, Contrast::White]
         .into_iter()
         .flat_map(|k| {
             let classic = Theme { colors: k.colors(), ..Theme::default() };
             let glass = Settings { contrast: Some(k), ..Settings::default() };
-            let glass = theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass);
+            let glass = crate::interfaces::glass(&glass);
             [(format!("Classic {k:?}"), classic), (format!("Glass {k:?}"), glass)]
         })
         .collect()
@@ -976,14 +975,13 @@ pub(crate) fn high_contrast_themes() -> Vec<(String, crate::theme::Theme)> {
 #[cfg(test)]
 pub(crate) fn high_contrast_glass() -> Vec<(String, crate::theme::Theme)> {
     use crate::glass::{Settings, Style, contrast::Contrast};
-    use crate::interface::Interface;
+
     [Style::Glass, Style::Onyx]
         .into_iter()
         .flat_map(|style| Contrast::ALL.map(|k| (style, k)))
         .map(|(style, k)| {
             let g = Settings { style, contrast: Some(k), ..Settings::default() };
-            let theme =
-                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            let theme = crate::interfaces::glass(&g);
             (format!("{style:?} {k:?}"), theme)
         })
         .collect()
@@ -1092,14 +1090,7 @@ mod tests {
     fn glass_text_and_links_are_4_5_to_1_on_their_fill_light_and_dark() {
         use crate::glass;
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
-            let settings = glass::Settings { mode, ..Default::default() };
-            let cs = crate::interfaces::theme_with(
-                crate::interface::Interface::Glass,
-                crate::blue::Variant::Blue,
-                false,
-                &settings,
-            )
-            .colors;
+            let cs = crate::pins::glass_theme(mode).colors;
             for (what, ratio) in text_pairs(&cs) {
                 assert!(
                     ratio >= 4.5,

@@ -141,8 +141,7 @@ fn sample(s: i32) -> Ribbon {
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![("Classic".to_string(), Theme::default())];
     for mode in reprisekit::glass::Mode::ALL {
-        let g = reprisekit::glass::Settings { mode, ..Default::default() };
-        let t = interfaces::glass(&g);
+        let t = interfaces::glass_theme(mode);
         out.push((format!("Glass {mode:?}"), t));
     }
     out

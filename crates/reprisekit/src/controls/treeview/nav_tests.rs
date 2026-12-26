@@ -1,6 +1,6 @@
 use super::*;
 use crate::interface::Interface;
-use crate::interfaces::{theme_for, theme_with};
+use crate::interfaces::theme_for;
 use crate::theme::FontConfig;
 
 fn nav() -> TreeView {
@@ -125,8 +125,7 @@ fn render(mode: crate::glass::Mode, s: i32, set: impl Fn(&mut TreeView)) -> Canv
 }
 
 fn render_on(c: &mut Canvas, mode: crate::glass::Mode, s: i32, set: impl Fn(&mut TreeView)) {
-    let g = crate::glass::Settings { mode, ..Default::default() };
-    let theme = theme_with(Interface::Glass, Default::default(), false, &g);
+    let theme = crate::pins::glass_theme(mode);
     let mut tv = nav();
     set(&mut tv);
     let one = TextRenderer::load(&theme.fonts);

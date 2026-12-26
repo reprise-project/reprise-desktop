@@ -218,15 +218,12 @@ mod tests {
     }
 
     fn themes() -> [(&'static str, Theme); 4] {
-        let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
+        let dark = crate::pins::glass(crate::glass::Mode::Dark);
         [
             ("classic", Theme::default()),
             ("blue", theme_for(Interface::Blue)),
             ("glass", theme_for(Interface::Glass)),
-            (
-                "glass dark",
-                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
-            ),
+            ("glass dark", crate::interfaces::glass(&dark)),
         ]
     }
 

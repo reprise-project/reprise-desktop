@@ -1,7 +1,7 @@
 use super::*;
 use crate::glass;
 use crate::interface::Interface;
-use crate::interfaces::{small_bar, theme_for, theme_with};
+use crate::interfaces::{small_bar, theme_for};
 use crate::theme::Theme;
 
 /// Locked, on an 800 px bar with a 30 px clock.
@@ -17,7 +17,7 @@ pub(super) fn every_bar() -> Vec<(&'static str, Theme)> {
     let onyx = glass::Settings { style: glass::Style::Onyx, ..glass::Settings::default() };
     let mut small = theme_for(Interface::Glass);
     small_bar(&mut small, &glass::Settings::default());
-    let onyx_theme = theme_with(Interface::Glass, Default::default(), false, &onyx);
+    let onyx_theme = crate::interfaces::glass(&onyx);
     let mut onyx_small = onyx_theme.clone();
     small_bar(&mut onyx_small, &onyx);
     vec![

@@ -2435,7 +2435,7 @@ fn a_note_without_a_button_shows_its_text_alone() {
 /// Right select it, Shift takes it along, and a letter finds it first.
 #[test]
 fn a_view_entered_with_nothing_focused_steps_from_its_first_entry() {
-    let shift = Mods { ctrl: false, shift: true };
+    let shift = Mods::SHIFT;
     for mode in [Mode::List, Mode::Details, Mode::Icons, Mode::Tiles] {
         let mut sv = sample(mode, false);
         sv.selection = Default::default();
@@ -2477,7 +2477,7 @@ fn the_first_arrow_on_a_focus_the_list_placed_selects_it() {
             Mode::List | Mode::Details => Step::Down,
             _ => Step::Right,
         };
-        let shift = Mods { ctrl: false, shift: true };
+        let shift = Mods::SHIFT;
         let mut wide = sv.clone();
         step(&mut wide, dir, &lay, shift);
         assert_eq!(wide.selection.len(), 2, "{mode:?} ring {ring}: Shift takes the first along");
@@ -2493,7 +2493,7 @@ fn the_first_arrow_on_a_focus_the_list_placed_selects_it() {
 /// since cleared, Ctrl+Down from the focus the list placed) is left by the next arrow.
 #[test]
 fn an_arrow_moves_on_from_a_drawn_focus_the_user_moved() {
-    let ctrl = Mods { ctrl: true, shift: false };
+    let ctrl = Mods::CTRL;
     let mut clicked = sample(Mode::Details, false);
     clicked.selection = Default::default();
     clicked.selection.click(1, Mods::default());
@@ -2649,7 +2649,7 @@ fn page_keys_move_icons_by_the_rows_that_fit() {
     let h = lay.cells[0].height;
     let fit = (1..).take_while(|n| (n - 1) * pitch + h <= lay.body.height).count();
     assert!(fit >= 1 && 60 / per_row > 3 * fit, "the folder spans several pages");
-    let (shift, ctrl) = (Mods { shift: true, ctrl: false }, Mods { shift: false, ctrl: true });
+    let (shift, ctrl) = (Mods::SHIFT, Mods::CTRL);
     let press = |sv: &mut ShellView, dir, mods| {
         let lay = layout(sv, r, &ControlMetrics::CLASSIC);
         step(sv, dir, &lay, mods)
@@ -2710,7 +2710,7 @@ fn page_keys_move_list_by_the_columns_that_fit() {
     page_through(&mut sv, r, Step::PageDown, Mods::default());
     assert_eq!(sv.selection.focus, Some(59), "Page Down ends on the last name");
 
-    let shift = Mods { shift: true, ctrl: false };
+    let shift = Mods::SHIFT;
     page_through(&mut sv, r, Step::PageUp, shift);
     assert_eq!(sv.selection.focus, Some(0), "Page Up ends on the first name");
     assert_eq!(sv.left, 0);
@@ -2732,7 +2732,7 @@ fn page_keys_move_details_by_the_rows_that_fit() {
     sv.selection.set_only(Some(0));
     assert!(step(&mut sv, Step::PageDown, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(rows));
-    let shift = Mods { shift: true, ctrl: false };
+    let shift = Mods::SHIFT;
     let lay = layout(&sv, r, &cm);
     assert!(step(&mut sv, Step::PageDown, &lay, shift));
     assert_eq!(sv.selection.focus, Some(2 * rows));

@@ -40,7 +40,7 @@ fn a_held_caret_cell_draws_the_pressed_button_in_glass_and_onyx_at_scale_1_and_2
     crate::pins::fonts();
     let mut got = Vec::new();
     for (name, g) in looks {
-        let base = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let base = crate::interfaces::glass(&g);
         let s = base.look.style().unwrap();
         let counts = TaskbarCounts { tray: 1, chevron: true, ..TaskbarCounts::default() };
         let l = TaskbarLayout::compute(&base.metrics, &s.taskbar, 800, true, counts, 40);

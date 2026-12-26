@@ -1592,15 +1592,13 @@ mod tests {
 
     #[test]
     fn a_selected_item_fills_with_the_highlight_under_the_highlight_text() {
-        use crate::interface::Interface;
-        use crate::interfaces::theme_with;
         let r = crate::raster::Rect::new(0, 0, 40, 16);
         for look in [Style::Glass, Style::Onyx] {
             for c in Contrast::ALL {
                 let cs = c.colors();
                 let what = format!("{look:?} {}", c.name());
                 let s = Settings { style: look, contrast: Some(c), ..Settings::default() };
-                let theme = theme_with(Interface::Glass, Default::default(), false, &s);
+                let theme = crate::interfaces::glass(&s);
                 let mut canvas = Canvas::new(40, 16);
                 let ink = crate::controls::tilelist::draw_ground(
                     &mut canvas,

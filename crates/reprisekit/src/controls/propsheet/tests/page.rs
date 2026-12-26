@@ -1,17 +1,14 @@
 use super::*;
 use crate::glass;
-use crate::interface::Interface;
-use crate::interfaces::theme_with;
 use crate::look::widgets::page;
 
 fn glass_themes() -> [(&'static str, Theme); 2] {
     [glass::Mode::Light, glass::Mode::Dark].map(|mode| {
-        let g = glass::Settings { mode, ..glass::Settings::default() };
         let name = match mode {
             glass::Mode::Light => "light",
             glass::Mode::Dark => "dark",
         };
-        (name, theme_with(Interface::Glass, Default::default(), false, &g))
+        (name, crate::pins::glass_theme(mode))
     })
 }
 

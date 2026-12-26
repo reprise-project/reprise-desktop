@@ -679,7 +679,7 @@ mod tests {
     }
 
     fn look(m: Mode) -> NotifyLook {
-        super::look(&Settings { mode: m, ..Settings::default() })
+        super::look(&crate::pins::glass(m))
     }
 
     const M: Insets = LOZENGE_MARGIN;

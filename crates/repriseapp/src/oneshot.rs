@@ -932,7 +932,6 @@ mod tests {
             assert_ne!(held, idle, "{i:?}: OK draws pressed");
             got.push((format!("{i:?} held"), held));
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/msgbox_held.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("msgbox_held", &got);
     }
 }

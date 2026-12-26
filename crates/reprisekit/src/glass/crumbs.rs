@@ -175,12 +175,12 @@ fn ring_of(col: i32, row: i32, w: i32, h: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::glass::{Mode, Settings, build_at};
+    use crate::glass::{Mode, build_at};
 
     use crate::pins::fnv;
 
     fn part(mode: Mode, part: Part, d: i32) -> PartImage {
-        let s = Settings { mode, ..Settings::default() };
+        let s = crate::pins::glass(mode);
         build_at(&s, d).part(part).expect("glass paints the part").clone()
     }
 

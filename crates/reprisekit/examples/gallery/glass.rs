@@ -66,10 +66,7 @@ pub fn render_glass() -> Canvas {
 
 /// Dark Glass's captions and control rows, then its Smoked and Molten captions.
 pub fn render_glass_dark() -> Canvas {
-    let theme = interfaces::glass(&reprisekit::glass::Settings {
-        mode: reprisekit::glass::Mode::Dark,
-        ..reprisekit::glass::Settings::default()
-    });
+    let theme = interfaces::glass_theme(reprisekit::glass::Mode::Dark);
     let parts = [
         render_glass_dark_captions(&theme),
         render_glass_menu_bands(&theme, 1),
@@ -877,14 +874,13 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
     use reprisekit::controls::tilelist::{self, Entry, TILE_H, Tile, TileList};
     use reprisekit::controls::treeview::{self, Node, TreeView};
     use reprisekit::controls::{browsefolder, form, msgbox, wizard};
-    use reprisekit::glass::{Mode, Settings};
+    use reprisekit::glass::Mode;
     use reprisekit::look::Paint;
     let text = TextRenderer::load(&FontConfig::default());
     let row_h = 390;
     let mut all = Canvas::with_scale(1290, 2 * row_h as u32, n);
     for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
-        let g = Settings { mode, ..Settings::default() };
-        let base = interfaces::glass(&g);
+        let base = interfaces::glass_theme(mode);
         let theme = base.scaled(n);
         let (p, px, cs) = (Paint { s: 1, ..theme.paint() }, theme.fonts.size_px, &theme.colors);
         let y0 = k as i32 * row_h;

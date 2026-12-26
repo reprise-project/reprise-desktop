@@ -12,8 +12,7 @@ pub fn render_glass_bare_captions(n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes(950 * n, 230 * n);
     for (row, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
-        let g = reprisekit::glass::Settings { mode, ..Default::default() };
-        let theme = interfaces::glass(&g);
+        let theme = interfaces::glass_theme(mode);
         let caption_text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
         let at = theme.scaled(n);
         let y = 10 + 110 * row as i32;

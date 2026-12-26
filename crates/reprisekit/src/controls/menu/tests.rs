@@ -373,12 +373,7 @@ fn half_unrolled_menus_at_scale_1_and_2() {
         MenuItem::entry("").checked(true),
         MenuItem::entry(""),
     ];
-    let glass = crate::interfaces::theme_with(
-        crate::interface::Interface::Glass,
-        Default::default(),
-        false,
-        &Default::default(),
-    );
+    let glass = crate::interfaces::glass(&Default::default());
     let mut got = Vec::new();
     for (look, theme) in [("Classic", Theme::default()), ("Glass", glass)] {
         for from in Edge::ALL {
@@ -1840,12 +1835,7 @@ fn a_relisted_scrolling_menu_keeps_its_height_and_top_row() {
 #[test]
 fn a_scrolling_menu_pins_in_each_look_at_scale_1_and_2() {
     crate::pins::fonts();
-    let glass = crate::interfaces::theme_with(
-        crate::interface::Interface::Glass,
-        Default::default(),
-        false,
-        &Default::default(),
-    );
+    let glass = crate::interfaces::glass(&Default::default());
     let looks = [
         ("Classic", Theme::default()),
         ("Blue", crate::interfaces::blue_theme(crate::blue::Variant::Blue)),
@@ -1949,13 +1939,7 @@ fn glass_icon_rows_pin_in_light_and_dark_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
     for mode in crate::glass::Mode::ALL {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        let base = crate::interfaces::theme_with(
-            crate::interface::Interface::Glass,
-            Default::default(),
-            false,
-            &g,
-        );
+        let base = crate::pins::glass_theme(mode);
         let text = TextRenderer::load(&base.fonts);
         for s in [1, 2] {
             let theme = base.scaled(s);
@@ -2099,12 +2083,7 @@ fn a_dragged_row_drops_into_a_folders_middle_half_else_before_or_after_the_row()
 fn a_rename_box_and_a_drop_mark_draw_over_their_rows_at_scale_1_and_2() {
     use crate::textedit::TextEdit;
     crate::pins::fonts();
-    let glass = crate::interfaces::theme_with(
-        Interface::Glass,
-        Default::default(),
-        false,
-        &Default::default(),
-    );
+    let glass = crate::interfaces::glass(&Default::default());
     let items = [
         MenuItem::entry("Programs").submenu(true),
         MenuItem::entry("Documents"),

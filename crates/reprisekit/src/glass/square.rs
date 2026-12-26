@@ -378,12 +378,7 @@ mod tests {
     }
 
     fn theme(mode: Mode) -> Theme {
-        crate::interfaces::theme_with(
-            crate::interface::Interface::Glass,
-            crate::blue::Variant::default(),
-            false,
-            &settings(mode),
-        )
+        crate::interfaces::glass(&settings(mode))
     }
 
     fn draw(

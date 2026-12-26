@@ -1016,7 +1016,6 @@ fn reveal_on_a_layout_without_text_keeps_the_sideways_scroll() {
 
 #[test]
 fn dark_glass_lightens_a_greyed_node_on_its_selection_box() {
-    use crate::interface::Interface;
     crate::pins::fonts();
     let greyed = |label: &str| Node { greyed: true, ..Node::new(label, false) };
     let mut tv = TreeView {
@@ -1029,8 +1028,7 @@ fn dark_glass_lightens_a_greyed_node_on_its_selection_box() {
         (crate::glass::Mode::Light, None),
         (crate::glass::Mode::Dark, Some(crate::glass::DARK_DIMMED_ON_SELECTION)),
     ] {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        let base = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let base = crate::pins::glass_theme(mode);
         for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {
             let theme = base.scaled(s);
             let text = TextRenderer::load(&base.fonts);

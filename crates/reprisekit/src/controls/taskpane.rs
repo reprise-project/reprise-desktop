@@ -1090,15 +1090,12 @@ mod tests {
     #[test]
     fn a_dark_symbolic_icon_takes_the_link_ink_on_a_dark_pane() {
         use crate::icon::testing::{dark_glyph, drawn_contrast};
-        use crate::interface::Interface;
+
         crate::pins::fonts();
-        let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
+        let dark = crate::pins::glass(crate::glass::Mode::Dark);
         let looks = [
             ("blue dark", crate::interfaces::blue_theme_in(crate::blue::Variant::Blue, true)),
-            (
-                "glass dark",
-                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
-            ),
+            ("glass dark", crate::interfaces::glass(&dark)),
             (
                 "hc black",
                 Theme {

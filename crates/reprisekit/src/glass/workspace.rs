@@ -13,18 +13,12 @@ pub fn inks(mode: Mode) -> [Color; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::glass::Settings;
-    use crate::interface::Interface;
-    use crate::interfaces::theme_with;
+    use crate::pins::glass_theme;
+
     use crate::look::widgets::draw_workspace;
     use crate::pins::fnv;
     use crate::raster::{Canvas, Rect};
     use crate::theme::Theme;
-
-    fn glass(mode: Mode) -> Theme {
-        let g = Settings { mode, ..Settings::default() };
-        theme_with(Interface::Glass, Default::default(), false, &g)
-    }
 
     fn area(theme: &Theme, d: i32) -> Canvas {
         let mut c = Canvas::new((60 * d) as u32, (40 * d) as u32);
@@ -35,7 +29,7 @@ mod tests {
     #[test]
     fn the_area_lightens_toward_its_top() {
         for mode in [Mode::Light, Mode::Dark] {
-            let c = area(&glass(mode), 1);
+            let c = area(&glass_theme(mode), 1);
             let [top, foot] = inks(mode);
             let luma = |v: u32| (v >> 16 & 0xFF) + (v >> 8 & 0xFF) + (v & 0xFF);
             assert!(luma(c.get(30, 0)) > luma(c.get(30, 39)), "{mode:?}");
@@ -44,7 +38,7 @@ mod tests {
             assert_eq!(c.get(0, 20), c.get(59, 20), "{mode:?}: each row is one ink");
         }
         let blue = |v: u32| (v & 0xFF) > (v >> 16 & 0xFF);
-        assert!(blue(area(&glass(Mode::Light), 1).get(30, 20)), "a blue tint");
+        assert!(blue(area(&glass_theme(Mode::Light), 1).get(30, 20)), "a blue tint");
     }
 
     #[test]
@@ -52,7 +46,7 @@ mod tests {
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
             for d in [1, 2] {
-                got.push((format!("{mode:?} {d}"), fnv(&area(&glass(mode), d))));
+                got.push((format!("{mode:?} {d}"), fnv(&area(&glass_theme(mode), d))));
             }
         }
         crate::pins::check("glass/workspace", &got);

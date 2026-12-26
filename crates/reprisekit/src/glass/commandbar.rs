@@ -204,7 +204,7 @@ mod tests {
     use crate::raster::{Canvas, Rect};
 
     fn frame(part: Part, mode: Mode, state: State, d: i32) -> Canvas {
-        let st = style(&Settings { mode, ..Settings::default() }).at_scale(d);
+        let st = style(&crate::pins::glass(mode)).at_scale(d);
         let img = st.part(part).expect("the part is built");
         let r = img.frame(state);
         let mut c = Canvas::new(r.width as u32, r.height as u32);
@@ -249,7 +249,7 @@ mod tests {
         use crate::glass::tint::split;
         use crate::shape::{over, pack};
         for mode in [Mode::Light, Mode::Dark] {
-            let st = style(&Settings { mode, ..Settings::default() });
+            let st = style(&crate::pins::glass(mode));
             let glass = st.part(Part::MaxClientGlass).unwrap();
             let edge = st.part(Part::ClientTopEdge).expect("Glass closes its glass off");
             let on_glass = |row: i32| {

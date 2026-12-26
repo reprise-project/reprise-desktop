@@ -222,14 +222,10 @@ mod tests {
     use super::*;
     use crate::glass;
     use crate::interface::Interface;
-    use crate::interfaces::theme_with;
+    use crate::interfaces::theme_for;
 
     fn text() -> TextRenderer {
         TextRenderer::load(&crate::theme::FontConfig::default())
-    }
-
-    fn glass_theme() -> Theme {
-        theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass::Settings::default())
     }
 
     #[test]
@@ -244,7 +240,7 @@ mod tests {
 
     #[test]
     fn a_glass_flyout_has_a_link_one_past_its_cells() {
-        let l = FlyoutLayout::compute(&glass_theme(), 1);
+        let l = FlyoutLayout::compute(&theme_for(Interface::Glass), 1);
         assert_eq!(l.hit(50, 50), Some(1), "the link");
         assert_eq!(l.hit(50, 20), None, "past the only icon");
         assert!(FlyoutLayout::compute(&Theme::default(), 1).link.is_none(), "none in the menu's");
@@ -252,7 +248,7 @@ mod tests {
 
     #[test]
     fn the_glass_flyout_has_translucent_borders_round_an_opaque_panel() {
-        let theme = glass_theme();
+        let theme = theme_for(Interface::Glass);
         let l = FlyoutLayout::compute(&theme, 1);
         let c = draw_panel(&theme, &text(), &l, &[None], false, None);
         let alpha = |x, y| c.get(x, y) >> 24;
@@ -288,7 +284,7 @@ mod tests {
         assert_eq!(mid(&c, &l, 1), 0xFFFF_0000, "the colour icon");
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
             let g = glass::Settings { mode, transparency: false, ..glass::Settings::default() };
-            let base = theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &g);
+            let base = crate::interfaces::glass(&g);
             let l = FlyoutLayout::compute(&base, 2);
             for s in [1, 2] {
                 let theme = base.scaled(s);
@@ -307,7 +303,7 @@ mod tests {
 
     #[test]
     fn the_glass_flyout_at_scale_2_doubles_the_scale_1_flyout() {
-        let mut theme = glass_theme();
+        let mut theme = theme_for(Interface::Glass);
         let l = FlyoutLayout::compute(&theme, 5);
         let l = FlyoutLayout { link: None, ..l };
         let one = draw_panel(&theme, &text(), &l, &[None, None, None, None, None], false, None);
@@ -322,7 +318,7 @@ mod tests {
 
     #[test]
     fn the_glass_link_sits_centred_on_a_shaded_band_and_underlines_when_hot() {
-        let theme = glass_theme();
+        let theme = theme_for(Interface::Glass);
         let inks = theme.look.style().and_then(|st| st.page).unwrap();
         let l = FlyoutLayout::compute(&theme, 2);
         let c = draw_panel(&theme, &text(), &l, &[None, None], false, None);
@@ -347,7 +343,7 @@ mod tests {
 
     #[test]
     fn the_glass_flyout_casts_the_window_shadow() {
-        let theme = glass_theme();
+        let theme = theme_for(Interface::Glass);
         let l = FlyoutLayout::compute(&theme, 1);
         let c = draw(&theme, &text(), &l, &[None], false, None);
         let m = crate::flyout::margin(&theme);
@@ -371,7 +367,7 @@ mod tests {
     #[test]
     fn the_arrows_walk_the_grid_and_down_from_the_last_row_reaches_the_link() {
         use crate::textedit::keysym::*;
-        let l = FlyoutLayout::compute(&glass_theme(), 6);
+        let l = FlyoutLayout::compute(&theme_for(Interface::Glass), 6);
         let go = |at, sym| l.key(at, sym, false);
         assert_eq!(l.stops(), 7);
         assert_eq!(go(0, RIGHT), Some(FlyoutKey::Focus(1)));
@@ -403,7 +399,8 @@ mod tests {
     fn the_focus_ring_rings_the_focused_cell_or_the_link_alone() {
         crate::pins::fonts();
         let mut got = Vec::new();
-        for (name, base) in [("classic", Theme::default()), ("glass", glass_theme())] {
+        for (name, base) in [("classic", Theme::default()), ("glass", theme_for(Interface::Glass))]
+        {
             let l = FlyoutLayout::compute(&base, 2);
             for s in [1, 2] {
                 let theme = base.scaled(s);
@@ -430,7 +427,7 @@ mod tests {
 
     #[test]
     fn the_focused_stop_has_the_readers_focus() {
-        let l = FlyoutLayout::compute(&glass_theme(), 2);
+        let l = FlyoutLayout::compute(&theme_for(Interface::Glass), 2);
         let names = ["Battery".into(), "Mail".into()];
         let mut t = Tree::window("Hidden icons", (l.width, l.height));
         access(&l, &names, Some(1), &mut t, access::ROOT);
@@ -447,9 +444,10 @@ mod tests {
     fn a_reader_can_press_each_cell_and_the_link() {
         let cells = [(Role::Button, "Battery"), (Role::Button, "Mail")];
         let link = (Role::Link, "Customize...");
-        for (theme, parts) in
-            [(Theme::default(), &cells[..]), (glass_theme(), &[cells[0], cells[1], link])]
-        {
+        for (theme, parts) in [
+            (Theme::default(), &cells[..]),
+            (theme_for(Interface::Glass), &[cells[0], cells[1], link]),
+        ] {
             let l = FlyoutLayout::compute(&theme, 2);
             let mut t = Tree::window("Hidden icons", (l.width, l.height));
             access(&l, &["Battery".into(), "Mail".into()], None, &mut t, access::ROOT);

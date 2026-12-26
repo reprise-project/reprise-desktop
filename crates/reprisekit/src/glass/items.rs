@@ -255,6 +255,7 @@ mod tests {
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::look::widgets::item::Mark;
+    use crate::pins::glass_theme;
     use crate::raster::{Canvas, Rect};
     use crate::text::TextRenderer;
     use crate::theme::{Color, FontConfig, Theme, packed};
@@ -430,7 +431,10 @@ mod tests {
     #[test]
     fn desktop_marks_each_draw_a_see_through_box() {
         let bare = desk_cell(&theme_for(Interface::Glass), 0x3A6EA5, Mark::default(), 1);
-        for (look, theme) in [("light", theme_for(Interface::Glass)), ("dark", dark_glass())] {
+        for (look, theme) in [
+            ("light", theme_for(Interface::Glass)),
+            ("dark", glass_theme(crate::glass::Mode::Dark)),
+        ] {
             let drawn: Vec<Canvas> =
                 (DESK_MARKS.iter()).map(|&(_, m)| desk_cell(&theme, 0x3A6EA5, m, 1)).collect();
             for (i, (a, c)) in DESK_MARKS.iter().zip(&drawn).enumerate() {
@@ -486,23 +490,27 @@ mod tests {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
         for (name, m) in DESK_MARKS.iter().filter(|(n, _)| *n != "focused") {
             let light = desk_cell(&theme_for(Interface::Glass), 0x808080, *m, 1).get(3, 30);
-            let dark = desk_cell(&dark_glass(), 0x808080, *m, 1).get(3, 30);
+            let dark =
+                desk_cell(&glass_theme(crate::glass::Mode::Dark), 0x808080, *m, 1).get(3, 30);
             assert!(lum(dark) + 150 < lum(light), "{name}: {dark:08X} under {light:08X}");
         }
     }
 
     #[test]
     fn desktop_marks_pin_at_scale_1_and_2() {
-        let got: Vec<_> = [("light", theme_for(Interface::Glass)), ("dark", dark_glass())]
-            .iter()
-            .flat_map(|(look, theme)| {
-                [1, 2].into_iter().flat_map(move |d| {
-                    DESK_MARKS.iter().map(move |(name, m)| {
-                        (format!("{look} {name} {d}"), fnv(&desk_cell(theme, 0x3A6EA5, *m, d)))
-                    })
+        let got: Vec<_> = [
+            ("light", theme_for(Interface::Glass)),
+            ("dark", glass_theme(crate::glass::Mode::Dark)),
+        ]
+        .iter()
+        .flat_map(|(look, theme)| {
+            [1, 2].into_iter().flat_map(move |d| {
+                DESK_MARKS.iter().map(move |(name, m)| {
+                    (format!("{look} {name} {d}"), fnv(&desk_cell(theme, 0x3A6EA5, *m, d)))
                 })
             })
-            .collect();
+        })
+        .collect();
         crate::pins::check("glass/desktop_marks", &got);
     }
 
@@ -525,18 +533,6 @@ mod tests {
 
     fn places_tiles(d: i32) -> Vec<Canvas> {
         tiles_in(&theme_for(Interface::Glass), d)
-    }
-
-    fn dark_glass() -> Theme {
-        crate::interfaces::theme_with(
-            Interface::Glass,
-            crate::blue::Variant::default(),
-            false,
-            &crate::glass::Settings {
-                mode: crate::glass::Mode::Dark,
-                ..crate::glass::Settings::default()
-            },
-        )
     }
 
     fn tiles_in(theme: &Theme, d: i32) -> Vec<Canvas> {
@@ -577,7 +573,7 @@ mod tests {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
         let blue = |p: u32| (p & 0xFF) as i32 - ((p >> 16) & 0xFF) as i32;
         for d in [1, 2] {
-            let tiles = tiles_in(&dark_glass(), d);
+            let tiles = tiles_in(&glass_theme(crate::glass::Mode::Dark), d);
             let fill = |i: usize| tiles[i].get(40 * d, 30 * d);
             let (panel, lit, picked, both) = (fill(0), fill(1), fill(2), fill(3));
             assert!(lum(lit) > lum(panel) + 30, "lit {lit:08X} over the panel {panel:08X} at {d}");
@@ -603,7 +599,9 @@ mod tests {
     fn dark_places_tiles_pin_at_scale_1_and_2() {
         let got: Vec<_> = [1, 2]
             .into_iter()
-            .flat_map(|d| keyed(&TILE_STATES, d, tiles_in(&dark_glass(), d)))
+            .flat_map(|d| {
+                keyed(&TILE_STATES, d, tiles_in(&glass_theme(crate::glass::Mode::Dark), d))
+            })
             .collect();
         crate::pins::check("glass/places_tiles_dark", &got);
     }
@@ -637,7 +635,7 @@ mod tests {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
         let blue = |p: u32| (p & 0xFF) as i32 - ((p >> 16) & 0xFF) as i32;
         for d in [1, 2] {
-            let rows = rows_in(&dark_glass(), d);
+            let rows = rows_in(&glass_theme(crate::glass::Mode::Dark), d);
             let fill = |i: usize| rows[i].get(60 * d, 10 * d);
             let (list, lit, picked, both) = (fill(0), fill(1), fill(2), fill(3));
             assert!(lum(lit) > lum(list) + 30, "lit {lit:08X} over the list {list:08X} at {d}");
@@ -657,7 +655,7 @@ mod tests {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
         let blue = |p: u32| (p & 0xFF) as i32 - ((p >> 16) & 0xFF) as i32;
         for d in [1, 2] {
-            let rows = rows_in(&dark_glass(), d);
+            let rows = rows_in(&glass_theme(crate::glass::Mode::Dark), d);
             let list = rows[0].get(60 * d, 10 * d);
             let outline = rows[5].get(60 * d, 0);
             assert!(
@@ -677,7 +675,7 @@ mod tests {
     fn a_dark_selection_without_the_focus_reads_above_a_lit_row() {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
         for d in [1, 2] {
-            let rows = rows_in(&dark_glass(), d);
+            let rows = rows_in(&glass_theme(crate::glass::Mode::Dark), d);
             let fill = |i: usize| rows[i].get(60 * d, 10 * d);
             let (list, lit, dim) = (fill(0), fill(1), fill(4));
             assert!(lum(dim) > lum(list) + 60, "dimmed {dim:08X} over the list {list:08X} at {d}");
@@ -691,7 +689,7 @@ mod tests {
     fn dark_list_items_pin_at_scale_1_and_2() {
         let got: Vec<_> = [1, 2]
             .into_iter()
-            .flat_map(|d| keyed(&ROW_STATES, d, rows_in(&dark_glass(), d)))
+            .flat_map(|d| keyed(&ROW_STATES, d, rows_in(&glass_theme(crate::glass::Mode::Dark), d)))
             .collect();
         crate::pins::check("glass/list_items_dark", &got);
     }
@@ -699,7 +697,7 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_dark_places_preview() {
-        let tiles = tiles_in(&dark_glass(), 2);
+        let tiles = tiles_in(&glass_theme(crate::glass::Mode::Dark), 2);
         let mut out = Canvas::new(5 * 180, 130);
         for (i, t) in tiles.iter().enumerate() {
             out.blit_over(i as i32 * 180, 0, t);

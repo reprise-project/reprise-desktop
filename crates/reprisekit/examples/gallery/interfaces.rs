@@ -41,7 +41,11 @@ pub fn theme_with(
 }
 
 pub fn glass(settings: &glass::Settings) -> Theme {
-    theme_with(Interface::Glass, blue::Variant::default(), false, settings)
+    reprisekit::interfaces::glass(settings)
+}
+
+pub fn glass_theme(mode: glass::Mode) -> Theme {
+    glass(&reprisekit::pins::glass(mode))
 }
 
 pub fn three_looks() -> [Theme; 3] {

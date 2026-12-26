@@ -4,17 +4,13 @@ use crate::controls::filedlg::context::Menu;
 use crate::controls::menu::MenuItem;
 use crate::controls::navrow;
 use crate::interface::Interface;
+use crate::pins::glass_theme;
 
 const HOME: FolderId = 10;
 const DOCS: FolderId = 11;
 const ROOT: FolderId = 20;
 const DISK: FolderId = 21;
 const WORK: FolderId = 12;
-
-fn glass_theme(mode: crate::glass::Mode) -> Theme {
-    let g = crate::glass::Settings { mode, ..Default::default() };
-    crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
-}
 
 fn crumb(id: FolderId, label: &str, depth: usize) -> Crumb {
     Crumb { id, label: label.into(), depth, icon: None }
@@ -986,8 +982,7 @@ fn a_missing_pin_greys_in_the_pane_and_never_lights() {
     for style in crate::glass::Style::ALL {
         for mode in crate::glass::Mode::ALL {
             let g = crate::glass::Settings { mode, style, ..Default::default() };
-            let theme =
-                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            let theme = crate::interfaces::glass(&g);
             let text = TextRenderer::load(&theme.fonts);
             let mut d = dialog(DlgMode::Open);
             let mut p = places();
