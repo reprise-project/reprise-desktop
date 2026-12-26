@@ -12,6 +12,7 @@ use crate::fontfallback::{
     fontconfig_face_for, no_fallback,
 };
 use crate::raster::{Canvas, Lcd, Rect, Target};
+use crate::textedit::words::{cluster_ceil, cluster_floor};
 use crate::theme::{Color, FontConfig};
 use freetype::Library;
 use freetype::face::LoadFlag;
@@ -402,16 +403,6 @@ pub enum DialogFont {
     Ui,
     /// The second dialog font, `[fonts] shell_dlg`; the UI font stands in while it is unset.
     ShellDlg,
-}
-
-/// The last grapheme cluster boundary at or before byte `end`, so a cut keeps a cluster whole even
-/// when its chars draw as separate glyphs.
-fn cluster_floor(text: &str, end: usize) -> usize {
-    (text.grapheme_indices(true))
-        .map(|(i, g)| i + g.len())
-        .take_while(|&e| e <= end)
-        .last()
-        .unwrap_or(0)
 }
 
 /// In bytes, whole chars.
@@ -2175,21 +2166,23 @@ impl TextRenderer {
         if !start.is_empty() {
             return format!("{start}...{tail}").into();
         }
-        let (mut used, mut from) = (dots, text.len());
+        let from = self.tail_from(text, width - dots, bold, size_px);
+        let end = self.fit(text[from..].trim_start(), width - dots, false, bold, size_px);
+        format!("...{end}").into()
+    }
+
+    /// Where the longest end of `text` within `room` starts, its first grapheme whole.
+    fn tail_from(&self, text: &str, room: i32, bold: bool, size_px: u32) -> usize {
+        let (mut used, mut from) = (0, text.len());
         let pieces: Vec<_> = self.pieces(text, bold).collect();
         for &(at, _, piece) in pieces.iter().rev() {
             used += self.piece_advance(piece, bold, size_px);
-            if used > width {
+            if used > room {
                 break;
             }
             from = at;
         }
-        let from = (text.grapheme_indices(true))
-            .map(|(i, _)| i)
-            .find(|&i| i >= from)
-            .unwrap_or(text.len());
-        let end = self.fit(text[from..].trim_start(), width - dots, false, bold, size_px);
-        format!("...{end}").into()
+        cluster_ceil(text, from)
     }
 
     /// Cuts in the middle: the extension and as much of the end as half the room holds stay, so
@@ -2200,20 +2193,7 @@ impl TextRenderer {
         }
         let r = self.pinned(self.lang_for(name));
         let half = (width - r.measure("...", false, size_px)) / 2;
-        let (mut used, mut from) = (0, name.len());
-        let pieces: Vec<_> = r.pieces(name, false).collect();
-        for &(at, _, piece) in pieces.iter().rev() {
-            used += r.piece_advance(piece, false, size_px);
-            if used > half {
-                break;
-            }
-            from = at;
-        }
-        // A piece may start inside a grapheme (a combining mark after its letter).
-        let from = (name.grapheme_indices(true))
-            .map(|(i, _)| i)
-            .find(|&i| i >= from)
-            .unwrap_or(name.len());
+        let from = r.tail_from(name, half, false, size_px);
         let ext = (name.rfind('.'))
             .filter(|&i| i > 0 && name.len() - i <= NAME_EXT_MAX && !name[i..].contains(' '))
             .unwrap_or(name.len());
