@@ -154,7 +154,7 @@ fn commands_past_the_bar_fold_into_more_and_its_menu_runs_them() {
     let more = l.more.expect("»");
     let folded = b.folded(&l);
     assert!(!folded.is_empty());
-    assert_eq!(folded.last().map(|(_, id)| *id), Some(Some(13)), "the last command folds first");
+    assert_eq!(folded.last().map(|(_, id)| *id), Some(13), "the last command folds first");
     let (x, y) = centre(more);
     assert_eq!(b.pointer(&press(x, y), &l), Out::More(more));
     assert_eq!(b.bar.pressed, Some(Hit::More), "held while its menu is open");

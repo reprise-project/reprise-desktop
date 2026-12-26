@@ -24,6 +24,9 @@ menu-output = View &Output
 menu-edit = Ed&it...
 menu-delete = De&lete
 menu-properties = &Properties
+# Dim after the greyed menu-edit and menu-delete, and the tip of their buttons, for a task that came
+# with a program.
+menu-only-new-task = Only for tasks made with New Task
 
 ## The line over the list
 status-count = { $count ->

@@ -60,7 +60,8 @@ impl OfferedTip {
 }
 
 impl Form {
-    /// The label, drop-down list, check box, radio or live list box row at (`x`, `y`).
+    /// The label, drop-down list, tipped button, check box, radio or live list box row at (`x`,
+    /// `y`).
     pub(super) fn label_at(&self, x: i32, y: i32) -> Option<TipOn> {
         let cm = self.rendered.controls.get();
         let shown = |it: &Item| self.clip_of(it).is_none_or(|c| c.contains(x, y));
@@ -68,6 +69,7 @@ impl Form {
             let says = match &it.control {
                 Control::Label { text, .. } => !text.is_empty(),
                 Control::Combo(_) => true,
+                Control::Button { .. } => it.tip.is_some(),
                 _ => false,
             };
             says && self.at(it).contains(x, y) && shown(it)
@@ -127,14 +129,16 @@ impl Form {
             && (1..=TIP_TICKS).contains(&self.tip.ticks)
     }
 
-    /// The tip a host gave a list box row, a label or a check box.
+    /// The tip a host gave a list box row, a label, a check box or a button.
     fn own_tip(&self, (i, row): TipOn) -> Option<&String> {
         let it = self.items.get(i)?;
         match (&it.control, row) {
             (Control::ListBox { list, .. }, Some(row)) => {
                 list.tips.get(row).filter(|t| !t.is_empty())
             }
-            (Control::Label { .. } | Control::Check { .. }, None) => it.tip.as_ref(),
+            (Control::Label { .. } | Control::Check { .. } | Control::Button { .. }, None) => {
+                it.tip.as_ref()
+            }
             _ => None,
         }
     }

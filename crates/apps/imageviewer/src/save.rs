@@ -68,7 +68,7 @@ pub enum Why {
 
 impl Why {
     /// The `turned-on-screen` selector that words it.
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Why::Type => "type",
             Why::Exif(orient::Stuck::Unreadable) => "exif",

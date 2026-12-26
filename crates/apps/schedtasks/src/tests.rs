@@ -495,6 +495,23 @@ fn the_last_run_seen_stays_once_the_manager_unloads_the_service() {
     assert_eq!(w.app.tasks[0].last, fired.last, "a later trigger wins");
 }
 
+/// The menu rows that say why they are grey.
+fn told(tree: &Tree) -> usize {
+    let why = Some("Only for tasks made with New Task");
+    tree.nodes().filter(|(_, n)| n.role() == Role::MenuItem && n.description() == why).count()
+}
+
+#[test]
+fn the_folded_edit_and_delete_say_why_they_are_grey() {
+    let (mut w, mut ctx) = in_glass(vec![backup()]);
+    w.pick("backup.timer");
+    ctx.size.0 = 330;
+    w.app.bar_out(repriseapp::cmdbar::Out::More(Rect::new(300, 0, 20, 20)), true, &ctx);
+    let mut tree = Tree::window("T", ctx.size);
+    repriseapp::Extended::access(&mut w.app, MAIN, &mut tree, &ctx);
+    assert_eq!(told(&tree), 2);
+}
+
 #[test]
 fn the_menu_key_and_shift_f10_open_the_picked_tasks_menu() {
     let mut w = window();
@@ -509,6 +526,7 @@ fn the_menu_key_and_shift_f10_open_the_picked_tasks_menu() {
         let read =
             tree.get(tree.focus()).is_some_and(|n| matches!(n.role(), Role::Menu | Role::MenuItem));
         assert_eq!(read, w.app.popup.is_some());
+        assert_eq!(told(&tree), if read { 2 } else { 0 }, "Edit... and Delete");
         w.app.popup.take().is_some()
     };
     assert!(opens(keysym::MENU, false));
@@ -771,6 +789,8 @@ fn delete_asks_first_and_only_for_a_task_new_task_made() {
     w.tell(Update::Tasks(Ok(vec![backup(), made()])));
     w.pick("backup.timer");
     assert!(!enabled(&w.app, DELETE), "a timer New Task did not make");
+    let why = Some("Only for tasks made with New Task");
+    assert_eq!(w.app.form.item(DELETE).unwrap().tip.as_deref(), why);
     w.app.act(Act::Delete);
     assert!(w.app.asking.win().is_none());
     w.pick("reprise-task-back-up.timer");
@@ -1062,9 +1082,8 @@ fn the_buttons_wrap_inside_a_narrow_window() {
         win.tell(Update::Tasks(Ok(vec![backup(), cleanup()])));
         let mut c = Canvas::new(w as u32, 500);
         repriseapp::App::draw(&mut win.app, MAIN, &mut c, &ctx);
-        let rects: Vec<Rect> =
-            (BUTTON_IDS.iter()).map(|id| win.app.form.rect(id).unwrap()).collect();
-        for (id, r) in BUTTON_IDS.iter().zip(&rects) {
+        let rects: Vec<Rect> = (BUTTONS.iter()).map(|b| win.app.form.rect(b.1).unwrap()).collect();
+        for ((_, id, _), r) in BUTTONS.iter().zip(&rects) {
             assert!(r.right() <= w, "{id} ends at {} in {w} px at {pct}%", r.right());
         }
         assert!(rects[7].y > rects[0].y, "Delete wraps at {pct}%");
