@@ -4,7 +4,7 @@
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hotkey;
 use reprisekit::controls::propsheet::{self, PropSheet, RowPointer};
-use reprisekit::pointer::Shape;
+use reprisekit::pointer::{Nav, Shape, nav_button};
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
 
 use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, Mods, PointerInput, Reply};
@@ -263,8 +263,8 @@ pub fn sheet_fed(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propshe
             let at = ctx.theme.metrics.click(*x, *y, *time);
             sheet.press(hit, at, mods.shift)
         }
-        Event::Pointer(PointerInput::Press { button: button @ (BTN_SIDE | BTN_EXTRA), .. }) => {
-            sheet.history_step(if *button == BTN_SIDE { -1 } else { 1 })
+        Event::Pointer(PointerInput::Press { button, .. }) if nav_button(*button).is_some() => {
+            sheet.history_step(if nav_button(*button) == Some(Nav::Back) { -1 } else { 1 })
         }
         Event::Pointer(PointerInput::Press { x, y, button: BTN_RIGHT, .. }) => {
             let hit = sheet.hit(*x, *y, &ctx.text, px);
@@ -302,9 +302,6 @@ pub fn sheet_fed(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propshe
         _ => return None,
     })
 }
-
-pub const BTN_SIDE: u32 = 0x113;
-pub const BTN_EXTRA: u32 = 0x114;
 
 /// `ev`, or a redraw for nothing when the nav row relit.
 fn relit(ev: propsheet::Event, lit: bool) -> propsheet::Event {

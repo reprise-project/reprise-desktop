@@ -62,6 +62,10 @@ fn back_forward_and_the_side_buttons_walk_the_pages_and_survive_a_look_switch() 
         |button| PointerInput::Press { x: 400, y: 300, button, time: 0, mods: Mods::default() };
     a.event(MAIN, Event::Pointer(side(0x113)), &mut ctx);
     assert_eq!(registry::open(&a.sheet), Page::Mouse, "the side button goes back");
+    a.event(MAIN, Event::Pointer(side(0x115)), &mut ctx);
+    assert_eq!(registry::open(&a.sheet), Page::Sound, "the other pair of codes");
+    a.event(MAIN, Event::Pointer(side(0x116)), &mut ctx);
+    assert_eq!(registry::open(&a.sheet), Page::Mouse, "the other pair of codes");
     a.sheet.set_search("wall");
     let mut blue = under(Interface::Blue);
     a.event(MAIN, Event::Resized, &mut blue);
