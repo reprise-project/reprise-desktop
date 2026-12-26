@@ -157,6 +157,7 @@ macro_rules! client_protocol {
 
 mod capture;
 pub mod clock;
+mod gamma;
 mod lockscreen;
 pub mod outputs;
 pub mod screenshot;
