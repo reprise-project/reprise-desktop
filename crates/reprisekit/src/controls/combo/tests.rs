@@ -34,6 +34,24 @@ fn a_list_widened_within_bounds_takes_its_longest_row_and_moves_left_to_stay_ins
 }
 
 #[test]
+fn an_edits_letter_tails_show_where_the_fonts_line_is_taller_than_its_text_rect() {
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let mut c = combo();
+    c.edit = Some(TextEdit::new("gjpqy", false));
+    let lay = layout(&c, Rect::new(0, 0, 120, COMBO_H), &ControlMetrics::CLASSIC);
+    let (r, tails) = (lay.text, |px| text.ink_below("gjpqy", px));
+    let cut = |px: &u32| text.baseline(r, false, *px).unwrap() + tails(*px) > r.bottom();
+    let px = (8..30).find(cut).unwrap();
+    let mut cv = Canvas::new(120, COMBO_H as u32);
+    let (caret, p) = (Caret::new(false, false), theme.paint());
+    draw(&mut cv, &text, &p, &c, &lay, false, false, caret, ComboLit::IDLE, px);
+    let below = text.baseline(r, false, px).unwrap() + tails(px) - 1;
+    let inked = (r.x..r.right()).any(|x| cv.get(x, below) != theme.colors.window.argb());
+    assert!(inked, "row {below} of {r:?} at {px} px");
+}
+
+#[test]
 fn a_value_the_list_lacks_shows_as_one_added_row() {
     let mut c = combo();
     c.select_value("Gone");

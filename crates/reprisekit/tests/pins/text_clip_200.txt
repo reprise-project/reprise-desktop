@@ -259,7 +259,6 @@ glass-contrast-controls.png "Pressed" x4
 glass-contrast-controls.png "Second" x4
 glass-contrast-controls.png "Third" x4
 glass-contrast-controls.png "View" x8
-glass-contrast-controls.png "notepad" x16
 glass-dark.png "(None)" x6
 glass-dark.png "0..." x2
 glass-dark.png "1 KB" x3
@@ -311,7 +310,6 @@ glass-dark.png "Text Docu..." x3
 glass-dark.png "Third" x1
 glass-dark.png "Type" x3
 glass-dark.png "View" x2
-glass-dark.png "notepad" x4
 glass-dark.png "notes.txt" x3
 glass-dark.png "report.odt" x3
 glass-dark.png "setup.exe" x3
@@ -371,7 +369,6 @@ glass.png "Text Docu..." x3
 glass.png "Third" x1
 glass.png "Type" x3
 glass.png "View" x2
-glass.png "notepad" x4
 glass.png "notes.txt" x3
 glass.png "report.odt" x3
 glass.png "setup.exe" x3

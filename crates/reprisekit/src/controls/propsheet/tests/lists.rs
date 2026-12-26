@@ -191,6 +191,33 @@ fn resting_on_a_link_the_page_says_enter_opens_it() {
 }
 
 #[test]
+fn the_hint_of_a_resting_link_shows_its_letter_tails_in_every_font_and_text_size() {
+    let cut = crate::interfaces::overflows(|_, theme, text| {
+        let px = theme.fonts.size_px;
+        let mut s = link_sheet();
+        s.drawn_with(&theme.paint());
+        s.tabs.open = 1;
+        s.click(Some(Hit::Tab(1)));
+        s.key(form::Key::Down, None);
+        assert_eq!(s.resting_link(), Some(0));
+        let nav_text = text.dialog(s.font);
+        let (r, lines) = s.link_hint(nav_text, s.layout(text, px).title, 1, px);
+        let first = Rect::new(r.x, r.y, r.width, r.height / lines.len() as i32);
+        let tail =
+            nav_text.baseline(first, false, px).unwrap() + nav_text.ink_below(&lines[0], px) - 1;
+        let (w, h) = s.client();
+        let mut c = Canvas::new(w as u32, h as u32);
+        draw(&mut c, text, &theme.paint(), &s, px);
+        let ground = c.get(r.right() - 1, tail);
+        match (r.x..r.right()).any(|x| c.get(x, tail) != ground) {
+            true => Vec::new(),
+            false => vec![("a sheet".to_string(), "hint", tail + 1 - first.bottom())],
+        }
+    });
+    assert!(cut.is_empty(), "{}", cut.join("\n"));
+}
+
+#[test]
 fn a_link_a_press_or_enter_opened_says_its_program_opened_until_the_next_key() {
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);

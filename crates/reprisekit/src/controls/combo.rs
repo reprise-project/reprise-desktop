@@ -880,6 +880,7 @@ pub fn draw(
             )
         });
     } else if let Some(edit) = &combo.edit {
+        let tr = text.ink_box(tr, edit.text(), false, px, c.scale());
         // A drag resting on the field scrolls it (`drag_tick`), so the caret no longer pins the
         // view. A field without the focus shows its start.
         let from = crate::controls::form::visible_from(edit, &combo.first);
