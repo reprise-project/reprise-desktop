@@ -434,23 +434,7 @@ fn items(mime: &str, bytes: &[u8], mark: &dropdata::Mark) -> std::io::Result<Vec
         }
         return Ok(items);
     }
-    Ok(portal_files(bytes)?.into_iter().map(Dropped::File).collect())
-}
-
-/// The files a document portal key in `bytes` stands for; blocks on the bus.
-pub(crate) fn portal_files(bytes: &[u8]) -> std::io::Result<Vec<std::path::PathBuf>> {
-    use reprisebus::filetransfer;
-    let key = filetransfer::decode_key(bytes)
-        .ok_or_else(|| std::io::Error::other("no file transfer key"))?;
-    let ft =
-        filetransfer::shared().ok_or_else(|| std::io::Error::other("no file transfer portal"))?;
-    let files = ft
-        .retrieve(&key)
-        .map_err(|e| std::io::Error::other(format!("file transfer {key}: {e}")))?;
-    if files.is_empty() {
-        return Err(std::io::Error::other(format!("file transfer {key}: no files")));
-    }
-    Ok(files)
+    Ok(dropdata::portal_files(bytes)?.into_iter().map(Dropped::File).collect())
 }
 
 /// The types of `offered` Reprise reads `source`'s drop as. A sandboxed program's URI list is

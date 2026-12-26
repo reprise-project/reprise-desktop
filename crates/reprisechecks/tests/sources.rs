@@ -116,6 +116,14 @@ const RULES: &[Rule] = &[
                   that means there is none",
     },
     Rule {
+        banned: &["filetransfer::shared(", "FileTransfer::on("],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisefs/src/dropdata.rs",
+        right: &[],
+        instead: "reprisefs::dropdata::portal_files, which refuses a file behind a link",
+    },
+    Rule {
         banned: &["thread::spawn("],
         part: Part::Product,
         under: "src/",

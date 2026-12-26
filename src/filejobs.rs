@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use reprisefs::dropdata;
 use reprisefs::names::numbered_as;
 use reprisefs::ops::DropOp;
 use reprisefs::undo::EntryId;
@@ -132,6 +133,14 @@ pub(crate) fn landing_names(
     names
 }
 
+fn source_args(sources: &[PathBuf]) -> impl Iterator<Item = OsString> {
+    let mark = match sources.iter().any(|p| dropdata::keyed(p)) {
+        true => dropdata::KEYED_SOURCES,
+        false => "--",
+    };
+    std::iter::once(mark.into()).chain(sources.iter().map(OsString::from))
+}
+
 fn landing_name(src: &Path, op: DropOp, same_dir: bool, existing: &[String]) -> Option<String> {
     let file = src.file_name()?.to_string_lossy().into_owned();
     match op {
@@ -160,8 +169,7 @@ impl State {
         }
         let mut args: Vec<OsString> = ["--put", op.name()].map(OsString::from).into();
         args.push(dir.into());
-        args.push("--".into());
-        args.extend(sources.iter().map(OsString::from));
+        args.extend(source_args(&sources));
         let moving = match op {
             DropOp::Move => sources,
             _ => Vec::new(),
@@ -238,8 +246,8 @@ impl State {
         if sources.is_empty() {
             return;
         }
-        let mut args: Vec<OsString> = vec!["--add-to-zip".into(), zip.into(), "--".into()];
-        args.extend(sources.into_iter().map(OsString::from));
+        let mut args: Vec<OsString> = vec!["--add-to-zip".into(), zip.into()];
+        args.extend(source_args(&sources));
         self.file_job(What::AddToZip, args, Vec::new(), Vec::new());
     }
 

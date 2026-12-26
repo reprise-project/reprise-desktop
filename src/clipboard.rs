@@ -422,7 +422,7 @@ impl State {
         self.clip_read(reprisefs::dropdata::FILE_TRANSFER, move |state, buf| {
             let bytes = buf.into_bytes();
             state.spawn_fs_job(move || {
-                let got = crate::dnddrop::portal_files(&bytes);
+                let got = reprisefs::dropdata::portal_files(&bytes);
                 Box::new(move |state| state.portal_answered(serial, got))
             });
         });

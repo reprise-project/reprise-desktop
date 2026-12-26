@@ -5,7 +5,7 @@
 
 use super::copy::of_entry;
 use super::{DropOp, at, can_write, resolved};
-use crate::dropdata::document_root;
+use crate::dropdata::{document_root, unlinked_root};
 use crate::jobs::PutItem;
 use crate::undo::FileId;
 use reprisekit::tr;
@@ -43,10 +43,10 @@ impl Link {
     }
 }
 
-/// What the link at `src` says. One below the document portal's root is refused: a sandboxed
-/// program can put it there in place of the file it offered.
+/// What the link at `src` says. One at a path that a sandboxed program named
+/// ([`unlinked_root`]) is refused: that program can put it there in place of the file it offered.
 pub(crate) fn read(src: &Path) -> io::Result<PathBuf> {
-    match src.starts_with(document_root()) {
+    match unlinked_root(src).is_some() {
         true => Err(lent()),
         false => refuse_lent(&folder_of(src)).and_then(|()| std::fs::read_link(src)),
     }

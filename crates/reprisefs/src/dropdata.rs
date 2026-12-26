@@ -1,10 +1,16 @@
 //! What a drag from another program carries: the mime type to ask for, the files and web links
 //! decoded from its bytes, and the `Type=Link` file a dropped link becomes. Plain text is refused.
-//! `reprisebus::filetransfer` trades a document portal key ([`FILE_TRANSFER`]).
+//! [`portal_files`] trades a document portal key ([`FILE_TRANSFER`]).
 
+use reprisebus::filetransfer::{self, FileTransfer};
+use reprisebus::mutex::lock;
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
+use std::io;
+use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// A browser's link: `url\ntitle` pairs, in UTF-16 from Firefox and
 /// Chromium.
@@ -233,11 +239,7 @@ pub fn lent_unlinked(root: &Path, app: Option<&str>, path: &Path) -> bool {
 
 /// Below `root` (the [`document_root`]) it follows no link, the last step included, as a sandboxed
 /// program lays out what is there. Anywhere else it is a plain open.
-pub fn open_unlinked_below(
-    root: &Path,
-    path: &Path,
-    flags: libc::c_int,
-) -> std::io::Result<std::os::fd::OwnedFd> {
+pub fn open_unlinked_below(root: &Path, path: &Path, flags: libc::c_int) -> io::Result<OwnedFd> {
     use crate::ops::at::{c_path, cwd, open_at, open_resolved};
     use std::os::fd::AsFd;
     let Ok(rel) = path.strip_prefix(root) else {
@@ -245,7 +247,65 @@ pub fn open_unlinked_below(
     };
     let held = open_at(cwd(), &c_path(root)?, libc::O_PATH | libc::O_DIRECTORY)?;
     let resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS;
-    open_resolved(held.as_fd(), &c_path(rel)?, flags, resolve)
+    // `rel` is empty for the root itself.
+    open_resolved(held.as_fd(), &c_path(&Path::new(".").join(rel))?, flags, resolve)
+}
+
+/// What a document portal key stood for ([`keep_keyed`]).
+static KEYED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Stands before the sources of an Explorer job in place of `--` when a key brought them, so that
+/// its process keeps them too ([`keep_keyed`]).
+pub const KEYED_SOURCES: &str = "--keyed";
+
+/// From here on this process opens `paths` through no link ([`unlinked_root`]).
+pub fn keep_keyed(paths: &[PathBuf]) {
+    lock(&KEYED).extend(paths.iter().cloned());
+}
+
+pub fn keyed(path: &Path) -> bool {
+    lock(&KEYED).contains(path)
+}
+
+/// Where the way to `path` starts to follow no link: a sandboxed program that named it may put one
+/// in place of a folder it can write to at any time. None for a path that no such program named.
+pub(crate) fn unlinked_root(path: &Path) -> Option<PathBuf> {
+    let documents = document_root();
+    if path.starts_with(&documents) {
+        return Some(documents);
+    }
+    keyed(path).then(|| keyed_root(std::env::var_os("HOME").map(PathBuf::from), path))
+}
+
+/// The portal names a file of the sandbox's own folders below `home` as the session has it, which
+/// can lie behind a link (`/home` to `/var/home`). Any other path it gives holds no link.
+fn keyed_root(home: Option<PathBuf>, path: &Path) -> PathBuf {
+    home.filter(|h| path.starts_with(h)).unwrap_or_else(|| "/".into())
+}
+
+/// The files the document portal key in `bytes` stands for, kept from here on ([`keep_keyed`]). An
+/// error when a link lies on the way to one, or none came. Blocks on the bus and on their drives.
+pub fn portal_files(bytes: &[u8]) -> io::Result<Vec<PathBuf>> {
+    let no_portal = || io::Error::other("no file transfer portal");
+    traded(&filetransfer::shared().ok_or_else(no_portal)?, bytes)
+}
+
+fn traded(portal: &FileTransfer, bytes: &[u8]) -> io::Result<Vec<PathBuf>> {
+    let no_key = || io::Error::other("no file transfer key");
+    let key = filetransfer::decode_key(bytes).ok_or_else(no_key)?;
+    let files = portal.retrieve(&key).map_err(io::Error::other)?;
+    if files.is_empty() {
+        return Err(io::Error::other("the file transfer brought no files"));
+    }
+    keep_keyed(&files);
+    let linked = |f: &PathBuf| {
+        let opened = crate::ops::open_source(f, libc::O_PATH);
+        opened.is_err_and(|e| e.raw_os_error() == Some(libc::ELOOP))
+    };
+    match files.iter().any(linked) {
+        true => Err(io::Error::other("a link lies on the way to a file of the transfer")),
+        false => Ok(files),
+    }
 }
 
 /// Whether no file is named, as the document portal lends none by a link.
@@ -550,6 +610,89 @@ mod tests {
             !exported_unlinked(&root, &t.path().join("outside/key")),
             "a file outside the root"
         );
+    }
+
+    /// The document portal, whose every key stands for the file at this path.
+    struct Portal(PathBuf);
+
+    #[zbus::interface(name = "org.freedesktop.portal.FileTransfer")]
+    impl Portal {
+        #[zbus(property, name = "version")]
+        fn version(&self) -> u32 {
+            1
+        }
+
+        fn retrieve_files(
+            &self,
+            _key: &str,
+            _options: std::collections::HashMap<String, zbus::OwnedVariant>,
+        ) -> Vec<String> {
+            vec![self.0.display().to_string()]
+        }
+    }
+
+    /// Trades a key that a sandboxed program got for `item`, as each paste of it does.
+    fn pasting(item: PathBuf) -> impl Fn() -> io::Result<Vec<PathBuf>> {
+        use reprisebus::testbus;
+        let bus = testbus::bus_with_no_services();
+        let (portal, conn) = zbus::block_on(async {
+            let portal = testbus::connect(&bus.1).await;
+            testbus::serve(&portal, "/org/freedesktop/portal/documents", Portal(item)).await;
+            portal.request_name("org.freedesktop.portal.Documents").await.unwrap();
+            (portal, testbus::connect(&bus.1).await)
+        });
+        let transfer = FileTransfer::on(conn).unwrap();
+        move || {
+            let _served = (&bus, &portal);
+            traded(&transfer, b"key\0")
+        }
+    }
+
+    #[test]
+    fn a_keys_file_is_copied_only_while_neither_it_nor_a_folder_on_its_way_is_a_link() {
+        let t = tempfile::tempdir().unwrap();
+        let at = |p: &str| t.path().join(p);
+        for (file, holds) in [("app/d/key", "mine"), ("ssh/key", "secret")] {
+            std::fs::create_dir_all(at(file).parent().unwrap()).unwrap();
+            std::fs::write(at(file), holds).unwrap();
+        }
+        std::fs::create_dir(at("dest")).unwrap();
+        let paste = pasting(at("app/d/key"));
+        let copy = |files: Vec<PathBuf>| {
+            let (dest, op) = (at("dest"), crate::ops::DropOp::Copy);
+            crate::ops::put_in(&files[0], "key", false, &dest, op, &[], &|_| None)
+        };
+        assert_eq!(copy(paste().unwrap()).unwrap(), "key");
+        for (offered, secret) in [("app/d", "ssh"), ("app/d/key", "ssh/key")] {
+            let pasted = paste().unwrap();
+            std::fs::rename(at(offered), at("was")).unwrap();
+            std::os::unix::fs::symlink(at(secret), at(offered)).unwrap();
+            assert!(copy(pasted).is_err(), "{offered}: a link since the paste");
+            assert!(paste().is_err(), "{offered}: a link before the paste");
+            std::fs::remove_file(at(offered)).unwrap();
+            std::fs::rename(at("was"), at(offered)).unwrap();
+        }
+        let copied: Vec<_> = std::fs::read_dir(at("dest")).unwrap().flatten().collect();
+        assert_eq!(copied.len(), 1);
+        assert_eq!(std::fs::read_to_string(copied[0].path()).unwrap(), "mine");
+    }
+
+    #[test]
+    fn a_keys_file_opens_through_a_link_above_the_home_folder_and_none_below() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home/u");
+        std::fs::create_dir_all(t.path().join("var/home/u/d")).unwrap();
+        std::fs::write(t.path().join("var/home/u/d/a.txt"), "a").unwrap();
+        std::os::unix::fs::symlink("var/home", t.path().join("home")).unwrap();
+        std::os::unix::fs::symlink("d", home.join("link")).unwrap();
+        let opens = |home: Option<&Path>, path: PathBuf| {
+            let root = keyed_root(home.map(Path::to_path_buf), &path);
+            open_unlinked_below(&root, &path, libc::O_PATH).is_ok()
+        };
+        assert!(opens(Some(&home), home.join("d/a.txt")));
+        assert!(opens(Some(&home), home.clone()), "the home folder itself");
+        assert!(!opens(Some(&home), home.join("link/a.txt")), "a link in it");
+        assert!(!opens(None, home.join("d/a.txt")), "a link outside a home folder");
     }
 
     #[test]

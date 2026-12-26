@@ -12,6 +12,7 @@
 
 use crate::archive::{self, Entry, Key, Kind, Scratch, Store, io};
 use crate::compress::{Surveyed, tell_left};
+use crate::dropdata;
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, Written};
 use crate::flock::Locked;
 use crate::ops::LeftOut;
@@ -1053,7 +1054,7 @@ fn rewrite_watched(
         Writes::Adds { pick, .. } => pick(&old, &left_out)?,
         _ => Vec::new(),
     };
-    let (mut adds, portal) = beneath_portal(picked)?;
+    let (mut adds, unlinked) = hold_unlinked(picked)?;
     for a in &mut adds {
         a.under = archive::joined(&a.under);
     }
@@ -1313,7 +1314,7 @@ fn rewrite_watched(
         run(
             &argvs,
             (input, sink),
-            (&keys, &portal),
+            (&keys, &unlinked),
             (budget, out_most),
             Written { from: checked, total, packed: password.is_some() },
             m,
@@ -1756,16 +1757,20 @@ impl Drop for Temp {
     }
 }
 
-/// `adds` with each folder under the document portal's root opened as [`crate::ops::open_source`]
-/// opens it and named by its descriptor (`/proc/self/fd/N`), which the chain keeps open.
-fn beneath_portal(
+/// `adds` with the folder of an item that a sandboxed program named opened through no link
+/// ([`dropdata::unlinked_root`]) and named by its descriptor, which the chain keeps open.
+fn hold_unlinked(
     mut adds: Vec<Adding>,
 ) -> Result<(Vec<Adding>, Vec<std::os::fd::OwnedFd>), String> {
     use std::os::fd::AsRawFd;
-    let root = crate::dropdata::document_root();
     let mut held = Vec::new();
-    for a in adds.iter_mut().filter(|a| a.dir.starts_with(&root)) {
-        let dir = crate::ops::open_source(&a.dir, libc::O_PATH | libc::O_DIRECTORY).map_err(io)?;
+    for a in &mut adds {
+        let root = a.names.iter().find_map(|n| dropdata::unlinked_root(&a.dir.join(n)));
+        let Some(root) = root else {
+            continue;
+        };
+        let flags = libc::O_PATH | libc::O_DIRECTORY;
+        let dir = dropdata::open_unlinked_below(&root, &a.dir, flags).map_err(io)?;
         a.dir = format!("/proc/self/fd/{}", dir.as_raw_fd()).into();
         held.push(dir);
     }
@@ -1974,7 +1979,7 @@ fn keyed_stage(zip: std::os::fd::RawFd, encrypt: bool) -> Vec<OsString> {
 }
 
 /// Pausing stops the last child, and the rest wait on their pipes. With `keys` the chain is one
-/// [`keyed_stage`]. Every child keeps `keep` open ([`beneath_portal`]).
+/// [`keyed_stage`]. Every child keeps `keep` open ([`hold_unlinked`]).
 fn run(
     argvs: &[Vec<OsString>],
     (zip, out): (std::fs::File, std::fs::File),
@@ -2473,13 +2478,14 @@ mod tests {
     }
 
     #[test]
-    fn an_add_from_the_document_portal_follows_no_link_to_its_folder() {
+    fn an_add_of_what_a_sandboxed_program_named_follows_no_link_to_its_folder() {
         let (_t, zip) = zip_of(
             &[("d/x.txt", "x")],
             &[
                 ("outside/key", "secret"),
                 ("doc/abc/dir/mine.txt", "mine"),
                 ("doc/abc/dir/link", "-> ../../../outside"),
+                ("link", "-> outside"),
             ],
         );
         let src = zip.with_file_name("src");
@@ -2496,6 +2502,8 @@ mod tests {
         let before = held(&zip);
         assert!(add("doc/abc/dir/link", "key", "").is_err());
         assert!(add("doc/abc/dir/link", "key", "d").is_err());
+        dropdata::keep_keyed(&[src.join("link/key")]);
+        assert!(add("link", "key", "").is_err(), "a portal key named it");
         assert_eq!(held(&zip), before, "nothing through the link went in");
         add("doc/abc/dir", "mine.txt", "").expect("a file in a document");
         add("doc/abc/dir", "mine.txt", "d").expect("into a folder of the zip");
