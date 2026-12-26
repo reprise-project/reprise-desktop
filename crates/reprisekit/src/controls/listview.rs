@@ -1375,7 +1375,8 @@ impl<R: Rows> ListView<R> {
         };
         let width = fit_width(&self.rows, i, col, sorted, text, p, px, u);
         let changed = col.width != width;
-        self.resize_column(i, width);
+        let col = &mut self.columns[i];
+        (col.width, col.own) = (width, Some(width));
         changed
     }
 

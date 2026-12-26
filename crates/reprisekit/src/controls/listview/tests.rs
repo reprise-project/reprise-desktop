@@ -404,6 +404,10 @@ fn a_column_the_sort_leaves_gives_back_its_arrow_room() {
     for sort in [1, 0, 1] {
         assert_eq!(fit(&mut lv, sort)[1], MIN_COL_W, "a person made Processor narrow");
     }
+    let sorted = fit(&mut lv, 0)[0];
+    lv.fit_column(0, &text, &p, 16, p.text);
+    assert_eq!(lv.columns[0].width, sorted, "the arrow's room is what the title needs");
+    assert_eq!(fit(&mut lv, 1)[0], sorted, "a person sized Memory to that");
 }
 
 #[test]
