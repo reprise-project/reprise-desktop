@@ -1276,8 +1276,6 @@ fn a_search_under_way_names_itself_and_drops_the_press_enter_note() {
     assert_eq!(ex.status.panels[0].text, "1 object");
 }
 
-/// An Enter before any narrowing leaves the folder's own listing up while the search runs, and
-/// the status bar says it searches.
 #[test]
 fn a_search_started_over_the_whole_folder_says_it_searches() {
     let mut ctx = test_ctx();
@@ -1289,6 +1287,7 @@ fn a_search_started_over_the_whole_folder_says_it_searches() {
     assert!(ex.search.running(), "the search still runs");
     assert_eq!(shown(&ex), ["report.txt", "sub"]);
     assert_eq!(ex.status.panels[0].text, "Searching...");
+    assert_eq!(ex.facts_for(&mut ctx.icons, ctx.theme.text).subtitle, "Searching...");
     drop(closed);
 }
 
