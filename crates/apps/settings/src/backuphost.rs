@@ -160,7 +160,11 @@ impl SettingsApp {
 
     /// One at a time, so a share that does not answer holds one thread. Past [`PICKED_WAIT`] the
     /// page shows `running`, and [`SettingsApp::backup_done`] takes the answer.
-    fn backup_step(&mut self, running: &str, step: impl FnOnce() -> Picked + Send + 'static) {
+    pub(crate) fn backup_step(
+        &mut self,
+        running: &str,
+        step: impl FnOnce() -> Picked + Send + 'static,
+    ) {
         if self.backup_job.is_some() {
             return;
         }
@@ -169,6 +173,8 @@ impl SettingsApp {
             Ok(done) => self.backup_landed(done),
             Err(_) => {
                 self.backup_job = Some(job);
+                // It covers the page, and its Cancel would not stop the write.
+                self.close_export();
                 self.backup_running(true, running);
             }
         }
@@ -185,20 +191,22 @@ impl SettingsApp {
         true
     }
 
+    fn close_export(&mut self) {
+        if self.add_for == Pick::Export {
+            self.add = None;
+        }
+    }
+
     fn backup_landed(&mut self, done: Picked) {
-        let exporting = self.add.is_some() && self.add_for == Pick::Export;
         match done {
-            // The dialog was cancelled, or the window closed, while the file did not answer.
-            Picked::Exists(_) if !exporting => {}
-            Picked::Read(..) if self.closing => {}
+            // The window closed while the file did not answer.
+            Picked::Exists(_) | Picked::Read(..) if self.closing => {}
             Picked::Exists(path) => {
                 let text = reprisekit::kit_tr!("already-exists", path = path.display().to_string());
                 self.ask(text.into(), Then::Export(path));
             }
             Picked::Exported(path) => {
-                if exporting {
-                    self.add = None;
-                }
+                self.close_export();
                 self.backup_status(&tr!("backuphost-exported", path = path.display().to_string()));
             }
             Picked::Read(path, bundle) => {

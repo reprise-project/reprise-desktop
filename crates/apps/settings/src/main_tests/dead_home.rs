@@ -1059,3 +1059,18 @@ fn a_picked_settings_file_that_does_not_answer_leaves_the_page_usable_until_it_l
     wake_until(&mut a, "the question never came", |a| a.asking.win().is_some());
     assert_eq!(live(&a), [Some(true); 2]);
 }
+
+#[test]
+fn an_export_that_gets_no_answer_closes_its_dialog_and_still_asks_before_it_replaces_a_file() {
+    use crate::backuphost::Picked;
+    let mut a = app("dead-share-export");
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    a.open_add(Pick::Export);
+    a.backup_step("Exporting", move || {
+        gate.recv().expect("the share answers");
+        Picked::Exists("/share/old.toml".into())
+    });
+    assert!(a.backup_job.is_some() && a.add.is_none());
+    go.send(()).expect("answer");
+    wake_until(&mut a, "the question never came", |a| a.asking.win().is_some());
+}

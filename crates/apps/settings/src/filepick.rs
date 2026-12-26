@@ -181,7 +181,7 @@ impl SettingsApp {
             }
             Pick::Program => self.browsed_program(&path),
             Pick::Prompt => self.prompt_picked(&path),
-            // The dialog stays until the file is written.
+            // The dialog stays until the file is written or proves slow.
             Pick::Export => {
                 self.backup_picked(pick, path);
                 return Reply::redraw_all();
