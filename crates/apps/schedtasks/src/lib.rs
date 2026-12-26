@@ -23,6 +23,7 @@ use repriseapp::ctxmenu::{self, Menu, Popup, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host, path_text};
 use repriseapp::keys::{dialog_input, sheet_dialog_input};
+use repriseapp::logsheet::Outcome;
 use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_RIGHT, Child, Ctx, Event, KeyInput, MAIN, PointerInput, ReaderForm, Reply, WinId,
@@ -958,16 +959,15 @@ impl SchedTasks {
         let Some(o) = self.output.as_mut() else {
             return Reply::none();
         };
-        let e = dialog_input(&mut o.form, &ev, ctx);
-        match o.event(e) {
-            output::Outcome::None => Reply::none(),
-            output::Outcome::Redraw => Reply::redraw(),
-            output::Outcome::Refresh => {
+        match o.sheet.event(&ev, ctx) {
+            Outcome::None => Reply::none(),
+            Outcome::Redraw => Reply::redraw(),
+            Outcome::Refresh => {
                 let source = o.source.clone();
                 self.send(Cmd::Output(source));
                 Reply::redraw()
             }
-            output::Outcome::Close => {
+            Outcome::Close => {
                 self.output = None;
                 Reply::redraw_all()
             }
@@ -1034,7 +1034,7 @@ impl App for SchedTasks {
         }
         out.extend(self.asking.child(ctx));
         if let Some(o) = &self.output {
-            out.push(Child::sheet(OUTPUT, o.title(), u.size(output::CLIENT)));
+            out.push(o.sheet.child(OUTPUT, ctx));
         }
         out.extend(self.note.child(ctx));
         out
@@ -1117,7 +1117,7 @@ impl repriseapp::Extended for SchedTasks {
         let form = match win {
             PROPS => return Some(ReaderForm::Sheet(&mut self.props.as_mut()?.sheet)),
             DATE => &mut self.date.as_mut()?.form,
-            OUTPUT => &mut self.output.as_mut()?.form,
+            OUTPUT => &mut self.output.as_mut()?.sheet.form,
             _ => return self.drop_form(win).map(ReaderForm::Form),
         };
         Some(ReaderForm::Form(repriseapp::DropForm { form, px: None }))

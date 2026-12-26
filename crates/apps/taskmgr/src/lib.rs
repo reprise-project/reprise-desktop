@@ -2291,7 +2291,7 @@ impl App for TaskMgr {
             ));
         }
         if let Some(l) = &self.svc.log {
-            kids.push(Child::sheet(LOG, l.title(), ctx.form_units().size(servicelog::CLIENT)));
+            kids.push(l.sheet.child(LOG, ctx));
         }
         kids.extend(self.details_children(ctx));
         kids.extend(self.asks.child(ctx));
@@ -2382,7 +2382,7 @@ impl repriseapp::Extended for TaskMgr {
 
     fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
         let form = match win {
-            LOG => &mut self.svc.log.as_mut()?.form,
+            LOG => &mut self.svc.log.as_mut()?.sheet.form,
             PICK => &mut self.pick.as_mut()?.1.form,
             _ => return None,
         };
