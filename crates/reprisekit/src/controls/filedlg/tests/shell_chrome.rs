@@ -92,7 +92,7 @@ fn shot(d: &FileDlg, theme: &Theme, text: &TextRenderer, s: i32) -> Canvas {
 }
 
 fn parts(d: &FileDlg) -> chrome::Layout {
-    d.drawn.5.borrow().clone().expect("drawn")
+    d.drawn.chrome_layout.borrow().clone().expect("drawn")
 }
 
 fn mid(r: Rect) -> (i32, i32) {
@@ -112,7 +112,7 @@ fn click(d: &mut FileDlg, text: &TextRenderer, at: (i32, i32)) -> Vec<String> {
 }
 
 fn segment(d: &FileDlg, text: &TextRenderer, i: usize) -> breadcrumb::Segment {
-    let cm = d.drawn.0.get();
+    let cm = d.drawn.controls.get();
     let l = parts(d);
     let bl = d.chrome.nav.crumbs_layout(&l.nav, text, 12, &cm);
     *bl.segments.iter().find(|s| s.crumb == i).expect("a segment")
@@ -249,7 +249,7 @@ fn a_chevron_row_and_a_folded_crumb_go_to_the_folder_with_id_zero() {
     assert!(d.set_chevron(HOME, vec![("Documents".into(), START)]));
     key(&mut d, form::Key::Down);
     assert!(matches!(key(&mut d, form::Key::Enter), Event::NeedListing(START)));
-    d.drawn.7.set(2);
+    d.drawn.folded.set(2);
     d.open_menu(Menu::Folded, Rect::default(), true);
     assert_eq!(menu_labels(&d), ["Documents", "Home"]);
     assert!(matches!(key(&mut d, form::Key::Enter), Event::NeedListing(START)));
@@ -1179,7 +1179,7 @@ fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
     assert_eq!(press(&mut d, f.x + f.width / 2, y, true).0, "mouse");
 
     d.shortcut(r, u32::from('d'), false, false, true);
-    let cm = d.drawn.0.get();
+    let cm = d.drawn.controls.get();
     let al = crate::controls::addressbar::field_layout(
         &d.chrome.nav.crumbs.edit,
         parts(&d).nav.address,

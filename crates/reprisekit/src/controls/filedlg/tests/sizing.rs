@@ -218,7 +218,7 @@ fn cancel_draws_whole_over_the_size_grips_square_in_every_look() {
             let shot = || Canvas::new((r.width * s) as u32, (r.height * s) as u32);
             let mut c = shot();
             d.draw(&mut c, &t, &theme.paint(), r, px);
-            let lay = d.layout(&t, px, r, &d.drawn.0.get());
+            let lay = d.layout(&t, px, r, &d.drawn.controls.get());
             let b = lay.cancel.scaled(s);
             let over = b.intersect(&lay.grip.scaled(s));
             assert!(!over.is_empty(), "{i:?}@{s}: Cancel reaches into the grip's square");

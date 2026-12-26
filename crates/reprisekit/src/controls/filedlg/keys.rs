@@ -236,7 +236,7 @@ impl FileDlg {
     /// `draw` was given.
     pub fn key(&mut self, r: Rect, key: form::Key, ch: Option<char>, mods: Mods) -> Event {
         let before = self.filetype.selected;
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let ev = self.key_inner(r, key, ch, mods, &cm);
         self.filter_event(before, ev)
     }

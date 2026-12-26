@@ -452,7 +452,7 @@ fn a_pasted_dropped_or_completed_name_in_save_picks_its_type() {
     assert_eq!(d.filter(), 1, "a pasted name picks JPEG");
 
     let (t, px) = (text(), Theme::default().fonts.size_px);
-    let f = d.layout(&t, px, R, &d.drawn.0.get()).filename;
+    let f = d.layout(&t, px, R, &d.drawn.controls.get()).filename;
     let end = f.x + widgets::FIELD_PAD + t.measure("photo.jpg", false, px) + 4;
     d.set_file_name("photo");
     assert!(d.drag_over(&t, px, R, end, f.y + 5));

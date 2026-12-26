@@ -47,7 +47,7 @@ fn alt_underlines_the_labels_and_the_accept_button() {
         c
     };
     let (off, on) = (shot(false), shot(true));
-    let lay = d.layout(&t, 11, R, &d.drawn.0.get());
+    let lay = d.layout(&t, 11, R, &d.drawn.controls.get());
     let ink = cs.button_text.argb();
     // Each label's key is underlined one px under the baseline, and only with Alt.
     for (r, label) in [
@@ -271,7 +271,7 @@ fn the_file_list_rings_its_focused_entry_only_while_it_holds_the_keyboard() {
         d.draw(&mut c, &t, &classic_paint(&cs, 1), R, 11);
         c
     };
-    let list = |d: &FileDlg| d.layout(&t, 11, R, &d.drawn.0.get()).shell.frame;
+    let list = |d: &FileDlg| d.layout(&t, 11, R, &d.drawn.controls.get()).shell.frame;
     let same = |a: &Canvas, b: &Canvas, r: Rect| {
         (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
     };
@@ -303,7 +303,7 @@ fn the_file_list_greys_its_selection_while_it_or_its_window_lacks_the_keyboard()
     let lit = |d: &FileDlg| {
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         d.draw(&mut c, &t, &classic_paint(&cs, 1), R, 11);
-        let r = d.layout(&t, 11, R, &d.drawn.0.get()).shell.frame;
+        let r = d.layout(&t, 11, R, &d.drawn.controls.get()).shell.frame;
         (r.y..r.bottom())
             .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
             .filter(|&(x, y)| c.get(x, y) == cs.hilight.argb())

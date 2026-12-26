@@ -22,8 +22,8 @@ impl FileDlg {
     /// Draws the client area; the title bar is the host's.
     pub fn draw(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, r: Rect, px: u32) {
         self.drawn_with(p);
-        self.drawn.6.set(c.scale() * p.s);
-        let lay = self.layout(text, px, r, &self.drawn.0.get());
+        self.drawn.icon_scale.set(c.scale() * p.s);
+        let lay = self.layout(text, px, r, &self.drawn.controls.get());
         match lay.chrome {
             Some(_) => self.draw_chrome(c, text, p, r, &lay, px),
             None => self.draw_places_and_view(c, text, p, &lay, r, px),
@@ -66,7 +66,7 @@ impl FileDlg {
             px,
         );
         if let Some(icon) = self.crumb_icon() {
-            let slot = lookin_icon(lay.lookin.field, self.drawn.0.get().text).scaled(s);
+            let slot = lookin_icon(lay.lookin.field, self.drawn.controls.get().text).scaled(s);
             c.blit_over(
                 slot.x + (slot.width - icon.width as i32).max(0) / 2,
                 slot.y + (slot.height - icon.height as i32).max(0) / 2,
@@ -125,7 +125,7 @@ impl FileDlg {
             }
             None => 0,
         };
-        self.drawn.8.set(first);
+        self.drawn.name_first.set(first);
         let caret = Caret::new(self.focus == Focus::FileName, c.caret_on());
         let at = self.name_drop.map(|(x, _)| self.name_index_at(text, px, first, x * s - inner.x));
         draw_edit_dropping(c, text, &self.filename, inner, px, p, caret, first, at);
@@ -204,7 +204,7 @@ impl FileDlg {
         droplist::draw_owned(&self.complete.list, c, text, p, &complete, px);
 
         let underline = p.access_keys || self.context.as_ref().is_some_and(|m| m.keys);
-        for l in self.context_levels(text, px, r, self.drawn.0.get().text) {
+        for l in self.context_levels(text, px, r, self.drawn.controls.get().text) {
             if self.hosted {
                 break;
             }
@@ -239,7 +239,7 @@ impl FileDlg {
     /// px, for an audit. Text that ends in an ellipsis (combo values and rows, the places' lines,
     /// the extra check boxes' labels) does not count.
     pub fn overflows(&self, text: &TextRenderer, px: u32) -> Vec<(&'static str, i32)> {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let u = cm.text;
         let client = Rect::new(0, 0, self.size.0, self.size.1);
         let lay = self.layout(text, px, client, &cm);
@@ -343,10 +343,10 @@ impl FileDlg {
     /// Lays the dialog out with `p`'s look and text size, for `hit`, `access` and
     /// [`FileDlg::overflows`] before a draw.
     pub fn drawn_with(&self, p: &Paint) {
-        self.drawn.0.set(p.look.controls_at_100().grown(p.text));
-        self.drawn.1.set(p.look.lights_pointer());
-        self.drawn.3.replace(p.look.clone());
-        self.drawn.4.set(super::chrome::takes_chrome(p.look));
+        self.drawn.controls.set(p.look.controls_at_100().grown(p.text));
+        self.drawn.lights.set(p.look.lights_pointer());
+        self.drawn.look.replace(p.look.clone());
+        self.drawn.chrome.set(super::chrome::takes_chrome(p.look));
         if let Some((f, _)) = &self.extra {
             f.drawn_with(p);
         }

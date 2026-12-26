@@ -243,7 +243,7 @@ fn the_file_name_field_hides_its_selection_without_the_focus() {
     let lit = |d: &FileDlg| {
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         d.draw(&mut c, &t, &classic_paint(cs, 1), R, 11);
-        let f = d.layout(&t, 11, R, &d.drawn.0.get()).filename;
+        let f = d.layout(&t, 11, R, &d.drawn.controls.get()).filename;
         (f.y..f.bottom())
             .flat_map(|y| (f.x..f.right()).map(move |x| (x, y)))
             .filter(|&(x, y)| c.get(x, y) == cs.hilight.argb())

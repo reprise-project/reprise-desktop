@@ -259,7 +259,7 @@ pub(super) fn edit_key(key: form::Key) -> Option<EditKey> {
 impl FileDlg {
     /// Whether the look last drawn with takes the chrome.
     pub(super) fn glass(&self) -> bool {
-        self.drawn.4.get()
+        self.drawn.chrome.get()
     }
 
     /// Moves the dialog to `p`'s look and text units: a client at its opening size takes the new
@@ -316,7 +316,7 @@ impl FileDlg {
 
     /// The least client under the chrome: the view keeps a header and three rows.
     pub(super) fn chrome_min(&self) -> (i32, i32) {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let u = |v: i32| cm.text.len(v);
         let extra = (self.extra.iter())
             .flat_map(|(f, _)| f.items.iter().zip(&self.extra_widths))
@@ -371,16 +371,16 @@ impl FileDlg {
             frame.pane.map(|p| explorerbar::nav_layout(&pane_bar(p.width - NAV_DIVIDER_W), p));
         let tree = pane.map(|bl| treeview::layout(&self.chrome.tree, text, px, bl.body, cm));
         let lay = Layout { frame, nav, bar, pane, tree };
-        self.drawn.5.replace(Some(lay.clone()));
+        self.drawn.chrome_layout.replace(Some(lay.clone()));
         lay
     }
 
     /// Without text before the first draw.
     fn chrome_last(&self, r: Rect) -> Layout {
-        if let Some(l) = self.drawn.5.borrow().as_ref() {
+        if let Some(l) = self.drawn.chrome_layout.borrow().as_ref() {
             return l.clone();
         }
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let frame = self.chrome_frame(r, &cm);
         let pane =
             frame.pane.map(|p| explorerbar::nav_layout(&pane_bar(p.width - NAV_DIVIDER_W), p));
@@ -453,7 +453,7 @@ impl FileDlg {
             filetype,
             cancel,
             views: None,
-            shell: self.drawn.2.get(&self.shell, parts.frame.view, cm),
+            shell: self.drawn.view.get(&self.shell, parts.frame.view, cm),
             grip: super::layout::grip(r),
             chrome: Some(parts),
         }
@@ -462,7 +462,7 @@ impl FileDlg {
     /// Where the extra form's (0, 0) falls, so that its `FIELD_X` meets File name's field and its
     /// `EXTRA_Y` the row under it.
     pub(super) fn chrome_extra_origin(&self, r: Rect) -> (i32, i32) {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let u = |v: i32| cm.text.len(v);
         let band_y = self.chrome_frame(r, &cm).band_y;
         let top = band_y + u(FOOT_TOP + FILENAME_H + FOOT_GAP);
@@ -476,15 +476,16 @@ impl FileDlg {
     }
 
     pub(super) fn menu_theme(&self, u: crate::theme::TextUnits) -> Theme {
-        let mut theme = Theme { look: self.drawn.3.borrow().clone(), text: u, ..Theme::default() };
+        let mut theme =
+            Theme { look: self.drawn.look.borrow().clone(), text: u, ..Theme::default() };
         theme.fonts.size_px = u.px(theme.fonts.size_px);
         theme
     }
 
     fn glyph(&self, g: CmdGlyph) -> Option<Canvas> {
-        let theme = self.menu_theme(self.drawn.0.get().text);
+        let theme = self.menu_theme(self.drawn.controls.get().text);
         let px = MenuStyle::context(&theme, ContextBitmaps::Icons).icon_px();
-        Some(cmdglyph::canvas(g, px, self.drawn.6.get().max(1)))
+        Some(cmdglyph::canvas(g, px, self.drawn.icon_scale.get().max(1)))
     }
 
     pub(super) fn menu_rows(&self, m: Menu) -> Vec<Row> {
@@ -540,7 +541,7 @@ impl FileDlg {
                 })
                 .collect(),
             Menu::More => {
-                let l = self.drawn.5.borrow();
+                let l = self.drawn.chrome_layout.borrow();
                 let folded = l.as_ref().map_or(0..0, |l| self.chrome.bar.folded(&l.bar));
                 (self.chrome.bar.left.get(folded).unwrap_or_default().iter())
                     .map(|item| {
@@ -609,7 +610,7 @@ impl FileDlg {
 
     /// Nearest first.
     fn folded_rows(&self) -> Vec<Row> {
-        (0..self.drawn.7.get())
+        (0..self.drawn.folded.get())
             .rev()
             .filter_map(|i| {
                 let c = self.chrome.nav.crumbs.crumbs.get(i)?;
@@ -1038,7 +1039,7 @@ impl FileDlg {
         }
         let hit = hit.filter(|h| matches!(h, Hit::Nav(_) | Hit::Commands(_) | Hit::NavPane(_)))?;
         self.complete.close();
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let lay = self.chrome_parts(text, px, r, &cm);
         let ev = match hit {
             Hit::Nav(h) => self.nav_press(h, click.x, shift, &lay, text, px, &cm),
@@ -1098,7 +1099,7 @@ impl FileDlg {
                 Focus::FileName
             }
             Some(Hit::Nav(h)) if self.glass() => {
-                let cm = self.drawn.0.get();
+                let cm = self.drawn.controls.get();
                 let lay = self.chrome_parts(text, px, r, &cm);
                 let nav = &mut self.chrome.nav;
                 let (search, address) = (&mut nav.search, &mut nav.crumbs.edit);
@@ -1184,7 +1185,7 @@ impl FileDlg {
                     }
                     navrow::Event::Crumb(breadcrumb::Event::OpenOverflow) => {
                         let bl = self.chrome.nav.crumbs_layout(&lay.nav, text, px, cm);
-                        self.drawn.7.set(bl.folded);
+                        self.drawn.folded.set(bl.folded);
                         self.open_menu(Menu::Folded, bl.overflow, false);
                         Event::Redraw
                     }
@@ -1309,7 +1310,7 @@ impl FileDlg {
         if !self.glass() {
             return self.release();
         }
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         if self.chrome.nav.held().is_some() {
             let lay = self.chrome_parts(text, px, r, &cm);
             return match self.chrome.nav.release(&lay.nav, text, px, &cm, x, y) {
@@ -1359,7 +1360,7 @@ impl FileDlg {
         if !self.glass() {
             return false;
         }
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let lay = self.chrome_parts(text, px, r, &cm);
         let editing = self.chrome.nav.crumbs.editing();
         let mut lit = (self.chrome.nav).hover(&lay.nav, editing, text, px, &cm, x, y);
@@ -1399,7 +1400,7 @@ impl FileDlg {
         x: i32,
         y: i32,
     ) -> Option<Hit> {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let nav = &self.chrome.nav;
         let field = nav.crumbs.editing().then_some(&nav.crumbs.edit);
         if let Some(h) = navrow::hit(nav, &lay.nav, field, text, px, &cm, x, y) {
@@ -1584,7 +1585,7 @@ impl FileDlg {
             return;
         };
         let s = p.s;
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         c.fill_rect(r.scaled(s), p.cs.button_face);
         let band = crate::look::widgets::draw_dialog_band(c, p, r.scaled(s), ch.frame.band_y * s);
         if !crate::look::widgets::dialog_banded(p) {
@@ -1644,7 +1645,7 @@ impl FileDlg {
         if !crumbs.editing() {
             return;
         }
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let al = crate::controls::addressbar::field_layout(&crumbs.edit, ch.nav.address, &cm);
         crate::controls::addressbar::draw_list(c, text, p, &crumbs.edit, &al, px);
     }
@@ -1658,7 +1659,7 @@ impl FileDlg {
         tree: &mut crate::access::Tree,
         parent: accesskit::NodeId,
     ) -> Option<accesskit::NodeId> {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let nav = &self.chrome.nav;
         let field = nav.crumbs.editing().then_some(&nav.crumbs.edit);
         let nodes = navrow::access(nav, &ch.nav, field, text, px, &cm, tree, parent);

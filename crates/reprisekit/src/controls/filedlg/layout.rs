@@ -34,7 +34,7 @@ fn move_list(lay: &mut combo::Layout, to: (i32, i32)) {
 impl FileDlg {
     /// File name's text area in `r`, in logical px.
     pub(super) fn name_inner(&self, text: &TextRenderer, px: u32, r: Rect) -> Rect {
-        let lay = self.layout(text, px, r, &self.drawn.0.get());
+        let lay = self.layout(text, px, r, &self.drawn.controls.get());
         lay.filename.inset(widgets::FIELD_PAD)
     }
 
@@ -82,7 +82,7 @@ impl FileDlg {
     /// Narrows the extra rows, set out for the opening width, to end with the fields, or at the
     /// margin if they ran past them.
     pub(super) fn fit_extra(&mut self) {
-        let cm = (self.drawn.3.borrow().controls_at_100()).grown(self.text);
+        let cm = (self.drawn.look.borrow().controls_at_100()).grown(self.text);
         let u = |v: i32| cm.text.len(v);
         let r = Rect::new(0, 0, self.size.0, self.size.1);
         let fields = FIELD_X + super::field_w(CLIENT.0);
@@ -117,7 +117,7 @@ impl FileDlg {
         r: Rect,
         cm: &ControlMetrics,
     ) -> Layout {
-        self.drawn.2.measure(&self.shell, text, px);
+        self.drawn.view.measure(&self.shell, text, px);
         if self.glass() {
             return self.chrome_layout(text, px, r, cm);
         }
@@ -264,7 +264,7 @@ impl FileDlg {
 
     pub(super) fn shell_layout(&self, r: Rect, cm: &ControlMetrics) -> Rc<shellview::Layout> {
         if self.glass() {
-            return self.drawn.2.get(&self.shell, self.chrome_frame(r, cm).view, cm);
+            return self.drawn.view.get(&self.shell, self.chrome_frame(r, cm).view, cm);
         }
         let dy = self.grow(r, cm);
         let shift = self.places_shift(r, cm);
@@ -274,7 +274,7 @@ impl FileDlg {
         let shell_w = (r.width - shell_x - u(MARGIN)).max(0);
         let shell_h = u(SHELL_Y + SHELL_H) - u(SHELL_Y) + dy;
         let shell = Rect::new(r.x + shell_x, r.y + u(SHELL_Y), shell_w, shell_h);
-        self.drawn.2.get(&self.shell, shell, cm)
+        self.drawn.view.get(&self.shell, shell, cm)
     }
 
     pub(super) fn views_menu_items(&self) -> Vec<MenuItem> {

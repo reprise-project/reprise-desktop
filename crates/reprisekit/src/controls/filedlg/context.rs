@@ -501,7 +501,7 @@ impl FileDlg {
     /// Shift+F10 or the Menu key in the list: the entries' menu under the focused entry when
     /// it is selected, else the background's at the list's corner.
     pub(super) fn context_from_keys(&mut self, r: Rect) -> Event {
-        let cm = self.drawn.0.get();
+        let cm = self.drawn.controls.get();
         let lay = self.shell_layout(r, &cm);
         let focused = self.shell.selection.focus.filter(|&i| self.shell.selection.is(i));
         let (on_item, at) = match focused {

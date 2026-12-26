@@ -13,7 +13,7 @@ use accesskit::NodeId;
 impl FileDlg {
     pub fn access(&self, tree: &mut Tree, r: Rect, text: &TextRenderer, px: u32) {
         let root = access::ROOT;
-        let lay = self.layout(text, px, r, &self.drawn.0.get());
+        let lay = self.layout(text, px, r, &self.drawn.controls.get());
         let labels = self.labels();
         let label = |tree: &mut Tree, key: &str, rect: Rect, s: &str| {
             tree.push(root, key, access::label(rect, s, true))
@@ -45,7 +45,7 @@ impl FileDlg {
                     places = placesbar::access(
                         &self.places,
                         lay.places,
-                        &self.drawn.0.get(),
+                        &self.drawn.controls.get(),
                         tree,
                         root,
                         "places",
