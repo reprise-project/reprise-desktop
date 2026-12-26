@@ -2,7 +2,6 @@
 //! into `wl_shm` buffers or GBM dma-bufs through ext-image-copy-capture.
 
 use crate::cast::Capturer;
-use crate::framedproto::reprise_framed_source_manager_v1::RepriseFramedSourceManagerV1;
 use crate::inputproto::reprise_input_v1::RepriseInputV1;
 use memmap2::{Mmap, MmapOptions};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
@@ -162,10 +161,16 @@ impl State {
     }
 }
 
+/// A global's registry, name and version.
+type Unbound = (wl_registry::WlRegistry, u32, u32);
+
 pub struct Wayland {
     conn: Connection,
-    /// The global's registry, name and version, bound once [`Wayland::numbered_outputs`] asks.
-    output_manager: Option<(wl_registry::WlRegistry, u32, u32)>,
+    /// Bound once [`Wayland::numbered_outputs`] asks.
+    output_manager: Option<Unbound>,
+    /// Offered to the installed portal alone. Bound for one request at a time: while it is, it
+    /// hears the Stops that are for the portal's link.
+    input: Option<Unbound>,
     queue: EventQueue<State>,
     qh: QueueHandle<State>,
     state: State,
@@ -174,8 +179,6 @@ pub struct Wayland {
     copy_capture: ExtImageCopyCaptureManagerV1,
     output_sources: ExtOutputImageCaptureSourceManagerV1,
     toplevel_sources: ExtForeignToplevelImageCaptureSourceManagerV1,
-    /// Offered to the installed portal alone.
-    framed_sources: Option<RepriseFramedSourceManagerV1>,
 }
 
 impl Wayland {
@@ -225,19 +228,23 @@ impl Wayland {
         let toplevel_sources = bind(&globals, &qh, 1)?;
         bind::<ExtForeignToplevelListV1>(&globals, &qh, 1)?;
         bind::<wl_seat::WlSeat>(&globals, &qh, 1)?;
-        let framed_sources = bind(&globals, &qh, 1).ok();
         // The renderer may take no dma-bufs. v4 sends no format events; the capture session names
         // the formats and modifiers.
         let dmabuf = bind(&globals, &qh, 4).ok();
         bind_outputs(&globals, &qh, &mut state, &bind(&globals, &qh, 3)?);
-        let output_manager = globals.contents().with_list(|list| {
-            (list.iter())
-                .find(|g| g.interface == ZwlrOutputManagerV1::interface().name)
-                .map(|g| (globals.registry().clone(), g.name, g.version.min(4)))
-        });
+        let unbound = |interface: &str, least: u32, most: u32| -> Option<Unbound> {
+            globals.contents().with_list(|list| {
+                (list.iter())
+                    .find(|g| g.interface == interface && g.version >= least)
+                    .map(|g| (globals.registry().clone(), g.name, g.version.min(most)))
+            })
+        };
+        let output_manager = unbound(ZwlrOutputManagerV1::interface().name, 1, 4);
+        let input = unbound(RepriseInputV1::interface().name, 19, 19);
         let mut wl = Wayland {
             conn,
             output_manager,
+            input,
             queue,
             qh,
             state,
@@ -246,7 +253,6 @@ impl Wayland {
             copy_capture,
             output_sources,
             toplevel_sources,
-            framed_sources,
         };
         // The first brings the outputs' names and geometry, the second the toplevels' titles.
         wl.roundtrip()?;
@@ -262,7 +268,7 @@ impl Wayland {
     }
 
     pub fn can_capture_framed(&self) -> bool {
-        self.framed_sources.is_some()
+        self.input.is_some()
     }
 
     pub fn outputs(&self) -> Vec<OutputInfo> {
@@ -332,11 +338,11 @@ impl Wayland {
     }
 
     pub fn open_framed_session(&mut self, id: &str) -> Result<CaptureSession, String> {
-        let source = self
-            .framed_sources
-            .as_ref()
-            .ok_or("no framed capture source manager")?
-            .create_source(self.state.toplevel(id)?, &self.qh, ());
+        let toplevel = self.state.toplevel(id)?;
+        let (registry, name, version) = self.input.as_ref().ok_or("no framed capture sources")?;
+        let input: RepriseInputV1 = registry.bind(*name, *version, &self.qh, ());
+        let source = input.create_framed_source(toplevel, &self.qh, ());
+        input.destroy();
         self.session_on(source, false)
     }
 
@@ -1282,7 +1288,6 @@ delegate_noop!(State: ignore ZwlrOutputModeV1);
 delegate_noop!(State: ignore ExtImageCopyCaptureManagerV1);
 delegate_noop!(State: ignore ExtOutputImageCaptureSourceManagerV1);
 delegate_noop!(State: ignore ExtForeignToplevelImageCaptureSourceManagerV1);
-delegate_noop!(State: ignore RepriseFramedSourceManagerV1);
 delegate_noop!(State: ignore ExtImageCaptureSourceV1);
 
 #[cfg(test)]
@@ -1299,6 +1304,7 @@ impl Wayland {
         Wayland {
             conn,
             output_manager: None,
+            input: None,
             queue,
             qh,
             state: State::new(),
@@ -1307,7 +1313,6 @@ impl Wayland {
             copy_capture: Proxy::inert(none.clone()),
             output_sources: Proxy::inert(none.clone()),
             toplevel_sources: Proxy::inert(none),
-            framed_sources: None,
         }
     }
 }

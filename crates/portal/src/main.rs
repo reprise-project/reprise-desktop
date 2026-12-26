@@ -21,7 +21,6 @@ mod email;
 mod filechooser;
 mod filepick;
 mod filters;
-mod framedproto;
 mod globalshortcuts;
 mod grants;
 mod inhibit;

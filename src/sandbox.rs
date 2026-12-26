@@ -24,7 +24,6 @@ use crate::compositor::{ClientState, State};
 /// the next login. The portal reaches the rest on the sandbox's behalf.
 pub const PRIVILEGED_GLOBALS: &[&str] = &[
     "reprise_input_v1",
-    "reprise_framed_source_manager_v1",
     "zwlr_screencopy_manager_v1",
     "ext_image_copy_capture_manager_v1",
     "ext_output_image_capture_source_manager_v1",
@@ -53,8 +52,8 @@ pub fn is_privileged(name: &str) -> bool {
     PRIVILEGED_GLOBALS.contains(&name)
 }
 
-/// Only the installed reprise-portal sees these.
-const PORTAL_GLOBALS: &[&str] = &["reprise_input_v1", "reprise_framed_source_manager_v1"];
+/// Only the installed reprise-portal sees it.
+const PORTAL_GLOBAL: &str = "reprise_input_v1";
 
 /// `[clipboard] trusted_apps` opens these to the sandboxed apps it names. A password manager in
 /// Flatpak copies through them (arboard); its fallback, an X11 selection, is refused while a
@@ -307,7 +306,7 @@ pub fn test_proc(unit: &str, info: Option<&str>) -> std::path::PathBuf {
 pub const TEST_PORTAL_PID: i32 = i32::MAX;
 
 /// A sandboxed client sees no privileged global but data control for the apps in `trusted`; the
-/// [`PORTAL_GLOBALS`] only the portal does (`is_portal`, asked only then).
+/// [`PORTAL_GLOBAL`] only the portal does (`is_portal`, asked only then).
 pub fn visible(
     name: &str,
     sandbox: &ClientSandbox,
@@ -332,7 +331,7 @@ pub fn visible(
         }
         return allowed;
     }
-    !PORTAL_GLOBALS.contains(&name) || is_portal()
+    name != PORTAL_GLOBAL || is_portal()
 }
 
 /// `[clipboard] trusted_apps`, which the filters read on every bind.
@@ -662,7 +661,7 @@ mod tests {
             "reprise_output_trial_manager_v1",
         ];
         for name in PRIVILEGED_GLOBALS.iter().chain(&ours) {
-            assert_eq!(host.offered(name), !PORTAL_GLOBALS.contains(name), "{name} outside");
+            assert_eq!(host.offered(name), *name != PORTAL_GLOBAL, "{name} outside");
             assert!(!plain.offered(name) && !context.offered(name), "{name} inside");
         }
     }
@@ -716,12 +715,10 @@ mod tests {
     }
 
     #[test]
-    fn the_input_and_framed_source_globals_are_the_portals_alone() {
+    fn the_input_global_is_the_portals_alone() {
         let host = ClientSandbox::default();
-        for name in ["reprise_input_v1", "reprise_framed_source_manager_v1"] {
-            assert!(visible(name, &host, &[], || true), "{name} for the portal");
-            assert!(!visible(name, &host, &[], || false), "{name} for others");
-        }
+        assert!(visible("reprise_input_v1", &host, &[], || true), "for the portal");
+        assert!(!visible("reprise_input_v1", &host, &[], || false), "for others");
         assert!(visible("zwlr_screencopy_manager_v1", &host, &[], || false));
     }
 
