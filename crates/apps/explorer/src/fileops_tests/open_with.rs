@@ -6,8 +6,7 @@ fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for()
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     std::fs::write(dir.path().join("b.txt"), "2").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
@@ -45,8 +44,7 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     use std::time::{Duration, Instant};
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
@@ -88,8 +86,7 @@ fn open_with_builds_while_the_programs_scan_has_not_landed() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let file = dir.path().join("a.txt");
     std::fs::write(&file, "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
     }
@@ -122,8 +119,7 @@ fn open_with_at_the_start_lists_the_installed_programs() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let file = dir.path().join("a.txt");
     std::fs::write(&file, "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = crate::AppIndex::scanning(&ctx.wake, || {
         // A scan parses every desktop file it finds.
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -144,8 +140,7 @@ fn open_with_at_the_start_lists_the_installed_programs() {
 fn a_read_of_the_lists_that_panicked_lets_the_next_ask_read_again() {
     use std::time::{Duration, Instant};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (ctx, mut ex) = folder_window(dir.path());
     let panicked = repriseapp::listjob::Job::spawn(None, || -> reprisefs::props::Defaults {
         panic!("a read that panics")
     });
@@ -164,8 +159,7 @@ fn a_chooser_opened_by_key_shows_its_cues() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("a.txt");
     std::fs::write(&path, "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let cues = |ex: &crate::Explorer| match ex.dialog() {
         Some(Dialog::ChooseProgram(c)) => c.input.cues(),
         other => panic!("expected the chooser, got {:?}", other.is_some()),
@@ -184,8 +178,7 @@ fn chooser_ok_runs_the_program_on_release() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("a.txt");
     std::fs::write(&path, "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
     ex.choose_program_for(&path, None, &mut ctx);
     let ok = match ex.dialog() {
@@ -223,8 +216,7 @@ fn ok_on_a_browsed_program_runs_it_on_the_file() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let _data_home = DataHome::set(dir.path());
     std::fs::write(dir.path().join("b.txt"), "").unwrap();
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
     let c = match ex.take_up() {
         Some(Dialog::ChooseProgram(c)) => c,
@@ -257,8 +249,7 @@ fn a_program_that_cannot_be_kept_says_so_before_the_file_opens() {
     let file = dir.path().join("b.txt");
     std::fs::write(&file, "").unwrap();
     std::fs::create_dir_all(dir.path().join("config/mimeapps.list")).unwrap();
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
     ex.choose_program_for(&file, None, &mut ctx);
     let Some(Dialog::ChooseProgram(mut c)) = ex.take_up() else {
@@ -268,7 +259,7 @@ fn a_program_that_cannot_be_kept_says_so_before_the_file_opens() {
     let reply = ex.choose_program_ok(*c, "editor.desktop".into(), true, &mut ctx);
     assert!(reply.spawn.is_empty(), "its window would cover the box");
     ex.answer_ends();
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("the box about the choice");
     };
@@ -283,8 +274,7 @@ fn a_program_that_cannot_be_kept_says_so_before_the_file_opens() {
 fn browse_opens_the_program_picker_over_the_chooser() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("b.txt"), "").unwrap();
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
     ex.chooser_event(alt('b'), &mut ctx);
     let kids = ex.children();
@@ -302,8 +292,7 @@ fn open_with_a_program_whose_folder_is_gone_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     let gone = dir.path().join("gone");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index =
         vec![AppEntry { path: Some(gone.clone()), ..app("Editor", "editor", &["text/plain"]) }]
             .into();
@@ -425,8 +414,7 @@ fn a_picture_paint_saves_edits_in_paint_and_offers_the_background() {
     for name in ["shot.png", "older.png", "anim.gif"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let at = |ex: &Explorer, name: &str| {
         (ex.items.iter()).position(|it| it.name == name).expect("listed")
     };
@@ -454,8 +442,7 @@ fn rotate_turns_the_picked_jpegs_and_names_the_other_picture() {
     }
     std::fs::write(dir.path().join("c.svg"), "x").expect("write");
     std::fs::write(dir.path().join("d.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     for it in &mut ex.items {
         it.mime = match it.name.as_str() {
             "a.jpe" | "b.jpg" => Some("image/jpeg".into()),
@@ -473,7 +460,7 @@ fn rotate_turns_the_picked_jpegs_and_names_the_other_picture() {
     }
     ex.sv.selection.set = [a, b, svg].into_iter().collect();
     ex.run(Command::Rotate(true), &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+    wake_until(&mut ex, &mut ctx, |ex| {
         ex.undo == Some(reprisefs::undo::Label::Rotate) && ex.dialog().is_some()
     });
     let facing = |name: &str| {
@@ -520,7 +507,7 @@ fn undo_during_a_rotate_waits_for_it_and_takes_it_back() {
     ex.run(Command::Rotate(true), &mut ctx);
     assert_eq!((ex.undo, ex.undo_entry), (None, None), "the row greys");
     ex.run(Command::Undo, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+    wake_until(&mut ex, &mut ctx, |ex| {
         ex.undo == Some(reprisefs::undo::Label::Rename)
             && ex.redo == Some(reprisefs::undo::Label::Rotate)
     });
@@ -533,7 +520,7 @@ fn undo_during_a_rotate_waits_for_it_and_takes_it_back() {
     std::fs::write(&a, "no picture").expect("write");
     ex.run(Command::Rotate(true), &mut ctx);
     ex.run(Command::Undo, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some() && !ex.busy());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some() && !ex.busy());
     assert!(a.exists() && !old.exists(), "the rename stays");
 }
 
@@ -577,7 +564,7 @@ fn cancel_drops_the_undo_waiting_for_a_rotate() {
     assert_eq!(ex.after_rotate, Some(false));
     ex.cancel_removals(&ctx);
     assert_eq!(ex.after_rotate, None);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+    wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
     assert!(dir.path().join("a.jpg").exists(), "the rename stays");
 }
@@ -590,7 +577,7 @@ fn cancel_puts_an_undo_or_redo_waiting_for_a_delete_back_on_its_list() {
         let mut ex = renamed_picture(dir.path(), &mut ctx);
         if command == Command::Redo {
             ex.run(Command::Undo, &mut ctx);
-            crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.redo.is_some() && !ex.busy());
+            wake_until(&mut ex, &mut ctx, |ex| ex.redo.is_some() && !ex.busy());
         }
         let (heads, there) = (ex.undos.heads(), dir.path().join("a.jpg").exists());
         let gone = dir.path().join("gone.txt");
@@ -604,7 +591,7 @@ fn cancel_puts_an_undo_or_redo_waiting_for_a_delete_back_on_its_list() {
         });
         assert_ne!(ex.undos.heads(), heads, "its entry is taken");
         ex.cancel_removals(&ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+        wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
         assert_eq!(ex.undos.heads(), heads);
         assert_eq!(dir.path().join("a.jpg").exists(), there, "nothing is undone");
     }
@@ -618,7 +605,7 @@ fn undo_waits_past_a_rotate_that_turned_nothing_for_the_one_queued() {
     rotate_one(&mut ex, "b.jpg", &mut ctx);
     rotate_one(&mut ex, "a.jpg", &mut ctx);
     ex.run(Command::Undo, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+    wake_until(&mut ex, &mut ctx, |ex| {
         ex.undo == Some(reprisefs::undo::Label::Rename)
             && ex.redo == Some(reprisefs::undo::Label::Rotate)
     });
@@ -655,7 +642,7 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
         ex.remove(crate::removing::PendingRemoval::delete(plan, None, String::new()), &ctx);
         rotate_one(&mut ex, "a.jpg", &mut ctx);
         assert_eq!(history.held(), None, "it has not started");
-        crate::tests::wake_until(&mut ex, &mut ctx, |_| history.held().is_some());
+        wake_until(&mut ex, &mut ctx, |_| history.held().is_some());
         let entry = history.head().expect("the rename").0;
         other.sync_undo();
         assert_eq!((other.undo, other.undo_entry), (None, None), "the row greys");
@@ -663,16 +650,14 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
         assert!(other.dialog().is_some(), "a box says why");
         assert!(dir.path().join("a.jpg").exists(), "the rename stays");
         other.reverse_entry(entry, true, false, &mut other_ctx);
-        crate::tests::wake_until(&mut other, &mut other_ctx, |ex| {
-            ex.dialogs.len() == 2 && !ex.busy()
-        });
+        wake_until(&mut other, &mut other_ctx, |ex| ex.dialogs.len() == 2 && !ex.busy());
 
         match then {
             Then::Ends => {}
             Then::Cancel => ex.cancel_removals(&ctx),
             Then::Close => drop(ex.close(&mut ctx)),
         }
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+        wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
         assert_eq!(history.held(), None);
         let label = history.label().expect("an entry");
         assert!(left.contains(&label), "{label:?}");
@@ -683,8 +668,7 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
 fn set_as_background_writes_the_config_and_a_failure_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("shot.png"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     let config = dir.path().join("reprise.toml");
     ex.set_background(config.clone(), &mut ctx);
@@ -705,8 +689,7 @@ fn set_as_background_writes_the_config_and_a_failure_says_so() {
 fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("shot.png"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.action_deadline = std::time::Duration::from_millis(20);
     ex.held = Some(std::sync::Arc::new(std::sync::RwLock::new(())));
     ex.sv.selection.set_only(Some(0));
@@ -717,7 +700,7 @@ fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
     ex.set_background(config.clone(), &mut ctx);
     // The deadline is checked on the wakes below; the work must be past its change by then.
     wait_for_flock_waiter(&lock_path);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => assert_eq!(
             text,
@@ -759,8 +742,7 @@ fn edit_leaves_out_a_picked_file_without_an_editor() {
     for name in ["shot.png", "notes.txt", "anim.gif"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
     for it in &mut ex.items {
         let mime = match it.name.as_str() {
@@ -793,8 +775,7 @@ fn edit_leaves_out_a_picked_file_without_an_editor() {
 fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("b.txt"), "").unwrap();
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
     let (_, h) = reprisekit::controls::openwith::client(&ex.forms.controls());
     ctx.size.1 = h - 41;
@@ -982,7 +963,7 @@ fn albums(ctx: &mut Ctx, files: &[&str]) -> (tempfile::TempDir, Explorer) {
     ]));
     // A user-dirs read that missed the window's start would put the session's roots back at the
     // next listing.
-    crate::tests::wake_until(&mut ex, ctx, |_| crate::place::user_dirs_landed());
+    wake_until(&mut ex, ctx, |_| crate::place::user_dirs_landed());
     ex.land_specials();
     ex.roots.music = vec![dir.path().to_path_buf()];
     ex.pane_key = None;
@@ -1668,8 +1649,7 @@ fn a_sheet_open_before_the_lists_names_the_program_kept_for_its_ending() {
     std::fs::write(&list, text).expect("write the list");
     let file = home.path().join("a.zzq");
     std::fs::write(&file, "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(home.path());
     ex.app_index = vec![app("Mail", "mail", &[])].into();
     let (hold, held) = std::sync::mpsc::channel::<()>();
     ex.defaults_read = Some(repriseapp::listjob::Job::spawn(None, move || {
@@ -1700,8 +1680,7 @@ fn ok_on_the_twin_of_a_hidden_default_runs_the_default_or_the_twin_once_it_is_go
     let list = home.path().join("config/mimeapps.list");
     let text = "[Default Applications]\ntext/plain=mail.desktop\n";
     std::fs::write(&list, text).expect("write the list");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(home.path());
     let mut hidden = app("Mail", "mail", &["text/plain"]);
     hidden.shown = false;
     ex.app_index = vec![hidden, app("Mail", "mail_snap", &[])].into();

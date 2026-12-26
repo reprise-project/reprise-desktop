@@ -390,9 +390,7 @@ mod tests {
         std::fs::write(&config, "[recycle_bin\n").expect("write");
         let mut ctx = test_ctx();
         let mut ex = sheet_up(&config, &mut ctx);
-        let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-        let writing = gate.write().expect("lock");
-        ex.held = Some(gate.clone());
+        let writing = crate::tests::Held::reads(&mut ex);
         ex.save_bin_settings(&Policy::default(), false, &mut ctx);
         ex.held = None;
         ex.bin_props_event(Event::CloseRequest, &mut ctx);
@@ -414,9 +412,7 @@ mod tests {
         let mut ex = sheet_up(&config, &mut ctx);
         let mut applied = Policy::default();
         applied.global.remove_immediately = true;
-        let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-        let writing = gate.write().expect("lock");
-        ex.held = Some(gate.clone());
+        let writing = crate::tests::Held::reads(&mut ex);
         ex.save_bin_settings(&applied, false, &mut ctx);
         ex.held = None;
         ex.save_bin_settings(&Policy::default(), true, &mut ctx);

@@ -82,7 +82,7 @@ fn raise(i: usize) -> Option<Raised> {
         }
         2 => {
             ex.put_all(&[src.join("a.txt")], &dest, DropOp::Copy, false, &mut ctx);
-            crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+            wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
             kept = Some(dest.join("a.txt"));
         }
         3 => drop(ex.choose_program_for(&dest.join("a.txt"), None, &mut ctx)),

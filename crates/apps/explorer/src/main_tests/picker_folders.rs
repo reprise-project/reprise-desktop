@@ -241,16 +241,13 @@ fn closing_waits_for_a_pickers_rename_left_by_cancel() {
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
     type_in(&mut ex, "Photos", &mut ctx);
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     assert!(ex.dialog().is_none(), "Cancel closes the picker");
     assert!(!ex.close(&mut ctx).quit, "the window waits for the rename");
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     for _ in 0..500 {
         if ex.wake(&mut ctx).quit {
             assert_eq!(
@@ -273,13 +270,10 @@ fn a_pickers_rename_refused_late_shows_the_error_box() {
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
     type_in(&mut ex, "sub", &mut ctx);
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
     assert_eq!(picker_error(&ex), None, "no box before the answer");
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| !picker_making(ex));
     assert!(dir.path().join("New Folder").is_dir());
     assert_eq!(

@@ -537,7 +537,7 @@ impl Explorer {
 mod tests {
     use super::*;
     use crate::commands::Command;
-    use crate::tests::{test_ctx, test_explorer};
+    use crate::tests::folder_window;
 
     fn folders() -> (tempfile::TempDir, [PathBuf; 3]) {
         let dir = tempfile::tempdir().expect("a temp dir");
@@ -561,8 +561,7 @@ mod tests {
     #[test]
     fn ctrl_n_opens_the_place_shown_in_another_window() {
         let (_dir, [one, ..]) = folders();
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(one.clone()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(&one);
         let cmd = crate::commands::command_for_key(u32::from('n'), true, false, false);
         assert_eq!(cmd, Command::NewWindow);
         let r = ex.run(cmd, &mut ctx);
@@ -585,8 +584,7 @@ mod tests {
     #[test]
     fn ctrl_t_opens_the_same_folder_and_ctrl_w_closes_back_to_one() {
         let (_dir, [one, ..]) = folders();
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(one.clone()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(&one);
         assert_eq!(labels(&ex), ["one"]);
         assert!(ex.layout(&ctx).tabs.is_none(), "one tab shows no strip");
         ex.run(Command::NewTab, &mut ctx);
@@ -607,8 +605,7 @@ mod tests {
     #[test]
     fn each_tab_keeps_its_folder_history_view_selection_and_scroll() {
         let (_dir, [one, two, three]) = folders();
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(one.clone()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(&one);
         ex.go(Place::Folder(two.clone()), &mut ctx);
         ex.run(Command::Mode(Mode::Details), &mut ctx);
         ex.select_paths(&[two.join("b.txt")]);
@@ -643,8 +640,7 @@ mod tests {
     #[test]
     fn a_folder_opens_in_a_tab_behind_and_closing_the_open_tab_opens_its_neighbour() {
         let (_dir, [one, two, _]) = folders();
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(_dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(_dir.path());
         let i = ex.index_of(&two).expect("two is listed");
         ex.sv.selection.set_only(Some(i));
         ex.run(Command::OpenInNewTab, &mut ctx);
@@ -696,8 +692,7 @@ mod tests {
     #[test]
     fn each_tab_wears_its_places_icon() {
         let (_dir, [one, _, _]) = folders();
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(one), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(one);
         ex.open_in_new_tab(Place::Computer, &mut ctx);
         let sizes: Vec<_> =
             (ex.tabs.strip.icons.iter()).map(|i| i.as_ref().map(|i| (i.width, i.height))).collect();
@@ -713,8 +708,7 @@ mod tests {
     #[test]
     fn a_tab_dragged_past_its_neighbour_takes_its_place() {
         let (_dir, [one, two, _]) = folders();
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(one), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(one);
         ex.open_in_new_tab(Place::Folder(two), &mut ctx);
         let l = ex.tab_layout(&ctx).expect("the strip");
         let (a, b) = (l.tabs[0], l.tabs[1]);

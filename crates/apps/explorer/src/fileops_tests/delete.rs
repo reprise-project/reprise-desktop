@@ -9,8 +9,7 @@ fn the_tree_menus_file_rows_take_the_node() {
     let sub = dir.join("Reports");
     std::fs::create_dir_all(&sub).expect("mkdir");
     std::fs::write(dir.join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.folders.show_hidden = true;
     ex.sv.selection.set_only(ex.items.iter().position(|it| it.name == "a.txt"));
     ex.build_tree(&mut ctx);
@@ -59,7 +58,7 @@ fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection(
         ex.key(k, ctx)
     };
     let asked = |ex: &mut Explorer, ctx: &mut Ctx| {
-        crate::tests::wake_until(ex, ctx, |ex| ex.dialog().is_some());
+        wake_until(ex, ctx, |ex| ex.dialog().is_some());
         let about = match ex.dialog() {
             Some(Dialog::Confirm(c)) => (c.paths.clone(), c.erase),
             _ => panic!("no confirm box"),
@@ -80,7 +79,7 @@ fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection(
     let want = reprisefs::ops::shell_paths([dir.as_path()]);
     assert_eq!(path, Some(want), "Copy as Path");
     press(&mut ex, &mut ctx, keysym::RETURN, false, false, true);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
     let shown = ex.props.take().map(|p| p.info.path);
     assert_eq!(shown, Some(dir.clone()), "Alt+Enter");
 
@@ -163,7 +162,7 @@ fn delete_after_select_all_in_the_tree_asks_about_the_files() {
         }
         assert_eq!(ex.focus, crate::Focus::View, "invert: {invert}");
         press_in_the_tree(&mut ex, &mut ctx, keysym::DELETE, false, false);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         match ex.dialog() {
             Some(Dialog::Confirm(c)) => assert_eq!(c.paths, files, "invert: {invert}"),
             _ => panic!("no confirm box"),
@@ -197,7 +196,7 @@ fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothi
         ex.focus = crate::Focus::Tree;
 
         press_in_the_tree(&mut ex, &mut ctx, keysym::DELETE, false, shift);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         match ex.dialog() {
             Some(Dialog::Confirm(c)) => {
                 assert_eq!((&c.paths[..], c.erase), (&[dir.clone()][..], shift));
@@ -207,7 +206,7 @@ fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothi
         assert!(dir.exists(), "nothing goes before Yes");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         ex.finish_puts(&mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.place != here);
+        wake_until(&mut ex, &mut ctx, |ex| ex.place != here);
         assert!(!dir.exists());
         assert_eq!(ex.place, Place::Folder(up.clone()));
         assert_eq!(ex.focus, crate::Focus::View);
@@ -237,7 +236,7 @@ fn deleting_the_folder_of_the_archive_shown_leaves_the_tree() {
     ex.tree.selected = ex.tree_path_of(&node);
     ex.focus = crate::Focus::Tree;
     press_in_the_tree(&mut ex, &mut ctx, keysym::DELETE, false, false);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     ex.place = Place::Archive(dir.join("a.zip"), "in".into());
     ex.dialog_outcome(form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -269,7 +268,7 @@ fn deleting_another_folder_in_the_tree_keeps_the_views_selection() {
     ex.focus = crate::Focus::Tree;
 
     press_in_the_tree(&mut ex, &mut ctx, keysym::DELETE, false, false);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
         Some(Dialog::Confirm(c)) => assert_eq!(c.paths, std::slice::from_ref(&other)),
         _ => panic!("no confirm box"),
@@ -299,7 +298,7 @@ fn properties_on_homes_node_opens_homes_sheet() {
         repriseapp::Mods { alt: true, ..Default::default() },
     );
     ex.key(k, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
     let home = Place::Home.path().and_then(|p| p.canonicalize().ok());
     assert_eq!(ex.props.as_ref().map(|p| p.info.path.clone()), home);
 }
@@ -310,8 +309,7 @@ fn a_delete_prompt_has_the_prompt_caption() {
     let _guard = lock(&TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: false }, &mut ctx);
     assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))), "Delete asks");
@@ -330,8 +328,7 @@ fn the_delete_prompt_answers_on_the_release_over_its_button() {
     let dir = home.path().join("folder");
     std::fs::create_dir(&dir).expect("mkdir");
     std::fs::write(dir.join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: false }, &mut ctx);
     let r = ex.box_form(ctx.size).expect("the prompt's form");
@@ -373,8 +370,7 @@ fn enter_on_the_shift_delete_prompt_keeps_the_file() {
     for name in ["a.txt", "b.txt"] {
         std::fs::write(dir.path().join(name), "1").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     let size = ctx.size;
     let focused = |ex: &Explorer| {
@@ -405,8 +401,7 @@ fn the_tree_menus_file_rows_skip_a_drive() {
     let stick = dir.join("Stick");
     std::fs::create_dir_all(&stick).expect("mkdir");
     std::fs::write(stick.join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(stick.clone()), &mut ctx);
@@ -432,8 +427,7 @@ fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_
     let dir = home.path().join("folder");
     let stick = dir.join("Stick");
     std::fs::create_dir_all(&stick).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(stick.clone()), &mut ctx);
@@ -473,7 +467,7 @@ fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_
         "Disk Usage on the drive"
     );
     ex.run(Command::NodeProperties, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
 }
 
 #[test]
@@ -484,8 +478,7 @@ fn delete_trashes_the_selection_and_undo_restores_it() {
     let dir = home.path().join("folder");
     std::fs::create_dir(&dir).expect("mkdir");
     std::fs::write(dir.join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.sv.selection.set_only(Some(0));
 
     ex.run(Command::Delete { erase: false }, &mut ctx);
@@ -518,8 +511,7 @@ fn a_delete_that_purges_the_bin_drops_the_purged_items_undo() {
     let dir = home.path().join("folder");
     std::fs::create_dir(&dir).expect("mkdir");
     let cap = reprisefs::bincap::drive_size(home.path()) / 100;
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     for name in ["a.iso", "b.iso", "c.iso"] {
         let path = dir.join(name);
         std::fs::File::create(&path).and_then(|f| f.set_len(cap * 2 / 5)).expect("a sparse file");
@@ -553,8 +545,7 @@ fn undoing_a_delete_that_erased_its_own_first_items_puts_back_the_rest() {
     let dir = home.path().join("folder");
     std::fs::create_dir(&dir).expect("mkdir");
     let cap = reprisefs::bincap::drive_size(home.path()) / 100;
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     let paths: Vec<_> = ["z.iso", "a.iso", "m.iso"]
         .into_iter()
         .map(|name| {
@@ -598,8 +589,7 @@ fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
     let (big, small) = (dir.join("big.iso"), dir.join("small.txt"));
     std::fs::File::create(&big).and_then(|f| f.set_len(cap + 1)).expect("a sparse file");
     std::fs::write(&small, "s").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
 
     ex.delete_now(&[big.clone(), small.clone()], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -646,8 +636,7 @@ fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question(
     let big = dir.join("big.iso");
     std::fs::File::create(&big).and_then(|f| f.set_len(cap + 1)).expect("a sparse file");
     std::fs::write(dir.join("small.txt"), "s").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir);
     let dim = |ex: &Explorer| -> Vec<bool> { ex.sv.entries.iter().map(|e| e.cut).collect() };
     ex.delete_now(std::slice::from_ref(&big), &[], &mut ctx);
     assert_eq!(dim(&ex), [true, false]);
@@ -675,8 +664,7 @@ fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
     let dir = home.path().join("folder");
     std::fs::create_dir(&dir).expect("mkdir");
     std::fs::write(dir.join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.sv.selection.set_only(Some(0));
 
     ex.run(Command::Delete { erase: false }, &mut ctx);
@@ -710,17 +698,16 @@ fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
         let dir = home.path().join("folder");
         std::fs::create_dir(&dir).expect("mkdir");
         std::fs::write(dir.join("a.txt"), "1").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(&dir);
         ex.sv.selection.set_only(Some(0));
         ask(&mut ex, dir.join("a.txt"), &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("no confirm box from {from}") };
         assert!(!c.erase && c.text.starts_with(UNREAD), "{from}: {}", c.text);
         ex.take_up();
 
         ex.open_bin_props(&mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         assert!(ex.bin_props.is_none());
         let Some(Dialog::Message { text, .. }) = ex.dialog() else { panic!("no box says why") };
         assert!(text.starts_with(UNREAD), "{text}");
@@ -732,9 +719,7 @@ fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
     ex.open_bin_props(&mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-        ex.bin_props.is_some() || ex.dialog().is_some()
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.bin_props.is_some() || ex.dialog().is_some());
     assert!(ex.bin_props.is_some(), "OK can fill an empty file");
 }
 
@@ -783,8 +768,7 @@ fn undo_of_create_shortcut_asks_about_the_shortcuts() {
         let there = std::fs::read_dir(&dir).expect("read").flatten();
         there.filter(|e| e.path().extension() == Some("desktop".as_ref())).count()
     };
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     for (picked, asks) in [
         (
             &bills[..],
@@ -825,8 +809,7 @@ fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
     for copy in &copies {
         std::fs::write(copy, "1").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     let batch = || {
         (copies.iter())
             .map(|c| Undoable::Landed(c.clone(), landed(c), reprisefs::undo::Label::Copy))
@@ -877,8 +860,7 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     std::fs::create_dir(&dir).expect("mkdir");
     let copy = dir.join("copy.txt");
     std::fs::write(&copy, "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.undos.push(reprisefs::undo::Undoable::Landed(
         copy.clone(),
         reprisefs::undo::landed(&copy),
@@ -1010,8 +992,7 @@ fn delete_on_a_drive_with_no_recycle_bin_says_so() {
     );
     std::fs::write(&table, rows).expect("write");
     reprisefs::trash::set_mount_table(Some(table));
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(drive.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&drive);
     std::fs::set_permissions(&drive, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     ex.sv.selection.set_only(Some(0));
 
@@ -1048,8 +1029,7 @@ fn delete_on_a_network_share_asks_once_to_delete_for_good() {
     );
     std::fs::write(&table, rows).expect("write");
     reprisefs::trash::set_mount_table(Some(table));
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.run(Command::SelectAll, &mut ctx);
 
     ex.run(Command::Delete { erase: false }, &mut ctx);
@@ -1096,8 +1076,7 @@ fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
     );
     std::fs::write(&table, rows).expect("write");
     reprisefs::trash::set_mount_table(Some(table));
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(local.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&local);
     let paths = vec![local.join("a.txt"), remote.join("r.txt"), local.join("b.txt")];
 
     ex.confirm_delete_paths(paths, false, &mut ctx);
@@ -1138,16 +1117,10 @@ fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
 
 #[test]
 fn erasing_a_symlink_to_a_folder_removes_only_the_link() {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let target = home.path().join("target");
-    let dir = home.path().join("dir");
-    std::fs::create_dir_all(&target).expect("mkdir");
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(target.join("x.txt"), "x").expect("write");
+    let (_home, target, dir) = two_folders(&[("x.txt", "x")], &[]);
     let link = dir.join("link");
     std::os::unix::fs::symlink(&target, &link).expect("symlink");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
 
     ex.delete_now(std::slice::from_ref(&link), &[true], &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1170,8 +1143,7 @@ fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
     let open = |p: &Path| {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700)).expect("chmod")
     };
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(home.path());
     let mut delete = |ex: &mut Explorer| {
         ex.delete_now(std::slice::from_ref(&src), &[true], &mut ctx);
         ex.finish_puts(&mut ctx);
@@ -1210,8 +1182,7 @@ fn skip_all_in_a_delete_asks_no_more_and_names_what_stays() {
         std::fs::write(p, "x").expect("write");
     }
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(home.path());
     let all: Vec<_> = paths.iter().cloned().chain([free.clone()]).collect();
     ex.delete_now(&all, &[true; 4], &mut ctx);
     ex.finish_puts(&mut ctx);

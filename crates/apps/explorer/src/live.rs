@@ -990,7 +990,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::dialogs::Dialog;
     use crate::place::Place;
-    use crate::tests::test_ctx;
+    use crate::tests::{folder_window, test_ctx};
     use repriseapp::thumbs::Done;
     use reprisekit::raster::Canvas;
     use std::sync::atomic::Ordering;
@@ -1554,8 +1554,7 @@ pub(crate) mod tests {
             reprisefs::meta::FolderLook { picture: Some(Some(&picture)), ..Default::default() },
         )
         .expect("a picture");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.mode = Mode::Thumbnails;
         ex.request_thumbs(&ctx);
         assert!(ex.thumbs.asked(&picture, 1), "the picture is asked for");
@@ -2284,8 +2283,7 @@ pub(crate) mod tests {
         let sub = dir.path().join("sub");
         std::fs::create_dir(&sub).expect("mkdir");
         own_icon(&dir.path().join("own.png"), &sub, OWN);
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.mode = Mode::Thumbnails;
         ex.select_paths(std::slice::from_ref(&sub));
         let drawn = |ex: &Explorer| {
@@ -2319,8 +2317,7 @@ pub(crate) mod tests {
         let sub = dir.path().join("sub");
         std::fs::create_dir(&sub).expect("mkdir");
         own_icon(&dir.path().join("own.png"), &sub, OWN);
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.mode = Mode::Thumbnails;
         let worn = |ex: &Explorer| {
             let node = ex.tree.node(&ex.tree_path_of(&Place::Folder(sub.clone()))?)?;
@@ -2463,8 +2460,7 @@ pub(crate) mod tests {
         for i in 0..5000 {
             std::fs::write(dir.path().join(format!("{i:04}.png")), "x").expect("write");
         }
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.show_mode(Mode::Thumbnails, &mut ctx);
         let paths: Vec<PathBuf> = ex.items.iter().map(|it| it.path.clone()).collect();
         assert_eq!(paths.len(), 5000);
@@ -2538,7 +2534,6 @@ pub(crate) mod tests {
 
     #[test]
     fn an_appimage_in_details_asks_for_its_icon_once_until_it_changes() {
-        let mut ctx = test_ctx();
         let _env = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
         let folder = reprisexdg::data_home().unwrap().join("thumbnailers");
         std::fs::create_dir_all(&folder).unwrap();
@@ -2548,7 +2543,7 @@ pub(crate) mod tests {
         let tool = dir.path().join("tool.AppImage");
         std::fs::write(&tool, "x").unwrap();
         std::fs::write(dir.path().join("b.txt"), "text").unwrap();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
             "60:application/vnd.appimage:*.AppImage\n50:text/plain:*.txt\n",
         ]));

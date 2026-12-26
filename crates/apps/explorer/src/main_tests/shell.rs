@@ -916,12 +916,11 @@ fn the_file_list_keys_from_its_first_item_and_rings_it_once_a_key_comes() {
 
 #[test]
 fn space_selects_the_focused_item_before_it_previews_it() {
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     for name in ["a.txt", "b.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.event(MAIN, Event::Focus(true), &mut ctx);
     let sel = &ex.sv.selection;
     assert_eq!((sel.focus, sel.picked()), (Some(0), None));
@@ -1012,10 +1011,9 @@ fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
 
 #[test]
 fn a_classic_file_list_greys_its_selection_without_the_keyboard() {
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "a").expect("write");
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     ex.sv.selection.set_only(Some(0));
     let view = ex.layout(&ctx).view;
@@ -1096,11 +1094,10 @@ fn a_letter_in_a_folder_just_opened_finds_its_first_match() {
 #[test]
 fn the_error_box_and_the_delete_prompt_are_alert_dialogs() {
     use reprisekit::access::accesskit::Role;
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     let a = dir.path().join("a.txt");
     std::fs::write(&a, "x").expect("write");
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let role = |ex: &mut Explorer, ctx: &Ctx| {
         let mut tree = reprisekit::access::Tree::window("", ctx.size);
         ex.access_dialog(&mut tree, ctx);
@@ -1123,8 +1120,7 @@ fn page_down_and_page_up_move_the_views_selection() {
     for name in ["a.txt", "b.txt", "c.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     press(&mut ex, keysym::PAGE_DOWN, &mut ctx);
     assert_eq!(ex.sv.selection.single(), Some(2), "a one-page folder's last file");

@@ -5,8 +5,7 @@ use reprisekit::textedit::{TextEdit, keysym};
 fn a_rename_writes_the_file_and_keeps_it_selected() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("one.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
     ex.run(Command::Rename, &mut ctx);
@@ -68,8 +67,7 @@ fn a_resort_under_the_rename_box_keeps_it_on_its_item() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1234").expect("write");
     std::fs::write(dir.path().join("b.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let a = dir.path().join("a.txt");
     ex.sv.selection.set_only(ex.index_of(&a));
     ex.run(Command::Rename, &mut ctx);
@@ -85,8 +83,7 @@ fn a_resort_under_the_rename_box_keeps_it_on_its_item() {
 fn enter_on_a_rename_whose_write_is_out_takes_the_box_down_at_once() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("one.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Rename, &mut ctx);
     let gate: Arc<std::sync::RwLock<()>> = Arc::default();
@@ -112,8 +109,7 @@ fn a_colliding_rename_is_refused_with_a_box() {
     for name in ["one.txt", "two.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("two.txt", false)));
     ex.commit_rename(&mut ctx);
@@ -149,8 +145,7 @@ fn asked(ex: &Explorer) -> Option<&str> {
 fn a_new_name_with_a_dot_in_its_text_keeps_the_files_ending() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("Beach 1.jpg"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs = known_types();
 
     ex.sv.edit = Some((0, TextEdit::new("Beach at St. Ives", false)));
@@ -163,8 +158,7 @@ fn a_new_name_with_a_dot_in_its_text_keeps_the_files_ending() {
 fn a_new_name_of_another_type_is_asked_about_before_the_file_takes_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("Sunset.png"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs = known_types();
     let type_name = |ex: &mut Explorer, ctx: &mut Ctx| {
         ex.sv.edit = Some((0, TextEdit::new("Sunset.txt", false)));
@@ -200,8 +194,7 @@ fn a_new_name_of_another_type_is_asked_about_before_the_file_takes_it() {
 fn a_rename_onto_a_name_taken_since_the_listing_is_refused() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "mine").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("b.txt", false)));
 
     // Something else lands under the new name while the box is open;
@@ -328,8 +321,7 @@ fn f2_in_the_folders_tree_refuses_a_taken_or_invalid_name_and_escape_keeps_the_o
         std::fs::create_dir(dir.path().join(name)).expect("mkdir");
     }
     let a = dir.path().join("A");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(a.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&a);
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.show(Place::Folder(a.clone()), &mut ctx);
@@ -434,8 +426,7 @@ fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let a = dir.path().join("A");
     std::fs::create_dir(&a).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(a.clone()), &mut ctx);
@@ -462,8 +453,7 @@ fn the_menu_bars_rename_leaves_the_open_tree_rename_box_alone() {
     let a = dir.path().join("A");
     std::fs::create_dir(&a).expect("mkdir");
     std::fs::write(dir.path().join("b.txt"), "b").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(a.clone()), &mut ctx);
@@ -522,8 +512,7 @@ fn a_key_that_arms_the_menu_bar_commits_the_rename_box_instead() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::create_dir(dir.path().join("A")).expect("mkdir");
         std::fs::write(dir.path().join("a.txt"), "a").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.folders.show_hidden = true;
         ex.build_tree(&mut ctx);
 

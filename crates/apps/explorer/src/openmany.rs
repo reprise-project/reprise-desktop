@@ -146,7 +146,6 @@ impl Explorer {
 mod tests {
     use super::*;
     use crate::commands::Command;
-    use crate::tests::{test_ctx, test_explorer};
     use std::sync::Arc;
 
     /// A window on a folder of `folders` folders, a text file and an archive, all picked.
@@ -157,8 +156,7 @@ mod tests {
         }
         std::fs::write(dir.path().join("notes.txt"), "x").expect("write");
         std::fs::write(dir.path().join("pack.zip"), "x").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (ctx, mut ex) = crate::tests::folder_window(dir.path());
         ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
             "50:text/plain:*.txt\n50:application/zip:*.zip\n",
         ]));

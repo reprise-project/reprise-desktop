@@ -8,8 +8,7 @@ fn a_refresh_keeps_the_selection_when_its_index_moves() {
     for name in ["b.txt", "c.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let c = ex.items.iter().position(|it| it.name == "c.txt").expect("c.txt");
     ex.sv.selection.set_only(Some(c));
 
@@ -105,11 +104,7 @@ fn an_entry_this_window_removed_hands_its_selection_on_whichever_report_comes_fi
                 let (top, dir, mut ex) = folders(&names, &gone, &mut ctx);
                 ex.watch = None;
                 let paths = gone.map(|n| dir.join(n));
-                let gate = Arc::new(RwLock::new(()));
-                let closed = gate.write().expect("lock");
-                if order == "late listing" {
-                    ex.held_listings = Some(gate.clone());
-                }
+                let late = (order == "late listing").then(|| Held::listings(&mut ex));
                 match moved {
                     true => {
                         let to = top.path().join("elsewhere");
@@ -139,7 +134,7 @@ fn an_entry_this_window_removed_hands_its_selection_on_whichever_report_comes_fi
                     }
                 }
                 ex.finish_puts(&mut ctx);
-                drop(closed);
+                drop(late);
                 wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
                 assert_eq!(picked(&ex), [next], "moved: {moved}, {order} first");
             }
@@ -217,8 +212,7 @@ fn a_refresh_keeps_the_selection_apart_when_two_names_show_alike() {
     for name in [b"a\xfe.txt".as_slice(), b"a\xff.txt".as_slice()] {
         std::fs::write(dir.path().join(std::ffi::OsStr::from_bytes(name)), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     assert_eq!(ex.items[0].name, ex.items[1].name);
     let picked = ex.items[1].path.clone();
     ex.sv.selection.set_only(Some(1));
@@ -238,8 +232,7 @@ fn a_folders_node_read_late_fills_on_a_later_wake() {
         tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
     let sub = dir.path().join("sub");
     std::fs::create_dir_all(sub.join("inner")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let place = Place::Folder(sub);
     let path = ex.tree_path_of(&place).expect("sub's node");
     ex.tree.node_mut(&path).expect("node").expanded = true;
@@ -270,8 +263,7 @@ fn a_walk_down_the_tree_waits_once_for_all_the_nodes_on_the_way() {
         tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
     let deep = dir.path().join("a/b/c/d");
     std::fs::create_dir_all(&deep).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let waits = ex.waits.get();
     ex.tree_follow(&Place::Folder(deep), &mut ctx);
     assert_eq!(ex.waits.get(), waits + 1);
@@ -281,19 +273,14 @@ fn a_walk_down_the_tree_waits_once_for_all_the_nodes_on_the_way() {
 /// among them may point into a mount that never answers.
 #[test]
 fn building_the_tree_reads_the_desktop_off_the_loop() {
-    use std::sync::{Arc, RwLock};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let gate = Arc::new(RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    let closed = Held::reads(&mut ex);
     ex.build_tree(&mut ctx);
     let root = &ex.tree.roots[0];
     assert!(root.expanded && root.children.is_empty(), "nothing read yet");
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     assert!(!ex.tree.roots[0].children.is_empty());
 }
@@ -307,21 +294,17 @@ fn a_listing_lands_while_a_folders_node_on_its_way_does_not_answer() {
         tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
     let sub = dir.path().join("sub");
     std::fs::create_dir_all(sub.join("inner")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let place = Place::Folder(sub);
     let path = ex.tree_path_of(&place).expect("sub's node");
-    let gate = Arc::new(RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.run(Command::GoTo(place.clone()), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
     assert_eq!(shown(&ex), ["inner"], "the folder lists");
     assert!(ex.tree.node(&path).expect("node").children.is_empty());
     assert_eq!(ex.filling.len(), 1, "its node is read on its own");
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     let node = ex.tree.node(&path).expect("node");
     assert!(node.expanded, "the tree follows the folder");
@@ -341,16 +324,13 @@ fn a_window_heads_for_a_folder_whose_listing_is_still_read() {
     let mut ctx = test_ctx();
     let mut ex = test_explorer(here.clone(), &mut ctx);
     assert_eq!(ex.heading(), &here);
-    let gate = Arc::new(RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held_listings = Some(gate.clone());
+    let closed = Held::listings(&mut ex);
     ex.run(Command::GoTo(next.clone()), &mut ctx);
     assert_eq!(ex.place, here, "the listing has not landed");
     assert_eq!(ex.heading(), &next);
     ex.run(Command::GoTo(here.clone()), &mut ctx);
     assert_eq!(ex.heading(), &here, "going back drops the read");
-    drop(closed);
-    ex.held_listings = None;
+    closed.let_go(&mut ex);
 }
 
 /// A Folders node read again after a file operation (a folder made in it) reads on a listing
@@ -371,9 +351,7 @@ fn a_folders_refill_that_does_not_answer_fills_on_a_later_wake() {
     assert_eq!(labels(&ex), ["old"]);
 
     std::fs::create_dir(dir.path().join("new")).expect("mkdir");
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.refill_tree_node(&here, &mut ctx);
     assert_eq!(labels(&ex), ["old"], "the node keeps its rows while the read waits");
     assert_eq!(ex.filling.len(), 1);
@@ -464,13 +442,10 @@ fn a_late_read_of_one_of_two_nodes_for_a_folder_fills_the_node_opened() {
     assert_eq!(kids(&ex, &twin), ["inner"]);
     assert_eq!(kids(&ex, &first), ["inner"]);
 
-    let gate = Arc::new(RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     std::fs::create_dir(dir.path().join("sub/new")).expect("mkdir");
     ex.fill_node(twin.clone(), &mut ctx);
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     assert_eq!(kids(&ex, &twin), ["inner", "new"], "the node opened");
     assert_eq!(kids(&ex, &first), ["inner"], "the other node waits for its own read");
@@ -498,8 +473,7 @@ fn a_window_on_a_share_that_went_shows_computer_and_one_on_a_deleted_folder_its_
     let share = dir.path().join("gvfs/sftp:host=nas");
     let shown = share.join("Backup/2026");
     std::fs::create_dir_all(&shown).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(shown.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&shown);
     ex.watch = None;
     ex.gvfs_dir = dir.path().join("gvfs");
     std::fs::remove_dir(&shown).expect("rmdir");
@@ -586,14 +560,11 @@ fn a_gone_folder_whose_check_answers_late_is_followed_on_a_later_wake() {
     ex.watch = None;
     std::fs::rename(dir.path().join("a"), dir.path().join("a2")).expect("rename");
 
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     assert_eq!(ex.follow_gone(&shown, &mut ctx), Reply::none());
     assert_eq!(ex.place, here, "the window waits for the check");
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.place != here);
     assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
 }
@@ -623,8 +594,7 @@ fn a_refresh_keeps_the_scroll_position() {
     for i in 0..80 {
         std::fs::write(dir.path().join(format!("f{i:03}.txt")), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.mode = reprisekit::controls::shellview::Mode::Details;
     ex.sv.top = 20;
 
@@ -658,8 +628,7 @@ fn the_shown_folder_is_followed_when_renamed_and_left_for_its_parent_when_delete
     let (old, new) = (top.path().join("old"), top.path().join("new"));
     std::fs::create_dir(&old).expect("mkdir");
     std::fs::write(old.join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(old.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&old);
     wake_until(&mut ex, &mut ctx, watched);
 
     std::fs::rename(&old, &new).expect("rename");
@@ -680,8 +649,7 @@ fn a_folder_above_the_shown_one_renamed_is_followed_and_moved_away_is_left_for_t
     let shown = top.path().join("a").join("shown");
     std::fs::create_dir_all(&shown).expect("mkdir");
     std::fs::write(shown.join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(shown.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&shown);
     // `tempdir` names start with a dot, which the tree hides by default.
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
@@ -716,8 +684,7 @@ fn ctrl_h_lists_hidden_entries_faded_and_a_second_press_drops_them() {
     for name in ["a.txt", ".x"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let names = |ex: &Explorer| ex.items.iter().map(|it| it.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&ex), ["a.txt"]);
     let sym = u32::from(b'h');
@@ -749,8 +716,7 @@ fn hidden_items_keeps_the_open_folders_open_and_adds_or_drops_hidden_ones() {
     std::fs::create_dir_all(a.join(".h/inner")).expect("mkdir");
     std::fs::create_dir_all(top.path().join("c/.only")).expect("mkdir");
     std::fs::create_dir_all(top.path().join("d/e")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(b.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&b);
     ex.build_tree(&mut ctx);
     ex.show(Place::Folder(b.clone()), &mut ctx);
     let node = |ex: &Explorer, p: &std::path::Path| {
@@ -820,13 +786,10 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
 
     // The tree's reads answer after the window went on, as a slow disk's do, and after the
     // listing, which follows the tree to its place.
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.folders.show_hidden = false;
     ex.rescan_tree(&mut ctx);
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     let shown = ex.tree.visible();
     assert!(shown.len() < rows, "the hidden folders went");
@@ -1059,8 +1022,7 @@ fn the_search_field_narrows_the_folder_as_it_is_typed_in() {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
     std::fs::create_dir(dir.path().join("Reports")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let names = |ex: &Explorer| {
         let mut n: Vec<_> = ex.items.iter().map(|it| it.name.clone()).collect();
         n.sort();
@@ -1124,8 +1086,7 @@ fn a_star_or_question_mark_narrows_to_the_names_it_matches_whole() {
     for name in ["note1.txt", "note10.txt", "Note2.TXT", "note.txt.bak", "a.zip"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     narrow_to(&mut ex, "*.txt", &mut ctx);
     assert_eq!(shown(&ex), ["Note2.TXT", "note1.txt", "note10.txt"]);
     narrow_to(&mut ex, "note?.txt", &mut ctx);
@@ -1142,8 +1103,7 @@ fn a_pause_in_typing_reads_nothing() {
     for name in ["report.txt", "other.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     std::fs::remove_file(dir.path().join("report.txt")).expect("rm");
     assert!(ex.whole.is_none(), "no copy of the listing is held before typing");
 
@@ -1193,8 +1153,7 @@ fn new_folder_in_a_narrowed_folder_takes_a_free_name_and_opens_its_edit() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("New Folder")).expect("mkdir");
     std::fs::write(dir.path().join("report.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     narrow_to(&mut ex, "rep", &mut ctx);
     assert_eq!(shown(&ex), ["report.txt"]);
 
@@ -1218,8 +1177,7 @@ fn new_folder_in_a_narrowed_folder_takes_a_free_name_and_opens_its_edit() {
 fn a_narrowing_that_matches_nothing_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("report.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     assert_eq!(ex.sv.note, None);
 
     narrow_to(&mut ex, "zzz", &mut ctx);
@@ -1372,9 +1330,7 @@ fn escape_after_a_search_dropped_a_relist_relists() {
     let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
     ex.watch = None;
     narrow_to(&mut ex, "inner", &mut ctx);
-    let listings = Arc::new(RwLock::new(()));
-    let held = listings.write().expect("lock");
-    ex.held_listings = Some(listings.clone());
+    let held = Held::listings(&mut ex);
     std::fs::write(dir.path().join("new.txt"), "x").expect("write");
     ex.refresh(&mut ctx);
     assert!(ex.reading.is_some(), "the relist is out");
@@ -1409,8 +1365,7 @@ fn enter_right_after_typing_searches_the_subfolders() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("week 1")).expect("mkdir");
     std::fs::write(dir.path().join("week 1/lecture-01.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = |q, _| Some(vec![q.root.join("week 1/lecture-01.txt")]);
     ex.search_focus();
     for c in "lecture-0".chars() {
@@ -1430,8 +1385,7 @@ fn enter_right_after_typing_searches_the_subfolders() {
 fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("shopping.txt"), "milk").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = |_, _| Some(Vec::new());
     ex.search_focus();
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("milk".into()));
@@ -1452,8 +1406,7 @@ fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
 fn enter_keeps_the_caret_in_the_search_field_to_refine_the_query() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("shopping.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = |q, _| Some(vec![q.root.join("shopping.txt")]);
     ex.search_focus();
     for c in "shop".chars() {
@@ -1551,8 +1504,7 @@ fn a_narrowing_keeps_the_item_whose_name_is_being_edited() {
     for name in ["report.txt", "other.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("rep".into()));
     let t0 = std::time::Instant::now();
     ex.follow_search_text(t0, &mut ctx);
@@ -1597,8 +1549,7 @@ fn a_selected_folder_leaves_the_size_panel_blank() {
     std::fs::create_dir(dir.path().join("letters")).unwrap();
     std::fs::write(dir.path().join("letters/a.txt"), "abc").unwrap();
     std::fs::write(dir.path().join("b.txt"), "abcd").unwrap();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let mut size = |names: &[&str]| {
         let paths: Vec<_> = names.iter().map(|n| dir.path().join(n)).collect();
         ex.select_paths(&paths);
@@ -1613,8 +1564,7 @@ fn a_selected_folder_leaves_the_size_panel_blank() {
 #[test]
 fn an_empty_folder_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     assert_eq!(ex.sv.note.as_ref().map(|n| n.text.as_str()), Some("This folder is empty."));
     assert!(ex.sv.note.as_ref().is_some_and(|n| n.labels.is_empty()), "no button");
 

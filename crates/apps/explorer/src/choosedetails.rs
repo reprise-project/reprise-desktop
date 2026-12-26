@@ -85,8 +85,6 @@ impl Explorer {
 mod tests {
     use super::*;
     use crate::commands::Command;
-    use crate::place::Place;
-    use crate::tests::{test_ctx, test_explorer};
     use reprisekit::controls::{columnpick, shellview};
 
     fn pick(ex: &mut Explorer) -> &mut Pick {
@@ -99,8 +97,7 @@ mod tests {
     #[test]
     fn ok_shows_orders_and_sizes_the_columns_as_picked() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
         ex.sv.set_mode(shellview::Mode::Details);
         ex.run(Command::ToggleColumn(Field::Kind), &mut ctx);
         ex.run(Command::ChooseDetails, &mut ctx);
@@ -143,8 +140,7 @@ mod tests {
     #[test]
     fn cancel_changes_nothing() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
         let saved = ex.settings.clone();
         ex.run(Command::ChooseDetails, &mut ctx);
         let p = pick(&mut ex);

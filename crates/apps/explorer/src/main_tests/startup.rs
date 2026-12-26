@@ -518,8 +518,7 @@ fn a_window_of_tabs_reopens_each_tab_in_its_view_on_the_one_it_showed() {
     for d in [&one, &two, &three] {
         std::fs::create_dir(d).expect("mkdir");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(one.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&one);
     ex.run(Command::Mode(Mode::Details), &mut ctx);
     for (folder, mode) in [(&two, Mode::List), (&three, Mode::Icons)] {
         ex.run(Command::NewTab, &mut ctx);
@@ -612,10 +611,9 @@ fn tabs_past_1024_bytes_drop_from_the_end_and_the_shown_one_stays() {
 
 #[test]
 fn globs_taken_in_the_first_windows_wait_list_its_start_folder_once() {
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !place::globs_landed() {
         assert!(std::time::Instant::now() < until, "the globs read lands");

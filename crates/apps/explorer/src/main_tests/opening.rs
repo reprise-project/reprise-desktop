@@ -14,8 +14,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     put("b.sh", b"#!/no/such/shell\n", 0o755);
     let photo = put("c.png", b"\x89PNG\r\n\x1a\n", 0o755);
     let plain = put("d.sh", b"#!/bin/sh\ntouch ran\n", 0o644);
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = opener_index();
     let names: Vec<&str> = ex.sv.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["a.sh", "b.sh", "c.png", "d.sh"]);
@@ -81,8 +80,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
 fn the_script_question_fits_its_button_labels() {
     use reprisekit::controls::dlgtemplate::{self, BUTTON_IDS};
     const FOCUS_INSET: i32 = 4;
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(std::env::temp_dir()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(std::env::temp_dir());
     let path = std::path::Path::new("/tmp/a.sh");
     let asked = reprisefs::program::Question::new(path, reprisefs::program::Asked::Script);
     ex.ask_run(path, Vec::new(), ScriptOpen::Run, asked, &mut ctx);
@@ -111,8 +109,7 @@ fn the_script_question_fits_its_button_labels() {
 fn mount_wears_the_shield_for_a_standard_account() {
     use reprisekit::controls::dlgtemplate::BUTTON_IDS;
     let mounts = |admin: bool| {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(std::env::temp_dir()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(std::env::temp_dir());
         ex.admin = admin.into();
         ex.ask_mount_image("/tmp/a.iso".into(), &mut ctx);
         let form = ex.box_form(ctx.size).expect("the mount question's form");
@@ -127,8 +124,7 @@ fn opening_a_script_that_may_not_run_opens_notepad() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let script = dir.path().join("a.txt");
     std::fs::write(&script, b"#!/bin/sh\n").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let mut apps = opener_index().to_vec();
     let text = "[Desktop Entry]\nType=Application\nName=Notepad\nExec=reprise-notepad %f\n";
     let id = "reprise-notepad.desktop".parse().unwrap();
@@ -149,8 +145,7 @@ fn opening_an_executable_script_asks_before_it_runs() {
     let script = dir.path().join("a.sh");
     std::fs::write(&script, b"#!/bin/sh\ntouch ran\n").expect("write");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let marker = dir.path().join("ran");
     let asked = |ex: &crate::Explorer| match ex.dialog() {
         Some(crate::dialogs::Dialog::Confirm(c)) => {
@@ -240,8 +235,7 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
         |exec: &str| format!("[Desktop Entry]\nType=Application\nName=I22 Calc\nExec={exec}\n");
     std::fs::write(&path, entry("true")).expect("write");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     let open = |ex: &mut Explorer, ctx: &mut Ctx| {
         let reply = ex.open_selected(ctx);
@@ -313,8 +307,7 @@ fn allow_launching_from_the_item_menu_asks_with_the_launcher_box() {
     let text = "[Desktop Entry]\nType=Application\nName=I22 Calc\nExec=true\n";
     std::fs::write(&path, text).expect("write");
     std::fs::write(dir.path().join("readme.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let at = |ex: &crate::Explorer| ex.items.iter().position(|it| it.path == path);
     let launcher = at(&ex).expect("the launcher is listed");
     let other = (launcher + 1) % 2;
@@ -360,8 +353,7 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
     let exec = format!("true{}", " --flag".repeat(100));
     let text = format!("[Desktop Entry]\nType=Application\nName=Long\nExec={exec}\n");
     std::fs::write(&path, text).expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
     ex.open_selected(&mut ctx);
@@ -407,8 +399,7 @@ fn opening_an_elf_file_asks_run_or_cancel() {
     let elf = dir.path().join("invoice.pdf");
     std::fs::write(&elf, b"\x7fELF\x02\x01\x01\0").expect("write");
     std::fs::set_permissions(&elf, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
     let reply = ex.open_selected(&mut ctx);
@@ -487,9 +478,7 @@ fn a_file_that_does_not_answer_holds_back_only_what_was_opened_with_it_and_not_f
         ex.sv.selection.set = rows.iter().copied().collect();
         opened_names(&ex.open_selected(&mut ctx))
     };
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let _shut = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let _shut = Held::reads(&mut ex);
     assert!(open(&mut ex, &[2]).is_empty(), "dead.txt does not answer");
     ex.held = None;
     assert_eq!(open(&mut ex, &[0, 1]), ["a.txt", "b.txt"]);
@@ -513,8 +502,7 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let exe = dir.path().join("setup.exe");
     std::fs::write(&exe, b"MZ\x90\0").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs = Arc::new(reprisefs::apps::MimeDb::parse(["50:application/x-msdownload:*.exe\n"]));
     let bin = tempfile::tempdir().expect("a temp dir");
     let opener = program_in(bin.path(), "opener");
@@ -571,8 +559,7 @@ fn opening_a_runnable_type_no_program_takes_asks_open_with() {
     for name in ["setup.pif", "invoice"] {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join(name), b"MZ\x90\0").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
             "50:application/x-wine-extension-pif:*.pif\n",
         ]));
@@ -630,8 +617,7 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
     for name in ["a.AppImage", "b.AppImage"] {
         std::fs::write(dir.path().join(name), "").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs =
         Arc::new(reprisefs::apps::MimeDb::parse(["60:application/vnd.appimage:*.AppImage\n"]));
     let added = || Some(reprisefs::appimage::Added { name: "Tool".into(), folder: "Office" });
@@ -679,8 +665,7 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     std::fs::write(&tool, "#!/bin/sh\ntouch part && mv part ran\n").expect("write");
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o644)).expect("chmod");
     let mode = || std::fs::metadata(&tool).expect("stat").permissions().mode() & 0o777;
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs =
         Arc::new(reprisefs::apps::MimeDb::parse(["60:application/vnd.appimage:*.AppImage\n"]));
     ex.app_index = opener_index();
@@ -717,8 +702,7 @@ fn opening_a_file_that_wine_could_run_or_read_asks_and_enter_cancels() {
     for name in ["x.msp", "x.reg", "x.url", "x.hta", "x.pif"] {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join(name), b"plain").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         let globs = format!(
             "50:{}:*.msp\n50:text/x-ms-regedit:*.reg\n\
              50:application/x-mswinurl:*.url\n50:application/hta:*.hta\n\
@@ -760,8 +744,7 @@ fn opening_a_file_whose_program_is_a_wine_association_asks_and_enter_cancels() {
         );
         vec![reprisefs::apps::parse_desktop(&text, &id.parse().unwrap()).expect("an entry")].into()
     };
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs = Arc::new(reprisefs::apps::MimeDb::parse(["50:text/javascript:*.js\n"]));
     ex.app_index = index("wine-extension-js.desktop", "wine start /ProgIDOpen JSFile %f");
     ex.sv.selection.set_only(Some(0));
@@ -791,8 +774,7 @@ fn opening_a_file_no_program_takes_asks_open_with() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let data = dir.path().join("data.qqz");
     std::fs::write(&data, [0u8, 0xff, 7, 0x80]).expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = opener_index();
     ex.sv.selection.set_only(Some(0));
 
@@ -818,8 +800,7 @@ fn always_use_goes_by_the_name_and_is_greyed_for_one_that_tells_nothing() {
     ] {
         let path = dir.path().join(name);
         std::fs::write(&path, bytes).expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.app_index = opener_index();
         ex.choose_program_for(&path, None, &mut ctx);
         let Some(crate::dialogs::Dialog::ChooseProgram(c)) = ex.dialog() else {
@@ -875,8 +856,7 @@ fn a_file_opens_in_an_appimage_once_its_question_is_answered() {
     let note = dir.path().join("a-note.txt");
     std::fs::write(&note, "cube(1);").expect("write");
     let (image, app) = appimage_in(dir.path());
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = vec![app.clone()].into();
     let at = ex.index_of(&note).expect("listed");
     ex.sv.selection.set_only(Some(at));
@@ -918,8 +898,7 @@ fn a_program_that_answers_late_raises_its_box_on_a_later_wake() {
     )
     .expect("write");
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
     let gate = Arc::new(std::sync::RwLock::new(()));
@@ -955,19 +934,15 @@ fn a_file_opened_late_still_opens_when_the_window_closes_first() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let p = dir.path().join("a.txt");
     std::fs::write(&p, "text").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.app_index = opener_index();
     ex.sv.selection.set_only(Some(0));
 
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     assert_eq!(ex.open_selected(&mut ctx), Reply::none());
     assert!(!ex.close(&mut ctx).quit, "the window waits for the opening");
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     let mut spawned = false;
     for _ in 0..500 {
         let r = ex.wake(&mut ctx);
@@ -1031,8 +1006,7 @@ fn opening_a_disk_image_asks_before_mounting_it() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("stick.img"), b"image").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.items[0].mime = Some("application/x-raw-disk-image".into());
     ex.sv.selection.set_only(Some(0));
     let mounting = |ex: &crate::Explorer| match ex.dialog() {
@@ -1088,8 +1062,7 @@ fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let photo = dir.path().join("a.png");
     std::fs::write(&photo, b"\x89PNG\r\n\x1a\n").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let modified =
         (ex.sv.fields.iter()).position(|f| *f == Field::Modified).expect("a Date Modified column");
     ex.sv.sort = Some((modified, false));
@@ -1182,8 +1155,7 @@ fn a_bus_entry_opens_a_file_after_its_token_by_exec_when_no_instance_takes_it() 
         reprisefs::apps::parse_desktop(&text, &"org.example.Editor.desktop".parse().unwrap())
             .expect("an entry")
     };
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let open = |ex: &mut Explorer, e: &reprisefs::apps::AppEntry| {
         ex.app_index = vec![e.clone()].into();
         let argv = reprisefs::apps::open_argv(e, "foot", &file).expect("an argv");

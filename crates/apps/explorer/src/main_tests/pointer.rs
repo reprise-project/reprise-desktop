@@ -6,8 +6,7 @@ fn escape_abandons_a_marquee_and_a_divider_drag() {
     for name in ["a.txt", "b.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let escape = || key_in(reprisekit::textedit::keysym::ESCAPE);
 
     let base: std::collections::BTreeSet<usize> = [0].into_iter().collect();
@@ -35,8 +34,7 @@ fn a_marquee_counts_its_entries_in_the_status_bar() {
     for name in ["a.txt", "b.txt", "c.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(reprisekit::controls::shellview::Mode::List);
     let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
     let centre = |i: usize| {
@@ -103,8 +101,7 @@ fn a_background_press_keeps_the_keyboard_and_a_shift_click_ranges_from_it() {
     for name in ["a.txt", "b.txt", "c.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(reprisekit::controls::shellview::Mode::List);
     let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
     let centre = |i: usize| {
@@ -242,9 +239,8 @@ fn the_menu_of_the_empty_part_acts_on_the_folder_not_on_the_selection() {
     for name in ["a.txt", "b.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
     let here = dir.path().canonicalize().expect("the folder");
-    let mut ex = test_explorer(Place::Folder(here.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&here);
     ex.sv.set_mode(reprisekit::controls::shellview::Mode::List);
     ex.sv.selection.set_only(Some(1));
     let body = ex.view_layout(ex.layout(&ctx).view, &ctx).body;
@@ -291,8 +287,7 @@ fn a_right_press_on_the_scroll_bar_keeps_the_selection_and_opens_no_menu() {
     for i in 0..200 {
         std::fs::write(dir.path().join(format!("f{i:03}.txt")), "1").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(reprisekit::controls::shellview::Mode::Icons);
     ex.sv.selection.set_only(Some(1));
     let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
@@ -444,8 +439,7 @@ fn the_views_thumb_drags_and_its_track_pages() {
     for i in 0..200 {
         std::fs::write(dir.path().join(format!("f{i:03}.txt")), "1").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Icons);
     let view = ex.layout(&ctx).view;
     let find = |ex: &Explorer, ctx: &Ctx, want: fn(shellview::Hit) -> bool| {
@@ -581,8 +575,7 @@ fn a_title_released_off_it_or_a_divider_drag_sorts_nothing() {
     use reprisekit::pointer::Interaction;
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     let before = ex.sv.sort;
     let title = details_point(&ex, &ctx, shellview::Hit::Header(1));
@@ -615,8 +608,7 @@ fn a_double_click_on_a_divider_fits_the_column_and_keeps_the_width() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let long = "a name long enough to run well past the Name column.txt";
     std::fs::write(dir.path().join(long), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     ex.sv.columns[0].width = 60;
     let (x, y) = details_point(&ex, &ctx, shellview::Hit::Divider(0));
@@ -642,8 +634,7 @@ fn a_folder_opens_with_name_wide_enough_for_its_longest_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let long = "Screenshot 2026-09-25 01-02-03 of the whole desktop.png";
     std::fs::write(dir.path().join(long), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     let rows = shellview::DetailsRows(&ex.sv.entries, &ex.sv.fields);
     let u = ctx.theme.controls().text;
@@ -686,8 +677,7 @@ fn a_covered_window_lets_go_of_its_marquee_and_column_divider() {
     for name in ["a.txt", "b.txt", "c.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, ex) = folder_window(dir.path());
     let mut app = Lazy {
         start: Start {
             place: ex.place.clone(),
@@ -746,8 +736,7 @@ fn a_covered_window_lets_go_of_its_marquee_and_column_divider() {
 fn a_press_off_a_menu_closes_it_and_selects_the_entry_under_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.clear();
     let lay = ex.layout(&ctx);
     let at = (lay.view.x + 300, lay.view.y + 100);
@@ -770,8 +759,7 @@ fn a_click_after_esc_leaves_the_menu_bar_and_selects_the_entry_under_it() {
     use reprisekit::textedit::keysym;
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.clear();
     press(&mut ex, keysym::F10, &mut ctx);
     press(&mut ex, keysym::DOWN, &mut ctx);
@@ -790,8 +778,7 @@ fn a_click_after_esc_leaves_the_menu_bar_and_selects_the_entry_under_it() {
 #[test]
 fn a_focus_loss_leaves_the_menu_bar_s_keyboard_mode() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     press(&mut ex, reprisekit::textedit::keysym::F10, &mut ctx);
     assert!(ex.bar.is_active());
     let reply = ex.event(crate::MAIN, Event::Focus(false), &mut ctx);
@@ -833,8 +820,7 @@ fn a_dragged_details_title_moves_its_column_and_the_folder_keeps_the_order() {
     use shellview::Field;
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     ex.run(Command::Sort(1), &mut ctx);
     ex.sv.columns[2].width = 130;
@@ -882,8 +868,7 @@ fn a_dragged_details_title_moves_its_column_and_the_folder_keeps_the_order() {
 fn a_title_dragged_back_to_its_place_or_cancelled_moves_nothing_and_sorts_nothing() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     let (before, cols) = (ex.sv.sort, titles(&ex));
     let size = details_point(&ex, &ctx, shellview::Hit::Header(1));
@@ -921,8 +906,7 @@ fn a_title_dragged_back_to_its_place_or_cancelled_moves_nothing_and_sorts_nothin
 fn a_held_title_drops_where_it_was_when_the_listing_or_the_mode_changes() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let hold = |ex: &mut Explorer, ctx: &mut Ctx| {
         ex.sv.set_mode(shellview::Mode::Details);
         let edge = details_point(ex, ctx, shellview::Hit::Divider(0));
@@ -952,8 +936,7 @@ fn a_held_title_drops_where_it_was_when_the_listing_or_the_mode_changes() {
 fn a_column_dragged_in_the_bins_columns_saves_nothing() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     ex.sv.columns = shellview::bin_columns();
     ex.sv.fields = shellview::bin_fields();
@@ -970,8 +953,7 @@ fn a_right_click_on_a_column_title_lists_the_columns_and_fits_them() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let long = "a name long enough to run well past the Name column.txt";
     std::fs::write(dir.path().join(long), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     ex.sv.columns[0].width = 60;
     let (x, y) = details_point(&ex, &ctx, shellview::Hit::Header(2));
@@ -1020,8 +1002,7 @@ fn a_right_click_on_a_column_title_lists_the_columns_and_fits_them() {
 #[test]
 fn a_header_menu_tick_hides_a_folder_column_and_a_new_window_keeps_it_hidden() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     ex.run(Command::Sort(1), &mut ctx);
     assert_eq!(ex.settings.sort_field(), Some(Field::Size));
@@ -1060,8 +1041,7 @@ fn a_header_menu_tick_hides_a_folder_column_and_a_new_window_keeps_it_hidden() {
 #[test]
 fn a_title_dragged_past_a_hidden_column_keeps_its_place_in_the_order() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Details);
     ex.run(Command::ToggleColumn(Field::Size), &mut ctx);
     ex.move_column(2, 1);
@@ -1094,8 +1074,7 @@ fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
     for i in 0..40 {
         std::fs::write(dir.path().join(format!("f{i}.txt")), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::Mode(Mode::Details), &mut ctx);
     let view = ex.layout(&ctx).view;
     let (x, y) = (view.x + view.width / 2, view.y + view.height / 2);
@@ -1204,8 +1183,7 @@ fn a_narrow_window_folds_the_toolbar_under_a_more_button_whose_menu_runs_the_res
 fn a_click_on_the_views_drop_closes_the_menu_it_opened() {
     use reprisekit::controls::toolbar;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let band = ex.layout(&ctx).toolbar.expect("the toolbar");
     let fit = crate::window::toolbar_fit(&ex, band, &ctx);
     let views = (ex.toolbar.items.iter())

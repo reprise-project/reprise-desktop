@@ -242,9 +242,7 @@ use reprisekit::pins::fnv_in;
 fn a_blocked_listing_pool_does_not_block_the_pane() {
     let mut ctx = glass(false);
     let (_dir, mut ex) = shown(&mut ctx);
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let _closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let _closed = crate::tests::Held::reads(&mut ex);
     pick(&mut ex, &["notes.txt"], &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| text(ex).is_some());
     assert_eq!(text(&ex).as_deref(), Some("first line\nsecond line\n"));

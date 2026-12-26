@@ -598,8 +598,7 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::place::Place;
-    use crate::tests::test_ctx;
+    use crate::tests::folder_window;
 
     fn key(sym: u32, utf8: Option<&str>, ctrl: bool, shift: bool, alt: bool) -> KeyInput {
         KeyInput::pressed(sym, utf8, repriseapp::Mods { ctrl, shift, alt })
@@ -614,8 +613,7 @@ mod tests {
         for name in ["alpha-one.txt", "alpha_three.txt"] {
             std::fs::write(dir.path().join(name), "").expect("write");
         }
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         let picked = |ex: &Explorer| {
             let i = ex.sv.selection.picked().expect("one entry picked");
             ex.sv.entries[i].name.clone()
@@ -651,8 +649,7 @@ mod tests {
     fn the_bar_runs_the_rows_it_opened_with_and_lets_them_go_once_closed() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         let alt = |c: &str| key(c.chars().next().unwrap() as u32, Some(c), false, false, true);
 
         ex.key_inner(alt("f"), &mut ctx);
@@ -687,8 +684,7 @@ mod tests {
     #[test]
     fn down_in_the_search_box_moves_to_the_results_and_keeps_the_text() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.focus = Focus::Search;
         ex.key_inner(key(0x0061, Some("a"), false, false, false), &mut ctx);
         ex.key_inner(key(keysym::DOWN, None, false, false, false), &mut ctx);
@@ -700,8 +696,7 @@ mod tests {
     fn tab_commits_an_in_place_rename_and_leaves_the_focus_in_the_view() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.set_only(Some(0));
 
         // F2, then type a new stem over the selected one.
@@ -736,8 +731,7 @@ mod tests {
     #[test]
     fn tab_reaches_the_task_panes_links_after_the_address_bar() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.settings.folders = false;
         ex.refresh_chrome(&mut ctx);
         let tab = |ex: &mut Explorer, ctx: &mut Ctx, back: bool| {
@@ -775,8 +769,7 @@ mod tests {
     #[test]
     fn f6_cycles_address_tree_and_view_and_shift_f6_walks_back() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.settings.folders = true;
         ex.refresh_chrome(&mut ctx);
         let f6 = |ex: &mut Explorer, ctx: &mut Ctx, back: bool| {
@@ -793,8 +786,7 @@ mod tests {
     #[test]
     fn f6_leaves_the_task_pane_without_walking_its_stops() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.settings.folders = false;
         ex.refresh_chrome(&mut ctx);
         ex.focus = Focus::Tasks;
@@ -810,8 +802,7 @@ mod tests {
     fn alt_enter_shows_the_selected_files_properties_and_enter_opens_it() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.app_index = crate::tests::opener_index();
         ex.sv.selection.set_only(Some(0));
 
@@ -830,8 +821,7 @@ mod tests {
     fn enter_with_nothing_selected_opens_the_focused_entry_in_every_view() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.app_index = crate::tests::opener_index();
         for mode in [
             shellview::Mode::Icons,
@@ -856,8 +846,7 @@ mod tests {
         for name in ["a b.txt", "c.txt"] {
             std::fs::write(dir.path().join(name), "x").expect("write");
         }
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.select_all(2);
 
         let reply = ex.key_inner(key('C' as u32, Some("C"), true, true, false), &mut ctx);
@@ -876,8 +865,7 @@ mod tests {
         for name in ["a.txt", "b.txt"] {
             std::fs::write(dir.path().join(name), "x").expect("write");
         }
-        let mut ctx = test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.set_only(Some(1));
 
         let lay = ex.layout(&ctx);

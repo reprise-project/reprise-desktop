@@ -24,9 +24,8 @@ fn the_picker_resizes() {
 
 #[test]
 fn the_status_bars_grip_resizes_the_window() {
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let (w, h) = ctx.size;
     let press = |x, y| repriseapp::PointerInput::Press {
         x,
@@ -101,9 +100,7 @@ fn browsing_leaves_the_folders_pane_alone() {
 fn the_picker_opens_at_once_and_walks_to_a_folder_that_answers_late() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = browse_fixture(&mut ctx);
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     let picked = |ex: &Explorer| {
         let Some(Dialog::Browse(b)) = ex.dialog() else {
@@ -115,8 +112,7 @@ fn the_picker_opens_at_once_and_walks_to_a_folder_that_answers_late() {
     };
     assert_eq!(picked(&ex), (Some(Place::Desktop), false, true));
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| !picked(ex).2);
     let here = Place::Folder(dir.path().to_path_buf());
     assert_eq!(picked(&ex), (Some(here), true, false));
@@ -168,9 +164,8 @@ fn the_picker_opens_on_home_for_an_item_in_home() {
     let Some(home) = Place::Home.path() else {
         return;
     };
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.browse_items(crate::browse::Pick::Move, vec![home.join("a.txt")], &mut ctx);
 
     let Some(Dialog::Browse(b)) = ex.dialog() else {
@@ -184,11 +179,10 @@ fn the_picker_opens_on_home_for_an_item_in_home() {
 
 #[test]
 fn the_picker_focuses_the_tree_when_the_items_folder_is_hidden() {
-    let mut ctx = test_ctx();
     let dir = tempfile::Builder::new().prefix("browse").tempdir().expect("a temp dir");
     let hidden = dir.path().join(".stash");
     std::fs::create_dir(&hidden).expect("mkdir");
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.folders.show_hidden = false;
     ex.browse_items(crate::browse::Pick::Move, vec![hidden.join("a.txt")], &mut ctx);
 
@@ -208,12 +202,11 @@ fn the_picker_focuses_the_tree_when_the_items_folder_is_hidden() {
 #[test]
 fn the_picker_tree_wears_a_folder_icon_set_while_it_is_open() {
     const OWN: u32 = 0xff20_80a0;
-    let mut ctx = test_ctx();
     let dir = tempfile::Builder::new().prefix("browse").tempdir().expect("a temp dir");
     let sub = dir.path().join("sub");
     std::fs::create_dir(&sub).expect("mkdir");
     std::fs::write(dir.path().join("a.txt"), "").expect("write");
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.browse_items(crate::browse::Pick::Move, vec![dir.path().join("a.txt")], &mut ctx);
     let worn = |ex: &Explorer| {
         let Some(Dialog::Browse(b)) = ex.dialog() else {
