@@ -1998,7 +1998,7 @@ impl Explorer {
             || !self.picks.is_empty()
             || !self.launches.is_empty()
             || self.dialogs.iter().any(|d| matches!(d, Dialog::Reading(_)))
-            || self.acting.iter().any(|a| !a.told || a.action.steps)
+            || self.acting.iter().any(|a| !a.told)
             || !self.send.sends.is_empty()
             || self.drag_copies.iter().any(crate::drag::DragCopy::holds)
             || !self.browse_left.is_empty()
@@ -3230,11 +3230,11 @@ impl Explorer {
         Some(entry)
     }
 
-    /// Undo, or Redo when `redo`. While this window rotates or its own edits of the history are on
-    /// their way, it waits for them and takes back what they leave on top.
+    /// Undo, or Redo when `redo`. While [`Explorer::undo_waits`] or this window's own edits of the
+    /// history are on their way, it waits for them and takes back what they leave on top.
     pub(crate) fn reverse_last(&mut self, redo: bool, ctx: &mut Ctx) -> Reply {
-        if self.rotating() {
-            self.after_rotate = Some(redo);
+        if self.undo_waits() {
+            self.waiting_undo = Some(redo);
             return Reply::none();
         }
         if let Some(text) = self.undo_held.map(Hold::why) {
@@ -3367,13 +3367,13 @@ impl Explorer {
         self.raise(Dialog::Confirm(c))
     }
 
-    /// The Undo and Redo rows from the history's head, greyed while an undo or a Rotate runs or an
-    /// edit of this window's has yet to land. An open menu keeps the entry its row names.
+    /// The Undo and Redo rows from the history's head, greyed while Undo is held off or an edit of
+    /// this window's has yet to land. An open menu keeps the entry its row names.
     pub(crate) fn sync_undo(&mut self) {
         if self.menu_open() {
             return;
         }
-        if self.undo_edits_pending > 0 || self.rotating() {
+        if self.undo_edits_pending > 0 || self.undo_waits() {
             (self.undo, self.undo_entry, self.undo_held) = (None, None, None);
             (self.redo, self.redo_entry) = (None, None);
             return;

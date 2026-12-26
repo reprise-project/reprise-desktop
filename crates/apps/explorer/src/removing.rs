@@ -1,5 +1,6 @@
-//! Delete, Shift+Delete, the Recycle Bin's Empty, Delete and Restore, Rotate, and Undo, on a reprisefs
-//! [`RemoveJob`], with the progress dialog ([`crate::copydlg`]). One runs at a time; others wait.
+//! Delete, Shift+Delete, the Recycle Bin's Empty, Delete and Restore, Rotate, a rename of several
+//! items, and Undo, on a reprisefs [`RemoveJob`], with the progress dialog ([`crate::copydlg`]).
+//! One runs at a time; others wait.
 
 use crate::Explorer;
 use crate::copydlg::Progress;
@@ -19,6 +20,7 @@ use reprisefs::zipwrite::ZipUndo;
 use reprisekit::controls::copyprogress::{InZip, Kind};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// What a removal is for, which says what its end does with the results.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,10 +34,19 @@ pub(crate) enum Purpose {
     Empty,
     /// Rotate: one undo for the pictures it turned, and a box for those left as they were.
     Rotate,
+    /// New names for several items: one undo, all or nothing.
+    Rename,
     /// Who can open everything inside folders: one undo, and a box for what it left alone.
     Rights,
     /// Undo's steps: what they leave undone goes back on the stack.
     Undo,
+}
+
+impl Purpose {
+    /// An Undo meanwhile would reverse an older entry, which may be of the same files.
+    fn holds_undo(self) -> bool {
+        matches!(self, Purpose::Rotate | Purpose::Rename)
+    }
 }
 
 /// The entry an undo removal reverses, the folders it touches, what its steps did besides and the
@@ -96,8 +107,11 @@ pub(crate) struct Removing {
     kept: Vec<(PathBuf, reprisefs::rights::Kept)>,
     /// A change of permissions too large for Undo, so not made: the end asks about it.
     no_undo: Option<Picked>,
-    /// Keeps other windows' Undo off until a Rotate's own entry is in the history.
+    /// Keeps other windows' Undo off until the job's own entry is in the history
+    /// ([`Purpose::holds_undo`]).
     turning: Option<reprisefs::undo::Turning>,
+    /// What a [`Purpose::Rename`] does, in its order.
+    renames: Arc<[(PathBuf, PathBuf)]>,
     undo: Option<Undoing>,
     after_close: bool,
     /// The paste's cut and the bin paths restored so far.
@@ -166,6 +180,18 @@ impl Removing {
             Removed::NotTurned(why) => {
                 self.done -= 1;
                 self.turned.left.push((path, why));
+            }
+            Removed::Renamed { stand, failed } => {
+                self.done = stand.len();
+                self.batch.extend(stand);
+                // A Cancel that put every name back is no failure.
+                if let Some((from, e)) = failed
+                    && !(self.batch.is_empty() && self.progress.meter.cancelled())
+                {
+                    let name = from.file_name().unwrap_or_default().to_string_lossy();
+                    let text = reprisefs::names::failed_text(&name, &e);
+                    self.failed.get_or_insert((tr!("rename-title"), text));
+                }
             }
             Removed::Allowed(done) => {
                 self.batch.extend(done.undo);
@@ -317,6 +343,26 @@ impl PendingRemoval {
         }
     }
 
+    /// The renames `steps`, which give items of the folder titled `from` the names `landed`.
+    pub(crate) fn rename(
+        steps: Vec<(PathBuf, PathBuf)>,
+        landed: Vec<PathBuf>,
+        from: String,
+    ) -> Self {
+        PendingRemoval {
+            items: vec![Removal::Rename(steps.into())],
+            paths: landed,
+            bins: None,
+            purpose: Purpose::Rename,
+            kind: Kind::Rename,
+            to: from.clone(),
+            from,
+            undo: None,
+            after_close: false,
+            cut: None,
+        }
+    }
+
     /// `picked` for the folders `paths` and everything inside, from the folder titled `from`;
     /// `room` as [`Removal::Allow`] has it.
     pub(crate) fn allow(
@@ -411,21 +457,23 @@ pub(crate) fn renames_a_node<'a>(
 }
 
 impl Explorer {
-    /// The renames the Undo or Redo running now puts back, each as where the item is and where
-    /// it goes. The watches' reports of what they move wait for its end, which follows them
-    /// ([`Explorer::follow_rename`]).
+    /// Each as where the item is and where it goes. The watches' reports of what they move wait for
+    /// the job's end, which follows them ([`Explorer::follow_rename`]).
     pub(crate) fn renames_running(&self) -> impl Iterator<Item = (&Path, &Path)> {
-        let undo = self.removing.as_ref().and_then(|r| r.undo.as_ref());
-        (undo.map_or(&[][..], |u| u.undo.steps()).iter()).filter_map(|s| match s {
+        let r = self.removing.as_ref();
+        let undo = r.and_then(|r| r.undo.as_ref()).map_or(&[][..], |u| u.undo.steps());
+        let undo = undo.iter().filter_map(|s| match s {
             Undoable::Rename { from, to, .. } => Some((to.as_path(), from.as_path())),
             _ => None,
-        })
+        });
+        let renames = r.map_or(&[][..], |r| &r.renames);
+        undo.chain(renames.iter().map(|(from, to)| (from.as_path(), to.as_path())))
     }
 
-    /// Whether a Rotate runs or waits here, whose undo is not in the history yet.
-    pub(crate) fn rotating(&self) -> bool {
-        self.removing.as_ref().map(|r| r.purpose) == Some(Purpose::Rotate)
-            || (self.remove_queue.iter()).any(|p| p.purpose == Purpose::Rotate)
+    /// Whether a job that [`Purpose::holds_undo`] runs or waits here.
+    pub(crate) fn undo_waits(&self) -> bool {
+        self.removing.as_ref().is_some_and(|r| r.purpose.holds_undo())
+            || self.remove_queue.iter().any(|p| p.purpose.holds_undo())
     }
 
     /// Run `p` now, or after the removal running now.
@@ -433,19 +481,24 @@ impl Explorer {
         if p.items.is_empty() {
             return;
         }
-        let rotates = p.purpose == Purpose::Rotate;
+        let holds_undo = p.purpose.holds_undo();
         if self.removing.is_some() {
             self.remove_queue.push_back(p);
-            if rotates {
+            if holds_undo {
                 self.sync_undo();
             }
             return;
         }
         let names = (p.items.iter()).map(|it| it.name().to_string_lossy().into_owned()).collect();
+        let renames = p.items.iter().find_map(|it| match it {
+            Removal::Rename(steps) => Some(steps.clone()),
+            _ => None,
+        });
         let wake = ctx.wake.waking();
-        // Undo stops at its first failure, as the stack keeps what it did not reverse.
+        // Undo stops at its first failure, as the stack keeps what it did not reverse. A rename
+        // that fails takes back the names given.
         let job = match p.purpose {
-            Purpose::Undo => RemoveJob::start(p.items, p.bins, wake),
+            Purpose::Undo | Purpose::Rename => RemoveJob::start(p.items, p.bins, wake),
             _ => RemoveJob::start_asking(p.items, p.bins, self.undos.clone(), wake),
         };
         let progress = Progress::new(job.meter().clone(), p.kind, p.from, p.to);
@@ -467,13 +520,14 @@ impl Explorer {
             turned: Default::default(),
             kept: Vec::new(),
             no_undo: None,
-            turning: rotates.then(|| self.undos.hold_for_rotate()).flatten(),
+            turning: holds_undo.then(|| self.undos.hold_for_rotate()).flatten(),
+            renames: renames.unwrap_or_default(),
             undo: p.undo,
             after_close: p.after_close,
             cut: p.cut.map(|read| (read, Vec::new())),
             stopped: None,
         });
-        if rotates {
+        if holds_undo {
             self.sync_undo();
         }
     }
@@ -487,7 +541,7 @@ impl Explorer {
                 undos.put_back(u.undo, u.running, 0, None, u.reversed).map(drop)
             });
         }
-        self.after_rotate = None;
+        self.waiting_undo = None;
         if let Some(r) = &self.removing {
             r.progress.meter.cancel();
         }
@@ -530,6 +584,7 @@ impl Explorer {
                             ),
                         ),
                         Purpose::Empty => empty_failure(&error),
+                        Purpose::Rename => (tr!("rename-title"), why.clone()),
                         Purpose::Rights => (
                             tr!("removing-poll-removal-error-changing-permissions"),
                             tr!(
@@ -608,9 +663,13 @@ impl Explorer {
         if r.purpose == Purpose::Empty && r.failed.is_none() && !r.progress.meter.cancelled() {
             repriseapp::sound::event(repriseapp::sound::Event::TrashEmpty);
         }
-        // With nothing turned and no other Rotate queued, what is on top is an older action.
-        if r.purpose == Purpose::Rotate && r.turned.undos.is_empty() && !self.rotating() {
-            self.after_rotate = None;
+        // With nothing changed and no other such job queued, what is on top is an older action.
+        if r.purpose.holds_undo()
+            && r.turned.undos.is_empty()
+            && r.batch.is_empty()
+            && !self.undo_waits()
+        {
+            self.waiting_undo = None;
         }
         let mut reply = match r.undo.take() {
             Some(u) => {
@@ -633,8 +692,8 @@ impl Explorer {
         if let Some(next) = self.remove_queue.pop_front() {
             self.remove(next, ctx);
         }
-        if !self.rotating()
-            && let Some(redo) = self.after_rotate.take()
+        if !self.undo_waits()
+            && let Some(redo) = self.waiting_undo.take()
         {
             // An open menu may have kept the entry its row named.
             (self.undo_entry, self.redo_entry) = (None, None);
@@ -656,7 +715,11 @@ impl Explorer {
                     (Removed::Undone(done), Some(at)) => self.went_back_late(at, done, ctx),
                     (removed, _) => {
                         r.did(index, removed, &mut self.departures);
-                        self.record_removal(&mut r, ctx)
+                        let reply = self.record_removal(&mut r, ctx);
+                        match r.failed.take() {
+                            Some((title, text)) => reply.and(self.message_box(&title, text, ctx)),
+                            None => reply,
+                        }
                     }
                 });
             }
@@ -673,7 +736,17 @@ impl Explorer {
         let restoring = r.purpose == Purpose::Restore;
         let reprisefs::turn::Turned { undos: turns, replaced, left: not_turned } =
             take(&mut r.turned);
-        let turning = r.turning.take();
+        // One given up may still take names back, so its hold goes with the job.
+        let turning = match r.purpose {
+            Purpose::Rename if batch.is_empty() => None,
+            _ => r.turning.take(),
+        };
+        let renamed: Vec<_> = (batch.iter())
+            .filter_map(|step| match step {
+                Undoable::Rename { from, to, .. } => Some((from.clone(), to.clone())),
+                _ => None,
+            })
+            .collect();
         self.record_undos(ctx, move |undos| {
             undos.forget_erased(&erased);
             // A Restore erases nothing, so what it freed is forgotten before its own steps: a
@@ -697,7 +770,11 @@ impl Explorer {
         if let Some(filled) = r.job.filled() {
             self.make_room(filled, ctx);
         }
-        let mut reply = self.refresh(ctx);
+        let mut reply = self.follow_renames(&renamed, ctx).unwrap_or_else(|| self.refresh(ctx));
+        // The person has gone on since a job was given up.
+        if r.purpose == Purpose::Rename && r.failed.is_none() && !r.progress.meter.cancelled() {
+            self.select_renamed(r.paths.clone(), ctx);
+        }
         if r.purpose == Purpose::Rights {
             reply = reply.and(self.rights_written(&r.paths, ctx));
         }
@@ -820,5 +897,27 @@ impl Explorer {
                 ex.message_box(&title, text, ctx)
             })
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PendingRemoval;
+    use crate::tests::folder_window;
+    use reprisefs::undo::{Hold, SharedUndo};
+
+    #[test]
+    fn undo_stays_held_off_while_a_rename_given_up_may_still_take_names_back() {
+        let [dir, home] = [(); 2].map(|()| tempfile::tempdir().expect("a temp dir"));
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        ex.undos = SharedUndo::at(home.path().join("reprise-undo"));
+        let [a, b] = ["a", "b"].map(|n| dir.path().join(n));
+        ex.remove(PendingRemoval::rename(vec![(a, b.clone())], vec![b], String::new()), &ctx);
+        let mut given_up = ex.removing.take().expect("the rename");
+        ex.record_removal(&mut given_up, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(ex.undos.held_by_job(), Some(Hold::Rotate));
+        drop(given_up);
+        assert_eq!(ex.undos.held_by_job(), None);
     }
 }

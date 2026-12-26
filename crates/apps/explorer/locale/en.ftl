@@ -456,6 +456,7 @@ copy-holds-off-compressing-files = Compressing files
 copy-holds-off-in-zip = Changing a compressed folder
 copy-holds-off-creating-shortcuts = Creating shortcuts
 copy-holds-off-rotating-pictures = Rotating pictures
+copy-holds-off-renaming-files = Renaming files
 copy-holds-off-changing-permissions = Changing permissions
 copy-holds-off-password = { $doing ->
     [remove] Removing a password

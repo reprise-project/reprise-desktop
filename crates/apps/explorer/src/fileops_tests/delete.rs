@@ -757,6 +757,14 @@ fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
     ex.delete_now(std::slice::from_ref(&b), &[true], &mut ctx);
     made_late(&mut ex, Removed::Erased, &mut ctx);
     assert_eq!(ex.undo, None, "no undo reaches the deleted file");
+
+    let steps = vec![(a.clone(), b.clone())];
+    ex.remove(crate::removing::PendingRemoval::rename(steps, vec![b.clone()], "".into()), &ctx);
+    let denied = std::io::ErrorKind::PermissionDenied.into();
+    let left = Removed::Renamed { stand: vec![renamed(&a, &b)], failed: Some((b, denied)) };
+    made_late(&mut ex, left, &mut ctx);
+    assert_eq!(ex.undo, Some(Label::Rename), "a name that could not go back");
+    assert!(ex.dialog().is_some(), "and why");
 }
 
 #[test]

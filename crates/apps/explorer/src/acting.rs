@@ -2,8 +2,7 @@
 //! a [`Gate`]. One that has not answered within [`ACTION_DEADLINE`] gives up with an error box, and
 //! its answer is dropped whenever it comes. One whose change had begun is heard whenever it
 //! answers, with [`Explorer::late`] set, as the person has gone on since.
-//! One that goes through a tree or renames many files ([`Action::steps`]) has the deadline for each
-//! of its steps.
+//! One that goes through a tree ([`Action::looks`]) has the deadline for each of its steps.
 
 use crate::Explorer;
 use repriseapp::listjob::Job;
@@ -23,8 +22,7 @@ pub(crate) struct Action {
     pub changes: bool,
     /// The sheet that asked for it, which the error box covers ([`Explorer::message_over`]).
     pub sheet: Option<crate::dialogs::SheetId>,
-    /// The work runs under its [`Look`], which its steps keep going. A change stopped between two
-    /// steps is half done, so a close waits for it, and Undo for its entry.
+    /// The work runs under its [`Look`], which its steps keep going.
     pub steps: bool,
 }
 
@@ -57,7 +55,7 @@ type Take = Box<dyn FnMut(&mut Explorer, &mut Ctx) -> Option<Reply>>;
 /// An action still out after the listing wait.
 pub(crate) struct Acting {
     gate: Gate,
-    pub(crate) action: Action,
+    action: Action,
     look: Look,
     /// Its box said that it does not respond, and its change may still land.
     pub(crate) told: bool,
@@ -82,13 +80,9 @@ impl Explorer {
             let g = gate.clone();
             move || work(&g)
         };
-        let work: Box<dyn FnOnce() -> Option<T> + Send> = match (action.steps, action.changes) {
-            (true, false) => Box::new(look.over(work)),
-            (true, true) => {
-                let change = look.over_change(work);
-                Box::new(move || Some(change()))
-            }
-            (false, _) => Box::new(move || Some(work())),
+        let work: Box<dyn FnOnce() -> Option<T> + Send> = match action.steps {
+            true => Box::new(look.over(work)),
+            false => Box::new(move || Some(work())),
         };
         let read = move || {
             if g.given_up() {
@@ -116,12 +110,10 @@ impl Explorer {
         work: impl FnOnce(&Gate) -> (T, Entries) + Send + 'static,
         then: impl FnOnce(&mut Explorer, T, &mut Ctx) -> Reply + 'static,
     ) -> Reply {
-        let held = action.steps.then(|| self.undos.hold_for_rotate()).flatten();
         self.act(ctx, action, work, move |ex, (answer, entries), ctx| {
             if !entries.is_empty() {
                 ex.record_undos(ctx, move |undos| {
                     entries.into_iter().for_each(|batch| undos.push_all(batch));
-                    drop(held);
                 });
             }
             then(ex, answer, ctx)
@@ -193,7 +185,7 @@ pub(crate) mod tests {
     use crate::tests::{Held, folder_window, wake_until};
     use repriseapp::{Ctx, Reply};
     use reprisefs::deadline::Gate;
-    use reprisefs::undo::{Hold, Label, SharedUndo, Undoable};
+    use reprisefs::undo::{Label, Undoable};
     use reprisekit::textedit::TextEdit;
     use std::path::Path;
     use std::sync::{Arc, RwLock};
@@ -264,7 +256,7 @@ pub(crate) mod tests {
         ex.held = Some(Arc::new(RwLock::new(())));
         let (go, wait) = std::sync::mpsc::channel::<()>();
         let (changing, changed) = std::sync::mpsc::channel::<bool>();
-        let (at, steps) = (at.to_path_buf(), action.steps);
+        let at = at.to_path_buf();
         let work = move |gate: &Gate| {
             changing.send(gate.change(&at)).expect("the test waits");
             wait.recv().expect("the test lets it go");
@@ -280,8 +272,7 @@ pub(crate) mod tests {
             message(ex).map(|m| m.1),
             Some("The location is not responding. The change may still be made once it answers.")
         );
-        assert_eq!(ex.busy(), steps, "a close waits for a change with steps alone");
-        assert_eq!(ex.undos.held_by_job(), steps.then_some(Hold::Rotate));
+        assert!(!ex.busy(), "a close no longer waits for it");
         ex.dismiss_up(ctx);
         ex.held = None;
         go.send(()).expect("the work waits");
@@ -290,56 +281,48 @@ pub(crate) mod tests {
 
     #[test]
     fn a_change_that_answers_past_its_deadline_is_told_and_undo_takes_it_back() {
-        for steps in [false, true] {
-            let action = Action { steps, ..Action::changes("Rename") };
-            let dir = tempfile::tempdir().expect("a temp dir");
-            let (from, to) = (dir.path().join("one.txt"), dir.path().join("two.txt"));
-            std::fs::write(&from, "1").expect("write");
-            let (mut ctx, mut ex) = folder_window(dir.path());
-            let home = tempfile::tempdir().expect("a temp dir");
-            ex.undos = SharedUndo::at(home.path().join("reprise-undo"));
-            ex.undos.push(Undoable::New(dir.path().join("older.txt"), None));
-            let (was, new) = (from.clone(), to.clone());
-            let change = move || {
-                std::fs::rename(&was, &new).expect("rename");
-                let id = reprisefs::undo::item_id(&new);
-                vec![vec![Undoable::Rename { from: was, to: new, id }]]
-            };
-            let made = to.clone();
-            let then = move |ex: &mut Explorer, ctx: &mut Ctx| {
-                ex.item_made("two.txt", Ok(made), true, ctx)
-            };
-            answered_late(&mut ex, &mut ctx, (action, dir.path()), change, then);
-            wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&to).is_some());
-            assert!(!ex.renaming(), "no rename box takes the keys");
-            assert!(ex.selected_paths().is_empty(), "the selection stays");
-            ex.dismiss_up(&mut ctx);
-            wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(Label::Rename));
-            ex.run(crate::commands::Command::Undo, &mut ctx);
-            wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&from).is_some());
-            assert!(!to.exists(), "the late rename is taken back");
-        }
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let (from, to) = (dir.path().join("one.txt"), dir.path().join("two.txt"));
+        std::fs::write(&from, "1").expect("write");
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        ex.undos.push(Undoable::New(dir.path().join("older.txt"), None));
+        let (was, new) = (from.clone(), to.clone());
+        let change = move || {
+            std::fs::rename(&was, &new).expect("rename");
+            let id = reprisefs::undo::item_id(&new);
+            vec![vec![Undoable::Rename { from: was, to: new, id }]]
+        };
+        let made = to.clone();
+        let then =
+            move |ex: &mut Explorer, ctx: &mut Ctx| ex.item_made("two.txt", Ok(made), true, ctx);
+        answered_late(&mut ex, &mut ctx, (Action::changes("Rename"), dir.path()), change, then);
+        wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&to).is_some());
+        assert!(!ex.renaming(), "no rename box takes the keys");
+        assert!(ex.selected_paths().is_empty(), "the selection stays");
+        ex.dismiss_up(&mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(Label::Rename));
+        ex.run(crate::commands::Command::Undo, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&from).is_some());
+        assert!(!to.exists(), "the late rename is taken back");
     }
 
     #[test]
-    fn an_action_with_steps_goes_on_past_its_deadline_while_it_steps() {
-        let renames = Action { steps: true, ..Action::changes("Rename") };
-        for action in [Action::looks("Restore"), renames] {
-            let dir = tempfile::tempdir().expect("a temp dir");
-            let (mut ctx, mut ex) = folder_window(dir.path());
-            ex.action_deadline = Duration::from_millis(800);
-            ex.held = Some(Arc::new(RwLock::new(())));
-            let work = |_: &Gate| {
-                for _ in 0..8 {
-                    std::thread::sleep(Duration::from_millis(200));
-                    assert!(reprisefs::progress::go_on());
-                }
-            };
-            ex.act(&mut ctx, action, work, |ex, (), ctx| ex.message_box("Work", "done", ctx));
-            assert!(ex.busy());
-            wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
-            assert_eq!(message(&ex), Some(("Work", "done")));
-        }
+    fn an_action_that_looks_goes_on_past_its_deadline_while_it_steps() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        ex.action_deadline = Duration::from_millis(800);
+        ex.held = Some(Arc::new(RwLock::new(())));
+        let work = |_: &Gate| {
+            for _ in 0..8 {
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(reprisefs::progress::go_on());
+            }
+        };
+        let action = Action::looks("Restore");
+        ex.act(&mut ctx, action, work, |ex, (), ctx| ex.message_box("Restore", "done", ctx));
+        assert!(ex.busy());
+        wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
+        assert_eq!(message(&ex), Some(("Restore", "done")));
     }
 
     #[test]

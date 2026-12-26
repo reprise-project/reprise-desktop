@@ -5,6 +5,7 @@
 
 use crate::bydate::{self, Beside, Date, Part};
 use crate::ops::unfit::{Picky, Unfit, unfit};
+use crate::progress::{Meter, Totals};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
@@ -525,35 +526,48 @@ pub struct Failed {
     pub left: Vec<(PathBuf, PathBuf)>,
 }
 
-/// None of them replaces a file. On a failure the renames already done are reversed; when only the
-/// drive's flush of one fails, they stay with it.
-pub fn apply(steps: &[(PathBuf, PathBuf)]) -> Result<(), Failed> {
+/// None of them replaces a file. On a failure or a cancel the renames already done are reversed;
+/// when only the drive's flush of one fails, they stay with it.
+pub fn apply(steps: &[(PathBuf, PathBuf)], m: &Meter) -> Result<(), Failed> {
     for (i, (from, to)) in steps.iter().enumerate() {
-        crate::progress::step();
-        if let Err(error) = crate::hidden::rename(from, to) {
+        let renamed = m.hold().and_then(|()| {
+            m.set_current(from.file_name().unwrap_or_default());
+            crate::hidden::rename(from, to)
+        });
+        if let Err(error) = renamed {
             let there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
-            let left = match there(to) && !there(from) {
-                true => steps[..=i].to_vec(),
-                false => reversed(&steps[..i]),
-            };
-            return Err(Failed { from: from.clone(), error, left });
+            if there(to) && !there(from) {
+                return Err(Failed { from: from.clone(), error, left: steps[..=i].to_vec() });
+            }
+            return Err(match reversed(&steps[..i], m) {
+                Some(stuck) if m.cancelled() => stuck,
+                stuck => {
+                    Failed { from: from.clone(), error, left: stuck.map_or(Vec::new(), |f| f.left) }
+                }
+            });
         }
+        m.settle(Totals { bytes: 0, items: i as u64 + 1 });
     }
     Ok(())
 }
 
-/// Reverses the renames `done`, last first, and gives those that could not be, in their order.
-fn reversed(done: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
-    let mut left = Vec::new();
-    for (from, to) in done.iter().rev() {
-        crate::progress::step();
-        if let Err(e) = crate::hidden::rename(to, from) {
-            log::warn!("reprisefs: could not rename {} back: {e}", to.display());
-            left.push((from.clone(), to.clone()));
+/// Reverses the renames `done`, last first. The first that could not be, by its new name, with all
+/// of those in their order.
+fn reversed(done: &[(PathBuf, PathBuf)], m: &Meter) -> Option<Failed> {
+    let mut stuck: Option<Failed> = None;
+    for (i, (from, to)) in done.iter().enumerate().rev() {
+        m.set_current(to.file_name().unwrap_or_default());
+        if let Err(error) = crate::hidden::rename(to, from) {
+            log::warn!("reprisefs: could not rename {} back: {error}", to.display());
+            let first = || Failed { from: to.clone(), error, left: Vec::new() };
+            stuck.get_or_insert_with(first).left.push((from.clone(), to.clone()));
         }
+        m.settle(Totals { bytes: 0, items: i as u64 });
     }
-    left.reverse();
-    left
+    if let Some(f) = &mut stuck {
+        f.left.reverse();
+    }
+    stuck
 }
 
 const NAME_MOST: usize = 255;
@@ -1300,22 +1314,23 @@ mod tests {
             Row { old: "a".into(), new: "b".into(), problem: None },
             Row { old: "b".into(), new: "a".into(), problem: None },
         ];
-        let (meter, swap) = (Default::default(), steps(&paths, &rows, "t"));
-        crate::progress::metered(&meter, || apply(&swap)).expect("the swap applies");
-        assert!(meter.stirring().0 >= swap.len() as u64, "each rename is a step");
+        let (meter, swap) = (Meter::default(), steps(&paths, &rows, "t"));
+        apply(&swap, &meter).expect("the swap applies");
+        assert_eq!(meter.snapshot().items, 3);
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "B");
         assert_eq!(std::fs::read_to_string(d.join("b")).unwrap(), "A");
 
         std::fs::write(d.join("c"), "C").expect("write");
         let s = vec![(d.join("a"), d.join("x")), (d.join("b"), d.join("c"))];
-        let failed = apply(&s).expect_err("c is taken");
+        let failed = apply(&s, &meter).expect_err("c is taken");
         assert_eq!(failed.from, d.join("b"));
         assert!(failed.left.is_empty(), "the first rename was reversed");
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "B");
         assert!(!d.join("x").exists());
 
         let s = vec![(d.join("a"), d.join("x")), (d.join("b"), d.join("y"))];
-        let failed = crate::testfs::unflushable(0x4d44, || apply(&s)).expect_err("no flush");
+        let failed =
+            crate::testfs::unflushable(0x4d44, || apply(&s, &meter)).expect_err("no flush");
         assert_eq!(failed.left, s[..1], "Undo can take it back");
         assert!(d.join("b").exists(), "none is renamed after it");
     }
@@ -1328,7 +1343,8 @@ mod tests {
             std::fs::write(at(n), n).unwrap();
         }
         let done = [("b", "x"), ("a", "y"), ("c", "z")].map(|(a, b)| (at(a), at(b)));
-        assert_eq!(reversed(&done), done[1..2], "another file took the name a");
+        let stuck = reversed(&done, &Meter::default()).expect("another file took the name a");
+        assert_eq!((stuck.from, &stuck.left[..]), (at("y"), &done[1..2]));
         for (n, was) in [("a", "a"), ("b", "x"), ("c", "z"), ("y", "y")] {
             assert_eq!(std::fs::read_to_string(at(n)).unwrap(), was);
         }

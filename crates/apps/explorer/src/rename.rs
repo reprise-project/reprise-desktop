@@ -1,6 +1,7 @@
 use crate::acting::Action;
 use crate::dialogs::Dialog;
 use crate::place::Place;
+use crate::removing::PendingRemoval;
 use crate::shares::Asking;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, KeyInput, Reply};
@@ -536,7 +537,10 @@ impl Explorer {
                 return (Ok(()), Vec::new());
             }
             match reprisefs::hidden::rename(&from, &dest) {
-                Ok(()) => (Ok(()), vec![undoables(&[(from, dest)])]),
+                Ok(()) => {
+                    let id = item_id(&dest);
+                    (Ok(()), vec![vec![Undoable::Rename { from, to: dest, id }]])
+                }
                 Err(e) => (Err(reprisefs::netshare::met(&from, e)), Vec::new()),
             }
         };
@@ -1108,64 +1112,14 @@ impl Explorer {
                 let steps = batchrename::steps(&paths, &rows, &tag);
                 let landed: Vec<PathBuf> =
                     (paths.iter()).zip(&rows).map(|(p, r)| p.with_file_name(&r.new)).collect();
-                let at = self.place.path();
-                let work = move |gate: &Gate| {
-                    if let Some(at) = &at
-                        && !gate.change(at)
-                    {
-                        return (Ok(Vec::new()), Vec::new());
-                    }
-                    match batchrename::apply(&steps) {
-                        Ok(()) => {
-                            let undos = undoables(&steps);
-                            (Ok(steps), vec![undos])
-                        }
-                        Err(mut f) => {
-                            f.error = reprisefs::netshare::met(&f.from, f.error);
-                            let left = undoables(&f.left);
-                            (Err(f), vec![left])
-                        }
-                    }
-                };
-                let reply = self.act_undoably(
-                    ctx,
-                    Action { steps: true, ..Action::changes(tr!("rename-title")) },
-                    work,
-                    move |ex, done, ctx| ex.batch_renamed(done, landed, ctx),
-                );
-                Reply { redraw_all: true, ..reply }
+                let from = self.place.title_in(&self.shares.shares);
+                self.remove(PendingRemoval::rename(steps, landed, from), ctx);
+                Reply::redraw_all()
             }
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
         }
     }
-
-    /// `done` holds the renames in their order, or why they were taken back.
-    pub(crate) fn batch_renamed(
-        &mut self,
-        done: Result<Vec<(PathBuf, PathBuf)>, batchrename::Failed>,
-        landed: Vec<PathBuf>,
-        ctx: &mut Ctx,
-    ) -> Reply {
-        let steps = done.as_ref().unwrap_or_else(|f| &f.left);
-        let reply = self.follow_renames(steps, ctx).unwrap_or_else(|| self.refresh(ctx));
-        if let Err(f) = done {
-            log::warn!("explorer: rename {} failed: {}", f.from.display(), f.error);
-            let name = f.from.file_name().unwrap_or_default().to_string_lossy();
-            return self.message_box(&tr!("rename-title"), failed_text(&name, &f.error), ctx);
-        }
-        self.select_renamed(landed, ctx);
-        reply
-    }
-}
-
-/// Renames `steps` did, each with the id of the item at its new name. Blocks on the file system.
-fn undoables(steps: &[(PathBuf, PathBuf)]) -> Vec<Undoable> {
-    let step = |(from, to): &(PathBuf, PathBuf)| {
-        reprisefs::progress::go_on();
-        Undoable::Rename { from: from.clone(), to: to.clone(), id: item_id(to) }
-    };
-    steps.iter().map(step).collect()
 }
 
 #[cfg(test)]
@@ -1466,7 +1420,7 @@ pub(crate) mod tests {
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         assert!(ex.dialog().is_none());
         // The folder lists late, once the names are changed.
-        wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.removing.is_none() && ex.reading.is_some());
         closed.let_go(&mut ex);
         wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
         assert_eq!(
@@ -1802,11 +1756,24 @@ pub(crate) mod tests {
         };
         assert_eq!(why(&mut ex), "drive refuses :");
         type_into(&mut ex, renamebox::FRONT_TEXT, "2024 ", &mut ctx);
+        ex.undos.push(Undoable::New(dir.path().join("older"), None));
         ex.dialog_outcome(form::Event::Default, &mut ctx);
+        assert_eq!(ex.logout_reason().as_deref(), Some("Renaming files"));
+        wake_until(&mut ex, &mut ctx, |ex| {
+            ex.undo == Some(reprisefs::undo::Label::Rename) && !ex.busy()
+        });
         assert_eq!(names(dir.path()), ["2024 a.txt", "2024 b.txt", "c.txt"]);
         ex.run(Command::Undo, &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        wake_until(&mut ex, &mut ctx, |ex| ex.redo.is_some() && !ex.busy());
         assert_eq!(names(dir.path()), ["a.txt", "b.txt", "c.txt"]);
+
+        let [a, d] = ["a.txt", "d.txt"].map(|n| dir.path().join(n));
+        ex.remove(PendingRemoval::rename(vec![(a, d.clone())], vec![d], String::new()), &ctx);
+        ex.run(Command::Undo, &mut ctx);
+        assert_eq!(ex.waiting_undo, Some(false), "it waits for the entry of the rename");
+        wake_until(&mut ex, &mut ctx, |ex| ex.redo.is_some() && !ex.busy());
+        assert_eq!(names(dir.path()), ["a.txt", "b.txt", "c.txt"]);
+        assert_eq!(ex.undo, Some(reprisefs::undo::Label::New), "the older entry stays");
     }
 
     #[test]
@@ -1888,6 +1855,7 @@ pub(crate) mod tests {
         type_into(&mut ex, renamebox::WITH, "z", &mut ctx);
         assert!(enabled(&mut ex));
         ex.dialog_outcome(form::Event::Pressed(form::OK), &mut ctx);
+        ex.finish_puts(&mut ctx);
         assert_eq!(names(dir.path()), ["y1.txt", "z1.txt", "z2.txt"]);
     }
 

@@ -529,9 +529,9 @@ fn cancel_drops_the_undo_waiting_for_a_rotate() {
     ex.remove(erase, &ctx);
     rotate_one(&mut ex, "a.jpg", &mut ctx);
     ex.run(Command::Undo, &mut ctx);
-    assert_eq!(ex.after_rotate, Some(false));
+    assert_eq!(ex.waiting_undo, Some(false));
     ex.cancel_removals(&ctx);
-    assert_eq!(ex.after_rotate, None);
+    assert_eq!(ex.waiting_undo, None);
     wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
     assert!(dir.path().join("a.jpg").exists(), "the rename stays");

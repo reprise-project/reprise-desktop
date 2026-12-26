@@ -1,8 +1,9 @@
-//! Deletes, Empty Recycle Bin, Restore, Rotate and Undo off the caller's thread, counted like a put
-//! ([`crate::jobs::PutJob`]): a walk of every item for the totals, then the items in order,
-//! reported one by one. A pause or cancel takes effect between two files; a job stuck for
-//! [`ACTION_DEADLINE`] fails as not responding.
+//! Deletes, Empty Recycle Bin, Restore, Rotate, a rename of several items and Undo off the caller's
+//! thread, counted like a put ([`crate::jobs::PutJob`]): a walk of every item for the totals, then
+//! the items in order, reported one by one. A pause or cancel takes effect between two files; a job
+//! stuck for [`ACTION_DEADLINE`] fails as not responding.
 
+use crate::batchrename;
 use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Totals};
@@ -43,6 +44,8 @@ pub enum Removal {
     /// A picture a quarter turn in its file, clockwise when `cw`, once per file of the job
     /// ([`Removal::turns`]).
     Turn { path: PathBuf, cw: bool, seen: crate::turn::Seen },
+    /// Renames that belong together, one or more ([`batchrename::steps`]).
+    Rename(Arc<[(PathBuf, PathBuf)]>),
     /// `picked` for the folder `path` and everything of this user's inside ([`rights::Allowed`]).
     /// `room` is Undo's for the whole job; without one it goes without Undo.
     Allow { path: PathBuf, picked: rights::Picked, room: Option<rights::Room> },
@@ -73,6 +76,12 @@ pub enum Removed {
     Turned(Option<Box<(Undoable, crate::undo::Replaced)>>),
     /// Left as it was. The job goes on with the next picture.
     NotTurned(crate::turn::NotTurned),
+    /// The undo steps of the renames that stand: all, or with the file that `failed` those that
+    /// could not be reversed.
+    Renamed {
+        stand: Vec<Undoable>,
+        failed: Option<(PathBuf, io::Error)>,
+    },
     Allowed(Box<rights::Allowed>),
     /// The changes of the job do not fit the undo history, so none was made.
     TooMuchToUndo(rights::Picked),
@@ -126,6 +135,9 @@ impl Removal {
                 path.clone()
             }
             Removal::Turn { .. } => return Some(Totals { bytes: 0, items: 1 }),
+            Removal::Rename(steps) => {
+                return Some(Totals { bytes: 0, items: steps.len() as u64 });
+            }
             Removal::Undo(undo) => {
                 let step = &undo.step;
                 let (path, back) = match step {
@@ -169,14 +181,14 @@ impl Removal {
             | Removal::Restore { record: Some(t), .. } => return std::ffi::OsStr::new(&t.name),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files,
             Removal::Empty(counted) => counted.root(),
+            Removal::Rename(steps) => &steps[0].0,
             Removal::Undo(undo) => undo.step.path(),
         };
         path.file_name().unwrap_or(path.as_os_str())
     }
 
     /// The item itself and the folder it goes back into or out of, whose drive or permissions may
-    /// fail the job's later items too ([`Cause::at`]). None for an Empty, a Turn, an Allow and an Undo, which
-    /// ask nothing.
+    /// fail the job's later items too ([`Cause::at`]). None for those that ask nothing.
     fn place(&self) -> Option<(PathBuf, PathBuf)> {
         let (path, folder) = match self {
             Removal::Trash { path, .. } | Removal::Erase(path) => (path, path.parent()?.into()),
@@ -187,9 +199,11 @@ impl Removal {
                 let original = record.clone().or_else(read)?.original;
                 (files, original.parent()?.into())
             }
-            Removal::Empty(_) | Removal::Turn { .. } | Removal::Allow { .. } | Removal::Undo(_) => {
-                return None;
-            }
+            Removal::Empty(_)
+            | Removal::Turn { .. }
+            | Removal::Rename(_)
+            | Removal::Allow { .. }
+            | Removal::Undo(_) => return None,
         };
         Some((path.clone(), folder))
     }
@@ -286,6 +300,22 @@ impl Removal {
                     Ok(Removed::NotTurned(why))
                 }
             },
+            Removal::Rename(steps) => {
+                let failed = batchrename::apply(steps, m).err();
+                m.set_phase(Phase::Finishing);
+                let stand = failed.as_ref().map_or(&steps[..], |f| &f.left);
+                let step = |(from, to): &(PathBuf, PathBuf)| {
+                    m.stir();
+                    let id = crate::undo::item_id(to);
+                    Undoable::Rename { from: from.clone(), to: to.clone(), id }
+                };
+                let stand = stand.iter().map(step).collect();
+                let failed = failed.map(|f| {
+                    let error = crate::netshare::met(&f.from, f.error);
+                    (f.from, error)
+                });
+                Ok(Removed::Renamed { stand, failed })
+            }
             Removal::Allow { path, picked, room } => match room {
                 Some(room) if !room.is_enough() => Ok(Removed::TooMuchToUndo(picked.clone())),
                 room => rights::allow_inside(path, picked, room.is_some(), m)
@@ -551,6 +581,7 @@ impl Drop for RemoveJob {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testfs::dead;
     use std::path::Path;
     use std::sync::mpsc::channel;
     use std::time::Duration;
@@ -749,6 +780,52 @@ mod tests {
             "{late:?}"
         );
         assert!(!b.exists() && job.filled().is_some(), "the bin may make room for it");
+    }
+
+    #[test]
+    fn a_rename_of_several_puts_the_names_back_after_a_cancel_or_a_give_up() {
+        for given_up in [false, true] {
+            let t = tempfile::tempdir().unwrap();
+            let steps = [("a", "x"), ("b", "y"), ("c", "z")]
+                .map(|(from, to)| (t.path().join(from), t.path().join(to)));
+            steps.iter().for_each(|(from, _)| std::fs::write(from, "").unwrap());
+            let stuck = &steps[1].1;
+            dead::hold("rename", stuck);
+            let (clock, (wtx, woke)) = (Clock::held(), channel());
+            let mut job = RemoveJob::start_metered(
+                vec![Removal::Rename(steps.clone().into())],
+                (None, None),
+                Arc::default(),
+                Duration::from_millis(300),
+                clock.clone(),
+                move || {
+                    let _ = wtx.send(());
+                },
+            );
+            dead::reached_soon("rename", stuck);
+            let s = job.meter().snapshot();
+            assert_eq!((s.items, s.total_items, s.current.as_str()), (1, 3, "b"));
+            if given_up {
+                let got = run_held(&mut job, &woke, &clock, |_, _| true);
+                let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
+                    panic!("{got:?}");
+                };
+                assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+            }
+            job.meter().cancel();
+            dead::let_go("rename", stuck);
+            while !job.settled() {
+                let _ = woke.recv_timeout(Duration::from_secs(60));
+            }
+            let got = job.poll();
+            let Some(RemoveEvent::Done { removed: Removed::Renamed { stand, failed }, .. }) =
+                got.first()
+            else {
+                panic!("{got:?}");
+            };
+            assert!(stand.is_empty() && failed.is_some(), "{got:?}");
+            assert!(steps.iter().all(|(from, to)| from.exists() && !to.exists()));
+        }
     }
 
     #[test]
@@ -1030,7 +1107,6 @@ mod tests {
 
     #[test]
     fn a_restore_another_program_overtook_has_no_undo_and_names_the_kept_file() {
-        use crate::testfs::dead;
         for taken in [false, true] {
             let t = tempfile::tempdir().unwrap();
             let x = t.path().join("x.txt");
