@@ -1,7 +1,7 @@
 //! A mini view: the frame and close box round a window's live picture, which the host shows
 //! over [`Layout::picture`].
 
-use crate::access::accesskit::{NodeId, Role};
+use crate::access::accesskit::NodeId;
 use crate::access::{self, Tree};
 use crate::look::{panel, widgets};
 use crate::raster::{Canvas, Insets, Rect};
@@ -164,13 +164,14 @@ pub fn title(title: &str) -> String {
 /// The close button while it shows, under `parent`, a window named by [`title`].
 pub fn access(l: &Layout, hot: bool, tree: &mut Tree, parent: NodeId) {
     if hot {
-        tree.push(parent, "close", access::named(Role::Button, l.close, &tr!("close")));
+        tree.push(parent, "close", access::press_only(l.close, &tr!("close")));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::access::accesskit::Role;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
 

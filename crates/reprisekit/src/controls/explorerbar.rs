@@ -150,7 +150,7 @@ pub fn access(eb: &ExplorerBar, lay: &Layout, tree: &mut Tree, parent: NodeId) -
         return pane;
     }
     let close = lay.close.intersect(&lay.frame);
-    tree.push(pane, "close", access::named(Role::Button, close, &tr!("close")));
+    tree.push(pane, "close", access::press_only(close, &tr!("close")));
     pane
 }
 

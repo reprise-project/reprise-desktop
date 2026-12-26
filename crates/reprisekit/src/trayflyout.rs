@@ -206,12 +206,7 @@ pub fn access(
 ) {
     let mut ids = Vec::new();
     for (i, (r, name)) in layout.cells.iter().zip(names).enumerate() {
-        let mut n = access::node(Role::Button, *r);
-        if !name.is_empty() {
-            n.set_label(name.as_str());
-        }
-        n.add_action(Action::Click);
-        ids.push(tree.push(parent, i, n));
+        ids.push(tree.push(parent, i, access::press_only(*r, name)));
     }
     if let Some(l) = layout.link {
         let mut n = access::named(Role::Link, l, &link());

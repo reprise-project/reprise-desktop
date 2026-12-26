@@ -214,9 +214,8 @@ impl Tree {
         (!said.is_empty()).then(|| said.join(" "))
     }
 
-    /// Controls and headings without a name or with an access key's `&` in it, Labels whose text sits
-    /// in their label (AT-SPI never reads it), then each name two controls under one parent share,
-    /// other than a field named by the check box on its row. A page's test asserts it empty.
+    /// What a reader cannot name, tell from its sibling or press, each with where it lies. A page's
+    /// test asserts it empty.
     pub fn unnamed(&self) -> Vec<String> {
         let at = |n: &Node| {
             let b = n.bounds().unwrap_or_default();
@@ -224,6 +223,7 @@ impl Tree {
         };
         let mut found: Vec<String> = (self.nodes())
             .filter(|(_, n)| {
+                // AT-SPI reads a Label's value, never its label.
                 let shown = n.role() == Role::Heading
                     || n.role() == Role::Label && n.label().is_some_and(|l| !l.is_empty());
                 let marked = |name: String| crate::text::split_mnemonic(&name).1.is_some();
@@ -231,6 +231,15 @@ impl Tree {
             })
             .map(|(_, n)| at(n))
             .collect();
+        let pressed =
+            |n: &Node| matches!(n.role(), Role::Button | Role::DefaultButton | Role::Link);
+        found.extend(
+            (self.nodes())
+                .filter(|(_, n)| {
+                    pressed(n) && !n.is_disabled() && !n.supports_action(Action::Click)
+                })
+                .map(|(_, n)| format!("{} cannot be pressed", at(n))),
+        );
         for (_, parent) in self.nodes() {
             let mut seen: HashMap<String, &Node> = HashMap::new();
             let by_control = |n: &Node| {
@@ -821,6 +830,13 @@ pub fn button(r: Rect, label: &str, enabled: bool, default: bool) -> Node {
     let role = if default { Role::DefaultButton } else { Role::Button };
     let mut n = named(role, r, label);
     focusable(&mut n, enabled);
+    n
+}
+
+/// A button that the keyboard never rests on, `label` as it is drawn.
+pub fn press_only(r: Rect, label: &str) -> Node {
+    let mut n = titled(Role::Button, r, label);
+    n.add_action(Action::Click);
     n
 }
 
@@ -1621,11 +1637,14 @@ mod tests {
         t.push(group, "a", button(Rect::new(10, 110, 75, 23), "Browse...", true, false));
         t.push(group, "b", button(Rect::new(10, 140, 75, 23), "Browse...", false, false));
         t.push(ROOT, "c", button(Rect::new(10, 400, 75, 23), "Browse...", true, false));
+        t.push(ROOT, "d", press_only(Rect::new(10, 430, 75, 23), "Close"));
+        t.push(ROOT, "e", titled(Role::Button, Rect::new(10, 460, 75, 23), "New Tab"));
         assert_eq!(
             t.unnamed(),
             vec![
                 "ComboBox at 10,20 100x20".to_string(),
                 "ComboBox at 10,50 100x20".to_string(),
+                "Button at 10,460 75x23 cannot be pressed".to_string(),
                 "Button at 10,110 75x23 and Button at 10,140 75x23 share \"Browse...\"".to_string(),
             ],
             "a group box names nothing in it, and a button outside the group is no sibling"
