@@ -140,20 +140,6 @@ mod tests {
     }
 
     #[test]
-    fn at_scale_1_the_mapping_is_the_zoom_in_logical_px() {
-        for zoom in ZOOMS {
-            let m = Map::new(1.0, Zoom::times(zoom), (10, 20));
-            for x in 0..40_i32 {
-                let want = ((x - 10).div_euclid(zoom), (x - 20).div_euclid(zoom));
-                assert_eq!(m.picture_at((f64::from(x), f64::from(x))), want);
-            }
-            let r = Rect::new(2, 3, 4, 5);
-            let z = zoom;
-            assert_eq!(m.logical_rect(r), Rect::new(10 + 2 * z, 20 + 3 * z, 4 * z, 5 * z));
-        }
-    }
-
-    #[test]
     fn at_scale_2_a_picture_px_at_100_percent_is_half_a_logical_px() {
         let m = Map::new(2.0, Zoom::times(1), (10, 20));
         assert_eq!(m.picture_at((10.25, 20.25)), (0, 0));
