@@ -359,6 +359,7 @@ pkgfile-pkexec-failed = pkexec could not be started: { $why }.
 pkgfile-pacman-failed = pacman did not install the package.
 flatpak-start-failed = Flatpak could not be started: { $why }.
 flatpak-failed = Flatpak failed.
+flatpak-timeout = Flatpak took too long and was stopped. Try again later.
 flatpak-plan-unread = Flatpak did not say what installing them would change.
 flatpak-plan-changed = What they change is different now. Click Install again to see it.
 # The line of an app that its maker replaced by another one, $name.

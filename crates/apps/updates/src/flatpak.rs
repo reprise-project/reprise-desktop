@@ -3,6 +3,7 @@
 
 use reprisebus::polkit::Verdict;
 use reprisefs::software::Installation;
+use reprisefs::subprocess;
 use reprisekit::names::sentence;
 use reprisekit::tr;
 use std::collections::{BTreeSet, HashMap};
@@ -49,13 +50,18 @@ fn installs() -> Vec<Install> {
         .collect()
 }
 
+/// For a source's list of programs over a slow connection.
+const RUN_WAIT: Duration = Duration::from_secs(10 * 60);
+
 /// Its output, or the last thing it said on stderr.
 fn run(args: &[&str]) -> Result<String, String> {
-    let out = (command(args).stdin(Stdio::null()).output())
-        .map_err(|e| tr!("flatpak-start-failed", why = e.to_string()))?;
-    match out.status.success() {
-        true => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
-        false => Err(complaint(&String::from_utf8_lossy(&out.stderr))),
+    let mut cmd = command(args);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    match subprocess::run(&mut cmd, RUN_WAIT) {
+        Ok(ran) if ran.status.success() => Ok(ran.stdout),
+        Ok(ran) => Err(complaint(&ran.stderr)),
+        Err(subprocess::Error::Timeout) => Err(tr!("flatpak-timeout")),
+        Err(e) => Err(tr!("flatpak-start-failed", why = e.to_string())),
     }
 }
 
