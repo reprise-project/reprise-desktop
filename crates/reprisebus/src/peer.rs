@@ -283,22 +283,12 @@ fn alive(pidfd: BorrowedFd<'_>) -> bool {
 }
 
 pub fn app_of_flatpak_info(info: &str) -> Option<String> {
-    key_of_flatpak_info(info, "Application", "name")
+    key_of_flatpak_info(info, "[Application]", "name")
 }
 
-fn key_of_flatpak_info(info: &str, wanted: &str, key: &str) -> Option<String> {
-    let mut group = "";
-    for line in info.lines().map(str::trim) {
-        if let Some(g) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            group = g;
-        } else if group == wanted
-            && let Some((k, v)) = line.split_once('=')
-            && k.trim() == key
-        {
-            return Some(v.trim().to_string()).filter(|v| !v.is_empty());
-        }
-    }
-    None
+fn key_of_flatpak_info(info: &str, header: &str, key: &str) -> Option<String> {
+    let value = reprisexdg::keyfile::group(info, header).remove(key)?;
+    (!value.is_empty()).then(|| value.into_owned())
 }
 
 /// The number `key` is set to at the top level of a `bwrapinfo.json`, which bubblewrap writes
@@ -484,12 +474,12 @@ impl Identities {
     /// the peer in mount namespace `peer_ns`; the module doc lists what must check out.
     fn flatpak_root(&self, app_id: &str, info: &str, peer_ns: u64) -> Option<OwnedFd> {
         const RECORD_BYTES: u64 = 4096;
-        let instance = key_of_flatpak_info(info, "Instance", "instance-id")?;
+        let instance = key_of_flatpak_info(info, "[Instance]", "instance-id")?;
         if !instance.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
         let proxied =
-            key_of_flatpak_info(info, "Instance", "session-bus-proxy").as_deref() == Some("true");
+            key_of_flatpak_info(info, "[Instance]", "session-bus-proxy").as_deref() == Some("true");
         // Never the peer's own root: it may be the app's `xdg-dbus-proxy`, which shows the host's.
         let folder = self.runtime.as_ref()?.join(".flatpak").join(&instance);
         let record = std::fs::OpenOptions::new()
@@ -505,7 +495,7 @@ impl Identities {
         let root = open_at(&dir, c"root", libc::O_PATH | libc::O_DIRECTORY)?;
         let own = flatpak_info_at(&root).flatten()?;
         let same = app_of_flatpak_info(&own).as_deref() == Some(app_id)
-            && key_of_flatpak_info(&own, "Instance", "instance-id") == Some(instance);
+            && key_of_flatpak_info(&own, "[Instance]", "instance-id") == Some(instance);
         let ns = ns_at(&dir, c"ns/mnt");
         // A proxied peer is the proxy, outside the sandbox; any other runs inside it.
         let peer_fits = (ns == Some(peer_ns)) != proxied;
