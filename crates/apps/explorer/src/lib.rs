@@ -2855,7 +2855,7 @@ impl Explorer {
         let pictures: HashMap<PathBuf, PathBuf> = (items.iter().zip(&read_icons.pictures))
             .filter_map(|(it, p)| Some((it.path.clone(), p.clone()?)))
             .collect();
-        let shown: Vec<String> = items.iter().map(|it| self.shown_name(it)).collect();
+        let shown: Vec<String> = items.iter().map(|it| self.row_name(it)).collect();
         let mut icons = (ListingIcons::default().with_sizes(sizes)).drawing(drawn).unread();
         self.sv.hot = None;
         // Thousands of hits share a few folders.
@@ -3257,6 +3257,11 @@ impl Explorer {
             return self.refresh(ctx);
         }
         Reply::redraw()
+    }
+
+    /// [`Explorer::shown_name`] with its control characters marked. A rename box keeps them.
+    pub(crate) fn row_name(&self, it: &Item) -> String {
+        reprisekit::controls::iconview::label_text(&self.shown_name(it))
     }
 
     /// The name `it` shows under: its [`Item::label`], a file's known extension hidden when

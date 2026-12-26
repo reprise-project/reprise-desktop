@@ -1293,17 +1293,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_rename_box_left_as_it_opened_keeps_the_blank_in_the_files_name() {
+    fn a_rename_box_left_as_it_opened_keeps_the_blank_and_the_tab_in_the_files_name() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        std::fs::write(dir.path().join("Report .pdf"), "x").expect("write");
+        std::fs::write(dir.path().join("My\tReport .pdf"), "x").expect("write");
         let (mut ctx, mut ex) = folder_window(dir.path());
         ex.folders.hide_extensions = true;
         ex.sv.selection.set_only(Some(0));
         ex.run(Command::Rename, &mut ctx);
-        assert_eq!(ex.sv.edit.as_ref().map(|(_, e)| e.text()), Some("Report "));
+        assert_eq!(ex.sv.edit.as_ref().map(|(_, e)| e.text()), Some("My\tReport "));
+        assert_eq!(ex.sv.entries[0].name, "My\u{fffd}Report .pdf", "listed before the hiding");
         ex.commit_rename(&mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
-        assert_eq!(names(dir.path()), ["Report .pdf"]);
+        assert_eq!(names(dir.path()), ["My\tReport .pdf"]);
     }
 
     #[test]

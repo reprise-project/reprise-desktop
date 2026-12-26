@@ -492,7 +492,7 @@ fn word_break(text: &TextRenderer, word: &str, max_w: i32, size_px: u32) -> Opti
 }
 
 /// `name` as [`wrap_label`] draws it whole: a control character shows as U+FFFD.
-fn label_text(name: &str) -> String {
+pub fn label_text(name: &str) -> String {
     (name.chars()).map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect()
 }
 
