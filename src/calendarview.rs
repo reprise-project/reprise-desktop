@@ -23,7 +23,6 @@ use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::calendar::{self, Agenda, Calendar, DayEvent, PopupHit};
 use reprisekit::metrics::ControlMetrics;
 use reprisekit::pointer::DoubleClick;
-use reprisekit::text::TextRenderer;
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
@@ -601,23 +600,15 @@ fn buffer_box(r: Rect) -> Rectangle<i32, BufferCoords> {
 /// The popup's tree for a screen reader; the grid has the focus.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     let v = state.calendar.view.as_ref()?;
-    let px = state.config.theme.fonts.size_px;
-    let cm = state.config.theme.controls();
-    Some(popup_tree(&v.model, &cm, v.at, &state.text, px))
+    Some(popup_tree(&v.model, &state.config.theme.controls(), v.at))
 }
 
 /// `at` is the popup's top-left.
-fn popup_tree(
-    model: &Calendar,
-    cm: &ControlMetrics,
-    at: (i32, i32),
-    text: &TextRenderer,
-    px: u32,
-) -> Tree {
+fn popup_tree(model: &Calendar, cm: &ControlMetrics, at: (i32, i32)) -> Tree {
     let (w, h) = calendar::popup_size(cm, model.agenda.is_some());
     let rect = crate::raster::Rect::new(at.0, at.1, w, h);
     let mut tree = crate::access::root(Role::Window, &tr!("desk-calendar-window"), rect);
-    let focus = calendar::popup_access(model, cm, text, px, &mut tree, ROOT);
+    let focus = calendar::popup_access(model, cm, &mut tree, ROOT);
     tree.set_focus(focus);
     tree
 }
@@ -1027,24 +1018,22 @@ mod tests {
 
     #[test]
     fn the_popup_tree_sits_at_the_popup_and_focuses_today() {
-        let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
         let mut model = Calendar::new(2026, 10, None, 0);
         model.today = Some((2026, 10, 3));
-        let t = popup_tree(&model, &ControlMetrics::CLASSIC, (1100, 560), &text, 11);
+        let t = popup_tree(&model, &ControlMetrics::CLASSIC, (1100, 560));
         let root = t.get(ROOT).expect("root");
         assert_eq!(root.label(), Some("Calendar"));
         assert_eq!(
             root.transform().map(|a| a.as_coeffs()),
             Some(Affine::translate((1100.0, 560.0)).as_coeffs())
         );
-        let run = t.get(t.focus()).unwrap().children()[0];
-        assert_eq!(t.get(run).unwrap().value(), Some("October 3, 2026"));
+        assert_eq!(t.get(t.focus()).unwrap().label(), Some("October 3, 2026"));
         assert!(
             !t.get(t.focus()).unwrap().is_read_only(),
             "the arrows change the grid: a reader hears it as enabled"
         );
         model.stop = reprisekit::controls::calendar::PopupStop::Next;
-        let t = popup_tree(&model, &ControlMetrics::CLASSIC, (1100, 560), &text, 11);
+        let t = popup_tree(&model, &ControlMetrics::CLASSIC, (1100, 560));
         assert_eq!(t.get(t.focus()).unwrap().label(), Some("Next month"));
     }
 }

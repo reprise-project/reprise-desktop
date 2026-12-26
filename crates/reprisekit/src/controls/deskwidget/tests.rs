@@ -216,19 +216,17 @@ fn each_widget_pins_in_each_look_at_scale_1_and_2() {
 #[test]
 fn the_meter_reads_out_two_ranges_and_the_clock_its_time() {
     let theme = theme_for(Interface::Classic);
-    let text = TextRenderer::load(&theme.fonts);
     let cm = theme.controls();
     let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 500, 500)));
     let meter = sample(Kind::Meter, false);
-    let g =
-        access(&meter, Rect::new(10, 10, 210, 54), &cm, &text, 11, &mut tree, access::ROOT, "m");
+    let g = access(&meter, Rect::new(10, 10, 210, 54), &cm, &mut tree, access::ROOT, "m");
     assert_eq!(tree.get(g).and_then(|n| n.label()), Some("System Meter"));
     let cpu = tree.find(Role::ProgressIndicator, "CPU").and_then(|id| tree.get(id));
     assert_eq!(cpu.and_then(|n| n.numeric_value()), Some(95.0));
     for face in [Face::Analog, Face::Digital] {
         let clock = Content::Clock(Clock::new(face, false, (15, 39, 0), "3:39 PM", "Mo & Tu"));
         let r = Rect::new(0, 0, 129, 129);
-        access(&clock, r, &cm, &text, 11, &mut tree, access::ROOT, format!("{face:?}"));
+        access(&clock, r, &cm, &mut tree, access::ROOT, format!("{face:?}"));
     }
     let said = tree.nodes().filter(|(_, n)| n.value() == Some("3:39 PM, Mo & Tu"));
     assert_eq!(said.count(), 2, "each face reads out the time and the date with its &");

@@ -656,16 +656,12 @@ impl State {
         let mut tree =
             crate::access::root(Role::Pane, &tr!("desk-widgets-pane"), Rect::new(0, 0, 1, 1));
         let cm = self.config.theme.controls();
-        let text = self.text.for_output(1);
-        let px = self.config.theme.fonts.size_px;
         for s in &self.widgets.shown {
             if let Some((content, _)) = &s.drawn {
                 deskwidget::access(
                     content,
                     s.panel,
                     &cm,
-                    text,
-                    px,
                     &mut tree,
                     reprisekit::access::ROOT,
                     s.kind,

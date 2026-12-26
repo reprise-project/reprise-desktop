@@ -352,14 +352,12 @@ mod tests {
 
     #[test]
     fn a_reader_hears_the_heading_and_clicks_the_rows() {
-        let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let cm = ControlMetrics::CLASSIC;
         let mut t = Tree::window("", popup_size(&cm, true));
         let mut cal = popup(2);
         cal.agenda.as_mut().unwrap().day = (2026, 11, 20);
-        let grid = popup_access(&cal, &cm, &text, 11, &mut t, access::ROOT);
-        let run = t.get(grid).unwrap().children()[0];
-        assert_eq!(t.get(run).unwrap().value(), Some("November 20, 2026"));
+        let grid = popup_access(&cal, &cm, &mut t, access::ROOT);
+        assert_eq!(t.get(grid).unwrap().label(), Some("November 20, 2026"));
         assert!(t.find(Role::Heading, "Friday, November 20").is_some());
         let row = t.find(Role::Button, "9:00 Meeting 1").expect("a row");
         assert!(t.get(row).unwrap().supports_action(accesskit::Action::Click));

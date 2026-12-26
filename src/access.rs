@@ -1564,8 +1564,7 @@ mod tests {
         );
         let day = |h: &crate::harness::Harness| {
             let t = tree(&h.state, Surface::Popup(Popup::Calendar)).expect("the calendar's tree");
-            let grid = t.get(t.focus()).unwrap().children()[0];
-            t.get(grid).unwrap().value().map(str::to_owned)
+            t.get(t.focus()).unwrap().label().map(str::to_owned)
         };
         let before = day(&h);
         tap(&mut h, KEY_A);

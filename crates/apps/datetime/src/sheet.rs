@@ -484,8 +484,7 @@ fn date_page(
                 names,
                 ..Calendar::new(now.year, now.month, Some(now.day), first_weekday)
             }),
-        )
-        .named(tr!("group-date")),
+        ),
         Item::group("time_group", Rect::new(208, 39, 170, 191), &tr!("group-time")),
         Item::new("clock", Rect::new(225, 71, 132, 100), Control::Clock(Face::default())),
         Item::new(
@@ -620,6 +619,7 @@ mod tests {
         };
         assert_eq!(name(Role::ComboBox), Some(tr!("month")));
         assert_eq!(name(Role::SpinButton), Some(tr!("year")));
+        assert_eq!(name(Role::DateInput).as_deref(), Some("September 24, 2026"));
     }
 
     #[test]
