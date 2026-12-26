@@ -89,7 +89,6 @@ use crate::registry::Page;
 use filepick::Pick;
 use permissions::{PermissionAnswer, PermissionList};
 use repriseapp::asks::Asks;
-use repriseapp::decode::Decoded;
 use repriseapp::filedlg::Host;
 use repriseapp::oneshot::NoticeBox;
 use repriseapp::openwith::ChooserInput;
@@ -650,7 +649,7 @@ struct SettingsApp {
     slide_moved: Arc<AtomicBool>,
     /// Picked before Picture was chosen; kept in the state file.
     last_slideshow: String,
-    decoding: Option<(String, Receiver<Option<Decoded>>)>,
+    decoding: Option<(String, Receiver<backgroundpage::Picture>)>,
     state_path: Option<PathBuf>,
     /// The size the state file kept at start, which the window opens at for each text size.
     kept: winstate::Kept,
