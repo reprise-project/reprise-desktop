@@ -87,6 +87,10 @@ impl Held {
         self.0.retain(|&h| h != what);
     }
 
+    fn release_keys(&mut self) -> Vec<Release> {
+        self.0.extract_if(.., |h| !matches!(h, Release::Button(_))).collect()
+    }
+
     pub fn release_all(&mut self) -> Vec<Release> {
         std::mem::take(&mut self.0)
     }
@@ -198,6 +202,8 @@ pub struct Input {
     scancodes: Scancodes,
     pressed: Utf16,
     released: Utf16,
+    /// The last key event let go of Caps Lock.
+    after_caps: bool,
     wheel_x: AinputWheel,
     wheel_y: AinputWheel,
     moves: SharedMoves,
@@ -221,6 +227,7 @@ impl Input {
             scancodes: Scancodes::default(),
             pressed: Utf16::default(),
             released: Utf16::default(),
+            after_caps: false,
             wheel_x: AinputWheel::default(),
             wheel_y: AinputWheel::default(),
             moves: moves.clone(),
@@ -283,6 +290,7 @@ impl Drop for Input {
 
 impl RdpServerInputHandler for Input {
     fn keyboard(&mut self, event: KeyboardEvent) {
+        let after_caps = std::mem::take(&mut self.after_caps);
         match event {
             KeyboardEvent::Pressed { code, extended, extended1 } => {
                 match self.scancodes.key(code, extended, extended1) {
@@ -293,6 +301,7 @@ impl RdpServerInputHandler for Input {
             KeyboardEvent::Released { code, extended, extended1 } => {
                 if let Some(key) = self.scancodes.key(code, extended, extended1) {
                     self.release(Release::Key(key));
+                    self.after_caps = key == keymap::CAPS_LOCK;
                 }
             }
             KeyboardEvent::UnicodePressed(unit) => {
@@ -305,14 +314,22 @@ impl RdpServerInputHandler for Input {
                     self.release(Release::Keysym(sym));
                 }
             }
-            KeyboardEvent::Synchronize(flags) if self.owner.claim(self.id) => {
-                self.send(Event::Sync(Locks {
-                    caps: flags.contains(SynchronizeFlags::CAPS_LOCK),
-                    num: flags.contains(SynchronizeFlags::NUM_LOCK),
-                }))
-            }
-            KeyboardEvent::Synchronize(_) => {
-                log::debug!("another viewer sets the lock keys; this Synchronize is dropped")
+            KeyboardEvent::Synchronize(flags) => {
+                // Sets every key up (MS-RDPBCGR 2.2.8.1.1.3.1.1.5), but FreeRDP up to 3.14 also
+                // sends one after each Caps Lock, whatever else is held.
+                if !after_caps {
+                    for key in self.held.release_keys() {
+                        self.send_held(key, false);
+                    }
+                }
+                if self.owner.claim(self.id) {
+                    self.send(Event::Sync(Locks {
+                        caps: flags.contains(SynchronizeFlags::CAPS_LOCK),
+                        num: flags.contains(SynchronizeFlags::NUM_LOCK),
+                    }));
+                } else {
+                    log::debug!("another viewer sets the lock keys; this one's are dropped");
+                }
             }
         }
     }
@@ -852,6 +869,36 @@ mod tests {
         first.keyboard(caps(false));
         assert_eq!(sent(&mut first_feed), vec![caps_sync(true), caps_sync(false)]);
         assert_eq!(sent(&mut second_feed), vec![]);
+    }
+
+    fn key(code: u8, pressed: bool) -> KeyboardEvent {
+        match pressed {
+            true => KeyboardEvent::Pressed { code, extended: false, extended1: false },
+            false => KeyboardEvent::Released { code, extended: false, extended1: false },
+        }
+    }
+
+    #[test]
+    fn a_synchronize_lets_go_of_keys_but_not_after_caps_lock() {
+        let owner = SyncOwner::default();
+        let (mut other, _) = Input::new(owner.clone());
+        other.keyboard(caps(false));
+        let (mut input, mut feed) = Input::new(owner);
+        input.mouse(MouseEvent::Button { x: 0, y: 0, button: MouseButton::Left, pressed: true });
+        input.keyboard(KeyboardEvent::UnicodePressed(0xE9));
+        input.keyboard(key(0x38, true));
+        sent(&mut feed);
+        input.keyboard(caps(false));
+        assert_eq!(sent(&mut feed), [Event::Keysym(0xE9, false), Event::Key(56, false)]);
+
+        input.keyboard(key(0x38, true));
+        input.keyboard(key(0x3A, true));
+        input.keyboard(key(0x3A, false));
+        sent(&mut feed);
+        input.keyboard(caps(true));
+        assert_eq!(sent(&mut feed), [], "FreeRDP's own after Caps Lock");
+        input.keyboard(caps(true));
+        assert_eq!(sent(&mut feed), [Event::Key(56, false)]);
     }
 
     #[test]
