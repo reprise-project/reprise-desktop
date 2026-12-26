@@ -1487,14 +1487,14 @@ pub fn restore_over(
     if let Some(then) = crate::ops::AFTER_BINNING.get() {
         then(&t.original, stop);
     }
-    let back = match drive {
+    let back = crate::ops::sync_renamed(&t.original, &held.files).and_then(|()| match drive {
         Some(_) => restore_free_in(t, at.as_fd()),
         None => {
             use std::os::fd::AsRawFd;
             let into = Path::new("/proc/self/fd").join(at.as_raw_fd().to_string());
             land_numbered(t, (&into, &bindir::held_name(at.as_fd(), dir)), name)
         }
-    };
+    });
     match back.map(landed) {
         Ok(back) if gone => {
             erase_held(&held);
@@ -5445,12 +5445,12 @@ mod tests {
     #[test]
     fn one_rename_or_delete_on_fat_waits_for_the_item_and_then_for_the_folder_it_left() {
         type Way = fn(&Path, Bins) -> bool;
-        let binned = &["Trash/files/a.txt", "Trash/files", ""];
+        let binned = &["Trash/files/a.txt", "Trash/files", "Trash/files/..", "", ".."];
         let ways: [(&str, Way, &[&str]); 3] = [
             (
                 "rename",
                 |at, _| crate::hidden::rename(at, &at.with_file_name("new")).is_ok(),
-                &["new", ""],
+                &["new", "", ".."],
             ),
             ("delete", |at, bins| bins.trash(at, None).is_ok(), binned),
             (
@@ -5490,6 +5490,26 @@ mod tests {
                 assert_eq!(item.info.exists(), !passes, "{way} {fs:x}: the record");
             }
         }
+    }
+
+    #[test]
+    fn a_file_that_a_restore_replaces_on_fat_is_on_the_disk_in_the_bin_before_the_item_is_back() {
+        let (t, bins, drive) = drives();
+        let at = drive.join("a.txt");
+        std::fs::write(&at, "old").unwrap();
+        let item = bins.trash(&at, None).unwrap();
+        std::fs::write(&at, "new").unwrap();
+        let seen = crate::replace::Seen::of(&at).unwrap();
+        let over = Replacing { seen, ..Default::default() };
+        let mut held = None;
+        let synced = crate::testfs::synced(0x4d44, t.path(), || {
+            held = restore_over(&item, &over, &bins, &AtomicBool::new(false)).unwrap().replaced;
+        });
+        let below = |p: &Path| p.strip_prefix(t.path()).unwrap().display().to_string();
+        let (held, at) = (held.unwrap().files, at.as_path());
+        let order = [&held, at].map(|p| [below(p), below(p.parent().unwrap())]);
+        let items: Vec<_> = synced.iter().filter(|p| !p.ends_with("/..")).cloned().collect();
+        assert_eq!(items, [&order[0][..], &order[1][1..], &order[1][..], &order[0][1..]].concat());
     }
 
     #[test]

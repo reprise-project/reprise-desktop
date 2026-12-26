@@ -1343,7 +1343,7 @@ fn rewrite_watched(
         return Err(Failure::Cancelled.why());
     }
     let ours = out.metadata().map_err(io)?;
-    replace((tmp, (ours.dev(), ours.ino())), zip, unchanged)?;
+    let old = replace((tmp, (ours.dev(), ours.ino())), zip, unchanged)?;
     if let Err(e) = m.flush_wait(|| crate::ops::sync_renamed(zip, zip)) {
         // The history still takes a Delete's copy: the zip may be without its entries by now.
         if kept.is_none() {
@@ -1351,6 +1351,7 @@ fn rewrite_watched(
         }
         log::warn!("reprisefs: flushing {}: {e}", zip.display());
     }
+    drop(old);
     if let Ok(d) = std::fs::File::open(dir) {
         let _ = m.flush_wait(|| d.sync_all());
     }
@@ -1420,12 +1421,12 @@ fn keep_copy(
 /// `unchanged` holds for what `zip` names: the two swapped in one step and swapped back when what
 /// came out fails it, so nothing renamed over the zip after the check is lost. A file system that
 /// cannot swap gets a save's rename instead ([`crate::ops::rename_over`]), right after one more
-/// check.
+/// check. Returns the old zip, whose removal writes the new name to a FAT drive.
 fn replace(
     (tmp, ours): (Temp, (u64, u64)),
     zip: &Path,
     unchanged: impl Fn(&std::fs::Metadata) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<Option<Temp>, String> {
     use std::os::unix::fs::MetadataExt;
     match exchange(&tmp.0, zip) {
         Ok(()) => {}
@@ -1433,14 +1434,14 @@ fn replace(
             unchanged(&std::fs::symlink_metadata(zip).map_err(io)?)?;
             let put = crate::ops::rename_over(&tmp.0, zip);
             std::mem::forget(tmp);
-            return put.map_err(io);
+            return put.map(|()| None).map_err(io);
         }
         Err(e) => return Err(io(e)),
     }
     // `tmp` names what the zip's name did; dropping it removes that file or, swapped back, ours.
     let out = std::fs::symlink_metadata(&tmp.0).map_err(io);
     let Err(why) = out.and_then(|now| unchanged(&now)) else {
-        return Ok(());
+        return Ok(Some(tmp));
     };
     if let Err(e) = exchange(&tmp.0, zip) {
         log::error!("reprisefs: cannot swap {} back: {e}", zip.display());

@@ -2427,12 +2427,18 @@ mod tests {
             drop(crate::undo::Step::alone(step).reverse(None, &mut Default::default()));
         };
         let undo = || made("made");
+        let for_good = || {
+            ["old", "new"].iter().for_each(|n| std::fs::write(p(n), n).unwrap());
+            let (old, seen) = (p("old"), crate::replace::Seen::of(&p("old")).unwrap());
+            drop(ops::put_restored(&p("new"), (&old, &old), seen, &AtomicBool::new(false)));
+        };
         // The folder that comes back writes the sizes itself.
-        let ways: [(&str, bool, &dyn Fn()); 4] = [
+        let ways: [(&str, bool, &dyn Fn()); 5] = [
             ("a record", true, &record),
             ("the sizes", false, &sizes),
             ("a question", true, &ask),
             ("a removal", true, &undo),
+            ("a replacement for good", true, &for_good),
         ];
         for (before, earlier, run) in ways {
             let m = Arc::<Meter>::default();

@@ -5572,12 +5572,19 @@ fn a_move_over_a_file_on_fat_that_cannot_flush_the_new_name_keeps_the_original()
 
 #[test]
 fn a_put_over_a_file_on_fat_flushes_the_old_one_in_the_bin_and_then_the_new_one_where_it_landed() {
-    let replaced = &["Trash/files/a.txt", "Trash/files", "dest/a.txt", "dest"][..];
-    let beside = &["dest/a (2).txt", "dest"][..];
+    let replaced = &[
+        "Trash/files/a.txt",
+        "Trash/files",
+        "Trash/files/..",
+        "dest/a.txt",
+        "dest",
+        "dest/..",
+    ][..];
+    let beside = &["dest/a (2).txt", "dest", "dest/.."][..];
     for (op, far, saved, order) in [
         (DropOp::Move, true, false, replaced),
         (DropOp::Move, true, true, beside),
-        (DropOp::Move, false, false, replaced),
+        (DropOp::Move, false, false, &[replaced, &["src", "src/.."]].concat()),
         (DropOp::Copy, false, false, replaced),
     ] {
         let b = Binned::new();
