@@ -1580,16 +1580,6 @@ fn glass_in_a_faded_tree_blurs_in_proportion_to_the_trees_opacity() {
     }
 }
 
-#[test]
-fn only_a_coarse_frame_that_holds_nothing_trails() {
-    assert!(trails(Quality::Coarse, Hold::No));
-    assert!(!trails(Quality::Full, Hold::No), "no drag, or fast_drag off");
-    assert!(
-        !trails(Quality::Coarse, Hold::Keep(Under::Anywhere)),
-        "a held frame keeps its blur as before"
-    );
-}
-
 /// White under a 120x80 sheet of glass at (20, 20), with a hidden black spot at (40, 40).
 fn spot_under_glass(ctx: &Rc<GlassCtx>) -> (DeskScene, TreeId, TreeId, Backdrop) {
     let mut scene = DeskScene::new();
@@ -1605,7 +1595,7 @@ fn spot_under_glass(ctx: &Rc<GlassCtx>) -> (DeskScene, TreeId, TreeId, Backdrop)
     (scene, spot, window, glass)
 }
 
-/// `late`: it showed the last pictures (`trails`); `changed`: the update after it changed them.
+/// `late`: it showed the last pictures (`trails_on`); `changed`: the update after it changed them.
 struct Screen {
     red: Vec<u32>,
     late: bool,
@@ -1930,6 +1920,8 @@ fn only_the_output_a_drag_shows_on_trails() {
         on_b.red,
         first.red
     );
+    ctx.begin(&a, Settings::default(), Quality::Coarse, Hold::Keep(Under::Anywhere));
+    assert!(!ctx.trails_on(&a, true), "a held frame keeps its blur");
 }
 
 #[test]

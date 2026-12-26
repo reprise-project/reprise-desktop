@@ -29,10 +29,6 @@ struct Badge {
     backdrop: Backdrop,
 }
 
-fn badge_origin(b: Rect) -> (i32, i32) {
-    (b.x + (b.width - BADGE) / 2, b.y + (b.height - BADGE) / 2)
-}
-
 /// Returns the badge and the scale it is drawn at.
 fn draw_badge(state: &State, out: &Output, numbers: &[u32]) -> (Canvas, i32) {
     let target = state.target_at(Some(out));
@@ -70,7 +66,7 @@ pub fn show(state: &mut State, names: &[String]) {
     for (out, b, numbers) in by_box(numbered) {
         let (canvas, scale) = draw_badge(state, &out, &numbers);
         let m = panel::margin(&state.config.theme);
-        let at = badge_origin(b);
+        let at = (b.x + (b.width - BADGE) / 2, b.y + (b.height - BADGE) / 2);
         let pane = match state.config.theme.glass() {
             Some(g) if crate::glass::wanted(&state.config) => Some(Pane {
                 shapes: vec![PaneShape {
@@ -125,12 +121,6 @@ pub fn hide(state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_badge_sits_in_the_middle_of_its_output() {
-        assert_eq!(badge_origin(Rect::new(0, 0, 1920, 1080)), (860, 440));
-        assert_eq!(badge_origin(Rect::new(1920, -200, 1280, 1024)), (2460, 212));
-    }
 
     #[test]
     fn copies_showing_one_box_share_a_badge_with_their_numbers() {

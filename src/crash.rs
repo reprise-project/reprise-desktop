@@ -67,20 +67,12 @@ pub fn restart_argv(
     out
 }
 
-pub fn notice_text() -> String {
-    tr!("pow-crash-notice")
-}
-
-pub fn starts_locked(after_crash: bool, was_locked: bool) -> bool {
-    after_crash && was_locked
-}
-
 /// Runs once the backend is up, and after `spawn::stop_stale_scopes`, which would stop a locker the
 /// lock starts. `locked`: the restart was passed `--locked`; `active`: the seat's state at start.
 pub fn on_start(state: &mut State, after_crash: bool, locked: bool, active: bool) {
     // A state file still unread may say the crashed session was locked.
     let unread = state.state_read().is_none();
-    if starts_locked(after_crash, locked || state.session.was_locked || unread) {
+    if after_crash && (locked || state.session.was_locked || unread) {
         crate::lockview::lock(state);
     } else if state.session.was_locked {
         crate::state::save_screen_locked(false);
@@ -93,7 +85,7 @@ pub fn on_start(state: &mut State, after_crash: bool, locked: bool, active: bool
                 state,
                 crate::notifyview::Own::Session,
                 "Reprise",
-                &notice_text(),
+                &tr!("pow-crash-notice"),
             );
         });
     }
@@ -287,7 +279,7 @@ mod tests {
             h.dispatch();
             own(&h)
         };
-        assert_eq!(notice(true).as_deref(), Some(notice_text().as_str()));
+        assert_eq!(notice(true), Some(tr!("pow-crash-notice")));
         assert_eq!(notice(false), None);
     }
 

@@ -52,14 +52,6 @@ pub enum Take {
     Picked(WindowId),
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Press {
-    Now,
-    After(Duration),
-    /// Cancels the one that waits.
-    Cancel,
-}
-
 /// The whole seconds left, rounded up, and how long until that count drops.
 fn countdown(due: Instant, now: Instant) -> (u64, Duration) {
     let left = due.saturating_duration_since(now);
@@ -68,26 +60,17 @@ fn countdown(due: Instant, now: Instant) -> (u64, Duration) {
     (secs, next)
 }
 
-fn press(delay: u8, waiting: bool) -> Press {
-    match (waiting, delay) {
-        (true, _) => Press::Cancel,
-        (false, 0) => Press::Now,
-        (false, s) => Press::After(Duration::from_secs(s.into())),
-    }
-}
-
 impl State {
     /// Takes the shot now or after `[screenshot] delay`; while one waits, cancels that one instead.
     pub fn shoot(&mut self, take: Take) {
-        let wait = match press(self.config.screenshot.delay, self.shots.waiting.is_some()) {
-            Press::Cancel => {
-                self.cancel_waiting_shot();
-                return;
-            }
-            Press::Now => return self.take(take),
-            Press::After(wait) => wait,
-        };
-        let due = Instant::now() + wait;
+        if self.cancel_waiting_shot() {
+            return;
+        }
+        let delay = self.config.screenshot.delay;
+        if delay == 0 {
+            return self.take(take);
+        }
+        let due = Instant::now() + Duration::from_secs(delay.into());
         let first = countdown(due, Instant::now()).1;
         let armed = crate::timers::every(&self.handle, first, move |state| {
             let (left, next) = countdown(due, Instant::now());
@@ -833,6 +816,9 @@ mod tests {
         assert_eq!(h.state.shots.taken, [Take::Content], "only the third is taken");
         assert!(!shown(&h.state).contains(&Builtin::Countdown));
         assert_eq!(h.state.shot_countdown(), None);
+        h.state.config.screenshot.delay = 0;
+        h.state.shoot(Take::Screen);
+        assert_eq!(h.state.shots.taken, [Take::Content, Take::Screen], "no delay takes it now");
     }
 
     #[test]

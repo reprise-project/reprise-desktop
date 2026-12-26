@@ -24,10 +24,6 @@ impl Standby {
     }
 }
 
-pub fn wanted(rdp_on: bool, monitors: usize) -> bool {
-    rdp_on && monitors == 0
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     Add,
@@ -82,7 +78,8 @@ fn spec_of(output: &Output) -> Spec {
 
 /// Never while remote screens hold the desktop.
 fn wanted_now(state: &State) -> bool {
-    wanted(state.standby.rdp_on, monitors(state))
+    state.standby.rdp_on
+        && monitors(state) == 0
         && crate::virtualout::remote_outputs(state).is_empty()
 }
 

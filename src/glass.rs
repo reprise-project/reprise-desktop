@@ -1067,7 +1067,7 @@ impl GlassCtx {
             return false;
         };
         let was = std::mem::replace(&mut b.dragged, dragged);
-        trails(pass.quality, pass.hold) && (dragged || was)
+        pass.quality == Quality::Coarse && pass.hold == Hold::No && (dragged || was)
     }
 
     /// Draws the frame's glass from the pictures as they stand. False when they do not fit: another
@@ -1552,11 +1552,6 @@ pub fn wanted(config: &Config) -> bool {
 /// Logical pixels a window may move between frames before trailing glass reads past the last update
 /// ([`Pass::lead`]).
 pub const LATE_LEAD: i32 = 64;
-
-/// Without the per-output half ([`GlassCtx::trails_on`]).
-fn trails(quality: Quality, hold: Hold) -> bool {
-    quality == Quality::Coarse && hold == Hold::No
-}
 
 pub fn drag_shows_on(scene: &DeskScene, dragged: Option<TreeId>, output: &Output) -> bool {
     dragged.is_some_and(|t| scene.outputs_of(t).contains(output))
