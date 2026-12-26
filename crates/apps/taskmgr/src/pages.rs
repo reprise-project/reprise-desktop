@@ -441,12 +441,12 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
         let top = t.perf.figs.offset().1;
         t.perf.figs.scroll_to(&col.frame, top);
     }
-    let key = (t.page(), ctx.size);
-    if t.form_for != Some(key) || t.form_perf != lay.perf {
+    let page = t.page();
+    if t.form_for != Some(page) || t.form_perf != lay.perf {
         let mut f = build_form(t, &lay, ctx);
         f.carry(&t.form);
         t.form = f;
-        t.form_for = Some(key);
+        t.form_for = Some(page);
         t.form_perf = lay.perf.clone();
     }
     let app = t.selected_app();
@@ -472,7 +472,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
         (t.selected_session()).is_some_and(|r| t.asks_admin(Reach::Session { uid: r.session.uid }));
     let net = t.net.options;
     let f = &mut t.form;
-    match key.0 {
+    match page {
         Page::Applications => {
             f.set_enabled(END_TASK, end_task);
             f.set_enabled(SWITCH_TO, switch);
