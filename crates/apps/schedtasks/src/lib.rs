@@ -1,5 +1,4 @@
 //! reprise-schedtasks: the systemd user manager's timers, and those New Task writes ([`units`]).
-//! docs/programs.md covers what the window does.
 
 #[cfg(test)]
 reprisebus::test_session!();

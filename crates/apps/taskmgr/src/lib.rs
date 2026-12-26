@@ -1296,7 +1296,8 @@ impl TaskMgr {
         self.forest.programs.get(l.program?)
     }
 
-    /// Follows docs/programs.md's End Task.
+    /// Offers End Now for what hangs after [`END_WAIT`]. A program that answered with a box of its
+    /// own is left running.
     fn check_ending(&mut self) {
         let was_offered = self.offers_end_now();
         let (starts, snap, entries) = (&self.starts, &self.snap, &self.entries);

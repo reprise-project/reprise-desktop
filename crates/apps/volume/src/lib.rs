@@ -1,5 +1,5 @@
-//! Volume Control: one column per output device and playing program, or per recording device
-//! (docs/programs.md). A volume or balance write sets each channel, so balance survives a volume
+//! Volume Control: one column per output device and playing program, or per recording device.
+//! A volume or balance write sets each channel, so balance survives a volume
 //! change. Hidden columns and Advanced Controls persist ([`state`]).
 
 #[cfg(test)]

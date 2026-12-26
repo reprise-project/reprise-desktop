@@ -73,8 +73,8 @@ impl<F: Fn(u32, u32, u32) -> Option<u32>> Layouts<F> {
         (letter(key) || !c.is_ascii()).then_some(key)
     }
 
-    /// The keysym a Ctrl, Alt or Super chord reads on a key that types another sign, `syms`
-    /// (docs/features.md, keyboard layouts).
+    /// The keysym a Ctrl, Alt or Super chord reads on a key that types another sign, `syms`, so
+    /// `Super+1` works where the digits need Shift.
     pub fn stands_for(&self, code: u32, syms: &[u32]) -> Option<u32> {
         let types = |sym| syms.contains(&sym);
         let ch = |c: u8| Some(u32::from(c));
