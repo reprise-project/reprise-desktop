@@ -122,9 +122,6 @@ pub struct PowerState {
     /// The built-in panels `follow_lid` took out of the layout and that are not back yet: the ones
     /// an opening lid puts back.
     lid_took: Vec<String>,
-    /// The lid at the login screen, which keeps it apart from `lid_closed`: it only darkens
-    /// the panels under a remote client elsewhere.
-    greeter_lid_closed: bool,
     /// Runs the lid action `LID_GRACE` after arming if the lid is still closed with no external output.
     lid_timer: Option<RegistrationToken>,
     /// A hold refused the lid's sleep, which runs again without it.
@@ -1182,7 +1179,7 @@ pub fn remote_control_changed(state: &mut State) {
 /// The login screen runs no lid action: a shut lid darkens the panels while a remote client
 /// works elsewhere, and logind acts on it otherwise.
 fn greeter_lid(state: &mut State, closed: bool) {
-    state.power.greeter_lid_closed = closed;
+    state.power.lid_closed = closed;
     match closed {
         true => remote_lid(state),
         false => light_panels(state),
@@ -1192,11 +1189,7 @@ fn greeter_lid(state: &mut State, closed: bool) {
 /// A remote client came or went (`remote_held`): a shut lid's panels go dark as the first comes
 /// and come back, with a lid check in a session, as the last goes. Off the seat, nothing.
 fn remote_lid(state: &mut State) {
-    let closed = match state.host {
-        crate::compositor::Host::Greeter => state.power.greeter_lid_closed,
-        _ => state.power.lid_closed,
-    };
-    let shut = closed && !external_in_layout(state) && crate::backend::session_active(state);
+    let shut = shut_away(state) && crate::backend::session_active(state);
     if remote_held(state) {
         if shut {
             held_lid(state);
@@ -2207,6 +2200,11 @@ mod tests {
             assert_eq!(panel_sets(&jobs), [0], "the panel goes dark");
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::Off);
             assert_eq!(panel_sets(&jobs), [60], "opening the lid brings back 60%");
+
+            switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+            assert_eq!(panel_sets(&jobs), [0]);
+            crate::power::input_back(&mut h.state, |_| {});
+            assert_eq!(panel_sets(&jobs), [60], "opened away from the login screen's seat");
 
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
             assert_eq!(panel_sets(&jobs), [0]);
