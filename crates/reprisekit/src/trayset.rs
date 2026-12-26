@@ -304,61 +304,6 @@ impl TraySet {
             TrayArt::Location => vec![on(&self.location)],
         }
     }
-
-    /// The next draw decodes the ones it needs.
-    pub(crate) fn forget(&'static self) {
-        for s in self.strips() {
-            s.forget();
-        }
-    }
-
-    fn strips(&'static self) -> Vec<&'static Strip> {
-        let mut all = vec![
-            &self.net_wired,
-            &self.bluetooth_on,
-            &self.bluetooth_off,
-            &self.battery_low,
-            &self.battery_critical,
-            &self.power_ac,
-            &self.phone,
-            &self.printer,
-            &self.update,
-            &self.restart,
-            &self.log_off,
-            &self.usb_stick,
-            &self.sticky,
-            &self.mouse,
-            &self.key,
-            &self.sun,
-            &self.sun_warm,
-            &self.bell,
-            &self.recording,
-            &self.screen,
-            &self.microphone,
-            &self.camera,
-            &self.location,
-            &self.badge_error,
-            &self.badge_check,
-            &self.badge_urgent,
-            &self.badge_busy,
-            &self.badge_mute,
-            &self.badge_limited,
-            &self.badge_lock,
-            &self.badge_bolt,
-            &self.badge_moon,
-            &self.badge_rec,
-            &self.badge_clock,
-            &self.badge_count_many,
-        ];
-        all.extend(&self.net_wireless);
-        all.extend(&self.volume);
-        all.extend(&self.battery);
-        all.extend(&self.sticky_held);
-        all.extend(&self.mouse_picked);
-        all.extend(&self.mouse_held);
-        all.extend(&self.badge_count);
-        all
-    }
 }
 
 /// The largest strip size that fits in `px` and its whole enlargement that still fits; `px` itself
@@ -384,27 +329,12 @@ mod tests {
     }
 
     #[test]
-    fn a_forgotten_set_holds_no_decoded_picture_and_draws_the_same_again() {
-        static OWN: TraySet = tray_set!("art/icons/glass/", lock_aside: (-6, 0));
-        let decoded = || {
-            let sizes = OWN.strips().into_iter().map(|s| s.decoded_sizes());
-            sizes.filter(|s| !s.is_empty()).collect::<Vec<_>>()
-        };
-        let bell = TrayArt::Bell { unseen: 3, dnd: true };
-        let first = OWN.draw(bell, 16);
-        let drawn = "the bell, the moon and the count, at the size drawn alone";
-        assert_eq!(decoded(), [[16], [16], [16]], "{drawn}");
-        OWN.forget();
-        assert!(decoded().is_empty());
-        assert_eq!(OWN.draw(bell, 16), first);
-    }
-
-    #[test]
     fn every_strip_holds_each_size() {
         for (name, set) in sets() {
-            let strips = set.strips();
-            assert_eq!(strips.len(), 68, "{name}");
-            for s in strips {
+            let drawn = (crate::trayart::every().into_iter())
+                .flat_map(|art| set.layers(art).into_iter().map(|(s, ..)| s));
+            let levels = set.net_wireless.iter().chain(&set.battery).chain(&set.badge_count);
+            for s in drawn.chain(levels) {
                 for px in STRIP_PX {
                     let c = s.at(px as i32);
                     assert_eq!((c.width, c.height), (px, px), "{name} {s:?}");

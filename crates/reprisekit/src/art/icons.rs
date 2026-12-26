@@ -134,16 +134,6 @@ impl Strip {
         lock(&self.decoded)[i].get_or_insert_with(|| self.decode(i)).resample_box(px, px)
     }
 
-    pub fn forget(&self) {
-        *lock(&self.decoded) = [const { None }; STRIP_PX.len()];
-    }
-
-    #[cfg(test)]
-    pub(crate) fn decoded_sizes(&self) -> Vec<u32> {
-        let cells = lock(&self.decoded);
-        cells.iter().flatten().map(|c| c.width).collect()
-    }
-
     /// The cell of [`STRIP_PX`]'s size `i`. Panics with the file's name on a file that is not a
     /// strip: the bytes are compiled in.
     fn decode(&self, i: usize) -> Canvas {
