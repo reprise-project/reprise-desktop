@@ -64,7 +64,8 @@ const SLIDE: Duration = Duration::from_secs(3);
 /// How long a slideshow holds on a picture it cannot show, at most its pace.
 const SLIDE_FAILED: Duration = Duration::from_secs(1);
 
-/// How long the picture before stays in the box while the next one opens.
+/// How long the picture before stays in the box while the next one opens; past it the box says that
+/// it is opening.
 const LINGER: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +73,8 @@ enum Blank {
     Nothing,
     /// `refused`: a key asked for the picture before it opened.
     Loading {
+        /// It has taken [`LINGER`], and the box says so.
+        slow: bool,
         refused: bool,
     },
     Failed(String),
@@ -109,13 +112,15 @@ struct Viewer {
     /// The shown picture's file as it was when it was last read, also when it was no picture then.
     read: Option<load::Stamp>,
     /// Counts opens, so a decode that lands after the next open is dropped.
-    generation: u64,
+    generation: load::Generation,
     view: ImageView,
     frame: usize,
     frame_due: Option<Instant>,
     /// Nothing of the window shows, so the frames stand still.
     suspended: bool,
     slide_due: Option<Instant>,
+    /// When an open under way counts as slow.
+    slow_due: Option<Instant>,
     slides: slides::Slides,
     /// A test's stopped clock; `None` reads the system's.
     clock: Option<Instant>,
@@ -229,12 +234,13 @@ impl Viewer {
             watch: None,
             stale: false,
             read: None,
-            generation: 0,
+            generation: load::Generation::default(),
             view: ImageView::new((0, 0)),
             frame: 0,
             frame_due: None,
             suspended: false,
             slide_due: None,
+            slow_due: None,
             slides: slides::Slides::default(),
             clock: None,
             slideshow_at_start: false,
@@ -296,7 +302,7 @@ impl Viewer {
                 let _ = tx.send(job);
             }
             None => {
-                let msg = load::run(job);
+                let msg = load::run(job, &self.generation);
                 self.handle(msg);
             }
         }
@@ -322,7 +328,7 @@ impl Viewer {
     }
 
     fn load_current(&mut self) {
-        self.generation += 1;
+        self.generation.next();
         if let Some(p) = self.picture.take() {
             self.linger(p);
         }
@@ -333,6 +339,7 @@ impl Viewer {
         self.rendered = None;
         self.asked = None;
         self.frame_due = None;
+        self.slow_due = None;
         if let Some(w) = &mut self.walk {
             w.leave(&mut self.folder.pictures, self.folder.at);
         }
@@ -342,9 +349,10 @@ impl Viewer {
             self.arm();
             return;
         };
-        self.blank = Blank::Loading { refused: false };
+        self.blank = Blank::Loading { refused: false, slow: false };
+        self.slow_due = Some(self.now() + LINGER);
         self.arm();
-        let generation = self.generation;
+        let generation = self.generation.get();
         match self.walk.as_ref().and_then(|w| Some((w.zip.clone(), w.entry(&path)?.clone()))) {
             Some((zip, entry)) => self.send(Job::OpenEntry { generation, zip, entry }),
             None => self.send(Job::Open { generation, path }),
@@ -412,7 +420,7 @@ impl Viewer {
         }
         self.stale = false;
         if let Some(path) = self.folder.current().map(Path::to_path_buf) {
-            self.send(Job::Reread { generation: self.generation, path, was: self.read });
+            self.send(Job::Reread { generation: self.generation.get(), path, was: self.read });
         }
     }
 
@@ -436,16 +444,18 @@ impl Viewer {
 
     /// The status bar says that the picture is not open yet, until it is.
     fn too_early(&mut self) -> Reply {
-        if !self.blank_loading() {
-            return Reply::none();
+        match &mut self.blank {
+            Blank::Loading { refused, .. } if self.picture.is_none() => {
+                *refused = true;
+                Reply::redraw()
+            }
+            _ => Reply::none(),
         }
-        self.blank = Blank::Loading { refused: true };
-        Reply::redraw()
     }
 
     /// Keeps the zoom.
     pub(crate) fn reshow(&mut self, p: Picture) {
-        self.generation += 1;
+        self.generation.next();
         self.rendered = None;
         self.asked = None;
         self.crop = None;
@@ -489,10 +499,11 @@ impl Viewer {
     fn handle(&mut self, msg: Msg) -> bool {
         match msg {
             Msg::Opened { generation, picture, copied } => {
-                if generation != self.generation {
+                if generation != self.generation.get() {
                     return false;
                 }
                 self.lingering = None;
+                self.slow_due = None;
                 if let (Some(w), Some(copied)) = (&mut self.walk, copied) {
                     w.shown(&mut self.folder.pictures, self.folder.at, copied);
                 }
@@ -532,7 +543,7 @@ impl Viewer {
                 self.arm();
             }
             Msg::Reread { generation, picture } => {
-                if generation != self.generation {
+                if generation != self.generation.get() {
                     return false;
                 }
                 if self.turn_unsaved() || self.saving.is_some() {
@@ -552,7 +563,7 @@ impl Viewer {
                 }
             }
             Msg::Unread { generation, file } => {
-                if generation != self.generation {
+                if generation != self.generation.get() {
                     return false;
                 }
                 self.read = file.stamp;
@@ -602,6 +613,11 @@ impl Viewer {
     fn due(&mut self) {
         let now = self.now();
         self.lingering.take_if(|k| k.until <= now);
+        if self.slow_due.take_if(|at| *at <= now).is_some()
+            && let Blank::Loading { slow, .. } = &mut self.blank
+        {
+            *slow = true;
+        }
         if self.slide_due.is_some_and(|at| at <= now) {
             self.slide_due = Some(now + self.slides.kept.pace.every());
             if !self.blank_loading() && !self.asking() && !self.turn_unsaved() {
@@ -634,7 +650,7 @@ impl Viewer {
     fn next_due(&self) -> Option<Instant> {
         let lingers = self.lingering.as_ref().map(|k| k.until);
         let frame = self.frame_due.filter(|_| !self.suspended);
-        [self.slide_due, frame, lingers].into_iter().flatten().min()
+        [self.slide_due, frame, self.slow_due, lingers].into_iter().flatten().min()
     }
 
     /// Asks first about an unsaved turn.
@@ -789,7 +805,7 @@ impl App for Viewer {
             .inspect_err(|e| log::warn!("imageviewer: no folder watch: {e}"))
             .ok();
         let (post, rx) = Poster::channel(waker);
-        self.jobs = Some(load::spawn(post.clone()));
+        self.jobs = Some(load::spawn(post.clone(), self.generation.clone()));
         self.timer = Some(Timer::spawn(post));
         self.msgs = Some(rx);
         self.load_current();
