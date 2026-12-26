@@ -4,12 +4,14 @@
 use reprisebus::mutex::lock;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::stream::StreamExt;
 use zbus::message::Header;
+use zbus::proxy::MethodFlags;
 use zbus::{Connection, ObjectPath, OwnedObjectPath};
 
 use super::bus::{Poster, SET_TIMEOUT, error_of};
@@ -31,6 +33,9 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(50);
 
 /// The tray follows a transfer no more often.
 const TELL_EVERY: Duration = Duration::from_secs(1);
+
+/// Object Push and what it stands on.
+const PLUGINS: &str = "--plugin=bluetooth,filesystem,opp";
 
 /// Every refusal is `Rejected`: obexd reads any other error, `Canceled` included, as no answer
 /// and saves the file in its own folder.
@@ -70,7 +75,7 @@ struct Shared {
     /// obexd's `Cancel` names no transfer, and it may ask again before a cancelled prompt closed.
     waiting: Mutex<Option<String>>,
     receiving: AtomicBool,
-    /// A `RegisterAgent` is out; the obexd it starts is not a restarted one.
+    /// An obexd that comes up meanwhile is the one [`Obex::register`] waits for.
     registering: AtomicBool,
     /// The obexd the agent is registered with, by unique name.
     registered: Mutex<Option<String>>,
@@ -266,11 +271,12 @@ impl Agent {
 pub struct Obex {
     conn: Connection,
     shared: Arc<Shared>,
+    program: PathBuf,
 }
 
-/// A `RegisterAgent` may start obexd first, so it gets longer than a plain call.
 pub(super) async fn session() -> zbus::Result<Connection> {
-    let builder = zbus::connection::Builder::session().method_timeout(SET_TIMEOUT);
+    let limit = reprisebus::METHOD_TIMEOUT;
+    let builder = zbus::connection::Builder::session().method_timeout(limit);
     builder.build().await
 }
 
@@ -284,7 +290,11 @@ pub(super) fn start(
     let (tx, cmds) = async_channel::unbounded();
     zruntime::spawn(async move {
         let obex = match conn.await {
-            Ok(c) => serve(c, bluez, poster.clone()).await,
+            Ok(c) => {
+                let places = ("/usr/lib/bluetooth/obexd", "/usr/libexec/bluetooth/obexd");
+                let program = reprisefs::sysinfo::family().pick(places.0, places.1);
+                serve(c, bluez, poster.clone(), program.into()).await
+            }
             Err(e) => {
                 log::info!("no session bus ({e}); files cannot be received");
                 poster.post(BzMsg::Obex(false));
@@ -304,7 +314,12 @@ pub(super) fn start(
     tx
 }
 
-async fn serve(conn: Connection, bluez: Connection, poster: Poster) -> Option<Obex> {
+async fn serve(
+    conn: Connection,
+    bluez: Connection,
+    poster: Poster,
+    program: PathBuf,
+) -> Option<Obex> {
     let shared = Arc::new(Shared::new());
     let agent = Agent { poster: poster.clone(), bluez, shared: shared.clone() };
     if let Err(e) = conn.object_server().at(PATH, agent).await {
@@ -312,7 +327,7 @@ async fn serve(conn: Connection, bluez: Connection, poster: Poster) -> Option<Ob
         poster.post(BzMsg::Obex(false));
         return None;
     }
-    let obex = Obex { conn, shared };
+    let obex = Obex { conn, shared, program };
     poster.post(BzMsg::Obex(reprisebus::startable(&obex.conn, NAME).await));
     // Before the agent registers: a file accepted meanwhile would count as left behind.
     if let Some(cache) = reprisexdg::cache_home() {
@@ -326,8 +341,8 @@ async fn serve(conn: Connection, bluez: Connection, poster: Poster) -> Option<Ob
 fn refusal(e: &zbus::Error) -> String {
     match reprisebus::error::name(e) {
         Some(n) if n.ends_with(".AlreadyExists") => tr!("receive-other-program"),
-        Some(_) => error_of(e),
-        None => tr!("receive-no-answer"),
+        Some(n) if n.starts_with("org.bluez.") => error_of(e),
+        _ => tr!("receive-no-answer"),
     }
 }
 
@@ -416,9 +431,28 @@ impl Obex {
 
     async fn agent_manager(&self, method: &str) -> zbus::Result<()> {
         let agent = (ObjectPath::from_static_str_unchecked(PATH),);
-        let (path, iface) = (MANAGER_PATH, Some(MANAGER_IFACE));
-        let call = (self.conn).call_method(Some(NAME), path, iface, method, &agent);
-        call.await.map(|_| ())
+        let p = reprisebus::uncached(&self.conn, NAME, MANAGER_PATH, MANAGER_IFACE).await?;
+        let call = p.call_with_flags::<_, _, ()>(method, MethodFlags::NO_AUTO_START, &agent);
+        reprisebus::within(SET_TIMEOUT, call).await.map(|_| ())
+    }
+
+    /// The obexd that the bus would start also hands a paired device its folder, the address book
+    /// and messages, all without a question. Ours ends with this program.
+    async fn run(&self) -> zbus::Result<()> {
+        let mut owners = reprisebus::signals(&self.conn, NAME, &[]).await;
+        if reprisebus::on_bus(&self.conn, NAME).await != Some(false) {
+            return Ok(());
+        }
+        let mut obexd = Command::new(&self.program);
+        obexd.arg(PLUGINS);
+        reprisefs::subprocess::die_with_thread_by(&mut obexd, libc::SIGTERM);
+        let job = move || match obexd.spawn().and_then(|mut c| c.wait()) {
+            Ok(status) => log::info!("obexd ended: {status}"),
+            Err(e) => log::warn!("cannot start obexd: {e}"),
+        };
+        std::thread::Builder::new().name("obexd".into()).spawn(job)?;
+        reprisebus::or_late(reprisebus::METHOD_TIMEOUT, owners.next()).await;
+        Ok(())
     }
 
     async fn stop(&self, transfer: &str) -> zbus::Result<()> {
@@ -468,7 +502,11 @@ impl Obex {
 
     async fn register(&self) -> zbus::Result<()> {
         self.shared.registering.store(true, Ordering::Relaxed);
-        let r = self.agent_manager("RegisterAgent").await;
+        let r = async {
+            self.run().await?;
+            self.agent_manager("RegisterAgent").await
+        };
+        let r = r.await;
         match &r {
             Ok(()) => {
                 *lock(&self.shared.registered) = reprisebus::name_owner(&self.conn, NAME).await;
@@ -555,15 +593,16 @@ impl Obex {
         for a in lost.into_values() {
             let _ = finish(a, false, poster).recv().await;
         }
-        // An obexd that went away is started again, so the computer keeps offering Object Push.
         let owner = reprisebus::name_owner(&self.conn, NAME).await;
         let fresh = (owner.is_none() || *lock(&self.shared.registered) != owner)
             && !self.shared.registering.load(Ordering::Relaxed);
         if !fresh {
             return;
         }
-        lock(&self.shared.registered).take();
-        if self.shared.receiving.load(Ordering::Relaxed) {
+        // An obexd that went away is started again, so the computer keeps offering Object Push,
+        // but not one that ended before it took the agent: it would end again.
+        let worked = lock(&self.shared.registered).take().is_some();
+        if (owner.is_some() || worked) && self.shared.receiving.load(Ordering::Relaxed) {
             let refused = self.register().await.err().map(|e| refusal(&e));
             poster.post(BzMsg::ReceiveRefused(refused));
         }
@@ -620,6 +659,7 @@ pub(super) mod tests {
     pub(crate) use reprisebus::testbus::{Bus, bus};
 
     pub(crate) use reprisebus::testbus::connect;
+    use reprisebus::testbus::until_async;
 
     const ADAPTER: &str = "00:AA:01:00:00:00";
     const PAIRED: &str = "AA:BB:CC:DD:EE:01";
@@ -629,6 +669,8 @@ pub(super) mod tests {
     const SHORT: Duration = Duration::from_millis(300);
     const LONG: Duration = reprisebus::testbus::CEILING;
     const TRANSFER: &str = "/org/bluez/obex/server/session0/transfer0";
+    /// In place of obexd, which would come up on this session's own bus.
+    const NONE: &str = "/nonexistent/obexd";
 
     struct FakeAdapter;
 
@@ -844,7 +886,8 @@ pub(super) mod tests {
         let (out, posted, registered) = zbus::block_on(async {
             let (_bluez, obexd, registered) = fakes(&bus.1, name, from).await;
             let conn = connect(&bus.1).await;
-            let obex = serve(conn.clone(), conn.clone(), poster).await.expect("served");
+            let obex =
+                serve(conn.clone(), conn.clone(), poster, NONE.into()).await.expect("served");
             obex.receive(true).await.unwrap();
             let out = body(&bus.1, &obexd, &conn, &obex).await;
             (out, posted, registered)
@@ -1085,7 +1128,7 @@ pub(super) mod tests {
         let (obexd, conn, obex, _bluez) = zbus::block_on(async {
             let (bluez, obexd, _) = fakes(&bus.1, "late.txt", PAIRED).await;
             let conn = connect(&bus.1).await;
-            let served = serve(conn.clone(), conn.clone(), poster.clone()).await;
+            let served = serve(conn.clone(), conn.clone(), poster.clone(), NONE.into()).await;
             let obex = served.expect("served");
             obex.receive(true).await.unwrap();
             (obexd, conn, obex, bluez)
@@ -1109,7 +1152,8 @@ pub(super) mod tests {
         let (first, second, obex, _conns) = zbus::block_on(async {
             let (bluez, obexd, first) = fakes(&bus.1, "idle.txt", PAIRED).await;
             let conn = connect(&bus.1).await;
-            let obex = serve(conn.clone(), conn.clone(), poster).await.expect("served");
+            let obex =
+                serve(conn.clone(), conn.clone(), poster, NONE.into()).await.expect("served");
             // Unticked with a file under way, which kept the agent.
             *lock(&obex.shared.registered) = obexd.unique_name().map(|n| n.to_string());
             obexd.release_name(NAME).await.unwrap();
@@ -1146,7 +1190,8 @@ pub(super) mod tests {
             };
             reprisebus::testbus::serve(&obexd, SECOND, second).await;
             let conn = connect(&bus.1).await;
-            let obex = serve(conn.clone(), conn.clone(), poster).await.expect("served");
+            let obex =
+                serve(conn.clone(), conn.clone(), poster, NONE.into()).await.expect("served");
             obex.receive(true).await.unwrap();
             (obexd, conn, (bluez, obex))
         });
@@ -1209,5 +1254,52 @@ pub(super) mod tests {
             sweep(&conn, &root, &poster).await;
             assert!(posted.try_recv().is_err(), "nothing was left");
         });
+    }
+
+    #[test]
+    fn an_obexd_of_its_own_takes_pushed_files_alone_and_the_one_of_the_bus_never_starts() {
+        let dir = std::env::temp_dir().join(format!("reprise-bt-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (stock, program, starts) = (dir.join("stock"), dir.join("obexd"), dir.join("starts"));
+        let exec = format!("/bin/sh -c 'touch {}'", stock.display());
+        let service = format!("[D-BUS Service]\nName={NAME}\nExec={exec}\n");
+        std::fs::write(dir.join("org.bluez.obex.service"), service).unwrap();
+        // A child writes the stand-in: a write handle opened here would leak into a child that a
+        // parallel test forks, failing the exec with ETXTBSY.
+        let write = r#"printf '#!/bin/sh\necho "$*" >>"%s"\n' "$1" >"$2" && chmod 755 "$2""#;
+        let sh = Command::new("sh").args(["-c", write, "sh"]).args([&starts, &program]).status();
+        assert!(sh.unwrap().success());
+        let started = || std::fs::read_to_string(&starts).unwrap_or_default();
+        let until = |times: usize| {
+            until_async("obexd is started", move || started().lines().count() == times)
+        };
+        let bus = reprisebus::testbus::bus_with_services_in(&dir);
+        let (poster, posted) = Poster::channel(repriseapp::waker());
+        zbus::block_on(async {
+            let conn = connect(&bus.1).await;
+            let obex = serve(conn.clone(), conn, poster, program).await.expect("served");
+            assert!(obex.receive(true).await.is_err(), "it never came up");
+            let up = async {
+                until(2).await;
+                fakes(&bus.1, "own.txt", PAIRED).await
+            };
+            let (on, (bluez, obexd, agent)) = futures_util::join!(obex.receive(true), up);
+            on.unwrap();
+            assert_eq!(agent.recv_timeout(LONG).as_deref(), Ok(PATH));
+            bluez.release_name(super::super::bus::NAME).await.unwrap();
+            obexd.release_name(NAME).await.unwrap();
+            // It is started again, and ends before it takes the agent.
+            until(3).await;
+            connect(&bus.1).await.request_name(NAME).await.unwrap();
+            let silent = tr!("receive-no-answer");
+            let refused = |m| matches!(m, BzMsg::ReceiveRefused(Some(why)) if why == silent);
+            until_async("the refusal", || posted.try_iter().any(refused)).await;
+            let (_bluez, _obexd, agent) = fakes(&bus.1, "other.txt", PAIRED).await;
+            until_async("another's obexd is used", || agent.try_recv().is_ok()).await;
+            obex.receive(false).await.unwrap();
+        });
+        assert_eq!(started(), "--plugin=bluetooth,filesystem,opp\n".repeat(3));
+        assert!(!stock.exists(), "it also hands out the address book");
     }
 }
