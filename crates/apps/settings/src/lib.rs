@@ -397,6 +397,8 @@ struct SettingsApp {
     /// Each page's, for the search field's query (`searchhost`); empty while the field is.
     search_hits: Vec<Option<repriseconf::pages::Hit>>,
     click_test: pages::ClickTest,
+    /// Presses on the rows of the Window Rules list.
+    rule_clicks: reprisekit::pointer::DoubleClick<Option<usize>>,
 
     entries: Vec<reprisefs::autostart::Entry>,
     /// By id: the `entries` whose program is gone, which the list marks.
@@ -894,6 +896,7 @@ impl SettingsApp {
             sheet,
             search_hits: Vec::new(),
             click_test: pages::ClickTest::default(),
+            rule_clicks: Default::default(),
             entries: Vec::new(),
             startup_gone: Default::default(),
             applied_checks: Vec::new(),
