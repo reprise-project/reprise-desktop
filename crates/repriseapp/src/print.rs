@@ -864,6 +864,7 @@ impl Printing {
             let p = forms.paint();
             c.fill_rect(c.bounds(), p.cs.button_face);
             printpreview::draw(c, &ctx.text, &p, preview, &lay, forms.fonts.size_px);
+            c.report_across(lay.view.hscroll);
             return;
         }
         let Some(f) = self.dialog(win) else {
@@ -1643,6 +1644,15 @@ mod tests {
         }
         click(&mut p, printpreview::ZOOM_IN, &mut ctx);
         assert_eq!(preview(&p).zoom, Zoom::Actual, "Zoom In zooms in");
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        reprisebus::testbus::until("the page at its size is drawn", || {
+            p.wake();
+            p.draw(PREVIEW, &mut c, &ctx);
+            let told = c.take_across();
+            let bar = p.preview_layout(&ctx).unwrap().view.hscroll;
+            assert_eq!(told, Vec::from_iter(bar));
+            bar.is_some()
+        });
         click(&mut p, form::CLOSE, &mut ctx);
         assert!(p.children(&ctx).is_empty());
     }

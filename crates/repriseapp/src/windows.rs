@@ -299,6 +299,7 @@ impl Host {
             sides: Default::default(),
             tip_waits: false,
             offered: None,
+            across: Vec::new(),
             reopen: None,
             bare: false,
             icon: self.app.window_icon(id),

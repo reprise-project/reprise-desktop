@@ -154,6 +154,7 @@ impl Viewer {
         if let Some(tl) = self.outline_layout(ctx) {
             let lit = self.outline.bars.lit();
             treeview::draw(c, &ctx.text, &flat, &self.outline, &tl, lit, px);
+            c.report_across(tl.hscroll);
             return;
         }
         let Some(t) = self.thumbs_frame(ctx) else {
@@ -194,6 +195,7 @@ impl Viewer {
             }
         });
         imageview::draw_bars(c, &flat, &self.thumbs, &t.lay);
+        c.report_across(t.lay.hscroll);
     }
 
     /// `None` when the press is not on the sidebar.

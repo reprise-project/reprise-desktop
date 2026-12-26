@@ -89,6 +89,7 @@ impl FileDlg {
 
         let shell = item::pane(p, self.focus == Focus::Shell);
         shellview::draw(c, text, &shell, &self.shell, &lay.shell, None, px);
+        c.report_across(lay.shell.hscroll);
     }
 
     /// Also whatever lies open over the dialog: lists, File name's completion, the menus.

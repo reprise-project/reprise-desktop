@@ -399,6 +399,7 @@ impl<R: Rows + Default> List<R> {
 
     pub fn draw(&self, c: &mut Canvas, r: Rect, ctx: &Ctx) {
         let lay = self.layout(r, ctx);
+        c.report_across(lay.hscroll);
         listview::draw(
             c,
             &ctx.text,
@@ -432,6 +433,15 @@ mod tests {
             crate::waker(),
         )
         .with_size((300, 200))
+    }
+
+    #[test]
+    fn a_list_wider_than_its_box_tells_the_host_its_bar() {
+        let (ctx, r) = (ctx(), Rect::new(0, 0, 200, 100));
+        let l: List = List::new(vec![Column::new("Name", 300)]);
+        let mut c = Canvas::new(300, 200);
+        l.draw(&mut c, r, &ctx);
+        assert_eq!(c.take_across(), [l.layout(r, &ctx).hscroll.expect("a bar")]);
     }
 
     #[test]

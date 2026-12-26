@@ -538,6 +538,7 @@ impl Paint {
     pub(crate) fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let cs = &ctx.theme.colors;
         let l = self.lay(ctx);
+        c.report_across(l.bars.hbar);
         let paint = ctx.theme.paint();
         let s = c.scale();
         let dev = Look { s, ..ctx.theme.paint() };

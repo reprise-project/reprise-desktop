@@ -289,6 +289,8 @@ struct Slot {
     tip_waits: bool,
     /// Of a list view's cut cell; counts caret blinks too.
     offered: Option<reprisekit::controls::form::OfferedTip>,
+    /// [`Canvas::report_across`].
+    across: Vec<reprisekit::raster::Rect>,
     /// The argument last sent.
     reopen: Option<String>,
     /// As last asked for.

@@ -40,6 +40,8 @@ struct Told {
     damage: Option<Vec<Rect>>,
     /// [`Canvas::report_caret`].
     caret: Option<Rect>,
+    /// [`Canvas::report_across`].
+    across: Vec<Rect>,
 }
 
 /// Drawing calls measure in logical px, each `scale` x `scale` device px of `pixels`.
@@ -365,6 +367,18 @@ impl Canvas {
     /// Without a report it draws the whole window.
     pub fn report_caret(&mut self, r: Rect) {
         self.told.get_or_insert_default().caret = Some(r);
+    }
+
+    /// The view above `bar` (logical px) scrolls sideways and its window takes `ScrollAcross`, so
+    /// the host turns Shift with the wheel into that.
+    pub fn report_across(&mut self, bar: Option<Rect>) {
+        if let Some(bar) = bar {
+            self.told.get_or_insert_default().across.push(bar);
+        }
+    }
+
+    pub fn take_across(&mut self) -> Vec<Rect> {
+        self.take_told(|t| Some(std::mem::take(&mut t.across))).unwrap_or_default()
     }
 
     /// For an edit whose caret nobody else times; the caret shows by default.

@@ -194,6 +194,7 @@ impl Viewer {
         self.scale = c.scale();
         let paint = ctx.theme.paint();
         let lay = self.view_layout(ctx);
+        c.report_across(lay.hscroll);
         self.want_render(&lay);
         let ground = self.ground(ctx);
         let px = ctx.theme.fonts.size_px;
