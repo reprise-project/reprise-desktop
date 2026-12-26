@@ -199,7 +199,7 @@ impl Queues {
                 self.offer(name, s);
             }
         }
-        self.list.sort_by_key(|d| d.name.to_lowercase());
+        self.list.sort_by_cached_key(|d| reprisekit::names::natural_key(&d.name));
     }
 
     fn offer(&mut self, name: String, s: &Service) {
@@ -309,7 +309,7 @@ pub fn queues(server: &Server, user: &str) -> Result<Queues, Error> {
         .collect();
     let mut list: Vec<Dest> =
         printers.into_iter().map(dest).filter(|d| !d.name.is_empty()).collect();
-    list.sort_by_key(|d| d.name.to_lowercase());
+    list.sort_by_cached_key(|d| reprisekit::names::natural_key(&d.name));
     let default = default_of(server, user, |n| list.iter().any(|d| d.name == n))?;
     Ok(Queues { list, default, driverless: BTreeMap::new(), served, taken })
 }

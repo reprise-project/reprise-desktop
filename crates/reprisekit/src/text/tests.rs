@@ -1018,7 +1018,7 @@ fn a_deferred_renderer_reads_its_fonts_on_first_use_and_draws_as_a_loaded_one() 
 fn families_are_sorted_each_once() {
     let all = super::families();
     let mut sorted = all.clone();
-    sorted.sort_by_cached_key(|n| (n.to_lowercase(), n.clone()));
+    sorted.sort_by_cached_key(|n| crate::names::natural_key(n));
     sorted.dedup();
     assert_eq!(all, sorted);
     assert!(all.iter().all(|n| !n.starts_with('.')), "no dot family");

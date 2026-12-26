@@ -140,7 +140,7 @@ pub fn named(locales: Vec<(String, String)>) -> Vec<(String, String)> {
             }
         })
         .collect();
-    v.sort_by_key(|(_, name)| name.to_lowercase());
+    v.sort_by_cached_key(|(_, name)| reprisekit::names::natural_key(name));
     v
 }
 

@@ -228,11 +228,7 @@ fn mode_of(v: Option<i32>) -> PasswordMode {
 }
 
 pub fn sort(users: &mut [User]) {
-    users.sort_by(|a, b| {
-        b.you
-            .cmp(&a.you)
-            .then_with(|| a.shown_name().to_lowercase().cmp(&b.shown_name().to_lowercase()))
-    });
+    users.sort_by_cached_key(|u| (!u.you, reprisekit::names::natural_key(u.shown_name())));
 }
 
 async fn find_me(conn: &zbus::Connection, me: u32) -> zbus::Result<OwnedObjectPath> {

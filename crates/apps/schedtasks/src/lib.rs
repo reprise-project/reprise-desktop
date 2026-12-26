@@ -36,6 +36,7 @@ use reprisekit::controls::listview::{Column, Rows};
 use reprisekit::controls::menu::MenuItem;
 
 use reprisekit::controls::propsheet;
+use reprisekit::names::{NaturalKey, natural_key};
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::keysym;
@@ -123,14 +124,14 @@ fn cells(t: &Task, is_12h: bool) -> [String; 5] {
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum SortKey {
     Time(Option<u64>),
-    Text(String),
+    Text(NaturalKey),
 }
 
 fn sort_key(t: &Task, col: usize, is_12h: bool) -> SortKey {
     match col {
         2 => SortKey::Time(t.next),
         3 => SortKey::Time(t.last),
-        _ => SortKey::Text(cells(t, is_12h)[col].to_lowercase()),
+        _ => SortKey::Text(natural_key(&cells(t, is_12h)[col])),
     }
 }
 

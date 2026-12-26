@@ -272,8 +272,10 @@ pub fn fixed_rows(e: &Entry) -> Vec<(Entry, bool)> {
             (f, on)
         })
         .collect();
-    let name =
-        |f: &Entry| (f.id().and_then(crate::config::page_of_row)).map(|p| p.label().to_lowercase());
+    let name = |f: &Entry| {
+        (f.id().and_then(crate::config::page_of_row))
+            .map(|p| reprisekit::names::natural_key(&p.label()))
+    };
     rows.sort_by_cached_key(|(f, _)| name(f));
     rows
 }

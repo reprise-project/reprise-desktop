@@ -812,9 +812,14 @@ fn scan_orders_and_overrides() {
         "[Desktop Entry]\nType=Application\nName=gamma\nExec=c-user\nHidden=true\n",
     )
     .unwrap();
+    for name in ["Edge", "Écran", "Eclipse"] {
+        let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n");
+        std::fs::write(sys.join(format!("{name}.desktop")), text).unwrap();
+    }
     std::fs::write(sys.join("notes.txt"), "ignored").unwrap();
     let list = scan(&[user.clone(), sys.clone()]);
-    assert_eq!(list.iter().map(|e| e.exec_line.as_str()).collect::<Vec<_>>(), vec!["a-user", "b"]);
+    let started: Vec<&str> = list.iter().map(|e| e.exec_line.as_str()).collect();
+    assert_eq!(started, ["a-user", "b", "Eclipse", "Écran", "Edge"]);
     assert_eq!(list[0].name, "alpha");
     std::fs::remove_dir_all(&base).unwrap();
 }

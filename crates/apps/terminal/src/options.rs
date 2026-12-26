@@ -221,7 +221,7 @@ impl Options {
         let mut families = reprisekit::text::monospace_families();
         if !families.contains(&face) {
             families.push(face.clone());
-            families.sort_by_cached_key(|n| (n.to_lowercase(), n.clone()));
+            families.sort_by_cached_key(|n| reprisekit::names::natural_key(n));
         }
         self.font_box = Some(FontBox {
             form: fontdlg::size_form(&families, &face, self.size),

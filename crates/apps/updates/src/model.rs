@@ -274,7 +274,9 @@ pub fn unpicked(ops: &[Op], picked: &[Update], allowed: &[Op]) -> Option<Vec<Op>
 }
 
 pub fn sort(updates: &mut [Update]) {
-    updates.sort_by_cached_key(|u| (u.origin.group(), u.kind, u.origin, u.name.to_lowercase()));
+    updates.sort_by_cached_key(|u| {
+        (u.origin.group(), u.kind, u.origin, reprisekit::names::natural_key(&u.name))
+    });
 }
 
 pub type Found = Vec<(Group, Result<Vec<Update>, String>)>;

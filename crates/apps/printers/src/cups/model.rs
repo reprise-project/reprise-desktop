@@ -279,7 +279,7 @@ fn printers(c: &Client) -> Result<Vec<Printer>> {
         .map(Printer::from_group)
         .filter(|p| !p.name.is_empty())
         .collect();
-    out.sort_by_key(|p| p.name.to_lowercase());
+    out.sort_by_cached_key(|p| reprisekit::names::natural_key(&p.name));
     Ok(out)
 }
 

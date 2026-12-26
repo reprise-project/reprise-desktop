@@ -41,7 +41,7 @@ pub fn list(dir: &Path) -> Vec<Template> {
             Template { path: e.path(), label: crate::names::stem(&name).to_string() }
         })
         .collect();
-    found.sort_by_cached_key(|t| (t.label.to_lowercase(), t.path.clone()));
+    found.sort_by_cached_key(|t| (reprisekit::names::natural_key(&t.label), t.path.clone()));
     found
 }
 

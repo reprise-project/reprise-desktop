@@ -93,7 +93,7 @@ impl Services {
     pub fn devices(&self) -> Vec<Device> {
         let rank = |k: &Key| TYPES.iter().position(|t| *t == k.3).unwrap_or(TYPES.len());
         let mut keyed: Vec<(&Key, &Device)> = self.found.iter().collect();
-        keyed.sort_by_cached_key(|(k, d)| (d.info.to_lowercase(), rank(k)));
+        keyed.sort_by_cached_key(|(k, d)| (reprisekit::names::natural_key(&d.info), rank(k)));
         let mut seen = HashSet::new();
         keyed
             .into_iter()

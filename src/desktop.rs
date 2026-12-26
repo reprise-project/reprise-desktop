@@ -7,6 +7,7 @@ use reprisefs::program::Program;
 use reprisefs::{icons, names, places};
 pub use reprisekit::controls::iconview::*;
 use reprisekit::controls::shellview;
+use reprisekit::names::natural_key;
 use reprisekit::tr;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -597,8 +598,8 @@ pub fn scan(
         list.push(entry_of(it, look, globs, shown));
     }
     // Ties break on the file name: read_dir's order differs from one machine to the next.
-    folders.sort_by_cached_key(|e: &DesktopEntry| (e.name.to_lowercase(), e.name.clone()));
-    files.sort_by_cached_key(|e| (e.shortcut_base().to_lowercase(), e.name.clone()));
+    folders.sort_by_cached_key(|e: &DesktopEntry| natural_key(&e.name));
+    files.sort_by_cached_key(|e| (natural_key(e.shortcut_base()), e.name.clone()));
     let until = std::time::Instant::now() + listing::PROGRAM_WAIT;
     for e in &mut files {
         if let Some(zip) = e.zip.as_mut().filter(|z| z.writes && std::time::Instant::now() < until)
@@ -1090,7 +1091,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-shortcut-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Reports")).unwrap();
-        std::fs::write(dir.join("notes.txt"), "").unwrap();
+        for name in ["notes.txt", "img10.png", "img2.png"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
         std::fs::write(
             dir.join("app.desktop"),
             "[Desktop Entry]\nType=Application\nName=App\nExec=app\n",
@@ -1109,7 +1112,15 @@ mod tests {
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(
             names,
-            ["Reports", "app.desktop", "link.txt", "notes.txt", "Reports link"],
+            [
+                "Reports",
+                "app.desktop",
+                "img2.png",
+                "img10.png",
+                "link.txt",
+                "notes.txt",
+                "Reports link"
+            ],
             "a symlink to a folder sorts among the files"
         );
         let _ = std::fs::remove_dir_all(&dir);

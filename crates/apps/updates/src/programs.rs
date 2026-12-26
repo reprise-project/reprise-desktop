@@ -561,7 +561,7 @@ pub fn read() -> Listed {
     }
     all.extend(appimages(&shown));
     all.extend(wine(&shown));
-    all.sort_by_cached_key(|p| (p.name.to_lowercase(), p.target.clone()));
+    all.sort_by_cached_key(|p| (reprisekit::names::natural_key(&p.name), p.target.clone()));
     Listed { programs: all, unread }
 }
 

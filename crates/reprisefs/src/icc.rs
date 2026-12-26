@@ -401,7 +401,7 @@ pub fn list(dirs: &[PathBuf], extra: &[PathBuf]) -> Vec<Listed> {
         let name = name.unwrap_or_default();
         out.push(Listed { path, name });
     }
-    out.sort_by_key(|l| l.name.to_lowercase());
+    out.sort_by_cached_key(|l| reprisekit::names::natural_key(&l.name));
     out
 }
 

@@ -543,7 +543,7 @@ pub(super) fn control_panel_rows(index: &[AppEntry], shown: Option<&[String]>) -
         rows.retain(|&i| reprisefs::apps::is_own(&index[i]) || !named_like_a_page(&index[i]));
         rows.extend(index.len()..apps.len());
     }
-    rows.sort_by_cached_key(|&i| apps[i].name.to_lowercase());
+    rows.sort_by_cached_key(|&i| reprisekit::names::natural_key(&apps[i].name));
     let listed: Vec<AppEntry> = rows.iter().map(|&i| apps[i].clone()).collect();
     let names = reprisefs::apps::shown_names(&listed, &(0..listed.len()).collect::<Vec<_>>());
     AppRows { apps: Rc::from(apps), rows, names, programs: index.len(), pages }

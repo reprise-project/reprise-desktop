@@ -58,7 +58,7 @@ fn row(p: &Program, icon: Option<Rc<Canvas>>) -> Row {
 }
 
 fn sort(all: &mut [Program], (column, ascending): (usize, bool)) {
-    all.sort_by_cached_key(|p| (p.name.to_lowercase(), p.target.clone()));
+    all.sort_by_cached_key(|p| (reprisekit::names::natural_key(&p.name), p.target.clone()));
     match column {
         KIND => all.sort_by_cached_key(|p| kind_name(p.kind)),
         SIZE => all.sort_by_key(|p| p.size),

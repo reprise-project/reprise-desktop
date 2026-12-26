@@ -1213,7 +1213,7 @@ pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)]) -> Vec<Vpn> {
             state: VpnState::Down,
         });
     }
-    vpns.sort_by(|a, b| a.name.cmp(&b.name));
+    vpns.sort_by_cached_key(|v| reprisekit::names::natural_key(&v.name));
     vpns
 }
 

@@ -186,7 +186,7 @@ fn icon_themes_in(roots: &[PathBuf]) -> Vec<registry::ThemeRow> {
             );
         }
     }
-    out.sort_by_cached_key(|t| (t.name.to_lowercase(), t.id.clone()));
+    out.sort_by_cached_key(|t| (reprisekit::names::natural_key(&t.name), t.id.clone()));
     out
 }
 

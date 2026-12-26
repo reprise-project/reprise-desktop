@@ -68,7 +68,7 @@ impl Explorer {
         self.app_index.ready();
         let mut apps: Vec<AppEntry> =
             (self.app_index.iter()).filter(|a| a.shown).cloned().collect();
-        apps.sort_by_key(|a| a.name.to_lowercase());
+        apps.sort_by_cached_key(|a| reprisekit::names::natural_key(&a.name));
         let labels = reprisefs::apps::shown_names(&apps, &(0..apps.len()).collect::<Vec<_>>());
         let mut w = ShortcutWizard {
             dir,
