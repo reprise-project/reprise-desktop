@@ -287,7 +287,7 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
         }
     }
     match c.call("/admin/", req).map(drop) {
-        Err(Error::Denied) if c.helper.installed() => {
+        Err(Error::Denied) if c.helped() => {
             if let Driver::File(path) = &p.driver
                 && path.to_str().is_none()
             {
@@ -377,7 +377,7 @@ pub(super) fn rename_in(
     let ppd = ppd_of(c, old)?;
     let defaults = carried_defaults(&options(c, old)?, ppd.is_some());
     let peer = rename_by_peer(c, old, new, device_uri, s, ppd.clone(), &defaults);
-    let by_root = c.helper.installed() || c.pkexec;
+    let by_root = c.helped() || c.pkexec;
     if matches!(peer, Err(Error::Denied))
         && by_root
         && let Some(e) = helper_rename_refusal(old, s)
@@ -385,7 +385,7 @@ pub(super) fn rename_in(
         return Err(e);
     }
     match peer {
-        Err(Error::Denied) if !c.helper.installed() && c.pkexec => {
+        Err(Error::Denied) if !c.helped() && c.pkexec => {
             let settings = settings_of(c, old)?;
             let verbs =
                 pkexec_rename_verbs(old, new, device_uri, s, ppd.is_some(), &defaults, &settings)?;

@@ -34,7 +34,7 @@ pub fn cancel_all(c: &Client, name: &str) -> Result<()> {
     let peer = printer_op(c, CANCEL_JOBS, name);
     let by_peer = peer.is_ok();
     let mut one_by_one = Vec::new();
-    if peer == Err(Error::Denied) && (c.helper.installed() || c.pkexec) {
+    if peer == Err(Error::Denied) && (c.helped() || c.pkexec) {
         one_by_one = listed_jobs(c, Some(name), "not-completed")?;
         one_by_one.extend(kept.iter().cloned());
     }
@@ -125,7 +125,7 @@ pub fn refuses_admin(c: &Client) -> Option<bool> {
 
 /// `refused` is [`refuses_admin`]'s answer. Asks cupsd nothing.
 pub fn prompts(c: &Client, refused: bool) -> Prompts {
-    let helper = refused && c.helper.installed();
+    let helper = refused && c.helped();
     Prompts {
         any: refused && (helper || c.pkexec),
         set_default: helper,

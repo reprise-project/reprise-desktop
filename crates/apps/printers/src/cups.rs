@@ -147,10 +147,15 @@ impl Client {
         self.pkexec = pkexec::available(&self.server);
     }
 
+    /// Whether cups-pk-helper makes what this cupsd refuses: it knows only this computer's.
+    fn helped(&self) -> bool {
+        self.server.local() && self.helper.installed()
+    }
+
     /// `peer` is how the operation went over the peer credentials.
     fn admin(&self, peer: Result<()>, calls: impl FnOnce() -> Vec<Call>) -> Result<()> {
         match peer {
-            Err(Error::Denied) if self.helper.installed() => {
+            Err(Error::Denied) if self.helped() => {
                 pkhelper::run(self.helper.as_ref(), false, &calls())
             }
             Err(Error::Denied) if self.pkexec => pkexec::run(&calls()),
