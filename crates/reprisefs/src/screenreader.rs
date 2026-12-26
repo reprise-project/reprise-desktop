@@ -1,7 +1,9 @@
-//! Orca as a process: whether it is installed or running, and asking it to quit.
+//! Orca as a process: whether it is installed or running, and ending it.
 
+use reprisexdg::mutex::lock;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub const PROGRAM: &str = "orca";
@@ -48,11 +50,11 @@ fn live_reader(stat: &str) -> bool {
     &stat[open + 1..close] == PROGRAM && !matches!(state, Some("Z" | "X") | None)
 }
 
-/// A start or a [`stop`] takes a moment to show in `/proc`. False when `within` passes first.
-pub fn wait_for(on: bool, within: Duration) -> bool {
+/// A start takes a moment to show in `/proc`. False when `within` passes first.
+pub fn wait_for_start(within: Duration) -> bool {
     // SAFETY: getuid has no failure mode.
     let uid = unsafe { libc::getuid() };
-    wait_in(Path::new("/proc"), uid, on, within)
+    wait_in(Path::new("/proc"), uid, true, within)
 }
 
 fn wait_in(proc: &Path, uid: u32, on: bool, within: Duration) -> bool {
@@ -68,19 +70,56 @@ fn wait_in(proc: &Path, uid: u32, on: bool, within: Duration) -> bool {
     }
 }
 
-/// The reader says it is off as it goes.
-pub fn stop(pids: &[i32]) {
-    for &pid in pids {
-        // SAFETY: kill only sends a signal; a pid that has exited since `running` fails with ESRCH.
-        if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+/// The readers that an earlier [`stop`] asked to quit and that still ran at its end.
+static ASKED: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stopped {
+    NoneRan,
+    /// The reader says that it is off as it goes.
+    Quit,
+    /// A reader that said nothing, since it had not answered the call before.
+    Killed,
+    /// Asked, and still there after the wait: the next [`stop`] kills it.
+    StillRuns,
+}
+
+pub fn stop(within: Duration) -> Stopped {
+    // SAFETY: getuid has no failure mode.
+    let uid = unsafe { libc::getuid() };
+    let mut asked = lock(&ASKED);
+    stop_in(Path::new("/proc"), uid, &mut asked, within)
+}
+
+fn stop_in(proc: &Path, uid: u32, asked: &mut Vec<i32>, within: Duration) -> Stopped {
+    let pids = running_in(proc, uid);
+    if pids.is_empty() {
+        return Stopped::NoneRan;
+    }
+    let mut killed = false;
+    for &pid in &pids {
+        let hung = asked.contains(&pid);
+        killed |= hung;
+        let signal = if hung { libc::SIGKILL } else { libc::SIGTERM };
+        // SAFETY: kill only sends a signal; a pid that has exited since the read fails with ESRCH.
+        if unsafe { libc::kill(pid, signal) } != 0 {
             log::warn!("screen reader {pid}: {}", std::io::Error::last_os_error());
         }
     }
+    if !wait_in(proc, uid, false, within) {
+        *asked = pids;
+        return Stopped::StillRuns;
+    }
+    asked.clear();
+    if killed { Stopped::Killed } else { Stopped::Quit }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{Command, Stdio};
 
     fn proc_with(entries: &[(&str, &str)]) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
@@ -117,5 +156,27 @@ mod tests {
         assert!(wait_in(root.path(), me, true, long));
         assert!(wait_in(root.path(), me + 1, false, long));
         assert!(!wait_in(root.path(), me, false, Duration::from_millis(60)));
+    }
+
+    #[test]
+    fn a_reader_that_ignores_the_first_stop_is_killed_by_the_next() {
+        let mut child = Command::new("sh")
+            .args(["-c", "printf orca >/proc/$$/comm; trap '' TERM; echo; read line"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdout.as_mut().unwrap().read_exact(&mut [0]).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let pid = child.id().to_string();
+        std::os::unix::fs::symlink(Path::new("/proc").join(&pid), root.path().join(&pid)).unwrap();
+        // SAFETY: getuid has no failure mode.
+        let me = unsafe { libc::getuid() };
+        let mut asked = Vec::new();
+        let mut stop = |within| stop_in(root.path(), me, &mut asked, within);
+        assert_eq!(stop(Duration::from_millis(60)), Stopped::StillRuns);
+        assert_eq!(child.try_wait().unwrap(), None);
+        assert_eq!(stop(Duration::from_secs(60)), Stopped::Killed);
+        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
     }
 }

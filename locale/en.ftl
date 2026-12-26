@@ -603,6 +603,7 @@ screen-reader-on = Screen reader on
 screen-reader-off = Screen reader off
 screen-reader-missing = No screen reader installed
 screen-reader-failed = The screen reader did not start
+screen-reader-stuck = The screen reader did not stop
 
 ## Keyboard layout menu
 layout-menu-settings = &Settings...

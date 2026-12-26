@@ -852,6 +852,7 @@ readerhost-not-started =
     The screen reader could not be started.
 
     { $why }
+readerhost-not-stopped = The screen reader did not stop. To end it by force, clear its box again.
 
 regionhost-the-systems-language-could-not-be = The system's language could not be changed.
 regionhost-the-language-could-not-be-saved = The language could not be saved to locale.conf.
