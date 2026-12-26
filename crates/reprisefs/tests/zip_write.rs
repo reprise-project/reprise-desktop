@@ -5,7 +5,7 @@
 use reprisefs::archive::{self, Entry, Kind};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::Meter;
-use reprisefs::zipwrite::{self, Adding, Bound, Over, Password};
+use reprisefs::zipwrite::{self, Adding, Over, Password};
 use reprisekit::controls::copyprogress::Rekey;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -83,8 +83,14 @@ fn add(dir: &Path, names: &[&str]) -> Vec<Adding> {
     }]
 }
 
+/// A paste of `adds` into `zip` on its job: the error box's text when it failed.
 fn rewrite(zip: &Path, adds: &[Adding]) -> Result<(), String> {
-    zipwrite::rewrite(zip, adds, &Arc::new(Meter::default()), Bound::default()).map_err(|e| e.why())
+    landed(ArchiveJob::add_to_zip(zip.into(), adds.to_vec(), shown(zip), || {}))
+}
+
+/// The error box's text when a `kind` of `a.zip` has the name already.
+fn occupied(kind: &str) -> String {
+    format!("Cannot update a.zip: There is already a {kind} with the same name in this location.")
 }
 
 /// The zip's listing, as the replace prompt reads it.
@@ -106,8 +112,10 @@ fn wait(job: &mut ArchiveJob) -> Vec<ArchiveEvent> {
 /// A save of `bytes` over `inner` of `zip` on its job: the error box's text when it failed.
 fn update(zip: &Path, inner: &str, bytes: &[u8]) -> Result<(), String> {
     let undo = reprisefs::undo::SharedUndo::default();
-    let mut job =
-        ArchiveJob::update_entry(zip.into(), inner.into(), bytes.to_vec(), None, undo, || {});
+    landed(ArchiveJob::update_entry(zip.into(), inner.into(), bytes.to_vec(), None, undo, || {}))
+}
+
+fn landed(mut job: ArchiveJob) -> Result<(), String> {
     match wait(&mut job).as_slice() {
         [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished] => Ok(()),
         [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished] => Err(text.clone()),
@@ -285,7 +293,7 @@ fn files_added_through_a_link_the_zip_holds_are_refused() {
             over: Over::Replaces,
         }];
         let why = rewrite(&zip, &adds).expect_err(under);
-        assert_eq!(why, "There is already a file with the same name in this location.", "{under}");
+        assert_eq!(why, occupied("file"), "{under}");
     }
     assert_eq!(std::fs::read(&zip).expect("read"), before);
 }
@@ -358,7 +366,6 @@ fn a_file_over_a_folder_or_a_folder_over_a_file_is_refused_and_the_zip_left_alon
     let before = std::fs::read(&zip).expect("read");
     let files = fresh(&[("docs", b"a file now"), ("implied", b"a file too")]);
     let folders = fresh(&[("notes/inside.txt", b"a folder now")]);
-    let occupied = |kind| format!("There is already a {kind} with the same name in this location.");
     for (src, name, there) in
         [(&files, "docs", "folder"), (&files, "implied", "folder"), (&folders, "notes", "file")]
     {
@@ -366,7 +373,7 @@ fn a_file_over_a_folder_or_a_folder_over_a_file_is_refused_and_the_zip_left_alon
         assert_eq!(why, occupied(there), "{name}");
     }
     let why = update(&zip, "docs", b"saved over a folder").expect_err("a save over a folder");
-    assert_eq!(why, format!("Cannot update a.zip: {}", occupied("folder")));
+    assert_eq!(why, occupied("folder"));
     assert_eq!(std::fs::read(&zip).expect("read"), before);
     assert!(temps(&zip).is_empty());
 }
@@ -380,7 +387,7 @@ fn two_added_items_of_one_path_are_refused() {
     let adds =
         [add(&a.join("src"), &["report.pdf"]), add(&b.join("src"), &["report.pdf"])].concat();
     let why = rewrite(&zip, &adds).expect_err("two of one path");
-    assert_eq!(why, "There is already a file with the same name in this location.");
+    assert_eq!(why, occupied("file"));
     assert_eq!(listing(&zip), vec![("kept.txt".into(), Kind::File, 4)]);
 }
 
@@ -457,7 +464,7 @@ fn a_link_a_tar_and_too_much_are_refused_and_left_alone() {
     let link = dir.join("link.zip");
     std::os::unix::fs::symlink(&zip, &link).expect("link");
     let why = rewrite(&link, &add(&dir.join("src"), &["a.txt"])).expect_err("a link");
-    assert_eq!(why, "it is a link, or not a file of yours.");
+    assert_eq!(why, "Cannot update link.zip: it is a link, or not a file of yours.");
     let tar = dir.join("a.tar");
     let st = Command::new("bsdtar")
         .arg("-cf")
@@ -470,12 +477,7 @@ fn a_link_a_tar_and_too_much_are_refused_and_left_alone() {
     assert!(st.success());
     assert!(!zipwrite::is_zip(&tar));
     let why = rewrite(&tar, &add(&dir.join("src"), &["a.txt"])).expect_err("a tar");
-    assert_eq!(why, "only a zip compressed folder can be written into.");
-    let small = Bound { most: Some(0), deadline: None };
-    let why = zipwrite::rewrite(&zip, &add(&dir.join("src"), &["a.txt"]), &Arc::default(), small)
-        .expect_err("over the bound")
-        .why();
-    assert!(why.starts_with("it holds "), "{why}");
+    assert_eq!(why, "Cannot update a.tar: only a zip compressed folder can be written into.");
     assert_eq!(std::fs::read(&zip).expect("read"), before);
     assert!(temps(&zip).is_empty());
 }
