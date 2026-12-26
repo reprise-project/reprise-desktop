@@ -79,6 +79,7 @@ pub(super) fn scan_connectors(
             }
         })
         .collect();
+    b.scanning = true;
     let replaced = replaced(state, node, &events, &edids);
     let mut changes = ConnectorChanges::default();
     for (scan, (connector, crtc)) in replug(events, replaced, |(c, _)| c.handle()) {
@@ -97,6 +98,15 @@ pub(super) fn scan_connectors(
         apply_scan(state, Scan::Connected, connector, head, &edids, &mut changes);
     }
     state.connectors_changed(changes);
+    let Some(b) = state.backend.as_mut() else {
+        return;
+    };
+    b.scanning = false;
+    let heads: Vec<Head> = b.surfaces.keys().copied().collect();
+    for head in heads {
+        flush_gamma(state, head);
+    }
+    watch(state);
 }
 
 /// The monitors as their EDIDs name them, read at the start of a scan: an unplug in the scan sends
