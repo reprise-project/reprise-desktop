@@ -396,7 +396,8 @@ impl State {
         }
     }
 
-    /// A drag that `started` moves the row where its mark showed; one that never did picks it.
+    /// A drag that `started` moves the row where its mark showed; one that never did picks the row
+    /// while it still stands there.
     pub(crate) fn start_row_drop(&mut self, started: bool) {
         let Some(drag) = self.start_drag.take() else {
             return;
@@ -408,7 +409,9 @@ impl State {
                 self.start_lit = Self::moved_lit(&edit);
                 self.save_start_edit(edit);
             }
-        } else if self.menus.len() > drag.depth && !self.row_opens_submenu(drag.depth, drag.row) {
+        } else if self.start_row_path(drag.depth, drag.row).as_ref() == Some(&drag.from)
+            && !self.row_opens_submenu(drag.depth, drag.row)
+        {
             self.menu_activate(drag.depth, drag.row);
         }
     }
@@ -972,11 +975,22 @@ mod tests {
 
     #[test]
     fn a_press_that_stays_put_picks_the_row() {
+        crate::spawn::record();
         let mut h = start("startedit-pick");
         let run = row_of(&h, 0, "&Run...");
         to_row(&mut h, 0, run, 0.5);
         h.button(LEFT, true);
         assert!(!h.state.menus.is_empty(), "the press alone picks nothing");
+        let rows = h.state.config.startmenu.clone();
+        h.state.config.startmenu.insert(0, rows[0].clone());
+        let again = h.state.open_start_folders().expect("the Start menu is open");
+        h.state.reopen_start_menu(again);
+        h.button(LEFT, false);
+        assert!(!h.state.menus.is_empty(), "another row stands there now");
+
+        let run = row_of(&h, 0, "&Run...");
+        to_row(&mut h, 0, run, 0.5);
+        h.button(LEFT, true);
         h.button(LEFT, false);
         assert!(h.state.menus.is_empty(), "the release picks Run...");
     }
