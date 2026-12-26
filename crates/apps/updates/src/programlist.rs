@@ -51,7 +51,7 @@ fn kind_name(k: Kind) -> String {
 
 fn row(p: &Program, icon: Option<Rc<Canvas>>) -> Row {
     let size = p.size.map(reprisefs::props::short_size).unwrap_or_default();
-    Row { icon, cells: vec![p.name.clone(), kind_name(p.kind), size] }
+    Row::new(icon, vec![p.name.clone(), kind_name(p.kind), size])
 }
 
 fn sort(all: &mut [Program], (column, ascending): (usize, bool)) {

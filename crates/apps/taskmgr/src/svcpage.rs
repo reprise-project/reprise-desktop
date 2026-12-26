@@ -202,7 +202,7 @@ impl TaskMgr {
             (0..rows.len()).filter(|&i| services::shows(&rows[i], filter, failed_only)).collect();
         let shown = || self.svc.shown.iter().map(|&i| &self.svc.rows[i]);
         self.svc.list.view.rows =
-            shown().map(|s| listview::Row { icon: None, cells: self.svc.cells(s) }).collect();
+            shown().map(|s| listview::Row::new(None, self.svc.cells(s))).collect();
         let at = keep.and_then(|(m, n)| shown().position(|s| s.key() == (m, &n)));
         self.svc.list.view.selection.set_only(at);
         let n = self.svc.shown.len();

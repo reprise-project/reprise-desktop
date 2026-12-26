@@ -487,7 +487,7 @@ pub fn render_list_tree(pct: u32) -> Canvas {
             icon.fill_rect(Rect::new(s, s, n - 2 * s, n - 2 * s), Color::rgb(40, 120, 220));
             let icon = std::rc::Rc::new(icon);
             let mut lv = listview::tree_sample();
-            for (r, _) in lv.rows.iter_mut() {
+            for r in lv.rows.iter_mut() {
                 r.icon = Some(icon.clone());
             }
             let lay = listview::layout(&lv, frame, &cm);
@@ -607,10 +607,8 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
             parts.push(gl);
 
             let art = std::rc::Rc::new(icon(listview::icon_px(cm.text), s));
-            let rows = ["Notepad", "Paint", "Terminal"].map(|n| listview::Row {
-                icon: Some(art.clone()),
-                cells: vec![n.into(), "Allowed".into()],
-            });
+            let rows = ["Notepad", "Paint", "Terminal"]
+                .map(|n| listview::Row::new(Some(art.clone()), vec![n.into(), "Allowed".into()]));
             let lv = listview::ListView {
                 columns: vec![
                     listview::Column::new("Program", 120),

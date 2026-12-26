@@ -51,18 +51,18 @@ pub fn fill_list(
     checks: &[bool],
 ) {
     let row = |e: &Entry| {
-        let (name, kept) = match gone.contains(&e.id) {
+        let (name, keep) = match gone.contains(&e.id) {
             true => {
                 let name = tr!("pages-startup-gone", name = e.name.as_str());
-                let kept = name.strip_prefix(&e.name).map_or(0, str::len);
-                (name, kept)
+                let keep = name.strip_prefix(&e.name).map_or(0, str::len);
+                (name, keep)
             }
             false => (e.name.clone(), 0),
         };
         let cells = vec![name, e.exec.clone(), crate::autostart::location(e)];
-        (Row { icon: None, cells }, kept)
+        Row { keep, ..Row::new(None, cells) }
     };
-    (lv.rows.rows, lv.rows.kept) = entries.iter().map(row).unzip();
+    lv.rows = entries.iter().map(row).collect();
     lv.checks = Some(checks.to_vec());
     keep_in_rows(lv);
 }
@@ -79,7 +79,7 @@ pub fn fill_shortcuts(
     held: &[Shortcut],
     name: &dyn Fn(&str) -> String,
 ) {
-    let row = |keys: String, what: String| Row { icon: None, cells: vec![keys, what] };
+    let row = |keys: String, what: String| Row::new(None, vec![keys, what]);
     let taken = |keys: &str, what: String| {
         let by = Chord::parse(keys).and_then(|chord| {
             (held.iter()).find(|h| Chord::parse(&h.keys).is_some_and(|c| c.same(&chord)))
@@ -119,24 +119,23 @@ pub fn new_permission_list() -> ListView<IconRows> {
 pub fn fill_permissions(lv: &mut ListView<IconRows>, answers: &[(String, String, bool)]) {
     lv.rows = answers
         .iter()
-        .map(|(name, what, allow)| Row {
-            icon: None,
-            cells: vec![
-                name.clone(),
-                what.clone(),
-                if *allow { tr!("pages-lists-allowed") } else { tr!("pages-lists-denied") },
-            ],
+        .map(|(name, what, allow)| {
+            Row::new(
+                None,
+                vec![
+                    name.clone(),
+                    what.clone(),
+                    if *allow { tr!("pages-lists-allowed") } else { tr!("pages-lists-denied") },
+                ],
+            )
         })
         .collect();
     keep_in_rows(lv);
 }
 
 pub fn show_permissions_loading(lv: &mut ListView<IconRows>) {
-    lv.rows = vec![Row {
-        icon: None,
-        cells: vec![tr!("pages-lists-loading"), String::new(), String::new()],
-    }]
-    .into();
+    lv.rows =
+        vec![Row::new(None, vec![tr!("pages-lists-loading"), String::new(), String::new()])].into();
     lv.selection.set_only(None);
     lv.top = 0;
 }

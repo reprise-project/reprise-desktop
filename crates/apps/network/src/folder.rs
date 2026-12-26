@@ -153,20 +153,20 @@ pub fn rows_for(s: &nm::Snapshot) -> (Vec<Row>, Vec<listview::Row>, Vec<listview
     }
     for d in &s.devices {
         rows.push(Row::Device(d.path.clone()));
-        cells.push(listview::Row {
-            icon: None,
-            cells: vec![d.name().to_string(), type_lan(), device_status(d), d.product.clone()],
-        });
+        cells.push(listview::Row::new(
+            None,
+            vec![d.name().to_string(), type_lan(), device_status(d), d.product.clone()],
+        ));
     }
     if !s.vpns.is_empty() {
         groups.push(listview::Group { title: type_vpn(), first: s.devices.len() });
     }
     for v in &s.vpns {
         rows.push(Row::Vpn(v.conn_path.clone()));
-        cells.push(listview::Row {
-            icon: None,
-            cells: vec![v.name.clone(), type_vpn(), vpn_status(v), nm::vpn_kind_label(&v.kind)],
-        });
+        cells.push(listview::Row::new(
+            None,
+            vec![v.name.clone(), type_vpn(), vpn_status(v), nm::vpn_kind_label(&v.kind)],
+        ));
     }
     (rows, cells, groups)
 }

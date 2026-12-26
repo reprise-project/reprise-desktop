@@ -243,7 +243,7 @@ fn each_app_scope_is_one_program_named_by_its_desktop_entry() {
         "by name; an entry-less scope shows its id"
     );
     assert_eq!(
-        t.apps.view.rows[0].0.cells,
+        t.apps.view.rows[0].cells,
         ["Ark", "", "12", "82,048 K", "", "-", "", ""],
         "a program sums its processes"
     );
@@ -999,7 +999,7 @@ fn a_cpu_figure_reads_with_its_unit_and_draws_as_two_digits() {
             .unwrap_or_else(|| panic!("a row named {name}"));
         n.description().unwrap_or_default().to_string()
     };
-    assert_eq!(t.apps.view.rows[0].0.cells[2], "12");
+    assert_eq!(t.apps.view.rows[0].cells[2], "12");
     let row = described(&mut t, &ctx, "Ark");
     assert!(row.contains("CPU: 12%"), "{row}");
     open(&mut t, &mut ctx, Page::Processes);
@@ -3189,7 +3189,7 @@ fn at_150_percent_text_the_application_icons_grow_with_their_column() {
     t.take(snapshot(), &mut ctx);
     let rows = &t.apps.view.rows;
     assert!(
-        (rows.iter()).any(|(r, _)| r.icon.as_ref().is_some_and(|i| i.width == px as u32)),
+        (rows.iter()).any(|r| r.icon.as_ref().is_some_and(|i| i.width == px as u32)),
         "the rows take the {px} px icons"
     );
     let slot = listview::Rows::icon_slot(rows, ctx.theme.text);
@@ -4340,9 +4340,9 @@ fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it()
     let want = ["Name", "PID", "CPU", "Memory", "Disk", "GPU", "GPU Mem", "Command Line"];
     assert_eq!(titles(&t), want);
     open_ark(&mut t, &mut ctx);
-    let row = &t.apps.view.rows[t.apps.selected().unwrap()].0;
+    let row = &t.apps.view.rows[t.apps.selected().unwrap()];
     assert_eq!(row.cells.last().unwrap(), "/usr/bin/ark --flag");
-    assert_eq!(t.apps.view.rows[0].0.cells.last().unwrap(), "");
+    assert_eq!(t.apps.view.rows[0].cells.last().unwrap(), "");
     let kept = std::fs::read_to_string(&path).unwrap();
     assert!(kept.contains("command_line") && !kept.contains("swap"), "{kept}");
     let mut again = loaded(&mut ctx);

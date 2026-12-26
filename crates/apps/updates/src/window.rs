@@ -140,31 +140,10 @@ pub enum Outcome {
     Close,
 }
 
-/// The list's rows, greyed where this account cannot install the update.
-#[derive(Default)]
-struct UpdateRows {
-    rows: Vec<Row>,
-    greyed: Vec<bool>,
-}
-
-impl listview::Rows for UpdateRows {
-    fn len(&self) -> usize {
-        self.rows.len()
-    }
-    fn icon(&self, row: usize) -> Option<&Canvas> {
-        listview::Rows::icon(&self.rows, row)
-    }
-    fn cell(&self, row: usize, col: usize) -> std::borrow::Cow<'_, str> {
-        listview::Rows::cell(&self.rows, row, col)
-    }
-    fn greyed(&self, row: usize) -> bool {
-        self.greyed.get(row).copied().unwrap_or(false)
-    }
-}
-
 pub struct Window {
     pub form: Form,
-    list: ListView<UpdateRows>,
+    /// Rows are greyed where this account cannot install the update.
+    list: ListView,
     rows: Vec<Update>,
     /// The keys of the updates left out one by one.
     unchecked: BTreeSet<String>,
@@ -362,15 +341,12 @@ impl Window {
         self.rows = updates.to_vec();
         let keys: BTreeSet<String> = self.rows.iter().map(Update::key).collect();
         self.unchecked.retain(|k| keys.contains(k));
-        self.list.rows = UpdateRows {
-            rows: (self.rows.iter())
-                .map(|u| Row {
-                    icon: None,
-                    cells: vec![u.name.clone(), u.version_cell(), u.type_cell()],
-                })
-                .collect(),
-            greyed: self.rows.iter().map(|u| !self.rights.covers(u)).collect(),
-        };
+        self.list.rows = (self.rows.iter())
+            .map(|u| Row {
+                greyed: !self.rights.covers(u),
+                ..Row::new(None, vec![u.name.clone(), u.version_cell(), u.type_cell()])
+            })
+            .collect();
         self.recheck();
         self.list.groups = Vec::new();
         for (i, u) in self.rows.iter().enumerate() {
@@ -396,8 +372,8 @@ impl Window {
         text: &TextRenderer,
         forms: &Theme,
     ) {
-        let greyed = |w: &Window| w.rows.iter().map(|u| !w.rights.covers(u)).collect::<Vec<_>>();
-        if self.rows != updates || self.list.rows.greyed != greyed(self) {
+        let mut rows = self.rows.iter().zip(&self.list.rows);
+        if self.rows != updates || rows.any(|(u, r)| r.greyed == self.rights.covers(u)) {
             self.fill(updates, &forms.controls());
         }
         self.tell(phase, text, forms);
@@ -943,10 +919,10 @@ mod tests {
         let heads: Vec<(&str, usize)> =
             w.list.groups.iter().map(|g| (g.title.as_str(), g.first)).collect();
         assert_eq!(heads, [("System packages", 0), ("Flatpak", 2), ("Snaps", 4), ("Firmware", 5)]);
-        assert_eq!(w.list.rows.rows[4].cells, ["core24", "20250504 → 20261106", "Update"]);
-        assert_eq!(w.list.rows.rows[5].cells, ["Integrated Webcam", "1.2.2 → 1.2.4", "Update"]);
-        assert_eq!(w.list.rows.rows[2].cells[2], "Application (user)");
-        assert_eq!(w.list.rows.rows[3].cells[2], "Runtime (system)");
+        assert_eq!(w.list.rows[4].cells, ["core24", "20250504 → 20261106", "Update"]);
+        assert_eq!(w.list.rows[5].cells, ["Integrated Webcam", "1.2.2 → 1.2.4", "Update"]);
+        assert_eq!(w.list.rows[2].cells[2], "Application (user)");
+        assert_eq!(w.list.rows[3].cells[2], "Runtime (system)");
 
         let lay = listview::layout(&w.list, LIST, &cm);
         let b = w.list.check_rect(&lay, 3);

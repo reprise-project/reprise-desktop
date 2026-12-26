@@ -1966,7 +1966,8 @@ fn startup_marks_an_entry_whose_program_is_gone() {
     wake_until(&mut a, "the list is read", |a| a.entries.len() == 2);
     let names: Vec<&str> = a.list.rows.iter().map(|r| r.cells[0].as_str()).collect();
     assert_eq!(names, ["Old Sync (not found)", "Shell"]);
-    assert_eq!(a.list.rows.kept, [" (not found)".len(), 0]);
+    let keep: Vec<usize> = a.list.rows.iter().map(|r| r.keep).collect();
+    assert_eq!(keep, [" (not found)".len(), 0]);
 }
 
 #[test]

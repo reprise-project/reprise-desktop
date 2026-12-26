@@ -136,9 +136,11 @@ fn a_name_typed_on_a_side_list_picks_its_row_and_presses_no_button() {
     assert_eq!(a.list.selection.picked(), Some(0));
     assert!(a.error.shown().is_none(), "R presses no Remove");
 
-    let row = |ext: &str| reprisekit::controls::listview::Row {
-        icon: None,
-        cells: vec![ext.into(), String::new(), String::new()],
+    let row = |ext: &str| {
+        reprisekit::controls::listview::Row::new(
+            None,
+            vec![ext.into(), String::new(), String::new()],
+        )
     };
     a.defaults = Some(defaultspage::tests::defaults());
     a.open_page(Page::DefaultPrograms, None);

@@ -411,10 +411,7 @@ pub fn render_glass_items(theme: &Theme) -> Canvas {
     let mut c = Canvas::new(950, 230).filled(theme.colors.window);
     let rows = |n: usize| -> Vec<listview::Row> {
         (0..n)
-            .map(|i| listview::Row {
-                icon: None,
-                cells: vec![format!("Item {i}"), format!("{i} KB")],
-            })
+            .map(|i| listview::Row::new(None, vec![format!("Item {i}"), format!("{i} KB")]))
             .collect()
     };
     for (k, inactive) in [false, true].into_iter().enumerate() {

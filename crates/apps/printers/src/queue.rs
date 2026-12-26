@@ -155,7 +155,7 @@ impl Queue {
         self.list.view.rows = self
             .jobs
             .iter()
-            .map(|j| listview::Row { icon: self.icon.clone(), cells: cells(j, self.is_12h) })
+            .map(|j| listview::Row::new(self.icon.clone(), cells(j, self.is_12h)))
             .collect();
         let at = keep.and_then(|k| self.jobs.iter().position(|j| j.id == k));
         self.list.view.selection.set_only(at);

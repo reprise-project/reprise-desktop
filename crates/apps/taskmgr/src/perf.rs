@@ -273,7 +273,7 @@ impl Perf {
 }
 
 fn row(cells: &[&str]) -> listview::Row {
-    listview::Row { icon: None, cells: cells.iter().map(|c| c.to_string()).collect() }
+    listview::Row::new(None, cells.iter().map(|c| c.to_string()).collect())
 }
 
 fn hottest_of(chips: &[hwmon::Chip]) -> Option<f64> {

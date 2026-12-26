@@ -400,8 +400,7 @@ mod tests {
     fn the_keyboard_menu_of_a_scrolled_list_that_grew_opens_under_the_selected_row() {
         let ctx = ctx();
         let mut l: List = List::new(vec![Column::new("Name", 120)]);
-        l.view.rows =
-            (0..40).map(|i| Row { icon: None, cells: vec![format!("row {i}")] }).collect();
+        l.view.rows = (0..40).map(|i| Row::new(None, vec![format!("row {i}")])).collect();
         l.view.selection.set_only(Some(39));
         let small = l.layout(Rect::new(0, 0, 200, 100), &ctx);
         l.view.follow(&small);
@@ -421,8 +420,7 @@ mod tests {
         let ctx = ctx();
         let r = Rect::new(0, 0, 200, 100);
         let mut l: List = List::new(vec![Column::new("Name", 120)]);
-        l.view.rows =
-            (0..40).map(|i| Row { icon: None, cells: vec![format!("row {i}")] }).collect();
+        l.view.rows = (0..40).map(|i| Row::new(None, vec![format!("row {i}")])).collect();
         let lay = l.layout(r, &ctx);
         let sb = lay.scrollbar.expect("a vertical bar");
         let p = scrollbar_parts(sb, 1, 0, lay.rows, l.view.slots(), false, lay.thumb_min);
