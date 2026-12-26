@@ -815,7 +815,15 @@ impl Logon {
     /// conversation says beside its question or during the check.
     pub fn whole_texts(&self) -> impl Iterator<Item = String> {
         let beside = self.message.clone().filter(|_| self.prompt.is_some() || self.told());
-        self.remote_notice().into_iter().chain(beside)
+        self.remote_notice().into_iter().chain(beside).chain(self.refused())
+    }
+
+    /// What went wrong, over what the administrator's form is for. None in Glass, whose message is
+    /// a page of its own.
+    fn refused(&self) -> Option<String> {
+        let form = matches!(self.purpose, Purpose::Admin(_)) && self.interface != Interface::Glass;
+        let message = self.message.as_ref().filter(|_| form)?;
+        Some(format!("{message}\n{}", self.heading()?))
     }
 
     pub fn shows_whole_text(&self) -> bool {
@@ -839,7 +847,10 @@ impl Logon {
     }
 
     pub fn standing(&self) -> Option<String> {
-        (self.message.clone()).or_else(|| self.hint.clone()).or_else(|| self.heading())
+        (self.refused())
+            .or_else(|| self.message.clone())
+            .or_else(|| self.hint.clone())
+            .or_else(|| self.heading())
     }
 
     /// Switch User's screen, with the focus on `left`, the account that switched away. A lock, an

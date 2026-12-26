@@ -426,9 +426,10 @@ fn assert_admin_heading_whole(theme: &Theme, text: &TextRenderer, s: i32) {
     let width = (CLIENT_W - 2 * PAD) * s;
     let t = text.for_output(s);
     let n = crate::text::wrap(t, &tr!("logon-admin-shut-down"), width, theme.fonts.size_px).len();
-    for m in [&m, &caps] {
+    let mut refused = caps.clone();
+    refused.fail(tr!("logon-incorrect"));
+    for (m, rows) in [(&m, n), (&caps, n + 1), (&refused, n + 2)] {
         let l = layout(m, theme, text, OUTPUT);
-        let rows = n + usize::from(m.caps_lock);
         let flag = m.caps_lock;
         assert_eq!(
             l.dialog,

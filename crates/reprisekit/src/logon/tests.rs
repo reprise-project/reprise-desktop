@@ -760,6 +760,11 @@ fn the_admin_form_starts_empty_and_escape_leaves_it() {
             "{i:?}: the typed form, empty, with no old message"
         );
         assert_eq!(m.heading(), Some(tr!("logon-admin-shut-down")), "{i:?}");
+        let mut wrong = m.clone();
+        wrong.fail("No.".into());
+        let both = format!("No.\n{}", tr!("logon-admin-shut-down"));
+        let said = if i == Interface::Glass { "No." } else { &both };
+        assert_eq!(wrong.said().as_deref(), Some(said), "{i:?}");
         typed(&mut m, "anna");
         assert_eq!(m.key(LogonKey::Escape), Some(LogonAction::Cancel), "{i:?}");
         assert_eq!((m.purpose, m.heading()), (Purpose::Login, None), "{i:?}");
