@@ -1,8 +1,0 @@
-rest Light aee4b2380377cea2 bb9cd591f861e927
-refresh hot Light ed2d0e01edd04058 0ff01a9ae0496d39
-up focused Light 6aceaadabe1bffc6 3b11f3e91e814a67
-folded Light 08ded553ba1da2b6 2b338e031e87fa42
-rest Dark f991deeae140eb47 24cd78aa10dd1b66
-refresh hot Dark 684df2aeee7fb425 3f4e4776e7f0b475
-up focused Dark 674ab77fce84c7eb 9dfb07399ae77a6e
-folded Dark 28d903e748ca59e9 7990b54183a420c0
