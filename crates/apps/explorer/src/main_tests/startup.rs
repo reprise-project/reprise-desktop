@@ -198,20 +198,25 @@ fn select_takes_every_entry_in_the_first_ones_folder() {
 }
 
 #[test]
-fn properties_shows_the_sheet_alone_and_ends_with_it() {
+fn a_box_asked_for_alone_shows_without_a_folder_window_and_ends_with_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let file = dir.path().join("a.txt");
     std::fs::write(&file, "x").expect("write");
-    let start = parse_args([std::ffi::OsString::from("--properties"), file.clone().into()]);
-    assert_eq!(start.alone, Some(Alone::Properties(vec![file.clone()])));
-    let mut app = Lazy { start, inner: None, units: TextUnits::ONE };
-    assert!(repriseapp::Extended::hidden(&app), "no folder window");
+    for (flag, alone, shown) in [
+        ("--properties", Alone::Properties(vec![file.clone()]), PROPS),
+        ("--open-with", Alone::OpenWith(file.clone()), crate::dialogs::DIALOG),
+    ] {
+        let start = parse_args([std::ffi::OsString::from(flag), file.clone().into()]);
+        assert_eq!(start.alone, Some(alone));
+        let mut app = Lazy { start, inner: None, units: TextUnits::ONE };
+        assert!(repriseapp::Extended::hidden(&app), "{flag}: no folder window");
 
-    let mut ctx = test_ctx();
-    let _ = app.event(MAIN, Event::Wake, &mut ctx);
-    assert!(app.children(&ctx).iter().any(|c| c.id == PROPS));
-    let reply = app.event(PROPS, Event::CloseRequest, &mut ctx);
-    assert!(reply.quit, "closing the sheet ends the process");
+        let mut ctx = test_ctx();
+        let _ = app.event(MAIN, Event::Wake, &mut ctx);
+        assert!(app.children(&ctx).iter().any(|c| c.id == shown), "{flag}");
+        let reply = app.event(shown, Event::CloseRequest, &mut ctx);
+        assert!(reply.quit, "{flag}: closing the box ends the process");
+    }
 }
 
 #[test]
@@ -260,23 +265,6 @@ fn bin_properties_shows_recycle_bin_properties_alone_and_ends_with_it() {
     );
     let reply = app.event(crate::bin_props::BIN_PROPS, Event::CloseRequest, &mut ctx);
     assert!(reply.quit, "closing the sheet ends the process");
-}
-
-#[test]
-fn open_with_shows_the_chooser_alone_and_ends_with_it() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let file = dir.path().join("a.txt");
-    std::fs::write(&file, "x").expect("write");
-    let start = parse_args([std::ffi::OsString::from("--open-with"), file.clone().into()]);
-    assert_eq!(start.alone, Some(Alone::OpenWith(file.clone())));
-    let mut app = Lazy { start, inner: None, units: TextUnits::ONE };
-    assert!(repriseapp::Extended::hidden(&app), "no folder window");
-
-    let mut ctx = test_ctx();
-    let _ = app.event(MAIN, Event::Wake, &mut ctx);
-    assert!(app.children(&ctx).iter().any(|c| c.id == crate::dialogs::DIALOG));
-    let reply = app.event(crate::dialogs::DIALOG, Event::CloseRequest, &mut ctx);
-    assert!(reply.quit, "closing the chooser ends the process");
 }
 
 /// The start `flag` on `file` with no folder window, its first event given.
