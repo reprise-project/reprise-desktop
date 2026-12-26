@@ -33,9 +33,9 @@ pub(crate) use erase::{
 pub(crate) use fileio::AFTER_STAT;
 pub(crate) use fileio::mount_of;
 #[cfg(test)]
-pub(crate) use fileio::{MODE_FAILS, REFILL_FAILS, RENAME_FAILS, TIMES_FAIL};
+pub(crate) use fileio::{EUID, MODE_FAILS, REFILL_FAILS, RENAME_FAILS, TIMES_FAIL};
 pub(crate) use fileio::{
-    clear_stale_temps, create_temp_ending, gadget_folder, gvfs_root, on_a_drive,
+    clear_stale_temps, create_temp_ending, gadget_folder, gvfs_root, left_temps, on_a_drive,
     open_regular_nofollow_as, read_held, rename_over, take_mode, take_undated, temp_part,
 };
 pub use fileio::{

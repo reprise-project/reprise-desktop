@@ -1,5 +1,6 @@
 //! Compressing items into a zip with `bsdtar`. The zip is written under a temp name beside it and
-//! renamed once whole, so a cancelled or failed run leaves no half zip.
+//! renamed once whole, so a cancelled or failed run leaves no half zip, and the next run removes
+//! the one that a killed run left ([`clear_left`]).
 
 use crate::archive::{Scratch, Store, excluding};
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure};
@@ -15,6 +16,12 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
+
+/// The end of the temp name a zip is written under. No other job's, as [`clear_left`] deletes by it.
+const TEMP_SUFFIX: &str = "compress";
+/// How long nothing wrote to a temp file that [`clear_left`] deletes.
+const LEFT_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The box naming what a compression left out, as its title and text.
 pub fn left_out(left: &LeftOut) -> (String, Message) {
@@ -272,7 +279,8 @@ fn zip(
     }
     m.add_totals(total);
     m.set_phase(Phase::Copying);
-    let (file, tmp) = ops::create_temp_beside(&c.zip, None).map_err(io_err)?;
+    clear_left(folder);
+    let (file, tmp) = ops::create_temp_ending(&c.zip, None, TEMP_SUFFIX).map_err(io_err)?;
     let undo = |e: Failure| {
         if let Err(err) = std::fs::remove_file(&tmp) {
             log::warn!("reprisefs: cannot remove {}: {err}", tmp.display());
@@ -304,6 +312,19 @@ fn zip(
     drop(file);
     let made = ops::rename_numbered(&tmp, &c.zip).map_err(|e| undo(io_err(e)))?;
     Ok((Some(made), left))
+}
+
+/// Deletes for good the half zips that killed runs left in `folder`. One that stays is no reason to
+/// stop this run.
+fn clear_left(folder: &Path) {
+    let wants = |of: &str| of.ends_with(".zip");
+    for left in ops::left_temps(folder, TEMP_SUFFIX, wants, LEFT_AFTER).filter(|l| l.is_there()) {
+        let shown = left.path.display();
+        match std::fs::remove_file(&left.path) {
+            Ok(()) => log::info!("reprisefs: removed {shown}, left by a compress that was killed"),
+            Err(e) => log::warn!("reprisefs: {shown}, left by a killed compress, stays: {e}"),
+        }
+    }
 }
 
 /// The answer about the item at `entry` that can't be read for `shut`: Skip once Skip All covers it,
@@ -438,7 +459,7 @@ pub(crate) mod tests {
     use super::*;
     use reprisebus::testbus::until;
     use reprisebus::testsession::TestDir as _;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -861,6 +882,68 @@ pub(crate) mod tests {
         let a = t.file("a.txt", "a");
         let why = "Can't open `gone.txt': No such file or directory";
         assert_eq!(locate(why.into(), &[a]), why);
+    }
+
+    /// A temp file of a run into `zip` that nothing wrote to for `hours`.
+    fn left_by_a_run(zip: &Path, hours: u64) -> (std::fs::File, PathBuf) {
+        let (file, path) = ops::create_temp_ending(zip, None, TEMP_SUFFIX).unwrap();
+        age(&path, hours);
+        (file, path)
+    }
+
+    fn age(path: &Path, hours: u64) {
+        let then = std::time::SystemTime::now() - Duration::from_secs(hours * 3600);
+        std::fs::File::open(path).unwrap().set_modified(then).unwrap();
+    }
+
+    #[test]
+    fn a_run_removes_the_half_zip_a_killed_run_left_a_day_ago_and_nothing_else() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.folder("docs");
+        d.file("a.txt", "a");
+        let zip = d.join("b.zip");
+        let (_, gone) = left_by_a_run(&zip, 25);
+        let (_, fresh) = left_by_a_run(&zip, 23);
+        let (held, running) = left_by_a_run(&zip, 25);
+        let _held = crate::flock::Locked::try_new(held, libc::LOCK_EX).unwrap();
+        let (_, elsewhere) = left_by_a_run(&t.folder("other").join("b.zip"), 25);
+        let (_, below) = left_by_a_run(&d.folder("sub").join("b.zip"), 25);
+        let mut stay = vec![fresh, running, elsewhere, below];
+        let tag = "0123456789abcdef";
+        for name in [
+            format!(".b.zip.{tag}.tmp"),
+            format!(".b.zip.{tag}.zipwrite"),
+            format!(".b.txt.{tag}.compress"),
+            format!("b.zip.{tag}.compress"),
+            format!(".b.zip.{}.compress", tag.to_uppercase()),
+            format!(".b.zip.{}.compress", &tag[1..]),
+            format!(".b.zip.{tag}.compress.bak"),
+            ".b.zip.compress".to_string(),
+        ] {
+            stay.push(d.file(&name, "mine"));
+            age(&d.join(&name), 25);
+        }
+        let target = t.path().join("target");
+        std::fs::write(&target, "mine").unwrap();
+        age(&target, 25);
+        let link = d.join(format!(".b.zip.{tag}.compress"));
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let folder = d.folder(".c.zip.0123456789abcdef.compress");
+        age(&folder, 25);
+        stay.extend([target, link, folder]);
+
+        let c = Compress { paths: vec![d.join("a.txt")], zip: d.join("a.zip") };
+        ops::EUID.set(Some(std::fs::metadata(&gone).unwrap().uid() + 1));
+        events(&c, &Meter::default(), None);
+        ops::EUID.set(None);
+        assert!(gone.exists(), "another person's");
+
+        let got = events(&c, &Meter::default(), None);
+        assert!(matches!(&got[0], ArchiveEvent::Landed { .. }), "{got:?}");
+        assert!(!gone.exists());
+        for path in stay {
+            assert!(path.symlink_metadata().is_ok(), "{} stays", path.display());
+        }
     }
 
     #[test]

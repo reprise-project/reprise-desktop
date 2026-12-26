@@ -1,5 +1,6 @@
 use super::at::{create_at, cwd, mkdir_at, open_at, open_dir, open_mode_at, read_link_at};
 use super::mounts::mountinfo;
+use crate::flock::Locked;
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
@@ -146,6 +147,65 @@ fn folder_of(path: &Path) -> &Path {
 pub(crate) fn temp_part<'a>(name: &'a str, suffix: &str) -> &'a str {
     let room = crate::names::NAME_MAX - ".".len() - ".0123456789abcdef.".len() - suffix.len();
     crate::names::cut_str(name, room)
+}
+
+/// The name whose [`create_temp_ending`] temp file with `suffix` is called `name`, cut as
+/// [`temp_part`] cuts it.
+fn temp_of<'a>(name: &'a str, suffix: &str) -> Option<&'a str> {
+    let inner = name.strip_prefix('.')?.strip_suffix(suffix)?.strip_suffix('.')?;
+    let (of, tag) = inner.rsplit_once('.')?;
+    let tagged = tag.len() == 16 && tag.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    (tagged && !of.is_empty()).then_some(of)
+}
+
+/// A temp file that a job which died left, held locked.
+pub(crate) struct LeftTemp {
+    /// Its [`temp_of`].
+    pub(crate) of: String,
+    pub(crate) path: PathBuf,
+    pub(crate) file: Locked,
+}
+
+impl LeftTemp {
+    /// Whether `path` still names it.
+    pub(crate) fn is_there(&self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let id = |m: std::fs::Metadata| (m.dev(), m.ino());
+        let there = std::fs::symlink_metadata(&self.path).map(id);
+        there.is_ok_and(|there| self.file.metadata().map(id).is_ok_and(|own| own == there))
+    }
+}
+
+/// This user's [`create_temp_ending`] temp files with `suffix` in `dir`, of the names that `wants`
+/// takes, that no job holds locked and nothing wrote to for `stale`. Follows no link.
+pub(crate) fn left_temps(
+    dir: &Path,
+    suffix: &str,
+    wants: impl Fn(&str) -> bool,
+    stale: std::time::Duration,
+) -> impl Iterator<Item = LeftTemp> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let kids = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    kids.filter_map(move |kid| {
+        let name = kid.file_name();
+        let of = temp_of(name.to_str()?, suffix).filter(|of| wants(of))?.to_string();
+        let path = kid.path();
+        std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file())?;
+        // NFS gives an exclusive lock only on a file open for writing.
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(&path)
+            .ok()?;
+        let meta = file.metadata().ok()?;
+        let idle = meta.modified().ok()?.elapsed().ok()?;
+        if !meta.is_file() || meta.uid() != euid() || idle < stale {
+            return None;
+        }
+        let file = Locked::try_new(file, libc::LOCK_EX).ok()?;
+        Some(LeftTemp { of, path, file })
+    })
 }
 
 fn temp_tag() -> u64 {
