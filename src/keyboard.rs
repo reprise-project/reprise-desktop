@@ -875,6 +875,7 @@ impl State {
             lock_menu: crate::lockpower::menu_open(self),
             dialog_has_keyboard: self.dialog_has_keyboard(),
             dialog_modal: self.dialog_is_modal(),
+            dialog_takes_picks: self.dialog_takes_picks(),
             snap_assist_open: self.snap_assist_open(),
             snap_picker_keys: self.snap_picker.has_keys(),
             tray_flyout_keys: crate::trayflyout::has_keys(self),

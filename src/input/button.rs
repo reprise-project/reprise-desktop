@@ -264,9 +264,11 @@ impl State {
                 _ => false,
             },
         };
-        // The balloon's reply field stays open; a field's edit menu over it keeps the keyboard
-        // there.
-        if !matches!(hit, Hit::Notification) && !press_at.edit_menu {
+        // The balloon's reply field stays open; a field's edit menu and a picker over it keep the
+        // keyboard there.
+        let keeps_reply =
+            matches!(hit, Hit::Notification | Hit::EmojiView { .. } | Hit::ClipView { .. });
+        if !keeps_reply && !press_at.edit_menu {
             crate::notifyview::blur(self);
         }
         if let Hit::Taskbar { bar, hit: TaskbarHit::Task(i) } = hit {
