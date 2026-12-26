@@ -86,6 +86,15 @@ pub fn current() -> std::rc::Rc<config::Config> {
     current_at(config_path(), &CHECKS, reprisexdg::worker::WAIT)
 }
 
+/// What the last [`current`] was built from.
+fn current_table() -> toml::Table {
+    LAST.with_borrow(|last| last.as_ref().map(|l| l.table.clone()).unwrap_or_default())
+}
+
+thread_local! {
+    static LAST: std::cell::RefCell<Option<Last>> = const { std::cell::RefCell::new(None) };
+}
+
 struct Last {
     path: PathBuf,
     stamp: Option<FileStamp>,
@@ -99,9 +108,6 @@ fn current_at(
     checks: &reprisexdg::worker::Worker,
     wait: std::time::Duration,
 ) -> std::rc::Rc<config::Config> {
-    thread_local! {
-        static LAST: std::cell::RefCell<Option<Last>> = const { std::cell::RefCell::new(None) };
-    }
     LAST.with_borrow_mut(|last| {
         let last_here = last.as_ref().filter(|l| l.path == path);
         let had = last_here.map(|l| l.stamp);
@@ -430,6 +436,7 @@ pub mod fields;
 pub mod filedialog;
 pub mod keybind;
 pub mod location;
+pub mod look;
 pub mod outputs;
 pub mod pages;
 pub mod projection;

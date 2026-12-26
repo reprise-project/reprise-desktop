@@ -70,8 +70,9 @@ fn fixture_theme(theme: &Path) {
     }
 }
 
-const DROPPED: [&str; 8] = [
+const DROPPED: [&str; 9] = [
     "REPRISE_CONFIG",
+    "REPRISE_LOOK",
     "XCURSOR_PATH",
     "DBUS_SESSION_BUS_ADDRESS",
     "AT_SPI_BUS_ADDRESS",

@@ -15,7 +15,7 @@ pub(crate) mod read;
 mod startmenu;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use accessibility::*;
 pub use appearance::*;
