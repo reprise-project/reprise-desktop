@@ -4,8 +4,8 @@
 use std::os::fd::OwnedFd;
 use std::time::Duration;
 
-use reprisebus::On;
 use reprisebus::login::LOGIN_MANAGER_WHO;
+use reprisebus::{Changed, On, charge, prop, property};
 use reprisekit::controls::osd::Level;
 use smithay::{
     backend::input::{Keycode, Switch, SwitchState},
@@ -24,6 +24,8 @@ use crate::sessionlock::CoverWait;
 
 const UPOWER_NAME: &str = "org.freedesktop.UPower";
 const UPOWER_PATH: &str = "/org/freedesktop/UPower";
+/// All of the computer's batteries as one, under a path that UPower promises.
+const BATTERY_PATH: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
 pub(crate) const LOGIN1_NAME: &str = "org.freedesktop.login1";
 pub(crate) const LOGIN1_PATH: &str = "/org/freedesktop/login1";
 pub(crate) const LOGIN1_MANAGER: &str = "org.freedesktop.login1.Manager";
@@ -48,6 +50,8 @@ const LID_GRACE: Duration = Duration::from_secs(30);
 
 pub(crate) enum Report {
     OnBattery(bool),
+    /// UPower's `Percentage` of the battery.
+    Charge(f64),
     /// Kept until shutdown so logind leaves the lid and buttons to us.
     Inhibitor(OwnedFd),
     /// Taken at startup and after every resume; dropped once the lock cover is on every screen.
@@ -108,6 +112,8 @@ impl SessionHints {
 #[derive(Default)]
 pub struct PowerState {
     pub on_battery: bool,
+    /// Whole percent, as reprise-power rounds it for its alarms; `None` until UPower says it.
+    charge: Option<u32>,
     /// UPower has reported `on_battery` once: a change after that is a charger plugged in or out.
     battery_heard: bool,
     _inhibitor: Option<OwnedFd>,
@@ -259,7 +265,7 @@ async fn inhibit(login1: &Proxy<'_>, what: &str, why: &str, mode: &str) -> zbus:
     Ok(reply.body().deserialize::<ZOwnedFd>()?.into())
 }
 
-/// Reports `OnBattery` at the start, on each change and when UPower comes to the bus late or
+/// Reports the charger and the charge at the start, on each change and when UPower comes late or
 /// again. As plugged in until UPower answers; while it is there and does not, asked every `retry`.
 async fn watch_battery(conn: &Connection, reports: &Sender<Report>, retry: Duration) {
     use futures_util::stream::StreamExt;
@@ -267,8 +273,8 @@ async fn watch_battery(conn: &Connection, reports: &Sender<Report>, retry: Durat
     let upower = upower.expect("constant names");
     // Subscribe before the first read so a flip in between is not lost. Only
     // UPower's own broadcasts get through (see `reprisebus::signals`).
-    let on = On::changed(UPOWER_PATH, UPOWER_NAME);
-    let mut changes = reprisebus::signals(conn, UPOWER_NAME, &[on]).await;
+    let on = [On::changed(UPOWER_PATH, UPOWER_NAME), On::changed(BATTERY_PATH, charge::DEVICE)];
+    let mut changes = reprisebus::signals(conn, UPOWER_NAME, &on).await;
     let mut ask_again = !read_battery(&upower, reports).await;
     loop {
         let wait = async {
@@ -294,34 +300,28 @@ async fn watch_battery(conn: &Connection, reports: &Sender<Report>, retry: Durat
                 continue;
             }
         };
-        let Ok((iface, changed, _invalidated)) = msg.body().deserialize::<(
-            String,
-            std::collections::HashMap<String, zbus::OwnedVariant>,
-            Vec<String>,
-        )>() else {
-            continue;
-        };
-        if iface != UPOWER_NAME {
-            continue;
-        }
-        if let Some(v) = changed.get("OnBattery").and_then(|v| bool::try_from(v.clone()).ok()) {
+        let changed = Changed::of(&msg).unwrap_or_default().props;
+        if let Some(v) = prop(&changed, "OnBattery") {
             let _ = reports.send(Report::OnBattery(v));
+        }
+        if let Some(v) = prop(&changed, "Percentage") {
+            let _ = reports.send(Report::Charge(v));
         }
     }
 }
 
 /// Whether UPower answered.
 async fn read_battery(upower: &Proxy<'_>, reports: &Sender<Report>) -> bool {
-    match upower.get_property::<bool>("OnBattery").await {
-        Ok(on) => {
-            let _ = reports.send(Report::OnBattery(on));
-            true
-        }
-        Err(e) => {
-            log::info!("UPower does not answer ({e}); as plugged in");
-            false
-        }
-    }
+    let conn = upower.connection();
+    let read = async {
+        let _ = reports.send(Report::OnBattery(upower.get_property("OnBattery").await?));
+        let charge =
+            property(conn, UPOWER_NAME, BATTERY_PATH, charge::DEVICE, "Percentage").await?;
+        let _ = reports.send(Report::Charge(charge));
+        zbus::Result::Ok(())
+    };
+    let read = read.await.inspect_err(|e| log::info!("UPower does not answer: {e}"));
+    read.is_ok()
 }
 
 /// By `XDG_SESSION_ID`, else by our pid. Not `session/auto`, which is the
@@ -694,6 +694,7 @@ pub(crate) fn report(state: &mut State, r: Report) {
             log::info!("power: logind changed hands; the hints go out again");
             send_hints(state);
         }
+        Report::Charge(v) => state.power.charge = Some(v.round() as u32),
         Report::OnBattery(v) => {
             let heard = std::mem::replace(&mut state.power.battery_heard, true);
             if state.power.on_battery != v {
@@ -714,6 +715,16 @@ pub(crate) fn report(state: &mut State, r: Report) {
             }
         }
     }
+}
+
+/// Whether the computer runs on a battery at or under the line of the critical alarm, which Power
+/// Options can turn off.
+pub fn battery_critical(state: &State) -> bool {
+    let (now, set) = (&state.power, &state.config.power);
+    now.on_battery
+        && set.battery_critical > 0
+        && set.critical_action != PowerAction::Nothing
+        && now.charge.is_some_and(|charge| charge <= set.battery_critical)
 }
 
 /// Whether going to sleep locks, and whether it then waits for the cover: only a held delay
@@ -1362,9 +1373,10 @@ mod tests {
         use std::time::Duration;
 
         use super::super::{
-            Call, DM_NAME, Hint, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_SESSION, Report,
-            SYSTEMD_NAME, SYSTEMD_PATH, UPOWER_NAME, UPOWER_PATH, greeter_seat, hold, login1,
-            preparing, shutdown_queued, watch_battery, watch_session, watch_sleep,
+            BATTERY_PATH, Call, DM_NAME, Hint, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH,
+            LOGIN1_SESSION, Report, SYSTEMD_NAME, SYSTEMD_PATH, UPOWER_NAME, UPOWER_PATH,
+            greeter_seat, hold, login1, preparing, shutdown_queued, watch_battery, watch_session,
+            watch_sleep,
         };
 
         /// Says `PreparingForShutdown` is what `preparing` holds.
@@ -1523,6 +1535,16 @@ mod tests {
             }
         }
 
+        struct FakeBattery(f64);
+
+        #[zbus::interface(name = "org.freedesktop.UPower.Device")]
+        impl FakeBattery {
+            #[zbus(property)]
+            fn percentage(&self) -> f64 {
+                self.0
+            }
+        }
+
         #[test]
         fn a_upower_that_refuses_at_first_or_comes_back_is_read_again() {
             let bus = bus();
@@ -1530,8 +1552,11 @@ mod tests {
             let refusals = Arc::new(AtomicU32::new(2));
             let upower = || {
                 let fake = FakeUpower(refusals.clone());
-                zbus::block_on(service(&bus.1, UPOWER_NAME, |b| b.serve_at(UPOWER_PATH, fake)))
+                zbus::block_on(service(&bus.1, UPOWER_NAME, |b| {
+                    b.serve_at(UPOWER_PATH, fake).serve_at(BATTERY_PATH, FakeBattery(50.0))
+                }))
             };
+            let charge = |v: f64| matches!(rx.try_recv(), Ok(Report::Charge(c)) if c == v);
             let told = || matches!(rx.try_recv(), Ok(Report::OnBattery(true)));
             let first = upower();
             let address = bus.1.clone();
@@ -1542,6 +1567,15 @@ mod tests {
             });
             until("the battery is told after two refusals", told);
             assert_eq!(refusals.load(Ordering::SeqCst), 0);
+            until("its charge is told", || charge(50.0));
+            zbus::block_on(async {
+                let battery = first.object_server().interface::<_, FakeBattery>(BATTERY_PATH).await;
+                let battery = battery.expect("the battery");
+                battery.get_mut().await.0 = 4.0;
+                let told = battery.get().await.percentage_changed(battery.signal_emitter()).await;
+                told.expect("the signal");
+            });
+            until("the new charge is told", || charge(4.0));
             drop(first);
             let _again = upower();
             until("the UPower that came back is read", told);

@@ -25,7 +25,7 @@ pub struct PowerConfig {
     pub lid_close: PowerAction,
     pub power_button: PowerAction,
     pub sleep_button: PowerAction,
-    /// Percent. reprise-power raises the battery alarms; the compositor only carries these.
+    /// Percent, 0 for no alarm. reprise-power raises the battery alarms.
     #[serde(deserialize_with = "within::<0, 100, _, _>")]
     pub battery_low: u32,
     #[serde(deserialize_with = "within::<0, 100, _, _>")]
