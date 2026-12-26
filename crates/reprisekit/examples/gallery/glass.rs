@@ -1,3 +1,4 @@
+use super::blurred_stripes;
 use super::glass_controls::{
     render_glass_balloons, render_glass_choices, render_glass_fields, render_glass_lists,
     render_glass_marquees, render_glass_menus, render_glass_open_lists, render_glass_ranges,
@@ -8,7 +9,6 @@ use super::popups::{
     render_glass_flyouts, render_glass_items, render_glass_notify_sheets, render_glass_popup_parts,
 };
 use super::sheets::render_glass_sheet;
-use super::{blurred_stripes, cued};
 use crate::interfaces;
 use crate::taskbar::{paint_bar, task};
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
@@ -25,7 +25,7 @@ use reprisekit::trayart::TrayArt;
 
 /// Over a box-blurred stripe backdrop, which stands in for the blurred desktop.
 pub fn render_glass() -> Canvas {
-    let theme = cued(interfaces::theme_for(Interface::Glass));
+    let theme = interfaces::theme_for(Interface::Glass);
     let frames = render_glass_frames();
     let parts = [
         render_glass_task_rows(),
@@ -66,10 +66,10 @@ pub fn render_glass() -> Canvas {
 
 /// Dark Glass's captions and control rows, then its Smoked and Molten captions.
 pub fn render_glass_dark() -> Canvas {
-    let theme = cued(interfaces::glass(&reprisekit::glass::Settings {
+    let theme = interfaces::glass(&reprisekit::glass::Settings {
         mode: reprisekit::glass::Mode::Dark,
         ..reprisekit::glass::Settings::default()
-    }));
+    });
     let parts = [
         render_glass_dark_captions(&theme),
         render_glass_menu_bands(&theme, 1),
@@ -107,7 +107,7 @@ pub fn render_glass_dark() -> Canvas {
 pub fn render_blue_dark_surfaces() -> Canvas {
     let rows = reprisekit::blue::Variant::ALL.map(|v| {
         [false, true].map(|dark| {
-            let theme = cued(interfaces::blue_theme_in(v, dark));
+            let theme = interfaces::blue_theme_in(v, dark);
             [render_glass_sheet(&theme), render_glass_menus(&theme), render_glass_balloons(&theme)]
         })
     });
@@ -150,7 +150,7 @@ pub fn render_glass_scale2() -> Canvas {
     glass_scale2_bars(&mut c, &rows, 700);
     glass_popups_at_2(&mut c, 700 + GLASS_SCALE2_BARS, &text);
     for (row, s) in rows.iter().enumerate() {
-        let theme = cued(interfaces::glass(s));
+        let theme = interfaces::glass(s);
         let caption_text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
         let two = theme.scaled(2);
         for (i, active) in [true, false].into_iter().enumerate() {
@@ -182,7 +182,7 @@ fn render_glass_scale2_buttons(rows: &[reprisekit::glass::Settings]) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes(1300, 120 * rows.len() as i32);
     for (row, s) in rows.iter().enumerate() {
-        let theme = cued(interfaces::glass(s));
+        let theme = interfaces::glass(s);
         let caption_text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
         let two = theme.scaled(2);
         let state = |glow, pressed| FrameState {
@@ -222,7 +222,7 @@ const POPUPS_AT_2: i32 = 1960;
 /// Start panel, Alt+Tab panel and task preview, into `c` from row `y0` down.
 fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
     use reprisekit::startpanel::{self as sp, PlaceRow, ProgramRow, Spot, StartPanel};
-    let theme = cued(interfaces::theme_for(Interface::Glass));
+    let theme = interfaces::theme_for(Interface::Glass);
     let two = theme.scaled(2);
     let glass = reprisekit::glass::Settings::default();
     let face = interfaces::start_panel_text();
@@ -430,7 +430,7 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
         let canvas = paint_bar(&two, &text, &l, &state);
         c.blit_over(at.0, at.1, &canvas);
     };
-    let themes: Vec<Theme> = rows.iter().map(|s| cued(interfaces::glass(s))).collect();
+    let themes: Vec<Theme> = rows.iter().map(interfaces::glass).collect();
     for (i, theme) in themes.iter().enumerate() {
         bar(c, theme, Edge::Bottom, 40, 640, (10, top + 10 + 92 * i as i32));
     }
@@ -539,11 +539,11 @@ fn render_glass_menu_bands(theme: &Theme, n: i32) -> Canvas {
 pub fn render_onyx_menu_bands(n: i32) -> Canvas {
     let mut c = Canvas::new((950 * n) as u32, (220 * n) as u32);
     for (i, mode) in reprisekit::glass::Mode::ALL.into_iter().enumerate() {
-        let theme = cued(interfaces::glass(&reprisekit::glass::Settings {
+        let theme = interfaces::glass(&reprisekit::glass::Settings {
             mode,
             style: reprisekit::glass::Style::Onyx,
             ..reprisekit::glass::Settings::default()
-        }))
+        })
         .scaled(n);
         c.blit_canvas(0, 110 * n * i as i32, &render_glass_menu_bands(&theme, n));
     }
@@ -701,7 +701,7 @@ fn render_glass_materials(mode: reprisekit::glass::Mode) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes(950, 150);
     for (row, material) in [Material::Smoked, Material::Molten].into_iter().enumerate() {
-        let theme = cued(interfaces::glass(&Settings { mode, material, ..Settings::default() }));
+        let theme = interfaces::glass(&Settings { mode, material, ..Settings::default() });
         let style = theme.look.style().unwrap();
         let caption_text = TextRenderer::load(&style.caption_text.font());
         for (i, active) in [true, false].into_iter().enumerate() {
@@ -729,8 +729,8 @@ fn render_glass_square_frames() -> Canvas {
     use reprisekit::glass::{self, square};
     let square_settings =
         |mode| glass::Settings { frame: glass::Frame::Square, mode, ..glass::Settings::default() };
-    let themes = [glass::Mode::Light, glass::Mode::Dark]
-        .map(|m| cued(interfaces::glass(&square_settings(m))));
+    let themes =
+        [glass::Mode::Light, glass::Mode::Dark].map(|m| interfaces::glass(&square_settings(m)));
     let text = TextRenderer::load(&FontConfig::default());
     let caption_text = TextRenderer::load(&themes[0].look.style().unwrap().caption_text.font());
     let mut c = blurred_stripes(950, 980);
@@ -845,7 +845,6 @@ fn render_glass_opaque_max() -> Canvas {
     };
     let mut theme = interfaces::glass(&g);
     interfaces::small_bar(&mut theme, &g);
-    let theme = cued(theme);
     let text = TextRenderer::load(&FontConfig::default());
     let caption_text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
     let mut c = blurred_stripes(950, 300);
@@ -885,7 +884,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
     let mut all = Canvas::with_scale(1290, 2 * row_h as u32, n);
     for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
         let g = Settings { mode, ..Settings::default() };
-        let base = cued(interfaces::glass(&g));
+        let base = interfaces::glass(&g);
         let theme = base.scaled(n);
         let (p, px, cs) = (Paint { s: 1, ..theme.paint() }, theme.fonts.size_px, &theme.colors);
         let y0 = k as i32 * row_h;

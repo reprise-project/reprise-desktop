@@ -45,7 +45,7 @@ pub fn render(theme: &Theme) -> Canvas {
     });
     let cs = &theme.colors;
 
-    let mut c = Canvas::new(950, 14669);
+    let mut c = Canvas::new(950, 13591);
     c.fill_rect(Rect::new(0, 0, 950, 1660), cs.background);
     let c = page_dialogs(c, theme, &text, &mono);
     let c = page_explorer(c, theme, &text);

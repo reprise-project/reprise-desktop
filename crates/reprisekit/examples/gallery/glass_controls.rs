@@ -538,16 +538,14 @@ pub fn render_glass_balloons(theme: &Theme) -> Canvas {
     c
 }
 
-/// Every state, then every frame of the field, list and spin-button parts.
 pub fn render_glass_fields(theme: &Theme) -> Canvas {
     use reprisekit::controls::updown;
     use reprisekit::look::widgets::draw_edit_field;
-    use reprisekit::style::{Part, State};
     let text = TextRenderer::load(&FontConfig::default());
     let p = theme.paint();
     let cm = theme.look.controls_at_100();
     let px = theme.fonts.size_px;
-    let mut c = Canvas::new(950, 150).filled(theme.colors.button_face);
+    let mut c = Canvas::new(950, 100).filled(theme.colors.button_face);
     let edits = [(false, Interaction::Idle), (false, Interaction::Hot), (true, Interaction::Idle)];
     for (i, (focused, ptr)) in edits.into_iter().enumerate() {
         let r = Rect::new(10 + i as i32 * 80, 10, 75, 21);
@@ -588,33 +586,6 @@ pub fn render_glass_fields(theme: &Theme) -> Canvas {
         ud.enabled = enabled;
         let lay = updown::layout(310 + i as i32 * 60, 45);
         updown::draw(&mut c, &text, &p, &ud, &lay, false, None, px);
-    }
-    let st = theme.look.style().unwrap();
-    let states = [State::Normal, State::Hot, State::Pressed, State::Disabled];
-    let mut x = 10;
-    for state in [State::Normal, State::Hot, State::Focused, State::Disabled] {
-        let r = Rect::new(x, 100, 40, 21);
-        c.fill_rect(r, theme.colors.window);
-        st.draw(&mut c, r, Part::EditBorder, state, 1);
-        x += 46;
-    }
-    for state in states {
-        st.draw(&mut c, Rect::new(x, 100, 60, 21), Part::ComboList, state, 1);
-        x += 66;
-    }
-    for state in states {
-        let field = Rect::new(x, 100, 40, 21);
-        c.fill_rect(field, theme.colors.window);
-        st.draw(&mut c, field, Part::EditBorder, State::Normal, 1);
-        let drop = Rect::new(field.right() - 2 - cm.combo_drop, field.y + 2, cm.combo_drop, 17);
-        st.draw(&mut c, drop, Part::ComboDrop, state, 1);
-        x += 46;
-    }
-    for part in [Part::SpinUp, Part::SpinDown] {
-        for state in states {
-            st.draw(&mut c, Rect::new(x, 100, 15, 8), part, state, 1);
-            x += 20;
-        }
     }
     c
 }
@@ -687,11 +658,10 @@ pub fn render_glass_open_lists(theme: &Theme) -> Canvas {
     c
 }
 
-/// At rest and greyed, then every frame of the check box and radio parts.
+/// At rest and greyed.
 pub fn render_glass_choices(theme: &Theme) -> Canvas {
-    use reprisekit::style::{Check, Part, State};
     let text = TextRenderer::load(&FontConfig::default());
-    let mut c = Canvas::new(950, 120).filled(theme.colors.button_face);
+    let mut c = Canvas::new(950, 60).filled(theme.colors.button_face);
     let choices = form::Form::new(vec![
         Item::check("check", 10, 10, "&Check box").checked(true),
         Item::check("greyed_check", 10, 34, "&Greyed check box").checked(true).enabled(false),
@@ -704,20 +674,5 @@ pub fn render_glass_choices(theme: &Theme) -> Canvas {
         Item::button("apply", Rect::new(605, 8, 75, 23), "&Apply", false, false),
     ]);
     form::draw(&mut c, &text, &theme.paint(), &choices, false, theme.fonts.size_px);
-    let st = theme.look.style().unwrap();
-    let states = [State::Normal, State::Hot, State::Pressed, State::Disabled];
-    let mut x = 10;
-    for (part, checks) in [
-        (Part::CheckBox, &[Check::Unchecked, Check::Checked, Check::Mixed][..]),
-        (Part::Radio, &[Check::Unchecked, Check::Checked][..]),
-    ] {
-        for &check in checks {
-            for state in states {
-                st.draw_check(&mut c, Rect::new(x, 80, 13, 13), part, check, state, 1);
-                x += 20;
-            }
-            x += 10;
-        }
-    }
     c
 }

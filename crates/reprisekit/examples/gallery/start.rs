@@ -1,4 +1,3 @@
-use super::cued;
 use crate::interfaces;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::interface::Interface;
@@ -212,8 +211,8 @@ fn start_panels(
     };
     let glass =
         reprisekit::glass::Settings { mode, style, ..reprisekit::glass::Settings::default() };
-    let glass_theme = cued(interfaces::glass(&glass)).scaled(n);
-    let classic = cued(interfaces::theme_for(Interface::Classic));
+    let glass_theme = interfaces::glass(&glass).scaled(n);
+    let classic = interfaces::theme_for(Interface::Classic);
     let text = interfaces::start_panel_text();
     let tall = if onyx { 560 } else { 540 };
     let (cell_w, cell_h) = (u.len(520) * n, u.len(tall) * n);

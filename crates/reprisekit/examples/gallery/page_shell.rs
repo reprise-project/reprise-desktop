@@ -1,4 +1,3 @@
-use super::cued;
 use super::layout::{form_box, property_sheet};
 use super::page::swatch16;
 use super::popups::{LONG_DEVICE, display_lines, display_panel};
@@ -303,7 +302,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         c.fill_rect(g.client, cs.window);
     }
     {
-        let blue_theme = cued(interfaces::theme_for(Interface::Blue));
+        let blue_theme = interfaces::theme_for(Interface::Blue);
         let style = blue_theme.look.style().unwrap();
         let caption_text = TextRenderer::load(&style.caption_text.font());
         let bcs = &blue_theme.colors;
@@ -967,7 +966,7 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
 
     {
         use reprisekit::taskbar::{TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
-        let blue_theme = cued(interfaces::theme_for(Interface::Blue));
+        let blue_theme = interfaces::theme_for(Interface::Blue);
         let style = blue_theme.look.style().unwrap();
         let bcs = &blue_theme.colors;
         let band = Rect::new(0, 9312, 950, 40);

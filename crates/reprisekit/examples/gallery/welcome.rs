@@ -11,7 +11,7 @@ use reprisekit::raster::Canvas;
 
 pub fn render(s: i32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass]
-        .map(|look| (format!("{look:?}"), super::cued(interfaces::theme_for(look))));
+        .map(|look| (format!("{look:?}"), interfaces::theme_for(look)));
     // Offering an import takes its button off the last page.
     let mut pages = Page::ALL;
     pages.rotate_left(1);
@@ -19,7 +19,7 @@ pub fn render(s: i32) -> Canvas {
         let interface = interfaces::interface_of(theme);
         let picks = Picks { interface, dark: false, text_size: 100, wallpaper: None };
         let links = vec![Link { id: "settings", label: "Open &Settings".into() }];
-        let sample = super::cued(reprisekit::interfaces::theme_for(interface));
+        let sample = reprisekit::interfaces::theme_for(interface);
         let mut wiz = Welcome::new(picks, sample, links, text, theme);
         let rows = ["(None)", "Tarn (blue)", "Flow (glass color)"];
         wiz.set_wallpapers(Wallpapers {

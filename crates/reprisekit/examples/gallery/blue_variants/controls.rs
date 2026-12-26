@@ -1,12 +1,14 @@
 //! Blue's common controls in their states.
 
 use reprisekit::classic::widgets::{Arrow, CheckState};
+use reprisekit::controls::form::{Control, Item};
+use reprisekit::controls::{calendar, combo, form, timefield, updown};
 use reprisekit::look::widgets::{
-    ComboLook, draw_button, draw_calendar_band, draw_checkbox_state, draw_checkbox_state_disabled,
-    draw_combo_drop, draw_combo_frame, draw_disabled_field, draw_edit_field, draw_field_frame,
-    draw_group_box, draw_hscrollbar, draw_page, draw_progress, draw_radio, draw_radio_disabled,
-    draw_scrollbar, draw_size_grip, draw_spin_buttons, draw_spin_field, draw_tab, draw_trackbar,
-    draw_vertical_trackbar,
+    ComboLook, ICON_BUTTON_W, draw_button, draw_calendar_band, draw_checkbox_state,
+    draw_checkbox_state_disabled, draw_combo_drop, draw_combo_frame, draw_disabled_field,
+    draw_edit_field, draw_field_frame, draw_group_box, draw_hscrollbar, draw_icon_button,
+    draw_page, draw_progress, draw_radio, draw_radio_disabled, draw_scrollbar, draw_size_grip,
+    draw_spin_buttons, draw_spin_field, draw_tab, draw_trackbar, draw_vertical_trackbar,
 };
 use reprisekit::pointer::{Interaction, ScrollHit};
 use reprisekit::raster::{Canvas, Rect};
@@ -19,12 +21,15 @@ const GROUP_A_H: i32 = 110;
 const GROUP_B_H: i32 = 140;
 const GROUP_C_H: i32 = 140;
 
-pub const HEIGHT: i32 = GROUP_A_H + GROUP_B_H + GROUP_C_H;
+const GROUP_D_H: i32 = 290;
+
+pub const HEIGHT: i32 = GROUP_A_H + GROUP_B_H + GROUP_C_H + GROUP_D_H;
 
 pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     draw_group_a(c, theme, text, Rect::new(r.x, r.y, r.width, GROUP_A_H));
     draw_group_b(c, theme, text, Rect::new(r.x, r.y + GROUP_A_H, r.width, GROUP_B_H));
     draw_group_c(c, theme, text, Rect::new(r.x, r.y + GROUP_A_H + GROUP_B_H, r.width, GROUP_C_H));
+    draw_group_d(c, theme, text, Rect::new(r.x, r.bottom() - GROUP_D_H, r.width, GROUP_D_H));
 }
 
 fn draw_group_a(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
@@ -218,5 +223,59 @@ fn draw_group_b(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         let down = Rect::new(up.x, up.bottom() + 1, 15, 8);
         draw_spin_field(c, p, field, up, down, enabled);
         draw_spin_buttons(c, p, up, down, enabled, lit);
+    }
+}
+
+/// A greyed form on a tab page, a time field, an icon button and a calendar enabled and greyed.
+fn draw_group_d(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
+    let p = theme.paint();
+    let px = theme.fonts.size_px;
+    let page = Rect::new(r.x + 8, r.y + 8, 386, 150);
+    draw_page(c, &p, page);
+    let (px0, py0) = (page.x, page.y);
+    let greyed_combo = |id, x, y, w, items: &[&str], at| {
+        let mut cb = combo::Combo::new(items, at, 8);
+        cb.enabled = false;
+        Item::new(id, Rect::new(x, y, w, combo::COMBO_H), Control::Combo(cb))
+    };
+    let spinner = |id, r, value, buddy| {
+        let mut ud = updown::UpDown::new(value, 1, 9999);
+        if buddy {
+            ud = ud.with_buddy();
+        }
+        ud.enabled = false;
+        Item::new(id, r, Control::UpDown(ud))
+    };
+    let items = vec![
+        Item::group("saver_g", Rect::new(px0 + 15, py0 + 14, 357, 72), "&Screen saver"),
+        greyed_combo("saver", px0 + 24, py0 + 26, 172, &["(None)", "Blank"], 0),
+        Item::label_at("wait_l", px0 + 25, py0 + 58, 30, "&Wait:").enabled(false),
+        spinner("wait", Rect::new(px0 + 52, py0 + 55, 50, 20), 10, false),
+        Item::label_at("minutes_l", px0 + 104, py0 + 58, 40, "minutes").enabled(false),
+        Item::check("lock", px0 + 150, py0 + 59, "On resume, &password protect").enabled(false),
+        greyed_combo("pos", px0 + 205, py0 + 26, 75, &["Center", "Tile", "Stretch"], 2),
+        Item::edit("field", Rect::new(px0 + 15, py0 + 98, 173, 20), "", false),
+        spinner("year", Rect::new(px0 + 198, py0 + 97, 79, 21), 2026, true),
+        Item::radio("bytes", px0 + 15, py0 + 124, "&Bytes", "unit").checked(true).enabled(false),
+        Item::radio("words", px0 + 70, py0 + 124, "&Words", "unit").enabled(false),
+        Item::check("sync", px0 + 198, py0 + 124, "&Synchronize").checked(true).enabled(false),
+    ];
+    form::draw(c, text, &p.on_page(page), &form::Form::new(items), false, px);
+
+    let tf = timefield::TimeField::new(23, 41, 24, true);
+    let lay = timefield::layout(
+        Rect::new(page.x, page.bottom() + 10, 103, 20),
+        &theme.look.controls_at_100(),
+    );
+    timefield::draw(c, text, &p, &tf, &lay, false, None, px);
+    let r = Rect::new(page.x + 120, page.bottom() + 10, ICON_BUTTON_W, 23);
+    draw_icon_button(c, text, &p, r, &crate::popups::monitor_icon(1), Interaction::Idle, px);
+    for (i, enabled) in [true, false].into_iter().enumerate() {
+        let mut cal = calendar::Calendar::new(2026, 9, Some(29), 0);
+        cal.enabled = enabled;
+        let y = page.y + i as i32 * (calendar::H + 8);
+        let r = Rect::new(page.right() + 16, y, calendar::W, calendar::H);
+        let lay = calendar::layout(r, &theme.controls());
+        calendar::draw(c, text, &p, &cal, &lay, false, None, px);
     }
 }

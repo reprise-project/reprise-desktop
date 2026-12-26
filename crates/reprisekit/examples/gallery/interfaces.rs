@@ -1,5 +1,5 @@
 //! `reprisekit::interfaces` with every theme built at the gallery's text size, so the whole gallery
-//! draws at 200% for `clip_test`. The pages take their themes from here.
+//! draws at 200% for `clip_test`, and with underlined access keys. The pages take their themes here.
 
 use reprisekit::interface::Interface;
 pub use reprisekit::interfaces::*;
@@ -20,7 +20,7 @@ pub fn set_text_size(pct: u32) {
 }
 
 fn sized(t: Theme) -> Theme {
-    t.with_text_size(TEXT_SIZE.get())
+    Theme { access_keys: true, ..t.with_text_size(TEXT_SIZE.get()) }
 }
 
 pub fn classic() -> Theme {
@@ -44,10 +44,8 @@ pub fn glass(settings: &glass::Settings) -> Theme {
     theme_with(Interface::Glass, blue::Variant::default(), false, settings)
 }
 
-/// Classic, Blue and Glass, their access keys underlined.
 pub fn three_looks() -> [Theme; 3] {
-    [Interface::Classic, Interface::Blue, Interface::Glass]
-        .map(|i| Theme { access_keys: true, ..theme_for(i) })
+    [Interface::Classic, Interface::Blue, Interface::Glass].map(theme_for)
 }
 
 pub fn every_look() -> Vec<(String, Theme)> {

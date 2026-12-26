@@ -1,5 +1,5 @@
+use super::blurred_stripes;
 use super::layout::{desktop, dialog, form_box, grid, look_columns, look_rows, property_sheet};
-use super::{blurred_stripes, cued};
 use crate::interfaces;
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::controls::form;
@@ -265,11 +265,9 @@ pub fn render_power_box() -> Canvas {
         [turn_off, log_off, login].iter().map(powerbox::Fields::of).collect();
     let themes: Vec<Theme> = ["Reprise Standard", "High Contrast Black", "Dracula"]
         .into_iter()
-        .map(|name| {
-            cued(Theme {
-                colors: reprisekit::schemes::scheme(name).unwrap(),
-                ..interfaces::classic()
-            })
+        .map(|name| Theme {
+            colors: reprisekit::schemes::scheme(name).unwrap(),
+            ..interfaces::classic()
         })
         .collect();
     look_rows(&themes, |theme, text| {
@@ -402,33 +400,33 @@ pub fn render_copy_progress(scale: i32) -> Canvas {
         waiting: 1,
         ..Status::default()
     };
-    let glass_dark = cued(interfaces::glass(&reprisekit::glass::Settings {
+    let glass_dark = interfaces::glass(&reprisekit::glass::Settings {
         mode: reprisekit::glass::Mode::Dark,
         ..reprisekit::glass::Settings::default()
-    }));
+    });
     let mut boxes: Vec<(Theme, Kind, Phase, bool)> = vec![
-        (cued(interfaces::classic()), Kind::Move, Phase::Preparing, true),
-        (cued(interfaces::classic()), Kind::Move, Phase::Copying, true),
-        (cued(interfaces::classic()), Kind::Move, Phase::Finishing, true),
-        (cued(interfaces::classic()), Kind::Move, Phase::Waiting, true),
-        (cued(interfaces::classic()), Kind::Delete, Phase::Copying, true),
-        (cued(interfaces::classic()), Kind::Empty, Phase::Copying, true),
-        (cued(interfaces::classic()), Kind::Restore, Phase::Copying, true),
+        (interfaces::classic(), Kind::Move, Phase::Preparing, true),
+        (interfaces::classic(), Kind::Move, Phase::Copying, true),
+        (interfaces::classic(), Kind::Move, Phase::Finishing, true),
+        (interfaces::classic(), Kind::Move, Phase::Waiting, true),
+        (interfaces::classic(), Kind::Delete, Phase::Copying, true),
+        (interfaces::classic(), Kind::Empty, Phase::Copying, true),
+        (interfaces::classic(), Kind::Restore, Phase::Copying, true),
     ];
     for v in [
         reprisekit::blue::Variant::Blue,
         reprisekit::blue::Variant::Olive,
         reprisekit::blue::Variant::Silver,
     ] {
-        boxes.push((cued(interfaces::blue_theme(v)), Kind::Move, Phase::Copying, true));
+        boxes.push((interfaces::blue_theme(v), Kind::Move, Phase::Copying, true));
     }
-    let blue = cued(interfaces::blue_theme(reprisekit::blue::Variant::Blue));
+    let blue = interfaces::blue_theme(reprisekit::blue::Variant::Blue);
     for kind in [Kind::Delete, Kind::Empty, Kind::Restore] {
         boxes.push((blue.clone(), kind, Phase::Copying, true));
     }
-    let olive = cued(interfaces::blue_theme(reprisekit::blue::Variant::Olive));
+    let olive = interfaces::blue_theme(reprisekit::blue::Variant::Olive);
     boxes.push((olive, Kind::Delete, Phase::Finishing, true));
-    let glass = cued(interfaces::theme_for(Interface::Glass));
+    let glass = interfaces::theme_for(Interface::Glass);
     boxes.push((glass.clone(), Kind::Move, Phase::Copying, true));
     boxes.push((glass_dark, Kind::Move, Phase::Copying, true));
     boxes.push((glass.clone(), Kind::Move, Phase::Copying, false));
@@ -474,9 +472,9 @@ pub fn render_label_ellipsis(scale: i32) -> Canvas {
     use reprisekit::controls::form::{self, Form, Item};
     let text = TextRenderer::load(&FontConfig::default());
     let looks = [
-        cued(interfaces::classic()),
-        cued(interfaces::blue_theme(reprisekit::blue::Variant::Blue)),
-        cued(interfaces::theme_for(Interface::Glass)),
+        interfaces::classic(),
+        interfaces::blue_theme(reprisekit::blue::Variant::Blue),
+        interfaces::theme_for(Interface::Glass),
     ];
     let (w, h) = (230, 110);
     let mut c = Canvas::new((w * looks.len() as i32 * scale) as u32, (h * scale) as u32);
@@ -512,13 +510,13 @@ pub fn render_windowed_dialog(scale: i32) -> Canvas {
     use reprisekit::glass::{Frame, Mode, Settings};
     let glass = |mode, frame| {
         let s = Settings { mode, frame, ..Settings::default() };
-        cued(interfaces::glass(&s))
+        interfaces::glass(&s)
     };
     let looks = [
-        cued(interfaces::classic()),
-        cued(interfaces::blue_theme(Variant::Blue)),
-        cued(interfaces::blue_theme(Variant::Olive)),
-        cued(interfaces::blue_theme(Variant::Silver)),
+        interfaces::classic(),
+        interfaces::blue_theme(Variant::Blue),
+        interfaces::blue_theme(Variant::Olive),
+        interfaces::blue_theme(Variant::Silver),
         glass(Mode::Light, Frame::Rounded),
         glass(Mode::Dark, Frame::Rounded),
         glass(Mode::Light, Frame::Square),
@@ -626,11 +624,11 @@ pub fn render_about_system(pct: u32) -> Canvas {
 
 /// In Details, sorted by Size twice: files first, largest first, then folders Z to A.
 pub fn render_file_dialog() -> Canvas {
-    render_file_dialog_in(&cued(interfaces::classic()))
+    render_file_dialog_in(&interfaces::classic())
 }
 
 pub fn render_file_dialog_blue_dark() -> Canvas {
-    render_file_dialog_in(&cued(interfaces::blue_theme_in(reprisekit::blue::Variant::Blue, true)))
+    render_file_dialog_in(&interfaces::blue_theme_in(reprisekit::blue::Variant::Blue, true))
 }
 
 fn render_file_dialog_in(theme: &Theme) -> Canvas {

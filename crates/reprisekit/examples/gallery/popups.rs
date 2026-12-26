@@ -1,4 +1,4 @@
-use super::{blurred_stripes, cued};
+use super::blurred_stripes;
 use crate::interfaces;
 use reprisekit::controls::iconview::{self, CellMark};
 use reprisekit::controls::treeview::{self, Node, TreeView};
@@ -17,7 +17,7 @@ use reprisekit::theme::{Color, FontConfig, Theme};
 
 pub fn render_glass_notify(mode: reprisekit::glass::Mode, n: i32) -> Canvas {
     let settings = reprisekit::glass::Settings { mode, ..Default::default() };
-    render_glass_notify_sheets(&cued(interfaces::glass(&settings)).scaled(n))
+    render_glass_notify_sheets(&interfaces::glass(&settings).scaled(n))
 }
 
 /// Lozenge, Halo and Droplet, each in its states and in a stack with its chip.
@@ -322,7 +322,7 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
 
 pub fn render_glass_clock_popup(pct: u32) -> Canvas {
     use reprisekit::controls::calendar;
-    let theme = cued(interfaces::theme_for(Interface::Glass)).with_text_size(pct);
+    let theme = interfaces::theme_for(Interface::Glass).with_text_size(pct);
     let text = TextRenderer::load(&FontConfig::default());
     let mut cal = calendar::Calendar::new(2026, 10, None, 0);
     cal.today = Some((2026, 10, 16));
@@ -758,7 +758,7 @@ pub fn render_preview_media() -> Canvas {
     window.fill_rect(Rect::new(0, 0, 160, 8), Color::rgb(0xDD, 0xE6, 0xF2));
     for (i, look) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
     {
-        let theme = cued(interfaces::theme_for(look));
+        let theme = interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let bounds = Rect::new(i as i32 * w, 0, w, h - 20);
         let button = Rect::new(bounds.x + w / 2 - 30, h - 20, 60, 20);
@@ -807,7 +807,7 @@ pub fn render_now_playing() -> Canvas {
     let mut c = Canvas::new(3 * w as u32, 2 * h as u32).filled(Theme::default().colors.background);
     for (i, look) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
     {
-        let theme = cued(interfaces::theme_for(look));
+        let theme = interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let playing = NowPlaying {
             title: "Evening Mix".into(),
@@ -889,7 +889,7 @@ fn sample_mix(apps: usize) -> volumepopup::Mix {
 
 /// As a program draws: logical lengths on a canvas `n` device px each, the look's parts at `n`.
 fn at_output(look: Interface, n: i32) -> Theme {
-    let theme = cued(interfaces::theme_for(look));
+    let theme = interfaces::theme_for(look);
     Theme { look: theme.look.at_scale(n), ..theme }
 }
 
@@ -1040,7 +1040,7 @@ pub fn render_popups_text_size(pct: u32) -> Canvas {
     let panels: Vec<Vec<Canvas>> = looks
         .iter()
         .map(|&look| {
-            let theme = cued(interfaces::theme_for(look)).with_text_size(pct);
+            let theme = interfaces::theme_for(look).with_text_size(pct);
             let volume = osd::Osd {
                 title: "Volume".into(),
                 meter: Some(osd::Meter::new(0.45, true)),
@@ -1086,7 +1086,7 @@ pub fn render_popups_text_size(pct: u32) -> Canvas {
 
 pub fn render_glass_popups() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = cued(interfaces::theme_for(Interface::Glass));
+    let theme = interfaces::theme_for(Interface::Glass);
     let mut c = blurred_stripes(1000, 760);
     let m = reprisekit::look::panel::margin(&theme);
     let mut icon = Canvas::new(32, 32);
@@ -1155,7 +1155,7 @@ fn launcher_sample() -> launcher::Launcher {
 }
 
 pub fn render_glass_launcher(pct: u32) -> Canvas {
-    let theme = cued(interfaces::theme_for(Interface::Glass)).with_text_size(pct);
+    let theme = interfaces::theme_for(Interface::Glass).with_text_size(pct);
     let text = TextRenderer::load(&FontConfig::default());
     let m = reprisekit::look::panel::margin(&theme);
     let l = launcher_sample();
@@ -1173,7 +1173,7 @@ pub fn render_glass_launcher_dark(n: i32) -> Canvas {
         mode: reprisekit::glass::Mode::Dark,
         ..reprisekit::glass::Settings::default()
     };
-    let theme = cued(interfaces::glass(&g)).scaled(n);
+    let theme = interfaces::glass(&g).scaled(n);
     let text = TextRenderer::load(&FontConfig::default());
     let m = reprisekit::look::panel::margin(&theme);
     let mut l = launcher_sample();
@@ -1196,7 +1196,7 @@ pub fn render_launchers(pct: u32) -> Canvas {
     let mut icon = Canvas::new(32, 32);
     icon.fill_rect(Rect::new(4, 6, 24, 20), Color::rgb(80, 193, 255));
     let draw = |i: Interface, l: &launcher::Launcher| {
-        let theme = cued(interfaces::theme_for(i)).with_text_size(pct);
+        let theme = interfaces::theme_for(i).with_text_size(pct);
         launcher::draw(&theme, &text, l, Some(&icon), true, None)
     };
     let rows: [Vec<Canvas>; 2] = [
