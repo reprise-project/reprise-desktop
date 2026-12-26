@@ -970,7 +970,10 @@ impl Step {
             at(from) || self.on.as_deref().is_some_and(at)
         };
         let back = match &self.step {
-            Undoable::Rename { from, to, id } if there(from, *id) => {
+            // A share that ended does not tell whether one with no id landed.
+            Undoable::Rename { from, to, id }
+                if there(from, *id) || id.is_none() && std::fs::symlink_metadata(from).is_ok() =>
+            {
                 Undoable::Rename { from: to.clone(), to: from.clone(), id: *id }
             }
             Undoable::Move { from, to, id, left: None, .. } if there(from, *id) => {
