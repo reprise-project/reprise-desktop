@@ -1351,42 +1351,26 @@ pub(crate) fn mount_of(path: &Path, follow: bool) -> Option<crate::thumbnails::M
         true => 0,
         false => libc::AT_SYMLINK_NOFOLLOW,
     };
-    let st = statx(libc::AT_FDCWD, &path, flags, libc::STATX_MNT_ID)?;
+    let st = statx(libc::AT_FDCWD, &path, flags)?;
     Some(crate::thumbnails::MountOf {
         id: (st.stx_mask & libc::STATX_MNT_ID != 0).then_some(st.stx_mnt_id)?,
-        unique: statx_mount(libc::AT_FDCWD, &path, flags, libc::STATX_MNT_ID_UNIQUE),
         encrypted: st.stx_attributes & libc::STATX_ATTR_ENCRYPTED as u64 != 0,
     })
 }
 
 fn statx_mount_id(dir: libc::c_int, path: &std::ffi::CStr, flags: libc::c_int) -> Option<u64> {
-    statx_mount(dir, path, flags, libc::STATX_MNT_ID)
+    let st = statx(dir, path, flags)?;
+    (st.stx_mask & libc::STATX_MNT_ID != 0).then_some(st.stx_mnt_id)
 }
 
-/// The mount id `which` ([`libc::STATX_MNT_ID`] or [`libc::STATX_MNT_ID_UNIQUE`]) asks for; None
-/// from a kernel without it.
-fn statx_mount(
-    dir: libc::c_int,
-    path: &std::ffi::CStr,
-    flags: libc::c_int,
-    which: libc::c_uint,
-) -> Option<u64> {
-    let st = statx(dir, path, flags, which)?;
-    (st.stx_mask & which != 0).then_some(st.stx_mnt_id)
-}
-
-fn statx(
-    dir: libc::c_int,
-    path: &std::ffi::CStr,
-    flags: libc::c_int,
-    which: libc::c_uint,
-) -> Option<libc::statx> {
+fn statx(dir: libc::c_int, path: &std::ffi::CStr, flags: libc::c_int) -> Option<libc::statx> {
     // SAFETY: an all-zero statx is a valid value for the call to fill.
     let mut st: libc::statx = unsafe { std::mem::zeroed() };
     // SAFETY: `dir` is open or AT_FDCWD for the call, `path` is NUL-terminated and `st` outlives
     // it.
     let rc = unsafe {
-        libc::statx(dir, path.as_ptr(), flags | libc::AT_STATX_DONT_SYNC, which, &mut st)
+        let flags = flags | libc::AT_STATX_DONT_SYNC;
+        libc::statx(dir, path.as_ptr(), flags, libc::STATX_MNT_ID, &mut st)
     };
     (rc == 0).then_some(st)
 }
