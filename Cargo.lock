@@ -5979,6 +5979,7 @@ dependencies = [
  "hmac 0.13.0",
  "image",
  "inotify",
+ "jiff",
  "jpeg-decoder",
  "jpegxl-rs",
  "jpegxl-sys",

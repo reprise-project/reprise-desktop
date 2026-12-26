@@ -1573,27 +1573,18 @@ fn today_stands_for_the_weekday_only_in_the_dates_own_language() {
 }
 
 #[test]
-fn the_day_distance_counts_across_months_and_years() {
-    let day = |y: i32, m: i32, d: i32| {
-        civil_day(&libc::tm {
-            tm_sec: 0,
-            tm_min: 0,
-            tm_hour: 12,
-            tm_mday: d,
-            tm_mon: m - 1,
-            tm_year: y - 1900,
-            tm_wday: 0,
-            tm_yday: 0,
-            tm_isdst: 0,
-            tm_gmtoff: 0,
-            tm_zone: std::ptr::null(),
-        })
-    };
-    assert_eq!(day(2027, 1, 1) - day(2026, 12, 31), 1, "new year");
-    assert_eq!(day(2026, 10, 1) - day(2026, 9, 30), 1, "new month");
-    assert_eq!(day(2024, 3, 1) - day(2024, 2, 29), 1, "leap day");
-    assert_eq!(day(2026, 1, 1) - day(2025, 1, 1), 365);
-    assert_eq!(day(1970, 1, 1), 0, "the epoch");
+fn the_day_before_is_yesterday_across_months_and_years() {
+    let noon = |[y, m, d]: [i32; 3]| crate::locale::mktime(y, m, d, 12, 0, 0);
+    let shown = |then, now| long_date_in(noon(then), noon(now), false, true, "C.UTF-8");
+    for (then, now) in [
+        ([2026, 12, 31], [2027, 1, 1]),
+        ([2026, 9, 30], [2026, 10, 1]),
+        ([2024, 2, 29], [2024, 3, 1]),
+    ] {
+        assert!(shown(then, now).contains("Yesterday"), "{then:?}");
+        assert!(!shown(now, then).contains("Yesterday"), "{now:?} lies ahead");
+    }
+    assert!(!shown([2025, 1, 1], [2026, 1, 1]).contains("Today"), "a year ago");
 }
 
 #[test]

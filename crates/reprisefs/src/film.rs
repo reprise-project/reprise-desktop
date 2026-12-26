@@ -3,7 +3,7 @@
 
 use crate::heif::boxes_in;
 use crate::icc::{FileAt, Source, bytes_at};
-use crate::orient::Taken;
+use crate::orient::{self, Taken};
 use std::ops::Range;
 use std::path::Path;
 
@@ -59,7 +59,7 @@ fn head(file: &(impl Source + ?Sized), body: &Range<u64>) -> Option<(Option<Take
     let known = duration != u64::MAX >> (64 - 8 * word);
     let seconds = (known && scale > 0).then(|| duration.div_ceil(scale));
     let unix = i64::try_from(number(4, word)).ok()?.checked_sub(TO_UNIX);
-    Some((unix.and_then(Taken::local), seconds))
+    Some((unix.and_then(orient::local), seconds))
 }
 
 /// The date an iPhone writes, `2024-07-15T20:05:00+0200`, by its own clock.
@@ -84,12 +84,7 @@ fn created(file: &(impl Source + ?Sized), body: Range<u64>) -> Option<Taken> {
     let entry = part(&part(&body, *b"ilst")?, place.to_be_bytes())?;
     let text = whole(part(&entry, *b"data")?)?;
     let text = std::str::from_utf8(text.get(8..27)?).ok()?;
-    let (date, time) = text.split_once('T')?;
-    let three = |s: &str, mark| -> Option<[i32; 3]> {
-        let n: Option<Vec<i32>> = s.split(mark).map(|n| n.parse().ok()).collect();
-        n?.try_into().ok()
-    };
-    Taken::real(three(date, '-')?, three(time, ':')?)
+    orient::written("%Y-%m-%dT%H:%M:%S", text)
 }
 
 #[cfg(test)]
@@ -126,7 +121,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_film_says_its_length_and_its_date_by_the_cameras_clock_where_it_can() {
-        let at = |secs| Taken::local(secs).unwrap();
+        let at = |secs| orient::local(secs).unwrap();
         let of = |bytes: &[u8]| film(bytes).unwrap();
         let secs = 1_721_073_900;
         let said = of(&sample(secs, 3, None));
@@ -135,7 +130,7 @@ pub(crate) mod tests {
         let said = of(&sample(secs, 90, Some("2024-07-16T01:05:00+0300")));
         assert_eq!(said.seconds, Some(90));
         assert_eq!(said.taken, Some(at(secs)));
-        assert_eq!(said.created, Taken::real([2024, 7, 16], [1, 5, 0]));
+        assert_eq!(said.created, orient::real([2024, 7, 16], [1, 5, 0]));
         let said = of(&sample(secs, 90, Some("2024-13-16T01:05:00+0300")));
         assert_eq!(said.created, None, "no real date");
         assert_eq!(of(&sample(-TO_UNIX, 1, None)).taken, None, "left at zero");

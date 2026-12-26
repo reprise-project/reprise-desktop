@@ -335,24 +335,7 @@ pub fn clear_at(xbel: &Path) -> io::Result<()> {
 
 /// `t` in UTC to the microsecond, as GLib writes xbel stamps: `2026-10-26T09:05:00.250000Z`.
 fn iso8601(t: std::time::SystemTime) -> String {
-    let since = t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let secs = since.as_secs() as libc::time_t;
-    // SAFETY: `libc::tm` is plain data, and `gmtime_r` writes only the local `tm`.
-    let tm = unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::gmtime_r(&secs, &mut tm);
-        tm
-    };
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:06}Z",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec,
-        since.subsec_micros()
-    )
+    format!("{:.6}", jiff::Timestamp::try_from(t).unwrap_or_default())
 }
 
 fn xml_escape(v: &str) -> String {
