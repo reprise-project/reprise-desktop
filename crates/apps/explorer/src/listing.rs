@@ -399,6 +399,7 @@ impl Explorer {
             let left: Vec<&PathBuf> =
                 (chosen.iter()).filter(|p| !narrowed.contains(p.as_path())).collect();
             departures.lose(&left, &self.dragged.iter().collect(), listed);
+            self.close_menus();
         }
         self.departures = departures;
         match self.departures.heir(|p| self.index_of(p)) {
@@ -643,6 +644,9 @@ impl Explorer {
         let moved = place != self.place;
         if moved {
             self.departures.leave();
+            if !self.sv.selection.is_empty() {
+                self.close_menus();
+            }
             self.settings.follow_folder(place.sort_key().as_deref());
             let tab_put = self.settings.view.is_none()
                 && (self.tab_view.as_ref()).is_some_and(|(p, ..)| *p == place);
