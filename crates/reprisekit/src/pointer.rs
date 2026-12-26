@@ -221,9 +221,6 @@ impl<P: Copy + Eq> Pointer<P> {
         let before = self.lit();
         self.hot = None;
         self.held = over.map(|part| Held { part, over: true, sticky });
-        if self.held.is_none() {
-            self.hot = over;
-        }
         self.lit() != before
     }
 

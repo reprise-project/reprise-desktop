@@ -11,8 +11,7 @@ pub fn write_preview(canvas: &Canvas, name: &str) {
     eprintln!("wrote {}", path.display());
 }
 
-/// An opaque RGB PNG at the device size. Fast compression: a screen-sized canvas encodes on the
-/// compositor's loop.
+/// An opaque RGB PNG at the device size. Panics on an empty canvas.
 pub fn to_png(canvas: &Canvas) -> Vec<u8> {
     png_bytes(canvas, png::ColorType::Rgb, &opaque_rgb(canvas))
 }

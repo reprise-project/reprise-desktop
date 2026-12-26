@@ -1479,7 +1479,7 @@ impl TextRenderer {
             return false;
         }
         let (w, h) = (l.width, l.height);
-        let map = contrast::curve(self.contrast(), color).unwrap_or(&lcd::LINEAR);
+        let map = contrast::curve(self.contrast(), color).unwrap_or(&crate::raster::LINEAR);
         canvas.blit_mask_lcd(x, y, w, h, &l.plane, order, color, map, clip);
         true
     }

@@ -13,6 +13,7 @@ mod target;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use blit::LINEAR;
 pub use encode::{is_opaque, opaque_rgb, straight_rgba, to_png, to_png_with_alpha, write_preview};
 pub use geometry::{
     Fill, Insets, Rect, RectF, Scrolled, fit_size, grown_size, keep_inside, nine_source,
@@ -228,23 +229,7 @@ impl Canvas {
     /// `pixels` is row-major premultiplied ARGB, `width * height` long.
     pub fn from_pixels(width: u32, height: u32, pixels: Vec<u32>) -> Self {
         debug_assert_eq!(pixels.len(), width as usize * height as usize);
-        Canvas {
-            width,
-            height,
-            pixels,
-            clip: None,
-            scale: 1,
-            preedit: None,
-            spot: None,
-            tip: None,
-            glass_top: 0,
-            told: None,
-            reread: false,
-            motion: None,
-            reduce_motion: false,
-            caret_off: false,
-            text_lcd: TextLcd::Renderer,
-        }
+        Canvas { width, height, pixels, ..Canvas::new(0, 0) }
     }
 
     /// `frames`, all one size, top to bottom: a vertical part atlas.
