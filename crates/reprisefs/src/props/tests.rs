@@ -274,23 +274,7 @@ fn open_in_looks_up_the_types_default_program_and_runs_as_it() {
 }
 
 fn app(id: &str, mimes: &[&str]) -> AppEntry {
-    AppEntry {
-        plain_name: None,
-        name: id.into(),
-        exec_line: String::new(),
-        terminal: false,
-        id: id.parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
-        mime_types: mimes.iter().map(|m| m.to_string()).collect(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
-    }
+    AppEntry { exec_line: String::new(), ..crate::apps::tests::typed_entry(id, id, mimes) }
 }
 
 fn defaults(lists: &[&str], tree: &MimeTree) -> Defaults {
@@ -938,21 +922,9 @@ fn glance_in_types_the_file_from_the_given_tables() {
     let file = dir.file("song.rtest", "x");
     let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
     let player = AppEntry {
-        plain_name: None,
-        name: "Player".into(),
         exec_line: "player %f".into(),
-        terminal: false,
-        id: "player.desktop".parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
         mime_types: vec!["application/x-reprise-test".into()],
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..crate::apps::tests::typed_entry("player.desktop", "Player", &[])
     };
     // glance_in types from the memo; read the description first, as a host does.
     assert_eq!(db.description("application/x-reprise-test"), None);
@@ -1039,21 +1011,10 @@ fn a_symlink_to_a_document_shows_what_opens_its_target() {
     std::os::unix::fs::symlink("song.rtest", &link).unwrap();
     let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
     let player = AppEntry {
-        plain_name: None,
-        name: "Player".into(),
         exec_line: "player %f".into(),
-        terminal: false,
-        id: "player.desktop".parse().unwrap(),
         icon: Some("audio-player".into()),
-        startup_wm_class: None,
-        categories: Vec::new(),
         mime_types: vec!["application/x-reprise-test".into()],
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..crate::apps::tests::typed_entry("player.desktop", "Player", &[])
     };
     // glance_in types from the memo; read the description first, as a host does.
     assert_eq!(db.description("application/x-reprise-test"), None);
@@ -1076,21 +1037,10 @@ fn an_executable_script_opens_with_nothing_and_is_described_by_its_name() {
     let f = dir.file("hi.sh", "#!/bin/sh\n");
     let db = apps::MimeDb::parse(["50:application/x-shellscript:*.sh\n"]);
     let editor = AppEntry {
-        plain_name: None,
-        name: "Editor".into(),
         exec_line: "editor %f".into(),
-        terminal: false,
-        id: "editor.desktop".parse().unwrap(),
         icon: Some("text-editor".into()),
-        startup_wm_class: None,
-        categories: Vec::new(),
         mime_types: vec!["application/x-shellscript".into()],
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..crate::apps::tests::typed_entry("editor.desktop", "Editor", &[])
     };
     let apps = [editor];
     std::fs::set_permissions(&f, PermissionsExt::from_mode(0o644)).unwrap();

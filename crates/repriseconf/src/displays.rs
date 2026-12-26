@@ -665,16 +665,7 @@ transform = "normal"
 
     #[test]
     fn the_outputs_fingerprint_changes_with_any_key() {
-        let base = OutputConfig {
-            name: "DP-1".into(),
-            scale: Some(1.0),
-            mode: None,
-            adaptive_sync: None,
-            transform: Transform::Normal,
-            position: None,
-            primary: false,
-            icc_profile: None,
-        };
+        let base = OutputConfig { name: "DP-1".into(), scale: Some(1.0), ..Default::default() };
         let f = outputs_fingerprint(std::slice::from_ref(&base));
         assert_eq!(f, outputs_fingerprint(std::slice::from_ref(&base.clone())));
         let moved = OutputConfig { position: Some((1920, 0)), ..base.clone() };
@@ -684,16 +675,7 @@ transform = "normal"
 
     #[test]
     fn adaptive_sync_on_fingerprints_as_the_bool_it_was_written_as() {
-        let vrr = |v| OutputConfig {
-            name: "DP-1".into(),
-            scale: None,
-            mode: None,
-            adaptive_sync: v,
-            transform: Transform::Normal,
-            position: None,
-            primary: false,
-            icc_profile: None,
-        };
+        let vrr = |v| OutputConfig { name: "DP-1".into(), adaptive_sync: v, ..Default::default() };
         assert_eq!(
             outputs_fingerprint(&[vrr(Some(VrrPolicy::On))]),
             "3ae9c146d83c6377",

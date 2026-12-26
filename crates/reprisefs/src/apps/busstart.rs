@@ -88,21 +88,9 @@ mod tests {
 
     fn entry(exec: &str, dbus: bool) -> AppEntry {
         AppEntry {
-            name: "Text Editor".into(),
-            plain_name: None,
             exec_line: exec.into(),
-            terminal: false,
-            id: "org.gnome.TextEditor.desktop".parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
             dbus_activatable: dbus,
-            origin: None,
-            added_from: None,
+            ..crate::apps::tests::typed_entry("org.gnome.TextEditor.desktop", "Text Editor", &[])
         }
     }
 
