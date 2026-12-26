@@ -54,7 +54,6 @@ pub fn wheel_target(d: Desktops, steps: i32) -> Option<usize> {
     (n != d.current).then_some(n)
 }
 
-/// The window titles a pager tip lists at most.
 pub const PAGER_TIP_WINDOWS: usize = 10;
 
 impl State {
@@ -76,8 +75,7 @@ impl State {
         (!home.sticky).then_some(home.desktop)
     }
 
-    /// Puts `w` and every window below it on the desktop (or every desktop) of its
-    /// [`State::home`].
+    /// Puts `w` and every window below it on the desktop (or every desktop) of its [`State::home`].
     pub(crate) fn take_home_desktop(&mut self, w: WindowId) {
         if let Some((desktop, sticky)) = (self.win(self.home(w))).map(|h| (h.desktop, h.sticky)) {
             self.put_chain(w, desktop, sticky);

@@ -144,9 +144,8 @@ impl State {
         self.held(earlier);
     }
 
-    /// Whether the drag source's actions changed since a target last heard of
-    /// them; notes them as heard. A drag target is told of a change only
-    /// with its motion, which then cannot wait.
+    /// Whether the drag source's actions changed since a target last heard of them; notes them as
+    /// heard. A drag target is told of a change only with its motion, which then cannot wait.
     pub(crate) fn dnd_actions_changed(&mut self) -> bool {
         let actions = self
             .drag_source()

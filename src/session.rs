@@ -395,9 +395,8 @@ pub(crate) fn program(exec: &str) -> Option<String> {
     (!reprisefs::apps::LAUNCHERS.contains(&name)).then(|| name.to_string())
 }
 
-/// The saved apps to start, each with its entry: those still installed and
-/// not excluded now. An app autostart has just started, by the same entry
-/// or program, is not started twice.
+/// The saved apps to start, each with its entry: those still installed and not excluded now. An app
+/// autostart has just started, by the same entry or program, is not started twice.
 pub fn to_start<'a>(
     saved: &'a [SavedApp],
     apps: &'a [AppEntry],
@@ -418,8 +417,7 @@ fn installed<'a, 'b>(
         .filter_map(|s| Some((s, apps.iter().find(|e| e.id == s.entry)?)))
 }
 
-/// Whether autostart, which started `autostarted`, started entry `e`, by the same entry or
-/// program.
+/// Whether autostart, which started `autostarted`, started entry `e`, by the same entry or program.
 fn autostarted_by(e: &AppEntry, autostarted: &[Entry]) -> bool {
     let prog = program(&e.exec_line);
     let app = e.id.app_id();
@@ -1210,9 +1208,8 @@ fn restore_finished(state: &mut State) {
     }
 }
 
-/// Keep the session for the next login: the open windows' places and apps,
-/// on disk before anything can stop the compositor. Once kept, the loop's
-/// stop keeps nothing more.
+/// Keep the session for the next login: the open windows' places and apps, on disk before anything
+/// can stop the compositor. Once kept, the loop's stop keeps nothing more.
 pub fn end(state: &mut State) {
     if state.session.kept {
         return;

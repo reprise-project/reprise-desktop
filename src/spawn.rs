@@ -2601,9 +2601,9 @@ mod tests {
         );
     }
 
-    /// So the manager's own `LC_TIME` does not linger.
     #[test]
     fn a_session_with_a_locale_publishes_it_and_empties_the_rest() {
+        // So the manager's own `LC_TIME` does not linger.
         let de = SessionEnv {
             locale: vec![("LANG", "de_DE.UTF-8".into()), ("LC_TIME", "C.UTF-8".into())],
             ..env(None)
@@ -2753,10 +2753,9 @@ mod tests {
         );
     }
 
-    /// logind's record of a text login stays typed "tty" under the "login" service, even when a
-    /// shell profile exports `XDG_SESSION_TYPE=wayland`.
     #[test]
     fn a_session_no_display_manager_opened_for_this_user_keeps_its_processes_at_log_off() {
+        // logind keeps a text login "tty" even when a shell profile exports `XDG_SESSION_TYPE`.
         for record in [
             "UID=1000\nTYPE=tty\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
             "UID=1000\nTYPE=wayland\nORIGINAL_TYPE=tty\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
@@ -2776,9 +2775,9 @@ mod tests {
         }
     }
 
-    /// The display manager's helper sits in the session's scope and must see the compositor exit.
     #[test]
     fn another_display_managers_session_ends_its_leftovers_and_is_not_terminated() {
+        // The display manager's helper sits in the session's scope and must see us exit.
         let record = "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=sddm\n";
         let session = own_session(SESSION_3, 1000, session_3_record(record));
         let sddm = SessionEnv { logind_session: session, ..env(None) };
@@ -2983,9 +2982,9 @@ mod tests {
         assert!(!reaches("mysystemctl", &["--systemctl-like"]));
     }
 
-    /// Runs in a child: the listed refusal would fail every harness dropped after it.
     #[test]
     fn a_test_build_refuses_to_start_a_user_manager_command_and_lists_it() {
+        // Runs in a child: the listed refusal would fail every harness dropped after it.
         if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
@@ -3052,9 +3051,9 @@ mod tests {
         v.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
 
-    /// The frontend stays unless it runs with this session's display.
     #[test]
     fn a_session_ending_beside_another_desktop_hands_back_its_variables_and_leaves_its_units() {
+        // The frontend stays unless it runs with this session's display.
         let version = reprisefs::sysinfo::VERSION_ENV;
         let desktop = |frontend_ours| {
             Beside::Desktop(DesktopBeside {
@@ -3145,10 +3144,9 @@ mod tests {
             .collect()
     }
 
-    /// With no values read at the start, the end can't tell the seat's shared variables from the
-    /// other desktop's.
     #[test]
     fn a_session_ending_beside_a_desktop_that_started_later_unsets_only_what_names_it() {
+        // With no values read at the start, the end can't tell whose the shared variables are.
         let e = env(Some(":1"));
         let mut manager = as_published(&e);
         manager.push(("XDG_SESSION_DESKTOP".into(), "KDE".into()));
@@ -3172,9 +3170,9 @@ mod tests {
         assert_eq!(end_commands(&e, false, &beside), end_beside(&[], argv(&unset)));
     }
 
-    /// The others may be the other desktop's by now.
     #[test]
     fn a_session_ending_beside_a_silent_manager_with_nothing_saved_unsets_only_its_own() {
+        // The others may be the other desktop's by now.
         let e = env(None);
         let beside =
             Beside::Desktop(DesktopBeside { manager: None, replaced: None, frontend_ours: false });
@@ -3826,9 +3824,9 @@ mod tests {
         );
     }
 
-    /// Through the command, not the process environment.
     #[test]
     fn command_carries_the_desktop_and_its_look() {
+        // Through the command, not the process environment.
         let c = command("true", &env(None), None).unwrap();
         assert_eq!(env_of(&c, "XDG_CURRENT_DESKTOP"), Some(Some("reprise".into())));
         assert_eq!(env_of(&c, "XDG_SESSION_TYPE"), Some(Some("wayland".into())));

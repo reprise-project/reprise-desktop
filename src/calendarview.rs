@@ -699,9 +699,9 @@ mod tests {
         );
     }
 
-    /// The harness has no job threads: each read lands as it is asked.
     #[test]
     fn the_open_popup_reads_its_day_again_and_a_closed_one_reads_nothing() {
+        // The harness has no job threads: each read lands as it is asked.
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.calendar.eds = Some(true);

@@ -1,6 +1,5 @@
-//! Glass drawn offscreen on a real GLES renderer, read back and checked
-//! by pixel. Runs on the first hardware EGL device, or Mesa's software
-//! one with `LIBGL_ALWAYS_SOFTWARE=1`.
+//! Glass drawn offscreen on a real GLES renderer, read back and checked by pixel. Runs on the first
+//! hardware EGL device, or Mesa's software one with `LIBGL_ALWAYS_SOFTWARE=1`.
 
 use reprisefx::{
     FlipCard, FlipCardElement, FlipFx, Glass, GlassElement, GlassFrame, GlassFx, Lens, Picture,
@@ -41,8 +40,7 @@ struct Rig {
     tracker: OutputDamageTracker,
     size: Size<i32, Physical>,
     transform: Transform,
-    /// Frames rendered into `target`: after the first, the tracker draws
-    /// only damage.
+    /// Frames rendered into `target`: after the first, the tracker draws only damage.
     frames: usize,
 }
 
@@ -438,9 +436,9 @@ fn holes_and_the_margin_show_the_backdrop_untouched() {
     assert_ne!(p.at(100, 125), pattern(100, 125), "below the hole is glass");
 }
 
-/// A black client on a white backdrop: each edge of the frame beside it stays white.
 #[test]
 fn a_frame_over_a_source_reads_past_its_own_client() {
+    // A black client on a white backdrop: each edge of the frame beside it stays white.
     let mut r = rig(320, 200);
     let s = plain(Material::Frosted);
     let shape = rect(40, 20, 240, 160);
@@ -457,9 +455,9 @@ fn a_frame_over_a_source_reads_past_its_own_client() {
     }
 }
 
-/// Lookups beside the client near the last row move out sideways and stay on the output.
 #[test]
 fn a_frame_beside_a_client_flush_with_the_output_edge_reads_past_it() {
+    // Lookups beside the client near the last row move out sideways and stay on the output.
     let mut r = rig(320, 200);
     let s = plain(Material::Frosted);
     let p = frame_beside_client(&mut r, &s, rect(0, 0, 320, 200), rect(40, 40, 240, 160), 1.0);
@@ -770,12 +768,9 @@ fn a_picture_redrawn_where_it_changed_is_the_picture_drawn_whole() {
     }
 }
 
-/// A picture that serves part of the output (glass over another window's
-/// frame) blurs only the changes that reach that part, keeps the others,
-/// and blurs them once a later update needs where they are: it then draws
-/// what a picture blurred whole draws, there and where it was needed.
 #[test]
 fn a_picture_blurs_a_change_once_it_is_needed() {
+    // Changes past the part are kept, and blurred once an update needs where they are.
     let mut r = rig(240, 160);
     let s = Settings::default();
     let black = r.backdrop(|_, _| [0; 3]);
@@ -825,10 +820,9 @@ fn a_picture_blurs_a_change_once_it_is_needed() {
     assert_eq!(d, 0, "where it was needed: ({x}, {y})");
 }
 
-/// A frame of 2x2 blocks downscales to the source's texels exactly. Without a hole, as only a
-/// source holds the hole's own content.
 #[test]
 fn glass_over_a_source_is_glass_over_the_same_frame() {
+    // 2x2 blocks downscale to the source's texels exactly; only a source holds its hole's content.
     let mut r = rig(240, 160);
     let s = Settings::default();
     let shapes = [Shape { rect: rect(40, 30, 140, 90), radii: [14.0, 0.0, 8.0, 4.0] }];
@@ -1128,8 +1122,7 @@ fn a_turned_output_shows_the_glass_as_an_upright_one_does() {
 fn a_region_capture_shows_the_glass_in_place() {
     let (w, h) = (240, 160);
     let s = Settings { blur: 1, material: Material::Frosted, ..Settings::default() };
-    // The region holds the glass and its reach, so it reads what the
-    // whole output does.
+    // The region holds the glass and its reach, so it reads what the whole output does.
     let origin: Point<i32, Physical> = (12, 8).into();
     let region: Size<i32, Physical> = (200, 136).into();
     for t in [Transform::Normal, Transform::_90] {
@@ -1208,8 +1201,7 @@ fn molten_bends_what_lies_past_its_edge_into_it() {
 fn molten_lights_a_rim_except_on_the_output_border() {
     let mut r = rig(200, 120);
     let grey = r.backdrop(|_, _| [100; 3]);
-    // A bar along the output's bottom: its top edge bends, the others lie
-    // on the border.
+    // A bar along the output's bottom: its top edge bends, the others lie on the border.
     let shapes = [Shape::rect(rect(0, 80, 200, 40))];
     let (molten, frosted) = molten_and_frosted(&mut r, &grey, &shapes);
     let middle = molten.at(100, 100)[0];
@@ -1340,8 +1332,7 @@ fn a_turned_card_lands_where_its_map_puts_each_quadrant() {
     }
     let b = cards[0].bounds;
     assert_eq!(p.at(b.x - 2, b.y - 2), [0, 0, 0], "outside the bounds is clear");
-    // The right edge is shorter: above its top corner, inside the bounds,
-    // lies nothing.
+    // The right edge is shorter: above its top corner, inside the bounds, lies nothing.
     let (x, y) = m.map(64.0, 0.0).unwrap();
     assert_eq!(p.at(x as i32 - 1, y as i32 - 2), [0, 0, 0], "the turned edge leaves a gap");
 }
@@ -1363,8 +1354,7 @@ fn a_half_faded_card_is_half_as_bright() {
 fn a_card_fades_its_pictures_glass_toward_clear_and_keeps_the_rest() {
     let mut r = rig(40, 20);
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
-    // Left half glass (white at alpha 0.4, premultiplied), right half
-    // opaque white.
+    // Left half glass (white at alpha 0.4, premultiplied), right half opaque white.
     let mut bytes = Vec::with_capacity(32 * 16 * 4);
     for _ in 0..16 {
         for x in 0..32 {
@@ -1518,10 +1508,9 @@ fn placed_backdrop(
     picture(&mut r.renderer, w, h, |x, y| f(x0 + x, y0 + y))
 }
 
-/// The part ends where what feeds the glass ends: for the bar on three of the output's edges, for
-/// the window on none.
 #[test]
 fn glass_over_a_backdrop_of_part_of_the_output_is_glass_over_the_whole_one() {
+    // The part ends where what feeds the glass ends: for the bar on three of the output's edges.
     let (w, h) = (960, 600);
     let mut r = rig(w, h);
     let black = r.backdrop(|_, _| [0; 3]);

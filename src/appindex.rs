@@ -589,9 +589,9 @@ mod tests {
         assert!(gone(&file) && !gone(&link), "a dead link goes to the bin");
     }
 
-    /// The hanging lookup stands in for a stat on a mount that stopped answering.
     #[test]
     fn a_sync_whose_lookups_hang_leaves_the_loop_turning() {
+        // The hanging lookup stands in for a stat on a mount that stopped answering.
         let root = crate::harness::scratch().join("appindex-stall/applications");
         std::fs::create_dir_all(&root).unwrap();
         let mut h = crate::harness::Harness::new();

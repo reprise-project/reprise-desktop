@@ -1,7 +1,6 @@
-//! Input events from any backend: the keyboard goes to the focused window
-//! (Ctrl+Alt+Fn switches VT first; keys go through `keyboard`), the pointer
-//! moves over the outputs, a press focuses and raises the window under it,
-//! and a press on a frame moves, sizes or works its caption buttons.
+//! Input events from any backend: the keyboard goes to the focused window (Ctrl+Alt+Fn switches VT
+//! first; keys go through `keyboard`), the pointer moves over the outputs, a press focuses and
+//! raises the window under it, and a press on a frame moves, sizes or works its caption buttons.
 
 use smithay::{
     backend::input::{
@@ -35,8 +34,7 @@ pub const BTN_MIDDLE: u32 = 0x112;
 pub enum Hit {
     /// A window's tree whose window is gone, or a sheet a peek drew: the point goes nowhere.
     Nothing,
-    /// The desktop: an icon's index, or None for empty desktop (the
-    /// wallpaper or no node at all).
+    /// The desktop: an icon's index, or None for empty desktop (the wallpaper or no node at all).
     Desktop {
         index: Option<usize>,
     },
@@ -44,8 +42,7 @@ pub enum Hit {
     DeskWidget {
         kind: reprisekit::controls::deskwidget::Kind,
     },
-    /// A client surface, its origin in layout coordinates, and the window
-    /// it belongs to.
+    /// A client surface, its origin in layout coordinates, and the window it belongs to.
     Surface {
         surface: WlSurface,
         origin: Point<f64, Logical>,
@@ -151,19 +148,17 @@ pub struct MoveStart {
 }
 
 impl MoveStart {
-    /// Where a restore puts back a window this drag dropped into a zone or
-    /// maximized: its size from before a snap, else the rect a restore from
-    /// maximized went to, else the rect the drag found. Never the rect at
-    /// the release, which an edge drop can leave mostly off screen.
+    /// Where a restore puts back a window this drag dropped into a zone or maximized: its size from
+    /// before a snap, else the rect a restore from maximized went to, else the rect the drag found.
+    /// Never the rect at the release, which an edge drop can leave mostly off screen.
     pub fn restore_rect(&self, was_snapped: Option<Rect>) -> Rect {
         let maximized = self.restore.filter(|_| self.maximized);
         was_snapped.or(maximized).unwrap_or(self.rect)
     }
 }
 
-/// A pointer-driven interaction in progress: dragging a title bar or a
-/// resize edge, holding down a caption button, or a press or drag on the
-/// taskbar, the desktop or a dialog.
+/// A pointer-driven interaction in progress: dragging a title bar or a resize edge, holding down a
+/// caption button, or a press or drag on the taskbar, the desktop or a dialog.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Interaction {
     #[default]
@@ -172,20 +167,17 @@ pub enum Interaction {
         window: WindowId,
         dx: f64,
         dy: f64,
-        /// Started from the window menu (no button held): the frame rect to
-        /// put back on Escape. A button press or Enter commits instead of a
-        /// release, and the arrow keys nudge the cursor.
+        /// Started from the window menu (no button held): the frame rect to put back on Escape. A
+        /// button press or Enter commits instead of a release, and the arrow keys nudge the cursor.
         origin: Option<Rect>,
         /// What `Window.snapped` held when the drag started, so Escape on
         /// a keyboard move can put the snap back along with `origin`.
         was_snapped: Option<Rect>,
-        /// The window as the drag found it: Escape on a pointer move puts
-        /// it back (`cancel_move`).
+        /// The window as the drag found it: Escape on a pointer move puts it back (`cancel_move`).
         start: MoveStart,
-        /// Cursor at the press. A snapped, maximized or fullscreen window
-        /// stays as it is until the cursor is `desktop::DRAG_PX` away from
-        /// this point, so a bare click on its title bar (or the first click
-        /// of a double-click) changes nothing.
+        /// Cursor at the press. A snapped, maximized or fullscreen window stays as it is until the
+        /// cursor is `desktop::DRAG_PX` away from this point, so a bare click on its title bar (or
+        /// the first click of a double-click) changes nothing.
         press: (f64, f64),
         /// The drop the pointer is over (`snap::target_at`), made on release.
         snap: Option<crate::snap::Target>,
@@ -234,9 +226,8 @@ pub enum Interaction {
     TaskPress {
         bar: TreeId,
         key: TaskKey<WindowId>,
-        /// The pointer's layout position along the bar at the press
-        /// (`TaskbarLayout::along_f`): a drag past `DRAG_PX` from it moves
-        /// the button.
+        /// The pointer's layout position along the bar at the press (`TaskbarLayout::along_f`): a
+        /// drag past `DRAG_PX` from it moves the button.
         along0: f64,
         /// How far past the button's start along the bar the press was, so
         /// the dragged button stays where it was grabbed.
@@ -284,17 +275,15 @@ pub enum Interaction {
         p0: (f64, f64),
         target: Option<reprisekit::taskbar::Edge>,
     },
-    /// An unlocked bar's inner edge held down: the bars take the width
-    /// or rows the pointer gives them, `grab` px past its depth into the
-    /// output, and the release keeps them (`bardrag`).
+    /// An unlocked bar's inner edge held down: the bars take the width or rows the pointer gives
+    /// them, `grab` px past its depth into the output, and the release keeps them (`bardrag`).
     BarSize {
         bar: TreeId,
         grab: i32,
     },
-    /// A button held on desktop icons or a Start menu program
-    /// (`dragview`): past `desktop::DRAG_PX` from the press at (`x0`, `y0`)
-    /// the drag has `started`; a right press that stays put opens the
-    /// icon's menu on the release.
+    /// A button held on desktop icons or a Start menu program (`dragview`): past `desktop::DRAG_PX`
+    /// from the press at (`x0`, `y0`) the drag has `started`; a right press that stays put opens
+    /// the icon's menu on the release.
     Drag {
         x0: f64,
         y0: f64,
@@ -363,9 +352,8 @@ impl Interaction {
         matches!(self, Interaction::Resize { window, .. } if window == w)
     }
 
-    /// Whether this moves, sizes or holds a caption button of `w`: the
-    /// gestures a change to the window's frame (maximize, snap, a new
-    /// desktop) cuts short.
+    /// Whether this moves, sizes or holds a caption button of `w`: the gestures a change to the
+    /// window's frame (maximize, snap, a new desktop) cuts short.
     pub fn acts_on(self, w: WindowId) -> bool {
         match self {
             Interaction::Move { window, .. }
@@ -397,9 +385,8 @@ impl Interaction {
         }
     }
 
-    /// Whether another button's press ends this gesture before it acts
-    /// (`State::press`). A move or size from the window menu holds no
-    /// button: a press commits it instead.
+    /// Whether another button's press ends this gesture before it acts (`State::press`). A move or
+    /// size from the window menu holds no button: a press commits it instead.
     pub fn ends_on_press(self) -> bool {
         self != Interaction::Idle && !self.is_keyboard()
     }
@@ -425,8 +412,7 @@ impl Interaction {
     }
 }
 
-/// `pos` held inside `area` (the outputs' bounding box), the right and
-/// bottom edges excluded.
+/// `pos` held inside `area` (the outputs' bounding box), the right and bottom edges excluded.
 pub fn clamp_to(pos: Point<f64, Logical>, area: Rectangle<i32, Logical>) -> Point<f64, Logical> {
     let max_x = (f64::from(area.loc.x) + f64::from(area.size.w) - 1.0).max(f64::from(area.loc.x));
     let max_y = (f64::from(area.loc.y) + f64::from(area.size.h) - 1.0).max(f64::from(area.loc.y));

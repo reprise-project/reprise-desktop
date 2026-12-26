@@ -217,10 +217,9 @@ fn a_stopped_round_answers_nothing_it_did_not_ask() {
     assert!(got.is_empty());
 }
 
-/// The open and read, a thumbnailer slot wait, a fresh helper's jail probe and the jailed run, as
-/// `repriseapp::thumbs` and `reprisefs::thumbnailers` bound them.
 #[test]
 fn the_answer_limit_covers_the_helpers_slowest_answer() {
+    // The open and read, a thumbnailer slot wait, a fresh helper's jail probe and the jailed run.
     let reads = 2 * Duration::from_secs(3);
     let jail = 3 * reprisefs::thumbnailers::DEADLINE;
     assert!(ANSWER_WITHIN > reads + jail, "{ANSWER_WITHIN:?}");

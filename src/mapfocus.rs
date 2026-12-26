@@ -323,9 +323,8 @@ pub struct Arrival<'a> {
     /// connection is Xwayland's and shared by every X11 program.
     pub client: Option<usize>,
     pub lineage: &'a [i32],
-    /// The session its process is in. A program that double-forks its
-    /// children (a file manager opening a file) leaves them under init but
-    /// in its own session.
+    /// The session its process is in. A program that double-forks its children (a file manager
+    /// opening a file) leaves them under init but in its own session.
     pub session: Option<i32>,
     pub launched: bool,
     /// A prompt another program or device asked for ([`is_prompt_window`], [`KeyringGrant::map`]).
@@ -343,21 +342,18 @@ pub struct Arrival<'a> {
 pub struct Holder {
     pub client: Option<usize>,
     pub pid: Option<i32>,
-    /// The focused window owns the new one, up its owner chain: a dialog
-    /// another program draws for it, as a portal's print dialog is made
-    /// the child of its caller through xdg-foreign.
+    /// The focused window owns the new one, up its owner chain: a dialog another program draws for
+    /// it, as a portal's print dialog is made the child of its caller through xdg-foreign.
     pub owns: bool,
 }
 
-/// Whether a toplevel mapping while `focused` holds the keyboard takes it.
-/// `None` means no window has focus. A program owns the focused window when
-/// it shares its Wayland connection, or its process is the focused one's,
-/// descends from it or sits in the session it leads (a dialog, a second
-/// window, a program it started). A
-/// window the focused one owns takes it too, whichever program draws it. A sticky note takes it
-/// only by the user's act: a token (its own note's + asks one on the click); a note its program
-/// shows unasked (an autostart restoring it, kept notes read late) maps behind. A box of a note
-/// takes it from the focused program.
+/// Whether a toplevel mapping while `focused` holds the keyboard takes it. `None` means no window
+/// has focus. A program owns the focused window when it shares its Wayland connection, or its
+/// process is the focused one's, descends from it or sits in the session it leads (a dialog, a
+/// second window, a program it started). A window the focused one owns takes it too, whichever
+/// program draws it. A sticky note takes it only by the user's act: a token (its own note's + asks
+/// one on the click); a note its program shows unasked (an autostart restoring it, kept notes read
+/// late) maps behind. A box of a note takes it from the focused program.
 pub fn takes_focus(new: &Arrival, focused: Option<Holder>) -> bool {
     let by_hand = new.activated || new.handed;
     let Some(f) = focused else {
@@ -397,8 +393,7 @@ pub fn takes_focus_on_restore(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnMap {
-    /// Under the lock: placed but not focused; `unlock` hands the keyboard
-    /// back.
+    /// Under the lock: placed but not focused; `unlock` hands the keyboard back.
     Locked,
     Elsewhere,
     Focus,
@@ -408,12 +403,11 @@ pub enum OnMap {
     Attention,
 }
 
-/// How a toplevel mapping shown (on the current desktop, no owner hidden)
-/// or not treats the keyboard. `activated` is a trusted activation it presented before
-/// the map. A map that may focus at all hands it to `weigh`
-/// (`takes_focus`) and uses it up, so the window's next map has to earn
-/// the focus again. One that may not while the taskbar has the keyboard
-/// (`bar_keys`) asks for attention.
+/// How a toplevel mapping shown (on the current desktop, no owner hidden) or not treats the
+/// keyboard. `activated` is a trusted activation it presented before the map. A map that may focus
+/// at all hands it to `weigh` (`takes_focus`) and uses it up, so the window's next map has to earn
+/// the focus again. One that may not while the taskbar has the keyboard (`bar_keys`) asks for
+/// attention.
 pub fn on_map(
     locked: bool,
     shown: bool,
@@ -434,9 +428,8 @@ pub fn on_map(
     }
 }
 
-/// The parent pid and session id from the text of `/proc/<pid>/stat`.
-/// `comm` sits in parentheses and may hold spaces or `)`, so the fields
-/// are read after the last `)`.
+/// The parent pid and session id from the text of `/proc/<pid>/stat`. `comm` sits in parentheses
+/// and may hold spaces or `)`, so the fields are read after the last `)`.
 fn parse_stat(stat: &str) -> Option<(i32, i32)> {
     let rest = &stat[stat.rfind(')')? + 1..];
     let mut f = rest.split_whitespace();
@@ -465,10 +458,9 @@ pub fn lineage(pid: i32) -> (Vec<i32>, Option<i32>) {
     (chain, first.map(|(_, sid)| sid))
 }
 
-/// Whether the root of `lineage`, a server detached under init, runs the
-/// same program as a process below `focused`: a terminal multiplexer whose
-/// client sits in the focused terminal, so a program started in one of its
-/// panes was started from that terminal. Scans `/proc`, so a host asks it
+/// Whether the root of `lineage`, a server detached under init, runs the same program as a process
+/// below `focused`: a terminal multiplexer whose client sits in the focused terminal, so a program
+/// started in one of its panes was started from that terminal. Scans `/proc`, so a host asks it
 /// only once every cheaper check has failed.
 pub fn serves(lineage: &[i32], focused: i32) -> bool {
     let exe = |p: i32| {

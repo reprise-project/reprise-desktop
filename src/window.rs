@@ -59,8 +59,7 @@ pub const HELP_DIALOG_TAG: &str = "help-dialog";
 pub const FIXED_DIALOG_TAG: &str = "fixed-dialog";
 pub const FILE_DIALOG_TAG: &str = "file-dialog";
 pub const DEVICE_PROMPT_TAG: &str = "device-prompt";
-/// A floating tool window, such as a toolbar for a canvas: it opens beside its owner
-/// ([`beside`]).
+/// A floating tool window, such as a toolbar for a canvas: it opens beside its owner ([`beside`]).
 pub const TOOL_WINDOW_TAG: &str = "tool-window";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -1,18 +1,15 @@
-//! Tab groups. A window held over another window's title bar for
-//! [`DROP_DELAY`] shows there as a ghost tab and joins that window's group on
-//! release; the window menu's "Add to tabs of" and "Remove from tab group"
-//! rows do the same without a drag.
+//! Tab groups. A window held over another window's title bar for [`DROP_DELAY`] shows there as a
+//! ghost tab and joins that window's group on release; the window menu's "Add to tabs of" and
+//! "Remove from tab group" rows do the same without a drag.
 //!
-//! The group's shown window carries the frame and draws the tabs; the others
-//! are hidden as a minimized window is (`Window::tab_hidden`) and keep their
-//! task buttons. A window that comes to show takes the frame rect and the
-//! maximized, snapped and minimized state of the one it replaces, with the
-//! places a layout change keeps for them (`adopt_frame`); the hidden ones
-//! follow the shown one's moves and sizes (`follow_tabs`). Fullscreen stays
-//! with its own tab: the next one shows in the frame from before it, and a hidden
-//! tab's fullscreen or request for it waits until it shows
-//! (`ask_fullscreen`). A tab dragged along the caption reorders; dragged off
-//! it, it leaves the group and carries on as a move of its own window.
+//! The group's shown window carries the frame and draws the tabs; the others are hidden as a
+//! minimized window is (`Window::tab_hidden`) and keep their task buttons. A window that comes to
+//! show takes the frame rect and the maximized, snapped and minimized state of the one it replaces,
+//! with the places a layout change keeps for them (`adopt_frame`); the hidden ones follow the shown
+//! one's moves and sizes (`follow_tabs`). Fullscreen stays with its own tab: the next one shows in
+//! the frame from before it, and a hidden tab's fullscreen or request for it waits until it shows
+//! (`ask_fullscreen`). A tab dragged along the caption reorders; dragged off it, it leaves the
+//! group and carries on as a move of its own window.
 //!
 //! A window also joins a group as it maps, for session restore, a
 //! `tab_group` window rule or its client's reprise-tabs-v1 join (`tab_on_map`).
@@ -47,8 +44,7 @@ pub struct Drop {
     /// Where in `target`'s tabs a release puts `dragged`.
     pub slot: usize,
     pub since: Instant,
-    /// The delay is up: the caption shows the ghost tab, and the release
-    /// joins the group.
+    /// The delay is up: the caption shows the ghost tab, and the release joins the group.
     pub armed: bool,
 }
 
@@ -59,8 +55,7 @@ pub struct TabView {
     timer: Option<RegistrationToken>,
     pub hot: Option<(WindowId, TabHit)>,
     pub held: Option<(WindowId, TabHit)>,
-    /// The tab the move in progress tore off its group, for Escape to put
-    /// back.
+    /// The tab the move in progress tore off its group, for Escape to put back.
     torn: Option<Torn>,
     /// The hidden tabs that go fullscreen as they show.
     fullscreen_waits: Vec<WindowId>,
@@ -107,8 +102,7 @@ impl TabView {
         false
     }
 
-    /// `w` leaves its group as it closes; returns the tab shown in its
-    /// place.
+    /// `w` leaves its group as it closes; returns the tab shown in its place.
     fn close_tab(&mut self, w: WindowId) -> Option<WindowId> {
         self.fullscreen_waits.retain(|&x| x != w);
         self.groups.leave(w)
@@ -145,9 +139,8 @@ pub struct Strip {
 }
 
 impl State {
-    /// Whether `w` can be in a tab group: a mapped, resizable window with
-    /// our frame that no other window owns and that has a task button.
-    /// None can while `[windows] tabs` is off.
+    /// Whether `w` can be in a tab group: a mapped, resizable window with our frame that no other
+    /// window owns and that has a task button. None can while `[windows] tabs` is off.
     pub fn tabbable(&self, w: WindowId) -> bool {
         self.config.window_tabs
             && self.win(w).is_some_and(|x| {
@@ -155,9 +148,8 @@ impl State {
             })
     }
 
-    /// The tab windows `w`'s caption shows: its group's, and the ghost of
-    /// a window held over it at its slot. None for a window in no group
-    /// with nothing held over it.
+    /// The tab windows `w`'s caption shows: its group's, and the ghost of a window held over it at
+    /// its slot. None for a window in no group with nothing held over it.
     fn strip_windows(&self, w: WindowId) -> Option<(Vec<WindowId>, usize, Option<usize>)> {
         let group = self.tabs.groups.group_of(w).filter(|g| g.shown() == w);
         let held = self.tabs.drop.filter(|d| d.armed && d.target == w);
@@ -228,8 +220,7 @@ impl State {
         captiontabs::access(&tabs, &l, tree, parent, "tabs");
     }
 
-    /// What on `w`'s tab strip layout point (`x`, `y`) is over, and the
-    /// window of that tab.
+    /// What on `w`'s tab strip layout point (`x`, `y`) is over, and the window of that tab.
     pub fn tab_at(&self, w: WindowId, x: f64, y: f64) -> Option<(TabHit, WindowId)> {
         self.tabs.groups.group_of(w).filter(|g| g.shown() == w)?;
         let (members, _, ghost) = self.strip_windows(w)?;
@@ -269,10 +260,9 @@ impl State {
         }
     }
 
-    /// Bring the windows in `members` in line with the groups: each one a
-    /// group hides is hidden, each one it shows is shown, taking `lead`'s
-    /// frame and state when it comes to show in `lead`'s place (it was
-    /// hidden, or `lead` now is). The focus follows a focused window that
+    /// Bring the windows in `members` in line with the groups: each one a group hides is hidden,
+    /// each one it shows is shown, taking `lead`'s frame and state when it comes to show in
+    /// `lead`'s place (it was hidden, or `lead` now is). The focus follows a focused window that
     /// went into hiding to the window shown in its place.
     pub(crate) fn retab(&mut self, members: &[WindowId], lead: Option<WindowId>) {
         self.session.owe();
@@ -406,12 +396,10 @@ impl State {
         }
     }
 
-    /// Give `m` `lead`'s frame outside fullscreen: its place and size,
-    /// maximized and snapped state, the rect a restore goes back to, the
-    /// places a layout change keeps for these (`Window::way`) when `m`
-    /// shows, its desktop, and, when `lead` is hidden now, its minimized
-    /// state. Returns the place and size.
-    /// The client is asked for the size at once; the frame follows its commit.
+    /// Give `m` `lead`'s frame outside fullscreen: its place and size, maximized and snapped state,
+    /// the rect a restore goes back to, the places a layout change keeps for these (`Window::way`)
+    /// when `m` shows, its desktop, and, when `lead` is hidden now, its minimized state. Returns
+    /// the place and size. The client is asked for the size at once; the frame follows its commit.
     fn adopt_frame(&mut self, m: WindowId, lead: WindowId) -> Option<Rect> {
         let lead_hidden = self.tabs.groups.is_hidden(lead);
         // Lock-mode carries pass hidden tabs by, so a copy would go stale before `m` shows.
@@ -481,10 +469,9 @@ impl State {
         Some(rect)
     }
 
-    /// Keep the tabs hidden behind `w`, when it is its group's shown window,
-    /// on its frame: they move with it, and with `size` they also take its
-    /// size and state. Sizes wait for the end of a drag resize, so hidden
-    /// clients get one configure instead of one per motion.
+    /// Keep the tabs hidden behind `w`, when it is its group's shown window, on its frame: they
+    /// move with it, and with `size` they also take its size and state. Sizes wait for the end of a
+    /// drag resize, so hidden clients get one configure instead of one per motion.
     pub(crate) fn follow_tabs(&mut self, w: WindowId, size: bool) {
         let hidden = self.tabs.groups.hidden_behind(w);
         if hidden.is_empty() {
@@ -634,12 +621,10 @@ impl State {
         }
     }
 
-    /// A window that just mapped joins the tab group it belongs in: the
-    /// restored session's group it is back for, or else the group of the
-    /// oldest open window its `tab_group` rule names that was not pulled
-    /// out of its group by hand (`rule_target`). It goes to the
-    /// group's desktop. A restored app still short of its saved windows
-    /// may start again (`session::settle_restart`).
+    /// A window that just mapped joins the tab group it belongs in: the restored session's group it
+    /// is back for, or else the group of the oldest open window its `tab_group` rule names that was
+    /// not pulled out of its group by hand (`rule_target`). It goes to the group's desktop. A
+    /// restored app still short of its saved windows may start again (`session::settle_restart`).
     pub(crate) fn tab_on_map(&mut self, w: WindowId) {
         let Some(app) = self.win(w).map(|x| x.session_app()) else {
             return;
@@ -715,9 +700,8 @@ impl State {
         client(a).is_some_and(|c| client(b) == Some(c))
     }
 
-    /// Take `w` out of its group, the group showing another tab in its
-    /// place when it showed; `w` keeps the group's frame. Returns whether
-    /// it was in one.
+    /// Take `w` out of its group, the group showing another tab in its place when it showed; `w`
+    /// keeps the group's frame. Returns whether it was in one.
     fn leave_tabs_quiet(&mut self, w: WindowId) -> bool {
         let Some(g) = self.tabs.groups.group_of(w).cloned() else {
             return false;
@@ -734,9 +718,8 @@ impl State {
         true
     }
 
-    /// The window menu's "Remove from tab group": `w` leaves its group
-    /// and stands on its own, a cascade step down and right of the
-    /// group's frame unless maximized, and takes the focus.
+    /// The window menu's "Remove from tab group": `w` leaves its group and stands on its own, a
+    /// cascade step down and right of the group's frame unless maximized, and takes the focus.
     pub fn leave_tabs(&mut self, w: WindowId) {
         if !self.leave_tabs_quiet(w) {
             return;
@@ -782,10 +765,9 @@ impl State {
         }
     }
 
-    /// The window menu's "Add to tabs of" choices for `w`: every other
-    /// window that can take tabs on the current desktop, outside `w`'s
-    /// own group, a group's shown window only, in stacking order from the
-    /// top.
+    /// The window menu's "Add to tabs of" choices for `w`: every other window that can take tabs on
+    /// the current desktop, outside `w`'s own group, a group's shown window only, in stacking order
+    /// from the top.
     pub fn tab_targets(&self, w: WindowId) -> Vec<WindowId> {
         if !self.tabbable(w) {
             return Vec::new();
@@ -804,9 +786,8 @@ impl State {
             .collect()
     }
 
-    /// Everything that remembers `w` lets it go; its group closes up
-    /// around it, showing the next tab when `w` showed, which takes the
-    /// focus `w` had (`was_focused`).
+    /// Everything that remembers `w` lets it go; its group closes up around it, showing the next
+    /// tab when `w` showed, which takes the focus `w` had (`was_focused`).
     pub(crate) fn forget_tabs(&mut self, w: WindowId, was_focused: bool) {
         if self.tabs.drop.is_some_and(|d| d.dragged == w || d.target == w) {
             self.end_tab_drop();
@@ -840,10 +821,9 @@ impl State {
         self.tabs.drop.is_some_and(|d| d.armed && d.dragged == w)
     }
 
-    /// The shown window whose caption lies under layout point (`x`, `y`),
-    /// leaving out `skip`: the top window there, when the point is on its
-    /// title bar and it can take tabs. A window or a box among the windows over the caption
-    /// hides it.
+    /// The shown window whose caption lies under layout point (`x`, `y`), leaving out `skip`: the
+    /// top window there, when the point is on its title bar and it can take tabs. A window or a box
+    /// among the windows over the caption hides it.
     fn caption_under(&self, skip: &[WindowId], x: f64, y: f64) -> Option<WindowId> {
         let m = &self.config.theme.metrics;
         for layer in [
@@ -884,12 +864,11 @@ impl State {
         None
     }
 
-    /// After a settled motion of a move of `w`: note the caption under the
-    /// pointer, arming it once the pointer has rested there for
-    /// [`DROP_DELAY`]. On the snap bar's area no caption counts: the bar
-    /// wins (`snapbarview::holds`), and so does the maximize drop at a top
-    /// edge ([`State::pressed_to_top`]). Returns whether a release now would
-    /// join a group, in which case the move snaps nowhere.
+    /// After a settled motion of a move of `w`: note the caption under the pointer, arming it once
+    /// the pointer has rested there for [`DROP_DELAY`]. On the snap bar's area no caption counts:
+    /// the bar wins (`snapbarview::holds`), and so does the maximize drop at a top edge
+    /// ([`State::pressed_to_top`]). Returns whether a release now would join a group, in which case
+    /// the move snaps nowhere.
     pub fn track_tab_drop(&mut self, w: WindowId) -> bool {
         let pos = self.pointer_location();
         let on_bar = (self.output_under(pos.x, pos.y))
@@ -1006,10 +985,9 @@ impl State {
         true
     }
 
-    /// A press on tab `hit` of `window`'s caption, with `button`, whose
-    /// tab is `member`'s. Left picks the tab and may drag it (or holds its
-    /// close box), middle closes it, right opens its window menu at `at`.
-    /// `double` is a second left click on the caption in time.
+    /// A press on tab `hit` of `window`'s caption, with `button`, whose tab is `member`'s. Left
+    /// picks the tab and may drag it (or holds its close box), middle closes it, right opens its
+    /// window menu at `at`. `double` is a second left click on the caption in time.
     pub fn tab_press(
         &mut self,
         window: WindowId,
@@ -1054,10 +1032,9 @@ impl State {
         }
     }
 
-    /// The pointer moved to (`x`, `y`) with a tab held: a close box lights
-    /// while the pointer is on it; a tab dragged past `DRAG_PX` along the
-    /// caption moves among the tabs, and dragged off the caption leaves the
-    /// group and carries on as a move of its own window.
+    /// The pointer moved to (`x`, `y`) with a tab held: a close box lights while the pointer is on
+    /// it; a tab dragged past `DRAG_PX` along the caption moves among the tabs, and dragged off the
+    /// caption leaves the group and carries on as a move of its own window.
     pub fn tab_press_moved(&mut self, x: f64, y: f64) {
         let Interaction::TabPress { window, member, close, press } = self.interaction else {
             return;

@@ -569,8 +569,6 @@ fn a_button_held_on_a_client_keeps_its_cursor_off_the_window_until_released() {
     );
 }
 
-/// Over each device pixel, with the window between device pixels: the pointer goes to the surface
-/// drawn there, and the point it is sent floors to the buffer pixel drawn there.
 #[test]
 fn gl_at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
     use smithay::backend::renderer::element::{Element, Id};
@@ -639,10 +637,9 @@ fn gl_at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer()
     }
 }
 
-/// The 101x103 window's client draws a device pixel short of its layout box on one axis at some
-/// places.
 #[test]
 fn at_a_fractional_scale_a_client_keeps_its_layout_box_and_its_confined_pointer() {
+    // The client draws a device pixel short of its layout box on one axis at some places.
     for scale in [1.25, 1.75] {
         for x in 100..104 {
             let mut h = crate::harness::Harness::new();

@@ -633,10 +633,9 @@ fn a_system_icon_turned_off_leaves_the_bar_and_the_flyout_and_comes_back() {
     assert_eq!((ids(&bar), ids(&hidden), ids(&off)), (vec!["phone"], none, vec!["volume"]));
 }
 
-/// `icons_off` keeps a name this build does not know, and a state file read later still notes the
-/// item.
 #[test]
 fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
+    // `icons_off` keeps a name this build does not know.
     use crate::dialog::Outcome;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);

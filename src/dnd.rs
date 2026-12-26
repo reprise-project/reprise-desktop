@@ -69,12 +69,10 @@ const CURSOR_TICK: Duration = Duration::from_millis(50);
 
 const SPRING_MS: u32 = reprisekit::controls::tooltip::SHOW_MS;
 
-/// The action the compositor asks for, and whether it stands for a
-/// shortcut. Wayland has no link action, so a shortcut asks (ASK) and the
-/// cursor still says link. The right button always asks. With no modifier
-/// the target's own preference stands (NONE): whether a plain drop moves
-/// or copies depends on where the data lives, which only the programs
-/// know.
+/// The action the compositor asks for, and whether it stands for a shortcut. Wayland has no link
+/// action, so a shortcut asks (ASK) and the cursor still says link. The right button always asks.
+/// With no modifier the target's own preference stands (NONE): whether a plain drop moves or copies
+/// depends on where the data lives, which only the programs know.
 pub fn compositor_action(left: bool, ctrl: bool, shift: bool, alt: bool) -> (DndAction, bool) {
     if !left {
         return (ASK, false);
@@ -117,11 +115,10 @@ pub fn cursor_for(accepted: bool, action: DndAction, shortcut: bool) -> &'static
     }
 }
 
-/// Whether a client's drag offering `offered` gains (`Some(true)`) or
-/// loses (`Some(false)`) the mark that its URI list names the files
-/// themselves ([`reprisefs::dropdata::HOST_FILES`]): a drag offering the
-/// portal key from outside a sandbox gains it, and a sandboxed program
-/// loses one it offered itself.
+/// Whether a client's drag offering `offered` gains (`Some(true)`) or loses (`Some(false)`) the
+/// mark that its URI list names the files themselves ([`reprisefs::dropdata::HOST_FILES`]): a drag
+/// offering the portal key from outside a sandbox gains it, and a sandboxed program loses one it
+/// offered itself.
 pub fn host_mark(offered: &[String], sandboxed: bool) -> Option<bool> {
     use reprisefs::dropdata::{FILE_TRANSFER, HOST_FILES};
     let has = |mime| offered.iter().any(|m| m == mime);
@@ -238,9 +235,8 @@ struct Learnt {
     /// The drag carries a window (`toplevelsdrag`): a drop over no target lands the window, so
     /// the source hears the drop performed rather than cancelled.
     carries: bool,
-    /// The actions an X11 source lists in `XdndActionList`. Smithay's
-    /// XDND source tells only Copy and the action the source asks for,
-    /// which is a copy unless the user holds Shift.
+    /// The actions an X11 source lists in `XdndActionList`. Smithay's XDND source tells only Copy
+    /// and the action the source asks for, which is a copy unless the user holds Shift.
     listed: Vec<DndAction>,
     x11_mark: X11Mark,
 }
@@ -576,8 +572,7 @@ struct Drag {
     action: DndAction,
     shortcut: bool,
     mods: DragMods,
-    /// The modifiers held at the start, so a change is told to the
-    /// focused client at the end.
+    /// The modifiers held at the start, so a change is told to the focused client at the end.
     mods_at_start: u32,
     rest: Option<Rest>,
     over: Option<&'static [&'static str]>,
@@ -587,8 +582,7 @@ struct Drag {
 struct Icon {
     surface: WlSurface,
     node: SurfaceId,
-    /// Where the icon's origin sits from the pointer, moved by each
-    /// commit's buffer offset.
+    /// Where the icon's origin sits from the pointer, moved by each commit's buffer offset.
     offset: Point<i32, Logical>,
     hook: HookId,
 }
@@ -606,8 +600,7 @@ enum Spot {
 struct Rest {
     spot: Spot,
     since: u32,
-    /// The window came up already; it does not again until the pointer
-    /// leaves the spot.
+    /// The window came up already; it does not again until the pointer leaves the spot.
     sprung: bool,
 }
 
@@ -758,11 +751,9 @@ impl State {
         }
         let grab = DnDGrab::new_pointer(&self.dh, start, source.clone(), self.seat.clone());
         self.begin_drag(source, icon, button, None);
-        // The old focus leaves; the motion below enters what is under the
-        // pointer.
+        // The old focus leaves; the motion below enters what is under the pointer.
         pointer.set_grab(self, grab, serial, Focus::Clear);
-        // The modifiers held from here pick the drag's action, never a
-        // chord.
+        // The modifiers held from here pick the drag's action, never a chord.
         self.key_input.chord.spoil();
         crate::tooltip::hide(self);
         self.set_cursor("default");
@@ -844,10 +835,9 @@ impl State {
         self.dnd.drag.as_ref().and_then(|d| d.touch).map(|(s, _)| s)
     }
 
-    /// Finger `slot` moved to `pos`: during a touch drag held by it, the
-    /// drag's focus, the taskbar's hover and the rest follow it the way
-    /// `drag_motion` follows the pointer. Returns true then, and the
-    /// finger's motion goes nowhere else.
+    /// Finger `slot` moved to `pos`: during a touch drag held by it, the drag's focus, the
+    /// taskbar's hover and the rest follow it the way `drag_motion` follows the pointer. Returns
+    /// true then, and the finger's motion goes nowhere else.
     pub fn drag_touch_motion(
         &mut self,
         slot: TouchSlot,
@@ -1018,14 +1008,12 @@ impl State {
         );
     }
 
-    /// The pointer moved to `pos` during the drag: the surface under it
-    /// gets the drag's focus. Over the compositor's own drawing the focus
-    /// clears, and a desktop or taskbar target answers for itself; a
-    /// task button lights and starts the spring-load rest, a group's
-    /// button opens its preview panel after the same delay as a resting
-    /// pointer does, a thumbnail on it starts a rest of its own, and
-    /// Printers' button hands the drag to its window ([`BUTTON_DROP_APP`]).
-    /// No other hover of the compositor's own reacts.
+    /// The pointer moved to `pos` during the drag: the surface under it gets the drag's focus. Over
+    /// the compositor's own drawing the focus clears, and a desktop or taskbar target answers for
+    /// itself; a task button lights and starts the spring-load rest, a group's button opens its
+    /// preview panel after the same delay as a resting pointer does, a thumbnail on it starts a
+    /// rest of its own, and Printers' button hands the drag to its window ([`BUTTON_DROP_APP`]). No
+    /// other hover of the compositor's own reacts.
     pub fn drag_motion(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         if !self.drag_running() || self.drag_finger().is_some() {
             return;
@@ -1044,9 +1032,8 @@ impl State {
         {
             d.source.forget_target();
         }
-        // Reprise's target is left before a client is entered, and
-        // answers only once the grab has left the client (leaving resets
-        // the source's action).
+        // Reprise's target is left before a client is entered, and answers only once the grab has
+        // left the client (leaving resets the source's action).
         let over = match focus {
             Some((surface, origin)) => {
                 self.own_left();
@@ -1055,8 +1042,7 @@ impl State {
                 None
             }
             None => {
-                // An X11 program's drag drops on a target only: Reprise's
-                // drawing is one (`xdnd`).
+                // An X11 program's drag drops on a target only: Reprise's drawing is one (`xdnd`).
                 let reprise = self
                     .dnd
                     .drag
@@ -1207,11 +1193,10 @@ impl State {
         pointer.frame(self);
     }
 
-    /// Reprise's own answer for a drag over its drawing `hit` at `pos`: the
-    /// cursor it shows, or None where nothing of Reprise's takes the drop.
-    /// The desktop's own drag answers itself (`dndsource`), another
-    /// program's is answered by `dnddrop`, and a drag without a source
-    /// stays inside its client.
+    /// Reprise's own answer for a drag over its drawing `hit` at `pos`: the cursor it shows, or
+    /// None where nothing of Reprise's takes the drop. The desktop's own drag answers itself
+    /// (`dndsource`), another program's is answered by `dnddrop`, and a drag without a source stays
+    /// inside its client.
     fn reprise_over(
         &mut self,
         hit: &Hit,
@@ -1480,12 +1465,11 @@ impl State {
         self.cycle_group(&windows);
     }
 
-    /// The drag ended: `dropped`, or cancelled or replaced by another grab.
-    /// This may run under the pointer's lock (from the grab), so the
-    /// follow-up that needs the pointer runs from an idle: a popup grab
-    /// held back during it resumes, the pointer enters whatever is under
-    /// it again, and the desktop's own drop over a target of Reprise's
-    /// lands (`dndsource`), and so does another program's (`dnddrop`).
+    /// The drag ended: `dropped`, or cancelled or replaced by another grab. This may run under the
+    /// pointer's lock (from the grab), so the follow-up that needs the pointer runs from an idle: a
+    /// popup grab held back during it resumes, the pointer enters whatever is under it again, and
+    /// the desktop's own drop over a target of Reprise's lands (`dndsource`), and so does another
+    /// program's (`dnddrop`).
     fn drag_ended(&mut self, dropped: bool) {
         let Some(d) = self.dnd.drag.take() else {
             return;
@@ -1509,9 +1493,8 @@ impl State {
         if self.cursors.drag.take().is_some() {
             self.redraw_cursor();
         }
-        // The keys pressed during the drag reached no client (the Escape
-        // that cancelled it among them); the key route keeps their
-        // releases from it too (`KeyInput::taken`).
+        // The keys pressed during the drag reached no client (the Escape that cancelled it among
+        // them); the key route keeps their releases from it too (`KeyInput::held`).
         let mods_changed = d.mods.held != d.mods_at_start;
         self.handle.insert_idle(move |state| state.after_drag(mods_changed));
     }

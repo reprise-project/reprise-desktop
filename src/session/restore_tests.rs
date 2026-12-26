@@ -943,9 +943,9 @@ fn a_window_of_an_app_the_restore_left_out_is_weighed_as_any_window() {
     );
 }
 
-/// Such an entry is a window's when its `StartupWMClass` names the program its file runs in.
 #[test]
 fn a_document_shortcut_does_not_start_again_with_the_session() {
+    // Such an entry is a window's when its `StartupWMClass` names the program its file runs in.
     let (mut h, mut c) = desk();
     foot(&mut h, &mut c, "game");
     let (Lists { apps, .. }, _) = saved(&mut h);

@@ -93,8 +93,7 @@ pub struct TrayItem {
     /// A Reprise program's `org.reprise.TrayItem.Art`: the interface may draw it in place of
     /// the item's own icon.
     pub art: Option<TrayArt>,
-    /// Its key is one of [`place::REPRISE_ITEMS`] and the installed program of that name serves
-    /// it.
+    /// Its key is one of [`place::REPRISE_ITEMS`] and the installed program of that name serves it.
     pub ours: bool,
 }
 
@@ -661,8 +660,7 @@ fn install(
     let source = match token {
         Ok(t) => t,
         Err(e) => {
-            // Nothing would drain the event queue, so the thread must not
-            // fill it.
+            // Nothing would drain the event queue, so the thread must not fill it.
             log::warn!("could not wait for events ({}); tray disabled", e.error);
             let _ = commands.try_send(TrayCommand::Shutdown);
             return;
@@ -744,12 +742,11 @@ pub(crate) fn send_look(state: &mut State, appearance: settings::Appearance) {
     send(state, TrayCommand::Appearance(Box::new(appearance)));
 }
 
-/// Queue a command for the D-Bus thread, if the tray is up. A click or a
-/// menu row is the user acting on the item, so the window it opens takes
-/// focus until the user turns (`mapfocus::grant`), and its process may raise a window it has
-/// though it answers with a token of its own ([`crate::activation::Raises`]); for a sandboxed
-/// item its app may, since a sandboxed window takes no raise by process. A primary click also
-/// starts [`restore`]'s grace.
+/// Queue a command for the D-Bus thread, if the tray is up. A click or a menu row is the user
+/// acting on the item, so the window it opens takes focus until the user turns (`mapfocus::grant`),
+/// and its process may raise a window it has though it answers with a token of its own
+/// ([`crate::activation::Raises`]); for a sandboxed item its app may, since a sandboxed window
+/// takes no raise by process. A primary click also starts [`restore`]'s grace.
 pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
     let Some(tray) = state.tray.as_ref() else {
         return;

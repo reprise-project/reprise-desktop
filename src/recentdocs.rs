@@ -480,9 +480,9 @@ mod tests {
         std::fs::File::open(p)?.metadata()
     }
 
-    /// The check blocks on a path that does not answer.
     #[test]
     fn recent_files_list_while_the_check_hangs() {
+        // The check blocks on a path that does not answer.
         let dir = crate::harness::scratch_dir("recentdocs");
         std::fs::create_dir_all(dir.join("folder")).unwrap();
         let (kept, gone, folder, hang, later) = (
@@ -525,9 +525,9 @@ mod tests {
         assert_eq!(docs.current(10), [kept]);
     }
 
-    /// The stuck check landing later is stale.
     #[test]
     fn a_check_stuck_on_a_dead_mount_lets_a_newer_check_drop_a_deleted_file() {
+        // The stuck check landing later is stale.
         let dir = crate::harness::scratch_dir("recentdead");
         let mount = dir.folder("mnt");
         let (hang, remote, local) = (mount.join("hang"), mount.join("b.txt"), dir.join("a.txt"));
@@ -613,10 +613,9 @@ mod tests {
         assert_eq!(places(&docs), ["{user}", "Documents", "Music"]);
     }
 
-    /// None before the first check answers; a folder moved in `user-dirs.dirs` shows at the next
-    /// check.
     #[test]
     fn the_document_folders_are_read_by_the_check_not_on_the_loop() {
+        // None before the first check answers; a moved folder shows at the next check.
         let home = crate::harness::scratch_dir("userdirs");
         std::fs::create_dir_all(home.join("Documents")).unwrap();
         std::fs::create_dir_all(home.join("Papers")).unwrap();

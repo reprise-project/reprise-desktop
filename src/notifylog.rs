@@ -12,7 +12,6 @@ pub const MAX_PER_PROGRAM: usize = 20;
 /// Balloons Do Not Disturb holds; past this the oldest stays in the history only.
 pub const MAX_HELD: usize = 8;
 
-/// What holds balloons back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Suppress {
     pub fullscreen: bool,

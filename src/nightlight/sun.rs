@@ -93,8 +93,7 @@ mod tests {
         days * DAY + h * 3600 + mi * 60
     }
 
-    /// Rise and set at a place on a date, against published times (UTC),
-    /// within two minutes.
+    /// Rise and set at a place on a date, against published times (UTC), within two minutes.
     fn check(place: &str, lat: f64, lon: f64, rise: i64, set: i64) {
         let day = day_of((rise + set) / 2, lon);
         let Sun::Normal { rise: r, set: s } = sun(day, lat, lon) else {

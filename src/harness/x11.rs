@@ -327,8 +327,7 @@ impl Harness {
     }
 
     /// [`Harness::map_x11`] for a program started with startup id `id`, which it gives in its
-    /// window's `_NET_STARTUP_ID`, or, as Wine does, in a `remove:` message from it
-    /// (`by_message`).
+    /// window's `_NET_STARTUP_ID`, or, as Wine does, in a `remove:` message from it (`by_message`).
     pub fn map_x11_started(
         &mut self,
         x: &X11Client,

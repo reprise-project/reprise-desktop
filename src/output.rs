@@ -1269,10 +1269,9 @@ mod tests {
         );
     }
 
-    /// The GLES renderer projects output space through `transform.invert().matrix()` with y
-    /// flipped, so `_90` draws the canvas's +x up the panel: the way [`Turn::R90`] reads it.
     #[test]
     fn each_transform_reads_the_panel_order_the_way_the_scene_lays_the_canvas() {
+        // The GLES renderer projects through `transform.invert().matrix()` with y flipped.
         use reprisekit::raster::Lcd;
         let all = [
             Transform::Normal,

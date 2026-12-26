@@ -1,16 +1,14 @@
-//! The keyboard: every key event is decoded once into a `KeyPress`,
-//! snapshotted against the compositor's modes and handed to
-//! `keyroute::route`, which says who gets it. The route either forwards
-//! the key to the seat (the focused client, or whatever grab Smithay's
-//! seat holds: a popup, an input method) or takes it for Reprise's own
-//! use: a bind, the menu stack, a VT switch, the Super tap.
+//! The keyboard: every key event is decoded once into a `KeyPress`, snapshotted against the
+//! compositor's modes and handed to `keyroute::route`, which says who gets it. The route either
+//! forwards the key to the seat (the focused client, or whatever grab Smithay's seat holds: a
+//! popup, an input method) or takes it for Reprise's own use: a bind, the menu stack, a VT switch,
+//! the Super tap.
 //!
-//! A key is decoded as it was before it acts: its keysyms and the
-//! modifiers come from the xkb state ahead of this key's own update, so a
-//! bare Super press carries no Super bit and its release still does.
-//! A press taken from the client takes its release too: no client hears
-//! the release of a key whose press it never saw. A key held in one of
-//! Reprise's own fields repeats at the keyboard's delay and rate.
+//! A key is decoded as it was before it acts: its keysyms and the modifiers come from the xkb state
+//! ahead of this key's own update, so a bare Super press carries no Super bit and its release still
+//! does. A press taken from the client takes its release too: no client hears the release of a key
+//! whose press it never saw. A key held in one of Reprise's own fields repeats at the keyboard's
+//! delay and rate.
 
 use reprisekit::classic::frame::{Edges, FrameGeometry};
 use smithay::{
@@ -49,9 +47,8 @@ pub struct KeyInput {
     pub super_tap_armed: bool,
     /// Where each held key's press went, so its release goes there too.
     pub held: HeldKeys,
-    /// Whether the last input was a keystroke rather than a click. A
-    /// dialog opens with its focus rectangles showing only when it was.
-    /// Pointer motion on its own does not count.
+    /// Whether the last input was a keystroke rather than a click. A dialog opens with its focus
+    /// rectangles showing only when it was. Pointer motion on its own does not count.
     pub last_key_input: bool,
     /// The output of the menu or Start panel open when the last key went down
     /// ([`State::input_output`]).
@@ -96,8 +93,7 @@ pub struct FieldRepeat {
 }
 
 impl KeyInput {
-    /// The key state of a new session, with the shortcuts-inhibit global
-    /// on `dh`.
+    /// The key state of a new session, with the shortcuts-inhibit global on `dh`.
     pub fn new(dh: &DisplayHandle) -> KeyInput {
         KeyInput {
             super_tap_armed: false,
@@ -356,9 +352,8 @@ impl State {
             .chord
             .key(keycode, &k, &self.config.keybinds)
             .filter(|a| !reader_takes && crate::keyroute::chord_allowed(&modes, a));
-        // During a drag a press spoils the chord held so far, and one
-        // Reprise's own keys took spends the modifiers it used: the Alt of
-        // Alt+Tab picks no drop action.
+        // During a drag a press spoils the chord held so far, and one Reprise's own keys took
+        // spends the modifiers it used: the Alt of Alt+Tab picks no drop action.
         let spends = if modes.dragging && k.pressed {
             self.key_input.chord.spoil();
             crate::keyroute::drag_spends(&routed.route, k.mods)
@@ -415,10 +410,9 @@ impl State {
         if pressed && !matches!(routed.route, KeyRoute::Lock | KeyRoute::Greeter) {
             self.compose_chord(code);
         }
-        // The seat follows every key; only the client's route reaches the
-        // focused client. A release goes where its press went. Under the
-        // lock, `lockview::key` decides each key: a locker's own surface
-        // takes it through the seat, else the lock screen's field does.
+        // The seat follows every key; only the client's route reaches the focused client. A release
+        // goes where its press went. Under the lock, `lockview::key` decides each key: a locker's
+        // own surface takes it through the seat, else the lock screen's field does.
         let composing =
             pressed && routed.route == KeyRoute::Client && self.compose_client_key(code);
         let forward = match routed.route {
@@ -441,10 +435,9 @@ impl State {
         }
         let serial = SERIAL_COUNTER.next_serial();
         let state = if pressed { KeyState::Pressed } else { KeyState::Released };
-        // The lock, the dialogs and the launcher read the key through the
-        // seat's own handle, as it stands after the key. A field the input
-        // method serves has its keys go to the input method's grab first;
-        // what it does not use comes back through a virtual keyboard
+        // The lock, the dialogs and the launcher read the key through the seat's own handle, as it
+        // stands after the key. A field the input method serves has its keys go to the input
+        // method's grab first; what it does not use comes back through a virtual keyboard
         // (`imefield`).
         let mut field_key = None;
         let mut greeter_key = Vec::new();
@@ -787,7 +780,6 @@ impl State {
         self.with_session(source, session, State::repeat_field_key)
     }
 
-    /// Where a press of `k` would go now.
     fn route_now(&self, k: &KeyPress) -> KeyRoute {
         let globals = self.global_binds();
         crate::keyroute::route(&self.key_modes(), k, &self.config.keybinds, &globals).route
@@ -823,8 +815,7 @@ impl State {
         TimeoutAction::ToDuration(Duration::from_micros(1_000_000 / rate))
     }
 
-    /// The modes the key route reads. A host not ported yet reads as
-    /// closed.
+    /// The modes the key route reads. A host not ported yet reads as closed.
     pub fn key_modes(&self) -> Modes {
         let desktop = self.desktop.as_ref();
         Modes {
@@ -870,8 +861,7 @@ impl State {
         }
     }
 
-    /// Whether the desktop holds the keyboard: no window and no layer
-    /// surface has it.
+    /// Whether the desktop holds the keyboard: no window and no layer surface has it.
     pub fn desktop_has_keyboard(&self) -> bool {
         self.focused.is_none() && self.layers_shell.focused.is_none()
     }
@@ -882,23 +872,20 @@ impl State {
         self.inputproto.shortcuts.live(&self.config.global_shortcuts)
     }
 
-    /// Tell `hit`'s program its shortcut went active (`active`) or
-    /// inactive, at `time_msec`.
+    /// Tell `hit`'s program its shortcut went active (`active`) or inactive, at `time_msec`.
     pub fn global_shortcut(&mut self, hit: &GlobalHit, active: bool, time_msec: u32) {
         self.inputproto.shortcuts.send(hit, active, time_msec);
     }
 
-    /// A pointer button went down and was delivered: the Super tap and a
-    /// modifier chord held now fire no more, the press used up the
-    /// StickyKeys latch, and the next dialog opens without focus
-    /// rectangles.
+    /// A pointer button went down and was delivered: the Super tap and a modifier chord held now
+    /// fire no more, the press used up the StickyKeys latch, and the next dialog opens without
+    /// focus rectangles.
     pub fn keys_saw_button(&mut self) {
         self.keys_saw_pointer();
         self.aids_button();
     }
 
-    /// [`State::keys_saw_button`] but the StickyKeys latch stays: a wheel
-    /// turn short of a notch.
+    /// [`State::keys_saw_button`] but the StickyKeys latch stays: a wheel turn short of a notch.
     pub fn keys_saw_pointer(&mut self) {
         self.key_input.super_tap_armed = false;
         self.hide_key_sheet();
@@ -1119,9 +1106,8 @@ impl State {
         }
     }
 
-    /// Rotate focus: bring the bottom-most visible window to the top. When
-    /// the desktop has the keyboard, the most recent window takes it back.
-    /// Minimized windows stay down.
+    /// Rotate focus: bring the bottom-most visible window to the top. When the desktop has the
+    /// keyboard, the most recent window takes it back. Minimized windows stay down.
     pub fn cycle_focus(&mut self) {
         let mut visible = self.switchable_windows();
         visible.retain(|&w| self.win(w).is_some_and(|x| !x.hidden()));
@@ -1172,8 +1158,7 @@ impl State {
         })
     }
 
-    /// The seat keyboard's xkb mask now, and the keymap's index of each
-    /// `MOD_*` bit's modifier.
+    /// The seat keyboard's xkb mask now, and the keymap's index of each `MOD_*` bit's modifier.
     pub fn xkb_mask(&mut self) -> (XkbMask, [u32; 8]) {
         self.with_xkb(|s, keymap| {
             let mask = XkbMask {
@@ -1193,8 +1178,7 @@ impl State {
         self.with_xkb(|_, keymap| keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1))
     }
 
-    /// Put `m` on the seat keyboard's xkb state and tell the focused client, layout group
-    /// included.
+    /// Put `m` on the seat keyboard's xkb state and tell the focused client, layout group included.
     pub fn set_xkb_mask(&mut self, m: XkbMask) {
         let keyboard = self.keyboard();
         let update = |s: &mut xkb::State| {
@@ -1269,9 +1253,8 @@ impl State {
 /// edge) in a keyboard move or size.
 pub const KEY_STEP: i32 = 9;
 
-/// The edge an arrow key picks in a keyboard size, when that axis has none
-/// yet, and the direction it nudges the cursor in: (dx, dy) in units of
-/// `KEY_STEP`.
+/// The edge an arrow key picks in a keyboard size, when that axis has none yet, and the direction
+/// it nudges the cursor in: (dx, dy) in units of `KEY_STEP`.
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
 pub fn arrow_for(sym: u32) -> Option<(Edges, (i32, i32))> {
     use keys::*;
@@ -1354,10 +1337,9 @@ impl State {
         }
     }
 
-    /// The window menu's Size: the cursor jumps to the window's middle; the
-    /// first arrow key (or pointer move) picks the edge, then the edge
-    /// follows the cursor until a click or Enter commits or Escape puts the
-    /// old size back.
+    /// The window menu's Size: the cursor jumps to the window's middle; the first arrow key (or
+    /// pointer move) picks the edge, then the edge follows the cursor until a click or Enter
+    /// commits or Escape puts the old size back.
     pub fn begin_key_size(&mut self, w: WindowId) {
         let Some(win) = self.win(w) else {
             return;
@@ -1370,17 +1352,15 @@ impl State {
         self.start_resize(w, Edges::NONE, true);
     }
 
-    /// Move the cursor to a layout point, then run the same motion
-    /// handling a pointer event would: the interaction follows it and the
-    /// client under it hears the motion.
+    /// Move the cursor to a layout point, then run the same motion handling a pointer event would:
+    /// the interaction follows it and the client under it hears the motion.
     pub fn warp_cursor(&mut self, x: i32, y: i32) {
         self.pointer_to((f64::from(x), f64::from(y)).into(), InputTime::now());
     }
 
-    /// A key while a keyboard move or size is under way: the arrows nudge
-    /// the cursor (picking a side first, for a size with none), Enter
-    /// commits, Escape restores the rect it started from. Every other key
-    /// is swallowed.
+    /// A key while a keyboard move or size is under way: the arrows nudge the cursor (picking a
+    /// side first, for a size with none), Enter commits, Escape restores the rect it started from.
+    /// Every other key is swallowed.
     pub fn interaction_key(&mut self, sym: u32) {
         self.redraw_changed(|s| s.apply_interaction_key(sym));
     }
@@ -1470,10 +1450,9 @@ impl State {
         self.set_cursor(new.cursor_name());
     }
 
-    /// Put a keyboard move or size `was` back where it started: the rect,
-    /// a snap the move had undone with the zone's size, and the snap group
-    /// and zone it left (`Snapping::cancel_move`). Anything else is left
-    /// alone.
+    /// Put a keyboard move or size `was` back where it started: the rect, a snap the move had
+    /// undone with the zone's size, and the snap group and zone it left (`Snapping::cancel_move`).
+    /// Anything else is left alone.
     pub fn restore_keyboard(&mut self, was: Interaction) {
         let (window, rect, snap) = match was {
             Interaction::Move { window, origin: Some(origin), was_snapped, .. } => {

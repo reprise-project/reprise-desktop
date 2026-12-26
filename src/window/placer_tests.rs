@@ -1804,8 +1804,7 @@ fn a_window_gathered_by_only_1_onto_a_taken_spot_stays_inside_the_work_area() {
     assert_settled(&mut h, &mut c);
 }
 
-/// A window opened on V-2 at 150% whose client draws 1300x800 at least, larger than the work
-/// area.
+/// A window opened on V-2 at 150% whose client draws 1300x800 at least, larger than the work area.
 fn opened_large(h: &mut Harness, c: &mut TestClient) -> Toplevel {
     opened_at_least(h, c, (1300, 800))
 }

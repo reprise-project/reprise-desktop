@@ -27,8 +27,7 @@ pub enum Target {
 pub enum Kind {
     #[default]
     File,
-    /// The Recycle Bin: opens the trash, takes drops, cannot be renamed,
-    /// cut or deleted.
+    /// The Recycle Bin: opens the trash, takes drops, cannot be renamed, cut or deleted.
     RecycleBin,
     /// Documents, Computer, Home: open a place, cannot be cut; Delete only
     /// hides the icon and Rename changes its label.
@@ -1410,9 +1409,9 @@ pub(crate) mod tests {
         assert_eq!(stamps()[1], ("Trip".into(), Some(5)), "saved over");
     }
 
-    /// An executable FIFO named `*.desktop` would block `open(2)` forever.
     #[test]
     fn scan_shows_a_fifo_and_an_oversized_launcher_as_plain_files() {
+        // An executable FIFO named `*.desktop` would block `open(2)` forever.
         let dir = fixture("fifo");
         let fifo = dir.join("pipe.desktop");
         reprisebus::testbus::mkfifo(&fifo);

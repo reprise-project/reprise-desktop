@@ -1,7 +1,6 @@
-//! The compositor's one `State`: the Wayland display and its protocol
-//! globals, the seat, the windows and the backend. Every protocol handler
-//! is a trait impl on `State` (`handlers`), and every event source on the
-//! loop gets `&mut State`, so nothing holds a pointer into it.
+//! The compositor's one `State`: the Wayland display and its protocol globals, the seat, the
+//! windows and the backend. Every protocol handler is a trait impl on `State` (`handlers`), and
+//! every event source on the loop gets `&mut State`, so nothing holds a pointer into it.
 
 use std::{
     cell::RefCell,
@@ -74,8 +73,7 @@ use crate::{
 
 pub type DeskScene = reprisescene::Scene<GlesRenderer, SceneOwner>;
 
-/// What a tree in the scene belongs to: the tag a hit test walks up to
-/// (`Scene::find_data`).
+/// What a tree in the scene belongs to: the tag a hit test walks up to (`Scene::find_data`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SceneOwner {
     Window(WindowId),
@@ -97,8 +95,7 @@ pub enum SceneOwner {
     TrayFlyout,
     /// The task button's preview panel; hits resolve to its cells.
     TaskPreview,
-    /// The snap layout picker (`snappickerview`); hits resolve to its
-    /// zones.
+    /// The snap layout picker (`snappickerview`); hits resolve to its zones.
     SnapPicker,
     /// The display switcher (`projectorview`); hits resolve to its tiles.
     Projector,
@@ -119,20 +116,18 @@ pub enum SceneOwner {
     MiniView(u64),
 }
 
-/// The scene's layer trees, bottom to top: the background (wallpaper),
-/// layer-shell's bottom layer, the windows, the windows kept on top, X11
-/// menus and tooltips, the mini views, the consent prompts, layer-shell's top layer, the taskbar, a fullscreen window, the desktop
-/// switch animation, the menu tree, Start's orb over its menu, the
-/// layer-shell overlay tree, and finally the lock screen, above everything
-/// else. The overlay tree is left out of the glass backdrop: what lies on
-/// top of every glass (drag images, a client's dim) must not blur into it.
+/// The scene's layer trees, bottom to top: the background (wallpaper), layer-shell's bottom layer,
+/// the windows, the windows kept on top, X11 menus and tooltips, the mini views, the consent
+/// prompts, layer-shell's top layer, the taskbar, a fullscreen window, the desktop switch
+/// animation, the menu tree, Start's orb over its menu, the layer-shell overlay tree, and finally
+/// the lock screen, above everything else. The overlay tree is left out of the glass backdrop: what
+/// lies on top of every glass (drag images, a client's dim) must not blur into it.
 pub struct Layers {
     pub background: TreeId,
     pub bottom: TreeId,
     pub windows: TreeId,
-    /// Windows kept above the others: those set Always on Top and the
-    /// windows they own. `State::restack` moves trees between this and
-    /// `windows`.
+    /// Windows kept above the others: those set Always on Top and the windows they own.
+    /// `State::restack` moves trees between this and `windows`.
     pub on_top: TreeId,
     /// X11 override-redirect windows (menus, tooltips, drop-down lists), over
     /// every window so a modal dialog lifted into `on_top` never covers its own.
@@ -190,8 +185,7 @@ impl Layers {
 
 pub struct State {
     pub config: Config,
-    /// Where `config` was read from, and read again from on a change
-    /// (`configwatch`).
+    /// Where `config` was read from, and read again from on a change (`configwatch`).
     pub config_path: PathBuf,
     pub dh: DisplayHandle,
     pub handle: LoopHandle<'static, State>,
@@ -210,8 +204,7 @@ pub struct State {
     pub signal: LoopSignal,
     pub clock: Clock<Monotonic>,
     pub env: SessionEnv,
-    /// The GTK theme and Qt palette written for `[toolkits] ... =
-    /// "reprise"` this session.
+    /// The GTK theme and Qt palette written for `[toolkits] ... = "reprise"` this session.
     pub toolkits: crate::toolkits::Generated,
 
     pub compositor_state: CompositorState,
@@ -224,8 +217,7 @@ pub struct State {
     /// through these without a focused surface.
     pub ext_data_control_state: ext_data_control::DataControlState,
     pub wlr_data_control_state: wlr_data_control::DataControlState,
-    /// The primary selection and the compositor's own clipboard
-    /// (`clipboard`).
+    /// The primary selection and the compositor's own clipboard (`clipboard`).
     pub clip: crate::clipboard::Clip,
     /// The drag the seat carries, and what outlives it (`dnd`).
     pub dnd: crate::dnd::Dnd,
@@ -253,8 +245,7 @@ pub struct State {
     pub saved_layouts: crate::outputlayouts::SavedLayouts,
     pub bell: crate::bell::Bell,
 
-    /// Everything on screen, in layout coordinates, and the outputs that
-    /// show it.
+    /// Everything on screen, in layout coordinates, and the outputs that show it.
     pub scene: DeskScene,
     pub layers: Layers,
     pub windows: Vec<Window>,
@@ -328,8 +319,7 @@ pub struct State {
     /// reprise_tabs_v1, advertised while `[windows] tabs` is on.
     pub tabs_global: Option<smithay::reexports::wayland_server::backend::GlobalId>,
     pub window_managers: crate::windowproto::Managers,
-    /// What the record dot and the microphone and camera indicators show
-    /// (`privacy`).
+    /// What the record dot and the microphone and camera indicators show (`privacy`).
     pub privacy: crate::privacy::Privacy,
     /// The red border around what is captured (`captureborder`).
     pub capture_border: crate::captureborder::CaptureBorder,
@@ -387,8 +377,7 @@ pub struct State {
     /// The event sounds `event_sound` played.
     #[cfg(test)]
     pub event_sounds: Vec<repriseaudio::sounds::Event>,
-    /// `[wallpaper] image` and its per-output buffers; None for the
-    /// background colour alone.
+    /// `[wallpaper] image` and its per-output buffers; None for the background colour alone.
     pub wallpaper: Option<Wallpaper>,
     /// `[wallpaper] slideshow` while it runs.
     pub slideshow: Option<crate::wallpaperview::Slideshow>,
@@ -398,8 +387,7 @@ pub struct State {
     pub bars: Vec<Bar>,
     /// What the bars share: the lock, the bands, the Quick Launch drag.
     pub bar_shared: crate::taskbarview::BarShared,
-    /// The clock's timer, firing at each minute boundary while a bar is
-    /// shown.
+    /// The clock's timer, firing at each minute boundary while a bar is shown.
     pub clock_timer: Option<smithay::reexports::calloop::RegistrationToken>,
     /// Bars whose Start glow is still fading (`hoverfade`).
     pub fading_bars: Vec<TreeId>,
@@ -460,8 +448,7 @@ pub struct State {
     pub start_lit: Option<crate::menuview::StartLit>,
     /// Icons decoding off the loop, landed, and the surfaces waiting on them.
     pub icon_jobs: crate::icon::IconJobs,
-    /// What the hover timer will do when it fires, and the timer, while
-    /// something is pending.
+    /// What the hover timer will do when it fires, and the timer, while something is pending.
     pub menu_pending: Option<MenuPending>,
     pub menu_timer: Option<smithay::reexports::calloop::RegistrationToken>,
     /// The scroll arrow the pointer rests on (menu depth and arrow), and the timer scrolling on.
@@ -482,14 +469,12 @@ pub struct State {
     /// outputs that owe since.
     pub owed_reblur:
         Option<(smithay::reexports::calloop::RegistrationToken, Vec<smithay::output::Output>)>,
-    /// The snap outline and grid, and each app's remembered frame
-    /// (`placement`).
+    /// The snap outline and grid, and each app's remembered frame (`placement`).
     pub wm: crate::placement::Wm,
     /// The tab groups and the pointer on their captions (`tabview`).
     pub tabs: crate::tabview::TabView,
-    /// The compositor's dialogs (`dialogview`), their edit fields' caret,
-    /// the file work they start off the loop, and the windows' pings
-    /// (`hang`).
+    /// The compositor's dialogs (`dialogview`), their edit fields' caret, the file work they start
+    /// off the loop, and the windows' pings (`hang`).
     pub dialogs: crate::dialogview::Dialogs,
     pub caret: crate::caret::Caret,
     pub fsjobs: crate::fsjobs::FsJobs,
@@ -499,8 +484,7 @@ pub struct State {
     /// The recent files and document folders the menus list (`recentdocs`).
     pub recent: crate::recentdocs::RecentDocs,
     pub hang: crate::hang::Hang,
-    /// The key route's own state: the Super tap, chords, keys kept from
-    /// the client (`keyboard`).
+    /// The key route's own state: the Super tap, chords, keys kept from the client (`keyboard`).
     pub key_input: crate::keyboard::KeyInput,
     pub devices: crate::devices::Devices,
     pub ime: crate::textinput::Ime,
@@ -519,8 +503,7 @@ pub struct State {
     pub copies: Vec<(smithay::output::Output, smithay::output::Output)>,
     pub copy_frames: crate::mirror::CopyFrames,
     pub switch_anim: crate::switchanim::SwitchAnim,
-    /// The StatusNotifierItem tray, or None when it could not be started
-    /// (`tray::setup`).
+    /// The StatusNotifierItem tray, or None when it could not be started (`tray::setup`).
     pub tray: Option<crate::tray::Tray>,
     pub xwayland: crate::xwayland::Xwayland,
     pub idle: crate::idle::IdleState,
@@ -577,18 +560,15 @@ pub struct State {
     pub attention_flash: crate::attention::Flash,
     pub peek: crate::peek::Peek,
     pub titles: crate::retitle::Flush,
-    /// The Compose table the login and lock screens, Reprise's own fields and the focused
-    /// client's text input read, each with a state of its own; None when the locale has no
-    /// Compose file.
+    /// The Compose table the login and lock screens, Reprise's own fields and the focused client's
+    /// text input read, each with a state of its own; None when the locale has no Compose file.
     pub compose: Option<smithay::input::keyboard::xkb::compose::Table>,
     pub notify: crate::notifyview::NotifyView,
     pub tooltip: crate::tooltip::TooltipView,
     pub access: crate::access::Access,
-    /// The apps the last session ended with, restored at login
-    /// (`session`).
+    /// The apps the last session ended with, restored at login (`session`).
     pub session: crate::session::Session,
-    /// Log Off, Turn Off or Restart waiting for the programs to close
-    /// (`sessionend`).
+    /// Log Off, Turn Off or Restart waiting for the programs to close (`sessionend`).
     pub ending: Option<crate::sessionend::Ending>,
     /// The end that goes on once the screen is black.
     pub leaving: Option<crate::sessionend::Wait>,
@@ -1169,9 +1149,8 @@ impl State {
         self.seat.get_pointer().expect("made in State::new, never removed")
     }
 
-    /// Where the pointer is, or where a click the compositor makes for
-    /// the keyboard or a screen reader lands while it runs
-    /// (`access::click`).
+    /// Where the pointer is, or where a click the compositor makes for the keyboard or a screen
+    /// reader lands while it runs (`access::click`).
     pub fn pointer_location(&self) -> Point<f64, Logical> {
         if let Some(p) = self.access.click_at {
             return p;
@@ -1248,9 +1227,8 @@ impl State {
         self.scene.outputs_drawing(nodes)
     }
 
-    /// Ask every output for a new frame for what clients drew: nothing on
-    /// the scene moved, so glass may keep its blur for `[glass]
-    /// blur_rate` (`reblur`).
+    /// Ask every output for a new frame for what clients drew: nothing on the scene moved, so glass
+    /// may keep its blur for `[glass] blur_rate` (`reblur`).
     pub fn redraw_content(&mut self) {
         crate::backend::schedule_all(self, crate::backend::Ask::Content);
     }
@@ -1326,10 +1304,9 @@ impl State {
         crate::backend::schedule_on(self, &outputs, crate::backend::Ask::Cursor);
     }
 
-    /// Ask for a new frame for where the pointer went, when nothing else
-    /// changed: the frame may only move the cursor plane
-    /// (`backend::pointer_frame`). Outputs the pointer neither is on nor left
-    /// take no frame (`backend::schedule_pointer`).
+    /// Ask for a new frame for where the pointer went, when nothing else changed: the frame may
+    /// only move the cursor plane (`backend::pointer_frame`). Outputs the pointer neither is on nor
+    /// left take no frame (`backend::schedule_pointer`).
     pub fn redraw_pointer(&mut self) {
         let pointer = self.pointer_location();
         crate::backend::schedule_pointer(self, pointer);
@@ -1425,8 +1402,7 @@ impl ClientState {
         self.sandbox.pid
     }
 
-    /// A client on `stream`, in the sandbox `context` when it came in on a
-    /// sandbox's socket.
+    /// A client on `stream`, in the sandbox `context` when it came in on a sandbox's socket.
     pub fn of_stream(stream: &UnixStream, context: Option<crate::sandbox::Sandbox>) -> Self {
         ClientState {
             compositor_state: CompositorClientState::default(),
@@ -1497,9 +1473,8 @@ mod tests {
     struct NoData;
     impl ClientData for NoData {}
 
-    /// Whether a client that binds the registry and then stops reading is
-    /// still connected after `events` globals, one flush each, as the loop
-    /// flushes once per iteration.
+    /// Whether a client that binds the registry and then stops reading is still connected after
+    /// `events` globals, one flush each, as the loop flushes once per iteration.
     fn connected_after(mut display: Display<Flood>, events: usize) -> bool {
         let (server, mut client) = UnixStream::pair().unwrap();
         let mut dh = display.handle();
@@ -1857,10 +1832,9 @@ mod tests {
         );
     }
 
-    /// A char no loaded face has asks fontconfig, which reads the user's config: with that on a
-    /// mount that stopped answering, the text measures without a fallback face.
     #[test]
     fn a_fallback_char_never_waits_on_a_stopped_fontconfig_folder() {
+        // A char no loaded face has asks fontconfig, which reads the user's config.
         if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
@@ -1874,10 +1848,9 @@ mod tests {
         drop(stopped);
     }
 
-    /// The session starts with the user's font folder on a mount that stopped answering: the
-    /// font scan leaves that folder out and writes no cache.
     #[test]
     fn a_session_starts_with_its_font_folder_on_a_stopped_mount() {
+        // The font scan leaves that folder out and writes no cache.
         if !reprisebus::testsession::alone_with_mounts() {
             return;
         }

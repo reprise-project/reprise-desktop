@@ -331,7 +331,6 @@ fn ask_window_menu(h: &mut Harness, c: &mut TestClient, t: usize, serial: u32, a
     h.roundtrip(c);
 }
 
-/// The window whose menu is open.
 fn window_menu(h: &Harness) -> Option<WindowId> {
     match h.state.menu_root() {
         Some(MenuRoot::Window(w)) => Some(w),

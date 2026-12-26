@@ -85,7 +85,6 @@ mod tests {
     use crate::harness::Harness;
     use reprisebus::testsession::StoppedMount;
 
-    /// At the session's start, after a change on disk and after a theme change in the settings.
     #[test]
     fn icon_theme_loads_never_wait_on_a_stopped_icon_folder() {
         if !reprisebus::testsession::alone_with_mounts() {

@@ -478,9 +478,9 @@ mod tests {
         h.until("its row goes", |s| crate::privacy::shares(s).is_empty());
     }
 
-    /// One connection after another captures with no portal, each a share that ends.
     #[test]
     fn a_program_that_joins_and_leaves_over_and_over_leaves_the_menu_open_for_its_stop() {
+        // One connection after another captures with no portal, each a share that ends.
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         let mut firefox = h.connect_app_capture(SIZE, "firefox");

@@ -1,7 +1,6 @@
-//! Reprise's own edit fields (Run box, launcher, Start search, desktop rename,
-//! dialog fields, balloon reply) as the input method's client: Reprise speaks
-//! input-method-v2 itself for the field with the keyboard. The lock screen's
-//! password box never takes part.
+//! Reprise's own edit fields (Run box, launcher, Start search, desktop rename, dialog fields,
+//! balloon reply) as the input method's client: Reprise speaks input-method-v2 itself for the field
+//! with the keyboard. The lock screen's password box never takes part.
 //!
 //! - Hosts hand each draw the preedit (`ime_field_preedit`) and the focused
 //!   edit's spot (`ime_field_drawn`); `ime_field_sync` runs once per loop turn.

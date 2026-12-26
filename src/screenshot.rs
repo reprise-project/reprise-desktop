@@ -2,9 +2,8 @@
 //!
 //! An area is put together from a still of each output under it as it shows now, notification
 //! balloons left out. A window's content, and a window picked on the overlay, are rendered alone,
-//! so what covers them is not in the picture.
-//! Encoding and writing run off the loop; the PNG becomes the selection once encoded, and a balloon
-//! says where the file went once written.
+//! so what covers them is not in the picture. Encoding and writing run off the loop; the PNG
+//! becomes the selection once encoded, and a balloon says where the file went once written.
 
 use std::path::PathBuf;
 use std::sync::Arc;

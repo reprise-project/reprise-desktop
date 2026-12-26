@@ -76,7 +76,6 @@ pub(super) fn read_icons(
     (entries, present)
 }
 
-/// The folder a place opens.
 fn place_dir(e: &DesktopEntry) -> Option<&PathBuf> {
     match (e.kind, &e.target) {
         (desktop::Kind::Place(_), Target::Open(dir)) => Some(dir),

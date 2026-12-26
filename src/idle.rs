@@ -30,10 +30,9 @@ use crate::compositor::State;
 use crate::config::IdleConfig;
 use crate::outputpower::OutputPowerState;
 
-/// When the dim before the lock starts, in ms of idle time; 0 when there
-/// is no dim (no lock, or `lock_fade` 0). A fade longer than `lock_after`
-/// starts at once and is cut short by the lock. Never 0 while a dim is
-/// wanted: `pending` reads 0 as disabled.
+/// When the dim before the lock starts, in ms of idle time; 0 when there is no dim (no lock, or
+/// `lock_fade` 0). A fade longer than `lock_after` starts at once and is cut short by the lock.
+/// Never 0 while a dim is wanted: `pending` reads 0 as disabled.
 pub fn dim_after_ms(cfg: &IdleConfig) -> u64 {
     if cfg.lock_after == 0 || cfg.lock_fade == 0 {
         return 0;
@@ -41,10 +40,9 @@ pub fn dim_after_ms(cfg: &IdleConfig) -> u64 {
     (cfg.lock_after as u64 * 1000).saturating_sub(cfg.lock_fade as u64 * 1000).max(1)
 }
 
-/// Indices into `outputs` the idle timer should act on. Each entry is
-/// `(on, recorded)`: whether that output is on right now, and whether the
-/// timer is the one that switched it off. Switching off takes every output
-/// that is currently on; waking takes only the recorded ones that are still
+/// Indices into `outputs` the idle timer should act on. Each entry is `(on, recorded)`: whether
+/// that output is on right now, and whether the timer is the one that switched it off. Switching
+/// off takes every output that is currently on; waking takes only the recorded ones that are still
 /// off, so an output a client switched off (`wlopm --off`) stays dark.
 pub fn power_targets(outputs: &[(bool, bool)], on: bool) -> Vec<usize> {
     outputs
@@ -58,8 +56,7 @@ pub fn power_targets(outputs: &[(bool, bool)], on: bool) -> Vec<usize> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Steps {
     pub locked_fired: bool,
-    /// Outputs are powered off by the idle timer (not by a client through
-    /// output-power-management).
+    /// Outputs are powered off by the idle timer (not by a client through output-power-management).
     pub screen_off: bool,
     pub blanked: bool,
     pub suspended: bool,
@@ -67,10 +64,9 @@ pub struct Steps {
 }
 
 impl Steps {
-    /// Milliseconds from now until the next idle deadline, or `None` when
-    /// nothing is pending: every timeout disabled, every pending step
-    /// already fired, or `inhibited`. `elapsed_ms` is the time since the
-    /// last input; `saver_ms` the saver's own count, `None` while it is held.
+    /// Milliseconds from now until the next idle deadline, or `None` when nothing is pending: every
+    /// timeout disabled, every pending step already fired, or `inhibited`. `elapsed_ms` is the time
+    /// since the last input; `saver_ms` the saver's own count, `None` while it is held.
     pub fn next_deadline_ms(
         &self,
         cfg: &IdleConfig,
@@ -110,10 +106,9 @@ impl Steps {
     }
 }
 
-/// How often activity reaches the idle-notify clients: each time walks
-/// every client's seat, which a 1000 Hz mouse would do 1000 times a
-/// second. The last activity of a burst still reaches them, at most this
-/// late.
+/// How often activity reaches the idle-notify clients: each time walks every client's seat, which a
+/// 1000 Hz mouse would do 1000 times a second. The last activity of a burst still reaches them, at
+/// most this late.
 const NOTIFY_EVERY: Duration = Duration::from_millis(50);
 
 /// How long past the last input a screen recording holds the idle steps off, so one left running
@@ -131,16 +126,14 @@ pub struct IdleState {
     inhibitors: HashMap<WlSurface, (usize, HookId)>,
     /// An inhibitor came or went this loop turn; `turn_end` applies it once.
     inhibitors_changed: bool,
-    /// Some peer holds an `org.freedesktop.ScreenSaver` cookie. No surface
-    /// stands behind it, so it counts whatever is on screen.
-    /// Set by the tray's ScreenSaver service (`tray::screensaver`).
+    /// Some peer holds an `org.freedesktop.ScreenSaver` cookie. No surface stands behind it, so it
+    /// counts whatever is on screen. Set by the tray's ScreenSaver service (`tray::screensaver`).
     pub bus_inhibited: bool,
     since_activity: Instant,
     /// The last input itself, which the end of a hold leaves alone.
     last_input: Instant,
-    /// The later of the last input and the end of the last fullscreen hold:
-    /// the saver counts from here, so it does not start the moment a video
-    /// leaves fullscreen.
+    /// The later of the last input and the end of the last fullscreen hold: the saver counts from
+    /// here, so it does not start the moment a video leaves fullscreen.
     saver_since: Instant,
     /// No screen shows a window to anybody ([`unseen_settles`]).
     pub(crate) unseen: bool,
@@ -150,9 +143,8 @@ pub struct IdleState {
     /// change restarts the countdown.
     was_inhibited: bool,
     pub steps: Steps,
-    /// `arm` ran since the last change to the steps: activity alone then
-    /// leaves the timer as it is (it fires, finds nothing due and arms the
-    /// remainder) instead of a new timer per input event.
+    /// `arm` ran since the last change to the steps: activity alone then leaves the timer as it is
+    /// (it fires, finds nothing due and arms the remainder) instead of a new timer per input event.
     deadline_current: bool,
     dim: Vec<RectId>,
     dim_since: Instant,
@@ -217,9 +209,8 @@ impl IdleState {
     }
 }
 
-/// Whether `event` is the user's doing: everything but devices coming
-/// and going and switches (a lid that closes is no activity; one that
-/// opens wakes the outputs itself).
+/// Whether `event` is the user's doing: everything but devices coming and going and switches (a lid
+/// that closes is no activity; one that opens wakes the outputs itself).
 pub fn is_activity<B: InputBackend>(event: &InputEvent<B>) -> bool {
     !matches!(
         event,
@@ -235,8 +226,7 @@ thread_local! {
     static SHOWS_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Whether an inhibitor on `s` counts: `s` is part of a window, layer surface or popup that
-/// shows.
+/// Whether an inhibitor on `s` counts: `s` is part of a window, layer surface or popup that shows.
 fn shows(state: &State, s: &WlSurface) -> bool {
     #[cfg(test)]
     SHOWS_CALLS.set(SHOWS_CALLS.get() + 1);
@@ -351,10 +341,9 @@ fn dark(state: &State) -> bool {
 }
 
 /// Called from every input path before the input is handled: lifts the blank and the dim, powers
-/// the outputs back on, runs the clocks of balloons with buttons, restarts the countdown, and
-/// tells `wake` whether it lifted the dark. In
-/// lock mode the computer's own input restarts only the Console side's clock, and the rest wakes
-/// only the Remote outputs.
+/// the outputs back on, runs the clocks of balloons with buttons, restarts the countdown, and tells
+/// `wake` whether it lifted the dark. In lock mode the computer's own input restarts only the
+/// Console side's clock, and the rest wakes only the Remote outputs.
 pub fn notify_activity(state: &mut State) {
     if crate::console::physical(state) {
         crate::wake::activity(state, false);
@@ -547,9 +536,8 @@ enum Notify {
     Armed,
 }
 
-/// Activity `since` the clients last heard (None: never), with a timer
-/// `armed` or not: at once when they last heard `NOTIFY_EVERY` ago or more,
-/// else from a timer when that much has passed.
+/// Activity `since` the clients last heard (None: never), with a timer `armed` or not: at once when
+/// they last heard `NOTIFY_EVERY` ago or more, else from a timer when that much has passed.
 fn notify_step(since: Option<Duration>, armed: bool) -> Notify {
     // An armed timer stays even once due: its expiry may already be queued
     // in this dispatch, and calloop warns about an event for a removed source.
@@ -734,9 +722,8 @@ pub fn outputs_changed(state: &mut State) {
     crate::wake::outputs_changed(state);
 }
 
-/// The grey the desktop dims to before the lock. Scene rects take
-/// premultiplied colour, so a partly faded rect is `DIM_GREY * t` at
-/// alpha `t`.
+/// The grey the desktop dims to before the lock. Scene rects take premultiplied colour, so a partly
+/// faded rect is `DIM_GREY * t` at alpha `t`.
 const DIM_GREY: f32 = 0.5;
 
 fn start_dim(state: &mut State) {
@@ -760,9 +747,8 @@ pub fn dim_step(state: &mut State, now: Instant) -> bool {
     t < 1.0
 }
 
-/// Re-cover the outputs after a layout change while dimming: the rects are
-/// rebuilt at the fade's current shade, so the clock keeps running. No-op
-/// when nothing is dimming.
+/// Re-cover the outputs after a layout change while dimming: the rects are rebuilt at the fade's
+/// current shade, so the clock keeps running. No-op when nothing is dimming.
 fn refit_dim(state: &mut State) {
     if state.idle.dim.is_empty() {
         return;
@@ -808,9 +794,8 @@ pub fn end_dim(state: &mut State) {
     state.redraw_all();
 }
 
-/// The screen saver step: `[screensaver] name` over every output, above
-/// the lock screen, so a locked session shows it too (Photos as Blank),
-/// until the next input (`saverview`).
+/// The screen saver step: `[screensaver] name` over every output, above the lock screen, so a
+/// locked session shows it too (Photos as Blank), until the next input (`saverview`).
 fn blank(state: &mut State, on: bool) {
     if on {
         let kind = state.config.screensaver.kind;

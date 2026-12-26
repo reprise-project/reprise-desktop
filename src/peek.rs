@@ -5,16 +5,9 @@
 //! behind a window the frame's glass. Under other looks its bare frame stays. Leaving puts back the
 //! enabled states the peek found.
 //!
-//! The target draws above every other window while the peek runs (`hoist`, render only); focus and
-//! stacking keep the real order. A sheet swallows the pointer, and the target takes it first
-//! wherever it draws (`scene_hit`). A minimized target is shown in place for the peek. The Alt+Tab
-//! switcher arms a peek with [`arm`] and ends it with [`leave`]; the `peek-desktop` bind starts one
-//! with [`key_down`] that the next key release ends ([`key_up`]). A window's X11 menus and tooltips
-//! stay with it (`goes_with`).
-//!
-//! The fade (`State::pose_peek`) is drawing only: input follows the peek at once. One turned back
-//! midway runs back from where it is, and a window both targets hide cross-fades between the glass
-//! sheet and the outline.
+//! Focus and stacking keep the real order while the target draws on top. A sheet swallows the
+//! pointer, and the target takes it first wherever it draws (`scene_hit`). A minimized target is
+//! shown in place for the peek. The fade is drawing only: input follows the peek at once.
 
 use std::time::{Duration, Instant};
 

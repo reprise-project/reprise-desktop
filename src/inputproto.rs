@@ -48,7 +48,6 @@ pub struct InputProto {
     pub capture: crate::inputcapture::CaptureState,
     pub shortcuts: crate::globalshortcuts::ShortcutsState,
     pub keys: crate::remotekeys::KeysState,
-    /// Where the input being handled comes from.
     pub source: InputSource,
     /// None for input of no app's session, or where the session is not known.
     pub session: Option<AppSession>,

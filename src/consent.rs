@@ -47,9 +47,8 @@ impl State {
             .is_some_and(|(app, asker)| !app.eq_ignore_ascii_case(asker))
     }
 
-    /// Whether window `w` may hold a prompt that arms when the keyboard enters it: a portal
-    /// prompt, the keyring prompt a grant focused, or one [`crate::mapfocus::arms_on_enter`] named
-    /// at map.
+    /// Whether window `w` may hold a prompt that arms when the keyboard enters it: a portal prompt,
+    /// the keyring prompt a grant focused, or one [`crate::mapfocus::arms_on_enter`] named at map.
     pub fn prompt_window(&self, w: WindowId) -> bool {
         self.win(w).is_some_and(|x| x.consent || x.prompt)
             || self.keyring_grant.arm_ref(w).is_some()
@@ -1421,10 +1420,9 @@ pub(crate) mod tests {
         assert_eq!(gcr.side.text_commits, ["y"], "text after the arm types");
     }
 
-    /// A key pressed as the prompt took the keyboard reaches the input method's grab, which echoes
-    /// it through its virtual keyboard.
     #[test]
     fn the_keyring_prompt_a_grant_focused_ignores_an_input_methods_echo_right_after_it_opens() {
+        // The input method's grab gets the key and echoes it through its virtual keyboard.
         let mut h = Harness::new();
         let (mut gcr, prompt) = granted_prompt(&mut h);
         let mut ime = h.connect();
@@ -1513,9 +1511,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// An input method repeats a held key by releasing and pressing it again.
     #[test]
     fn an_input_methods_repeat_of_an_apps_held_key_never_reaches_a_consent_prompt() {
+        // An input method repeats a held key by releasing and pressing it again.
         let mut h = Harness::new();
         let (mut ime, vk) = under_input_method(&mut h);
         app_key(&mut h, true);
@@ -1666,10 +1664,9 @@ pub(crate) mod tests {
         assert_eq!(p.side.text_commits, ["y"]);
     }
 
-    /// The app lets go after the grab ended, and the input method's keys arrive before the
-    /// record is next pruned. Its first press may be the echo of the app's key.
     #[test]
     fn an_apps_key_let_go_after_the_input_methods_grab_ended_stays_the_apps_once() {
+        // The input method's keys come before the record is pruned; the first may echo the app's.
         let mut h = Harness::new();
         let (mut ime, vk) = under_input_method(&mut h);
         app_key(&mut h, true);
@@ -1724,10 +1721,9 @@ pub(crate) mod tests {
         assert_eq!(gcr.side.keys, [(KEY_ENTER, true), (KEY_ENTER, false)]);
     }
 
-    /// A key the input method types itself, which the seat doesn't hold, settles the refused
-    /// echo of that key too.
     #[test]
     fn a_key_the_input_method_types_after_a_refused_echo_clears_it() {
+        // A key that the input method types itself is one the seat doesn't hold.
         let mut h = Harness::new();
         let (mut gcr, mut ime, vk) = refused_echo_left(&mut h);
         ime.vk_key(vk, KEY_ENTER, true);

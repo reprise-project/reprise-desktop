@@ -23,8 +23,7 @@ struct Keys {
     answers_prompts: bool,
     held: Vec<u32>,
     buttons: Vec<u32>,
-    /// The key each keysym went down on, so its release finds it after a
-    /// layout change.
+    /// The key each keysym went down on, so its release finds it after a layout change.
     syms: Vec<(u32, u32)>,
 }
 

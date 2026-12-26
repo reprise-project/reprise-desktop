@@ -247,8 +247,7 @@ impl FormDialog {
         true
     }
 
-    /// What `ev` answers; Browse... hands the focus back to the field, where the picked path
-    /// lands.
+    /// What `ev` answers; Browse... hands the focus back to the field, where the picked path lands.
     pub(crate) fn event(&mut self, ev: reprisekit::controls::form::Event) -> Outcome {
         if let FormKind::Power(b) = &mut self.kind {
             return b.event(&mut self.form, ev);

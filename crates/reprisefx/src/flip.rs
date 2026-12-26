@@ -28,8 +28,7 @@ const GLASS: f32 = 0.25;
 /// Alpha of the black outline over the picture's outermost screen pixel.
 const RIM: f32 = 0.5;
 
-/// The tilted-card program and its trilinear sampler (0 for none), for
-/// one renderer.
+/// The tilted-card program and its trilinear sampler (0 for none), for one renderer.
 #[derive(Clone, Debug)]
 pub struct FlipFx {
     program: GlesTexProgram,
@@ -65,8 +64,7 @@ impl FlipFx {
     }
 }
 
-/// Whether the context runs GLES 3 or later, with sampler objects and
-/// mipmaps of any size.
+/// Whether the context runs GLES 3 or later, with sampler objects and mipmaps of any size.
 pub(crate) fn gles3(gl: &ffi::Gles2) -> bool {
     // SAFETY: the context is current; GL_VERSION is a static string.
     let v = unsafe { gl.GetString(ffi::VERSION) };

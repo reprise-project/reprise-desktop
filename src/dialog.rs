@@ -100,8 +100,7 @@ pub enum Placement {
     CenterAs(i32),
     /// Centered across the whole output, a third of the way down, for Welcome panels.
     UpperThird,
-    /// Flush with the usable area's corner by the Start button
-    /// ([`by_start`]), for Run.
+    /// Flush with the usable area's corner by the Start button ([`by_start`]), for Run.
     ByStart,
     /// Centred on a window's frame ([`over_owner`]), on the output under the frame's centre.
     Over(Rect),
@@ -113,9 +112,8 @@ pub enum Placement {
 /// Between a dialog and the window's box it stands beside.
 const GAP: i32 = 12;
 
-/// Top-left of a dialog `size` in `area` that leaves `other` in sight: centred, else above,
-/// below, right or left of it, else where it covers the least of `other`'s buttons, then of the
-/// rest.
+/// Top-left of a dialog `size` in `area` that leaves `other` in sight: centred, else above, below,
+/// right or left of it, else where it covers the least of `other`'s buttons, then of the rest.
 pub fn clear_of(other: Rect, area: Rect, size: (i32, i32)) -> (i32, i32) {
     /// The bottom of a box that holds its buttons.
     const BUTTONS: i32 = 56;
@@ -499,9 +497,8 @@ pub enum Outcome {
     RemoveFromStart(std::path::PathBuf),
     /// Remove, for a pin whose program is gone.
     RemovePin(Pin),
-    /// The untrusted launcher box's answer for the `.desktop` file at `path`: Allow Launching
-    /// while it holds the bytes the box showed and run the plan it showed, or (None) open it in
-    /// Notepad.
+    /// The untrusted launcher box's answer for the `.desktop` file at `path`: Allow Launching while
+    /// it holds the bytes the box showed and run the plan it showed, or (None) open it in Notepad.
     Launcher {
         path: std::path::PathBuf,
         allow: Option<Box<reprisefs::program::LauncherAsk>>,

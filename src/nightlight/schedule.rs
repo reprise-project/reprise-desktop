@@ -22,8 +22,7 @@ pub trait LocalClock {
     fn at(&self, date: (i32, i32, i32), minute: u32) -> i64;
 }
 
-/// The nights overlapping the days around `now`, in order, each
-/// `(start, end)` in Unix seconds.
+/// The nights overlapping the days around `now`, in order, each `(start, end)` in Unix seconds.
 pub fn nights(plan: Plan, now: i64, clock: &dyn LocalClock) -> Vec<(i64, i64)> {
     match plan {
         Plan::Sun { lat, lon } => sun_nights(lat, lon, now),

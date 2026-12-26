@@ -13,7 +13,6 @@ use crate::config::{Config, Notice, keeps_settings};
 use crate::dirwatch::{DirWatch, Want, coming};
 use crate::fsjobs::on_ping;
 
-/// What a reload redraws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Redraw {
     Nothing,
@@ -354,8 +353,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     for bar in &mut state.bars {
         bar.drop_picture();
     }
-    // A turn between a row and a column drops the first band's width,
-    // a length along the old axis.
+    // A turn between a row and a column drops the first band's width, a length along the old axis.
     let bands =
         (state.bar_shared.bands).turned(old.taskbar.position, state.config.taskbar.position);
     if bands != state.bar_shared.bands {
@@ -654,9 +652,9 @@ mod tests {
         h.until("the font opens", opens);
     }
 
-    /// No turn's end catches the count here.
     #[test]
     fn a_font_landing_s_ping_loads_the_fonts_again_on_the_loop() {
+        // No turn's end catches the count here.
         let mut h = crate::harness::Harness::new();
         let mut ping = None;
         on_ping(&h.state.handle, "fonts", |p| {
@@ -838,9 +836,9 @@ mod tests {
         );
     }
 
-    /// A save by rename leaves the path missing for a moment, so a read then is silent.
     #[test]
     fn only_a_file_that_stays_unreadable_gets_a_notice() {
+        // A save by rename leaves the path missing for a moment, so a read then is silent.
         let dir = crate::harness::scratch_dir("configwatch-unreadable");
         let path = dir.file("config.toml", "terminal = \"foot\"\n");
         std::fs::rename(&path, dir.join("config.toml~")).unwrap();

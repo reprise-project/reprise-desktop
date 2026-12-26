@@ -328,10 +328,9 @@ mod tests {
         assert_eq!(renamed.name(&index), "Sums", "an edited label stays");
     }
 
-    /// A file dropped in lands after the listed ones and leaves the order file alone, so an order
-    /// written after it (Settings moving the new file up) is what a re-read shows. A move of our own not yet written keeps its order.
     #[test]
     fn a_reread_takes_the_order_file_and_never_writes_it() {
+        // Else an order that Settings writes after a file was dropped in would be lost.
         let dir = fixture("reread");
         std::fs::create_dir_all(&dir).unwrap();
         for f in ["a", "b", "x"] {
@@ -443,9 +442,9 @@ mod tests {
         assert_eq!(scan(&dir, "foot").items.len(), 3);
     }
 
-    /// Keeping the file's name and class lets the app's windows find it.
     #[test]
     fn pin_copies_the_desktop_file_and_unpin_removes_it() {
+        // Keeping the file's name and class lets the app's windows find it.
         let src = fixture("pin-src");
         let folder = src.folder("wine/Programs/Test");
         let app = folder.file(
@@ -498,10 +497,9 @@ mod tests {
         );
     }
 
-    /// With none of a launcher's rules: in a terminal Reprise has no command form for, and through
-    /// a link in a folder the user owns (a pipx tool in `~/.local/bin`).
     #[test]
     fn a_menu_entry_copy_runs_as_the_menu_runs_it() {
+        // None of a launcher's rules hold: any terminal, and a link in a folder the user owns.
         let apps_dir = fixture("menu-apps");
         let bin = apps_dir.folder("bin");
         bin.file("real-tool", "#!/bin/sh\n");

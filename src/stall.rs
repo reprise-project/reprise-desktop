@@ -574,9 +574,9 @@ mod tests {
         n.parse().unwrap_or_else(|_| panic!("{line}"))
     }
 
-    /// Holds the loop until the report arrives, as a busy host only delays it.
     #[test]
     fn a_turn_blocked_past_2_s_is_reported_with_its_stack_and_its_end() {
+        // Holds the loop until the report arrives, as a busy host only delays it.
         capture::before_exec();
         capture::install().expect("installs over the ignored signal a restart's exec keeps");
         let (tx, rx) = mpsc::channel();

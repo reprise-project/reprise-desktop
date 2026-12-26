@@ -4,8 +4,7 @@ use zeroize::Zeroize;
 
 use crate::compositor::State;
 
-/// Held on the stack and zeroed on drop, so a password's characters leave no
-/// copy behind.
+/// Held on the stack and zeroed on drop, so a password's characters leave no copy behind.
 pub struct KeyText {
     buf: [u8; 64],
     len: usize,

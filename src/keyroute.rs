@@ -212,8 +212,7 @@ pub struct Routed {
     pub fire_super: bool,
 }
 
-/// A `[[global_shortcuts]]` chord whose program holds a shortcuts object
-/// (`globalshortcuts::live`).
+/// A `[[global_shortcuts]]` chord whose program holds a shortcuts object (`globalshortcuts::live`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GlobalBind {
     pub mods: u32,
@@ -246,9 +245,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             None => KeyRoute::Greeter,
         });
     }
-    // The power and sleep buttons are the machine's, not the session's:
-    // they work at the lock screen and under a capture, as logind's own
-    // handling would have.
+    // The power and sleep buttons are the machine's, not the session's: they work at the lock
+    // screen and under a capture, as logind's own handling would have.
     if k.pressed && k.has(KEY_XF86PowerOff) {
         return plain(KeyRoute::PowerKey);
     }
@@ -501,9 +499,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     if modes.up(Popup::NotifyCenter) && k.pressed {
         return with(claimed(bound(k, binds)).unwrap_or_else(|| first(KeyRoute::NotifyCenter)));
     }
-    // The taskbar with the keyboard takes every press that is not a bind or a
-    // global shortcut: the arrows walk it, Enter and the Menu key act on its
-    // item, Escape gives the keyboard back.
+    // The taskbar with the keyboard takes every press that is not a bind or a global shortcut: the
+    // arrows walk it, Enter and the Menu key act on its item, Escape gives the keyboard back.
     if modes.taskbar_keys && k.pressed {
         let actions = desktop_close(bound(k, binds), modes);
         return with(claimed(actions).unwrap_or_else(|| first(KeyRoute::Taskbar)));
@@ -1039,13 +1036,11 @@ impl ChordState {
     }
 }
 
-/// Whether a chord's action may run under `modes`: never under a capture
-/// or a shortcuts inhibitor, whose client gets the keys, nor during a drag,
-/// whose modifiers pick its action, and at the lock
-/// only the layout switch, so the password can be typed in any layout.
-/// The security page, a screen saver preview, the region overlay and a
-/// keyboard move or size let the screen reader's chord through as well.
-/// A dialog with the keyboard passes what it passes a bind.
+/// Whether a chord's action may run under `modes`: never under a capture or a shortcuts inhibitor,
+/// whose client gets the keys, nor during a drag, whose modifiers pick its action, and at the lock
+/// only the layout switch, so the password can be typed in any layout. The security page, a screen
+/// saver preview, the region overlay and a keyboard move or size let the screen reader's chord
+/// through as well. A dialog with the keyboard passes what it passes a bind.
 pub fn chord_allowed(modes: &Modes, a: &Action) -> bool {
     let covered = modes.up(Popup::Security)
         || modes.saver_preview

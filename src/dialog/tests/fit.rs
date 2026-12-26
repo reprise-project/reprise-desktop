@@ -167,9 +167,9 @@ fn the_tray_customize_page_grows_and_fits_its_output() {
     assert_eq!(d.tray().unwrap().client(), (1184, 602), "back at 100%");
 }
 
-/// At 100% only Glass narrows: its 1184 px page is wider than the output.
 #[test]
 fn the_tray_customize_dialog_fits_a_small_output_at_200() {
+    // At 100% only Glass narrows: its 1184 px page is wider than the output.
     const AREA_768: (i32, i32) = (1024, 708);
     const AREA_600: (i32, i32) = (800, 560);
     let text = TextRenderer::load(&FontConfig::default());
@@ -457,9 +457,9 @@ fn drawn_at(theme: &Theme, text: &TextRenderer, mut d: Dialog, s: i32) -> Canvas
     render(&theme.scaled(s), text.for_output(s), &l, &d)
 }
 
-/// Tahoma's `|` hangs a row past the font's descent at 14 and 22 px.
 #[test]
 fn a_bar_hanging_past_the_descent_keeps_its_ink() {
+    // Tahoma's `|` hangs a row past the font's descent at 14 and 22 px.
     let mut cut = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let text = match i {

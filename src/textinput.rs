@@ -254,9 +254,8 @@ impl VkKeymap {
 }
 
 impl TextInputActivation for State {
-    /// With no client hearing the keys Smithay deactivates the input method when
-    /// any client's last text input goes, under Reprise's own field too: the
-    /// field activates again on the next turn.
+    /// With no client hearing the keys Smithay deactivates the input method when any client's last
+    /// text input goes, under Reprise's own field too: the field activates again on the next turn.
     fn deactivated(&mut self) {
         let unfocused = self.client_hearing_keys().is_none();
         // With no client hearing the keys, any client's text input going deactivates it.
@@ -270,14 +269,12 @@ impl TextInputActivation for State {
 }
 
 impl VirtualKeyboardHandler for State {
-    /// A key is routed as the seat's keys are (`State::route_key`), under
-    /// the device's keymap and past the input method's grab; modifiers go
-    /// on the xkb state as the device set them. A key the seat already
-    /// holds is the input method's echo of it and goes through the consent
-    /// prompts' checks to the client alone and not through the seat: the
-    /// seat would absorb a second press of it, and the input method's grab
-    /// would then miss its release. A key an app's session pressed into the
-    /// grab ([`VkKeymap::app_keys`]) comes back from that input method as the
+    /// A key is routed as the seat's keys are (`State::route_key`), under the device's keymap and
+    /// past the input method's grab; modifiers go on the xkb state as the device set them. A key
+    /// the seat already holds is the input method's echo of it and goes through the consent
+    /// prompts' checks to the client alone and not through the seat: the seat would absorb a second
+    /// press of it, and the input method's grab would then miss its release. A key an app's session
+    /// pressed into the grab ([`VkKeymap::app_keys`]) comes back from that input method as the
     /// app's input either way.
     fn process_virtual_keyboard_event(&mut self, event: InputEvent<VirtualKeyboardBackend>) {
         let keyboard = self.keyboard();
@@ -545,12 +542,10 @@ fn vk_guard(data: &mut State, mut call: Call) -> Option<Data> {
 
 const MAX_VK_KEYMAP: u32 = 4 << 20;
 
-/// A keymap request (`format`, `fd`, `size`) with the file swapped for a
-/// sealed memfd of the bytes it holds, `size` cut to match. Smithay maps
-/// the client's file for the size the client gives: a size past the
-/// file's end, or a file shrunk meanwhile, faulted the compositor. None
-/// for a file that cannot be read without blocking or a size past
-/// [`MAX_VK_KEYMAP`].
+/// A keymap request (`format`, `fd`, `size`) with the file swapped for a sealed memfd of the bytes
+/// it holds, `size` cut to match. Smithay maps the client's file for the size the client gives: a
+/// size past the file's end, or a file shrunk meanwhile, faulted the compositor. None for a file
+/// that cannot be read without blocking or a size past [`MAX_VK_KEYMAP`].
 fn copy_keymap(mut msg: Msg) -> Option<Msg> {
     let [Argument::Uint(_), Argument::Fd(fd), Argument::Uint(size)] = &mut msg.args[..] else {
         return None;
@@ -564,9 +559,8 @@ fn copy_keymap(mut msg: Msg) -> Option<Msg> {
     Some(msg)
 }
 
-/// Up to `len` bytes from the start of `fd`, fewer when the file is
-/// shorter. Positioned reads: a pipe or a socket fails at once rather than
-/// block.
+/// Up to `len` bytes from the start of `fd`, fewer when the file is shorter. Positioned reads: a
+/// pipe or a socket fails at once rather than block.
 fn read_head(fd: &std::os::fd::OwnedFd, len: usize) -> Option<Vec<u8>> {
     use std::os::unix::fs::FileExt;
     let file = std::fs::File::from(fd.try_clone().ok()?);
@@ -1084,13 +1078,11 @@ impl State {
         }
     }
 
-    /// Smithay hands an input method's grab the keyboard over a client
-    /// popup's grab, and the grab object's destruction unsets whatever grab
-    /// holds the keyboard: an input method releasing its grab while a menu
-    /// is open left the menu without its keyboard grab, and the keys after
-    /// the menu closed went to the gone menu. Once nothing holds the
-    /// keyboard and the pointer still holds the popups, their keyboard grab
-    /// goes back.
+    /// Smithay hands an input method's grab the keyboard over a client popup's grab, and the grab
+    /// object's destruction unsets whatever grab holds the keyboard: an input method releasing its
+    /// grab while a menu is open left the menu without its keyboard grab, and the keys after the
+    /// menu closed went to the gone menu. Once nothing holds the keyboard and the pointer still
+    /// holds the popups, their keyboard grab goes back.
     fn ime_return_popup_grab(&mut self) {
         let (kb, pointer) = (self.keyboard(), self.pointer());
         let Some(popup) = crate::popupgrab::holding(&pointer) else {
@@ -1113,13 +1105,11 @@ impl State {
         kb.set_grab(self, PopupKeyboardGrab::new(&popup), popup.serial());
     }
 
-    /// A key that changed the modifiers went past the input method's grab
-    /// (one of Reprise's own keys, or a release whose press the grab did
-    /// not see): the grab hears the new state. Smithay tells it the
-    /// modifiers only with a key it gets, so the Super of the Super+R that
-    /// opened the Run box stayed down for it, and it passed every key on
-    /// untouched until the next modifier it saw. A state the grab already
-    /// heard is not sent again.
+    /// A key that changed the modifiers went past the input method's grab (one of Reprise's own
+    /// keys, or a release whose press the grab did not see): the grab hears the new state. Smithay
+    /// tells it the modifiers only with a key it gets, so the Super of the Super+R that opened the
+    /// Run box stayed down for it, and it passed every key on untouched until the next modifier it
+    /// saw. A state the grab already heard is not sent again.
     pub fn ime_grab_modifiers(&mut self) {
         if !self.seat.input_method().keyboard_grabbed() {
             return;
@@ -1234,8 +1224,7 @@ impl State {
         }
     }
 
-    /// Place the candidate popup by the caret, asking for frames where it left and where it
-    /// shows.
+    /// Place the candidate popup by the caret, asking for frames where it left and where it shows.
     pub fn place_ime_popup(&mut self) {
         self.redraw_changed(|s| s.place_ime_popup_now());
     }
@@ -1452,9 +1441,9 @@ mod tests {
         assert!(!ti.secret, "a later commit makes it a plain field");
     }
 
-    /// Qt sends the kind of a field once for all its fields of that kind.
     #[test]
     fn a_text_input_turned_off_and_on_again_stays_a_password_field() {
+        // Qt sends the kind of a field once for all its fields of that kind.
         use zwp_text_input_v3::{
             ContentPurpose, REQ_COMMIT_OPCODE as COMMIT, REQ_DISABLE_OPCODE as DISABLE,
             REQ_ENABLE_OPCODE as ENABLE, REQ_SET_CONTENT_TYPE_OPCODE as CONTENT,
@@ -2403,9 +2392,9 @@ mod compose_tests {
         assert_eq!(c.side.text_commits, [""; 0]);
     }
 
-    /// An on-screen keyboard is an input method that never grabs the keyboard.
     #[test]
     fn an_input_method_composes_once_it_grabs_the_keyboard_and_not_before() {
+        // An on-screen keyboard is an input method that never grabs the keyboard.
         let (mut h, mut c) = window();
         let mut m = h.connect();
         m.input_method();
