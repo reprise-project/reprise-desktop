@@ -16,9 +16,9 @@ fn paste_greys_with_no_files_on_the_clipboard_but_ctrl_v_still_asks() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
 
-    repriseapp::fake_clipboard_files(true);
+    repriseapp::fake_clipboard(|c| c.files = true);
     assert!(ex.menu_state().can_paste, "files on the clipboard: Paste is live");
-    repriseapp::fake_clipboard_files(false);
+    repriseapp::fake_clipboard(|c| c.files = false);
     assert!(!ex.menu_state().can_paste, "no files on the clipboard: Paste greys");
 
     let ctrl_v = repriseapp::KeyInput {

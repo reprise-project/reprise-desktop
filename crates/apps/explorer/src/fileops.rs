@@ -939,8 +939,7 @@ impl Explorer {
         };
         self.paste = Some(PasteTo::Place { dir, shortcut });
         // A picture alone on the clipboard saves as a file of its own.
-        let image =
-            !shortcut && !repriseapp::clipboard_has_files() && repriseapp::clipboard_has_image();
+        let image = !shortcut && !repriseapp::clipboard().files && repriseapp::clipboard().image;
         Reply { paste_files: !image, paste_image: image, ..Default::default() }
     }
 
@@ -994,8 +993,8 @@ impl Explorer {
         }
         self.paste = self.menu_paste.clone();
         let image = matches!(self.paste, Some(PasteTo::Folder(_)))
-            && !repriseapp::clipboard_has_files()
-            && repriseapp::clipboard_has_image();
+            && !repriseapp::clipboard().files
+            && repriseapp::clipboard().image;
         Reply { paste_files: !image, paste_image: image, ..Default::default() }
     }
 
@@ -1088,7 +1087,7 @@ impl Explorer {
         read: Option<CutId>,
         ctx: &mut Ctx,
     ) -> Reply {
-        if !repriseapp::clipboard_files_offered_here() {
+        if !repriseapp::clipboard().own_files {
             self.bin_cut.clear();
         }
         let items = (paths.into_iter())
