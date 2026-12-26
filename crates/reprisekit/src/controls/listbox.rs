@@ -825,7 +825,7 @@ pub(crate) fn span_group(tree: &mut Tree, g: NodeId, under: Vec<NodeId>) {
 /// the field, so a reader follows the row.
 #[allow(clippy::too_many_arguments)]
 pub fn access_filtered(
-    edit: &crate::textedit::TextEdit,
+    sf: &crate::controls::searchfield::SearchField,
     names: (&str, &str),
     field: Rect,
     lb: &ListBox,
@@ -835,8 +835,7 @@ pub fn access_filtered(
     tree: &mut Tree,
     parent: NodeId,
 ) -> NodeId {
-    let inner_w = field.width - 2 * crate::classic::widgets::FIELD_PAD;
-    let first = crate::classic::widgets::edit_first_visible(text, edit, inner_w, px, 0);
+    let (edit, first) = (&sf.edit, crate::textedit::visible_from(&sf.edit, &sf.first));
     let f = crate::classic::widgets::access_edit(
         edit, first, false, field, true, text, px, tree, parent, "field",
     );

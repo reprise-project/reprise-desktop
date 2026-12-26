@@ -10,22 +10,18 @@ use std::time::Instant;
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{
-    BarHit, FIELD_PAD, ROW_H as FIELD_H, ScrollParts, access_edit, bar_hit, edit_first_visible,
-    scrollbar_parts,
+    BarHit, ROW_H as FIELD_H, ScrollParts, access_edit, bar_hit, scrollbar_parts,
 };
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
-use crate::controls::searchfield;
+use crate::controls::searchfield::{self, SearchField};
 use crate::emoji::{Emoji, EmojiFont};
 use crate::flyout;
-use crate::look::widgets::{
-    Interaction, draw_edit, draw_edit_field, draw_field_frame, draw_focus_ring, draw_scrollbar,
-    toolbar,
-};
+use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar, toolbar};
 use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
 use crate::text::{Align, TextRenderer};
-use crate::textedit::{Caret, EditKey, Preedit, TextEdit};
+use crate::textedit::{Caret, EditKey, FieldPress, Preedit, TextEdit, visible_from};
 use crate::theme::Theme;
 use accesskit::{Node, NodeId, Role};
 
@@ -46,7 +42,7 @@ pub const RECENT: usize = 2 * COLS;
 #[derive(Clone, Debug, PartialEq)]
 pub struct EmojiPicker {
     /// Private so the grid always matches it: every write goes through `key` or `paste`.
-    edit: TextEdit,
+    field: SearchField,
     entries: Vec<&'static Emoji>,
     recent: usize,
     shown: Vec<usize>,
@@ -143,7 +139,7 @@ impl EmojiPicker {
             .map(|i| Tab { category: Category::Group(entries[i].group()), first: i })
             .collect();
         let mut m = EmojiPicker {
-            edit: TextEdit::new("", false),
+            field: SearchField::default(),
             entries,
             recent: n,
             shown: Vec::new(),
@@ -154,18 +150,30 @@ impl EmojiPicker {
             on_tab: None,
             jumped: None,
         };
-        m.edit.set_cue(searchfield::cue());
         m.refilter();
         m
     }
 
     pub fn edit(&self) -> &TextEdit {
-        &self.edit
+        &self.field.edit
+    }
+
+    /// `act` gets the field, which takes the keyboard, and the byte at device `x` on the panel
+    /// drawn at `theme`'s scale.
+    pub fn in_field(
+        &mut self,
+        theme: &Theme,
+        text: &TextRenderer,
+        x: i32,
+        act: impl FnOnce(&mut TextEdit, &mut FieldPress, usize),
+    ) {
+        self.on_tab = None;
+        self.field.act_at(layout(&theme.controls()).field, theme, text, x, act);
     }
 
     /// The search field's pick by Shift and the keys, once it settles ([`TextEdit::settle_pick`]).
     pub fn settle_pick(&mut self) -> Option<String> {
-        self.edit.settle_pick()
+        self.field.edit.settle_pick()
     }
 
     pub fn len(&self) -> usize {
@@ -183,7 +191,7 @@ impl EmojiPicker {
     /// The tab last jumped to while the grid stays there, else the category of the grid's top-left
     /// emoji; none while a filter is typed.
     pub fn lit_tab(&self) -> Option<usize> {
-        if !self.edit.text().is_empty() {
+        if !self.field.edit.text().is_empty() {
             return None;
         }
         match self.jumped {
@@ -197,9 +205,9 @@ impl EmojiPicker {
         let Some(&tab) = self.tabs.get(i) else {
             return;
         };
-        if !self.edit.text().is_empty() {
-            self.edit.key(EditKey::SelectAll);
-            self.edit.key(EditKey::Delete { word: false });
+        if !self.field.edit.text().is_empty() {
+            self.field.edit.key(EditKey::SelectAll);
+            self.field.edit.key(EditKey::Delete { word: false });
             self.refilter();
         }
         let max = self.rows().saturating_sub(ROWS);
@@ -239,7 +247,7 @@ impl EmojiPicker {
     /// The field empty, every entry; else the catalog's matches, best first (see `score`). The highlight goes back to the first cell.
     fn refilter(&mut self) {
         let words: Vec<String> =
-            self.edit.text().split_whitespace().map(str::to_lowercase).collect();
+            self.field.edit.text().split_whitespace().map(str::to_lowercase).collect();
         self.shown = if words.is_empty() {
             (0..self.entries.len()).collect()
         } else {
@@ -271,9 +279,9 @@ impl EmojiPicker {
         }
         match k {
             Key::Char(ek) => {
-                let before = self.edit.text().to_string();
-                self.edit.key(ek);
-                if self.edit.text() != before {
+                let before = self.field.edit.text().to_string();
+                self.field.edit.key(ek);
+                if self.field.edit.text() != before {
                     self.refilter();
                 }
                 Event::None
@@ -329,7 +337,7 @@ impl EmojiPicker {
 
     pub fn paste(&mut self, text: &str) {
         let line = text.lines().next().unwrap_or_default();
-        if self.edit.paste(line, &[]) {
+        if self.field.edit.paste(line, &[]) {
             self.refilter();
         }
     }
@@ -350,10 +358,6 @@ impl EmojiPicker {
             Hit::Tab(i) => {
                 self.jump(i);
                 self.on_tab = self.on_tab.map(|_| i);
-                Event::None
-            }
-            Hit::Field => {
-                self.on_tab = None;
                 Event::None
             }
             _ => Event::None,
@@ -547,9 +551,8 @@ pub fn draw(
     c.set_preedit(preedit.cloned());
     let all = c.bounds();
     flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::Blurred);
-    let inner = draw_edit_field(&mut c, p, lay.field.scaled(s), cs.window, true, Interaction::Idle);
-    let first = edit_first_visible(text, &m.edit, inner.width, px, 0);
-    draw_edit(&mut c, text, &m.edit, inner, px, p, Caret::new(m.on_tab.is_none(), caret), first);
+    let bar = Caret::new(m.on_tab.is_none(), caret);
+    searchfield::draw(&mut c, text, p, &m.field, lay.field, true, bar, px);
     draw_tabs(&mut c, p, text, font, m, &lay, theme.text.base_px(px));
     let grid = lay.grid.scaled(s);
     c.fill_rect(grid, cs.window);
@@ -587,7 +590,7 @@ pub fn draw(
             let fitted = text.ellipsize(&label, name.width, false, px);
             text.draw(&mut c, name, &fitted, false, cs.button_text, Align::Left, px);
         }
-        None if !m.edit.text().is_empty() => {
+        None if !m.field.text().is_empty() => {
             let r = lay.cells.scaled(s);
             let r = Rect::new(r.x + 3 * s, r.y, r.width - 3 * s, cm.text.len(17) * s);
             text.draw(&mut c, r, &no_match(), false, cs.gray_text, Align::Left, px);
@@ -642,10 +645,8 @@ pub fn access(
     cm: &ControlMetrics,
 ) -> NodeId {
     let lay = layout(cm);
-    let inner_w = lay.field.width - 2 * FIELD_PAD;
-    let first = edit_first_visible(text, &m.edit, inner_w, px, 0);
-    let field =
-        access_edit(&m.edit, first, false, lay.field, true, text, px, tree, parent, "field");
+    let (edit, first) = (m.edit(), visible_from(m.edit(), &m.field.first));
+    let field = access_edit(edit, first, false, lay.field, true, text, px, tree, parent, "field");
     if let Some(n) = tree.get_mut(field) {
         n.set_label(tr!("emojipicker-search"));
     }
@@ -689,7 +690,7 @@ pub fn access(
             focus = id;
         }
     }
-    if m.is_empty() && !m.edit.text().is_empty() {
+    if m.is_empty() && !m.field.text().is_empty() {
         let r = Rect::new(lay.cells.x, lay.cells.y, lay.cells.width, 17);
         tree.push(parent, "empty", access::live_text(r, &no_match()));
     }
@@ -1030,7 +1031,9 @@ mod tests {
         m.key(Key::Char(EditKey::Insert(" ".into())));
         assert_eq!((m.on_tab, m.edit().text()), (None, ""));
         m.key(Key::Tab);
-        assert_eq!((m.click(Hit::Field), m.on_tab), (Event::None, None), "a click on it");
+        let theme = Theme::default();
+        m.in_field(&theme, &TextRenderer::load(&theme.fonts), 0, |_, _, _| {});
+        assert_eq!(m.on_tab, None, "a press on it");
     }
 
     #[test]

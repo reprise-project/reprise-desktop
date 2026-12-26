@@ -97,6 +97,7 @@ impl Inline {
             let (anchor, caret) = (edit.anchor(), edit.caret());
             self.accept(edit);
             edit.set_selection(anchor, caret);
+            self.completing = false;
         }
     }
 

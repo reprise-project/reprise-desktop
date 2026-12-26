@@ -12,19 +12,20 @@
 //! [`Launcher::set_found`].
 
 use crate::access::accesskit;
-use crate::classic::widgets::{BarHit, ROW_H as FIELD_H, edit_first_visible};
+use crate::classic::widgets::{BarHit, ROW_H as FIELD_H};
 use crate::completion::Inline;
 use crate::controls::listbox::{self, ListBox, RULE_GAP};
 use crate::controls::scrollbar::{RowBar, RowScroll};
+use crate::controls::searchfield::{self, SearchField};
 use crate::look::panel;
-use crate::look::widgets::{Interaction, draw_edit, draw_edit_field, draw_scrollbar};
+use crate::look::widgets::draw_scrollbar;
 use crate::raster::{Canvas, Rect};
 use crate::startpanel::layout::{GROUP_GAP, HEADER_H, RESULT_H};
 use crate::startpanel::no_results;
 use crate::startpanel::search;
 use crate::style::{Part, State, Style};
 use crate::text::TextRenderer;
-use crate::textedit::{Caret, EditKey, Preedit, TextEdit};
+use crate::textedit::{Caret, EditKey, FieldPress, Preedit, TextEdit};
 use crate::theme::{TextUnits, Theme};
 
 pub const MAX_ROWS: usize = 8;
@@ -100,7 +101,7 @@ enum Line {
 pub struct Launcher {
     /// Private because `inline`'s tail indexes into its text: every write goes through `key`
     /// or `paste`.
-    edit: TextEdit,
+    field: SearchField,
     /// The rows of [`Launcher::lines`]; the selection is never on a heading.
     pub list: ListBox,
     pub icons: Vec<Option<Canvas>>,
@@ -141,8 +142,10 @@ pub enum Event {
 
 impl Launcher {
     pub fn new() -> Self {
+        let mut field = SearchField::default();
+        field.edit.set_cue("");
         Launcher {
-            edit: TextEdit::new("", false),
+            field,
             list: ListBox::new(Vec::new(), None),
             icons: Vec::new(),
             matches: Matches::default(),
@@ -161,16 +164,39 @@ impl Launcher {
     }
 
     pub fn query(&self) -> &str {
-        self.inline.query(&self.edit)
+        self.inline.query(&self.field.edit)
     }
 
     pub fn edit(&self) -> &TextEdit {
-        &self.edit
+        &self.field.edit
+    }
+
+    /// `act` gets the field and the byte at device `x` on the panel drawn at `theme`'s scale.
+    pub fn in_field(
+        &mut self,
+        theme: &Theme,
+        text: &TextRenderer,
+        x: i32,
+        act: impl FnOnce(&mut TextEdit, &mut FieldPress, usize),
+    ) -> Event {
+        let before = self.query().to_string();
+        let field = layout(self, theme).field;
+        match theme.look.style().filter(|_| panel::glass(theme).is_some()) {
+            Some(style) => {
+                let g = search::Grow { s: theme.scale, u: theme.text };
+                let (r, face) = (field.scaled(g.s), crate::look::caption_text(style));
+                let at = self.field.caret_at(search::typed(r, g), x, &face, g.px(search::TEXT_PX));
+                act(&mut self.field.edit, &mut self.field.press, at);
+            }
+            None => self.field.act_at(field, theme, text, x, act),
+        }
+        self.inline.settle(&mut self.field.edit);
+        if self.query() == before { Event::None } else { Event::QueryChanged }
     }
 
     /// See [`TextEdit::settle_pick`].
     pub fn settle_pick(&mut self) -> Option<String> {
-        self.edit.settle_pick()
+        self.field.edit.settle_pick()
     }
 
     fn lines(&self) -> Vec<Line> {
@@ -305,9 +331,9 @@ impl Launcher {
             // `top`: count chars instead.
             let n = query.chars().count();
             let split = top.char_indices().nth(n).map_or(top.len(), |(i, _)| i);
-            self.inline.offer(&mut self.edit, &query, &top[split..]);
+            self.inline.offer(&mut self.field.edit, &query, &top[split..]);
         } else {
-            self.inline.drop_tail(&mut self.edit);
+            self.inline.drop_tail(&mut self.field.edit);
         }
     }
 
@@ -349,7 +375,7 @@ impl Launcher {
             Key::Char(ek) => {
                 let before = self.query().to_string();
                 let tail = self.inline.tail();
-                self.inline.key(&mut self.edit, ek);
+                self.inline.key(&mut self.field.edit, ek);
                 if self.query() != before || tail.is_some() {
                     Event::QueryChanged
                 } else {
@@ -403,7 +429,7 @@ impl Launcher {
     /// A host's paste: replaces a shown completion as a typed insert would.
     pub fn paste(&mut self, text: &str) -> Event {
         let before = self.query().to_string();
-        self.inline.paste(&mut self.edit, text);
+        self.inline.paste(&mut self.field.edit, text);
         if self.query() != before { Event::QueryChanged } else { Event::None }
     }
 
@@ -414,7 +440,7 @@ impl Launcher {
             return Event::None;
         }
         let before = self.query().to_string();
-        self.edit = edit;
+        self.field.edit = edit;
         self.inline.reset();
         match self.query() == before {
             true => Event::None,
@@ -774,7 +800,7 @@ fn glass_body(
     let face = crate::look::caption_text(style);
     let cue = search::italic(&style.caption_text.font());
     let field = lay.field.scaled(s);
-    search::field(c, style, &face, &cue, field, &l.edit, true, caret, g);
+    search::field(c, style, &face, &cue, field, &l.field.edit, &l.field.first, true, caret, g);
     let Some(pane) = lay.list else {
         return;
     };
@@ -839,9 +865,7 @@ fn body(
         c.blit_over(at.0, at.1, &ic);
     }
     // The field always holds the focus.
-    let inner = draw_edit_field(c, p, lay.field.scaled(s), cs.window, true, Interaction::Idle);
-    let first = edit_first_visible(text, &l.edit, inner.width, px, 0);
-    draw_edit(c, text, &l.edit, inner, px, p, Caret::new(true, caret), first);
+    searchfield::draw(c, text, p, &l.field, lay.field, true, Caret::new(true, caret), px);
     if let Some(frame) = lay.list {
         let ll = listbox::layout(&l.list, frame, &controls(theme));
         listbox::draw(c, text, p, &l.list, &ll, &l.icons, None, px);
@@ -869,7 +893,7 @@ pub fn access(
     let cm = controls(theme);
     let ll = lay.list.map(|frame| listbox::layout(&l.list, frame, &cm));
     let focus = listbox::access_filtered(
-        &l.edit,
+        &l.field,
         (&search(), &tr!("launcher-results")),
         lay.field,
         &l.list,
@@ -1247,15 +1271,15 @@ mod tests {
         assert_eq!(typed(&mut l, "n"), Event::QueryChanged);
         assert_eq!(l.query(), "n");
         show(&mut l, &["Notepad", "Notion"]);
-        assert_eq!(l.edit.text(), "notepad");
-        assert_eq!(l.edit.selection(), 1..7);
+        assert_eq!(l.edit().text(), "notepad");
+        assert_eq!(l.edit().selection(), 1..7);
         assert_eq!(l.query(), "n");
         assert_eq!(typed(&mut l, "o"), Event::QueryChanged);
         assert_eq!(l.query(), "no");
-        assert_eq!(l.edit.text(), "no");
+        assert_eq!(l.edit().text(), "no");
         show(&mut l, &["Notepad", "Notion"]);
-        assert_eq!(l.edit.text(), "notepad");
-        assert_eq!(l.edit.selection(), 2..7);
+        assert_eq!(l.edit().text(), "notepad");
+        assert_eq!(l.edit().selection(), 2..7);
         assert_eq!(l.list.selected, Some(0));
     }
 
@@ -1285,8 +1309,8 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "np");
         show(&mut l, &["Notepad"]);
-        assert_eq!(l.edit.text(), "np");
-        assert!(!l.edit.has_selection());
+        assert_eq!(l.edit().text(), "np");
+        assert!(!l.edit().has_selection());
         assert_eq!(l.list.items, vec!["Notepad".to_string()]);
     }
 
@@ -1296,14 +1320,14 @@ mod tests {
         typed(&mut l, "no");
         show(&mut l, &["Notepad"]);
         assert_eq!(l.key(Key::Char(EditKey::Backspace { word: false })), Event::QueryChanged);
-        assert_eq!(l.edit.text(), "no");
+        assert_eq!(l.edit().text(), "no");
         assert_eq!(l.query(), "no");
         show(&mut l, &["Notepad"]);
-        assert_eq!(l.edit.text(), "no");
+        assert_eq!(l.edit().text(), "no");
         typed(&mut l, "t");
         show(&mut l, &["Notepad"]);
-        assert_eq!(l.edit.text(), "notepad");
-        assert_eq!(l.edit.selection(), 3..7);
+        assert_eq!(l.edit().text(), "notepad");
+        assert_eq!(l.edit().selection(), 3..7);
     }
 
     #[test]
@@ -1313,7 +1337,7 @@ mod tests {
         show(&mut l, &["Notepad", "Notion"]);
         assert_eq!(l.key(Key::Down), Event::None);
         assert_eq!(l.list.selected, Some(1));
-        assert_eq!(l.edit.text(), "notepad");
+        assert_eq!(l.edit().text(), "notepad");
         assert_eq!(l.key(Key::Down), Event::None);
         assert_eq!(l.list.selected, Some(1));
         assert_eq!(l.key(Key::Up), Event::None);
@@ -1382,7 +1406,7 @@ mod tests {
         show(&mut l, &["Notepad"]);
         l.key(Key::Char(EditKey::Left { select: false, word: false }));
         assert_eq!(typed(&mut l, "x"), Event::QueryChanged);
-        assert_eq!(l.edit.text(), "nxotepad");
+        assert_eq!(l.edit().text(), "nxotepad");
         assert_eq!(l.query(), "nxotepad");
     }
 
@@ -1394,8 +1418,8 @@ mod tests {
         l.key(Key::Char(EditKey::Backspace { word: false }));
         l.key(Key::Char(EditKey::Home { select: false }));
         show(&mut l, &["Notepad"]);
-        assert_eq!(l.edit.text(), "no");
-        assert!(!l.edit.has_selection());
+        assert_eq!(l.edit().text(), "no");
+        assert!(!l.edit().has_selection());
     }
 
     #[test]
@@ -1404,11 +1428,11 @@ mod tests {
         typed(&mut l, "note");
         l.key(Key::Char(EditKey::Left { select: false, word: false }));
         l.key(Key::Char(EditKey::Left { select: false, word: false }));
-        assert_eq!(l.edit.caret(), 2);
+        assert_eq!(l.edit().caret(), 2);
         l.key(Key::Char(EditKey::End { select: true }));
-        assert_eq!(l.edit.selection(), 2..4);
+        assert_eq!(l.edit().selection(), 2..4);
         assert_eq!(l.key(Key::Char(EditKey::Backspace { word: false })), Event::QueryChanged);
-        assert_eq!(l.edit.text(), "no");
+        assert_eq!(l.edit().text(), "no");
     }
 
     #[test]
@@ -1423,9 +1447,9 @@ mod tests {
     fn a_drop_replaces_the_query_and_a_shown_completion() {
         let mut l = Launcher::new();
         typed(&mut l, "n");
-        l.inline.offer(&mut l.edit, "n", "");
+        l.inline.offer(&mut l.field.edit, "n", "");
         assert_eq!(l.drop_query("foot\nbar"), Event::QueryChanged);
-        assert_eq!((l.query(), l.edit.text(), l.inline.tail()), ("foot", "foot", None));
+        assert_eq!((l.query(), l.edit().text(), l.inline.tail()), ("foot", "foot", None));
         assert_eq!(l.drop_query("foot"), Event::None, "the same query");
         assert_eq!(l.drop_query(""), Event::None, "nothing to drop");
         assert_eq!(l.query(), "foot");
@@ -1442,16 +1466,16 @@ mod tests {
         }
         // An undo checkpoint, then "i" over the 4-byte selection.
         typed(&mut l, "i");
-        assert_eq!(l.edit.text(), "ixÉyo");
+        assert_eq!(l.edit().text(), "ixÉyo");
         show(&mut l, &["ixÉyoZZZ"]);
-        assert_eq!(l.edit.text(), "ixÉyoZZZ");
+        assert_eq!(l.edit().text(), "ixÉyoZZZ");
         assert_eq!(l.key(Key::Char(EditKey::Undo)), Event::QueryChanged);
-        assert_eq!(l.edit.text(), "ixÉyo");
-        assert!(!l.edit.has_selection());
+        assert_eq!(l.edit().text(), "ixÉyo");
+        assert!(!l.edit().has_selection());
         // Undo dropping the tail holds completion off too, as Backspace does.
         show(&mut l, &["ixÉyoZZZ"]);
-        assert_eq!(l.edit.text(), "ixÉyo");
-        assert!(!l.edit.has_selection());
+        assert_eq!(l.edit().text(), "ixÉyo");
+        assert!(!l.edit().has_selection());
     }
 
     #[test]
@@ -1461,28 +1485,35 @@ mod tests {
         show(&mut l, &["Firefox"]);
         typed(&mut l, "i");
         show(&mut l, &["Firefox"]);
-        assert_eq!(l.edit.text(), "firefox");
+        assert_eq!(l.edit().text(), "firefox");
         l.key(Key::Char(EditKey::Undo));
-        assert_eq!(l.edit.text(), "fi", "the first undo drops the completion");
+        assert_eq!(l.edit().text(), "fi", "the first undo drops the completion");
         l.key(Key::Char(EditKey::Undo));
-        assert_eq!(l.edit.text(), "", "the typing run is one step");
+        assert_eq!(l.edit().text(), "", "the typing run is one step");
         l.key(Key::Char(EditKey::Redo));
-        assert_eq!(l.edit.text(), "fi");
+        assert_eq!(l.edit().text(), "fi");
     }
 
     #[test]
-    fn a_navigation_key_off_a_tail_holds_completion_off_until_the_next_char() {
-        let mut l = Launcher::new();
-        typed(&mut l, "no");
-        show(&mut l, &["Notepad"]);
-        assert_eq!(l.edit.text(), "notepad");
-        l.key(Key::Char(EditKey::SelectAll));
-        assert_eq!(l.edit.text(), "notepad", "the tail stays as typed text");
-        assert_eq!(l.edit.selection(), 0..7);
-        show(&mut l, &["Notepad Plus"]);
-        assert_eq!(l.edit.text(), "notepad", "nothing completes on its own");
-        assert_eq!(typed(&mut l, "x"), Event::QueryChanged);
-        assert_eq!(l.edit.text(), "x");
+    fn a_navigation_key_or_a_press_off_a_tail_holds_completion_off_until_the_next_char() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        type Off<'a> = &'a dyn Fn(&mut Launcher) -> Event;
+        let key: Off = &|l| l.key(Key::Char(EditKey::SelectAll));
+        let press: Off = &|l| l.in_field(&theme, &text, 0, |e, _, at| _ = e.place(at, false));
+        for (off, selection, then) in [(key, 0..7, "x"), (press, 0..0, "xnotepad")] {
+            let mut l = Launcher::new();
+            typed(&mut l, "no");
+            show(&mut l, &["Notepad"]);
+            assert_eq!(l.edit().text(), "notepad");
+            assert_eq!(off(&mut l), Event::QueryChanged);
+            assert_eq!(l.edit().text(), "notepad", "the tail stays as typed text");
+            assert_eq!(l.edit().selection(), selection);
+            show(&mut l, &["Notepad Plus"]);
+            assert_eq!(l.edit().text(), "notepad", "nothing completes on its own");
+            assert_eq!(typed(&mut l, "x"), Event::QueryChanged);
+            assert_eq!(l.edit().text(), then);
+        }
     }
 
     #[test]
@@ -1902,7 +1933,7 @@ mod tests {
         assert_eq!(l.list.greyed, [false, false, true, false, true, false]);
         assert_eq!(l.picked(), Some(Pick::Calc), "the answer is highlighted");
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Calc));
-        assert_eq!(l.edit.text(), "2+3*4", "no completion under the answer");
+        assert_eq!(l.edit().text(), "2+3*4", "no completion under the answer");
         l.key(Key::Down);
         assert_eq!(l.picked(), Some(Pick::App(0)));
         l.key(Key::Down);
@@ -1930,7 +1961,7 @@ mod tests {
         );
         assert_eq!(l.list.greyed, [true, false, true, false]);
         assert_eq!(l.picked(), Some(Pick::Window(0)));
-        assert_eq!(l.edit.text(), "fire", "no completion while a window leads");
+        assert_eq!(l.edit().text(), "fire", "no completion while a window leads");
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Window(0)));
         assert_eq!(l.key(Key::Menu), Event::None, "a window row has no menu");
         l.key(Key::Down);
@@ -1951,7 +1982,7 @@ mod tests {
             [&settings_heading(), "Display", &programs_heading(), "Display Tool"]
         );
         assert_eq!(l.picked(), Some(Pick::Setting(0)));
-        assert_eq!(l.edit.text(), "dis", "no completion while a setting leads");
+        assert_eq!(l.edit().text(), "dis", "no completion while a setting leads");
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Setting(0)));
     }
 
@@ -1971,7 +2002,7 @@ mod tests {
             ["Terminal", &windows_heading(), "notes.txt - Editor", &settings_heading(), "Keyboard"]
         );
         assert_eq!(l.picked(), Some(Pick::App(0)));
-        assert_eq!(l.edit.text(), "terminal", "completed in the typed casing");
+        assert_eq!(l.edit().text(), "terminal", "completed in the typed casing");
         l.key(Key::Down);
         assert_eq!(l.picked(), Some(Pick::Window(0)));
         (m.windows, m.windows_first) = (Vec::new(), true);

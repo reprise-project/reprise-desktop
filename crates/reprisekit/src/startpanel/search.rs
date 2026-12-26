@@ -2,7 +2,7 @@
 //! parts by the Glass Start panel and the launcher. Rects are device pixels; the offsets in [`at`]
 //! are design pixels at 100% text, grown and scaled by a [`Grow`].
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -10,7 +10,7 @@ use super::search_cue;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 use crate::text::{CaretBar, TextRenderer, highlight, highlight_by};
-use crate::textedit::{TextEdit, edit_first_visible, field_pen, field_shown};
+use crate::textedit::{TextEdit, edit_first_visible, field_pen, field_shown, scroll_to_caret};
 use crate::theme::{Color, FontConfig, TextUnits};
 
 pub const TEXT_PX: u32 = 12;
@@ -175,6 +175,12 @@ pub fn glyph(canvas: &mut Canvas, style: &Style, (x, y): (i32, i32), part: Part,
     style.draw(canvas, Rect::new(x, y, w * s, h * s), part, State::Normal, s);
 }
 
+/// Where typed text stands in field `r`.
+pub(crate) fn typed(r: Rect, g: Grow) -> Rect {
+    let (x, right) = (r.x + g.len(at::TYPED_PEN), r.right() - g.len(FIELD.0 - at::TEXT_RIGHT));
+    Rect::new(x, r.y + g.s, right - x, r.height - 2 * g.s)
+}
+
 /// The cue (in the [`italic`] face) shows while `edit` is empty; the text scrolls by whole
 /// characters to keep the caret in the field, and the selection reaches a pixel clear of its ink.
 /// `caret` is the blink.
@@ -189,15 +195,16 @@ pub fn field(
     cue: &TextRenderer,
     r: Rect,
     edit: &TextEdit,
+    first: &Cell<usize>,
     focused: bool,
     caret: bool,
     g: Grow,
 ) {
     let s = g.s;
     let size = g.px(TEXT_PX);
-    let from_right = |x: i32| r.width - g.len(FIELD.0 - x);
     style.draw(canvas, r.inset(-s), Part::StartSearchField, State::Normal, s);
-    let clip = Rect::new(r.x + s, r.y + s, from_right(at::TEXT_RIGHT), r.height - 2 * s);
+    let typed = typed(r, g);
+    let clip = Rect::new(r.x + s, r.y + s, typed.right() - r.x, r.height - 2 * s);
     let own = edit;
     let preedit = canvas.preedit().filter(|_| focused).cloned();
     let composed;
@@ -223,9 +230,9 @@ pub fn field(
             placed.draw(canvas, lit);
         }
     } else {
-        let (pen, y) = (r.x + g.len(at::TYPED_PEN), r.y + g.len(at::CUE_BASE));
-        let room = clip.right() - pen - s;
-        let first = edit_first_visible(text, edit, room, size, 0);
+        let (pen, y) = (typed.x, r.y + g.len(at::CUE_BASE));
+        let first = scroll_to_caret(own, first, text, typed.width, size);
+        let first = edit_first_visible(text, edit, typed.width, size, first);
         let (shown, from) = field_shown(text, query, first);
         let (text, shown) = (text, &shown);
         let pen = pen + field_pen(text, query, first, size);
@@ -358,7 +365,7 @@ mod tests {
             let draw = |query: &str| {
                 let mut c = Canvas::new(480, 60);
                 let edit = TextEdit::new(query, false);
-                field(&mut c, &st, &text, &text, r, &edit, false, false, g);
+                field(&mut c, &st, &text, &text, r, &edit, &Cell::new(0), false, false, g);
                 c
             };
             let (magnifier, clear) = (draw(""), draw("ab"));
@@ -389,7 +396,7 @@ mod tests {
         let draw = |preedit: Option<Preedit>, focused: bool| {
             let mut c = Canvas::new(240, 32);
             c.set_preedit(preedit);
-            field(&mut c, &st, &text, &text, r, &edit, focused, true, Grow::at(1));
+            field(&mut c, &st, &text, &text, r, &edit, &Cell::new(0), focused, true, Grow::at(1));
             c
         };
         let mut plain = draw(None, true);
@@ -423,7 +430,7 @@ mod tests {
             let st = crate::glass::style(&Settings { mode, ..Settings::default() });
             let draw = |caret| {
                 let mut c = Canvas::new(240, 32);
-                field(&mut c, &st, &text, &text, r, &edit, true, caret, Grow::at(1));
+                field(&mut c, &st, &text, &text, r, &edit, &Cell::new(0), true, caret, Grow::at(1));
                 c
             };
             let (off, on) = (draw(false), draw(true));
@@ -447,7 +454,7 @@ mod tests {
         let draw = |p| {
             let mut c = Canvas::new(240, 32);
             c.set_preedit(p);
-            field(&mut c, &st, &text, &text, r, &edit, true, true, Grow::at(1));
+            field(&mut c, &st, &text, &text, r, &edit, &Cell::new(0), true, true, Grow::at(1));
             c
         };
         let mut range = draw(Preedit::new("ni".into(), 0, 2));
@@ -471,7 +478,7 @@ mod tests {
         let mut edit = TextEdit::new(t, false);
         edit.set_selection(sel.0, sel.1);
         let mut c = Canvas::new(240 * s as u32, 32 * s as u32);
-        field(&mut c, st, text, text, r, &edit, true, caret, Grow::at(s));
+        field(&mut c, st, text, text, r, &edit, &Cell::new(0), true, caret, Grow::at(s));
         c
     }
 

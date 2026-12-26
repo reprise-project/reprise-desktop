@@ -4,11 +4,14 @@
 
 use std::time::Duration;
 
+use reprisekit::controls::launcher;
+use reprisekit::textedit::{FieldPress, TextEdit};
 use smithay::reexports::calloop::{RegistrationToken, timer::TimeoutAction};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::SERIAL_COUNTER;
+use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 use crate::compositor::State;
+use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Interaction};
 use crate::keyroute::{KeyRoute, Modes};
 
 pub const BLINK: Duration = Duration::from_millis(530);
@@ -224,6 +227,86 @@ impl State {
             self.handle.remove(t);
         }
         self.follow_field_keyboard();
+    }
+
+    /// `act` gets the search field of panel `editor` and the byte at layout `x`.
+    fn in_search_field(
+        &mut self,
+        editor: Editor,
+        x: f64,
+        act: impl FnOnce(&mut TextEdit, &mut FieldPress, usize),
+    ) {
+        let launcher_scale = self.launcher_scale();
+        let State { launcher, start_panel, start_panel_text, panels, config, text, .. } = self;
+        let (theme, text) = (|s| config.theme.scaled(s), |s| text.for_output(s));
+        let device = |left: i32, s: i32| ((x - f64::from(left)) * f64::from(s)).floor() as i32;
+        let mut event = launcher::Event::None;
+        match editor {
+            Editor::Launcher => {
+                if let Some(v) = launcher {
+                    let s = launcher_scale;
+                    event = v.model.in_field(&theme(s), text(s), device(v.at.0, s), act);
+                }
+            }
+            Editor::StartPanel => {
+                if let Some(v) = start_panel {
+                    let (x, s) = (v.local(x, 0.0).0 * v.scale, v.scale);
+                    v.model.in_field(start_panel_text.for_output(s), s, x, act);
+                }
+            }
+            Editor::ClipView => {
+                if let Some(v) = &mut panels.clipview {
+                    let s = v.target.scale();
+                    v.model.in_field(&theme(s), text(s), device(v.origin.0, s), act);
+                }
+            }
+            Editor::EmojiView => {
+                if let Some(v) = &mut panels.emojiview {
+                    let s = v.target.scale();
+                    v.model.in_field(&theme(s), text(s), device(v.origin.0, s), act);
+                }
+            }
+            Editor::Dialog | Editor::Rename | Editor::StartRename | Editor::NotifyReply => {}
+        }
+        self.restart_caret();
+        match editor {
+            Editor::Launcher => self.apply_launcher(event),
+            _ => self.redraw_editor(editor),
+        }
+    }
+
+    /// The caret goes to the press at layout `pos` first.
+    pub(crate) fn search_field_press(
+        &mut self,
+        editor: Editor,
+        button: u32,
+        pos: Point<f64, Logical>,
+        time: u32,
+    ) {
+        let at = (pos.x as i32, pos.y as i32);
+        match button {
+            BTN_LEFT => {
+                let shift = self.keyboard().modifier_state().shift;
+                let click = self.config.theme.metrics.click(at.0, at.1, time);
+                self.in_search_field(editor, pos.x, |e, p, i| p.press(e, i, click, shift));
+                self.interaction = Interaction::FieldDrag { editor };
+            }
+            BTN_RIGHT => {
+                self.in_search_field(editor, pos.x, |e, _, i| _ = e.press_for_menu(i));
+                self.open_edit_menu(Some(at));
+            }
+            BTN_MIDDLE => {
+                self.in_search_field(editor, pos.x, |e, _, i| _ = e.press_middle(i));
+                if let Some(target) = self.focused_paste_target() {
+                    self.clip_paste_primary(target);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn search_field_sweep(&mut self, editor: Editor, x: f64) {
+        self.in_search_field(editor, x, |e, p, i| _ = p.motion(e, i));
     }
 
     fn blink(&mut self) -> TimeoutAction {

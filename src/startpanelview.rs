@@ -73,12 +73,12 @@ pub struct StartPanelView {
     rasters: Rasters,
     crossfades: Vec<Crossfade>,
     /// The draw scale its icons and pictures were looked up at.
-    scale: i32,
+    pub(crate) scale: i32,
 }
 
 impl StartPanelView {
     /// Global `(x, y)` in layout coordinates.
-    fn local(&self, x: f64, y: f64) -> (i32, i32) {
+    pub(crate) fn local(&self, x: f64, y: f64) -> (i32, i32) {
         (x.floor() as i32 - self.at.0 - self.shift.0, y.floor() as i32 - self.at.1 - self.shift.1)
     }
 }

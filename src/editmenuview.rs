@@ -146,7 +146,9 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Hit};
     use reprisekit::raster::Rect;
+    use reprisekit::startpanel::Spot;
     use reprisekit::textedit::{EditKey, TextEdit, keysym};
 
     #[test]
@@ -163,24 +165,21 @@ mod tests {
     }
 
     /// The first point of a 1024x768 output, on a 2 px grid, whose scene hit is `want`.
-    fn point_where(
-        h: &crate::harness::Harness,
-        want: impl Fn(&crate::input::Hit) -> bool,
-    ) -> (f64, f64) {
+    fn point_where(h: &crate::harness::Harness, want: impl Fn(&Hit) -> bool) -> (f64, f64) {
         (0..384)
             .flat_map(|y| (0..512).map(move |x| (f64::from(x * 2), f64::from(y * 2))))
             .find(|&(x, y)| want(&h.state.scene_hit((x, y).into())))
             .expect("the point is on screen")
     }
 
-    #[test]
-    fn a_right_press_in_a_panels_field_opens_its_edit_menu_and_a_pick_runs_there() {
-        use crate::input::{BTN_RIGHT, Hit};
+    type Open = fn(&mut State);
+    type OnField = fn(&Hit) -> bool;
+    type Text = fn(&State) -> Option<(String, std::ops::Range<usize>)>;
+
+    /// Each panel with a search field, opened with "foot" typed.
+    fn panels() -> [(Editor, Open, OnField, Text); 4] {
         use reprisekit::controls::{cliphistory, emojipicker, launcher};
-        type Open = fn(&mut State);
-        type OnField = fn(&Hit) -> bool;
-        type Text = fn(&State) -> Option<(String, std::ops::Range<usize>)>;
-        let panels: [(Editor, Open, OnField, Text); 3] = [
+        [
             (
                 Editor::Launcher,
                 |s| {
@@ -228,8 +227,60 @@ mod tests {
                         .map(|v| (v.model.edit().text().to_string(), v.model.edit().selection()))
                 },
             ),
-        ];
-        for (editor, open, on_field, text) in panels {
+            (
+                Editor::StartPanel,
+                |s| {
+                    let bar = s.bars[0].tree;
+                    s.toggle_start_panel(bar);
+                    s.start_panel_paste("foot");
+                },
+                |h| matches!(h, Hit::StartPanel { spot: Some(Spot::Search) }),
+                |s| {
+                    s.start_panel
+                        .as_ref()
+                        .map(|v| (v.model.edit().text().to_string(), v.model.edit().selection()))
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_press_in_a_panels_field_puts_the_caret_under_the_pointer_and_a_drag_selects() {
+        for look in ["classic", "glass"] {
+            for (editor, open, on_field, text) in panels() {
+                let config = format!("[appearance]\ninterface = \"{look}\"\n");
+                let config = crate::config::Config::parse(&config).unwrap();
+                let mut h = crate::harness::Harness::with_config(config);
+                h.output("TEST-1", 1024, 768);
+                open(&mut h.state);
+                let left = EditKey::Left { select: false, word: false };
+                h.state.field_edits(editor, vec![left.clone(), left]);
+                let drawn = h.state.ime.drawn.as_ref().expect("the field is drawn");
+                let x = f64::from(drawn.origin.0 + drawn.spot.caret.x);
+                let (start, y) = point_where(&h, on_field);
+                let end = || vec![EditKey::End { select: false }];
+                h.state.field_edits(editor, end());
+                h.click(x, y);
+                h.state.field_edits(editor, vec![EditKey::Insert("x".into())]);
+                assert_eq!(text(&h.state), Some(("foxot".into(), 3..3)), "{look} {editor:?}");
+                h.pointer_to(start, y);
+                h.button(BTN_LEFT, true);
+                h.pointer_to(x, y);
+                h.button(BTN_LEFT, false);
+                assert_eq!(text(&h.state), Some(("foxot".into(), 0..2)), "{look} {editor:?}");
+                h.state.clip_offer_primary("a");
+                h.state.field_edits(editor, end());
+                h.pointer_to(x, y);
+                h.button(BTN_MIDDLE, true);
+                h.button(BTN_MIDDLE, false);
+                assert_eq!(text(&h.state), Some(("foaxot".into(), 3..3)), "{look} {editor:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_right_press_in_a_panels_field_opens_its_edit_menu_and_a_pick_runs_there() {
+        for (editor, open, on_field, text) in panels() {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
             open(&mut h.state);
@@ -238,6 +289,7 @@ mod tests {
             h.pointer_to(x, y);
             h.button(BTN_RIGHT, true);
             h.button(BTN_RIGHT, false);
+            assert_eq!(text(&h.state), Some(("foot".into(), 0..0)), "{editor:?}: the caret first");
             assert!(
                 matches!(h.state.menus.first().map(|m| &m.kind), Some(MenuKind::Edit { editor: e }) if *e == editor),
                 "{editor:?}: a right press in the field opens its edit menu"

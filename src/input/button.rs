@@ -6,11 +6,13 @@ use smithay::{
 };
 
 use reprisekit::classic::frame::FrameHit;
+use reprisekit::controls::{cliphistory, emojipicker, launcher};
 use reprisekit::fluid::Source;
 use reprisekit::pointer::{Click, DoubleClick};
+use reprisekit::startpanel::Spot;
 
 use crate::{
-    clipboard::PasteTarget,
+    caret::Editor,
     compositor::{Host, State},
     keys,
     menuview::MenuRoot,
@@ -437,8 +439,7 @@ impl State {
                 // During a rename a press in its box moves the caret; anywhere else commits the
                 // name first.
                 if self.rename_press(pos.x, pos.y, time.millis()) {
-                    self.interaction =
-                        Interaction::FieldDrag { editor: crate::caret::Editor::Rename };
+                    self.interaction = Interaction::FieldDrag { editor: Editor::Rename };
                     return;
                 }
                 match (button, index) {
@@ -485,35 +486,19 @@ impl State {
             // It is not a target: the click takes it away rather than falling through to what it
             // covers.
             Hit::Osd => self.hide_osd(),
+            Hit::Launcher { hit: launcher::Hit::Field } => {
+                self.search_field_press(Editor::Launcher, button, pos, time.millis())
+            }
+            Hit::StartPanel { spot: Some(Spot::Search) } => {
+                self.search_field_press(Editor::StartPanel, button, pos, time.millis())
+            }
+            Hit::ClipView { hit: cliphistory::Hit::Field } => {
+                self.search_field_press(Editor::ClipView, button, pos, time.millis())
+            }
+            Hit::EmojiView { hit: emojipicker::Hit::Field } => {
+                self.search_field_press(Editor::EmojiView, button, pos, time.millis())
+            }
             // A row starts it, the rest keeps it open.
-            Hit::Launcher { hit: reprisekit::controls::launcher::Hit::Field }
-            | Hit::ClipView { hit: reprisekit::controls::cliphistory::Hit::Field }
-            | Hit::EmojiView { hit: reprisekit::controls::emojipicker::Hit::Field }
-                if button == BTN_RIGHT =>
-            {
-                self.restart_caret();
-                self.open_edit_menu(Some(at));
-            }
-            // These fields place no caret under the pointer.
-            Hit::Launcher { hit: reprisekit::controls::launcher::Hit::Field }
-                if button == BTN_MIDDLE =>
-            {
-                let target = self.launcher.as_ref().map(|v| PasteTarget::Launcher(v.tree));
-                self.middle_paste(target);
-            }
-            Hit::ClipView { hit: reprisekit::controls::cliphistory::Hit::Field }
-                if button == BTN_MIDDLE =>
-            {
-                let target = (self.panels.clipview.as_ref()).map(|v| PasteTarget::ClipView(v.tree));
-                self.middle_paste(target);
-            }
-            Hit::EmojiView { hit: reprisekit::controls::emojipicker::Hit::Field }
-                if button == BTN_MIDDLE =>
-            {
-                let target =
-                    (self.panels.emojiview.as_ref()).map(|v| PasteTarget::EmojiView(v.tree));
-                self.middle_paste(target);
-            }
             Hit::Launcher { hit } => match button {
                 BTN_LEFT => self.launcher_clicked(hit),
                 BTN_RIGHT => self.launcher_right_clicked(hit),
@@ -532,14 +517,6 @@ impl State {
             }
             // Handled by `switcher_press`.
             Hit::Switcher { .. } | Hit::Overview { .. } | Hit::Nothing => {}
-        }
-    }
-
-    /// The primary selection's text goes in at the search field's caret.
-    fn middle_paste(&mut self, target: Option<PasteTarget>) {
-        self.restart_caret();
-        if let Some(target) = target {
-            self.clip_paste_primary(target);
         }
     }
 }
