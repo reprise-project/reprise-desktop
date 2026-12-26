@@ -1412,6 +1412,8 @@ struct Stick(std::sync::Arc<std::sync::Mutex<StickState>>);
 struct StickState {
     drive: &'static str,
     uuid: &'static str,
+    /// Each PowerOff waits until this is cleared.
+    held: bool,
     powered_off: Vec<&'static str>,
 }
 
@@ -1489,6 +1491,9 @@ impl Stick {
 impl StickDrive {
     fn power_off(&self, _options: std::collections::HashMap<String, zbus::OwnedVariant>) {
         self.0.lock().unwrap().powered_off.push(self.1);
+        while self.0.lock().unwrap().held {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
     }
 }
 
@@ -1533,6 +1538,7 @@ fn stick_service() -> StickService {
     let state = std::sync::Arc::new(std::sync::Mutex::new(StickState {
         drive: "Stick",
         uuid: "uuid-stick",
+        held: false,
         powered_off: Vec::new(),
     }));
     let (service, client) = zbus::block_on(async {
@@ -1622,6 +1628,33 @@ fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
         Vec::<&str>::new(),
         "another stick at the sheet's device path is left alone"
     );
+}
+
+#[test]
+fn a_drive_coming_off_takes_no_second_eject_and_no_mount() {
+    let stick = stick_service();
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
+    ex.udisks = Some(Udisks::on(stick.client.clone()));
+    ex.volumes = stick_snapshot("Stick", "uuid-stick");
+    let volume = stick_volume("Stick", "uuid-stick");
+    stick.state.lock().unwrap().held = true;
+    ex.eject_volume(&volume, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |_| !stick.state.lock().unwrap().powered_off.is_empty());
+    ex.eject_volume(&volume, &mut ctx);
+    ex.mount_and_open(volume, &mut ctx);
+    stick.state.lock().unwrap().held = false;
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert_eq!(stick.state.lock().unwrap().powered_off, ["Stick"]);
+    assert!(ex.dialog().is_none());
+}
+
+#[test]
+fn a_label_too_long_in_letters_of_several_bytes_says_so() {
+    use reprisekit::textedit::Limit;
+    let bytes = |limit, label| crate::volumes::label_bytes_text(limit, label).is_some();
+    assert!(bytes(Limit::Bytes(16), "Фотографии"));
+    assert!(!bytes(Limit::Bytes(16), "Holiday pictures 26"));
+    assert!(!bytes(Limit::Utf16(11), "Фотографии 26"), "NTFS and exFAT count letters");
 }
 
 #[test]
@@ -1808,14 +1841,16 @@ impl VaultFilesystem {
     }
 }
 
-#[test]
-fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
+/// A window at `start` over a UDisks2 with `vault`, whose cleartext volume mounts at `inside`.
+/// Dropping the last two ends the bus.
+fn vault_window(
+    vault: &Vault,
+    inside: &Path,
+    start: &Place,
+) -> (Ctx, Explorer, zbus::Connection, reprisebus::testbus::Bus) {
     let bus = reprisebus::testbus::bus();
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let inside = tempfile::tempdir().expect("a temp dir");
-    let at = inside.path().to_str().unwrap().to_string();
-    let vault = Vault::default();
-    let (_service, client) = zbus::block_on(async {
+    let at = inside.to_str().unwrap().to_string();
+    let (service, client) = zbus::block_on(async {
         let service = reprisebus::testbus::service(&bus.1, "org.freedesktop.UDisks2", |b| {
             b.serve_at(VAULT, VaultEncrypted(vault.clone()))
                 .serve_at(VAULT_CLEAR, VaultFilesystem(vault.clone(), at))
@@ -1825,14 +1860,71 @@ fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
         (service, client)
     });
     let mut ctx = test_ctx();
-    let start = Place::Folder(dir.path().to_path_buf());
-    let mut ex = Explorer::with_settings(
+    let ex = Explorer::with_settings(
         start.clone(),
         Settings::default(),
         Vec::new().into(),
         Some(Udisks::on(client)),
         &mut ctx,
     );
+    (ctx, ex, service, bus)
+}
+
+#[test]
+fn a_drive_that_mounts_slowly_is_mounted_once_and_opens_where_it_was_last_asked_for() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    dir.file("a.txt", b"a");
+    let inside = tempfile::tempdir().expect("a temp dir");
+    let elsewhere = tempfile::tempdir().expect("a temp dir");
+    let folder = |d: &tempfile::TempDir| Place::Folder(d.path().to_path_buf());
+    let drive = Volume { path: VAULT_CLEAR.into(), filesystem: true, ..Default::default() };
+    let again = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.mount_and_open(drive.clone(), ctx);
+    };
+    let leave = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.go(folder(&elsewhere), ctx);
+    };
+    let rename = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.sv.selection.set_only(Some(0));
+        ex.run(Command::Rename, ctx);
+        assert!(ex.renaming());
+    };
+    let leave_and_ask = |ex: &mut Explorer, ctx: &mut Ctx| {
+        leave(ex, ctx);
+        again(ex, ctx);
+    };
+    type Step<'a> = &'a dyn Fn(&mut Explorer, &mut Ctx);
+    let rows: [(&str, Step, Place); 4] = [
+        ("asked for again", &again, folder(&inside)),
+        ("another folder opened", &leave, folder(&elsewhere)),
+        ("a name being typed", &rename, folder(&dir)),
+        ("asked for again in another folder", &leave_and_ask, folder(&inside)),
+    ];
+    for (row, meanwhile, shown) in rows {
+        let vault = Vault::default();
+        let (mut ctx, mut ex, _service, _bus) = vault_window(&vault, inside.path(), &folder(&dir));
+        wake_until(&mut ex, &mut ctx, |ex| !ex.items.is_empty());
+        vault.lock().unwrap().held = Some("Mount");
+        ex.mount_and_open(drive.clone(), &mut ctx);
+        assert!(ex.status.panels[0].text.starts_with("Mounting "), "{row}");
+        meanwhile(&mut ex, &mut ctx);
+        let renaming = ex.renaming();
+        vault.lock().unwrap().held = None;
+        wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+        assert_eq!(vault.lock().unwrap().calls, ["Mount"], "{row}");
+        assert!(ex.dialog().is_none(), "{row}");
+        assert_eq!((&ex.place, ex.renaming()), (&shown, renaming), "{row}");
+        assert!(!ex.status.panels[0].text.starts_with("Mounting "), "{row}");
+    }
+}
+
+#[test]
+fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let inside = tempfile::tempdir().expect("a temp dir");
+    let vault = Vault::default();
+    let start = Place::Folder(dir.path().to_path_buf());
+    let (mut ctx, mut ex, _service, _bus) = vault_window(&vault, inside.path(), &start);
     let locked = Volume { path: VAULT.into(), encrypted: true, ..Default::default() };
     // The call the box is cancelled in, whether its prompt is dismissed, and the calls made.
     for (held, dismissed, calls) in [

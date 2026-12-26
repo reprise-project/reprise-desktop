@@ -583,9 +583,9 @@ impl Explorer {
         force: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        self.spawn_job(ctx, move || {
+        self.drive_job(vec![share.path.clone()], None, ctx, move || {
             let done = netshare::unmount(&share.path, force);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+            Box::new(move |ex, _, ctx| {
                 let title = tr!("shares-problem-disconnecting", name = share.name.as_str());
                 match done {
                     Ok(()) => Reply::none(),
@@ -609,8 +609,7 @@ impl Explorer {
                     }
                 }
             })
-        });
-        Reply::redraw()
+        })
     }
 
     /// Opens a server or share listed in the Network place: an address connects first, anything

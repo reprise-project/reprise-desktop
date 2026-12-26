@@ -14,11 +14,67 @@ use repriseapp::{Ctx, Event, Reply};
 use reprisefs::listing::Item;
 use reprisefs::portable::{self, Device};
 use reprisefs::udisks::{self, BadLabelChar, Disk, Error, ErrorKind, Mounting, Snapshot, Volume};
+use reprisekit::textedit::Limit;
 use reprisekit::tr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// A job that mounts a drive, phone or disk image or takes one off.
+pub(crate) struct DriveJob {
+    /// What no second job touches meanwhile: UDisks2 paths, a phone's URI, a disk image's file or
+    /// a share's folder.
+    on: Vec<PathBuf>,
+    /// A mount's: the name to show, and the place that goes into the drive if it still shows then.
+    mount: Option<(String, Place)>,
+}
+
+type DriveDone = Box<dyn FnOnce(&mut Explorer, Option<Place>, &mut Ctx) -> Reply + Send>;
+
 impl Explorer {
+    /// Runs `work` on `on`, unless a job is at it already; asking again for a mount under way goes
+    /// on from the place shown now. A mount gives its name in `mounts`.
+    pub(crate) fn drive_job(
+        &mut self,
+        on: Vec<PathBuf>,
+        mounts: Option<String>,
+        ctx: &mut Ctx,
+        work: impl FnOnce() -> DriveDone + Send + 'static,
+    ) -> Reply {
+        let mount = mounts.map(|name| (name, self.place.clone()));
+        let busy = self.drive_jobs.iter_mut().find(|j| j.on.iter().any(|k| on.contains(k)));
+        if let Some(busy) = busy {
+            if busy.mount.is_some() && mount.is_some() {
+                busy.mount = mount;
+            }
+            return Reply::none();
+        }
+        let key = on.clone();
+        let started = self.spawn_job(ctx, move || {
+            let done = work();
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                let i = ex.drive_jobs.iter().position(|j| j.on == key);
+                let mount = i.and_then(|i| ex.drive_jobs.remove(i).mount);
+                ex.refresh_chrome(ctx);
+                done(ex, mount.map(|(_, from)| from), ctx)
+            })
+        });
+        if started {
+            self.drive_jobs.push(DriveJob { on, mount });
+            self.refresh_chrome(ctx);
+        }
+        Reply::redraw()
+    }
+
+    /// Goes into a drive just mounted at `at`, unless the window has left `from` or a name is
+    /// being typed.
+    fn mounted_here(&mut self, from: Option<Place>, at: PathBuf, ctx: &mut Ctx) -> Reply {
+        match from.as_ref() == Some(&self.place) && !self.renaming() {
+            true => self.go(Place::Folder(at), ctx),
+            false => Reply::redraw_all(),
+        }
+    }
+
     /// Take UDisks2's snapshots as it changes, so Computer gains and loses a
     /// drive that is plugged in or pulled out without a mount.
     pub(crate) fn follow_volumes(&mut self, wake: repriseapp::Waker) {
@@ -131,29 +187,36 @@ impl Explorer {
 
     /// Mount `d` through gvfs on a job, then go into its folder; a refusal raises a box.
     pub(crate) fn mount_device_and_open(&mut self, d: Device, ctx: &mut Ctx) -> Reply {
-        self.spawn_job(ctx, move || {
+        self.drive_job(vec![d.uri.clone().into()], Some(d.name.clone()), ctx, move || {
             let mounted = portable::mount(&d.uri);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match mounted {
-                Ok(at) => ex.open_mounted(at, ctx),
+            Box::new(move |ex, from, ctx| match mounted {
+                Ok(at) => {
+                    ex.count_as_drive(&at);
+                    ex.mounted_here(from, at, ctx)
+                }
                 Err(e) => ex.message_box(
                     &reprisekit::kit_tr!("could-not-open", name = d.name.as_str()),
                     crate::shares::gio_problem_text(&e, &d.name),
                     ctx,
                 ),
             })
-        });
-        Reply::redraw()
+        })
     }
 
-    /// Goes to `at`, in the folder of a phone, camera or share gvfs just mounted. gvfs lists the
-    /// mount a moment later; till then it counts as a drive's mount already, so the Folders tree
-    /// walks to it under Computer and not through Local Disk's gvfs folder.
-    pub(crate) fn open_mounted(&mut self, at: std::path::PathBuf, ctx: &mut Ctx) -> Reply {
-        let mount = reprisefs::netshare::mount_of(&at);
+    /// Goes to `at`, in the folder of a share gvfs just mounted.
+    pub(crate) fn open_mounted(&mut self, at: PathBuf, ctx: &mut Ctx) -> Reply {
+        self.count_as_drive(&at);
+        self.go(Place::Folder(at), ctx)
+    }
+
+    /// gvfs lists the mount holding `at` a moment after it is made; till then it counts as a
+    /// drive's mount already, so the Folders tree walks to it under Computer and not through Local
+    /// Disk's gvfs folder.
+    fn count_as_drive(&mut self, at: &Path) {
+        let mount = reprisefs::netshare::mount_of(at);
         if !self.drive_mounts.iter().any(|m| m == mount) {
             self.drive_mounts.push(mount.to_path_buf());
         }
-        self.go(Place::Folder(at), ctx)
     }
 
     /// Eject on a mounted phone or camera: gvfs unmounts it, with balloons as [`Explorer::eject`]
@@ -163,13 +226,13 @@ impl Explorer {
         let Some(at) = d.mount.clone() else {
             return Reply::none();
         };
-        self.spawn_job(ctx, move || {
+        self.drive_job(vec![d.uri.clone().into()], None, ctx, move || {
             let mut notice = None;
             let done = remove_telling(
                 || reprisefs::netshare::unmount(&at, force),
                 |told| tell_removal(&d.name, told, &mut notice),
             );
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+            Box::new(move |ex, _, ctx| {
                 let title = tr!("volumes-problem-ejecting", name = d.name.as_str());
                 match done {
                     Ok(()) => Reply::none(),
@@ -190,8 +253,7 @@ impl Explorer {
                     }
                 }
             })
-        });
-        Reply::redraw()
+        })
     }
 
     /// Mount `v`, then go into where it landed; a locked `v` raises Unlock Drive instead. A refusal raises a box titled after the volume; a dismissed prompt raises nothing.
@@ -204,10 +266,10 @@ impl Explorer {
             let u = Unlock::open(v.path, &name, ctx);
             return self.raise(Dialog::Unlock(Box::new(u), Unlocks::Drive(None)));
         }
-        self.spawn_job(ctx, move || {
+        self.drive_job(vec![v.path.clone().into()], Some(name.clone()), ctx, move || {
             let mounted = udisks.mount(&v.path);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match mounted {
-                Ok(at) => ex.go(Place::Folder(at), ctx),
+            Box::new(move |ex, from, ctx| match mounted {
+                Ok(at) => ex.mounted_here(from, at, ctx),
                 Err(e) => ex.udisks_failed(
                     &reprisekit::kit_tr!("could-not-open", name = name),
                     Mounting::Drive,
@@ -215,8 +277,7 @@ impl Explorer {
                     ctx,
                 ),
             })
-        });
-        Reply::redraw()
+        })
     }
 
     /// OK unlocks the drive or the disk image on a job, mounts what is inside and goes into it; a
@@ -418,36 +479,23 @@ impl Explorer {
         let Some(udisks) = self.udisks.clone() else {
             return self.udisks_failed(&title, Mounting::Image, &Error::no_service(), ctx);
         };
-        let image = path.clone();
-        let started = self.spawn_job(ctx, move || {
-            let mounted = udisks.mount_image(&image, None);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                if let Some(i) = ex.mounting.iter().position(|p| *p == image) {
-                    ex.mounting.remove(i);
+        self.drive_job(vec![path.clone()], Some(name.clone()), ctx, move || {
+            let mounted = udisks.mount_image(&path, None);
+            Box::new(move |ex, from, ctx| match mounted {
+                Ok(at) => ex.mounted_here(from, at, ctx),
+                Err(e) if e.kind == ErrorKind::Locked => {
+                    let u = Unlock::open(path.to_string_lossy().into(), &name, ctx);
+                    ex.raise(Dialog::Unlock(Box::new(u), Unlocks::Image(path, None)))
                 }
-                ex.refresh_chrome(ctx);
-                match mounted {
-                    Ok(at) => ex.go(Place::Folder(at), ctx),
-                    Err(e) if e.kind == ErrorKind::Locked => {
-                        let u = Unlock::open(image.to_string_lossy().into(), &name, ctx);
-                        ex.raise(Dialog::Unlock(Box::new(u), Unlocks::Image(image, None)))
-                    }
-                    Err(e) => ex.udisks_failed(&title, Mounting::Image, &e, ctx),
-                }
+                Err(e) => ex.udisks_failed(&title, Mounting::Image, &e, ctx),
             })
-        });
-        if started {
-            self.mounting.push(path);
-            self.refresh_chrome(ctx);
-        }
-        Reply::redraw()
+        })
     }
 
-    /// "Mounting <image>..." while a disk image is being set up, for the status bar and the
-    /// details pane: one with nothing on it to mount takes seconds to fail.
+    /// What the status bar and the details pane say while a drive, phone or disk image is mounted.
     pub(crate) fn mounting_text(&self) -> Option<String> {
-        let name = self.mounting.last()?.file_name()?.to_string_lossy();
-        Some(tr!("volumes-mounting-image", name = name))
+        let (name, _) = self.drive_jobs.iter().rev().find_map(|j| j.mount.as_ref())?;
+        Some(tr!("volumes-mounting", name = name.as_str()))
     }
 
     /// The item menu's Open on a disk image: its program, past the Mount default.
@@ -562,8 +610,14 @@ impl Explorer {
             _ => v.name(disk),
         };
         let image = v.image.clone();
+        // With its volumes, so that none is mounted meanwhile.
+        let mut on: Vec<PathBuf> = image.iter().map(|i| i.file.clone()).collect();
+        if let Some(d) = disk {
+            on.push(d.path.clone().into());
+            on.extend(self.volumes.volumes_on(&d.path).iter().map(|v| v.path.clone().into()));
+        }
         let disk = disk.map(|d| (d.path.clone(), d.name()));
-        self.spawn_job(ctx, move || {
+        self.drive_job(on, None, ctx, move || {
             // Read again on the job: what is mounted or unlocked now is what has to come off.
             let now = || udisks.snapshot();
             let removed = match (disk, image) {
@@ -583,15 +637,14 @@ impl Explorer {
                 }
                 (None, None) => Ok(()),
             };
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+            Box::new(move |ex, _, ctx| {
                 let reply = ex.rescan(ctx);
                 match removed.map_err(|e| reprisefs::udisks::eject_failed_text(&volume, &e)) {
                     Ok(()) | Err(None) => reply,
                     Err(Some(text)) => ex.message_box(&title, text, ctx),
                 }
             })
-        });
-        Reply::redraw()
+        })
     }
 
     /// The drives are read again, and with them a place that shows what is mounted.
@@ -830,8 +883,19 @@ fn refused_label(fs_type: &str, label: &str) -> Option<String> {
     if let Some(bad) = reprisefs::udisks::label_refuses(fs_type, label) {
         return Some(bad_char_text(bad));
     }
-    (reprisefs::udisks::label_limit(fs_type).filter(|l| !l.fits(label)))
-        .map(|limit| too_long_text(limit.max()))
+    (reprisefs::udisks::label_limit(fs_type).filter(|l| !l.fits(label))).map(|limit| {
+        label_bytes_text(limit, label).unwrap_or_else(|| {
+            let n = limit.max().to_string();
+            tr!("volumes-too-long-text-the-name-is-too-long-for", n = n)
+        })
+    })
+}
+
+/// What a label too long for `limit` is told when some of its letters take more than one of the
+/// bytes counted.
+pub(crate) fn label_bytes_text(limit: Limit, label: &str) -> Option<String> {
+    let wide = matches!(limit, Limit::Bytes(_)) && !label.is_ascii();
+    wide.then(|| tr!("volumes-label-bytes", n = limit.max().to_string()))
 }
 
 /// Whether `it` is a disk image file, which opens by mounting.
@@ -864,10 +928,6 @@ pub(crate) fn bad_char_text(bad: BadLabelChar) -> String {
             tr!("volumes-bad-char-listed", chars = spaced.join(" "))
         }
     }
-}
-
-fn too_long_text(limit: usize) -> String {
-    tr!("volumes-too-long-text-the-name-is-too-long-for", n = limit.to_string())
 }
 
 /// Why a drive named `name` kept its label, for the Rename box.
