@@ -802,6 +802,49 @@ fn the_player_starts_once_on_the_folders_or_the_picked_songs_in_the_shown_order(
 }
 
 #[test]
+fn a_play_that_looks_for_the_songs_while_the_window_closes_starts_the_player() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = music_folder(&mut ctx);
+    let album = dir.path().join("album");
+    std::fs::create_dir(&album).expect("mkdir");
+    std::fs::write(album.join("one.mp3"), "x").expect("write");
+    let mut player = app("Player", "player", &["audio/mpeg"]);
+    player.exec_line = "/bin/sh %U".into();
+    ex.app_index = vec![player].into();
+    ex.run(Command::Refresh, &mut ctx);
+    ex.select_paths(&[album]);
+    let held = crate::tests::Held::reads(&mut ex);
+    assert_eq!(ex.run(Command::PlaySelection, &mut ctx).spawn.len(), 0);
+    assert!(!ex.close(&mut ctx).quit, "the window waits for the songs");
+    held.let_go(&mut ex);
+    let mut started = 0;
+    until("the window quits", || {
+        let reply = ex.wake(&mut ctx);
+        started += reply.spawn.len();
+        reply.quit
+    });
+    assert_eq!(started, 1);
+}
+
+#[test]
+fn closing_the_window_over_a_plays_warning_starts_the_player() {
+    for by_explorer in [false, true] {
+        let mut ctx = test_ctx();
+        let (dir, mut ex) = music_folder(&mut ctx);
+        let mut player = app("Player", "player", &["audio/mpeg"]);
+        player.exec_line = "/bin/sh %U".into();
+        player.path = by_explorer.then(|| dir.path().to_path_buf());
+        ex.app_index = vec![player].into();
+        let paths = vec![dir.path().join("a9.mp3")];
+        let next = Next::Play { mime: "audio/mpeg".into(), paths, enqueue: false };
+        ex.warning_before(Some(next), "Play", "A folder cannot be read.", &mut ctx);
+        let reply = ex.close(&mut ctx);
+        let started = (reply.spawn.len(), reply.handoffs, reply.quit);
+        assert_eq!(started, if by_explorer { (0, 1, false) } else { (1, 0, true) });
+    }
+}
+
+#[test]
 fn the_desktops_play_and_add_to_playlist_hand_the_player_every_song_in_their_order() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = music_folder(&mut ctx);

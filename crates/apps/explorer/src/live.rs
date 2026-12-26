@@ -359,13 +359,27 @@ impl Explorer {
         let browse_reply = self.take_browse(ctx);
         let browsed = browse_reply.is_some() | picked;
         let drag_copied = self.poll_drag_copies(ctx);
+        // Every answer keeps its effects, whatever else answers in the same wake and also when it
+        // was the last one a closed window waited for: a file opened late still spawns its program.
+        let answered = [
+            job,
+            remounted,
+            shared,
+            connected,
+            acted,
+            sent,
+            removed,
+            extracted,
+            put,
+            opened,
+            drag_copied,
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(Reply::and);
         let closed = self.closed_out(ctx);
         if closed.quit {
-            return opened.unwrap_or_default().and(Reply {
-                quit: true,
-                cut_moved: put.map(|r| r.cut_moved).unwrap_or_default(),
-                ..Default::default()
-            });
+            return answered.unwrap_or_default().and(closed);
         }
         let repinned = self.pins.as_mut().is_some_and(|p| p.take_changed());
         if repinned {
@@ -444,23 +458,13 @@ impl Explorer {
             }
             self.sync_details(ctx);
         }
-        // Every answer that landed keeps its effects: a file opened late spawns its program
-        // whatever else answered in the same wake. A finished put already re-listed.
+        // A finished put already re-listed.
         let put = [
             Some(closed),
-            job,
-            remounted,
-            shared,
-            connected,
-            acted,
-            sent,
-            removed,
-            extracted,
-            put,
+            answered,
             self.take_read(ctx),
             self.take_search(ctx),
             self.take_checked(ctx),
-            opened,
             self.take_gone(ctx),
             self.take_followed(ctx),
             self.unasked(|ex| ex.take_drives(ctx)),
@@ -468,7 +472,6 @@ impl Explorer {
             self.take_asking(ctx),
             self.take_compared(ctx),
             self.take_drag_art(ctx),
-            drag_copied,
             self.take_due_sheet(ctx),
             self.take_bin_tabs(ctx),
             self.take_config(ctx),

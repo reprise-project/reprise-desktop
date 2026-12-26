@@ -38,6 +38,21 @@ fn log_off_is_held_off_while_a_copy_runs_and_let_go_once_it_lands() {
 }
 
 #[test]
+fn a_closed_window_writes_the_pasted_picture_and_outlives_no_job_that_crashed() {
+    use reprisefs::stillfile::{Pixels, PngLevel, Still};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
+    let png = Still::Png(PngLevel::Fast);
+    let png = reprisefs::stillfile::encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &png).expect("a PNG");
+    ex.spawn_job(&ctx, || panic!("a job that crashes"));
+    ex.paste = Some(PasteTo::Folder(dir.path().to_path_buf()));
+    ex.pasted_image(png, &mut ctx);
+    assert!(!ex.close(&mut ctx).quit, "the window waits for the picture");
+    until("the window quits", || ex.wake(&mut ctx).quit);
+    assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
+}
+
+#[test]
 fn close_when_idle_quits_at_once() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(dir.path());
