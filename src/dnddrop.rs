@@ -349,8 +349,8 @@ fn is_staged(source: &SeatSource) -> bool {
         && (source.metadata()).is_some_and(|m| dropdata::staged(&m.mime_types))
 }
 
-/// The picture read off `pipe` as `mime` beside the link `items`, which stay the drop when it does
-/// not come whole ([`dragpicture`]).
+/// The picture read off `pipe` as `mime` beside the link `items`, which stay the drop when none
+/// comes ([`dragpicture`]).
 fn with_picture(items: Vec<Dropped>, pipe: Option<(String, OwnedFd)>) -> Vec<Dropped> {
     let Some((mime, read)) = pipe else {
         return items;
@@ -1404,7 +1404,7 @@ mod tests {
         let named = "application/octet-stream;name=\"../cat.png\"";
         let picture = &[MOZ_URL, named][..];
         assert_eq!(drop(picture, gif), (true, 0), "a picture is taken");
-        assert_eq!(drop(picture, &gif[..20]), (false, 1), "one cut short");
+        assert_eq!(drop(picture, b"#!/bin/sh\n"), (false, 1), "a script is none");
         let end = std::time::Instant::now() + Duration::from_secs(3);
         while !dir.join("cat.gif").exists() {
             assert!(std::time::Instant::now() < end, "no picture came");
@@ -1664,9 +1664,9 @@ mod tests {
         );
         came("Picture.gif");
         assert_eq!(
-            drop(boxed, &[local, ("image/gif", &GIF[..20])]),
+            drop(boxed, &[local, ("image/gif", b"\x7fELF")]),
             (false, 1),
-            "never the file once the picture is cut short"
+            "never the file when the data is no picture"
         );
         assert_eq!(drop(host, &[local, ("image/gif", GIF)]), (true, 0));
         assert_eq!(

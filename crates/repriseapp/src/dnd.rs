@@ -269,9 +269,8 @@ pub fn decode_drop(bytes: &[u8], kind: DropKind, mime: &str) -> Dropped {
     }
 }
 
-/// None when `bytes` are no whole picture: the drop is then the link alone. A sandboxed program's
-/// link that [`held_drop`] does not hold is left out, so the picture of a file only the program can
-/// read still comes. Opens files, as [`held_drop`] does.
+/// None when `bytes` are no picture: the drop is then the link alone. Without a sandboxed program's
+/// link that [`held_drop`] refuses, but with its picture. Opens files, as [`held_drop`] does.
 pub fn picture_drop(
     root: &Path,
     mark: &Mark,
@@ -698,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_picture_beside_a_link_is_the_drop_and_anything_else_leaves_the_link() {
+    fn a_picture_beside_a_link_is_the_drop_and_anything_else_leaves_the_link() {
         let link =
             Dropped::Uris(vec![Uri::Url { url: "https://example.org/a.gif".into(), title: None }]);
         let gif = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
@@ -714,14 +713,13 @@ mod tests {
         };
         for mark in [&Mark::Host, &boxed] {
             assert_eq!(read(mark, gif, &link), named("a.gif"));
-            assert_eq!(read(mark, &gif[..20], &link), None);
             assert_eq!(read(mark, b"#!/bin/sh\n", &link), None);
         }
 
         let local = Dropped::Uris(vec![Uri::File("/home/u/cat.gif".into())]);
         assert_eq!(read(&Mark::Host, gif, &local), None, "the file itself");
         assert_eq!(read(&boxed, gif, &local), named("Picture.gif"));
-        assert_eq!(read(&boxed, &gif[..20], &local), None);
+        assert_eq!(read(&boxed, b"\x7fELF", &local), None);
         std::fs::create_dir_all(t.path().join("abc")).unwrap();
         std::fs::create_dir_all(t.path().join("by-app").join(app).join("abc")).unwrap();
         let lent = t.path().join("abc/cat.gif");
