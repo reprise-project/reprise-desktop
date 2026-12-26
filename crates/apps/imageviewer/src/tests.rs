@@ -3,6 +3,7 @@ use repriseapp::decode::Frame;
 use repriseapp::print::Doc;
 use repriseapp::{KeyInput, Mods, PointerInput};
 use reprisebus::testbus::until;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::imageview::Zoom;
 use reprisekit::interface::Interface;
 use reprisekit::text::TextRenderer;
@@ -49,7 +50,7 @@ fn folder(names: &[(&str, u32, u32)]) -> tempfile::TempDir {
     for (n, w, h) in names {
         std::fs::write(dir.path().join(n), bmp(*w, *h)).unwrap();
     }
-    std::fs::write(dir.path().join("notes.txt"), "not a picture").unwrap();
+    dir.file("notes.txt", "not a picture");
     dir
 }
 
@@ -680,7 +681,7 @@ fn the_picture_before_stays_in_the_box_until_the_next_opens_or_half_a_second_pas
     let dir = folder(&[("1.bmp", 1200, 900), ("2.bmp", 40, 30), ("3.bmp", 60, 20)]);
     let mut same_size = bmp(40, 30);
     same_size[54..].fill(0x80);
-    std::fs::write(dir.path().join("4.bmp"), same_size).unwrap();
+    dir.file("4.bmp", same_size);
     let ctx = test_ctx();
     let drawn = |v: &mut Viewer| {
         let mut c = Canvas::new(320, 240);
@@ -880,8 +881,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
 #[test]
 fn delete_asks_then_sends_the_picture_to_the_recycle_bin_and_shows_the_next() {
     let root = tempfile::tempdir().unwrap();
-    let pics = root.path().join("Pictures");
-    std::fs::create_dir(&pics).unwrap();
+    let pics = root.folder("Pictures");
     for n in ["a.bmp", "b.bmp"] {
         std::fs::write(pics.join(n), bmp(4, 4)).unwrap();
     }
@@ -939,8 +939,7 @@ fn shift_delete_erases_the_file_it_asked_about_and_no_other_under_its_name() {
 #[test]
 fn delete_that_asks_nothing_takes_the_picture_on_screen_and_no_other() {
     let dir = folder(&[("a.bmp", 4, 4), ("b.bmp", 4, 4), ("c.bmp", 4, 4), ("d.bmp", 4, 4)]);
-    let config = dir.path().join("config.toml");
-    std::fs::write(&config, "[recycle_bin]\nconfirm = false\n").unwrap();
+    dir.file("config.toml", "[recycle_bin]\nconfirm = false\n");
     let _bin = reprisefs::trash::TempBin::at(dir.path());
     let left = || -> String {
         let there = |n: &char| dir.path().join(format!("{n}.bmp")).exists();
@@ -982,7 +981,7 @@ fn delete_that_asks_nothing_takes_the_picture_on_screen_and_no_other() {
     press(&mut v, keysym::LEFT, ctx);
     assert!(v.lingering.is_some() && v.blank_loading());
     press(&mut v, keysym::DELETE, ctx);
-    std::fs::write(dir.path().join("c.bmp"), bmp(5, 5)).unwrap();
+    dir.file("c.bmp", bmp(5, 5));
     land(&mut v);
     assert_eq!(left(), "cd", "another c.bmp than the one in the box");
 
@@ -1098,7 +1097,7 @@ fn delete_takes_a_file_with_the_same_bytes_under_another_stamp() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.jpg");
-    std::fs::write(dir.path().join("config.toml"), "[recycle_bin]\nconfirm = false\n").unwrap();
+    dir.file("config.toml", "[recycle_bin]\nconfirm = false\n");
     let _bin = reprisefs::trash::TempBin::at(dir.path());
     let mut ctx = test_ctx();
     let turn = |v: &mut Viewer, ctx: &mut Ctx| {
@@ -1134,7 +1133,7 @@ fn delete_compares_the_bytes_where_a_drive_tells_no_two_writes_apart_by_their_ti
     }
     let dir = folder(&[]);
     let path = dir.path().join("a.bmp");
-    std::fs::write(dir.path().join("config.toml"), "[recycle_bin]\nconfirm = false\n").unwrap();
+    dir.file("config.toml", "[recycle_bin]\nconfirm = false\n");
     let _bin = reprisefs::trash::TempBin::at(dir.path());
     let mut ctx = test_ctx();
     for (time, rewritten) in [
@@ -1426,7 +1425,7 @@ fn a_picture_of_a_type_the_desktop_does_not_show_greys_its_background_row_and_sa
 #[test]
 fn a_file_that_does_not_open_says_why_in_the_box() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("broken.png"), b"not a picture").unwrap();
+    dir.file("broken.png", b"not a picture");
     for (name, why) in [("broken.png", load::cannot_open()), ("nothere.bmp", load::not_found())] {
         let v = opened(dir.path().join(name));
         assert_eq!(v.blank, Blank::Failed(why.clone()), "{name}");
@@ -1725,8 +1724,7 @@ fn an_opened_picture_goes_to_the_recent_files_and_its_neighbours_and_an_unreadab
     let xbel = dir.path().join("recently-used.xbel");
     let a = dir.path().join("a.bmp");
     let mut v = Viewer::new(None);
-    let bad = dir.path().join("bad.bmp");
-    std::fs::write(&bad, "not a picture").unwrap();
+    let bad = dir.file("bad.bmp", "not a picture");
     v.recent = Recent::at(DESKTOP, Some(xbel.clone()));
     v.show(bad);
     v.show(a.clone());
@@ -1867,8 +1865,7 @@ fn scratch_cache() {
 fn zip_of_photos() -> (tempfile::TempDir, PathBuf, PathBuf) {
     scratch_cache();
     let dir = folder(&[("b.bmp", 4, 4), ("a.bmp", 2, 2)]);
-    std::fs::create_dir(dir.path().join("sub")).unwrap();
-    std::fs::write(dir.path().join("sub/c.bmp"), bmp(3, 3)).unwrap();
+    dir.file("sub/c.bmp", bmp(3, 3));
     let zip = dir.path().join("Photos.zip");
     let made = std::process::Command::new("bsdtar")
         .args(["-c", "--format", "zip", "-f"])
@@ -2468,8 +2465,7 @@ mod saving {
     #[test]
     fn save_as_writes_png_with_its_alpha_and_jpeg_and_bmp_on_white() {
         let dir = tempfile::tempdir().unwrap();
-        let png = dir.path().join("pic.png");
-        std::fs::write(&png, see_through_png()).unwrap();
+        let png = dir.file("pic.png", see_through_png());
         let mut ctx = test_ctx();
         let want = rgba(&png);
         for (filter, ext) in [(0, "png"), (1, "jpg"), (3, "bmp")] {
@@ -2503,8 +2499,7 @@ mod saving {
     #[test]
     fn picking_jpeg_in_save_as_renames_the_png_and_writes_a_jpeg_beside_it() {
         let dir = tempfile::tempdir().unwrap();
-        let png = dir.path().join("b-dark.png");
-        std::fs::write(&png, see_through_png()).unwrap();
+        let png = dir.file("b-dark.png", see_through_png());
         let mut ctx = test_ctx();
         let mut v = opened(png.clone());
         v.saveas_dialog();
@@ -2533,8 +2528,7 @@ mod saving {
     #[test]
     fn save_as_a_jpeg_xl_hands_the_encoder_the_alpha() {
         let dir = tempfile::tempdir().unwrap();
-        let png = dir.path().join("pic.png");
-        std::fs::write(&png, see_through_png()).unwrap();
+        let png = dir.file("pic.png", see_through_png());
         let mut ctx = test_ctx();
         let mut v = opened(png);
         v.encoder = |px, w, h, how, _| {
@@ -2690,8 +2684,7 @@ mod saving {
         assert_eq!(p.frames.len(), 1, "two 6x2 frames pass the budget");
         assert!(p.animated_file);
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("spin.png");
-        std::fs::write(&path, apng()).unwrap();
+        let path = dir.file("spin.png", apng());
         let mut v = opened(path.clone());
         v.picture = Some(p);
         v.saveas_dialog();
@@ -2839,8 +2832,7 @@ mod saving {
     #[test]
     fn a_turned_png_with_exif_is_written_over_whole_upright_with_its_exif() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("tagged.png");
-        std::fs::write(&path, exif_png(&orientation_tiff(5))).unwrap();
+        let path = dir.file("tagged.png", exif_png(&orientation_tiff(5)));
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
@@ -2956,8 +2948,7 @@ mod saving {
     fn a_copy_whose_encoder_refused_the_color_profile_says_so_and_a_close_waits_for_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
-        let path = dir.path().join("a.jpg");
-        std::fs::write(&path, tagged(&Still::Jpg(90), &icc(b"RGB "))).unwrap();
+        let path = dir.file("a.jpg", tagged(&Still::Jpg(90), &icc(b"RGB ")));
         for refused in [false, true] {
             let mut v = opened(path.clone());
             v.encoder = match refused {
@@ -3014,8 +3005,7 @@ mod saving {
             ("broken.jpg", &broken, false, 1, true),
             ("broken.bmp", &broken, false, 3, false),
         ] {
-            let path = dir.path().join("shown.png");
-            std::fs::write(&path, bytes).unwrap();
+            let path = dir.file("shown.png", bytes);
             let mut v = opened(path.clone());
             if gone {
                 std::fs::remove_file(&path).unwrap();
@@ -3079,8 +3069,7 @@ mod saving {
     #[test]
     fn closing_on_a_turned_png_asks_once_and_yes_writes_it_over_its_file() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.png");
-        std::fs::write(&path, see_through_png()).unwrap();
+        let path = dir.file("a.png", see_through_png());
         let want = rgba(&path);
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
@@ -3131,8 +3120,7 @@ mod saving {
         let (srgb, gama, chrm, dims) = info(&file);
         assert!(srgb.is_some() && gama.is_some() && chrm.is_some() && dims.is_some());
         for turns in [1, 2] {
-            let path = dir.path().join(format!("{turns}.png"));
-            std::fs::write(&path, &file).unwrap();
+            let path = dir.file(format!("{turns}.png"), &file);
             let mut v = opened(path.clone());
             for _ in 0..turns {
                 ctrl(&mut v, u32::from(b'r'), &mut ctx);
@@ -3178,8 +3166,7 @@ mod saving {
             ("text", png_with(false, "tEXt"), details),
             ("spin", apng(), "Only the frame shown would be kept."),
         ] {
-            let path = dir.path().join(format!("{name}.png"));
-            std::fs::write(&path, &bytes).unwrap();
+            let path = dir.file(format!("{name}.png"), &bytes);
             let mut v = opened(path.clone());
             ctrl(&mut v, u32::from(b'r'), &mut ctx);
             v.event(MAIN, Event::CloseRequest, &mut ctx);
@@ -3199,8 +3186,7 @@ mod saving {
     #[test]
     fn a_png_changed_after_it_opened_keeps_its_turn_on_leaving_and_goes_on_to_save_as() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.png");
-        std::fs::write(&path, see_through_png()).unwrap();
+        let path = dir.file("a.png", see_through_png());
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
@@ -3228,8 +3214,7 @@ mod saving {
     #[test]
     fn cancel_or_no_on_the_question_over_a_turned_png_leaves_its_file() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.png");
-        std::fs::write(&path, see_through_png()).unwrap();
+        let path = dir.file("a.png", see_through_png());
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
@@ -3245,8 +3230,7 @@ mod saving {
     #[test]
     fn a_read_only_turned_png_asks_and_yes_opens_save_as() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.png");
-        std::fs::write(&path, see_through_png()).unwrap();
+        let path = dir.file("a.png", see_through_png());
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
@@ -3263,8 +3247,7 @@ mod saving {
     #[test]
     fn a_turned_png_that_fails_to_save_over_keeps_its_turn_and_then_asks_for_save_as() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.png");
-        std::fs::write(&path, see_through_png()).unwrap();
+        let path = dir.file("a.png", see_through_png());
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         v.encoder = |_, _, _, _, _| Err("the disk is full".into());
@@ -3347,8 +3330,7 @@ mod saving {
     #[test]
     fn save_as_writes_the_picture_turned_as_the_view_shows_it() {
         let dir = tempfile::tempdir().unwrap();
-        let png = dir.path().join("pic.png");
-        std::fs::write(&png, see_through_png()).unwrap();
+        let png = dir.file("pic.png", see_through_png());
         let want = rgba(&png);
         let mut ctx = test_ctx();
         let mut v = opened(png);
@@ -3366,8 +3348,7 @@ mod saving {
     #[test]
     fn a_read_only_jpeg_turns_on_screen_with_a_note() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.jpg");
-        std::fs::write(&path, jpeg(None)).unwrap();
+        let path = dir.file("photo.jpg", jpeg(None));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
@@ -3381,8 +3362,7 @@ mod saving {
     #[test]
     fn a_jpeg_changed_after_it_opened_is_not_turned_and_shows_as_it_is_now() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.jpg");
-        std::fs::write(&path, jpeg(None)).unwrap();
+        let path = dir.file("photo.jpg", jpeg(None));
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         assert_eq!(v.status_texts(&ctx)[2], "6 x 4");
@@ -3406,7 +3386,7 @@ mod saving {
         let dir = folder(&[("a.bmp", 4, 4)]);
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
-        std::fs::write(dir.path().join("a.bmp"), bmp(3, 5)).unwrap();
+        dir.file("a.bmp", bmp(3, 5));
         save_as(&mut v, &mut ctx, dir.path().join("b"), 0);
         assert_eq!(rgba(&dir.path().join("b.png")).dimensions(), (3, 5));
     }
@@ -3490,8 +3470,7 @@ mod saving {
     #[test]
     fn a_save_over_a_read_only_file_blames_the_file() {
         let dir = folder(&[("a.bmp", 4, 4)]);
-        let target = dir.path().join("b.png");
-        std::fs::write(&target, b"old").unwrap();
+        let target = dir.file("b.png", b"old");
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o444)).unwrap();
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
@@ -3527,8 +3506,7 @@ mod saving {
     #[test]
     fn a_failing_or_panicking_encoder_leaves_the_file_it_would_replace() {
         let dir = folder(&[("a.bmp", 4, 4)]);
-        let target = dir.path().join("b.png");
-        std::fs::write(&target, b"old").unwrap();
+        let target = dir.file("b.png", b"old");
         let mut ctx = test_ctx();
         let encoders: [(Encoder, &str); 2] = [
             (|_, _, _, _, _| Err("no room".into()), "no room"),
@@ -3629,8 +3607,7 @@ mod saving {
     fn the_replace_question_and_the_quality_row_are_pinned_per_interface() {
         reprisekit::pins::fonts();
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.jpg");
-        std::fs::write(&path, jpeg(None)).unwrap();
+        let path = dir.file("photo.jpg", jpeg(None));
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let mut ctx = test_ctx();
@@ -4017,8 +3994,8 @@ fn held(ctrl: bool, shift: bool, alt: bool) -> Mods {
 #[test]
 fn a_delete_under_settings_that_cannot_be_read_says_so_in_its_question() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join("a.bmp"), bmp(4, 4)).unwrap();
-    std::fs::write(root.path().join("config.toml"), "[recycle_bin\n").unwrap();
+    root.file("a.bmp", bmp(4, 4));
+    root.file("config.toml", "[recycle_bin\n");
     let _bin = reprisefs::trash::TempBin::at(root.path());
     let mut v = opened(root.path().join("a.bmp"));
     press(&mut v, keysym::DELETE, &mut test_ctx());
@@ -4033,9 +4010,8 @@ fn a_delete_under_settings_that_cannot_be_read_says_so_in_its_question() {
 #[test]
 fn delete_with_ctrl_or_alt_held_asks_nothing() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join("a.bmp"), bmp(4, 4)).unwrap();
-    let config = root.path().join("config.toml");
-    std::fs::write(&config, "[recycle_bin]\nconfirm = true\n").unwrap();
+    root.file("a.bmp", bmp(4, 4));
+    root.file("config.toml", "[recycle_bin]\nconfirm = true\n");
     let _bin = reprisefs::trash::TempBin::at(root.path());
     let mut v = opened(root.path().join("a.bmp"));
     let mut ctx = test_ctx();
@@ -4276,7 +4252,7 @@ fn a_picture_saved_by_another_program_shows_as_it_is_now_at_the_same_zoom() {
 fn a_picture_that_cannot_be_shown_keeps_its_place_in_the_folder_on_the_status_bar() {
     let dir = tempfile::tempdir().unwrap();
     replace_png(&dir.path().join("a.png"), (4, 4));
-    std::fs::write(dir.path().join("b.jpg"), b"").unwrap();
+    dir.file("b.jpg", b"");
     let ctx = test_ctx();
     let v = opened(dir.path().join("b.jpg"));
     assert_eq!(v.status_texts(&ctx)[..3], ["b.jpg", "2 of 2", ""]);

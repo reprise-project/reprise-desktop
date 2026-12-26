@@ -5,6 +5,7 @@ use crate::view::Lay;
 use repriseapp::filedlg::Driven;
 use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisebus::testbus::until;
+use reprisebus::testsession::TestDir as _;
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::palette;
@@ -1547,7 +1548,7 @@ fn no_on_the_recovered_question_sends_the_picture_to_the_recycle_bin_and_offers_
 fn no_when_the_bin_refuses_the_picture_keeps_it_and_says_so() {
     let tmp = tempfile::tempdir().unwrap();
     let _bin = reprisefs::trash::TempBin::at(tmp.path());
-    std::fs::write(tmp.path().join("Trash"), "a file where the bin would be").unwrap();
+    tmp.file("Trash", "a file where the bin would be");
     let dir = tmp.path().join("recovery");
     let mut ctx = test_ctx();
     edited_picture(&dir, &mut ctx).keep_for_recovery(&dir, 1, "cat");
@@ -1858,8 +1859,7 @@ fn save_on_a_gif_opens_save_as_on_a_png_and_leaves_the_gif() {
 #[test]
 fn a_background_much_smaller_than_the_screen_asks_to_be_centered_or_enlarged() {
     let dir = tempfile::tempdir().unwrap();
-    let pic = dir.path().join("small.png");
-    std::fs::write(&pic, black_png()).unwrap();
+    let pic = dir.file("small.png", black_png());
     let mut p = Paint::new(Some(pic.clone()));
     p.config = dir.path().join("config.toml");
     let (w, h) = (p.doc.img.w, p.doc.img.h);
@@ -1999,8 +1999,7 @@ fn paste_from_floats_the_picked_picture_at_the_view_s_top_left() {
     assert!(prompt_text(&p).is_some_and(|t| t.contains("The file was not found.")));
     assert!(p.open.is_some(), "Paste From stays up behind the box");
 
-    let junk = dir.path().join("junk.png");
-    std::fs::write(&junk, b"not a picture").unwrap();
+    let junk = dir.file("junk.png", b"not a picture");
     let mut p = Paint::new(None);
     p.command(menu::title::EDIT, menu::row::PASTE_FROM, &ctx);
     p.open_driven(Driven::Picked(junk), &ctx);
@@ -2128,8 +2127,7 @@ fn yes_over_a_file_changed_on_disk_saves_a_paste_that_landed_under_the_box() {
 fn a_file_changed_while_its_jxl_encodes_asks_and_yes_acts_on_the_close_pressed_meanwhile() {
     static OTHER: Mutex<Option<PathBuf>> = Mutex::new(None);
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("dunes.jxl");
-    std::fs::write(&path, "old").unwrap();
+    let path = dir.file("dunes.jxl", "old");
     let (mut p, mut ctx) = fresh();
     p.path = Some(path.clone());
     p.stamp = Stamp::of(&path);
@@ -2221,8 +2219,7 @@ fn no_on_save_changes_lets_go_of_a_picture_pasted_under_it() {
 
 /// After No on the Save changes that Open asked; the path is the recovery file.
 fn no_then_open(dir: &Path, ctx: &mut Ctx) -> (Paint, PathBuf) {
-    let kept = dir.join("kept.png");
-    std::fs::write(&kept, black_png()).unwrap();
+    let kept = dir.file("kept.png", black_png());
     let mut p = changed_picture(dir, ctx);
     p.rescued = Some(kept.clone());
     p.command(menu::title::FILE, menu::row::OPEN, ctx);
@@ -2253,8 +2250,7 @@ fn cancel_in_open_after_no_keeps_the_picture_unsaved_and_a_close_asks_again() {
 #[test]
 fn a_pick_after_no_that_fails_to_load_keeps_the_picture_and_the_next_pick_asks_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let bad = dir.path().join("bad.png");
-    std::fs::write(&bad, "not a picture").unwrap();
+    let bad = dir.file("bad.png", "not a picture");
     let picked = dir.path().join("picked.png");
     file::save(&Bitmap::new(3, 3, WHITE), &picked, &PNG).unwrap();
     let mut ctx = test_ctx();
@@ -2303,10 +2299,8 @@ fn opening_the_recovery_file_after_no_shows_it_as_the_unsaved_picture_it_holds()
 #[test]
 fn no_on_a_pick_after_a_paste_under_open_that_fails_to_load_keeps_the_paste_unsaved() {
     let dir = tempfile::tempdir().unwrap();
-    let bad = dir.path().join("bad.png");
-    std::fs::write(&bad, "not a picture").unwrap();
-    let kept = dir.path().join("kept.png");
-    std::fs::write(&kept, black_png()).unwrap();
+    let bad = dir.file("bad.png", "not a picture");
+    let kept = dir.file("kept.png", black_png());
     let (mut p, mut ctx) = fresh();
     p.rescued = Some(kept.clone());
     p.command(menu::title::FILE, menu::row::OPEN, &ctx);
@@ -3706,8 +3700,7 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_updates_the_zip_then_qu
 #[test]
 fn a_jxl_copy_out_of_a_zip_encodes_on_the_worker_then_updates_the_zip() {
     let dir = tempfile::tempdir().unwrap();
-    let pic = dir.path().join("dunes.jxl");
-    std::fs::write(&pic, b"old").unwrap();
+    let pic = dir.file("dunes.jxl", b"old");
     let zip = zip_of(dir.path(), "dunes.jxl");
     let (mut p, mut ctx) = fresh();
     p.encoder = |_, _, _| Ok(b"new".to_vec().into());
@@ -3727,8 +3720,7 @@ fn a_jxl_copy_out_of_a_zip_encodes_on_the_worker_then_updates_the_zip() {
 #[test]
 fn a_close_pressed_during_a_jxl_save_into_a_zip_quits_once_the_zip_holds_it() {
     let dir = tempfile::tempdir().unwrap();
-    let pic = dir.path().join("dunes.jxl");
-    std::fs::write(&pic, b"old").unwrap();
+    let pic = dir.file("dunes.jxl", b"old");
     let zip = zip_of(dir.path(), "dunes.jxl");
     let (mut p, mut ctx) = fresh();
     p.encoder = |_, _, _| Ok(b"new".to_vec().into());
@@ -3751,8 +3743,7 @@ fn a_save_whose_encoder_refused_the_color_profile_says_so_and_a_close_waits_for_
     let said = "Paint saved the picture without its color profile, which the JPEG XL encoder \
                 cannot read. Its colors may look different.";
     for zipped in [false, true] {
-        let pic = dir.path().join("dunes.jxl");
-        std::fs::write(&pic, b"old").unwrap();
+        let pic = dir.file("dunes.jxl", b"old");
         let mut p = Paint::new(None);
         p.encoder = |_, _, _| {
             Ok(reprisefs::stillfile::Coded { bytes: b"new".to_vec(), profile_refused: true })
@@ -3795,8 +3786,7 @@ fn a_second_save_while_a_jxl_encodes_is_refused() {
 #[test]
 fn save_as_keeps_its_jpeg_quality_only_once_the_file_is_written() {
     let dir = tempfile::tempdir().unwrap();
-    let jpg = dir.path().join("cat.jpg");
-    std::fs::write(&jpg, b"old").unwrap();
+    let jpg = dir.file("cat.jpg", b"old");
     let mut p = Paint::new(None);
     p.doc.dirty = true;
     let fifty = 3;
@@ -3852,8 +3842,7 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
 #[test]
 fn yes_on_the_update_box_says_why_a_zip_cannot_be_written() {
     let (dir, pic) = read_only_picture();
-    let zip = dir.path().join("Photos.zip");
-    std::fs::write(&zip, "not a zip").unwrap();
+    let zip = dir.file("Photos.zip", "not a zip");
     let mut p = Paint::new(Some(pic));
     p.zip_entry = Some((zip.clone(), "dunes.bmp".into(), false));
     p.doc.dirty = true;
@@ -5100,8 +5089,7 @@ fn stated(path: &Path) -> Option<(u16, Option<i64>, (u8, u8))> {
 #[test]
 fn a_photo_cropped_and_saved_keeps_its_date_taken_upright_at_its_new_size() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("photo.jpg");
-    std::fs::write(&path, dated_jpeg()).unwrap();
+    let path = dir.file("photo.jpg", dated_jpeg());
     let taken = stated(&path).unwrap().1;
     assert!(taken.is_some());
     let mut p = Paint::new(Some(path.clone()));
@@ -5159,8 +5147,7 @@ fn a_cropped_photo_s_exif_holds_nothing_of_the_picture_before() {
 #[test]
 fn a_recovered_photo_still_has_its_date_taken() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("photo.jpg");
-    std::fs::write(&path, dated_jpeg()).unwrap();
+    let path = dir.file("photo.jpg", dated_jpeg());
     let taken = stated(&path).unwrap().1;
     let mut p = Paint::new(Some(path));
     p.rescue_dir = Some(dir.path().join("recovery"));
@@ -5232,8 +5219,7 @@ fn a_save_over_a_photo_keeps_its_title_and_asks_once_before_other_text_goes() {
     let segment = [&[0xff, 0xe1], &len[..], packet.as_bytes()].concat();
     let photo = reprisefs::orient::with_segment(&dated_jpeg(), &segment).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("photo.jpg");
-    std::fs::write(&path, &photo).unwrap();
+    let path = dir.file("photo.jpg", &photo);
     let holds = |path: &Path, what: &[u8]| {
         let bytes = std::fs::read(path).unwrap();
         bytes.windows(what.len()).any(|w| w == what)
@@ -5357,8 +5343,7 @@ fn the_first_save_over_an_animated_or_a_16_bit_png_asks_and_no_writes_nothing() 
 #[test]
 fn a_recovered_picture_is_not_saved_onto_its_own_recovery_file() {
     let dir = tempfile::tempdir().unwrap();
-    let kept = dir.path().join("kept.png");
-    std::fs::write(&kept, black_png()).unwrap();
+    let kept = dir.file("kept.png", black_png());
     let mut p = Paint::new(None);
     p.recovered_answered(kept.clone(), Some(0));
     p.saveas_dialog();
@@ -5390,8 +5375,7 @@ fn a_close_with_the_button_down_asks_to_save_the_stroke() {
 #[test]
 fn the_colours_and_the_line_width_stay_through_open_new_a_scan_and_a_recovered_picture() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("next.png");
-    std::fs::write(&path, black_png()).unwrap();
+    let path = dir.file("next.png", black_png());
     let mut p = Paint::new(None);
     (p.doc.primary, p.doc.secondary, p.doc.opts.width) = (RED, BLACK, 5);
     let open = |p: &mut Paint| p.open_driven(Driven::Picked(path.clone()), &test_ctx());
