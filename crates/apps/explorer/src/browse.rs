@@ -103,16 +103,15 @@ impl Browse {
 }
 
 pub fn prompt(pick: Pick, items: &[PathBuf]) -> String {
-    let what = match items {
-        [one] => format!("'{}'", reprisefs::names::of(one)),
-        many => tr!("browse-prompt-selected-items", count = many.len()),
+    let how = match pick {
+        Pick::Move => "move",
+        Pick::Copy => "copy",
+        Pick::Extract => "extract",
     };
-    let (verb, button) = match pick {
-        Pick::Move => ("move", tr!("browse-prompt-move")),
-        Pick::Copy => ("copy", tr!("browse-prompt-copy")),
-        Pick::Extract => return tr!("browse-prompt-extract", what = what),
-    };
-    tr!("browse-prompt-pick-the-folder-to-verb-what", verb = verb, what = what, button = button)
+    match items {
+        [one] => tr!("browse-prompt-one", how = how, name = reprisefs::names::of(one)),
+        many => tr!("browse-prompt-many", how = how, count = many.len()),
+    }
 }
 
 /// A folder the picker can put things in: a place with a directory this process
@@ -832,6 +831,11 @@ mod tests {
         assert_eq!(
             prompt(Pick::Copy, &[PathBuf::from("/x/a"), PathBuf::from("/x/b")]),
             "Pick the folder to copy the 2 selected items to, then click Copy."
+        );
+        assert_eq!(
+            prompt(Pick::Extract, &[PathBuf::from("/x/a.zip")]),
+            "Pick the folder to extract 'a.zip' to, then click Extract. A new folder named after \
+             each archive holds its files."
         );
     }
 

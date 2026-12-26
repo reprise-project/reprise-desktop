@@ -346,8 +346,19 @@ browse-rename-error-title-error-renaming-file-or-folder = Error Renaming File or
 browse-make-error-title-error-creating-folder = Error Creating Folder
 browse-prompt-move = Move
 browse-prompt-copy = Copy
-browse-prompt-extract = Pick the folder to extract { $what } to, then click Extract. A new folder named after each archive holds its files.
-browse-prompt-pick-the-folder-to-verb-what = Pick the folder to { $verb } { $what } to, then click { $button }.
+# Over the folder list. $how is move, copy or extract; browse-prompt-move, browse-prompt-copy and
+# browse-items-extract are the buttons.
+browse-prompt-one = { $how ->
+    [move] Pick the folder to move '{ $name }' to, then click Move.
+    [extract] Pick the folder to extract '{ $name }' to, then click Extract. A new folder named after each archive holds its files.
+   *[copy] Pick the folder to copy '{ $name }' to, then click Copy.
+}
+# The same for several items.
+browse-prompt-many = { $how ->
+    [move] Pick the folder to move the { $count } selected items to, then click Move.
+    [extract] Pick the folder to extract the { $count } selected items to, then click Extract. A new folder named after each archive holds its files.
+   *[copy] Pick the folder to copy the { $count } selected items to, then click Copy.
+}
 new-folder-name = New Folder
 browse-items-extract = Extract
 browse-event-cannot-create-new-folder-e = Cannot create New Folder: { $e }
@@ -662,7 +673,6 @@ props-choice-differs = Differs between the items
 props-size-not-known = Not known
 props-change-failed = Cannot change { $name }: { $e }
 props-dialog-title = { $caption } Properties
-browse-prompt-selected-items = the { $count } selected items
 
 ## Compressed folders
 archive-open-failed-title = Compressed (zipped) Folders
