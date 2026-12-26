@@ -3,6 +3,7 @@
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::BUTTON_W;
 use crate::controls::form::{self, CANCEL, Control, Form, Item, OK};
+use crate::controls::printpage;
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::{DialogFont, TextRenderer};
@@ -377,14 +378,9 @@ const INK: Color = Color::rgb(160, 160, 160);
 /// `s`'s page drawn as large as fits in `r` (logical px), scaled by `p.s`.
 pub fn draw_preview(c: &mut Canvas, p: &Paint, s: &PageSetup, r: Rect) {
     let (w, h) = s.size();
-    let room = (r.width - 2 * PREVIEW_INSET - SHADOW, r.height - 2 * PREVIEW_INSET - SHADOW);
-    let (sw, sh) = if room.0 as i64 * h as i64 > room.1 as i64 * w as i64 {
-        ((room.1 as i64 * w as i64 / h as i64) as i32, room.1)
-    } else {
-        (room.0, (room.0 as i64 * h as i64 / w as i64) as i32)
-    };
-    let sheet =
-        Rect::new(r.x + (r.width - SHADOW - sw) / 2, r.y + (r.height - SHADOW - sh) / 2, sw, sh);
+    let room = Rect::new(r.x, r.y, r.width - SHADOW, r.height - SHADOW).inset(PREVIEW_INSET);
+    let sheet = printpage::fit(w, h, room);
+    let (sw, sh) = (sheet.width, sheet.height);
     let at = |v: Rect| v.scaled(p.s);
     let shadow = Rect::new(sheet.x + SHADOW, sheet.y + SHADOW, sw, sh);
     c.fill_rect(at(shadow), p.cs.button_dk_shadow);

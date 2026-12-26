@@ -1,4 +1,4 @@
-reprisekit-gallery@1 ae843d9ee743c665
+reprisekit-gallery@1 c128ad8829122194
 file-dialog-glass b0d04008acfff817 2c2b224abd7ed9c0
 file-dialog-onyx a386be37ef1b06ba 0de38637f5f06ce4
 tray-arrow-blue-schemes d359da4c1f2a2ef8 16f3ad2866d5f157
@@ -123,8 +123,8 @@ bin-sheet@1 178eddbe3a19acc9
 folder-sheet@1 8592a5069d44b48b
 import-sheet@1 59950a2e504b371a
 stats-panel@1 ea449f000d4dc793
-glass@1 114288d2ec7659f1
-glass-dark@1 291300d6c3f2cb9c
+glass@1 55b38b1139cb6258
+glass-dark@1 775de42a4677170d
 glass-scale2@1 8f71bc469e822a28
 glass-contrast-controls@1 3b04ad8836951aa1
 show-desktop@1 220bb86b64aaafa4

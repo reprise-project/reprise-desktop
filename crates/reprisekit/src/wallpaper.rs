@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use crate::raster::{Canvas, Rect, RectF};
+use crate::raster::{Canvas, Rect, RectF, grown_size};
 use crate::theme::Color;
 
 /// In pixels.
@@ -90,7 +90,7 @@ pub fn composed_known(
             } else if position != Position::Stretch {
                 // The middle of the picture in the screen's shape, scaled to the screen.
                 let (sw, sh) = img.device_size();
-                let (cw, ch) = crate::saver::fit_size(w, h, sw, sh);
+                let (cw, ch) = grown_size(w, h, (sw, sh));
                 let (ox, oy) = ((sw - cw) / 2, (sh - ch) / 2);
                 Cow::Owned(Canvas::resample_box_from(cw, ch, w, h, |x, y| {
                     img.pixels[((oy + y) * sw + ox + x) as usize]
@@ -109,7 +109,7 @@ pub fn composed_known(
         }
         Position::Fit => {
             let (sw, sh) = img.device_size();
-            let (fw, fh) = crate::saver::fit_size(sw, sh, w, h);
+            let (fw, fh) = grown_size(sw, sh, (w, h));
             let fitted =
                 Canvas::resample_box_from(sw, sh, fw, fh, |x, y| img.pixels[(y * sw + x) as usize]);
             let mut out = blank();
@@ -153,7 +153,7 @@ pub fn composed_known(
 /// boxes). Neighbouring parts share their edges.
 pub fn span_crop(sw: u32, sh: u32, whole: Rect, part: Rect) -> RectF {
     let (ww, wh) = (whole.width.max(1), whole.height.max(1));
-    let (cw, ch) = crate::saver::fit_size(ww as u32, wh as u32, sw, sh);
+    let (cw, ch) = grown_size(ww as u32, wh as u32, (sw, sh));
     let (ox, oy) = ((sw - cw) / 2, (sh - ch) / 2);
     let edge = |at: i32, from: i32, len: i32, c: u32, o: u32| {
         let k = f64::from(at - from) * f64::from(c) / f64::from(len);

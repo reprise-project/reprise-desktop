@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use reprisefs::{thumbnailers, thumbpipe};
 use reprisekit::art::folderpic;
-use reprisekit::raster::Canvas;
+use reprisekit::icon::centred;
+use reprisekit::raster::{Canvas, fit_size};
 
 use crate::{
     compositor::State,
@@ -123,13 +124,9 @@ pub(crate) fn icon_of(thumb: &thumbpipe::Thumb, scale: i32) -> Canvas {
 pub(crate) fn whole_icon(thumb: &thumbpipe::Thumb, scale: i32) -> Canvas {
     let side = (ICON_PX * scale) as u32;
     let (sw, sh) = (thumb.width, thumb.height);
-    let (w, h) = reprisekit::raster::fit_size(sw, sh, (side, side));
+    let (w, h) = fit_size(sw, sh, (side, side));
     let px = |x, y| thumb.pixels[(y * sw + x) as usize];
-    let icon = Canvas::resample_box_from(sw, sh, w, h, px);
-    let mut out = Canvas::new(side, side);
-    let at = |room: u32| ((side - room) / 2) as i32;
-    out.blit_over(at(w), at(h), &icon);
-    out
+    centred(Canvas::resample_box_from(sw, sh, w, h, px), side)
 }
 
 impl State {

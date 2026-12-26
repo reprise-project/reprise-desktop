@@ -1,5 +1,5 @@
-use crate::icon::{centred, fitted, premultiply};
-use crate::raster::Canvas;
+use crate::icon::{centred, premultiply};
+use crate::raster::{Canvas, grown_size};
 use std::borrow::Cow;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -147,7 +147,7 @@ fn fit_raster(c: &Canvas, px: u32) -> Canvas {
     } else if w > px || h > px {
         shrink_to_ink(c, px)
     } else {
-        let (tw, th) = fitted(w, h, px);
+        let (tw, th) = grown_size(w, h, (px, px));
         centred(c.resample_box(tw, th), px)
     }
 }
@@ -179,7 +179,7 @@ fn shrink_to_ink(c: &Canvas, px: u32) -> Canvas {
             ink.pixels[(y * bw + x) as usize] = c.get((x0 + x) as i32, (y0 + y) as i32);
         }
     }
-    let (tw, th) = fitted(bw, bh, px);
+    let (tw, th) = grown_size(bw, bh, (px, px));
     centred(ink.resample_box(tw, th), px)
 }
 

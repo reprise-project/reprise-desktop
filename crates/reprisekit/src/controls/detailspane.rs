@@ -6,6 +6,7 @@
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
 use crate::controls::metrics::ControlMetrics;
+use crate::controls::shellview::fit_thumb;
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
@@ -45,15 +46,7 @@ pub struct DetailsPane {
 /// its own size.
 pub fn fit_picture(pic: &Canvas, u: TextUnits) -> Canvas {
     let edge = u.icon(ICON) as u32;
-    let (lw, lh) = crate::raster::fit_size(pic.width, pic.height, (edge, edge));
-    if (lw, lh) == (pic.width, pic.height) {
-        return pic.clone();
-    }
-    let s = pic.scale().max(1) as u32;
-    let (sw, sh) = pic.device_size();
-    let (w, h) = (lw * s, lh * s);
-    Canvas::resample_box_from(sw, sh, w, h, |x, y| pic.pixels[(y * sw + x) as usize])
-        .at_scale(pic.scale())
+    fit_thumb(pic.clone(), (pic.width, pic.height), edge, pic.scale())
 }
 
 /// The icon grows with the text and keeps its air.
