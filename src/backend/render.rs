@@ -416,8 +416,15 @@ fn render_copy(
     glass.update_copy_backdrop(&mut b.renderer, scene, source, clear, wanted);
     let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
     let shown = (source, output);
-    let mut elements =
-        crate::mirror::elements(&mut b.renderer, copy_frames, parts, shown, (0, 0).into(), true);
+    let mut elements = crate::mirror::elements(
+        &mut b.renderer,
+        copy_frames,
+        parts,
+        shown,
+        (0, 0).into(),
+        true,
+        clear,
+    );
     if let Some(fade) = fade {
         elements.insert(0, OutputElement::Border(fade));
     }
