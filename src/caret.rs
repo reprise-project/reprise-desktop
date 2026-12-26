@@ -171,7 +171,6 @@ impl State {
         // After the withhold, so the keyboard going back to the popup's parent only records it.
         if closes && crate::popupgrab::open(self) {
             crate::popupgrab::dismiss(self);
-            self.refocus_window_over_keyless_layer();
         }
         self.follow_frame_keys();
     }
@@ -196,19 +195,6 @@ impl State {
             && let Some(w) = self.focused
         {
             self.redraw_changed(|s| s.redraw_frame(w));
-        }
-    }
-
-    /// A layer surface that takes no keys (a bar whose menu just closed) gets none back: the active
-    /// window does.
-    fn refocus_window_over_keyless_layer(&mut self) {
-        let keyboard = self.keyboard();
-        if !(keyboard.current_focus()).is_some_and(|f| crate::layer::takes_no_keys(self, &f)) {
-            return;
-        }
-        let window = self.focused.and_then(|w| self.win(w)).map(|w| w.wl_surface().clone());
-        if let Some(window) = window {
-            keyboard.set_focus(self, Some(window), SERIAL_COUNTER.next_serial());
         }
     }
 

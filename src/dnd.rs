@@ -561,6 +561,10 @@ impl Dnd {
         self.held_popup.is_open()
     }
 
+    pub fn held_popup(&self) -> Option<PopupGrab<State>> {
+        self.held_popup.grab().cloned()
+    }
+
     pub fn dismiss_held_popup(&mut self) -> bool {
         self.held_popup.dismiss()
     }
