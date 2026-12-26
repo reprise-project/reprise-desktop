@@ -968,7 +968,7 @@ impl RowEdit {
     /// Makes the edit on `entries`. Err when a path names no row it named on the menu, or a
     /// folder would move into itself.
     pub fn apply(&self, entries: &mut Vec<Entry>) -> Result<(), String> {
-        let gone = || "the Start menu changed under the edit".to_string();
+        let gone = || tr!("start-edit-gone");
         match self {
             RowEdit::Rename { at, to } => {
                 let at = resolve(entries, at).ok_or_else(gone)?;
@@ -985,7 +985,7 @@ impl RowEdit {
                     false => resolve(entries, into).ok_or_else(gone)?,
                 };
                 if into.starts_with(&from) {
-                    return Err("a folder cannot move into itself".into());
+                    return Err(tr!("start-edit-into-itself"));
                 }
                 let (&i, parent) = from.split_last().ok_or_else(gone)?;
                 let mut slot = *slot;
@@ -1017,7 +1017,7 @@ impl RowEdit {
 /// `text` with `edit` made to its Start menu. Err when `text` is no TOML, the edit does not apply,
 /// or [`write`] refuses.
 pub fn edit_text(text: &str, edit: &RowEdit) -> Result<String, String> {
-    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let mut doc = crate::parse(text)?;
     let have = read(&doc).unwrap_or_else(default_menu);
     let mut want = have.clone();
     edit.apply(&mut want)?;

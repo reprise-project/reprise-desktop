@@ -38,14 +38,15 @@ pub(crate) struct Autostart {
 }
 
 pub(crate) enum Unwritten {
-    Parse(String),
+    /// The error box's text.
+    Refused(String),
     GaveUp,
 }
 
 /// A part never reached is None or missing.
 #[derive(Default)]
 pub(crate) struct Written {
-    pub(crate) config: Option<std::io::Result<Result<String, Unwritten>>>,
+    pub(crate) config: Option<Result<String, Unwritten>>,
     pub(crate) autostart: Vec<(String, std::io::Result<()>)>,
     pub(crate) proxy: Option<std::io::Result<()>>,
     pub(crate) region: Option<std::io::Result<()>>,
@@ -119,12 +120,14 @@ impl Writes {
         self.probe();
         let mut done = Written::default();
         if let Some((path, edit)) = self.config {
-            done.config = Some(repriseconf::edit(&path, |text| {
-                if turn_to(turn, COMMITTED) {
-                    edit(text).map_err(Unwritten::Parse)
-                } else {
-                    Err(Unwritten::GaveUp)
-                }
+            let mut late = false;
+            let written = repriseconf::edit_config(&path, |text| {
+                late = !turn_to(turn, COMMITTED);
+                if late { Err(String::new()) } else { edit(text) }
+            });
+            done.config = Some(written.map_err(|why| match late {
+                true => Unwritten::GaveUp,
+                false => Unwritten::Refused(why),
             }));
         }
         if !turn_to(turn, COMMITTED) {
@@ -133,7 +136,7 @@ impl Writes {
         if let Some(a) = self.autostart {
             for (e, on) in a.moved {
                 let r = autostart::set_enabled(&a.dir, &e, on, &a.desktops, &a.config_dirs);
-                done.autostart.push((e.id, r));
+                done.autostart.push((e.name, r));
             }
         }
         if let Some((file, vars)) = self.proxy {
@@ -234,7 +237,7 @@ impl SettingsApp {
         let mut ok = true;
         match done.config {
             None => {}
-            Some(Ok(Ok(text))) => {
+            Some(Ok(text)) => {
                 if let Some(want) = sent.want {
                     self.loaded = want;
                 }
@@ -243,33 +246,28 @@ impl SettingsApp {
                 self.wrote_config(text.clone());
                 self.config_read(Ok(text));
             }
-            Some(Ok(Err(Unwritten::GaveUp))) => ok = false,
-            Some(Ok(Err(Unwritten::Parse(e)))) => {
-                log::warn!("{} does not parse, refusing to rewrite it: {e}", self.path.display());
-                self.fail(&tr!("apply-config-toml-does-not-parse-nothing"));
-                ok = false;
-            }
-            Some(Err(e)) => {
-                log::warn!("write {}: {e}", self.path.display());
-                let why = reprisefs::ops::save_why(&self.path, &e);
-                self.fail(&tr!("apply-config-toml-could-not-be-written", why = why));
+            Some(Err(Unwritten::GaveUp)) => ok = false,
+            Some(Err(Unwritten::Refused(why))) => {
+                self.fail(&why);
                 ok = false;
             }
         }
         let mut changed = false;
         let mut failed = None;
-        for (id, r) in done.autostart {
+        let mut names = Vec::new();
+        for (name, r) in done.autostart {
             match r {
                 Ok(()) => changed = true,
                 Err(e) => {
-                    log::warn!("autostart {id}: {e}");
+                    log::warn!("autostart {name}: {e}");
+                    names.push(name);
                     failed = Some(e);
                 }
             }
         }
-        if let Some(e) = failed {
+        if let (Some(e), Some(name)) = (failed, model::and_list(&names)) {
             let why = reprisekit::ioerr::why_ended(&e);
-            self.fail(&tr!("apply-the-autostart-entry-could-not-be", why = why));
+            self.fail(&tr!("apply-the-autostart-entry-could-not-be", name = name, why = why));
             ok = false;
         }
         if changed {

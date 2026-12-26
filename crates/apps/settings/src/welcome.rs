@@ -255,14 +255,10 @@ pub fn write(
     touched: Touched,
     screens: &[String],
 ) -> Result<String, String> {
-    let written = repriseconf::edit(path, |text| {
+    repriseconf::edit_config(path, |text| {
         let (base, want) = with(text, &touched.over(read(text), wanted), screens);
         model::save(text, &want, &base)
-    });
-    match written {
-        Ok(r) => r,
-        Err(e) => Err(e.to_string()),
-    }
+    })
 }
 
 /// The one the login screen wore, which reprise-login names in [`repriselogin::INTERFACE_ENV`],

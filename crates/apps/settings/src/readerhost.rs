@@ -115,7 +115,9 @@ impl SettingsApp {
             log::warn!("screen reader autostart: {e}");
             // A close held for the write shows the sheet again, under its box.
             self.stay_open();
-            self.fail(&tr!("apply-the-autostart-entry-could-not-be", why = ioerr::why_ended(&e)));
+            let name = tr!("magnifierpage-screen-reader");
+            let why = ioerr::why_ended(&e);
+            self.fail(&tr!("apply-the-autostart-entry-could-not-be", name = name, why = why));
         }
         if self.writes.reader_logon_out() > 0 {
             return;

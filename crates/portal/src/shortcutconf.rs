@@ -279,12 +279,11 @@ pub fn read() -> DocumentMut {
 /// or written; it is then left as it was.
 pub fn update<T>(f: impl FnOnce(&mut DocumentMut) -> T) -> Result<T, String> {
     let mut out = None;
-    repriseconf::edit(&repriseconf::config_path(), |text| {
-        let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    repriseconf::edit_config(&repriseconf::config_path(), |text| {
+        let mut doc = repriseconf::parse(text)?;
         out = Some(f(&mut doc));
-        Ok::<_, String>(doc.to_string())
-    })
-    .map_err(|e| e.to_string())??;
+        Ok(doc.to_string())
+    })?;
     out.ok_or_else(|| "config edit did not run".into())
 }
 

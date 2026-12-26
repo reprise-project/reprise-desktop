@@ -77,7 +77,10 @@ fn a_save_that_fails_shows_why_and_does_not_quit() {
     let text = app.error.shown().map(|b| b.fields.text.clone());
     assert_eq!(
         text.as_deref(),
-        Some("config.toml does not parse; the display setting was not saved.")
+        Some(
+            "config.toml has a mistake in line 1: unclosed table, expected `]`. Correct it, then \
+             try again."
+        )
     );
 }
 
@@ -115,7 +118,7 @@ fn a_config_that_does_not_parse_names_its_line() {
     assert_eq!(text, "[general]\nx = \n");
     let err = err.expect("a parse error for the box");
     assert!(
-        err.starts_with("config.toml does not parse at line 2: "),
+        err.starts_with("config.toml has a mistake in line 2: "),
         "the box names line 2, got {err:?}"
     );
 }

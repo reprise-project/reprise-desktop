@@ -72,13 +72,13 @@ pub fn parse(text: &str) -> Result<Policy, String> {
     Ok(p)
 }
 
-pub fn write(policy: &Policy, text: &str) -> Result<String, String> {
-    let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
+/// Into config.toml. Err, worded for an error box, when `recycle_bin` is no table there.
+pub fn write(policy: &Policy, doc: &mut DocumentMut) -> Result<(), String> {
     let t = doc
         .entry("recycle_bin")
         .or_insert_with(toml_edit::table)
         .as_table_mut()
-        .ok_or("recycle_bin is not a table")?;
+        .ok_or_else(|| bad_value("recycle_bin"))?;
     let set_rule = |t: &mut Table, r: Rule| {
         t["remove_immediately"] = value(r.remove_immediately);
         t["max_percent"] = value(i64::from(r.max_percent));
@@ -99,7 +99,7 @@ pub fn write(policy: &Policy, text: &str) -> Result<String, String> {
         }
         t.insert("drives", Item::Table(drives));
     }
-    Ok(doc.to_string())
+    Ok(())
 }
 
 /// Characters of a key a sentence shows. A drive's is a mount point or whatever the file says.
@@ -842,6 +842,12 @@ mod tests {
         assert_eq!(r(250).cap(1000), 1000, "past 100% is the whole drive");
     }
 
+    fn written(p: &Policy, text: &str) -> String {
+        let mut doc = text.parse().unwrap();
+        write(p, &mut doc).unwrap();
+        doc.to_string()
+    }
+
     #[test]
     fn the_config_round_trips_and_keeps_the_rest_of_the_file() {
         let text = "# mine\n[appearance]\ninterface = \"glass\"\n";
@@ -849,14 +855,14 @@ mod tests {
         p.global.max_percent = 7;
         p.drives.insert(HOME.into(), Rule::default());
         p.drives.insert("5A1F-33C2".into(), Rule { remove_immediately: true, max_percent: 1 });
-        let out = write(&p, text).unwrap();
+        let out = written(&p, text);
         assert!(out.starts_with(text), "{out}");
         assert!(out.contains("[recycle_bin.drives.home]"), "{out}");
         assert!(out.contains("[recycle_bin.drives.5A1F-33C2]"), "{out}");
         assert_eq!(parse(&out).as_ref(), Ok(&p));
-        assert_eq!(write(&p, &out).unwrap(), out);
+        assert_eq!(written(&p, &out), out);
         p.drives.clear();
-        let out = write(&p, &out).unwrap();
+        let out = written(&p, &out);
         assert!(!out.contains("drives"), "{out}");
         assert_eq!(parse(&out), Ok(p));
     }
@@ -876,7 +882,7 @@ mod tests {
         assert_eq!(days("30").older_than_days, 30);
         assert_eq!(days("-4").older_than_days, 0);
         assert_eq!(days("99999").older_than_days, MAX_DAYS);
-        assert_eq!(read(&write(&days("30"), "").unwrap()), days("30"));
+        assert_eq!(read(&written(&days("30"), "")), days("30"));
         assert_eq!(
             p.drives[HOME],
             Rule { remove_immediately: true, max_percent: 100 },

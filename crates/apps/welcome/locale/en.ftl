@@ -4,9 +4,6 @@
 title = Welcome to Reprise
 
 ## Errors
-write-failed = Your choice could not be written to { $path }.
-
-    { $error }
 picture-failed = Your picture could not be set.
 
     { $error }

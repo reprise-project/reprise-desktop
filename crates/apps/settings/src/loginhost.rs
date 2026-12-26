@@ -249,9 +249,12 @@ fn read_tagged(path: &Path) -> Result<(MachineConfig, String), Message> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => {
             log::warn!("{at}: {e}");
-            return Err(
-                tr!("loginhost-unreadable", at = at.to_string(), why = e.to_string()).into()
-            );
+            return Err(tr!(
+                "loginhost-unreadable",
+                at = at.to_string(),
+                why = reprisekit::ioerr::why(&e)
+            )
+            .into());
         }
     };
     let tag = file_tag(text.as_deref().map(str::as_bytes));
@@ -519,7 +522,7 @@ impl SettingsApp {
                 return self.fail(&tr!(
                     "loginhost-cannot-open",
                     name = name.to_string(),
-                    why = e.to_string()
+                    why = reprisekit::ioerr::why(&e)
                 ));
             }
         }

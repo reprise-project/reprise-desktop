@@ -144,7 +144,15 @@ pub fn apply(change: &Change) -> Result<System, Option<Told>> {
         let conn = connect(None).await.map_err(text)?;
         apply_on(&conn, change, &mut made).await
     })
-    .map_err(|told| told.map(|told| told.after(made)))
+    .map_err(|told| told.map(|told| of_clock(told.after(made))))
+}
+
+/// A bus error says that it was the clock.
+fn of_clock(told: Told) -> Told {
+    match told {
+        Told::Text(error) => Told::Text(tr!("change-failed", error = error)),
+        told => told,
+    }
 }
 
 /// `made` is set once a part of `change` is made.
@@ -203,10 +211,7 @@ async fn authorize_time(conn: &zbus::Connection) -> Result<(), Option<Told>> {
 
 /// The message box text; None for a dismissed prompt.
 pub fn message(told: Option<Told>) -> Option<String> {
-    Some(match told? {
-        Told::Text(error) => tr!("change-failed", error = error),
-        told => reprisebus::told_text!(told),
-    })
+    told.map(|told| reprisebus::told_text!(told))
 }
 
 fn text(e: zbus::Error) -> Option<Told> {
@@ -271,7 +276,8 @@ mod tests {
             error("org.freedesktop.timedate1.AutomaticTimeSyncEnabled", "NTP is on"),
             || panic!("only a refusal asks whether the prompt was dismissed"),
         );
-        assert_eq!(message(other).as_deref(), Some("The clock could not be changed: NTP is on"));
+        let other = message(other.map(of_clock));
+        assert_eq!(other.as_deref(), Some("The clock could not be changed: NTP is on"));
         let refused = message(Some(Told::NotAllowed));
         assert_eq!(refused.as_deref(), Some("You are not allowed to make this change."));
     }

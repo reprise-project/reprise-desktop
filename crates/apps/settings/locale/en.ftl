@@ -709,13 +709,12 @@ airplanehost-failed-off =
 
     { $why }
 
-apply-config-toml-does-not-parse-nothing = config.toml does not parse; nothing was written.
-apply-config-toml-could-not-be-written = config.toml could not be written: { $why }
 apply-earlier-changes-still-saving = Your earlier changes are still being saved. Try again in a moment.
 apply-home-still-saving-at-close = Your home folder does not answer, so the changes may not be saved. Close again to quit anyway.
 apply-the-changes-could-not-be-saved = The changes could not be saved.
 apply-home-does-not-answer = Your home folder does not answer. The changes were not saved; try again once it does.
-apply-the-autostart-entry-could-not-be = The autostart entry could not be written: { $why }
+# name is a program's name, or several as in "A, B and C"; why is a sentence of its own.
+apply-the-autostart-entry-could-not-be = The autostart entry of { $name } could not be written: { $why }
 apply-the-default-programs-could-not-be = The default programs could not be written to mimeapps.list: { $why }
 apply-run-as-question =
     Turn off Password Prompt?
@@ -774,7 +773,7 @@ displayflow-the-display-settings-could-not-be = The display settings could not b
 
 displayhost-the-desktop-did-not-answer-the = The desktop did not answer; the primary display was not changed.
 displayhost-that-display-is-no-longer-shown = That display is no longer shown, so it was not made the primary one.
-displayhost-layouts-not-forgotten = The saved layouts could not be forgotten.
+displayhost-layouts-not-forgotten = The saved layouts could not be forgotten: { $why }
 
 filepick-reprise-settings-toml = Reprise Settings (*.toml)
 filepick-add = Add
@@ -823,9 +822,7 @@ monitordlg-reverting = Reverting in { $left } { $left ->
        *[other] seconds
     }
 
-outputwrite-config-toml-does-not-parse-the = config.toml does not parse; the display setting was not saved.
 outputwrite-not-absolute-path = { $path } is not an absolute UTF-8 path.
-outputwrite-not-saved-why = The display setting was not saved: { $why }
 
 permissions-location = Location
 permissions-run-in-background = Run in background
@@ -838,7 +835,7 @@ permissions-remote-control = Remote control
 # Remote control by a program that was also let answer permission prompts. The column is narrow.
 permissions-remote-control-prompts = Remote control and prompts
 permissions-unidentified-programs = Unidentified programs
-permissions-the-answer-could-not-be-forgotten = The answer could not be forgotten.
+permissions-the-answer-could-not-be-forgotten = The answer for { $name } could not be forgotten: { $why }
 # After Forget, for a program that shares the screen right now. "Stop sharing" is the menu's row.
 permissions-shares-on = The next time { $name } wants to share the screen, you are asked. It is sharing now and goes on: to stop it, click the red dot on the taskbar and pick Stop sharing.
 # After Forget, for a program that controls the computer right now.
@@ -854,7 +851,7 @@ readerhost-not-started =
 readerhost-not-stopped = The screen reader did not stop. To end it by force, clear its box again.
 
 regionhost-the-systems-language-could-not-be = The system's language could not be changed.
-regionhost-the-language-could-not-be-saved = The language could not be saved to locale.conf.
+regionhost-the-language-could-not-be-saved = The language could not be saved to locale.conf: { $why }
 regionhost-not-installed = { $name } - not installed
 regionhost-language-failed =
     The system's language could not be changed.
@@ -984,9 +981,10 @@ lib-monitor-settings = Display Settings
 lib-config-unreadable =
     config.toml could not be read: { $why }.
     The sheet shows the defaults.
+# why is repriseconf's config-mistake, whole sentences.
 lib-config-does-not-parse =
-    config.toml does not parse at line { $line }: { $what }.
-    The sheet shows the defaults. Apply leaves the file alone until it parses.
+    { $why }
+    The sheet shows the defaults. Apply leaves the file alone until then.
 lib-exported = Exported the settings to { $path }.
 lib-removed = removed { $list }
 lib-imported =

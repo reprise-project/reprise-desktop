@@ -195,7 +195,7 @@ pub fn save_text<S: Clone>(
     base: &S,
     def: &S,
 ) -> Result<String, String> {
-    let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
+    let mut doc = crate::parse(text)?;
     let mut have = def.clone();
     load(&doc, fields, &mut have);
     save(&mut doc, fields, want, base, &have, def)?;

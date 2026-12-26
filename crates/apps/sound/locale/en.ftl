@@ -56,4 +56,3 @@ tip-volume = Volume: { $percent }%
 
 ## Errors
 write-failed = { $program } could not be run, so nothing was changed.
-save-failed = The setting could not be saved: { $error }
