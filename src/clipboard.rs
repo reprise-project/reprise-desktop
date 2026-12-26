@@ -25,7 +25,7 @@ use smithay::{
 
 use reprisefs::dropdata::{GNOME_FILES, Mark};
 pub use reprisefs::fileclip::FileClip;
-use reprisefs::fileclip::{self, KDE_CUT};
+use reprisefs::fileclip::{self, Files, KDE_CUT, files_from};
 use reprisefs::pipe::{PASTE_TIMEOUT, PasteBuf};
 use reprisescene::TreeId;
 
@@ -112,12 +112,6 @@ pub fn file_offers(clip: &FileClip) -> Option<Vec<Offer>> {
     Some(offers.into_iter().map(|(m, b)| (m.to_string(), Arc::from(b))).collect())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Files {
-    List(fileclip::Source),
-    Portal,
-}
-
 /// `x11_app` is the focused X11 window's Flatpak app: `Some(Ok(None))` for a host window, `None`
 /// when no X11 window has focus, and `wayland_focus` answers. An X11 window without a pid counts as
 /// sandboxed, as an X11 drag does.
@@ -130,15 +124,6 @@ fn owner_sandboxed(
         Some(Err(())) => true,
         None => wayland_focus(),
     }
-}
-
-/// A sandboxed program's files come through its document portal key when it offers one;
-/// its file list is held to [`fileclip::sandboxed_list_taken`] once read.
-fn files_from(offered: &[String], sandboxed: bool) -> Option<Files> {
-    if sandboxed && offered.iter().any(|m| m == reprisefs::dropdata::FILE_TRANSFER) {
-        return Some(Files::Portal);
-    }
-    fileclip::source(offered).map(Files::List)
 }
 
 /// None for an older paste's answer, which leaves the newest waiting.
