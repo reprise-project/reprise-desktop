@@ -82,6 +82,30 @@ pub fn invisible(c: char) -> bool {
     )
 }
 
+/// Takes the control and format characters out of an outside text, char by char. The joiner stays
+/// between two emoji, which it draws as one; elsewhere two names that differ by it look alike.
+#[derive(Default)]
+pub struct Visible {
+    after_emoji: bool,
+    joiner: bool,
+}
+
+impl Visible {
+    /// What of `c` stays, with the joiner that stood before it.
+    pub fn take(&mut self, c: char) -> impl Iterator<Item = char> + use<> {
+        const JOINER: char = '\u{200d}';
+        let joiner = std::mem::take(&mut self.joiner);
+        let shows = !c.is_control() && !invisible(c);
+        let emoji = shows && crate::emoji::is_joined(c);
+        if c == JOINER {
+            self.joiner = self.after_emoji;
+        } else if shows && c != '\u{fe0f}' {
+            self.after_emoji = emoji;
+        }
+        (joiner && emoji).then_some(JOINER).into_iter().chain(shows.then_some(c))
+    }
+}
+
 /// [`invisible`], a variation selector or a letter that draws nothing.
 pub(crate) fn blank(c: char) -> bool {
     invisible(c)

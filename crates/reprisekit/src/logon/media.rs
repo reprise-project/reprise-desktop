@@ -6,6 +6,7 @@
 use super::{LogonLayout, Part};
 use crate::media::{NowPlaying, Transport};
 use crate::raster::Rect;
+use crate::text::Visible;
 use crate::theme::TextUnits;
 
 /// Design px at 100% text; each grows with it.
@@ -47,14 +48,13 @@ pub fn lines(np: &NowPlaying, u: TextUnits, strip: Rect) -> Vec<(Rect, &str)> {
         .collect()
 }
 
-/// A player's text comes from any program: no control, format or private-use characters, and at
-/// most [`TEXT_MAX`].
+/// A player's text comes from any program: only what is [`Visible`] in it, no private-use
+/// characters, and at most [`TEXT_MAX`].
 pub fn clean(s: &str) -> String {
     let private = |c: char| matches!(c, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{ffffd}' | '\u{100000}'..='\u{10fffd}');
-    s.chars()
-        .filter(|&c| !c.is_control() && !crate::text::invisible(c) && !private(c))
-        .take(TEXT_MAX)
-        .collect()
+    let mut visible = Visible::default();
+    let shown = s.chars().filter(|&c| !private(c)).flat_map(|c| visible.take(c));
+    shown.take(TEXT_MAX).collect()
 }
 
 /// For a screen reader; empty when the strip shows no text.

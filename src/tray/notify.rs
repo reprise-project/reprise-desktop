@@ -6,8 +6,9 @@ use image::error::ImageFormatHint;
 use repriseaudio::sounds::Sound;
 use reprisebus::notify::ART_HINT;
 use reprisefs::apps::AppId;
-use reprisefs::names::{invisible, shown_line};
+use reprisefs::names::shown_line;
 use reprisekit::icon::{IconSource, centred};
+use reprisekit::text::Visible;
 use reprisekit::trayart::TrayArt;
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, SeqAccess, Visitor};
 use std::collections::HashMap;
@@ -450,7 +451,7 @@ pub fn program_key(hint: Option<&str>, app_name: &str) -> String {
 /// The first `max` chars of `markup` as text, its line breaks kept and every other control and
 /// format character dropped. The work stops there, however long `markup` is.
 pub fn plain_text(markup: &str, max: usize) -> String {
-    let mut out = Shown { text: String::new(), room: max };
+    let mut out = Shown { text: String::new(), room: max, visible: Visible::default() };
     markup_text(markup, &mut out);
     out.text
 }
@@ -458,11 +459,13 @@ pub fn plain_text(markup: &str, max: usize) -> String {
 struct Shown {
     text: String,
     room: usize,
+    visible: Visible,
 }
 
 impl Shown {
     fn push(&mut self, c: char) {
-        if self.room > 0 && (c == '\n' || !(c.is_control() || invisible(c))) {
+        let shown = self.visible.take(c).chain((c == '\n').then_some(c));
+        for c in shown.take(self.room) {
             self.text.push(c);
             self.room -= 1;
         }
@@ -600,6 +603,8 @@ mod tests {
         assert_eq!(plain("one<br/>two<BR>three"), "one\ntwo\nthree");
         assert_eq!(plain("<img src=\"x.png\" alt=\"a cat\"/>!"), "a cat!");
         assert_eq!(plain("x < y"), "x < y");
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        assert_eq!(plain(&format!("a\u{200d}b{family}<br>")), format!("ab{family}\n"));
         assert_eq!(plain("fish & chips &bogus;"), "fish & chips &bogus;");
         assert_eq!(
             plain("&\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"),

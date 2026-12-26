@@ -183,10 +183,11 @@ pub fn label_for(file_name: &str, globs: &MimeDb, shown: Extensions) -> String {
     stem.to_string()
 }
 
-/// Outside `text` (a drive's label) as one UI line of at most `max` characters, without control
-/// or format characters (bidi marks, zero widths, tags) or line breaks.
+/// Outside `text` (a drive's label) as one UI line of at most `max` characters, only what is
+/// [`Visible`](reprisekit::text::Visible) in it: no bidi marks, zero widths, tags or line breaks.
 pub fn shown_line(text: &str, max: usize) -> String {
-    text.chars().filter(|&c| !c.is_control() && !invisible(c)).take(max).collect()
+    let mut visible = reprisekit::text::Visible::default();
+    text.chars().flat_map(|c| visible.take(c)).take(max).collect()
 }
 
 /// Outside `text` as a name in a sentence or row of ours: at most 60 characters.
@@ -331,6 +332,21 @@ mod tests {
         let label = "\u{feff}Ho\u{200b}me\u{2028}Di\u{00ad}sk\u{2060}\u{e0041}\u{2029}";
         assert_eq!(shown_line(label, 32), "HomeDisk");
         assert_eq!(shown_line("Caf\u{e9} \u{1f4be}", 32), "Caf\u{e9} \u{1f4be}");
+    }
+
+    #[test]
+    fn a_joiner_stays_only_between_two_emoji() {
+        for (text, shown) in [
+            ("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", None),
+            ("\u{1f3f3}\u{fe0f}\u{200d}\u{1f308}", None),
+            ("\u{1f469}\u{1f3fd}\u{200d}\u{1f4bb}", None),
+            ("Bob\u{200d}\u{1f468}", Some("Bob\u{1f468}")),
+            ("\u{1f468}\u{200d}Bob", Some("\u{1f468}Bob")),
+            ("\u{1f468}\u{200d}\u{200b}\u{1f469}\u{200d}", Some("\u{1f468}\u{1f469}")),
+            ("pay\u{200d}pal\u{fe0f}\u{200d}1\u{200d}2", Some("paypal\u{fe0f}12")),
+        ] {
+            assert_eq!(shown_line(text, 32), shown.unwrap_or(text), "{text:?}");
+        }
     }
 
     #[test]
