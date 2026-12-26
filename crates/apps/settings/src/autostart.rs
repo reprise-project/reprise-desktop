@@ -192,6 +192,7 @@ pub fn add(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn tmp(tag: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!(
@@ -420,13 +421,11 @@ mod tests {
     fn add_refuses_a_name_with_a_line_break() {
         let root = tmp("add-newline");
         let dir = root.join("autostart");
-        let bin = root.join("my\napp");
-        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+        let bin = root.file("my\napp", "#!/bin/sh\n");
         let err = add(&dir, &bin, None, &[]).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         assert!(!dir.exists(), "nothing was written");
-        let bin = root.join("my\rapp");
-        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+        let bin = root.file("my\rapp", "#!/bin/sh\n");
         assert!(add(&dir, &bin, None, &[]).is_err());
     }
 
@@ -436,9 +435,7 @@ mod tests {
         let root = tmp("add-not-utf8");
         let dir = root.join("autostart");
         let odd = root.join(std::ffi::OsStr::from_bytes(b"bin\xff"));
-        std::fs::create_dir_all(&odd).unwrap();
-        let bin = odd.join("app");
-        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+        let bin = odd.file("app", "#!/bin/sh\n");
         let err = add(&dir, &bin, None, &[]).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(err.to_string(), "its name is not valid UTF-8");
@@ -463,8 +460,7 @@ mod tests {
     fn add_names_the_copy_after_the_id_it_is_given() {
         let root = tmp("add-id");
         let dir = root.join("autostart");
-        let src = root.join("foo.desktop");
-        std::fs::write(&src, "[Desktop Entry]\nName=Foo\nExec=foo\n").unwrap();
+        let src = root.file("foo.desktop", "[Desktop Entry]\nName=Foo\nExec=foo\n");
         let id = DesktopId::from_file_name("games-foo.desktop");
         assert_eq!(add(&dir, &src, id.as_ref(), &[]).unwrap(), "games-foo");
         assert!(dir.join("games-foo.desktop").is_file());
@@ -476,8 +472,7 @@ mod tests {
         let root = tmp("add-system");
         let (dir, etc) = (root.join("autostart"), root.join("etc"));
         put(&etc.join("autostart"), "foo.desktop", "[Desktop Entry]\nExec=foo\n");
-        let src = root.join("foo.desktop");
-        std::fs::write(&src, "[Desktop Entry]\nName=Foo\nExec=foo\n").unwrap();
+        let src = root.file("foo.desktop", "[Desktop Entry]\nName=Foo\nExec=foo\n");
         let err = add(&dir, &src, None, std::slice::from_ref(&etc)).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
         assert!(!dir.join("foo.desktop").exists(), "no copy shadows it");
@@ -487,8 +482,7 @@ mod tests {
     fn add_copies_a_desktop_file_and_wraps_an_executable() {
         let root = tmp("add");
         let dir = root.join("autostart");
-        let src = root.join("thing.desktop");
-        std::fs::write(&src, "[Desktop Entry]\nName=Thing\nExec=thing %U\n").unwrap();
+        let src = root.file("thing.desktop", "[Desktop Entry]\nName=Thing\nExec=thing %U\n");
         assert_eq!(add(&dir, &src, None, &[]).unwrap(), "thing");
         assert_eq!(
             std::fs::read_to_string(dir.join("thing.desktop")).unwrap(),
@@ -501,8 +495,7 @@ mod tests {
             "adding the same entry twice does not overwrite it"
         );
 
-        let bin = root.join("myapp");
-        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+        let bin = root.file("myapp", "#!/bin/sh\n");
         assert_eq!(add(&dir, &bin, None, &[]).unwrap(), "myapp");
         let text = std::fs::read_to_string(dir.join("myapp.desktop")).unwrap();
         let e = entry("myapp", &text, true);

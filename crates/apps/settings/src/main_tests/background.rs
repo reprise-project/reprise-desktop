@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::form::Screen;
 
 fn pick_row(a: &mut SettingsApp, i: usize) {
@@ -31,8 +32,7 @@ fn opened(path: PathBuf) -> SettingsApp {
 #[test]
 fn the_background_list_picks_and_writes_a_builtin() {
     let dir = tmp("builtin");
-    let path = dir.join("config.toml");
-    std::fs::write(&path, "[appearance]\ninterface = \"blue\"\n").unwrap();
+    let path = dir.file("config.toml", "[appearance]\ninterface = \"blue\"\n");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let at = backgroundpage::selected(&a.sheet.pages[Page::Background.index()]);
     assert_eq!(
@@ -76,9 +76,10 @@ fn the_background_list_marks_the_picture_of_the_look_picked_on_appearance() {
 #[test]
 fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
     let dir = tmp("per-desktop");
-    let path = dir.join("config.toml");
-    std::fs::write(&path, "[workspaces]\ncount = 3\n[wallpaper]\nimage = \"reprise:tarn/blue\"\n")
-        .unwrap();
+    let path = dir.file(
+        "config.toml",
+        "[workspaces]\ncount = 3\n[wallpaper]\nimage = \"reprise:tarn/blue\"\n",
+    );
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let bg = Page::Background.index();
     let use_for = |a: &mut SettingsApp, i: usize| {
@@ -157,18 +158,15 @@ fn a_slideshow_folder_survives_a_switch_to_picture_and_its_first_picture_reaches
 #[test]
 fn a_picture_added_to_the_slideshow_folder_becomes_the_monitors_first_slide() {
     let dir = tmp("slide-relist");
-    let trips = dir.join("Trips");
-    std::fs::create_dir_all(&trips).unwrap();
-    std::fs::write(trips.join("coast.jpg"), b"x").unwrap();
-    let path = dir.join("config.toml");
-    std::fs::write(&path, format!("[wallpaper]\nslideshow = {:?}\n", trips)).unwrap();
+    let trips = dir.folder("Trips");
+    trips.file("coast.jpg", b"x");
+    let path = dir.file("config.toml", format!("[wallpaper]\nslideshow = {:?}\n", trips));
     let mut a = opened(path);
     a.waker = Some(repriseapp::waker());
     a.want_preview();
     assert_eq!(settle(&mut a), Some(trips.join("coast.jpg").to_string_lossy().into_owned()));
 
-    let bay = trips.join("bay.jpg");
-    std::fs::write(&bay, b"x").unwrap();
+    let bay = trips.file("bay.jpg", b"x");
     wake_until(&mut a, "bay sorts first", |a| {
         a.picture.as_ref().is_some_and(|p| Path::new(&p.path) == bay)
     });
@@ -186,8 +184,7 @@ fn the_monitor_follows_the_running_slideshows_picture() {
             std::fs::write(folder.join(f), b"x").unwrap();
         }
     }
-    let path = dir.join("config.toml");
-    std::fs::write(&path, format!("[wallpaper]\nslideshow = {trips:?}\n")).unwrap();
+    let path = dir.file("config.toml", format!("[wallpaper]\nslideshow = {trips:?}\n"));
     let mut a = opened(path);
     let state = dir.join("state.toml");
     a.compositor_state = Some(state.clone());
@@ -212,12 +209,7 @@ fn the_monitor_follows_the_running_slideshows_picture() {
 #[test]
 fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
     let dir = tmp("per-monitor");
-    let path = dir.join("config.toml");
-    std::fs::write(
-        &path,
-        "[wallpaper]\nimage = \"reprise:tarn/blue\"\n\n[[outputs]]\nname = \"HDMI-A-1\"\nscale = 2\n",
-    )
-    .unwrap();
+    let path = dir.file("config.toml", "[wallpaper]\nimage = \"reprise:tarn/blue\"\n\n[[outputs]]\nname = \"HDMI-A-1\"\nscale = 2\n");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let mut ctx = test_ctx();
     let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
@@ -283,8 +275,7 @@ fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes()
     let dir = tmp("per-monitor-shared");
     let picture = dir.join("cat.png");
     for shared in ["reprise:tarn/blue", picture.to_str().unwrap()] {
-        let path = dir.join("config.toml");
-        std::fs::write(&path, format!("[wallpaper]\nimage = {shared:?}\n")).unwrap();
+        let path = dir.file("config.toml", format!("[wallpaper]\nimage = {shared:?}\n"));
         let mut a = SettingsApp::open(path.clone(), "us".into());
         a.wallpapers = vec![picture.clone()];
         let connected = |a: &mut SettingsApp, names: &[&str]| {
@@ -346,8 +337,8 @@ fn a_desktop_without_its_own_picture_shows_the_slideshow() {
     let (walls, trips) = (dir.join("Walls"), dir.join("Trips"));
     std::fs::create_dir_all(&walls).unwrap();
     std::fs::create_dir_all(&trips).unwrap();
-    std::fs::write(walls.join("dunes.jpg"), b"x").unwrap();
-    std::fs::write(trips.join("coast.jpg"), b"x").unwrap();
+    walls.file("dunes.jpg", b"x");
+    trips.file("coast.jpg", b"x");
     let path = dir.join("config.toml");
     let wall = walls.join("dunes.jpg");
     std::fs::write(
@@ -376,8 +367,7 @@ fn a_desktop_without_its_own_picture_shows_the_slideshow() {
 #[test]
 fn a_slideshow_folder_picked_for_all_monitors_takes_their_own_pictures_away() {
     let dir = tmp("per-monitor-slides");
-    let slides = dir.join("Slides");
-    std::fs::create_dir_all(&slides).unwrap();
+    let slides = dir.folder("Slides");
     let path = dir.join("config.toml");
     let own = |name: &str| {
         format!("[[outputs]]\nname = \"{name}\"\nwallpaper = \"reprise:fold/sand\"\n\n")
@@ -396,15 +386,13 @@ fn a_slideshow_folder_picked_for_all_monitors_takes_their_own_pictures_away() {
 #[test]
 fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
     let dir = tmp("restore-monitors");
-    let path = dir.join("config.toml");
-    std::fs::write(
-        &path,
+    let path = dir.file(
+        "config.toml",
         "[[outputs]]\nname = \"DP-1\"\nscale = 2\nwallpaper = \"reprise:fold/sand\"\n\
          wallpaper_position = \"center\"\n\n\
          [[outputs]]\nname = \"HDMI-A-1\"\nwallpaper = \"reprise:fold/sand\"\n\n\
          [[outputs]]\nname = \"DP-9\"\nwallpaper = \"reprise:fold/sand\"\n",
-    )
-    .unwrap();
+    );
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let mut ctx = test_ctx();
     let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
@@ -436,12 +424,10 @@ fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
 #[test]
 fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
     let dir = tmp("restore-position");
-    let path = dir.join("config.toml");
-    std::fs::write(
-        &path,
+    let path = dir.file(
+        "config.toml",
         "[appearance]\ninterface = \"glass\"\n\n[wallpaper]\nposition = \"fill\"\n",
-    )
-    .unwrap();
+    );
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let bg = Page::Background;
     let lit = |a: &SettingsApp| match a.sheet.pages[bg.index()].item(propsheet::RESTORE) {

@@ -311,6 +311,7 @@ pub fn program_file(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn app(file: &str, name: &str, exec: &str, icon: &str) -> AppEntry {
         let text = format!(
@@ -448,8 +449,7 @@ mod tests {
     #[test]
     fn add_lists_the_file_a_link_points_at() {
         let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("ask-pass-qt");
-        std::fs::write(&real, b"\x7fELF").unwrap();
+        let real = dir.file("ask-pass-qt", b"\x7fELF");
         let link = dir.path().join("ask-pass");
         std::os::unix::fs::symlink("ask-pass-qt", &link).unwrap();
         let want = std::fs::canonicalize(&real).unwrap();
@@ -459,16 +459,14 @@ mod tests {
     #[test]
     fn add_refuses_a_text_file() {
         let dir = tempfile::tempdir().unwrap();
-        let notes = dir.path().join("notes.txt");
-        std::fs::write(&notes, b"ksecretd\n").unwrap();
+        let notes = dir.file("notes.txt", b"ksecretd\n");
         assert!(program_file(&notes).is_err());
     }
 
     #[test]
     fn add_refuses_a_script_and_says_why() {
         let dir = tempfile::tempdir().unwrap();
-        let shim = dir.path().join("ask-pass");
-        std::fs::write(&shim, b"#!/bin/sh\nexec ask-pass-qt \"$@\"\n").unwrap();
+        let shim = dir.file("ask-pass", b"#!/bin/sh\nexec ask-pass-qt \"$@\"\n");
         let why = program_file(&shim).unwrap_err();
         assert!(why.contains("script"), "the refusal says it is a script: {why}");
     }
