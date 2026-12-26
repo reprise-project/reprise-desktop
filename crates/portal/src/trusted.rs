@@ -215,24 +215,6 @@ mod tests {
         }
     }
 
-    fn trusted(app_id: &str, unit: Option<&UnitFacts>) -> bool {
-        super::trusted(app_id, Some(SERVER), unit)
-    }
-
-    #[test]
-    fn a_request_from_another_process_is_not_trusted() {
-        let unit = running("/usr/bin/reprise-rdp");
-        assert!(super::trusted(APP_ID, Some(SERVER), Some(&unit)));
-        for caller in [Some(SERVER + 1), Some(0), None] {
-            assert!(
-                !super::trusted(APP_ID, caller, Some(&unit)),
-                "a sandbox's bus proxy or any other process: {caller:?}"
-            );
-        }
-        let no_main = UnitFacts { main_pid: 0, ..running("/usr/bin/reprise-rdp") };
-        assert!(!super::trusted(APP_ID, Some(0), Some(&no_main)));
-    }
-
     #[test]
     fn the_sender_is_read_from_the_session_handle() {
         let s = |h| session_sender(h);
@@ -261,52 +243,40 @@ mod tests {
     }
 
     #[test]
-    fn the_enabled_running_server_is_trusted() {
-        assert!(trusted(APP_ID, Some(&running("/usr/bin/reprise-rdp"))));
-        assert!(trusted(APP_ID, Some(&running("/usr/local/bin/reprise-rdp"))));
-        assert!(
-            trusted(APP_ID, Some(&running("/usr/bin/reprise-rdp (deleted)"))),
-            "an upgrade replaced the running file"
-        );
-    }
-
-    #[test]
-    fn a_disabled_unit_is_not_trusted() {
-        for state in ["disabled", "masked", "static", "enabled-runtime"] {
-            let unit = UnitFacts { file_state: state.into(), ..running("/usr/bin/reprise-rdp") };
-            assert!(!trusted(APP_ID, Some(&unit)), "{state}");
-        }
-    }
-
-    #[test]
-    fn a_stopped_unit_is_not_trusted() {
-        for state in ["inactive", "activating", "deactivating", "failed"] {
-            let unit = UnitFacts { active_state: state.into(), ..running("/usr/bin/reprise-rdp") };
-            assert!(!trusted(APP_ID, Some(&unit)), "{state}");
-        }
-        let no_process = UnitFacts { exe: None, ..running("/usr/bin/reprise-rdp") };
-        assert!(!trusted(APP_ID, Some(&no_process)));
-        assert!(!trusted(APP_ID, None));
-    }
-
-    #[test]
-    fn another_binary_in_the_unit_is_not_trusted() {
-        for exe in [
-            "/home/x/reprise-rdp",
-            "/usr/bin/reprise-rdp-old",
-            "/usr/bin/sh",
-            "/usr/bin/../../home/x/reprise-rdp",
+    fn only_the_enabled_running_installed_server_is_trusted() {
+        let (server, up) = (Some(SERVER), running("/usr/bin/reprise-rdp"));
+        let file = |state: &str| UnitFacts { file_state: state.into(), ..up.clone() };
+        let active = |state: &str| UnitFacts { active_state: state.into(), ..up.clone() };
+        for (app, caller, unit, want) in [
+            (APP_ID, server, up.clone(), true),
+            (APP_ID, server, running("/usr/local/bin/reprise-rdp"), true),
+            // An upgrade replaced the running file.
+            (APP_ID, server, running("/usr/bin/reprise-rdp (deleted)"), true),
+            // A sandbox's bus proxy or any other process.
+            (APP_ID, Some(SERVER + 1), up.clone(), false),
+            (APP_ID, Some(0), up.clone(), false),
+            (APP_ID, None, up.clone(), false),
+            (APP_ID, Some(0), UnitFacts { main_pid: 0, ..up.clone() }, false),
+            (APP_ID, server, file("disabled"), false),
+            (APP_ID, server, file("masked"), false),
+            (APP_ID, server, file("static"), false),
+            (APP_ID, server, file("enabled-runtime"), false),
+            (APP_ID, server, active("inactive"), false),
+            (APP_ID, server, active("activating"), false),
+            (APP_ID, server, active("deactivating"), false),
+            (APP_ID, server, active("failed"), false),
+            (APP_ID, server, UnitFacts { exe: None, ..up.clone() }, false),
+            (APP_ID, server, running("/home/x/reprise-rdp"), false),
+            (APP_ID, server, running("/usr/bin/reprise-rdp-old"), false),
+            (APP_ID, server, running("/usr/bin/sh"), false),
+            (APP_ID, server, running("/usr/bin/../../home/x/reprise-rdp"), false),
+            ("org.example.Remote", server, up.clone(), false),
+            ("", server, up.clone(), false),
+            ("org.reprise.RemoteDesktop.Other", server, up.clone(), false),
         ] {
-            assert!(!trusted(APP_ID, Some(&running(exe))), "{exe}");
+            assert_eq!(trusted(app, caller, Some(&unit)), want, "{app:?}, {caller:?}, {unit:?}");
         }
-    }
-
-    #[test]
-    fn another_app_id_is_not_trusted() {
-        let unit = running("/usr/bin/reprise-rdp");
-        for app in ["org.example.Remote", "", "org.reprise.RemoteDesktop.Other"] {
-            assert!(!trusted(app, Some(&unit)), "{app:?}");
-        }
+        assert!(!trusted(APP_ID, server, None));
     }
 
     fn handover(exe: &str) -> UnitFacts {

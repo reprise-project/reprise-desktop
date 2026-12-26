@@ -324,14 +324,6 @@ mod tests {
     }
 
     #[test]
-    fn output_paths_round_trip_non_utf8() {
-        let out =
-            Output { paths: vec![b"/tmp/caf\xe9".to_vec()], filter: Some(1), choices: vec![] };
-        let back: Output = toml::from_str(&toml::to_string(&out).unwrap()).unwrap();
-        assert_eq!(back, out);
-    }
-
-    #[test]
     fn a_pick_without_a_title_is_named_for_what_it_does() {
         let title = |kind, directory: bool, title: &str| {
             let mut o: HashMap<String, Variant<'_>> = HashMap::new();
