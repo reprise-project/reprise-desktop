@@ -4,6 +4,8 @@
 use crate::config::{Action, QuickLaunchEntry};
 use reprisefs::apps;
 use reprisefs::quicklaunch::{Button, slug, unique_name};
+use reprisekit::tr;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// In order: the item's own icon, then the program icon Settings lists an item without one by.
@@ -178,49 +180,34 @@ fn lost(text: &str, id: &apps::DesktopId, why: apps::Refusal) -> Option<QuickLau
 /// Put a shortcut for `src` in `dir`: a [runnable](as_is_text) `.desktop` file that [`parse`]
 /// accepts is copied as is, a launcher with its marker, anything else gets a launcher built on
 /// `apps::open_command_for`, which asks before it runs a launcher. Returns the new file's name.
-pub fn add(dir: &Path, src: &Path) -> Option<String> {
+pub fn add(dir: &Path, src: &Path) -> io::Result<String> {
     add_from(dir, src, &apps::default_dirs())
 }
 
 /// [`add`], with `app_dirs` the application folders.
-fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> Option<String> {
-    let name = src.file_name()?.to_string_lossy().into_owned();
-    if let Err(e) = std::fs::create_dir_all(dir) {
-        log::warn!("quicklaunch: could not create {}: {e}", dir.display());
-        return None;
-    }
+fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> io::Result<String> {
+    let name = src.file_name().unwrap_or(src.as_os_str()).to_string_lossy().into_owned();
+    std::fs::create_dir_all(dir)?;
     let as_is = apps::DesktopId::from_file_name(&name)
         .and_then(|id| Some((id, as_is_text(src, dir, app_dirs)?)));
     let (file, text, launcher) = if let Some((id, read)) = as_is {
-        let (text, launcher) = read.ok()?;
+        let (text, launcher) = read?;
         if parse(&text, &id, "", launcher).is_none() {
-            log::warn!("quicklaunch: {name} is not an application or action");
-            return None;
+            return Err(io::Error::other(tr!("bar-quick-no-program")));
         }
         (unique_name(dir, &name), text, launcher)
     } else {
         let icon = if src.is_dir() { "folder" } else { reprisefs::icons::icon_for_file(src) };
-        let Some(cmd) = apps::open_command_for(src) else {
-            log::warn!("quicklaunch: {} is not a UTF-8 path", src.display());
-            return None;
-        };
-        let Some(text) = apps::launcher_text(&name, Some(icon), apps::Launch::Exec(&cmd)) else {
-            log::warn!("quicklaunch: {name:?} or {} cannot go in a launcher", src.display());
-            return None;
-        };
+        let text = apps::open_command_for(src)
+            .and_then(|cmd| apps::launcher_text(&name, Some(icon), apps::Launch::Exec(&cmd)))
+            .ok_or_else(|| io::Error::other(tr!("bar-quick-odd-name")))?;
         (unique_name(dir, &format!("{}.desktop", slug(&name))), text, false)
     };
-    let written = match launcher {
+    match launcher {
         true => apps::write_launcher(&dir.join(&file), &text),
         false => std::fs::write(dir.join(&file), text),
-    };
-    match written {
-        Ok(()) => Some(file),
-        Err(e) => {
-            log::warn!("quicklaunch: could not write {file}: {e}");
-            None
-        }
-    }
+    }?;
+    Ok(file)
 }
 
 /// `src`'s text when it may become a button that runs its `Exec`, and whether it is a launcher
@@ -246,12 +233,6 @@ fn menu_entry_source(src: &Path, dir: &Path, app_dirs: &[PathBuf]) -> Option<Pat
     let parent = src.parent().and_then(real)?;
     (real(dir).is_some_and(|d| d == parent) || apps::under_apps_dirs(app_dirs, &parent))
         .then(|| parent.join(name))
-}
-
-pub fn remove(dir: &Path, file: &str) {
-    if let Err(e) = std::fs::remove_file(dir.join(file)) {
-        log::warn!("quicklaunch: could not remove {file}: {e}");
-    }
 }
 
 /// One `.desktop` file's button. A compositor action travels as `X-Reprise-Action=`. An
@@ -466,12 +447,12 @@ mod tests {
             reports.entry.action,
             exec(&["reprise-explorer", &sub.to_string_lossy()], &added_dir)
         );
-        remove(&dir, &added_dir);
+        std::fs::remove_file(dir.join(&added_dir)).unwrap();
         std::fs::remove_dir(&sub).unwrap();
         let copied = add(&dir, &dir.join("terminal.desktop")).unwrap();
         assert_eq!(copied, "terminal (2).desktop");
-        remove(&dir, &copied);
-        remove(&dir, &again);
+        std::fs::remove_file(dir.join(&copied)).unwrap();
+        std::fs::remove_file(dir.join(&again)).unwrap();
         assert_eq!(scan(&dir, "foot").items.len(), 3);
     }
 
@@ -497,7 +478,7 @@ mod tests {
         let pinned = items[0].app.as_ref().expect("an application entry");
         assert_eq!(pinned.startup_wm_class.as_deref(), Some("Code"));
         assert_eq!(crate::taskbar::pin_for(&items, "code", None), Some(0));
-        remove(&dir, &file);
+        std::fs::remove_file(dir.join(&file)).unwrap();
         assert!(scan(&dir, "foot").items.is_empty());
         assert!(app.exists(), "the source stays");
     }
@@ -612,7 +593,7 @@ mod tests {
             .unwrap();
         let dir = fixture("link-dst");
         let _c2 = Cleanup(dir.clone());
-        assert_eq!(add_from(&dir, &link, std::slice::from_ref(&src)), None);
+        assert!(add_from(&dir, &link, std::slice::from_ref(&src)).is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     }
 
@@ -628,7 +609,7 @@ mod tests {
         assert_eq!(scan(&dir, "foot").items, []);
         let other = fixture("fifo-dst");
         let _c2 = Cleanup(other.clone());
-        assert_eq!(add_from(&other, &fifo, std::slice::from_ref(&dir)), None);
+        assert!(add_from(&other, &fifo, std::slice::from_ref(&dir)).is_err());
         assert_eq!(scan(&other, "foot").items, []);
     }
 }

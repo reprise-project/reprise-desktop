@@ -231,15 +231,9 @@ impl SettingsApp {
         true
     }
 
-    /// Off the loop, since the call waits on the compositor.
-    pub(crate) fn identify(&self) -> Reply {
+    pub(crate) fn identify(&mut self) -> Reply {
         let names = self.display.model.connected_names();
-        std::thread::spawn(move || {
-            if let Err(e) = reprisebus::tray::identify(&names) {
-                log::warn!("Identify: {e}");
-            }
-        });
-        Reply::none()
+        self.ask_desktop(move || reprisebus::tray::identify(&names))
     }
 
     /// The compositor places the next set of monitors from `[[outputs]]`. Past

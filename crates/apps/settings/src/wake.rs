@@ -62,6 +62,24 @@ impl SettingsApp {
         (!cfg!(test)).then(|| self.spawn(job))
     }
 
+    /// Off the loop, since `call` waits on the compositor. A box tells of a failure.
+    pub(crate) fn ask_desktop<E: std::fmt::Display>(
+        &mut self,
+        call: impl FnOnce() -> Result<(), E> + Send + 'static,
+    ) -> Reply {
+        self.asked = self.spawn_outside(|| call().map_err(|e| e.to_string()));
+        Reply::none()
+    }
+
+    fn asked_done(&mut self) -> bool {
+        let Some(Err(e)) = landed(&mut self.asked, || Ok(())) else {
+            return false;
+        };
+        log::warn!("settings: the desktop: {e}");
+        self.fail(&reprisekit::tr!("wake-no-desktop"));
+        true
+    }
+
     /// [`Self::spawn`] for a job on files or functions that a test gave: under test it runs at once.
     pub(crate) fn spawn_or_run<T: Send + 'static>(
         &self,
@@ -141,6 +159,7 @@ impl SettingsApp {
             self.show_clip_apps(found);
             changed = true;
         }
+        changed |= self.asked_done();
         changed |= self.forget_done();
         changed |= self.away_done();
         changed |= self.notify_seen_done();

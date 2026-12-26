@@ -466,28 +466,39 @@ impl State {
         };
         let terminal = self.config.terminal.clone();
         self.spawn_quick_job(move || {
-            let files: Vec<Option<String>> =
-                srcs.iter().map(|src| crate::quicklaunch::add(&dir, src)).collect();
+            let mut failed = None;
+            let mut files = Vec::new();
+            for src in &srcs {
+                match crate::quicklaunch::add(&dir, src) {
+                    Ok(file) => files.push(file),
+                    Err(e) => failed = failed.or(Some((src, e))),
+                }
+            }
+            let failed = failed.map(|(src, e)| {
+                let name = src.file_name().unwrap_or(src.as_os_str()).to_string_lossy();
+                let name = reprisefs::names::shown_line(&name, usize::MAX);
+                tr!("bar-quick-not-added", name = name, why = reprisekit::ioerr::why_ended(&e))
+            });
             let items = crate::quicklaunch::scan(&dir, &terminal);
-            Box::new(move |state: &mut State| state.quick_added(items, &files, slot, anchored))
+            Box::new(move |state: &mut State| {
+                state.quick_added(items, &files, slot, anchored);
+                state.quick_failed(failed);
+            })
         });
     }
 
     fn quick_added(
         &mut self,
         items: crate::quicklaunch::Scan,
-        files: &[Option<String>],
+        files: &[String],
         slot: Option<usize>,
         anchored: Vec<crate::taskbarview::Anchored>,
     ) {
-        if files.iter().any(Option::is_some) {
+        if !files.is_empty() {
             self.anchor_units(anchored);
         }
         self.quick_scanned(items);
         for (n, file) in files.iter().enumerate() {
-            let Some(file) = file else {
-                continue;
-            };
             let len = self.quicklaunch.len();
             if let Some(from) = self.quicklaunch.iter().position(|q| q.file == *file) {
                 let to = slot.map_or(len, |s| s + n);
@@ -507,10 +518,25 @@ impl State {
         }
         let (file, terminal) = (file.to_string(), self.config.terminal.clone());
         self.spawn_quick_job(move || {
-            crate::quicklaunch::remove(&dir, &file);
+            let removed = std::fs::remove_file(dir.join(&file));
+            let failed = removed.err().filter(|e| e.kind() != std::io::ErrorKind::NotFound);
+            let failed = failed
+                .map(|e| tr!("bar-quick-not-removed", why = reprisekit::ioerr::why_ended(&e)));
             let items = crate::quicklaunch::scan(&dir, &terminal);
-            Box::new(move |state: &mut State| state.quick_scanned(items))
+            Box::new(move |state: &mut State| {
+                state.quick_scanned(items);
+                state.quick_failed(failed);
+            })
         });
+    }
+
+    fn quick_failed(&mut self, text: Option<String>) {
+        if text.is_some() {
+            // An open menu would keep the keyboard from the box.
+            self.close_menu();
+            self.close_start_panel();
+        }
+        self.show_drop_failure(text.map(|text| (tr!("bar-taskbar-name"), text)));
     }
 
     /// On [`QUICK_JOBS`], what `work` returns on the loop; inline without the file jobs' channel.

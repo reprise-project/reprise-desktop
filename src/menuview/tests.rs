@@ -1481,7 +1481,14 @@ fn quick_launch_pins_and_unpins_land_in_the_order_asked() {
     let id = |s: &str| -> reprisefs::apps::DesktopId { s.parse().expect("an id") };
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    h.state.quick_add(vec![apps.join("paint.desktop")], None, Vec::new());
+    let site = apps.join("site.desktop");
+    std::fs::write(&site, "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.org\n")
+        .expect("write");
+    h.state.quick_add(vec![site, apps.join("paint.desktop")], None, Vec::new());
+    assert_eq!(
+        h.state.dialogs.views.last().expect("a box").dialog.text,
+        "site.desktop was not added to the taskbar: The file does not start a program."
+    );
     let paint = h.state.quick_file_of(&id("paint.desktop")).expect("pinned");
     let paint_file = reprisefs::quicklaunch::dir().expect("a config home").join(&paint);
 

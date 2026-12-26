@@ -186,24 +186,8 @@ impl SettingsApp {
                 }
                 displaypage::IDENTIFY => self.identify(),
                 displaypage::FORGET => self.forget_layouts(),
-                pages::TRAY_CUSTOMIZE => {
-                    // Off the loop: the call waits on the compositor.
-                    std::thread::spawn(|| {
-                        if let Err(e) = reprisebus::tray::customize() {
-                            log::warn!("tray Customize: {e}");
-                        }
-                    });
-                    Reply::none()
-                }
-                pages::FORGET_FRAMES => {
-                    // Off the loop: the call waits on the compositor.
-                    std::thread::spawn(|| {
-                        if let Err(e) = reprisebus::tray::forget_window_frames() {
-                            log::warn!("Forget Positions: {e}");
-                        }
-                    });
-                    Reply::none()
-                }
+                pages::TRAY_CUSTOMIZE => self.ask_desktop(reprisebus::tray::customize),
+                pages::FORGET_FRAMES => self.ask_desktop(reprisebus::tray::forget_window_frames),
                 pages::ADD => self.open_startup_chooser(),
                 pages::REMOTE_DISCONNECT => self.remote_disconnect(),
                 pages::REMOTE_REGENERATE => {
@@ -220,13 +204,7 @@ impl SettingsApp {
                 }
                 saverpage::PREVIEW => {
                     let saver = saverpage::preview(&self.want);
-                    // Off the loop: the call waits on the compositor.
-                    std::thread::spawn(move || {
-                        if let Err(e) = reprisebus::tray::preview_screen_saver(&saver) {
-                            log::warn!("screen saver Preview: {e}");
-                        }
-                    });
-                    Reply::none()
+                    self.ask_desktop(move || reprisebus::tray::preview_screen_saver(&saver))
                 }
                 backgroundpage::BROWSE => {
                     let pick = if backgroundpage::slideshow(&self.bg()) {

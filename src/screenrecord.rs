@@ -230,8 +230,13 @@ impl State {
 
     /// The region picker's Record mode picked `area` (layout coordinates): record it.
     pub fn record_area(&mut self, area: Rect) {
-        if self.recording.is_some() {
-            return;
+        if let Some(r) = &self.recording {
+            let why = match r.runs() {
+                true => tr!("recording-already-runs"),
+                false => tr!("recording-still-saving"),
+            };
+            let title = tr!("recording-refused");
+            return crate::notifyview::notice(self, Own::Recording, &title, &why);
         }
         match self.area_target(area) {
             Some(target) => self.start_recording(target),
@@ -837,7 +842,7 @@ mod tests {
     #[test]
     fn an_area_off_every_screen_starts_no_recording_and_says_so_unless_locked() {
         let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
+        let output = h.output("TEST-1", 1024, 768);
         let off = Rect::new(2000, 0, 300, 200);
         crate::lockview::lock(&mut h.state);
         let before = crate::notifyview::last_own(&h.state);
@@ -853,6 +858,19 @@ mod tests {
                 "What you picked is not on any screen.".into()
             ))
         );
+        let target = Target { output, area: None };
+        for (other, why) in [
+            (Recording::running(target.clone()), "already running. Stop it first."),
+            (Recording::stopped(target), "still being saved. Try again when that is done."),
+        ] {
+            let runs = other.runs();
+            h.state.recording = Some(other);
+            h.state.record_area(Rect::new(0, 0, 300, 200));
+            assert_eq!(h.state.recording.as_ref().map(Recording::runs), Some(runs));
+            let (title, text) = crate::notifyview::last_own_text(&h.state).expect("a notice");
+            assert_eq!(title, "Recording not started");
+            assert!(text.ends_with(why), "{text}");
+        }
     }
 
     #[test]

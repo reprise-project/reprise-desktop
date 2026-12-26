@@ -1060,6 +1060,7 @@ lib-no-value = { $option } needs a value after it.
 # An icon theme whose name another installed theme shares, told apart by its folder.
 lib-icon-theme-row-with-folder = { $name } ({ $folder })
 
+wake-no-desktop = The desktop did not answer. This works only while you are logged in to Reprise.
 menuhost-button-not-written = The Quick Launch button could not be written: { $why }
 menuhost-folder-not-written = The Quick Launch folder could not be written: { $why }
 menuhost-recent-not-cleared = The recent items could not be cleared: { $why }.

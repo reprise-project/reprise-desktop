@@ -284,6 +284,11 @@ bar-menu-quick-launch = &Quick Launch
 
 ## Quick Launch button menu
 bar-quick-delete = &Delete
+# { $why } is a whole sentence, such as bar-quick-no-program.
+bar-quick-not-added = { $name } was not added to the taskbar: { $why }
+bar-quick-not-removed = The button was not removed from the taskbar: { $why }
+bar-quick-no-program = The file does not start a program
+bar-quick-odd-name = Its name has characters that a shortcut cannot hold
 
 ## Jump lists
 bar-jump-pinned = Pinned
@@ -521,6 +526,7 @@ screenshot-not-saved-body =
     { $error }
     The picture is on the clipboard.
 screenshot-not-taken = Screenshot not taken
+screenshot-unread = The screen could not be read.
 screenshot-window-closed = The window closed before the picture was taken.
 screenshot-window-off-screen = The window is no longer on the screen.
 screenshot-saving = Saving screenshots...
@@ -542,6 +548,9 @@ recording-saved = Screen recording saved
 recording-not-finished = Screen recording not finished
 recording-cut-short = It was stopped while it closed the file and may be incomplete.
 recording-failed = Screen recording failed
+recording-refused = Recording not started
+recording-already-runs = A recording is already running. Stop it first.
+recording-still-saving = The last recording is still being saved. Try again when that is done.
 recording-stopped-early = Screen recording stopped early
 # { $reason } is a whole sentence: the recorder's last stderr line, or a recording- message like
 # recording-screen-changed.
