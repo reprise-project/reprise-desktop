@@ -1771,10 +1771,8 @@ pub(crate) mod tests {
     }
 
     fn click_middle(h: &mut crate::harness::Harness, w: WindowId) {
-        let v = h.state.win(w).expect("the window");
-        let c = v.geom.client;
-        let (x, y) = (v.x + c.x + c.width / 2, v.y + c.y + c.height / 2);
-        h.click(f64::from(x), f64::from(y));
+        let (x, y) = h.centre(w);
+        h.click(x, y);
         assert_eq!(h.state.focused, Some(w), "the click lands on the window");
     }
 
@@ -1827,12 +1825,10 @@ pub(crate) mod tests {
 
     /// Presses in the middle of `popup`, and what has the keyboard then.
     fn press_popup(h: &mut crate::harness::Harness, popup: WindowId) -> Option<WindowId> {
-        let v = h.state.win(popup).expect("the window");
-        let c = v.geom.client;
-        let (x, y) = (v.x + c.x + c.width / 2, v.y + c.y + c.height / 2);
-        let hit = h.state.scene_hit((f64::from(x), f64::from(y)).into());
+        let (x, y) = h.centre(popup);
+        let hit = h.state.scene_hit((x, y).into());
         assert!(matches!(hit, crate::input::Hit::Surface { window: Some(w), .. } if w == popup));
-        h.click(f64::from(x), f64::from(y));
+        h.click(x, y);
         h.state.focused
     }
 

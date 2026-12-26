@@ -1962,8 +1962,7 @@ mod tests {
         let (_c, _) = h.client("one", 300, 200);
         h.state.open_overview();
         h.state.overview.view.as_mut().unwrap().model.desk_focus = Some((0, 3));
-        o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
-        h.state.update_layout();
+        h.rescale(&o, 2.0);
         let screen = h.state.layout_box(Some(&o));
         assert_eq!((screen.width, screen.height), (960, 540));
         let v = h.state.overview.view.as_ref().expect("the overview stays open");
@@ -2014,8 +2013,7 @@ mod tests {
         let (x, y) = press_cell(&mut h, one);
         h.pointer_to(x, y + 30.0);
         assert!(h.state.overview_dragging());
-        o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
-        h.state.update_layout();
+        h.rescale(&o, 2.0);
         let v = h.state.overview.view.as_ref().expect("the overview stays open");
         assert!(v.model.drag.is_none());
         assert!(v.drag_icon.is_none(), "its icon goes");
@@ -2136,8 +2134,7 @@ mod tests {
         h.state.update_layout();
         assert!(h.state.snap_assist_open());
         assert_eq!(thumbs(&h), before, "the pictures kept");
-        o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
-        h.state.update_layout();
+        h.rescale(&o, 2.0);
         assert!(!h.state.snap_assist_open(), "a new scale closes it");
     }
 
@@ -2601,8 +2598,7 @@ mod tests {
             let (mut h, o, dir) = shared_wall(name, (64, 48), position);
             // Jobs from here on land on the loop, not at once.
             crate::fsjobs::setup(&mut h.state);
-            o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
-            h.state.update_layout();
+            h.rescale(&o, 2.0);
             let v = h.state.overview.view.as_ref().unwrap();
             assert_eq!(v.walls.len(), 1);
             let Still::Making(Some(old)) = &v.walls[0].still else {

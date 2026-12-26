@@ -2337,7 +2337,6 @@ mod tests {
 
     #[test]
     fn a_shown_file_lets_go_of_its_decode_and_decodes_again_for_a_new_scale() {
-        use smithay::output::Scale;
         let (mut h, dir) = file_shown("release");
         let buffer = node_of(&h, "A-1");
         h.state.wallpaper_warm();
@@ -2351,8 +2350,7 @@ mod tests {
         h.state.refit_wallpaper();
         assert!(picture(&h).loading.is_none(), "the fit shown needs no decode again");
         let a = out(&h, "A-1");
-        a.change_current_state(None, None, Some(Scale::Integer(2)), None);
-        h.state.update_layout();
+        h.rescale(&a, 2.0);
         assert!(picture(&h).loading.is_some(), "a new scale decodes the file again");
         assert!(
             matches!(h.state.lock_wallpaper(&a), LockWall::Composing),
@@ -2413,14 +2411,12 @@ mod tests {
 
     #[test]
     fn a_file_gone_missing_after_its_decode_went_stays_as_shown() {
-        use smithay::output::Scale;
         let (mut h, dir) = file_shown("missing");
         let buffer = node_of(&h, "A-1");
         h.state.wallpaper_warm();
         std::fs::remove_dir_all(&dir).unwrap();
         let a = out(&h, "A-1");
-        a.change_current_state(None, None, Some(Scale::Integer(2)), None);
-        h.state.update_layout();
+        h.rescale(&a, 2.0);
         h.until("the decode again fails", settled);
         let w = h.state.wallpaper.as_ref().expect("the wallpaper stays");
         let p = &w.pictures[0];
@@ -3057,7 +3053,6 @@ mod tests {
 
     #[test]
     fn span_shows_each_output_its_part_of_one_picture_at_its_own_scale() {
-        use smithay::output::Scale;
         let dir = crate::harness::scratch_dir("span");
         let a = dir.join("wide.png");
         // The shape of the two 320x200 outputs side by side, larger than B-1's scale 2 needs: red
@@ -3073,8 +3068,7 @@ mod tests {
         h.state.apply_wallpaper_config();
         h.output("A-1", 320, 200);
         let b = h.output("B-1", 640, 400);
-        b.change_current_state(None, None, Some(Scale::Integer(2)), None);
-        h.state.update_layout();
+        h.rescale(&b, 2.0);
         let both = Rect::new(0, 0, 640, 200);
         h.until("both outputs composed over the box from its decode", |s| {
             s.wallpaper.as_ref().is_some_and(|w| {

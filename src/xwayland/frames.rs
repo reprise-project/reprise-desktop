@@ -92,7 +92,6 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use smithay::output::Scale;
 
     use x11rb::rust_connection::RustConnection;
 
@@ -190,8 +189,7 @@ mod tests {
         changed(&mut h, "another primary screen");
         assert!(h.state.set_primary(&first.name()));
         changed(&mut h, "the first again");
-        first.change_current_state(None, None, Some(Scale::Integer(2)), None);
-        h.state.update_layout();
+        h.rescale(&first, 2.0);
         changed(&mut h, "the primary screen at scale 2");
         h.hide_x11(&x, w);
         changed(&mut h, "an unmapped window is forgotten");

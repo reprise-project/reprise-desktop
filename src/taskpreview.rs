@@ -2661,9 +2661,7 @@ mod tests {
         config.taskbar.position = edge;
         let mut h = crate::harness::Harness::with_config(config);
         let out = h.output("TEST-1", 1920, 1080);
-        let scale = smithay::output::Scale::Integer(scale);
-        out.change_current_state(None, None, Some(scale), None);
-        h.state.update_layout();
+        h.rescale(&out, f64::from(scale));
         let mut c = h.connect();
         let ws = [
             h.map_toplevel(&mut c, "one", 300, 200).id,

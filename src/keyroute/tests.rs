@@ -66,11 +66,7 @@ fn a_remote_ctrl_alt_end_runs_security_on_its_own_chord_unless_the_user_bound_it
 fn a_user_bind_on_one_end_key_leaves_remote_security_on_the_other() {
     let bind =
         |key, action| Keybind { mods: MOD_CTRL | MOD_ALT, trigger: Trigger::Key(key), action };
-    let security = Keybind {
-        mods: MOD_CTRL | MOD_SHIFT,
-        trigger: Trigger::Key(KEY_Insert),
-        action: Action::Security,
-    };
+    let security = crate::config::keybinds::bind("Ctrl+Shift+Insert", Action::Security);
     for (own, other) in [(KEY_KP_End, KEY_End), (KEY_End, KEY_KP_End)] {
         let binds = [security.clone(), bind(own, Action::Run)];
         let remote = remote_binds(&binds);
@@ -269,11 +265,7 @@ fn the_switcher_bind_passes_a_dialog_but_not_a_welcome_panel() {
     assert_eq!(r(&m, &super_tab), KeyRoute::Binds(vec![Action::Flip]));
     assert_eq!(r(&m, &press(KEY_r, MOD_LOGO)), KeyRoute::Field(Editor::Dialog));
     let mut with_sd = binds();
-    with_sd.push(Keybind {
-        mods: MOD_LOGO,
-        trigger: Trigger::Key(KEY_d),
-        action: Action::ShowDesktop,
-    });
+    with_sd.push(crate::config::keybinds::bind("Super+d", Action::ShowDesktop));
     let super_d = |m: &Modes| route(m, &press(KEY_d, MOD_LOGO), &with_sd, &[]).route;
     assert_eq!(super_d(&m), KeyRoute::Field(Editor::Dialog), "Show Desktop stays the dialog's");
     m.dialog_modal = true;
@@ -750,11 +742,7 @@ fn a_config_bind_on_a_media_key_wins_over_the_default() {
 
 #[test]
 fn a_bare_touchpad_bind_takes_the_key_the_firmware_sends_with_ctrl_super() {
-    let binds = vec![Keybind {
-        mods: 0,
-        trigger: Trigger::Key(KEY_XF86TouchpadToggle),
-        action: Action::Lock,
-    }];
+    let binds = vec![crate::config::keybinds::bind("XF86TouchpadToggle", Action::Lock)];
     let m = Modes::default();
     let chord = press(KEY_XF86TouchpadToggle, MOD_CTRL | MOD_LOGO);
     assert_eq!(route(&m, &chord, &binds, &[]).route, KeyRoute::Binds(vec![Action::Lock]));
@@ -762,11 +750,7 @@ fn a_bare_touchpad_bind_takes_the_key_the_firmware_sends_with_ctrl_super() {
     assert_eq!(route(&locked, &chord, &binds, &[]).route, KeyRoute::Lock);
     let both = vec![
         binds[0].clone(),
-        Keybind {
-            mods: MOD_CTRL | MOD_LOGO,
-            trigger: Trigger::Key(KEY_XF86TouchpadToggle),
-            action: Action::Run,
-        },
+        crate::config::keybinds::bind("Ctrl+Super+XF86TouchpadToggle", Action::Run),
     ];
     assert_eq!(
         route(&m, &chord, &both, &[]).route,
@@ -977,11 +961,7 @@ fn escape_cancels_a_drag_and_no_client_hears_a_press() {
     // Held with the copy modifier too, and ahead of Ctrl+Escape's
     // Start menu.
     let mut b = binds();
-    b.push(Keybind {
-        mods: MOD_CTRL,
-        trigger: Trigger::Key(KEY_Escape),
-        action: Action::StartMenu,
-    });
+    b.push(crate::config::keybinds::bind("Ctrl+Escape", Action::StartMenu));
     let ctrl_escape = press(KEY_Escape, MOD_CTRL);
     assert_eq!(route(&m, &ctrl_escape, &b, &[]).route, KeyRoute::DragCancel);
     assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::Swallow);
@@ -1145,11 +1125,7 @@ fn modifiers_pressed_during_a_drag_fire_no_chord_after_it() {
 fn snap_assist_lets_the_snap_and_super_binds_through_and_the_overview_does_not() {
     use crate::snap::Dir;
     let bind = vec![
-        Keybind {
-            mods: MOD_LOGO,
-            trigger: Trigger::Key(KEY_Left),
-            action: Action::Snap(Dir::Left),
-        },
+        crate::config::keybinds::bind("Super+Left", Action::Snap(Dir::Left)),
         Keybind { mods: MOD_LOGO, trigger: Trigger::Key(KEY_d), action: Action::ShowDesktop },
         Keybind { mods: MOD_LOGO, trigger: Trigger::Key(KEY_e), action: Action::Explorer },
         Keybind { mods: MOD_CTRL, trigger: Trigger::Key(KEY_e), action: Action::Run },
@@ -1282,11 +1258,7 @@ const F: u32 = 41;
 
 fn chord_binds() -> Vec<Keybind> {
     let mut b = binds();
-    b.push(Keybind {
-        mods: MOD_SHIFT,
-        trigger: Trigger::Key(KEY_Alt_L),
-        action: Action::NextLayout,
-    });
+    b.push(crate::config::keybinds::bind("Shift+Alt_L", Action::NextLayout));
     b
 }
 
@@ -1460,11 +1432,7 @@ fn a_dialog_with_the_keyboard_passes_a_chord_only_what_it_passes_a_bind() {
 
 #[test]
 fn ctrl_alt_delete_leaves_a_dialog_or_popup_but_reaches_a_client_inhibiting_shortcuts() {
-    let binds = [Keybind {
-        mods: MOD_CTRL | MOD_ALT,
-        trigger: Trigger::Key(KEY_Delete),
-        action: Action::Security,
-    }];
+    let binds = [crate::config::keybinds::bind("Ctrl+Alt+Delete", Action::Security)];
     let cad = press(KEY_Delete, MOD_CTRL | MOD_ALT);
     let at = |m: Modes| route(&m, &cad, &binds, &[]).route;
     let open = [
@@ -1639,11 +1607,10 @@ fn ctrl_z_undoes_on_the_bare_desktop_and_goes_to_what_holds_the_keyboard() {
 fn a_bound_arrow_runs_its_bind_over_the_desktop_icons() {
     let m = Modes { desktop_has_keyboard: true, has_icons: true, ..Modes::default() };
     let mut binds = binds();
-    binds.push(Keybind {
-        mods: MOD_LOGO | MOD_CTRL,
-        trigger: Trigger::Key(KEY_Right),
-        action: Action::Desktop(crate::desktops::Step::Next),
-    });
+    binds.push(crate::config::keybinds::bind(
+        "Super+Ctrl+Right",
+        Action::Desktop(crate::desktops::Step::Next),
+    ));
     let super_ctrl_right = press(KEY_Right, MOD_LOGO | MOD_CTRL);
     assert_eq!(
         route(&m, &super_ctrl_right, &binds, &[]).route,
@@ -1789,11 +1756,7 @@ fn the_greeters_open_menu_takes_its_presses() {
 
 #[test]
 fn the_screen_reader_switch_works_at_the_lock_and_the_login_screen_and_no_other_bind_does() {
-    let reader = Keybind {
-        mods: MOD_LOGO | MOD_ALT,
-        trigger: Trigger::Key(KEY_s),
-        action: Action::ScreenReader,
-    };
+    let reader = crate::config::keybinds::bind("Super+Alt+s", Action::ScreenReader);
     let mut b = binds();
     b.push(reader);
     let locked = Modes { locked: true, ..Modes::default() };

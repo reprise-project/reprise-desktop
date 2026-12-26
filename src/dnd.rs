@@ -1538,12 +1538,8 @@ mod tests {
     fn a_popup_grab_a_drag_holds_never_takes_the_keyboard_under_the_lock() {
         let (mut h, mut c, t) =
             crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
-        let w = h.state.win(t.id).expect("the window");
-        let (client, x, y) = (w.geom.client, w.x, w.y);
-        h.pointer_to(
-            f64::from(x + client.x + client.width / 2),
-            f64::from(y + client.y + client.height / 2),
-        );
+        let (x, y) = h.centre(t.id);
+        h.pointer_to(x, y);
         h.button(crate::input::BTN_LEFT, true);
         h.roundtrip(&mut c);
         let pointer = h.state.pointer();
@@ -1576,12 +1572,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
         let (mut c, t) = h.client("test.app", 300, 200);
-        let w = h.state.win(t.id).expect("the window");
-        let (client, x, y) = (w.geom.client, w.x, w.y);
-        let (px, py) = (
-            f64::from(x + client.x + client.width / 2),
-            f64::from(y + client.y + client.height / 2),
-        );
+        let (px, py) = h.centre(t.id);
         h.pointer_to(px, py);
         h.button(crate::input::BTN_LEFT, true);
         h.roundtrip(&mut c);
@@ -1911,9 +1902,8 @@ mod spring_tests {
     /// A text drag held from `source`'s window, which has the keyboard.
     fn drag_from(h: &mut Harness, c: &mut TestClient, source: &Toplevel) {
         h.state.focus_window(source.id);
-        let w = h.state.win(source.id).expect("the window");
-        let (g, x, y) = (w.geom.client, w.x, w.y);
-        h.pointer_to(f64::from(x + g.x + g.width / 2), f64::from(y + g.y + g.height / 2));
+        let (x, y) = h.centre(source.id);
+        h.pointer_to(x, y);
         h.button(BTN_LEFT, true);
         h.roundtrip(c);
         c.start_text_drag(source.shell);
@@ -1940,9 +1930,8 @@ mod spring_tests {
         c.bind_touch();
         h.roundtrip(c);
         h.state.focus_window(source.id);
-        let w = h.state.win(source.id).expect("the window");
-        let (g, x, y) = (w.geom.client, w.x, w.y);
-        h.finger_down(0, f64::from(x + g.x + g.width / 2), f64::from(y + g.y + g.height / 2));
+        let (x, y) = h.centre(source.id);
+        h.finger_down(0, x, y);
         h.roundtrip(c);
         c.start_touch_text_drag(source.shell);
         h.roundtrip(c);
@@ -2005,13 +1994,8 @@ mod spring_tests {
         h.roundtrip(&mut a);
         h.state.move_to(source.id, 40, 40);
         h.state.move_to(target.id, 600, 400);
-        let centre = |h: &Harness, id| {
-            let w = h.state.win(id).expect("the window");
-            let g = w.geom.client;
-            (f64::from(w.x + g.x + g.width / 2), f64::from(w.y + g.y + g.height / 2))
-        };
-        let (sx, sy) = centre(&h, source.id);
-        let (tx, ty) = centre(&h, target.id);
+        let (sx, sy) = h.centre(source.id);
+        let (tx, ty) = h.centre(target.id);
         for (n, mime) in ["text/x-first", "text/x-second"].into_iter().enumerate() {
             a.side.touch_heard.clear();
             h.finger_down(0, sx, sy);
@@ -2070,10 +2054,7 @@ mod spring_tests {
         c.bind_touch();
         h.roundtrip(&mut c);
         h.state.focus_window(over.id);
-        let w = h.state.win(over.id).expect("the window");
-        let g = w.geom.client;
-        let x = f64::from(w.x + g.x + g.width / 2);
-        let y = f64::from(w.y + g.y + g.height / 2);
+        let (x, y) = h.centre(over.id);
         h.finger_down(0, x, y);
         h.roundtrip(&mut c);
         let drag_serial = c.side.touch_down_serial;
@@ -2154,10 +2135,8 @@ mod spring_tests {
     fn a_finger_put_down_during_a_touch_drag_leaves_no_frame_due() {
         let (mut h, mut c, [_, over]) = covered("", "test.under", "test.over");
         touch_drag_from(&mut h, &mut c, &over);
-        let w = h.state.win(over.id).expect("the window");
-        let g = w.geom.client;
-        let x = f64::from(w.x + g.x + g.width / 2) + 30.0;
-        let y = f64::from(w.y + g.y + g.height / 2);
+        let (x, y) = h.centre(over.id);
+        let x = x + 30.0;
         c.side.touch_heard.clear();
         let warnings = tracing_warnings(|| {
             h.finger_down(1, x, y);

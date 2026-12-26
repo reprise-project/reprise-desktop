@@ -941,7 +941,7 @@ fn a_window_filling_its_bounds_is_asked_to_fit_them_when_the_taskbar_or_text_gro
 
 #[test]
 fn a_window_hears_new_bounds_when_its_output_changes_mode_or_scale() {
-    use smithay::output::{Mode, Scale};
+    use smithay::output::Mode;
     let mut h = crate::harness::Harness::new();
     let o = h.output("TEST-1", 1024, 768);
     let (mut c, t) = h.client("test.app", 300, 200);
@@ -956,8 +956,7 @@ fn a_window_hears_new_bounds_when_its_output_changes_mode_or_scale() {
         wide.0 > first.0 && wide.1 > first.1,
         "a larger mode gives larger bounds: {first:?} -> {wide:?}"
     );
-    o.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
-    h.state.update_layout();
+    h.rescale(&o, 2.0);
     h.roundtrip(&mut c);
     let scaled = c.side.shells[t.shell].bounds;
     assert!(
@@ -968,12 +967,10 @@ fn a_window_hears_new_bounds_when_its_output_changes_mode_or_scale() {
 
 #[test]
 fn a_window_reaching_onto_a_125_percent_output_draws_its_frame_and_asks_its_client_at_that_scale() {
-    use smithay::output::Scale;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let b = h.output("TEST-2", 1280, 960);
-    b.change_current_state(None, None, Some(Scale::Fractional(1.25)), None);
-    h.state.update_layout();
+    h.rescale(&b, 1.25);
     let b_at = reprisescene::output_rect(&b).loc;
     assert_eq!((b_at.x, b_at.y), (1024, 0), "TEST-2 right of TEST-1");
     let (mut c, t) = h.client("test.app", 400, 300);
@@ -1600,9 +1597,7 @@ fn placed(
 }
 
 fn set_scale(h: &mut Harness, c: &mut TestClient, o: &Output, scale: f64) {
-    let scale = smithay::output::Scale::Fractional(scale);
-    o.change_current_state(None, None, Some(scale), None);
-    h.state.update_layout();
+    h.rescale(o, scale);
     h.roundtrip(c);
 }
 

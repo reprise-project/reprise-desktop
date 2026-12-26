@@ -1,7 +1,7 @@
 //! `config.toml` as the compositor runs it: [`repriseconf::config`] and the keys built from the
 //! compositor's own types.
 
-mod keybinds;
+pub(crate) mod keybinds;
 mod menu;
 mod parse;
 pub(crate) use parse::{

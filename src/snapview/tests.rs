@@ -2259,8 +2259,7 @@ fn a_carry_back_after_an_edge_resize_keeps_the_new_size() {
 #[test]
 fn a_carry_back_after_the_first_output_changed_scale_stays_on_it() {
     let (mut h, mut c, w, first) = carried_right((1200, 600));
-    first.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
-    h.state.update_layout();
+    h.rescale(&first, 2.0);
     h.roundtrip(&mut c);
     super_shift_arrow(&mut h, &mut c, KEY_LEFT);
     let r = h.state.win(w).expect("window").frame_rect();

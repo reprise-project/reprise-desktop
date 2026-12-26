@@ -953,7 +953,7 @@ fn asked_client(h: &Harness, t: Toplevel) -> (i32, i32) {
 #[test]
 fn a_size_kept_under_one_interface_opens_at_the_same_client_size_under_the_others() {
     use reprisekit::interface::Interface::{self, Blue, Classic, Glass};
-    use smithay::output::Scale;
+
     let all = [Classic, Blue, Glass];
     let outer = |i: Interface| {
         let m = reprisekit::interfaces::theme_for(i).metrics;
@@ -963,8 +963,7 @@ fn a_size_kept_under_one_interface_opens_at_the_same_client_size_under_the_other
     for scale in [1.0, 2.0] {
         let mut h = Harness::new();
         let o = h.output("TEST-1", 1920, 1080);
-        o.change_current_state(None, None, Some(Scale::Fractional(scale)), None);
-        h.state.update_layout();
+        h.rescale(&o, scale);
         let mut c = h.connect();
         for from in all {
             for to in all.into_iter().filter(|&i| i != from) {

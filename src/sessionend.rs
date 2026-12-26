@@ -3424,13 +3424,11 @@ mod tests {
 
     #[test]
     fn a_refit_to_a_cold_scale_shows_the_warning_icon_at_the_new_size_until_it_lands() {
-        use smithay::output::Scale;
         let root = crate::icon::svg_theme(&["dialog-warning"], &[]);
         let mut h = crate::icon::two_outputs("classic", &root);
         let one = (h.state.scene.outputs().iter()).find(|o| o.name() == "TEST-1").cloned().unwrap();
         let rescale = |h: &mut crate::harness::Harness, s| {
-            one.change_current_state(None, None, Some(Scale::Integer(s)), None);
-            h.state.update_layout();
+            h.rescale(&one, f64::from(s));
         };
         let red_at = |h: &crate::harness::Harness, px| {
             picture(h).is_some_and(|c| c.width == px && crate::icon::red(&c))

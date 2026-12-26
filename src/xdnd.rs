@@ -428,12 +428,6 @@ mod tests {
     use crate::window::WindowId;
     use x11rb::protocol::Event;
 
-    fn centre(h: &Harness, id: WindowId) -> (f64, f64) {
-        let w = h.state.win(id).expect("the window");
-        let g = w.geom.client;
-        (f64::from(w.x + g.x + g.width / 2), f64::from(w.y + g.y + g.height / 2))
-    }
-
     /// The desk's touchscreen, once the server offers its programs touch.
     fn add_x11_touchscreen(h: &mut Harness, window: WindowId) {
         h.add_touchscreen();
@@ -455,9 +449,9 @@ mod tests {
         h.state.move_to(target.id, 40, 40);
         h.state.move_to(source, 600, 400);
         let xid = h.x11_id(source);
-        let (tx, ty) = centre(&h, target.id);
+        let (tx, ty) = h.centre(target.id);
         for (from, drags) in [(target.id, false), (source, true)] {
-            let (px, py) = centre(&h, from);
+            let (px, py) = h.centre(from);
             h.pointer_to(px, py);
             h.button(LEFT, true);
             x.drag_text(xid);
@@ -486,8 +480,8 @@ mod tests {
         h.state.move_to(target.id, 40, 40);
         h.state.move_to(source, 600, 400);
         let xid = h.x11_id(source);
-        let (sx, sy) = centre(&h, source);
-        let (tx, ty) = centre(&h, target.id);
+        let (sx, sy) = h.centre(source);
+        let (tx, ty) = h.centre(target.id);
         h.finger_down(0, sx, sy);
         x.drag_text(xid);
         h.x11_handled(&x, source, "dragging");
@@ -530,8 +524,8 @@ mod tests {
             h.state.move_to(source, 600, 400);
             h.state.move_to(other, 40, 40);
             let xid = h.x11_id(source);
-            let (sx, sy) = centre(&h, source);
-            let (tx, ty) = centre(&h, other);
+            let (sx, sy) = h.centre(source);
+            let (tx, ty) = h.centre(other);
             x_once(&mut h, &x, |c| {
                 let buttons = EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE;
                 let hears = ChangeWindowAttributesAux::new().event_mask(buttons);
@@ -620,8 +614,8 @@ mod tests {
         h.roundtrip(&mut c);
         h.state.move_to(source.id, 40, 40);
         h.state.move_to(target, 600, 400);
-        let (sx, sy) = centre(&h, source.id);
-        let (tx, ty) = centre(&h, target);
+        let (sx, sy) = h.centre(source.id);
+        let (tx, ty) = h.centre(target);
         h.finger_down(0, sx, sy);
         h.roundtrip(&mut c);
         c.start_touch_text_drag(source.shell);
