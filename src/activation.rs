@@ -2282,6 +2282,21 @@ pub(crate) mod tests {
         assert_eq!(m.h.state.focused, Some(prompt.id), "the box keeps it");
     }
 
+    #[test]
+    fn a_launched_programs_first_window_opens_under_a_prompt_until_that_closes() {
+        let mut m = minted();
+        let (mut p, prompt) = m.prompt_maps();
+        let mut launched = m.h.connect_as(i32::MAX - 403);
+        let new = m.h.open_toplevel(&mut launched, "test.new", |_| {});
+        map_with_token(&mut m.h, &mut launched, &m.token, new);
+        assert_eq!(m.h.state.focused, Some(prompt.id), "the box keeps it");
+        assert_eq!(launched.side.enters, 0);
+        assert!((m.h.state.win(new.id)).is_some_and(|w| w.attention.is_some()));
+        p.destroy(prompt);
+        m.h.roundtrip(&mut p);
+        assert_eq!(m.h.state.focused, Some(new.id));
+    }
+
     /// Program `pid`'s `chat`, then a polkit box that takes the keyboard from it; Reprise grants
     /// the program a raise before the box maps (`before`) or while it has the keyboard. The
     /// program then asks to raise `chat` with a token that carries no trust of its own.
