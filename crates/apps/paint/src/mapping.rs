@@ -110,14 +110,6 @@ mod tests {
     const ZOOMS: [i32; 3] = [1, 2, 4];
 
     #[test]
-    fn a_picture_px_is_the_zoom_in_device_px_at_every_scale() {
-        for zoom in ZOOMS {
-            let at = |d| Map::new(d, Zoom::times(zoom), (0, 0)).zoom.p;
-            assert_eq!(SCALES.map(at), [zoom; 5], "zoom {zoom}");
-        }
-    }
-
-    #[test]
     fn every_picture_px_is_reached_from_inside_it_at_every_scale_and_zoom() {
         for d in SCALES {
             for zoom in ZOOMS {

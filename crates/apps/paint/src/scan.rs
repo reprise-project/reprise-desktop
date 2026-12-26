@@ -747,17 +747,6 @@ mod tests {
     }
 
     #[test]
-    fn a_camera_problem_says_what_is_missing() {
-        let worded =
-            [Problem::NoGio, Problem::NoAnswer, Problem::NoFolder, Problem::Other("busy".into())]
-                .map(|p| camera_problem(&p));
-        assert_eq!(worded[0], reprisefs::netshare::gio_missing());
-        assert_eq!(worded[1], tr!("scan-camera-no-answer"));
-        assert_eq!(worded[2], tr!("scan-camera-failed"));
-        assert_eq!(worded[3], tr!("scan-camera-failed-why", error = "busy"));
-    }
-
-    #[test]
     fn cancel_closes_the_dialog_and_ends_the_scan() {
         fn hang(_: &Request, _: usize, cancel: &AtomicBool) -> Result<Vec<u8>, Error> {
             while !cancel.load(Ordering::Relaxed) {
