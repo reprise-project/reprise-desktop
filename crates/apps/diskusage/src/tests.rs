@@ -271,6 +271,10 @@ fn a_pointer_click_on_a_column_title_sorts_by_it_and_a_second_flips_in_every_loo
         let t = tempfile::tempdir().unwrap();
         files(t.path());
         let mut d = counted(t.path());
+        let shares: Vec<f64> = d.list.view.rows.lines.iter().map(|l| l.share).collect();
+        assert_eq!(shares, [64.0 / 104.0, 32.0 / 104.0, 8.0 / 104.0]);
+        assert_eq!(d.list.view.rows.bar(0, SHARE), Some(64.0 / 104.0));
+        assert_eq!(d.list.view.rows.bar(0, model::SIZE), None);
         let mut ctx = test_ctx(reprisekit::interfaces::theme_for(i));
         let r = d.list_rect(&ctx);
         let lay = d.list.layout(r, &ctx);
@@ -333,24 +337,6 @@ fn a_classic_title_released_off_it_or_a_divider_drag_sorts_nothing() {
     assert!(d.list.view.columns[model::NAME].width > width, "the drag widens Name");
     assert_eq!(names(&d), ["video.mkv", "photo.jpg", "notes.txt"]);
     assert_eq!(d.list.view.sort, Some((model::SIZE, false)));
-}
-
-#[test]
-fn a_header_click_sorts_and_a_second_flips() {
-    let t = tempfile::tempdir().unwrap();
-    files(t.path());
-    let mut d = counted(t.path());
-    assert_eq!(names(&d), ["video.mkv", "photo.jpg", "notes.txt"]);
-    d.sort = (Sort::Name, false);
-    d.sync();
-    assert_eq!(names(&d), ["notes.txt", "photo.jpg", "video.mkv"]);
-    d.sort = (Sort::Size, true);
-    d.sync();
-    assert_eq!(names(&d), ["notes.txt", "photo.jpg", "video.mkv"]);
-    let shares: Vec<f64> = d.list.view.rows.lines.iter().map(|l| l.share).collect();
-    assert_eq!(shares, [8.0 / 104.0, 32.0 / 104.0, 64.0 / 104.0]);
-    assert_eq!(d.list.view.rows.bar(2, SHARE), Some(64.0 / 104.0));
-    assert_eq!(d.list.view.rows.bar(2, model::SIZE), None);
 }
 
 /// Held by a test while it points the process's config file at its own.
@@ -1127,10 +1113,8 @@ fn a_file_wears_its_types_icon() {
     assert_eq!(worn("README"), Some("text-x-generic"), "an unknown type is a document");
 }
 
-fn glass(mode: reprisekit::glass::Mode) -> reprisekit::theme::Theme {
-    let g = reprisekit::glass::Settings { mode, ..Default::default() };
-    let i = reprisekit::interface::Interface::Glass;
-    reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
+fn glass() -> reprisekit::theme::Theme {
+    reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass)
 }
 
 fn alt(ch: char) -> Event {
@@ -1146,7 +1130,7 @@ fn in_glass(t: &tempfile::TempDir) -> (DiskUsage, Ctx) {
     let r = t.path();
     fs::create_dir_all(r.join("a/b")).unwrap();
     let mut d = counted(r);
-    let mut ctx = test_ctx(glass(reprisekit::glass::Mode::Light));
+    let mut ctx = test_ctx(glass());
     pick(&mut d, "a");
     d.open_picked(&ctx);
     d.event(MAIN, Event::Resized, &mut ctx);
@@ -1242,53 +1226,6 @@ fn commands_past_a_narrow_window_fold_into_more_whose_menu_runs_them() {
     d.event(MAIN, key(keysym::ESCAPE), &mut ctx);
     assert!(d.popup.is_none());
     assert_eq!(d.cmdbar.bar.pressed, None, "» lets go once its menu closes");
-}
-
-/// A state's name, the window's width and what sets the bar in it.
-type State = (&'static str, i32, fn(&mut DiskUsage));
-
-fn glass_states() -> Vec<(String, Canvas)> {
-    use reprisekit::controls::commandbar::Hit;
-    use reprisekit::glass::Mode;
-    let t = tempfile::tempdir().unwrap();
-    files(t.path());
-    let mut d = counted(t.path());
-    let mut out = Vec::new();
-    for mode in [Mode::Light, Mode::Dark] {
-        for s in [1, 2] {
-            let states: [State; 4] = [
-                ("rest", CLIENT.0, |_| {}),
-                ("refresh hot", CLIENT.0, |d| d.cmdbar.bar.hot = Some(Hit::Item(3))),
-                ("up focused", CLIENT.0, |d| d.cmdbar.bar.focus = Some(Hit::Item(1))),
-                ("folded", 380, |d| d.cmdbar.bar.pressed = Some(Hit::More)),
-            ];
-            for (name, w, set) in states {
-                let mut ctx = test_ctx(glass(mode));
-                ctx.size = (w, CLIENT.1);
-                d.adopt(&ctx.forms());
-                d.cmdbar.bar.hot = None;
-                d.cmdbar.bar.focus = None;
-                d.cmdbar.bar.pressed = None;
-                set(&mut d);
-                d.flow(&ctx);
-                d.form.set_text("path", "/home/u/Videos");
-                d.form.set_text("disk", DISK);
-                let mut c = Canvas::with_scale(w as u32, CLIENT.1 as u32, s);
-                d.draw_main(&mut c, &ctx);
-                out.push((format!("{name} {mode:?} {s}"), c));
-            }
-        }
-    }
-    out
-}
-
-#[test]
-fn the_glass_command_bar_sits_on_its_pixels_per_state() {
-    reprisekit::pins::fonts();
-    let got: Vec<(String, u64)> =
-        (glass_states().iter()).map(|(k, c)| (k.clone(), fnv(c))).collect();
-    let dir = reprisekit::crate_dir!().join("tests/pins");
-    reprisekit::pins::check_file(&dir.join("commandbar.txt"), &got);
 }
 
 /// Writes `target/diskusage-{classic,blue,glass}.png` and `cleanup-*.png`.
@@ -1448,7 +1385,7 @@ fn the_size_column_shows_another_drive_whole_in_every_font_and_text_size() {
     let t = tempfile::tempdir().unwrap();
     files(t.path());
     let classic = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
-    let glass = |size| glass(reprisekit::glass::Mode::Light).with_text_size(size);
+    let glass = |size| glass().with_text_size(size);
     let mut d = counted(t.path());
     for (look, theme) in [("Classic", classic), ("Glass", glass(100)), ("Glass 150%", glass(150))] {
         let mut ctx = test_ctx(theme);

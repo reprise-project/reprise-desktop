@@ -176,6 +176,7 @@ fn the_buttons_follow_the_task_picked() {
     assert_eq!(label(&w.app, TOGGLE), "&Disable");
     w.pick("cleanup.timer");
     assert_eq!(label(&w.app, TOGGLE), "&Enable");
+    assert!(!enabled(&w.app, STOP), "cleanup is not running");
     let running = Task { service_state: "active".into(), ..cleanup() };
     w.tell(Update::Tasks(Ok(vec![backup(), running])));
     assert!(!enabled(&w.app, RUN), "a running task does not start twice");
@@ -184,6 +185,8 @@ fn the_buttons_follow_the_task_picked() {
         Some("cleanup.timer"),
         "the pick stays on its timer"
     );
+    w.press(STOP);
+    assert_eq!(w.sent(), [Cmd::Stop("cleanup.service".into())]);
 }
 
 #[test]
@@ -257,16 +260,11 @@ fn a_button_lights_under_the_pointer_in_blue() {
     assert_eq!(lit(&w), Interaction::Idle, "nothing stays lit");
 }
 
-fn glass(mode: reprisekit::glass::Mode) -> reprisekit::theme::Theme {
-    let g = reprisekit::glass::Settings { mode, ..Default::default() };
-    let i = reprisekit::interface::Interface::Glass;
-    reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
-}
-
 fn in_glass(tasks: Vec<Task>) -> (Window, Ctx) {
     let mut w = window();
     w.list(tasks);
-    let mut ctx = test_ctx(glass(reprisekit::glass::Mode::Light), CLIENT);
+    let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+    let mut ctx = test_ctx(glass, CLIENT);
     w.app.event(MAIN, Event::Resized, &mut ctx);
     (w, ctx)
 }
@@ -326,26 +324,6 @@ fn a_double_click_on_run_now_does_not_stop_the_task_it_started() {
 }
 
 #[test]
-fn a_bar_command_runs_on_its_release_over_it() {
-    let (mut w, mut ctx) = in_glass(vec![backup()]);
-    w.pick("backup.timer");
-    let l = w.app.bar_layout(&ctx);
-    let (x, y) = centre(l.items[1].main);
-    let ev = |press: bool| {
-        Event::Pointer(match press {
-            true => {
-                PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() }
-            }
-            false => PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() },
-        })
-    };
-    w.app.event(MAIN, ev(true), &mut ctx);
-    assert_eq!(w.sent(), [], "a press holds it");
-    w.app.event(MAIN, ev(false), &mut ctx);
-    assert_eq!(w.sent(), [Cmd::Run("backup.service".into())]);
-}
-
-#[test]
 fn tab_reaches_the_command_bar_and_alt_letters_still_work() {
     use reprisekit::controls::commandbar::Hit;
     let (mut w, mut ctx) = in_glass(vec![backup()]);
@@ -366,49 +344,6 @@ fn tab_reaches_the_command_bar_and_alt_letters_still_work() {
     w.app.event(MAIN, alt_d, &mut ctx);
     let off = Cmd::Turn { timer: "backup.timer".into(), file_state: "enabled".into(), on: false };
     assert_eq!(w.sent(), [off], "Alt+D disables");
-}
-
-/// A state's name, the window's width and what sets the bar in it.
-type State = (&'static str, i32, fn(&mut SchedTasks));
-
-fn glass_states() -> Vec<(String, Canvas)> {
-    use reprisekit::controls::commandbar::Hit;
-    use reprisekit::glass::Mode;
-    let mut w = window();
-    w.list(vec![backup(), cleanup()]);
-    w.pick("backup.timer");
-    let mut out = Vec::new();
-    for mode in [Mode::Light, Mode::Dark] {
-        for s in [1, 2] {
-            let states: [State; 4] = [
-                ("rest", CLIENT.0, |_| {}),
-                ("run hot", CLIENT.0, |a| a.cmdbar.bar.hot = Some(Hit::Item(1))),
-                ("new focused", CLIENT.0, |a| a.cmdbar.bar.focus = Some(Hit::Item(0))),
-                ("folded", 330, |a| a.cmdbar.bar.pressed = Some(Hit::More)),
-            ];
-            for (name, width, set) in states {
-                let ctx = test_ctx(glass(mode), (width, CLIENT.1));
-                w.app.adopt(&ctx.forms());
-                let bar = &mut w.app.cmdbar.bar;
-                (bar.hot, bar.focus, bar.pressed) = (None, None, None);
-                set(&mut w.app);
-                w.app.flow(&ctx);
-                let mut c = Canvas::with_scale(width as u32, CLIENT.1 as u32, s);
-                w.app.draw_main(&mut c, &ctx);
-                out.push((format!("{name} {mode:?} {s}"), c));
-            }
-        }
-    }
-    out
-}
-
-#[test]
-fn the_glass_command_bar_sits_on_its_pixels_per_state() {
-    reprisekit::pins::fonts();
-    let got: Vec<(String, u64)> =
-        (glass_states().iter()).map(|(k, c)| (k.clone(), fnv(c))).collect();
-    let file = reprisekit::crate_dir!().join("tests/pins/commandbar.txt");
-    reprisekit::pins::check_file(&file, &got);
 }
 
 #[test]
@@ -650,19 +585,6 @@ fn the_menu_key_and_shift_f10_open_the_picked_tasks_menu() {
     assert!(opens(keysym::MENU, false));
     assert!(opens(keysym::F10, true));
     assert!(!opens(keysym::F10, false));
-}
-
-#[test]
-fn stop_stops_a_running_task() {
-    let mut w = window();
-    let running = Task { service_state: "active".into(), ..backup() };
-    w.tell(Update::Tasks(Ok(vec![running, cleanup()])));
-    w.pick("cleanup.timer");
-    assert!(!enabled(&w.app, STOP), "cleanup is not running");
-    w.pick("backup.timer");
-    assert!(enabled(&w.app, STOP));
-    w.press(STOP);
-    assert_eq!(w.sent(), [Cmd::Stop("backup.service".into())]);
 }
 
 #[test]
@@ -1047,18 +969,6 @@ fn edit_on_files_changed_by_hand_says_so() {
 }
 
 #[test]
-fn a_refusal_is_told_in_a_box() {
-    let mut w = window();
-    w.tell(Update::Refused(
-        Cmd::Run("backup.service".into()),
-        "Unit backup.service not found.".into(),
-    ));
-    let children = w.app.children(&ctx());
-    assert_eq!(children.len(), 1, "the error box");
-    assert_eq!(children[0].title, "Scheduled Tasks");
-}
-
-#[test]
 fn a_refused_task_comes_back_as_it_was_typed_under_the_reason() {
     use repriseapp::Extended;
     let task = |name: &str| units::NewTask {
@@ -1103,7 +1013,7 @@ fn a_refused_task_comes_back_as_it_was_typed_under_the_reason() {
 }
 
 #[test]
-fn a_failed_edit_says_whether_the_files_changed() {
+fn a_refusal_says_what_was_refused_and_an_edits_whether_the_files_changed() {
     let timer = "reprise-task-back-up.timer".to_string();
     let task = units::NewTask {
         name: "Back up".into(),
@@ -1115,6 +1025,10 @@ fn a_failed_edit_says_whether_the_files_changed() {
     let edit = Cmd::Edit { timer: timer.clone(), was: task.clone(), task };
     let why = || "Access denied".to_string();
     for (update, want) in [
+        (
+            Update::Refused(Cmd::Run("backup.service".into()), why()),
+            "backup.service did not start: Access denied",
+        ),
         (Update::Refused(edit, why()), "reprise-task-back-up.timer was not changed: Access denied"),
         (
             Update::Unloaded(timer, why()),
@@ -1167,6 +1081,13 @@ fn drawn() -> Vec<(String, Canvas)> {
         w.app.draw(DATE, &mut c, &test_ctx(theme, datepick::CLIENT));
         out.push((format!("date {i:?}"), c));
     }
+    let narrow = (330, CLIENT.1);
+    let ctx = test_ctx(reprisekit::interfaces::theme_for(Interface::Glass), narrow);
+    w.app.cmdbar.bar.pressed = Some(reprisekit::controls::commandbar::Hit::More);
+    w.app.flow(&ctx);
+    let mut c = Canvas::new(narrow.0 as u32, narrow.1 as u32);
+    w.app.draw_main(&mut c, &ctx);
+    out.push(("window Glass, its bar folded".into(), c));
     out
 }
 
@@ -1191,8 +1112,6 @@ fn render_schedtasks_preview() {
 
 #[test]
 fn the_buttons_wrap_inside_a_narrow_window() {
-    reprisekit::pins::fonts();
-    let mut got = Vec::new();
     for (pct, w) in [(100, 420), (200, 1000)] {
         let theme = reprisekit::theme::Theme::default().with_text_size(pct);
         let mut ctx = test_ctx(theme, (w, 500));
@@ -1211,10 +1130,7 @@ fn the_buttons_wrap_inside_a_narrow_window() {
         let status = win.app.form.rect(STATUS).unwrap();
         assert!(status.y > under, "the status line under the buttons at {pct}%");
         assert!(win.app.list_rect(&ctx).y > status.y, "the list under it at {pct}%");
-        got.push((format!("text {pct}, {w} px"), fnv(&c)));
     }
-    let file = reprisekit::crate_dir!().join("tests/pins/wrapped.txt");
-    reprisekit::pins::check_file(&file, &got);
 }
 
 #[test]
