@@ -14,7 +14,7 @@ use smithay::input::keyboard::Keycode;
 use crate::{
     clipboard::{FileClip, file_offers},
     compositor::State,
-    desktop::{self, DesktopEntry, IconMove},
+    desktop::{self, DesktopEntry, IconMove, NotRenamed},
     desktopview::{DesktopCommand, aimed_in},
     dialog::Dialog,
     dragview::{DragSource, DropOp, DropTarget},
@@ -339,7 +339,9 @@ impl State {
     pub(crate) fn rename_key(&mut self, code: Keycode, syms: &[u32]) {
         for &sym in syms {
             match sym {
-                keys::KEY_Return | keys::KEY_KP_Enter => return self.commit_rename(),
+                keys::KEY_Return | keys::KEY_KP_Enter | keys::KEY_Tab | keys::KEY_ISO_Left_Tab => {
+                    return self.commit_rename();
+                }
                 keys::KEY_Escape => return self.cancel_rename(),
                 _ => {}
             }
@@ -353,9 +355,6 @@ impl State {
 
     /// Typed, or the input method's delete or commit.
     pub(crate) fn rename_edit(&mut self, key: EditKey) {
-        if matches!(&key, EditKey::Insert(s) if s.contains('/')) {
-            return;
-        }
         let Some((_, edit)) = self.desktop.as_ref().and_then(|d| d.rename.as_ref()) else {
             return;
         };
@@ -457,13 +456,13 @@ impl State {
         }
     }
 
-    /// Only the first line, without any `/`.
+    /// Only the first line.
     pub fn rename_paste(&mut self, text: &str) {
         let changed = self
             .desktop
             .as_mut()
             .and_then(|d| d.rename.as_mut())
-            .is_some_and(|(_, edit)| edit.paste(text, &['/']));
+            .is_some_and(|(_, edit)| edit.paste(text, &[]));
         if changed {
             self.relayout_desktop();
         }
@@ -541,6 +540,7 @@ impl State {
         sure: bool,
     ) {
         let history = self.desktop_history();
+        let asked = typed.clone();
         let action = Action::changes(tr!("dlg-edit-rename"), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
             if !sure && !entry.label_is_name_key() {
@@ -563,12 +563,13 @@ impl State {
                 history.iter().for_each(SharedUndo::clear);
                 // A launcher's or a link's label; the file keeps its name.
                 (reprisefs::apps::set_launcher_name(&entry.path, &typed)).map(|()| None).map_err(
-                    |e| {
-                        tr!(
+                    |e| NotRenamed {
+                        why: tr!(
                             "dlg-edit-rename-failed",
                             name = entry.label.as_str(),
                             error = e.to_string()
-                        )
+                        ),
+                        name_refused: false,
                     },
                 )
             } else {
@@ -588,9 +589,13 @@ impl State {
                     }
                     state.rescan_desktop();
                 }
-                Err(text) => {
-                    log::warn!("desktop: rename {}: {text}", entry.path.display());
-                    state.open_dialog(Dialog::error(&tr!("dlg-edit-rename"), text));
+                Err(NotRenamed { why, name_refused }) => {
+                    log::warn!("desktop: rename {}: {why}", entry.path.display());
+                    // A window that took the keyboard meanwhile keeps it.
+                    if name_refused && state.focused.is_none() {
+                        state.retype_name(&entry.path, &asked);
+                    }
+                    state.open_dialog(Dialog::error(&tr!("dlg-edit-rename"), why));
                 }
             })
         });
@@ -832,6 +837,53 @@ mod tests {
         view.parked.insert("c.txt".into(), (4, 4));
         follow_rename(view, &desk.join("c.txt"), &desk.join("d.txt"));
         assert_eq!(view.positions.get("d.txt"), Some(&(4, 4)));
+    }
+
+    #[test]
+    fn a_refused_name_comes_back_in_its_box_unless_a_window_took_the_keyboard() {
+        const TAB: u32 = 15;
+        const ENTER: u32 = 28;
+        const B: u32 = 48;
+        const SLASH: u32 = 53;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.a", 300, 200);
+        h.dispatch();
+        let window = h.state.focused.expect("the window has the keyboard");
+        h.state.focus_desktop();
+        rename_on_desktop(&mut h, "rename-refused");
+        let view = h.state.desktop.as_ref().unwrap();
+        let desk = view.dir.clone();
+        // The places come first.
+        let file = view.entries.iter().position(|e| e.name == "a.txt").unwrap();
+        h.state.begin_rename(file);
+        for taken in ["bb", "bb.txt"] {
+            std::fs::write(desk.join(taken), "").unwrap();
+        }
+        let tap = |h: &mut crate::harness::Harness, code| {
+            h.key(code, true);
+            h.key(code, false);
+        };
+        let box_text = |s: &State| {
+            let (_, edit) = s.desktop.as_ref().unwrap().rename.as_ref()?;
+            Some((edit.text().to_string(), edit.selected_text().to_string()))
+        };
+        for (typed, keys) in [("bb", [B, B, TAB]), ("b/", [B, SLASH, ENTER])] {
+            h.state.rename_edit(EditKey::SelectAll);
+            for k in keys {
+                tap(&mut h, k);
+            }
+            assert_eq!(h.state.dialogs.views.len(), 1, "{typed}: the box that says why");
+            tap(&mut h, ENTER);
+            assert_eq!(h.state.dialogs.views.len(), 0, "{typed}");
+            assert_eq!(box_text(&h.state), Some((typed.into(), typed.into())));
+        }
+        h.state.focus_window(window);
+        h.state.commit_rename();
+        assert_eq!(h.state.dialogs.views.len(), 1);
+        assert_eq!(box_text(&h.state), None);
+        assert!(desk.join("a.txt").exists());
     }
 
     #[test]

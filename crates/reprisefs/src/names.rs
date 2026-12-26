@@ -298,6 +298,11 @@ pub fn taken_text(old: &str) -> String {
     tr!("rename-taken", old = old)
 }
 
+/// Whether a rename failed over the new name, so that another may do.
+pub fn name_refused(e: &std::io::Error) -> bool {
+    matches!(e.kind(), std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidFilename)
+}
+
 /// A name taken since [`verdict`] looked, which `move_to_free` refuses, reads as a listed one.
 pub fn failed_text(old: &str, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::AlreadyExists {

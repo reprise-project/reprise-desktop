@@ -134,12 +134,19 @@ pub fn new_ending(
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct NotRenamed {
+    pub why: String,
+    /// Another name may do.
+    pub name_refused: bool,
+}
+
 /// Renames `entry` to `typed` plus `hidden_ext`, the extension its rename box left off.
 pub fn rename_file(
     entry: &DesktopEntry,
     typed: &str,
     hidden_ext: &str,
-) -> Result<Option<PathBuf>, String> {
+) -> Result<Option<PathBuf>, NotRenamed> {
     let typed = typed.trim();
     let (Some(dir), Some(old)) = (entry.path.parent(), entry.path.file_name()) else {
         return Ok(None);
@@ -151,11 +158,13 @@ pub fn rename_file(
     let wanted = format!("{typed}{hidden_ext}");
     match names::verdict(&old, &wanted, &[]) {
         names::Verdict::Cancel => Ok(None),
-        names::Verdict::Refuse(text) => Err(text),
+        names::Verdict::Refuse(why) => Err(NotRenamed { why, name_refused: true }),
         names::Verdict::Rename(name) => {
             let to = dir.join(name);
-            reprisefs::hidden::rename(&entry.path, &to)
-                .map_err(|e| names::failed_text(&old, &e))?;
+            reprisefs::hidden::rename(&entry.path, &to).map_err(|e| NotRenamed {
+                why: names::failed_text(&old, &e),
+                name_refused: names::name_refused(&e),
+            })?;
             Ok(Some(to))
         }
     }
@@ -866,17 +875,20 @@ mod tests {
         std::fs::create_dir(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a"), "a").unwrap();
         let entry = file_entry(dir.join("a"), "a");
-        let Err(text) = rename_file(&entry, "sub/x", entry.hidden_ext()) else {
-            panic!("sub/x should be refused");
+        let refused = |typed: &str| {
+            let no = rename_file(&entry, typed, entry.hidden_ext()).expect_err(typed);
+            assert!(no.name_refused, "{typed}");
+            no.why
         };
-        assert!(text.starts_with("A file name cannot contain"), "{text}");
+        let why = refused("sub/x");
+        assert!(why.starts_with("A file name cannot contain"), "{why}");
         for bad in [".", ".."] {
             assert_eq!(
-                rename_file(&entry, bad, entry.hidden_ext()),
-                Err("Cannot rename a: The file name you specified is not valid or too long.".into()),
-                "{bad}"
+                refused(bad),
+                "Cannot rename a: The file name you specified is not valid or too long."
             );
         }
+        assert!(refused(&"n".repeat(256)).starts_with("Cannot rename a: "));
         assert!(dir.join("a").is_file(), "a stays where it was");
         assert!(!dir.join("sub/x").exists(), "nothing lands in sub");
     }
@@ -889,10 +901,14 @@ mod tests {
         std::fs::write(dir.join("b.txt"), "b").unwrap();
         std::os::unix::fs::symlink(dir.join("gone"), dir.join("c.txt")).unwrap();
         let entry = file_entry(dir.join("a.txt"), "a");
-        let taken = "Cannot rename a.txt: A file with the name you specified already exists. \
-                     Specify a different file name.";
-        assert_eq!(rename_file(&entry, "b", entry.hidden_ext()), Err(taken.into()));
-        assert_eq!(rename_file(&entry, "c", entry.hidden_ext()), Err(taken.into()));
+        let taken = Err(NotRenamed {
+            why: "Cannot rename a.txt: A file with the name you specified already exists. \
+                  Specify a different file name."
+                .into(),
+            name_refused: true,
+        });
+        assert_eq!(rename_file(&entry, "b", entry.hidden_ext()), taken);
+        assert_eq!(rename_file(&entry, "c", entry.hidden_ext()), taken);
         assert_eq!(std::fs::read(dir.join("b.txt")).unwrap(), b"b");
         assert!(dir.join("c.txt").is_symlink(), "the link is still there");
         assert!(dir.join("a.txt").is_file());
