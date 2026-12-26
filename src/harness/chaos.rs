@@ -298,7 +298,6 @@ impl Chaos {
         let ended = self.ended.get(&self.asked).copied().unwrap_or(0);
         if desc.is_destructor && self.below(8) != 0
             || self.below(1 + ended) != 0
-            || self.asked == LEFT_OUT
             || desc.child_interface.is_some_and(|i| MADE_UP_INPUT.contains(&i.name))
         {
             return false;
@@ -420,9 +419,6 @@ const SUMMED: [&str; 4] = [
     "xdg_positioner.set_anchor_rect",
     "xdg_positioner.set_offset",
 ];
-
-/// The second one on a session panics: Smithay gives its object no data.
-const LEFT_OUT: &str = "ext_image_copy_capture_cursor_session_v1.get_capture_session";
 
 /// Keys and clicks a client makes up reach the desktop's own shortcuts and menus, which run
 /// programs and end the session.

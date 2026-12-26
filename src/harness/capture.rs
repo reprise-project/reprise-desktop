@@ -376,6 +376,14 @@ impl CaptureClient {
         ExtSession { session, frame: None, cursor: Some(cursor) }
     }
 
+    /// Asks once more for the capture that `s` is.
+    pub fn capture_again(&mut self, h: &mut Harness, s: &ExtSession) {
+        let cursor = s.cursor.as_ref().expect("a pointer session");
+        cursor.get_capture_session(&self.queue.handle(), ());
+        self.queue.flush().expect("client flush");
+        h.dispatch();
+    }
+
     fn session_of(
         &mut self,
         h: &mut Harness,

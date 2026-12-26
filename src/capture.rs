@@ -3285,6 +3285,17 @@ mod tests {
     }
 
     #[test]
+    fn a_pointer_session_captured_twice_ends_its_program_and_not_the_desktop() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 64, 48);
+        let mut client = h.connect_capture((64, 48));
+        let s = client.cursor_session(&mut h);
+        client.capture_again(&mut h, &s);
+        assert!(h.state.image_copy_capture_state.cursor_sessions().is_empty());
+        h.connect();
+    }
+
+    #[test]
     fn a_window_moved_onto_a_scale_2_output_needs_a_buffer_twice_its_size_without_a_commit() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
