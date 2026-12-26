@@ -15,10 +15,7 @@ pub fn in_contrast(p: &Paint) -> bool {
 }
 
 pub fn ink(p: &Paint) -> Color {
-    match in_contrast(p) {
-        true => p.cs.button_text,
-        false => INK,
-    }
+    p.look.style().map_or(INK, Style::panel_ink)
 }
 
 /// For text that cannot be used, and for rules.
