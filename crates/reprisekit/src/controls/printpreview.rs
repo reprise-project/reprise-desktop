@@ -5,7 +5,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{self, CLOSE, Form, Item};
 use crate::controls::imageview::{self, ImageView, Source, Zoom as ViewZoom};
-use crate::controls::pagesetup;
+use crate::controls::{pagecolumn, pagesetup};
 use crate::look::Paint;
 use crate::metrics::ControlMetrics;
 use crate::raster::{Canvas, Rect};
@@ -392,21 +392,10 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, pv: &Preview, lay: &
     let (ox, oy) = pv.view.origin(&lay.view);
     let s = lay.view.s;
     let (w, h) = (sheet.width as i32, sheet.height as i32);
-    let frame = p.cs.window_frame;
-    let shadow = p.cs.button_dk_shadow;
     let clip = lay.view.device_view();
     c.in_device_px(|c| {
         c.with_clip(clip, |c| {
-            c.fill_rect(Rect::new(ox + w + s, oy + SHADOW * s, SHADOW * s, h + s), shadow);
-            c.fill_rect(Rect::new(ox + SHADOW * s, oy + h + s, w + s, SHADOW * s), shadow);
-            for edge in [
-                Rect::new(ox - s, oy - s, w + 2 * s, s),
-                Rect::new(ox - s, oy + h, w + 2 * s, s),
-                Rect::new(ox - s, oy, s, h),
-                Rect::new(ox + w, oy, s, h),
-            ] {
-                c.fill_rect(edge, frame);
-            }
+            pagecolumn::classic_edge(c, &Paint { s, ..*p }, Rect::new(ox, oy, w, h))
         })
     });
 }

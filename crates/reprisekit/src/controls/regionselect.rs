@@ -314,18 +314,7 @@ pub fn layout(
             scale,
         };
     };
-    let dim = [
-        Rect::new(area.x, area.y, area.width, sel.y - area.y),
-        Rect::new(area.x, sel.bottom(), area.width, area.bottom() - sel.bottom()),
-        Rect::new(area.x, sel.y, sel.x - area.x, sel.height),
-        Rect::new(sel.right(), sel.y, area.right() - sel.right(), sel.height),
-    ];
-    let border = [
-        Rect::new(sel.x - 1, sel.y - 1, sel.width + 2, 1),
-        Rect::new(sel.x - 1, sel.bottom(), sel.width + 2, 1),
-        Rect::new(sel.x - 1, sel.y, 1, sel.height),
-        Rect::new(sel.right(), sel.y, 1, sel.height),
-    ];
+    let (dim, border) = (area.around(&sel), sel.inset(-1).around(&sel));
     let keep = |rs: [Rect; 4]| -> Vec<Rect> {
         rs.iter().map(|r| r.intersect(&area)).filter(|r| !r.is_empty()).collect()
     };

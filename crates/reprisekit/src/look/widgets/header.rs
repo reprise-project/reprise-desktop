@@ -34,15 +34,7 @@ pub fn draw_item(c: &mut Canvas, p: &Paint, r: Rect, ptr: Interaction, sorted: b
     }
     c.fill_rect(r, p.cs.button_face);
     if ptr == Interaction::Pressed {
-        let s = p.s;
-        for side in [
-            Rect::new(r.x, r.y, r.width, s),
-            Rect::new(r.x, r.bottom() - s, r.width, s),
-            Rect::new(r.x, r.y, s, r.height),
-            Rect::new(r.right() - s, r.y, s, r.height),
-        ] {
-            c.fill_rect(side, p.cs.button_shadow);
-        }
+        c.ring_t(r, p.cs.button_shadow, p.cs.button_shadow, p.s);
     } else {
         c.edge_t(r, EdgeStyle::ButtonRaised, p.cs, p.s);
     }
