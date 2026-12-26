@@ -1552,37 +1552,50 @@ fn the_task_panes_date_names_yesterday_and_drops_the_seconds() {
 }
 
 #[test]
-fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
+fn applying_to_subfolders_leaves_what_is_mounted_inside_alone() {
     if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
-    let t = tempfile::tempdir().unwrap();
-    let top = t.path().join("top");
-    let (sub, mnt) = (top.join("sub"), top.join("sub/drive"));
-    std::fs::create_dir_all(&mnt).unwrap();
-    sub.file("mine", "");
-    crate::testfs::mount_tmpfs(&mnt);
-    std::fs::create_dir(mnt.join("folder")).unwrap();
-    mnt.file("theirs", "");
-    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-    let drive_modes = [mode(&mnt), mode(&mnt.join("theirs"))];
+    // A drive, and another folder of the same file system.
+    for bound in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let top = t.path().join("top");
+        let (sub, mnt) = (top.join("sub"), top.join("sub/drive"));
+        std::fs::create_dir_all(&mnt).unwrap();
+        sub.file("mine", "");
+        let mut theirs = vec![mnt.clone(), mnt.join("folder"), mnt.join("theirs")];
+        if bound {
+            crate::testfs::bind(&t.folder("outside"), &mnt);
+            let file = sub.file("bound", "");
+            crate::testfs::bind(&t.file("alone", ""), &file);
+            theirs.push(file);
+        } else {
+            crate::testfs::mount_tmpfs(&mnt);
+        }
+        std::fs::create_dir(mnt.join("folder")).unwrap();
+        mnt.file("theirs", "");
+        let mode = |p: &PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let before: Vec<_> = theirs.iter().map(mode).collect();
 
-    set_read_only_tree(&top, true).unwrap();
-    assert_eq!(mode(&sub.join("mine")) & 0o222, 0, "the folder's own file");
-    assert_eq!([mode(&mnt), mode(&mnt.join("theirs"))], drive_modes);
-    set_read_only_tree(&top, false).unwrap();
+        set_read_only_tree(&top, true).unwrap();
+        assert_eq!(mode(&sub.join("mine")) & 0o222, 0, "the folder's own file");
+        assert_eq!(theirs.iter().map(mode).collect::<Vec<_>>(), before, "{bound}");
+        set_read_only_tree(&top, false).unwrap();
 
-    set_hidden_tree(&top, true).unwrap();
-    assert!(sub.join(".hidden").exists());
-    assert!(!mnt.join(".hidden").exists());
+        set_hidden_tree(&top, true).unwrap();
+        assert!(sub.join(".hidden").exists());
+        assert!(!mnt.join(".hidden").exists(), "{bound}");
 
-    let index = AttrMoves { index: Some(false), ..Default::default() };
-    write_tree(&top, &index, None).unwrap();
-    assert_eq!(crate::meta::robots(&sub.join("mine"), crate::meta::INDEX), Some(false));
-    for p in [&mnt, &mnt.join("folder"), &mnt.join("theirs")] {
-        assert_ne!(crate::meta::robots(p, crate::meta::INDEX), Some(false), "{}", p.display());
+        let index = AttrMoves { index: Some(false), ..Default::default() };
+        write_tree(&top, &index, None).unwrap();
+        assert_eq!(crate::meta::robots(&sub.join("mine"), crate::meta::INDEX), Some(false));
+        for p in &theirs {
+            assert_ne!(crate::meta::robots(p, crate::meta::INDEX), Some(false), "{}", p.display());
+        }
+        for at in theirs.iter().filter(|p| p.parent() == Some(&sub)) {
+            crate::testfs::unmount(at);
+        }
     }
-    crate::testfs::unmount(&mnt);
 }
 
 #[test]

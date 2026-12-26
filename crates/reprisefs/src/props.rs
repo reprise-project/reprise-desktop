@@ -615,15 +615,14 @@ struct TreeDir {
     /// Its path under the top, empty for the top itself.
     rel: PathBuf,
     /// The top's.
-    dev: u64,
+    mount: crate::ops::Mount,
 }
 
 impl TreeDir {
-    /// `name` in it, held open; None for a link and what lies on another drive. A `folder` is open
-    /// for listing.
+    /// `name` in it, held open; None for a link and what is mounted there. A `folder` is open for
+    /// listing.
     fn entry(&self, name: &CStr, folder: bool) -> std::io::Result<Option<std::fs::File>> {
-        use crate::ops::at::{open_at, open_dir};
-        use std::os::unix::fs::MetadataExt;
+        use crate::ops::at::{open_at, open_dir, stat_fd};
         #[cfg(test)]
         if let Some(mut hook) = BEFORE_ENTRY.take() {
             hook(name);
@@ -635,10 +634,12 @@ impl TreeDir {
         };
         let held = match held {
             Err(e) if not_a_dir(&e) => return Ok(None),
-            held => std::fs::File::from(held?),
+            held => held?,
         };
-        let meta = held.metadata()?;
-        Ok((!meta.is_symlink() && meta.dev() == self.dev).then_some(held))
+        let st = stat_fd(held.as_fd())?;
+        let link = st.st_mode & libc::S_IFMT == libc::S_IFLNK;
+        let here = crate::ops::Mount::with(held.as_fd(), &st) == self.mount;
+        Ok((!link && here).then(|| held.into()))
     }
 }
 
@@ -708,15 +709,14 @@ impl Inside {
 
     fn open(&self) -> std::io::Result<TreeDir> {
         use crate::ops::at::{c_path, cwd, open_dir};
-        use std::os::unix::fs::MetadataExt;
         let another = || std::io::Error::other(tr!("rights-another"));
         let fd = match open_dir(cwd(), &c_path(&self.path)?, false) {
             Err(e) if not_a_dir(&e) => return Err(another()),
             fd => std::fs::File::from(fd?),
         };
-        let meta = fd.metadata()?;
-        match self.id.still(&ItemId::of(&meta), &self.path) {
-            true => Ok(TreeDir { fd, rel: PathBuf::new(), dev: meta.dev() }),
+        let mount = crate::ops::Mount::of(fd.as_fd())?;
+        match self.id.still(&ItemId::of(&fd.metadata()?), &self.path) {
+            true => Ok(TreeDir { fd, rel: PathBuf::new(), mount }),
             false => Err(another()),
         }
     }
@@ -754,10 +754,10 @@ struct Down<'a> {
 }
 
 impl Down<'_> {
-    /// Goes through `top` and the folders in it, never through a link or onto another drive. False
-    /// at a cancel.
+    /// Goes through `top` and the folders in it, never through a link or into a mount. False at a
+    /// cancel.
     fn walk(&mut self, top: TreeDir) -> bool {
-        let dev = top.dev;
+        let mount = top.mount;
         let mut next = Some(top);
         let mut pending: Vec<(Rc<TreeDir>, CString)> = Vec::new();
         loop {
@@ -776,7 +776,7 @@ impl Down<'_> {
             }
             let rel = parent.rel.join(OsStr::from_bytes(name.to_bytes()));
             match parent.entry(&name, true) {
-                Ok(fd) => next = fd.map(|fd| TreeDir { fd, rel, dev }),
+                Ok(fd) => next = fd.map(|fd| TreeDir { fd, rel, mount }),
                 Err(e) => self.left.note(&rel, Err(e)),
             }
         }
