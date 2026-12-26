@@ -226,8 +226,10 @@ installer-note-kept-files = Its settings and files in your home folder are kept.
 # $folder is a folder in the home folder, as in ".var/app/org.example.App".
 installer-settings-stay = Its settings and files in your home folder are kept, in { $folder }.
 installer-settings-open = Its settings and files in your home folder are kept, in { $folder }. Close it first to remove them too.
-installer-settings-go = Its settings and files in your home folder, { $folder }, go to the Recycle Bin, and its keyboard shortcuts are forgotten.
+installer-settings-go = Its settings and files in your home folder, { $folder }, go to the Recycle Bin, and its permissions and keyboard shortcuts are forgotten.
 installer-settings-gone = Its settings and files are in the Recycle Bin.
+# $why is one or two sentences.
+installer-settings-permissions-stay = Its settings and files are in the Recycle Bin. Some of its permissions are still kept. You can forget them in Settings > Privacy. { $why }
 installer-settings-failed = Its settings and files stay in { $folder } in your home folder: { $why }
 # Shown under the progress bar.
 installer-doing-settings = Moving its settings to the Recycle Bin

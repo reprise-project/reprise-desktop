@@ -44,23 +44,29 @@ impl Settings {
         open: bool,
         installs: &[PathBuf],
         trash: impl FnOnce(&Path) -> io::Result<()>,
+        forget: impl FnOnce(&str) -> Result<(), String>,
     ) -> String {
         let folder = self.shown();
         if open || held(&self.app, installs) != Some(0) || !is_folder(&self.dir) {
             return tr!("installer-settings-stay", folder = folder);
         }
         match trash(&self.dir) {
-            Ok(()) => {
-                if let Err(e) = repriseconf::appforget::forget_flatpak(&self.app) {
-                    log::warn!("the shortcuts of {}: {e}", self.app);
-                }
-                tr!("installer-settings-gone")
-            }
+            Ok(()) => match forget(&self.app) {
+                Ok(()) => tr!("installer-settings-gone"),
+                Err(why) => tr!("installer-settings-permissions-stay", why = why),
+            },
             Err(e) => {
                 tr!("installer-settings-failed", folder = folder, why = reprisekit::ioerr::why(&e))
             }
         }
     }
+}
+
+/// Forgets every permission `app` was given or denied. Err is each reason why some stay.
+pub fn forget_permissions(app: &str) -> Result<(), String> {
+    let done = [repriseconf::appforget::forget_flatpak(app), crate::flatpak::forget(app)];
+    let whys: Vec<String> = done.into_iter().filter_map(Result::err).collect();
+    if whys.is_empty() { Ok(()) } else { Err(whys.join(" ")) }
 }
 
 /// A folder, not a link to one.
@@ -164,10 +170,11 @@ mod tests {
         let own = w.settings().unwrap();
         let taken = RefCell::new(Vec::new());
         let remove = |open| {
-            own.remove(open, &w.installs, |p| {
+            let trash = |p: &Path| {
                 taken.borrow_mut().push(p.to_path_buf());
                 Err(io::Error::other("no room"))
-            })
+            };
+            own.remove(open, &w.installs, trash, |app| panic!("{app} keeps its permissions"))
         };
         assert!(remove(false).contains("are kept"), "still installed");
         w.uninstall();
@@ -175,5 +182,7 @@ mod tests {
         assert!(taken.borrow().is_empty());
         assert!(remove(false).contains("no room"));
         assert_eq!(*taken.borrow(), [w.home().join(".var/app").join(APP)]);
+        let forget = |app: &str| Err(format!("{app} is locked."));
+        assert!(own.remove(false, &w.installs, |_| Ok(()), forget).ends_with("App is locked."));
     }
 }

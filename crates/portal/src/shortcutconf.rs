@@ -6,9 +6,10 @@
 //! unassigned. The compositor takes the same entries' chords (`globalshortcuts`).
 
 use repriseconf::startmenu::check_list;
+use repriseconf::{on_list, put_on_list};
 use reprisekit::controls::hotkey::Chord;
 use reprisekit::tr;
-use toml_edit::{DocumentMut, Item, Table, TableLike, Value, value};
+use toml_edit::{DocumentMut, Item, Table, TableLike, value};
 
 const LIST: repriseconf::Key = repriseconf::key("", "global_shortcuts");
 const DENIED: repriseconf::Key = repriseconf::key("portal", "shortcuts_denied");
@@ -50,34 +51,6 @@ pub fn entries(doc: &DocumentMut, app: &str) -> Vec<Entry> {
 /// The stored `keys` as the compositor takes them: none for a key that types text.
 fn keys_given(keys: &str) -> &str {
     if repriseconf::keybind::types_text(keys) { "" } else { keys }
-}
-
-fn list(doc: &DocumentMut, key: &repriseconf::Key) -> Vec<String> {
-    repriseconf::get(doc, key)
-        .and_then(Item::as_array)
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
-        .unwrap_or_default()
-}
-
-fn on_list(doc: &DocumentMut, key: &repriseconf::Key, app: &str) -> bool {
-    list(doc, key).iter().any(|a| a == app)
-}
-
-fn put_on_list(doc: &mut DocumentMut, key: &repriseconf::Key, app: &str, on: bool) {
-    let mut l = list(doc, key);
-    if on == l.iter().any(|a| a == app) {
-        return;
-    }
-    l.retain(|a| a != app);
-    if on {
-        l.push(app.into());
-    }
-    if l.is_empty() {
-        repriseconf::remove(doc, key);
-    } else {
-        // [portal] is a plain table this module owns; set() only fails on a non-table.
-        let _ = repriseconf::set(doc, key, Value::Array(l.into_iter().collect()));
-    }
 }
 
 pub fn is_denied(doc: &DocumentMut, app: &str) -> bool {

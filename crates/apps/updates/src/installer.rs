@@ -1563,7 +1563,7 @@ fn take_settings(own: &Settings, programs: &Programs, poster: &Poster) -> String
     poster.post(Msg::Progress { fraction: None, doing: tr!("installer-doing-settings") });
     let open = programs.open(&reprisebus::appslice::own_slice()).is_some();
     let installs = reprisefs::flatpak::installations();
-    own.remove(open, &installs, to_recycle_bin)
+    own.remove(open, &installs, to_recycle_bin, crate::ownsettings::forget_permissions)
 }
 
 /// How long the Flatpak installations hold still before the last page looks again.
