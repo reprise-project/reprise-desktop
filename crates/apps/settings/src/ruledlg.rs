@@ -155,12 +155,12 @@ impl RuleDialog {
             tick(SIZE, row(0), &tr!("ruledlg-size"), r.size.is_some()),
             spin(WIDTH, FIELD_X, row(0), w, size),
             unit("wr_wide", FIELD_X, row(0), &tr!("ruledlg-wide")),
-            spin(HEIGHT, SECOND_X, row(0), h, size),
+            spin(HEIGHT, SECOND_X, row(0), h, size).named(tr!("ruledlg-high")),
             unit("wr_high", SECOND_X, row(0), &tr!("ruledlg-high")),
             tick(POSITION, row(1), &tr!("ruledlg-position"), r.position.is_some()),
             spin(LEFT, FIELD_X, row(1), x, place),
             unit("wr_from_left", FIELD_X, row(1), &tr!("ruledlg-from-left")),
-            spin(TOP, SECOND_X, row(1), y, place),
+            spin(TOP, SECOND_X, row(1), y, place).named(tr!("ruledlg-from-top")),
             unit("wr_from_top", SECOND_X, row(1), &tr!("ruledlg-from-top")),
             tick(OUTPUT, row(2), &tr!("ruledlg-screen"), r.output.is_some()),
             Item::combo(OUTPUT_NAME, FIELD_X, row(2), FIELD_W, &screens, screens.len().clamp(1, 8)),
@@ -361,6 +361,18 @@ mod tests {
             ..Rule { app_id: "kitty".into(), ..Rule::default() }
         };
         assert_eq!(RuleDialog::new(Some(&plain), Vec::new()).value(), plain, "a false stays false");
+    }
+
+    #[test]
+    fn a_reader_hears_the_second_field_of_a_row_by_its_own_words() {
+        use reprisekit::access::{Tree, accesskit::Role};
+        let d = RuleDialog::new(None, Vec::new());
+        let mut tree = Tree::window("", (0, 0));
+        let text = reprisekit::text::TextRenderer::load(&Default::default());
+        d.form.access(&mut tree, reprisekit::access::ROOT, &text, 11);
+        for name in ["high", "from top"] {
+            assert!(tree.find(Role::SpinButton, name).is_some(), "{name}");
+        }
     }
 
     #[test]
