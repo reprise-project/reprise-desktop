@@ -2,7 +2,7 @@
 
 use super::*;
 use menu::{KEYS, row, title};
-use repriseapp::ctxmenu::Step as MenuStep;
+use repriseapp::ctxmenu::{self, Menu};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisekit::controls::editmenu;
 use reprisekit::controls::imageview::{self, LINE, WHEEL_STEP};
@@ -314,37 +314,14 @@ impl Viewer {
 
     /// An event while the context menu is open: it takes the pointer and the keys.
     fn context_event(&mut self, ev: &Event, ctx: &Ctx) -> Option<Reply> {
-        let menu = self.context.as_mut()?;
-        let step = match ev {
-            Event::Pointer(PointerInput::Press { x, y, .. }) => menu.press(*x, *y, ctx),
-            Event::Pointer(PointerInput::Motion { x, y }) => {
-                return Some(match menu.motion(*x, *y, ctx) {
-                    true => Reply::redraw(),
-                    false => Reply::none(),
-                });
-            }
-            Event::Key(k) => menu.key(k, ctx),
-            Event::Focus(false) => MenuStep::Closed,
-            Event::Pointer(_) | Event::KeyUp(_) => return Some(Reply::none()),
-            _ => return None,
+        let chosen = match ctxmenu::event(&mut self.context, ev, ctx) {
+            Menu::Passed => return None,
+            Menu::Taken(reply) => return Some(*reply),
+            Menu::Closed => None,
+            Menu::Chosen(at) => Some(at),
         };
-        Some(match step {
-            MenuStep::Chosen(row) => {
-                self.context = None;
-                self.command_menu_closed();
-                match row {
-                    Some((t, r)) => self.command(t, r, ctx),
-                    None => Reply::redraw(),
-                }
-            }
-            MenuStep::Closed => {
-                self.context = None;
-                self.command_menu_closed();
-                Reply::redraw()
-            }
-            MenuStep::Redraw => Reply::redraw(),
-            MenuStep::None => Reply::none(),
-        })
+        self.command_menu_closed();
+        Some(chosen.map_or(Reply::redraw(), |(t, r)| self.command(t, r, ctx)))
     }
 
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {

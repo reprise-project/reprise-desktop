@@ -4,6 +4,7 @@
 use super::*;
 use menu::{row, title};
 use repriseapp::cmdbar::{self, Fold, MenuRow, Out};
+use repriseapp::ctxmenu::{self, Menu};
 use repriseapp::{KeyInput, PointerInput};
 use reprisekit::controls::commandbar::{self, Drop, Item, RightItem};
 use reprisekit::controls::editmenu;
@@ -241,28 +242,12 @@ impl Viewer {
     }
 
     pub(crate) fn command_menu_event(&mut self, ev: &Event, ctx: &Ctx) -> Option<Reply> {
-        use repriseapp::ctxmenu::Step;
-        let menu = self.command_menu.as_mut()?;
-        let step = match ev {
-            Event::Pointer(PointerInput::Press { x, y, .. }) => menu.press(*x, *y, ctx),
-            Event::Pointer(PointerInput::Motion { x, y }) => {
-                return Some(match menu.motion(*x, *y, ctx) {
-                    true => Reply::redraw(),
-                    false => Reply::none(),
-                });
-            }
-            Event::Key(k) => menu.key(k, ctx),
-            Event::Focus(false) => Step::Closed,
-            Event::Pointer(_) | Event::KeyUp(_) => return Some(Reply::none()),
-            _ => return None,
+        let chosen = match ctxmenu::event(&mut self.command_menu, ev, ctx) {
+            Menu::Passed => return None,
+            Menu::Taken(reply) => return Some(*reply),
+            Menu::Closed => None,
+            Menu::Chosen(at) => Some(at),
         };
-        let chosen = match step {
-            Step::Chosen(row) => row,
-            Step::Closed => None,
-            Step::Redraw => return Some(Reply::redraw()),
-            Step::None => return Some(Reply::none()),
-        };
-        self.command_menu = None;
         self.commands.menu_closed();
         Some(match chosen {
             Some((t, r)) => Reply { redraw: true, ..self.command(t, r, ctx) },
