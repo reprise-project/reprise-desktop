@@ -619,6 +619,7 @@ defaultspage-types-list = File types
 defaultspage-file-types = File types:
 defaultspage-no-home-directory = no home directory
 defaultspage-none = (None)
+defaultspage-terminal-unknown = Desktop icons that run in a terminal don't open in { $name }.
 
 displaypage-landscape = Landscape
 displaypage-portrait = Portrait

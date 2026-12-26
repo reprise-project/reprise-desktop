@@ -2099,7 +2099,6 @@ fn wrap_as(
     let document = document_file(&argv, entry.path.as_deref());
     let argv = document.and_then(|document| match (document, title) {
         (None, Some(title)) if entry.terminal => {
-            in_terminal(terminal, argv.clone())?;
             in_terminal(terminal, held(title, Held::Launcher, argv))
         }
         (None, None) if entry.terminal => in_terminal(terminal, argv),
