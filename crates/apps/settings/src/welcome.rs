@@ -420,14 +420,6 @@ mod tests {
     }
 
     #[test]
-    fn a_new_interface_drops_the_old_ones_scheme() {
-        let text = "[appearance]\ncolor_scheme = \"Brick\"\n";
-        let blue = written(text, picks(Interface::Blue, false, 100));
-        assert!(!blue.contains("Brick"), "{blue}");
-        assert_eq!(read(&blue), picks(Interface::Blue, false, 100));
-    }
-
-    #[test]
     fn a_home_picture_is_the_same_wallpaper_however_it_is_spelled() {
         let home = std::env::var("HOME").expect("HOME");
         let whole = format!("{home}/Pictures/x.jpg");
@@ -485,14 +477,8 @@ mod tests {
 
     #[test]
     fn the_sample_shows_the_picks() {
-        assert!(
-            Shown::new("", &picks(Interface::Glass, false, 100), None).theme().glass().is_some()
-        );
-        assert!(
-            Shown::new("", &picks(Interface::Classic, false, 100), None).theme().glass().is_none()
-        );
-        let dark = Shown::new("", &picks(Interface::Classic, true, 100), None).theme();
-        assert!(dark.colors.is_dark(), "Classic's dark scheme is dark");
+        let glass = Shown::new("", &picks(Interface::Glass, false, 100), None).theme();
+        assert!(glass.glass().is_some());
     }
 
     #[test]

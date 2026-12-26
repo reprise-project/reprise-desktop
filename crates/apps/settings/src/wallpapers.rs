@@ -8,7 +8,7 @@ use reprisekit::names::natural_key;
 use crate::backgroundpage::label;
 use reprisekit::tr;
 
-pub use reprisefs::pictures::is_picture;
+use reprisefs::pictures::is_picture;
 
 pub fn filter() -> String {
     tr!("wallpapers-background-files-bmp-jpg-jpeg-dib")
@@ -301,16 +301,6 @@ mod tests {
                 PathBuf::from("/home/u/Downloads/mine.png"),
             ]
         );
-    }
-
-    #[test]
-    fn pictures_are_known_by_their_extension_in_any_case() {
-        for ok in ["a.bmp", "a.jpg", "a.JPEG", "a.dib", "a.png", "a.jxl", "a.AVIF"] {
-            assert!(is_picture(Path::new(ok)), "{ok}");
-        }
-        for no in ["a.gif", "a.webp", "a.txt", "png"] {
-            assert!(!is_picture(Path::new(no)), "{no}");
-        }
     }
 
     #[test]

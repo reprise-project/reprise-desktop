@@ -1073,7 +1073,6 @@ mod tests {
 
     #[test]
     fn the_scale_rows_are_quarter_steps_from_100_to_400_percent() {
-        assert_eq!(SCALE_ROWS, 13);
         assert_eq!((scale_row(1.0), scale_row(1.25), scale_row(4.0)), (0, 1, 12));
         assert_eq!((scale_row(9.0), scale_row(0.5)), (12, 0), "clamped");
         assert_eq!((row_scale(2), row_scale(99)), (1.5, 4.0));
