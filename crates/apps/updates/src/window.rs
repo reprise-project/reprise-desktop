@@ -531,12 +531,8 @@ impl Window {
 
     pub fn list_key(&mut self, key: &form::Key, cm: &ControlMetrics) -> Option<Outcome> {
         if let form::Key::Tab { back } = *key {
-            if self.list_focus {
-                self.focus_list(false);
-                self.form.focus_edge(back);
-            } else if !self.form.tab_no_wrap(back) {
-                self.focus_list(true);
-            }
+            let on_form = self.form.tab_beside_list(back);
+            self.focus_list(!on_form);
             return Some(Outcome::Redraw);
         }
         if !self.list_focus {
@@ -1372,6 +1368,9 @@ mod tests {
         w.list_key(&form::Key::Tab { back: false }, &cm);
         assert!(!w.list_focus);
         assert_eq!(w.form.focus(), w.form.index_of("check"));
+        env.sync(&mut w, &Phase::Checking, &[update("a")]);
+        w.list_key(&form::Key::Tab { back: false }, &cm);
+        assert_eq!(w.form.focus(), w.form.index_of("programs"), "on from the greyed Check Now");
         assert_eq!(w.event(form::Event::Pressed("programs")), Outcome::Programs);
         assert_eq!(w.list_key(&form::Key::Space, &cm), None);
         w.list_key(&form::Key::Tab { back: true }, &cm);
