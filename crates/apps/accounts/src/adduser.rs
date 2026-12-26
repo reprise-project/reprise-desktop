@@ -1,7 +1,5 @@
 //! The box behind Add...: Create stays greyed until the fields hold together.
 
-use std::cell::Cell;
-
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
@@ -59,11 +57,7 @@ pub struct AddUser {
 }
 
 fn field(id: &'static str, y: i32) -> Item {
-    Item::new(
-        id,
-        Rect::new(FIELD_X, y, FIELD_W, FIELD_H),
-        Control::Edit { edit: TextEdit::new("", false), first: Cell::new(0), enabled: true },
-    )
+    Item::edit(id, Rect::new(FIELD_X, y, FIELD_W, FIELD_H), "", true)
 }
 
 fn desc(id: &'static str, y: i32, text: &str) -> Item {
@@ -144,17 +138,9 @@ impl AddUser {
                 &tr!("props-tab-password"),
             ),
             Item::label_at("password_l", X + 12, py + 22, 96, &tr!("add-account-password")),
-            Item::new(
-                PASSWORD,
-                Rect::new(FIELD_X, py + 18, FIELD_W - 12, FIELD_H),
-                Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
-            ),
+            Item::secret(PASSWORD, Rect::new(FIELD_X, py + 18, FIELD_W - 12, FIELD_H)),
             Item::label_at("confirm_l", X + 12, py + 48, 96, &tr!("add-account-confirm")),
-            Item::new(
-                CONFIRM,
-                Rect::new(FIELD_X, py + 44, FIELD_W - 12, FIELD_H),
-                Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
-            ),
+            Item::secret(CONFIRM, Rect::new(FIELD_X, py + 44, FIELD_W - 12, FIELD_H)),
             Item::check(AT_LOGIN, X + 12, py + 72, &tr!("add-account-at-login")),
             Item::label(HINT, Rect::new(X, HINT_Y, CLIENT.0 - 2 * X, HINT_H), ""),
             Item::push_button(CREATE, CREATE_X, by, &tr!("add-account-create"))

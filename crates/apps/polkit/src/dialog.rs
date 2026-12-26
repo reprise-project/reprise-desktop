@@ -3,8 +3,6 @@
 //! name combo, the Password field, OK and Cancel. polkit picks who may
 //! authenticate, so there is no "Current user" group or browse button.
 
-use std::cell::Cell;
-
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::combo::{self, Combo, ListItem};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
@@ -170,11 +168,7 @@ impl RunAs {
                 Rect::new(LABEL_X, EDIT_Y + extra + LABEL_DY, 100, LINE_H),
                 &password_label(),
             ),
-            Item::new(
-                "password",
-                Rect::new(FIELD_X, EDIT_Y + extra, EDIT_W, EDIT_H),
-                Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
-            ),
+            Item::secret("password", Rect::new(FIELD_X, EDIT_Y + extra, EDIT_W, EDIT_H)),
             // A long PAM or helper message runs onto a second line, which ends at the buttons' top.
             Item::lines(
                 "status",

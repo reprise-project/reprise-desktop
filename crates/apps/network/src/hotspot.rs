@@ -1,9 +1,8 @@
 //! "Create Hotspot": turns a Wi-Fi radio into an access point sharing this computer's connection.
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, CANCEL, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Form, Item};
 use reprisekit::raster::Rect;
-use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
 
 use crate::nm::{Band, Psk};
@@ -74,15 +73,8 @@ impl HotspotDialog {
         let btn_y = BTN_Y + grow;
         let ssid_field =
             Item::edit("ssid", Rect::new(FIELD_X, ROW_Y[0], FIELD_W, FIELD_H), ssid, true);
-        let password_field = Item::new(
-            "password",
-            Rect::new(FIELD_X, ROW_Y[1], FIELD_W, FIELD_H),
-            Control::Edit {
-                edit: TextEdit::secret(),
-                first: std::cell::Cell::new(0),
-                enabled: true,
-            },
-        );
+        let password_field =
+            Item::secret("password", Rect::new(FIELD_X, ROW_Y[1], FIELD_W, FIELD_H));
         let label = |id, i: usize, text: &str| {
             Item::label_at(id, MARGIN, ROW_Y[i] + LABEL_DY, LABEL_W, text)
         };
@@ -203,6 +195,7 @@ pub fn default_ssid() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::controls::form::Control;
     use reprisekit::raster::Canvas;
 
     #[test]

@@ -160,11 +160,7 @@ pub fn login_form(l: &Login, icon: Option<Canvas>) -> Form {
         ));
     }
     y += ROW;
-    let secret = Item::new(
-        PASSWORD,
-        Rect::default(),
-        Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
-    );
+    let secret = Item::secret(PASSWORD, Rect::default());
     items.extend(field("password_l", &tr!("netconnect-password"), secret, y));
     let (check_y, status_y) = login_rows(l.domain.is_some());
     let remember = match l.can_remember {

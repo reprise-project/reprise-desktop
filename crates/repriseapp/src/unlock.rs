@@ -1,15 +1,12 @@
 //! Unlock Drive: the passphrase box for a locked drive. Explorer also raises it for an encrypted
 //! zip's password, and with a [`Confirm`] field for a password it sets.
 
-use std::cell::Cell;
-
 use reprisefs::udisks::{Error, ErrorKind};
 use reprisekit::access::Tree;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
-use reprisekit::textedit::TextEdit;
 use reprisekit::theme::Theme;
 use zeroize::Zeroizing;
 
@@ -192,8 +189,6 @@ impl Unlock {
     pub fn new(volume: String, words: Words, lines: &[String], icon: Option<Canvas>) -> Unlock {
         let refs: Vec<&str> = lines.iter().map(|s| s.as_str()).collect();
         let dy = if words.confirm.is_some() { CONFIRM_DY } else { 0 };
-        let secret =
-            || Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true };
         let mut items = vec![
             Item::picture("icon", ICON, icon),
             Item::lines("message", message_rect(refs.len()), &refs),
@@ -202,7 +197,7 @@ impl Unlock {
                 Rect::new(LABEL_X, FIELD_Y + LABEL_DY, 100, LINE_H),
                 &words.label,
             ),
-            Item::new("passphrase", Rect::new(FIELD_X, FIELD_Y, FIELD_W, FIELD_H), secret()),
+            Item::secret("passphrase", Rect::new(FIELD_X, FIELD_Y, FIELD_W, FIELD_H)),
         ];
         if let Some(confirm) = &words.confirm {
             items.extend([
@@ -211,7 +206,7 @@ impl Unlock {
                     Rect::new(LABEL_X, FIELD_Y + dy + LABEL_DY, 100, LINE_H),
                     &confirm.label,
                 ),
-                Item::new("confirm", Rect::new(FIELD_X, FIELD_Y + dy, FIELD_W, FIELD_H), secret()),
+                Item::secret("confirm", Rect::new(FIELD_X, FIELD_Y + dy, FIELD_W, FIELD_H)),
             ]);
         }
         let status_w = CLIENT.0 - LABEL_X - 16;

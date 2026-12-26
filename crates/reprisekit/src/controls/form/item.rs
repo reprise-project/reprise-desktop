@@ -331,6 +331,11 @@ impl Item {
         )
     }
 
+    pub fn secret(id: &'static str, rect: Rect) -> Item {
+        let edit = TextEdit::secret();
+        Item::new(id, rect, Control::Edit { edit, first: Cell::new(0), enabled: true })
+    }
+
     /// For an edit field or memo.
     pub fn read_only(mut self) -> Item {
         match &mut self.control {
