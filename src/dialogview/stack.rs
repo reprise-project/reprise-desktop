@@ -6,6 +6,7 @@ use reprisekit::cues::Cues;
 use reprisekit::pointer::DoubleClick;
 
 use crate::compositor::{SceneOwner, State};
+use crate::console::Side;
 use crate::dialog::{self, Dialog, DialogLayout, Kind as FormKind, Placement, Style};
 use crate::glass::Backdrop;
 use crate::input::Interaction;
@@ -158,11 +159,9 @@ impl State {
                 layout.size,
                 area,
             ),
-            Placement::UpperThird => {
-                let b = self.layout_box(Some(&out));
-                (b.x + (b.width - layout.size.0) / 2, b.y + (b.height - layout.size.1) / 3)
-            }
+            Placement::UpperThird => self.upper_third(&out, layout.size),
         };
+        let side = crate::console::side_of(&out);
         let welcome = matches!(d.style, Style::Welcome(_));
         let sound = (d.icon.as_deref()).and_then(repriseaudio::sounds::Event::of_box_icon);
         let tree = self.scene.tree_create(self.layers.menu);
@@ -204,7 +203,7 @@ impl State {
             pulse: None,
             rests: false,
             screens: match welcome {
-                true => self.screen_layout(),
+                true => self.screen_layout(side),
                 false => Vec::new(),
             },
         };
@@ -234,9 +233,10 @@ impl State {
         Some(id)
     }
 
-    /// Every output's box and scale, which a Welcome panel's stills were taken at.
-    fn screen_layout(&self) -> Vec<(Rect, f64)> {
+    /// Every output's box and scale on `side`, which a Welcome panel's stills were taken at.
+    fn screen_layout(&self, side: Side) -> Vec<(Rect, f64)> {
         (self.scene.outputs().iter())
+            .filter(|o| crate::console::side_of(o) == side)
             .map(|o| (self.layout_box(Some(o)), o.current_scale().fractional_scale()))
             .collect()
     }
@@ -245,7 +245,7 @@ impl State {
     /// ends the whole session. Popups fading out (the menu that opened the panel) go first.
     /// `still` shows an output in grey on a new buffer, false for none; it runs once the panel
     /// has the keyboard, so windows and task buttons show inactive, with the panel's tree off.
-    pub(super) fn grey_the_screens_under(
+    pub(crate) fn grey_the_screens_under(
         &mut self,
         id: u64,
         mut still: impl FnMut(&mut State, &Output, reprisescene::BufferId) -> bool,
@@ -633,11 +633,34 @@ impl State {
                 self.redraw_dialog(i);
             }
             let v = &self.dialogs.views[i];
+            if matches!(v.dialog.style, Style::Welcome(_)) {
+                self.place_welcome(i);
+                continue;
+            }
             let area = self.usable_area(Some(&v.output));
             if let Some((x, y)) = refit_origin(&v.dialog, (v.x, v.y), v.layout.size, area) {
                 self.move_dialog(i, x, y);
             }
         }
+    }
+
+    fn upper_third(&self, output: &Output, size: (i32, i32)) -> (i32, i32) {
+        let b = self.layout_box(Some(output));
+        (b.x + (b.width - size.0) / 2, b.y + (b.height - size.1) / 3)
+    }
+
+    /// Its stills stay on the outputs that they picture.
+    fn place_welcome(&mut self, index: usize) {
+        let v = &self.dialogs.views[index];
+        let (tree, content, was) = (v.tree, v.content, (v.x, v.y));
+        let (x, y) = self.upper_third(&v.output, v.layout.size);
+        let nodes = self.scene.children(tree).to_vec();
+        for still in nodes.into_iter().take_while(|n| *n != content.into()) {
+            if let Some(p) = self.scene.position(still) {
+                self.scene.set_position(still, p.x + was.0 - x, p.y + was.1 - y);
+            }
+        }
+        self.move_dialog(index, x, y);
     }
 
     /// Move dialog `index` to the middle of output `to`'s usable area.
@@ -654,28 +677,27 @@ impl State {
         self.redraw_dialog(index);
     }
 
-    /// Move each dialog whose output left the layout, or shows this computer's lock while a remote
-    /// client has the desktop, so a question or a job's progress stays in sight. A Welcome panel,
-    /// frozen over every output as it opened, closes once any output comes, goes, moves or rescales,
-    /// as does every dialog once no output is left.
+    /// Moves each dialog off the desk onto it. A Welcome panel, frozen over its [`Side`]'s outputs
+    /// as it opened, closes once those changed, as every dialog does with no output left.
     pub fn move_dialogs_off_scene(&mut self) {
         let onto = (self.new_dialog_output())
             .filter(|o| crate::console::on_desk(self, o))
             .or_else(|| crate::console::desk_outputs(self).next().cloned());
-        let screens = self.screen_layout();
+        let sides = [Side::Console, Side::Remote].map(|s| self.screen_layout(s));
         let (mut i, mut removed, mut on_taskbar) = (0, false, false);
         while i < self.dialogs.views.len() {
             let v = &self.dialogs.views[i];
             let welcome = matches!(v.dialog.style, Style::Welcome(_));
-            let stale = welcome && v.screens != screens;
+            let stale = welcome && !sides.contains(&v.screens);
             let shown = self.scene.outputs().contains(&v.output)
                 && crate::console::on_desk(self, &v.output);
             if shown && !stale {
                 i += 1;
                 continue;
             }
-            match onto.clone().filter(|_| !welcome) {
+            match onto.clone().filter(|_| !stale) {
                 Some(o) => {
+                    self.offer_for_side(i);
                     self.dialogs.views[i].output = o;
                     self.refit_dialog(i);
                     let v = &self.dialogs.views[i];
