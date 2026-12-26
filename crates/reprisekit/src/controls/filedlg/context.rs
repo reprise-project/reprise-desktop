@@ -276,10 +276,7 @@ impl FileDlg {
             let size = (layout.width, layout.height);
             let corner = match (c.placed[depth], out.last()) {
                 (Some(at), _) => at,
-                (None, None) => (
-                    c.at.0.min(r.right() - size.0).max(r.x),
-                    c.at.1.min(r.bottom() - size.1).max(r.y),
-                ),
+                (None, None) => crate::raster::keep_inside(c.at, size, r),
                 (None, Some(parent)) => {
                     let row = parent.layout.rows[c.sub.unwrap_or(0)];
                     let p = parent.rect;

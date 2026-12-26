@@ -2,7 +2,7 @@
 
 use crate::anim::Ease;
 use crate::backdrop::round_corner;
-use crate::raster::{Canvas, Rect};
+use crate::raster::{Canvas, Rect, keep_inside};
 use crate::shape::smooth;
 use crate::style::State;
 use crate::taskbar::Edge;
@@ -70,7 +70,7 @@ pub fn place_stack(
         let x = if left { usable.x + STACK_INSET } else { usable.right() - STACK_INSET - w };
         let top = if down { y } else { y - h };
         y = if down { y + h + STACK_GAP } else { y - h - STACK_GAP };
-        (x.min(usable.right() - w).max(usable.x), top.min(usable.bottom() - h).max(usable.y))
+        keep_inside((x, top), (w, h), usable)
     };
     let at = footprints.iter().map(|&f| place(f)).collect();
     (at, chip.map(place))

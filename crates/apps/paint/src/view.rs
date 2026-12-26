@@ -620,9 +620,7 @@ impl Paint {
     fn text_spot(&self, l: &Lay) -> Option<TextSpot> {
         let (v, k) = (l.view, l.map.logical_rect(self.box_and_caret()?.1));
         let (w, h) = (k.width.max(1), k.height.clamp(1, v.height.max(1)));
-        let x = k.x.min(v.right() - w).max(v.x);
-        let y = k.y.min(v.bottom() - h).max(v.y);
-        Some(self.text.edit.spot(v, Rect::new(x, y, w, h)))
+        Some(self.text.edit.spot(v, Rect::new(k.x, k.y, w, h).kept_in(v)))
     }
 
     /// In window px; None while none of it shows.

@@ -123,13 +123,7 @@ pub fn draw_shadow(theme: &Theme, c: &mut Canvas, panel: Rect) {
         return;
     };
     let s = theme.scale.max(1);
-    let m = fl.shadow.scaled(s);
-    let r = Rect::new(
-        panel.x - m.left,
-        panel.y - m.top,
-        panel.width + m.left + m.right,
-        panel.height + m.top + m.bottom,
-    );
+    let r = panel.outset(fl.shadow.scaled(s));
     st.draw(c, r, Part::FlyoutShadow, State::Normal, s);
 }
 

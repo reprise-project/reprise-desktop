@@ -1,3 +1,4 @@
+use crate::raster::keep_inside;
 use reprisekit::classic::frame::{CaptionButton, Chrome, Edges, FrameGeometry};
 use smithay::utils::Serial;
 
@@ -65,12 +66,6 @@ pub fn top_right_cascade(
         return keep_inside(first, size, area);
     };
     if x < area.x || y + size.1 > area.bottom() { keep_inside(first, size, area) } else { (x, y) }
-}
-
-pub fn keep_inside(origin: (i32, i32), size: (i32, i32), area: Rect) -> (i32, i32) {
-    let max_x = (area.right() - size.0).max(area.x);
-    let max_y = (area.bottom() - size.1).max(area.y);
-    (origin.0.clamp(area.x, max_x), origin.1.clamp(area.y, max_y))
 }
 
 /// The first of `outputs` (each a layout box and what else the caller pairs with it) that a

@@ -343,14 +343,8 @@ impl SwitcherLayout {
 
     /// The panel plus its shadow, from the panel's top-left; no grid, no shadow.
     pub fn canvas(&self) -> Rect {
-        let s = self.scale.max(1);
         let m = self.grid.map_or(Insets::ZERO, |g| g.shadow);
-        Rect::new(
-            -m.left * s,
-            -m.top * s,
-            self.rect.width + (m.left + m.right) * s,
-            self.rect.height + (m.top + m.bottom) * s,
-        )
+        Rect::new(0, 0, self.rect.width, self.rect.height).outset(m.scaled(self.scale))
     }
 
     /// The panel from `canvas()`'s top-left, so the shadow takes no pointer.

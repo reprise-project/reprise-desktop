@@ -237,13 +237,13 @@ pub fn beside_on_output(x: i32, w: i32, bar: Rect, area: Rect) -> i32 {
 pub fn bar_popup(p: &BarPlacement, anchor: Rect, size: (i32, i32), bounds: Rect) -> (i32, i32) {
     let (w, h) = size;
     let side = p.screen_side();
-    let (x, y) = match p.edge {
+    let at = match p.edge {
         Edge::Bottom => (anchor.x, side - h),
         Edge::Top => (anchor.x, side),
         Edge::Left => (side, anchor.y),
         Edge::Right => (side - w, anchor.y),
     };
-    (x.min(bounds.right() - w).max(bounds.x), y.min(bounds.bottom() - h).max(bounds.y))
+    crate::window::keep_inside(at, size, bounds)
 }
 
 #[cfg(test)]

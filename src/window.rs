@@ -48,9 +48,10 @@ use geometry::client_extent;
 pub(crate) use geometry::client_limits;
 pub use place::{
     CSD_HEADER, Carried, ResizeAnchor, anchored_position, area_client, below_top_bar, beside,
-    cascade_from, cascade_position, centre_on, first_configure_size, fit_size, keep_inside,
-    landing, rect_below_top_bar, top_right_cascade,
+    cascade_from, cascade_position, centre_on, first_configure_size, fit_size, landing,
+    rect_below_top_bar, top_right_cascade,
 };
+pub use reprisekit::raster::keep_inside;
 pub use way::Laid;
 
 pub const PROMPT_TAG: &str = "prompt";
@@ -80,12 +81,6 @@ impl DialogTag {
             _ => DialogTag::None,
         }
     }
-}
-
-/// `r` grown by `shadow` on each side.
-pub fn with_shadow(r: Rect, shadow: crate::raster::Insets) -> Rect {
-    let s = shadow;
-    Rect::new(r.x - s.left, r.y - s.top, r.width + s.left + s.right, r.height + s.top + s.bottom)
 }
 
 /// Owned or fixed-dialog windows get the close box beside the icon; prompt and help dialogs get a
@@ -506,7 +501,7 @@ impl Window {
     /// `r` with this window's [`Window::client_shadow`] around it: the room its frame needs to
     /// show inside `r`.
     pub fn with_shadow(&self, r: Rect) -> Rect {
-        with_shadow(r, self.client_shadow)
+        r.outset(self.client_shadow)
     }
 
     /// The text size its normal size was taken at ([`Window::sized_at`]), else `now`.

@@ -196,7 +196,7 @@ pub fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
     let bottom = to.y + along(r.bottom() - from.y, from.height, to.height);
     let w = (right - x).clamp(1, to.width.max(1));
     let h = (bottom - y).clamp(1, to.height.max(1));
-    Rect::new(x.min(to.right() - w).max(to.x), y.min(to.bottom() - h).max(to.y), w, h)
+    Rect::new(x, y, w, h).kept_in(to)
 }
 
 /// As [`carried`], but an axis that fits in `to` keeps its length.

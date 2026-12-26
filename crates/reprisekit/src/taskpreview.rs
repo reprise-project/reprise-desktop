@@ -137,13 +137,8 @@ impl TaskPreviewLayout {
 
     /// The panel and its shadow, relative to the panel.
     pub fn canvas(&self) -> Rect {
-        let (s, m) = (self.scale, self.grid.shadow);
-        Rect::new(
-            -m.left * s,
-            -m.top * s,
-            self.rect.width + (m.left + m.right) * s,
-            self.rect.height + (m.top + m.bottom) * s,
-        )
+        let m = self.grid.shadow.scaled(self.scale);
+        Rect::new(0, 0, self.rect.width, self.rect.height).outset(m)
     }
 
     /// Relative to the canvas: the panel and the shadow's strip between it and the bar, so the

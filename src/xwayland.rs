@@ -1187,7 +1187,7 @@ impl Premap {
         let maximizable = self.chrome().buttons.has(reprisekit::frame::CaptionButton::Maximize);
         let area = match want.state {
             Some(crate::windowrules::WindowState::Maximized) if maximizable => area,
-            _ => crate::window::with_shadow(area, self.shadow),
+            _ => area.outset(self.shadow),
         };
         first_configure_size(m, want, self.limits, screen, area, self.chrome())
     }
@@ -1217,7 +1217,7 @@ impl State {
             new.right - old.right,
             new.bottom - old.bottom,
         );
-        let grow = |r: Rect| crate::window::with_shadow(r, grown);
+        let grow = |r: Rect| r.outset(grown);
         if win.maximized || win.fullscreen {
             win.saved = win.saved.map(grow);
             win.saved_fullscreen = win.saved_fullscreen.map(grow);

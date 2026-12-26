@@ -23,6 +23,11 @@ impl Rect {
     pub fn inset(&self, n: i32) -> Rect {
         Rect::new(self.x + n, self.y + n, (self.width - 2 * n).max(0), (self.height - 2 * n).max(0))
     }
+    /// Grown by `m` on each side.
+    pub fn outset(&self, m: Insets) -> Rect {
+        let (w, h) = (self.width + m.left + m.right, self.height + m.top + m.bottom);
+        Rect::new(self.x - m.left, self.y - m.top, w, h)
+    }
     pub fn intersects(self, o: Rect) -> bool {
         self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
     }
@@ -71,8 +76,7 @@ impl Rect {
     /// Moved by the least that puts it inside `area`; longer than `area`, it starts at `area`'s
     /// left or top.
     pub fn kept_in(&self, area: Rect) -> Rect {
-        let x = self.x.min(area.right() - self.width).max(area.x);
-        let y = self.y.min(area.bottom() - self.height).max(area.y);
+        let (x, y) = keep_inside((self.x, self.y), (self.width, self.height), area);
         Rect::new(x, y, self.width, self.height)
     }
 
@@ -140,6 +144,13 @@ impl Insets {
         let n = n.max(1);
         Insets::new(self.left * n, self.top * n, self.right * n, self.bottom * n)
     }
+}
+
+/// The top-left of a `size` box at `origin` moved as [`Rect::kept_in`] moves a rect.
+pub fn keep_inside(origin: (i32, i32), size: (i32, i32), area: Rect) -> (i32, i32) {
+    let x = origin.0.min(area.right() - size.0).max(area.x);
+    let y = origin.1.min(area.bottom() - size.1).max(area.y);
+    (x, y)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
