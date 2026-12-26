@@ -162,12 +162,12 @@ pub fn sheet(binds: &[Keybind], globals: &[(&GlobalShortcut, String)]) -> KeyShe
     }
     let groups = GROUPS
         .iter()
-        .filter_map(|&title| {
+        .filter_map(|&group| {
             let rows: Vec<Binding> = (rows.iter())
-                .filter(|r| r.0 == title)
+                .filter(|r| r.0 == group)
                 .map(|r| Binding { keys: r.2.join(&tr!("dlg-keys-separator")), what: r.1.clone() })
                 .collect();
-            (!rows.is_empty()).then(|| Group { title: title.to_string(), rows })
+            (!rows.is_empty()).then(|| Group { title: keybind::heading(group), rows })
         })
         .collect();
     KeySheet { groups }
@@ -372,10 +372,18 @@ mod tests {
         let titles: Vec<&str> = k.groups.iter().map(|g| g.title.as_str()).collect();
         assert_eq!(
             titles,
-            [WINDOWS, DESKTOPS, LAUNCH, SCREENSHOTS, ACCESSIBILITY, SYSTEM, PROGRAMS]
+            [
+                "Windows",
+                "Desktops",
+                "Launch and search",
+                "Screenshots",
+                "Accessibility",
+                "System",
+                "Programs"
+            ]
         );
         let row = |group: &str, what: &str| {
-            let g = k.groups.iter().find(|g| g.title == group).unwrap();
+            let g = k.groups.iter().find(|g| g.title == keybind::heading(group)).unwrap();
             g.rows.iter().find(|r| r.what == what).map(|r| r.keys.clone())
         };
         assert_eq!(row(WINDOWS, "Close the window").as_deref(), Some("Super+Q, Alt+F4"));
@@ -384,7 +392,7 @@ mod tests {
         assert_eq!(row(WINDOWS, "Switch the app's windows").as_deref(), Some("Alt+`"));
         assert_eq!(row(SYSTEM, "Next keyboard layout").as_deref(), Some("Shift+Left Alt"));
         assert_eq!(row(PROGRAMS, "Player: Play or pause").as_deref(), Some("Super+F9"));
-        let programs = k.groups.iter().find(|g| g.title == PROGRAMS).unwrap();
+        let programs = k.groups.iter().find(|g| g.title == "Programs").unwrap();
         assert_eq!(programs.rows.len(), 1, "an unassigned shortcut is left out");
     }
 
@@ -421,7 +429,7 @@ mod tests {
         h.run_for(80);
         let t = access(&h.state).expect("the sheet's tree");
         assert!(t.find(Role::Group, &keysheet::title()).is_some());
-        assert!(t.find(Role::Group, WINDOWS).is_some());
+        assert!(t.find(Role::Group, "Windows").is_some());
         let rect = h.state.key_sheet.panel.as_ref().unwrap().rect;
         let b = t.focus_bounds();
         assert!(

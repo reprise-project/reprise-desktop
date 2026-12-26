@@ -479,6 +479,41 @@ capturepage-record-note = To record the screen, open Screen Recorder under Acces
 backgroundpage-all-desktops = All desktops
 backgroundpage-all-monitors = All displays
 backgroundpage-everywhere = Everywhere
+backgroundpage-design = { $design ->
+    [caustic] Caustic
+    [contour] Contour
+    [flow] Flow
+    [fold] Fold
+    [panes] Panes
+    [reeded] Reeded
+    [ridges] Ridges
+    [tarn] Tarn
+    [terraces] Terraces
+   *[other] { $design }
+}
+# What a design is drawn in: "Tarn (dawn)".
+backgroundpage-variant-name = { $variant ->
+    [blue] blue
+    [dark] dark
+    [dawn] dawn
+    [day] day
+    [dusk] dusk
+    [ember] ember
+    [frost] frost
+    [green] green
+    [harvest] harvest
+    [ink] ink
+    [night] night
+    [paper] paper
+    [ruby] ruby
+    [sand] sand
+    [sky] sky
+    [spring] spring
+    [steel] steel
+    [teal] teal
+    [violet] violet
+   *[other] { $variant }
+}
 backgroundpage-variant-named = { $cap } ({ $v })
 backgroundpage-variant-glass = { $cap } (glass color)
 backgroundpage-variant-hue = { $cap } (hue { $hue })
@@ -522,6 +557,31 @@ appearancepage-glass-color = { $name ->
 }
 # A Blue colour scheme's name in the colour list; $variant is its key. Each new variant needs
 # a row here.
+# Classic's color schemes. The other ones are names, such as Dracula, and stay as they are.
+appearancepage-classic-scheme = { $scheme ->
+    [brick] Brick
+    [desert] Desert
+    [eggplant] Eggplant
+    [high-contrast-1] High Contrast #1
+    [high-contrast-2] High Contrast #2
+    [high-contrast-black] High Contrast Black
+    [high-contrast-white] High Contrast White
+    [lilac] Lilac
+    [maple] Maple
+    [marine] Marine
+    [plum] Plum
+    [pumpkin] Pumpkin
+    [rainy-day] Rainy Day
+    [red-white-and-blue] Red, White, and Blue
+    [reprise-classic] Reprise Classic
+    [rose] Rose
+    [slate] Slate
+    [spruce] Spruce
+    [storm] Storm
+    [teal] Teal
+    [wheat] Wheat
+   *[other] { $name }
+}
 appearancepage-blue-scheme = { $variant ->
     [blue] Blue
     [olive] Olive Green

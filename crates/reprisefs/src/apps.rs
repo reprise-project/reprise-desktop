@@ -2525,25 +2525,25 @@ pub struct Group {
     pub names: Vec<String>,
 }
 
-/// Main categories with their folder names, in filing priority: a "Network;Utility" browser lands
-/// in Internet, not Accessories. Anything unmatched goes to "Other".
+/// Main categories with their folders ([`folder_label`]), in filing priority: a "Network;Utility"
+/// browser lands in Internet, not Accessories. Anything unmatched goes to [`OTHER`].
 const GROUPS: &[(&str, &str)] = &[
-    ("Game", "Games"),
-    ("AudioVideo", "Sound and Video"),
-    ("Audio", "Sound and Video"),
-    ("Video", "Sound and Video"),
-    ("Graphics", "Graphics"),
-    ("Network", "Internet"),
-    ("Office", "Office"),
-    ("Development", "Programming"),
-    ("Education", "Education"),
-    ("Science", "Science"),
-    ("Settings", "Settings"),
-    ("System", "System Tools"),
-    ("Utility", "Accessories"),
+    ("Game", "games"),
+    ("AudioVideo", "sound-video"),
+    ("Audio", "sound-video"),
+    ("Video", "sound-video"),
+    ("Graphics", "graphics"),
+    ("Network", "internet"),
+    ("Office", "office"),
+    ("Development", "programming"),
+    ("Education", "education"),
+    ("Science", "science"),
+    ("Settings", "settings"),
+    ("System", "system"),
+    ("Utility", "accessories"),
 ];
 
-const OTHER: &str = "Other";
+const OTHER: &str = "other";
 
 pub fn is_own(a: &AppEntry) -> bool {
     crate::multicall::PROGRAMS.contains(&a.id.stem())
@@ -2628,30 +2628,38 @@ fn folder_of(app: &AppEntry) -> &'static str {
         GROUPS.iter().find(|(m, _)| m == cat)
     };
     let found = if is_own(app) { own_first().or_else(by_priority) } else { by_priority() };
-    found.map(|(_, name)| *name).unwrap_or(OTHER)
+    found.map_or(OTHER, |(_, folder)| *folder)
 }
 
-/// The folder an entry of another program with `categories` is filed in.
-pub fn folder_for(categories: &[&str]) -> &'static str {
-    (GROUPS.iter().find(|(cat, _)| categories.contains(cat))).map_or(OTHER, |(_, name)| *name)
+/// The folder an entry of another program with `categories` is filed in, as Start names it.
+pub fn folder_for(categories: &[&str]) -> String {
+    let found = GROUPS.iter().find(|(cat, _)| categories.contains(cat));
+    folder_label(found.map_or(OTHER, |(_, folder)| *folder))
+}
+
+fn folder_label(folder: &str) -> String {
+    tr!("program-folder", folder = folder)
 }
 
 pub fn group(apps: &[AppEntry]) -> Vec<Group> {
     let shown: Vec<usize> = (0..apps.len()).filter(|&i| apps[i].shown).collect();
     let names = shown_names(apps, &shown);
-    let mut folders: Vec<Group> = Vec::new();
+    let mut folders: Vec<(&str, Group)> = Vec::new();
     for (i, name) in shown.into_iter().zip(names) {
         let folder = folder_of(&apps[i]);
-        match folders.iter_mut().find(|g| g.name == folder) {
-            Some(g) => {
+        match folders.iter_mut().find(|(f, _)| *f == folder) {
+            Some((_, g)) => {
                 g.apps.push(i);
                 g.names.push(name);
             }
-            None => folders.push(Group { name: folder.into(), apps: vec![i], names: vec![name] }),
+            None => {
+                let label = folder_label(folder);
+                folders.push((folder, Group { name: label, apps: vec![i], names: vec![name] }))
+            }
         }
     }
-    folders.sort_by_key(|g| (g.name == OTHER, g.name.clone()));
-    folders
+    folders.sort_by_cached_key(|(folder, g)| (*folder == OTHER, natural_key(&g.name)));
+    folders.into_iter().map(|(_, g)| g).collect()
 }
 
 pub fn icon_for_app_id<'a>(entries: &'a [AppEntry], app_id: &AppId) -> Option<&'a str> {

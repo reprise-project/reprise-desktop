@@ -99,9 +99,12 @@ pub fn listed_builtins(picked: &str) -> Vec<Builtin> {
 }
 
 pub fn builtin_label(b: Builtin) -> String {
-    let cap = reprisekit::names::capitalised(b.design.name());
+    let cap = tr!("backgroundpage-design", design = b.design.name());
     match b.variant {
-        Variant::Named(v) => tr!("backgroundpage-variant-named", cap = cap, v = v),
+        Variant::Named(v) => {
+            let v = tr!("backgroundpage-variant-name", variant = v);
+            tr!("backgroundpage-variant-named", cap = cap, v = v)
+        }
         Variant::Glass => tr!("backgroundpage-variant-glass", cap = cap),
         Variant::Hue { hue, dark: false } => {
             tr!("backgroundpage-variant-hue", cap = cap, hue = hue.to_string())

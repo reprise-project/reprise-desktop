@@ -255,15 +255,15 @@ fn scheme_rows(c: &MachineConfig) -> Vec<(Option<String>, String)> {
 }
 
 fn offered_schemes(c: &MachineConfig) -> Vec<(Option<String>, String)> {
-    let same = |n: &str| (Some(n.to_string()), n.to_string());
+    let named = |n: &str| (Some(n.to_string()), appearancepage::classic_scheme(n));
     let mut rows = vec![(None, default_row())];
     match c.login.interface {
-        Some(Interface::Classic) => rows.extend(appearancepage::classic_rows().map(same)),
+        Some(Interface::Classic) => rows.extend(appearancepage::classic_rows().map(named)),
         Some(Interface::Blue) => rows.extend(
             (blue::Variant::ALL.iter())
                 .map(|&v| (Some(v.name().to_string()), appearancepage::blue_scheme(v))),
         ),
-        Some(Interface::Glass) | None => rows.extend(Contrast::ALL.map(|h| same(h.name()))),
+        Some(Interface::Glass) | None => rows.extend(Contrast::ALL.map(|h| named(h.name()))),
     }
     rows
 }

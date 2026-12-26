@@ -7,6 +7,18 @@ keys-unknown-key = The key is not one the keyboard layout names, as in b, F5 or 
 keys-mouse-no-modifier = Hold a modifier with the wheel or a mouse button.
 keys-mouse-left-right = The left and right buttons never start a shortcut.
 
+# The headings of the key sheet.
+keybind-heading =
+    { $group ->
+        [accessibility] Accessibility
+        [desktops] Desktops
+        [launch] Launch and search
+        [media] Media
+        [programs] Programs
+        [screenshots] Screenshots
+        [system] System
+       *[windows] Windows
+    }
 # Reprise config actions: what each [[keybinds]] action does, for the key sheet.
 keybind-close = Close the window
 keybind-cycle = Switch windows
@@ -206,6 +218,31 @@ page-region-language-keywords = locale, translation, formats, date format, time 
 page-login-manager-keywords = login screen, greeter, autologin, automatic login, display manager
 page-advanced-keywords = task manager, thumbnails, cache, free space, low disk space, turn off computer, shutdown, storage
 page-backup-keywords = export, import, back up, transfer, move settings, gnome, plasma, kde
+
+# A virtual desktop without a name of its own.
+desktop-unnamed = Desktop { NUMBER($number, useGrouping: "false") }
+
+## The rows of the Start menu that the config leaves as they are, and their tips.
+startmenu-programs = &Programs
+startmenu-documents = &Documents
+startmenu-settings = &Settings
+startmenu-control-panel = &Control Panel
+startmenu-control-panel-tip = Provides options for you to customize the appearance and functionality of your computer, add or remove programs, and set up network connections and user accounts.
+startmenu-network = &Network Connections
+startmenu-network-tip = Displays existing network connections on this computer and helps you create new ones
+startmenu-printers = &Printers
+startmenu-printers-tip = Add, remove, and configure local and network printers, and see what is printing.
+startmenu-taskbar = &Taskbar and Start Menu
+startmenu-taskbar-tip = Customize the Start Menu and the taskbar, such as the types of items to be displayed and how they should appear.
+startmenu-search = Sear&ch
+startmenu-search-files = &For Files or Folders...
+startmenu-search-internet = On the &Internet...
+startmenu-help = &Help and Support
+startmenu-run = &Run...
+startmenu-logoff = &Log Off { $user }...
+startmenu-turnoff = T&urn Off Computer...
+
+##
 
 # The programs Settings links to: each name as search and menus show it, a shorter row text where
 # the heading above says the rest, and the words a search finds it by, as for the pages above.

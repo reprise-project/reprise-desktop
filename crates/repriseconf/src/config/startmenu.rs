@@ -5,18 +5,13 @@
 use super::file::{FileMenuChange, FileMenuEntry};
 use crate::pages::{CONTROL_PANEL, Page};
 use reprisekit::icontheme::RUN_ICON;
+use reprisekit::tr;
 use serde::de::DeserializeOwned;
 
 pub const PRINTERS: &str = "reprise-printers";
-const PRINTERS_TIP: &str =
-    "Add, remove, and configure local and network printers, and see what is printing.";
 /// What a row for help runs: the documentation's first page.
 pub const HELP: &str =
     "xdg-open https://github.com/reprise-project/reprise-desktop/blob/main/docs/features.md";
-const CONTROL_PANEL_TIP: &str = "Provides options for you to customize the appearance \
-     and functionality of your computer, add or remove programs, and set up network connections \
-     and user accounts.";
-
 /// The icon a row running `action` shows for its `icon`: the Run row of a menu written before it
 /// asked for [`RUN_ICON`] shows the picture the Run box draws in place of `system-run`.
 pub fn shown_icon<'a>(action: Option<&str>, icon: Option<&'a str>) -> Option<&'a str> {
@@ -48,75 +43,82 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
     };
     let folder =
         |id, label, icon, items| FileMenuEntry { items: Some(items), ..row(id, label, icon) };
-    let tipped = |e: FileMenuEntry, tip: &str| FileMenuEntry { tip: Some(tip.into()), ..e };
+    let tipped = |e: FileMenuEntry, tip: String| FileMenuEntry { tip: Some(tip), ..e };
     let separator = |id: &str| FileMenuEntry {
         separator: Some(true),
         id: Some(id.into()),
         ..FileMenuEntry::default()
     };
     vec![
-        submenu("programs", "&Programs", "applications-other", "programs"),
-        submenu("documents", "&Documents", "folder-documents", "documents"),
+        submenu("programs", &tr!("startmenu-programs"), "applications-other", "programs"),
+        submenu("documents", &tr!("startmenu-documents"), "folder-documents", "documents"),
         folder(
             "settings",
-            "&Settings",
+            &tr!("startmenu-settings"),
             "preferences-system",
             vec![
                 FileMenuEntry {
                     fixed: Some(page_rows()),
                     ..tipped(
-                        submenu("control-panel", "&Control Panel", "preferences-other", "settings"),
-                        CONTROL_PANEL_TIP,
+                        submenu(
+                            "control-panel",
+                            &tr!("startmenu-control-panel"),
+                            "preferences-other",
+                            "settings",
+                        ),
+                        tr!("startmenu-control-panel-tip"),
                     )
                 },
                 separator("settings-separator"),
                 tipped(
                     command(
                         "network-connections",
-                        "&Network Connections",
+                        &tr!("startmenu-network"),
                         "preferences-system-network",
                         "reprise-network",
                     ),
-                    "Displays existing network connections on this computer and helps you \
-                     create new ones",
+                    tr!("startmenu-network-tip"),
                 ),
-                tipped(command("printers", "&Printers", "printer", PRINTERS), PRINTERS_TIP),
+                tipped(
+                    command("printers", &tr!("startmenu-printers"), "printer", PRINTERS),
+                    tr!("startmenu-printers-tip"),
+                ),
                 tipped(
                     command(
                         "taskbar",
-                        "&Taskbar and Start Menu",
+                        &tr!("startmenu-taskbar"),
                         "preferences-desktop",
                         "reprise-settings --page taskbar",
                     ),
-                    "Customize the Start Menu and the taskbar, such as the types of items to \
-                     be displayed and how they should appear.",
+                    tr!("startmenu-taskbar-tip"),
                 ),
             ],
         ),
         folder(
             "search",
-            "Sear&ch",
+            &tr!("startmenu-search"),
             "system-search",
             vec![
                 command(
                     "search-files",
-                    "&For Files or Folders...",
+                    &tr!("startmenu-search-files"),
                     "system-search",
                     "reprise-explorer --search \"$HOME\"",
                 ),
                 command(
                     "search-internet",
-                    "On the &Internet...",
+                    &tr!("startmenu-search-internet"),
                     "web-browser",
                     "xdg-open https://duckduckgo.com/",
                 ),
             ],
         ),
-        command("help", "&Help and Support", "help-browser", HELP),
-        action("run", "&Run...", RUN_ICON, "run"),
+        command("help", &tr!("startmenu-help"), "help-browser", HELP),
+        action("run", &tr!("startmenu-run"), RUN_ICON, "run"),
         separator("separator"),
-        action("logoff", "&Log Off {user}...", "system-log-out", "logoff"),
-        action("turnoff", "T&urn Off Computer...", "system-shutdown", "turnoff"),
+        // The menu puts the person's name in place of `{user}`.
+        action("logoff", &tr!("startmenu-logoff", user = "{user}"), "system-log-out", "logoff"),
+        action("turnoff", &tr!("startmenu-turnoff"), "system-shutdown", "turnoff"),
     ]
 }
 

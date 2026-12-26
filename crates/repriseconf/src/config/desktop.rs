@@ -1,6 +1,7 @@
 use super::read::{clamped, within};
 use reprisefs::stillfile::PngLevel;
 use reprisekit::interface::Interface;
+use reprisekit::tr;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -486,6 +487,6 @@ pub const WORKSPACES_MAX: usize = 16;
 pub fn desktop_name(names: &[String], n: usize) -> String {
     match names.get(n).map(|s| s.trim()) {
         Some(name) if !name.is_empty() => name.to_string(),
-        _ => format!("Desktop {}", n + 1),
+        _ => tr!("desktop-unnamed", number = n + 1),
     }
 }

@@ -258,19 +258,15 @@ impl Combo {
         }
     }
 
-    /// Adds a row after the listed ones when none shows `want`; a row added for an earlier value
-    /// goes first.
-    pub fn select_text(&mut self, want: &str) {
-        self.select_by(want, |i| i.text == want);
-    }
-
-    /// Matches by [`ListItem::stands_for`], adding a row as [`Combo::select_text`] does when none
-    /// does.
+    /// Matches by [`ListItem::stands_for`]. Adds a row after the listed ones when none does; a row
+    /// added for an earlier value goes first.
     pub fn select_value(&mut self, want: &str) {
-        self.select_by(want, |i| i.stands_for() == want);
+        self.drop_added();
+        let at = self.items.iter().position(|i| i.stands_for() == want);
+        self.select_or_add(at, want);
     }
 
-    /// `None` adds a row showing `shown`, as [`Combo::select_text`] does.
+    /// `None` adds a row showing `shown`, as [`Combo::select_value`] does.
     pub fn select_or_add(&mut self, at: Option<usize>, shown: &str) {
         self.drop_added();
         self.selected = match at {
@@ -286,12 +282,6 @@ impl Combo {
                 n
             }
         };
-    }
-
-    fn select_by(&mut self, want: &str, is: impl Fn(&ListItem) -> bool) {
-        self.drop_added();
-        let at = self.items.iter().position(is);
-        self.select_or_add(at, want);
     }
 
     fn drop_added(&mut self) {

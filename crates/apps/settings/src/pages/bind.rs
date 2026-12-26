@@ -434,7 +434,7 @@ fn write_bound(b: &Bind, c: &mut Control, s: &Settings) {
                 v => v,
             };
             // A name the list lacks (another interface's) shows as itself.
-            c.select_text(want);
+            c.select_value(want);
         }
         (Bind::GlassColor(at), Control::Combo(c)) => {
             if let Some(custom) = c.items.last_mut() {
@@ -874,7 +874,8 @@ fn read_bound(b: &Bind, page: &Form, c: &Control, s: &mut Settings) {
         }
         (Bind::Scheme(at, own), Control::Combo(c)) => {
             if let Some(v) = c.items.get(c.selected) {
-                *at.get_mut(s) = if v.text == *own { String::new() } else { v.text.clone() };
+                let name = v.stands_for();
+                *at.get_mut(s) = if name == *own { String::new() } else { name.into() };
             }
         }
         (Bind::GlassColor(at), Control::Combo(c)) => {
