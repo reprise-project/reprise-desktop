@@ -26,7 +26,6 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::{TextUnits, Theme};
 use reprisekit::tr;
 use reprisexdg::worker::Worker;
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -66,9 +65,6 @@ struct Note {
     unsaved_for: String,
     /// Says this note could not be saved.
     error: NoticeBox,
-    /// Made before the kept notes were read: its id may be a kept note's, so its writes leave a
-    /// file the read found alone.
-    unchecked: bool,
 }
 
 /// What a note asks.
@@ -87,10 +83,6 @@ struct NoteShown {
     colour: Colour,
     strip: Strip,
     menu: bool,
-}
-
-fn is_kept(kept_ids: &Mutex<HashSet<String>>, id: &str) -> bool {
-    lock(kept_ids).contains(id)
 }
 
 impl Note {
@@ -141,9 +133,6 @@ struct Notes {
     late: Arc<Mutex<Late>>,
     /// The start's read has not landed.
     loading: bool,
-    /// The ids of the note files the start's read found, readable or not, set on `home` before
-    /// any later job runs there.
-    kept_ids: Arc<Mutex<HashSet<String>>>,
     /// Quit waits, with the notes hidden, for the writes still out.
     closing: bool,
     /// Yes to closing although a note cannot be saved: the end asks no more.
@@ -184,7 +173,6 @@ impl Notes {
             home: Worker::waking("notes-home", repriseapp::waker().waking()),
             late: Arc::default(),
             loading: false,
-            kept_ids: Arc::default(),
             closing: false,
             let_go: false,
             light_theme: repriseapp::light_theme,
@@ -200,12 +188,7 @@ impl Notes {
         let land = move |saved| {
             lock(&late).loaded = Some(saved);
         };
-        let kept_ids = self.kept_ids.clone();
-        let read = move || {
-            *lock(&kept_ids) = store::ids(&dir);
-            store::load(&dir)
-        };
-        match (self.home).ask_or_leave("load", HOME_WAIT, read, land) {
+        match (self.home).ask_or_leave("load", HOME_WAIT, move || store::load(&dir), land) {
             Some(saved) => _ = self.loaded(saved),
             None => {
                 log::warn!("the notes folder does not answer; its notes show once it does");
@@ -214,24 +197,8 @@ impl Notes {
         }
     }
 
-    /// With no notes, a login start ends. A note made before the read whose id a note file has (the
-    /// clock stepped back) takes a fresh id and is written under it.
+    /// With no notes, a login start ends.
     fn loaded(&mut self, saved: Vec<Saved>) -> Reply {
-        let mut kept = lock(&self.kept_ids).clone();
-        kept.extend(saved.iter().map(|s| s.id.clone()));
-        let clashing: Vec<WinId> =
-            (self.notes.iter()).filter(|n| kept.contains(&n.id)).map(|n| n.win).collect();
-        for n in &mut self.notes {
-            n.unchecked = false;
-        }
-        for win in clashing {
-            let id = self.fresh_id(|id| kept.contains(id));
-            if let Some(n) = self.note_mut(win) {
-                log::warn!("note {} is a kept note's id; it is kept as {id}", n.id);
-                n.id = id;
-            }
-            self.write(win);
-        }
         for s in saved {
             self.add(s);
         }
@@ -280,7 +247,6 @@ impl Notes {
             asks: Asks::new(win.named_in("confirm")).over(win),
             unsaved_for: String::new(),
             error: NoticeBox::new(win.named_in("error")).over(win),
-            unchecked: false,
         });
         win
     }
@@ -316,24 +282,18 @@ impl Notes {
 
     /// Written at once, so it is kept even if nothing is typed.
     fn new_note(&mut self, colour: Colour) -> WinId {
-        // An id is the clock's milliseconds, so one kept but not shown is older than now, unless
-        // the clock stepped back while the kept notes are unread.
-        let id = self.fresh_id(|_| false);
+        let id = self.fresh_id();
         let win = self.add(Saved { id, text: String::new(), colour, size: None });
-        let unchecked = self.loading;
-        if let Some(n) = self.note_mut(win) {
-            n.unchecked = unchecked;
-        }
         self.write(win);
         win
     }
 
-    /// An id from the clock that no shown note has and `taken` refuses.
-    fn fresh_id(&self, taken: impl Fn(&str) -> bool) -> String {
+    /// An id from the clock that no shown note has.
+    fn fresh_id(&self) -> String {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        store::new_id(now, |id| taken(id) || self.notes.iter().any(|n| n.id == id))
+        store::new_id(now, |id| self.notes.iter().any(|n| n.id == id))
     }
 
     /// Saves on `home`; past [`HOME_WAIT`] a failure is told on a wake. While home is stuck only
@@ -342,27 +302,17 @@ impl Notes {
         let (Some(dir), Some(n)) = (self.dir.clone(), self.note(win)) else {
             return;
         };
-        let (saved, id, unchecked) = (n.saved(), n.id.clone(), n.unchecked);
+        let (saved, id) = (n.saved(), n.id.clone());
         let late = self.late.clone();
         let landed = id.clone();
-        let land = move |written: Option<std::io::Result<()>>| {
-            let Some(written) = written else {
-                return;
-            };
+        let land = move |written: std::io::Result<()>| {
             let mut late = lock(&late);
             late.written.push((landed, written.map_err(|e| e.to_string())));
         };
         let key = format!("note-{id}");
-        let kept_ids = self.kept_ids.clone();
-        // None: the id is a kept note's, and `loaded` writes the note under a fresh one.
-        let write = move || {
-            let clash = unchecked && is_kept(&kept_ids, &saved.id);
-            (!clash).then(|| store::write(&dir, &saved))
-        };
-        match self.home.ask_or_leave(&key, HOME_WAIT, write, land) {
-            Some(None) => {}
-            Some(Some(Ok(()))) => self.failing = false,
-            Some(Some(Err(e))) => self.write_failed(win, &e.to_string()),
+        match self.home.ask_or_leave(&key, HOME_WAIT, move || store::write(&dir, &saved), land) {
+            Some(Ok(())) => self.failing = false,
+            Some(Err(e)) => self.write_failed(win, &e.to_string()),
             None => {
                 log::warn!("note {id}: the notes folder does not answer; it is saved once it does")
             }
@@ -450,13 +400,7 @@ impl Notes {
         if let Some(dir) = self.dir.clone() {
             // In the note's place, so a save of it left behind a stuck job does not bring it back.
             let key = format!("note-{}", n.id);
-            let kept_ids = self.kept_ids.clone();
-            let remove = move || {
-                if !(n.unchecked && is_kept(&kept_ids, &n.id)) {
-                    store::remove(&dir, &n.id);
-                }
-            };
-            self.home.ask_or_leave(&key, HOME_WAIT, remove, |()| {});
+            self.home.ask_or_leave(&key, HOME_WAIT, move || store::remove(&dir, &n.id), |()| {});
         }
         if self.menu_on(win) {
             self.menu = None;
