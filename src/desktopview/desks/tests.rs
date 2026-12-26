@@ -386,12 +386,8 @@ fn reload_primary(h: &mut Harness, name: &str) {
     cfg.outputs = vec![crate::config::OutputConfig {
         name: name.into(),
         scale: Some(1.0),
-        mode: None,
-        adaptive_sync: None,
-        transform: Default::default(),
-        position: None,
         primary: true,
-        icc_profile: None,
+        ..Default::default()
     }];
     crate::configwatch::reload(&mut h.state, cfg);
     h.dispatch();
@@ -400,15 +396,7 @@ fn reload_primary(h: &mut Harness, name: &str) {
 
 /// Puts `out` at `at` in the layout, over the output there as a copy or beside it.
 fn put(h: &mut Harness, out: &Output, at: (i32, i32)) {
-    let req = crate::output::HeadRequest {
-        enabled: true,
-        mode: None,
-        position: Some(at),
-        transform: smithay::utils::Transform::Normal,
-        scale: 1.0,
-        adaptive_sync: None,
-    };
-    assert!(h.state.apply_head(out, &req));
+    assert!(h.state.apply_head(out, &crate::harness::head_at(at, 1.0)));
 }
 
 #[test]

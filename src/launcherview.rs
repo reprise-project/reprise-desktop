@@ -741,21 +741,9 @@ mod tests {
             h.output("TEST-1", 1024, 768);
             h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
             h.state.app_index = vec![reprisefs::apps::AppEntry {
-                plain_name: None,
-                name: "Chess".into(),
-                exec_line: "chess".into(),
-                terminal: false,
-                id: "Chess.desktop".parse().unwrap(),
                 icon: Some("chess-test".into()),
-                startup_wm_class: None,
                 categories: vec!["Game".into()],
-                mime_types: Vec::new(),
-                shown: true,
-                path: None,
-                actions: Vec::new(),
-                dbus_activatable: false,
-                origin: None,
-                added_from: None,
+                ..crate::harness::app("Chess.desktop", "Chess", "chess")
             }];
             h.state.toggle_launcher();
             typed(&mut h, "chess");
@@ -771,22 +759,8 @@ mod tests {
 
     fn notes_apps() -> Vec<reprisefs::apps::AppEntry> {
         (1..=8)
-            .map(|i| reprisefs::apps::AppEntry {
-                plain_name: None,
-                name: format!("Notes {i}"),
-                exec_line: "notes".into(),
-                terminal: false,
-                id: format!("Notes{i}.desktop").parse().unwrap(),
-                icon: None,
-                startup_wm_class: None,
-                categories: Vec::new(),
-                mime_types: Vec::new(),
-                shown: true,
-                path: None,
-                actions: Vec::new(),
-                dbus_activatable: false,
-                origin: None,
-                added_from: None,
+            .map(|i| {
+                crate::harness::app(&format!("Notes{i}.desktop"), &format!("Notes {i}"), "notes")
             })
             .collect()
     }

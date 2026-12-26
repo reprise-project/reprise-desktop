@@ -96,7 +96,7 @@ struct Panel {
 /// The panel for `r`; None for a report that shows no panel of its own. With `boost` (or a volume
 /// already past 100 %) the volume bar runs to 150 %.
 fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
-    let meter = |fraction: f64, enabled: bool| Some(Meter::new(fraction, enabled));
+    let says = |title: String| Osd { title, meter: None, device: None };
     Some(match r {
         Report::Volume { level, muted, device, .. } => {
             let top = if boost || *level > 1.0 { repriseaudio::BOOST_TOP } else { 1.0 };
@@ -128,7 +128,11 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
             if *muted { "microphone-sensitivity-muted" } else { "microphone-sensitivity-high" },
         ),
         Report::Kbd { level } => (
-            Osd { title: tr!("osd-keyboard-backlight"), meter: meter(*level, true), device: None },
+            Osd {
+                title: tr!("osd-keyboard-backlight"),
+                meter: Some(Meter::new(*level, true)),
+                device: None,
+            },
             "keyboard-brightness",
         ),
         Report::Player { name, verb } => {
@@ -138,62 +142,36 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
                 "Next" => tr!("osd-next"),
                 other => other.to_string(),
             };
-            (
-                Osd {
-                    title: tr!("osd-player", name = name.as_str(), verb = verb),
-                    meter: None,
-                    device: None,
-                },
-                "multimedia-player",
-            )
+            (says(tr!("osd-player", name = name.as_str(), verb = verb)), "multimedia-player")
         }
         Report::Wifi(turn) => (
-            Osd {
-                title: match (turn.on, turn.held) {
-                    (true, false) => tr!("osd-wireless-on"),
-                    (true, true) => tr!("osd-wireless-held"),
-                    (false, _) => tr!("osd-wireless-off"),
-                },
-                meter: None,
-                device: None,
-            },
+            says(match (turn.on, turn.held) {
+                (true, false) => tr!("osd-wireless-on"),
+                (true, true) => tr!("osd-wireless-held"),
+                (false, _) => tr!("osd-wireless-off"),
+            }),
             "network-wireless",
         ),
-        Report::ScreenReader(switched) => (
-            Osd { title: switched.title(), meter: None, device: None },
-            "preferences-desktop-accessibility",
-        ),
+        Report::ScreenReader(switched) => {
+            (says(switched.title()), "preferences-desktop-accessibility")
+        }
         Report::Touchpad { on } => (
-            Osd {
-                title: if *on { tr!("osd-touchpad-on") } else { tr!("osd-touchpad-off") },
-                meter: None,
-                device: None,
-            },
+            says(if *on { tr!("osd-touchpad-on") } else { tr!("osd-touchpad-off") }),
             "input-touchpad",
         ),
         Report::Airplane(mode) => (
-            Osd {
-                title: match mode {
-                    Mode::Off => tr!("osd-airplane-off"),
-                    Mode::On => tr!("osd-airplane-on"),
-                    Mode::Killed => reprisekit::kit_tr!("airplane-killed"),
-                },
-                meter: None,
-                device: None,
-            },
+            says(match mode {
+                Mode::Off => tr!("osd-airplane-off"),
+                Mode::On => tr!("osd-airplane-on"),
+                Mode::Killed => reprisekit::kit_tr!("airplane-killed"),
+            }),
             if mode.on() { "airplane-mode-symbolic" } else { "network-wireless" },
         ),
         Report::RotationLock { locked } => (
-            Osd {
-                title: if *locked { tr!("osd-rotation-on") } else { tr!("osd-rotation-off") },
-                meter: None,
-                device: None,
-            },
+            says(if *locked { tr!("osd-rotation-on") } else { tr!("osd-rotation-off") }),
             if *locked { "rotation-locked-symbolic" } else { "rotation-allowed-symbolic" },
         ),
-        Report::Layout(name) => {
-            (Osd { title: name.clone(), meter: None, device: None }, "input-keyboard")
-        }
+        Report::Layout(name) => (says(name.clone()), "input-keyboard"),
         Report::Display(_) => return None,
     })
 }

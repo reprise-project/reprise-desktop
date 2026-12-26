@@ -263,24 +263,11 @@ fn an_image_path_is_the_picture_unless_its_file_is_an_icon() {
 fn a_terminal_scope_names_no_app() {
     let entry = |id: &str| {
         Some(reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: id.into(),
-            exec_line: id.into(),
-            terminal: false,
-            id: format!("{id}.desktop").parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
             categories: match id {
                 "foot" => vec!["System".into(), "TerminalEmulator".into()],
                 _ => Vec::new(),
             },
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..crate::harness::app(&format!("{id}.desktop"), id, id)
         })
     };
     let host = |id: &str| AppIdentity::Host { desktop_id: Some(id.into()) };
@@ -293,21 +280,8 @@ fn a_terminal_scope_names_no_app() {
 #[test]
 fn a_hint_names_its_app_index_entry_hidden_or_not() {
     let entry = |id: &str, name: &str, shown: bool| reprisefs::apps::AppEntry {
-        plain_name: None,
-        name: name.into(),
-        exec_line: id.into(),
-        terminal: false,
-        id: format!("{id}.desktop").parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
-        mime_types: Vec::new(),
         shown,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..crate::harness::app(&format!("{id}.desktop"), name, id)
     };
     let apps = [
         entry("org.example.Mail", "Mail", true),
@@ -322,21 +296,8 @@ fn a_hint_names_its_app_index_entry_hidden_or_not() {
 #[test]
 fn the_desktop_entry_icon_stands_in_for_a_missing_app_icon() {
     let entry = reprisefs::apps::AppEntry {
-        plain_name: None,
-        name: "Mail".into(),
-        exec_line: "mail".into(),
-        terminal: false,
-        id: "mail.desktop".parse().unwrap(),
         icon: Some(blue_svg("entry")),
-        startup_wm_class: None,
-        categories: Vec::new(),
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..crate::harness::app("mail.desktop", "Mail", "mail")
     };
     let hints = notify::Hints::default();
     let (app, image) = zbus::block_on(notification_icons(
@@ -967,23 +928,7 @@ fn new_icon_sizes_read_every_item_again() {
 #[test]
 fn the_first_app_index_reads_every_item_again_and_a_later_one_does_not() {
     let index = |id: &str| -> Arc<[reprisefs::apps::AppEntry]> {
-        Arc::new([reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: id.into(),
-            exec_line: id.into(),
-            terminal: false,
-            id: format!("{id}.desktop").parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        }])
+        Arc::new([crate::harness::app(&format!("{id}.desktop"), id, id)])
     };
     let reads = drive(async |h| {
         register(&h.wakes, "/answering").await;

@@ -1210,21 +1210,8 @@ mod tests {
 
     fn app(name: &str, shown: bool) -> AppEntry {
         AppEntry {
-            plain_name: None,
-            name: name.into(),
-            exec_line: name.to_lowercase(),
-            terminal: false,
-            id: format!("{name}.desktop").parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
             shown,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..crate::harness::app(&format!("{name}.desktop"), name, &name.to_lowercase())
         }
     }
 
@@ -1256,12 +1243,8 @@ mod tests {
         ];
         let file = |keywords: &[&str]| EntryFile {
             path: "/x.desktop".into(),
-            subtitle: None,
-            comment: String::new(),
             keywords: keywords.iter().map(|k| k.to_string()).collect(),
-            generic_names: Vec::new(),
-            linked: false,
-            covers: false,
+            ..Default::default()
         };
         let files = HashMap::from([
             (apps[0].id.clone(), file(&["math", "arithmetic"])),
@@ -1303,12 +1286,8 @@ mod tests {
         let apps = [app("Notepad", true), app("Task Manager", true)];
         let file = |generic: &str| EntryFile {
             path: "/x.desktop".into(),
-            subtitle: None,
-            comment: String::new(),
-            keywords: Vec::new(),
             generic_names: vec![generic.to_string()],
-            linked: false,
-            covers: false,
+            ..Default::default()
         };
         let files = HashMap::from([
             (apps[0].id.clone(), file("Text Editor")),
@@ -1477,12 +1456,8 @@ mod tests {
         let apps = [app("Vim", true), installed("reprise-notepad.desktop", "Notepad")];
         let file = |keyword: &str| EntryFile {
             path: "/x.desktop".into(),
-            subtitle: None,
-            comment: String::new(),
             keywords: vec![keyword.to_string()],
-            generic_names: Vec::new(),
-            linked: false,
-            covers: false,
+            ..Default::default()
         };
         let files = HashMap::from([
             (apps[0].id.clone(), file("Text")),

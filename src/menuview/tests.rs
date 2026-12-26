@@ -1218,21 +1218,8 @@ pub(crate) fn accessories_cascade_with(id: &str) -> crate::harness::Harness {
     let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"classic\"\n");
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![AppEntry {
-        plain_name: None,
-        name: "Notepad".into(),
-        exec_line: "reprise-notepad".into(),
-        terminal: false,
-        id: id.parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
         categories: vec!["Utility".into()],
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..crate::harness::app(id, "Notepad", "reprise-notepad")
     }];
     let bar = h.state.bars[0].tree;
     h.state.toggle_start(bar);

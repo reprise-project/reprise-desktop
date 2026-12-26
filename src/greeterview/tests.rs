@@ -96,20 +96,7 @@ fn login_with(
     users: Vec<repriselogin::greeter::UserEntry>,
     tune: impl FnOnce(&mut crate::config::Config),
 ) -> (Harness, Daemon) {
-    let greeting = Greeting {
-        interface,
-        show_users: true,
-        users,
-        last_user: None,
-        recent_user: None,
-        keyboard: Default::default(),
-        notice: None,
-        outputs: Vec::new(),
-        background: None,
-        animation: true,
-        color_scheme: None,
-        high_contrast: None,
-    };
+    let greeting = crate::harness::greeting(interface, users);
     let mut config = crate::greeter::config_from(&greeting);
     // The wallpaper draws on a thread into the cache, which these tests do not read.
     config.wallpaper.image = None;
@@ -300,20 +287,8 @@ fn a_later_greeting_brings_the_tiles_notes_up_to_date() {
     anna.note = Some(Note::LoggedOn);
     let (mut h, mut d) = login_with(repriselogin::Interface::Blue, vec![anna, user("bob")], |_| {});
     assert_eq!(model(&h).users[0].note, Some(UserNote::LoggedOn));
-    let fresh = Greeting {
-        interface: repriselogin::Interface::Blue,
-        show_users: true,
-        users: vec![user("anna"), user("bob")],
-        last_user: None,
-        recent_user: None,
-        keyboard: Default::default(),
-        notice: None,
-        outputs: Vec::new(),
-        background: None,
-        animation: true,
-        color_scheme: None,
-        high_contrast: None,
-    };
+    let fresh =
+        crate::harness::greeting(repriselogin::Interface::Blue, vec![user("anna"), user("bob")]);
     d.says(&mut h, GreeterReply::Greeting(fresh));
     assert_eq!(model(&h).users[0].note, None, "anna logged off");
 }
@@ -322,20 +297,7 @@ fn a_later_greeting_brings_the_tiles_notes_up_to_date() {
 fn a_later_greeting_adds_and_removes_tiles_as_accounts_come_and_go() {
     let (mut h, mut d) =
         login_with(repriselogin::Interface::Blue, vec![user("anna"), user("bob")], |_| {});
-    let greeting = |users| Greeting {
-        interface: repriselogin::Interface::Blue,
-        show_users: true,
-        users,
-        last_user: None,
-        recent_user: None,
-        keyboard: Default::default(),
-        notice: None,
-        outputs: Vec::new(),
-        background: None,
-        animation: true,
-        color_scheme: None,
-        high_contrast: None,
-    };
+    let greeting = |users| crate::harness::greeting(repriselogin::Interface::Blue, users);
     let names =
         |h: &Harness| -> Vec<String> { model(h).users.iter().map(|u| u.name.clone()).collect() };
     d.says(&mut h, GreeterReply::Greeting(greeting(vec![user("anna"), user("bob"), user("carl")])));
@@ -356,23 +318,7 @@ fn a_list_held_back_by_a_check_reaches_the_screen_once_the_check_fails() {
     );
     d.says(&mut h, secret("Password:"));
     assert_eq!(d.heard(), answered("pw"));
-    d.says(
-        &mut h,
-        GreeterReply::Greeting(Greeting {
-            interface: glass,
-            show_users: true,
-            users: vec![user("bob")],
-            last_user: None,
-            recent_user: None,
-            keyboard: Default::default(),
-            notice: None,
-            outputs: Vec::new(),
-            background: None,
-            animation: true,
-            color_scheme: None,
-            high_contrast: None,
-        }),
-    );
+    d.says(&mut h, GreeterReply::Greeting(crate::harness::greeting(glass, vec![user("bob")])));
     assert_eq!(model(&h).users.len(), 2, "anna's check is in flight");
     d.says(
         &mut h,
@@ -392,18 +338,10 @@ fn a_greeting_brought_by_switch_user_opens_on_the_tiles_at_the_locked_tile_it_le
     let (mut h, mut d) = login_with(glass, vec![user("bob"), user("anna")], |_| {});
     assert_eq!(model(&h).screen, logon::Screen::Tile(0));
     let switched = Greeting {
-        interface: glass,
-        show_users: true,
-        users,
         last_user: Some("anna".into()),
         recent_user: Some("anna".into()),
-        keyboard: Default::default(),
         notice: Some(Notice::SwitchUser),
-        outputs: Vec::new(),
-        background: None,
-        animation: true,
-        color_scheme: None,
-        high_contrast: None,
+        ..crate::harness::greeting(glass, users)
     };
     d.says(&mut h, GreeterReply::Greeting(switched.clone()));
     let shown = |h: &Harness| (model(h).screen, model(h).focus);
@@ -422,18 +360,10 @@ fn a_greeting_brought_by_switch_user_opens_on_the_tiles_at_the_locked_tile_it_le
 fn glass_screen(users: Vec<UserEntry>, last: &str, notice: Option<Notice>) -> Logon {
     let running = users.iter().any(|u| u.name == last && u.note.is_some());
     let g = Greeting {
-        interface: repriselogin::Interface::Glass,
-        show_users: true,
-        users,
         last_user: (!running).then(|| last.into()),
         recent_user: Some(last.into()),
-        keyboard: Default::default(),
         notice,
-        outputs: Vec::new(),
-        background: None,
-        animation: true,
-        color_scheme: None,
-        high_contrast: None,
+        ..crate::harness::greeting(repriselogin::Interface::Glass, users)
     };
     screen(&g, Interface::Glass)
 }
@@ -563,18 +493,9 @@ fn space_on_a_focused_shut_down_opens_turn_off() {
 #[test]
 fn switch_user_empties_the_classic_name_the_last_user_left() {
     let switched = |last_user: Option<&str>| Greeting {
-        interface: repriselogin::Interface::Classic,
-        show_users: true,
-        users: vec![user("anna")],
         last_user: last_user.map(Into::into),
-        recent_user: None,
-        keyboard: Default::default(),
         notice: Some(Notice::SwitchUser),
-        outputs: Vec::new(),
-        background: None,
-        animation: true,
-        color_scheme: None,
-        high_contrast: None,
+        ..crate::harness::greeting(repriselogin::Interface::Classic, vec![user("anna")])
     };
     let (mut h, mut d) = login(repriselogin::Interface::Classic);
     tap(&mut h, &[KEY_A, KEY_N, KEY_N, KEY_A, KEY_TAB, KEY_P]);
@@ -1085,12 +1006,9 @@ fn the_screen_and_a_zoom_go_on_the_greetings_primary_output_while_it_is_connecte
     let primary = |name: &str| crate::config::OutputConfig {
         name: name.into(),
         scale: Some(1.0),
-        mode: None,
-        adaptive_sync: None,
         transform: crate::config::Transform::Normal,
-        position: None,
         primary: true,
-        icc_profile: None,
+        ..Default::default()
     };
     for (named, on) in [("TEST-2", "TEST-2"), ("HDMI-A-9", "TEST-1")] {
         let (mut h, _d) = login_with(repriselogin::Interface::Classic, Vec::new(), |c| {
@@ -1127,18 +1045,8 @@ fn a_background_that_does_not_load_gives_back_the_interfaces_own_look() {
     std::fs::write(&junk, b"not a picture").unwrap();
     for interface in [repriselogin::Interface::Classic, repriselogin::Interface::Glass] {
         let greeting = Greeting {
-            interface,
-            show_users: true,
-            users: Vec::new(),
-            last_user: None,
-            recent_user: None,
-            keyboard: Default::default(),
-            notice: None,
-            outputs: Vec::new(),
             background: Some(repriselogin::machine::Background::Picture),
-            animation: true,
-            color_scheme: None,
-            high_contrast: None,
+            ..crate::harness::greeting(interface, Vec::new())
         };
         let mut config = crate::greeter::config_from(&greeting);
         config.wallpaper.image = Some(junk.clone());
@@ -1348,18 +1256,9 @@ fn glass_greeting(anna: Option<Note>, notice: Option<Notice>) -> Greeting {
     let mut users = vec![user("anna"), user("bob")];
     users[0].note = anna;
     Greeting {
-        interface: repriselogin::Interface::Glass,
-        show_users: true,
-        users,
         last_user: Some("anna".into()),
-        recent_user: None,
-        keyboard: Default::default(),
         notice,
-        outputs: Vec::new(),
-        background: None,
-        animation: true,
-        color_scheme: None,
-        high_contrast: None,
+        ..crate::harness::greeting(repriselogin::Interface::Glass, users)
     }
 }
 
@@ -1498,20 +1397,7 @@ fn high_contrast_yes(h: &mut Harness, asks: &str) {
 }
 
 fn greeting_in(interface: repriselogin::Interface, high_contrast: Option<bool>) -> Greeting {
-    Greeting {
-        interface,
-        show_users: true,
-        users: vec![user("anna")],
-        last_user: None,
-        recent_user: None,
-        keyboard: Default::default(),
-        notice: None,
-        outputs: Vec::new(),
-        background: None,
-        animation: true,
-        color_scheme: None,
-        high_contrast,
-    }
+    Greeting { high_contrast, ..crate::harness::greeting(interface, vec![user("anna")]) }
 }
 
 #[test]

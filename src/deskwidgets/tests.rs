@@ -125,19 +125,9 @@ fn widgets_stand_clear_of_icons_move_by_drag_and_come_back_after_a_restart() {
     let view = h.state.desktop.as_mut().unwrap();
     for n in names {
         view.entries.push(desktop::DesktopEntry {
-            name: n.into(),
-            label: n.into(),
-            icon: "text-x-generic".into(),
             target: desktop::Target::Open(n.into()),
             path: n.into(),
-            shortcut: false,
-            broken: false,
-            kind: desktop::Kind::File,
-            is_dir: false,
-            allow_launching: false,
-            picture: None,
-            zip: None,
-            facts: Default::default(),
+            ..crate::desktop::tests::file(n)
         });
     }
     h.state.config.desktop_widgets = vec![Kind::Clock, Kind::Calendar, Kind::Meter];

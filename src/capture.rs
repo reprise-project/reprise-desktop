@@ -3599,12 +3599,9 @@ mod tests {
             (Transform::Normal, 1.0, (1920, 1080)),
         ] {
             let req = crate::output::HeadRequest {
-                enabled: true,
-                mode: None,
                 position: None,
                 transform,
-                scale,
-                adaptive_sync: None,
+                ..crate::harness::head_at((0, 0), scale)
             };
             assert!(h.state.apply_head(&output, &req), "{transform:?} applies");
             client.roundtrip(&mut h);

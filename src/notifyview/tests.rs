@@ -2052,23 +2052,7 @@ fn a_notification_clicks_token_raises_nothing_after_a_click_into_another_window(
 fn raise_without_token(desktop_id: &str, app_id: &str, hint: &str) -> (bool, bool) {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    h.state.app_index = vec![reprisefs::apps::AppEntry {
-        plain_name: None,
-        name: "Mail".into(),
-        exec_line: String::new(),
-        terminal: false,
-        id: desktop_id.parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
-    }];
+    h.state.app_index = vec![crate::harness::app(desktop_id, "Mail", "")];
     let (events, _heard) = crate::tray::headless(&mut h.state);
     let (mut c, mail) = h.client(app_id, 300, 200);
     let other = h.map_toplevel(&mut c, "other", 300, 200);
@@ -2094,25 +2078,7 @@ fn raise_without_token(desktop_id: &str, app_id: &str, hint: &str) -> (bool, boo
 fn raise_on_own_token(pid: i32, entry: Option<&str>, n: Notification) -> bool {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    h.state.app_index = (entry.into_iter())
-        .map(|id| reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: "Mail".into(),
-            exec_line: String::new(),
-            terminal: false,
-            id: id.parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        })
-        .collect();
+    h.state.app_index = (entry.into_iter()).map(|id| crate::harness::app(id, "Mail", "")).collect();
     let (events, _heard) = crate::tray::headless(&mut h.state);
     let mut c = h.connect_as(pid);
     let chat = h.map_toplevel(&mut c, "org.example.Mail", 300, 200);

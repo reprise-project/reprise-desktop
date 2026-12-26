@@ -331,22 +331,12 @@ mod tests {
 
     fn greeting() -> Greeting {
         Greeting {
-            interface: repriselogin::Interface::Glass,
-            show_users: true,
-            users: Vec::new(),
-            last_user: None,
-            recent_user: None,
             keyboard: Keyboard {
                 layout: "de".into(),
                 variant: "nodeadkeys".into(),
                 options: "caps:escape".into(),
             },
-            notice: None,
-            outputs: Vec::new(),
-            background: None,
-            animation: true,
-            color_scheme: None,
-            high_contrast: None,
+            ..crate::harness::greeting(repriselogin::Interface::Glass, Vec::new())
         }
     }
 
@@ -417,21 +407,16 @@ mod tests {
                     name: "DP-1".into(),
                     scale: Some(1.25),
                     mode: Some(crate::config::OutputMode::parse("2560x1440@59.951").unwrap()),
-                    adaptive_sync: None,
                     transform: crate::config::Transform::Rotate90,
                     position: Some((-1440, 0)),
                     primary: true,
-                    icc_profile: None,
+                    ..Default::default()
                 },
                 crate::config::OutputConfig {
                     name: "eDP-1".into(),
                     scale: Some(1.0),
-                    mode: None,
-                    adaptive_sync: None,
                     transform: crate::config::Transform::Normal,
-                    position: None,
-                    primary: false,
-                    icc_profile: None,
+                    ..Default::default()
                 },
             ]
         );

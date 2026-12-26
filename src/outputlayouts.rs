@@ -708,12 +708,9 @@ mod tests {
         assert_eq!(
             r,
             HeadRequest {
-                enabled: true,
                 mode: Some(1),
-                position: Some((1920, 0)),
                 transform: Transform::_90,
-                scale: 1.25,
-                adaptive_sync: None,
+                ..crate::harness::head_at((1920, 0), 1.25)
             }
         );
         for (what, mode, current, driven, asked) in [
@@ -761,11 +758,7 @@ mod tests {
             name: "DP-9".into(),
             scale: Some(1.0),
             mode: Some(OutputMode::parse("1920x1080@60").unwrap()),
-            adaptive_sync: None,
-            transform: Default::default(),
-            position: None,
-            primary: false,
-            icc_profile: None,
+            ..Default::default()
         });
         assert!(!h.state.apply_output_config(&old), "the mode is refused");
         h.dispatch();
@@ -806,14 +799,7 @@ mod tests {
         h.state.save_layout();
         assert_eq!(saved_transform(&h), Some(T::Normal));
 
-        let req = HeadRequest {
-            enabled: true,
-            mode: None,
-            position: None,
-            transform: Transform::Normal,
-            scale: 1.0,
-            adaptive_sync: None,
-        };
+        let req = HeadRequest { position: None, ..crate::harness::head_at((0, 0), 1.0) };
         assert!(h.state.apply_head(&panel, &req));
         assert_eq!(
             panel.current_transform(),
@@ -946,9 +932,7 @@ mod tests {
             enabled,
             mode: Some(0),
             position: None,
-            transform: Transform::Normal,
-            scale: 1.0,
-            adaptive_sync: None,
+            ..crate::harness::head_at((0, 0), 1.0)
         };
         assert!(h.state.apply_head(&out, &req(false)), "turned off");
         h.dispatch();
@@ -1369,9 +1353,7 @@ mod tests {
             enabled: on.is_some(),
             mode,
             position: on.map(|x| (x, 0)),
-            transform: Transform::Normal,
-            scale: 1.0,
-            adaptive_sync: None,
+            ..crate::harness::head_at((0, 0), 1.0)
         };
         assert!(crate::outputmgmt::apply(&mut h.state, vec![(name.into(), req)]));
         h.dispatch();
@@ -1473,11 +1455,7 @@ mod tests {
                     name: "DP-1".into(),
                     scale: Some(1.0),
                     mode: Some(OutputMode::parse(m).unwrap()),
-                    adaptive_sync: None,
-                    transform: Default::default(),
-                    position: None,
-                    primary: false,
-                    icc_profile: None,
+                    ..Default::default()
                 })
                 .collect();
             let fingerprint = displays::outputs_fingerprint(&h.state.config.outputs);
@@ -1549,11 +1527,7 @@ mod tests {
             name: "DP-9".into(),
             scale: Some(2.0),
             mode: Some(OutputMode::parse("1920x1080@60").unwrap()),
-            adaptive_sync: None,
-            transform: Default::default(),
-            position: None,
-            primary: false,
-            icc_profile: None,
+            ..Default::default()
         });
         h.state.leave_layout(&out);
         h.dispatch();
@@ -1683,12 +1657,7 @@ mod tests {
         h.state.config.outputs.push(crate::config::OutputConfig {
             name: "DP-1".into(),
             scale: Some(1.0),
-            mode: None,
-            adaptive_sync: None,
-            transform: Default::default(),
-            position: None,
-            primary: false,
-            icc_profile: None,
+            ..Default::default()
         });
         assert!(!h.state.monitors_changed(), "an [[outputs]] pin");
         assert_eq!(h.state.saved_layout_of(&out), None);

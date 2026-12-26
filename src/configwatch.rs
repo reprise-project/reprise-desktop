@@ -875,12 +875,7 @@ mod tests {
         scaled.outputs.push(crate::config::OutputConfig {
             name: "HDMI-A-1".into(),
             scale: Some(1.25),
-            mode: None,
-            adaptive_sync: None,
-            transform: Default::default(),
-            position: None,
-            primary: false,
-            icc_profile: None,
+            ..Default::default()
         });
         assert_eq!(redraw(&old, &scaled), Redraw::Layout, "a scale change");
         let mut primary = scaled.clone();

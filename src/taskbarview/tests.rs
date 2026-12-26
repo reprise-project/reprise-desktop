@@ -160,21 +160,8 @@ fn an_untitled_windows_button_reads_its_apps_name() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![reprisefs::apps::AppEntry {
-        plain_name: None,
-        name: "Access Prompt".into(),
-        exec_line: "gcr-prompter".into(),
-        terminal: false,
-        id: "gcr-prompter.desktop".parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: Vec::new(),
-        mime_types: Vec::new(),
         shown: false,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..crate::harness::app("gcr-prompter.desktop", "Access Prompt", "gcr-prompter")
     }];
     let (mut c, _) = h.client("gcr-prompter", 300, 200);
     h.map_toplevel(&mut c, "org.example.Tool", 300, 200);

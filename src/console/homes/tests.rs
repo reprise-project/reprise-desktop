@@ -1204,12 +1204,8 @@ fn primary(name: &str) -> crate::config::OutputConfig {
     crate::config::OutputConfig {
         name: name.into(),
         scale: Some(1.0),
-        mode: None,
-        adaptive_sync: None,
-        transform: Default::default(),
-        position: None,
         primary: true,
-        icc_profile: None,
+        ..Default::default()
     }
 }
 

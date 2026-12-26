@@ -196,6 +196,59 @@ pub fn pinned(file: &str, text: &str) -> crate::quicklaunch::QuickItem {
     }
 }
 
+pub fn head_at(at: (i32, i32), scale: f64) -> crate::output::HeadRequest {
+    crate::output::HeadRequest {
+        enabled: true,
+        mode: None,
+        position: Some(at),
+        transform: smithay::utils::Transform::Normal,
+        scale,
+        adaptive_sync: None,
+    }
+}
+
+/// A shown program that says nothing beside its name and what it runs.
+pub fn app(id: &str, name: &str, exec: &str) -> reprisefs::apps::AppEntry {
+    reprisefs::apps::AppEntry {
+        plain_name: None,
+        name: name.into(),
+        exec_line: exec.into(),
+        terminal: false,
+        id: id.parse().unwrap(),
+        icon: None,
+        startup_wm_class: None,
+        categories: Vec::new(),
+        mime_types: Vec::new(),
+        shown: true,
+        path: None,
+        actions: Vec::new(),
+        dbus_activatable: false,
+        origin: None,
+        added_from: None,
+    }
+}
+
+/// What a login daemon without settings says: it lists its users and animates.
+pub fn greeting(
+    interface: repriselogin::Interface,
+    users: Vec<repriselogin::greeter::UserEntry>,
+) -> repriselogin::greeter::Greeting {
+    repriselogin::greeter::Greeting {
+        interface,
+        show_users: true,
+        users,
+        last_user: None,
+        recent_user: None,
+        keyboard: Default::default(),
+        notice: None,
+        outputs: Vec::new(),
+        background: None,
+        animation: true,
+        color_scheme: None,
+        high_contrast: None,
+    }
+}
+
 /// Drags text from a window of `a`, which keeps the keyboard, and drops it on one of `b`, a
 /// sandboxed program of another process.
 pub fn drop_from_a_onto_b() -> (Harness, TestClient, TestClient, Toplevel) {

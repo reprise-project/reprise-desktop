@@ -98,12 +98,10 @@ fn frosted_glass_steps_its_free_corners_as_the_art_and_molten_rounds_them() {
     ] {
         let pane = Pane {
             shapes: vec![PaneShape {
-                rect: whole,
-                corner: &[3, 1],
                 square_bottom,
                 square_top,
-                square_left: false,
                 square_right,
+                ..PaneShape::new(whole, &[3, 1])
             }],
             holes: Vec::new(),
         };

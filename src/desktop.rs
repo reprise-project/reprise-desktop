@@ -706,7 +706,7 @@ fn file_icon(mime: Option<&str>, program: bool, has: &dyn Fn(&str) -> bool) -> S
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use reprisebus::testsession::TestDir as _;
     use std::os::unix::ffi::OsStrExt;
@@ -753,19 +753,11 @@ mod tests {
     #[test]
     fn place_command_for_a_folder_that_is_not_utf8_is_none() {
         let docs = |path: PathBuf| DesktopEntry {
-            name: "Documents".into(),
-            label: "Documents".into(),
             icon: "folder-documents".into(),
             target: Target::Open(path.clone()),
             path,
-            shortcut: false,
-            broken: false,
             kind: Kind::Place(Place::Documents),
-            is_dir: false,
-            allow_launching: false,
-            picture: None,
-            zip: None,
-            facts: Default::default(),
+            ..file("Documents")
         };
         assert_eq!(
             place_command(&docs(PathBuf::from("/home/u/Docs"))).as_deref(),
@@ -795,10 +787,12 @@ mod tests {
         assert_eq!(argv(&docs), ["reprise-explorer", "/home/u/it's mine"]);
     }
 
-    fn file_entry(path: PathBuf, label: &str) -> DesktopEntry {
+    /// A document in `/d`.
+    pub(crate) fn file(name: &str) -> DesktopEntry {
+        let path = PathBuf::from("/d").join(name);
         DesktopEntry {
-            name: path.file_name().unwrap().to_string_lossy().into_owned(),
-            label: label.into(),
+            name: name.into(),
+            label: name.into(),
             icon: "text-x-generic".into(),
             target: Target::Open(path.clone()),
             path,
@@ -811,6 +805,11 @@ mod tests {
             zip: None,
             facts: Default::default(),
         }
+    }
+
+    fn file_entry(path: PathBuf, label: &str) -> DesktopEntry {
+        let named = file(&path.file_name().unwrap().to_string_lossy());
+        DesktopEntry { label: label.into(), target: Target::Open(path.clone()), path, ..named }
     }
 
     #[test]

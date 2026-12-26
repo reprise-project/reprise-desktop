@@ -636,14 +636,7 @@ mod tests {
 
     #[test]
     fn a_pane_past_its_picture_is_cut_square_on_the_cut_side() {
-        let shape = |rect| PaneShape {
-            rect,
-            corner: &[3, 1],
-            square_bottom: false,
-            square_top: false,
-            square_left: false,
-            square_right: false,
-        };
+        let shape = |rect| PaneShape::new(rect, &[3, 1]);
         let pane = Pane {
             shapes: vec![shape(Rect::new(-790, 10, 1000, 700)), shape(Rect::new(-900, 0, 50, 50))],
             holes: vec![Rect::new(-780, 40, 980, 660), Rect::new(-890, 5, 10, 10)],

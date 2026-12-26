@@ -793,23 +793,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         crate::desktopview::create(&mut h.state, "/d".into(), Default::default(), None);
-        h.state.app_index = vec![AppEntry {
-            plain_name: None,
-            name: "Zoom".into(),
-            exec_line: "zoom".into(),
-            terminal: false,
-            id: "Zoom.desktop".parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        }];
+        h.state.app_index = vec![crate::harness::app("Zoom.desktop", "Zoom", "zoom")];
         let offered = |h: &crate::harness::Harness| {
             let (_, rows) = split(h.state.program_menu_of(0, false).unwrap());
             rows.contains(&Some(StartRow::AddToDesktop("Zoom.desktop".into())))
@@ -817,19 +801,12 @@ mod tests {
         assert!(offered(&h));
         let path = std::path::PathBuf::from("/d/Zoom.desktop");
         h.state.desktop.as_mut().unwrap().entries = vec![crate::desktop::DesktopEntry {
-            name: "Zoom.desktop".into(),
             label: "Zoom".into(),
             icon: String::new(),
             target: crate::desktop::Target::Open(path.clone()),
             path,
-            shortcut: false,
-            broken: false,
-            kind: crate::desktop::Kind::File,
-            is_dir: false,
             allow_launching: true,
-            picture: None,
-            zip: None,
-            facts: Default::default(),
+            ..crate::desktop::tests::file("Zoom.desktop")
         }];
         assert!(!offered(&h), "a copy on the desktop greys the row");
     }

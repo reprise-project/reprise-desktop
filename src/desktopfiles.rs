@@ -179,27 +179,8 @@ fn properties_paths(entries: &[DesktopEntry], set: &[usize], index: usize) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop::Target;
+    use crate::desktop::tests::file;
     use crate::harness::Harness;
-
-    fn file(name: &str) -> DesktopEntry {
-        let path = PathBuf::from("/d").join(name);
-        DesktopEntry {
-            name: name.into(),
-            label: name.into(),
-            icon: "text-x-generic".into(),
-            target: Target::Open(path.clone()),
-            path,
-            shortcut: false,
-            broken: false,
-            kind: desktop::Kind::File,
-            is_dir: false,
-            allow_launching: false,
-            picture: None,
-            zip: None,
-            facts: Default::default(),
-        }
-    }
 
     #[test]
     fn delete_on_a_set_splits_its_places_from_its_files() {

@@ -909,23 +909,7 @@ mod tests {
         let program = |s: &State| s.calendar.view.as_ref()?.program.as_ref().map(|a| a.id.clone());
         open(&mut h.state, bar);
         assert_eq!(program(&h.state), None, "nothing installed");
-        h.state.app_index = vec![reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: "Calendar".into(),
-            exec_line: "gnome-calendar".into(),
-            terminal: false,
-            id: GNOME_CALENDAR.parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        }];
+        h.state.app_index = vec![crate::harness::app(GNOME_CALENDAR, "Calendar", "gnome-calendar")];
         refresh(&mut h.state);
         assert_eq!(h.state.calendar.asked, 2);
         assert_eq!(program(&h.state), None);

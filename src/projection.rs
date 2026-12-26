@@ -132,7 +132,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harness::Harness;
+    use crate::harness::{Harness, head_at};
     use smithay::output::Output;
 
     fn pair(second: (i32, i32)) -> (Harness, Output, Output) {
@@ -184,16 +184,8 @@ mod tests {
     #[test]
     fn extend_after_duplicate_puts_each_display_back_at_its_place_and_scale() {
         let (mut h, a, b) = pair((1920, 1080));
-        let head = |at: (i32, i32), scale: f64| HeadRequest {
-            enabled: true,
-            mode: None,
-            position: Some(at),
-            transform: Transform::Normal,
-            scale,
-            adaptive_sync: None,
-        };
-        assert!(h.state.apply_head(&a, &head((0, 0), 2.0)));
-        assert!(h.state.apply_head(&b, &head((0, 540), 1.0)));
+        assert!(h.state.apply_head(&a, &head_at((0, 0), 2.0)));
+        assert!(h.state.apply_head(&b, &head_at((0, 540), 1.0)));
         h.state.update_layout();
         project(&mut h, Projection::Duplicate);
         assert_eq!(b.current_scale().fractional_scale(), 2.0, "the primary's scale");
@@ -207,16 +199,8 @@ mod tests {
     #[test]
     fn after_only_2_extend_puts_both_home_and_duplicate_copies_the_second() {
         let (mut h, a, b) = pair((1920, 1080));
-        let head = |at: (i32, i32), scale: f64| HeadRequest {
-            enabled: true,
-            mode: None,
-            position: Some(at),
-            transform: Transform::Normal,
-            scale,
-            adaptive_sync: None,
-        };
-        assert!(h.state.apply_head(&a, &head((0, 0), 2.0)));
-        assert!(h.state.apply_head(&b, &head((960, 0), 1.0)));
+        assert!(h.state.apply_head(&a, &head_at((0, 0), 2.0)));
+        assert!(h.state.apply_head(&b, &head_at((960, 0), 1.0)));
         h.state.update_layout();
         project(&mut h, Projection::Only(1));
         assert_eq!(h.state.saved_primary(), Some("DP-1"), "kept while off");
@@ -266,12 +250,9 @@ mod tests {
             h.state.config.outputs = vec![crate::config::OutputConfig {
                 name: "DP-1".into(),
                 scale: Some(1.0),
-                mode: None,
-                adaptive_sync: None,
-                transform: Default::default(),
                 position: (!primary).then_some((0, 1080)),
                 primary,
-                icc_profile: None,
+                ..Default::default()
             }];
             h.state.apply_output_config(&old);
             h.dispatch();
@@ -295,11 +276,8 @@ mod tests {
             name: "DP-1".into(),
             scale: Some(1.0),
             mode: Some(crate::config::OutputMode::parse("2560x1440").unwrap()),
-            adaptive_sync: None,
-            transform: Default::default(),
-            position: None,
             primary: true,
-            icc_profile: None,
+            ..Default::default()
         }];
         h.state.apply_output_config(&old);
         h.dispatch();

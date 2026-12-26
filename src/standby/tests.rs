@@ -12,11 +12,9 @@ fn the_standby_runs_as_the_last_monitor_else_the_configured_primary_else_1080p()
         name: name.into(),
         scale: Some(1.5),
         mode: Some(crate::config::OutputMode::parse(mode).unwrap()),
-        adaptive_sync: None,
-        transform: Default::default(),
         position: Some((100, 0)),
         primary,
-        icc_profile: None,
+        ..Default::default()
     };
     let outputs = [out("DP-1", false, "2560x1440"), out("HDMI-A-1", true, "3840x2160@30")];
     let configured = spec(None, &outputs);

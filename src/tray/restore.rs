@@ -411,23 +411,7 @@ mod tests {
         }
 
         fn chat_entry() -> reprisefs::apps::AppEntry {
-            reprisefs::apps::AppEntry {
-                plain_name: None,
-                name: "Chat".into(),
-                exec_line: String::new(),
-                terminal: false,
-                id: "test.chat.desktop".parse().unwrap(),
-                icon: None,
-                startup_wm_class: None,
-                categories: Vec::new(),
-                mime_types: Vec::new(),
-                shown: true,
-                path: None,
-                actions: Vec::new(),
-                dbus_activatable: false,
-                origin: None,
-                added_from: None,
-            }
+            crate::harness::app("test.chat.desktop", "Chat", "")
         }
     }
 }
