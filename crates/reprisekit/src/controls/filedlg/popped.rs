@@ -4,7 +4,6 @@ use crate::controls::combo::{self, Combo};
 use crate::controls::droplist;
 use crate::controls::form;
 use crate::controls::hosted::{Anchor, Hosted, Spot};
-use crate::controls::menu::{draw_menu_at, level_shadow};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -107,7 +106,7 @@ impl Hosted for Popped<'_> {
 
     fn shadow(&self, theme: &Theme) -> i32 {
         match self.open() {
-            Some(Open::Context) => level_shadow(theme),
+            Some(Open::Context) => self.dlg.context.shadow(theme),
             Some(Open::Extra) => self.extra().map_or(0, |(f, _)| f.shadow(theme)),
             _ => combo::list_shadow(theme),
         }
@@ -124,21 +123,9 @@ impl Hosted for Popped<'_> {
         // As the dialog's own draw painted it.
         let p = Paint { text: self.dlg.drawn.controls.get().text, s: 1, ..theme.paint() };
         let px = self.dlg.drawn.fit.px;
-        if let Some(menu) = &self.dlg.context {
-            if let Some(l) = menu.chain.levels().get(level) {
-                draw_menu_at(
-                    c,
-                    (l.origin.0 + by.0, l.origin.1 + by.1),
-                    &Theme::for_draw(&p, px),
-                    text,
-                    &l.layout,
-                    &l.items,
-                    l.hovered,
-                    "",
-                    theme.access_keys || menu.chain.keys,
-                );
-            }
-            return;
+        if self.dlg.context.is_some() {
+            let theme = Theme { metrics: theme.metrics.clone(), ..Theme::for_draw(&p, px) };
+            return self.dlg.context.draw_level(level, c, by, &theme, text);
         }
         if let Some(Open::Extra) = self.open() {
             if let Some((f, (x, y))) = self.extra() {
