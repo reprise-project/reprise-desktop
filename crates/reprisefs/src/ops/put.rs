@@ -162,7 +162,7 @@ impl Replace<'_> {
             _ => self.dest.to_path_buf(),
         };
         (steps.iter().filter_map(Undoable::replaced))
-            .try_for_each(|old| sync_binned(&old.files, old))
+            .try_for_each(|old| sync_renamed(&old.files, &old.files))
             .and_then(|()| sync_renamed(from, &put))
             .inspect_err(|e| log::warn!("reprisefs: flushing {}: {e}", put.display()))
     }
@@ -1251,16 +1251,6 @@ pub fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
         }
     }
     sync_each(&order)
-}
-
-/// [`sync_renamed`] of `t`, gone into its bin from `from`, then of its record and of the folder of
-/// records: exFAT writes the size of a folder that grew with that folder alone.
-pub(crate) fn sync_binned(from: &Path, t: &Trashed) -> io::Result<()> {
-    sync_renamed(from, &t.files)?;
-    if !unjournalled(&t.info) {
-        return Ok(());
-    }
-    sync_each(&t.info.ancestors().take(2).map(Path::to_path_buf).collect::<Vec<_>>())
 }
 
 pub(crate) fn sync_each(paths: &[PathBuf]) -> io::Result<()> {

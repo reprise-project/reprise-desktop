@@ -883,7 +883,7 @@ fn trash_at(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashed> {
     }
     let t = take_into(root, (dir.as_fd(), &name), path, id).map_err(off_drive)?;
     // Before the bin writes another file ([`crate::jobs::flush_renames`]).
-    crate::ops::sync_binned(path, &t)?;
+    crate::ops::sync_renamed(path, &t.files)?;
     Ok(t)
 }
 
@@ -931,7 +931,7 @@ fn take_into(
     let label = path.file_name().ok_or_else(not_in_bin)?.to_string_lossy();
     let when = now();
     let bin = BinDir::open_made(root)?;
-    let stem = bin.take((dir, name), id, candidates(&label), &trashinfo(stored, when))?;
+    let stem = bin.take(root, (dir, name), id, candidates(&label), &trashinfo(stored, when))?;
     Ok(Trashed {
         original: path.to_path_buf(),
         name: label.into_owned(),
@@ -1489,7 +1489,7 @@ pub fn restore_over(
     if let Some(then) = crate::ops::AFTER_BINNING.get() {
         then(&t.original, stop);
     }
-    let back = crate::ops::sync_binned(&t.original, &held).and_then(|()| match drive {
+    let back = crate::ops::sync_renamed(&t.original, &held.files).and_then(|()| match drive {
         Some(_) => restore_free_in(t, at.as_fd()),
         None => {
             use std::os::fd::AsRawFd;
@@ -5448,13 +5448,13 @@ mod tests {
         let binned = &[
             "Trash/files",
             "Trash/info",
+            "Trash/info/a.txt.trashinfo",
+            "Trash/info",
             "Trash/files/a.txt",
             "Trash/files",
             "Trash",
             "",
             "in",
-            "Trash/info/a.txt.trashinfo",
-            "Trash/info",
         ];
         let ways: [(&str, Way, &[&str]); 3] = [
             (
@@ -5541,7 +5541,7 @@ mod tests {
         let bin = held.files.parent().unwrap();
         let left = [bin, bin.parent().unwrap()].map(below).to_vec();
         let record = [&held.info, held.info.parent().unwrap()].map(below).to_vec();
-        assert_eq!(synced, [up(&held.files), record, up(&at), left].concat());
+        assert_eq!(synced, [record, up(&held.files), up(&at), left].concat());
     }
 
     #[test]

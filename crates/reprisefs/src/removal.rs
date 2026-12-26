@@ -455,7 +455,7 @@ impl RemoveJob {
                 }
                 let stops = match amid {
                     true => m.cancel.load(Ordering::Acquire),
-                    false => m.hold().is_err(),
+                    false => m.hold().is_err() || lock(&m.renames).broken(),
                 };
                 if stops {
                     break;
