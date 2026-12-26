@@ -484,6 +484,7 @@ fn readable_uid() -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::collections::VecDeque;
 
     #[test]
@@ -499,13 +500,12 @@ mod tests {
     }
 
     fn write(root: &Path, cpu: &str, procs: &[(i32, String)]) {
-        std::fs::write(root.join("stat"), cpu).unwrap();
-        std::fs::write(root.join("meminfo"), "MemTotal: 1000 kB\nMemAvailable: 250 kB\n").unwrap();
+        root.file("stat", cpu);
+        root.file("meminfo", "MemTotal: 1000 kB\nMemAvailable: 250 kB\n");
         for (pid, s) in procs {
             let d = root.join(pid.to_string());
-            std::fs::create_dir_all(&d).unwrap();
-            std::fs::write(d.join("stat"), s).unwrap();
-            std::fs::write(d.join("cmdline"), format!("prog{pid}\0-x\0")).unwrap();
+            d.file("stat", s);
+            d.file("cmdline", format!("prog{pid}\0-x\0"));
         }
     }
 
@@ -539,7 +539,7 @@ mod tests {
         set(20, &format!("/usr/lib/chromium/chromium --type=gpu-process {marks}\0"));
         for (state, shown) in [("D", Role::Renderer), ("Z", Role::Renderer), ("S", Role::Gpu)] {
             let stat = stat(20, "chromium", 1, 5).replace(") S ", &format!(") {state} "));
-            std::fs::write(r.join("20/stat"), stat).unwrap();
+            r.file("20/stat", stat);
             assert_eq!(role(&s.sample(), 20).0, Some(shown), "in state {state}");
         }
     }
@@ -554,8 +554,8 @@ mod tests {
         let mut line = b"42 (".to_vec();
         line.extend_from_slice(&file.as_bytes()[..15]);
         line.extend_from_slice(b") S 1 1 1 0 -1 0 0 0 0 0 1 0 0 0 20 0 3 0 5 1000 250 0");
-        std::fs::write(r.join("42/stat"), line).unwrap();
-        std::fs::write(r.join("42/cmdline"), format!("/tmp/{file}\0")).unwrap();
+        r.file("42/stat", line);
+        r.file("42/cmdline", format!("/tmp/{file}\0"));
         let snap = Sampler::new(r, None, HashMap::new()).sample();
         let p = snap.procs.iter().find(|p| p.pid == 42).unwrap();
         assert_eq!(p.name, file);
@@ -761,8 +761,7 @@ mod tests {
     #[test]
     fn gpu_shares_are_read_only_for_the_gpu_column() {
         let root = tempfile::tempdir().unwrap();
-        let proc = root.path().join("proc");
-        std::fs::create_dir_all(&proc).unwrap();
+        let proc = root.folder("proc");
         let cpu = "cpu 0 0 0 1000 0 0 0 0\n";
         write(&proc, cpu, &[(10, stat(10, "game", 1, 5)), (11, stat(11, "shell", 1, 6))]);
         std::fs::create_dir_all(proc.join("10/fd")).unwrap();
@@ -774,7 +773,7 @@ mod tests {
                  drm-engine-render:\t{ns} ns\ndrm-resident-system0:\t64 KiB\n"
             )
         };
-        std::fs::write(proc.join("10/fdinfo/3"), fdinfo(0)).unwrap();
+        proc.file("10/fdinfo/3", fdinfo(0));
         let mut s = Sampler {
             devices: Some(devices::Sampler::new(root.path())),
             ..Sampler::new(&proc, None, HashMap::new())
@@ -782,7 +781,7 @@ mod tests {
         let t0 = Instant::now();
         let gpu = |snap: &Snapshot, pid: i32| snap.procs.iter().find(|p| p.pid == pid).unwrap().gpu;
         s.sample_at(t0);
-        std::fs::write(proc.join("10/fdinfo/3"), fdinfo(500_000_000)).unwrap();
+        proc.file("10/fdinfo/3", fdinfo(500_000_000));
         let hidden = s.sample_at(t0 + std::time::Duration::from_secs(1));
         assert_eq!(gpu(&hidden, 10), None, "the column is hidden");
         let mem =
@@ -790,7 +789,7 @@ mod tests {
         assert_eq!(mem(&hidden, 10), None, "nor is its memory read");
         s.devices.as_mut().unwrap().proc_gpu = true;
         s.sample_at(t0 + std::time::Duration::from_secs(2));
-        std::fs::write(proc.join("10/fdinfo/3"), fdinfo(750_000_000)).unwrap();
+        proc.file("10/fdinfo/3", fdinfo(750_000_000));
         let next = s.sample_at(t0 + std::time::Duration::from_secs(3));
         assert_eq!(gpu(&next, 10), Some(0.25), "a quarter second busy in a second");
         assert_eq!(gpu(&next, 11), None, "no DRM client");
@@ -857,8 +856,7 @@ mod tests {
         );
         std::os::unix::fs::symlink("/usr/bin/reprise", r.join("10/exe")).unwrap();
         let argv = |pid: i32, argv0: &str| {
-            std::fs::write(r.join(format!("{pid}/cmdline")), format!("{argv0}\0--serve\0"))
-                .unwrap();
+            r.file(format!("{pid}/cmdline"), format!("{argv0}\0--serve\0"));
         };
         argv(13, "/usr/bin/reprise-decode");
         argv(14, "/usr/bin/Xwayland");
@@ -882,7 +880,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
         write(r, "cpu 0 0 0 1000 0 0 0 0\n", &[(10, stat(10, "editor", 1, 5))]);
-        std::fs::write(r.join("10/status"), "Name:\teditor\nVmSwap:\t  2048 kB\n").unwrap();
+        r.file("10/status", "Name:\teditor\nVmSwap:\t  2048 kB\n");
         let mut s = Sampler::new(r, None, HashMap::new());
         let swap = |s: &mut Sampler| s.sample().procs[0].swap_kb;
         assert_eq!(swap(&mut s), None, "Applications is not shown");
@@ -901,7 +899,7 @@ mod tests {
         let io = |bytes: u64| format!("read_bytes: 0\nwrite_bytes: {bytes}\n");
         let io_of =
             |snap: &Snapshot, pid: i32| snap.procs.iter().find(|p| p.pid == pid).unwrap().io;
-        std::fs::write(r.join("10/io"), io(1 << 20)).unwrap();
+        r.file("10/io", io(1 << 20));
         let mut s = Sampler::new(r, None, HashMap::new());
         let t0 = Instant::now();
         assert_eq!(io_of(&s.sample_at(t0), 10), None, "the column is hidden");
@@ -912,7 +910,7 @@ mod tests {
             Some(Io { write: 1 << 20, ..Io::default() }),
             "the totals show from the first reading, with nothing to measure a rate against"
         );
-        std::fs::write(r.join("10/io"), "read_bytes: 4096\nwrite_bytes: 3145728\n").unwrap();
+        r.file("10/io", "read_bytes: 4096\nwrite_bytes: 3145728\n");
         let next = s.sample_at(t0 + std::time::Duration::from_secs(3));
         assert_eq!(
             io_of(&next, 10),
@@ -926,9 +924,8 @@ mod tests {
     fn only_window_clients_in_no_scope_are_looked_up_for_a_sandbox() {
         let root = tempfile::tempdir().unwrap();
         let slice = root.path().join("app.slice");
-        let unit = slice.join("app-reprise-org.kde.ark-1ax2x3.scope");
-        std::fs::create_dir_all(&unit).unwrap();
-        std::fs::write(unit.join("cgroup.procs"), "41\n").unwrap();
+        let unit = slice.folder("app-reprise-org.kde.ark-1ax2x3.scope");
+        unit.file("cgroup.procs", "41\n");
         let mut s = Sampler {
             ask_windows: Some(|| {
                 Ok(vec![

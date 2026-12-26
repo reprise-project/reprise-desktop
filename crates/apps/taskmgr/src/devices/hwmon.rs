@@ -180,11 +180,11 @@ pub fn read(chips: &[ChipLayout]) -> Vec<Chip> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn chip(root: &Path, n: u32, name: &str, files: &[(&str, &str)]) -> PathBuf {
-        let d = root.join(format!("sys/class/hwmon/hwmon{n}"));
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("name"), format!("{name}\n")).unwrap();
+        let d = root.folder(format!("sys/class/hwmon/hwmon{n}"));
+        d.file("name", format!("{name}\n"));
         for (f, v) in files {
             std::fs::write(d.join(f), format!("{v}\n")).unwrap();
         }
@@ -220,8 +220,7 @@ mod tests {
             "amdgpu",
             &[("in0_input", "1218"), ("in0_label", "vddgfx"), ("power1_average", "6500000")],
         );
-        let gpu = r.join("sys/devices/pci0000:00/0000:07:00.0");
-        std::fs::create_dir_all(&gpu).unwrap();
+        let gpu = r.folder("sys/devices/pci0000:00/0000:07:00.0");
         std::os::unix::fs::symlink(&gpu, r.join("sys/class/hwmon/hwmon5/device")).unwrap();
         let layout = scan(r);
         let names: Vec<&str> = layout.iter().map(|c| c.name.as_str()).collect();
@@ -251,8 +250,7 @@ mod tests {
         let layout = scan(r);
         assert_eq!(read(&layout)[0].readings.len(), 1);
         let dev = r.join("dev");
-        std::fs::create_dir_all(dev.join("power")).unwrap();
-        std::fs::write(dev.join("power/runtime_status"), "suspended\n").unwrap();
+        dev.file("power/runtime_status", "suspended\n");
         std::os::unix::fs::symlink(&dev, d.join("device")).unwrap();
         let chips = read(&scan(r));
         assert!(chips[0].asleep);

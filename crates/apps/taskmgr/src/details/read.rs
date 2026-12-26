@@ -374,6 +374,7 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     const ROLLUP: &str = "55d0c0000000-7ffd5c3fe000 ---p 00000000 00:00 0 [rollup]\n\
         Rss:               51200 kB\nPss:               40960 kB\nPss_Dirty:         30000 kB\n\
@@ -439,19 +440,18 @@ mod tests {
     #[test]
     fn a_process_reads_from_its_directory_and_a_reused_pid_reads_as_ended() {
         let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("4242");
-        std::fs::create_dir(&dir).unwrap();
+        let dir = root.folder("4242");
         let stat = "4242 (foot) S 1 4242 4242 0 -1 4194560 700 0 12 0 250 50 0 0 20 0 3 0 \
                     98765 123456789 12800 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 3";
-        std::fs::write(dir.join("stat"), stat).unwrap();
-        std::fs::write(dir.join("status"), "VmRSS:\t   51200 kB\n").unwrap();
-        std::fs::write(dir.join("smaps_rollup"), ROLLUP).unwrap();
-        std::fs::write(dir.join("cmdline"), b"/usr/bin/foot --server\0").unwrap();
-        std::fs::write(dir.join("cgroup"), "0::/system.slice/foot.service\n").unwrap();
-        std::fs::write(dir.join("oom_score"), "667\n").unwrap();
-        std::fs::write(dir.join("io"), "read_bytes: 4096\nwrite_bytes: 8192\n").unwrap();
+        dir.file("stat", stat);
+        dir.file("status", "VmRSS:\t   51200 kB\n");
+        dir.file("smaps_rollup", ROLLUP);
+        dir.file("cmdline", b"/usr/bin/foot --server\0");
+        dir.file("cgroup", "0::/system.slice/foot.service\n");
+        dir.file("oom_score", "667\n");
+        dir.file("io", "read_bytes: 4096\nwrite_bytes: 8192\n");
         std::os::unix::fs::symlink("/usr/bin/foot", dir.join("exe")).unwrap();
-        std::fs::write(root.path().join("stat"), "cpu  100 5 50 800 20 3 2 0 0 0\n").unwrap();
+        root.file("stat", "cpu  100 5 50 800 20 3 2 0 0 0\n");
         let r = reader().read(root.path(), 4242, 98765, 1500, None, true).unwrap();
         assert_eq!(
             r.cpu_total,
@@ -472,7 +472,7 @@ mod tests {
         assert_eq!(r.rollup, Some(Got::Value(parse_memory(ROLLUP).unwrap())));
         let r = reader().read(root.path(), 4242, 98765, 1500, None, false).unwrap();
         assert_eq!(r.rollup, None, "no tab shows it");
-        std::fs::write(dir.join("stat"), stat.replace(" 4194560 ", " 2129984 ")).unwrap();
+        dir.file("stat", stat.replace(" 4194560 ", " 2129984 "));
         let r = reader().read(root.path(), 4242, 98765, 1500, None, false).unwrap();
         assert_eq!(r.exe, Got::Absent, "a kernel thread has no program file");
         assert_eq!(r.io, Got::Value(Io { read_bytes: 4096, write_bytes: 8192 }));
@@ -488,20 +488,19 @@ mod tests {
     #[test]
     fn a_process_with_a_cut_name_reads() {
         let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("42");
-        std::fs::create_dir(&dir).unwrap();
+        let dir = root.folder("42");
         let mut stat = b"42 (".to_vec();
         stat.extend_from_slice(&"программа".as_bytes()[..15]);
         stat.extend_from_slice(b") S 1 42 42 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 500 0 0");
-        std::fs::write(dir.join("stat"), stat).unwrap();
+        dir.file("stat", stat);
         let groups: String = (100_000..165_536).map(|g| format!(" {g}")).collect();
         let mut status = b"Name:\t\xd0\xbf\xd1\nGroups:\t".to_vec();
         status.extend_from_slice(groups.as_bytes());
         status.extend_from_slice(b"\nVmRSS:\t  51200 kB\n");
-        std::fs::write(dir.join("status"), status).unwrap();
+        dir.file("status", status);
         let mut cmdline = "/tmp/п\0-cp\0".as_bytes().to_vec();
         cmdline.resize(1 << 20, b'x');
-        std::fs::write(dir.join("cmdline"), cmdline).unwrap();
+        dir.file("cmdline", cmdline);
         let r = reader().read(root.path(), 42, 500, 1500, None, true).unwrap();
         assert_eq!(
             r.status.rss,
@@ -573,13 +572,13 @@ mod tests {
             )
         };
         let task = dir.join("task");
-        std::fs::write(task.join("4242/stat"), stat("4242", "foot", 'S', 250)).unwrap();
-        std::fs::write(task.join("4250/stat"), stat("4250", "Render Thread", 'R', 70)).unwrap();
+        task.file("4242/stat", stat("4242", "foot", 'S', 250));
+        task.file("4250/stat", stat("4250", "Render Thread", 'R', 70));
         std::fs::create_dir(task.join("4251")).unwrap();
         let mut cut = stat("4251", "Grafikverarbei\u{f6}", 'S', 0).into_bytes();
         let at = cut.windows(2).position(|w| w == "\u{f6}".as_bytes()).unwrap() + 1;
         cut.remove(at);
-        std::fs::write(task.join("4251/stat"), cut).unwrap();
+        task.file("4251/stat", cut);
         let mut threads = match read_threads(&dir) {
             Got::Value(t) => t,
             other => panic!("{other:?}"),
@@ -595,10 +594,8 @@ mod tests {
             "a name the kernel cut mid-character is kept, less the cut letter"
         );
 
-        let fd = dir.join("fd");
-        std::fs::create_dir(&fd).unwrap();
-        let file = root.path().join("notes.txt");
-        std::fs::write(&file, "x").unwrap();
+        let fd = dir.folder("fd");
+        let file = root.file("notes.txt", "x");
         let link = |n: &str, to: &Path| std::os::unix::fs::symlink(to, fd.join(n)).unwrap();
         link("0", Path::new("/dev/null"));
         link("3", &file);

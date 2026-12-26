@@ -141,6 +141,7 @@ pub fn extra(root: &Path, c: &Card) -> Extra {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     const IDS: &str = "# pci.ids\n1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\
         \t1636  Renoir\n\t1638  Cezanne [Radeon Vega Series / Radeon Vega Mobile Series]\n\
@@ -153,8 +154,7 @@ mod tests {
         std::fs::create_dir_all(&dev).unwrap();
         let pci =
             if path.contains("virtio") { dev.parent().unwrap().to_path_buf() } else { dev.clone() };
-        let bus = root.join("sys/bus/pci");
-        std::fs::create_dir_all(&bus).unwrap();
+        let bus = root.folder("sys/bus/pci");
         if ids.is_some() {
             std::os::unix::fs::symlink(&bus, pci.join("subsystem")).unwrap();
         }
@@ -162,11 +162,10 @@ mod tests {
         std::fs::create_dir_all(&drv).unwrap();
         std::os::unix::fs::symlink(&drv, dev.join("driver")).unwrap();
         if let Some((v, d)) = ids {
-            std::fs::write(pci.join("vendor"), format!("{v}\n")).unwrap();
-            std::fs::write(pci.join("device"), format!("{d}\n")).unwrap();
+            pci.file("vendor", format!("{v}\n"));
+            pci.file("device", format!("{d}\n"));
         }
-        let c = root.join(format!("sys/class/drm/card{n}"));
-        std::fs::create_dir_all(&c).unwrap();
+        let c = root.folder(format!("sys/class/drm/card{n}"));
         std::os::unix::fs::symlink(&dev, c.join("device")).unwrap();
         std::fs::create_dir_all(root.join(format!("sys/class/drm/card{n}-DP-1"))).unwrap();
         dev
@@ -176,14 +175,13 @@ mod tests {
     fn cards_are_found_named_and_amd_reads_its_own_counters() {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
-        std::fs::create_dir_all(r.join("usr/share/hwdata")).unwrap();
-        std::fs::write(r.join("usr/share/hwdata/pci.ids"), IDS).unwrap();
+        r.file("usr/share/hwdata/pci.ids", IDS);
         let amd = card(r, 1, "0000:07:00.0", "amdgpu", Some(("0x1002", "0x1638")));
         card(r, 0, "simple-framebuffer.0", "simple-framebuffer", None);
         card(r, 2, "0000:00:01.0/virtio0", "virtio_gpu", Some(("0x1af4", "0x1050")));
-        std::fs::write(amd.join("gpu_busy_percent"), "37\n").unwrap();
-        std::fs::write(amd.join("mem_info_vram_used"), "268435456\n").unwrap();
-        std::fs::write(amd.join("mem_info_vram_total"), "536870912\n").unwrap();
+        amd.file("gpu_busy_percent", "37\n");
+        amd.file("mem_info_vram_used", "268435456\n");
+        amd.file("mem_info_vram_total", "536870912\n");
         let cards = scan(r, &mut Names::default());
         let got: Vec<(&str, Option<&str>, &str)> = (cards.iter())
             .map(|c| (c.card.as_str(), c.pci.as_deref(), c.driver.as_str()))

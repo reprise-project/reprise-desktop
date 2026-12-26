@@ -1298,6 +1298,7 @@ mod tests {
     use crate::bz::{Adapter, Ask, Device, Kind};
     use repriseapp::Extended;
     use repriseapp::{KeyInput, MAIN};
+    use reprisebus::testsession::TestDir as _;
     use reprisekit::controls::tilelist;
     use reprisekit::textedit::EditKey;
     use reprisekit::textedit::keysym;
@@ -2216,9 +2217,7 @@ mod tests {
     fn the_run_question_starts_on_cancel_and_run_opens_only_the_file_it_showed() {
         let dir = std::env::temp_dir().join(format!("reprise-bt-run-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("setup.exe");
-        std::fs::write(&path, "MZ").unwrap();
+        let path = dir.file("setup.exe", "MZ");
         let ran = dir.join("ran");
         let mut ctx = test_ctx();
         let mut a = app();
@@ -2429,9 +2428,7 @@ mod tests {
     #[test]
     fn an_option_config_toml_does_not_take_is_told_and_stays_to_apply() {
         let dir = std::env::temp_dir().join(format!("reprise-bt-config-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let config = dir.join("config.toml");
-        std::fs::write(&config, "[bluetooth").unwrap();
+        let config = dir.file("config.toml", "[bluetooth");
         let (mut a, rx) = wired();
         a.devices.set_obex(true);
         let page = &mut a.devices.sheet.pages[devices::TAB_OPTIONS];
