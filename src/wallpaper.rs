@@ -134,10 +134,6 @@ impl Drawn {
         self.pictures.iter().find(|p| (p.width, p.height) == size)
     }
 
-    pub fn any(&self) -> Option<&Arc<Canvas>> {
-        self.pictures.first()
-    }
-
     pub fn has(&self, size: (u32, u32)) -> bool {
         self.get(size).is_some() || self.released.contains(&size)
     }
@@ -162,10 +158,6 @@ impl Drawn {
 
     pub fn any_released(&self) -> bool {
         !self.released.is_empty()
-    }
-
-    pub fn released_size(&self) -> Option<(u32, u32)> {
-        self.released.first().copied()
     }
 
     /// Draw `size` again when it was let go; false when it is held, being drawn or not wanted.
