@@ -48,12 +48,6 @@ impl Drop for Check {
     }
 }
 
-impl Unlocks {
-    pub(crate) fn holds_a_job(&self) -> bool {
-        matches!(self, Unlocks::Extract(_))
-    }
-}
-
 fn words(zip: &Path, extract: bool) -> Words {
     let name = zip.file_name().unwrap_or_default().to_string_lossy();
     let message = match extract {
