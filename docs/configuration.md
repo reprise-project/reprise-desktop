@@ -121,7 +121,7 @@ A new account's first session starts with the login screen's layout. `reprise-lo
 
 Login accounts are users with a UID between `UID_MIN` and `UID_MAX` in `/etc/login.defs` (default 1000 to 60000) and a valid shell in `/etc/shells` (not `nologin` or `false`), up to 100 listed by full name with case ignored (the user name for an account without one), then by user name. `reprise-login` stores the last user, interface and outputs in `/var/lib/reprise-login/state.toml` (`0600`, root).
 
-`Super+Alt+H` or the Ease of Access button on the login screen asks whether to switch the login screen to High Contrast: High Contrast Black on Classic and Glass, Classic in High Contrast Black on Blue. The switch shows at once and is kept as `high_contrast` in `state.toml`, outranking `color_scheme` until it is switched back; switching back follows `color_scheme` again. It changes no user's own settings.
+`Super+Alt+H` or the Ease of Access button on the login screen asks whether to switch the login screen to High Contrast: High Contrast Black on Classic and Glass, Classic in High Contrast Black on Blue. The switch shows at once and is kept as `high_contrast` in `state.toml`, outranking `color_scheme` until it is switched back or `interface` or `color_scheme` changes; switching back follows `color_scheme` again. It changes no user's own settings.
 
 ### Remote logins
 

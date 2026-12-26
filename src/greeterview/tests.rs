@@ -1567,7 +1567,9 @@ fn the_ease_of_access_button_asks_the_same_question() {
 fn blue_switched_to_high_contrast_becomes_classic_and_back() {
     let blue = repriselogin::Interface::Blue;
     let (mut h, mut d) = login_with(blue, vec![user("anna")], |_| {});
+    h.state.set_aid(crate::keyfilter::Aid::StickyKeys, true);
     d.says(&mut h, GreeterReply::Greeting(greeting_in(blue, Some(true))));
+    assert!(h.state.config.accessibility.sticky_keys, "still on for the password");
     assert_eq!(h.state.config.interface, Interface::Classic);
     assert_eq!(model(&h).interface, Interface::Classic);
     assert!(model(&h).offers_ease_of_access());

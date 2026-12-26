@@ -458,6 +458,12 @@ impl Daemon {
         let was = self.config.remote.enabled;
         let ending = self.config.remote.end_disconnected_after_min;
         let regrouped = self.config.remote.group != config.remote.group;
+        let (old, new) = (&self.config.login, &config.login);
+        let restyled = (old.interface, &old.color_scheme) != (new.interface, &new.color_scheme);
+        // Undoing the switch follows `color_scheme` again, so it has to be over this one.
+        if restyled && self.remembered.high_contrast.take().is_some() {
+            out.push(Effect::Remember(self.remembered.clone()));
+        }
         self.config = config;
         if self.config.remote.end_disconnected_after_min != ending {
             let ids: BTreeSet<String> = self.remote.disconnects.keys().cloned().collect();

@@ -544,6 +544,18 @@ fn the_high_contrast_switch_is_remembered_and_switching_back_follows_login_toml_
         (Some(false), Some(false)),
         "off over a High Contrast color_scheme is remembered too"
     );
+    let brick = LoginConfig { color_scheme: Some("Brick".into()), ..LoginConfig::default() };
+    let reload =
+        || Input::ConfigReloaded(MachineConfig { login: brick.clone(), ..Default::default() });
+    run.on(reload());
+    run.now += HIGH_CONTRAST_EVERY;
+    assert_eq!(
+        switch_high_contrast(&mut run, true),
+        (Some(true), Some(true)),
+        "the first press after a new color_scheme counts"
+    );
+    run.on(reload());
+    assert_eq!(run.greeting().high_contrast, Some(true), "no new look");
 }
 
 #[test]
