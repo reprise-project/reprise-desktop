@@ -369,6 +369,23 @@ fn a_kept_size_the_program_then_grows_out_of_is_left_out() {
 }
 
 #[test]
+fn a_dialog_that_closes_after_its_owner_leaves_the_programs_place_alone() {
+    let mut h = one_screen();
+    let x = h.connect_x11();
+    let kept = |h: &Harness| h.state.wm.kept.get(&h.state.output_set(), APP).cloned();
+    let main = h.map_x11(&x, APP, 600, 400);
+    let xid = h.state.win(main).unwrap().x11().unwrap().window_id();
+    let any = ("_NET_WM_USER_TIME_WINDOW", &[0][..]);
+    let dialog = h.map_x11_owned_set(&x, APP, (300, 200), xid, any);
+    // As a killed program's windows go.
+    h.state.destroy_window(main);
+    let place = kept(&h);
+    assert!(place.is_some());
+    h.state.destroy_window(dialog);
+    assert_eq!(kept(&h), place);
+}
+
+#[test]
 fn a_programs_tiny_first_window_leaves_its_kept_size_alone() {
     let mut h = one_screen();
     let mut c = h.connect();

@@ -628,7 +628,7 @@ impl State {
     pub(crate) fn kept_entry(&self, w: WindowId) -> Option<Remembered> {
         let win = self.win(w)?;
         // A window that opened maximized or fullscreen at its own request has no normal frame yet.
-        if !win.placeable() || !win.is_resizable() || win.own_size {
+        if !win.placeable() || win.had_owner || !win.is_resizable() || win.own_size {
             return None;
         }
         let now = || {

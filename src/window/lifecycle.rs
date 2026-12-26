@@ -145,6 +145,7 @@ impl State {
             place_tag: None,
             modal: false,
             owned: false,
+            had_owner: false,
             on_top: false,
             reopen: None,
             bare_caption: false,
