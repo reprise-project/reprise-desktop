@@ -196,7 +196,7 @@ impl Viewer {
             (title::IMAGE, row::FLIP_H) => return self.turn(Orient::FLIP_H),
             (title::IMAGE, row::FLIP_V) => return self.turn(Orient::FLIP_V),
             (title::IMAGE, row::RESIZE) => self.resize_dialog(),
-            (title::IMAGE, row::CROP) => self.start_crop(ctx),
+            (title::IMAGE, row::CROP) => return self.start_crop(ctx),
             (title::HELP, row::ABOUT) => {
                 let icon = repriseapp::program_icon("image-x-generic");
                 self.about.open(tr!("title-about"), &tr!("name"), icon);

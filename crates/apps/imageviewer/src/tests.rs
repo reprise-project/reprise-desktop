@@ -291,7 +291,7 @@ fn a_zoom_under_100_percent_shows_the_scaled_copy() {
 }
 
 #[test]
-fn f11_and_a_double_click_go_full_screen_and_escape_comes_back() {
+fn f11_and_a_double_click_go_full_screen_and_escape_and_crop_come_back() {
     let dir = folder(&[("a.bmp", 40, 30)]);
     let mut v = opened(dir.path().join("a.bmp"));
     let mut ctx = test_ctx();
@@ -310,6 +310,9 @@ fn f11_and_a_double_click_go_full_screen_and_escape_comes_back() {
     };
     v.event(MAIN, click(1000), &mut ctx);
     assert_eq!(v.event(MAIN, click(1100), &mut ctx).fullscreen, Some(true));
+    let r = v.command(menu::title::IMAGE, menu::row::CROP, &ctx);
+    assert_eq!(r.fullscreen, Some(false), "the frame has its bar only in the window");
+    assert!(v.crop.is_some() && !v.full);
 }
 
 #[test]

@@ -150,9 +150,10 @@ fn at_device((x, y): (i32, i32), lay: &Layout) -> (i32, i32) {
 }
 
 impl Viewer {
-    pub(crate) fn start_crop(&mut self, ctx: &Ctx) {
+    /// Leaves full screen, which has no room for the bar.
+    pub(crate) fn start_crop(&mut self, ctx: &Ctx) -> Reply {
         if self.picture.is_none() {
-            return;
+            return Reply::none();
         }
         self.focus_pane(strip::Pane::Picture, false, ctx);
         self.view.release();
@@ -162,6 +163,7 @@ impl Viewer {
         self.crop = Some(Crop { frame, bar, needs, at: (0, 0) });
         self.note =
             Some(tr!("crop-hint", enter = shown_chord("Enter"), escape = shown_chord("Esc")));
+        if self.full { self.full_screen(false) } else { Reply::redraw() }
     }
 
     pub(crate) fn end_crop(&mut self) -> Reply {
