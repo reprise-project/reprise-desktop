@@ -130,10 +130,9 @@ impl State {
 
     /// The output `w`'s way puts it on, when it has a way and that output is laid out.
     pub(crate) fn way_output(&self, w: WindowId) -> Option<Output> {
-        let way = self.win(w)?.way.as_ref()?;
+        let win = self.win(w)?;
         let now = self.laid_last();
-        let on = (way.home.as_ref().and_then(|s| way::find(&now, s)))
-            .or_else(|| way.lodged.as_ref().and_then(|s| way::find(&now, s)))?;
+        let (on, _) = win.way.clone()?.seat(&now, None, !win.fullscreen)?;
         let name = &on.screen.connector;
         self.scene.outputs().iter().find(|o| o.name() == *name).cloned()
     }
@@ -479,17 +478,8 @@ impl State {
         cuts: bool,
     ) -> Option<Plan> {
         let win = self.win(w)?;
-        let usable = |l: &&Laid| l.area.width > 0 && l.area.height > 0;
-        let home = (way.home.as_ref()).and_then(|s| way::find(now, s)).filter(usable);
-        let lodged = match home {
-            Some(_) => None,
-            None => (way.lodged.as_ref())
-                .and_then(|s| way::find(now, s))
-                .filter(usable)
-                .or_else(|| pointer.as_ref().and_then(|s| way::find(now, s)).filter(usable)),
-        };
-        way.lodged = lodged.map(|l| l.screen.clone());
-        let on = home.or(lodged)?;
+        let (on, at_home) = way.seat(now, pointer.as_ref(), true)?;
+        let home = at_home.then_some(on);
         if let Some(h) = home {
             way.home_box = h.b;
         }
@@ -713,23 +703,16 @@ impl State {
         let Some(mut way) = win.way.clone() else {
             return;
         };
-        let home = (way.home.as_ref()).and_then(|s| way::find(now, s));
-        let lodged = match home {
-            Some(_) => None,
-            None => (way.lodged.as_ref())
-                .and_then(|s| way::find(now, s))
-                .or_else(|| pointer.as_ref().and_then(|s| way::find(now, s))),
-        };
-        let Some(on) = home.or(lodged) else {
+        // Full screen covers the output, whatever a panel leaves of its work area.
+        let Some((on, at_home)) = way.seat(now, pointer.as_ref(), !win.fullscreen) else {
             return;
         };
-        way.lodged = lodged.map(|l| l.screen.clone());
         let to = if win.fullscreen { on.b } else { on.area };
         // The fit puts the frame at `to`'s origin: a frame found elsewhere later was moved.
         way.put = Some((Rect::new(to.x, to.y, to.width, to.height), to));
         let moved = (win.x, win.y) != (to.x, to.y);
         if let Some(win) = self.win_mut(w) {
-            win.way = lodged.is_some().then_some(way);
+            win.way = (!at_home).then_some(way);
         }
         if moved {
             self.move_to(w, to.x, to.y);
@@ -755,15 +738,9 @@ impl State {
             let Some(win) = self.win(w) else {
                 return;
             };
-            let home = (way.home.as_ref()).and_then(|s| way::find(now, s));
-            let lodged = match home {
-                Some(_) => None,
-                None => (way.lodged.as_ref())
-                    .and_then(|s| way::find(now, s))
-                    .or_else(|| pointer.as_ref().and_then(|s| way::find(now, s))),
-            };
-            way.lodged = lodged.map(|l| l.screen.clone());
-            let Some(on) = home.or(lodged) else {
+            let seat = way.seat(now, pointer.as_ref(), true);
+            let home = seat.filter(|&(_, at_home)| at_home).map(|(on, _)| on);
+            let Some((on, _)) = seat else {
                 if let Some(win) = self.win_mut(w) {
                     win.restore_ways[i] = Some(way);
                 }

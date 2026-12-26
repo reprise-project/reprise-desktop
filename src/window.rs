@@ -333,16 +333,14 @@ pub struct Window {
     /// answer, so no pending size. The next size Reprise asks on its own, `State::cut_kept`, or
     /// the end of a move or size it committed in clears it.
     pub x11_kept: Option<(i32, i32)>,
-    /// Its frame and client size before that scale change, which its next placement reads its
-    /// commit against: the kept size was no size of its own. Taken by its next placement or
-    /// `State::cut_kept`; a size Reprise asks or the end of a move or size clears it.
+    /// Its frame and client size before that scale change: its next placement reads its commit
+    /// against them and takes them, as `State::cut_kept`, `State::ask_size` and a gesture's end do.
     pub x11_unkept: Option<(Rect, (i32, i32))>,
     /// The outputs whose mode an X11 window's program changed, x, y, width and height each in
     /// layout pixels. Full screen on one, it is configured to that size and Xwayland enlarges it.
     pub x11_modes: Vec<[i32; 4]>,
-    /// An X11 window mapped before its program set its size hints: `State::fit_hinted` fits it
-    /// once they come, unless it is snapped then. A size Reprise asks or the end of a move or size
-    /// clears it.
+    /// An X11 window mapped before its program set its size hints: `State::fit_hinted` fits it to
+    /// them unless snapped. `State::ask_size` or the end of a move or size clears it.
     pub fit_on_hints: bool,
     /// Where it opened before the window that it names as its parent: that one takes it over itself
     /// as it maps, unless it moved.
