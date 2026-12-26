@@ -1223,8 +1223,6 @@ struct ListingsInner {
     /// Runs on a listing's thread before bsdtar starts, for tests to hold one there.
     #[cfg(test)]
     before_list: Option<BeforeList>,
-    /// The password checks running ([`Listings::check_key`]).
-    checking: Vec<Arc<Meter>>,
     /// The passwords [`Listings::keep`] was given, kept while the window lasts and the zip is
     /// unchanged.
     keys: Vec<(PathBuf, Stamp, Key)>,
@@ -1297,9 +1295,16 @@ impl Flight {
     }
 }
 
-/// A password [`Listings::check_key`] found opens a zip as it was then, for [`Listings::keep`].
+/// A password [`check_key`] found opens a zip as it was then, for [`Listings::keep`].
 #[derive(Debug)]
 pub struct Opened(PathBuf, Stamp, Key);
+
+/// Whether `key` opens `archive` ([`try_key`]), Some when it does.
+pub fn check_key(archive: &Path, key: Key, m: &Meter) -> Result<Option<Opened>, String> {
+    let stamp = Stamp::of(archive).ok_or_else(|| tr!("archive-missing"))?;
+    let opens = try_key(archive, &key, m)?;
+    Ok(opens.then(|| Opened(archive.to_path_buf(), stamp, key)))
+}
 
 impl Listings {
     /// `archive`'s entries, listed again only when it changed. A listing started here cancels
@@ -1529,25 +1534,6 @@ impl Listings {
         zip_encrypted(archive) && self.key(archive).is_none()
     }
 
-    /// Whether `key` opens `archive` ([`try_key`]), Some when it does. [`Listings::cancel`] stops
-    /// the check.
-    pub fn check_key(&self, archive: &Path, key: Key) -> Result<Option<Opened>, String> {
-        let stamp = Stamp::of(archive).ok_or_else(|| tr!("archive-missing"))?;
-        let meter = Arc::new(Meter::default());
-        let mut inner = lock(&self.0);
-        inner.checking.push(meter.clone());
-        drop(inner);
-        let opens = try_key(archive, &key, &meter);
-        let mut inner = lock(&self.0);
-        inner.checking.retain(|m| !Arc::ptr_eq(m, &meter));
-        match opens {
-            _ if meter.cancelled() => Err(Failure::Cancelled.why()),
-            Ok(true) => Ok(Some(Opened(archive.to_path_buf(), stamp, key))),
-            Ok(false) => Ok(None),
-            Err(why) => Err(why),
-        }
-    }
-
     /// Keeps the password `opened` for the window, and has its zip listed again: a listing beside
     /// under way stops, and its readers list again with the password.
     pub fn keep(&self, Opened(archive, stamp, key): Opened) {
@@ -1563,14 +1549,9 @@ impl Listings {
         inner.keys.push((archive, stamp, key));
     }
 
-    /// Stops the listing and the password checks running: the window has left the archive, or
-    /// closes.
+    /// Stops the listing running: the window has left the archive, or closes.
     pub fn cancel(&self) {
-        let inner = lock(&self.0);
-        inner.stop_running();
-        for m in &inner.checking {
-            m.cancel();
-        }
+        lock(&self.0).stop_running();
     }
 }
 
@@ -3279,7 +3260,7 @@ pub(crate) mod tests {
         let beside = read_beside(&l, &zip);
         reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
         let first = l.0.lock().unwrap().flights[0].2.clone();
-        let opened = l.check_key(&zip, key("pw")).expect("checked");
+        let opened = check_key(&zip, key("pw"), &Meter::default()).expect("checked");
         l.keep(opened.expect("pw opens it"));
         assert!(first.meter.cancelled(), "keep stops the listing without it");
         reprisebus::testbus::until("two reads start", || started.load(SeqCst) == 2);
@@ -3472,7 +3453,7 @@ pub(crate) mod tests {
             let window = Listings::default();
             assert!(window.wants_key(&zip), "{how}");
             let started = std::time::Instant::now();
-            assert!(matches!(window.check_key(&zip, key("nope")), Ok(None)), "{how}");
+            assert!(matches!(check_key(&zip, key("nope"), &Meter::default()), Ok(None)), "{how}");
             assert!(
                 started.elapsed().as_secs() < 10,
                 "a wrong password ends bsdtar at once ({how}): {:?}",
@@ -3480,7 +3461,7 @@ pub(crate) mod tests {
             );
             assert!(window.wants_key(&zip), "{how}");
             assert_eq!(window.entries(&zip), Err("it is password-protected.".into()), "{how}");
-            let opened = window.check_key(&zip, key("pw")).expect("checked");
+            let opened = check_key(&zip, key("pw"), &Meter::default()).expect("checked");
             assert!(window.wants_key(&zip), "a check alone keeps nothing ({how})");
             window.keep(opened.expect("pw opens it"));
             assert!(!window.wants_key(&zip), "{how}");

@@ -2383,7 +2383,11 @@ pub(crate) mod tests {
             let zip = d.join("locked.zip");
             let window = Listings::default();
             let key = Key::new(zeroize::Zeroizing::new("pw".into())).expect("a key");
-            window.keep(window.check_key(&zip, key).unwrap().expect("it opens the zip"));
+            window.keep(
+                crate::archive::check_key(&zip, key, &Default::default())
+                    .unwrap()
+                    .expect("it opens the zip"),
+            );
             if replaced {
                 pack("another secret");
             }
