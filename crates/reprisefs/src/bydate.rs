@@ -548,7 +548,7 @@ pub fn changed(path: &Path) -> Option<Date> {
 pub fn read_all(
     paths: Vec<PathBuf>,
     stop: &Arc<AtomicBool>,
-    read: impl Fn(&Path) -> std::io::Result<Option<Date>>,
+    mut read: impl FnMut(&Path) -> std::io::Result<Option<Date>>,
 ) -> Option<std::io::Result<Vec<Photo>>> {
     let mut out = Vec::with_capacity(paths.len());
     for path in paths {

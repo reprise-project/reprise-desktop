@@ -847,8 +847,12 @@ sortphotos-by-name-tip = { $more ->
         [0] Date from the name: { $names }
        *[other] Date from the name: { $names } and { $more } more
     }
-# In the list's notes while each file's date is read.
-sortphotos-reading = Reading the dates of the files...
+# In the list's notes while each file's date is read; $count is 0 until the files are listed.
+sortphotos-reading = { $count ->
+        [0] Reading the dates of the files...
+        [one] Reading the date of the file...
+       *[other] Reading the dates: { $done } of { $count } files...
+    }
 sortphotos-go-along = { $count ->
         [one] { $count } file goes along with the one it belongs to.
        *[other] { $count } files go along with the ones they belong to.

@@ -6,6 +6,7 @@ use crate::Explorer;
 use crate::dialogs::Dialog;
 use crate::fileops::{JobDone, Pending, PendingPut};
 use crate::place::Place;
+use crate::replacelook::{Count, Counter};
 use repriseapp::thumbs::{WITHIN, named_read_in_turn};
 use repriseapp::{Ctx, Reply};
 use reprisefs::apps::MimeDb;
@@ -48,7 +49,7 @@ pub struct SortPhotos {
 enum Read {
     #[default]
     Not,
-    Reading,
+    Reading(Count),
     Done(Box<(Vec<Photo>, Beside)>),
 }
 
@@ -72,7 +73,11 @@ impl SortPhotos {
             sortbox::set_whole(&mut self.form);
         }
         let Some(plan) = self.plan() else {
-            return sortbox::set_reading(&mut self.form);
+            let read = match &self.read[usize::from(sortbox::choice(&self.form).changed)] {
+                Read::Reading(count) => count.shown,
+                _ => (0, 0),
+            };
+            return sortbox::set_reading(&mut self.form, read);
         };
         let shown = sortbox::Plan {
             folders: plan.folders.into_iter().collect(),
@@ -148,14 +153,18 @@ pub(crate) fn dates(
     paths: Vec<PathBuf>,
     changed: bool,
     stop: &Arc<AtomicBool>,
+    mut counter: Counter,
 ) -> Option<io::Result<Vec<Photo>>> {
     let date = match changed {
         true => bydate::changed,
         false => bydate::date,
     };
+    counter.start(paths.len());
     bydate::read_all(paths, stop, |path| {
         let at = path.to_path_buf();
-        named_read_in_turn(path, WITHIN, WITHIN, stop, move || Ok(date(&at)))
+        let read = named_read_in_turn(path, WITHIN, WITHIN, stop, move || Ok(date(&at)));
+        counter.done();
+        read
     })
 }
 
@@ -287,6 +296,7 @@ fn read(
     changed: bool,
     globs: Arc<MimeDb>,
     stop: &Arc<AtomicBool>,
+    counter: Counter,
 ) -> Option<io::Result<(Vec<Photo>, Beside)>> {
     let of = (picked.as_ref()).map(|picked| stems(picked.iter().map(|(p, _)| p.as_path())));
     let (pictures, mut beside) = match listed(dir, of.as_ref(), Unread::Fails, &globs, stop)? {
@@ -314,7 +324,7 @@ fn read(
         files.sort();
         files = bydate::leaders(files, &pictures, &mut beside);
     }
-    let photos = match dates(files, changed, stop)? {
+    let photos = match dates(files, changed, stop, counter)? {
         Ok(photos) => photos,
         Err(e) => return Some(Err(e)),
     };
@@ -476,16 +486,39 @@ impl Explorer {
         if !matches!(state, Read::Not) {
             return;
         }
-        *state = Read::Reading;
+        let count = Count::default();
+        let counter = count.counter(ctx);
+        *state = Read::Reading(count);
         let (dir, picked, stop) = (s.dir.clone(), s.picked.clone(), s.stop.flag());
         let globs = self.globs.clone();
         self.spawn_read_job(ctx, move || {
-            let read = read(&dir, picked, changed, globs, &stop);
+            let read = read(&dir, picked, changed, globs, &stop, counter);
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match read {
                 Some(read) => ex.sort_dates_read(&stop, changed, read, ctx),
                 None => Reply::none(),
             })
         });
+    }
+
+    /// The Sort or Rename dialog whose dates are being read says how far that is.
+    pub(crate) fn show_dates_read(&mut self) -> Option<Reply> {
+        let moved = match self.dialogs.up_mut()? {
+            Dialog::SortPhotos(s) => {
+                let [taken, changed] = &mut s.read;
+                let moved = |r: &mut Read| match r {
+                    Read::Reading(count) => count.moved(),
+                    _ => false,
+                };
+                let moved = moved(taken) | moved(changed);
+                if moved {
+                    s.replan();
+                }
+                moved
+            }
+            Dialog::BatchRename(b) => b.show_dates_read(),
+            _ => false,
+        };
+        moved.then(Reply::redraw_all)
     }
 
     /// The dates of the dialog `stop` belongs to; one closed meanwhile takes none.
@@ -1087,12 +1120,24 @@ pub(crate) mod tests {
         let taken = ["2023: 1 file", "2024: 3 files", UNDATED];
         assert_eq!(shown(&ex).unwrap(), taken);
         let by_change = sortbox::Choice { changed: true, ..BY_YEAR };
+        let held = crate::tests::Held::reads(&mut ex);
         choose(&mut ex, by_change, sortbox::CHANGED, &mut ctx);
         assert_eq!(shown(&ex).unwrap(), [""; 0], "being read");
+        assert!(says(&ex, "Reading the dates of the files..."));
+        let Some(Dialog::SortPhotos(s)) = ex.dialogs.up_mut() else { unreachable!() };
+        let Read::Reading(count) = &s.read[1] else { panic!("not being read") };
+        let at = count.at.clone();
+        let count = |i: usize| at[i].load(Ordering::Relaxed);
+        at[1].store(3, Ordering::Relaxed);
+        at[0].store(1, Ordering::Relaxed);
+        ex.wake(&mut ctx);
+        assert!(says(&ex, "Reading the dates: 1 of 3 files..."));
+        held.let_go(&mut ex);
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         assert!(ex.dialog().is_some(), "nothing to sort yet");
         wake_until(&mut ex, &mut ctx, filled);
         assert_eq!(shown(&ex).unwrap(), ["2021: 1 file", "2022: 5 files"]);
+        assert_eq!([count(0), count(1)], [1 + 5, 5], "each of them, on top of the one above");
         choose(&mut ex, BY_YEAR, sortbox::TAKEN, &mut ctx);
         assert_eq!(shown(&ex).unwrap(), taken, "read before");
         choose(&mut ex, by_change, sortbox::CHANGED, &mut ctx);

@@ -2,6 +2,7 @@ use crate::acting::Action;
 use crate::dialogs::Dialog;
 use crate::place::Place;
 use crate::removing::PendingRemoval;
+use crate::replacelook::Count;
 use crate::shares::Asking;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, KeyInput, Reply};
@@ -15,7 +16,7 @@ use reprisefs::undo::{ItemId, Undoable, item_id};
 use reprisekit::controls::batchrename as renamebox;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::formscroll::FormScroll;
-use reprisekit::controls::{addressbar, navrow, searchfield, shellview};
+use reprisekit::controls::{addressbar, navrow, searchfield, shellview, sortphotos};
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
 use reprisekit::tr;
 use reprisexdg::worker::StopOnDrop;
@@ -734,7 +735,7 @@ enum Folders {
 /// When the items were taken or changed, read once the scheme that names by it is picked.
 enum Dates {
     Unread,
-    Reading,
+    Reading(Count),
     Read(HashMap<PathBuf, Date>),
     Failed(String),
 }
@@ -820,9 +821,24 @@ impl BatchRename {
             (Some(why), None) => Some(vec![why, alone]),
             (Some(why), Some(_)) => Some(vec![why]),
             (None, Some(Dates::Failed(why))) => Some(vec![why.clone()]),
-            (None, Some(Dates::Unread | Dates::Reading)) => Some(vec![renamebox::reading()]),
+            (None, Some(Dates::Unread)) => Some(vec![sortphotos::reading((0, 0))]),
+            (None, Some(Dates::Reading(count))) => Some(vec![sortphotos::reading(count.shown)]),
             (None, _) => None,
         }
+    }
+
+    /// The note follows how many dates are read. Whether it changed.
+    pub(crate) fn show_dates_read(&mut self) -> bool {
+        let moved = |d: &mut Dates| match d {
+            Dates::Reading(count) => count.moved(),
+            _ => false,
+        };
+        let [taken, changed] = &mut self.dates;
+        let moved = moved(taken) | moved(changed);
+        if moved {
+            self.replan();
+        }
+        moved
     }
 
     /// The preview and OK follow the fields.
@@ -1041,7 +1057,9 @@ impl Explorer {
         }
         let stop = b.stop.flag();
         let changed = renamebox::fields(&b.form).scheme == renamebox::Scheme::Changed;
-        b.dates[usize::from(changed)] = Dates::Reading;
+        let count = Count::default();
+        let counter = count.counter(ctx);
+        b.dates[usize::from(changed)] = Dates::Reading(count);
         let paths = match changed {
             true => {
                 let items = b.items(b.folders()).items;
@@ -1051,7 +1069,7 @@ impl Explorer {
             false => b.pictures.iter().cloned().collect(),
         };
         self.spawn_read_job(ctx, move || {
-            let read = crate::sortphotos::dates(paths, changed, &stop);
+            let read = crate::sortphotos::dates(paths, changed, &stop, counter);
             Box::new(move |ex: &mut Explorer, _: &mut Ctx| match read {
                 Some(read) => ex.rename_dates_read(&stop, changed, read),
                 None => Reply::none(),
@@ -1128,6 +1146,7 @@ pub(crate) mod tests {
     use crate::commands::Command;
     use crate::tests::{folder_window, test_ctx, wake_until};
     use reprisekit::controls::form::Control;
+    use std::sync::atomic::Ordering;
 
     fn names(dir: &std::path::Path) -> Vec<String> {
         let mut n: Vec<String> = std::fs::read_dir(dir)
@@ -1806,6 +1825,15 @@ pub(crate) mod tests {
             Some(Dialog::BatchRename(b)) => matches!(b.dates[1], Dates::Read(_)),
             _ => false,
         });
+        let Some(Dialog::BatchRename(b)) = ex.dialogs.up_mut() else { unreachable!() };
+        let count = Count::default();
+        [1, 3].into_iter().zip(&*count.at).for_each(|(n, at)| at.store(n, Ordering::Relaxed));
+        let read = std::mem::replace(&mut b.dates[1], Dates::Reading(count));
+        ex.wake(&mut ctx);
+        assert!(says(&mut ex, "Reading the dates: 1 of 3 files..."));
+        let Some(Dialog::BatchRename(b)) = ex.dialogs.up_mut() else { unreachable!() };
+        b.dates[1] = read;
+        b.replan();
         let date = reprisefs::bydate::stem(reprisefs::bydate::changed(&at("a.jpg")).unwrap());
         assert!(date.starts_with("2020-09-13"), "{date}");
         let Control::ListBox { list, .. } =

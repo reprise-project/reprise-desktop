@@ -91,7 +91,7 @@ pub fn form(c: Choice, photos: bool) -> Form {
     ]);
     let mut form = Form::new(items);
     form.set_enabled(TAKEN, photos);
-    set_reading(&mut form);
+    set_reading(&mut form, (0, 0));
     form
 }
 
@@ -109,9 +109,14 @@ pub fn set_whole(form: &mut Form) {
     form.set_text(FOLDERS_LABEL, &tr!("sortphotos-folders-whole", what = what));
 }
 
-pub fn set_reading(form: &mut Form) {
+/// `read` files are done, of so many: 0 of 0 until they are listed.
+pub fn reading(read: (usize, usize)) -> String {
+    tr!("sortphotos-reading", done = read.0, count = read.1)
+}
+
+pub fn set_reading(form: &mut Form, read: (usize, usize)) {
     set_plan(form, &Plan::default());
-    form.set_text(NOTES[0], &tr!("sortphotos-reading"));
+    form.set_text(NOTES[0], &reading(read));
 }
 
 /// Folders that cannot be made and photos without a date are greyed. Sort is live only while a file
@@ -233,13 +238,15 @@ mod tests {
         let mut f = sorts(false, true);
         set_plan(&mut f, &plan());
         assert!(enabled(&f));
-        set_reading(&mut f);
+        set_reading(&mut f, (0, 0));
         let Some(Control::ListBox { list, .. }) = f.item(FOLDERS).map(|i| &i.control) else {
             panic!("the list");
         };
         assert!(list.items.is_empty() && !enabled(&f));
         let reading = "Reading the dates of the files...";
         assert_eq!(notes(&f), [reading, "", "", "", ""]);
+        set_reading(&mut f, (1, 3));
+        assert_eq!(notes(&f)[0], "Reading the dates: 1 of 3 files...");
     }
 
     #[test]

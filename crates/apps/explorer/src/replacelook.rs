@@ -7,7 +7,7 @@ use crate::dialogs::Dialog;
 use crate::fileops::ReadSide;
 use repriseapp::listjob::Job;
 use repriseapp::thumbs::{self, HELD_MAX, Held, Thumbs, WITHIN, named_read_in_turn};
-use repriseapp::{Ctx, Reply};
+use repriseapp::{Ctx, Reply, Waker};
 use reprisefs::replace::{FileAt, PartRead, same_bytes};
 use reprisekit::controls::form;
 use reprisekit::controls::{replacebox, shellview};
@@ -36,13 +36,53 @@ pub(crate) type Sames = BTreeSet<FileAt>;
 pub(crate) struct Comparing {
     choice: replacebox::Answer,
     job: Job<Sames>,
-    done: Arc<AtomicUsize>,
-    of: usize,
+    count: Count,
     _stop: StopOnDrop,
 }
 
-/// How often the comparison of the later files wakes the window to show how far it is.
+/// How often a read of many files wakes the window to show how far it is.
 const SHOWN_EVERY: Duration = Duration::from_millis(200);
+
+/// How many files of a read are done, and of how many: 0 of 0 until it has listed them.
+#[derive(Default)]
+pub(crate) struct Count {
+    pub(crate) at: Arc<[AtomicUsize; 2]>,
+    pub(crate) shown: (usize, usize),
+}
+
+impl Count {
+    /// Whether what is shown changed.
+    pub(crate) fn moved(&mut self) -> bool {
+        let [done, of] = &*self.at;
+        let now = (done.load(Ordering::Relaxed), of.load(Ordering::Relaxed));
+        std::mem::replace(&mut self.shown, now) != now
+    }
+
+    pub(crate) fn counter(&self, ctx: &Ctx) -> Counter {
+        Counter { at: self.at.clone(), woke: Instant::now(), wake: ctx.wake.clone() }
+    }
+}
+
+/// Counts for a [`Count`] on the thread that reads.
+pub(crate) struct Counter {
+    at: Arc<[AtomicUsize; 2]>,
+    woke: Instant,
+    wake: Waker,
+}
+
+impl Counter {
+    pub(crate) fn start(&self, of: usize) {
+        self.at[1].store(of, Ordering::Relaxed);
+    }
+
+    pub(crate) fn done(&mut self) {
+        self.at[0].fetch_add(1, Ordering::Relaxed);
+        if self.woke.elapsed() >= SHOWN_EVERY {
+            self.woke = Instant::now();
+            self.wake.wake();
+        }
+    }
+}
 
 impl Explorer {
     /// The bool says whether either side may have a picture.
@@ -178,8 +218,9 @@ impl Explorer {
             (r.asker.later_files().into_iter()).map(|at| (r.pending.files(&at), at)).collect();
         let of = files.len();
         let stop = StopOnDrop::default();
-        let done = Arc::new(AtomicUsize::new(0));
-        let (stopped, count, wake) = (stop.flag(), done.clone(), ctx.wake.clone());
+        let count = Count::default();
+        let (stopped, mut counter) = (stop.flag(), count.counter(ctx));
+        counter.start(of);
         let job = self.spawn_read(ctx, move || {
             // On a drive that answers no more, one read waits for its turn, not every one.
             let within = Cell::new(TURN_WITHIN);
@@ -191,7 +232,6 @@ impl Explorer {
                 answer
             };
             let mut same = Sames::new();
-            let mut shown = Instant::now();
             for ([src, dest], at) in files {
                 if stopped.load(Ordering::Relaxed) {
                     break;
@@ -199,11 +239,7 @@ impl Explorer {
                 if same_bytes(&src, &dest, &stopped, read) {
                     same.insert(at);
                 }
-                count.fetch_add(1, Ordering::Relaxed);
-                if shown.elapsed() >= SHOWN_EVERY {
-                    shown = Instant::now();
-                    wake.wake();
-                }
+                counter.done();
             }
             same
         });
@@ -213,7 +249,7 @@ impl Explorer {
         if let Some(Dialog::Replace(r)) = self.dialogs.up_mut() {
             r.fields.comparing = Some((0, of));
             r.focus = None;
-            r.comparing = Some(Comparing { choice: c, job, done, of, _stop: stop });
+            r.comparing = Some(Comparing { choice: c, job, count, _stop: stop });
         }
         Reply::redraw_all()
     }
@@ -230,13 +266,13 @@ impl Explorer {
         let Some(Dialog::Replace(r)) = self.dialogs.up_mut() else {
             return None;
         };
-        let c = r.comparing.as_ref()?;
+        let c = r.comparing.as_mut()?;
         let same = match c.job.try_take() {
             Ok(same) => same,
             Err(TryRecvError::Disconnected) => Sames::new(),
             Err(TryRecvError::Empty) => {
-                let now = Some((c.done.load(Ordering::Relaxed), c.of));
-                let moved = std::mem::replace(&mut r.fields.comparing, now) != now;
+                let moved = c.count.moved();
+                r.fields.comparing = Some(c.count.shown);
                 return moved.then(Reply::redraw_all);
             }
         };
