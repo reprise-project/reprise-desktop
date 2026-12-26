@@ -256,7 +256,7 @@ impl State {
     fn not_taken(&mut self, why: &str) {
         log::info!("screenshot: nothing taken: {why}");
         let title = tr!("screenshot-not-taken");
-        crate::notifyview::notice(self, crate::notifyview::Own::Screenshot, &title, why);
+        crate::notifyview::notice(self, crate::notifyview::Own::Refused, &title, why);
     }
 
     /// What a picture of `w` alone lays over a colour, and the colour. None for a window that draws

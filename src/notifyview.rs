@@ -556,6 +556,8 @@ pub enum Own {
     Desktop,
     Screenshot,
     Recording,
+    /// A recording or a screenshot that was asked for did not start.
+    Refused,
     /// The last session's programs were not opened.
     Restore,
 }
@@ -569,9 +571,10 @@ impl Own {
         u32::MAX - self as u32
     }
 
-    /// Tells what just happened to the keyboard, so it shows over a full-screen window too.
+    /// Tells what just happened to the keyboard, or answers a key or a click, so it shows over a
+    /// full-screen window and while the screen is shared too.
     fn passes_auto_dnd(self) -> bool {
-        matches!(self, Own::Shortcuts | Own::Accessibility)
+        matches!(self, Own::Shortcuts | Own::Accessibility | Own::Refused)
     }
 }
 
