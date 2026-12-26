@@ -443,6 +443,25 @@ fn the_views_thumb_drags_and_its_track_pages() {
 }
 
 #[test]
+fn the_task_panes_thumb_drags_until_the_release() {
+    use reprisekit::controls::taskpane;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    ctx.size = (800, 260);
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.settings.folders = false;
+    let r = ex.layout(&ctx).tasks.expect("the task pane");
+    let px = ctx.theme.fonts.size_px;
+    let tl = taskpane::layout(&ex.taskpane, &ctx.text, px, r, &ctx.theme.controls());
+    let sb = tl.scrollbar.expect("the tasks do not fit");
+    click_from(&mut ex, &mut ctx, (sb.x + 4, sb.y + sb.width + 4), (0, 9000));
+    let end = ex.taskpane.top;
+    assert!(end > 0);
+    ex.pointer(repriseapp::PointerInput::Motion { x: 0, y: 0 }, &mut ctx);
+    assert_eq!(ex.taskpane.top, end, "let go");
+}
+
+#[test]
 fn a_details_column_lights_under_the_pointer() {
     use repriseapp::PointerInput;
     use reprisekit::pointer::Interaction;

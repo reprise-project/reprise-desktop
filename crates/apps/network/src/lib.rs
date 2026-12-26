@@ -1905,6 +1905,10 @@ impl repriseapp::Extended for NetApp {
     }
 
     fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        if let (repriseapp::MAIN, repriseapp::Reader::Reveal { node, view: true, .. }) = (win, &act)
+        {
+            return self.folder.reveal_task(*node, ctx);
+        }
         match (win, self.eap.as_mut()) {
             (EAP, Some(d)) => formscroll::reader(Some(&mut d.fit), &mut d.form, act, ctx),
             _ => repriseapp::reader_forms(self, win, act, ctx),

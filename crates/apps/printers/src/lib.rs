@@ -1139,6 +1139,9 @@ impl repriseapp::Extended for PrintersApp {
             (_, repriseapp::Reader::Reveal { row, .. }) if self.queues.get(win).is_some() => {
                 self.queues.get_mut(win).is_some_and(|q| q.reveal(row, ctx))
             }
+            (repriseapp::MAIN, repriseapp::Reader::Reveal { node, view: true, .. }) => {
+                self.folder.reveal_task(node, ctx)
+            }
             (repriseapp::MAIN, repriseapp::Reader::Reveal { row, .. }) => {
                 self.folder.reveal(row, ctx)
             }

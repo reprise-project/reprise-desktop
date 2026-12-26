@@ -670,21 +670,21 @@ impl Folder {
             return redraw(p.motion(x, y, ctx));
         }
         let (pane_r, list_r) = self.layout(ctx);
-        let moved = self.list.motion(x, y, list_r, ctx);
-        let hit = pane_r.contains(x, y).then(|| {
-            let lay = self.pane_layout(ctx);
-            taskpane::hit(&lay, x, y)
-        });
-        redraw(moved | self.pane.hover(hit))
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        let lit = self.pane.motion(pane_r, (x, y), &ctx.text, px, &cm);
+        if self.pane.bar.holding() {
+            return redraw(lit);
+        }
+        redraw(self.list.motion(x, y, list_r, ctx) || lit)
     }
 
     pub fn release(&mut self, button: u32, ctx: &Ctx) -> Outcome {
         self.list.rename_release(button);
-        redraw(self.list.release(ctx).redraw)
+        redraw(self.list.release(ctx).redraw | self.pane.release())
     }
 
     pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
-        redraw(self.list.leave(ctx) | self.pane.hover(None))
+        redraw(self.list.leave(ctx) | self.pane.leave())
     }
 
     pub fn wheel(&mut self, rows: i32, ctx: &Ctx) -> Outcome {
@@ -842,6 +842,12 @@ impl Folder {
         if let Some(p) = &self.popup {
             p.draw(c, ctx);
         }
+    }
+
+    /// A reader asked to see `node` in the task pane; true when the pane moved.
+    pub fn reveal_task(&mut self, node: Rect, ctx: &Ctx) -> bool {
+        let lay = self.pane_layout(ctx);
+        self.pane.show(node, &lay)
     }
 
     /// A reader asked to see printer `row`; true when the list moved.
@@ -1075,6 +1081,28 @@ mod tests {
     }
 
     #[test]
+    fn a_short_windows_task_pane_scrolls_by_its_thumb_and_its_links_light() {
+        let (mut ctx, s) = (ctx(), snap());
+        ctx.size.1 = 100;
+        let mut f = folder(None);
+        let lay = f.pane_layout(&ctx);
+        let link = lay.sections[TASKS].links[0].target;
+        assert_eq!(f.motion(link.x + 2, link.y + 2, &ctx), Outcome::Redraw);
+        assert_eq!(f.pane.hot, Some((TASKS, 0)));
+        assert_eq!(f.leave(&ctx), Outcome::Redraw);
+        let sb = lay.scrollbar.expect("the tasks do not fit");
+        f.press(one(sb.x + 2, sb.y + sb.width + 4), BTN_LEFT, &s, &ctx);
+        assert_eq!(f.motion(0, 900, &ctx), Outcome::Redraw);
+        let end = f.pane.top;
+        assert!(end > 0);
+        f.release(BTN_LEFT, &ctx);
+        f.motion(0, 0, &ctx);
+        assert_eq!(f.pane.top, end, "let go");
+        let first = f.pane_layout(&ctx).sections[TASKS].links[0].target;
+        assert!(f.reveal_task(first, &ctx));
+    }
+
+    #[test]
     fn tab_walks_the_task_pane_from_the_list_and_enter_runs_a_link() {
         use reprisekit::access::accesskit::Role;
         use reprisekit::controls::taskpane::Stop;
@@ -1098,7 +1126,8 @@ mod tests {
         assert_eq!(f.pane.focus, Some(Stop::Header(DETAILS)));
         assert!(greyed(&mut f), "the list greys while the pane holds the keyboard");
         let title = f.pane.sections[DETAILS].title.clone();
-        assert_eq!(focused(&f), (Role::Group, Some(title)));
+        let shown = format!("Collapse {title}");
+        assert_eq!(focused(&f), (Role::DisclosureTriangle, Some(shown)));
         f.key(&key(keysym::TAB), &s, &ctx);
         assert_eq!(f.pane.focus, None, "Tab past the last stop gives the list back");
         assert!(!greyed(&mut f));

@@ -560,10 +560,11 @@ impl Chooser {
         if let Some(p) = self.popup.as_mut() {
             return if p.motion(x, y, ctx) { Outcome::Redraw } else { Outcome::None };
         }
-        let (cm, list_r) = (ctx.theme.controls(), self.list_r());
+        let (cm, (pane_r, list_r)) = (ctx.theme.controls(), self.layout(ctx));
+        let task = self.pane.motion(pane_r, (x, y), &ctx.text, ctx.theme.fonts.size_px, &cm);
         let sorted = self.hold(list_r.contains(x, y));
         let lit = self.list.hover(list_r, x, y, &cm) && ctx.styled();
-        if self.list.drag(list_r, y, &cm) || lit || sorted {
+        if self.list.drag(list_r, y, &cm) || lit || sorted || task {
             Outcome::Redraw
         } else {
             Outcome::None
@@ -571,7 +572,8 @@ impl Chooser {
     }
 
     pub fn release(&mut self, ctx: &Ctx) -> Outcome {
-        if self.list.release() && ctx.styled() { Outcome::Redraw } else { Outcome::None }
+        let task = self.pane.release();
+        if (self.list.release() && ctx.styled()) || task { Outcome::Redraw } else { Outcome::None }
     }
 
     /// True when letting go moved the rows.
@@ -596,7 +598,8 @@ impl Chooser {
     pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
         self.pointer = None;
         let sorted = self.popup.is_none() && self.hold(false);
-        if sorted | (self.list.leave() && ctx.styled()) { Outcome::Redraw } else { Outcome::None }
+        let lit = (self.list.leave() && ctx.styled()) | self.pane.leave();
+        if sorted || lit { Outcome::Redraw } else { Outcome::None }
     }
 
     pub fn scroll(&mut self, rows: i32) -> Outcome {
@@ -1673,7 +1676,7 @@ mod tests {
 
     #[test]
     fn a_row_picks_itself_and_the_button_connects() {
-        let ctx = ctx();
+        let mut ctx = ctx();
         let mut c = chooser();
         let label = |c: &Chooser| match &c.button.item("connect").unwrap().control {
             Control::Button { label, enabled, .. } => (label.clone(), *enabled),
@@ -1725,18 +1728,28 @@ mod tests {
         let (x, y) = slot_point(&ctx, &c, 5);
         assert_eq!(c.press(one(x, y), BTN_LEFT, &ctx), Outcome::None);
         assert_eq!(c.list.selected_row(), Some(1));
-        let (pane_r, _) = c.layout(&ctx);
-        let lay = taskpane::layout(
-            &c.pane,
-            &ctx.text,
-            ctx.theme.fonts.size_px,
-            pane_r,
-            &ctx.theme.controls(),
-        );
+        let pane = |c: &Chooser, ctx: &Ctx| {
+            let (r, _) = c.layout(ctx);
+            let px = ctx.theme.fonts.size_px;
+            taskpane::layout(&c.pane, &ctx.text, px, r, &ctx.theme.controls())
+        };
+        let lay = pane(&c, &ctx);
         let row = lay.sections[0].links[0].row;
+        assert_eq!(c.motion(row.x + 2, row.y + 2, &ctx), Outcome::Redraw, "the link lights");
+        assert_eq!(c.leave(&ctx), Outcome::Redraw);
         assert_eq!(c.press(one(row.x + 2, row.y + 2), BTN_LEFT, &ctx), Outcome::Rescan);
         let row = lay.sections[0].links[1].row;
         assert_eq!(c.press(one(row.x + 2, row.y + 2), BTN_LEFT, &ctx), Outcome::None);
+
+        ctx.size.1 = 150;
+        let sb = pane(&c, &ctx).scrollbar.expect("the tasks do not fit");
+        c.press(one(sb.x + 2, sb.y + sb.width + 4), BTN_LEFT, &ctx);
+        c.motion(0, 900, &ctx);
+        let end = c.pane.top;
+        assert!(end > 0);
+        c.release(&ctx);
+        c.motion(0, 0, &ctx);
+        assert_eq!(c.pane.top, end, "let go");
     }
 
     #[test]
