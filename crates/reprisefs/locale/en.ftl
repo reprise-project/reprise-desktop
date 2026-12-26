@@ -946,6 +946,7 @@ mount-failed-why =
        *[drive] The drive could not be opened: { $why }.
     }
 mount-image-empty = { $name } holds no file system that can be opened.
+mount-image-locked = { $name } is encrypted. Open it in Explorer and type its passphrase there.
 udisks-missing = UDisks2, which opens drives and disk images, is not installed. Install the udisks2 package, then try again.
 no-answer = No answer came, so the change may not have been made. Check it and try again.
 

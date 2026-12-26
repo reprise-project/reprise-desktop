@@ -86,7 +86,7 @@ pub enum Outcome {
 
 /// Dropping it wipes the field.
 pub struct Unlock {
-    /// A drive's UDisks2 object, or an archive's path.
+    /// A drive's UDisks2 object, or a disk image's or an archive's path.
     pub volume: String,
     /// Its words; the message is wrapped again at each text size.
     words: Words,
@@ -132,7 +132,7 @@ fn icon(ctx: &mut Ctx, names: &[&str], waits: &mut IconWaits) -> Option<Canvas> 
 pub fn failure(e: &Error) -> String {
     // Wrong-passphrase wording varies by cryptsetup version.
     let m = e.message.to_lowercase();
-    let wrong = e.kind == ErrorKind::Other
+    let wrong = matches!(e.kind, ErrorKind::Other | ErrorKind::Locked)
         && ["passphrase", "not permitted", "no key"].iter().any(|w| m.contains(w));
     match wrong {
         true => self::wrong(),

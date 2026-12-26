@@ -220,9 +220,8 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// Unlock Drive's window. OK unlocks the container on a job, then mounts
-    /// its cleartext volume and goes into it; a refused passphrase keeps the
-    /// box up to try again.
+    /// OK unlocks the drive or the disk image on a job, mounts what is inside and goes into it; a
+    /// refused passphrase keeps the box up to try again.
     pub(crate) fn unlock_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let Some(Dialog::Unlock(u, unlocks)) = self.dialogs.up_mut() else {
             return Reply::none();
@@ -241,6 +240,11 @@ impl Explorer {
                     |v| v.name(self.volumes.disk_of(v)),
                 );
                 let cancelled = Arc::new(AtomicBool::new(false));
+                if let Unlocks::Image(file, running) = unlocks {
+                    *running = Some(cancelled.clone());
+                    let file = file.clone();
+                    return self.unlock_image(udisks, file, pass, cancelled, ctx);
+                }
                 *unlocks = Unlocks::Drive(Some(cancelled.clone()));
                 self.spawn_job(ctx, move || {
                     let opened = udisks.unlock(&volume, &pass).map(|clear| {
@@ -251,8 +255,12 @@ impl Explorer {
                     Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                         let wanted = !cancelled.load(Ordering::Relaxed);
                         match opened {
-                            Ok((Some(at), _)) if wanted => ex.unlocked(&volume, &name, Ok(at), ctx),
-                            Err(e) if wanted => ex.unlocked(&volume, &name, Err(e), ctx),
+                            Ok((Some(at), _)) if wanted => {
+                                ex.unlocked(&volume, (&name, Mounting::Drive), Ok(at), ctx)
+                            }
+                            Err(e) if wanted => {
+                                ex.unlocked(&volume, (&name, Mounting::Drive), Err(e), ctx)
+                            }
                             // The password was typed as the box was cancelled.
                             Ok((at, clear)) => {
                                 ex.spawn_job(ctx, move || {
@@ -273,19 +281,62 @@ impl Explorer {
         }
     }
 
-    fn unlocked(
+    fn unlock_image(
+        &mut self,
+        udisks: udisks::Udisks,
+        file: std::path::PathBuf,
+        pass: impl std::ops::Deref<Target = String> + Send + 'static,
+        cancelled: Arc<AtomicBool>,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        self.spawn_job(ctx, move || {
+            let mounted = udisks.mount_image(&file, Some(&pass));
+            drop(pass);
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                if !cancelled.load(Ordering::Relaxed) {
+                    let name = file.file_name().unwrap_or_default().to_string_lossy();
+                    let opened = match mounted {
+                        Err(e) if matches!(e.kind, ErrorKind::Locked | ErrorKind::Cancelled) => {
+                            Err(e)
+                        }
+                        mounted => Ok(mounted),
+                    };
+                    let volume = file.to_string_lossy();
+                    return ex.unlocked(&volume, (&name, Mounting::Image), opened, ctx);
+                }
+                if let Ok(at) = mounted {
+                    ex.spawn_job(ctx, move || {
+                        let off = udisks.snapshot().and_then(|now| {
+                            let image = place::volume_at(&now, &at).and_then(|v| v.image.as_ref());
+                            image.map_or(Ok(()), |i| udisks.eject_image(&now, &i.loop_path))
+                        });
+                        if let Err(e) = off {
+                            log::warn!("a disk image stays mounted after Cancel: {e}");
+                        }
+                        Box::new(|_, _| Reply::none())
+                    });
+                }
+                Reply::none()
+            })
+        });
+        Reply::redraw()
+    }
+
+    pub(crate) fn unlocked(
         &mut self,
         volume: &str,
-        name: &str,
+        (name, what): (&str, Mounting),
         opened: Result<Result<std::path::PathBuf, Error>, Error>,
         ctx: &mut Ctx,
     ) -> Reply {
-        let open = matches!(self.dialogs.up(), Some(Dialog::Unlock(u, Unlocks::Drive(_))) if u.volume == volume);
+        let open = matches!(self.dialogs.up(), Some(Dialog::Unlock(u, Unlocks::Drive(_) | Unlocks::Image(..))) if u.volume == volume);
         match opened {
             Err(e) if e.kind != ErrorKind::Cancelled => {
                 log::info!("unlocking {volume}: {e}");
                 if let Some(Dialog::Unlock(u, unlocks)) = self.dialogs.up_mut().filter(|_| open) {
-                    *unlocks = Unlocks::Drive(None);
+                    if let Unlocks::Drive(running) | Unlocks::Image(_, running) = unlocks {
+                        *running = None;
+                    }
                     u.fail(&unlock::failure(&e));
                 }
                 Reply::redraw_all()
@@ -296,12 +347,13 @@ impl Explorer {
                 }
                 let reply = match done {
                     Ok(Ok(at)) => self.go(Place::Folder(at), ctx),
-                    Ok(Err(e)) => self.udisks_failed(
-                        &reprisekit::kit_tr!("could-not-open", name = name),
-                        Mounting::Drive,
-                        &e,
-                        ctx,
-                    ),
+                    Ok(Err(e)) => {
+                        let title = match what {
+                            Mounting::Drive => reprisekit::kit_tr!("could-not-open", name = name),
+                            Mounting::Image => reprisekit::kit_tr!("could-not-mount", name = name),
+                        };
+                        self.udisks_failed(&title, what, &e, ctx)
+                    }
                     Err(_) => Reply::none(),
                 };
                 Reply { redraw_all: true, ..reply }
@@ -363,8 +415,8 @@ impl Explorer {
         }))
     }
 
-    /// Mount: the selected disk image set up read-only and mounted, then its folder shown. A
-    /// refusal or an image with nothing to mount raises a box.
+    /// Mount: the selected disk image set up read-only and mounted, then its folder shown. An
+    /// encrypted one raises Unlock Drive, a refusal or one with nothing to mount a box.
     pub(crate) fn mount_image(&mut self, ctx: &mut Ctx) -> Reply {
         let Some(it) = self.selected_disk_image() else {
             return Reply::none();
@@ -375,14 +427,14 @@ impl Explorer {
 
     /// [`Explorer::mount_image`] for the disk image at `path`.
     pub(crate) fn mount_image_at(&mut self, path: std::path::PathBuf, ctx: &mut Ctx) -> Reply {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let title = reprisekit::kit_tr!("could-not-mount", name = name);
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let title = reprisekit::kit_tr!("could-not-mount", name = name.as_str());
         let Some(udisks) = self.udisks.clone() else {
             return self.udisks_failed(&title, Mounting::Image, &Error::no_service(), ctx);
         };
         let image = path.clone();
         let started = self.spawn_job(ctx, move || {
-            let mounted = udisks.mount_image(&image);
+            let mounted = udisks.mount_image(&image, None);
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 if let Some(i) = ex.mounting.iter().position(|p| *p == image) {
                     ex.mounting.remove(i);
@@ -390,6 +442,10 @@ impl Explorer {
                 ex.refresh_chrome(ctx);
                 match mounted {
                     Ok(at) => ex.go(Place::Folder(at), ctx),
+                    Err(e) if e.kind == ErrorKind::Locked => {
+                        let u = Unlock::open(image.to_string_lossy().into(), &name, ctx);
+                        ex.raise(Dialog::Unlock(Box::new(u), Unlocks::Image(image, None)))
+                    }
                     Err(e) => ex.udisks_failed(&title, Mounting::Image, &e, ctx),
                 }
             })

@@ -26,6 +26,8 @@ const ICONS: &[&str] = &["package-x-generic"];
 pub(crate) enum Unlocks {
     /// A locked drive; while OK's job unlocks it, what tells that job its box was cancelled.
     Drive(Option<Arc<AtomicBool>>),
+    /// An encrypted disk image, which is set up only while OK's job runs, and that job's teller.
+    Image(PathBuf, Option<Arc<AtomicBool>>),
     /// The encrypted zip on view, to list it.
     Open(PathBuf),
     /// The encrypted zip an extraction waits on; dropping the question ends the job.

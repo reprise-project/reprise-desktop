@@ -1478,7 +1478,9 @@ impl Explorer {
         match self.dialogs.up() {
             Some(Dialog::Browse(_)) => return self.browse_event(ev, ctx),
             Some(Dialog::ChooseProgram(_)) => return self.chooser_event(ev, ctx),
-            Some(Dialog::Unlock(_, Unlocks::Drive(_))) => return self.unlock_event(ev, ctx),
+            Some(Dialog::Unlock(_, Unlocks::Drive(_) | Unlocks::Image(..))) => {
+                return self.unlock_event(ev, ctx);
+            }
             Some(Dialog::Unlock(..)) => return self.zip_key_event(ev, ctx),
             _ => {}
         }
@@ -1787,7 +1789,10 @@ impl Explorer {
             Dialog::Question { about: crate::shares::Asking::NewEnding(typed, name), .. } => {
                 self.new_ending_answered(false, typed, name, ctx)
             }
-            Dialog::Unlock(_, Unlocks::Drive(Some(cancelled))) => {
+            Dialog::Unlock(
+                _,
+                Unlocks::Drive(Some(cancelled)) | Unlocks::Image(_, Some(cancelled)),
+            ) => {
                 cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
                 std::thread::spawn(reprisebus::polkit::withdraw_alone);
                 Reply::none()
