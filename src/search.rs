@@ -16,7 +16,6 @@ use repriseconf::pages::{Hit, PROGRAMS, Page};
 use repriseconf::search::word_starts;
 use reprisefs::apps::{AppEntry, DesktopId, EntryFile};
 use reprisefs::places::UserDirs;
-use reprisekit::controls::launcher::FoundRow;
 use reprisekit::powerpanel::Choice;
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use std::collections::HashMap;
@@ -883,22 +882,6 @@ impl FileSearch {
             .is_some_and(|f| matches!(f.target, Target::Launch(_) | Target::Uri(_)));
         let short = shortcut.then(|| DesktopId::from_file_name(&name)).flatten();
         short.map_or(name, |id| id.stem().to_string())
-    }
-
-    pub(crate) fn row(
-        &self,
-        source: &Source,
-        f: &Found,
-        dirs: &UserDirs,
-        mime: &reprisefs::apps::MimeDb,
-        icons: &mut crate::icontheme::IconCache,
-        px: i32,
-    ) -> FoundRow {
-        FoundRow {
-            name: self.name(f),
-            detail: f.detail(dirs),
-            icon: self.icon(source, f, mime, icons, px),
-        }
     }
 
     pub(crate) fn icon(

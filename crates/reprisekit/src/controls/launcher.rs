@@ -8,7 +8,8 @@
 //! panel it narrows and scrolls ([`Launcher::fit`], [`settle`]). Under a look with glass the parts
 //! are those of the Start menu's search ([`crate::startpanel::search`]).
 //!
-//! The host works out the rows and hands them back through the `set_*` functions.
+//! The host works out the rows and hands them back through [`Launcher::set_matches`] and
+//! [`Launcher::set_found`].
 
 use crate::access::accesskit;
 use crate::classic::widgets::{BarHit, ROW_H as FIELD_H, edit_first_visible};
@@ -43,16 +44,10 @@ pub fn search() -> String {
     tr!("searchfield-cue")
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// `detail` is empty or tells an app from another of its name, what a setting matched, a file's
+/// folder or what a program's result describes. `icon` is [`row_icon_px`] wide.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
-    pub name: String,
-    pub icon: Option<Canvas>,
-}
-
-/// `detail` tells an app from another of its name; for a setting it is what matched, for a file
-/// its folder, for a program's result its description. `icon` is 16 px.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FoundRow {
     pub name: String,
     pub detail: String,
     pub icon: Option<Canvas>,
@@ -62,18 +57,24 @@ pub struct FoundRow {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Section {
     pub heading: String,
-    pub rows: Vec<FoundRow>,
+    pub rows: Vec<Row>,
 }
 
-/// The icons [`Launcher::refill_icons`] gives the rows, each list in its rows' order.
-#[derive(Clone, Debug, Default)]
-pub struct Refill {
-    pub calc: Option<Canvas>,
-    pub windows: Vec<Option<Canvas>>,
-    pub apps: Vec<Option<Canvas>>,
-    pub settings: Vec<Option<Canvas>>,
-    /// Each found section's, in [`Launcher::set_found`]'s order.
-    pub found: Vec<Vec<Option<Canvas>>>,
+/// What the host finds for the query without waiting, each list best first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Matches {
+    pub calc: Option<Row>,
+    pub windows: Vec<Row>,
+    /// The windows go above the app rows, take the highlight and keep the field from being
+    /// completed.
+    pub windows_first: bool,
+    pub apps: Vec<Row>,
+    /// Every app row holds the query's letters only scattered over its name, from no word's start
+    /// on: such rows go below all others.
+    pub loose: bool,
+    pub settings: Vec<Row>,
+    /// As `windows_first`.
+    pub settings_first: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,18 +87,11 @@ pub enum Pick {
     Found(usize, usize),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Group {
-    Windows,
-    Programs,
-    Settings,
-    Found(usize),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Line {
     Row(Pick),
-    Heading(Group),
+    /// The title and how many rows are under it.
+    Heading(String, usize),
     /// [`no_results`], when nothing matches.
     NoMatch,
 }
@@ -110,14 +104,7 @@ pub struct Launcher {
     /// The rows of [`Launcher::lines`]; the selection is never on a heading.
     pub list: ListBox,
     pub icons: Vec<Option<Canvas>>,
-    calc: Option<Row>,
-    windows: Vec<Row>,
-    windows_first: bool,
-    apps: Vec<FoundRow>,
-    /// See [`Launcher::set_loose`].
-    loose: bool,
-    settings_first: bool,
-    settings: Vec<FoundRow>,
+    matches: Matches,
     found: Vec<Section>,
     /// The top match's tail shown in `edit`.
     inline: Inline,
@@ -143,8 +130,7 @@ pub enum Key {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     None,
-    /// `query()` changed: call `set_calc`, `set_windows`, `set_settings` and `set_rows`,
-    /// in that order (and `set_found` when found rows come in).
+    /// `query()` changed: call `set_matches` (and `set_found` when found rows come in).
     QueryChanged,
     Launch(Pick),
     /// Ctrl+Enter on found row `.1` of section `.0`: a file's folder, a result's program.
@@ -153,34 +139,13 @@ pub enum Event {
     Close,
 }
 
-/// True when one changed.
-fn refill<'a>(
-    slots: impl Iterator<Item = &'a mut Option<Canvas>>,
-    icons: Vec<Option<Canvas>>,
-) -> bool {
-    let mut changed = false;
-    for (slot, icon) in slots.zip(icons) {
-        if *slot != icon {
-            *slot = icon;
-            changed = true;
-        }
-    }
-    changed
-}
-
 impl Launcher {
     pub fn new() -> Self {
         Launcher {
             edit: TextEdit::new("", false),
             list: ListBox::new(Vec::new(), None),
             icons: Vec::new(),
-            calc: None,
-            windows: Vec::new(),
-            windows_first: false,
-            apps: Vec::new(),
-            loose: false,
-            settings_first: false,
-            settings: Vec::new(),
+            matches: Matches::default(),
             found: Vec::new(),
             inline: Inline::default(),
             room: None,
@@ -209,53 +174,36 @@ impl Launcher {
     }
 
     fn lines(&self) -> Vec<Line> {
+        fn put(v: &mut Vec<Line>, title: Option<String>, n: usize, pick: impl Fn(usize) -> Pick) {
+            if n > 0 {
+                v.extend(title.map(|t| Line::Heading(t, n)));
+                v.extend((0..n).map(|i| Line::Row(pick(i))));
+            }
+        }
+        let m = &self.matches;
+        let apps = |v: &mut Vec<Line>| {
+            let headed = v.iter().any(|l| matches!(l, Line::Heading(..)));
+            put(v, headed.then(programs_heading), m.apps.len(), Pick::App);
+        };
         let mut v = Vec::new();
-        if self.calc.is_some() {
-            v.push(Line::Row(Pick::Calc));
-        }
-        let windows = |v: &mut Vec<Line>| {
-            if !self.windows.is_empty() {
-                v.push(Line::Heading(Group::Windows));
-                v.extend((0..self.windows.len()).map(|i| Line::Row(Pick::Window(i))));
+        put(&mut v, None, m.calc.iter().len(), |_| Pick::Calc);
+        for first in [true, false] {
+            if m.windows_first == first {
+                put(&mut v, Some(windows_heading()), m.windows.len(), Pick::Window);
             }
-        };
-        let settings = |v: &mut Vec<Line>| {
-            if !self.settings.is_empty() {
-                v.push(Line::Heading(Group::Settings));
-                v.extend((0..self.settings.len()).map(|i| Line::Row(Pick::Setting(i))));
+            if m.settings_first == first {
+                put(&mut v, Some(settings_heading()), m.settings.len(), Pick::Setting);
             }
-        };
-        let (lead, settings_lead) = (self.windows_lead(), self.settings_lead());
-        if lead {
-            windows(&mut v);
-        }
-        if settings_lead {
-            settings(&mut v);
-        }
-        let apps = |v: &mut Vec<Line>, headed: bool| {
-            if headed && !self.apps.is_empty() {
-                v.push(Line::Heading(Group::Programs));
+            if first && !m.loose {
+                apps(&mut v);
             }
-            v.extend((0..self.apps.len()).map(|i| Line::Row(Pick::App(i))));
-        };
-        if !self.loose {
-            apps(&mut v, lead || settings_lead);
-        }
-        if !lead {
-            windows(&mut v);
-        }
-        if !settings_lead {
-            settings(&mut v);
         }
         for (s, section) in self.found.iter().enumerate() {
-            if !section.rows.is_empty() {
-                v.push(Line::Heading(Group::Found(s)));
-                v.extend((0..section.rows.len()).map(|i| Line::Row(Pick::Found(s, i))));
-            }
+            let title = Some(section.heading.clone());
+            put(&mut v, title, section.rows.len(), |i| Pick::Found(s, i));
         }
-        if self.loose {
-            let headed = v.iter().any(|l| matches!(l, Line::Heading(_)));
-            apps(&mut v, headed);
+        if m.loose {
+            apps(&mut v);
         }
         if v.is_empty() && !self.query().is_empty() {
             v.push(Line::NoMatch);
@@ -263,44 +211,26 @@ impl Launcher {
         v
     }
 
-    fn heading(&self, i: usize) -> Option<String> {
-        match self.lines().get(i) {
-            Some(Line::Heading(g)) => Some(self.title(*g)),
+    fn row(&mut self, p: Pick) -> Option<&mut Row> {
+        match p {
+            Pick::Calc => self.matches.calc.as_mut(),
+            Pick::Window(i) => self.matches.windows.get_mut(i),
+            Pick::App(i) => self.matches.apps.get_mut(i),
+            Pick::Setting(i) => self.matches.settings.get_mut(i),
+            Pick::Found(s, i) => self.found.get_mut(s)?.rows.get_mut(i),
+        }
+    }
+
+    fn line_of(&self, p: Pick) -> Option<usize> {
+        self.lines().iter().position(|l| *l == Line::Row(p))
+    }
+
+    /// Line `i`'s title and how many rows are under it, if it is a heading.
+    fn heading(&self, i: usize) -> Option<(String, usize)> {
+        match self.lines().into_iter().nth(i)? {
+            Line::Heading(title, rows) => Some((title, rows)),
             _ => None,
         }
-    }
-
-    fn title(&self, g: Group) -> String {
-        match g {
-            Group::Windows => windows_heading(),
-            Group::Programs => programs_heading(),
-            Group::Settings => settings_heading(),
-            Group::Found(s) => self.found[s].heading.clone(),
-        }
-    }
-
-    fn group_rows(&self, g: Group) -> usize {
-        match g {
-            Group::Windows => self.windows.len(),
-            Group::Programs => self.apps.len(),
-            Group::Settings => self.settings.len(),
-            Group::Found(s) => self.found[s].rows.len(),
-        }
-    }
-
-    fn group_of(&self, i: usize) -> Option<Group> {
-        match self.lines().get(i) {
-            Some(Line::Heading(g)) => Some(*g),
-            _ => None,
-        }
-    }
-
-    fn windows_lead(&self) -> bool {
-        self.windows_first && !self.windows.is_empty()
-    }
-
-    fn settings_lead(&self) -> bool {
-        self.settings_first && !self.settings.is_empty()
     }
 
     pub fn pick(&self, i: usize) -> Option<Pick> {
@@ -334,34 +264,15 @@ impl Launcher {
         let lines = self.lines();
         let (mut items, mut icons, mut greyed, mut detail) = (vec![], vec![], vec![], vec![]);
         for line in &lines {
-            let (name, icon, dim) = match *line {
-                Line::Heading(g) => (self.title(g).to_string(), None, String::new()),
-                Line::NoMatch => (no_results().to_string(), None, String::new()),
-                Line::Row(Pick::Calc) => {
-                    let r = self.calc.as_ref().expect("a calc line has its row");
-                    (r.name.clone(), r.icon.clone(), String::new())
-                }
-                Line::Row(Pick::Window(i)) => {
-                    let r = &self.windows[i];
-                    (r.name.clone(), r.icon.clone(), String::new())
-                }
-                Line::Row(Pick::App(i)) => {
-                    let f = &self.apps[i];
-                    (f.name.clone(), f.icon.clone(), f.detail.clone())
-                }
-                Line::Row(Pick::Setting(i)) => {
-                    let f = &self.settings[i];
-                    (f.name.clone(), f.icon.clone(), f.detail.clone())
-                }
-                Line::Row(Pick::Found(s, i)) => {
-                    let f = &self.found[s].rows[i];
-                    (f.name.clone(), f.icon.clone(), f.detail.clone())
-                }
+            let row = match line {
+                Line::Heading(title, _) => Row { name: title.clone(), ..Row::default() },
+                Line::NoMatch => Row { name: no_results(), ..Row::default() },
+                Line::Row(p) => self.row(*p).cloned().unwrap_or_default(),
             };
-            items.push(name);
-            icons.push(icon);
+            items.push(row.name);
+            icons.push(row.icon);
             greyed.push(!matches!(line, Line::Row(_)));
-            detail.push(dim);
+            detail.push(row.detail);
         }
         let first = lines.iter().position(|l| matches!(l, Line::Row(_)));
         let selected = keep.filter(|&i| self.pick(i).is_some()).or(first);
@@ -372,85 +283,65 @@ impl Launcher {
         self.reveal = true;
     }
 
-    /// Call before `set_rows`, which does not complete the field while this row shows.
-    pub fn set_calc(&mut self, row: Option<Row>) {
-        self.calc = row;
+    /// The answer to `QueryChanged`; found rows stay until `set_found`. Completes the field from
+    /// the first app row when it tops the list and starts with the query ignoring case.
+    pub fn set_matches(&mut self, mut m: Matches) {
+        m.windows.truncate(MAX_WINDOWS);
+        m.apps.truncate(MAX_ROWS);
+        m.settings.truncate(MAX_SETTINGS);
+        self.matches = m;
         self.rebuild(None);
-    }
-
-    /// Best first; with `first` they go above the app rows, take the highlight and keep the field
-    /// from being completed. Call before `set_rows`.
-    pub fn set_windows(&mut self, rows: Vec<Row>, first: bool) {
-        self.windows = rows.into_iter().take(MAX_WINDOWS).collect();
-        self.windows_first = first;
-        self.rebuild(None);
-    }
-
-    /// `first` as in [`Launcher::set_windows`]. Call before `set_rows`.
-    pub fn set_settings(&mut self, rows: Vec<FoundRow>, first: bool) {
-        self.settings = rows.into_iter().take(MAX_SETTINGS).collect();
-        self.settings_first = first;
-        self.rebuild(None);
-    }
-
-    /// Whether every app row holds the query's letters only scattered over its name, from no
-    /// word's start on: such rows go below all others. Call before `set_rows`.
-    pub fn set_loose(&mut self, loose: bool) {
-        self.loose = loose;
-    }
-
-    /// For icons that landed since: the list and the highlight stay. True when an icon changed.
-    pub fn refill_icons(&mut self, icons: Refill) -> bool {
-        let changed = refill(self.calc.iter_mut().map(|r| &mut r.icon), vec![icons.calc])
-            | refill(self.windows.iter_mut().map(|r| &mut r.icon), icons.windows)
-            | refill(self.apps.iter_mut().map(|r| &mut r.icon), icons.apps)
-            | refill(self.settings.iter_mut().map(|r| &mut r.icon), icons.settings)
-            | (self.found.iter_mut().zip(icons.found)).fold(false, |c, (s, icons)| {
-                c | refill(s.rows.iter_mut().map(|f| &mut f.icon), icons)
-            });
-        if !changed {
-            return false;
+        let query = self.query().to_string();
+        let top = match self.pick(0) {
+            Some(Pick::App(0)) => self.list.items[0].clone(),
+            _ => String::new(),
+        };
+        let completes = self.inline.completing()
+            && !query.is_empty()
+            && top.len() > query.len()
+            && top.to_lowercase().starts_with(&query.to_lowercase());
+        if completes {
+            // The prefix matched ignoring case, so its byte length may be no char boundary in
+            // `top`: count chars instead.
+            let n = query.chars().count();
+            let split = top.char_indices().nth(n).map_or(top.len(), |(i, _)| i);
+            self.inline.offer(&mut self.edit, &query, &top[split..]);
+        } else {
+            self.inline.drop_tail(&mut self.edit);
         }
+    }
+
+    /// The list and the highlight stay. True when an icon changed.
+    pub fn refill_icons(&mut self, mut icon: impl FnMut(Pick) -> Option<Canvas>) -> bool {
+        let mut changed = false;
         for (k, line) in self.lines().into_iter().enumerate() {
-            let icon = match line {
-                Line::Row(Pick::Calc) => self.calc.as_ref().and_then(|r| r.icon.clone()),
-                Line::Row(Pick::Window(i)) => self.windows[i].icon.clone(),
-                Line::Row(Pick::App(i)) => self.apps[i].icon.clone(),
-                Line::Row(Pick::Setting(i)) => self.settings[i].icon.clone(),
-                Line::Row(Pick::Found(s, i)) => self.found[s].rows[i].icon.clone(),
-                _ => continue,
+            let Line::Row(p) = line else {
+                continue;
             };
-            if let Some(slot) = self.icons.get_mut(k) {
-                *slot = icon;
+            let icon = icon(p);
+            if let Some(row) = self.row(p).filter(|r| r.icon != icon) {
+                row.icon.clone_from(&icon);
+                self.icons[k] = icon;
+                changed = true;
             }
         }
-        true
+        changed
     }
 
     /// Each section best first; an empty one shows no heading. The highlight stays on its row
     /// unless that row changed or is the first of the loose app rows, which go below the found.
-    pub fn set_found(&mut self, found: Vec<Section>) {
-        let picked = self.picked();
-        let row = |f: &[Section], s: usize, i: usize| {
-            f.get(s).and_then(|x| x.rows.get(i)).map(|r| (r.name.clone(), r.detail.clone()))
+    pub fn set_found(&mut self, mut found: Vec<Section>) {
+        for s in &mut found {
+            s.rows.truncate(MAX_FILES);
+        }
+        let picked = self.picked().filter(|p| !self.matches.loose || *p != Pick::App(0));
+        let said = |l: &mut Self| {
+            picked.and_then(|p| l.row(p)).map(|r| (r.name.clone(), r.detail.clone()))
         };
-        let old = match picked {
-            Some(Pick::Found(s, i)) => row(&self.found, s, i),
-            _ => None,
-        };
-        self.found = found
-            .into_iter()
-            .map(|s| Section { rows: s.rows.into_iter().take(MAX_FILES).collect(), ..s })
-            .collect();
-        let same = match picked {
-            Some(Pick::Found(s, i)) => old.is_some() && row(&self.found, s, i) == old,
-            Some(Pick::App(0)) => !self.loose,
-            _ => true,
-        };
-        let keep = picked
-            .filter(|_| same)
-            .and_then(|p| self.lines().iter().position(|l| *l == Line::Row(p)));
-        self.rebuild(keep);
+        let was = said(self);
+        self.found = found;
+        let same = said(self) == was;
+        self.rebuild(picked.filter(|_| same).and_then(|p| self.line_of(p)));
     }
 
     pub fn key(&mut self, k: Key) -> Event {
@@ -494,7 +385,7 @@ impl Launcher {
 
     /// As a reader's focus moves it: nothing starts. False when no such row is shown.
     pub fn highlight(&mut self, p: Pick) -> bool {
-        let Some(i) = self.lines().iter().position(|l| *l == Line::Row(p)) else {
+        let Some(i) = self.line_of(p) else {
             return false;
         };
         self.list.selected = Some(i);
@@ -528,34 +419,6 @@ impl Launcher {
         match self.query() == before {
             true => Event::None,
             false => Event::QueryChanged,
-        }
-    }
-
-    /// The last answer to `QueryChanged`; found rows stay until `set_found`. Completes the field
-    /// from the first app row when it starts with the query ignoring case, but never under the
-    /// calculator's row or rows put first.
-    pub fn set_rows(&mut self, rows: Vec<FoundRow>) {
-        self.apps = rows.into_iter().take(MAX_ROWS).collect();
-        self.rebuild(None);
-        let query = self.query().to_string();
-        let top = self.apps.first().map(|r| r.name.clone());
-        let completes = self.inline.completing()
-            && self.calc.is_none()
-            && !self.windows_lead()
-            && !self.settings_lead()
-            && !query.is_empty()
-            && top.as_deref().is_some_and(|t| {
-                t.to_lowercase().starts_with(&query.to_lowercase()) && t.len() > query.len()
-            });
-        if completes {
-            let t = top.unwrap();
-            // The prefix matched ignoring case, so its byte length may be no char boundary in `t`:
-            // count chars instead.
-            let n = query.chars().count();
-            let split = t.char_indices().nth(n).map_or(t.len(), |(i, _)| i);
-            self.inline.offer(&mut self.edit, &query, &t[split..]);
-        } else {
-            self.inline.drop_tail(&mut self.edit);
         }
     }
 }
@@ -635,7 +498,7 @@ fn box_rows(l: &Launcher, theme: &Theme) -> usize {
 }
 
 fn headings(l: &Launcher) -> Vec<bool> {
-    l.lines().iter().map(|line| matches!(line, Line::Heading(_))).collect()
+    l.lines().iter().map(|line| matches!(line, Line::Heading(..))).collect()
 }
 
 /// Under glass, the lines from `top` the room holds, at least one: a group gap goes over each
@@ -926,8 +789,8 @@ fn glass_body(
     draw_pane(c, style, pane, s);
     for (i, r) in lay.rows.iter().enumerate().filter(|(_, r)| r.width > 0) {
         let r = r.scaled(s);
-        if let Some(group) = l.group_of(i) {
-            let title = format!("{} ({})", l.title(group), l.group_rows(group));
+        if let Some((title, rows)) = l.heading(i) {
+            let title = format!("{title} ({rows})");
             search::header(c, style, &face, r, pane, &title, g);
             continue;
         }
@@ -990,7 +853,7 @@ fn body(
         let ll = listbox::layout(&l.list, frame, &controls(theme));
         listbox::draw(c, text, p, &l.list, &ll, &l.icons, None, px);
         let shown = l.list.top..(l.list.top + ll.visible).min(l.list.items.len());
-        for (h, label) in shown.filter_map(|i| Some((i, l.heading(i)?))) {
+        for (h, (label, _)) in shown.filter_map(|i| Some((i, l.heading(i)?))) {
             let label_w = text.measure(&label, false, px) / s;
             let x0 = ll.inner.x + listbox::text_x(&l.list, &ll, &l.icons) + label_w + RULE_GAP;
             let y = ll.inner.y + (h - l.list.top) as i32 * ll.row_h + ll.row_h / 2 - 1;
@@ -1101,7 +964,7 @@ mod tests {
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad", "Notion"]));
+        show(&mut l, &["Notepad", "Notion"]);
         set_files(&mut l, files(&[("notes.txt", "~/Documents")]));
         l.key(Key::Down);
         let lay = layout(&l, &theme);
@@ -1170,7 +1033,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad", "Notion"]));
+        show(&mut l, &["Notepad", "Notion"]);
         set_files(&mut l, files(&[("notes.txt", "~/Documents")]));
         let n = l.list.items.len() as i32;
         let heading = (0..l.list.items.len()).find(|&i| l.heading(i).is_some()).unwrap();
@@ -1230,7 +1093,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad", "Notion"]));
+        show(&mut l, &["Notepad", "Notion"]);
         set_files(&mut l, files(&[("notes.txt", "~/Documents")]));
         l.key(Key::Down);
         let small = layout(&l, &glass);
@@ -1292,11 +1155,8 @@ mod tests {
         );
         assert_eq!(t.get(focus).unwrap().label(), Some(search().as_str()));
         typed(&mut l, "n");
-        l.set_rows(apps(&["Notepad", "Notion"]));
-        set_files(
-            &mut l,
-            vec![FoundRow { name: "notes.txt".into(), detail: "~".into(), icon: None }],
-        );
+        show(&mut l, &["Notepad", "Notion"]);
+        set_files(&mut l, vec![Row { name: "notes.txt".into(), detail: "~".into(), icon: None }]);
         let mut t = crate::access::Tree::window("", (W, 300));
         let focus = access(&l, &text, 11, &mut t, crate::access::ROOT, &Theme::default());
         assert_eq!(t.get(focus).unwrap().label(), Some("Notepad"));
@@ -1321,8 +1181,8 @@ mod tests {
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut l = Launcher::new();
         typed(&mut l, "calc");
-        l.set_windows(rows(&["Calculator"]), true);
-        l.set_rows(apps(&["Calculator"]));
+        let (windows, apps) = (rows(&["Calculator"]), rows(&["Calculator"]));
+        l.set_matches(Matches { windows, windows_first: true, apps, ..Matches::default() });
         let mut t = crate::access::Tree::window("", (W, 300));
         access(&l, &text, 11, &mut t, crate::access::ROOT, &Theme::default());
         let list = crate::access::Tree::id_of(crate::access::ROOT, "rows");
@@ -1344,17 +1204,11 @@ mod tests {
     use crate::theme::{FontConfig, Theme};
 
     fn rows(names: &[&str]) -> Vec<Row> {
-        names.iter().map(|n| Row { name: n.to_string(), icon: None }).collect()
+        names.iter().map(|n| Row { name: n.to_string(), ..Row::default() }).collect()
     }
 
-    fn apps(names: &[&str]) -> Vec<FoundRow> {
-        settings(names)
-    }
-
-    fn settings(names: &[&str]) -> Vec<FoundRow> {
-        (names.iter())
-            .map(|n| FoundRow { name: n.to_string(), detail: String::new(), icon: None })
-            .collect()
+    fn show(l: &mut Launcher, apps: &[&str]) {
+        l.set_matches(Matches { apps: rows(apps), ..Matches::default() });
     }
 
     fn typed(l: &mut Launcher, s: &str) -> Event {
@@ -1365,20 +1219,23 @@ mod tests {
     fn refilled_icons_land_on_their_rows_and_keep_the_highlight() {
         let mut l = Launcher::new();
         typed(&mut l, "x");
-        l.set_calc(rows(&["= 1"]).pop());
-        l.set_settings(settings(&["Display"]), false);
-        l.set_rows(apps(&["Xa", "Xb"]));
+        l.set_matches(Matches {
+            calc: rows(&["= 1"]).pop(),
+            settings: rows(&["Display"]),
+            apps: rows(&["Xa", "Xb"]),
+            ..Matches::default()
+        });
         l.key(Key::Down);
         let selected = l.list.selected;
-        set_files(&mut l, vec![FoundRow { name: "x.txt".into(), detail: "~".into(), icon: None }]);
-        let refill = || Refill {
-            calc: Some(Canvas::new(2, 2)),
-            apps: vec![None, Some(Canvas::new(16, 16))],
-            settings: vec![Some(Canvas::new(8, 8))],
-            found: vec![vec![Some(Canvas::new(4, 4))]],
-            ..Refill::default()
+        set_files(&mut l, vec![Row { name: "x.txt".into(), detail: "~".into(), icon: None }]);
+        let icon = |p: Pick| match p {
+            Pick::Calc => Some(Canvas::new(2, 2)),
+            Pick::App(1) => Some(Canvas::new(16, 16)),
+            Pick::Setting(0) => Some(Canvas::new(8, 8)),
+            Pick::Found(0, 0) => Some(Canvas::new(4, 4)),
+            _ => None,
         };
-        assert!(l.refill_icons(refill()));
+        assert!(l.refill_icons(icon));
         let widths: Vec<Option<u32>> =
             l.icons.iter().map(|c| c.as_ref().map(|c| c.width)).collect();
         let at = |name: &str| l.list.items.iter().position(|n| n == name).unwrap();
@@ -1388,7 +1245,7 @@ mod tests {
         assert_eq!(widths[at("x.txt")], Some(4));
         assert_eq!(widths[at("= 1")], Some(2));
         assert_eq!(l.list.selected, selected);
-        assert!(!l.refill_icons(refill()), "the same icons change nothing");
+        assert!(!l.refill_icons(icon), "the same icons change nothing");
     }
 
     #[test]
@@ -1396,14 +1253,14 @@ mod tests {
         let mut l = Launcher::new();
         assert_eq!(typed(&mut l, "n"), Event::QueryChanged);
         assert_eq!(l.query(), "n");
-        l.set_rows(apps(&["Notepad", "Notion"]));
+        show(&mut l, &["Notepad", "Notion"]);
         assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.edit.selection(), 1..7);
         assert_eq!(l.query(), "n");
         assert_eq!(typed(&mut l, "o"), Event::QueryChanged);
         assert_eq!(l.query(), "no");
         assert_eq!(l.edit.text(), "no");
-        l.set_rows(apps(&["Notepad", "Notion"]));
+        show(&mut l, &["Notepad", "Notion"]);
         assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.edit.selection(), 2..7);
         assert_eq!(l.list.selected, Some(0));
@@ -1413,10 +1270,10 @@ mod tests {
     fn loose_programs_go_below_the_found_files_and_the_highlight_to_the_first() {
         let mut l = Launcher::new();
         typed(&mut l, "todo");
-        l.set_loose(true);
-        l.set_rows(apps(&["Import from Another Desktop"]));
+        let apps = rows(&["Import from Another Desktop"]);
+        l.set_matches(Matches { apps, loose: true, ..Matches::default() });
         assert_eq!(l.list.items, ["Import from Another Desktop"]);
-        let files = || Section { heading: "Files".into(), rows: apps(&["todo.txt"]) };
+        let files = || Section { heading: "Files".into(), rows: rows(&["todo.txt"]) };
         l.set_found(vec![files()]);
         let lines = ["Files", "todo.txt", "Programs", "Import from Another Desktop"];
         assert_eq!(l.list.items, lines);
@@ -1424,8 +1281,7 @@ mod tests {
         l.key(Key::Down);
         assert_eq!(l.picked(), Some(Pick::App(0)));
 
-        l.set_loose(false);
-        l.set_rows(apps(&["Todoist"]));
+        show(&mut l, &["Todoist"]);
         l.set_found(vec![files()]);
         assert_eq!(l.list.items, ["Todoist", "Files", "todo.txt"]);
         assert_eq!(l.picked(), Some(Pick::App(0)));
@@ -1435,7 +1291,7 @@ mod tests {
     fn a_fuzzy_only_top_row_is_listed_but_not_inlined() {
         let mut l = Launcher::new();
         typed(&mut l, "np");
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         assert_eq!(l.edit.text(), "np");
         assert!(!l.edit.has_selection());
         assert_eq!(l.list.items, vec!["Notepad".to_string()]);
@@ -1445,14 +1301,14 @@ mod tests {
     fn backspace_eats_the_tail_and_holds_completion_off_until_the_next_char() {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         assert_eq!(l.key(Key::Char(EditKey::Backspace { word: false })), Event::QueryChanged);
         assert_eq!(l.edit.text(), "no");
         assert_eq!(l.query(), "no");
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         assert_eq!(l.edit.text(), "no");
         typed(&mut l, "t");
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.edit.selection(), 3..7);
     }
@@ -1461,7 +1317,7 @@ mod tests {
     fn down_and_up_move_the_highlight_without_touching_the_field() {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad", "Notion"]));
+        show(&mut l, &["Notepad", "Notion"]);
         assert_eq!(l.key(Key::Down), Event::None);
         assert_eq!(l.list.selected, Some(1));
         assert_eq!(l.edit.text(), "notepad");
@@ -1478,16 +1334,13 @@ mod tests {
         assert_eq!(l.key(Key::Enter), Event::Close);
         assert_eq!(l.key(Key::Escape), Event::Close);
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad", "Notion"]));
+        show(&mut l, &["Notepad", "Notion"]);
         l.key(Key::Down);
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::App(1)));
     }
 
     fn nothing_found(l: &mut Launcher) {
-        l.set_calc(None);
-        l.set_windows(Vec::new(), false);
-        l.set_settings(Vec::new(), false);
-        l.set_rows(Vec::new());
+        l.set_matches(Matches::default());
         l.set_found(Vec::new());
     }
 
@@ -1508,7 +1361,7 @@ mod tests {
         assert_eq!(l.key(Key::Enter), Event::Close);
         l.set_found(vec![Section {
             heading: "Files".into(),
-            rows: vec![FoundRow { name: "zzqx.txt".into(), detail: "~".into(), icon: None }],
+            rows: vec![Row { name: "zzqx.txt".into(), detail: "~".into(), icon: None }],
         }]);
         assert_eq!(l.list.items, ["Files", "zzqx.txt"], "found rows replace it");
     }
@@ -1519,12 +1372,12 @@ mod tests {
         typed(&mut l, "a");
         let many: Vec<String> = (0..12).map(|i| format!("App {i}")).collect();
         let refs: Vec<&str> = many.iter().map(String::as_str).collect();
-        l.set_rows(apps(&refs));
+        show(&mut l, &refs);
         assert_eq!(l.list.items.len(), MAX_ROWS);
         l.key(Key::Down);
         l.key(Key::Down);
         assert_eq!(l.list.selected, Some(2));
-        l.set_rows(apps(&["App 1"]));
+        show(&mut l, &["App 1"]);
         assert_eq!(l.list.selected, Some(0));
         assert_eq!(l.list.items.len(), 1);
     }
@@ -1533,7 +1386,7 @@ mod tests {
     fn an_arrow_off_a_tail_lands_on_its_edge_instead_of_moving_further() {
         let mut l = Launcher::new();
         typed(&mut l, "n");
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         l.key(Key::Char(EditKey::Left { select: false, word: false }));
         assert_eq!(typed(&mut l, "x"), Event::QueryChanged);
         assert_eq!(l.edit.text(), "nxotepad");
@@ -1541,13 +1394,13 @@ mod tests {
     }
 
     #[test]
-    fn backspace_then_home_holds_completion_off_for_the_next_set_rows() {
+    fn backspace_then_home_holds_completion_off_for_the_next_rows() {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         l.key(Key::Char(EditKey::Backspace { word: false }));
         l.key(Key::Char(EditKey::Home { select: false }));
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         assert_eq!(l.edit.text(), "no");
         assert!(!l.edit.has_selection());
     }
@@ -1597,13 +1450,13 @@ mod tests {
         // An undo checkpoint, then "i" over the 4-byte selection.
         typed(&mut l, "i");
         assert_eq!(l.edit.text(), "ixÉyo");
-        l.set_rows(apps(&["ixÉyoZZZ"]));
+        show(&mut l, &["ixÉyoZZZ"]);
         assert_eq!(l.edit.text(), "ixÉyoZZZ");
         assert_eq!(l.key(Key::Char(EditKey::Undo)), Event::QueryChanged);
         assert_eq!(l.edit.text(), "ixÉyo");
         assert!(!l.edit.has_selection());
         // Undo dropping the tail holds completion off too, as Backspace does.
-        l.set_rows(apps(&["ixÉyoZZZ"]));
+        show(&mut l, &["ixÉyoZZZ"]);
         assert_eq!(l.edit.text(), "ixÉyo");
         assert!(!l.edit.has_selection());
     }
@@ -1612,9 +1465,9 @@ mod tests {
     fn undo_after_typing_over_completions_walks_back_the_typing_alone() {
         let mut l = Launcher::new();
         typed(&mut l, "f");
-        l.set_rows(apps(&["Firefox"]));
+        show(&mut l, &["Firefox"]);
         typed(&mut l, "i");
-        l.set_rows(apps(&["Firefox"]));
+        show(&mut l, &["Firefox"]);
         assert_eq!(l.edit.text(), "firefox");
         l.key(Key::Char(EditKey::Undo));
         assert_eq!(l.edit.text(), "fi", "the first undo drops the completion");
@@ -1628,12 +1481,12 @@ mod tests {
     fn a_navigation_key_off_a_tail_holds_completion_off_until_the_next_char() {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         assert_eq!(l.edit.text(), "notepad");
         l.key(Key::Char(EditKey::SelectAll));
         assert_eq!(l.edit.text(), "notepad", "the tail stays as typed text");
         assert_eq!(l.edit.selection(), 0..7);
-        l.set_rows(apps(&["Notepad Plus"]));
+        show(&mut l, &["Notepad Plus"]);
         assert_eq!(l.edit.text(), "notepad", "nothing completes on its own");
         assert_eq!(typed(&mut l, "x"), Event::QueryChanged);
         assert_eq!(l.edit.text(), "x");
@@ -1659,7 +1512,7 @@ mod tests {
         assert_eq!(hit(&l, 4, 4, &Theme::default()), Hit::Panel);
 
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad", "Notion"]));
+        show(&mut l, &["Notepad", "Notion"]);
         let lay = layout(&l, &theme);
         let list = lay.list.unwrap();
         assert_eq!(list, Rect::new(8, HEAD_H, W - 16, 2 * crate::controls::listbox::ROW_H + 4));
@@ -1687,7 +1540,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad", "Notion", "Gnome Terminal"]));
+        show(&mut l, &["Notepad", "Notion", "Gnome Terminal"]);
         set_files(&mut l, files(&[("notes.txt", "~/Documents"), ("nothing.md", "~")]));
         crate::raster::write_preview(
             &draw(&theme, &text, &l, None, true, None),
@@ -1697,13 +1550,13 @@ mod tests {
 
     const FILES: &str = "Files";
 
-    fn set_files(l: &mut Launcher, rows: Vec<FoundRow>) {
+    fn set_files(l: &mut Launcher, rows: Vec<Row>) {
         l.set_found(vec![Section { heading: FILES.into(), rows }]);
     }
 
-    fn files(rows: &[(&str, &str)]) -> Vec<FoundRow> {
+    fn files(rows: &[(&str, &str)]) -> Vec<Row> {
         rows.iter()
-            .map(|(n, f)| FoundRow { name: n.to_string(), detail: f.to_string(), icon: None })
+            .map(|(n, f)| Row { name: n.to_string(), detail: f.to_string(), icon: None })
             .collect()
     }
 
@@ -1711,7 +1564,7 @@ mod tests {
     fn files_hang_under_a_heading_the_arrows_step_over() {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         set_files(&mut l, files(&[("notes.txt", "~/Documents"), ("nothing.md", "~")]));
         assert_eq!(l.list.items, ["Notepad", FILES, "notes.txt", "nothing.md"]);
         assert_eq!(l.list.greyed, [false, true, false, false]);
@@ -1732,7 +1585,7 @@ mod tests {
     fn with_two_sections() -> Launcher {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         l.set_found(vec![
             Section { heading: FILES.into(), rows: files(&[("notes.txt", "~/Documents")]) },
             Section {
@@ -1807,12 +1660,13 @@ mod tests {
         nothing_found(&mut no_match);
         let mut details = Launcher::new();
         typed(&mut details, "calc");
-        let row = |detail: &str| FoundRow {
+        let row = |detail: &str| Row {
             name: "Calculator".into(),
             detail: detail.into(),
             icon: Some(Canvas::new(16, 16)),
         };
-        details.set_rows(vec![row("Scientific calculator"), row("org.kde.kcalc")]);
+        let apps = vec![row("Scientific calculator"), row("org.kde.kcalc")];
+        details.set_matches(Matches { apps, ..Matches::default() });
         for (pin, l) in [
             ("controls/launcher_sections", sections),
             ("controls/launcher_no_match", no_match),
@@ -1868,8 +1722,9 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "no");
         let names: Vec<String> = (1..=8).map(|i| format!("Notes {i}")).collect();
-        l.set_settings(settings(&["Notifications", "Network", "Mouse", "Sounds"]), false);
-        l.set_rows(apps(&names.iter().map(String::as_str).collect::<Vec<_>>()));
+        let settings = rows(&["Notifications", "Network", "Mouse", "Sounds"]);
+        let apps = rows(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        l.set_matches(Matches { settings, apps, ..Matches::default() });
         let names: Vec<String> = (1..=8).map(|i| format!("note{i}.txt")).collect();
         let found: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "~")).collect();
         set_files(&mut l, files(&found));
@@ -2022,7 +1877,6 @@ mod tests {
     fn with_no_app_matching_the_first_file_is_highlighted_and_up_stays_on_it() {
         let mut l = Launcher::new();
         typed(&mut l, "zq");
-        l.set_rows(Vec::new());
         set_files(&mut l, files(&[("zq.txt", "~")]));
         assert_eq!(l.picked(), Some(Pick::Found(0, 0)));
         l.key(Key::Up);
@@ -2035,9 +1889,12 @@ mod tests {
     fn with_every_kind() -> Launcher {
         let mut l = Launcher::new();
         typed(&mut l, "2+3*4");
-        l.set_calc(rows(&["= 14"]).pop());
-        l.set_settings(settings(&["Mouse"]), false);
-        l.set_rows(apps(&["2048"]));
+        l.set_matches(Matches {
+            calc: rows(&["= 14"]).pop(),
+            settings: rows(&["Mouse"]),
+            apps: rows(&["2048"]),
+            ..Matches::default()
+        });
         set_files(&mut l, files(&[("2+3*4.txt", "~")]));
         l
     }
@@ -2072,10 +1929,8 @@ mod tests {
     fn windows_ranked_first_lead_under_their_heading_and_programs_get_one() {
         let mut l = Launcher::new();
         typed(&mut l, "fire");
-        l.set_calc(None);
-        l.set_windows(rows(&["Mozilla Firefox"]), true);
-        l.set_settings(Vec::new(), false);
-        l.set_rows(apps(&["Firefox"]));
+        let (windows, apps) = (rows(&["Mozilla Firefox"]), rows(&["Firefox"]));
+        l.set_matches(Matches { windows, windows_first: true, apps, ..Matches::default() });
         assert_eq!(
             l.list.items,
             [&windows_heading(), "Mozilla Firefox", &programs_heading(), "Firefox"]
@@ -2096,10 +1951,8 @@ mod tests {
     fn settings_ranked_first_lead_under_their_heading_and_programs_get_one() {
         let mut l = Launcher::new();
         typed(&mut l, "dis");
-        l.set_calc(None);
-        l.set_windows(Vec::new(), false);
-        l.set_settings(settings(&["Display"]), true);
-        l.set_rows(apps(&["Display Tool"]));
+        let (settings, apps) = (rows(&["Display"]), rows(&["Display Tool"]));
+        l.set_matches(Matches { settings, settings_first: true, apps, ..Matches::default() });
         assert_eq!(
             l.list.items,
             [&settings_heading(), "Display", &programs_heading(), "Display Tool"]
@@ -2113,10 +1966,13 @@ mod tests {
     fn windows_ranked_after_the_programs_hang_under_them_and_the_field_completes() {
         let mut l = Launcher::new();
         typed(&mut l, "te");
-        l.set_calc(None);
-        l.set_windows(rows(&["notes.txt - Editor"]), false);
-        l.set_settings(settings(&["Keyboard"]), false);
-        l.set_rows(apps(&["Terminal"]));
+        let mut m = Matches {
+            windows: rows(&["notes.txt - Editor"]),
+            settings: rows(&["Keyboard"]),
+            apps: rows(&["Terminal"]),
+            ..Matches::default()
+        };
+        l.set_matches(m.clone());
         assert_eq!(
             l.list.items,
             ["Terminal", &windows_heading(), "notes.txt - Editor", &settings_heading(), "Keyboard"]
@@ -2125,7 +1981,8 @@ mod tests {
         assert_eq!(l.edit.text(), "terminal", "completed in the typed casing");
         l.key(Key::Down);
         assert_eq!(l.picked(), Some(Pick::Window(0)));
-        l.set_windows(Vec::new(), true);
+        (m.windows, m.windows_first) = (Vec::new(), true);
+        l.set_matches(m);
         assert!(
             !l.list.items.iter().any(|i| i == &windows_heading() || i == &programs_heading()),
             "no window rows, no headings for them"
@@ -2175,9 +2032,8 @@ mod tests {
     fn settings_alone_highlight_their_first_row() {
         let mut l = Launcher::new();
         typed(&mut l, "wifi");
-        l.set_calc(None);
-        l.set_settings(settings(&["Network Connections"]), false);
-        l.set_rows(Vec::new());
+        let settings = rows(&["Network Connections"]);
+        l.set_matches(Matches { settings, ..Matches::default() });
         assert_eq!(l.list.items, [&settings_heading(), "Network Connections"]);
         assert_eq!(l.picked(), Some(Pick::Setting(0)));
         l.key(Key::Up);
@@ -2189,11 +2045,9 @@ mod tests {
     fn a_settings_row_dims_what_it_was_found_by_after_its_name() {
         let mut l = Launcher::new();
         typed(&mut l, "disk");
-        l.set_calc(None);
-        let mut rows = settings(&["Advanced", "Keyboard"]);
-        rows[0].detail = "low disk space".into();
-        l.set_settings(rows, false);
-        l.set_rows(Vec::new());
+        let mut settings = rows(&["Advanced", "Keyboard"]);
+        settings[0].detail = "low disk space".into();
+        l.set_matches(Matches { settings, ..Matches::default() });
         assert_eq!(l.list.items, [&settings_heading(), "Advanced", "Keyboard"]);
         assert_eq!(l.list.detail, ["", "low disk space", ""]);
     }
@@ -2290,7 +2144,7 @@ mod tests {
         crate::pins::fonts();
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad"]));
+        show(&mut l, &["Notepad"]);
         let mut got = Vec::new();
         for (name, base) in dark_themes() {
             if panel::glass(&base).is_some() {
