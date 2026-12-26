@@ -346,7 +346,8 @@ impl State {
                 crate::desktopview::arrange_menu(self.desktop_auto_arrange(), sort)
             }
             DesktopCommand::Widgets => {
-                crate::deskwidgets::widgets_menu(&self.config.desktop_widgets)
+                let on = &self.config.desktop_widgets;
+                crate::deskwidgets::widgets_menu(on, &self.widgets.store)
             }
             DesktopCommand::New => {
                 let view = self.desktop.as_ref()?;

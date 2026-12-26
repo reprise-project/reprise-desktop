@@ -95,15 +95,27 @@ fn a_dropped_widget_lands_on_the_cell_its_cells_corner_is_nearest() {
 
 #[test]
 fn the_widgets_menu_ticks_what_stands_and_a_widget_menu_ends_in_remove() {
-    let (items, commands) = split(widgets_menu(&[Kind::Meter]));
+    let store = Store::parse("[clock]\nface = \"digital\"\n");
+    let (items, commands) = split(widgets_menu(&[Kind::Meter], &store));
     let ticks: Vec<bool> =
-        (items.iter()).map(|i| matches!(i, MenuItem::Entry { checked: true, .. })).collect();
+        (items[..3].iter()).map(|i| matches!(i, MenuItem::Entry { checked: true, .. })).collect();
     assert_eq!(ticks, [false, false, true]);
     assert_eq!(commands[0], Some(DesktopCommand::ToggleWidget(Kind::Clock)));
-    let store = Store::parse("[clock]\nface = \"digital\"\n");
+    use DesktopCommand::{ClockFace, ClockSeconds, MeterLook};
+    let meter = [Some(MeterLook(MeterStyle::Bars)), Some(MeterLook(MeterStyle::Graph))];
+    assert_eq!(commands[3..], [&[None], &meter[..]].concat());
+    assert_eq!(widgets_menu(&[Kind::Calendar], &store).len(), 3, "it has no options");
+    let (items, commands) = split(widgets_menu(&Kind::ALL, &store));
+    let clock =
+        [Some(ClockFace(Face::Analog)), Some(ClockFace(Face::Digital)), None, Some(ClockSeconds)];
+    assert_eq!(commands[3..], [&[None], &clock[..], &[None], &meter[..]].concat());
+    let mut keys: Vec<char> = items.iter().filter_map(MenuItem::access_key).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), 8, "one access key each");
     let (items, commands) = split(widget_menu(Kind::Clock, &store));
     assert!(
-        matches!(&items[1], MenuItem::Entry { label, checked: true, radio: true, .. } if label == "Digital")
+        matches!(&items[1], MenuItem::Entry { label, checked: true, radio: true, .. } if label == "Digital Clock")
     );
     assert_eq!(commands.last(), Some(&Some(DesktopCommand::RemoveWidget(Kind::Clock))));
     let (items, _) = split(widget_menu(Kind::Calendar, &store));

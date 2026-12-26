@@ -34,7 +34,7 @@ pub use store::Store;
 
 #[derive(Default)]
 pub struct DeskWidgets {
-    store: Store,
+    pub(crate) store: Store,
     shown: Vec<Shown>,
     /// The meter's samples, kept while it is hidden or removed.
     meter: Meter,
@@ -105,10 +105,11 @@ fn calendar_now() -> Calendar {
     cal
 }
 
-pub fn widget_menu(kind: Kind, store: &Store) -> Rows<DesktopCommand> {
+/// How `kind` can look; no row for the calendar.
+fn options(kind: Kind, store: &Store) -> Rows<DesktopCommand> {
     use DesktopCommand as Dc;
     let radio = |label: &str, on: bool| entry(label).radio(true).checked(on);
-    let mut rows = match kind {
+    match kind {
         Kind::Clock => vec![
             (
                 radio(&tr!("desk-widget-analog"), store.clock.face == Face::Analog),
@@ -135,22 +136,32 @@ pub fn widget_menu(kind: Kind, store: &Store) -> Rows<DesktopCommand> {
             ),
         ],
         Kind::Calendar => Vec::new(),
-    };
+    }
+}
+
+pub fn widget_menu(kind: Kind, store: &Store) -> Rows<DesktopCommand> {
+    let mut rows = options(kind, store);
     if !rows.is_empty() {
         rows.push((MenuItem::Separator, None));
     }
-    rows.push((entry(&tr!("desk-widget-remove")), Some(Dc::RemoveWidget(kind))));
+    rows.push((entry(&tr!("desk-widget-remove")), Some(DesktopCommand::RemoveWidget(kind))));
     rows
 }
 
-pub fn widgets_menu(on: &[Kind]) -> Rows<DesktopCommand> {
-    Kind::ALL
-        .into_iter()
-        .map(|k| {
-            let row = entry(&k.label()).checked(on.contains(&k));
-            (row, Some(DesktopCommand::ToggleWidget(k)))
-        })
-        .collect()
+/// With the options of the widgets that are `on`, as no key opens a widget's own menu.
+pub fn widgets_menu(on: &[Kind], store: &Store) -> Rows<DesktopCommand> {
+    let ticks = Kind::ALL.into_iter().map(|k| {
+        let row = entry(&k.label()).checked(on.contains(&k));
+        (row, Some(DesktopCommand::ToggleWidget(k)))
+    });
+    let mut rows: Rows<_> = ticks.collect();
+    for options in Kind::ALL.into_iter().filter(|k| on.contains(k)).map(|k| options(k, store)) {
+        if !options.is_empty() {
+            rows.push((MenuItem::Separator, None));
+            rows.extend(options);
+        }
+    }
+    rows
 }
 
 /// A widget to stand on one output: its panel's size and its cell saved there, in 100% cells.
