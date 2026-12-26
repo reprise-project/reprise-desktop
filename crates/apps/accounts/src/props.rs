@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 use reprise_accounts_helper::remote as helper;
 
 use crate::acct::{Op, PasswordMode, User, only_admin};
-use crate::picture::Source;
+use crate::picture::{self, Source};
 use crate::remote::LogOn;
 
 pub const CLIENT: (i32, i32) = (398, 410);
@@ -288,8 +288,7 @@ impl Props {
         self.sync();
     }
 
-    /// The size [`Props::browsed`] wants its preview at: [`PREVIEW_PX`] grown with the text.
-    pub fn preview_px(&self) -> u32 {
+    fn preview_px(&self) -> u32 {
         self.units.px(PREVIEW_PX)
     }
 
@@ -298,14 +297,12 @@ impl Props {
         self.units = u;
         let px = self.preview_px();
         let preview = match &self.picture {
-            Some(src) => crate::picture::load(src, px),
-            None => Some(face(&self.user, px)),
+            Some(src) => picture::draw(src, px),
+            None => face(&self.user, px),
         };
         userpicture::regrow(&mut self.sheet.pages[TAB_PICTURE], u);
-        if let Some(preview) = preview {
-            self.sheet.pages[TAB_GENERAL].set_picture(FACE, face_of(&preview, u));
-            self.sheet.pages[TAB_PICTURE].set_picture(PREVIEW, preview);
-        }
+        self.sheet.pages[TAB_GENERAL].set_picture(FACE, face_of(&preview, u));
+        self.sheet.pages[TAB_PICTURE].set_picture(PREVIEW, preview);
     }
 
     pub fn window_title(&self) -> String {
@@ -558,7 +555,7 @@ impl Props {
             }
             propsheet::Event::Page(_, form::Event::Changed(STOCK)) => {
                 if let Some(p) = userpicture::picked(&self.sheet.pages[TAB_PICTURE]) {
-                    self.show_picture(Source::Stock(p), userpic::draw(p, self.preview_px()));
+                    self.show_picture(Source::Stock(p));
                 }
                 Outcome::Redraw
             }
@@ -573,7 +570,8 @@ impl Props {
         }
     }
 
-    fn show_picture(&mut self, src: Source, preview: Canvas) {
+    fn show_picture(&mut self, src: Source) {
+        let preview = picture::draw(&src, self.preview_px());
         let small = face_of(&preview, self.units);
         self.sheet.pages[TAB_PICTURE].set_picture(PREVIEW, preview);
         self.sheet.pages[TAB_GENERAL].set_picture(FACE, small);
@@ -585,10 +583,10 @@ impl Props {
         userpicture::select(&mut self.sheet.pages[TAB_PICTURE], p);
     }
 
-    /// `preview` is the picture's square at [`Props::preview_px`].
-    pub fn browsed(&mut self, path: PathBuf, preview: Canvas) {
+    /// `picked` is as [`picture::load_file`] gives it.
+    pub fn browsed(&mut self, picked: Canvas) {
         userpicture::select(&mut self.sheet.pages[TAB_PICTURE], None);
-        self.show_picture(Source::File(path), preview);
+        self.show_picture(Source::File(picked));
     }
 
     /// `user` as read back after a change is the new baseline. The password fields empty.
@@ -757,6 +755,7 @@ mod tests {
             real_name: "Jo Doe".into(),
             admin,
             icon: String::new(),
+            face: None,
             stock: 0,
             home: "/home/jo".into(),
             you,

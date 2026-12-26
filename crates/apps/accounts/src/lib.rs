@@ -1157,11 +1157,10 @@ impl AccountsApp {
     }
 
     fn picture_picked(&mut self, path: &Path) {
-        let px = self.props.as_ref().map_or(props::PREVIEW_PX, |p| p.preview_px());
-        match picture::load_file(path, px) {
+        match picture::load_file(path) {
             Some(c) => {
                 if let Some(p) = &mut self.props {
-                    p.browsed(path.to_path_buf(), c);
+                    p.browsed(c);
                 }
             }
             None => {
@@ -1989,7 +1988,7 @@ mod tests {
         app.users.refresh(rows.clone(), faces(2));
         app.open_props(1001);
         let p = app.props.as_mut().unwrap();
-        p.browsed("/tmp/face.png".into(), Canvas::new(4, 4));
+        p.browsed(Canvas::new(4, 4));
         let page = &mut p.sheet.pages[props::TAB_GENERAL];
         page.set_check("standard", false);
         page.set_check("admin", true);
