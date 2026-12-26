@@ -59,11 +59,17 @@ fn plurals_follow_the_language_and_no_isolation_marks_are_added() {
 
 #[test]
 fn numbers_group_and_take_their_fraction_digits() {
-    let en = Separators { group: ",".into(), decimal: ".".into() };
-    let de = Separators { group: ".".into(), decimal: ",".into() };
+    let en = Separators::new(",", ".");
+    let de = Separators::new(".", ",");
+    let india = Separators { sizes: group_sizes(&[3, 2]), ..en.clone() };
     let opts = FluentNumberOptions::default();
     assert_eq!(format_number(16_777_216.0, &opts, &en), "16,777,216");
     assert_eq!(format_number(16_777_216.0, &opts, &de), "16.777.216");
+    assert_eq!(format_number(16_777_216.0, &opts, &india), "1,67,77,216");
+    assert_eq!(format_number(1234.0, &opts, &india), "1,234");
+    for grouping in [&[3, 3][..], &[3], &[127], &[]] {
+        assert_eq!(group_sizes(grouping), (3, 3), "{grouping:?}");
+    }
     assert_eq!(format_number(999.0, &opts, &en), "999");
     assert_eq!(format_number(-1234.5, &opts, &en), "-1,234.5");
     let two = FluentNumberOptions {
@@ -151,7 +157,7 @@ fn a_number_in_the_separator_strings_formats_without_the_separators() {
     let c = Catalog::english(
         "number-group-separator = { 1000 }\nnumber-decimal-separator = { \"\\u202F\" }",
     );
-    let Separators { group, decimal } = separators_from(|| {
+    let Separators { group, decimal, .. } = separators_from(|| {
         [c.tr_args("number-group-separator", &[]), c.tr_args("number-decimal-separator", &[])]
     });
     assert_eq!(group, "1000");
