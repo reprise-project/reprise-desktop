@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use zbus::{Connection, Message, OwnedVariant};
 
-use crate::PROPERTIES;
+use crate::property;
 
 pub const NAME: &str = "net.hadess.SensorProxy";
 pub const PATH: &str = "/net/hadess/SensorProxy";
@@ -52,25 +52,15 @@ fn change_of(iface: &str, changed: &HashMap<String, OwnedVariant>) -> Option<Cha
     Some(Change { has_accelerometer, orientation })
 }
 
-async fn property<T>(conn: &Connection, name: &str) -> zbus::Result<T>
-where
-    T: TryFrom<OwnedVariant>,
-    T::Error: Into<zbus::Error>,
-{
-    let reply = conn.call_method(Some(NAME), PATH, Some(PROPERTIES), "Get", &(IFACE, name)).await?;
-    let v: OwnedVariant = reply.body().deserialize()?;
-    T::try_from(v).map_err(Into::into)
-}
-
 /// Whether the proxy runs (the bus starts it when installed) and reports an accelerometer.
 pub async fn has_accelerometer(conn: &Connection) -> bool {
-    property::<bool>(conn, "HasAccelerometer").await.unwrap_or(false)
+    property::<bool>(conn, NAME, PATH, IFACE, "HasAccelerometer").await.unwrap_or(false)
 }
 
 /// The orientation now; None while it is undefined. Read after [`claim`]: an unclaimed sensor
 /// is not read.
 pub async fn orientation(conn: &Connection) -> zbus::Result<Option<Orientation>> {
-    let s: String = property(conn, "AccelerometerOrientation").await?;
+    let s: String = property(conn, NAME, PATH, IFACE, "AccelerometerOrientation").await?;
     Ok(Orientation::named(&s))
 }
 

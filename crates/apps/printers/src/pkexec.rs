@@ -8,7 +8,7 @@
 
 use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -21,8 +21,6 @@ use crate::http::{Address, Server};
 use crate::pkhelper::Call;
 
 const PKEXEC: &str = "/usr/bin/pkexec";
-/// Where Arch and Debian keep CUPS's admin tools, as the helper looks for them.
-const TOOL_DIRS: [&str; 2] = ["/usr/sbin", "/usr/bin"];
 /// The password prompt's own limit, then the helper's run: an IPP Everywhere add asks the
 /// printer.
 const LIMIT: Duration = Duration::from_secs(reprisebus::polkit::PROMPT_TIMEOUT.as_secs() + 60);
@@ -45,11 +43,7 @@ pub fn available(server: &Server) -> bool {
     matches!(&server.at, Address::Socket(p) if p == Path::new(helper::SOCKET))
         && Path::new(PKEXEC).is_file()
         && Path::new(helper::PATH).is_file()
-        && tool("lpadmin").is_some()
-}
-
-fn tool(name: &str) -> Option<PathBuf> {
-    (TOOL_DIRS.iter()).map(|d| Path::new(d).join(name)).find(|p| p.is_file())
+        && helper::tool("lpadmin").is_some()
 }
 
 /// The helper's verb making `c`, when it makes one.
@@ -222,7 +216,7 @@ fn exec(verbs: &[Verb], stdin: Option<File>) -> std::result::Result<String, Fail
     let mut args = Vec::new();
     for v in verbs {
         let (name, _) = v.command();
-        if tool(name).is_none() {
+        if helper::tool(name).is_none() {
             return Err(before(tr!("pkexec-no-tool", tool = name)));
         }
         args.extend(v.args());

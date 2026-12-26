@@ -5,6 +5,7 @@
 use std::fs::File;
 use std::io::{Seek, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::path::{Path, PathBuf};
 
 /// Where the packages install the helper; the polkit action names this path.
 pub const PATH: &str = "/usr/lib/reprise/reprise-printers-helper";
@@ -119,6 +120,11 @@ pub enum Refused {
     Search,
     /// No verb, an unknown one, missing arguments, too many verbs, or two reading stdin.
     Usage,
+}
+
+/// The CUPS tool `name` where Arch and Debian keep it.
+pub fn tool(name: &str) -> Option<PathBuf> {
+    ["/usr/sbin", "/usr/bin"].iter().map(|d| Path::new(d).join(name)).find(|p| p.is_file())
 }
 
 impl Verb {

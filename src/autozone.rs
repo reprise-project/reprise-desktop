@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
-use reprisebus::{On, PROPERTIES};
-use zbus::{OwnedObjectPath, OwnedVariant, Variant};
+use reprisebus::{On, PROPERTIES, property};
+use zbus::{OwnedObjectPath, Variant};
 
 use crate::compositor::State;
 use crate::ondemand::OnDemand;
@@ -284,22 +284,6 @@ async fn set(
     conn.call_method(Some(GEOCLUE), client, Some(PROPERTIES), "Set", &(CLIENT, name, value))
         .await
         .map(|_| ())
-}
-
-async fn property<T>(
-    conn: &zbus::Connection,
-    dest: &str,
-    path: &str,
-    iface: &str,
-    name: &str,
-) -> zbus::Result<T>
-where
-    T: TryFrom<OwnedVariant>,
-    T::Error: Into<zbus::Error>,
-{
-    let reply = conn.call_method(Some(dest), path, Some(PROPERTIES), "Get", &(iface, name)).await?;
-    let v: OwnedVariant = reply.body().deserialize()?;
-    T::try_from(v).map_err(Into::into)
 }
 
 async fn timedated_zone(conn: &zbus::Connection) -> zbus::Result<String> {

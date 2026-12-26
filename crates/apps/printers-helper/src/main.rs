@@ -7,18 +7,11 @@
 //! failed (its message on stderr), 2 refused before anything ran.
 
 use std::io::Read;
-use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-use reprise_printers_helper::{SOCKET, Verb, parse, sealed};
+use reprise_printers_helper::{SOCKET, Verb, parse, sealed, tool};
 
-/// Where Arch and Debian keep CUPS's tools.
-const TOOL_DIRS: [&str; 2] = ["/usr/sbin", "/usr/bin"];
 const MAX_PPD: u64 = 16 << 20;
-
-fn tool(name: &str) -> Option<PathBuf> {
-    (TOOL_DIRS.iter()).map(|d| Path::new(d).join(name)).find(|p| p.is_file())
-}
 
 fn refuse(why: &str) -> ExitCode {
     eprintln!("reprise-printers-helper: {why}");

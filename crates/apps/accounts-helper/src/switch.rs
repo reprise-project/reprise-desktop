@@ -8,9 +8,8 @@ use std::ffi::OsString;
 use std::io;
 
 use crate::add::{Run, plain_hash, set_password};
-use crate::plain_login;
-use crate::remote::{Account, Group, takes};
-use crate::why;
+use crate::remote::{Account, Group, person, takes};
+use crate::{login_arg, why};
 
 pub const SWITCH: &str = "--switch";
 
@@ -141,23 +140,14 @@ impl Switch {
         let to = (Turn::ALL.into_iter())
             .find(|t| to.to_str() == Some(t.word()))
             .ok_or_else(|| format!("{to:?} is not on, off or new-password"))?;
-        match login.to_str() {
-            Some(l) if plain_login(l) => Ok(Switch { login: l.into(), to }),
-            _ => Err(format!("login {login:?} is not a plain user name")),
-        }
+        Ok(Switch { login: login_arg(login)?, to })
     }
 
     /// Refuses to switch off the caller or the last administrator who can still log on, and to give
     /// a new password to an account that is not switched off. Reads the change back.
     pub fn run(&self, hash: &str, sys: &System) -> Result<(), Failed> {
         let login = self.login.as_str();
-        let found = (sys.account)(login).map_err(|e| format!("login {login}: {}", why(&e)))?;
-        let Some(who) = found else {
-            return Err(format!("there is no account {login}").into());
-        };
-        if who.name != login || !takes(who.uid, login) {
-            return Err(format!("{login} is not a person's account").into());
-        }
+        let who = person(sys.account, login)?;
         let usermod = |args: &[&str]| (sys.run)(USERMOD, &[args, &["--", login]].concat(), None);
         match self.to {
             Turn::Off => {
