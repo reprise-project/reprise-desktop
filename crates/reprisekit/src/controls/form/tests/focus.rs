@@ -26,6 +26,10 @@ fn a_focus_in_the_group_follows_the_radio_the_host_checks() {
     f.focus_id("saver");
     f.set_check("balanced", true);
     assert_eq!(f.focus, f.index_of("saver"), "a focus the host put on an unchecked one stays");
+    for (id, on) in [("saver", false), ("balanced", false), ("saver", true), ("balanced", true)] {
+        f.set_enabled(id, on);
+    }
+    assert_eq!(f.focus, f.index_of("balanced"), "parked, then lit again one by one");
 }
 
 fn checked(f: &Form, id: &str) -> bool {
