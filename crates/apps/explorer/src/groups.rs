@@ -367,23 +367,10 @@ mod tests {
             name: name.into(),
             path: Path::new("/f").join(name),
             is_dir: dir,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
             size,
             modified,
-            mime: None,
             kind: kind.into(),
-            drive: None,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         }
     }
 

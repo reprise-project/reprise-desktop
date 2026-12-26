@@ -169,7 +169,7 @@ pub fn tasks(place: &Place, sel: Sel, count: usize) -> PaneSection {
         ),
         _ => (tr!("pane-tasks-file-and-folder-tasks"), folder_tasks(sel)),
     };
-    PaneSection { title: title.to_string(), rows }
+    PaneSection { title, rows }
 }
 
 pub fn picture_tasks(p: Pictures) -> PaneSection {

@@ -213,23 +213,10 @@ mod tests {
             name: name.to_string(),
             path: PathBuf::from("/tmp").join(name),
             is_dir,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
             size,
             modified,
-            mime: None,
             kind: if is_dir { "File folder" } else { "Text Document" }.into(),
-            drive: None,
-            mount_root: false,
-            trashed: None,
-            shortcut: None,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
+            ..Item::default()
         }
     }
 

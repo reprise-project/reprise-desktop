@@ -181,7 +181,7 @@ impl Explorer {
         let launcher = |t: &Target| t.launcher(&name, icon.as_deref());
         let Some(text) = w.target.as_ref().and_then(launcher) else {
             return self.message_box(
-                &newshortcut_title(),
+                &reprisekit::controls::newshortcut::title(),
                 tr!("new-shortcut-write-shortcut-a-shortcut-cannot-hold-that-name"),
                 ctx,
             );
@@ -228,10 +228,6 @@ impl Explorer {
             }
         }
     }
-}
-
-fn newshortcut_title() -> String {
-    reprisekit::controls::newshortcut::title().to_string()
 }
 
 /// The file dialog a host keeps for Browse..., Open With's or the wizard's.

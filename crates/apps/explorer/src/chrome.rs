@@ -486,7 +486,7 @@ impl Explorer {
                 crate::menus::organize_menu(&self.bar_menu_state(), &menu_glyph(ctx))
             }
             BarMenu::OpenWith => match self.sv.selection.single() {
-                Some(i) => crate::menus::open_with_items(&self.build_open_with(i, &mut waits, ctx)),
+                Some(i) => crate::menus::open_with_menu(&self.build_open_with(i, &mut waits, ctx)),
                 None => Menu::default(),
             },
         };

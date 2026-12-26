@@ -25,7 +25,7 @@ const RO_FALSE: reprisefs::props::AttrMoves = reprisefs::props::AttrMoves {
     executable: None,
     allow: None,
 };
-use reprisekit::controls::form::Item;
+use reprisekit::controls::form::{Control, Item};
 use reprisekit::raster::Canvas;
 use reprisekit::textedit::TextEdit;
 use reprisekit::theme::{FontConfig, TextUnits, Theme};
@@ -182,31 +182,7 @@ fn props(info: FileInfo) -> Props {
     let name = info.name.clone();
     let (page, height) = general_page(&facts(&info, true), &name, None, None);
     let sheet = PropSheet::new(&["General"], vec![page], (SHEET_W, height));
-    Props {
-        caption: name.clone(),
-        opened_read_only: reprisekit::controls::filesheet::read_only(sheet.open()),
-        opened_name: name,
-        restore: None,
-        drive: None,
-        relabel: None,
-        volume: None,
-        labelling: false,
-        set: None,
-        robots: None,
-        adv: None,
-        summary: None,
-        own_icon: None,
-        icon_chosen: None,
-        picture_chosen: None,
-        picks: Default::default(),
-        checksums: Default::default(),
-        walk: Default::default(),
-        names: Default::default(),
-        asked: Default::default(),
-        id: crate::dialogs::SheetId { win: PROPS, opened: 0 },
-        info,
-        sheet,
-    }
+    Props { caption: name.clone(), opened_name: name, ..Props::of(info, sheet) }
 }
 
 /// Which place gets a sheet with nothing selected, and its name field and

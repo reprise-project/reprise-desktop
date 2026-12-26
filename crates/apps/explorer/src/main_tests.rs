@@ -264,19 +264,7 @@ impl Held {
 }
 
 pub(crate) fn window(ex: Explorer) -> Lazy {
-    Lazy {
-        start: Start {
-            place: ex.place.clone(),
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        },
-        inner: Some(ex),
-        units: TextUnits::ONE,
-    }
+    Lazy { start: Start::at(ex.place.clone()), inner: Some(ex), units: TextUnits::ONE }
 }
 
 /// The Desktop folder is read once per process from the environment, so a test that acts on files
@@ -311,23 +299,10 @@ fn item(name: &str, is_dir: bool, size: u64, kind: &str, modified: Option<i64>) 
         name: name.to_string(),
         path: PathBuf::from("/tmp").join(name),
         is_dir,
-        is_link: false,
-        broken_link: false,
-        exec: false,
-        program: None,
-        hidden: false,
         size,
         modified,
-        mime: None,
         kind: kind.to_string(),
-        drive: None,
-        mount_root: false,
-        takes_writes: false,
-        allow_launching: false,
-        changed: None,
-        folder_sized: false,
-        trashed: None,
-        shortcut: None,
+        ..Item::default()
     }
 }
 

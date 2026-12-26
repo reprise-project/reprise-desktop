@@ -15,7 +15,7 @@ pub use reprisekit::controls::filesheet::{
     ADV_CANCEL, ADV_OK, ADVANCED, ATTR_CANCEL, ATTR_OK, ATTR_SIZE, BIN_SHEET_H, CHANGE, Facts,
     ICON_PX, READ_ONLY, RESTORE, SHEET_W, attr_tree_picked, bin_page, calculating, general_page,
 };
-use reprisekit::controls::form::{Control, Form};
+use reprisekit::controls::form::Form;
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::text::{TextRenderer, escape_mnemonic};
 use reprisekit::theme::TextUnits;
@@ -275,6 +275,34 @@ fn bin_size(info: &FileInfo) -> String {
 }
 
 impl Props {
+    pub(crate) fn of(info: FileInfo, sheet: PropSheet) -> Props {
+        Props {
+            opened_read_only: filesheet::read_only(&sheet.pages[0]),
+            info,
+            sheet,
+            opened_name: String::new(),
+            caption: String::new(),
+            restore: None,
+            drive: None,
+            relabel: None,
+            volume: None,
+            labelling: false,
+            set: None,
+            robots: None,
+            adv: None,
+            summary: None,
+            own_icon: None,
+            icon_chosen: None,
+            picture_chosen: None,
+            picks: Default::default(),
+            checksums: Default::default(),
+            walk: Default::default(),
+            names: Default::default(),
+            asked: Default::default(),
+            id: crate::dialogs::SheetId { win: PROPS, opened: 0 },
+        }
+    }
+
     pub fn general(&self) -> &Form {
         &self.sheet.pages[0]
     }
@@ -626,11 +654,7 @@ impl Props {
             for (id, value) in
                 [(filesheet::COUNT, facts.count), ("v_size", facts.size), ("v_disk", facts.on_disk)]
             {
-                if let Some(it) = page.item_mut(id)
-                    && let Control::Label { text, .. } = &mut it.control
-                {
-                    *text = value;
-                }
+                page.set_text(id, &value);
             }
             return;
         }
@@ -646,11 +670,7 @@ impl Props {
             ("v_disk", size_text(format_size(t.on_disk), t.partial, t.denied)),
             ("v_has", contains_text(t.files, t.folders, t.partial, t.denied)),
         ] {
-            if let Some(it) = page.item_mut(id)
-                && let Control::Label { text, .. } = &mut it.control
-            {
-                *text = value;
-            }
+            page.set_text(id, &value);
         }
     }
 }

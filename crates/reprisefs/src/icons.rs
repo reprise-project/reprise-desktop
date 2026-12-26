@@ -329,23 +329,9 @@ mod tests {
             name: "a".into(),
             path: PathBuf::from("/tmp/a"),
             is_dir,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
-            size: 0,
-            modified: None,
             mime: mime.map(str::to_string),
-            kind: String::new(),
             drive,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         }
     }
 
@@ -390,23 +376,7 @@ mod tests {
             name: "Tunes".into(),
             path: dir.path().to_path_buf(),
             is_dir: true,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
-            size: 0,
-            modified: None,
-            mime: None,
-            kind: String::new(),
-            drive: None,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         };
         let has = |n: &str| n == "folder-music";
         crate::meta::set_folder_icon(dir.path(), Some("folder-music")).unwrap();
@@ -425,23 +395,8 @@ mod tests {
             name: "STICK".into(),
             path: dir.path().to_path_buf(),
             is_dir: true,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
-            size: 0,
-            modified: None,
-            mime: None,
-            kind: String::new(),
             drive: Some(DriveKind::Removable),
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         };
         let has = |n: &str| n == "folder-music";
         assert_eq!(icon_of(&it, &[], &has), DriveKind::Removable.icon());
@@ -455,23 +410,8 @@ mod tests {
             name: "remote".into(),
             path: dir.path().to_path_buf(),
             is_dir: true,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
-            size: 0,
-            modified: None,
-            mime: None,
-            kind: String::new(),
-            drive: None,
             mount_root: true,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         };
         assert_eq!(own_look(&it).0, None, "a mount point's .directory is not read");
         let has = |n: &str| n == "folder-music";
@@ -483,24 +423,9 @@ mod tests {
         let it = Item {
             name: "notes.txt".into(),
             path: PathBuf::from("/tmp/notes.txt"),
-            is_dir: false,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
-            size: 0,
-            modified: None,
             mime: Some("text/plain".into()),
             kind: "TXT File".into(),
-            drive: None,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         };
         let themed = |n: &str| n != "text-plain";
         assert_eq!(icon_of(&it, &[], &themed), "gnome-mime-text-plain");

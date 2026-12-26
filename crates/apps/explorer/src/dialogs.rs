@@ -774,7 +774,7 @@ impl Explorer {
         if let Some(edit) = self.address.combo.edit.as_mut() {
             edit.select_all();
         }
-        let text = place::not_found_text(typed);
+        let text = repriseapp::navrow::panel::not_found(typed);
         self.message_box(&tr!("explorer"), text, ctx)
     }
 

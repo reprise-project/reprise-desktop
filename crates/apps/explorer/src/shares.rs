@@ -826,7 +826,7 @@ pub(crate) mod tests {
         ex.poll_connection(&mut ctx);
         assert_eq!(ex.place, Place::Network("smb://nas/".into()));
         assert_eq!(ex.place.title(), "nas");
-        assert_eq!(ex.place.parent(), Some(Place::network()));
+        assert_eq!(ex.place.parent_in(&[]), Some(Place::network()));
     }
 
     /// A share opens before gvfs lists it: the tree waits under Computer, never walking Local

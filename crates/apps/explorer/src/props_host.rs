@@ -461,32 +461,12 @@ impl Explorer {
             (SHEET_W, BIN_SHEET_H),
         );
         Props {
-            opened_read_only: filesheet::read_only(&sheet.pages[0]),
-            opened_name: String::new(),
             caption: it.label().to_string(),
-            drive: None,
-            relabel: None,
-            volume: None,
-            labelling: false,
             restore: Some(crate::fileops::BinItem {
                 path: it.path.clone(),
                 record: it.trashed.as_deref().cloned(),
             }),
-            info,
-            set: None,
-            robots: None,
-            adv: None,
-            summary: None,
-            own_icon: None,
-            icon_chosen: None,
-            picture_chosen: None,
-            picks: Default::default(),
-            checksums: Default::default(),
-            walk: Default::default(),
-            names: Default::default(),
-            asked: Default::default(),
-            id: SheetId { win: PROPS, opened: 0 },
-            sheet,
+            ..Props::of(info, sheet)
         }
     }
 
@@ -519,29 +499,12 @@ impl Explorer {
             (SHEET_W, filesheet::DRIVE_SHEET_H),
         );
         Props {
-            opened_read_only: filesheet::read_only(&sheet.pages[0]),
             opened_name: label.unwrap_or_default(),
             caption: name,
-            restore: None,
             drive: Some(d.clone()),
             relabel,
             volume,
-            labelling: false,
-            info: g.info.clone(),
-            set: None,
-            robots: None,
-            adv: None,
-            summary: None,
-            own_icon: None,
-            icon_chosen: None,
-            picture_chosen: None,
-            picks: Default::default(),
-            checksums: Default::default(),
-            walk: Default::default(),
-            names: Default::default(),
-            asked: Default::default(),
-            id: SheetId { win: PROPS, opened: 0 },
-            sheet,
+            ..Props::of(g.info.clone(), sheet)
         }
     }
 
@@ -579,30 +542,17 @@ impl Explorer {
             vec![page],
             (SHEET_W, filesheet::DRIVE_SHEET_H),
         );
+        let info = FileInfo {
+            name: row.name.clone(),
+            path: PathBuf::from(&v.device),
+            ..Default::default()
+        };
         Props {
-            opened_read_only: filesheet::read_only(&sheet.pages[0]),
             opened_name: label.unwrap_or_default(),
-            caption: row.name.clone(),
-            restore: None,
-            drive: None,
+            caption: row.name,
             relabel,
             volume: Some(v.clone()),
-            labelling: false,
-            info: FileInfo { name: row.name, path: PathBuf::from(&v.device), ..Default::default() },
-            set: None,
-            robots: None,
-            adv: None,
-            summary: None,
-            own_icon: None,
-            icon_chosen: None,
-            picture_chosen: None,
-            picks: Default::default(),
-            checksums: Default::default(),
-            walk: Default::default(),
-            names: Default::default(),
-            asked: Default::default(),
-            id: SheetId { win: PROPS, opened: 0 },
-            sheet,
+            ..Props::of(info, sheet)
         }
     }
 
@@ -693,32 +643,15 @@ impl Explorer {
             sheet.open_tab(k);
         }
         let mut props = Props {
-            opened_read_only: filesheet::read_only(&sheet.pages[0]),
             opened_name: shown,
             caption: title,
-            restore: None,
-            drive: None,
-            relabel: None,
-            volume: None,
-            labelling: false,
-            set: None,
             robots: filesheet::robots_states(info.robots.map(|r| r.map(Some))),
-            adv: None,
             summary: info.summary.clone(),
             own_icon: match &info.launcher {
                 Some(l) => l.icon.clone(),
                 None => info.own_icon.clone(),
             },
-            icon_chosen: None,
-            picture_chosen: None,
-            picks: Default::default(),
-            checksums: Default::default(),
-            walk: Default::default(),
-            names: Default::default(),
-            asked: Default::default(),
-            id: SheetId { win: PROPS, opened: 0 },
-            info,
-            sheet,
+            ..Props::of(info, sheet)
         };
         let own = props.info.own_picture.clone();
         crate::props_picture::load_picture(&mut props, own, ctx);
@@ -776,28 +709,10 @@ impl Explorer {
         wear_folder_icon(&mut sheet, filesheet::STANDARD_FOLDER_ICON, waits, ctx);
         Some(Props {
             opened_read_only: facts.read_only,
-            opened_name: String::new(),
             caption,
-            restore: None,
-            drive: None,
-            relabel: None,
-            volume: None,
-            labelling: false,
-            info,
             robots: filesheet::robots_states(set.robots),
-            adv: None,
-            summary: None,
-            own_icon: None,
-            icon_chosen: None,
-            picture_chosen: None,
-            picks: Default::default(),
-            checksums: Default::default(),
-            walk: Default::default(),
-            names: Default::default(),
-            asked: Default::default(),
-            id: SheetId { win: PROPS, opened: 0 },
             set: Some(set),
-            sheet,
+            ..Props::of(info, sheet)
         })
     }
 

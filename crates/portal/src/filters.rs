@@ -81,24 +81,9 @@ mod tests {
         Item {
             name: name.into(),
             path: std::path::Path::new("/tmp").join(name),
-            is_dir: false,
-            is_link: false,
-            broken_link: false,
             exec,
-            program: None,
-            hidden: false,
-            size: 0,
-            modified: None,
             mime: mime.map(str::to_string),
-            kind: String::new(),
-            drive: None,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         }
     }
 
