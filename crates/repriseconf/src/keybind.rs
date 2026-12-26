@@ -718,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn the_example_config_lists_every_action_under_its_heading() {
+    fn the_example_config_lists_every_action_and_default_bind() {
         let text = include_str!("../../../config.example.toml");
         assert!(text.contains("#action = \"spawn\"\n#command = "));
         let list = text
@@ -747,6 +747,12 @@ mod tests {
             }
         }
         assert_eq!(listed, expected);
+        let binds = text.split_once("# The defaults:\n").expect("the table of default binds").1;
+        let binds: Vec<(&str, &str)> = (binds.lines())
+            .map_while(|l| l.strip_prefix("#   ")?.split_once(' '))
+            .map(|(keys, action)| (keys, action.trim_start()))
+            .collect();
+        assert_eq!(binds, DEFAULTS);
     }
 
     #[test]
