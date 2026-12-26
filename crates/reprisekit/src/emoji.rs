@@ -29,8 +29,10 @@ pub const FAMILIES: &[&str] = &[
     "Symbola",
 ];
 
-/// Past this many the squares are dropped and redrawn on demand.
+/// Past this many the sequences are dropped and looked up again on demand.
 const CACHE_CAP: usize = 4096;
+/// The same for the squares, a few pages of the picker: they stay after it closes.
+const SQUARES_CAP: usize = 256;
 
 /// By (emoji, side in device px); None when the font cannot draw it.
 type Squares = HashMap<(String, u32), Option<Rc<Canvas>>>;
@@ -188,7 +190,7 @@ impl EmojiFont {
             .and_then(|g| self.raster(g, side, ink))
             .map(|c| Rc::new(fit_square(&c, side)));
         let mut cache = self.cache.borrow_mut();
-        if cache.len() >= CACHE_CAP {
+        if cache.len() >= SQUARES_CAP {
             cache.clear();
         }
         cache.insert(key, drawn.clone());
