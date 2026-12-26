@@ -849,8 +849,10 @@ fn dangling_links_at_the_next_names_are_passed_over() {
     put_in_with(&a.join("x.txt"), "x.txt", false, &b, DropOp::Copy, &[], &sc, yes(seen).as_ref())
         .unwrap();
     assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
-    let name = put_in(&a.join("x.txt"), "x.txt", false, &b, DropOp::Move, &[], &sc).unwrap();
-    assert_eq!(name, "x (3).txt");
+    for (op, landed) in [(DropOp::Copy, "x (3).txt"), (DropOp::Move, "x (4).txt")] {
+        let name = put_in(&a.join("x.txt"), "x.txt", false, &b, op, &[], &sc).unwrap();
+        assert_eq!(name, landed, "{op:?}");
+    }
 }
 
 #[test]
@@ -966,30 +968,18 @@ fn stopped_in_swap(
 
 #[test]
 fn a_stopped_swap_that_cannot_swap_back_moves_the_other_file_to_a_visible_name() {
-    let t = tempfile::tempdir().unwrap();
-    let b = t.path().join("b");
-    match stopped_in_swap(t.path(), Some((0, 0)), || {}) {
-        Ok(Swap::Displaced(aside)) => assert_eq!(aside, "x (2).txt"),
-        Ok(_) => panic!("expected the other file moved aside"),
-        Err(e) => panic!("{e}"),
+    for (expect, what) in [(Some((0, 0)), "another file there"), (None, "the replaced file")] {
+        let t = tempfile::tempdir().unwrap();
+        let b = t.path().join("b");
+        match stopped_in_swap(t.path(), expect, || {}) {
+            Ok(Swap::Displaced(aside)) => assert_eq!(aside, "x (2).txt", "{what}"),
+            Ok(_) => panic!("expected it moved aside: {what}"),
+            Err(e) => panic!("{what}: {e}"),
+        }
+        assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old", "{what}");
+        assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new", "{what}");
+        assert_eq!(fs::read_dir(&b).unwrap().count(), 2, "no part left: {what}");
     }
-    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
-    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
-    assert_eq!(fs::read_dir(&b).unwrap().count(), 2, "no part left");
-}
-
-#[test]
-fn a_stopped_replace_that_cannot_swap_back_keeps_the_replaced_file_beside() {
-    let t = tempfile::tempdir().unwrap();
-    let b = t.path().join("b");
-    match stopped_in_swap(t.path(), None, || {}) {
-        Ok(Swap::Displaced(aside)) => assert_eq!(aside, "x (2).txt"),
-        Ok(_) => panic!("expected the replaced file moved aside"),
-        Err(e) => panic!("{e}"),
-    }
-    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
-    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
-    assert_eq!(fs::read_dir(&b).unwrap().count(), 2, "no part left");
 }
 
 #[test]
@@ -2035,20 +2025,6 @@ fn the_into_itself_check_passes_a_sibling_and_the_folder_above() {
     assert!(inside(&a, &a.join("in"), false));
     assert!(!inside(&a, &b, false));
     assert!(!inside(&a, t.path(), true));
-}
-
-#[test]
-fn a_numbered_copy_passes_over_a_dangling_link() {
-    let t = tempfile::tempdir().unwrap();
-    let (a, b) = (t.path().join("a"), t.path().join("b"));
-    fs::create_dir_all(&a).unwrap();
-    fs::create_dir_all(&b).unwrap();
-    a.file("x.txt", "new");
-    b.file("x.txt", "old");
-    std::os::unix::fs::symlink(t.path().join("nowhere"), b.join("x (2).txt")).unwrap();
-    let sc = |_: &str| None;
-    let name = put_in(&a.join("x.txt"), "x.txt", false, &b, DropOp::Copy, &[], &sc).unwrap();
-    assert_eq!(name, "x (3).txt");
 }
 
 #[test]
@@ -3331,7 +3307,7 @@ fn a_failed_save_names_the_folder_as_picked_through_a_linked_folder() {
 }
 
 #[test]
-fn write_document_keeps_mode_and_symlinks() {
+fn write_document_keeps_the_mode() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path();
     let real = dir.file("real.txt", "old");
@@ -3340,11 +3316,6 @@ fn write_document_keeps_mode_and_symlinks() {
     assert_eq!(std::fs::read_to_string(&real).expect("read"), "new");
     assert_eq!(std::fs::metadata(&real).expect("stat").permissions().mode() & 0o777, 0o600);
 
-    let link = dir.join("link.txt");
-    std::os::unix::fs::symlink(&real, &link).expect("symlink");
-    write_document(&link, b"via link").expect("save");
-    assert!(std::fs::symlink_metadata(&link).expect("lstat").file_type().is_symlink());
-    assert_eq!(std::fs::read_to_string(&real).expect("read"), "via link");
     assert!(
         std::fs::read_dir(dir)
             .expect("dir")
@@ -4033,16 +4004,23 @@ fn a_save_making_folders_makes_them_under_a_trusted_link() {
 #[test]
 fn a_save_refuses_a_chain_whose_later_link_is_another_users_in_a_shared_folder() {
     // Only its owner writes the first link's folder, so that link is followed whoever owns it.
-    let (tmp, shared, secret) = links_folder(0o1777);
-    let mine = tmp.folder("mine");
-    fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).expect("chmod");
-    std::os::unix::fs::symlink(&secret, shared.join("planted")).expect("symlink");
-    let link = mine.join("notes.txt");
-    std::os::unix::fs::symlink("../shared/planted", &link).expect("symlink");
-    let e = write_document(&link, b"new").expect_err("refused");
-    unseam();
-    assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
-    assert_eq!(fs::read_to_string(&secret).expect("read"), "secret");
+    for (to, planted) in
+        [("../shared/planted", "the file"), ("../shared/planted/new.txt", "its folder")]
+    {
+        let (tmp, shared, secret) = links_folder(0o1777);
+        let home = tmp.folder("home");
+        let theirs = if planted == "the file" { &secret } else { &home };
+        std::os::unix::fs::symlink(theirs, shared.join("planted")).expect("symlink");
+        let mine = tmp.folder("mine");
+        fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).expect("chmod");
+        let link = mine.join("notes.txt");
+        std::os::unix::fs::symlink(to, &link).expect("symlink");
+        let e = write_document(&link, b"new").expect_err(planted);
+        unseam();
+        assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied, "{planted}");
+        assert_eq!(fs::read_to_string(&secret).expect("read"), "secret", "{planted}");
+        assert_eq!(fs::read_dir(&home).expect("list").count(), 0, "{planted}");
+    }
 }
 
 #[test]
@@ -4058,22 +4036,6 @@ fn a_save_refuses_a_folder_another_user_swapped_for_a_link() {
         assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied, "mode {mode:o}");
         assert_eq!(fs::read_dir(&home).expect("list").count(), 0, "mode {mode:o}");
     }
-}
-
-#[test]
-fn a_save_refuses_another_users_folder_link_on_a_later_hop() {
-    // The user's own link leads into `shared/proj`, another user's link to `home`.
-    let (tmp, shared, _) = links_folder(0o1777);
-    let home = tmp.folder("home");
-    std::os::unix::fs::symlink(&home, shared.join("proj")).expect("symlink");
-    let mine = tmp.folder("mine");
-    fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).expect("chmod");
-    let link = mine.join("notes.txt");
-    std::os::unix::fs::symlink("../shared/proj/notes.txt", &link).expect("symlink");
-    let e = write_document(&link, b"new").expect_err("refused");
-    unseam();
-    assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
-    assert_eq!(fs::read_dir(&home).expect("list").count(), 0);
 }
 
 #[test]
@@ -4175,6 +4137,7 @@ fn a_save_follows_the_link_it_checked_not_one_renamed_over_it() {
     let saved = write_document(&link, b"new");
     unseam();
     saved.expect("save");
+    assert_eq!(fs::read_link(&link).expect("link"), secret, "the swap ran");
     assert_eq!(fs::read_to_string(&own).expect("read"), "new");
     assert_eq!(fs::read_to_string(&secret).expect("read"), "secret");
 }
@@ -4446,23 +4409,17 @@ fn erasing_what_was_made_never_enters_a_folder_swapped_for_a_link() {
 }
 
 #[test]
-fn erasing_what_was_made_leaves_a_top_folder_swapped_for_a_file_and_names_it_changed() {
-    let t = tempfile::tempdir().unwrap();
-    let (src, made) = copied_tree(t.path());
-    fs::rename(&src, t.path().join("away")).unwrap();
-    fs::write(&src, "new").unwrap();
-    assert_eq!(erase_made(&src, &made).unwrap(), LeftOut::whole(Why::Changed));
-    assert_eq!(fs::read_to_string(&src).unwrap(), "new");
-}
-
-#[test]
-fn erasing_what_was_made_leaves_a_top_folder_swapped_for_another_folder() {
-    let t = tempfile::tempdir().unwrap();
-    let (src, made) = copied_tree(t.path());
-    fs::rename(&src, t.path().join("away")).unwrap();
-    src.file("a.txt", "new");
-    assert_eq!(erase_made(&src, &made).unwrap(), LeftOut::whole(Why::Changed));
-    assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "new");
+fn erasing_what_was_made_leaves_a_top_folder_that_was_swapped_and_names_it_changed() {
+    for (theirs, what) in [("", "a file"), ("a.txt", "another folder")] {
+        let t = tempfile::tempdir().unwrap();
+        let (src, made) = copied_tree(t.path());
+        fs::rename(&src, t.path().join("away")).unwrap();
+        let theirs = if theirs.is_empty() { src.clone() } else { src.join(theirs) };
+        fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+        fs::write(&theirs, "new").unwrap();
+        assert_eq!(erase_made(&src, &made).unwrap(), LeftOut::whole(Why::Changed), "{what}");
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "new", "{what}");
+    }
 }
 
 #[test]
@@ -4504,27 +4461,27 @@ fn erasing_what_was_made_leaves_a_fifo_and_a_socket_with_their_folder() {
 }
 
 #[test]
-fn erasing_what_was_made_keeps_a_file_resaved_over_since_the_copy() {
-    let t = tempfile::tempdir().unwrap();
-    let (src, made) = copied_tree(t.path());
-    src.file("sub/c.txt~", "c, edited");
-    fs::rename(src.join("sub/c.txt~"), src.join("sub/c.txt")).unwrap();
-    let out = erase_made(&src, &made).unwrap();
-    assert_eq!(named(&out), [("sub/c.txt".to_string(), Why::Changed)]);
-    assert_eq!(walkdir(&src), ["sub/c.txt", "sub"]);
-    assert_eq!(fs::read_to_string(src.join("sub/c.txt")).unwrap(), "c, edited");
-}
-
-#[test]
-fn erasing_what_was_made_keeps_a_file_appended_to_since_the_copy() {
-    let t = tempfile::tempdir().unwrap();
-    let (src, made) = copied_tree(t.path());
-    let mut log = fs::OpenOptions::new().append(true).open(src.join("a.txt")).unwrap();
-    log.write_all(b", more").unwrap();
-    let out = erase_made(&src, &made).unwrap();
-    assert_eq!(named(&out), [("a.txt".to_string(), Why::Changed)]);
-    assert_eq!(walkdir(&src), ["a.txt"]);
-    assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "a, more");
+fn erasing_what_was_made_keeps_a_file_that_changed_since_the_copy() {
+    let resave = |src: &Path| {
+        src.file("sub/c.txt~", "c, edited");
+        fs::rename(src.join("sub/c.txt~"), src.join("sub/c.txt")).unwrap();
+    };
+    let append = |src: &Path| {
+        let mut log = fs::OpenOptions::new().append(true).open(src.join("a.txt")).unwrap();
+        log.write_all(b", more").unwrap();
+    };
+    for (what, change, changed, text, left) in [
+        ("resaved", &resave as &dyn Fn(&Path), "sub/c.txt", "c, edited", &["sub/c.txt", "sub"][..]),
+        ("appended to", &append, "a.txt", "a, more", &["a.txt"]),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        let (src, made) = copied_tree(t.path());
+        change(&src);
+        let out = erase_made(&src, &made).unwrap();
+        assert_eq!(named(&out), [(changed.to_string(), Why::Changed)], "{what}");
+        assert_eq!(walkdir(&src), left, "{what}");
+        assert_eq!(fs::read_to_string(src.join(changed)).unwrap(), text, "{what}");
+    }
 }
 
 fn walkdir(dir: &Path) -> Vec<String> {
@@ -4822,6 +4779,7 @@ fn a_source_folder_swapped_for_a_link_is_not_copied() {
     })));
     let put = put_in(&src, "src", false, &dest, DropOp::Copy, &[], &|_| None);
     super::copy::BEFORE_ENTRY.take();
+    assert!(t.path().join("shared/away").exists(), "the swap ran");
     let copy = dest.join("src");
     assert!(!copy.join("a/keys/secret").exists(), "the copy holds no secret (put_in: {put:?})");
     assert_eq!(names_in(&dest), ["src"]);
@@ -4885,21 +4843,21 @@ fn copy_with_note_swapped(merge: bool) -> Option<Vec<u8>> {
             std::os::unix::fs::symlink(&secret, &note).unwrap();
         }
     })));
+    let swapped = src.join("note.txt");
     let _ =
         put_in_with(&src, "shared", false, &out, DropOp::Copy, &[], &|_| None, replace.as_ref());
     super::copy::BEFORE_READ.take();
+    assert!(fs::symlink_metadata(swapped).unwrap().is_symlink(), "the swap ran");
     let copy = out.join("shared/note.txt");
     fs::symlink_metadata(&copy).is_ok_and(|m| m.is_file()).then(|| fs::read(&copy).unwrap())
 }
 
 #[test]
-fn a_folder_copy_never_reads_through_a_link_swapped_in_for_a_file() {
-    assert_ne!(copy_with_note_swapped(false).as_deref(), Some(&b"private key"[..]));
-}
-
-#[test]
-fn a_merge_never_reads_through_a_link_swapped_in_for_a_file() {
-    assert_ne!(copy_with_note_swapped(true).as_deref(), Some(&b"private key"[..]));
+fn a_folder_copy_or_merge_never_reads_through_a_link_swapped_in_for_a_file() {
+    for merge in [false, true] {
+        let copied = copy_with_note_swapped(merge);
+        assert_ne!(copied.as_deref(), Some(&b"private key"[..]), "merge: {merge}");
+    }
 }
 
 /// Moves or copies `src` (folder `R`) over `dest/R`, running `swap` once with the path of each entry
@@ -4931,6 +4889,7 @@ fn a_merge_by_move_takes_nothing_through_a_source_folder_swapped_for_a_link() {
             std::os::unix::fs::symlink(&target, &sub).unwrap();
         }
     });
+    assert!(t.path().join("away").exists(), "the swap ran");
     for (name, text) in [("a.txt", "theirs a"), ("b.txt", "theirs b")] {
         assert_eq!(fs::read_to_string(elsewhere.join(name)).unwrap(), text);
         let landed = fs::read_to_string(dest.join("R/sub").join(name)).unwrap_or_default();

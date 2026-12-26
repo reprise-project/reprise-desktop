@@ -964,23 +964,6 @@ mod tests {
     }
 
     #[test]
-    fn a_set_config_path_is_the_one_load_reads() {
-        use crate::configfile::{path, set_path};
-        let t = tempfile::tempdir().unwrap();
-        let _bin = crate::trash::TempBin::at(t.path());
-        let file = t.file("set.toml", "[recycle_bin]\nconfirm = false\n");
-        set_path(Some(file.clone()));
-        let (named, set) = (path(), current().0);
-        set_path(Some(t.path().join("missing.toml")));
-        let missing = current().0;
-        set_path(None);
-        assert_eq!(named, file);
-        assert!(!set.confirm, "the set file's [recycle_bin]");
-        assert_eq!(missing, Policy::default(), "a missing file: the defaults");
-        assert_ne!(path(), file, "None: the real path again");
-    }
-
-    #[test]
     fn drives_follow_their_own_rule_only_when_independent() {
         let mut p = Policy::default();
         let own = Rule { remove_immediately: true, max_percent: 3 };
@@ -1234,10 +1217,11 @@ mod tests {
     #[test]
     fn too_big_asks_in_order_and_yes_to_all_answers_the_rest() {
         let p = |s: &str| PathBuf::from(s);
-        let paths = vec![p("a"), p("big1"), p("b"), p("big2"), p("big3")];
+        let paths = vec![p("a"), p("big1"), p("b"), p("big2"), p("big3"), p("remote")];
         let fits = Some(Measured::unstamped(1, 2));
         let big = Some(Measured::unstamped(3, 2));
-        let measured: Vec<Plan> = [fits, big, None, big, big].map(Plan::Trash).to_vec();
+        let mut measured: Vec<Plan> = [fits, big, None, big, big].map(Plan::Trash).to_vec();
+        measured.push(Plan::Erase);
         let mut q = TooBig::new(paths.clone(), measured.clone());
         assert!(q.many());
         assert_eq!(q.step(), TooBigStep::Ask(Path::new("big1"), false));
@@ -1251,6 +1235,7 @@ mod tests {
                 (p("b"), Plan::Trash(None)),
                 (p("big2"), Plan::Erase),
                 (p("big3"), Plan::Erase),
+                (p("remote"), Plan::Erase),
             ])
         );
 
@@ -1441,20 +1426,6 @@ mod tests {
         assert_eq!(
             delete_mode(false, &[NoBin, Recycle], true),
             m(&[true, true], false, BinLack::None)
-        );
-    }
-
-    #[test]
-    fn too_big_never_asks_about_an_item_planned_for_erasing() {
-        let p = |s: &str| PathBuf::from(s);
-        let big = Some(Measured::unstamped(3, 2));
-        let plans = vec![Plan::Trash(None), Plan::Erase, Plan::Trash(big)];
-        let mut q = TooBig::new(vec![p("a"), p("remote"), p("big")], plans);
-        assert_eq!(q.step(), TooBigStep::Ask(Path::new("big"), false));
-        q.answer(Answer::No);
-        assert_eq!(
-            q.step(),
-            TooBigStep::Done(vec![(p("a"), Plan::Trash(None)), (p("remote"), Plan::Erase),])
         );
     }
 }

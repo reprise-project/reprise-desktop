@@ -3629,19 +3629,31 @@ mod tests {
     }
 
     #[test]
-    fn undo_of_a_delete_refuses_another_zip_put_in_its_place() {
-        let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
-        let gone = kept(&zip, &["a.txt"], &t.path().join("keep"));
-        let other = t.path().join("other.zip");
-        std::fs::copy(&zip, &other).expect("copy");
-        std::fs::rename(&other, &zip).expect("rename");
-        let before = std::fs::read(&zip).expect("read");
-        let refused = put_back(&zip, &gone, &meter()).expect_err("another file");
-        assert_eq!(
-            refused.why(),
-            "it is not the compressed folder 'a.txt' was deleted from: another file took its place since."
-        );
-        assert_eq!(std::fs::read(&zip).expect("read"), before);
+    fn undo_of_a_delete_refuses_a_zip_that_was_replaced_or_written_since() {
+        let replaced = |zip: &Path| {
+            let other = zip.with_file_name("other.zip");
+            std::fs::copy(zip, &other).expect("copy");
+            std::fs::rename(&other, zip).expect("rename");
+        };
+        let written = |zip: &Path| {
+            let same = std::fs::File::options().write(true).open(zip).expect("open");
+            let later = std::time::SystemTime::now() + Duration::from_secs(60);
+            same.set_modified(later).expect("set its time");
+        };
+        for (what, change) in [("replaced", &replaced as &dyn Fn(&Path)), ("written to", &written)]
+        {
+            let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
+            let gone = kept(&zip, &["a.txt"], &t.path().join("keep"));
+            change(&zip);
+            let before = std::fs::read(&zip).expect("read");
+            let refused = put_back(&zip, &gone, &meter()).expect_err(what);
+            assert_eq!(
+                refused.why(),
+                "it is not the compressed folder 'a.txt' was deleted from: another file took its place since.",
+                "{what}"
+            );
+            assert_eq!(std::fs::read(&zip).expect("read"), before, "{what}");
+        }
     }
 
     /// Deletes `root` from `zip` on a job keeping its copy for `undo`, which takes its entry.
@@ -3843,20 +3855,6 @@ mod tests {
         undo.explain(&[(at.clone(), *rewrote)]);
         undo_top(&undo).expect("Undo puts a.txt back");
         assert_eq!(held(&zip), ["a.txt", "d", "d/x.txt"]);
-    }
-
-    #[test]
-    fn undo_of_a_delete_refuses_a_file_on_its_inode_written_since() {
-        let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
-        let gone = kept(&zip, &["a.txt"], &t.path().join("keep"));
-        let same = std::fs::File::options().write(true).open(&zip).expect("open");
-        let later = std::time::SystemTime::now() + Duration::from_secs(60);
-        same.set_modified(later).expect("set its time");
-        let refused = put_back(&zip, &gone, &meter()).expect_err("another file");
-        assert_eq!(
-            refused.why(),
-            "it is not the compressed folder 'a.txt' was deleted from: another file took its place since."
-        );
     }
 
     #[test]

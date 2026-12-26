@@ -2981,15 +2981,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_listing_past_the_cap_or_cancelled_stops_and_a_file_that_is_no_archive_says_so() {
+    fn a_cancelled_listing_and_a_file_that_is_no_archive_give_an_error() {
         let t = tempfile::tempdir().unwrap();
         let f = t.file("x.zip", "not a zip");
         assert!(list(&f, &Meter::default()).is_err());
         t.file("a", "a");
         bsdtar(t.path(), &["-cf", "t.tar", "a"]);
+        let tar = t.path().join("t.tar");
         let m = Meter::default();
+        assert!(list(&tar, &m).is_ok());
         m.cancel();
-        assert!(list(&t.path().join("t.tar"), &m).is_err());
+        assert!(list(&tar, &m).is_err());
     }
 
     #[test]
@@ -3016,17 +3018,21 @@ pub(crate) mod tests {
 
     #[test]
     fn listings_are_kept_until_the_archive_changes() {
-        let t = tempfile::tempdir().unwrap();
-        t.file("a", "a");
-        bsdtar(t.path(), &["-cf", "t.tar", "a"]);
-        let tar = t.path().join("t.tar");
-        let l = Listings::default();
-        let one = l.entries(&tar).unwrap();
-        assert!(Arc::ptr_eq(&one, &l.clone().entries(&tar).unwrap()));
-        t.file("b", "b");
-        bsdtar(t.path(), &["-rf", "t.tar", "b"]);
-        let two = l.entries(&tar).unwrap();
-        assert_eq!(two.len(), 2);
+        for (what, read) in [
+            ("view", Listings::entries as fn(&Listings, &Path) -> _),
+            ("beside", Listings::entries_beside),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            t.file("a", "a");
+            bsdtar(t.path(), &["-cf", "t.tar", "a"]);
+            let tar = t.path().join("t.tar");
+            let l = Listings::default();
+            let one = read(&l, &tar).unwrap();
+            assert!(Arc::ptr_eq(&one, &read(&l.clone(), &tar).unwrap()), "{what}");
+            t.file("b", "b");
+            bsdtar(t.path(), &["-rf", "t.tar", "b"]);
+            assert_eq!(read(&l, &tar).unwrap().len(), 2, "{what}");
+        }
     }
 
     #[test]
@@ -3077,20 +3083,6 @@ pub(crate) mod tests {
         assert!(!running.meter.cancelled());
         let inner = l.0.lock().unwrap();
         assert!(!inner.listed.iter().any(|(p, ..)| *p == other));
-    }
-
-    #[test]
-    fn a_listing_beside_is_kept_beside_until_the_archive_changes() {
-        let t = tempfile::tempdir().unwrap();
-        t.file("a", "a");
-        bsdtar(t.path(), &["-cf", "t.tar", "a"]);
-        let tar = t.path().join("t.tar");
-        let l = Listings::default();
-        let one = l.entries_beside(&tar).unwrap();
-        assert!(Arc::ptr_eq(&one, &l.clone().entries_beside(&tar).unwrap()));
-        t.file("b", "b");
-        bsdtar(t.path(), &["-rf", "t.tar", "b"]);
-        assert_eq!(l.entries_beside(&tar).unwrap().len(), 2);
     }
 
     /// Listings whose listing of `held` waits until `go` is set or it is cancelled, and the
@@ -3144,22 +3136,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn readers_of_one_archive_beside_share_its_listing() {
-        let (_t, tar, _) = two_tars();
-        let go = Arc::new(AtomicBool::new(false));
-        let (l, started) = holding(&tar, &go);
-        let first = read_beside(&l, &tar);
-        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
-        let flight = l.0.lock().unwrap().flights[0].2.clone();
-        let second = read_beside(&l, &tar);
-        reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
-        go.store(true, SeqCst);
-        let (one, two) = (first.recv_timeout(ANSWER), second.recv_timeout(ANSWER));
-        assert!(Arc::ptr_eq(&one.unwrap().unwrap(), &two.unwrap().unwrap()));
-        assert_eq!(started.load(SeqCst), 1);
-    }
-
-    #[test]
     fn closing_stops_a_listing_beside_its_readers_and_later_ones() {
         let (_t, tar, other) = two_tars();
         let never = Arc::new(AtomicBool::new(false));
@@ -3199,38 +3175,32 @@ pub(crate) mod tests {
 
     #[test]
     fn an_archive_is_listed_once_for_view_and_tree() {
-        let (_t, tar, _) = two_tars();
-        let go = Arc::new(AtomicBool::new(false));
-        let (l, started) = holding(&tar, &go);
-        let beside = read_beside(&l, &tar);
-        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
-        let flight = l.0.lock().unwrap().flights[0].2.clone();
-        let view = read_view(&l, &tar);
-        reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
-        go.store(true, SeqCst);
-        let beside = beside.recv_timeout(ANSWER).unwrap().unwrap();
-        let view = view.recv_timeout(ANSWER).unwrap().unwrap();
-        assert!(Arc::ptr_eq(&view, &beside));
-        assert_eq!(started.load(SeqCst), 1);
-        assert_eq!(kept_where(&l, &tar), (true, false), "kept once, for the view");
-    }
-
-    #[test]
-    fn a_reader_beside_joins_the_views_listing() {
-        let (_t, tar, _) = two_tars();
-        let go = Arc::new(AtomicBool::new(false));
-        let (l, started) = holding(&tar, &go);
-        let view = read_view(&l, &tar);
-        reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
-        let flight = l.0.lock().unwrap().running.as_ref().unwrap().2.clone();
-        let beside = read_beside(&l, &tar);
-        reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
-        go.store(true, SeqCst);
-        let view = view.recv_timeout(ANSWER).unwrap().unwrap();
-        let beside = beside.recv_timeout(ANSWER).unwrap().unwrap();
-        assert!(Arc::ptr_eq(&view, &beside));
-        assert_eq!(started.load(SeqCst), 1);
-        assert_eq!(kept_where(&l, &tar), (true, false));
+        type Read = fn(&Listings, &Path) -> std::sync::mpsc::Receiver<Listed>;
+        let (view, beside): (Read, Read) = (read_view, read_beside);
+        for (what, first, second, kept) in [
+            ("two beside", beside, beside, (false, true)),
+            ("the view joins the tree", beside, view, (true, false)),
+            ("the tree joins the view", view, beside, (true, false)),
+        ] {
+            let (_t, tar, _) = two_tars();
+            let go = Arc::new(AtomicBool::new(false));
+            let (l, started) = holding(&tar, &go);
+            let one = first(&l, &tar);
+            reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
+            let flight = {
+                let l = l.0.lock().unwrap();
+                l.running.as_ref().unwrap_or_else(|| &l.flights[0]).2.clone()
+            };
+            let two = second(&l, &tar);
+            reprisebus::testbus::until("both wait for the flight", || {
+                Arc::strong_count(&flight) == 4
+            });
+            go.store(true, SeqCst);
+            let (one, two) = (one.recv_timeout(ANSWER).unwrap(), two.recv_timeout(ANSWER).unwrap());
+            assert!(Arc::ptr_eq(&one.unwrap(), &two.unwrap()), "{what}");
+            assert_eq!(started.load(SeqCst), 1, "{what}");
+            assert_eq!(kept_where(&l, &tar), kept, "{what}");
+        }
     }
 
     #[test]
@@ -4364,12 +4334,11 @@ pub(crate) mod tests {
                 copy_tree_out(&archive, &entries, &picked, &into, None, &m)
             })
         };
-        let size = || std::fs::metadata(into.join("big")).map_or(0, |m| m.len());
+        let big = into.join("big");
+        reprisebus::testbus::until("the file is being written", || big.exists());
         std::thread::sleep(Duration::from_millis(300));
-        let held = size();
-        std::thread::sleep(Duration::from_millis(300));
-        assert_eq!(size(), held);
-        assert!(held < 64 << 20, "the file is not out yet");
+        let held = std::fs::metadata(&big).unwrap().len();
+        assert!(held < 64 << 20 && !copy.is_finished(), "{held} bytes are out");
         m.cancel();
         assert_eq!(copy.join().unwrap(), Err("the operation was canceled.".into()));
         assert!(!into.join("big").exists());

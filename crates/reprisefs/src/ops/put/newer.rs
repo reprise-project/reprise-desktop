@@ -484,11 +484,15 @@ mod tests {
         let c = Case::new();
         chmod(&c.from, 0o755);
         put(&c.from.join("a.txt"), "one", 1);
-        BEFORE_ENTRY.set(Some(Box::new(|to: &Path| {
+        let looked = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = looked.clone();
+        BEFORE_ENTRY.set(Some(Box::new(move |to: &Path| {
             assert_eq!(mode(to.parent().unwrap()) & 0o777, 0o700);
+            count.set(count.get() + 1);
         })));
         assert_eq!(c.run(), (1, vec![]));
-        assert!(BEFORE_ENTRY.take().is_some(), "looked");
+        BEFORE_ENTRY.take();
+        assert_eq!(looked.get(), 1);
         assert_eq!(mode(&c.to), 0o755);
     }
 

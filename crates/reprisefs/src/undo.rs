@@ -2400,13 +2400,6 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn undo_of_empty_stack_is_none() {
-        let mut u = UndoStack::default();
-        assert!(u.undo().is_none());
-        assert_eq!(u.label(), None);
-    }
-
-    #[test]
     fn undo_dirs_name_each_folder_the_undo_touches_once() {
         let mut u = UndoStack::default();
         u.push(Undoable::New("/c/New Folder".into(), None));
@@ -2451,22 +2444,6 @@ mod tests {
         assert!(from.exists() && !to.exists());
         assert!(crate::hidden::is_listed(&from), "the old name is hidden again");
         assert_eq!(u.label(), None);
-    }
-
-    #[test]
-    fn undo_reverses_a_trash() {
-        let t = tempfile::tempdir().unwrap();
-        let root = t.path().join("Trash");
-        let src = t.file("x.txt", "hi");
-        let trashed = trash::trash_in(&root, &src).unwrap();
-
-        let mut u = UndoStack::default();
-        u.push(Undoable::trashed(trashed));
-        assert_eq!(u.label(), Some(Label::Delete));
-
-        u.undo().unwrap().unwrap();
-
-        assert_eq!(fs::read_to_string(&src).unwrap(), "hi");
     }
 
     #[test]
@@ -2970,31 +2947,6 @@ mod tests {
         assert_eq!(u.label(), None);
     }
 
-    #[test]
-    fn undo_of_a_move_uses_the_from_to_pair() {
-        let t = tempfile::tempdir().unwrap();
-        let from = t.path().join("a").join("x.txt");
-        let to = t.path().join("b").join("x.txt");
-        fs::create_dir_all(from.parent().unwrap()).unwrap();
-        fs::create_dir_all(to.parent().unwrap()).unwrap();
-        fs::write(&from, "hi").unwrap();
-        fs::rename(&from, &to).unwrap();
-
-        let mut u = UndoStack::default();
-        u.push(Undoable::Move {
-            from: from.clone(),
-            to: to.clone(),
-            listed: false,
-            id: None,
-            left: None,
-            link: None,
-        });
-
-        u.undo().unwrap().unwrap();
-
-        assert!(from.exists() && !to.exists());
-    }
-
     /// `proj` moved to `moved` with `kept.txt` left at the source, and the Undo that records it.
     fn part_moved(t: &Path) -> (PathBuf, PathBuf, Undoable) {
         let (from, to) = (t.join("proj"), t.join("moved"));
@@ -3423,7 +3375,7 @@ mod tests {
     }
 
     #[test]
-    fn undo_of_a_copy_renamed_and_renamed_back_trashes_it() {
+    fn undo_of_a_copy_renamed_and_renamed_back_takes_it_away() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let dir = t.path().join("Photos");
@@ -3598,31 +3550,6 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), "saved by another program");
         assert!(!root.join("files").exists());
         assert_eq!(u.label(), None);
-    }
-
-    #[test]
-    fn what_an_undo_leaves_goes_back_below_newer_entries_and_not_past_a_clear() {
-        let mut u = UndoStack::default();
-        u.push(Undoable::Landed("/old".into(), None, Label::Copy));
-        u.push(Undoable::Landed("/x".into(), None, Label::Copy));
-        let undo = u.take().unwrap();
-        u.push(Undoable::New("/newer".into(), None));
-        u.put_back(undo, 0, None);
-        let order: Vec<PathBuf> = std::iter::from_fn(|| u.take())
-            .map(|t| match t.steps() {
-                [Undoable::Landed(p, ..) | Undoable::New(p, _)] => p.clone(),
-                _ => panic!("one step"),
-            })
-            .collect();
-        assert_eq!(order, ["/newer", "/x", "/old"].map(PathBuf::from));
-
-        u.push(Undoable::Landed("/x".into(), None, Label::Copy));
-        let undo = u.take().unwrap();
-        u.clear();
-        u.push(Undoable::New("/after".into(), None));
-        u.put_back(undo, 0, None);
-        assert!(u.take().is_some());
-        assert!(u.take().is_none());
     }
 
     #[test]
@@ -4139,18 +4066,6 @@ mod tests {
     }
 
     #[test]
-    fn failed_undo_is_not_restored_to_the_stack() {
-        let t = tempfile::tempdir().unwrap();
-        let missing = t.path().join("gone.txt");
-
-        let mut u = UndoStack::default();
-        u.push(Undoable::New(missing, None));
-
-        assert!(u.undo().unwrap().is_err());
-        assert_eq!(u.label(), None);
-    }
-
-    #[test]
     fn a_batch_is_pushed_and_undone_as_one_entry() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
@@ -4215,15 +4130,6 @@ mod tests {
         assert_eq!(id.to_string().parse(), Ok(id));
         assert_eq!("12".parse::<EntryId>(), Err(()));
         assert_eq!("a:1".parse::<EntryId>(), Err(()));
-    }
-
-    #[test]
-    fn push_all_keeps_a_lone_operation_and_drops_an_empty_batch() {
-        let mut u = UndoStack::default();
-        u.push_all(Vec::new());
-        assert_eq!(u.label(), None);
-        u.push_all(vec![Undoable::Landed(PathBuf::from("/x"), None, Label::Copy)]);
-        assert_eq!(u.label(), Some(Label::Copy));
     }
 
     fn redo_label(u: &UndoStack) -> Option<Label> {

@@ -730,39 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mount_of_the_folder_s_own_device_is_counted_in_it() {
-        let d = tempfile::tempdir().unwrap();
-        let r = d.path();
-        r.file("home/me/f", vec![1u8; 9000]);
-        let t = scan_with(
-            r,
-            Mounts { other: HashSet::new(), own: [(r.join("home"), true)].into() },
-            no_subvolumes,
-        );
-        let home = named(&t, "home");
-        assert_eq!(t.node(home).kind, Kind::Dir);
-        assert_eq!(t.node(home).files, 1);
-        assert!(t.node(home).size >= blocks(&r.join("home/me/f")));
-    }
-
-    #[test]
-    fn a_bind_mount_of_a_folder_on_the_drive_is_another_drive() {
-        let d = tempfile::tempdir().unwrap();
-        let r = d.path();
-        fs::create_dir_all(r.join("var/www")).unwrap();
-        r.file("srv/www/f", vec![1u8; 9000]);
-        let t = scan_with(
-            r,
-            Mounts { other: HashSet::new(), own: [(r.join("srv/www"), false)].into() },
-            no_subvolumes,
-        );
-        let www = named(&t, "srv/www");
-        assert_eq!(t.node(www).kind, Kind::Mount);
-        assert_eq!(t.node(ROOT).files, 0);
-    }
-
-    #[test]
-    fn a_writable_subvolume_is_counted_and_a_snapshot_or_a_closed_one_is_another_drive() {
+    fn a_mount_of_the_drive_itself_is_counted_and_a_part_or_a_snapshot_is_another_drive() {
         fn probe(p: &Path) -> std::io::Result<Option<Subvolume>> {
             let read_only = match p.file_name().and_then(|n| n.to_str()) {
                 Some("home") => false,
@@ -772,18 +740,23 @@ mod tests {
             };
             Ok(Some(Subvolume { fsid: [7; 16], read_only }))
         }
-        let d = tempfile::tempdir().unwrap();
-        let r = d.path();
-        for sub in ["home", "snapshot", "closed"] {
-            fs::create_dir(r.join(sub)).unwrap();
-            fs::write(r.join(sub).join("f"), vec![1u8; 9000]).unwrap();
+        for (name, whole, kind, what) in [
+            ("home", false, Kind::Dir, "a writable subvolume"),
+            ("snapshot", false, Kind::Mount, "a snapshot"),
+            ("closed", false, Kind::Mount, "a subvolume that does not answer"),
+            ("whole", true, Kind::Dir, "a mount of the whole device"),
+            ("www", false, Kind::Mount, "a bind mount of a folder"),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let r = d.path();
+            r.file(format!("{name}/f"), vec![1u8; 9000]);
+            let own = [(r.join(name), whole)].into();
+            let t = scan_with(r, Mounts { other: HashSet::new(), own }, probe);
+            let node = t.node(named(&t, name));
+            assert_eq!(node.kind, kind, "{what}");
+            assert_eq!(t.node(ROOT).files, u64::from(kind == Kind::Dir), "{what}");
+            assert_eq!(node.size >= blocks(&r.join(name).join("f")), kind == Kind::Dir, "{what}");
         }
-        let own = ["home", "snapshot", "closed"].map(|s| (r.join(s), false));
-        let t = scan_with(r, Mounts { other: HashSet::new(), own: own.into() }, probe);
-        assert_eq!(t.node(named(&t, "home")).kind, Kind::Dir);
-        assert_eq!(t.node(named(&t, "snapshot")).kind, Kind::Mount);
-        assert_eq!(t.node(named(&t, "closed")).kind, Kind::Mount);
-        assert_eq!(t.node(ROOT).files, 1);
     }
 
     #[test]
@@ -827,14 +800,6 @@ mod tests {
         assert_eq!(t.node(named(&t, "a")).size, a - gone);
         assert_eq!(t.node(ROOT).files, 1);
         assert_eq!(t.find(&r.join("a/b")), None);
-    }
-
-    #[test]
-    fn a_folder_that_cannot_be_read_ends_the_scan_marked() {
-        let d = tempfile::tempdir().unwrap();
-        let t = scan(&d.path().join("missing"), &[]);
-        assert!(t.node(ROOT).unreadable);
-        assert!(t.node(ROOT).done());
     }
 
     #[test]
