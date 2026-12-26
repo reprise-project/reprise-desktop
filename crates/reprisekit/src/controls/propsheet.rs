@@ -210,16 +210,27 @@ impl PropSheet {
         size: (i32, i32),
         buttons: Buttons,
     ) -> PropSheet {
+        let labels: Vec<&str> = labels.iter().map(AsRef::as_ref).collect();
+        PropSheet::build(&labels, pages, size, buttons, Nav::Tabs)
+    }
+
+    fn build(
+        labels: &[&str],
+        pages: Vec<Form>,
+        size: (i32, i32),
+        buttons: Buttons,
+        nav: Nav,
+    ) -> PropSheet {
         assert_eq!(labels.len(), pages.len(), "one page per tab");
         let mut sheet = PropSheet {
-            tabs: TabStrip::new(&labels.iter().map(AsRef::as_ref).collect::<Vec<_>>(), 0),
+            tabs: TabStrip::new(labels, 0),
             pages: Vec::new(),
             size,
             buttons,
             origin: (0, 0),
             page_dy: 0,
             font: pages.first().map(|p| p.font).unwrap_or_default(),
-            nav: Nav::Tabs,
+            nav,
             list_w: pagelist::WIDTH,
             list_min: pagelist::WIDTH,
             restore_w: RESTORE_W,
@@ -257,35 +268,9 @@ impl PropSheet {
                 pagelist::Item::Link { .. } => None,
             })
             .collect();
-        assert_eq!(labels.len(), pages.len(), "one page per tab");
-        let mut sheet = PropSheet {
-            tabs: TabStrip::new(&labels, 0),
-            pages: Vec::new(),
-            size: (client.0 + pagelist::ADVANCE, client.1),
-            buttons: Buttons::OkCancelApply,
-            origin: (0, 0),
-            page_dy: 0,
-            font: pages.first().map(|p| p.font).unwrap_or_default(),
-            nav: Nav::List(PageList::new(groups)),
-            list_w: pagelist::WIDTH,
-            list_min: pagelist::WIDTH,
-            restore_w: RESTORE_W,
-            scroll: ScrollView::default(),
-            bar_room: 0,
-            row: NavRow::default(),
-            row_h: 0,
-            outer: (0, 0),
-            history: History::default(),
-            asked: None,
-            found: None,
-            best_found: None,
-            search_focused: false,
-            opened_link: None,
-            paste_to: None,
-            unapplied: false,
-        };
-        sheet.pages = pages.into_iter().map(|p| sheet.dress(p, false)).collect();
-        sheet
+        let size = (client.0 + pagelist::ADVANCE, client.1);
+        let nav = Nav::List(PageList::new(groups));
+        PropSheet::build(&labels, pages, size, Buttons::OkCancelApply, nav)
     }
 
     /// This list sheet with its page list `w` wide at 100%, and never narrower.
