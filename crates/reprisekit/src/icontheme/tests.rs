@@ -1,4 +1,5 @@
 use super::cache::{HIT_CAP, MISS_CAP};
+use super::decode::{REFUSED_MAX, first_refused};
 use super::*;
 use crate::raster::Canvas;
 use std::fs;
@@ -2425,4 +2426,13 @@ fn a_deferred_cache_reads_its_theme_once_at_the_first_lookup() {
     icons.get("present", 16);
     assert_eq!(reads.load(Ordering::Relaxed), 1);
     fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_refused_icon_file_is_logged_once_and_a_flood_of_them_is_not_kept() {
+    let file = |i: usize| PathBuf::from(format!("/refused/{i}.svg"));
+    assert!(first_refused(&file(0)));
+    assert!(!first_refused(&file(0)));
+    assert!((1..=REFUSED_MAX).all(|i| first_refused(&file(i))));
+    assert!(first_refused(&file(0)), "forgotten");
 }

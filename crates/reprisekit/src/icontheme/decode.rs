@@ -1,10 +1,11 @@
 use crate::icon::{centred, premultiply};
 use crate::raster::{Canvas, grown_size};
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::io::{BufRead, Seek};
-use std::path::Path;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// From a file or peer; bounds decode buffers at 4 MiB.
@@ -252,6 +253,20 @@ pub(super) fn held_misses_over(seen: u64) -> Option<u64> {
     (held != seen && over).then_some(held)
 }
 
+/// Refused files kept at most: a peer can name any number.
+pub(super) const REFUSED_MAX: usize = 64;
+
+/// False for a file refused before, whose reason is in the log: each of its sizes is asked for on
+/// its own.
+pub(super) fn first_refused(path: &Path) -> bool {
+    static REFUSED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let mut refused = reprisexdg::mutex::lock(&REFUSED);
+    if refused.len() == REFUSED_MAX && !refused.contains(path) {
+        refused.clear();
+    }
+    refused.insert(path.to_owned())
+}
+
 /// Drawn at each of `sizes`, each within 1..=[`MAX_ICON_DIMENSION`].
 fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<Canvas>> {
     let drawn = match SVG_DECODER.get() {
@@ -292,7 +307,9 @@ fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<Canvas>> {
                 None
             }
             Err(why) => {
-                log::warn!("icon {}: {why}", path.display());
+                if first_refused(path) {
+                    log::warn!("icon {}: {why}", path.display());
+                }
                 None
             }
         }
@@ -346,7 +363,9 @@ pub fn decode_bytes_at(path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<C
     let drawn = match raster {
         Some(Ok(c)) => fitting.iter().map(|&px| Some(fit_raster(&c, px))).collect(),
         Some(Err(e)) => {
-            log::warn!("icon {}: {e}", path.display());
+            if first_refused(path) {
+                log::warn!("icon {}: {e}", path.display());
+            }
             Vec::new()
         }
         None => decode_svg(path, bytes, &fitting),
