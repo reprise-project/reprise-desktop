@@ -53,10 +53,17 @@ pub fn key_char(sym: u32) -> Option<char> {
     char::from_u32(c).filter(|&c| c != '\0')
 }
 
-/// As a key cap reads: "A", "/", "Page Down", "Print".
+/// The sign on a key's cap. None for white space and the keypad, which go by name.
+pub fn printed(sym: u32) -> Option<char> {
+    const KEYPAD: std::ops::RangeInclusive<u32> = 0xff80..=0xffbd;
+    typed_char(sym).filter(|c| !c.is_whitespace() && !KEYPAD.contains(&sym))
+}
+
+/// As a key cap reads: "A", "É", "/", "Page Down", "Print".
 pub fn key_text(sym: u32) -> String {
-    if let Some(c) = char::from_u32(sym).filter(|_| (0x21..=0x7e).contains(&sym)) {
-        return c.to_ascii_uppercase().to_string();
+    if let Some(c) = printed(sym) {
+        let mut upper = c.to_uppercase();
+        return if upper.len() == 1 { upper.next().unwrap_or(c) } else { c }.to_string();
     }
     let name = key_name(sym).unwrap_or_else(|| format!("{sym:#x}"));
     let fixed = match name.as_str() {
@@ -326,6 +333,11 @@ mod tests {
     fn caps_name_letters_signs_and_named_keys() {
         assert_eq!(key_text(0x62), "B");
         assert_eq!(key_text(0x3d), "=");
+        assert_eq!(key_text(0xe9), "É");
+        assert_eq!(key_text(0x6c6), "Ф");
+        assert_eq!(key_text(0xdf), "ß");
+        assert_eq!(key_text(0x20), "Space");
+        assert_eq!(key_text(0xffb1), "KP 1");
         assert_eq!(key_text(0xff0d), "Enter");
         assert_eq!(key_text(0xff08), "Backspace");
         assert_eq!(key_text(0xff55), "Page Up");

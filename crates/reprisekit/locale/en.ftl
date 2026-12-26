@@ -1143,6 +1143,8 @@ filesheet-attrs-subfolders-asked = When you apply these changes you will be aske
 ##
 
 classic-taskbar-start = Start
+# Blue writes the word on its Start button in small letters.
+blue-taskbar-start = start
 
 arrange-monitor-arrangement = Display arrangement
 # What a screen reader says of a monitor: its corner on the desktop, in pixels.

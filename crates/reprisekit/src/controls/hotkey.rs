@@ -79,10 +79,6 @@ fn ignored(sym: u32) -> bool {
     matches!(sym, 0xffe5 | 0xffe6 | 0xffed | 0xffee | 0xff7f | 0xff14 | 0xfe03 | 0xfe11)
 }
 
-fn is_character(sym: u32) -> bool {
-    (0x21..=0x7e).contains(&sym) || (0xa0..=0xff).contains(&sym) || sym & 0xff00_0000 == 0x0100_0000
-}
-
 /// [`chord_spelling`] in the user's language.
 pub fn chord_text(mods: Mods, sym: u32) -> String {
     keycap::shown_chord(&chord_spelling(mods, sym))
@@ -245,7 +241,8 @@ impl HotKey {
             _ => {}
         }
         // Without a modifier but Shift a character key would bind a typed key, so it gets Super.
-        let mods = Mods { logo: mods.logo || (only_shift && is_character(sym)), ..mods };
+        let mods =
+            Mods { logo: mods.logo || (only_shift && keycap::printed(sym).is_some()), ..mods };
         self.record(Some(Chord { mods, key: name.to_string() }))
     }
 
@@ -512,6 +509,8 @@ mod tests {
         let mut hk = HotKey::new(None);
         press(&mut hk, 0x71, "q", NONE);
         assert_eq!(hk.keys(), "Super+q");
+        press(&mut hk, 0x6c6, "Cyrillic_ef", NONE);
+        assert_eq!(hk.keys(), "Super+Cyrillic_ef");
         let shift = Mods { shift: true, ..NONE };
         press(&mut hk, 0x21, "exclam", shift);
         assert_eq!(hk.keys(), "Super+Shift+exclam");
