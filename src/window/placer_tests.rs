@@ -4,6 +4,7 @@ use crate::compositor::State;
 use crate::harness::{Harness, LEFT, TestClient, Toplevel};
 use crate::raster::Rect;
 use crate::window::WindowId;
+use repriseconf::projection::Projection;
 use smithay::output::Output;
 
 const GLASS: &str = "[appearance]\ninterface = \"glass\"\n";
@@ -1665,7 +1666,7 @@ fn maximized_on_v2(h: &mut Harness, c: &mut TestClient, v2: &Output) -> Toplevel
     t
 }
 
-fn project(h: &mut Harness, c: &mut TestClient, p: repriseconf::projection::Projection) {
+fn project(h: &mut Harness, c: &mut TestClient, p: Projection) {
     h.state.project(p);
     h.dispatch();
     h.roundtrip(c);
@@ -1715,7 +1716,6 @@ fn a_maximized_window_is_drawn_on_its_screen_when_screens_of_one_size_swap_sides
 
 #[test]
 fn a_maximized_window_fills_its_screen_after_duplicate_only_2_and_extend() {
-    use repriseconf::projection::Projection;
     let (mut h, mut c, _, b) = two_at(((0, 0), 2.0), ((960, 0), 1.25));
     let t = maximized_on_v2(&mut h, &mut c, &b);
     for p in [Projection::Duplicate, Projection::Only(1), Projection::Extend] {
@@ -1745,8 +1745,41 @@ fn a_maximized_window_goes_back_maximized_to_its_screen_plugged_in_again() {
 }
 
 #[test]
+fn a_pair_snapped_on_a_screen_that_goes_and_comes_back_is_snapped_together_again() {
+    let (mut h, mut c, a, b) = two_at(((0, 0), 1.0), ((1920, 0), 1.0));
+    let v2 = h.state.usable_area(Some(&b));
+    let pair = [(40, 105), (90, 106)].map(|(at, arrow)| {
+        let t = open(&mut h, &mut c, 540, 500, (v2.x + at, v2.y + at));
+        h.state.focus_window(t.id);
+        // Super with Left, then Right.
+        for (key, down) in [(125, true), (arrow, true), (arrow, false), (125, false)] {
+            h.key(key, down);
+        }
+        h.roundtrip(&mut c);
+        t.id
+    });
+    let seen = |h: &Harness| {
+        pair.map(|w| (h.state.win(w).unwrap().frame_rect(), h.state.win(w).unwrap().snapped))
+    };
+    let was = seen(&h);
+    assert!(h.state.wm.snap.shares_group(pair[0], pair[1]));
+    for moved in [false, true] {
+        h.pointer_to(100.0, 100.0);
+        project(&mut h, &mut c, Projection::Only(0));
+        assert_eq!(h.state.wm.snap.group_of(pair[0]), None, "free on V-1");
+        if moved {
+            let on = h.state.usable_area(Some(&a));
+            h.state.move_to(pair[0], on.x + 7, on.y + 7);
+        }
+        project(&mut h, &mut c, Projection::Extend);
+        assert_eq!(h.state.wm.snap.shares_group(pair[0], pair[1]), !moved);
+        assert_eq!(seen(&h) == was, !moved);
+        assert_settled(&mut h, &mut c);
+    }
+}
+
+#[test]
 fn a_window_gathered_by_only_1_onto_a_taken_spot_stays_inside_the_work_area() {
-    use repriseconf::projection::Projection;
     let (mut h, mut c, a, b) = two_at(((0, 0), 2.0), ((960, 0), 1.25));
     let area = h.state.usable_area(Some(&a));
     let probe = open(&mut h, &mut c, 100, 100, (area.x, area.y));

@@ -26,7 +26,7 @@ use groups::partner_sides;
 
 /// Windows snapped into one layout on one output; a drag sizing one along a shared edge sizes the
 /// others too.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Group {
     id: u64,
     output: String,
@@ -63,7 +63,7 @@ pub struct Snapping {
 }
 
 /// What [`Snapping::take_out`] took, for [`Snapping::put_back`].
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LeftGroups {
     groups: Vec<Group>,
     active: Vec<((String, usize), ActiveLayout)>,

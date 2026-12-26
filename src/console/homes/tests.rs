@@ -1290,7 +1290,7 @@ fn a_window_back_from_lock_mode_lands_on_the_standby_and_a_monitor_takes_it_in_p
 }
 
 #[test]
-fn a_snap_group_whose_monitor_left_breaks_up_and_its_windows_go_to_the_remote_screen() {
+fn a_snap_group_breaks_up_as_its_monitor_leaves_and_goes_to_the_remote_screen_once_it_is_back() {
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
     let hdmi = h.output("HDMI-A-1", 1920, 1080);
@@ -1313,11 +1313,9 @@ fn a_snap_group_whose_monitor_left_breaks_up_and_its_windows_go_to_the_remote_sc
     h.output("HDMI-A-1", 1920, 1080);
     h.roundtrip(&mut c);
     for (t, zone) in [left, right].into_iter().zip(zones) {
-        let win = h.state.win(t.id).expect("the window");
-        assert!(win.snapped.is_none(), "a normal window with no rect from before the snap");
-        assert_eq!(h.state.wm.snap.group_of(t.id), None);
-        assert_eq!(win.frame_rect(), zone, "back on HDMI-A-1 at its zone's place and size");
+        assert_eq!(frame(&h, t.id), zone, "back on HDMI-A-1 at its zone's place and size");
     }
+    assert!(h.state.wm.snap.shares_group(left.id, right.id));
 
     let _s = begin(&mut h, &[(0, 0, 1024, 768, 100)]);
     h.roundtrip(&mut c);
