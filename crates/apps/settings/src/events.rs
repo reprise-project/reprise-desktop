@@ -421,7 +421,6 @@ impl SettingsApp {
             return self.wake();
         }
         self.fit_columns(&ctx.forms(), &ctx.text);
-        self.add_host.icons.prime(&mut ctx.icons);
         if let Some(reason) = self.open_error.take() {
             self.fail(&reason);
         }

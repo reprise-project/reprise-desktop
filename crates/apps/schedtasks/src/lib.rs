@@ -997,7 +997,6 @@ impl SchedTasks {
     fn load_icons(&mut self, ctx: &mut Ctx) {
         if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.list.view.rows.icon = ctx.icons.get(ICON, 16);
-            self.browse_host.icons.prime(&mut ctx.icons);
         }
     }
 

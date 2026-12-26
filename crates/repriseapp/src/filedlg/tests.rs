@@ -1098,7 +1098,7 @@ fn cold_svg_icons_land_on_the_dialog_and_a_broken_own_icon_gives_way() {
         ],
     );
     let mut h = host_in(&dir);
-    h.icons.prime(&mut icons);
+    h.icons = Icons::fetch(&mut icons, TextUnits::ONE);
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
     let sizes = |dlg: &FileDlg, name: &str| {
@@ -1128,24 +1128,7 @@ fn cold_svg_icons_land_on_the_dialog_and_a_broken_own_icon_gives_way() {
         want.places().iter().map(|p| p.icon.clone()).collect::<Vec<_>>(),
         "the places wear their landed icons"
     );
-    assert!(!h.icons.waiting);
-}
-
-/// A program primes its icons on every event, also on the wake a landed icon sends.
-#[test]
-fn a_place_icon_the_program_fetched_first_still_lands_on_the_dialog() {
-    let t = pictures_folder();
-    let mut icons = svg_icons(t.path(), &[("computer", FOLDER), ("folder", FOLDER)]);
-    let mut h = host_in(&t.path().join("list"));
-    h.icons.prime(&mut icons);
-    let mut dlg = open_dlg(&mut h);
-    let worn = |dlg: &FileDlg| dlg.places().iter().map(|p| p.icon.clone()).collect::<Vec<_>>();
-    let blank = worn(&dlg);
-    assert!(crate::iconjobs::decode_now(&mut icons));
-    h.icons.prime(&mut icons);
-    assert!(h.take_thumbs(&mut dlg, &mut icons), "the landed icons are taken");
-    assert_ne!(worn(&dlg), blank);
-    assert_eq!(worn(&dlg), worn(&open_dlg(&mut h)));
+    assert_eq!(h.icons.waiting, 0);
 }
 
 #[test]
@@ -1368,12 +1351,11 @@ fn a_new_draw_scale_fetches_the_places_and_toolbar_icons_again() {
     let t = pictures_folder();
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&t.path().join("list"));
-    h.icons.prime(&mut icons);
+    h.icons = Icons::fetch(&mut icons, TextUnits::ONE);
     let mut dlg = open_dlg(&mut h);
     let wake = crate::waker();
     let fresh = |icons: &mut IconCache| {
-        let mut f = Host::default();
-        f.icons.prime(icons);
+        let mut f = Host { icons: Icons::fetch(icons, TextUnits::ONE), ..Host::default() };
         let scales =
             [&f.icons.places[5], &f.icons.toolbar[1]].map(|c| c.as_ref().map(Canvas::scale));
         (open_dlg(&mut f), scales)
@@ -1381,7 +1363,7 @@ fn a_new_draw_scale_fetches_the_places_and_toolbar_icons_again() {
 
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
     icons.set_scale(2);
-    h.icons.prime(&mut icons);
+    h.icons = Icons::fetch(&mut icons, TextUnits::ONE);
     h.follow_scale(&mut dlg, 2, &mut icons, &wake);
     let (mut want, scales) = fresh(&mut icons);
     h.wear_drives(&mut want);
@@ -1400,7 +1382,7 @@ fn a_text_size_change_fetches_the_places_and_toolbar_icons_grown() {
     let t = pictures_folder();
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&t.path().join("list"));
-    h.icons.prime(&mut icons);
+    h.icons = Icons::fetch(&mut icons, TextUnits::ONE);
     let mut dlg = open_dlg(&mut h);
     let wake = crate::waker();
     let widths = |h: &Host| {
@@ -1474,7 +1456,7 @@ fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
     let t = pictures_folder();
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&t.path().join("list"));
-    h.icons.prime(&mut icons);
+    h.icons = Icons::fetch(&mut icons, TextUnits::ONE);
     let mut dlg = open_dlg(&mut h);
     let wake = crate::waker();
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
@@ -1489,8 +1471,7 @@ fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("dark", &[other]));
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
 
-    let mut fresh = Host::default();
-    fresh.icons.prime(&mut icons);
+    let mut fresh = Host { icons: Icons::fetch(&mut icons, TextUnits::ONE), ..Host::default() };
     let computer = fresh.icons.places[5].as_ref().expect("the dark Computer");
     assert_eq!(computer.get(16, 16), TEXT, "Computer's tile from the dark theme");
     assert!(fresh.icons.toolbar[1].is_none(), "the dark theme has no Up");

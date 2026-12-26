@@ -439,7 +439,6 @@ impl App for Notepad {
         }
         self.aim(win, ctx);
         self.follow(ctx);
-        self.host.icons.prime(&mut ctx.icons);
         let named = matches!(
             ev,
             Event::Key(_)

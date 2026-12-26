@@ -962,7 +962,6 @@ impl DiskUsage {
             }
             c.load_icons(&mut ctx.icons, px);
         }
-        self.host.icons.prime(&mut ctx.icons);
     }
 
     fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {

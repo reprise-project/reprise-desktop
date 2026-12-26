@@ -1775,7 +1775,6 @@ impl App for NetApp {
             return reply;
         }
         self.read_icons(ctx);
-        self.import_host.icons.prime(&mut ctx.icons);
         let reply = match win {
             CHOOSER => self.chooser_event(ev, ctx),
             KEY => self.key_event(ev, ctx),

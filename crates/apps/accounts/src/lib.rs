@@ -119,8 +119,6 @@ struct AccountsApp {
     told: Option<Receiver<acct::Told>>,
     /// An account was added or deleted while a job was out: read the list again after it.
     reread: bool,
-    /// The file dialog's icons were fetched at the current text size.
-    primed: bool,
     /// The forms theme at the last event, which a worker's answer lays the pictures out with.
     forms: Theme,
     remote: remote::Remote,
@@ -162,7 +160,6 @@ impl AccountsApp {
             mode_read: None,
             told: None,
             reread: false,
-            primed: false,
             forms: Theme::default(),
             remote: remote::Remote::default(),
             sources: remote::Sources::default(),
@@ -727,7 +724,6 @@ impl AccountsApp {
     /// For a new text size or interface.
     fn regrow(&mut self) {
         self.users.pictures = self.row_pictures(&self.users.rows);
-        self.primed = false;
         let interface = self.interface();
         if let Some(p) = &mut self.props {
             p.regrow(self.forms.text, |u, px| picture::of_user(u, interface, px));
@@ -1371,9 +1367,6 @@ impl repriseapp::Extended for AccountsApp {
 
 impl AccountsApp {
     fn dispatch(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        if !std::mem::replace(&mut self.primed, true) {
-            self.browse_host.icons.prime(&mut ctx.icons);
-        }
         if matches!(ev, Event::Wake) {
             let woke = self.wake();
             if let Some(uid) = self.remove_next.take() {
