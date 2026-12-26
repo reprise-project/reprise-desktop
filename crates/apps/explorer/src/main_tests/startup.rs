@@ -329,21 +329,8 @@ fn a_start_menu_entrys_file_is_named_and_drawn_as_its_entry() {
     let apps_dir = dir.path().join("applications");
     let calc = apps_dir.file("org/calc.desktop", "[Desktop Entry]\nName=Calculator\nExec=calc\n");
     let entry = |id: &str, name: &str| reprisefs::apps::AppEntry {
-        plain_name: None,
-        name: name.into(),
-        exec_line: "x".into(),
-        terminal: false,
-        id: id.parse().unwrap(),
         icon: Some("accessories-calculator".into()),
-        startup_wm_class: None,
-        categories: Vec::new(),
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..reprisefs::apps::AppEntry::new(id.parse().unwrap(), name, "x")
     };
     let apps = [entry("calc.desktop", "Other"), entry("org-calc.desktop", "Calculator")];
     let dirs = [apps_dir.clone()];
