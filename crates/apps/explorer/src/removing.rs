@@ -66,7 +66,7 @@ struct Attrs {
 impl Attrs {
     fn left_box(self) -> Option<(String, Message)> {
         let cut = self.cut.then(|| tr!("props-change-cut", count = self.reached));
-        let text = match (crate::props_host::change_failed_list(&self.failed), cut) {
+        let text = match (crate::props_host::change_failed_list(Vec::new(), &self.failed), cut) {
             (Some(failed), Some(cut)) => failed.then(cut),
             (Some(failed), None) => failed,
             (None, cut) => cut?.into(),

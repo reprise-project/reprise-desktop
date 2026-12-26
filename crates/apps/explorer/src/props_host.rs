@@ -13,7 +13,7 @@ use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::deadline::Gate;
 use reprisefs::media::Probe;
-use reprisefs::ops::LeftOut;
+use reprisefs::ops::{LeftOut, on_a_line};
 use reprisefs::props::{Defaults, FileInfo, Inside, is_real_dir};
 use reprisefs::rights::Rights;
 use reprisefs::undo::Undoable;
@@ -1128,12 +1128,15 @@ impl Explorer {
             if !paths.first().is_some_and(|p| gate.change(p)) {
                 return (None, Vec::new());
             }
+            let mut icons = Vec::new();
             let Moves { icon, attrs, hidden, .. } = moves;
             let wears = |d: &&PathBuf| is_real_dir(d) && attrs.check(d).is_ok();
             for dir in paths.iter().filter(wears) {
                 let Some(icon) = &icon else { break };
                 if let Err(e) = reprisefs::meta::set_folder_icon(dir, icon.as_deref()) {
                     log::warn!("properties: could not set the icon of {}: {e}", dir.display());
+                    let name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy();
+                    icons.push(look_failed_text(&name, false, &e));
                 }
             }
             let mut w = reprisefs::props::write_set(paths, attrs, hidden, tree);
@@ -1141,14 +1144,14 @@ impl Explorer {
                 .map(|(from, to, id)| vec![Undoable::Rename { from, to, id }])
                 .collect();
             undos.extend(Some(std::mem::take(&mut w.allowed)).filter(|a| !a.is_empty()));
-            (Some(w), undos)
+            (Some((w, icons)), undos)
         };
         self.act_undoably(
             ctx,
             Action::changes(tr!("props-title")).of(sheet),
             work,
             move |ex, w, ctx| {
-                let Some(w) = w else {
+                let Some((w, icons)) = w else {
                     return Reply::none();
                 };
                 let renames: Vec<_> =
@@ -1157,7 +1160,7 @@ impl Explorer {
                 let sent = !w.inside.is_empty();
                 ex.change_inside(w.inside, w.whole, picked, ctx);
                 let renamed = (!w.renames.is_empty()).then(|| w.now.clone());
-                let failed = w.failed.first().map(|(p, e)| change_failed_text(p, e));
+                let failed = change_failed_list(icons, &w.failed);
                 let kept = reprisefs::rights::kept_box(&w.kept);
                 let tell = move |ex: &mut Explorer, ctx: &mut Ctx| {
                     let title = tr!("props-title");
@@ -1579,13 +1582,17 @@ pub(crate) fn change_failed_text(path: &Path, why: &str) -> String {
     tr!("props-change-failed", name = name.to_string_lossy().into_owned(), e = why)
 }
 
-/// [`change_failed_text`] of each of `failed`, a line for each item. None without one.
-pub(crate) fn change_failed_list(failed: &[(PathBuf, String)]) -> Option<Message> {
+/// `lines`, then [`change_failed_text`] of each of `failed`, one for each item. None without any.
+pub(crate) fn change_failed_list(
+    mut lines: Vec<String>,
+    failed: &[(PathBuf, String)],
+) -> Option<Message> {
     let mut named = std::collections::HashSet::new();
-    let failed: Vec<_> = failed.iter().filter(|(path, _)| named.insert(path)).collect();
-    let (some, rest) = failed.split_at(failed.len().min(LeftOut::NAMED));
-    let lines: Vec<_> = some.iter().map(|(path, why)| change_failed_text(path, why)).collect();
-    (!lines.is_empty()).then(|| Message::list(&lines, rest.len()))
+    let failed = failed.iter().filter(|(path, _)| named.insert(path));
+    lines.extend(failed.map(|(path, why)| change_failed_text(path, why)));
+    let (some, rest) = lines.split_at(lines.len().min(LeftOut::NAMED));
+    let some: Vec<_> = some.iter().map(|line| on_a_line(line)).collect();
+    (!some.is_empty()).then(|| Message::list(&some, rest.len()))
 }
 
 /// The path, the sheet field's name and the caption's name for `place`'s own sheet, or `None`
