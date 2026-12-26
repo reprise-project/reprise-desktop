@@ -183,8 +183,9 @@ fn put(state: &mut State, at: At, app: String) {
         }
         _ => {
             let size = layout(balloon_size(text, &theme, &title, &body));
-            place(spot.prompt, &spot.others, size, screen)
-                .map(|(r, stem)| (draw_balloon_tip_at(&theme, text, &title, &body, 1, stem), r))
+            place(spot.prompt, &spot.others, size, screen).map(|(r, stem)| {
+                (draw_balloon_tip_at(&theme, text, &title, &body, Target::plain(1), stem), r)
+            })
         }
     };
     let panel = drawn.map(|(canvas, r)| {

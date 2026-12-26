@@ -868,7 +868,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         theme,
         text,
         &["Dimensions: 800 x 600".into(), "Type: JPEG Image".into(), "Size: 27.8 KB".into()],
-        1,
+        c.target(),
     );
     c.blit_canvas(470, strip.y + 40, &tip);
 

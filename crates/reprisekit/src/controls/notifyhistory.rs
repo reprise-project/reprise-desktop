@@ -1064,7 +1064,7 @@ fn draw_whole(
     let (w, tip_h) = infotip::size(text, theme, &lines);
     let x = x.min(inner.right() - w - s).max(inner.x);
     let y = tip_y(label.scaled(s), tip_h, inner);
-    let tip = infotip::draw(theme, text, &lines, s);
+    let tip = infotip::draw(theme, text, &lines, c.target());
     c.blit_over(x, y, &tip.copy_rect(Rect::new(0, 0, w, tip_h)));
     let r = Rect::new(x / s, y / s, (w + s - 1) / s, (tip_h + s - 1) / s);
     Some((i, r))
@@ -1086,7 +1086,7 @@ fn draw_label_tip(
     let (w, tip_h) = infotip::size(text, theme, &lines);
     let x = button.x.min(inner.right() - w - s).max(inner.x);
     let y = tip_y(button, tip_h, inner);
-    let tip = infotip::draw(theme, text, &lines, s);
+    let tip = infotip::draw(theme, text, &lines, c.target());
     c.blit_over(x, y, &tip.copy_rect(Rect::new(0, 0, w, tip_h)));
 }
 

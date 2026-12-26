@@ -266,3 +266,27 @@ fn a_renderer_for_a_subpixel_target_draws_per_subpixel_on_an_opaque_scale_one_ca
     t.draw(&mut want, rect, SAMPLE, false, BLACK, Align::Left, 12);
     assert_eq!(draw(&mut two), want.pixels, "a scale-2 canvas");
 }
+
+#[test]
+fn a_tree_a_tip_and_slanted_text_take_the_window_s_subpixel_order() {
+    use crate::controls::{tooltip, treeview};
+    let t = noto(true);
+    let theme = Theme::default();
+    let rows = Rect::new(0, 0, 120, 60);
+    let documents = treeview::Node::new("Documents", false);
+    let tree = treeview::TreeView::new(vec![documents], treeview::Style::default());
+    let lay = treeview::layout(&tree, &t, 12, rows, &theme.controls());
+    let shown = |lcd: Option<Lcd>| {
+        let to = target(lcd);
+        let mut c = Canvas::with_target(120, 60, to);
+        treeview::draw(&mut c, &t, &theme.paint(), &tree, &lay, None, 12);
+        let tip = tooltip::draw_tip_at(&theme, &t, SAMPLE, to);
+        let mut line = Canvas::new(W, H).filled(WHITE);
+        let slanted = t.for_target(to).italic();
+        slanted.draw(&mut line, Rect::new(2, 0, 160, 20), SAMPLE, false, BLACK, Align::Left, 12);
+        [c.pixels, tip.pixels, line.pixels]
+    };
+    for (i, (lit, grey)) in shown(Some(Lcd::Rgb)).into_iter().zip(shown(None)).enumerate() {
+        assert!(lit != grey, "{}", ["the tree", "the tip", "slanted text"][i]);
+    }
+}

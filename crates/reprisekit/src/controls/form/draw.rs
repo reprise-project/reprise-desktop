@@ -657,7 +657,7 @@ pub fn draw_tip(c: &mut Canvas, text: &TextRenderer, theme: &Theme) -> Option<Re
     let label = tooltip::fit_label(text, theme, &full, room.width);
     let size = tooltip::tip_size(text, theme, &label);
     let at = tooltip::place((x * s, y * s), size, room, true);
-    let tip = tooltip::draw_tip_at(theme, text, &label, c.scale());
+    let tip = tooltip::draw_tip_at(theme, text, &label, c.target());
     c.blit_over(at.0, at.1, &tip);
     Some(Rect::new(at.0, at.1, tip.width as i32, tip.height as i32))
 }

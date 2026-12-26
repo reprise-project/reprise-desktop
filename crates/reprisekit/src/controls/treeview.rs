@@ -1030,7 +1030,7 @@ pub fn draw_focused(
         None => (0..rows.len()).find(|&i| tv.pickable_in(&rows, i)),
     };
     // A canvas of its own clips a `left` past 0 instead of drawing over the frame or scrollbar.
-    let mut bc = Canvas::with_scale(body.width.max(0) as u32, body.height.max(0) as u32, c.scale());
+    let mut bc = c.scratch(body.width.max(0) as u32, body.height.max(0) as u32);
     bc.clip_as_part(c, body);
     let all = Rect::new(0, 0, body.width, body.height);
     bc.fill_rect(all, cs.window);

@@ -105,7 +105,7 @@ impl Tools {
         let Some(text) = text(on) else {
             return;
         };
-        let tc = tooltip::draw_tip_at(&ctx.theme, &ctx.text, &text, c.scale());
+        let tc = tooltip::draw_tip_at(&ctx.theme, &ctx.text, &text, c.target());
         let size = (tc.width as i32, tc.height as i32);
         let (x, y) = tooltip::place(at, size, client, true);
         c.blit_over(x, y, &tc);

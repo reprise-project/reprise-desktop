@@ -386,7 +386,8 @@ impl Host {
         let Some(slot) = self.slot(owner) else {
             return;
         };
-        let scale = slot.scaling.drawn.max(1);
+        let target = slot.canvas.target();
+        let scale = target.scale();
         let underline = slot.cues.keys;
         let Some((_, h)) =
             hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &[owner])
@@ -411,7 +412,7 @@ impl Host {
             let (w, h_) = (r.width.max(1), r.height.max(1));
             let canvas = ctx.at_scale(scale, |ctx| {
                 let m = h.shadow(&ctx.theme);
-                let mut c = Canvas::with_scale((w + m) as u32, (h_ + m) as u32, scale);
+                let mut c = Canvas::with_target((w + m) as u32, (h_ + m) as u32, target);
                 h.draw_level(i, &mut c, (-r.x, -r.y), &ctx.theme, &ctx.text);
                 c
             });

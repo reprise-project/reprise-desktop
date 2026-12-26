@@ -1175,6 +1175,8 @@ impl TextRenderer {
                 let mut t = TextRenderer::load(&cfg);
                 t.sheared = !t.faces().regular.as_ref().is_some_and(|f| f.italic);
                 t.ink_emoji = self.ink_emoji;
+                t.subpixel = self.subpixel;
+                t.contrast = self.contrast;
                 if self.prescaled {
                     t.set_prescaled();
                 }
