@@ -97,6 +97,8 @@ pub struct Input {
     pub launcher: Option<Launcher>,
     /// The grant and each of `more` open a window: the activation token goes into the answer.
     pub opens: bool,
+    /// It asks for nothing: Deny is its one button.
+    pub tells: bool,
     /// The program that handed over the file the box is about.
     pub asked_by: Option<Asker>,
 }
@@ -206,6 +208,9 @@ pub fn build_form(input: &Input, text: &TextRenderer, px: u32, u: TextUnits) -> 
             let (allow, deny) = (("allow", &*labels[0]), ("deny", &*labels[1]));
             items.extend(dialog::buttons(CLIENT_W - MARGIN, button_y, allow, deny));
         }
+    }
+    if input.tells {
+        items.retain(|item| item.id != "allow");
     }
     let size = (client_w, button_y + BUTTON_H + MARGIN);
     let mut form = Form::new(items);
@@ -319,6 +324,7 @@ impl Input {
             person: None,
             launcher: None,
             opens: false,
+            tells: false,
             asked_by: None,
         }
     }
