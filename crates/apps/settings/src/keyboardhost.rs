@@ -6,7 +6,7 @@ use repriseapp::keys::dialog_input;
 use repriseapp::listjob::landed;
 use repriseapp::{Ctx, Event, Reply};
 use reprisebus::locale::Keyboard;
-use reprisekit::controls::listview;
+use reprisekit::controls::{form, listview};
 use reprisekit::tr;
 
 /// localed's keyboard; None when it names none or cannot be read.
@@ -183,7 +183,12 @@ impl SettingsApp {
         let Some((d, _)) = self.shortcut.as_mut() else {
             return Reply::none();
         };
+        let pressed = matches!(ev, Event::Key(_) | Event::SuperKey(_));
         let ev = dialog_input(&mut d.form, &ev, ctx);
+        if ev == form::Event::Changed(shortcutdlg::KEYS) {
+            let place = ctx.stands_for.filter(|_| pressed);
+            d.stands_for = place.and_then(repriseconf::keybind::key_name);
+        }
         let out = d.event(ev);
         match out {
             shortcutdlg::Outcome::None => Reply::none(),

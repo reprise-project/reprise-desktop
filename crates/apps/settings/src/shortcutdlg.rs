@@ -52,6 +52,8 @@ pub struct ShortcutDialog {
     pub title: String,
     others: Vec<Shortcut>,
     program: bool,
+    /// The key whose shortcut the one just pressed loses to this one (`Ctx::stands_for`).
+    pub stands_for: Option<String>,
 }
 
 impl ShortcutDialog {
@@ -88,7 +90,8 @@ impl ShortcutDialog {
             ),
         ];
         items.extend(ROWS.ok_cancel());
-        let mut d = ShortcutDialog { form: Form::new(items), title, others, program: false };
+        let form = Form::new(items);
+        let mut d = ShortcutDialog { form, title, others, program: false, stands_for: None };
         d.sync();
         d
     }
@@ -159,7 +162,10 @@ impl ShortcutDialog {
     }
 
     pub fn conflict(&self) -> Option<&Shortcut> {
-        let chord = self.hotkey()?.value.as_ref()?;
+        self.taken(self.hotkey()?.value.as_ref()?)
+    }
+
+    fn taken(&self, chord: &Chord) -> Option<&Shortcut> {
         // A "none" row leaves its chord free.
         (self.others.iter())
             .filter(|o| o.action != NONE)
@@ -203,8 +209,20 @@ impl ShortcutDialog {
                 tr!("shortcutdlg-only-default", what = action_text(NONE, None).to_string()),
                 tr!("shortcutdlg-remove-a-shortcut-you-added-instead"),
             ],
+            Ok(()) if let Some(lost) = self.lost() => lost,
             _ => hint(),
         }
+    }
+
+    /// Says which shortcut the pressed key no longer does with this one.
+    fn lost(&self) -> Option<[String; 2]> {
+        let mods = self.hotkey()?.value.as_ref()?.mods;
+        let chord = Chord { mods, key: self.stands_for.clone()? };
+        let o = self.taken(&chord)?;
+        Some([
+            tr!("shortcutdlg-key-loses", shown = chord.shown()),
+            tr!("shortcutdlg-key-loses-action", what = action_text(&o.action, Some(&o.command))),
+        ])
     }
 
     fn sync(&mut self) {
@@ -355,6 +373,11 @@ mod tests {
         assert!(d.conflict().is_none());
         assert_eq!(d.form.enabled(OK), Some(true));
         assert_eq!(note(&d), hint());
+
+        d.stands_for = Some("q".into());
+        chord(&mut d, &[(SUPER_L, "Super_L"), (0x26, "ampersand")]);
+        assert_eq!(d.form.enabled(OK), Some(true));
+        assert_eq!(note(&d), ["On this key, Super+Q will no longer do", "\"Close the window\"."]);
     }
 
     #[test]

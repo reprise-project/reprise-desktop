@@ -128,6 +128,7 @@ impl Host {
         let input = self.key_input(&event);
         self.ctx.before_sign = (self.xkb.before_sign(event.raw_code, event.keysym))
             .map(|place| (event.keysym.raw(), place));
+        self.ctx.stands_for = self.xkb.stands_for(event.raw_code, event.keysym);
         event.utf8.zeroize();
         self.stir_caret();
         self.key_last = true;

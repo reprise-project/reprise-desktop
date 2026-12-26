@@ -253,6 +253,11 @@ impl Xkb {
         self.layouts()?.before_sign(code + 8, sym.raw())
     }
 
+    /// [`Layouts::stands_for`]; None for a key that already reads as that.
+    pub(crate) fn stands_for(&self, code: u32, sym: Keysym) -> Option<u32> {
+        self.layouts()?.stands_for(code + 8, &[sym.raw()]).filter(|&s| s != sym.raw())
+    }
+
     fn repeats(&self, code: u32) -> bool {
         self.state.as_ref().is_some_and(|s| s.get_keymap().key_repeats(xkb::Keycode::new(code + 8)))
     }
@@ -510,6 +515,17 @@ mod tests {
         assert_eq!(xkb.before_sign(41, zero.keysym), Some(0x60));
         let one = xkb.key(2, 2, true).expect("a keymap");
         assert_eq!(xkb.before_sign(2, one.keysym), None);
+        assert_eq!(xkb.stands_for(2, one.keysym), None, "it types 1");
+    }
+
+    #[test]
+    fn a_french_number_key_stands_for_its_digit() {
+        let mut xkb = Xkb::default();
+        let (fd, size) = layouts_fd("fr");
+        xkb.take_keymap(fd, size);
+        let one = xkb.key(1, 2, true).expect("a keymap");
+        assert_eq!(one.keysym, Keysym::ampersand);
+        assert_eq!(xkb.stands_for(2, one.keysym), Some(0x31));
     }
 
     #[test]
