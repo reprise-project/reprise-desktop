@@ -332,6 +332,58 @@ fn a_sheets_picks_wear_their_cold_icons_once_they_land_and_a_broken_one_gives_wa
 }
 
 #[test]
+fn an_open_sheet_and_an_open_list_of_programs_draw_their_icons_again_at_a_new_size() {
+    use repriseapp::{App as _, Event, Extended as _};
+    let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
+    let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
+    let notes = dir.file("notes.txt", "x");
+    let mut ctx = test_ctx();
+    ctx.icons = svg_theme(art.path(), &[("text-plain", DRAWN), ("editor-icon", OTHER)], &[]);
+    let mut ex = explorer_in(dir.path(), &mut ctx);
+    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n"]));
+    ex.app_index = vec![app_with_icon("Editor", "editor", "editor-icon")].into();
+    ex.open_properties(&notes, "notes.txt", "notes.txt", &mut ctx);
+    land_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+    ex.choose_program_for(&notes, None, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+
+    // Each icon's side, scale and colour.
+    type Worn = Option<(u32, i32, Option<u32>)>;
+    let seen = |c: &Option<Canvas>| c.as_ref().map(|c| (c.width, c.scale(), mid(&Some(c.clone()))));
+    let sheet = |ex: &Explorer, id: &str| -> Worn {
+        match ex.props.as_ref()?.sheet.pages[0].item(id).map(|i| &i.control) {
+            Some(Control::Picture { canvas, .. }) => seen(canvas),
+            _ => None,
+        }
+    };
+    let row = |ex: &Explorer| -> Worn {
+        let Some(Dialog::ChooseProgram(c)) = ex.dialog() else { return None };
+        let at = |r| reprisekit::controls::openwith::icon_name(r) == Some("editor-icon");
+        seen(&c.row_icons[c.ow.list.rows.iter().position(at)?])
+    };
+    let start = crate::Start::at(Place::Home);
+    let mut app = crate::Lazy { start, inner: Some(ex), units: reprisekit::theme::TextUnits::ONE };
+    for (text, scale) in [(200, 1), (200, 2), (100, 1)] {
+        ctx.text_size = text;
+        ctx.theme = Theme::default().with_text_size(text);
+        ctx.icons.set_scale(scale);
+        let side = |px: i32| ctx.theme.text.icon(px) as u32;
+        let own = Some((side(filesheet::ICON_PX), scale, Some(DRAWN)));
+        let opens = Some((side(filesheet::APP_ICON_PX), scale, Some(OTHER)));
+        let px = reprisekit::controls::grouplist::icon_px(ctx.theme.text) as u32;
+        let listed = Some((px, scale, Some(OTHER)));
+        app.follow_scale(crate::PROPS, scale, &mut ctx);
+        let win = app.inner.as_ref().expect("the window").dialog_win();
+        app.event(win, Event::Resized, &mut ctx);
+        let ex = app.inner.as_mut().expect("the window");
+        let done = |ex: &Explorer| {
+            (sheet(ex, "icon"), sheet(ex, "opens_icon"), row(ex)) == (own, opens, listed)
+        };
+        land_until(ex, &mut ctx, done);
+    }
+}
+
+#[test]
 fn the_preview_card_wears_its_cold_icon_once_it_lands() {
     // The view drew no 48 px icon for the entry, and the first pick decodes at no size.
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());

@@ -452,15 +452,15 @@ impl Dialog {
 
     /// True when the dialog changed.
     pub(crate) fn land_icons(&mut self, ctx: &mut Ctx) -> bool {
-        if let Dialog::NewShortcut(w) = self {
-            let cm = ctx.forms().controls();
-            return w.land_icons(&mut ctx.icons, &cm);
-        }
-        if let Dialog::ChooseProgram(cp) = self {
-            let landed = cp.waits.landed(&mut ctx.icons);
+        let listed = match self {
+            Dialog::NewShortcut(w) => Some(&w.waits),
+            Dialog::ChooseProgram(cp) => Some(&cp.waits),
+            _ => None,
+        };
+        if let Some(waits) = listed {
+            let landed = waits.landed(&mut ctx.icons);
             if landed {
-                let u = ctx.forms().controls().text;
-                cp.wear_icons(&mut ctx.icons, u);
+                self.wear_list_icons(ctx);
             }
             return landed;
         }
@@ -468,7 +468,6 @@ impl Dialog {
         match self {
             Dialog::Confirm(c) => c.icon.land(icons),
             Dialog::Replace(r) => r.land_icons(icons),
-            Dialog::ChooseProgram(_) => false,
             Dialog::Advanced { form, icon, .. } | Dialog::About(form, icon) => {
                 land_picture(form, "icon", icon, icons)
             }
@@ -486,12 +485,23 @@ impl Dialog {
             | Dialog::BatchRename(_)
             | Dialog::SortPhotos(_)
             | Dialog::NewShortcut(_)
+            | Dialog::ChooseProgram(_)
             | Dialog::AddFavorite(_)
             | Dialog::ChooseDetails(_)
             | Dialog::Organize(_)
             | Dialog::Question { .. }
             | Dialog::Paste(_)
             | Dialog::Reading(_) => false,
+        }
+    }
+
+    /// The icons of a list of programs, which grow with the text.
+    fn wear_list_icons(&mut self, ctx: &mut Ctx) {
+        let cm = ctx.forms().controls();
+        match self {
+            Dialog::NewShortcut(w) => w.wear_icons(&mut ctx.icons, &cm),
+            Dialog::ChooseProgram(cp) => cp.wear_icons(&mut ctx.icons, cm.text),
+            _ => {}
         }
     }
 }
@@ -1417,6 +1427,11 @@ impl Explorer {
     }
 
     pub(crate) fn dialog_input(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        if ev == Event::Resized
+            && let Some(d) = self.dialogs.up_mut()
+        {
+            d.wear_list_icons(ctx);
+        }
         if matches!(ev, Event::CloseRequest) {
             return match self.dialogs.up() {
                 Some(Dialog::Unlock(_, crate::zipkey::Unlocks::Extract(_))) => {

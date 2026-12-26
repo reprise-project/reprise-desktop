@@ -594,18 +594,8 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Props {
         let info = glanced.info.clone();
-        let u = ctx.forms().text;
-        let icon = props_icon(&glanced.icon, u.icon(ICON_PX), waits, ctx);
-        let mut icon = match info.is_shortcut {
-            true => icon.map(iconview::with_shortcut_arrow),
-            false => icon,
-        };
-        if let Some(c) = icon.as_mut().filter(|_| info.broken_link) {
-            reprisekit::art::brokenmark::put_on(c);
-        }
-        let app_px = u.icon(filesheet::APP_ICON_PX);
-        let app = (info.opens_with_icon.as_deref())
-            .and_then(|n| waits.first(&mut ctx.icons, &[n], app_px));
+        let icon = file_icon(&glanced.icon, &info, waits, ctx);
+        let app = opens_icon(&info, waits, ctx);
         // The Hidden box stands for the leading dot, so the field leaves it out.
         let shown = crate::props_dialog::shown_name(&info, info.hidden);
         let facts = crate::props_dialog::facts(&info, reprisefs::locale::is_12h());
@@ -651,6 +641,7 @@ impl Explorer {
                 Some(l) => l.icon.clone(),
                 None => info.own_icon.clone(),
             },
+            picks: Picks { icon: Some(glanced.icon.clone()), ..Default::default() },
             ..Props::of(info, sheet)
         };
         let own = props.info.own_picture.clone();
@@ -771,21 +762,29 @@ impl Explorer {
     pub(crate) fn icon_chosen(&mut self, icon: Option<String>, ctx: &mut Ctx) -> Reply {
         if let Some(p) = self.props.as_mut() {
             p.icon_chosen = Some(icon);
-            wear_picks(p, ctx);
+            wear_icons(p, ctx);
             let on = p.dirty();
             p.sheet.set_apply_enabled(on);
         }
         Reply::redraw_all()
     }
 
-    /// The sheet wears the icons its picks waited on once they landed: true when it did.
+    /// Before each draw of the sheet: its icons grow with the text and are sharp at the scale.
+    pub(crate) fn follow_sheet_icons(&mut self, ctx: &mut Ctx) {
+        let now = Some((ctx.icons.scale(), ctx.forms().text));
+        if let Some(p) = self.props.as_mut().filter(|p| p.picks.worn_for != now) {
+            wear_icons(p, ctx);
+        }
+    }
+
+    /// The sheet wears the icons it waited on once they landed: true when it did.
     pub(crate) fn land_sheet_icons(&mut self, ctx: &mut Ctx) -> bool {
         let Some(p) = self.props.as_mut() else {
             return false;
         };
         let landed = p.picks.waits.landed(&mut ctx.icons);
         if landed {
-            wear_picks(p, ctx);
+            wear_icons(p, ctx);
         }
         landed
     }
@@ -1475,28 +1474,37 @@ impl Explorer {
             return;
         };
         p.general_mut().set_text("v_opens", &name);
-        p.picks.opens_icon = Some(icon);
-        wear_picks(p, ctx);
+        p.info.opens_with_icon = icon;
+        wear_icons(p, ctx);
     }
 }
 
-/// What Change Icon's and Change...'s picks wear stand-ins for, till their icons land.
+/// What the sheet's icons are drawn from beside its picks, and what they wear stand-ins for.
 #[derive(Default)]
 pub(crate) struct Picks {
-    /// The icon of the program Change... picked.
-    opens_icon: Option<Option<String>>,
+    /// The file's own icon; None on a sheet whose icon keeps its size.
+    icon: Option<SheetIcon>,
     waits: IconWaits,
+    /// The output's scale and the text size of [`wear_icons`]'s last run.
+    worn_for: Option<(i32, TextUnits)>,
     pub(crate) picture: crate::props_picture::PicturePick,
 }
 
-/// The sheet wears the icons of its picks: Change Icon's on the Shortcut page or Customize's
-/// picture and preview (Choose Picture...'s picture over the preview), and Change...'s program
-/// beside its name. Stand-ins while they decode.
-pub(crate) fn wear_picks(p: &mut Props, ctx: &mut Ctx) {
+/// The sheet wears the icons of its file and its program, and over them its picks: Change Icon's
+/// on the Shortcut page or on Customize, Choose Picture...'s. Stand-ins while they decode.
+pub(crate) fn wear_icons(p: &mut Props, ctx: &mut Ctx) {
     let u = ctx.forms().text;
     let shown = p.shown_icon();
+    p.picks.worn_for = Some((ctx.icons.scale(), u));
+    p.picks.picture.put_icons(ctx);
     let waits = &mut p.picks.waits;
     *waits = IconWaits::default();
+    if let Some(icon) = &p.picks.icon {
+        let icon = file_icon(icon, &p.info, waits, ctx);
+        let app = opens_icon(&p.info, waits, ctx);
+        put_picture(&mut p.sheet, "icon", icon);
+        put_picture(&mut p.sheet, "opens_icon", app);
+    }
     let shortcut =
         (p.sheet.pages.iter()).position(|q| q.item(filesheet::SHORTCUT_IDS[0]).is_some());
     if p.info.launcher.is_some()
@@ -1513,15 +1521,6 @@ pub(crate) fn wear_picks(p: &mut Props, ctx: &mut Ctx) {
     let customize = (p.sheet.pages.iter()).any(|q| q.item(filesheet::CUSTOM_ICON).is_some());
     if (p.icon_chosen.is_some() || p.picture_chosen.is_some()) && customize {
         wear_folder_icon(&mut p.sheet, &shown, waits, ctx);
-    }
-    if let Some(icon) = &p.picks.opens_icon {
-        let px = u.icon(filesheet::APP_ICON_PX);
-        let canvas = (icon.as_deref()).and_then(|n| waits.first(&mut ctx.icons, &[n], px));
-        if let Some(it) = p.general_mut().item_mut("opens_icon")
-            && let Control::Picture { canvas: c, .. } = &mut it.control
-        {
-            *c = canvas;
-        }
     }
     if customize {
         crate::props_picture::wear_picture(p);
@@ -1628,6 +1627,7 @@ pub(crate) enum SheetRead {
     Volume(reprisefs::udisks::Volume),
 }
 
+#[derive(Clone)]
 enum SheetIcon {
     /// A folder, with its own `.directory` icon.
     Folder(Option<String>),
@@ -1760,6 +1760,30 @@ fn props_icon(icon: &SheetIcon, px: i32, waits: &mut IconWaits, ctx: &mut Ctx) -
     })
 }
 
+/// A file's icon at the text size, marked for a shortcut and a broken link.
+fn file_icon(
+    icon: &SheetIcon,
+    info: &FileInfo,
+    waits: &mut IconWaits,
+    ctx: &mut Ctx,
+) -> Option<Canvas> {
+    let icon = props_icon(icon, ctx.forms().text.icon(ICON_PX), waits, ctx)?;
+    let mut icon = match info.is_shortcut {
+        true => iconview::with_shortcut_arrow(icon),
+        false => icon,
+    };
+    if info.broken_link {
+        reprisekit::art::brokenmark::put_on(&mut icon);
+    }
+    Some(icon)
+}
+
+/// The icon beside Opens with, at the text size.
+fn opens_icon(info: &FileInfo, waits: &mut IconWaits, ctx: &mut Ctx) -> Option<Canvas> {
+    let px = ctx.forms().text.icon(filesheet::APP_ICON_PX);
+    waits.first(&mut ctx.icons, &[info.opens_with_icon.as_deref()?], px)
+}
+
 /// Customize's picture and preview wear `icon`, fetched by `get` at each size.
 fn show_folder_icon(
     sheet: &mut PropSheet,
@@ -1769,13 +1793,16 @@ fn show_folder_icon(
     for (id, px) in
         [(filesheet::CUSTOM_ICON, ICON_PX), (filesheet::CUSTOM_PREVIEW, filesheet::PREVIEW_PX)]
     {
-        let canvas = get(icon, px);
-        for page in &mut sheet.pages {
-            if let Some(it) = page.item_mut(id)
-                && let Control::Picture { canvas: c, .. } = &mut it.control
-            {
-                *c = canvas.clone();
-            }
+        put_picture(sheet, id, get(icon, px));
+    }
+}
+
+/// On each page that has a picture `id`.
+fn put_picture(sheet: &mut PropSheet, id: &str, canvas: Option<Canvas>) {
+    for page in &mut sheet.pages {
+        if let Some(Control::Picture { canvas: c, .. }) = page.item_mut(id).map(|i| &mut i.control)
+        {
+            c.clone_from(&canvas);
         }
     }
 }
