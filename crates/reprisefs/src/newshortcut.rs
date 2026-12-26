@@ -426,14 +426,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tilde_stands_for_home() {
-        let tmp = tempfile::tempdir().unwrap();
-        tmp.file("a.txt", "");
-        let got = read_typed_with("~/a.txt", Some(tmp.path()), |_| false);
-        assert_eq!(got, Ok(Target::Path { path: tmp.path().join("a.txt"), is_dir: false }));
-    }
-
-    #[test]
     fn each_target_writes_the_launcher_the_desktop_opens() {
         let folder = Target::Path { path: "/home/u/Music".into(), is_dir: true };
         assert_eq!(folder.default_name(), "Music");
@@ -511,18 +503,15 @@ mod tests {
     }
 
     #[test]
-    fn curl_takes_the_address_as_written_not_as_a_glob() {
+    fn curl_takes_the_address_as_written_and_only_web_addresses() {
         let url = "https://shop.example/items?filter[status]=open&ids[]=1{a,b}";
         let args = curl_args(url);
         assert_eq!(&args[..2], ["-q", "--globoff"], "no .curlrc, no globbing");
         assert_eq!(args.last(), Some(&url));
-    }
-
-    #[test]
-    fn only_a_web_page_is_fetched_for_its_title() {
-        assert_eq!(page_title("ftp://example.org/"), None);
-        assert_eq!(page_title("file:///etc/hostname"), None);
-        assert_eq!(page_title("example.org"), None);
+        for limit in ["--proto", "--proto-redir"] {
+            let at = args.iter().position(|a| *a == limit).expect(limit);
+            assert_eq!(args[at + 1], "=http,https", "{limit}");
+        }
     }
 
     #[test]

@@ -147,11 +147,23 @@ mod tests {
     #[test]
     fn a_picture_is_read_only_beside_a_link_and_as_the_file_the_page_sent_first() {
         let named = "application/octet-stream;name=\"cat.webp\"";
-        assert_eq!(mime(&[MOZ_URL, "text/html", named]), Some(named));
-        assert_eq!(mime(&["image/gif", "image/jpeg", "image/png", MOZ_URL]), Some("image/png"));
-        assert_eq!(mime(&[MOZ_URL, "application/octet-stream"]), None);
-        assert_eq!(mime(&[MOZ_URL, "text/html"]), None, "a link");
-        assert_eq!(mime(&["image/png"]), None, "no browser's drag");
+        for (offered, read, what) in [
+            (&[MOZ_URL, "text/html", named][..], Some(named), "a named file"),
+            (
+                &["image/gif", "image/jpeg", "image/png", MOZ_URL],
+                Some("image/png"),
+                "PNG before others",
+            ),
+            (&["image/gif", MOZ_URL, "image/jpeg"], Some("image/jpeg"), "JPEG before GIF"),
+            (&[MOZ_URL, "application/octet-stream"], None, "a file without a name"),
+            (&[MOZ_URL, "text/html"], None, "a link"),
+            (&["image/png"], None, "no browser's drag"),
+        ] {
+            assert_eq!(mime(offered), read, "{what}");
+        }
+        for written in WRITTEN {
+            assert_eq!(mime(&[MOZ_URL, written]), Some(written), "one type alone");
+        }
     }
 
     #[test]
@@ -197,14 +209,6 @@ mod tests {
         assert_eq!(named(&[page]), "The gallery.png");
         assert_eq!(named(&[link("https://example.org", None)]), "example.org.png");
         assert_eq!(named(&[]), "Picture.png");
-    }
-
-    #[test]
-    fn a_picture_written_in_one_type_alone_is_read_as_it() {
-        for written in WRITTEN {
-            assert_eq!(mime(&[MOZ_URL, written]), Some(written));
-        }
-        assert_eq!(mime(&["image/gif", MOZ_URL, "image/jpeg"]), Some("image/jpeg"));
     }
 
     #[test]

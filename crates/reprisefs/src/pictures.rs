@@ -406,17 +406,14 @@ mod tests {
 
     #[test]
     fn a_folder_lists_the_decodable_pictures_in_name_order() {
-        let dir = std::env::temp_dir().join(format!("reprisefs-pictures-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("sub.jpg")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub.jpg")).unwrap();
         for f in ["b10.JPG", "B2.png", "a.gif", "notes.txt", ".hidden.png", "c.dib"] {
-            std::fs::write(dir.join(f), b"").unwrap();
+            std::fs::write(dir.path().join(f), b"").unwrap();
         }
-        let found = in_folder(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(
-            found,
-            ["B2.png", "b10.JPG", "c.dib"].map(|f| dir.join(f)),
+            in_folder(dir.path()),
+            ["B2.png", "b10.JPG", "c.dib"].map(|f| dir.path().join(f)),
             "no .gif, folder or hidden file; B2 before b10"
         );
     }

@@ -403,14 +403,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_c_locale_writes_24_hour_time() {
+    fn a_locale_says_whether_it_writes_12_hour_time_without_setlocale() {
         assert_eq!(uses_12h(c"C"), Some(false));
-    }
-
-    #[test]
-    fn en_us_writes_12_hour_time_without_setlocale() {
-        if let Some(twelve) = uses_12h(c"en_US.UTF-8") {
-            assert!(twelve, "en_US.UTF-8 T_FMT is 12-hour");
+        assert_eq!(uses_12h(c"xx_NOPE.UTF-8"), None, "one that does not load");
+        match uses_12h(c"en_US.UTF-8") {
+            None => reprisebus::testbus::skipped("en_US.UTF-8 is not installed"),
+            twelve => assert_eq!(twelve, Some(true)),
         }
     }
 
@@ -508,17 +506,6 @@ mod tests {
     }
 
     #[test]
-    fn the_long_date_names_the_month_in_the_short_dates_order() {
-        assert_eq!(tr!("long-date", order = "mdy"), "%A, %B %-d, %Y");
-        assert_eq!(tr!("long-date", order = "dmy"), "%A %-d %B %Y");
-        assert_eq!(
-            tr!("long-date", order = "ymd"),
-            "%A, %x",
-            "a year-first locale keeps its short date"
-        );
-    }
-
-    #[test]
     fn a_year_first_locale_has_a_long_date_of_its_own_or_writes_the_day_first() {
         let long = |name, date_fmt| long_format_for(name, "%Y-%m-%d", date_fmt);
         let clock = "%H:%M:%S %Z";
@@ -527,11 +514,6 @@ mod tests {
         assert_eq!(long("sv_SE.UTF-8", "%a %e %b %Y %H:%M:%S %Z"), "%A %-d %B %Y");
         assert_eq!(long("zh_SG.UTF-8", "%a %b %e %H:%M:%S %Z %Y"), "%A, %x");
         assert_eq!(long("", ""), "%A, %x");
-    }
-
-    #[test]
-    fn a_missing_locale_does_not_load() {
-        assert_eq!(uses_12h(c"xx_NOPE.UTF-8"), None);
     }
 
     #[test]

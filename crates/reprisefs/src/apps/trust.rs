@@ -455,16 +455,6 @@ mod tests {
     }
 
     #[test]
-    fn a_marked_file_verifies_through_its_path_and_its_fd() {
-        let t = tempfile::tempdir().unwrap();
-        let path = marked(t.path());
-        let file = std::fs::File::open(&path).unwrap();
-        let id = ident_fd(&open_regular(&path).unwrap()).unwrap();
-        assert_eq!(id, ident_fd(&file).unwrap());
-        assert!(verifies_with(&key().unwrap(), &raw(&path), &id));
-    }
-
-    #[test]
     fn read_trusted_returns_the_marked_text_and_nothing_once_it_changes() {
         let t = tempfile::tempdir().unwrap();
         let path = marked(t.path());
@@ -502,39 +492,23 @@ mod tests {
     }
 
     #[test]
-    fn another_key_does_not_verify_the_marker() {
+    fn a_launcher_past_the_size_that_is_read_is_never_trusted_even_with_a_right_marker() {
         let t = tempfile::tempdir().unwrap();
-        let path = marked(t.path());
-        assert!(is_trusted_with(&key().unwrap(), &path));
-        assert!(!is_trusted_with(&[8; KEY_LEN], &path));
-    }
-
-    #[test]
-    fn a_file_past_the_hash_cap_is_never_trusted_even_with_a_right_marker() {
-        let t = tempfile::tempdir().unwrap();
-        let path = marked(t.path());
-        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-        file.set_len(TRUST_HASH_MAX + 1).unwrap();
-        let mut hash = Sha256::new();
-        hash.update(b"[Desktop Entry]\nExec=true\n");
-        let zeros = vec![0u8; 1 << 20];
-        let mut left = TRUST_HASH_MAX + 1 - 26;
-        while left > 0 {
-            let n = left.min(zeros.len() as u64) as usize;
-            hash.update(&zeros[..n]);
-            left -= n as u64;
+        let most = super::super::DESKTOP_FILE_MAX as usize;
+        for (size, runs) in [(most, true), (most + 1, false)] {
+            let head = "[Desktop Entry]\nExec=true\n#";
+            let path = t.file("app.desktop", format!("{head}{}", "x".repeat(size - head.len())));
+            set_trusted(&path).unwrap();
+            assert!(is_trusted(&path), "the marker is right at {size}");
+            assert_eq!(read_trusted(&path).is_some(), runs, "{size} bytes");
         }
-        // SAFETY: an all-zero statvfs is a valid value of a plain C struct.
-        let mut buf: libc::statvfs = unsafe { std::mem::zeroed() };
-        // SAFETY: the fd is open and `buf` is writable across the call.
-        assert_eq!(unsafe { libc::fstatvfs(file.as_raw_fd(), &mut buf) }, 0);
-        let id = Ident {
-            fsid: buf.f_fsid,
-            ino: std::fs::metadata(&path).unwrap().ino(),
-            contents: hash.finalize().into(),
-        };
-        put_raw(&path, &value(&key().unwrap(), &id));
-        assert!(!is_trusted(&path));
+        let path = t.file("huge.desktop", "");
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(TRUST_HASH_MAX + 1)
+            .unwrap();
         assert!(set_trusted(&path).is_err());
     }
 

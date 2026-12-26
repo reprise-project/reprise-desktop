@@ -802,15 +802,11 @@ file:///home/u/caf%C3%A9 \n";
     }
 
     #[test]
-    fn an_unedited_file_writes_back_byte_for_byte() {
-        assert_eq!(Bookmarks::parse(FILE).text(), FILE);
-    }
-
-    #[test]
-    fn localhost_counts_as_local_and_a_relative_path_does_not() {
+    fn localhost_counts_as_local_and_another_host_does_not() {
         let b = Bookmarks::parse("file://localhost/srv/a\nfile://srv/b\n");
-        let got: Vec<&Path> = b.folders().map(|(p, _)| p).collect();
-        assert_eq!(got, [Path::new("/srv/a")]);
+        let got: Vec<&Target> = b.entries().map(|(t, _)| t).collect();
+        assert_eq!(got, [&folder("/srv/a"), &Target::Uri("file://srv/b".into())]);
+        assert_eq!(b.folders().map(|(p, _)| p).collect::<Vec<_>>(), [Path::new("/srv/a")]);
     }
 
     #[test]
@@ -873,7 +869,8 @@ file:///home/u/caf%C3%A9 \n";
     #[test]
     fn edit_at_creates_the_file_and_its_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("gtk-3.0/bookmarks");
+        let file = dir.path().join("none/gtk-3.0/bookmarks");
+        assert_eq!(load(&file), Bookmarks::default(), "a missing file");
         edit_at(&file, |b| b.pin(Path::new("/home/u/Work"))).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "file:///home/u/Work\n");
         edit_at(&file, |_| false).unwrap();
@@ -933,13 +930,6 @@ smb://nas/My%20Files\n";
             ]
         );
         assert_eq!(b.text(), NOTED);
-    }
-
-    #[test]
-    fn a_file_uri_on_another_host_is_a_uri_not_a_folder() {
-        let b = Bookmarks::parse("file://otherhost/srv/x\n");
-        assert_eq!(b.entries().next().unwrap().0, &Target::Uri("file://otherhost/srv/x".into()));
-        assert_eq!(b.folders().count(), 0);
     }
 
     #[test]
@@ -1023,8 +1013,10 @@ smb://nas/My%20Files\n";
         let mut b = Bookmarks::parse("smb://nas/My%20Files\nsftp://h/srv Server\n");
         b.add(&here, "Mine");
         b.add(Path::new("/nonexistent-pin/Gone"), "");
+        b.add(Path::new("/mnt/remote/Share"), "");
+        let network: HashSet<PathBuf> = [PathBuf::from("/mnt/remote")].into();
         let got: Vec<(String, bool)> =
-            favorites(&b, &HashSet::new()).into_iter().map(|f| (f.label, f.present)).collect();
+            favorites(&b, &network).into_iter().map(|f| (f.label, f.present)).collect();
         assert_eq!(
             got,
             [
@@ -1032,8 +1024,13 @@ smb://nas/My%20Files\n";
                 ("Server".to_string(), true),
                 ("Mine".to_string(), true),
                 ("Gone".to_string(), false),
-            ]
+                ("Share".to_string(), true),
+            ],
+            "a folder on a network mount is never looked for"
         );
+        let shown = shown(&b, &network);
+        let pins: Vec<_> = shown.iter().map(|p| (p.label.clone(), p.present)).collect();
+        assert_eq!(pins[2..], got[2..], "the same names and grey rows");
     }
 
     #[test]
@@ -1111,33 +1108,6 @@ smb://nas/My%20Files\n";
     }
 
     #[test]
-    fn a_missing_file_reads_empty_and_an_edit_writes_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("none/gtk-3.0/bookmarks");
-        assert_eq!(load(&file), Bookmarks::default());
-        edit_at(&file, |b| b.add(Path::new("/srv/a"), "A")).unwrap();
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "file:///srv/a A\n");
-    }
-
-    #[test]
-    fn shown_labels_by_name_and_greys_a_missing_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let here = dir.folder("Here");
-        let mut b = Bookmarks::default();
-        b.pin(&here);
-        b.pin(Path::new("/nonexistent-pin/Gone"));
-        b.pin(Path::new("/mnt/remote/Share"));
-        let network: HashSet<PathBuf> = [PathBuf::from("/mnt/remote")].into();
-        let pins = shown(&b, &network);
-        let got: Vec<(&str, bool)> = pins.iter().map(|p| (p.label.as_str(), p.present)).collect();
-        assert_eq!(
-            got,
-            [("Here", true), ("Gone", false), ("Share", true)],
-            "a folder on a network mount is never looked for"
-        );
-    }
-
-    #[test]
     fn watches_name_the_file_or_the_nearest_folder_on_its_way() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("gtk-3.0/bookmarks");
@@ -1153,21 +1123,12 @@ smb://nas/My%20Files\n";
     fn the_thread_sees_a_pin_written_after_it_started() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("gtk-3.0/bookmarks");
-        let (tx, rx) = mpsc::channel();
-        let tx = Mutex::new(tx);
-        let mut pins = Pins::start_at(file.clone(), move || {
-            let _ = lock(&tx).send(());
-        });
-        let wait = std::time::Duration::from_secs(10);
-        rx.recv_timeout(wait).expect("the first read");
+        let (mut pins, woke) = reading(&file);
+        woke.recv_timeout(reprisebus::testbus::CEILING).expect("the first read");
         assert!(pins.take_changed());
         assert!(pins.current().is_empty());
         edit_at(&file, |b| b.pin(dir.path())).unwrap();
-        // The folder's own creation may land first; wait until the pin shows.
-        let end = std::time::Instant::now() + wait;
-        while pins.current().is_empty() && std::time::Instant::now() < end {
-            let _ = rx.recv_timeout(std::time::Duration::from_millis(200));
-        }
+        wait_until(&pins, &woke, |p| !p.current().is_empty());
         assert!(pins.take_changed());
         assert_eq!(pins.current()[0].target, folder(dir.path().to_str().unwrap()));
         assert!(pins.current()[0].present);

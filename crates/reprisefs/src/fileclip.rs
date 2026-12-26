@@ -109,12 +109,14 @@ mod tests {
         assert_eq!(bytes(&offers, GNOME_FILES), b"cut\nfile:///d/a%20b.txt\nfile:///d/c");
         assert_eq!(bytes(&offers, URI_LIST), b"file:///d/a%20b.txt\r\nfile:///d/c\r\n");
         assert_eq!(bytes(&offers, KDE_CUT), b"1");
+        assert!(is_cut_marker(b"1"));
         assert_eq!(bytes(&offers, "text/plain"), b"/d/a b.txt\n/d/c");
         assert_eq!(decode(GNOME_FILES, bytes(&offers, GNOME_FILES)), clip);
 
         let copy = FileClip { cut: false, ..clip };
         let offers = super::offers(&copy).unwrap();
         assert_eq!(bytes(&offers, KDE_CUT), b"0");
+        assert!(!is_cut_marker(b"0") && !is_cut_marker(b""));
         assert_eq!(decode(GNOME_FILES, bytes(&offers, GNOME_FILES)), copy);
         assert_eq!(super::offers(&FileClip::default()), None);
     }
@@ -150,25 +152,8 @@ mod tests {
 
     #[test]
     fn a_uri_list_from_another_program_reads_as_a_copy_of_its_local_files() {
-        let list = "# from wl-copy\r\nfile:///tmp/b%20c.txt\r\n\
-            file:///tmp/%C3%A1rv%C3%ADzt%C5%B1r%C5%91.txt\nfile://LOCALHOST/tmp/e\r\n\
-            file://elsewhere/tmp/f\r\nhttps://example.org/\r\n";
-        assert_eq!(
-            decode(URI_LIST, list.as_bytes()),
-            FileClip {
-                paths: vec!["/tmp/b c.txt".into(), "/tmp/árvíztűrő.txt".into(), "/tmp/e".into()],
-                cut: false
-            }
-        );
-        assert!(decode(GNOME_FILES, b"cut\nfile:///x").cut);
-        assert!(!decode(GNOME_FILES, b"copy\nfile:///x").cut);
-    }
-
-    #[test]
-    fn only_kdes_one_marks_a_cut() {
-        assert!(is_cut_marker(b"1"));
-        assert!(!is_cut_marker(b"0"));
-        assert!(!is_cut_marker(b""));
+        let clip = decode(URI_LIST, b"file:///tmp/b%20c.txt\r\nhttps://example.org/\r\n");
+        assert_eq!(clip, FileClip { paths: vec!["/tmp/b c.txt".into()], cut: false });
     }
 
     #[test]

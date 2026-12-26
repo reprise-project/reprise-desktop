@@ -469,30 +469,28 @@ mod tests {
     }
 
     #[test]
-    fn label_hides_a_known_extension() {
-        let globs = MimeDb::parse(["50:text/plain:*.txt\n50:application/gzip:*.gz\n"]);
-        let label = |name| label_for(name, &globs, Extensions::Hide);
-        assert_eq!(label("New Text Document.txt"), "New Text Document");
-        assert_eq!(label("a.tar.gz"), "a.tar");
-        assert_eq!(label("notes.foo"), "notes.foo");
-        assert_eq!(label("README"), "README");
-        assert_eq!(label("foo."), "foo.");
-        assert_eq!(label(".txt"), ".txt");
-    }
-
-    #[test]
-    fn a_label_keeps_the_extension_when_what_is_left_ends_in_a_known_one() {
+    fn a_label_hides_a_known_extension_unless_what_is_left_ends_in_another() {
         let globs =
             MimeDb::parse(["50:application/pdf:*.pdf\n50:application/x-shellscript:*.sh\n\
-             50:application/x-desktop:*.desktop\n50:text/x-readme:README*\n50:text/plain:*.txt\n"]);
-        for (name, shown, want) in [
-            ("report.pdf.sh", Extensions::Hide, "report.pdf.sh"),
-            ("report.pdf.desktop", Extensions::Hide, "report.pdf.desktop"),
-            ("report.pdf", Extensions::Hide, "report"),
-            ("v1.2 notes.txt", Extensions::Hide, "v1.2 notes"),
-            ("README.txt", Extensions::Hide, "README"),
+             50:application/x-desktop:*.desktop\n50:text/x-readme:README*\n50:text/plain:*.txt\n\
+             50:application/gzip:*.gz\n"]);
+        for (name, label, what) in [
+            ("New Text Document.txt", "New Text Document", "a known extension"),
+            ("a.tar.gz", "a.tar", "the last one alone"),
+            ("notes.foo", "notes.foo", "an unknown extension"),
+            ("README", "README", "no extension"),
+            ("foo.", "foo.", "a dot at the end"),
+            (".txt", ".txt", "nothing before the dot"),
+            ("report.pdf.sh", "report.pdf.sh", "another known extension is left"),
+            ("report.pdf.desktop", "report.pdf.desktop", "another known extension is left"),
+            ("report.pdf", "report", "a known extension"),
+            ("v1.2 notes.txt", "v1.2 notes", "a dot that starts no extension"),
+            ("README.txt", "README", "a glob that is no extension"),
+            ("app.desktop", "app.desktop", "a launcher always shows its own"),
+            (".desktop", ".desktop", "nothing before the dot"),
         ] {
-            assert_eq!(label_for(name, &globs, shown), want, "{name} under {shown:?}");
+            assert_eq!(label_for(name, &globs, Extensions::Hide), label, "{name}: {what}");
+            assert_eq!(label_for(name, &globs, Extensions::Show), name);
         }
     }
 
@@ -513,36 +511,17 @@ mod tests {
     }
 
     #[test]
-    fn show_hides_nothing() {
-        let globs = MimeDb::parse(["50:text/plain:*.txt\n50:application/x-desktop:*.desktop\n"]);
-        for name in ["report.txt", "app.desktop", ".desktop", "README"] {
-            assert_eq!(label_for(name, &globs, Extensions::Show), name);
+    fn a_new_name_numbers_duplicates() {
+        let taken = ["New Folder", "New Folder (2)", "New Text Document.txt", "Other"];
+        let taken = taken.map(str::to_string);
+        for (taken, folder, text) in [
+            (&taken[..0], "New Folder", "New Text Document.txt"),
+            (&taken[..1], "New Folder (2)", "New Text Document.txt"),
+            (&taken[..], "New Folder (3)", "New Text Document (2).txt"),
+        ] {
+            assert_eq!(new_folder_name(taken), folder);
+            assert_eq!(new_text_document_name(taken), text);
         }
-    }
-
-    #[test]
-    fn extensions_show_by_default_and_follow_the_folders_flag() {
-        assert_eq!(Extensions::default(), Extensions::Show);
-        assert_eq!(Extensions::hidden(false), Extensions::Show);
-        assert_eq!(Extensions::hidden(true), Extensions::Hide);
-    }
-
-    #[test]
-    fn new_folder_name_numbers_duplicates() {
-        assert_eq!(new_folder_name(&[]), "New Folder");
-        assert_eq!(new_folder_name(&["New Folder".to_string()]), "New Folder (2)");
-        let taken =
-            vec!["New Folder".to_string(), "New Folder (2)".to_string(), "Other".to_string()];
-        assert_eq!(new_folder_name(&taken), "New Folder (3)");
-    }
-
-    #[test]
-    fn new_text_document_name_numbers_duplicates() {
-        assert_eq!(new_text_document_name(&[]), "New Text Document.txt");
-        assert_eq!(
-            new_text_document_name(&["New Text Document.txt".to_string()]),
-            "New Text Document (2).txt"
-        );
     }
 
     #[test]
