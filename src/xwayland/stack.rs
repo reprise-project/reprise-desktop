@@ -124,7 +124,7 @@ mod tests {
         let active = h.map_x11(&x, "editor", 300, 200);
         h.state.focus_window(active);
         // Of another program than the one that maps next.
-        h.state.win_mut(active).unwrap().x11_pid = Some(1);
+        h.state.win_mut(active).unwrap().x11_pid = Some(i32::MAX - 860);
         let menu = h.map_x11_override(&x, 80, 40, Some("_NET_WM_WINDOW_TYPE_POPUP_MENU"));
         let late = map_unfocused(&mut h, &x);
         assert_eq!(h.state.focused, Some(active));
