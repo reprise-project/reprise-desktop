@@ -271,6 +271,11 @@ mod tests {
             reply.write_to(&mut bytes).unwrap();
             assert_eq!(Reply::parse(bytes, PIXELS).as_ref(), Ok(&reply));
         }
+        let long = [&b"bad\nline\x1b[31m\0\xff"[..], &[b'x'; 5000]].concat();
+        let said = [&[REPLY_UNREADABLE], &long[..]].concat();
+        let Ok(Reply::Unreadable(why)) = Reply::parse(said, PIXELS) else { panic!("a text") };
+        assert!(why.starts_with("bad line [31m \u{fffd}xx") && !why.contains('\n'), "{why}");
+        assert_eq!(why.len(), printable(&long[..TEXT_MAX]).len(), "at most 1 KiB");
         assert_eq!(Reply::parse(Vec::new(), PIXELS), Err(BadReply::Empty));
         assert_eq!(Reply::parse(vec![9, 1], PIXELS), Err(BadReply::Tag(9)));
         let rgba = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -326,19 +331,5 @@ mod tests {
         assert_eq!(cut.len(), PROFILE_MAX);
         bytes.push(7);
         assert_eq!(Reply::parse(bytes, PIXELS), Err(BadReply::Size));
-    }
-
-    #[test]
-    fn a_replys_text_is_one_line_of_at_most_1_kib() {
-        let mut said = vec![REPLY_UNREADABLE];
-        said.extend_from_slice(b"bad\nline\x1b[31m\0\xff");
-        assert_eq!(
-            Reply::parse(said, PIXELS),
-            Ok(Reply::Unreadable("bad line [31m \u{fffd}".into()))
-        );
-        let mut long = vec![REPLY_UNREADABLE];
-        long.resize(5000, b'x');
-        let Ok(Reply::Unreadable(why)) = Reply::parse(long, PIXELS) else { panic!("a text") };
-        assert_eq!(why.len(), TEXT_MAX);
     }
 }
