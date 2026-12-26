@@ -2725,7 +2725,7 @@ fn a_placed_icon_deleted_and_brought_back_returns_to_its_cell() {
 }
 
 #[test]
-fn a_paste_on_the_desktop_takes_a_link_whose_target_is_gone_and_skips_a_file_that_is() {
+fn a_paste_on_the_desktop_hands_on_a_file_that_is_gone_so_that_the_job_says_so() {
     use crate::clipboard::FileClip;
     crate::spawn::record();
     let (mut h, _desk) = desktop_in("desktop-paste-link", &[]);
@@ -2733,14 +2733,15 @@ fn a_paste_on_the_desktop_takes_a_link_whose_target_is_gone_and_skips_a_file_tha
     let [text, link, gone] = ["a.txt", "link", "gone"].map(|n| from.join(n));
     std::fs::write(&text, "").unwrap();
     std::os::unix::fs::symlink(&gone, &link).unwrap();
-    let paths = vec![text.clone(), link.clone(), gone];
-    let offers = crate::clipboard::file_offers(&FileClip { paths, cut: true }).unwrap();
+    let paths = vec![text, link, gone];
+    let offers =
+        crate::clipboard::file_offers(&FileClip { paths: paths.clone(), cut: true }).unwrap();
     h.state.clip_offer_each(offers, Mark::Host);
     h.state.paste_on_desktop();
     h.until("the job", |s| !s.filejobs.jobs.is_empty());
     let args = h.job_args().concat();
     let named: Vec<&Path> = args.iter().map(Path::new).filter(|p| p.starts_with(&from)).collect();
-    assert_eq!(named, [&text, &link]);
+    assert_eq!(named, paths);
 }
 
 #[test]
