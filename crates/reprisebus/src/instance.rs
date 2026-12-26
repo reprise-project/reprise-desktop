@@ -8,6 +8,7 @@
 //!
 //! A program whose copies each show one of many things claims one name per thing ([`claim_shown`]).
 
+use crate::application::object_path;
 use crate::mutex::lock;
 use crate::peer::HostOnly;
 use std::collections::HashMap;
@@ -174,7 +175,7 @@ impl Requests {
     /// for something else is refused, and its start opens a window of its own; one already
     /// answered while the copy was starting is dropped.
     pub fn next_for(&self, shows: Option<&str>) -> Option<Request> {
-        let shows = shows.map(path);
+        let shows = shows.map(object_path);
         self.take(|q| q.under.is_none() || q.under == shows)
     }
 
@@ -365,7 +366,7 @@ impl Showing {
             if let Err(e) = crate::wait(self.conn.release_name(old.as_str())) {
                 log::warn!("could not let go of {old}: {e}");
             }
-            let path = path(&old);
+            let path = object_path(&old);
             let server = self.conn.object_server();
             let _ = crate::wait(server.remove::<Application, _>(path.as_str()));
         }
@@ -380,7 +381,7 @@ impl Showing {
 
     /// Whether this copy owns the name.
     fn ask(&mut self, name: &str, flags: RequestNameFlags) -> zbus::Result<bool> {
-        lock(&self.answers).path = Some(path(name));
+        lock(&self.answers).path = Some(object_path(name));
         let asked = own(&self.conn, name, self.app.clone(), flags);
         let queued = flags.is_empty() && asked.is_ok();
         if !matches!(asked, Ok(true)) && !queued {
@@ -399,7 +400,7 @@ fn hand(
     action: Option<(String, Vec<String>)>,
     live: Option<Duration>,
 ) -> zbus::Result<()> {
-    let path = path(name);
+    let path = object_path(name);
     let data = Handoff::from_env().platform_data();
     crate::wait(async {
         let app = zbus::Proxy::new(conn, owner, path.as_str(), INTERFACE).await?;
@@ -428,7 +429,7 @@ fn own(
     app: Application,
     flags: RequestNameFlags,
 ) -> zbus::Result<bool> {
-    let path = path(name);
+    let path = object_path(name);
     crate::wait(conn.object_server().at(path.as_str(), app))?;
     match crate::wait(conn.request_name_with_flags(name, flags)) {
         Ok(RequestNameReply::PrimaryOwner) => Ok(true),
@@ -474,11 +475,6 @@ fn keep(
             };
         }
     });
-}
-
-/// `/org/reprise/Settings` for `org.reprise.Settings`.
-fn path(name: &str) -> String {
-    format!("/{}", name.replace('.', "/"))
 }
 
 /// How long a [`claim_live`] owner that has not called [`Requests::wake_with`] counts as starting.
@@ -718,7 +714,7 @@ mod tests {
             starting_until: Instant::now() + STARTING,
             answers: None,
         };
-        let path = path("org.example.App");
+        let path = object_path("org.example.App");
         let server_name = server.unique_name().unwrap().to_string();
         let data = Handoff::default().platform_data();
         let reply = zbus::block_on(async {
@@ -827,7 +823,7 @@ mod tests {
             answers: None,
         };
         zbus::block_on(async {
-            crate::testbus::serve(&owner, path(name).as_str(), app).await;
+            crate::testbus::serve(&owner, object_path(name).as_str(), app).await;
             owner.request_name(name).await.unwrap();
         });
         assert!(matches!(claim_on(name, None, Some(within), connect), Claim::Alone));
@@ -917,7 +913,7 @@ mod tests {
         let (server, caller) = (connect(), connect());
         let answers = Answers::default();
         let (app, requests) = owner(Some(Duration::from_secs(2)), Some(answers.clone()));
-        let (a, b) = (path("org.example.Shown.A"), path("org.example.Shown.B"));
+        let (a, b) = (object_path("org.example.Shown.A"), object_path("org.example.Shown.B"));
         zbus::block_on(async {
             crate::testbus::serve(&server, a.as_str(), app.clone()).await;
             crate::testbus::serve(&server, b.as_str(), app).await;
@@ -947,7 +943,7 @@ mod tests {
         requests.wake_with(move || {
             let _ = held.send(peek.try_lock().is_err());
         });
-        let a = path("org.example.Shown.Held");
+        let a = object_path("org.example.Shown.Held");
         zbus::block_on(crate::testbus::serve(&server, a.as_str(), app));
         lock(&answers).path = Some(a.clone());
         let to = server.unique_name().unwrap().to_string();
@@ -971,28 +967,28 @@ mod tests {
             let _ = queued.send(());
         });
         let (a, b) = ("org.example.Shown.Left", "org.example.Shown.Now");
-        zbus::block_on(crate::testbus::serve(&server, path(a).as_str(), app));
+        zbus::block_on(crate::testbus::serve(&server, object_path(a).as_str(), app));
         let to = server.unique_name().unwrap().to_string();
         let start = || {
             let (caller, to) = (caller.clone(), to.clone());
             std::thread::spawn(move || {
                 let data = Handoff::default().platform_data();
                 let started = Instant::now();
-                let at = path(a);
+                let at = object_path(a);
                 let reply = zbus::block_on(call(&caller, (&to, &at, "Activate"), &(&data,)));
                 (reply, started.elapsed())
             })
         };
-        lock(&answers).path = Some(path(a));
+        lock(&answers).path = Some(object_path(a));
         let refused = start();
         heard.recv().unwrap();
-        lock(&answers).path = Some(path(b));
+        lock(&answers).path = Some(object_path(b));
         assert_eq!(requests.next_for(Some(b)), None, "not taken by the moved window");
         let (reply, took) = refused.join().unwrap();
         assert!(reply.is_err(), "the start runs alone");
         assert!(took < within / 2, "refused at once, took {took:?}");
 
-        lock(&answers).path = Some(path(a));
+        lock(&answers).path = Some(object_path(a));
         let taken = start();
         heard.recv().unwrap();
         assert_eq!(requests.next_for(Some(a)), Some(Request::default()));
@@ -1035,7 +1031,7 @@ mod tests {
                 starting_until: Instant::now() + STARTING,
                 answers: None,
             };
-            zbus::block_on(crate::testbus::serve(conn, path(name).as_str(), app));
+            zbus::block_on(crate::testbus::serve(conn, object_path(name).as_str(), app));
             rx
         };
         let (heard_checked, heard_later) = (serve(&checked), serve(&later));
@@ -1081,7 +1077,7 @@ mod tests {
             starting_until: Instant::now() + STARTING,
             answers: None,
         };
-        let path = path("org.example.App");
+        let path = object_path("org.example.App");
         let server_name = server.unique_name().unwrap().to_string();
         let caller_name = caller.unique_name().unwrap().to_string();
         zbus::block_on(async {

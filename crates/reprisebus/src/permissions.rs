@@ -16,19 +16,22 @@ const FAILED: &str = "org.freedesktop.DBus.Error.Failed";
 /// The programs `table` holds an answer for under `id`, by app id, each with its stored
 /// values. Sorted by app id; empty when the store has never written the table or id.
 pub fn answers(table: &str, id: &str) -> zbus::Result<Vec<(String, Vec<String>)>> {
-    let conn = crate::session()?;
-    let reply =
-        crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "Lookup", &(table, id)));
-    let reply = match reply {
-        Err(e) if crate::error::name(&e).is_some_and(|n| n == NOT_FOUND) => {
-            return Ok(Vec::new());
-        }
-        r => r?,
-    };
-    let (perms, _): (HashMap<String, Vec<String>>, OwnedVariant) = reply.body().deserialize()?;
-    let mut out: Vec<_> = perms.into_iter().collect();
+    let found = crate::wait(lookup(&crate::session()?, table, id))?;
+    let mut out: Vec<_> = found.into_iter().flat_map(|(perms, _)| perms).collect();
     out.sort();
     Ok(out)
+}
+
+/// What entry `id` of `table` grants each app, and its data; None without one.
+async fn lookup(
+    conn: &zbus::Connection,
+    table: &str,
+    id: &str,
+) -> zbus::Result<Option<(HashMap<String, Vec<String>>, OwnedVariant)>> {
+    match conn.call_method(Some(NAME), PATH, Some(INTERFACE), "Lookup", &(table, id)).await {
+        Err(e) if crate::error::name(&e).is_some_and(|n| n == NOT_FOUND) => Ok(None),
+        r => r?.body().deserialize().map(Some),
+    }
 }
 
 /// Beside the devices in the mask of a remembered RemoteDesktop grant (`app:kept:id:remote-desktop:mask`,
@@ -66,14 +69,9 @@ pub async fn entries(conn: &zbus::Connection, table: &str) -> zbus::Result<Vec<E
     };
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
-        let found =
-            conn.call_method(Some(NAME), PATH, Some(INTERFACE), "Lookup", &(table, &id)).await;
-        let found = match found {
-            Err(e) if crate::error::name(&e).is_some_and(|n| n == NOT_FOUND) => continue,
-            r => r?,
-        };
-        let (apps, data) = found.body().deserialize()?;
-        out.push(Entry { id, apps, data });
+        if let Some((apps, data)) = lookup(conn, table, &id).await? {
+            out.push(Entry { id, apps, data });
+        }
     }
     Ok(out)
 }
@@ -130,16 +128,8 @@ pub fn forget_grants(table: &str, app: &str) -> zbus::Result<Option<bool>> {
 }
 
 pub fn app_permission(table: &str, id: &str, app_id: &str) -> zbus::Result<Option<Vec<String>>> {
-    let conn = crate::session()?;
-    let reply =
-        crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "Lookup", &(table, id)));
-    let reply = match reply {
-        Err(e) if crate::error::name(&e).is_some_and(|n| n == NOT_FOUND) => return Ok(None),
-        r => r?,
-    };
-    let (mut perms, _): (HashMap<String, Vec<String>>, OwnedVariant) =
-        reply.body().deserialize()?;
-    Ok(perms.remove(app_id))
+    let found = crate::wait(lookup(&crate::session()?, table, id))?;
+    Ok(found.and_then(|(mut perms, _)| perms.remove(app_id)))
 }
 
 /// Store `perms` as `app_id`'s permission in entry `id` of `table`, creating both if missing.

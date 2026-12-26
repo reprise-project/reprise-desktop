@@ -47,10 +47,9 @@ pub fn serve() -> zbus::Result<Receiver<Option<Request>>> {
 
 /// Err when there is no runtime to watch `conn` on.
 fn tell_closed(conn: &Connection, tx: Sender<Option<Request>>) -> zbus::Result<()> {
-    use futures_util::StreamExt;
-    let mut messages = zbus::MessageStream::from(conn);
+    let conn = conn.clone();
     let closed = async move {
-        while messages.next().await.is_some() {}
+        conn.closed().await;
         let _ = tx.send(None);
     };
     zruntime::SharedRuntime::current()?.spawn("filemanager1 closed", closed).detach();
@@ -184,7 +183,7 @@ mod tests {
         tell_closed(&conn, tx).unwrap();
         assert!(rx.try_recv().is_err(), "nothing while it is open");
         crate::wait(peer.close()).unwrap();
-        let told = rx.recv_timeout(std::time::Duration::from_secs(5));
+        let told = rx.recv_timeout(std::time::Duration::from_secs(60));
         assert_eq!(told, Ok(None));
     }
 

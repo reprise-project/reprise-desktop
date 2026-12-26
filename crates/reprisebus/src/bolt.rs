@@ -227,15 +227,11 @@ async fn authorize(conn: &Connection, d: &Device) -> zbus::Result<()> {
 /// [`apply`], blocking until polkit and boltd answer or [`crate::polkit::PROMPT_TIMEOUT`] passes.
 /// The error is what to tell the user; None when they dismissed the password prompt.
 pub fn carry_out(d: &Device, change: Change) -> Result<(), Option<crate::polkit::Told>> {
-    let e = match zbus::block_on(async {
-        let conn = Connection::system().await?;
-        apply(&conn, d, change).await
-    }) {
-        Ok(()) => return Ok(()),
-        Err(e) => e,
-    };
-    log::warn!("bolt: {change:?} {}: {e}", d.uid);
-    Err(crate::error::to_tell(e, crate::polkit::dismissed))
+    let done = crate::system().and_then(|conn| crate::wait(apply(&conn, d, change)));
+    done.map_err(|e| {
+        log::warn!("{change:?} {}: {e}", d.uid);
+        crate::error::to_tell(e, crate::polkit::dismissed)
+    })
 }
 
 #[cfg(test)]

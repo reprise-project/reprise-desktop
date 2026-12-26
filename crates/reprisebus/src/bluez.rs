@@ -69,15 +69,9 @@ pub async fn devices(conn: &Connection) -> zbus::Result<Vec<Device>> {
         .collect())
 }
 
-/// By name, on a system bus connection of its own; empty without BlueZ.
+/// By name; empty without BlueZ. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn paired() -> Vec<Device> {
-    let found = zbus::block_on(async {
-        let conn = zbus::connection::Builder::system()
-            .method_timeout(crate::METHOD_TIMEOUT)
-            .build()
-            .await?;
-        devices(&conn).await
-    });
+    let found = crate::system().and_then(|conn| crate::wait(devices(&conn)));
     let mut found: Vec<Device> = match found {
         Ok(d) => d.into_iter().filter(|d| d.paired).collect(),
         Err(e) => {
