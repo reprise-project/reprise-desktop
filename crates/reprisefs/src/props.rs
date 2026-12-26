@@ -1478,8 +1478,10 @@ fn script_app(
     mime: &str,
     apps: &[AppEntry],
 ) -> Option<usize> {
-    let shows =
-        |a: &AppEntry| !a.terminal && !is_notepad(a) && !crate::program::is_wine_association(a);
+    // A terminal program, as kitty, declares scripts to run them.
+    let runs =
+        |a: &AppEntry| a.in_category("TerminalEmulator") || crate::program::is_wine_association(a);
+    let shows = |a: &AppEntry| !a.terminal && !is_notepad(a) && !runs(a);
     (tree.lineage(mime).iter().enumerate())
         .filter(|(i, step)| *i == 0 || crate::program::is_script_type(tree, step))
         .filter(|(_, step)| tree.canonical(step) != "text/plain")
