@@ -1209,6 +1209,8 @@ mod tests {
         h.state.power.sleep_delay = Some(std::fs::File::open("/dev/null").unwrap().into());
         h.state.power.cover_wait = Some(CoverWait::new(outputs.to_vec()));
         for o in &outputs {
+            rendered(&mut h.state, o, false, false);
+            assert!(h.state.power.sleep_delay.is_some(), "{}'s frame was lost", o.name());
             rendered(&mut h.state, o, true, false);
             assert!(h.state.power.sleep_delay.is_some(), "{} is only queued", o.name());
             presented(&mut h.state, o);

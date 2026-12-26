@@ -362,7 +362,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         state.glass.output_stopped(&output);
     }
     if failed {
-        first_frame(state, head, First::Lost);
+        lost(state, head);
     }
     drivercache::drew(state);
     watch(state);
@@ -454,7 +454,7 @@ fn render_copy(
         schedule(state, output);
     }
     if failed {
-        first_frame(state, head, First::Lost);
+        lost(state, head);
     }
     drivercache::drew(state);
     watch(state);
@@ -689,7 +689,7 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
         crate::sessionfade::modeset(state, &output);
     }
     if !ok && flipped_frame {
-        first_frame(state, head, First::Lost);
+        lost(state, head);
     }
     match after.vblank {
         Some(flip) => flipped(state, head, flip),
@@ -704,6 +704,18 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
         render_waiting(state);
     }
     watch(state);
+}
+
+/// The screen still shows the frame before this one, which is drawn again.
+fn lost(state: &mut State, head: Head) {
+    let Some(s) = surface_mut(state, head) else {
+        return;
+    };
+    let interval = crate::framepace::interval(reprisescene::mode(&s.output).refresh);
+    s.pace.lost(std::time::Instant::now(), interval);
+    s.pending.asked.add(Ask::Scene);
+    queue_render(state, head);
+    first_frame(state, head, First::Lost);
 }
 
 /// Drops the swapchain of `head`, whose CRTC was just cleared, and its wallpaper's fluid. The next

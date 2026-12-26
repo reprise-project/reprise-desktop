@@ -598,10 +598,12 @@ mod tests {
     #[test]
     fn a_locker_destroying_its_lock_before_locked_leaves_the_screen_locked() {
         let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
+        let output = h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let (lock, surface) = h.map_lock_surface(&mut c);
         assert!(!confirmed(&mut h.state), "the lock waits for its covers");
+        rendered(&mut h.state, &output, false, false);
+        assert!(!confirmed(&mut h.state), "a lost frame shows no cover");
         assert!(keyboard_focus(&h).is_some(), "the locker holds the keyboard");
         lock.destroy();
         h.roundtrip(&mut c);

@@ -13,7 +13,7 @@ use super::inherit::First;
 use super::links::{check_links, link_statuses, retrain_link};
 use super::outputs::{Probe, clear_unclaimed, scan_connectors, set_mode};
 use super::render::{callbacks_after_a_frame, render_waiting};
-use super::session::{first_frame, reset_device};
+use super::session::{first_frame, reset_device, reset_outputs};
 use super::{Backend, Flip, Head, Screen, commit, device_added, is_master, screen_of};
 
 impl Backend {
@@ -412,6 +412,7 @@ fn watch_tick(state: &mut State) -> bool {
     };
     let mut newly = false;
     let mut stalls = Vec::new();
+    let mut resets = Vec::new();
     for (_, d) in b.devices.iter_mut() {
         if d.reset.track.stall(now) {
             log::warn!("the device reset is still in the kernel after 2 s");
@@ -429,6 +430,12 @@ fn watch_tick(state: &mut State) -> bool {
                 _ => log::warn!("{name}: no vblank 2 s after its flip"),
             }
             newly = true;
+        }
+        if s.track.wants_reset(now) {
+            log::warn!("{}: its flip never came back: resetting the device", s.output.name());
+            if !resets.contains(&head.node) {
+                resets.push(head.node);
+            }
         }
     }
     let throttled: Vec<_> = b
@@ -450,6 +457,9 @@ fn watch_tick(state: &mut State) -> bool {
     }
     for (head, first) in stalls {
         first_frame(state, head, first);
+    }
+    for node in resets {
+        reset_outputs(state, node);
     }
     on_quiet(state);
     if quiet(state) {
