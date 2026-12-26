@@ -105,6 +105,8 @@ fn a_pad_button_presses_its_input() {
     assert_eq!(app.calc.display(), "42");
     app.press("ms");
     assert_eq!(app.calc.memory, Some(42.0));
+    app.press("c");
+    assert!(app.press("c").redraw, "a key that changes nothing comes up too");
 }
 
 #[test]

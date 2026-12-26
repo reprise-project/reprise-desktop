@@ -791,7 +791,7 @@ impl DiskUsage {
                 self.rescan(root);
                 self.at = at;
             }
-            "explore" => return explore(&self.at, true),
+            "explore" => return Reply { redraw: true, ..explore(&self.at, true) },
             "cleanup" => return self.open_cleanup(Places::system(), First::Usual),
             _ => return Reply::none(),
         }

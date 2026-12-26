@@ -107,6 +107,33 @@ fn a_search_narrows_the_grid() {
 }
 
 #[test]
+fn the_pick_stays_in_view_through_a_search_a_block_and_another_font() {
+    let (mut w, ctx) = (window(), test_ctx());
+    let far = CharMap::new('!'..='\u{4ff}');
+    let (family, _) = reprisekit::text::family_with_most(&far.chars, "").expect("a font");
+    w.fonts = vec![family];
+    let search = |w: &mut CharMapWindow, query: &str| {
+        w.form.edit_mut(charmap::SEARCH).unwrap().set_text(query);
+        w.form_event(form::Event::Changed(charmap::SEARCH), &ctx);
+    };
+    for what in ["search", "block", "font"] {
+        w.map = far.clone();
+        w.map.selected = w.map.shown.iter().position(|&c| c == 'ž');
+        match what {
+            "search" => {
+                search(&mut w, "caron");
+                search(&mut w, "");
+            }
+            "block" => _ = w.form_event(form::Event::Changed(charmap::BLOCK), &ctx),
+            _ => w.set_font(0, &ctx),
+        }
+        assert_eq!(w.map.picked(), Some('ž'), "{what}");
+        let cell = w.grid(&ctx).unwrap().cell_rect(&w.map, w.map.selected.unwrap());
+        assert!(cell.is_some(), "{what}");
+    }
+}
+
+#[test]
 fn a_window_held_shorter_than_asked_draws_its_bottom_row_inside() {
     let mut ctx = test_ctx().with_text_size(150);
     let asked = ctx.forms().text.size(charmap::CLIENT);

@@ -192,7 +192,8 @@ impl Calculator {
 
     fn press(&mut self, id: &str) -> Reply {
         match calculator::press_of(id) {
-            Some(Press::Input(i)) => self.input(i),
+            // The key comes up, also when it changed nothing.
+            Some(Press::Input(i)) => Reply { redraw: true, ..self.input(i) },
             Some(Press::Angle(a)) => {
                 self.calc.angle = a;
                 calculator::follow(&mut self.form, &self.calc);

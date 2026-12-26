@@ -96,13 +96,14 @@ impl CharMapWindow {
         Reply::redraw()
     }
 
-    fn set_font(&mut self, font: usize) {
+    fn set_font(&mut self, font: usize, ctx: &Ctx) {
         let Some(family) = self.fonts.get(font) else {
             return;
         };
         self.font = font;
         self.glyphs = load(family);
         self.map.set_chars(self.glyphs.chars());
+        self.map.follow(self.rows(ctx));
         charmap::follow(&mut self.form, &self.map);
     }
 
@@ -146,7 +147,7 @@ impl CharMapWindow {
         match ev {
             form::Event::Changed(charmap::FONT) => {
                 if let Some(i) = self.form.combo_selected(charmap::FONT) {
-                    self.set_font(i);
+                    self.set_font(i, ctx);
                     self.look_elsewhere(ctx);
                 }
                 Reply::redraw()
@@ -154,6 +155,7 @@ impl CharMapWindow {
             form::Event::Changed(charmap::BLOCK) => {
                 self.map.set_block(charmap::picked_block(&self.form));
                 self.map.top = 0;
+                self.map.follow(self.rows(ctx));
                 charmap::follow(&mut self.form, &self.map);
                 Reply::redraw()
             }
@@ -161,6 +163,7 @@ impl CharMapWindow {
                 let query = self.form.edit_text(charmap::SEARCH).to_string();
                 self.map.set_query(&query);
                 self.map.top = 0;
+                self.map.follow(self.rows(ctx));
                 charmap::follow(&mut self.form, &self.map);
                 self.look_elsewhere(ctx);
                 Reply::redraw()
@@ -331,8 +334,8 @@ impl App for CharMapWindow {
 }
 
 impl Extended for CharMapWindow {
-    fn fonts_landed(&mut self, _ctx: &mut Ctx) {
-        self.set_font(self.font);
+    fn fonts_landed(&mut self, ctx: &mut Ctx) {
+        self.set_font(self.font, ctx);
     }
 
     fn fixed(&self) -> bool {
