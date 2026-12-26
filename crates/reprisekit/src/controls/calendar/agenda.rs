@@ -34,6 +34,8 @@ pub struct Agenda {
     pub day: (i32, u32, u32),
     /// None until read.
     pub events: Option<Vec<DayEvent>>,
+    /// A calendar's events are missing, which the last row says.
+    pub unread: bool,
     /// A click on a row opens a calendar program; without one the rows neither light nor click.
     pub opens: bool,
 }
@@ -44,11 +46,18 @@ pub enum Row<'a> {
     /// How many events the rows above leave out.
     More(usize),
     Empty,
+    Unread,
+}
+
+impl Row<'_> {
+    fn opens(&self) -> bool {
+        matches!(self, Row::Event(_) | Row::More(_))
+    }
 }
 
 impl Agenda {
     pub fn new(day: (i32, u32, u32), opens: bool) -> Agenda {
-        Agenda { day, events: None, opens }
+        Agenda { day, events: None, unread: false, opens }
     }
 
     /// All-day events first, then by start, then by summary.
@@ -59,20 +68,21 @@ impl Agenda {
         self.events = Some(events);
     }
 
-    /// None until read. The last row counts the rest when the events outnumber the rows.
+    /// None until read. A row counts the rest when the events outnumber the rows.
     pub fn rows(&self) -> Vec<Row<'_>> {
-        let Some(events) = &self.events else {
-            return Vec::new();
+        let note = self.unread.then_some(Row::Unread);
+        let events = match &self.events {
+            Some(events) if !events.is_empty() => events,
+            Some(_) => return vec![note.unwrap_or(Row::Empty)],
+            None => return Vec::from_iter(note),
         };
-        if events.is_empty() {
-            return vec![Row::Empty];
-        }
-        if events.len() <= AGENDA_ROWS {
-            return events.iter().map(Row::Event).collect();
-        }
-        let shown = AGENDA_ROWS - 1;
+        let room = AGENDA_ROWS - usize::from(self.unread);
+        let shown = if events.len() <= room { events.len() } else { room - 1 };
         let mut rows: Vec<Row<'_>> = events[..shown].iter().map(Row::Event).collect();
-        rows.push(Row::More(events.len() - shown));
+        if shown < events.len() {
+            rows.push(Row::More(events.len() - shown));
+        }
+        rows.extend(note);
         rows
     }
 
@@ -111,6 +121,7 @@ fn row_label(row: Row<'_>) -> String {
         Row::Event(e) => format!("{} {}", e.when, e.summary),
         Row::More(n) => tr!("calendar-more-events", count = n as i64),
         Row::Empty => tr!("calendar-no-events"),
+        Row::Unread => tr!("calendar-unread"),
     }
 }
 
@@ -139,7 +150,7 @@ pub(super) fn hit(a: &Agenda, lay: &Layout, x: i32, y: i32) -> Option<usize> {
     }
     let rows = a.rows();
     let i = lay.rows.iter().position(|r| r.contains(x, y))?;
-    matches!(rows.get(i), Some(Row::Event(_) | Row::More(_))).then_some(i)
+    rows.get(i).is_some_and(Row::opens).then_some(i)
 }
 
 /// `hot` lights as a hovered list item; `bold` is the heading's.
@@ -171,7 +182,7 @@ pub(super) fn draw(
     for (i, row) in rows.iter().enumerate() {
         let r = lay.rows[i].scaled(s);
         let mut ink = cs.button_text;
-        if a.opens && hot == PopupHit::Event(i) && !matches!(row, Row::Empty) {
+        if a.opens && hot == PopupHit::Event(i) && row.opens() {
             let mark = Mark { hot: true, ..Mark::default() };
             if !item::draw_item(c, p, r, mark) {
                 c.fill_rect(r, cs.hilight);
@@ -191,7 +202,7 @@ pub(super) fn draw(
             Row::More(_) => {
                 text.draw(c, inner, &row_label(*row), false, ink, Align::Left, px);
             }
-            Row::Empty => {
+            Row::Empty | Row::Unread => {
                 let ink = item::message_ink(p, cs.button_text);
                 text.draw(c, inner, &row_label(*row), false, ink, Align::Left, px);
             }
@@ -204,7 +215,7 @@ pub(super) fn access(a: &Agenda, cal: &Calendar, lay: &Layout, tree: &mut Tree, 
     let heading = access::heading(lay.heading, &a.heading(cal.today, cal.names));
     tree.push(parent, "agenda", heading);
     for (i, row) in a.rows().into_iter().enumerate() {
-        let opens = a.opens && !matches!(row, Row::Empty);
+        let opens = a.opens && row.opens();
         let text = row_label(row);
         let n = if opens {
             access::press_only(lay.rows[i], &text)
@@ -266,6 +277,13 @@ mod tests {
         assert_eq!(agenda(4).rows().len(), 4, "four fit without a count");
         assert_eq!(agenda(0).rows(), [Row::Empty]);
         assert_eq!(Agenda::new((2026, 11, 13), true).rows(), [], "nothing until read");
+        let unread = |a: Agenda| Agenda { unread: true, ..a };
+        let four = unread(agenda(4));
+        assert_eq!(four.rows()[2..], [Row::More(2), Row::Unread]);
+        assert_eq!(unread(agenda(3)).rows().len(), 4, "three fit beside the note");
+        assert_eq!(unread(agenda(0)).rows(), [Row::Unread]);
+        let never = unread(Agenda::new((2026, 11, 13), true));
+        assert_eq!(never.rows(), [Row::Unread], "none could be read");
     }
 
     #[test]
@@ -315,9 +333,13 @@ mod tests {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
                 let theme = crate::interfaces::theme_for(i).scaled(scale);
-                for (key, cal, hot) in
-                    [("five", popup(5), PopupHit::Event(0)), ("empty", popup(0), PopupHit::Panel)]
-                {
+                let mut unread = popup(2);
+                unread.agenda.as_mut().unwrap().unread = true;
+                for (key, cal, hot) in [
+                    ("five", popup(5), PopupHit::Event(0)),
+                    ("empty", popup(0), PopupHit::Panel),
+                    ("unread", unread, PopupHit::Panel),
+                ] {
                     let c = draw_popup(&theme, &text, &cal, hot);
                     got.push((format!("{i:?} {key} {scale}"), fnv(&c)));
                 }

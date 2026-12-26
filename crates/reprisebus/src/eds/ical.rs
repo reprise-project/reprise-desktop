@@ -25,14 +25,27 @@ pub fn day_bounds(date: Date, local: &TimeZone) -> Option<(i64, i64)> {
     Some((start, end))
 }
 
-/// In the order of `objects`.
-pub fn occurrences(objects: &[String], date: Date, local: &TimeZone) -> Vec<Occurrence> {
-    let Some(day) = day_bounds(date, local) else {
-        return Vec::new();
-    };
+/// The UIDs of the recurring events in `objects`.
+pub fn series(objects: &[String]) -> Vec<String> {
+    let events = objects.iter().flat_map(|o| parse(o));
+    events.filter(Event::is_series).map(|e| e.uid).collect()
+}
+
+/// Whether `object` stands in for one occurrence of a series.
+pub fn is_instance(object: &str) -> bool {
+    parse(object).iter().any(|e| e.recurrence_id.is_some())
+}
+
+/// Those on `day`, from [`day_bounds`], in the order of `objects`. `ends` has the [`series`] that
+/// run at the day's first and at its last second; None where a night of a series needs them.
+pub fn occurrences(
+    objects: &[String],
+    day: (i64, i64),
+    local: &TimeZone,
+    ends: Option<&[Vec<String>; 2]>,
+) -> Option<Vec<Occurrence>> {
     let mut zones = Zones::new(local);
-    let events: Vec<Event> =
-        (objects.iter()).flat_map(|o| parse(o)).filter(|e| !e.cancelled).collect();
+    let events: Vec<Event> = objects.iter().flat_map(|o| parse(o)).collect();
     // A detached instance stands in for the occurrence its RECURRENCE-ID names.
     let mut moved: HashMap<&str, Vec<i64>> = HashMap::new();
     for e in &events {
@@ -41,7 +54,7 @@ pub fn occurrences(objects: &[String], date: Date, local: &TimeZone) -> Vec<Occu
         }
     }
     let mut out = Vec::new();
-    for e in &events {
+    for e in events.iter().filter(|e| !e.cancelled) {
         let Some(start) = e.start.as_ref() else {
             continue;
         };
@@ -54,39 +67,50 @@ pub fn occurrences(objects: &[String], date: Date, local: &TimeZone) -> Vec<Occu
             (None, ..) => continue,
         };
         let length = (last - first).max(0);
-        let at = if e.recurring && e.recurrence_id.is_none() {
+        let starts = if e.is_series() {
+            let mut starts = wall_time_on(&mut zones, start, length, day);
+            let short = length < 86_400;
+            if starts.len() > 1 && short {
+                let [first, last] = ends?;
+                starts.retain(|&s| if s <= day.0 { first } else { last }.contains(&e.uid));
+            }
             let skip: Vec<i64> = (e.exdates.iter())
                 .filter_map(|t| zones.instant(t))
                 .chain(moved.get(e.uid.as_str()).into_iter().flatten().copied())
                 .collect();
-            recurrence_on(&mut zones, start, length, day, &skip)
+            starts.retain(|s| !skip.contains(s));
+            if !short {
+                let on_day = starts.iter().filter(|&&s| s >= day.0).min();
+                starts = Vec::from_iter(on_day.or_else(|| starts.iter().max()).copied());
+            }
+            starts
         } else {
-            overlaps(first, length, day).then_some(first)
+            Vec::from_iter(overlaps(first, length, day).then_some(first))
         };
-        if let Some(s) = at {
-            out.push(Occurrence { summary: e.summary.clone(), all_day, start: s, end: s + length });
-        }
+        out.extend(starts.into_iter().map(|start| Occurrence {
+            summary: e.summary.clone(),
+            all_day,
+            start,
+            end: start + length,
+        }));
     }
-    out
+    Some(out)
 }
 
 fn overlaps(start: i64, length: i64, (from, to): (i64, i64)) -> bool {
     if length == 0 { (from..to).contains(&start) } else { start < to && start + length > from }
 }
 
-/// `start`'s wall time on the day's date, else on the date before or after, whichever overlaps the
-/// day; `skip` holds left-out starts.
-fn recurrence_on(
-    zones: &mut Zones,
-    start: &Time,
-    length: i64,
-    day: (i64, i64),
-    skip: &[i64],
-) -> Option<i64> {
+/// `start`'s wall time on the day's date and on the dates before and after, where it overlaps the
+/// day.
+fn wall_time_on(zones: &mut Zones, start: &Time, length: i64, day: (i64, i64)) -> Vec<i64> {
     let zone = zones.of(start);
-    let here = Timestamp::from_second(day.0).ok()?.to_zoned_datetime(zone.clone()).date();
-    let dates = [Some(here), here.yesterday().ok(), here.tomorrow().ok()];
-    let starts: Vec<i64> = (dates.into_iter().flatten())
+    let Ok(from) = Timestamp::from_second(day.0) else {
+        return Vec::new();
+    };
+    let here = from.to_zoned_datetime(zone.clone()).date();
+    let dates = [here.yesterday().ok(), Some(here), here.tomorrow().ok()];
+    (dates.into_iter().flatten())
         .filter_map(|d| {
             let s = match start.value {
                 Value::Date(_) => d.to_zoned_datetime(zone.clone()).ok()?.timestamp().as_second(),
@@ -96,11 +120,9 @@ fn recurrence_on(
                     .timestamp()
                     .as_second(),
             };
-            (overlaps(s, length, day) && !skip.contains(&s)).then_some(s)
+            overlaps(s, length, day).then_some(s)
         })
-        .collect();
-    let on_day = starts.iter().filter(|&&s| s >= day.0).min();
-    on_day.or_else(|| starts.iter().max()).copied()
+        .collect()
 }
 
 /// A DATE or DATE-TIME value and the zone it is written in.
@@ -199,6 +221,12 @@ struct Event {
     cancelled: bool,
 }
 
+impl Event {
+    fn is_series(&self) -> bool {
+        self.recurring && self.recurrence_id.is_none()
+    }
+}
+
 /// The VEVENTs, without the alarms inside them.
 fn parse(object: &str) -> Vec<Event> {
     let mut out = Vec::new();
@@ -225,7 +253,7 @@ fn parse(object: &str) -> Vec<Event> {
 fn property(e: &mut Event, name: &str, params: &[(String, String)], value: &str) {
     let at = || time(params, value);
     match name {
-        "UID" => e.uid = value.to_string(),
+        "UID" => e.uid = unescape(value),
         "SUMMARY" => e.summary = unescape(value),
         "DTSTART" => e.start = at(),
         "DTEND" => e.end = at(),
@@ -380,7 +408,8 @@ mod tests {
     }
 
     fn on(objects: &[String], date: Date) -> Vec<Occurrence> {
-        occurrences(objects, date, &budapest())
+        let day = day_bounds(date, &budapest()).unwrap();
+        occurrences(objects, day, &budapest(), None).expect("no night to settle")
     }
 
     /// Wall time `h:m` on 2026-11-13 in Budapest (UTC+1).
@@ -458,18 +487,23 @@ mod tests {
     }
 
     #[test]
-    fn a_recurring_night_shows_the_one_starting_on_the_day() {
+    fn a_recurring_night_shows_where_the_series_runs_at_the_days_ends() {
         let nights = event(
-            "SUMMARY:Night\nDTSTART;TZID=Europe/Budapest:20261101T230000\nDTEND;TZID=Europe/Budapest:20261102T070000\nRRULE:FREQ=DAILY\n",
+            "SUMMARY:Night\nDTSTART;TZID=Europe/Budapest:20261101T230000\nDTEND;TZID=Europe/Budapest:20261102T070000\nRRULE:FREQ=WEEKLY\n",
         );
-        assert_eq!(on(std::slice::from_ref(&nights), DAY)[0].start, at(23, 0));
+        let day = day_bounds(DAY, &budapest()).unwrap();
+        let starts = |object: &String, ends: Option<[bool; 2]>| {
+            let ends = ends.map(|e| e.map(|runs| Vec::from_iter(runs.then(|| "u".to_string()))));
+            let got = occurrences(std::slice::from_ref(object), day, &budapest(), ends.as_ref())?;
+            Some(got.iter().map(|o| o.start).collect::<Vec<_>>())
+        };
+        assert_eq!(starts(&nights, None), None, "asks for them");
+        assert_eq!(starts(&nights, Some([true, false])), Some(vec![at(-1, 0)]));
+        assert_eq!(starts(&nights, Some([false, true])), Some(vec![at(23, 0)]));
+        assert_eq!(starts(&nights, Some([true, true])), Some(vec![at(-1, 0), at(23, 0)]));
         let excluded =
-            nights.replace("RRULE", "EXDATE;TZID=Europe/Budapest:20261113T230000\r\nRRULE");
-        assert_eq!(
-            on(&[excluded], DAY)[0].start,
-            at(-1, 0),
-            "with the day's own night left out, the one from the night before"
-        );
+            nights.replace("RRULE", "EXDATE;TZID=Europe/Budapest:20261112T230000\r\nRRULE");
+        assert_eq!(starts(&excluded, Some([true, false])), Some(vec![]));
     }
 
     #[test]
@@ -479,9 +513,11 @@ mod tests {
         let moved = event(
             "SUMMARY:Standup (moved)\nRECURRENCE-ID:20261113T083000Z\nDTSTART:20261113T120000Z\nDURATION:PT15M\n",
         );
-        let got = on(&[master, moved], DAY);
+        let got = on(&[master.clone(), moved.clone()], DAY);
         let names: Vec<_> = got.iter().map(|o| (o.summary.as_str(), o.start)).collect();
         assert_eq!(names, [("Standup (moved)", at(13, 0))]);
+        let gone = moved.replace("DURATION", "STATUS:CANCELLED\r\nDURATION");
+        assert_eq!(on(&[master, gone], DAY), [], "cancelled alone");
     }
 
     #[test]

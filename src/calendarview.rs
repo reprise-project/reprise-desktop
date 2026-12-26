@@ -278,7 +278,7 @@ fn read_events(day: (i32, u32, u32)) -> Result<Option<reprisebus::eds::Day>, Str
 /// Tests read no session bus.
 #[cfg(test)]
 fn read_events(_day: (i32, u32, u32)) -> Result<Option<reprisebus::eds::Day>, String> {
-    Ok(Some(reprisebus::eds::Day { start: 0, end: 0, events: Vec::new() }))
+    Ok(Some(reprisebus::eds::Day { start: 0, end: 0, events: Vec::new(), unread: false }))
 }
 
 /// The default in `lists` for calendar files, else for webcal links, else GNOME Calendar.
@@ -294,7 +294,7 @@ fn calendar_program<'a>(
 }
 
 /// Read `asked` came back: the list goes when evolution-data-server is not installed. A failed read
-/// leaves the rows blank.
+/// leaves the events it has.
 fn landed(
     state: &mut State,
     asked: u64,
@@ -316,7 +316,7 @@ fn landed(
         Ok(None) => v.model.agenda = None,
         Ok(Some(d)) => {
             let a = v.model.agenda.get_or_insert_with(|| Agenda::new(day, opens));
-            a.opens = opens;
+            (a.opens, a.unread) = (opens, d.unread);
             let bounds = (d.start, d.end);
             a.set_events(
                 (d.events.iter())
@@ -324,7 +324,11 @@ fn landed(
                     .collect(),
             );
         }
-        Err(_) => {}
+        Err(_) => {
+            if let Some(a) = &mut v.model.agenda {
+                a.unread = true;
+            }
+        }
     }
     redraw(state);
 }
@@ -454,8 +458,7 @@ fn list(state: &mut State, day: (i32, u32, u32)) {
     let Some(a) = v.model.agenda.as_mut().filter(|a| a.day != day) else {
         return;
     };
-    a.day = day;
-    a.events = None;
+    (a.day, a.events, a.unread) = (day, None, false);
     read_day(state, day);
 }
 
