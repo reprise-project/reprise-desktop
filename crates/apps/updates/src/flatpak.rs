@@ -885,9 +885,14 @@ fn parse_refs(apps: &str, runtimes: &str) -> Refs {
 
 /// None when Flatpak cannot list it.
 pub fn refs(install: Install) -> Option<Refs> {
+    refs_from(install, |args| run(args).ok())
+}
+
+fn refs_from(install: Install, ask: impl Fn(&[&str]) -> Option<String>) -> Option<Refs> {
     let flag = flag(install);
-    let apps = run(&["list", &flag, "--app", "--columns=ref,runtime"]).ok()?;
-    let runtimes = run(&["list", &flag, "--runtime", "--columns=ref"]).ok()?;
+    let apps = ask(&["list", &flag, "--app", "--columns=ref,runtime"])?;
+    // Without --all Flatpak leaves out an app's translations.
+    let runtimes = ask(&["list", "--all", &flag, "--runtime", "--columns=ref"])?;
     Some(parse_refs(&apps, &runtimes))
 }
 
@@ -1671,8 +1676,13 @@ mod tests {
                     org.example.Bare/x86_64/master\t\n";
         let runtimes = "org.gnome.Platform/x86_64/49\n\
                         org.freedesktop.Platform.GL.default/x86_64/25.08\n\n";
+        let asked = |args: &[&str]| match args {
+            ["list", "--user", "--app", "--columns=ref,runtime"] => Some(apps.into()),
+            ["list", "--all", "--user", "--runtime", "--columns=ref"] => Some(runtimes.into()),
+            args => panic!("{args:?}"),
+        };
         assert_eq!(
-            parse_refs(apps, runtimes),
+            refs_from(Install::User, asked).unwrap(),
             refs_of(
                 &["app/org.example.Editor/x86_64/stable", "app/org.example.Bare/x86_64/master"],
                 &[
