@@ -7,16 +7,24 @@
 use std::collections::HashMap;
 
 use reprisebus::bounded::{self, Dict, Value};
+use reprisebus::peer::AppIdentity;
 use reprisefs::apps::{AppEntry, AppId, DesktopId};
 use reprisekit::taskbar::TaskProgress;
 
-/// Apps one sender may light, and entries in all.
-const MAX_APPS_PER_SENDER: usize = 8;
+/// Apps one [`Msg::Update::share`] may light, and entries in all.
+const MAX_APPS_PER_SHARE: usize = 8;
 const MAX_ENTRIES: usize = 256;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Msg {
-    Update { sender: String, pid: u32, app: String, props: Props },
+    Update {
+        sender: String,
+        /// By `Identities::cap_key`.
+        share: String,
+        pid: u32,
+        app: String,
+        props: Props,
+    },
     Gone(String),
 }
 
@@ -33,6 +41,7 @@ pub struct Props {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Entry {
+    share: String,
     pid: u32,
     progress: f64,
     visible: bool,
@@ -71,6 +80,21 @@ pub(crate) fn key(app: &AppId) -> String {
     app.as_str().to_ascii_lowercase()
 }
 
+/// The app an update naming `app` counts for: a sandboxed program speaks only for its own id, or
+/// one under it with a dot between. None drops the update.
+pub fn speaks_for(sender: &AppIdentity, app: String) -> Option<String> {
+    match sender {
+        AppIdentity::Host { .. } => Some(app),
+        AppIdentity::Sandboxed { app_id } => {
+            let own = app_id.to_ascii_lowercase();
+            let rest = app.strip_prefix(&own);
+            let ours = rest.is_some_and(|r| r.is_empty() || r.starts_with('.'));
+            Some(if ours { app } else { own })
+        }
+        AppIdentity::Unknown => None,
+    }
+}
+
 /// `uri` is `application://<id>.desktop`.
 fn app_key(uri: &str) -> Option<String> {
     let id = DesktopId::named(uri.strip_prefix("application://")?)?;
@@ -80,17 +104,18 @@ fn app_key(uri: &str) -> Option<String> {
 impl Entries {
     pub fn apply(&mut self, msg: Msg) -> Applied {
         match msg {
-            Msg::Update { sender, pid, app, props } => {
+            Msg::Update { sender, share, pid, app, props } => {
                 let key = (sender, app.clone());
                 if !self.by_sender.contains_key(&key) {
-                    let theirs = self.by_sender.keys().filter(|(s, _)| *s == key.0).count();
-                    if theirs >= MAX_APPS_PER_SENDER || self.by_sender.len() >= MAX_ENTRIES {
+                    let theirs = self.by_sender.values().filter(|e| e.share == share).count();
+                    if theirs >= MAX_APPS_PER_SHARE || self.by_sender.len() >= MAX_ENTRIES {
                         return Applied::default();
                     }
                 }
                 self.clock += 1;
                 let e = self.by_sender.entry(key).or_default();
                 let before = e.clone();
+                e.share = share;
                 e.pid = pid;
                 e.progress = props.progress.unwrap_or(e.progress).clamp(0.0, 1.0);
                 e.visible = props.visible.unwrap_or(e.visible);
@@ -217,6 +242,7 @@ mod tests {
     ) -> Msg {
         Msg::Update {
             sender: sender.into(),
+            share: sender.into(),
             pid,
             app: app.into(),
             props: Props { progress, visible, paused: None, ..Props::default() },
@@ -224,7 +250,12 @@ mod tests {
     }
 
     fn props(sender: &str, app: &str, props: Props) -> Msg {
-        Msg::Update { sender: sender.into(), pid: 1, app: app.into(), props }
+        shared(sender, sender, app, props)
+    }
+
+    fn shared(sender: &str, share: &str, app: &str, props: Props) -> Msg {
+        let (sender, share) = (sender.into(), share.into());
+        Msg::Update { sender, share, pid: 1, app: app.into(), props }
     }
 
     fn counted(count: Option<u32>, count_visible: Option<bool>) -> Props {
@@ -248,6 +279,24 @@ mod tests {
         assert_eq!(app_key("file:///x.desktop"), None);
         assert_eq!(app_key("application://"), None);
         assert_eq!(app_key("application://a\u{1}"), None);
+    }
+
+    #[test]
+    fn a_sandboxed_sender_speaks_for_its_own_app_and_an_unknown_one_for_none() {
+        let app = |id: &str| AppIdentity::Sandboxed { app_id: id.into() };
+        let host = AppIdentity::Host { desktop_id: Some("reprise-explorer".into()) };
+        for (sender, named, counts_for) in [
+            (host, "org.mozilla.firefox", Some("org.mozilla.firefox")),
+            (app("org.example.Mail"), "org.example.mail", Some("org.example.mail")),
+            (app("org.example.Mail"), "org.example.mail.tray", Some("org.example.mail.tray")),
+            (app("org.example.Mail"), "org.example.mailbox", Some("org.example.mail")),
+            (app("org.example.Mail"), "org.mozilla.firefox", Some("org.example.mail")),
+            (app("mail_mail"), "org.mozilla.firefox", Some("mail_mail")),
+            (AppIdentity::Unknown, "org.mozilla.firefox", None),
+        ] {
+            let app = speaks_for(&sender, named.into());
+            assert_eq!(app.as_deref(), counts_for, "{sender:?} names {named}");
+        }
     }
 
     #[test]
@@ -373,7 +422,7 @@ mod tests {
     #[test]
     fn a_sender_keeps_at_most_8_apps_and_a_long_uri_is_dropped() {
         let mut e = Entries::default();
-        for i in 0..MAX_APPS_PER_SENDER + 2 {
+        for i in 0..MAX_APPS_PER_SHARE + 2 {
             e.apply(props(":1.5", &format!("app{i}"), counted(Some(1), Some(true))));
         }
         let shown = |e: &Entries, app: &str| e.badge(&[app.to_string()]).is_some();
@@ -381,6 +430,11 @@ mod tests {
         assert!(!shown(&e, "app8"), "past the sender's share");
         e.apply(props(":1.6", "other", counted(Some(1), Some(true))));
         assert!(shown(&e, "other"), "another sender has its own share");
+        for i in 0..MAX_APPS_PER_SHARE + 2 {
+            let (sender, app) = (format!(":2.{i}"), format!("org.a.a{i}"));
+            e.apply(shared(&sender, "org.a", &app, counted(Some(1), Some(true))));
+        }
+        assert!(shown(&e, "org.a.a7") && !shown(&e, "org.a.a8"), "one app on many connections");
         assert_eq!(app_key(&format!("application://{}", "a".repeat(256))), None);
     }
 

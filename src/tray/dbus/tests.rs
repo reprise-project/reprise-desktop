@@ -2430,10 +2430,15 @@ struct Relayed {
 
 impl Relayed {
     fn on(bus: &reprisebus::testbus::Bus) -> Relayed {
+        Relayed::seeing(bus, Identities::default())
+    }
+
+    fn seeing(bus: &reprisebus::testbus::Bus, identities: Identities) -> Relayed {
         let relay = Relay::to(&bus.1);
         let (tx, heard) = test_events();
         let (commands, rx) = async_channel::unbounded();
-        let kept = Arc::new(Kept { commands: rx, ..test_kept(tx) });
+        let identities = Arc::new(identities);
+        let kept = Arc::new(Kept { commands: rx, identities, ..test_kept(tx) });
         let address = relay.address.clone();
         // A cut before setup ends fails the first connection, which serve never retries, and a
         // peer acting on the first name it sees can beat setup to the later ones.
@@ -2495,6 +2500,27 @@ fn a_tray_dropped_by_the_bus_connects_again_and_takes_its_names_back() {
     tray.stop();
     assert!(first.is_some(), "the tray hosts notifications");
     assert!(again.is_some(), "a new connection hosts them after the cut, after {first:?}");
+}
+
+#[test]
+fn a_sandboxed_program_naming_another_on_the_taskbar_counts_for_itself() {
+    let bus = reprisebus::testbus::bus();
+    let proc = flatpak_proc("badge", "org.example.Mail");
+    let tray = Relayed::seeing(&bus, Identities::under(&proc));
+    let app = zbus::block_on(async {
+        let peer = observer(&bus).await;
+        let keys = HashMap::from([("count", Variant::from(99i64))]);
+        let body = ("application://org.mozilla.firefox.desktop", keys);
+        peer.emit_signal(None::<&str>, "/", launcher::IFACE, "Update", &body).await.unwrap();
+        loop {
+            let ev = next_event(&tray.events, CEILING).await.expect("the count");
+            if let TrayEvent::Launcher(Msg::Update { app, .. }) = ev {
+                break app;
+            }
+        }
+    });
+    tray.stop();
+    assert_eq!(app, "org.example.mail");
 }
 
 #[test]

@@ -1016,11 +1016,16 @@ impl Loop {
         }
     }
 
-    /// An update of a sender that is gone has no pid to be had, and is dropped.
+    /// An update of a sender that is gone, or that nobody can tell, is dropped.
     async fn launcher_update(&self, m: &zbus::Message) {
-        let Some((sender, app, props)) = launcherentry::update_of(m) else {
+        let Some((sender, named, props)) = launcherentry::update_of(m) else {
             return;
         };
+        let identity = self.kept.identities.of(&self.conn, &sender).await;
+        let Some(app) = launcherentry::speaks_for(&identity, named) else {
+            return log::debug!("launcher entries: {sender} is no program to be told");
+        };
+        let share = self.kept.identities.cap_key(&self.conn, &sender).await;
         let known = lock(&self.kept.launchers).get(&sender).copied();
         let pid = match known {
             Some(pid) => pid,
@@ -1030,7 +1035,8 @@ impl Loop {
             },
         };
         lock(&self.kept.launchers).insert(sender.clone(), pid);
-        self.emit(TrayEvent::Launcher(launcherentry::Msg::Update { sender, pid, app, props }));
+        let update = launcherentry::Msg::Update { sender, share, pid, app, props };
+        self.emit(TrayEvent::Launcher(update));
     }
 
     async fn tell_remote_server(&self) {
