@@ -11,8 +11,7 @@ fn box_win(ex: &Explorer) -> Option<repriseapp::WinId> {
 #[test]
 fn a_box_up_after_an_answer_is_in_the_other_window_and_a_late_event_misses_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.message_box("Explorer", "first", &mut ctx);
     ex.message_box("Explorer", "second", &mut ctx);
     let first = box_win(&ex).expect("a box window");
@@ -43,8 +42,7 @@ fn a_clash_asked_after_an_answer_is_in_the_other_window() {
 fn the_picker_keeps_its_window_across_its_events() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     let win = box_win(&ex).expect("the picker's window");
@@ -80,14 +78,8 @@ fn a_jobs_question_comes_up_over_a_busy_connect_to_server_which_returns_after_it
 
 #[test]
 fn a_pastes_replace_prompt_comes_up_over_a_busy_connect_to_server() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir(d).expect("mkdir");
-        std::fs::write(d.join("a.txt"), "a").expect("write");
-    }
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[("a.txt", "a")]);
+    let (mut ctx, mut ex) = folder_window(&dest);
     let _steps = crate::shares::tests::connect_in(&mut ex, "sftp://nas", &mut ctx);
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(FileClip { cut: false, paths: vec![src.join("a.txt")] }, &mut ctx);

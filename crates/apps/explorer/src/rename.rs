@@ -1164,8 +1164,7 @@ fn undoables(steps: Vec<(PathBuf, PathBuf)>) -> Vec<Undoable> {
 pub(crate) mod tests {
     use super::*;
     use crate::commands::Command;
-    use crate::place::Place;
-    use crate::tests::{test_ctx, test_explorer};
+    use crate::tests::{folder_window, test_ctx, wake_until};
     use reprisekit::controls::form::Control;
 
     fn names(dir: &std::path::Path) -> Vec<String> {
@@ -1179,7 +1178,7 @@ pub(crate) mod tests {
 
     /// The Rename dialog knows which files go along, and lists the new names.
     pub(crate) fn folders_read(ex: &mut Explorer, ctx: &mut Ctx) {
-        crate::tests::wake_until(ex, ctx, |ex| match ex.dialog() {
+        wake_until(ex, ctx, |ex| match ex.dialog() {
             Some(Dialog::BatchRename(b)) => matches!(b.folders, Folders::Read(_)),
             _ => false,
         });
@@ -1210,8 +1209,7 @@ pub(crate) mod tests {
     fn a_key_past_a_drive_names_limit_raises_the_balloon_and_the_next_key_drops_it() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         let stick = reprisefs::udisks::Volume { fs_type: "vfat".into(), ..Default::default() };
         ex.open_relabel_box(0, stick, "HOLIDAY 202", &mut ctx);
         let typed = |ex: &mut Explorer, ctx: &mut Ctx, s: &str| {
@@ -1245,8 +1243,7 @@ pub(crate) mod tests {
     fn a_paste_cut_short_at_a_drive_names_limit_raises_the_balloon() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         let stick = reprisefs::udisks::Volume { fs_type: "vfat".into(), ..Default::default() };
         ex.open_relabel_box(0, stick, "HOLIDAY", &mut ctx);
         let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
@@ -1271,8 +1268,7 @@ pub(crate) mod tests {
         for n in ["a.txt", "b.txt"] {
             std::fs::write(dir.path().join(n), "x").expect("write");
         }
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.set_only(Some(0));
         ex.run(Command::Rename, &mut ctx);
         assert!(ex.sv.edit.is_some() && ex.dialog().is_none());
@@ -1298,8 +1294,7 @@ pub(crate) mod tests {
             Mode::Tiles,
             Mode::Icons,
         ] {
-            let mut ctx = test_ctx();
-            let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+            let (mut ctx, mut ex) = folder_window(dir.path());
             ex.sv.mode = mode;
             ex.sv.selection.set_only(Some(0));
             ex.run(Command::Rename, &mut ctx);
@@ -1314,8 +1309,7 @@ pub(crate) mod tests {
     fn ctrl_y_renames_again_what_undo_named_back() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.set_only(Some(0));
         ex.run(Command::Rename, &mut ctx);
         let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
@@ -1342,8 +1336,7 @@ pub(crate) mod tests {
         let link = dir.path().join("calc.desktop");
         let text = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";
         reprisefs::apps::write_launcher(&link, text).unwrap();
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.undos.push(reprisefs::undo::Undoable::Rename {
             from: dir.path().join("a.txt"),
             to: dir.path().join("b.txt"),
@@ -1380,8 +1373,7 @@ pub(crate) mod tests {
     fn undo_rename_leaves_a_different_file_that_took_the_new_name() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "renamed").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.set_only(Some(0));
         ex.run(Command::Rename, &mut ctx);
         let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
@@ -1406,8 +1398,7 @@ pub(crate) mod tests {
         for n in ["c.jpg", "a.png", "b.jpg", "keep.txt"] {
             std::fs::write(dir.path().join(n), n).expect("write");
         }
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         let shown: Vec<String> = ex.items.iter().map(|it| it.name.clone()).collect();
         assert_eq!(shown, ["a.png", "b.jpg", "c.jpg", "keep.txt"]);
         for i in 0..3 {
@@ -1428,16 +1419,13 @@ pub(crate) mod tests {
                 "c.jpg  \u{2192}  Photo (3).jpg",
             ]
         );
-        let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-        let closed = gate.write().expect("lock");
-        ex.held_listings = Some(gate.clone());
+        let closed = crate::tests::Held::listings(&mut ex);
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         assert!(ex.dialog().is_none());
         // The folder lists late, once the names are changed.
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_some());
-        drop(closed);
-        ex.held_listings = None;
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+        wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_some());
+        closed.let_go(&mut ex);
+        wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
         assert_eq!(
             names(dir.path()),
             ["Photo (1).png", "Photo (2).jpg", "Photo (3).jpg", "keep.txt"]
@@ -1473,7 +1461,7 @@ pub(crate) mod tests {
             Some(Dialog::BatchRename(b)) => matches!(b.dates[0], Dates::Read(_)),
             _ => false,
         };
-        crate::tests::wake_until(&mut ex, &mut ctx, read);
+        wake_until(&mut ex, &mut ctx, read);
         let shown = preview(&mut ex);
         assert!(shown[3].ends_with("2024-07-15 20.05.00 (2).jpg"), "{shown:?}");
         let Some(Control::ListBox { list, .. }) =
@@ -1489,7 +1477,7 @@ pub(crate) mod tests {
         assert_eq!(list.detail[..2], ["no date"; 2], "the first in the list");
         assert_eq!(list.detail[2], "date in the file");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
         assert_eq!(
             listed(t.path()),
             [
@@ -1502,7 +1490,7 @@ pub(crate) mod tests {
             ]
         );
         ex.run(Command::Undo, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         assert_eq!(listed(t.path()), before);
     }
 
@@ -1556,7 +1544,7 @@ pub(crate) mod tests {
         form.set_check(renamebox::REPLACE, false);
         form.set_check(renamebox::DATE, true);
         ex.dialog_outcome(form::Event::Changed(renamebox::DATE), &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| match ex.dialog() {
+        wake_until(&mut ex, &mut ctx, |ex| match ex.dialog() {
             Some(Dialog::BatchRename(b)) => matches!(b.dates[0], Dates::Read(_)),
             _ => false,
         });
@@ -1589,14 +1577,14 @@ pub(crate) mod tests {
             ]
         );
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
         assert_eq!(
             std::fs::read_to_string(at("2024-07-15 20.05.00.nef.xmp")).expect("read"),
             "a.nef.xmp"
         );
         assert_eq!(listed(dir.path()).len(), before.len());
         ex.run(Command::Undo, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         assert_eq!(listed(dir.path()), before);
     }
 
@@ -1606,8 +1594,7 @@ pub(crate) mod tests {
         for n in ["a.txt", "b.txt"] {
             std::fs::write(dir.path().join(n), n).expect("write");
         }
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.set = [0, 1].into();
         ex.run(Command::Rename, &mut ctx);
         let win = ex.dialog_win();
@@ -1653,11 +1640,11 @@ pub(crate) mod tests {
         );
         assert!(says(&mut ex, "1 file goes along with the one it belongs to."));
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
         let renamed = ["Movie (1).jpg", "Movie (2).nef", "Movie (3).mkv", "Movie (3).srt"];
         assert_eq!(listed(dir.path()), [&renamed[..], &coming].concat());
         ex.run(Command::Undo, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         assert_eq!(listed(dir.path()), before);
     }
 
@@ -1691,7 +1678,7 @@ pub(crate) mod tests {
         picks(&mut ex, &["a.txt", "b.txt"]);
         std::fs::rename(&at, dir.path().join("away")).expect("rename");
         ex.run(Command::Rename, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| match ex.dialog() {
+        wake_until(&mut ex, &mut ctx, |ex| match ex.dialog() {
             Some(Dialog::BatchRename(b)) => matches!(b.folders, Folders::Failed(_)),
             _ => false,
         });
@@ -1742,8 +1729,7 @@ pub(crate) mod tests {
         for n in ["a.txt", "b.txt", "c.txt"] {
             std::fs::write(dir.path().join(n), n).expect("write");
         }
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.set.extend([0, 1]);
         ex.run(Command::Rename, &mut ctx);
         folders_read(&mut ex, &mut ctx);
@@ -1774,7 +1760,7 @@ pub(crate) mod tests {
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         assert_eq!(names(dir.path()), ["2024 a.txt", "2024 b.txt", "c.txt"]);
         ex.run(Command::Undo, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         assert_eq!(names(dir.path()), ["a.txt", "b.txt", "c.txt"]);
     }
 
@@ -1804,7 +1790,7 @@ pub(crate) mod tests {
         form.set_check(renamebox::REPLACE, false);
         form.set_check(renamebox::CHANGED, true);
         ex.dialog_outcome(form::Event::Changed(renamebox::CHANGED), &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| match ex.dialog() {
+        wake_until(&mut ex, &mut ctx, |ex| match ex.dialog() {
             Some(Dialog::BatchRename(b)) => matches!(b.dates[1], Dates::Read(_)),
             _ => false,
         });
@@ -1827,10 +1813,10 @@ pub(crate) mod tests {
         let rows: Vec<_> = rows.into_iter().map(|(r, d)| (r.to_string(), d.as_str())).collect();
         assert_eq!(rows, want);
         ex.dialog_outcome(form::Event::Default, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
         assert!(at(&format!("{date}.jpg.xmp")).exists());
         ex.run(Command::Undo, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         assert_eq!(listed(dir.path()), before);
     }
 
@@ -1840,8 +1826,7 @@ pub(crate) mod tests {
         for n in ["x1.txt", "x2.txt", "y1.txt"] {
             std::fs::write(dir.path().join(n), "x").expect("write");
         }
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.set.extend([0, 1]);
         ex.run(Command::Rename, &mut ctx);
         folders_read(&mut ex, &mut ctx);
@@ -1867,8 +1852,7 @@ pub(crate) mod tests {
         for name in ["a.txt", "c.txt"] {
             std::fs::write(dir.path().join(name), "x").expect("write");
         }
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         let it = ex.items[0].clone();
         ex.sv.edit = Some((1, TextEdit::new("typing", false)));
         let taken = std::io::Error::from(std::io::ErrorKind::AlreadyExists);

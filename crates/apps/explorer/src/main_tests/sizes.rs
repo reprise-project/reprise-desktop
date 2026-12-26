@@ -49,8 +49,7 @@ fn a_splitter_drag_at_200_percent_saves_half_the_px() {
 #[test]
 fn settings_changes_defer_the_write() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, ex) = folder_window(dir.path());
     assert!(!ex.settings_dirty);
     let mut app = Lazy {
         start: Start {
@@ -87,8 +86,7 @@ fn settings_changes_defer_the_write() {
 #[test]
 fn a_settings_change_is_written_a_moment_later_once_for_a_burst() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let now = std::time::Instant::now();
     ex.save_settings_due(now, &ctx);
     assert_eq!(ex.settings_due, None, "nothing changed, nothing waits");
@@ -110,8 +108,7 @@ fn a_settings_change_is_written_a_moment_later_once_for_a_burst() {
 #[test]
 fn the_window_opens_at_the_text_size_and_keeps_its_size_in_100_units() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, ex) = folder_window(dir.path());
     let mut app = Lazy {
         start: Start {
             place: ex.place.clone(),
@@ -155,8 +152,7 @@ fn the_window_opens_at_the_text_size_and_keeps_its_size_in_100_units() {
 #[test]
 fn a_maximized_size_is_not_saved() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, ex) = folder_window(dir.path());
     let mut app = Lazy {
         start: Start {
             place: ex.place.clone(),
@@ -193,8 +189,7 @@ fn a_maximized_size_is_not_saved() {
 #[test]
 fn a_held_opening_size_keeps_the_saved_size_and_a_users_size_is_saved() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, ex) = folder_window(dir.path());
     let mut app = Lazy {
         start: Start {
             place: ex.place.clone(),
@@ -245,8 +240,7 @@ fn a_held_opening_size_keeps_the_saved_size_and_a_users_size_is_saved() {
 #[test]
 fn boxes_and_the_sheet_grow_with_the_text_size() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let sizes = |ex: &mut Explorer, ctx: &mut Ctx| {
         ex.run(commands::Command::About, ctx);
         let about = ex.children()[0].size;
@@ -339,8 +333,7 @@ fn under_glass_the_nav_row_is_clear_over_the_frames_glass() {
 #[test]
 fn the_dialogs_take_the_renderer_a_font_change_loads() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ctx.text = TextRenderer::load(&FontConfig {
         family: vec!["DejaVu Sans".into()],
         ..FontConfig::default()

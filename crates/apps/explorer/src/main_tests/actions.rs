@@ -14,8 +14,7 @@ fn find_search(
 fn a_search_with_no_tool_says_what_it_needs_in_the_status_bar() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("report.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = |_, _| None;
     ex.run(Command::SearchFocus, &mut ctx);
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
@@ -110,8 +109,7 @@ fn a_selected_search_hit_names_its_folder_in_the_status_bar() {
     std::fs::create_dir_all(&deep).expect("mkdir");
     std::fs::write(deep.join("notes.txt"), "x").expect("write");
     std::fs::write(dir.path().join("notes.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = find_search;
     ex.sv.set_mode(shellview::Mode::Thumbnails);
     search_for(&mut ex, "notes", &mut ctx);
@@ -458,8 +456,7 @@ fn a_refresh_over_search_results_searches_again_and_keeps_the_field() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("report.txt"), "x").expect("write");
     std::fs::write(dir.path().join("other.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = find_search;
     search_for(&mut ex, "report", &mut ctx);
     std::fs::write(dir.path().join("report-2.txt"), "x").expect("write");
@@ -483,8 +480,7 @@ fn renaming_several_items_numbers_from_the_first_name_without_its_extension() {
     for name in ["s1.tar.gz", "s2.tar.gz"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::SelectAll, &mut ctx);
     ex.run(Command::Rename, &mut ctx);
     crate::rename::tests::folders_read(&mut ex, &mut ctx);
@@ -500,8 +496,7 @@ fn a_row_picked_in_the_rename_preview_stays_picked() {
     for name in ["a.txt", "b.txt", "c.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::SelectAll, &mut ctx);
     ex.run(Command::Rename, &mut ctx);
     crate::rename::tests::folders_read(&mut ex, &mut ctx);
@@ -532,8 +527,7 @@ fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
     }
     std::fs::write(dir.path().join("a/x.txt"), "x").expect("write");
     std::fs::write(dir.path().join("b/y.txt"), "y").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = find_search;
     ex.run(Command::SearchFocus, &mut ctx);
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert(".txt".into()));
@@ -592,8 +586,7 @@ fn extract_to_lands_a_zip_in_a_folder_named_after_it_and_selects_it() {
         .expect("bsdtar runs");
     assert!(made.success());
     std::fs::remove_dir_all(d.join("src")).expect("rm");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(d.to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(d);
     let zip = ex.index_of(&d.join("pack.zip")).expect("the zip is listed");
     ex.sv.selection.set_only(Some(zip));
     assert_eq!(ex.extract_label().as_deref(), Some("pack/"));
@@ -617,8 +610,7 @@ fn compress_to_names_the_zip_on_the_menu_and_selects_it() {
     std::fs::write(d.join("v1.2/sub/a.txt"), "a").expect("write");
     std::fs::write(d.join("report.txt"), "r").expect("write");
     std::fs::write(d.join("report.zip"), "").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(d.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&d);
     ex.select_paths(&[d.join("report.txt")]);
     assert_eq!(ex.compress_label().as_deref(), Some("report (2).zip"));
     ex.select_paths(&[d.join("v1.2")]);
@@ -648,8 +640,7 @@ fn compress_to_names_the_zip_on_the_menu_and_selects_it() {
 #[test]
 fn about_opens_the_shared_box_with_the_explorer_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(commands::Command::About, &mut ctx);
 
     let children = ex.children();
@@ -692,8 +683,7 @@ fn a_launcher_lists_runs_and_renames_by_its_name() {
     )
     .expect("write");
     std::fs::write(dir.path().join("notes.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let names: Vec<&str> = ex.sv.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["notes.txt", "Terminal"], "sorted by the shown name");
     assert!(ex.sv.entries[1].link, "the shortcut arrow");
@@ -743,8 +733,7 @@ fn terminal_token_in(folder: &Path) -> String {
 fn open_in_terminal_starts_the_terminal_in_the_folder_with_its_token() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     assert_eq!(ex.run(Command::OpenTerminal, &mut ctx).handoffs, 1);
     assert_eq!(ex.launches.len(), 1);
@@ -765,8 +754,7 @@ fn open_in_terminal_starts_the_terminal_in_the_folder_with_its_token() {
 fn two_launches_asked_before_their_tokens_start_in_order_with_their_own() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::OpenTerminal, &mut ctx);
     ex.run(Command::OpenTerminalHere, &mut ctx);
@@ -781,8 +769,7 @@ fn a_terminal_that_cannot_start_shows_why() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let gone = dir.path().join("gone");
     std::fs::create_dir(&gone).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(gone.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&gone);
     ex.run(Command::OpenTerminalHere, &mut ctx);
     std::fs::remove_dir(&gone).expect("rmdir");
     hand(&mut ex, Some("t"), &mut ctx);
@@ -803,19 +790,15 @@ fn a_terminal_that_cannot_start_shows_why() {
 #[test]
 fn closing_waits_for_a_pending_terminal_to_start() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::OpenTerminalHere, &mut ctx);
     assert!(!ex.close(&mut ctx).quit, "the launch waits for its token");
 
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let held = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let held = Held::reads(&mut ex);
     hand(&mut ex, Some("t"), &mut ctx);
     assert!(ex.busy(), "the terminal is still starting");
     assert!(!ex.wake(&mut ctx).quit);
-    drop(held);
-    ex.held = None;
+    held.let_go(&mut ex);
     let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !ex.wake(&mut ctx).quit {
         assert!(std::time::Instant::now() < end, "the closed window quits");
@@ -916,8 +899,7 @@ fn the_tree_folder_menu_opens_a_terminal_and_sorts_photos() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("Trip");
     std::fs::create_dir(&sub).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
@@ -948,8 +930,7 @@ fn f5_finds_a_pinned_folder_made_since() {
     std::fs::create_dir(&conf).expect("mkdir");
     let file = conf.join("bookmarks");
     reprisefs::pins::edit_at(&file, |b| b.pin(&later)).expect("pin");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let (changed, read) = std::sync::mpsc::channel();
     let pins = reprisefs::pins::Pins::start_at(file, move || {
         let _ = changed.send(());
@@ -974,8 +955,7 @@ fn the_tree_folder_menu_names_its_zip_also_past_a_read_that_does_not_answer() {
     let sub = dir.path().join("Reports");
     std::fs::create_dir(&sub).expect("mkdir");
     std::fs::write(dir.path().join("Reports.zip"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(sub), &mut ctx);
@@ -1002,8 +982,7 @@ fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("Reports");
     std::fs::create_dir(&sub).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
@@ -1011,9 +990,7 @@ fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
     ex.focus = Focus::Tree;
     ex.note_node_subject();
     ex.action_deadline = std::time::Duration::from_millis(20);
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
 
     ex.run(Command::NodeDelete { erase: false }, &mut ctx);
     assert!(ex.dialog().is_none(), "nothing is asked while the read is out");
@@ -1025,8 +1002,7 @@ fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
     assert_eq!(given_up, crate::fileops::delete_title());
     assert!(sub.is_dir());
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     ex.dismiss_up(&mut ctx);
     ex.run(Command::NodeDelete { erase: false }, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
@@ -1206,8 +1182,7 @@ fn an_archive_failure_read_with_the_end_of_its_cancelled_job_ends_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let d = dir.path();
     std::fs::write(d.join("broken.zip"), "not a zip").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(d.to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(d);
     ex.select_paths(&[d.join("broken.zip")]);
     ex.run(Command::Extract { here: false }, &mut ctx);
     let meter = ex.extracting.as_ref().expect("the job").job.meter().clone();

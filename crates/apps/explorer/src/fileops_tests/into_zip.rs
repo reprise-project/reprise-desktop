@@ -63,8 +63,7 @@ pub(super) fn zip_holds(zip: &Path) -> Vec<(String, String)> {
 #[test]
 fn new_compressed_folder_writes_an_empty_zip_and_starts_a_rename() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.run(Command::NewCompressedFolder, &mut ctx);
 
@@ -124,7 +123,7 @@ fn a_name_the_zip_holds_asks_first_and_yes_replaces_its_entry() {
     ex.run(Command::Copy, &mut ctx);
     ex.paste = Some(PasteTo::Zip(zip.clone()));
     ex.pasted(FileClip { cut: false, paths: vec![a.clone()] }, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
         Some(Dialog::Replace(r)) => match &r.fields.subject {
             replacebox::Subject::File { existing, incoming } => {
@@ -173,7 +172,7 @@ fn a_file_the_zip_got_while_the_prompt_was_up_stays_and_the_box_names_it() {
     let (t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &mine, &mut ctx);
     let paths = mine.map(|(name, _)| zip.with_file_name(name));
     ex.drop_into(&paths, &zip, DropOp::Copy, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     let other = t.path().join("other");
     std::fs::create_dir(&other).expect("mkdir");
     std::fs::write(other.join("b.txt"), "theirs").expect("write");
@@ -220,7 +219,7 @@ fn of_files_sharing_a_name_the_first_goes_into_a_zip_and_a_box_names_the_other()
     let [one, two] = namesakes(&zip, "a.txt");
     let paths = [one.clone(), one, two.clone(), two.clone()];
     ex.drop_into(&paths, &zip, DropOp::Copy, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("a box names the file left out");
@@ -238,7 +237,7 @@ fn a_file_left_out_of_a_zip_for_its_name_is_named_though_the_first_is_skipped() 
     let (_t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &[], &mut ctx);
     let [one, two] = namesakes(&zip, "a.txt");
     ex.drop_into(&[one, two.clone()], &zip, DropOp::Copy, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     ex.event(crate::DIALOG, alt('s'), &mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("a box names the file left out");
@@ -268,7 +267,7 @@ fn no_on_the_prompt_adds_nothing_and_leaves_the_zip_as_it_was() {
     let (_t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &[("a.txt", "newer")], &mut ctx);
     let before = std::fs::read(&zip).expect("read");
     ex.drop_into(&[zip.with_file_name("a.txt")], &zip, DropOp::Copy, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     ex.event(crate::DIALOG, alt('s'), &mut ctx);
     assert!(ex.extracting.is_none(), "no job starts");
     assert_eq!(std::fs::read(&zip).expect("read"), before);
@@ -324,12 +323,12 @@ fn a_folder_put_into_a_zip_replaces_its_files_as_its_box_says() {
                 ex.pasted(FileClip { cut: false, paths }, &mut ctx);
             }
             let asked = |ex: &Explorer| matches!(ex.dialog(), Some(Dialog::Replace(_)));
-            crate::tests::wake_until(&mut ex, &mut ctx, asked);
+            wake_until(&mut ex, &mut ctx, asked);
             for keys in keys {
                 for key in keys.chars() {
                     ex.event(ex.dialog_win(), alt(key), &mut ctx);
                 }
-                crate::tests::wake_until(&mut ex, &mut ctx, asked);
+                wake_until(&mut ex, &mut ctx, asked);
             }
             let at = format!("{what}, dropped: {dropped}");
             assert_eq!(folder_box(&ex), Some((says, "Reports")), "{at}");
@@ -390,7 +389,7 @@ fn a_file_onto_a_folder_of_its_name_in_the_zip_or_the_reverse_is_refused_naming_
         std::fs::write(&put, "b").expect("write");
         let photos = zip.with_file_name("photos");
         ex.drop_into(&[photos], &zip, DropOp::Copy, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         let Some(Dialog::Message { text, .. }) = ex.dialog() else {
             panic!("a box says why");
         };
@@ -421,11 +420,11 @@ fn a_paste_or_drop_in_a_compressed_folder_goes_into_that_folder_of_the_zip() {
     let paste = ex.begin_paste(false);
     assert!(paste.paste_files);
     ex.pasted(FileClip { cut: false, paths: vec![zip.with_file_name("new.txt")] }, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     let docs = zip.join("docs");
     ex.drop_into(&[zip.with_file_name("more.txt")], &docs, DropOp::Move, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(
         zip_holds(&zip),
@@ -465,7 +464,7 @@ fn a_drag_onto_a_compressed_folders_folder_is_taken_and_lands_in_it() {
         repriseapp::DropId(0),
         &mut ctx,
     );
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(
         zip_holds(&zip),
@@ -496,7 +495,7 @@ fn news_queued_in_a_compressed_folder_each_put_a_new_name_into_the_zip() {
             ("docs/old.txt".into(), Kind::File),
         ]
     );
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.renaming());
+    wake_until(&mut ex, &mut ctx, |ex| ex.renaming());
     assert_eq!(ex.selection_paths(), [zip.join("docs/New Folder")], "its name is typed over");
 }
 
@@ -530,15 +529,15 @@ fn with_earlier(ex: &mut Explorer, ctx: &mut repriseapp::Ctx, made: &Path) {
     std::fs::create_dir(made).expect("mkdir");
     let entry = reprisefs::undo::Undoable::New(made.to_path_buf(), reprisefs::undo::item_id(made));
     ex.record_undos(ctx, move |u| u.push(entry));
-    crate::tests::wake_until(ex, ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
+    wake_until(ex, ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
 }
 
 fn paste_into(ex: &mut Explorer, paths: Vec<PathBuf>, ctx: &mut repriseapp::Ctx) {
     ex.begin_paste(false);
     ex.pasted(FileClip { cut: false, paths }, ctx);
-    crate::tests::wake_until(ex, ctx, |ex| ex.extracting.is_some());
+    wake_until(ex, ctx, |ex| ex.extracting.is_some());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, ctx);
-    crate::tests::wake_until(ex, ctx, |ex| ex.undo_edits_pending == 0);
+    wake_until(ex, ctx, |ex| ex.undo_edits_pending == 0);
 }
 
 #[test]
@@ -573,10 +572,10 @@ fn a_paste_that_replaced_a_zips_file_leaves_undo_nothing_from_before_it_to_reach
     let earlier = t.path().join("earlier");
     with_earlier(&mut ex, &mut ctx, &earlier);
     ex.drop_into(&[zip.with_file_name("a.txt")], &zip, DropOp::Copy, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     ex.event(crate::DIALOG, alt('y'), &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
     assert_eq!(zip_holds(&zip), [("a.txt".into(), "newer".into())]);
     assert_eq!(ex.undo, None, "the replaced contents cannot come back");
     ex.run(Command::Undo, &mut ctx);
@@ -623,7 +622,7 @@ fn undo_of_new_in_an_empty_zip_writes_it_empty_again() {
     let mut ex = zip_view(&zip, "", &mut ctx);
     ex.run(Command::NewFolder, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -633,7 +632,7 @@ fn undo_of_new_in_an_empty_zip_writes_it_empty_again() {
 
 /// `ex` showing a compressed folder with its item at `path` selected.
 fn select_in(ex: &mut Explorer, path: &Path, ctx: &mut repriseapp::Ctx) {
-    crate::tests::wake_until(ex, ctx, |ex| !ex.items.is_empty());
+    wake_until(ex, ctx, |ex| !ex.items.is_empty());
     let at = ex.items.iter().position(|it| it.path == path);
     assert!(at.is_some(), "{} is listed", path.display());
     ex.sv.selection.set_only(at);
@@ -642,7 +641,7 @@ fn select_in(ex: &mut Explorer, path: &Path, ctx: &mut repriseapp::Ctx) {
 fn answer_yes(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) {
     ex.event(ex.dialog_win(), alt('y'), ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, ctx);
-    crate::tests::wake_until(ex, ctx, |ex| ex.undo_edits_pending == 0);
+    wake_until(ex, ctx, |ex| ex.undo_edits_pending == 0);
 }
 
 #[test]
@@ -671,7 +670,7 @@ fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_
         zip_holds(&zip),
         [("docs/zed.txt".into(), "zed".into()), ("top.txt".into(), "top".into())]
     );
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 1);
+    wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 1);
     assert_eq!(
         ex.selection_paths(),
         [zip.join("docs/zed.txt")],
@@ -857,11 +856,11 @@ fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_na
     ex.sv.edit = Some((i, reprisekit::textedit::TextEdit::new("c.txt", false)));
     ex.commit_rename(&mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
     assert_eq!(zip_holds(&zip), [("b.txt".into(), "b".into()), ("c.txt".into(), "a".into())]);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
     let renamed = zip.join("c.txt");
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&renamed).is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&renamed).is_some());
     assert_eq!(ex.sv.selection.single(), ex.index_of(&renamed), "c.txt alone is selected");
 
     ex.run(Command::Undo, &mut ctx);

@@ -177,8 +177,7 @@ pub(crate) mod tests {
     use crate::Explorer;
     use crate::acting::{Action, Entries};
     use crate::dialogs::Dialog;
-    use crate::place::Place;
-    use crate::tests::{test_ctx, test_explorer, wake_until};
+    use crate::tests::{Held, folder_window, wake_until};
     use repriseapp::{Ctx, Reply};
     use reprisefs::deadline::Gate;
     use reprisefs::undo::{Label, Undoable};
@@ -204,17 +203,13 @@ pub(crate) mod tests {
     fn a_rename_that_answers_late_lands_on_a_later_wake() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("one.txt"), "1").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-        let gate = Arc::new(RwLock::new(()));
-        let closed = gate.write().expect("lock");
-        ex.held = Some(gate.clone());
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        let closed = Held::reads(&mut ex);
         rename(&mut ex, "two.txt", &mut ctx);
         assert!(dir.path().join("one.txt").exists(), "nothing renamed yet");
         assert!(ex.busy(), "a close waits for the rename");
 
-        drop(closed);
-        ex.held = None;
+        closed.let_go(&mut ex);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         assert!(dir.path().join("two.txt").is_file());
         assert_eq!(ex.selected_paths(), [dir.path().join("two.txt")]);
@@ -225,12 +220,9 @@ pub(crate) mod tests {
     fn a_rename_past_its_deadline_gives_up_and_its_late_answer_renames_nothing() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("one.txt"), "1").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.action_deadline = Duration::from_millis(20);
-        let gate = Arc::new(RwLock::new(()));
-        let closed = gate.write().expect("lock");
-        ex.held = Some(gate.clone());
+        let closed = Held::reads(&mut ex);
         rename(&mut ex, "two.txt", &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
         assert_eq!(
@@ -239,8 +231,7 @@ pub(crate) mod tests {
         );
         assert!(!ex.busy(), "a close no longer waits for it");
 
-        drop(closed);
-        ex.held = None;
+        closed.let_go(&mut ex);
         std::thread::sleep(Duration::from_millis(100));
         ex.wake(&mut ctx);
         assert!(dir.path().join("one.txt").exists(), "the late answer is dropped");
@@ -289,8 +280,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         let (from, to) = (dir.path().join("one.txt"), dir.path().join("two.txt"));
         std::fs::write(&from, "1").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.undos.push(Undoable::New(dir.path().join("older.txt"), None));
         let (was, new) = (from.clone(), to.clone());
         let change = move || {
@@ -315,8 +305,7 @@ pub(crate) mod tests {
     #[test]
     fn an_action_that_looks_goes_on_past_its_deadline_while_it_steps() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.action_deadline = Duration::from_millis(800);
         ex.held = Some(Arc::new(RwLock::new(())));
         let work = |_: &Gate| {
@@ -336,12 +325,9 @@ pub(crate) mod tests {
     fn two_actions_past_their_deadline_raise_their_boxes_one_after_the_other() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("one.txt"), "1").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.action_deadline = Duration::from_millis(20);
-        let gate = Arc::new(RwLock::new(()));
-        let _closed = gate.write().expect("lock");
-        ex.held = Some(gate.clone());
+        let _closed = Held::reads(&mut ex);
         rename(&mut ex, "two.txt", &mut ctx);
         ex.new_item(crate::fileops::New::Folder, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
@@ -359,16 +345,12 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         let file = dir.path().join("one.txt");
         std::fs::write(&file, "1").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-        let gate = Arc::new(RwLock::new(()));
-        let closed = gate.write().expect("lock");
-        ex.held = Some(gate.clone());
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        let closed = Held::reads(&mut ex);
         ex.open_properties(&file, "one.txt", "one.txt", &mut ctx);
         assert!(ex.props.is_none(), "no sheet before the read lands");
 
-        drop(closed);
-        ex.held = None;
+        closed.let_go(&mut ex);
         wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
         assert_eq!(ex.props.as_ref().map(|p| p.info.path.clone()), Some(file));
     }

@@ -155,6 +155,61 @@ pub(crate) fn test_explorer(start: Place, ctx: &mut Ctx) -> Explorer {
     Explorer::with_settings(start, Settings::default(), Vec::new().into(), None, ctx)
 }
 
+pub(crate) fn folder_window(at: impl Into<PathBuf>) -> (Ctx, Explorer) {
+    let mut ctx = test_ctx();
+    let ex = test_explorer(Place::Folder(at.into()), &mut ctx);
+    (ctx, ex)
+}
+
+/// Two folders of one temp dir, each with its files as (name, text).
+pub(crate) fn two_folders(
+    from: &[(&str, &str)],
+    to: &[(&str, &str)],
+) -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let top = tempfile::tempdir().expect("a temp dir");
+    let folder = |name: &str, files: &[(&str, &str)]| {
+        let dir = top.path().join(name);
+        std::fs::create_dir(&dir).expect("mkdir");
+        for (file, text) in files {
+            let file = dir.join(file);
+            std::fs::create_dir_all(file.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(file, text).expect("write");
+        }
+        dir
+    };
+    let (from, to) = (folder("from", from), folder("to", to));
+    (top, from, to)
+}
+
+/// Holds the reads of one of the window's gates back until it is let go or dropped.
+pub(crate) struct Held {
+    gate: &'static Arc<std::sync::RwLock<()>>,
+    _shut: std::sync::RwLockWriteGuard<'static, ()>,
+}
+
+impl Held {
+    fn at(slot: &mut Option<Arc<std::sync::RwLock<()>>>) -> Held {
+        let gate: &'static Arc<std::sync::RwLock<()>> = Box::leak(Box::default());
+        *slot = Some(gate.clone());
+        Held { gate, _shut: gate.write().expect("a new lock") }
+    }
+
+    pub(crate) fn reads(ex: &mut Explorer) -> Held {
+        Held::at(&mut ex.held)
+    }
+
+    pub(crate) fn listings(ex: &mut Explorer) -> Held {
+        Held::at(&mut ex.held_listings)
+    }
+
+    /// Later reads are not held either.
+    pub(crate) fn let_go(self, ex: &mut Explorer) {
+        for slot in [&mut ex.held, &mut ex.held_listings] {
+            slot.take_if(|gate| Arc::ptr_eq(gate, self.gate));
+        }
+    }
+}
+
 pub(crate) fn window(ex: Explorer) -> Lazy {
     Lazy {
         start: Start {

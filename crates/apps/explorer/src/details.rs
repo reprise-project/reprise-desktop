@@ -198,7 +198,7 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use crate::place::Place;
-    use crate::tests::{test_ctx, test_explorer};
+    use crate::tests::{folder_window, test_ctx, test_explorer, wake_until};
     use reprisefs::listing::Item;
     use reprisefs::places::DriveKind;
     use reprisekit::controls::detailspane;
@@ -241,11 +241,10 @@ mod tests {
 
     #[test]
     fn the_details_pane_shows_item_count_with_nothing_selected() {
-        let mut ctx = test_ctx();
         let dir = tempfile::tempdir().expect("a temp dir");
         let reports = dir.path().join("reports");
         std::fs::create_dir(&reports).expect("mkdir");
-        let mut ex = test_explorer(Place::Folder(reports), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(reports);
         ex.items = vec![item("a.txt", false, 10, None), item("b", true, 0, None)];
         ex.sv.selection.set.clear();
         let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
@@ -256,8 +255,7 @@ mod tests {
 
     #[test]
     fn the_details_pane_shows_size_and_dates_for_one_file() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window("/tmp");
         ex.items = vec![item("notes.txt", false, 4300, Some(1_790_000_000))];
         ex.sv.selection.set_only(Some(0));
         let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
@@ -271,8 +269,7 @@ mod tests {
 
     #[test]
     fn a_probed_song_leads_with_its_title_artist_album_track_and_length() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window("/tmp");
         let song = item("a.ogg", false, 4300, Some(1_790_000_000));
         ex.media.put(
             &song,
@@ -305,8 +302,7 @@ mod tests {
 
     #[test]
     fn a_photo_shows_when_it_was_taken_and_its_camera_in_both_details_panes() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window("/tmp");
         let photo = item("a.jpg", false, 4300, Some(1_790_000_000));
         ex.media.put(
             &photo,
@@ -339,8 +335,7 @@ mod tests {
 
     #[test]
     fn a_folder_shows_its_date_and_no_size() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window("/tmp");
         ex.items = vec![item("work", true, 4096, Some(1_790_000_000))];
         ex.sv.selection.set_only(Some(0));
         let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
@@ -372,8 +367,7 @@ mod tests {
 
     #[test]
     fn several_selected_count_and_add_up_their_files() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window("/tmp");
         ex.items = vec![
             item("a.txt", false, 1000, None),
             item("b.txt", false, 2000, None),
@@ -387,8 +381,7 @@ mod tests {
 
     #[test]
     fn several_selected_show_the_span_of_their_modified_dates() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window("/tmp");
         let (early, late) = (1_700_000_000, 1_710_000_000);
         ex.items = vec![
             item("a.txt", false, 1000, Some(late)),
@@ -525,7 +518,7 @@ mod tests {
         ex.build_tree(ctx);
         ex.show(Place::Folder(i16.clone()), ctx);
         let here = Place::Folder(i16.clone());
-        crate::tests::wake_until(&mut ex, ctx, |ex| {
+        wake_until(&mut ex, ctx, |ex| {
             ex.tree_path_of(&here).is_some() && ex.tree.selected == ex.tree_path_of(&here)
         });
         (dir, i16, ex)
@@ -597,7 +590,7 @@ mod tests {
         std::fs::create_dir(i16.join("made")).expect("a folder made outside");
         assert_eq!(ex.tree_path_of(&made), None);
         ex.refresh(&mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.tree_path_of(&made).is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.tree_path_of(&made).is_some());
     }
 
     #[test]
@@ -608,14 +601,14 @@ mod tests {
         std::fs::create_dir_all(&deep).expect("folders made outside");
         let there = Place::Folder(deep);
         ex.go(there.clone(), &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        wake_until(&mut ex, &mut ctx, |ex| {
             ex.tree_path_of(&there).is_some() && ex.tree.selected == ex.tree_path_of(&there)
         });
         assert_eq!(ex.chasing, Some((there, None)), "chased once");
     }
 
     fn settle(ex: &mut crate::Explorer, ctx: &mut repriseapp::Ctx) {
-        crate::tests::wake_until(ex, ctx, |ex| ex.reading.is_none() && ex.filling.is_empty());
+        wake_until(ex, ctx, |ex| ex.reading.is_none() && ex.filling.is_empty());
     }
 
     #[test]

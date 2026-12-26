@@ -351,7 +351,6 @@ pub(crate) fn combined(jobs: &[(f64, bool)]) -> Option<(f64, bool)> {
 mod tests {
     use super::{COPY, Color, Progress, Shown, combined};
     use crate::commands::Command;
-    use crate::place::Place;
     use crate::tests::alt;
     use repriseapp::{Event, FileClip};
     use reprisekit::controls::copyprogress::{CopyProgress, Kind, Status};
@@ -372,8 +371,7 @@ mod tests {
         std::fs::write(&locked, vec![0; SKIPPED as usize]).expect("write");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
         std::fs::write(home.path().join("b.txt"), "b").expect("write");
-        let mut ctx = crate::tests::test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+        let (mut ctx, mut ex) = crate::tests::folder_window(&dir);
         ex.run(Command::Paste, &mut ctx);
         ex.pasted(
             FileClip { cut: false, paths: vec![reports, home.path().join("b.txt")] },

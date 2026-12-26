@@ -539,6 +539,7 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::folder_window;
 
     const PLAIN: PlaceIcons = &|p| vec![p.icon_name()];
 
@@ -742,8 +743,7 @@ mod tests {
     fn the_built_pane_follows_the_selection_and_keeps_a_collapsed_section() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("notes.txt"), "x").expect("write");
-        let mut ctx = crate::tests::test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
 
         let titles = |ex: &Explorer| -> Vec<String> {
             ex.taskpane.sections.iter().map(|s| s.title.clone()).collect()
@@ -781,8 +781,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");
         std::fs::write(dir.path().join("b.txt"), "xy").expect("write");
-        let mut ctx = crate::tests::test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.sv.selection.set_only(Some(0));
         ex.refresh_chrome(&mut ctx);
         let details = |ex: &Explorer| match &ex.taskpane.sections[2].body {
@@ -860,8 +859,7 @@ mod tests {
     fn a_pin_written_elsewhere_shows_in_the_pane() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let file = dir.path().join("bookmarks");
-        let mut ctx = crate::tests::test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         let (tx, rx) = std::sync::mpsc::channel();
         let tx = std::sync::Mutex::new(tx);
         ex.pins = Some(reprisefs::pins::Pins::start_at(file.clone(), move || {
@@ -988,8 +986,7 @@ mod tests {
         for name in ["a.png", "b.gif", "notes.txt"] {
             std::fs::write(dir.path().join(name), "x").expect("write");
         }
-        let mut ctx = crate::tests::test_ctx();
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         assert_eq!(ex.taskpane.sections[0].title, "File and Folder Tasks");
         ex.roots.pictures = vec![dir.path().to_path_buf()];
         ex.pane_key = None;

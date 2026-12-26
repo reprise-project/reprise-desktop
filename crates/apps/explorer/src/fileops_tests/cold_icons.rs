@@ -91,7 +91,7 @@ fn the_delete_prompt_wears_a_stand_in_and_a_broken_entry_icon_gives_way() {
 
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: true }, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert_eq!(confirm_icon(&ex), Some(0), "the prompt's stand-in");
     land_until(&mut ex, &mut ctx, |ex| confirm_icon(ex) == Some(DRAWN));
     assert_eq!(confirm_icon(&ex), Some(DRAWN));
@@ -114,7 +114,7 @@ fn the_replace_prompt_wears_its_cold_icons_once_they_land() {
     let mut ex = explorer_in(&dest, &mut ctx);
     ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:application/pdf:*.pdf\n"]));
     ex.put_all(&[src.join("a.pdf")], &dest, DropOp::Copy, false, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     let worn = |ex: &Explorer| match ex.dialog() {
         Some(Dialog::Replace(r)) => match &r.fields.subject {
             replacebox::Subject::File { existing, incoming } => {
@@ -146,7 +146,7 @@ fn the_chooser_wears_its_cold_icons_once_they_land() {
     ]
     .into();
     ex.choose_program_for(&path, None, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     let worn = |ex: &Explorer| match ex.dialog() {
         Some(Dialog::ChooseProgram(c)) => {
             let rows = (c.ow.list.rows.iter()).zip(&c.row_icons);
@@ -183,7 +183,7 @@ fn the_item_menus_rows_wear_their_cold_icons_once_they_land() {
         app_with_icon("Viewer", "viewer", "viewer-icon"),
     ]
     .into();
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.items.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| !ex.items.is_empty());
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
     }
@@ -219,7 +219,7 @@ fn at_200_percent_text_the_item_menus_row_icons_are_32_px() {
     ctx.icons = svg_theme(art.path(), &[("editor-icon", DRAWN)], &[]);
     let mut ex = explorer_in(dir.path(), &mut ctx);
     ex.app_index = vec![app_with_icon("Editor", "editor", "editor-icon")].into();
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.items.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| !ex.items.is_empty());
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
     }
@@ -254,7 +254,7 @@ fn the_mail_rows_wear_the_first_mail_icon_the_theme_carries() {
     let drawn = [("mail-forward", DRAWN), ("internet-mail", OTHER)];
     ctx.icons = svg_theme(art.path(), &drawn, &[]);
     let mut ex = explorer_in(dir.path(), &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.items.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| !ex.items.is_empty());
     ex.sv.selection.set_only(Some(0));
     ex.refresh_chrome(&mut ctx);
     ex.entry_menu_at(0, (10, 10), &mut ctx, false);
@@ -348,7 +348,7 @@ fn the_preview_card_wears_its_cold_icon_once_it_lands() {
         svg_theme(art.path(), &[("gnome-mime-application-pdf", DRAWN)], &["application-pdf"]);
     let mut ex = explorer_in(dir.path(), &mut ctx);
     ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:application/pdf:*.pdf\n"]));
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.sv.entries.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| !ex.sv.entries.is_empty());
     ex.sv.entries[0].icon48 = None;
     ex.sv.selection.set_only(Some(0));
     ex.toggle_preview(&mut ctx);

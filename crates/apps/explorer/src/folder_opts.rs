@@ -151,8 +151,7 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::place::Place;
-    use crate::tests::{test_ctx, test_explorer, wake_until};
+    use crate::tests::{folder_window, wake_until};
     use reprisekit::textedit::keysym;
 
     fn key(sym: u32) -> Event {
@@ -173,9 +172,8 @@ mod tests {
 
     #[test]
     fn tools_folder_options_opens_the_sheet_on_general() {
-        let mut ctx = test_ctx();
         let dir = hidden_folder();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.run(crate::commands::Command::FolderOptions, &mut ctx);
         let child = ex.children().into_iter().find(|c| c.id == FOLDER_OPTS);
         let child = child.expect("the sheet's window");
@@ -192,8 +190,7 @@ mod tests {
         let config = dir.path().join("config.toml");
         let mine = "# mine\nterminal = \"foot\"\n";
         std::fs::write(&config, mine).expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.refresh(&mut ctx);
         assert_eq!(names(&ex), ["config.toml", "notes.txt"]);
         ex.open_folder_opts(&mut ctx);
@@ -226,8 +223,7 @@ mod tests {
     fn hidden_items_writes_show_hidden_and_a_second_press_takes_it_out() {
         let dir = hidden_folder();
         let config = dir.path().join("config.toml");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.config_file = Some(config.clone());
         ex.run(crate::commands::Command::ToggleHidden, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
@@ -244,8 +240,7 @@ mod tests {
     fn known_extensions_hide_and_a_rename_puts_the_hidden_one_back() {
         let dir = hidden_folder();
         std::fs::write(dir.path().join("data.zzz"), "x").expect("write");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n"]));
         ex.set_folders(Settings { hide_extensions: false, ..ex.folders }, &mut ctx);
         assert_eq!(names(&ex), ["data.zzz", "notes.txt"]);
@@ -265,8 +260,7 @@ mod tests {
     #[test]
     fn a_change_saved_elsewhere_relists_and_shows_in_the_open_sheet() {
         let dir = hidden_folder();
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         ex.open_folder_opts(&mut ctx);
         let hidden = Settings { show_hidden: true, ..ex.folders };
         ex.set_folders(hidden, &mut ctx);

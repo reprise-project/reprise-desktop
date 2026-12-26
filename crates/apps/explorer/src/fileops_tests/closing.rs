@@ -4,8 +4,7 @@ use super::*;
 fn close_waits_for_a_copy_in_flight() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(FileClip { cut: false, paths: vec![dir.path().join("a.txt")] }, &mut ctx);
     assert!(ex.put.is_some());
@@ -33,8 +32,7 @@ fn close_waits_for_a_copy_in_flight() {
 fn log_off_is_held_off_while_a_copy_runs_and_let_go_once_it_lands() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     assert_eq!(ex.logout_reason(), None);
     ex.run(Command::Paste, &mut ctx);
     let clip = FileClip { cut: false, paths: vec![dir.path().join("a.txt")] };
@@ -57,20 +55,18 @@ fn log_off_is_held_off_while_a_copy_runs_and_let_go_once_it_lands() {
 #[test]
 fn close_when_idle_quits_at_once() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     assert!(ex.run(Command::Close, &mut ctx).quit);
     assert!(!ex.closing);
 }
 
 #[test]
 fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
-    let mut ctx = test_ctx();
     let t = tempfile::tempdir().expect("a temp dir");
     let dest = t.path().join("dest");
     std::fs::create_dir_all(&dest).expect("mkdir");
     std::fs::write(t.path().join("a.txt"), "a").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dest);
     ex.action_deadline = std::time::Duration::from_millis(20);
     let (release, gate) = std::sync::mpsc::channel::<()>();
     let gate = std::sync::Mutex::new(gate);
@@ -100,7 +96,7 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
     };
     let items = pending.items();
     ex.start_put(pending, items, &ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => {
             assert!(text.ends_with("The location is not responding."), "{text}")
@@ -110,7 +106,7 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
     ex.take_up();
     assert!(!ex.close(&mut ctx).quit, "the stuck call is still out");
     release.send(()).expect("release");
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+    wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
     assert!(ex.wake(&mut ctx).quit, "the window quits once the call returns");
 }
 
@@ -120,11 +116,8 @@ fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_
     let dir = tempfile::tempdir().expect("a temp dir");
     let one = dir.path().join("one.txt");
     std::fs::write(&one, "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let renaming = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    let renaming = Held::reads(&mut ex);
     ex.sv.selection.set_only(Some(0));
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("two.txt", false)));
     ex.commit_rename(&mut ctx);

@@ -224,9 +224,8 @@ fn a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer() {
     let made = std::process::Command::new("mkfifo").arg(&file).status();
     assert!(made.is_ok_and(|s| s.success()), "mkfifo");
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
     let start = Instant::now();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let (favorites, _) = ex.nav_places();
     quick(start, "Opening a window");
     assert!(favorites.iter().any(|(_, p)| *p == Place::Desktop));
@@ -252,9 +251,8 @@ fn a_folder_lists_while_the_templates_folder_does_not_answer() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     let held = crate::place::TEMPLATES_HELD.write().expect("the templates' gate");
-    let mut ctx = test_ctx();
     let start = Instant::now();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let until = Instant::now() + HANG;
     while ex.items.is_empty() {
         assert!(Instant::now() < until, "the folder never listed");
@@ -292,8 +290,7 @@ fn a_window_reads_and_writes_its_settings_off_the_loop_while_the_state_file_does
     assert_eq!(settings, crate::settings::Settings::default().clamped());
 
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let _ = ex.run(Command::ToggleLayout(crate::commands::LayoutPart::StatusBar), &mut ctx);
     let start = Instant::now();
     let closed = ex.close(&mut ctx);
@@ -310,7 +307,6 @@ fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
         return;
     };
     // The test session points the data home at a folder of its own.
-    let mut ctx = test_ctx();
     let globs2 = reprisexdg::data_home().expect("a data home").join("mime/globs2");
     std::fs::create_dir_all(globs2.parent().expect("a mime dir")).expect("mkdir");
     let made = std::process::Command::new("mkfifo").arg(&globs2).status();
@@ -318,7 +314,7 @@ fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.rpt"), "1").expect("write");
     let start = Instant::now();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     quick(start, "Opening a window");
     assert_eq!(ex.items.len(), 1, "the folder lists");
 
@@ -356,7 +352,6 @@ fn a_folder_holding_a_zip_lists_while_the_mime_apps_list_does_not_answer() {
     else {
         return;
     };
-    let mut ctx = test_ctx();
     let mimeapps = reprisefs::props::user_mimeapps().expect("a config home");
     std::fs::create_dir_all(mimeapps.parent().expect("a config dir")).expect("mkdir");
     let _ = std::fs::remove_file(&mimeapps);
@@ -365,7 +360,7 @@ fn a_folder_holding_a_zip_lists_while_the_mime_apps_list_does_not_answer() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.zip"), "").expect("write");
     let start = Instant::now();
-    let ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (_ctx, ex) = folder_window(dir.path());
     quick(start, "Listing a folder holding a zip");
     assert_eq!(ex.items.len(), 1, "the folder lists");
 }
@@ -392,7 +387,6 @@ fn a_folder_lists_its_types_while_the_users_mime_database_does_not_answer() {
         )
     };
     // The test session points the data home at a folder of its own.
-    let mut ctx = test_ctx();
     let data_home = reprisexdg::data_home().expect("a data home");
     for at in [data_home, exports] {
         let fifo = at.join("mime/text/plain.xml");
@@ -403,7 +397,7 @@ fn a_folder_lists_its_types_while_the_users_mime_database_does_not_answer() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     let start = Instant::now();
-    let ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (_ctx, ex) = folder_window(dir.path());
     quick(start, "Listing a text file");
     assert_eq!(ex.items.len(), 1, "the folder lists");
     assert_eq!(ex.items[0].kind, "Plain Words", "the system's description");

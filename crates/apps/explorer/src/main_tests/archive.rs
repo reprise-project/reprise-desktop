@@ -26,8 +26,7 @@ fn names(ex: &Explorer) -> Vec<&str> {
 #[test]
 fn a_zip_opens_as_a_read_only_folder_that_up_leaves() {
     let (dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.select_paths(std::slice::from_ref(&zip));
     ex.open_selected(&mut ctx);
     assert_eq!(ex.place, Place::Archive(zip.clone(), PathBuf::new()));
@@ -107,8 +106,7 @@ fn a_zips_copy_that_names_no_holder_has_no_parent() {
 fn a_view_picked_inside_a_zip_leaves_the_general_view_alone() {
     use shellview::Mode;
     let (dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let general = ex.settings.mode.clone();
     ex.select_paths(std::slice::from_ref(&zip));
     ex.open_selected(&mut ctx);
@@ -156,8 +154,7 @@ fn thumbnails_are_asked_for_a_zips_pictures_but_not_a_tars_nor_a_huge_ones() {
 #[test]
 fn enter_opens_the_focused_unselected_first_entry_of_a_zip() {
     let (dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.keyboard = true;
     ex.select_paths(std::slice::from_ref(&zip));
     ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
@@ -173,8 +170,7 @@ fn enter_opens_the_focused_unselected_first_entry_of_a_zip() {
 #[test]
 fn inside_a_compressed_folder_the_tree_picks_its_node() {
     let (dir, zip) = pack();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     // `tempdir` names start with a dot, which the tree hides by default.
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
@@ -219,8 +215,7 @@ fn a_folder_inside_a_compressed_folder_has_a_plus_box_only_when_it_holds_a_folde
     assert!(made.success());
     std::fs::remove_dir_all(d.join("src")).expect("rm");
     let zip = d.join("pack.zip");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(d.to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(d);
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.show(Place::Folder(d.to_path_buf()), &mut ctx);
@@ -318,8 +313,7 @@ fn a_damaged_archive_says_why_it_does_not_open() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let zip = dir.path().join("broken.zip");
     std::fs::write(&zip, "not a zip").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     assert!(names(&ex).is_empty());
     assert!(
@@ -357,8 +351,7 @@ fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
     for p in &bad {
         std::fs::write(p, "not a zip").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let all = bad.into_iter().chain([zip]).collect();
     ex.extract_into(all, to.clone(), &ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.holds_a_job());
@@ -388,8 +381,7 @@ fn a_zip_asks_about_what_cannot_be_read_and_names_what_it_left_out() {
     for name in ["shut1.txt", "shut2.txt"] {
         std::fs::set_permissions(docs.join(name), PermissionsExt::from_mode(0o000)).expect("chmod");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.zip_paths(vec![docs.clone()], &mut ctx);
     wake_until(&mut ex, &mut ctx, Explorer::holds_a_job);
     let Some(crate::dialogs::Dialog::Confirm(asked)) = ex.dialog() else {
@@ -431,8 +423,7 @@ fn an_extract_tells_of_the_first_archive_that_came_out() {
         std::fs::write(p, "not a zip").expect("write");
     }
     let [before, after] = bad;
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.extract_into(vec![before, zip, after], to, &ctx);
     let first_out = |ex: &Explorer| ex.extracting.as_ref().map(|e| e.first_out());
     let skip = |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -455,8 +446,7 @@ fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_el
     let to = dir.path().join("to");
     std::fs::create_dir(&to).expect("mkdir");
     std::fs::write(to.join("kept.txt"), "kept").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.extract_into(vec![zip.clone()], to.clone(), &ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert!(to.join("pack/docs/a.txt").is_file());
@@ -509,8 +499,7 @@ fn an_extract_here_names_the_files_it_left_as_they_were() {
     let d = dir.path();
     std::fs::create_dir(d.join("docs")).expect("mkdir");
     std::fs::write(d.join("docs/a.txt"), "mine").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(d.to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(d);
     ex.select_paths(std::slice::from_ref(&zip));
     ex.extract(true, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
@@ -1108,8 +1097,7 @@ fn up(ex: &Explorer) -> String {
 fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_window() {
     use crate::zipkey::Unlocks;
     let (dir, zip) = locked();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
     ex.go(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
     assert!(names(&ex).is_empty());
@@ -1145,8 +1133,7 @@ fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_w
 fn delete_in_an_opened_password_zip_says_it_is_password_protected() {
     let (dir, zip) = locked();
     let before = std::fs::read(&zip).expect("read");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
     ex.go(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
     give_password(&mut ex, "pw", &mut ctx);
@@ -1180,8 +1167,7 @@ fn the_password_box_waits_for_the_window_to_first_hold_the_keyboard() {
 #[test]
 fn a_cancel_during_the_check_lets_its_answer_go() {
     let (dir, zip) = locked();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
     ex.go(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
     give_password(&mut ex, "pw", &mut ctx);
@@ -1196,8 +1182,7 @@ fn a_cancel_during_the_check_lets_its_answer_go() {
 #[test]
 fn a_narrowing_miss_over_a_locked_zip_searches_again_from_the_root() {
     let (dir, zip) = locked();
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))]);
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);

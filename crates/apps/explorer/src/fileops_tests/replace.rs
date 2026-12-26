@@ -61,48 +61,33 @@ pub(super) fn paste_onto_taken_names(
 
 #[test]
 fn a_paste_whose_clash_check_answers_late_asks_on_a_later_wake() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir_all(d.join("Reports")).expect("mkdir");
-        std::fs::write(d.join("Reports/r.txt"), "x").expect("write");
-        std::fs::write(d.join("a.txt"), "x").expect("write");
-    }
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let (_t, src, dest) = two_folders(
+        &[("Reports/r.txt", "x"), ("a.txt", "x")],
+        &[("Reports/r.txt", "x"), ("a.txt", "x")],
+    );
+    let (mut ctx, mut ex) = folder_window(&dest);
+    let closed = Held::reads(&mut ex);
     for name in ["Reports", "a.txt"] {
         ex.put_all(&[src.join(name)], &dest, DropOp::Copy, false, &mut ctx);
     }
     assert_eq!(asked(&ex), None, "no prompt before the check answers");
     assert!(ex.busy(), "a close waits for the check");
-    drop(closed);
-    ex.held = None;
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    closed.let_go(&mut ex);
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert_eq!(asked(&ex), Some(("Confirm Folder Replace".to_string(), "Reports".to_string())));
     ex.event(crate::DIALOG, alt('s'), &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
 }
 
 #[test]
 fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir_all(d).expect("mkdir");
-    }
-    std::fs::write(src.join("a.txt"), "x").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (_t, src, dest) = two_folders(&[("a.txt", "x")], &[]);
+    let (mut ctx, mut ex) = folder_window(&dest);
     ex.action_deadline = std::time::Duration::from_millis(20);
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.put_all(&[src.join("a.txt")], &dest, DropOp::Copy, false, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     match ex.dialog() {
         Some(Dialog::Message { title, text, .. }) => assert_eq!(
             (title.as_str(), &**text),
@@ -111,8 +96,7 @@ fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
         _ => panic!("the give-up box is up"),
     }
     assert!(!ex.busy());
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     std::thread::sleep(std::time::Duration::from_millis(100));
     ex.wake(&mut ctx);
     assert!(!dest.join("a.txt").exists(), "the late check starts no copy");
@@ -120,31 +104,20 @@ fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
 
 #[test]
 fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for (d, text) in [(&src, "x"), (&dest, "old")] {
-        std::fs::create_dir_all(d).expect("mkdir");
-        std::fs::write(d.join("a.txt"), text).expect("write");
-        std::fs::write(d.join("b.txt"), text).expect("write");
-    }
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
-    let check = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let checking = check.write().expect("lock");
-    ex.held = Some(check.clone());
+    let (_t, src, dest) =
+        two_folders(&[("a.txt", "x"), ("b.txt", "x")], &[("a.txt", "old"), ("b.txt", "old")]);
+    let (mut ctx, mut ex) = folder_window(&dest);
+    let checking = Held::reads(&mut ex);
     for name in ["a.txt", "b.txt"] {
         ex.put_all(&[src.join(name)], &dest, DropOp::Copy, false, &mut ctx);
     }
-    let stat = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let statting = stat.write().expect("lock");
-    ex.held = Some(stat.clone());
+    let statting = Held::reads(&mut ex);
     drop(checking);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     assert_eq!(asked(&ex), None, "no prompt before its files are read");
     assert!(ex.reading());
-    drop(statting);
-    ex.held = None;
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    statting.let_go(&mut ex);
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
     match ex.dialog() {
         Some(Dialog::Replace(r)) => match &r.fields.subject {
@@ -161,32 +134,21 @@ fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
 
 #[test]
 fn a_failure_raised_while_a_prompts_files_are_read_comes_up_after_the_prompt() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir_all(d).expect("mkdir");
-        std::fs::write(d.join("a.txt"), "x").expect("write");
-    }
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
-    let check = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let checking = check.write().expect("lock");
-    ex.held = Some(check.clone());
+    let (_t, src, dest) = two_folders(&[("a.txt", "x")], &[("a.txt", "x")]);
+    let (mut ctx, mut ex) = folder_window(&dest);
+    let checking = Held::reads(&mut ex);
     ex.put_all(&[src.join("a.txt")], &dest, DropOp::Copy, false, &mut ctx);
-    let stat = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let statting = stat.write().expect("lock");
-    ex.held = Some(stat.clone());
+    let statting = Held::reads(&mut ex);
     drop(checking);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     assert!(ex.reading());
 
     let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
     let job = reprisefs::progress::Asked::new(meter);
     ex.ask_failed(job, "Error Copying File or Folder", "x".into(), &mut ctx);
     assert!(ex.dialog().is_none(), "the failure waits for the prompt");
-    drop(statting);
-    ex.held = None;
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    statting.let_go(&mut ex);
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
     ex.event(crate::DIALOG, alt('s'), &mut ctx);
     assert!(ex.holds_a_job(), "the failure is up after the prompt");
@@ -195,23 +157,12 @@ fn a_failure_raised_while_a_prompts_files_are_read_comes_up_after_the_prompt() {
 /// After Close the window is hidden, so a prompt could never be answered.
 #[test]
 fn a_paste_whose_clash_check_answers_after_close_keeps_the_clashes_puts_the_rest_and_quits() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir_all(d).expect("mkdir");
-    }
-    std::fs::write(src.join("a.txt"), "new").expect("write");
-    std::fs::write(dest.join("a.txt"), "old").expect("write");
-    std::fs::write(src.join("b.txt"), "b").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let (_t, src, dest) = two_folders(&[("a.txt", "new"), ("b.txt", "b")], &[("a.txt", "old")]);
+    let (mut ctx, mut ex) = folder_window(&dest);
+    let closed = Held::reads(&mut ex);
     ex.put_all(&[src.join("a.txt"), src.join("b.txt")], &dest, DropOp::Copy, false, &mut ctx);
     assert!(!ex.run(Command::Close, &mut ctx).quit, "the check is out");
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let quit = loop {
@@ -231,33 +182,21 @@ fn a_paste_whose_clash_check_answers_after_close_keeps_the_clashes_puts_the_rest
 
 #[test]
 fn a_paste_whose_prompt_is_still_reading_at_close_keeps_the_clashes_puts_the_rest_and_quits() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir_all(d).expect("mkdir");
-    }
-    for name in ["a.txt", "b.txt"] {
-        std::fs::write(src.join(name), "new").expect("write");
-        std::fs::write(dest.join(name), "old").expect("write");
-    }
-    std::fs::write(src.join("c.txt"), "c").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
-    let check = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let checking = check.write().expect("lock");
-    ex.held = Some(check.clone());
+    let (_t, src, dest) = two_folders(
+        &[("a.txt", "new"), ("b.txt", "new"), ("c.txt", "c")],
+        &[("a.txt", "old"), ("b.txt", "old")],
+    );
+    let (mut ctx, mut ex) = folder_window(&dest);
+    let checking = Held::reads(&mut ex);
     for batch in [&[src.join("a.txt"), src.join("c.txt")][..], &[src.join("b.txt")]] {
         ex.put_all(batch, &dest, DropOp::Copy, false, &mut ctx);
     }
-    let stat = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let statting = stat.write().expect("lock");
-    ex.held = Some(stat.clone());
+    let statting = Held::reads(&mut ex);
     drop(checking);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     assert!(ex.reading() && ex.pastes_waiting() == 1);
     assert!(!ex.run(Command::Close, &mut ctx).quit, "the prompt's read is out");
-    drop(statting);
-    ex.held = None;
+    statting.let_go(&mut ex);
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let quit = loop {
@@ -286,33 +225,21 @@ fn a_paste_whose_prompt_is_still_reading_at_close_keeps_the_clashes_puts_the_res
 /// what did not clash. The closed window quits once that box is answered.
 #[test]
 fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir_all(d).expect("mkdir");
-    }
-    for name in ["a.txt", "b.txt"] {
-        std::fs::write(src.join(name), "new").expect("write");
-        std::fs::write(dest.join(name), "old").expect("write");
-    }
-    std::fs::write(src.join("d.txt"), "d").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
-    let check = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let checking = check.write().expect("lock");
-    ex.held = Some(check.clone());
+    let (_t, src, dest) = two_folders(
+        &[("a.txt", "new"), ("b.txt", "new"), ("d.txt", "d")],
+        &[("a.txt", "old"), ("b.txt", "old")],
+    );
+    let (mut ctx, mut ex) = folder_window(&dest);
+    let checking = Held::reads(&mut ex);
     for batch in [&[src.join("a.txt")][..], &[src.join("b.txt"), src.join("d.txt")]] {
         ex.put_all(batch, &dest, DropOp::Copy, false, &mut ctx);
     }
-    let stat = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let statting = stat.write().expect("lock");
-    ex.held = Some(stat.clone());
+    let statting = Held::reads(&mut ex);
     drop(checking);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     assert!(ex.reading() && ex.pastes_waiting() == 1);
     assert!(!ex.run(Command::Close, &mut ctx).quit);
-    drop(statting);
-    ex.held = None;
+    statting.let_go(&mut ex);
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.take_asking(&mut ctx).is_none() {
@@ -321,7 +248,7 @@ fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste(
     }
     ex.message_box("Explorer", "x", &mut ctx);
     ex.raise_waiting(Reply::none(), &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some() && !ex.busy());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some() && !ex.busy());
     assert!(
         matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text == "x"),
         "the box comes up once the pastes are done"
@@ -343,22 +270,15 @@ fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste(
 
 #[test]
 fn closing_with_the_replace_prompt_up_answers_no_puts_the_rest_and_quits() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir_all(d).expect("mkdir");
-    }
-    for name in ["a.txt", "b.txt"] {
-        std::fs::write(src.join(name), "new").expect("write");
-        std::fs::write(dest.join(name), "old").expect("write");
-    }
-    std::fs::write(src.join("c.txt"), "c").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (_t, src, dest) = two_folders(
+        &[("a.txt", "new"), ("b.txt", "new"), ("c.txt", "c")],
+        &[("a.txt", "old"), ("b.txt", "old")],
+    );
+    let (mut ctx, mut ex) = folder_window(&dest);
     for batch in [&[src.join("a.txt"), src.join("c.txt")][..], &[src.join("b.txt")]] {
         ex.put_all(batch, &dest, DropOp::Copy, false, &mut ctx);
     }
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty() && !ex.reading());
+    wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty() && !ex.reading());
     assert!(asked(&ex).is_some() && ex.pastes_waiting() == 1);
     assert!(!ex.run(Command::Close, &mut ctx).quit, "the window waits for the rest of the paste");
     assert_eq!(asked(&ex), None, "no prompt on the hidden window");
@@ -535,12 +455,11 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
         inside: false,
     };
     let undo_after = |events: Vec<PutEvent>| {
-        let mut ctx = test_ctx();
         let t = tempfile::tempdir().expect("a temp dir");
         let dest = t.path().join("dest");
         std::fs::create_dir_all(dest.join("Reports")).expect("mkdir");
         std::fs::create_dir(t.path().join("Reports")).expect("mkdir");
-        let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(&dest);
         copied_earlier(&dest, &mut ex);
         let pending = PendingPut {
             label: None,
@@ -810,15 +729,8 @@ fn do_this_for_all_ends_with_its_paste() {
 #[test]
 fn the_prompt_names_the_work_cancel_stops() {
     use reprisekit::controls::replacebox::Work;
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir_all(d).expect("mkdir");
-        std::fs::write(d.join("a.txt"), "x").expect("write");
-    }
-    std::fs::write(src.join("b.txt"), "x").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (_t, src, dest) = two_folders(&[("a.txt", "x"), ("b.txt", "x")], &[("a.txt", "x")]);
+    let (mut ctx, mut ex) = folder_window(&dest);
     let (a, b) = (src.join("a.txt"), src.join("b.txt"));
     let cases: [(&[std::path::PathBuf], _, _); 3] = [
         (&[a.clone(), b.clone()], DropOp::Copy, Some(Work::Copy)),
@@ -860,16 +772,9 @@ fn cancel_puts_nothing() {
 
 #[test]
 fn keep_both_on_a_cut_numbers_past_the_batch_s_own_names() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir_all(d).expect("mkdir");
-    }
-    std::fs::write(src.join("a.txt"), "new a").expect("write");
-    std::fs::write(src.join("a (2).txt"), "new a 2").expect("write");
-    std::fs::write(dest.join("a.txt"), "old").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (_t, src, dest) =
+        two_folders(&[("a.txt", "new a"), ("a (2).txt", "new a 2")], &[("a.txt", "old")]);
+    let (mut ctx, mut ex) = folder_window(&dest);
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
         FileClip { cut: true, paths: vec![src.join("a.txt"), src.join("a (2).txt")] },
@@ -952,7 +857,7 @@ fn a_file_changed_after_the_prompt_asked_is_named_when_its_yes_is_too_late() {
     }
     std::fs::write(dest.join("b.txt"), "synced").expect("write");
     ex.dialog_event(alt('y'), &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
     assert_eq!(there(&dest), ["a.txt: new", "b.txt: synced", "c.txt: one"]);
     match ex.dialog() {
@@ -1027,7 +932,7 @@ fn keep_both_for_all_makes_no_double_of_the_same_files() {
                 ex.dialog_event(alt(key), &mut ctx);
             }
         }
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
         ex.finish_puts(&mut ctx);
         assert!(ex.dialog().is_none(), "a skipped same file is no failure");
         let kept = ["a (2).txt: new", "a.txt: old", "b.txt: one", "c.txt: one"];
@@ -1045,7 +950,7 @@ fn the_same_files_are_skipped_and_the_others_asked_about() {
     ex.dialog_event(alt('l'), &mut ctx);
     ex.dialog_event(alt('y'), &mut ctx);
     let next = Some(("Confirm File Replace".to_string(), "c.txt".to_string()));
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| asked(ex) == next);
+    wake_until(&mut ex, &mut ctx, |ex| asked(ex) == next);
     assert_eq!(skip_same(&ex), None, "they are skipped already");
     ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1059,9 +964,7 @@ fn the_prompt_waits_for_the_comparison_and_cancel_ends_it() {
     let mut ctx = test_ctx();
     for cancel in [false, true] {
         let (_t, [_, dest], mut ex) = merging_albums(&["a.txt", "b.txt"], false, &mut ctx);
-        let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-        let reading = gate.write().expect("lock");
-        ex.held = Some(gate.clone());
+        let reading = Held::reads(&mut ex);
         ex.dialog_event(alt('l'), &mut ctx);
         ex.dialog_event(alt('k'), &mut ctx);
         let comparing = |ex: &Explorer| match ex.dialog() {
@@ -1076,9 +979,8 @@ fn the_prompt_waits_for_the_comparison_and_cancel_ends_it() {
             ex.dialog_event(key_event_escape(), &mut ctx);
             assert!(ex.dialog().is_none());
         }
-        drop(reading);
-        ex.held = None;
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
+        reading.let_go(&mut ex);
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
         ex.finish_puts(&mut ctx);
         let kept: &[&str] = match cancel {
             true => &["a.txt: old", "b.txt: one"],
@@ -1094,15 +996,12 @@ fn the_question_after_the_comparison_has_the_focus_on_cancel() {
     let names = ["a.txt", "b.txt", "c.txt"];
     let (_t, [src, dest], mut ex) = merging_albums(&names, false, &mut ctx);
     std::fs::write(src.join("c.txt"), "two").expect("write");
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let reading = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let reading = Held::reads(&mut ex);
     ex.dialog_event(alt('l'), &mut ctx);
     ex.dialog_event(alt('y'), &mut ctx);
-    drop(reading);
-    ex.held = None;
+    reading.let_go(&mut ex);
     let next = Some(("Confirm File Replace".to_string(), "c.txt".to_string()));
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| asked(ex) == next);
+    wake_until(&mut ex, &mut ctx, |ex| asked(ex) == next);
     ex.message_box("Error Copying File or Folder", "Cannot copy x", &mut ctx);
     assert_eq!(asked(&ex), next, "the box waits its turn");
     ex.dialog_event(enter(), &mut ctx);
@@ -1118,9 +1017,7 @@ fn the_question_after_the_comparison_has_the_focus_on_cancel() {
 fn skip_for_all_ends_the_prompt_without_a_comparison() {
     let mut ctx = test_ctx();
     let (_t, [_, dest], mut ex) = merging_albums(&["a.txt", "b.txt"], false, &mut ctx);
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let _reading = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let _reading = Held::reads(&mut ex);
     for key in ['a', 'l', 's'] {
         ex.dialog_event(alt(key), &mut ctx);
     }

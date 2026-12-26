@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::BTN_RIGHT;
-use crate::tests::test_ctx;
+use crate::tests::{Held, folder_window, test_ctx, wake_until};
 use repriseapp::Mods as SeatMods;
 use repriseapp::PointerInput;
 use reprisekit::controls::addressbar;
@@ -421,7 +421,6 @@ fn a_launcher_takes_neither_itself_nor_web_addresses() {
 #[test]
 fn a_file_dropped_on_an_appimages_start_menu_entry_asks_to_open_in_it() {
     use std::os::unix::fs::PermissionsExt;
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     let image = dir.path().join("cad.AppImage");
     std::fs::write(&image, b"\x7fELF").expect("write");
@@ -431,7 +430,7 @@ fn a_file_dropped_on_an_appimages_start_menu_entry_asks_to_open_in_it() {
     let exec = image.display();
     let text = format!("[Desktop Entry]\nType=Application\nName=CAD\nExec=xdg-open {exec}\n");
     reprisefs::apps::write_launcher(&dir.path().join(name), &text).expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.mode = Mode::Icons;
     ex.draw_list_icons(&mut ctx);
 
@@ -1205,13 +1204,12 @@ fn a_dragged_icon_file_is_decoded_again_at_another_scale() {
         }
     }
     std::fs::write(&pic, reprisekit::raster::to_png(&checks)).expect("png");
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     let folder = dir.path().join("Pic");
     std::fs::create_dir(&folder).expect("mkdir");
     let entry = format!("[Desktop Entry]\nIcon={}\n", pic.display());
     std::fs::write(folder.join(".directory"), entry).expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.mode = Mode::Icons;
     let i = index_of(&ex, "Pic");
     let c = cell(&ex, &ctx, i);
@@ -1799,17 +1797,14 @@ fn a_drag_whose_files_answer_late_offers_copy_until_they_do() {
     let other = tempfile::tempdir_in(dir.path()).expect("a temp dir");
     let far = other.path().join("far.txt");
     std::fs::write(&far, "x").expect("write");
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
     let r = ex.drag_files(vec![far.clone()], &ctx);
     let preferred = |r: Reply| r.drag_accept.flatten().and_then(|a| a.preferred);
     assert_eq!(preferred(r), Some(DragAction::Copy));
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     let end = std::time::Instant::now() + crate::LIST_WAIT;
     while preferred(ex.drag_over(bg.0, bg.1, &ctx)) != Some(DragAction::Move) {
         assert!(std::time::Instant::now() < end, "the read landed");
@@ -1822,9 +1817,7 @@ fn a_link_drop_past_its_deadline_writes_nothing() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
     ex.action_deadline = std::time::Duration::from_millis(20);
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     let link =
         Uri::Url { url: "https://example.org/page".into(), title: Some("Example Page".into()) };
     let bg = background(&ex, &ctx);
@@ -1837,7 +1830,7 @@ fn a_link_drop_past_its_deadline_writes_nothing() {
         DropId(0),
         &mut ctx,
     );
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
         Some(crate::dialogs::Dialog::Message { title, text, .. }) => {
             assert_eq!(title, "Error Creating Shortcut");
@@ -1846,8 +1839,7 @@ fn a_link_drop_past_its_deadline_writes_nothing() {
         _ => panic!("the give-up box is up"),
     }
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     std::thread::sleep(std::time::Duration::from_millis(100));
     ex.wake(&mut ctx);
     assert!(!dir.path().join("Example Page.desktop").exists());
@@ -1933,10 +1925,9 @@ fn left_press_at(ex: &mut Explorer, ctx: &mut Ctx, at: (i32, i32), time: u32, sh
 
 #[test]
 fn a_left_press_in_the_rename_box_places_the_caret_and_a_drag_or_double_click_selects() {
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("old notes.txt"), "").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     for mode in [Mode::Icons, Mode::List, Mode::Details, Mode::Tiles] {
         ex.sv.mode = mode;
         let i = index_of(&ex, "old notes.txt");
@@ -2153,9 +2144,7 @@ fn a_move_onto_the_files_own_folder_before_their_facts_answer_moves_nothing() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
     let a = dir.path().join("a.txt");
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
     ex.drag_files(vec![a.clone()], &ctx);
@@ -2168,8 +2157,7 @@ fn a_move_onto_the_files_own_folder_before_their_facts_answer_moves_nothing() {
         DropId(0),
         &mut ctx,
     );
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while ex.busy() && ex.dialog().is_none() && std::time::Instant::now() < end {
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -2570,9 +2558,7 @@ fn a_slow_drop_on_a_folder_follows_it_through_a_relist() {
 
     std::fs::create_dir(dir.path().join("Aardvark")).expect("mkdir");
     ex.refresh(&mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-        ex.items.iter().any(|it| it.name == "Aardvark")
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.items.iter().any(|it| it.name == "Aardvark"));
     ex.draw_list_icons(&mut ctx);
     assert_eq!(centre(&ex, &ctx, index_of(&ex, "Aardvark")), on_box, "Aardvark sits where Box was");
     ex.drag_drop(
@@ -2715,12 +2701,12 @@ fn a_drag_out_of_a_compressed_folder_copies_out_as_it_starts_and_lets_go_if_noth
     };
     assert!(copy.starts_with(crate::tests::scratch().join("cache/reprise/archives")));
     assert_eq!(copy.file_name(), Some("a.txt".as_ref()));
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out == Some(true));
+    wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out == Some(true));
     assert_eq!(std::fs::read_to_string(copy).expect("copied"), "inside");
     staged.end(false);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
     // Nothing holds its copies: they go on a thread.
-    crate::tests::wake_until(&mut ex, &mut ctx, |_| !copy.parent().unwrap().exists());
+    wake_until(&mut ex, &mut ctx, |_| !copy.parent().unwrap().exists());
     assert!(ex.dialog().is_none());
 }
 
@@ -2734,8 +2720,8 @@ fn a_drag_out_of_a_compressed_folder_ended_while_copying_stops_and_sends_nothing
     staged.send(fd, b"x".as_slice().into(), true);
     staged.end(false);
     assert_eq!(read_all(read), "", "the target gets nothing");
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
-    crate::tests::wake_until(&mut ex, &mut ctx, |_| !out.paths[0].parent().unwrap().exists());
+    wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
+    wake_until(&mut ex, &mut ctx, |_| !out.paths[0].parent().unwrap().exists());
 }
 
 #[test]
@@ -2751,23 +2737,21 @@ fn every_read_of_a_drag_out_of_a_compressed_folder_gets_its_copies_once_out_and_
     staged.send(fd, uri.as_bytes().into(), true);
     let (late, fd) = drop_pipe();
     staged.send(fd, uri.as_bytes().into(), true);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-        ex.drag_copies.iter().all(|d| d.out.is_some())
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.iter().all(|d| d.out.is_some()));
     assert_eq!(read_all(early), uri, "the early read waited for the copies");
     assert_eq!(read_all(late), uri);
     assert_eq!(std::fs::read_to_string(&out.paths[0]).expect("copied"), "inside");
     staged.end(true);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
     assert!(out.paths[0].exists(), "the drop's copies stay for its target");
     ex.drag_ended();
 
     // A second drop leaves the first one's copies to the target that took them.
     let next = drag_out(&mut ex, &mut ctx, at, 60_000);
     let staged = next.staged.expect("staged");
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out.is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out.is_some());
     staged.end(true);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
     assert!(out.paths[0].exists() && next.paths[0].exists());
     assert!(ex.dialog().is_none(), "no box: the copies came out");
     drop(ex);
@@ -2783,7 +2767,7 @@ fn a_drag_out_of_a_compressed_folder_past_its_most_sends_nothing_and_says_what_t
     let staged = out.staged.expect("staged");
     let (read, fd) = drop_pipe();
     staged.send(fd, b"x".as_slice().into(), true);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert!(
         matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. })
             if text == "Cannot copy from pack.tar.gz: the items picked take 6 bytes, more than a \
@@ -2795,7 +2779,7 @@ fn a_drag_out_of_a_compressed_folder_past_its_most_sends_nothing_and_says_what_t
     assert_eq!(read_all(read), "", "the target gets nothing");
     assert!(!out.paths[0].exists(), "nothing came out");
     staged.end(false);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
 }
 
 #[test]
@@ -2807,10 +2791,10 @@ fn a_drop_that_took_a_folder_out_of_a_compressed_folder_says_how_many_links_stay
         let staged = out.staged.expect("staged");
         let tar = ex.drag_copies[0].archive.clone();
         ex.drag_copies[0].links_left = reprisefs::archive::links_left(&tar, 3);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out.is_some());
+        wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out.is_some());
         assert!(ex.dialog().is_none(), "no box covers the drag");
         staged.end(taken);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
+        wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
         let said = match ex.dialog() {
             Some(crate::dialogs::Dialog::Message { text, .. }) => Some(text.to_string()),
             _ => None,
@@ -2831,7 +2815,7 @@ fn closing_during_a_drag_copy_out_keeps_the_program_until_its_target_took_the_co
     let (read, fd) = drop_pipe();
     staged.send(fd, uri.as_bytes().into(), true);
     assert!(!ex.close(&mut ctx).quit, "the copy is still coming out");
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out.is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out.is_some());
     assert_eq!(read_all(read), uri, "the drop's read got the copies");
     assert!(!ex.wake(&mut ctx).quit, "the drag has not ended");
     staged.end(true);
@@ -2845,7 +2829,7 @@ fn a_closed_window_waits_a_bounded_time_for_a_drag_that_never_ends_and_hands_its
     let (_dir, mut ex, at) = archive_view(&mut ctx);
     let out = drag_out(&mut ex, &mut ctx, at, 5000);
     let staged = out.staged.expect("staged");
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out == Some(true));
+    wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out == Some(true));
     assert!(!ex.close(&mut ctx).quit, "the drag has not ended");
     assert!(!ex.wake(&mut ctx).quit, "within the hold");
     ex.drag_copies[0].came_out = Instant::now().checked_sub(DRAG_HOLD);

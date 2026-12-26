@@ -16,8 +16,7 @@ fn f4_from_the_view_opens_the_address_drop_on_the_folder_shown() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
     let sub = dir.path().join("sub");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(sub.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&sub);
     ex.build_address(&mut ctx, false);
     ex.focus = Focus::View;
 
@@ -50,8 +49,7 @@ fn a_place_landed_while_the_address_drop_is_open_refills_it_once_it_closes() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("sub");
     std::fs::create_dir(&sub).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(sub.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&sub);
     ex.build_address(&mut ctx, false);
     ex.focus = Focus::View;
     ex.key(key_in(reprisekit::textedit::keysym::F4), &mut ctx);
@@ -151,8 +149,7 @@ fn a_typed_launcher_runs_and_a_typed_disk_image_asks_to_mount() {
     .expect("write");
     let image = dir.path().join("disk.iso");
     std::fs::write(&image, "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
 
     let reply = navigate(&mut ex, &launcher.display().to_string(), &mut ctx);
     assert_eq!(reply.spawn, [vec![foot.into_os_string()]]);
@@ -191,8 +188,7 @@ fn up_and_back_select_the_folder_the_window_came_from() {
 #[test]
 fn a_blink_redraws_only_while_the_address_field_has_the_caret() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, ex) = folder_window(dir.path());
     let mut app = window(ex);
     let _ = app.event(MAIN, Event::Resized, &mut ctx);
     let _ = app.event(MAIN, Event::Focus(true), &mut ctx);
@@ -216,8 +212,7 @@ fn the_wheel_under_the_open_address_list_leaves_the_view() {
     for i in 0..200 {
         std::fs::write(dir.path().join(format!("f{i:03}.txt")), "1").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.set_mode(shellview::Mode::Icons);
     let view = ex.layout(&ctx).view;
     let wheel = PointerInput::Scroll {
@@ -724,9 +719,7 @@ fn a_chevron_menu_on_a_dead_mount_opens_empty_and_does_not_block() {
     let here = Place::Folder(real.clone());
     let mut ex = test_explorer(here.clone(), &mut ctx);
     let last = crate::chrome::crumb_places(&here, &ex.drive_mounts).len() - 1;
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     let started = std::time::Instant::now();
     ex.open_crumb_menu(last, (10, 30), &mut ctx);
     assert!(started.elapsed() < std::time::Duration::from_secs(1), "no wait on the read");
@@ -743,8 +736,7 @@ fn a_chevron_menu_on_a_dead_mount_opens_empty_and_does_not_block() {
     };
     assert_eq!(rows(&ex), ["(Empty) false"], "open, empty, while the read is out");
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| rows(ex) == ["inner true"]);
 }
 

@@ -777,7 +777,6 @@ mod tests {
     use super::*;
     use crate::commands::Command;
     use crate::place::Place;
-    use crate::tests::{test_ctx, test_explorer};
     use reprisekit::controls::shellview;
     use std::sync::Mutex;
 
@@ -819,12 +818,11 @@ mod tests {
     /// An Explorer showing the task pane in a folder of `names`, whose probes answer [`song`] at once after a short
     /// settle and are listed in the returned paths.
     fn explorer(names: &[&str]) -> (tempfile::TempDir, Explorer, Ctx, Arc<Mutex<Vec<String>>>) {
-        let mut ctx = test_ctx();
         let dir = tempfile::tempdir().expect("a temp dir");
         for name in names {
             std::fs::write(dir.path().join(name), name).expect("write");
         }
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (ctx, mut ex) = crate::tests::folder_window(dir.path());
         ex.settings.folders = false;
         let probed = Arc::new(Mutex::new(Vec::new()));
         let seen = probed.clone();
@@ -1517,8 +1515,7 @@ mod tests {
 
     /// A second window on the Music folder `dir`, in Details, and the songs its probes were asked for.
     fn next_window(dir: &Path) -> (Explorer, Ctx, Arc<Mutex<Vec<String>>>) {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = crate::tests::folder_window(dir);
         ex.settings.folders = false;
         let probed = Arc::new(Mutex::new(Vec::new()));
         let seen = probed.clone();

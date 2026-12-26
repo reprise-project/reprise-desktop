@@ -50,10 +50,7 @@ fn confirm_text(app: &Lazy) -> Option<String> {
 
 #[test]
 fn put_copies_moves_and_links_into_its_target_and_ends_with_it() {
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    std::fs::create_dir(&src).expect("mkdir");
-    std::fs::create_dir(&dest).expect("mkdir");
+    let (_t, src, dest) = two_folders(&[], &[]);
     for name in ["a.txt", "b.txt", "c.txt"] {
         std::fs::write(src.join(name), name).expect("write");
     }
@@ -79,12 +76,7 @@ fn put_copies_moves_and_links_into_its_target_and_ends_with_it() {
 #[test]
 fn a_put_onto_a_taken_name_asks_and_the_process_waits_for_the_answer() {
     let _guard = lock(&TRASH_ENV);
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    std::fs::create_dir(&src).expect("mkdir");
-    std::fs::create_dir(&dest).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "new").expect("write");
-    std::fs::write(dest.join("a.txt"), "old").expect("write");
+    let (_t, src, dest) = two_folders(&[("a.txt", "new")], &[("a.txt", "old")]);
     let from = src.join("a.txt");
     let args =
         ["--put".as_ref(), "copy".as_ref(), dest.as_os_str(), "--".as_ref(), from.as_os_str()];
@@ -297,11 +289,7 @@ fn zip_of_items_of_two_folders_makes_no_zip() {
 #[test]
 fn a_failure_box_up_before_the_progress_dialog_keeps_it_from_coming_up() {
     use std::os::unix::fs::PermissionsExt;
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    std::fs::create_dir(&src).expect("mkdir");
-    std::fs::create_dir(&dest).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "a").expect("write");
+    let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[]);
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let from = src.join("a.txt");
     let args =
@@ -322,11 +310,7 @@ fn a_failure_box_up_before_the_progress_dialog_keeps_it_from_coming_up() {
 #[test]
 fn a_failure_box_with_no_folder_window_has_a_task_button_and_asks_to_come_up() {
     use std::os::unix::fs::PermissionsExt;
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    std::fs::create_dir(&src).expect("mkdir");
-    std::fs::create_dir(&dest).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "a").expect("write");
+    let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[]);
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let from = src.join("a.txt");
     let args =

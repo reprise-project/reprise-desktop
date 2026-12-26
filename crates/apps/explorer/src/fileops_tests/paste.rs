@@ -13,8 +13,7 @@ fn a_paste_leaves_out_only_a_file_cut_in_the_folder_it_goes_to() {
 #[test]
 fn paste_greys_with_no_files_on_the_clipboard_but_ctrl_v_still_asks() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
 
     repriseapp::fake_clipboard(|c| c.files = true);
     assert!(ex.menu_state().can_paste, "files on the clipboard: Paste is live");
@@ -75,15 +74,8 @@ fn cut_clears(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) -> Vec<u64> {
 
 #[test]
 fn a_cut_moving_clears_its_own_read_and_not_a_cut_read_since_that_moved_nothing() {
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for d in [&src, &dest] {
-        std::fs::create_dir(d).expect("mkdir");
-    }
-    std::fs::write(src.join("a.txt"), "a").expect("write");
-    std::fs::write(dest.join("b.txt"), "b").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[("b.txt", "b")]);
+    let (mut ctx, mut ex) = folder_window(&dest);
     paste_cut(&mut ex, vec![src.join("a.txt")], 1, &mut ctx);
     assert!(ex.put.is_some(), "a's move runs");
     paste_cut(&mut ex, vec![dest.join("b.txt")], 2, &mut ctx);
@@ -99,8 +91,7 @@ fn a_cut_queued_behind_another_is_cleared_at_its_own_end() {
     }
     std::fs::write(one.join("a.txt"), "a").expect("write");
     std::fs::write(two.join("b.txt"), "b").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dest);
     paste_cut(&mut ex, vec![one.join("a.txt")], 1, &mut ctx);
     paste_cut(&mut ex, vec![two.join("b.txt")], 2, &mut ctx);
     assert_eq!(ex.put_queue.len(), 1, "b waits behind a");
@@ -139,15 +130,14 @@ fn moving_out_the_only_subfolder_of_an_unopened_folder_takes_its_plus_away() {
     let [src, dest] = ["src", "dest"].map(|n| t.path().join(n));
     std::fs::create_dir_all(src.join("merge")).expect("mkdir");
     std::fs::create_dir(&dest).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dest);
     ex.build_tree(&mut ctx);
     ex.show(Place::Folder(dest.clone()), &mut ctx);
     let plus = |ex: &Explorer| {
         let path = ex.tree_path_of(&Place::Folder(src.clone()))?;
         ex.tree.node(&path).map(|n| (n.has_children, n.children.len()))
     };
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| plus(ex).is_some());
+    wake_until(&mut ex, &mut ctx, |ex| plus(ex).is_some());
     assert_eq!(plus(&ex), Some((true, 0)), "src shows a + and is not opened");
 
     paste_to_its_end(&mut ex, vec![src.join("merge")], true, |_, _| {}, &mut ctx);
@@ -198,12 +188,9 @@ fn a_cut_cancelled_at_the_replace_box_stays_and_a_skip_takes_only_the_moved_item
 
 #[test]
 fn a_cut_whose_every_item_fails_or_is_refused_stays_on_the_clipboard() {
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (from, to) = (t.path().join("from"), t.path().join("to"));
+    let (_t, from, to) = two_folders(&[], &[]);
     std::fs::create_dir_all(from.join("inner")).expect("mkdir");
-    std::fs::create_dir(&to).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(to.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&to);
     let gone = vec![from.join("gone.txt")];
     assert_eq!(
         paste_to_its_end(&mut ex, gone, true, |_, _| {}, &mut ctx),
@@ -223,8 +210,7 @@ fn a_cut_whose_every_item_fails_or_is_refused_stays_on_the_clipboard() {
 fn a_paste_into_the_same_folder_lands_as_a_copy() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
     let reply = ex.run(Command::Paste, &mut ctx);
@@ -243,8 +229,7 @@ fn a_cut_pasted_as_a_shortcut_stays_where_it_is() {
     let (from, to) = (tempfile::tempdir().expect("temp"), tempfile::tempdir().expect("temp"));
     let file = from.path().join("a.txt");
     std::fs::write(&file, "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(to.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(to.path());
     ex.paste = Some(PasteTo::Place { dir: to.path().to_path_buf(), shortcut: true });
     ex.pasted(FileClip { cut: true, paths: vec![file.clone()] }, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -257,8 +242,7 @@ fn a_put_selects_no_landing_another_client_overtook() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     std::fs::write(dir.path().join("theirs.txt"), "theirs").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::Paste, &mut ctx);
     let clip = FileClip { cut: false, paths: vec![dir.path().join("a.txt")] };
     ex.pasted(clip, &mut ctx);
@@ -278,8 +262,7 @@ fn a_put_selects_no_landing_another_client_overtook() {
 fn cut_marks_its_entries_and_copy_does_not() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
     let reply = ex.run(Command::Cut, &mut ctx);
@@ -300,8 +283,7 @@ fn cut_marks_its_entries_and_copy_does_not() {
 fn a_paste_that_arrives_after_navigating_away_is_dropped() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.run(Command::Paste, &mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
@@ -318,8 +300,7 @@ fn pasting_a_folder_into_itself_is_refused_before_any_job_with_an_ok_box() {
     let reports = dir.path().join("Reports");
     std::fs::create_dir(&reports).expect("mkdir");
     std::fs::write(reports.join("x.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(reports.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&reports);
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(FileClip { cut: false, paths: vec![reports.clone()] }, &mut ctx);
@@ -341,14 +322,8 @@ fn pasting_a_folder_into_itself_is_refused_before_any_job_with_an_ok_box() {
 /// Skip / Retry / Cancel box, and the one undo holds only the move that happened.
 #[test]
 fn a_paste_whose_second_file_fails_keeps_the_first_and_names_the_second() {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let from = home.path().join("from");
-    let dir = home.path().join("to");
-    std::fs::create_dir_all(&from).expect("mkdir");
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(from.join("a.txt"), "a").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (_home, from, dir) = two_folders(&[("a.txt", "a")], &[]);
+    let (mut ctx, mut ex) = folder_window(&dir);
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
@@ -373,13 +348,8 @@ fn a_paste_whose_second_file_fails_keeps_the_first_and_names_the_second() {
 /// A paste whose first file is gone holds on the failure box: Skip goes on and the second lands.
 #[test]
 fn skipping_a_failed_file_pastes_the_rest() {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let (from, dir) = (home.path().join("from"), home.path().join("to"));
-    std::fs::create_dir_all(&from).expect("mkdir");
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(from.join("b.txt"), "b").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (_home, from, dir) = two_folders(&[("b.txt", "b")], &[]);
+    let (mut ctx, mut ex) = folder_window(&dir);
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
@@ -411,8 +381,7 @@ fn skip_all_asks_no_more_in_its_paste_and_names_what_it_passed_over() {
     }
     let shut = std::fs::Permissions::from_mode(0o000);
     std::fs::set_permissions(from.join("Docs/locked.txt"), shut).expect("chmod");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     let paste = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx, names: &[&str]| {
         ex.run(Command::Paste, ctx);
         let paths = names.iter().map(|n| from.join(n)).collect();
@@ -458,8 +427,7 @@ fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
     for n in 0..12 {
         std::fs::write(from.join(format!("f{n:02}")), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.run(Command::Paste, &mut ctx);
     let paths = (std::iter::once(from.join("gone")))
         .chain((0..12).map(|n| from.join(format!("f{n:02}"))))
@@ -487,18 +455,15 @@ fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
 #[test]
 fn skip_all_at_a_file_in_a_folder_names_it_with_its_reason() {
     use std::os::unix::fs::PermissionsExt;
-    let home = tempfile::tempdir().expect("a temp dir");
-    let (from, dir) = (home.path().join("from"), home.path().join("to"));
+    let (_home, from, dir) = two_folders(&[], &[]);
     std::fs::create_dir_all(from.join("Turn/sub")).expect("mkdir");
-    std::fs::create_dir_all(&dir).expect("mkdir");
     for name in ["a", "b", "ok", "sub/c"] {
         let path = from.join("Turn").join(name);
         std::fs::write(&path, "x").expect("write");
         let mode = if name == "ok" { 0o600 } else { 0o000 };
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("chmod");
     }
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.run(Command::Paste, &mut ctx);
     let paths = vec![from.join("Turn")];
     ex.pasted(FileClip { cut: false, paths }, &mut ctx);
@@ -522,13 +487,8 @@ fn skip_all_at_a_file_in_a_folder_names_it_with_its_reason() {
 /// The failure box's close box is its Cancel: the held paste ends at the failed file.
 #[test]
 fn closing_the_failure_box_ends_its_paste() {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let (from, dir) = (home.path().join("from"), home.path().join("to"));
-    std::fs::create_dir_all(&from).expect("mkdir");
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(from.join("b.txt"), "b").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (_home, from, dir) = two_folders(&[("b.txt", "b")], &[]);
+    let (mut ctx, mut ex) = folder_window(&dir);
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
@@ -539,7 +499,7 @@ fn closing_the_failure_box_ends_its_paste() {
     assert!(ex.holds_a_job(), "the paste holds on the failure box");
 
     ex.dialog_event(repriseapp::Event::CloseRequest, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+    wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
     assert!(ex.dialog().is_none(), "no box follows");
     assert!(!dir.join("b.txt").exists(), "the paste ended at gone.txt");
 }
@@ -551,13 +511,8 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
     let cancels = [("X", repriseapp::Event::CloseRequest), ("Cancel", key_event_escape())];
     for (how, cancel) in cancels {
         for waiting in [false, true] {
-            let home = tempfile::tempdir().expect("a temp dir");
-            let (from, dir) = (home.path().join("from"), home.path().join("to"));
-            std::fs::create_dir_all(&from).expect("mkdir");
-            std::fs::create_dir_all(&dir).expect("mkdir");
-            std::fs::write(from.join("b.txt"), "b").expect("write");
-            let mut ctx = test_ctx();
-            let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+            let (_home, from, dir) = two_folders(&[("b.txt", "b")], &[]);
+            let (mut ctx, mut ex) = folder_window(&dir);
             if waiting {
                 ex.message_box("Explorer", "Up first", &mut ctx);
             }
@@ -569,7 +524,7 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
             let holds = |ex: &Explorer| {
                 (ex.dialogs.iter()).any(|d| matches!(d, Dialog::Confirm(c) if c.job.is_some()))
             };
-            crate::tests::wake_until(&mut ex, &mut ctx, holds);
+            wake_until(&mut ex, &mut ctx, holds);
             let p = &mut ex.put.as_mut().expect("the paste").progress;
             let accent = reprisekit::theme::Color::rgb(0, 0, 128);
             let cp = reprisekit::controls::copyprogress::CopyProgress::new(
@@ -578,7 +533,7 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
             p.shown = Some(crate::copydlg::Shown { cp, focused: false });
 
             ex.event(crate::copydlg::COPY, cancel.clone(), &mut ctx);
-            crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+            wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
             let case = format!("{how}, waiting: {waiting}");
             assert!(!holds(&ex), "the failure box is gone ({case})");
             assert_eq!(ex.dialogs.len(), waiting as usize, "the other box stays ({case})");
@@ -591,14 +546,8 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
 /// Escape closes the chooser.
 #[test]
 fn a_failure_behind_the_chooser_comes_up_when_it_closes() {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let (from, dir) = (home.path().join("from"), home.path().join("to"));
-    std::fs::create_dir_all(&from).expect("mkdir");
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(from.join("b.txt"), "b").expect("write");
-    std::fs::write(dir.join("x.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (_home, from, dir) = two_folders(&[("b.txt", "b")], &[("x.txt", "x")]);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.choose_program_for(&dir.join("x.txt"), None, &mut ctx);
 
     ex.run(Command::Paste, &mut ctx);
@@ -606,7 +555,7 @@ fn a_failure_behind_the_chooser_comes_up_when_it_closes() {
         FileClip { cut: false, paths: vec![from.join("gone.txt"), from.join("b.txt")] },
         &mut ctx,
     );
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.boxes_waiting() > 0);
+    wake_until(&mut ex, &mut ctx, |ex| ex.boxes_waiting() > 0);
     assert!(matches!(ex.dialog(), Some(Dialog::ChooseProgram(_))));
 
     ex.event(crate::DIALOG, key_event_escape(), &mut ctx);
@@ -620,14 +569,8 @@ fn a_failure_behind_the_chooser_comes_up_when_it_closes() {
 #[test]
 fn a_delete_question_waits_behind_a_failed_items_box() {
     let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let (from, dir) = (home.path().join("from"), home.path().join("to"));
-    std::fs::create_dir_all(&from).expect("mkdir");
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(from.join("b.txt"), "b").expect("write");
-    std::fs::write(dir.join("x.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (_home, from, dir) = two_folders(&[("b.txt", "b")], &[("x.txt", "x")]);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
         FileClip { cut: false, paths: vec![from.join("gone.txt"), from.join("b.txt")] },
@@ -650,13 +593,9 @@ fn a_delete_question_waits_behind_a_failed_items_box() {
 
 #[test]
 fn a_file_pasted_onto_a_folders_name_lands_numbered() {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let (from, dir) = (home.path().join("from"), home.path().join("to"));
-    std::fs::create_dir_all(&from).expect("mkdir");
+    let (_home, from, dir) = two_folders(&[("b.txt", "b")], &[]);
     std::fs::create_dir_all(dir.join("b.txt")).expect("mkdir");
-    std::fs::write(from.join("b.txt"), "b").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(FileClip { cut: false, paths: vec![from.join("b.txt")] }, &mut ctx);
     assert!(ex.dialog().is_none(), "nothing to ask");
@@ -752,8 +691,7 @@ fn the_undo_row_takes_only_the_entry_it_named() {
 fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
     use reprisefs::undo::{SharedUndo, Undoable};
     let home = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(home.path());
     let history = home.path().join("reprise-undo");
     ex.undos = SharedUndo::at(history.clone());
     let other = SharedUndo::at(history);
@@ -781,8 +719,7 @@ fn ctrl_z_before_the_windows_own_edit_lands_undoes_it_once_it_does() {
     let home = tempfile::tempdir().expect("a temp dir");
     let dir = home.path();
     std::fs::create_dir(dir.join("b")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir);
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Rename, &mut ctx);
     let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
@@ -803,8 +740,7 @@ fn ctrl_y_before_the_windows_own_edit_lands_redoes_once_it_does() {
     let home = tempfile::tempdir().expect("a temp dir");
     let dir = home.path();
     std::fs::create_dir(dir.join("b")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir);
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Rename, &mut ctx);
     let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
@@ -833,8 +769,7 @@ fn ctrl_y_before_the_windows_own_edit_lands_redoes_once_it_does() {
 fn a_panicking_undo_history_edit_frees_the_window_and_the_edits_behind_it_run() {
     use reprisefs::undo::Undoable;
     let home = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(home.path());
     let (go, wait) = std::sync::mpsc::channel::<()>();
     ex.record_undos(&ctx, move |_| {
         let _ = wait.recv();
@@ -858,15 +793,8 @@ fn a_panicking_undo_history_edit_frees_the_window_and_the_edits_behind_it_run() 
 /// once the folder is back finishes the job.
 #[test]
 fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let from = home.path().join("from");
-    let dir = home.path().join("to");
-    std::fs::create_dir_all(&from).expect("mkdir");
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(from.join("a.txt"), "a").expect("write");
-    std::fs::write(from.join("b.txt"), "b").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (_home, from, dir) = two_folders(&[("a.txt", "a"), ("b.txt", "b")], &[]);
+    let (mut ctx, mut ex) = folder_window(&dir);
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
@@ -901,16 +829,9 @@ fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
 /// again where it came from. One the list never named stays off it.
 #[test]
 fn undo_of_a_move_lists_a_hidden_item_again() {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let from = home.path().join("from");
-    let dir = home.path().join("to");
-    std::fs::create_dir_all(&from).expect("mkdir");
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(from.join("a.txt"), "a").expect("write");
-    std::fs::write(from.join("b.txt"), "b").expect("write");
-    std::fs::write(from.join(".hidden"), "a.txt\n").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (_home, from, dir) =
+        two_folders(&[("a.txt", "a"), ("b.txt", "b"), (".hidden", "a.txt\n")], &[]);
+    let (mut ctx, mut ex) = folder_window(&dir);
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
@@ -929,13 +850,8 @@ fn undo_of_a_move_lists_a_hidden_item_again() {
 
 #[test]
 fn undo_of_a_move_runs_on_a_job_after_the_handler_returns() {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let (from, dir) = (home.path().join("from"), home.path().join("to"));
-    std::fs::create_dir_all(&from).expect("mkdir");
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(from.join("a.txt"), "a").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (_home, from, dir) = two_folders(&[("a.txt", "a")], &[]);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(FileClip { cut: true, paths: vec![from.join("a.txt")] }, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1014,8 +930,7 @@ fn cancel_drops_the_pastes_waiting_behind_the_running_one() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     std::fs::write(dir.path().join("b.txt"), "2").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     for name in ["a.txt", "b.txt"] {
         ex.run(Command::Paste, &mut ctx);
         ex.pasted(FileClip { cut: false, paths: vec![dir.path().join(name)] }, &mut ctx);
@@ -1038,8 +953,7 @@ fn paste_on_a_folder_lands_the_clipboards_files_inside_it() {
     std::fs::create_dir(&sub).expect("mkdir");
     std::fs::write(dir.path().join("a.txt"), "a").expect("write");
     std::fs::write(dir.path().join("b.txt"), "b").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let folder = ex.items.iter().position(|it| it.is_dir).expect("Sub is listed");
 
     ex.entry_menu_at(folder, (0, 0), &mut ctx, false);
@@ -1073,8 +987,7 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     )
     .expect("write");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let launcher =
         ex.items.iter().position(|it| it.shortcut.is_some()).expect("the launcher is listed");
 
@@ -1113,8 +1026,7 @@ fn paste_on_launcher(exec: &str) -> (Vec<Vec<OsString>>, PathBuf, tempfile::Temp
         &format!("[Desktop Entry]\nType=Application\nName=Prog\nExec={exec}\n"),
     )
     .expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let launcher =
         (ex.items.iter()).position(|it| it.shortcut.is_some()).expect("the launcher is listed");
     ex.entry_menu_at(launcher, (0, 0), &mut ctx, false);
@@ -1150,9 +1062,8 @@ fn paste_on_a_launcher_with_a_file_list_code_starts_it_once_with_every_file() {
 /// A mount's job asking for the whole window drawn and a quick one landing with it in one wake.
 #[test]
 fn jobs_landing_in_one_wake_keep_every_reply() {
-    let mut ctx = test_ctx();
     let t = tempfile::tempdir().expect("a temp dir");
-    let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(t.path());
     let replies: [fn() -> Reply; 2] = [Reply::redraw_all, Reply::redraw];
     for reply in replies {
         ex.jobs_pending += 1;
@@ -1190,7 +1101,7 @@ fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     std::fs::rename(dir.path().join("Reports"), dir.path().join("Moved")).expect("rename");
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.put.is_none() && ex.filling.is_empty());
+    wake_until(&mut ex, &mut ctx, |ex| ex.put.is_none() && ex.filling.is_empty());
     assert_eq!(labels(&ex), ["Moved"], "the node was read again");
 }
 
@@ -1236,12 +1147,11 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
 #[test]
 fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
     use std::os::unix::fs::PermissionsExt;
-    let mut ctx = test_ctx();
     let t = tempfile::tempdir().expect("a temp dir");
     let dest = t.path().join("dest");
     std::fs::create_dir(&dest).expect("mkdir");
     std::fs::write(t.path().join("a.txt"), "a").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(t.path());
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let pending = PendingPut {
         label: None,
@@ -1293,14 +1203,8 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
 /// asks to replace, and the Enter, typed before the question was up, does not answer Yes.
 #[test]
 fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
-    let mut ctx = test_ctx();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
-    for (d, body) in [(&src, "new"), (&dest, "old")] {
-        std::fs::create_dir_all(d).expect("mkdir");
-        std::fs::write(d.join("a.txt"), body).expect("write");
-    }
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (_t, src, dest) = two_folders(&[("a.txt", "new")], &[("a.txt", "old")]);
+    let (mut ctx, mut ex) = folder_window(&dest);
     let mut wait = repriseapp::PasteWait::default();
     let mut asked_for = Vec::new();
     let ctrl_v = repriseapp::KeyInput::pressed(
@@ -1344,8 +1248,7 @@ fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
     std::fs::write(menu.join("calc.desktop"), entry).expect("write");
     let dir = home.path().join("folder");
     std::fs::create_dir(&dir).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
 
     ex.drop_into(&[menu.join("calc.desktop")], &dir, DropOp::Copy, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1369,8 +1272,7 @@ fn a_start_menu_program_dropped_in_a_folder_is_named_apart_from_its_twin() {
     std::fs::write(menu.join("calc_calc.desktop"), snap).expect("write");
     let dir = home.path().join("folder");
     std::fs::create_dir(&dir).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dir);
     ex.app_index = reprisefs::apps::scan(std::slice::from_ref(&menu)).into();
 
     ex.drop_into(&[menu.join("calc_calc.desktop")], &dir, DropOp::Copy, &mut ctx);
@@ -1414,12 +1316,11 @@ fn a_move_that_left_part_of_its_source_does_not_take_it_off_the_cut() {
 
 /// Starts a copy of `a.txt` into `dest` and has its job end with `events`; returns the box shown.
 fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
-    let mut ctx = test_ctx();
     let t = tempfile::tempdir().expect("a temp dir");
     let dest = t.path().join("dest");
     std::fs::create_dir(&dest).expect("mkdir");
     std::fs::write(t.path().join("a.txt"), "a").expect("write");
-    let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(t.path());
     let pending = PendingPut {
         label: None,
         bins: None,
@@ -1548,14 +1449,13 @@ fn a_put_whose_copies_have_todays_date_says_so_once_something_landed() {
 
 #[test]
 fn a_look_for_taken_names_that_steps_past_the_deadline_brings_the_prompt_up() {
-    let mut ctx = test_ctx();
     let t = tempfile::tempdir().expect("a temp dir");
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     for d in [&src, &dest] {
         std::fs::create_dir_all(d.join("Photos")).expect("mkdir");
         std::fs::write(d.join("Photos/a.jpg"), "x").expect("write");
     }
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dest);
     ex.action_deadline = std::time::Duration::from_millis(800);
     ex.held = Some(Default::default());
     let (from, into) = (src.join("Photos"), dest.clone());
@@ -1567,20 +1467,19 @@ fn a_look_for_taken_names_that_steps_past_the_deadline_brings_the_prompt_up() {
         Box::new(move |ex, ctx| ex.put_all(&[from], &into, DropOp::Copy, false, ctx))
     };
     ex.check_put(&dest, "Paste", check, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert!(matches!(ex.dialog(), Some(Dialog::Replace(_))));
 }
 
 #[test]
 fn a_look_for_taken_names_given_up_shows_the_box_and_ends() {
-    let mut ctx = test_ctx();
     let t = tempfile::tempdir().expect("a temp dir");
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     for d in [&src, &dest] {
         std::fs::create_dir_all(d.join("Photos")).expect("mkdir");
         std::fs::write(d.join("Photos/a.jpg"), "x").expect("write");
     }
-    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dest);
     ex.action_deadline = std::time::Duration::from_millis(20);
     ex.held = Some(Default::default());
     let (answer, answers) = std::sync::mpsc::channel::<()>();
@@ -1593,7 +1492,7 @@ fn a_look_for_taken_names_given_up_shows_the_box_and_ends() {
         Box::new(|_, _| panic!("a look given up lands nothing"))
     };
     ex.check_put(&dest, "Paste", check, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => {
             assert_eq!(&**text, "The location is not responding.")

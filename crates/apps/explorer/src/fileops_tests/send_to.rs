@@ -8,8 +8,7 @@ fn send_to_zip_packs_the_set_into_one_zip_named_after_the_folder() {
     std::fs::write(d.join("a.txt"), "1").expect("write");
     std::fs::write(d.join("b.txt"), "2").expect("write");
     std::fs::write(d.join("Photos.zip"), "").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(d.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&d);
     let at = |name: &str| ex.index_of(&d.join(name)).unwrap();
     let (a, b) = (at("a.txt"), at("b.txt"));
     ex.sv.selection.set_only(Some(a));
@@ -43,8 +42,7 @@ fn send_to_a_folder_copies_on_a_job() {
     let dest = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     std::fs::write(dir.path().join("b.txt"), "2").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
     ex.sv.selection.set.insert(1);
     ex.send_to = vec![SendToRow {
@@ -97,8 +95,7 @@ fn a_send_to_drive_whose_stat_is_out_greys_its_row_and_a_send_past_the_deadline_
     let src = t.path().join("src");
     std::fs::create_dir(&src).expect("mkdir");
     std::fs::write(src.join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(src.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&src);
     let stick;
     (ex.send.drives, stick) = send_drive(t.path());
     ex.sv.selection.set_only(Some(0));
@@ -118,7 +115,7 @@ fn a_send_to_drive_whose_stat_is_out_greys_its_row_and_a_send_past_the_deadline_
     ex.action_deadline = std::time::Duration::from_millis(20);
     ex.send_to(i, &mut ctx);
     assert!(ex.busy(), "the send waits on STICK's stat");
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
         Some(Dialog::Message { title, text, .. }) => {
             assert_eq!((title.as_str(), &**text), ("Send To", "The location is not responding."))
@@ -148,8 +145,7 @@ fn a_selected_folder_greys_mail_recipient_and_sends_no_mail() {
     let d = tmp.path();
     std::fs::write(d.join("a.txt"), "1").expect("write");
     std::fs::create_dir(d.join("Sub")).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(d.to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(d);
     let mail = |ex: &mut crate::Explorer, ctx: &mut Ctx| {
         let picked = ex.sv.selection.set.iter().next().copied().expect("an item");
         ex.item_menu_state(picked, &mut Default::default(), ctx);
@@ -174,8 +170,7 @@ fn mail_recipient_with_a_browser_for_mail_shows_a_box_and_runs_nothing() {
     std::fs::write(d.join("a.png"), "1").expect("write");
     let list = "[Default Applications]\nx-scheme-handler/mailto=firefox.desktop\n";
     std::fs::write(home.path().join("config/mimeapps.list"), list).expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(d.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&d);
     let mut firefox = app("Firefox", "firefox", &["x-scheme-handler/mailto"]);
     firefox.categories = vec!["Network".into(), "WebBrowser".into()];
     ex.app_index = vec![firefox].into();
@@ -198,8 +193,7 @@ fn mail_recipient_before_the_lists_are_read_leaves_the_program_to_xdg_email() {
     let d = tmp.path().join("folder");
     std::fs::create_dir(&d).expect("mkdir");
     std::fs::write(d.join("a.png"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(d.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&d);
     let mut firefox = app("Firefox", "firefox", &["x-scheme-handler/mailto"]);
     firefox.categories = vec!["Network".into(), "WebBrowser".into()];
     ex.app_index = vec![firefox].into();
@@ -230,8 +224,7 @@ fn a_put_of_shortcuts_runs_as_making_shortcuts() {
     for p in &paths {
         std::fs::write(p, "1").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.put_all(&paths, dest.path(), DropOp::Shortcut, false, &mut ctx);
     let kind = ex.put.as_ref().expect("the shortcuts' job").progress.kind;

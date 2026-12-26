@@ -41,8 +41,7 @@ fn a_symlink_to_a_folder_lists_as_a_file_and_opens_the_folder() {
     std::fs::create_dir(dir.path().join("mfolder")).expect("mkdir");
     std::fs::write(dir.path().join("a.txt"), "x").expect("write");
     std::os::unix::fs::symlink("mfolder", dir.path().join("b link")).expect("symlink");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let names: Vec<&str> = ex.sv.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["mfolder", "a.txt", "b link"]);
     use reprisekit::controls::listview::Rows;
@@ -63,18 +62,14 @@ fn a_symlinked_folders_target_is_resolved_off_the_loop() {
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
     std::fs::create_dir(real.join("mfolder")).expect("mkdir");
     std::os::unix::fs::symlink("mfolder", real.join("b link")).expect("symlink");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(real.clone()), &mut ctx);
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let (mut ctx, mut ex) = folder_window(&real);
+    let closed = Held::reads(&mut ex);
     let i = ex.items.iter().position(|it| it.name == "b link").expect("the link");
     ex.sv.selection.set_only(Some(i));
     ex.open_selected(&mut ctx);
     assert_eq!(ex.place, Place::Folder(real.clone()), "nothing is read on the loop");
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     let target = Place::Folder(real.join("mfolder"));
     wake_until(&mut ex, &mut ctx, |ex| ex.place == target);
 }
@@ -84,17 +79,13 @@ fn a_shortcut_whose_read_answers_late_puts_its_location_up_on_a_later_wake() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
     std::os::unix::fs::symlink("/etc", real.join("c etc")).expect("symlink");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(real.clone()), &mut ctx);
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let (mut ctx, mut ex) = folder_window(&real);
+    let closed = Held::reads(&mut ex);
     ex.sv.selection.set_only(Some(0));
     ex.refresh_chrome(&mut ctx);
     assert_eq!(ex.status.panels[0].text, "1 object selected");
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.status.panels[0].text == "Location: /");
 }
 
@@ -116,8 +107,7 @@ fn one_selected_shortcut_shows_its_location_in_the_status_bar() {
         "[Desktop Entry]\nType=Link\nName=e web\nURL=https://example.org/\n",
     )
     .expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(real.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&real);
     let mut status = |ex: &mut Explorer, sel: &[&str]| {
         ex.sv.selection.set.clear();
         for name in sel {
@@ -141,15 +131,12 @@ fn a_shortcuts_status_is_read_once_while_it_stays_selected() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
     std::os::unix::fs::symlink("/etc", real.join("c etc")).expect("symlink");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(real.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&real);
     ex.sv.selection.set_only(Some(0));
     ex.refresh_chrome(&mut ctx);
     assert_eq!(ex.status.panels[0].text, "Location: /");
 
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let _closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let _closed = Held::reads(&mut ex);
     ex.refresh_chrome(&mut ctx);
     assert_eq!(ex.status.panels[0].text, "Location: /", "no second read");
 }
@@ -160,8 +147,7 @@ fn a_sort_keeps_the_selection_when_its_index_moves() {
     for name in ["a.txt", "b.txt", "c.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (_ctx, mut ex) = folder_window(dir.path());
     let a = ex.items.iter().position(|it| it.name == "a.txt").expect("a.txt");
     ex.sv.selection.set_only(Some(a));
 
@@ -179,8 +165,7 @@ fn show_in_groups_heads_the_folder_by_the_sort_column() {
     std::fs::create_dir(dir.path().join("docs")).expect("mkdir");
     std::fs::write(dir.path().join("a.txt"), "x").expect("write");
     std::fs::write(dir.path().join("big.bin"), vec![0u8; 2 << 20]).expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::Mode(shellview::Mode::Details), &mut ctx);
     let size = (ex.sv.fields.iter()).position(|f| *f == Field::Size).expect("a Size column");
     ex.run(Command::Sort(size), &mut ctx);
@@ -229,14 +214,8 @@ fn show_in_groups_heads_the_folder_by_the_sort_column() {
 
 #[test]
 fn each_folder_opens_on_its_own_sort_and_groups() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
-    for d in [&a, &b] {
-        std::fs::create_dir(d).expect("mkdir");
-        std::fs::write(d.join("x.txt"), "x").expect("write");
-    }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(a.clone()), &mut ctx);
+    let (_dir, a, b) = two_folders(&[("x.txt", "x")], &[("x.txt", "x")]);
+    let (mut ctx, mut ex) = folder_window(&a);
     ex.run(Command::Mode(shellview::Mode::Details), &mut ctx);
     let size = (ex.sv.fields.iter()).position(|f| *f == Field::Size).expect("a Size column");
     ex.run(Command::Sort(size), &mut ctx);
@@ -268,8 +247,7 @@ fn each_folder_opens_in_its_own_view_and_one_never_set_in_its_kinds() {
         std::fs::create_dir(d).expect("mkdir");
         std::fs::write(d.join("x.txt"), "x").expect("write");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(docs.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&docs);
     (ex.roots.music, ex.roots.videos) = (vec![music.clone()], vec![videos.clone()]);
     fn go(ex: &mut Explorer, to: &std::path::Path, ctx: &mut Ctx) -> Mode {
         ex.run(Command::GoTo(Place::Folder(to.to_path_buf())), ctx);
@@ -360,11 +338,8 @@ fn a_shortcut_picked_while_anothers_read_is_out_is_read_once_that_one_lands() {
     }
     std::os::unix::fs::symlink("m1/a.txt", real.join("c one")).expect("symlink");
     std::os::unix::fs::symlink("m2/a.txt", real.join("d two")).expect("symlink");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(real.clone()), &mut ctx);
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let (mut ctx, mut ex) = folder_window(&real);
+    let closed = Held::reads(&mut ex);
     let pick = |ex: &mut Explorer, ctx: &mut Ctx, name: &str| {
         let i = ex.items.iter().position(|it| it.name == name).expect(name);
         ex.sv.selection.set_only(Some(i));
@@ -375,8 +350,7 @@ fn a_shortcut_picked_while_anothers_read_is_out_is_read_once_that_one_lands() {
     let out = ex.link_status.as_ref().map(|(at, _)| at.clone());
     assert_eq!(out, Some(real.join("c one")), "d two waits for c one's read");
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     let want = format!("Location: {}", real.join("m2").display());
     wake_until(&mut ex, &mut ctx, |ex| ex.status.panels[0].text == want);
 }

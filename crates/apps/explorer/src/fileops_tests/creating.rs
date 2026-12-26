@@ -4,8 +4,7 @@ use reprisekit::controls::form;
 #[test]
 fn new_folder_creates_the_folder_and_starts_a_rename() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.run(Command::NewFolder, &mut ctx);
 
@@ -24,8 +23,7 @@ fn new_from_a_template_copies_it_under_its_name_and_starts_a_rename() {
     let template = templates.path().join("Report.odt");
     std::fs::write(&template, "body").expect("write");
     std::fs::write(dir.path().join("Report.odt"), "mine").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.run(Command::NewFrom(template), &mut ctx);
 
@@ -40,8 +38,7 @@ fn new_from_a_template_copies_it_under_its_name_and_starts_a_rename() {
 #[test]
 fn new_text_document_never_truncates_an_unlisted_file() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let taken = dir.path().join("New Text Document.txt");
     std::fs::write(&taken, "keep me").expect("write");
 
@@ -56,8 +53,7 @@ fn new_text_document_never_truncates_an_unlisted_file() {
 fn create_shortcut_writes_a_launcher_beside_the_file() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
     ex.run(Command::CreateShortcut, &mut ctx);
@@ -110,8 +106,7 @@ fn a_scripts_shortcut_wears_the_icon_of_a_program() {
 fn undo_reverses_a_rename() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("b.txt", false)));
     ex.commit_rename(&mut ctx);
@@ -131,8 +126,7 @@ fn undo_reverses_a_rename() {
 #[test]
 fn a_refresh_keeps_an_open_rename_box() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::NewFolder, &mut ctx);
     assert!(ex.sv.edit.is_some(), "the rename box opened");
 
@@ -147,8 +141,7 @@ fn a_refresh_keeps_an_open_rename_box() {
 fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
     use reprisefs::stillfile::{Pixels, PngLevel, Still};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     repriseapp::fake_clipboard(|c| c.files = false);
     repriseapp::fake_clipboard(|c| c.image = true);
 
@@ -183,8 +176,7 @@ fn new_shortcut_writes_a_launcher_for_the_location_selected_out_of_rename() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let music = dir.path().join("Music");
     std::fs::create_dir(&music).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
 
     ex.run(Command::NewShortcut, &mut ctx);
     let Some(Dialog::NewShortcut(w)) = ex.dialogs.up_mut() else { panic!("the wizard is up") };
@@ -212,8 +204,7 @@ fn new_shortcut_to_a_command_that_is_not_there_says_so_and_stays_on_its_page() {
     use reprisekit::controls::newshortcut::Page;
     use reprisekit::controls::{form, wizard};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::NewShortcut, &mut ctx);
     let Some(Dialog::NewShortcut(w)) = ex.dialogs.up_mut() else { panic!("the wizard is up") };
     w.wizard.set_location("reprise-no-such-program --flag");
@@ -232,8 +223,7 @@ fn a_file_dropped_on_new_shortcuts_location_takes_the_place_of_its_text() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let script = dir.path().join("moon lamp.txt");
     std::fs::write(&script, "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::NewShortcut, &mut ctx);
     let win = ex.dialog_win();
     let mut app = crate::Lazy {
@@ -277,8 +267,7 @@ fn a_file_dropped_on_new_shortcuts_location_takes_the_place_of_its_text() {
 fn new_shortcut_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_body() {
     use reprisekit::controls::wizard;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::NewShortcut, &mut ctx);
     ctx.text_size = 150;
     let u = ctx.forms().text;

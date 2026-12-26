@@ -113,9 +113,8 @@ fn a_new_question_opens_on_its_default_whatever_the_last_was_left_on() {
 
 #[test]
 fn a_message_box_keeps_its_one_button_through_tab_and_space_closes_it() {
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.message_box("Explorer", "first", &mut ctx);
     ex.message_box("Explorer", "second", &mut ctx);
     key(&mut ex, tab(false), &mut ctx);
@@ -163,9 +162,8 @@ fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
 #[test]
 fn a_failed_items_box_keeps_the_focus_its_arrows_move() {
     use reprisekit::controls::dlgtemplate::BUTTON_IDS;
-    let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
     let job = reprisefs::progress::Asked::new(meter);
     ex.ask_failed(job, "Error Copying File or Folder", "x".into(), &mut ctx);
@@ -204,9 +202,8 @@ fn a_button_held_in_a_box_that_closes_does_not_answer_the_next() {
 #[test]
 fn the_question_about_a_long_path_keeps_its_buttons_in_the_room_its_window_hears() {
     const ROOM: i32 = 200;
-    let mut ctx = test_ctx();
     let t = tempfile::tempdir().unwrap();
-    let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(t.path());
     let asked = reprisefs::progress::Asked::new(Default::default());
     let text = format!("Cannot copy {}: it is gone.", "a long name/".repeat(200));
     let _ = ex.ask_failed(asked, "Error Copying File or Folder", text, &mut ctx);
@@ -228,9 +225,8 @@ fn the_question_about_a_long_path_keeps_its_buttons_in_the_room_its_window_hears
 #[test]
 fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every_name() {
     const ROOM: i32 = 500;
-    let mut ctx = test_ctx();
     let t = tempfile::tempdir().unwrap();
-    let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(t.path());
     let mut told = reprisefs::ops::Told::default();
     let why = |n| ["Access is denied.", "It is gone."][usize::from(n >= 90)];
     for n in 0..100 {

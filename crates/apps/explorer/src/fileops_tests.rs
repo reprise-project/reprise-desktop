@@ -2,7 +2,7 @@ use super::*;
 use crate::commands::Command;
 use crate::dialogs::Dialog;
 use crate::place::Place;
-use crate::tests::{TRASH_ENV, alt, test_ctx};
+use crate::tests::{Held, TRASH_ENV, alt, folder_window, test_ctx, two_folders, wake_until};
 use reprisebus::mutex::lock;
 use reprisefs::apps::AppEntry;
 use reprisefs::sendto::SendToRow;

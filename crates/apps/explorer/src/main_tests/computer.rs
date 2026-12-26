@@ -4,8 +4,7 @@ use crate::place::DeviceName;
 #[test]
 fn computer_lists_the_cached_drives() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let stick = PathBuf::from("/run/media/u/STICK");
     ex.drives = vec![reprisefs::places::Drive {
         label: Some("STICK".into()),
@@ -22,8 +21,7 @@ fn computer_lists_the_cached_drives() {
 #[test]
 fn a_home_folder_that_answers_late_lists_computer_again_also_when_it_came_just_before() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let listed = |ex: &Explorer| ex.items.iter().any(|it| it.name == test_phone().name);
     ex.late_homes.tell();
     ex.wake(&mut ctx);
@@ -37,8 +35,7 @@ fn a_home_folder_that_answers_late_lists_computer_again_also_when_it_came_just_b
 #[test]
 fn the_desktop_holds_documents_home_computer_network_and_the_bin() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (_ctx, ex) = folder_window(dir.path());
     let kids: Vec<Place> =
         ex.tree.roots[0].children.iter().map(|n| ex.tree_places[n.id as usize].clone()).collect();
     assert_eq!(
@@ -72,8 +69,7 @@ fn the_desktop_holds_documents_home_computer_network_and_the_bin() {
 #[test]
 fn computer_sorts_within_its_groups() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let drive = |mount: &str, label: &str, removable: bool| reprisefs::places::Drive {
         label: Some(label.into()),
         ..space_drive(mount, "/dev/sdz1", removable)
@@ -135,8 +131,7 @@ fn computer_gains_and_loses_a_locked_stick_as_udisks_reports_it() {
 fn a_udisks_snapshot_that_lands_after_the_drive_scan_marks_its_mounted_stick_removable() {
     use reprisefs::udisks::{Disk, Snapshot, Volume};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.drives = vec![space_drive("/run/media/u/STICK", "/dev/sdz1", false)];
     let snap = Snapshot {
         filesystems: Vec::new(),
@@ -478,8 +473,7 @@ fn select_all_on_an_unmounted_drives_node_selects_in_the_view_by_key_and_by_menu
     use crate::menus;
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.volumes_changed(unmounted_cd(), &mut ctx);
     let sr0 = Place::Folder(PathBuf::from("/dev/sr0"));
     let mut cd = ex.tree_path_of(&Place::Computer).expect("a Computer node");
@@ -529,8 +523,7 @@ fn enter_in_the_tree_opens_the_selected_node() {
     use reprisekit::textedit::keysym;
     let dir = (tempfile::Builder::new().prefix("tree")).tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("a")).expect("mkdir a");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let a = Place::Folder(dir.path().join("a"));
     ex.tree.selected = Some(ex.tree_path_of(&a).expect("a's node"));
     ex.focus = Focus::Tree;
@@ -544,8 +537,7 @@ fn a_name_typed_in_the_tree_opens_the_folder_it_starts() {
     for name in ["Archive", "Forr\u{e1}s 2", "Forr\u{e1}s MIX"] {
         std::fs::create_dir(dir.path().join(name)).expect("mkdir");
     }
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let shown = ex.tree_path_of(&ex.place).expect("the folder's node");
     ex.tree.node_mut(&shown).unwrap().expanded = true;
     ex.focus = Focus::Tree;
@@ -675,8 +667,7 @@ fn a_drive_mounting_keeps_a_row_stepped_to_in_the_address_list() {
 #[test]
 fn a_drive_scan_that_answers_late_lands_on_a_later_wake() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let scanned = reprisefs::places::drives();
     ex.drives.clear();
     let mount = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
@@ -684,15 +675,12 @@ fn a_drive_scan_that_answers_late_lands_on_a_later_wake() {
         ex.wake(ctx);
     };
 
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     mount(&mut ex, &mut ctx);
     assert!(ex.drives.is_empty(), "the drives wait for the scan");
     assert!(ex.scanning.is_some());
     mount(&mut ex, &mut ctx);
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.scanning.is_none());
     assert!(!ex.drives.is_empty() || scanned.is_empty(), "the scan landed");
 }
@@ -703,8 +691,7 @@ fn a_link_to_a_drive_loses_its_mark_once_the_drive_is_mounted() {
     let drive = tempfile::tempdir().expect("a temp dir");
     let photos = drive.path().join("Photos");
     std::os::unix::fs::symlink(&photos, dir.path().join("Photos")).expect("link");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     assert!(ex.items[0].broken_link);
 
     std::fs::create_dir(&photos).expect("mkdir");
@@ -723,15 +710,12 @@ fn the_opening_drive_scan_that_answers_late_lands_on_a_later_wake() {
     let mut ex =
         Explorer::unopened(start.clone(), Settings::default(), Vec::new().into(), None, &mut ctx);
 
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.first_show(start, &mut ctx);
     assert!(ex.drives.is_empty(), "the drives wait for the scan");
     assert!(ex.scanning.is_some());
     wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 1);
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.scanning.is_none());
     let mounts =
         |d: &[reprisefs::places::Drive]| d.iter().map(|d| d.mount.clone()).collect::<Vec<_>>();
@@ -833,8 +817,7 @@ fn a_stick_a_cd_and_a_phone_come_and_go_under_computers_node_while_a_folder_show
 #[test]
 fn a_renamed_phone_keeps_its_node_under_computer_with_the_new_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let (tx, rx) = std::sync::mpsc::channel();
     ex.portable_changes = Some(rx);
     let mut plug = |ex: &mut Explorer, device: reprisefs::portable::Device| {
@@ -867,8 +850,7 @@ fn a_renamed_phone_keeps_its_node_under_computer_with_the_new_name() {
 fn the_folder_shown_lists_a_share_in_it_as_it_mounts_and_unmounts() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let at = dir.path().join("sftp:host=nas,user=u");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let listed = |ex: &Explorer| ex.items.iter().any(|it| it.path == at);
     assert!(!listed(&ex));
 
@@ -887,8 +869,7 @@ fn a_phones_folder_leaves_no_node_under_its_parent_after_a_mount_or_an_unmount()
     let dir = tempfile::tempdir().expect("a temp dir");
     let at = dir.path().join("mtp:host=Reprise_Test_Phone");
     std::fs::create_dir(&at).expect("the phone's folder");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(at.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&at);
     // `tempdir` names start with a dot, so the tree hides the chain until hidden entries are shown.
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
@@ -937,8 +918,7 @@ fn a_mount_landing_at_or_above_the_open_folder_moves_the_tree_under_computer() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let at = dir.path().join("mtp:host=Reprise_Test_Phone");
         std::fs::create_dir_all(at.join(open)).expect("the phone's folders");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(at.join(open)), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(at.join(open));
         assert_eq!(
             ex.place.chain_in(&ex.drive_mounts)[1],
             Place::Computer,
@@ -954,8 +934,7 @@ fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_dri
     let dir = tempfile::tempdir().expect("a temp dir");
     let stick = dir.path().join("STICK");
     std::fs::create_dir(&stick).expect("the stick's folder");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(stick.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&stick);
     let old = ex.place.chain_in(&ex.drive_mounts);
     assert_eq!(old[1], Place::Computer, "before the scan, the folder hangs off a drive");
     let parent = ex.tree_path_of(&old[2]).expect("the drive the walk went through");
@@ -976,8 +955,7 @@ fn an_image_opened_before_udisks_lists_its_mount_moves_the_tree_under_computer_a
     let dir = tempfile::tempdir().expect("a temp dir");
     let stick = dir.path().join("N14BSTICK");
     std::fs::create_dir(&stick).expect("the image's folder");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(stick.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&stick);
     let reply = ex.volumes_changed(loop_image("N14BSTICK", &stick), &mut ctx);
     assert!(reply.redraw, "the tree moved");
     assert_eq!(
@@ -998,8 +976,7 @@ fn a_phones_folder_is_addressed_by_the_phones_name_and_reached_by_it() {
     let at = dir.path().join("mtp:host=Reprise_Test_Phone");
     let dcim = at.join("Internal shared storage/DCIM");
     std::fs::create_dir_all(&dcim).expect("the phone's folders");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dcim.clone()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(&dcim);
     ex.portable = vec![test_phone()];
     ex.shares_changed(phone_mount(at.clone()), &mut ctx);
     assert_eq!(ex.address.text(), "Test Phone/Internal shared storage/DCIM");
@@ -1056,8 +1033,7 @@ fn fake_statvfs(at: &Path) -> Option<(u64, u64)> {
 #[test]
 fn computer_shows_each_drives_total_size_and_free_space_as_read() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.statvfs = fake_statvfs;
     ex.drives = vec![
         space_drive("/", "/dev/sda2", false),
@@ -1090,8 +1066,7 @@ fn computer_shows_each_drives_total_size_and_free_space_as_read() {
 fn a_folder_with_nothing_selected_counts_its_objects_and_the_disks_free_space() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.take_folder_free(LIST_WAIT, &mut ctx);
     assert_eq!(ex.status.panels[0].text, "1 object", "a disk that cannot be read");
     ex.statvfs = |_| Some((100 << 30, 13 << 30));
@@ -1121,8 +1096,7 @@ fn dead_statvfs(at: &Path) -> Option<(u64, u64)> {
 #[test]
 fn a_dead_mount_stays_blank_while_the_other_drives_fill() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.statvfs = dead_statvfs;
     ex.drives = vec![
         space_drive("/", "/dev/sda2", false),
@@ -1466,8 +1440,7 @@ fn a_drive_sheet_closes_once_its_volume_leaves_its_mount() {
     use crate::props_dialog::tests::drive_sheet;
     use reprisefs::udisks::{Snapshot, Volume};
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     let stick = Volume {
         path: "/block/sdz1".into(),
         device: "/dev/sdz1".into(),
@@ -1789,8 +1762,7 @@ fn a_special_folder_and_a_drive_wear_their_own_icons_before_the_plain_folder() {
 fn icons_landing_with_an_unchanged_volume_or_device_list_redraw_the_window() {
     for portable in [false, true] {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window(dir.path());
         wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
         let icon = dir.path().join("waited.png").to_string_lossy().into_owned();
         assert!(ex.chrome_waits.get(&mut ctx.icons, &icon, 16).is_err());
@@ -1815,8 +1787,7 @@ fn play_with_no_installed_player_says_so_and_opens_no_chooser() {
         ("audio/ogg", "No installed program plays these songs."),
         ("video/mp4", "No installed program plays these videos."),
     ] {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        let (mut ctx, mut ex) = folder_window("/tmp");
         ex.app_index = opener_index();
         let mut media = item("a", false, 10, "Media", None);
         media.mime = Some(mime.into());

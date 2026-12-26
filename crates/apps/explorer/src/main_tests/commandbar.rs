@@ -40,8 +40,7 @@ fn rows(p: &crate::window::Popup) -> Vec<String> {
 #[test]
 fn nothing_selected_in_a_writable_folder_offers_new_folder() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.refresh_chrome(&mut ctx);
     assert_eq!(labels(&ex), ["Organize", "New folder"]);
     assert_eq!(ex.cmdbar.left[0].drop, Drop::Menu, "Organize opens a menu");
@@ -171,8 +170,7 @@ fn the_recycle_bin_offers_empty_and_restore_and_an_archive_extract_all() {
 #[test]
 fn organize_layout_toggles_the_menu_bar_and_each_pane() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.refresh_chrome(&mut ctx);
     let blue = (ex.settings.folders, ex.settings.status_bar);
     let open = |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -223,8 +221,7 @@ fn organize_layout_toggles_the_menu_bar_and_each_pane() {
 #[test]
 fn views_click_cycles_and_its_arrow_opens_the_list_and_help_does_nothing() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = folder_window(dir.path());
     ex.refresh_chrome(&mut ctx);
     let before = ex.sv.mode;
     ex.command_bar_press(Hit::ViewsCycle, BAR, false, &mut ctx);
