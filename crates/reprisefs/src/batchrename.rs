@@ -542,10 +542,15 @@ pub fn apply(steps: &[(PathBuf, PathBuf)], m: &Meter) -> Result<(), Failed> {
         });
         if let Err(error) = renamed {
             let there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+            // By its old name, not by one in between.
+            let named = steps[..i].iter().rev().fold(from, |at, (old, new)| match new == at {
+                true => old,
+                false => at,
+            });
             if there(to) && !there(from) {
-                return Err(Failed { from: from.clone(), error, left: steps[..=i].to_vec() });
+                return Err(Failed { from: named.clone(), error, left: steps[..=i].to_vec() });
             }
-            return Err(put_back(i, from, error));
+            return Err(put_back(i, named, error));
         }
         m.settle(Totals { bytes: 0, items: i as u64 + 1 });
     }
@@ -1322,6 +1327,9 @@ mod tests {
         assert!(failed.left.is_empty(), "the first rename was reversed");
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "B");
         assert!(!d.join("x").exists());
+
+        let s = vec![(d.join("a"), d.join("a (2)")), (d.join("a (2)"), d.join("c"))];
+        assert_eq!(apply(&s, &meter).expect_err("c is taken").from, d.join("a"));
 
         let s = vec![(d.join("a"), d.join("x")), (d.join("b"), d.join("y"))];
         let failed =
