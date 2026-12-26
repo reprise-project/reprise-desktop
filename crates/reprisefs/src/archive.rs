@@ -4702,7 +4702,7 @@ pub(crate) mod tests {
         assert_eq!(size(), held, "nothing is written while paused");
         assert!(held < 64 << 20, "the file is not out yet");
         m.cancel();
-        assert_eq!(copy.join().unwrap(), Err("the operation was cancelled.".into()));
+        assert_eq!(copy.join().unwrap(), Err("the operation was canceled.".into()));
         assert!(!into.join("big").exists(), "the part written is removed");
     }
 

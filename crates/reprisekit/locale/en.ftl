@@ -1658,7 +1658,7 @@ shield-button-description = Needs an administrator's password
 ##
 
 addfinger-title = Add a Fingerprint
-addfinger-pick = Pick the finger to add. The fingers you've already added are greyed.
+addfinger-pick = Pick the finger to add. The fingers you've already added are grayed.
 addfinger-waiting = Waiting for the fingerprint reader...
 addfinger-start = &Start
 addfinger-retry = &Try Again

@@ -188,7 +188,7 @@ failure-stop-receiving = Could not stop the file
 
 ## BlueZ errors in plain words
 error-pairing-refused = The device did not accept the pairing.
-error-pairing-cancelled = Pairing was cancelled.
+error-pairing-cancelled = Pairing was canceled.
 error-unreachable = The device could not be reached. Make sure it is turned on and in range.
 error-key-missing = The device no longer knows this computer. Remove it and add it again.
 error-not-ready = Bluetooth is not ready. Make sure it is turned on.

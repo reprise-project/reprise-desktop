@@ -193,7 +193,7 @@ cups-name-taken = There is already a printer called { $name }.
 # $why: why the rename stopped, a sentence.
 cups-rename-undo-failed = { $why } { $new } could not be removed again, and { $old } may still refuse new documents. Check both in the Printers folder.
 cups-rename-busy = { $old } can be renamed once no documents are waiting or printing on it.
-cups-rename-kept = { $old } can be renamed once the documents that failed on it are restarted or cancelled.
+cups-rename-kept = { $old } can be renamed once the documents that failed on it are restarted or canceled.
 cups-gone = { $old } is no longer there.
 cups-rename-default-failed = { $old } is now called { $new }, but { $new } could not be made the default printer.
 
@@ -267,7 +267,7 @@ rename-text =
 delete-title = Delete Printer
 delete-text =
     Are you sure you want to delete the printer { $printer }?
-    Documents waiting on it are cancelled.
+    Documents waiting on it are canceled.
 have-disk-title = Have Disk
 have-disk-open = Open
 have-disk-filter-ppd = Printer Drivers (*.ppd)

@@ -2721,7 +2721,7 @@ mod tests {
             app.worker_msg(Msg::Added(hosts.clone()));
             app
         };
-        let stays = "The source it added stays: apps.example.org. The install was cancelled.";
+        let stays = "The source it added stays: apps.example.org. The install was canceled.";
         let mut app = asking();
         app.worker_msg(Msg::Ended(Err(Failure::Text(cancelled_text(Verb::Install)))));
         assert_eq!(app.sheet.stage, Stage::Failed(stays.into()));
