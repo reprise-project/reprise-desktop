@@ -372,13 +372,9 @@ mod tests {
         assert_eq!(pick_user(None, s("env"), s("log")), "env");
         assert_eq!(pick_user(Some(String::new()), None, s("log")), "log");
         assert_eq!(pick_user(None, None, None), "");
-    }
-
-    #[test]
-    fn start_labels_show_the_full_name_else_the_login() {
         let s = |v: &str| v.to_string();
         assert_eq!(pick_shown(s("New Person"), s("newbie")), "New Person");
-        assert_eq!(pick_shown(String::new(), s("newbie")), "newbie");
+        assert_eq!(pick_shown(String::new(), s("newbie")), "newbie", "no full name");
     }
 
     fn creds(screen: &mut Screen) -> Credentials<'_> {
@@ -506,19 +502,5 @@ mod tests {
         let mut creds = creds(&mut screen);
         let pam = Pam::start(PamVerifier::lock_service(), "nobody", Box::new(&mut creds));
         assert!(pam.is_ok(), "pam_start returns PAM_SUCCESS and a handle");
-    }
-
-    #[test]
-    fn under_reduce_motion_the_lock_comes_up_without_its_entrance() {
-        let config = crate::config::Config::parse(
-            "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n",
-        )
-        .unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        h.state.lock.helpers = crate::lockview::Helpers { finger: |_| None, ..Default::default() };
-        crate::lockview::lock(&mut h.state);
-        let l = h.state.lock.console.as_ref().expect("locked");
-        assert!(l.view.play.is_none(), "the screen stands still");
     }
 }

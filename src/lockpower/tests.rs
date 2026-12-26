@@ -76,6 +76,14 @@ fn ending(s: &State) -> bool {
     s.session_fade.fading_out() || s.ending.is_some()
 }
 
+fn refused(h: &mut Harness, p: LockPower) {
+    h.state.lock.console.as_mut().expect("locked").view.model.message = None;
+    pick_from(h, InputSource::Physical, p);
+    h.until("the lock says why", |s| message(s).is_some());
+    assert_eq!(message(&h.state), Some(kit_tr!("logon-unlock-to-power")));
+    assert!(!ending(&h.state), "{p:?} ends nothing");
+}
+
 #[test]
 fn the_lock_offers_restart_and_turn_off_only_while_the_session_is_alone() {
     use LockPower::*;
@@ -95,9 +103,7 @@ fn outside_reprise_login_the_lock_offers_only_stand_by() {
     h.state.config.power.poweroff = "true".into();
     press(&mut h, Part::Power);
     assert_eq!(menu_rows(&mut h), [LockPower::StandBy]);
-    pick_from(&mut h, InputSource::Physical, LockPower::TurnOff);
-    h.until("the lock says why", |s| message(s).is_some());
-    assert!(!ending(&h.state));
+    refused(&mut h, LockPower::TurnOff);
 }
 
 #[test]
@@ -167,10 +173,7 @@ fn a_turn_off_picked_after_someone_else_logged_on_ends_nothing() {
     menu_rows(&mut h);
     h.state.lock.helpers.alone = || false;
     for p in [LockPower::Restart, LockPower::TurnOff] {
-        pick_from(&mut h, InputSource::Physical, p);
-        h.until("the lock says why", |s| message(s).is_some());
-        assert_eq!(message(&h.state), Some(kit_tr!("logon-unlock-to-power")));
-        assert!(!ending(&h.state), "{p:?} ends nothing");
+        refused(&mut h, p);
     }
 }
 
