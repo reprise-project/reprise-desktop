@@ -264,7 +264,7 @@ fn the_second_dialog_font_loads_by_family_or_file_on_the_ui_baseline() {
             _ => None,
         }
     }) else {
-        return;
+        crate::pins::skip!("no font family beside Tahoma is installed");
     };
     for spec in [family.clone(), path] {
         let r = TextRenderer::load(&FontConfig {
@@ -339,7 +339,7 @@ fn a_stub_second_font_inks_its_pens() {
     let ui = renderer();
     let rect = Rect::new(0, 0, 60, 13);
     let Some(baseline) = ui.baseline(rect, false, 11) else {
-        return;
+        crate::pins::skip!("no UI font is installed");
     };
     let r = ui.with_shell_dlg(TextRenderer::stub(11, |c| if c == 'E' { 7 } else { 6 }));
     let second = r.dialog(DialogFont::ShellDlg);
@@ -488,7 +488,7 @@ fn an_italic_config_loads_an_italic_face_when_one_exists() {
         .collect();
     slanted.sort_unstable();
     let Some(&family) = slanted.first() else {
-        return;
+        crate::pins::skip!("no italic font is installed");
     };
     let cfg = FontConfig { family: vec![family.into()], italic: true, ..FontConfig::default() };
     let t = TextRenderer::load(&cfg);
@@ -564,17 +564,22 @@ fn missing_chars(r: &TextRenderer, n: usize) -> Vec<char> {
     v
 }
 
+/// DejaVu Sans, which CI installs, has it; the pinned fonts do not.
+const BRAILLE: char = '\u{283f}';
+
+fn falls_back(r: &TextRenderer) -> bool {
+    r.face(false).expect("a face").get_char_index(BRAILLE as usize).is_none()
+        && matches!(
+            crate::fontfallback::fontconfig_face_for(BRAILLE, false, false, None),
+            Ok(Some(_))
+        )
+}
+
 #[test]
 fn a_char_the_ui_face_lacks_draws_from_a_fallback_face() {
     let r = TextRenderer::load(&FontConfig { antialias: true, ..FontConfig::default() });
-    let face = r.face(false).expect("a face");
-    if face.get_char_index('中' as usize).is_some()
-        || !matches!(
-            crate::fontfallback::fontconfig_face_for('中', false, false, None),
-            Ok(Some(_))
-        )
-    {
-        return;
+    if !falls_back(&r) {
+        crate::pins::skip!("U+283F needs a font beside the text's: DejaVu Sans has it");
     }
     let draw = |text: &str| {
         let mut c = Canvas::new(40, 20);
@@ -582,35 +587,29 @@ fn a_char_the_ui_face_lacks_draws_from_a_fallback_face() {
         r.draw(&mut c, Rect::new(0, 0, 40, 20), text, false, white, Align::Left, 11);
         c.pixels
     };
-    let han = draw("中");
-    assert!(han.iter().any(|&p| p != 0), "the glyph inks");
-    let graded = han.iter().any(|&p| p != 0 && (p >> 16) & 0xFF != 0xFF);
+    let dots = draw("\u{283f}");
+    assert!(dots.iter().any(|&p| p != 0), "the glyph inks");
+    let graded = dots.iter().any(|&p| p != 0 && (p >> 16) & 0xFF != 0xFF);
     assert!(graded, "a fallback glyph is smoothed");
-    assert!(r.advance('中', false, 11) >= 8, "a full-width advance");
+    assert!(r.advance(BRAILLE, false, 11) >= 8, "its own advance");
     let notdef = r.advance(missing_chars(&r, 1)[0], false, 11);
-    assert_ne!(han, draw("\u{10FFFD}"), "not the notdef box ({notdef} px)");
+    assert_ne!(dots, draw("\u{10FFFD}"), "not the notdef box ({notdef} px)");
 }
 
 #[test]
 fn mono_text_draws_a_fallback_char_from_a_bitmap_face_at_scale_1_only() {
     let r = TextRenderer::load(&FontConfig { antialias: false, ..FontConfig::default() });
-    let face = r.face(false).expect("a face");
-    if face.get_char_index('中' as usize).is_some()
-        || !matches!(
-            crate::fontfallback::fontconfig_face_for('中', false, false, None),
-            Ok(Some(_))
-        )
-    {
-        return;
+    if !falls_back(&r) {
+        crate::pins::skip!("U+283F needs a font beside the text's: DejaVu Sans has it");
     }
-    let bitmap = r.fallback_face('中', false, true, None).is_some_and(|f| {
+    let bitmap = r.fallback_face(BRAILLE, false, true, None).is_some_and(|f| {
         let strikes = fixed_sizes(&f).iter().map(|s| ((s.y_ppem + 32) >> 6) as u32);
         fallback_strike(strikes, 11).is_some()
     });
     let draw = |scale: i32| {
         let mut c = Canvas::with_scale(40, 20, scale);
         let white = Color::rgb(255, 255, 255);
-        r.draw(&mut c, Rect::new(0, 0, 40, 20), "中", false, white, Align::Left, 11);
+        r.draw(&mut c, Rect::new(0, 0, 40, 20), "\u{283f}", false, white, Align::Left, 11);
         c
     };
     let is_mono = |c: &Canvas| c.pixels.iter().all(|&p| p == 0 || p == 0xFFFF_FFFF);
@@ -645,7 +644,7 @@ pub(super) fn block_strike_face(px: u32) -> (PathBuf, Face) {
 fn a_bitmap_strike_at_the_device_size_draws_only_for_an_output_at_scale_1() {
     let r = TextRenderer::load(&FontConfig { antialias: false, ..FontConfig::default() });
     if r.face(false).is_none_or(|f| f.get_char_index('中' as usize).is_some()) {
-        return;
+        crate::pins::skip!("no UI font without U+4E2D is installed");
     }
     let (path, face) = block_strike_face(22);
     let at_2 = r.for_output(2);
