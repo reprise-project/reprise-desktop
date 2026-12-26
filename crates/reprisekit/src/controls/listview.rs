@@ -326,8 +326,8 @@ impl Rows for IconRows {
     }
 }
 
-/// A run of rows under a heading. The header takes a [`GROUP_H`] slot before `first`; a list's groups
-/// are sorted by `first`.
+/// The header takes a [`GROUP_H`] slot before row `first`. A list's groups are sorted by it, and no
+/// two start at the same row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Group {
     pub title: String,
@@ -645,11 +645,8 @@ fn slot_h(slot: Slot, u: TextUnits) -> i32 {
 impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListView<R, C, S, G> {
     /// The rows' and group headers' height at the text size `u`, px.
     pub fn content_h(&self, u: TextUnits) -> i32 {
-        if self.groups.as_ref().is_empty() {
-            self.rows.len() as i32 * u.len(ROW_H)
-        } else {
-            self.slots_from(0).map(|sl| slot_h(sl, u)).sum()
-        }
+        let rows = self.rows.len();
+        rows as i32 * u.len(ROW_H) + (self.slots() - rows) as i32 * u.len(GROUP_H)
     }
 
     /// The slots from row `from` to the last, in drawing order; a group's header precedes its first row.
@@ -741,14 +738,14 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
 
     /// The largest `top` that still fills a body `height` px tall.
     fn max_top_in(&self, height: i32, u: TextUnits) -> usize {
-        if self.groups.as_ref().is_empty() {
-            return self.rows.len().saturating_sub(self.visible(0, height, u));
-        }
+        let groups = self.groups.as_ref();
+        let mut room = height;
         (0..self.rows.len())
             .rev()
             .take_while(|&r| {
-                let h: i32 = self.slots_from(r).map(|sl| slot_h(sl, u)).sum();
-                h <= height
+                let head = groups.binary_search_by_key(&r, |g| g.first).is_ok();
+                room -= u.len(ROW_H) + if head { u.len(GROUP_H) } else { 0 };
+                room >= 0
             })
             .last()
             .unwrap_or(self.rows.len().saturating_sub(1))
@@ -2068,6 +2065,23 @@ pub fn tree_sample() -> ListView<IconRows> {
     lv
 }
 
+/// Each group with published `rows` as the first of them, the group's index and the node to push
+/// ahead of that row and its others under: a reader says the group as the focus enters it.
+pub(crate) fn access_groups(
+    groups: &[Group],
+    rows: &[(usize, Rect)],
+    head: impl Fn(usize) -> Rect,
+) -> Vec<(usize, usize, Node)> {
+    let of = |row: usize| groups.partition_point(|g| g.first <= row).checked_sub(1);
+    rows.chunk_by(|a, b| of(a.0) == of(b.0))
+        .filter_map(|run| {
+            let g = of(run[0].0)?;
+            let bounds = run.iter().fold(head(g), |all, (_, r)| all.join(r));
+            Some((run[0].0, g, access::titled(Role::Group, bounds, &groups[g].title)))
+        })
+        .collect()
+}
+
 impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListView<R, C, S, G> {
     fn shown_note(&self) -> Option<&str> {
         self.note.as_deref().filter(|_| self.rows.is_empty())
@@ -2180,7 +2194,20 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         let off = sel.focus.filter(|f| *f < count && !shown.contains(f));
         let before = off.filter(|f| *f < shown.start);
         let after = off.filter(|f| *f >= shown.end);
-        for i in before.into_iter().chain(shown).chain(after) {
+        let rows: Vec<(usize, Rect)> = (before.into_iter().chain(shown).chain(after))
+            .map(|i| (i, self.row_rect(lay, i)))
+            .collect();
+        let groups = self.groups.as_ref();
+        let head = |g: usize| {
+            let r = self.row_rect(lay, groups[g].first);
+            Rect::new(r.x, r.y - lay.group_h(), r.width, lay.group_h()).intersect(&lay.body)
+        };
+        let mut heads = access_groups(groups, &rows, head).into_iter().peekable();
+        let mut under = id;
+        for (i, row) in rows {
+            if let Some((_, g, n)) = heads.next_if(|h| h.0 == i) {
+                under = tree.push(id, ("group", g), n);
+            }
             let mut o = Node::new(Role::ListBoxOption);
             o.set_label(self.rows.cell(i, 0).into_owned());
             let rest: Vec<String> = cols
@@ -2206,7 +2233,6 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             if self.rows.greyed(i) {
                 o.set_disabled();
             }
-            let row = self.row_rect(lay, i);
             let y = row.y;
             let open = self.tree(i).and_then(|b| {
                 o.set_level(b.depth + 1);
@@ -2225,7 +2251,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
                 access::expander(&self.rows.cell(i, 0), open, access::row_bounds(lay.body, cell))
             });
             o.set_bounds(access::row_bounds(lay.body, row));
-            let oid = tree.push(id, (i, self.rows.cell(i, 0)), o);
+            let oid = tree.push(under, (i, self.rows.cell(i, 0)), o);
             if let Some(t) = expander {
                 tree.push(oid, "expander", t);
             }

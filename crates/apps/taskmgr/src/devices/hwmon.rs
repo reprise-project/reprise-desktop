@@ -151,8 +151,8 @@ pub fn suspended(dev: &Path) -> bool {
     super::read_trim(&dev.join("power/runtime_status")).as_deref() == Some("suspended")
 }
 
-/// An input that fails to read (a sensor that is off) is left out, and a chip whose device sleeps
-/// is not read at all.
+/// An input that fails to read (a sensor that is off) is left out, with its chip when no other
+/// reads. A chip whose device sleeps is not read at all.
 pub fn read(chips: &[ChipLayout]) -> Vec<Chip> {
     chips
         .iter()
@@ -174,6 +174,7 @@ pub fn read(chips: &[ChipLayout]) -> Vec<Chip> {
             };
             Chip { name: c.name.clone(), device: c.device.clone(), asleep, readings }
         })
+        .filter(|c| c.asleep || !c.readings.is_empty())
         .collect()
 }
 
@@ -247,8 +248,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
         let d = chip(r, 1, "amdgpu", &[("temp1_input", "50000"), ("temp2_input", "x")]);
+        chip(r, 2, "iwlwifi_1", &[("temp1_input", "x")]);
         let layout = scan(r);
-        assert_eq!(read(&layout)[0].readings.len(), 1);
+        assert_eq!(layout.len(), 2);
+        let read_now = read(&layout);
+        let names: Vec<_> = read_now.iter().map(|c| (c.name.as_str(), c.readings.len())).collect();
+        assert_eq!(names, [("amdgpu", 1)], "a radio that is off reads nothing");
         let dev = r.join("dev");
         dev.file("power/runtime_status", "suspended\n");
         std::os::unix::fs::symlink(&dev, d.join("device")).unwrap();

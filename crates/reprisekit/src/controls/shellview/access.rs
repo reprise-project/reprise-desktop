@@ -55,20 +55,18 @@ pub fn access(
             || renamed == Some(i)
             || lay.cells.get(i).is_some_and(|c| c.intersects(area))
     };
-    let shown: Vec<usize> = (0..sv.entries.len()).filter(|&i| published(i)).collect();
-    let heads = groups_of(sv, lay, area, &shown);
-    let mut under = (usize::MAX, id);
-    for i in shown {
+    let shown: Vec<(usize, Rect)> = (0..sv.entries.len())
+        .filter(|&i| published(i))
+        .map(|i| (i, lay.cells.get(i).copied().unwrap_or_default()))
+        .collect();
+    let head = |g: usize| lay.headers.get(g).copied().unwrap_or_default().intersect(&area);
+    let mut heads = listview::access_groups(&sv.groups, &shown, head).into_iter().peekable();
+    let mut under = id;
+    for (i, _) in shown {
         let e = &sv.entries[i];
-        let parent = match heads.iter().find(|h| h.span.contains(&i)) {
-            Some(h) if under.0 != h.span.start => {
-                let g = access::titled(Role::Group, h.bounds, &sv.groups[h.index].title);
-                under = (h.span.start, tree.push(id, ("group", h.index), g));
-                under.1
-            }
-            Some(_) => under.1,
-            None => id,
-        };
+        if let Some((_, g, n)) = heads.next_if(|h| h.0 == i) {
+            under = tree.push(id, ("group", g), n);
+        }
         let mut o = accesskit::Node::new(Role::ListBoxOption);
         o.set_label(e.label());
         let rest: Vec<String> = sv
@@ -94,7 +92,7 @@ pub fn access(
             };
             o.set_bounds(access::row_bounds(area, r));
         }
-        let oid = tree.push(parent, e.id, o);
+        let oid = tree.push(under, e.id, o);
         if sv.selection.focus == Some(i) {
             focus = oid;
         }
@@ -107,29 +105,4 @@ pub fn access(
     }
     super::note::access(sv, lay, text, px, tree, id);
     focus
-}
-
-/// A group with entries published; `bounds` is cut to the cells' area.
-struct Head {
-    index: usize,
-    span: std::ops::Range<usize>,
-    bounds: Rect,
-}
-
-fn groups_of(sv: &ShellView, lay: &Layout, area: Rect, shown: &[usize]) -> Vec<Head> {
-    let ends = (sv.groups.iter().skip(1).map(|g| g.first)).chain([sv.entries.len()]);
-    (sv.groups.iter().zip(ends).enumerate())
-        .filter_map(|(index, (g, end))| {
-            let span = g.first..end;
-            let cells = (shown.iter().filter(|i| span.contains(i)))
-                .filter_map(|&i| lay.cells.get(i))
-                .fold(Rect::default(), |a, c| a.join(c));
-            if cells.is_empty() {
-                return None;
-            }
-            let head = lay.headers.get(index).copied().unwrap_or_default();
-            let bounds = cells.join(&head.intersect(&area));
-            Some(Head { index, span, bounds })
-        })
-        .collect()
 }
