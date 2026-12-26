@@ -402,7 +402,8 @@ pub fn page(s: &Settings, a: Area) -> Form {
     Form::new(items)
 }
 
-/// Rebuilds the page when it was built for another interface, keeping the focus and preview face.
+/// Rebuilds the page when it was built for another interface, keeping the preview face and the
+/// focus, one look's scheme for another's.
 pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let at = Page::Appearance.index();
     let id = scheme_id(interface(s));
@@ -414,10 +415,8 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
 
         crate::pages::write_form(&mut sheet.pages[at], s);
         pick_face(&mut sheet.pages[at], dark);
-        match focused {
-            Some(CLASSIC_SCHEME | BLUE_SCHEME | GLASS_COLOR) => sheet.pages[at].focus_id(id),
-            Some(f) if sheet.pages[at].item(f).is_some() => sheet.pages[at].focus_id(f),
-            _ => {}
+        if let Some(CLASSIC_SCHEME | BLUE_SCHEME | GLASS_COLOR) = focused {
+            sheet.pages[at].focus_id(id);
         }
     }
     let form = &mut sheet.pages[at];

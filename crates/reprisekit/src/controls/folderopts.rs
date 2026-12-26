@@ -152,18 +152,10 @@ impl FolderSheet {
         self.pending != self.applied
     }
 
-    /// The pages built again from `pending`, keeping the focus and the pointer.
     fn rebuild(&mut self) {
-        let old = self.sheet.open().clone();
-        let focus = old.focus().map(|i| old.items[i].id);
         let (pages, dirty) = (self.pages(), self.dirty());
         self.sheet.set_pages(pages);
         self.sheet.set_apply_enabled(dirty);
-        let page = self.sheet.open_mut();
-        if let Some(id) = focus {
-            page.focus_id(id);
-        }
-        page.carry_pointer(&old);
     }
 
     /// An Apply did not reach the file, which holds `settings`: the boxes wait to be saved again.

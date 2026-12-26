@@ -971,20 +971,8 @@ pub fn read(d: &mut Display, form: &Form, id: &str) -> bool {
     true
 }
 
-fn rebuild(sheet: &mut PropSheet, i: usize, d: &Display) {
-    let old = sheet.pages[i].clone();
-    let focus = old.focus().and_then(|f| old.items.get(f)).map(|it| it.id);
-    sheet.set_page(i, page(d, Area::of(sheet)));
-
-    let now = &mut sheet.pages[i];
-    now.carry_pointer(&old);
-    if let Some(id) = focus {
-        now.focus_id(id);
-    }
-}
-
 pub fn refresh(sheet: &mut PropSheet, d: &Display, s: &crate::model::Settings) {
-    rebuild(sheet, Page::Display.index(), d);
+    sheet.set_page(Page::Display.index(), page(d, Area::of(sheet)));
     crate::pages::write_form(&mut sheet.pages[Page::Display.index()], s);
 }
 
@@ -1716,7 +1704,8 @@ mod tests {
         assert!(read(&mut d, &sheet.pages[0], MODE));
         assert_eq!(d.mode_label(), "1024 by 768 pixels");
         assert!(!read(&mut d, &sheet.pages[0], "snap_picker"), "not the page's");
-        rebuild(&mut sheet, 0, &d);
+        let again = page(&d, Area::of(&sheet));
+        sheet.set_page(0, again);
         let f = &sheet.pages[0];
         assert_eq!(f.focus().and_then(|i| f.items.get(i)).map(|it| it.id), Some(MODE));
         assert_eq!(f.track_pos(MODE), Some(0));

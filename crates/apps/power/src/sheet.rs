@@ -348,14 +348,7 @@ impl Sheet {
 
     fn rebuild_meter(&mut self) {
         let meter = self.at(TAB_METER);
-        let old = &self.sheet.pages[meter];
-        let focus = old.focus().map(|f| old.items[f].id);
         self.sheet.set_page(meter, meter_page(self.power.limit.as_ref()));
-        if let Some(id) =
-            focus.filter(|_| !self.sheet.tabs.focused || self.sheet.tabs.open != meter)
-        {
-            self.sheet.pages[meter].focus_id(id);
-        }
         if self.charging {
             self.sheet.pages[meter].set_enabled(CHARGE_LIMIT, false);
         }

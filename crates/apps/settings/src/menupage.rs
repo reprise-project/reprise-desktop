@@ -152,8 +152,8 @@ fn panel_items(a: Area, top: i32) -> Vec<Item> {
     items
 }
 
-/// Rebuilds the page when the kind of Start menu changed, keeping the Quick Launch list and the
-/// focus. Blue has no power button.
+/// Rebuilds the page when the kind of Start menu changed, keeping the Quick Launch list. Blue has
+/// no power button.
 pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let at = Page::StartMenu.index();
     let classic = s.startmenu_style == "classic";
@@ -172,14 +172,10 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
                 it.control = o.control.clone();
             }
         }
-        let focused = old.focus().and_then(|f| old.items.get(f)).map(|i| i.id);
         sheet.set_page(at, new);
         let form = &mut sheet.pages[at];
         crate::pages::write_form(form, s);
         fill(form, &s.startmenu);
-        if let Some(f) = focused.filter(|f| form.item(f).is_some()) {
-            form.focus_id(f);
-        }
     }
     let form = &mut sheet.pages[at];
     form.set_enabled(POWER, s.startmenu_style == "glass");

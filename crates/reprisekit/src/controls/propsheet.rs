@@ -335,8 +335,8 @@ impl PropSheet {
         page
     }
 
-    /// Built in client coordinates. The buttons' state and a pending paste carry over; the
-    /// focus is `page`'s own, none while the strip or the search field has it.
+    /// Built in client coordinates. The buttons' state, a pending paste, the pointer and the focus
+    /// carry over; the page has no focus while the strip or the search field has it.
     pub fn set_page(&mut self, i: usize, page: Form) {
         let Some(old) = self.pages.get(i) else {
             return;
@@ -352,11 +352,12 @@ impl PropSheet {
         let mut page = self.dress(page, apply);
         page.set_shield(APPLY, shield);
         page.carry_paste(old);
-        self.pages[i] = page;
+        let old = std::mem::replace(&mut self.pages[i], page);
         if let Some(on) = restore {
             self.set_restore(i, true);
             self.pages[i].set_enabled(RESTORE, on);
         }
+        self.pages[i].carry_place(&old);
         if (self.tabs.focused || self.search_focused) && i == self.tabs.open {
             self.pages[i].set_focus(None);
         }

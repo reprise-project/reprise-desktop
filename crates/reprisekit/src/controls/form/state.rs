@@ -18,7 +18,17 @@ impl Form {
             let j = self.index_of(id)?;
             light.offered_by(&self.items[j].control).then_some((j, light))
         });
-        self.carry_drag(old, false);
+        if self.drag.is_none() {
+            self.carry_drag(old, false);
+        }
+    }
+
+    /// [`Form::carry_pointer`] with the focus, where this form has a control of its id to take it.
+    pub fn carry_place(&mut self, old: &Form) {
+        if let Some(id) = old.focus.map(|i| old.items[i].id).filter(|id| self.can_focus(id)) {
+            self.focus_id(id);
+        }
+        self.carry_pointer(old);
     }
 
     /// A drag that reads the control's own state (an edit's anchor, an arranged tile) needs
