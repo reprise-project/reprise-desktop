@@ -339,12 +339,15 @@ pub fn session_argv(user: &PasswdEntry, mode: Mode, greeter_socket: bool) -> (&s
     }
 }
 
-/// `LANG` and `LC_*` assignments from locale.conf text.
+/// `LANG`, `LANGUAGE` and `LC_*` assignments from locale.conf text.
 pub fn locale_env(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|line| line.trim().split_once('='))
-        .filter(|(k, _)| *k == "LANG" || k.starts_with("LC_"))
-        .map(|(k, v)| (k.to_owned(), v.trim_matches('"').to_owned()))
+        .filter(|(k, _)| matches!(*k, "LANG" | "LANGUAGE") || k.starts_with("LC_"))
+        .map(|(k, v)| {
+            let bare = ['"', '\''].iter().find_map(|&q| v.strip_prefix(q)?.strip_suffix(q));
+            (k.to_owned(), bare.unwrap_or(v).to_owned())
+        })
         .collect()
 }
 
