@@ -744,10 +744,15 @@ impl DiskUsage {
         Reply::redraw()
     }
 
+    /// A button greyed under its own press parks the focus, which stays with the buttons.
+    fn on_list(&self) -> bool {
+        self.form.focus().is_none() && !self.form.parked() && !self.cmdbar.focused()
+    }
+
     fn key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let r = self.list_rect(ctx);
         let alt = k.mods.alt;
-        let on_list = self.form.focus().is_none() && !self.form.parked();
+        let on_list = self.on_list();
         Some(match k.sym {
             keysym::BACKSPACE => self.button("back", ctx),
             keysym::LEFT if alt => self.button("back", ctx),
@@ -758,7 +763,7 @@ impl DiskUsage {
                 Reply::redraw()
             }
             _ if on_list && k.is_enter() => self.open_picked(ctx),
-            _ if k.is_delete() => match self.picked_path() {
+            _ if on_list && k.is_delete() => match self.picked_path() {
                 Some(p) if self.picked().is_some_and(|l| l.kind != Kind::Mount) => {
                     self.ask_trash(p)
                 }
@@ -806,6 +811,7 @@ impl DiskUsage {
         Some(match *ev {
             PointerInput::Press { x, y, button, time, .. } if r.contains(x, y) => {
                 let at = Click { x, y, time, double_ms: ctx.theme.metrics.double_click_ms };
+                self.form.set_focus(None);
                 self.cmdbar.blur();
                 match self.list.press(at, button, r, ctx) {
                     Press::Activate(_) => self.open_picked(ctx),
@@ -1030,9 +1036,7 @@ impl App for DiskUsage {
             _ => {
                 self.flow(ctx);
                 let mut reply = self.main_event(ev, ctx);
-                let holds =
-                    self.form.focus().is_none() && !self.form.parked() && !self.cmdbar.focused();
-                reply.redraw |= self.list.hold_keys(holds);
+                reply.redraw |= self.list.hold_keys(self.on_list());
                 reply
             }
         };
