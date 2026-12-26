@@ -127,10 +127,7 @@ const RULES: &[Rule] = &[
         part: Part::Product,
         under: "",
         home: "crates/reprisefs/src/pkexec.rs",
-        right: &[
-            ("crates/apps/accounts/src/acct.rs", "const PKEXEC"),
-            ("crates/apps/printers/src/pkexec.rs", "const PKEXEC"),
-        ],
+        right: &[("crates/apps/printers/src/pkexec.rs", "const PKEXEC")],
         instead: "reprisefs::pkexec::command, as pkexec refuses a SHELL that is not in /etc/shells",
     },
     Rule {

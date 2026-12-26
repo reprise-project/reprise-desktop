@@ -39,8 +39,6 @@ const UID_MAX: u32 = 60000;
 const TYPE_STANDARD: i32 = 0;
 const TYPE_ADMIN: i32 = 1;
 
-const PKEXEC: &str = "/usr/bin/pkexec";
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct User {
     pub path: String,
@@ -839,12 +837,9 @@ async fn follow_switch(conn: &zbus::Connection, path: &str, on: bool) {
 }
 
 fn helper_command(args: &[OsString]) -> Command {
-    let mut c = Command::new(PKEXEC);
-    c.arg(helper::PATH)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
+    let helper = reprisefs::pkexec::command(Path::new(helper::PATH));
+    let mut c = helper.expect("the helper's path is absolute");
+    c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     c
 }
 
@@ -1164,8 +1159,6 @@ fn pkexec_with(mut c: Command, stdin: Option<&str>, limit: Duration) -> Ran {
         .collect::<Vec<_>>()
         .join(" ");
     let hands_over = (c.get_args()).any(|a| a == helper::HAND_OVER || a == helper::GIVE);
-    // pkexec refuses to start with a shell that /etc/shells does not list.
-    c.env_remove("SHELL");
     if stdin.is_some() {
         c.stdin(Stdio::piped());
     }
@@ -1179,7 +1172,7 @@ fn pkexec_with(mut c: Command, stdin: Option<&str>, limit: Duration) -> Ran {
             }
             finished(child, limit)
         })
-        .map_err(|e| format!("{PKEXEC}: {}", ioerr::why(&e)))?;
+        .map_err(|e| format!("{}: {}", reprisefs::pkexec::PATH, ioerr::why(&e)))?;
     let Some(out) = ran else {
         log::warn!("{what}: stopped after {limit:?}");
         return Err(Failure::Text(reprisekit::kit_tr!("polkit-gave-up")));
@@ -1544,7 +1537,7 @@ mod tests {
     fn remote_log_on_changes_through_pkexec_of_the_helper_which_names_the_group() {
         for (on, word) in [(true, "on"), (false, "off")] {
             let c = remote_command("mia", on);
-            assert_eq!(c.get_program(), PKEXEC);
+            assert_eq!(c.get_program(), reprisefs::pkexec::PATH);
             let args: Vec<_> = c.get_args().collect();
             assert_eq!(args, [helper::PATH, "--remote-log-on", "mia", word]);
         }
@@ -1577,13 +1570,9 @@ mod tests {
             ("exit 127", not_allowed()),
             ("echo 'Error: Not authorized' >&2; exit 127", not_allowed()),
             ("echo 'Cannot run program' >&2; exit 127", Ok(Err("Cannot run program".into()))),
-            ("printenv SHELL >&2 || echo 'no shell' >&2; exit 1", Ok(Err("no shell".into()))),
         ] {
             let mut c = Command::new("/bin/sh");
-            c.args(["-c", script, helper::HAND_OVER])
-                .env("SHELL", "/opt/odd/shell")
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped());
+            c.args(["-c", script, helper::HAND_OVER]).stdout(Stdio::null()).stderr(Stdio::piped());
             let limit = Duration::from_secs(60);
             assert_eq!(pkexec_within(c, limit), ended, "{script}");
         }
@@ -1596,7 +1585,8 @@ mod tests {
     #[test]
     fn files_are_handed_to_root_through_one_pkexec_of_the_helper() {
         let c = hand_command(1001, Some(1002), Some(Path::new("/srv/-sam")), "sam");
-        assert_eq!(c.get_program(), PKEXEC);
+        assert_eq!(c.get_program(), reprisefs::pkexec::PATH);
+        assert!(c.get_envs().any(|e| e == ("SHELL".as_ref(), None)), "pkexec refuses an odd shell");
         let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(args, [helper::PATH, "--hand-over", "1001", "1002", "/srv/-sam", "sam"]);
         let c = hand_command(1001, None, None, "s/m");
