@@ -218,7 +218,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
         rebar::draw(&mut c, &p, &one_band, rr);
         let band = rebar::layout(&one_band, rr, &cm.rebar)[0];
         let rects = toolbar::layout(tb, &text, px, band, &cm);
-        toolbar::draw(&mut c, &text, &p, tb, band, &rects, px);
+        toolbar::draw(&mut c, &text, &p, tb, band, &rects, px, None);
     }
     let small = ToolBar {
         items: vec![
@@ -239,7 +239,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
     };
     let strip = Rect::new(460, 14, 200, toolbar::HEIGHT);
     let rects = toolbar::layout(&small, &text, px, strip, &cm);
-    toolbar::draw(&mut c, &text, &p, &small, strip, &rects, px);
+    toolbar::draw(&mut c, &text, &p, &small, strip, &rects, px, None);
     let stack = [22, toolbar::height(true, &cm), 22];
     let sr = Rect::new(460, 60, 480, rebar::height(&stack, &cm.rebar));
     rebar::draw(&mut c, &p, &stack, sr);

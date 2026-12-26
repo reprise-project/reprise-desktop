@@ -276,7 +276,7 @@ pub fn draw_fit(
     glass_ink: Option<Color>,
     px: u32,
 ) {
-    draw_strip(c, text, p, tb, r, &f.rects, px, glass_ink);
+    draw(c, text, p, tb, r, &f.rects, px, glass_ink);
     if let Some(m) = f.more {
         draw_more(c, p, tb, m, more_held, glass_ink);
     }
@@ -393,35 +393,6 @@ fn is_split(item: &Item) -> bool {
     matches!(item, Item::DropButton { label: Some(_), .. })
 }
 
-pub fn draw(
-    c: &mut Canvas,
-    text: &TextRenderer,
-    p: &Paint,
-    tb: &ToolBar,
-    r: Rect,
-    rects: &[Rect],
-    px: u32,
-) {
-    draw_strip(c, text, p, tb, r, rects, px, None);
-}
-
-/// [`draw`] over the frame's glass, without the separators: the host lays the label glow under the
-/// rest, then draws them ([`draw_glass_separators`]). `ink` is the glass's own
-/// ([`crate::look::ink_on_glass`]).
-#[expect(clippy::too_many_arguments)]
-pub fn draw_over_glass(
-    c: &mut Canvas,
-    text: &TextRenderer,
-    p: &Paint,
-    tb: &ToolBar,
-    r: Rect,
-    rects: &[Rect],
-    ink: Color,
-    px: u32,
-) {
-    draw_strip(c, text, p, tb, r, rects, px, Some(ink));
-}
-
 pub fn draw_glass_separators(c: &mut Canvas, p: &Paint, tb: &ToolBar, rects: &[Rect]) {
     for (item, &rect) in tb.items.iter().zip(rects) {
         if matches!(item, Item::Separator) {
@@ -430,8 +401,10 @@ pub fn draw_glass_separators(c: &mut Canvas, p: &Paint, tb: &ToolBar, rects: &[R
     }
 }
 
+/// With `glass_ink` ([`crate::look::ink_on_glass`]) over the frame's glass and without the
+/// separators: the host lays the label glow under the rest, then [`draw_glass_separators`].
 #[expect(clippy::too_many_arguments)]
-fn draw_strip(
+pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
@@ -664,7 +637,7 @@ mod tests {
         let cs = Theme::default().colors;
         let p = Paint { text: u, ..classic_paint(&cs, 1) };
         let mut c = Canvas::new(200, 44);
-        draw(&mut c, &text, &p, &tb, Rect::new(0, 0, 200, 44), &rects, 22);
+        draw(&mut c, &text, &p, &tb, Rect::new(0, 0, 200, 44), &rects, 22, None);
         let red: Vec<(i32, i32)> = (0..44)
             .flat_map(|y| (0..46).map(move |x| (x, y)))
             .filter(|&(x, y)| c.get(x, y) == RED.argb())
@@ -754,7 +727,7 @@ mod tests {
         let tb = ToolBar { big: true, ..small(vec![drop_button(VIEWS, None, true)]) };
         let r = Rect::new(0, 0, VIEWS_W, BIG_HEIGHT);
         let mut c = Canvas::new(VIEWS_W as u32, BIG_HEIGHT as u32).filled(cs.button_face);
-        draw(&mut c, &renderer(), &classic_paint(&cs, 1), &tb, r, &[r], 11);
+        draw(&mut c, &renderer(), &classic_paint(&cs, 1), &tb, r, &[r], 11, None);
         let inked: Vec<i32> = (0..VIEWS_W)
             .filter(|&x| (0..BIG_HEIGHT).any(|y| c.get(x, y) == cs.button_text.argb()))
             .collect();
@@ -975,7 +948,7 @@ mod tests {
             ..ToolBar::default()
         };
         let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
-        draw_over_glass(&mut c, &text, &theme.paint(), &tb, r, &[r], ink, px);
+        draw(&mut c, &text, &theme.paint(), &tb, r, &[r], px, Some(ink));
         let alpha = |p: &u32| p >> 24;
         let partial = c.pixels.iter().filter(|p| (1..0xFF).contains(&alpha(p)));
         assert!(partial.count() > 0);
@@ -1004,7 +977,7 @@ mod tests {
                 ..ToolBar::default()
             };
             let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
-            draw_over_glass(&mut c, &text, &theme.paint(), &tb, r, &[r], ink, 11);
+            draw(&mut c, &text, &theme.paint(), &tb, r, &[r], 11, Some(ink));
             c.pixels.contains(&ink.argb())
         };
         assert!(inked(None));
@@ -1034,7 +1007,7 @@ mod tests {
         let r = Rect::new(0, 0, 80, BIG_HEIGHT);
         let rects = layout(&tb, &text, 11, r, &theme.controls());
         let mut c = Canvas::new(80, BIG_HEIGHT as u32);
-        draw_over_glass(&mut c, &text, &p, &tb, r, &rects, ink, 11);
+        draw(&mut c, &text, &p, &tb, r, &rects, 11, Some(ink));
         let (mut red_px, mut faded) = (Canvas::new(1, 1), Canvas::new(1, 1));
         red_px.fill_rect(red_px.bounds(), red);
         faded.blit_over_greyed(0, 0, &red_px, 2, 3);
@@ -1070,7 +1043,7 @@ mod tests {
             crate::controls::rebar::layout(&rb, r, &crate::metrics::RebarMetrics::CLASSIC)[1];
         let rects = layout(&tb, &text, 11, band, &ControlMetrics::CLASSIC);
         assert_eq!(rects[0].x, 1, "the first item's frame starts at x 1");
-        draw(&mut c, &text, &classic_paint(cs, 1), &tb, band, &rects, 11);
+        draw(&mut c, &text, &classic_paint(cs, 1), &tb, band, &rects, 11, None);
         crate::raster::write_preview(&c, "toolbar-preview.png");
     }
 }
