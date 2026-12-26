@@ -27,8 +27,7 @@ jobs:
       # Downloads the tree for .github/pacman.sh; the second checkout clones once git is in.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install dependencies
-        run: >-
-          bash .github/pacman.sh base-devel github-cli rust clang nasm pkgconf git python seatd systemd systemd-libs libinput libdrm mesa libglvnd libdisplay-info libxkbcommon xorg-xwayland freetype2 fontconfig pam libxcrypt dbus pipewire glib2 zlib ffmpeg libjxl desktop-file-utils
+        run: bash .github/pacman.sh $(cat .github/ci-image/packages)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # pkgver counts the commits.
@@ -41,16 +40,8 @@ jobs:
         run: |
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            /home/builder/.cargo/registry
-            /home/builder/.cargo/git
-            /home/builder/makepkg/build/reprise/src/target
-          key: nightly-${{ hashFiles('Cargo.lock') }}
-          restore-keys: nightly-
-      # checkout and caches come back owned by root.
-      - run: chown -R builder "$GITHUB_WORKSPACE" /home/builder
+      # The checkout comes back owned by root.
+      - run: chown -R builder "$GITHUB_WORKSPACE"
       - name: Build package
         run: >-
           runuser -u builder -- env HOME=/home/builder REPRISE_MAKEPKG_DIR=/home/builder/makepkg
@@ -91,14 +82,6 @@ jobs:
           # pkgver counts the commits.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            /deb/target
-          key: nightly-deb-${{ hashFiles('Cargo.lock') }}
-          restore-keys: nightly-deb-
       # The checkout belongs to the runner's user, not the container's root.
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Build package
@@ -135,6 +118,8 @@ jobs:
           path: pkg
       - name: Install the package
         run: pacman -U --noconfirm pkg/reprise-[0-9]*.pkg.tar.zst
+      # Without its font no program draws a letter.
+      - run: fc-list | grep -q DejaVu
       - name: Run the installed binaries
         run: |
           line=$(/usr/bin/reprise --version)

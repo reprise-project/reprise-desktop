@@ -15,10 +15,10 @@ pkgdesc="Retro Wayland desktop in the style of Windows 95, XP and 7, with Notepa
 arch=('x86_64')
 url="https://github.com/reprise-project/reprise-desktop"
 license=('GPL-3.0-or-later')
-depends=('seatd' 'libseat.so' 'systemd>=257' 'systemd-libs' 'libinput>=1.26' 'libinput.so' 'libdrm' 'mesa' 'libglvnd' 'libdisplay-info' 'libdisplay-info.so' 'libxkbcommon' 'xorg-xwayland>=23.1' 'freetype2' 'fontconfig' 'pam' 'libpam.so' 'libxcrypt' 'libcrypt.so' 'dbus>=1.15' 'pipewire>=1:1.4' 'glib2' 'libgio-2.0.so' 'libgobject-2.0.so' 'libglib-2.0.so' 'zlib' 'ffmpeg' 'libavcodec.so' 'libavfilter.so' 'libavformat.so' 'libavutil.so' 'libswscale.so' 'libjxl>=0.11.1' 'libjxl.so' 'libjxl_threads.so')
+depends=('seatd' 'libseat.so' 'systemd>=257' 'systemd-libs' 'libinput>=1.26' 'libinput.so' 'libdrm' 'mesa' 'libglvnd' 'libdisplay-info' 'libdisplay-info.so' 'libxkbcommon' 'xorg-xwayland>=23.1' 'freetype2' 'fontconfig' 'ttf-dejavu' 'pam' 'libpam.so' 'libxcrypt' 'libcrypt.so' 'dbus>=1.15' 'pipewire>=1:1.4' 'glib2' 'libgio-2.0.so' 'libgobject-2.0.so' 'libglib-2.0.so' 'zlib' 'ffmpeg' 'libavcodec.so' 'libavfilter.so' 'libavformat.so' 'libavutil.so' 'libswscale.so' 'libjxl>=0.11.1' 'libjxl.so' 'libjxl_threads.so')
 makedepends=('cargo' 'clang' 'nasm' 'pkgconf' 'git' 'python')
 optdepends=('ttf-tahoma: the UI font of Classic and Blue'
-            'ttf-dejavu: fallback font'
+            'adwaita-icon-theme: icons that the chosen theme lacks'
             'noto-fonts: Glass'\''s text without Segoe UI or Selawik'
             'noto-fonts-cjk: Chinese, Japanese and Korean text'
             'wqy-bitmapfont: crisp Chinese text with antialias = false'
@@ -92,13 +92,9 @@ optdepends=('ttf-tahoma: the UI font of Classic and Blue'
             'geoclue: location access and automatic time zone'
             'dconf: GNOME settings in Import from Another Desktop'
             'intel-media-driver: hardware video encoding on Intel graphics'
-            'libva-mesa-driver: hardware video encoding on AMD graphics'
             'nvidia-utils: hardware video encoding on NVIDIA graphics')
 provides=('reprise')
 install=reprise.install
-backup=('etc/pam.d/reprise' 'etc/pam.d/reprise-fingerprint' 'etc/pam.d/reprise-rdp'
-        'etc/pam.d/reprise-login' 'etc/pam.d/reprise-login-greeter' 'etc/pam.d/reprise-login-autologin'
-        'etc/pam.d/reprise-login-remote' 'etc/pam.d/reprise-login-remote-nla' 'etc/pam.d/reprise-login-check')
 # makepkg's lto turns the C shim in libspa-sys into GCC bitcode that rustc's
 # lld cannot link (undefined *_libspa_rs symbols in reprise-portal). The option
 # only touches CFLAGS, CXXFLAGS and LDFLAGS; Rust LTO follows Cargo.toml's
@@ -186,4 +182,6 @@ package() {
   install -Dm644 -t "$etc/pam.d" data/pam.d/*
   install -Dm644 -t "$etc/xdg/autostart" data/autostart/*
   install -Dm644 -t "$etc/geoclue/conf.d" data/geoclue/*
+  # An upgrade keeps an edited one and puts the new file beside it as .pacnew.
+  mapfile -t backup < <(cd "$pkgdir" && find etc -type f)
 }
