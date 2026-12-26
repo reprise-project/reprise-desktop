@@ -220,6 +220,28 @@ fn new_shortcut_to_a_command_that_is_not_there_says_so_and_stays_on_its_page() {
 }
 
 #[test]
+fn new_shortcut_to_a_program_behind_a_link_goes_back_and_names_where_it_leads() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let real = dir.path().join("real-tool");
+    std::fs::copy("/bin/true", &real).expect("a program");
+    let link = dir.path().join("tool");
+    std::os::unix::fs::symlink(&real, &link).expect("a link");
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.run(Command::NewShortcut, &mut ctx);
+    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up_mut() else { panic!("the wizard is up") };
+    w.wizard.set_location(&link.to_string_lossy());
+    ex.new_shortcut_answered(form::Event::Pressed(wizard::NEXT), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up() else { panic!("the wizard stays up") };
+    assert_eq!(w.wizard.page, Page::Target);
+    let form::Control::Lines(problem) = w.wizard.wizard.form.control("problem").unwrap() else {
+        panic!("a note")
+    };
+    let leads = format!("is a link to {}.", real.display());
+    assert!(problem.concat().contains(&leads), "{problem:?}");
+}
+
+#[test]
 fn a_file_dropped_on_new_shortcuts_location_takes_the_place_of_its_text() {
     use repriseapp::Extended;
     use reprisekit::controls::newshortcut::Picked;

@@ -953,12 +953,45 @@ pub(crate) fn shortcut_text(path: &Path, meta: &std::fs::Metadata) -> Option<(Sh
     Some((shortcut, text))
 }
 
-/// Writes a new file, mode 0755 and trusted ([`set_trusted`]): the desktop shows a launcher only
-/// while both. An existing `path` is `AlreadyExists`; without `user.` xattrs it fails and leaves no
-/// file behind.
+/// Why a click on the launcher `text` would be refused, as an error's text; None for a web
+/// shortcut. Stats the program's path.
+pub(crate) fn refusal(text: &str, terminal: &str) -> Option<(Refusal, String)> {
+    let entry = parse_desktop(text, &DesktopId::from_file_name("new.desktop")?)?;
+    let why = LaunchPlan::of(&entry, terminal).err()?;
+    let program = exec_argv(&entry.exec_line).into_iter().next();
+    // With a `Path=` the link may lie on the way to that folder.
+    let real = match why {
+        Refusal::Link(_) if entry.path.is_none() => {
+            program.as_deref().and_then(crate::autostart::find_program)
+        }
+        _ => None,
+    };
+    let said = match (&program, real) {
+        (Some(program), Some(real)) => tr!(
+            "launcher-links-on",
+            program = shown_value(program),
+            target = shown_value(&real.to_string_lossy())
+        ),
+        _ => ExecRefused { name: entry.name, why: Box::new(why.clone()) }.to_string(),
+    };
+    Some((why, said))
+}
+
+/// Refuses a launcher whose program is behind a link that every click would refuse. A missing drive
+/// or an unknown terminal can come right later, so those pass.
+pub(crate) fn refuse_link(text: &str) -> std::io::Result<()> {
+    match refusal(text, DEFAULT_TERMINAL) {
+        Some((Refusal::Link(_), said)) => Err(std::io::Error::other(said)),
+        _ => Ok(()),
+    }
+}
+
+/// A new file, mode 0755 and trusted ([`set_trusted`]), as the desktop shows a launcher only while
+/// both. Fails without `user.` xattrs, over an existing `path` and on [`refuse_link`].
 pub fn write_launcher(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
+    refuse_link(text)?;
     let mut file =
         std::fs::OpenOptions::new().write(true).create_new(true).mode(0o755).open(path)?;
     let written =
@@ -1145,14 +1178,14 @@ pub fn set_launcher_name(path: &Path, name: &str) -> std::io::Result<()> {
     if name.replace(char::is_control, "").trim().is_empty() {
         return Err(Error::new(ErrorKind::InvalidInput, "empty name"));
     }
-    rewrite_launcher(path, |old| with_name(old, name))
+    rewrite_launcher(path, |old| Ok(with_name(old, name)))
 }
 
 /// Replace the launcher at `path` with `edit` of its text, read once ([`read_trusted`]), through
 /// a temp file renamed over it; a symlinked launcher becomes a copy of its target.
 pub(crate) fn rewrite_launcher(
     path: &Path,
-    edit: impl FnOnce(&str) -> String,
+    edit: impl FnOnce(&str) -> std::io::Result<String>,
 ) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind, Write};
     use std::os::unix::fs::PermissionsExt;
@@ -1164,7 +1197,7 @@ pub(crate) fn rewrite_launcher(
         Some(text) => (text, true),
         None => (read_desktop_file(path)?, false),
     };
-    let text = edit(&old);
+    let text = edit(&old)?;
     if text == old {
         return Ok(());
     }
