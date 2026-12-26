@@ -5,7 +5,7 @@
 use std::{sync::Arc, time::Instant};
 
 use reprisekit::{
-    anim::{Ease, Slide, Tween},
+    anim::{Ease, Tween},
     raster::{Canvas, Rect},
     taskbar::TaskGhost,
 };
@@ -136,10 +136,10 @@ fn start_moves(
         let running = bar.task_slides.iter().position(|(k, _)| *k == was);
         let slide = match running.map(|n| bar.task_slides.remove(n).1) {
             Some(mut s) => {
-                s.retarget(to, now);
+                s.retarget(to.into(), now, SLIDE_MS);
                 s
             }
-            None if from != to => Slide::new(from, to, now, SLIDE_MS, Ease::Out),
+            None if from != to => Tween::new(from.into(), to.into(), now, SLIDE_MS, Ease::Out),
             None => continue,
         };
         bar.task_slides.push((key, slide));
@@ -287,8 +287,10 @@ impl State {
             }
             started = true;
             match bar.task_slides.iter_mut().find(|(s, _)| *s == k) {
-                Some((_, s)) => s.retarget(to, now),
-                None => bar.task_slides.push((k, Slide::new(from, to, now, SLIDE_MS, Ease::Out))),
+                Some((_, s)) => s.retarget(to.into(), now, SLIDE_MS),
+                None => bar
+                    .task_slides
+                    .push((k, Tween::new(from.into(), to.into(), now, SLIDE_MS, Ease::Out))),
             }
         }
         if started {
@@ -318,7 +320,7 @@ impl State {
         let Some(bar) = self.bar_mut(tree) else {
             return;
         };
-        bar.task_float = Some((key, Slide::at(x)));
+        bar.task_float = Some((key, Tween::at(x.into())));
         if bar.task_float_drawn != Some(x) {
             self.animate(Anim::TaskSlide);
         }
@@ -341,7 +343,8 @@ impl State {
         let from = bar.task_float_drawn.unwrap_or(at.x(now));
         match slot.filter(|&to| slide && to != from) {
             Some(to) => {
-                bar.task_float = Some((key, Slide::new(from, to, now, GLIDE_MS, Ease::InOut)));
+                bar.task_float =
+                    Some((key, Tween::new(from.into(), to.into(), now, GLIDE_MS, Ease::InOut)));
                 self.animate(Anim::TaskSlide);
             }
             None => {
@@ -586,7 +589,8 @@ mod tests {
         assert!(new_x < old_x, "the last button moved into the closed one's slot");
         // Held where it started, so the frame draws it a whole slot off its new one.
         let later = Instant::now() + std::time::Duration::from_secs(3600);
-        bar.task_slides = vec![(key, Slide::new(old_x, new_x, later, SLIDE_MS, Ease::Out))];
+        bar.task_slides =
+            vec![(key, Tween::new(old_x.into(), new_x.into(), later, SLIDE_MS, Ease::Out))];
         bar.task_ghosts.clear();
         h.state.redraw_taskbars();
         c.destroy(tops.remove(1));

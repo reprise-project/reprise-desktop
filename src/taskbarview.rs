@@ -204,8 +204,8 @@ pub struct Bar {
     more_hot: Option<TaskbarHit>,
     pub(crate) chevron_hot: bool,
     pub chevron_held: bool,
-    pub task_slides: Vec<(taskslide::Key, reprisekit::anim::Slide)>,
-    pub task_float: Option<(taskslide::Key, reprisekit::anim::Slide)>,
+    pub task_slides: Vec<(taskslide::Key, reprisekit::anim::Tween)>,
+    pub task_float: Option<(taskslide::Key, reprisekit::anim::Tween)>,
     pub task_float_drawn: Option<i32>,
     /// Of buttons new to the row, by key.
     pub task_fades: Vec<(taskslide::Key, reprisekit::anim::Tween)>,
@@ -217,7 +217,7 @@ pub struct Bar {
     /// A release now would hide the dragged tray icon: the ^ cell or arrow draws held.
     pub tray_drop_hides: bool,
     pub tray_open: bool,
-    pub tray_reveal: reprisekit::anim::Slide,
+    pub tray_reveal: reprisekit::anim::Tween,
     pub tray_reveal_drawn: i32,
     #[cfg(test)]
     pub draws: usize,
@@ -598,7 +598,7 @@ impl State {
             tray_drag: None,
             tray_drop_hides: false,
             tray_open: false,
-            tray_reveal: reprisekit::anim::Slide::at(0),
+            tray_reveal: reprisekit::anim::Tween::at(0.0),
             tray_reveal_drawn: 0,
             #[cfg(test)]
             draws: 0,
