@@ -938,6 +938,8 @@ model-io-program-keys-refused = { $name }: { $why }
 
 keyboardhost-high-contrast = High Contrast on and off, set on { $page }
 keyboardhost-mouse-keys = MouseKeys on and off, set on { $page }
+keyboardhost-program-shortcut-gone = The program no longer has this shortcut, so its keys were not changed.
+keyboardhost-shortcut-gone = This shortcut was changed or removed outside this window. Press OK to add what you entered as a new shortcut.
 
 model-shortcuts-a-program-shortcut-ends-in-a = A program shortcut ends in a key that is not a modifier.
 model-shortcuts-program-mouse = A program shortcut ends in a key, not the mouse.

@@ -18,7 +18,8 @@ pub(crate) enum Then {
     Import(PathBuf, Bundle),
     RestoreDefaults(Page),
     NewCertificate,
-    StopAutostart(usize),
+    /// Untick the Startup entry with this id.
+    StopAutostart(String),
     /// Delete the file of the Startup entry with this id.
     RemoveStartup(String),
 }
@@ -87,8 +88,10 @@ impl SettingsApp {
             Then::Import(path, bundle) => self.import(&path, &bundle),
             Then::RestoreDefaults(p) => self.restore_defaults(p),
             Then::NewCertificate => self.remote_act(crate::remotehost::Act::NewCertificate),
-            Then::StopAutostart(row) => {
-                if let Some(c) = self.list.checks.as_mut().and_then(|c| c.get_mut(row)) {
+            Then::StopAutostart(id) => {
+                let row = self.entries.iter().position(|e| e.id == id);
+                let checks = self.list.checks.as_mut();
+                if let Some(c) = checks.zip(row).and_then(|(c, row)| c.get_mut(row)) {
                     *c = false;
                 }
                 self.sync_apply();

@@ -1,8 +1,8 @@
 //! The Window Rules page's buttons and its rule dialog.
 
+use crate::apply::row_now;
 use crate::registry::Page;
 use crate::wake::landed;
-use crate::windowrules::Rule;
 use crate::{SettingsApp, ruledlg, rulespage};
 use repriseapp::keys::dialog_input;
 use repriseapp::{Ctx, Event, Reply};
@@ -89,12 +89,13 @@ impl SettingsApp {
                 let on = self.rule_dlg.take().and_then(|(_, on)| on);
                 self.open_windows = None;
                 let rules = &mut self.want.window_rules;
-                let at = (on.as_ref()).and_then(|(i, was)| edited_row(rules, *i, was));
+                let at = (on.as_ref()).and_then(|(i, was)| row_now(was, *i, rules));
                 let at = match at {
                     Some(i) => {
                         rules[i] = rule;
                         i
                     }
+                    // An edited rule that went joins the list as a new one.
                     None if on.is_some_and(|(_, was)| was == rule) => {
                         return Reply::redraw_all();
                     }
@@ -109,14 +110,5 @@ impl SettingsApp {
                 Reply::redraw_all()
             }
         }
-    }
-}
-
-/// Where `was`, the rule at row `i` when the dialog opened, is now that the file may have moved it.
-/// `None` when it went: an edited rule joins the list as a new one, an unedited one is dropped.
-fn edited_row(rules: &[Rule], i: usize, was: &Rule) -> Option<usize> {
-    match rules.get(i) {
-        Some(r) if r == was => Some(i),
-        _ => rules.iter().position(|r| r == was),
     }
 }

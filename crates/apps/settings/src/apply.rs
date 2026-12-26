@@ -9,9 +9,10 @@ use crate::registry::{self, Page};
 use crate::wake::landed;
 use crate::{
     SettingsApp, autostart, config_text, defaultspage, displaypage, menupage, model, pages,
-    quickpage, startmenu,
+    quickpage, rulespage, startmenu,
 };
 use repriseconf::Key;
+use reprisekit::controls::form::Control;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::propsheet;
 use std::collections::HashSet;
@@ -72,6 +73,14 @@ pub(crate) fn startup_entries(
 /// Keys off the defaults of the file's interface and of Classic, worked out once a sync.
 #[derive(Default)]
 struct Apart([Option<Vec<Key>>; 2]);
+
+/// Where `it`, which stood at row `i`, is in `now`; None when it went.
+pub(crate) fn row_now<T: PartialEq>(it: &T, i: usize, now: &[T]) -> Option<usize> {
+    match now.get(i) {
+        Some(n) if n == it => Some(i),
+        _ => now.iter().position(|n| n == it),
+    }
+}
 
 impl SettingsApp {
     pub(crate) fn user_autostart(&self) -> PathBuf {
@@ -174,7 +183,7 @@ impl SettingsApp {
             return;
         }
         self.list.toggle(row);
-        self.ask(run_as_question().into(), Then::StopAutostart(row));
+        self.ask(run_as_question().into(), Then::StopAutostart(autostart::RUN_AS.into()));
     }
 
     fn checks(&self) -> Vec<bool> {
@@ -575,11 +584,12 @@ impl SettingsApp {
             }
             return keys_moved || display;
         }
-        let mode = self.want.mode.clone();
+        let was = self.want.clone();
         model::rebase(&mut self.want, &self.loaded, &fresh);
         self.loaded = fresh;
+        self.follow_picks(&was);
         pages::write(&mut self.sheet, &self.want, &self.xkb, &self.system_layout);
-        if self.want.mode != mode {
+        if self.want.mode != was.mode {
             self.show_mode_face();
         }
         self.menu_icons_due = true;
@@ -590,6 +600,30 @@ impl SettingsApp {
         self.show_monitor();
         self.sync_apply();
         true
+    }
+
+    /// The rows picked in the lists of `was` stay picked where the file moved them, one it dropped
+    /// does not. Runs before the lists are filled again.
+    fn follow_picks(&mut self, was: &model::Settings) {
+        let now = &self.want;
+        if let Some(i) = self.shortcuts.selection.picked() {
+            let at = (model::rows(was).get(i)).and_then(|it| row_now(it, i, &model::rows(now)));
+            self.shortcuts.selection.set_only(at);
+        }
+        let layout = pages::layout_selection(&self.sheet)
+            .and_then(|i| row_now(was.layouts().get(i)?, i, &now.layouts()));
+        let rule = rulespage::picked(&self.sheet.pages[Page::WindowRules.index()])
+            .and_then(|i| row_now(was.window_rules.get(i)?, i, &now.window_rules));
+        let picks = [
+            (Page::Keyboard, pages::KB_LAYOUTS, layout),
+            (Page::WindowRules, rulespage::LIST, rule),
+        ];
+        for (page, id, at) in picks {
+            let item = self.sheet.pages[page.index()].item_mut(id);
+            if let Some(Control::ListBox { list, .. }) = item.map(|i| &mut i.control) {
+                list.selected = at;
+            }
+        }
     }
 
     pub(crate) fn revert(&mut self) {

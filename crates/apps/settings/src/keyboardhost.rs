@@ -62,37 +62,38 @@ impl SettingsApp {
         (self.want.high_contrast_shortcut, self.want.key_shortcuts)
     }
 
-    /// A program's and the [`Self::desktop_keys`] go by their text, so the conflict note names
+    /// But those of list row `at`. All but the binds go by their text, so the conflict note names
     /// them.
-    pub(crate) fn taken_keys(&self, row: Option<model::Row>) -> Vec<model::Shortcut> {
+    pub(crate) fn taken_keys(&self, at: Option<usize>) -> Vec<model::Shortcut> {
         let binds = (self.want.shortcuts.iter().enumerate())
-            .filter(|(i, _)| row != Some(model::Row::Bind(*i)))
+            .filter(|(i, _)| at != Some(*i))
             .map(|(_, o)| o.clone());
         let name = |app: &str| self.app_names.get(app).cloned().unwrap_or_else(|| app.to_string());
+        let first = self.want.shortcuts.len();
         let programs = (self.want.programs.iter().enumerate())
-            .filter(|(i, p)| row != Some(model::Row::Program(*i)) && !p.keys.is_empty())
+            .filter(|(i, p)| at != Some(first + i) && !p.keys.is_empty())
             .map(|(_, p)| {
                 model::Shortcut::new(&p.keys, &model::program_text(p, &name(&p.app)), "")
             });
         (binds.chain(programs).chain(self.desktop_keys())).collect()
     }
 
-    pub(crate) fn open_shortcut(&mut self, row: Option<usize>) {
-        let target = row.map(model::Row::Bind);
-        let sc = row.and_then(|i| self.want.shortcuts.get(i));
-        let others = self.taken_keys(target);
-        self.shortcut = Some((shortcutdlg::ShortcutDialog::new(sc, others), target));
+    pub(crate) fn open_shortcut(&mut self, at: Option<usize>) {
+        let sc = at.and_then(|i| self.want.shortcuts.get(i));
+        let dialog = shortcutdlg::ShortcutDialog::new(sc, self.taken_keys(at));
+        let row = at.and_then(|i| model::rows(&self.want).into_iter().nth(i));
+        self.shortcut = Some((dialog, row));
     }
 
     pub(crate) fn edit_shortcut(&mut self) -> Reply {
         let Some(i) = self.shortcuts.selection.picked() else {
             return Reply::none();
         };
-        match model::row(&self.want, i) {
-            Some(model::Row::Bind(j)) => self.open_shortcut(Some(j)),
-            Some(r @ model::Row::Program(j)) => {
-                let others = self.taken_keys(Some(r));
-                let keys = &self.want.programs[j].keys;
+        match model::rows(&self.want).into_iter().nth(i) {
+            Some(model::Row::Bind(_)) => self.open_shortcut(Some(i)),
+            Some(r @ model::Row::Program { .. }) => {
+                let others = self.taken_keys(Some(i));
+                let keys = &self.want.programs[i - self.want.shortcuts.len()].keys;
                 let dialog = shortcutdlg::ShortcutDialog::for_program(keys, others);
                 self.shortcut = Some((dialog, Some(r)));
             }
@@ -104,36 +105,42 @@ impl SettingsApp {
     /// Replaces the row the dialog was opened on or goes after the binds; a "none" row on its chord
     /// goes. Returns its list row.
     pub(crate) fn accept_shortcut(&mut self, sc: model::Shortcut) -> usize {
-        let target = self.shortcut.take().and_then(|(_, row)| row);
+        let row = self.shortcut.take().and_then(|(_, row)| row);
+        let target = row.and_then(|r| model::rows(&self.want).iter().position(|o| *o == r));
         let freed = (self.want.shortcuts.iter().enumerate()).position(|(i, o)| {
-            target != Some(model::Row::Bind(i))
+            target != Some(i)
                 && o.action == repriseconf::keybind::NONE
                 && repriseconf::keybind::same(&o.keys, &sc.keys)
         });
         let target = match (target, freed) {
-            (Some(model::Row::Bind(i)), Some(j)) if i < self.want.shortcuts.len() => {
+            (Some(i), Some(j)) if i < self.want.shortcuts.len() => {
                 self.want.shortcuts.remove(j);
-                Some(model::Row::Bind(if j < i { i - 1 } else { i }))
+                Some(if j < i { i - 1 } else { i })
             }
-            (None, Some(j)) => Some(model::Row::Bind(j)),
+            (None, Some(j)) => Some(j),
             (target, _) => target,
         };
-        let row = match target {
-            Some(model::Row::Program(j)) if j < self.want.programs.len() => {
-                self.want.programs[j].keys = sc.keys;
-                self.want.shortcuts.len() + j
-            }
-            Some(model::Row::Bind(i)) if i < self.want.shortcuts.len() => {
-                model::replace(&mut self.want, i, sc);
-                i
-            }
-            _ => {
-                self.want.shortcuts.push(sc);
-                self.want.shortcuts.len() - 1
-            }
-        };
+        let binds = self.want.shortcuts.len();
+        match target {
+            Some(i) if i < binds => model::replace(&mut self.want, i, sc),
+            Some(i) => self.want.programs[i - binds].keys = sc.keys,
+            None => self.want.shortcuts.push(sc),
+        }
         self.fill_shortcuts();
-        row
+        target.unwrap_or(binds)
+    }
+
+    /// The box says that the entry it was opened on, `row`, left config.toml. With `sc`, what was
+    /// typed, it goes on as Add Shortcut; a program alone adds its own.
+    fn shortcut_gone(&mut self, row: &model::Row, sc: &model::Shortcut) {
+        if matches!(row, model::Row::Program { .. }) {
+            self.fail(&tr!("keyboardhost-program-shortcut-gone"));
+            return;
+        }
+        let mut dialog = shortcutdlg::ShortcutDialog::new(Some(sc), self.taken_keys(None));
+        dialog.title = tr!("shortcutdlg-add-shortcut");
+        self.shortcut = Some((dialog, None));
+        self.fail(&tr!("keyboardhost-shortcut-gone"));
     }
 
     /// The next step: install squeekboard, then start it at log on.
@@ -149,19 +156,17 @@ impl SettingsApp {
     }
 
     pub(crate) fn sync_shortcut_buttons(&mut self) {
-        let on =
-            (self.shortcuts.selection.picked()).and_then(|i| model::row(&self.want, i)).is_some();
+        let on = self.shortcuts.selection.picked().is_some();
         let page = &mut self.sheet.pages[Page::Shortcuts.index()];
         page.set_enabled(pages::SC_EDIT, on);
         page.set_enabled(pages::SC_REMOVE, on);
     }
 
     pub(crate) fn remove_shortcut(&mut self) -> Reply {
-        let Some(r) = (self.shortcuts.selection.picked()).and_then(|i| model::row(&self.want, i))
-        else {
+        let Some(i) = self.shortcuts.selection.picked() else {
             return Reply::none();
         };
-        model::forget(&mut self.want, r);
+        model::forget(&mut self.want, i);
         self.fill_shortcuts();
         self.sync_apply();
         Reply::redraw()
@@ -181,6 +186,11 @@ impl SettingsApp {
                 Reply::redraw_all()
             }
             shortcutdlg::Outcome::Accept(sc) => {
+                let row = self.shortcut.as_ref().and_then(|(_, row)| row.clone());
+                if let Some(row) = row.filter(|r| !model::rows(&self.want).contains(r)) {
+                    self.shortcut_gone(&row, &sc);
+                    return Reply::redraw_all();
+                }
                 let row = self.accept_shortcut(sc);
                 let lay = listview::layout(
                     &self.shortcuts,
