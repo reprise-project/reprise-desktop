@@ -1105,7 +1105,8 @@ pub(crate) fn mime_description_in(mime: &str, dirs: &[PathBuf]) -> std::io::Resu
 
 fn is_mount_failure(e: &std::io::Error) -> bool {
     use std::io::ErrorKind::{NotConnected, TimedOut};
-    matches!(e.kind(), NotConnected | TimedOut) || e.raw_os_error() == Some(libc::EIO)
+    let lost = |errno| errno == libc::EIO || reprisekit::ioerr::no_answer(errno);
+    matches!(e.kind(), NotConnected | TimedOut) || e.raw_os_error().is_some_and(lost)
 }
 
 pub fn comment_of(xml: &str) -> Option<String> {
@@ -1353,19 +1354,7 @@ fn lists_unless_broken(
     for p in paths {
         match read(p) {
             Ok(text) => lists.push((text, p.clone())),
-            Err(e)
-                if matches!(
-                    e.raw_os_error(),
-                    Some(
-                        libc::ENOTCONN
-                            | libc::EIO
-                            | libc::ESTALE
-                            | libc::ETIMEDOUT
-                            | libc::EHOSTDOWN
-                            | libc::ECONNABORTED
-                    )
-                ) =>
-            {
+            Err(e) if is_mount_failure(&e) => {
                 log::warn!("mime-apps list {}: {e}", p.display());
                 return None;
             }

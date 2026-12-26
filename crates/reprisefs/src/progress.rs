@@ -47,19 +47,8 @@ impl Cause {
         match errno(e) {
             Some(libc::ENOSPC | libc::EDQUOT) => Cause::Full,
             Some(libc::EROFS) => Cause::ReadOnly,
-            Some(
-                libc::EIO
-                | libc::ENODEV
-                | libc::ENXIO
-                | libc::ENOMEDIUM
-                | libc::ENOTCONN
-                | libc::ESTALE
-                | libc::ETIMEDOUT
-                | libc::ESHUTDOWN
-                | libc::EHOSTDOWN
-                | libc::EHOSTUNREACH
-                | libc::ENETUNREACH,
-            ) => Cause::Gone,
+            Some(libc::EIO | libc::ENODEV | libc::ENXIO | libc::ENOMEDIUM) => Cause::Gone,
+            Some(errno) if reprisekit::ioerr::no_answer(errno) => Cause::Gone,
             _ => Cause::Item,
         }
     }
@@ -987,6 +976,11 @@ mod tests {
         assert_eq!(Cause::of(&named), Cause::Full);
         assert_eq!(Cause::of(&std::io::Error::other(full())), Cause::Full);
         assert_eq!(Cause::of(&std::io::Error::other("x")), Cause::Item);
+        let cut = crate::ops::in_tree(
+            Path::new("a"),
+            std::io::Error::from_raw_os_error(libc::ECONNABORTED),
+        );
+        assert_eq!(Cause::of(&cut), Cause::Gone);
     }
 
     #[test]

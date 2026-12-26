@@ -2,6 +2,22 @@
 
 use std::io;
 
+/// Whether `errno` is one of a share or another mount whose server is gone or does not answer: a
+/// call that the end of a FUSE mount cut off gets ECONNABORTED, each one after it ENOTCONN.
+pub fn no_answer(errno: i32) -> bool {
+    matches!(
+        errno,
+        libc::ENOTCONN
+            | libc::ECONNABORTED
+            | libc::ESTALE
+            | libc::ETIMEDOUT
+            | libc::ESHUTDOWN
+            | libc::EHOSTDOWN
+            | libc::EHOSTUNREACH
+            | libc::ENETUNREACH
+    )
+}
+
 /// The wording a file error takes; None for one that has none.
 fn kind_of(e: &io::Error) -> Option<&'static str> {
     use io::ErrorKind as K;
@@ -16,7 +32,8 @@ fn kind_of(e: &io::Error) -> Option<&'static str> {
         K::FileTooLarge => "too-large",
         K::InvalidFilename => "long-name",
         K::ResourceBusy | K::ExecutableFileBusy => "busy",
-        K::TimedOut | K::HostUnreachable | K::NotConnected | K::StaleNetworkFileHandle => "silent",
+        _ if e.raw_os_error().is_some_and(no_answer) => "silent",
+        K::TimedOut | K::NotConnected => "silent",
         _ => return None,
     })
 }
@@ -112,7 +129,9 @@ mod tests {
         assert_eq!(os(libc::ENOTDIR), "A file is where a folder should be");
         assert_eq!(os(libc::EFBIG), "The file is too large for the drive");
         assert_eq!(os(libc::EIO), "The drive cannot be read or written");
-        assert_eq!(os(libc::ESTALE), "The location is not responding");
+        for errno in [libc::ESTALE, libc::ECONNABORTED, libc::EHOSTDOWN] {
+            assert_eq!(os(errno), "The location is not responding");
+        }
         assert_eq!(os(libc::ELOOP), "Too many levels of symbolic links");
         for errno in 1..134 {
             let said = os(errno);
