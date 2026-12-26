@@ -300,6 +300,11 @@ launcher-allow-failed = Cannot allow { $name } to launch: { $error }
 folder-options-title-folder-options = Folder Options
 
 rename-title = Rename
+# After why a rename of $count items or more failed, when that many could not get their old names back.
+rename-names-kept = { $count ->
+    [one] 1 item keeps its new name. Undo gives it the old one back.
+   *[other] { $count } items keep their new names. Undo gives them the old ones back.
+}
 rename-replan-not-a-valid-name = not a valid name
 # Beside a new name in the Rename preview.
 rename-replan-slash = cannot contain /

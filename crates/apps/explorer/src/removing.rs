@@ -19,6 +19,7 @@ use reprisefs::undo::{Running, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
 use reprisekit::controls::copyprogress::{InZip, Kind};
 use reprisekit::tr;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -189,7 +190,14 @@ impl Removing {
                     && e.kind() != std::io::ErrorKind::Interrupted
                 {
                     let name = from.file_name().unwrap_or_default().to_string_lossy();
-                    let text = reprisefs::names::failed_text(&name, &e);
+                    let mut text = reprisefs::names::failed_text(&name, &e);
+                    // Names that swap go through one in between, so a file may have two steps.
+                    let on: HashSet<&Path> =
+                        self.batch.iter().flat_map(Undoable::restores).collect();
+                    let kept = self.batch.iter().filter(|step| !on.contains(step.path())).count();
+                    if kept > 0 {
+                        text = format!("{text}\n\n{}", tr!("rename-names-kept", count = kept));
+                    }
                     self.failed.get_or_insert((tr!("rename-title"), text));
                 }
             }
