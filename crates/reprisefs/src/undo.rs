@@ -25,7 +25,7 @@ use crate::zipwrite::ZipUndo;
 
 pub(crate) mod format;
 mod store;
-pub use store::{Filled, Heads, Hold, Running, SharedUndo, Turning, Unsaved};
+pub use store::{Filled, Heads, Hold, Running, SharedUndo, Turning};
 pub(crate) use store::{LARGEST_ENTRY, moded_bytes};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -833,6 +833,8 @@ pub struct Step {
     /// The later step that puts a file at the name this one takes one from, with its `before`.
     next: Option<(Undoable, Arc<Before>)>,
     before: Arc<Before>,
+    /// Where the later step that goes on with its file ([`Step::carried`]) puts it.
+    on: Option<PathBuf>,
     /// It renames a file on from the name in between that an earlier step gives it, as names that
     /// swap go through one ([`crate::batchrename::steps`]).
     carried: bool,
@@ -851,6 +853,7 @@ impl Step {
             since: Since::Copied,
             next: None,
             before: Arc::default(),
+            on: None,
             carried: false,
             amid: false,
         }
@@ -870,7 +873,10 @@ impl Step {
         };
         let from = out.inverses.len();
         let done = match given_up {
-            true => Ok(()),
+            true => {
+                self.went_back(out);
+                Ok(())
+            }
             false => {
                 let next = self.next.as_ref().map_or(Ok(()), |(next, _)| next.ready());
                 // The bin records the file's own name, which `path` may have in another case.
@@ -889,6 +895,7 @@ impl Step {
                     done = Err(e);
                 }
                 match done {
+                    Err(e) if settled(&e) && self.went_back(out) => Ok(()),
                     Err(e) => {
                         let taken = e.kind() == io::ErrorKind::AlreadyExists;
                         self.step.pass_over(e, self.several, self.since, out)?;
@@ -918,6 +925,26 @@ impl Step {
             }
         }
         done
+    }
+
+    /// Whether an undo that was killed since had put its item back. `out` then holds that for Redo.
+    fn went_back(&self, out: &mut Reversed) -> bool {
+        let there = |from: &Path, id: Option<ItemId>| {
+            let at = |p: &Path| id.is_some() && same_item(p, id).is_ok();
+            at(from) || self.on.as_deref().is_some_and(at)
+        };
+        let back = match &self.step {
+            Undoable::Rename { from, to, id } if there(from, *id) => {
+                Undoable::Rename { from: to.clone(), to: from.clone(), id: *id }
+            }
+            Undoable::Move { from, to, id, left: None, .. } if there(from, *id) => {
+                let (from, to) = (to.clone(), from.clone());
+                Undoable::Move { from, to, listed: false, id: *id, left: None, link: None }
+            }
+            _ => return false,
+        };
+        out.inverses.push(back);
+        true
     }
 
     /// Gives the name of a replaced file that cannot go back to the one that had replaced it again.
@@ -980,10 +1007,10 @@ impl Undo {
         }
     }
 
-    /// The copies its steps from the `from`th on keep ([`crate::zipwrite::Kept`]).
-    fn copies(&self, from: usize) -> Vec<PathBuf> {
+    /// The copies its steps keep ([`crate::zipwrite::Kept`]).
+    fn copies(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
-        (self.steps.iter().skip(from)).for_each(|s| s.copies(&mut out));
+        self.steps.iter().for_each(|s| s.copies(&mut out));
         out
     }
 
@@ -1060,6 +1087,7 @@ impl Undo {
         let amid = self.amid();
         let carried = self.carried();
         let mut fills: HashMap<&PathBuf, (Undoable, Arc<Before>)> = HashMap::new();
+        let mut on = HashMap::new();
         let mut run: Vec<Step> = Vec::new();
         // From the last on, so that `fills` holds the later steps only.
         for (i, step) in self.steps.iter().enumerate().rev() {
@@ -1070,11 +1098,15 @@ impl Undo {
                 erase,
                 since: self.since(),
                 next: step.takes().and_then(|p| fills.get(p)).cloned(),
+                on: on.remove(&i),
                 carried: carried[i].is_some(),
                 amid: amid[i],
                 before: Arc::clone(&before),
             });
             fills.extend(step.fills().map(|p| (p, (step.clone(), before))));
+            if let (Some(earlier), Undoable::Rename { from, .. }) = (carried[i], step) {
+                on.insert(earlier, from.clone());
+            }
         }
         run.reverse();
         run
@@ -1271,7 +1303,7 @@ fn unwritten(
 /// entry stays on the stack, owning the copy, to try again.
 #[derive(Debug)]
 pub struct CopyKept {
-    pub why: String,
+    why: String,
     copy: PathBuf,
 }
 
@@ -2410,7 +2442,7 @@ mod tests {
         let (done, error, reversed) = undo.reverse(Some(bins), false);
         assert!(error.is_none(), "{error:?}");
         let filled = reversed.filled();
-        u.put_back(undo, running, done, None, reversed).unwrap();
+        u.put_back(undo, running, done, None, reversed);
         u.make_room(bins, filled);
     }
 
@@ -2578,7 +2610,7 @@ mod tests {
         let (done, error, reversed) = undo.reverse(Some(bins), false);
         assert!(done == steps && error.is_none(), "{error:?}");
         let said: Vec<_> = reversed.passed.iter().map(|p| p.line.clone()).collect();
-        u.put_back(undo, running, done, None, reversed).unwrap();
+        u.put_back(undo, running, done, None, reversed);
         let [said] = said.try_into().unwrap();
         said
     }
@@ -3242,6 +3274,10 @@ mod tests {
                 let undone = undone(renumbered(step.clone()));
                 assert_eq!(undone.is_ok(), known, "{fs:x} {step:?}: {undone:?}");
             }
+            if known {
+                ["m", "r"].iter().for_each(|n| fs::remove_file(p(n)).unwrap());
+                fs::remove_dir(p("f")).unwrap();
+            }
             for step in steps.into_iter().filter(|_| known) {
                 fs::write(step.path(), "made anew").unwrap();
                 undone(renumbered(step.clone())).expect_err("another file");
@@ -3634,7 +3670,7 @@ mod tests {
         let text = format!("{text:?}");
         assert!(text.contains("2020/b.jpg") && text.contains("2020/c.jpg"));
         assert!(!text.contains("a.jpg") && !text.contains("d.jpg"));
-        undos.put_back(undo, running, done, error.as_ref(), reversed).unwrap();
+        undos.put_back(undo, running, done, error.as_ref(), reversed);
         let read = |n: &str| fs::read_to_string(p(n)).unwrap();
         assert_eq!((read("a.jpg"), read("d.jpg")), ("a.jpg".into(), "d.jpg".into()));
         assert_eq!((read("2020/b.jpg"), read("c.jpg")), ("edited".into(), "another".into()));
@@ -3645,7 +3681,7 @@ mod tests {
         let (undo, running) = undos.take().unwrap();
         let (done, error, reversed) = undo.reverse(None, false);
         assert!(error.is_none() && reversed.unmerged_box(None).is_none());
-        undos.put_back(undo, running, done, None, reversed).unwrap();
+        undos.put_back(undo, running, done, None, reversed);
         assert_eq!(read("c.jpg"), "c.jpg");
         assert!(!p("2020").exists(), "its folder goes once it is empty");
         assert_eq!(undos.label(), None);
@@ -3917,7 +3953,7 @@ mod tests {
         crate::places::PULLED.set(None);
         assert!(out.unmerged_box(None).is_some() && out.unmerged_box(Some(&e)).is_none());
 
-        undos.put_back(undo, running, 1, Some(&e), out).unwrap();
+        undos.put_back(undo, running, 1, Some(&e), out);
         fs::remove_file(t.path().join("c.txt")).unwrap();
         let (undo, _running) = undos.take().unwrap();
         let (done, error, _) = undo.reverse(None, false);

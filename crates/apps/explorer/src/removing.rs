@@ -15,7 +15,7 @@ use reprisefs::removal::{Removal, RemoveEvent, RemoveJob, Removed};
 use reprisefs::replace::Replacing;
 use reprisefs::rights::{Picked, Room};
 use reprisefs::trash::{Bins, Counted, Emptied};
-use reprisefs::undo::{Running, SharedUndo, Undo, Undoable};
+use reprisefs::undo::{Running, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
 use reprisekit::controls::copyprogress::{InZip, Kind};
 use reprisekit::tr;
@@ -120,8 +120,8 @@ pub(crate) struct Removing {
 }
 
 /// The entry of an Undo, the step it stopped at, which goes back late when it is the stuck one,
-/// its [`Undoing::dirs`] and whether it is a Redo.
-type Stopped = (reprisefs::undo::EntryId, Undoable, Vec<PathBuf>, bool);
+/// and its [`Undoing::dirs`].
+type Stopped = (reprisefs::undo::EntryId, Undoable, Vec<PathBuf>);
 
 impl Removing {
     fn did(&mut self, index: usize, removed: Removed, departures: &mut Departures) {
@@ -536,9 +536,8 @@ impl Explorer {
     /// queued Undo or Redo is back in the history before the running job's end is recorded there.
     pub(crate) fn cancel_removals(&mut self, ctx: &Ctx) {
         for u in std::mem::take(&mut self.remove_queue).into_iter().filter_map(|p| p.undo) {
-            let redoing = u.undo.redoing();
-            self.put_undo_back(ctx, redoing, move |undos| {
-                undos.put_back(u.undo, u.running, 0, None, u.reversed).map(drop)
+            self.record_undos(ctx, move |undos| {
+                undos.put_back(u.undo, u.running, 0, None, u.reversed);
             });
         }
         self.waiting_undo = None;
@@ -674,7 +673,7 @@ impl Explorer {
         let mut reply = match r.undo.take() {
             Some(u) => {
                 let stopped = u.undo.steps().get(r.done).cloned();
-                r.stopped = stopped.map(|step| (u.undo.entry(), step, u.dirs.clone(), redoing));
+                r.stopped = stopped.map(|step| (u.undo.entry(), step, u.dirs.clone()));
                 self.undo_ended(u, r.done, ctx)
             }
             None => self.record_removal(&mut r, ctx),
@@ -837,20 +836,12 @@ impl Explorer {
             let items = u.undo.steps().len().saturating_sub(done);
             let left = undos.put_back(u.undo, u.running, done, u.error.as_ref(), u.reversed);
             // The erase question takes an entry off the history, never off the Redo list.
-            let left = left.map(|id| id.filter(|_| !redoing).map(|id| (id, items)));
+            let left = left.filter(|_| !redoing).map(|id| (id, items));
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 ex.sync_undo();
                 // What a step put back only in part is told first; a failure after it queues.
                 let warned = unmerged.map(|(title, text)| ex.warning_over(None, &title, text, ctx));
-                let failed = match (u.error, left) {
-                    (error, Err(unsaved)) => {
-                        let (title, text) =
-                            crate::fileops::undo_unsaved(error.as_ref(), unsaved, redoing);
-                        Some(ex.message_box(&title, text, ctx))
-                    }
-                    (Some(e), Ok(left)) => Some(ex.undo_failed(&e, left, redoing, gives_up, ctx)),
-                    (None, Ok(_)) => None,
-                };
+                let failed = u.error.map(|e| ex.undo_failed(&e, left, redoing, gives_up, ctx));
                 warned.or(failed).unwrap_or_else(Reply::redraw)
             })
         });
@@ -864,7 +855,7 @@ impl Explorer {
     /// The step an Undo was stuck in went back after all, and did `reversed` besides.
     fn went_back_late(
         &mut self,
-        (entry, step, dirs, redoing): Stopped,
+        (entry, step, dirs): Stopped,
         reversed: reprisefs::undo::Reversed,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -874,29 +865,9 @@ impl Explorer {
             reply = reply.and(self.warning_over(None, &title, text, ctx));
         }
         let filled = reversed.filled();
-        self.put_undo_back(ctx, redoing, move |undos| undos.went_back_late(entry, &step, reversed));
+        self.record_undos(ctx, move |undos| undos.went_back_late(entry, &step, reversed));
         self.make_room(filled, ctx);
         reply
-    }
-
-    /// Runs `edit`, which puts back what an Undo or Redo left, with a box when it is not written.
-    fn put_undo_back(
-        &mut self,
-        ctx: &Ctx,
-        redoing: bool,
-        edit: impl FnOnce(&SharedUndo) -> Result<(), reprisefs::undo::Unsaved> + Send + 'static,
-    ) {
-        self.edit_undos(ctx, move |undos| {
-            let left = edit(undos);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                ex.sync_undo();
-                let Err(unsaved) = left else {
-                    return Reply::redraw();
-                };
-                let (title, text) = crate::fileops::undo_unsaved(None, unsaved, redoing);
-                ex.message_box(&title, text, ctx)
-            })
-        });
     }
 }
 

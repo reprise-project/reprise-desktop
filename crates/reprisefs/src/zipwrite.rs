@@ -3110,7 +3110,7 @@ mod tests {
                 panic!("a failure and the end, not {got:?}");
             };
             assert_eq!(reprisekit::ioerr::why(error), why);
-            let left = undo.put_back(u, running, 0, Some(error), Default::default()).unwrap();
+            let left = undo.put_back(u, running, 0, Some(error), Default::default());
             assert!(left.is_some() && undo.label() == label, "it can be tried again");
             assert_eq!(std::fs::read(&zip).unwrap(), before);
         }
@@ -3676,7 +3676,7 @@ mod tests {
     fn undo_top(undo: &crate::undo::SharedUndo) -> std::io::Result<()> {
         let (u, running) = undo.take().expect("an entry to undo");
         let (done, error, reversed) = u.reverse(None, false);
-        undo.put_back(u, running, done, error.as_ref(), reversed).unwrap();
+        undo.put_back(u, running, done, error.as_ref(), reversed);
         error.map_or(Ok(()), Err)
     }
 
@@ -3822,7 +3822,7 @@ mod tests {
         let (u, running) = undo.take().expect("Undo Copy");
         let (done, error, reversed) = u.reverse(None, false);
         assert!(error.is_none(), "Undo takes c.txt out: {error:?}");
-        assert_eq!(undo.put_back(u, running, done, None, reversed).unwrap(), None);
+        assert_eq!(undo.put_back(u, running, done, None, reversed), None);
         undo_top(&undo).expect("Undo puts a.txt back");
         assert_eq!(held(&zip), ["a.txt", "b.txt"]);
     }

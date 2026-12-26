@@ -2572,6 +2572,12 @@ fn a_new_folder_is_selected_in_rename_and_the_menu_then_offers_undo_rename() {
     ));
 }
 
+/// What Explorer's undo of the top entry `id`, of one step, leaves once it ended.
+fn take_off(undos: &reprisefs::undo::SharedUndo, id: reprisefs::undo::EntryId) {
+    let (undo, running) = undos.take_entry(id).unwrap().unwrap();
+    undos.put_back(undo, running, 1, None, Default::default());
+}
+
 fn ctrl_z(h: &mut crate::harness::Harness) {
     chord(h, &[CTRL], 44);
 }
@@ -3275,7 +3281,7 @@ fn ctrl_z_during_an_undo_starts_the_next_older_at_its_end_but_not_one_answered_n
         h.state.children_ended();
         assert_eq!(job_args(&h).len(), 1, "one undo at a time");
         if end != "answered no" {
-            drop(undos.take_entry(ids[1]));
+            take_off(&undos, ids[1]);
         }
         if end == "a newer entry" {
             undos.push(reprisefs::undo::Undoable::New(desk.join("c.txt"), None));
@@ -4237,7 +4243,7 @@ fn an_undone_rename_gives_the_icon_its_cell_back() {
         for _ in 1..names.len() {
             ctrl_z(&mut h);
             let undos = &h.state.desktop.as_ref().unwrap().undos;
-            drop(undos.take_entry(undos.head().unwrap().0));
+            take_off(undos, undos.head().unwrap().0);
         }
         assert_eq!(job_args(&h).len(), names.len() - 1, "{names:?}");
         std::fs::rename(desk.join(names[names.len() - 1]), desk.join(names[0])).unwrap();

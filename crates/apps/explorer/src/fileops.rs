@@ -3505,25 +3505,6 @@ pub(crate) fn undo_failure(e: &std::io::Error, redoing: bool) -> (String, String
     }
 }
 
-/// The box when the history could not take back what an Undo or Redo left that `failed`, or that
-/// Cancel stopped.
-pub(crate) fn undo_unsaved(
-    failed: Option<&std::io::Error>,
-    unsaved: reprisefs::undo::Unsaved,
-    redoing: bool,
-) -> (String, String) {
-    let (title, _) = undo_failure(&unsaved.error, redoing);
-    let failed = failed.map(|e| match reprisefs::undo::CopyKept::of(e) {
-        // The rest of its text says to try again.
-        Some(kept) => undo_failure(&std::io::Error::other(kept.why.as_str()), redoing).1,
-        None => undo_failure(e, redoing).1,
-    });
-    let what = if redoing { "redo" } else { "undo" };
-    let lost = tr!("undo-rest-unsaved", what = what, e = reprisekit::ioerr::why(&unsaved.error));
-    let text: Vec<_> = failed.into_iter().chain([lost]).chain(unsaved.copies).collect();
-    (title, text.join("\n\n"))
-}
-
 /// What the box about the folder `asker` asks about says of the files inside. A put `into_zip` asks
 /// about none of them: the zip's go, unless Skip stands for all files
 /// ([`Explorer::start_zip_add`]).

@@ -767,14 +767,14 @@ fn a_folder_shown_whose_accent_a_delete_in_it_joined_stays_shown() {
     wake_until(&mut ex, &mut ctx, in_tree);
 }
 
-/// The text of the box after `command`, whose job ends once `meanwhile` ran and `new`, the file the
-/// history is written to first, cannot be made.
+/// The text of the box, if any, after `command`, whose job ends once `meanwhile` ran and `new`, the
+/// file the history is written to first, cannot be made.
 fn box_once_unsaved(
     ex: &mut Explorer,
     (command, new): (Command, &Path),
     ctx: &mut repriseapp::Ctx,
     meanwhile: impl FnOnce(&mut Explorer),
-) -> String {
+) -> Option<String> {
     ex.run(command, ctx);
     reprisebus::testbus::until("the job started", || {
         ex.poll_jobs(ctx);
@@ -783,15 +783,16 @@ fn box_once_unsaved(
     std::fs::create_dir(new).expect("mkdir");
     meanwhile(ex);
     ex.finish_puts(ctx);
-    assert_eq!(ex.dialogs.len(), 1, "one box");
-    match ex.dialog() {
-        Some(Dialog::Message { text, .. }) => text.to_string(),
+    std::fs::remove_dir(new).expect("rmdir");
+    assert!(ex.dialogs.len() <= 1, "one box");
+    ex.dialog().map(|d| match d {
+        Dialog::Message { text, .. } => text.to_string(),
         _ => panic!("a message box"),
-    }
+    })
 }
 
 #[test]
-fn an_undo_or_redo_the_history_cannot_take_back_says_so_and_where_the_deleted_file_is() {
+fn an_undo_or_redo_the_history_cannot_take_back_keeps_its_entry() {
     let mut ctx = test_ctx();
     for cancel in [true, false] {
         let (t, zip, _) = zip_beside(&[("old.txt", "old"), ("top.txt", "top")], &[], &mut ctx);
@@ -832,17 +833,17 @@ fn an_undo_or_redo_the_history_cannot_take_back_says_so_and_where_the_deleted_fi
             }
             drop(held);
         });
-        let lost = "This action can no longer be undone, as the Undo list could not be saved: Is a \
-                    directory.\n\nUndo could not record this Delete, so what was deleted is";
-        let out = dir.join("a deleted items.zip");
-        match cancel {
-            true => assert_eq!(said, format!("{lost} in {}.", out.display())),
-            false => {
-                let gone = "Cannot undo: The file or folder no longer exists.";
-                assert!(said.starts_with(&format!("{gone}\n\n{lost} kept in ")), "{said}");
-            }
+        let gone = "Cannot undo: The file or folder no longer exists.";
+        assert_eq!(said.is_none(), cancel);
+        assert!(
+            said.is_none_or(|said| said.starts_with(&format!("{gone} You can try Undo again")))
+        );
+        assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
+        if cancel {
+            ex.run(Command::Undo, &mut ctx);
+            ex.finish_puts(&mut ctx);
+            assert_eq!(zip_holds(&zip).len(), 2, "the next try puts it back");
         }
-        assert_eq!(ex.undo, None);
     }
 
     let t = tempfile::tempdir().expect("a temp dir");
@@ -857,10 +858,8 @@ fn an_undo_or_redo_the_history_cannot_take_back_says_so_and_where_the_deleted_fi
     ex.finish_puts(&mut ctx);
     std::fs::write(&to, "another").expect("write");
     let said = box_once_unsaved(&mut ex, (Command::Redo, &new), &mut ctx, |_| ());
-    let lost = "This action can no longer be redone, as the Redo list could not be saved: Is a \
-                directory.";
-    assert_eq!(said, format!("Cannot redo: {} already exists.\n\n{lost}", to.display()));
-    assert_eq!(ex.redo, None);
+    assert_eq!(said, Some(format!("Cannot redo: {} already exists.", to.display())));
+    assert_eq!(ex.redo, Some(reprisefs::undo::Label::Rename));
 }
 
 #[test]
