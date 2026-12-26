@@ -1528,13 +1528,8 @@ impl Explorer {
         // Another sheet's Name field holds the name it opened with, not the one written.
         let name = match (listed, p.name()) {
             (Some(it), _) => Some(it.label().to_string()),
-            _ if target != sheet => None,
-            (None, typed) if typed.is_empty() => Some(p.info.name.clone()),
-            (None, _) => path.file_name().map(|name| {
-                let name = name.to_string_lossy();
-                let shown = name.strip_suffix(p.info.hidden_ext.as_str());
-                shown.unwrap_or(&name).to_string()
-            }),
+            (None, typed) if target == sheet && typed.is_empty() => Some(p.info.name.clone()),
+            _ => None,
         };
         let caption = (p.caption != p.info.name).then(|| p.caption.clone());
         let path = path.to_path_buf();

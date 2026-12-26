@@ -2566,9 +2566,7 @@ impl Explorer {
     ) -> Reply {
         use reprisefs::bincap::TooBigStep;
         match asker.step() {
-            TooBigStep::Ask(path) => {
-                let listed = self.items.iter().find(|it| it.path == *path);
-                let is_dir = listed.is_some_and(|it| it.is_dir && !it.is_link);
+            TooBigStep::Ask(path, is_dir) => {
                 let kind = ConfirmKind::of(1, is_dir);
                 let text = reprisefs::bincap::too_big_text(&reprisefs::bincap::label(path));
                 let icon = question_icon(ctx, is_dir);

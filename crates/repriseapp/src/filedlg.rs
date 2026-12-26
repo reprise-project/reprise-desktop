@@ -1924,7 +1924,7 @@ impl Host {
     /// The batch waits on the question, so it comes up ahead of a box that is only waiting.
     fn too_big_step(&mut self, asker: TooBig, dirs: Vec<PathBuf>) {
         let path = match asker.step() {
-            TooBigStep::Ask(path) => path.to_path_buf(),
+            TooBigStep::Ask(path, _) => path.to_path_buf(),
             TooBigStep::Done(plan) => {
                 return self.spawn_delete(move || Deleting::Done(dialogops::delete(plan)));
             }
