@@ -889,7 +889,7 @@ impl State {
     /// join a group, in which case the move snaps nowhere.
     pub fn track_tab_drop(&mut self, w: WindowId) -> bool {
         let pos = self.pointer_location();
-        let on_bar = (self.output_exactly_at(pos.x, pos.y))
+        let on_bar = (self.output_under(pos.x, pos.y))
             .is_some_and(|o| crate::snapbarview::holds(self, &o, pos.x, pos.y));
         let snaps = on_bar || self.pressed_to_top(w, pos.x, pos.y);
         let target = if self.tabbable(w) && !snaps && !self.win(w).is_some_and(|x| x.maximized) {
@@ -941,14 +941,12 @@ impl State {
         if !self.config.window_snapping.enabled || !self.win(w).is_some_and(|x| x.snappable()) {
             return false;
         }
-        let Some(out) = self.output_exactly_at(x, y) else {
+        let Some(out) = self.output_under(x, y) else {
             return false;
         };
         let b = self.layout_box(Some(&out));
         let (px, py) = (x.floor() as i32, y.floor() as i32);
-        let outputs: Vec<Rect> =
-            (self.scene.outputs().iter()).map(|o| self.layout_box(Some(o))).collect();
-        py == b.y && crate::snap::outer_sides(b, &outputs, px, py).contains(Edges::TOP)
+        py == b.y && self.outer_sides_at(&out, px, py).contains(Edges::TOP)
     }
 
     /// The delay ran out with the pointer at rest: arm the drop if the

@@ -117,6 +117,39 @@ fn screens_past_the_remote_count_send_their_windows_to_the_remote_primary() {
     near(rel(f, area(&h, &r[0])), (0.5, 0.5), area(&h, &r[0]));
 }
 
+#[test]
+fn snapping_stays_on_the_remote_screen_beside_the_computers_own() {
+    use smithay::backend::input::{ButtonState, InputTime};
+
+    use crate::{harness::LEFT, inputproto::InputSource};
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let _s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    h.roundtrip(&mut c);
+    let work = area(&h, &remotes(&h)[0]);
+    let left = Rect::new(work.x, work.y, work.width / 2, work.height);
+    h.state.focus_window(t.id);
+    for _ in 0..2 {
+        h.state.key_snap(crate::snap::Dir::Left);
+        h.roundtrip(&mut c);
+        assert_eq!(frame(&h, t.id), left);
+    }
+    h.state.move_to(t.id, work.x + 500, work.y + 300);
+    let f = frame(&h, t.id);
+    let press = |h: &mut Harness, s| {
+        h.from(InputSource::Remote, |st| st.handle_button(LEFT, s, InputTime::now()));
+    };
+    h.remote_pointer_to(f64::from(f.x + 60), f64::from(f.y + 10));
+    press(&mut h, ButtonState::Pressed);
+    h.remote_pointer_to(f64::from(work.x), f64::from(work.y + 400));
+    h.state.settle_moves();
+    press(&mut h, ButtonState::Released);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, t.id), left);
+}
+
 fn halves() -> ZoneLayout {
     ZoneLayout::parse("1|1").expect("a layout")
 }

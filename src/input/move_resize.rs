@@ -43,7 +43,7 @@ impl State {
         let caption = title && self.buttons_down > 0;
         let bar = caption && free;
         let grabbed = self.band_drop(press.0, press.1);
-        let below_top = (self.output_exactly_at(press.0, press.1))
+        let below_top = (self.output_under(press.0, press.1))
             .is_none_or(|o| press.1.floor() as i32 > self.usable_area(Some(&o)).y);
         let start = MoveStart { rect, maximized, restore, free: free && below_top };
         // A snapped, maximized or fullscreen window keeps its rect until the cursor leaves the
@@ -164,13 +164,11 @@ impl State {
     /// [`crate::snap::drawn_out_x`] in the usable area of the output under the pointer at `p`,
     /// on the sides no other output continues at the pointer's row.
     fn drawn_out_x(&self, x: i32, width: i32, p: (f64, f64)) -> i32 {
-        let Some(out) = self.output_exactly_at(p.0, p.1) else {
+        let Some(out) = self.output_under(p.0, p.1) else {
             return x;
         };
         let (px, py) = (p.0.floor() as i32, p.1.floor() as i32);
-        let outputs: Vec<Rect> =
-            (self.scene.outputs().iter()).map(|o| self.layout_box(Some(o))).collect();
-        let open = crate::snap::outer_sides(self.layout_box(Some(&out)), &outputs, px, py);
+        let open = self.outer_sides_at(&out, px, py);
         let work = self.usable_area(Some(&out));
         crate::snap::drawn_out_x(x, width, work, open, px)
     }

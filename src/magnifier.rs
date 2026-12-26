@@ -321,13 +321,7 @@ impl State {
 
     pub fn zoom(&mut self, step: ZoomStep) {
         let pointer = self.pointer_location();
-        let Some(output) = self
-            .scene
-            .outputs()
-            .iter()
-            .find(|o| reprisescene::output_rect(o).to_f64().contains(pointer))
-            .cloned()
-        else {
+        let Some(output) = self.output_under(pointer.x, pointer.y) else {
             return;
         };
         let (geo, size) = geometry(&output);

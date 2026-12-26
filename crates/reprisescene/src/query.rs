@@ -43,13 +43,15 @@ pub fn shown_size(output: &Output) -> Size<i32, Physical> {
     output.current_transform().transform_size(mode(output).size)
 }
 
+/// In layout, at its own scale, also while it copies another output.
+pub fn own_size(output: &Output) -> Size<i32, Logical> {
+    let scale = output.current_scale().fractional_scale();
+    shown_size(output).to_f64().to_logical(scale).to_i32_round()
+}
+
 /// In layout, or the box it copies ([`set_copied`]).
 pub fn output_rect(output: &Output) -> Rectangle<i32, Logical> {
-    copied(output).unwrap_or_else(|| {
-        let scale = output.current_scale().fractional_scale();
-        let size = shown_size(output).to_f64().to_logical(scale).to_i32_round();
-        Rectangle::new(output.current_location(), size)
-    })
+    copied(output).unwrap_or_else(|| Rectangle::new(output.current_location(), own_size(output)))
 }
 
 fn clamp_into(p: Point<f64, Logical>, r: Rectangle<i32, Logical>) -> Point<f64, Logical> {

@@ -17,7 +17,7 @@ use smithay::{
 };
 
 use crate::compositor::State;
-use crate::offscreen::{Target, physical_size};
+use crate::offscreen::Target;
 use crate::render::{OutputElement, Parts};
 
 /// `places` are the outputs' top-lefts, in the scene's order. Outputs sharing one copy the
@@ -111,10 +111,8 @@ impl State {
     /// fitted ([`elements`]).
     pub fn fitted_source(&self, output: &Output) -> Option<Output> {
         let (_, src) = self.copies.iter().find(|(c, _)| c == output)?;
-        let own = reprisescene::shown_size(output);
-        let area = reprisescene::output_rect(src);
-        let at_scale = physical_size(area.size, output.current_scale().fractional_scale());
-        (at_scale != own).then(|| src.clone())
+        let fits = reprisescene::own_size(output) == reprisescene::output_rect(src).size;
+        (!fits).then(|| src.clone())
     }
 }
 
@@ -193,12 +191,16 @@ mod tests {
     use crate::output::HeadRequest;
 
     fn at(h: &mut Harness, o: &Output, place: (i32, i32)) {
+        scaled(h, o, place, 1.0);
+    }
+
+    fn scaled(h: &mut Harness, o: &Output, place: (i32, i32), scale: f64) {
         let req = HeadRequest {
             enabled: true,
             mode: None,
             position: Some(place),
             transform: Transform::Normal,
-            scale: 1.0,
+            scale,
             adaptive_sync: None,
         };
         assert!(h.state.apply_head(o, &req));
@@ -287,6 +289,32 @@ mod tests {
         h.state.key_input.last_key_input = true;
         h.state.key_input.menu_output = Some(b);
         assert_eq!(h.state.panel_anchor(), Some(crate::raster::Rect::new(500, 400, 1, 1)));
+    }
+
+    #[test]
+    fn an_equal_copy_draws_directly_at_every_scale() {
+        for (size, scale) in
+            [((2560, 1440), 1.5), ((2256, 1504), 1.5), ((1920, 1200), 1.75), ((3840, 2160), 2.25)]
+        {
+            let mut h = Harness::new();
+            let [a, b] = ["DP-1", "DP-2"].map(|name| {
+                let o = h.head(name, size.0, size.1);
+                scaled(&mut h, &o, (0, 0), scale);
+                o
+            });
+            assert_eq!(h.state.copy_source(&b), Some(&a));
+            assert_eq!(h.state.fitted_source(&b), None, "{size:?} at {scale}");
+        }
+    }
+
+    #[test]
+    fn the_magnifier_and_a_drag_use_the_source_when_the_copy_comes_first() {
+        let (mut h, copy, own) = copy_first();
+        assert_eq!(h.state.output_under(500.0, 400.0), Some(own.clone()));
+        assert_eq!(h.state.output_under(5000.0, 400.0), None);
+        h.pointer_to(500.0, 400.0);
+        h.state.zoom(crate::magnifier::ZoomStep::In);
+        assert!(h.state.magnifier.zooms(&own) && !h.state.magnifier.zooms(&copy));
     }
 
     #[test]
@@ -381,8 +409,8 @@ mod tests {
         assert_eq!(&ids[0], own.id(), "the copy's own night light in front");
     }
 
-    #[test]
-    fn a_window_over_a_fullscreen_one_shows_when_the_copy_comes_first() {
+    /// DP-1, connected first, copies the primary DP-2.
+    fn copy_first() -> (Harness, Output, Output) {
         let text = "[[outputs]]\nname = \"DP-2\"\nprimary = true\n";
         let config = crate::config::Config::parse(text).unwrap();
         let mut h = Harness::with_config(config);
@@ -392,6 +420,12 @@ mod tests {
         at(&mut h, &own, (0, 0));
         assert_eq!(h.state.copy_source(&copy), Some(&own));
         assert_eq!(h.state.scene.outputs().first(), Some(&copy));
+        (h, copy, own)
+    }
+
+    #[test]
+    fn a_window_over_a_fullscreen_one_shows_when_the_copy_comes_first() {
+        let (mut h, _, own) = copy_first();
         let mut c = h.connect();
         let full = h.map_toplevel(&mut c, "show", 300, 200);
         h.state.set_fullscreen(full.id, true);
