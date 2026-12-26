@@ -433,6 +433,10 @@ impl Canvas {
         self.reduce_motion = on;
     }
 
+    pub fn reduces_motion(&self) -> bool {
+        self.reduce_motion
+    }
+
     /// For a frame drawn without an event: what a screen reader reads changed, so the host rebuilds
     /// the reader tree after it.
     pub fn report_reread(&mut self) {

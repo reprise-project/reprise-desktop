@@ -1050,7 +1050,10 @@ pub fn draw_focused(
         }
     }
     // `Nav`'s expanders, laid over the rows at their fade's level.
-    let level = tv.expanders.level();
+    let level = match c.reduces_motion() {
+        true => f32::from(u8::from(tv.expanders.fade.lit())),
+        false => tv.expanders.level(),
+    };
     let mut fading = (tv.style == Style::Nav && level > 0.0)
         .then(|| bc.scratch(body.width.max(0) as u32, body.height.max(0) as u32));
     for k in 0..lay.rows {
