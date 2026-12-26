@@ -484,6 +484,7 @@ fn run(
         log::info!("another Reprise session of this user runs; its user manager setup stays");
     }
     fsjobs::setup(&mut state);
+    configwrite::setup(&state);
     desktopview::setup(&mut state);
     desktopview::relist_on_loop(&mut state);
     cursor::wake_on_loop(&mut state);

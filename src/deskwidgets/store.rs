@@ -12,7 +12,7 @@ pub fn path() -> std::path::PathBuf {
         .with_borrow(Clone::clone)
         .unwrap_or_else(|| crate::harness::scratch().join("widgets.toml"));
     #[cfg(not(test))]
-    reprisexdg::state_home().unwrap_or_default().join("reprise").join("widgets.toml")
+    repriseconf::statefile::path("widgets")
 }
 
 #[cfg(test)]
