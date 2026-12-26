@@ -10,7 +10,6 @@ use crate::menuview::{MenuFrom, MenuKind, Rows, split};
 use crate::nightlight::Local;
 use crate::nightlight::schedule::LocalClock;
 use crate::raster::Rect;
-use crate::startmenu::MenuStyle;
 
 /// Where "until tomorrow" ends without quiet hours running past midnight, minutes after midnight.
 const MORNING: u32 = 8 * 60;
@@ -78,19 +77,7 @@ fn rows_now(state: &State) -> Rows<Row> {
 /// `cell` is in layout coordinates; the menu opens on the screen side of the bar.
 pub fn open_from_bell(state: &mut State, output: &Output, cell: Rect) {
     let (items, rows) = split(rows_now(state));
-    let usable = state.usable_area(Some(output));
-    let layout = MenuStyle::context_for(&state.config.theme, &items)
-        .at_scale(state.draw_scale_at(Some(output)))
-        .layout_in(&state.config.theme, &state.text, &items, usable);
-    let (x, y) = crate::barplace::bar_popup(
-        &state.bar_placement(output),
-        cell,
-        (layout.width, layout.height),
-        usable,
-    );
-    let kind = MenuKind::Dnd(rows);
-    state.push_menu(0, (x, y), layout, items, output.clone(), kind, MenuFrom::Bar);
-    state.redraw_menu(0);
+    state.push_cell_menu(output, cell, items, MenuKind::Dnd(rows));
 }
 
 /// `at` in layout coordinates.

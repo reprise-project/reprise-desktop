@@ -69,6 +69,24 @@ impl State {
         self.redraw_menu(depth);
     }
 
+    /// The menu of a taskbar cell, on the screen side of the bar. `cell` is in layout coordinates.
+    pub(crate) fn push_cell_menu(
+        &mut self,
+        output: &Output,
+        cell: Rect,
+        items: Vec<MenuItem>,
+        kind: MenuKind,
+    ) {
+        let usable = self.usable_area(Some(output));
+        let layout = MenuStyle::context_for(&self.config.theme, &items)
+            .at_scale(self.draw_scale_at(Some(output)))
+            .layout_in(&self.config.theme, &self.text, &items, usable);
+        let size = (layout.width, layout.height);
+        let at = crate::barplace::bar_popup(&self.bar_placement(output), cell, size, usable);
+        self.push_menu(0, at, layout, items, output.clone(), kind, MenuFrom::Bar);
+        self.redraw_menu(0);
+    }
+
     /// At `at` over the menu at `depth`, which stays open under it, so a removed file leaves the
     /// rest listed. False when the row has no menu or none opened.
     pub(crate) fn open_row_menu(&mut self, depth: usize, row: usize, at: (i32, i32)) -> bool {

@@ -18,9 +18,9 @@ use smithay::{
 use crate::compositor::State;
 use crate::config::{NightLightConfig, NightSchedule};
 use crate::gammacontrol::GammaControlState;
-use crate::menuview::{MenuFrom, MenuKind, Rows, split};
+use crate::menuview::{MenuKind, Rows, split};
 use crate::raster::Rect;
-use crate::startmenu::{MenuItem, MenuStyle};
+use crate::startmenu::MenuItem;
 use schedule::{LocalClock, Plan};
 
 pub use color::NEUTRAL;
@@ -512,26 +512,7 @@ fn menu(enabled: bool, paused_until: Option<i64>) -> Rows<Row> {
 /// `cell` is in layout coordinates; the menu opens on the screen side of the bar.
 pub fn open_menu(state: &mut State, output: &Output, cell: Rect) {
     let (items, rows) = split(menu(state.night.cfg.enabled, state.night.paused_until));
-    let usable = state.usable_area(Some(output));
-    let layout = MenuStyle::context_for(&state.config.theme, &items)
-        .at_scale(state.draw_scale_at(Some(output)))
-        .layout_in(&state.config.theme, &state.text, &items, usable);
-    let (x, y) = crate::barplace::bar_popup(
-        &state.bar_placement(output),
-        cell,
-        (layout.width, layout.height),
-        usable,
-    );
-    state.push_menu(
-        0,
-        (x, y),
-        layout,
-        items,
-        output.clone(),
-        MenuKind::NightLight(rows),
-        MenuFrom::Bar,
-    );
-    state.redraw_menu(0);
+    state.push_cell_menu(output, cell, items, MenuKind::NightLight(rows));
 }
 
 pub fn pick(state: &mut State, row: Row) {
