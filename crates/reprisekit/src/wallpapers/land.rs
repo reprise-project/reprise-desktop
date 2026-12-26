@@ -23,18 +23,6 @@ impl Img {
         let hf = self.h as f32;
         ((x as f32 + 0.5 - self.w as f32 * 0.5) / hf, (y as f32 + 0.5) / hf)
     }
-    /// Bilinear read with clamped edges.
-    #[inline]
-    pub fn sample(&self, x: f32, y: f32) -> C {
-        let x = x.clamp(0.0, self.w as f32 - 1.001);
-        let y = y.clamp(0.0, self.h as f32 - 1.001);
-        let (ix, iy) = (x as usize, y as usize);
-        let (tx, ty) = (x - ix as f32, y - iy as f32);
-        let i = iy * self.w + ix;
-        let a = mix(self.px[i], self.px[i + 1], tx);
-        let b = mix(self.px[i + self.w], self.px[i + self.w + 1], tx);
-        mix(a, b, ty)
-    }
 }
 
 #[derive(Clone)]

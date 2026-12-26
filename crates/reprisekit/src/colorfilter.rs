@@ -6,7 +6,7 @@
 //! (`rgb - S·rgb`) and add it into channels still told apart (`D`), so the matrix is
 //! `I + k·D·(I - S)` with `k` the intensity.
 
-use crate::wallpapers::tone::{to_linear, to_srgb};
+use crate::oklab::{to_linear, to_srgb};
 
 reprisexdg::names! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

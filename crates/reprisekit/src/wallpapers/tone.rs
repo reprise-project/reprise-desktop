@@ -1,5 +1,8 @@
 //! Float RGB, OKLab/OKLCH, ramps, and dithered quantising to 8 bits so gradients never band.
 
+use crate::oklab::to_linear;
+pub(super) use crate::oklab::{smoothstep as smooth, to_srgb};
+
 use super::SEED;
 use super::noise::{hash_form, hash_land};
 use super::par_rows;
@@ -47,21 +50,6 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
 #[inline]
 pub fn sat(x: f32) -> f32 {
     x.clamp(0.0, 1.0)
-}
-
-#[inline]
-pub fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
-    let t = sat((x - e0) / (e1 - e0));
-    t * t * (3.0 - 2.0 * t)
-}
-
-pub fn to_linear(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-
-pub fn to_srgb(c: f32) -> f32 {
-    let c = c.max(0.0);
-    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
 pub fn oklab(c: C) -> C {
@@ -223,9 +211,7 @@ impl Shoulder {
             .map(|i| {
                 let x = i as f32 / SHOULDER_N as f32 * SHOULDER_MAX;
                 let y = if x < 0.7 { x } else { 0.7 + 0.3 * (1.0 - (-(x - 0.7) / 0.3).exp()) };
-                let s =
-                    if y <= 0.003_130_8 { 12.92 * y } else { 1.055 * y.powf(1.0 / 2.4) - 0.055 };
-                s * 255.0
+                to_srgb(y) * 255.0
             })
             .collect();
         Shoulder(t)
