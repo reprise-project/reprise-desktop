@@ -176,7 +176,7 @@ pub fn draw_only(
         .items
         .iter()
         .any(|it| matches!(it.control, Control::Check { .. } | Control::Radio { .. }));
-    let room = choices.then(|| form.choice_room(text, px));
+    let room = choices.then(|| form.choice_room());
     let choice = ChoiceText { text, px, s, room: room.as_ref() };
     let note_label = |i: usize, placed: Rect, parts: [Rect; 2]| {
         let u = choice_area(parts);

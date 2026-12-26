@@ -578,3 +578,18 @@ fn a_press_that_extends_keeps_the_selections_other_end() {
         assert_eq!(press(4, 7000, false), 4..4);
     }
 }
+
+#[test]
+fn a_motion_on_a_form_with_a_check_box_measures_no_list_rows() {
+    let t = tr();
+    let zones: Vec<String> = (0..600).map(|i| format!("(GMT) Zone number {i}")).collect();
+    let zones: Vec<&str> = zones.iter().map(String::as_str).collect();
+    let f = Form::new(vec![
+        Item::combo("zone", 10, 10, 200, &zones, 8),
+        Item::check("dst", 10, 50, "Follow daylight saving"),
+    ]);
+    crate::text::take_scanned();
+    assert!(f.hit(15, 55, &t, PX).is_some_and(|h| h.item == 1));
+    let read = crate::text::take_scanned();
+    assert!((1..600).contains(&read), "{read} bytes");
+}

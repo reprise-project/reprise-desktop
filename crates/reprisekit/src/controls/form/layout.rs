@@ -243,11 +243,20 @@ impl Form {
         (kept.collect(), Some(right))
     }
 
-    /// The rects as built, with what each holds for the fit, in 1x px.
-    fn fit_input(&self, text: &TextRenderer, px: u32, s: i32) -> (Vec<Rect>, Vec<fit::Kind>) {
+    /// The rects as built, with what each holds for the fit, in 1x px. Without `text` every need
+    /// is 0, for a caller that reads only the kinds.
+    fn fit_input(
+        &self,
+        text: Option<&TextRenderer>,
+        px: u32,
+        s: i32,
+    ) -> (Vec<Rect>, Vec<fit::Kind>) {
         let (cm, u) = (self.controls(), self.units());
         // At scale `s` a glyph run can ink wider than `s` times its 1x width: the need holds both.
-        let ink_in = |text: &TextRenderer, plain: &str| {
+        let ink_in = |text: Option<&TextRenderer>, plain: &str| {
+            let Some(text) = text else {
+                return 0;
+            };
             let one = text.ink_width(plain, false, px / s as u32);
             match s {
                 1 => one,
@@ -255,11 +264,17 @@ impl Form {
             }
         };
         let ink = |plain: &str| ink_in(text, plain);
-        let measure = |t: &str| ink(&crate::text::split_mnemonic(t).0);
-        let measure_label =
-            |it: &Item, t: &str| ink_in(item_text(text, it), &crate::text::split_mnemonic(t).0);
+        let measure = |t: &str| text.map_or(0, |_| ink(&crate::text::split_mnemonic(t).0));
+        let measure_label = |it: &Item, t: &str| {
+            text.map_or(0, |text| {
+                ink_in(Some(item_text(text, it)), &crate::text::split_mnemonic(t).0)
+            })
+        };
         // A first glyph that hooks left of the pen needs a rect that holds it.
         let lead = |it: &Item, t: &str| {
+            let Some(text) = text else {
+                return 0;
+            };
             let (text, plain) = (item_text(text, it), crate::text::split_mnemonic(t).0);
             let one = text.ink_before(&plain, false, px / s as u32);
             match s {
@@ -284,7 +299,7 @@ impl Form {
                     Control::Combo(c) if c.edit.is_some() => {
                         let inset = r.width - combo::layout(c, r, &cm).text.width;
                         // An edit scrolls by its text's advances, which end past the ink.
-                        let advance = |px| text.measure(EDITABLE_LEAST, false, px);
+                        let advance = |px| text.map_or(0, |t| t.measure(EDITABLE_LEAST, false, px));
                         let digits = advance(px / s as u32).max((advance(px) + s - 1) / s);
                         fit::Kind::Stretch { need: digits + 1 + inset }
                     }
@@ -329,7 +344,7 @@ impl Form {
     /// widths it leaves.
     pub(super) fn fit_text(&self, text: &TextRenderer, px: u32, s: i32) {
         let text = text.dialog(self.font);
-        let (rects, kinds) = self.fit_input(text, px, s);
+        let (rects, kinds) = self.fit_input(Some(text), px, s);
         let mut deltas = self.rendered.fit.borrow_mut();
         deltas.clear();
         let u = self.units();
@@ -398,7 +413,7 @@ impl Form {
             |t: &TextRenderer, s: &str| t.ink_width(&crate::text::split_mnemonic(s).0, false, px);
         let lead =
             |t: &TextRenderer, s: &str| t.ink_before(&crate::text::split_mnemonic(s).0, false, px);
-        let room = self.choice_room(text, px);
+        let room = self.choice_room();
         let (rects, kinds) = (&room.rects, &room.kinds);
         let gap = u.len(fit::GAP);
         let mut over = Vec::new();
@@ -450,8 +465,8 @@ impl Form {
     }
 
     /// Needs [`Form::fit_text`] to have run.
-    pub(super) fn choice_room(&self, text: &TextRenderer, px: u32) -> ChoiceRoom {
-        let (_, kinds) = self.fit_input(text, px, 1);
+    pub(super) fn choice_room(&self) -> ChoiceRoom {
+        let (_, kinds) = self.fit_input(None, 0, 1);
         let wide = |it: &Item| match it.control {
             Control::Check { .. } => it.rect.width > CHECK,
             Control::Radio { .. } => it.rect.width > RADIO_ROW,
@@ -478,7 +493,7 @@ impl Form {
     ) -> ChoiceText<'a> {
         let s = self.rendered.scale.get().max(1);
         let px = px * s as u32;
-        ChoiceText { text, px, s, room: Some(room.get_or_init(|| self.choice_room(text, px))) }
+        ChoiceText { text, px, s, room: Some(room.get_or_init(|| self.choice_room())) }
     }
 
     /// The surface rect item `id` was last drawn in, for a host that draws over it.
