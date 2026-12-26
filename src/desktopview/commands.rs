@@ -423,14 +423,6 @@ impl State {
         });
     }
 
-    fn open_in_program(&mut self, index: usize) {
-        let path =
-            (self.desktop.as_ref()).and_then(|v| v.entries.get(index)).map(|e| e.path.clone());
-        if let Some(path) = path {
-            self.open_image_in_program(&path);
-        }
-    }
-
     /// Open on the disk image at `path`: its type's program, past the Mount default; with none
     /// set, the Open With chooser.
     pub(crate) fn open_image_in_program(&mut self, path: &Path) {
@@ -893,16 +885,11 @@ impl State {
     /// `aim` is the icon it was aimed at, which may have gone since.
     pub fn desktop_command(&mut self, cmd: DesktopCommand, aim: Option<IconId>) {
         use DesktopCommand as Dc;
-        let target = match &aim {
-            Some(id) => {
-                let found = self.desktop.as_ref().and_then(|v| desktop::find(&v.entries, id));
-                if found.is_none() {
-                    return;
-                }
-                found
-            }
-            None => None,
-        };
+        let find = |id| self.desktop.as_ref().and_then(|v| desktop::find(&v.entries, id));
+        let target = aim.as_ref().and_then(find);
+        if aim.is_some() && target.is_none() {
+            return;
+        }
         match cmd {
             Dc::Refresh => self.rescan_desktop(),
             Dc::Undo(entry) => self.undo_icons(entry),
@@ -922,59 +909,6 @@ impl State {
                 self.desktop_menu_at,
             ),
             Dc::NewFrom(template) => self.new_from_template(template, self.desktop_menu_at),
-            Dc::Open => {
-                if let Some(i) = target {
-                    self.open_selection(i);
-                }
-            }
-            Dc::Run(open) => {
-                if let Some(i) = target {
-                    self.run_aimed(i, open);
-                }
-            }
-            Dc::OpenInProgram => {
-                if let Some(i) = target {
-                    self.open_in_program(i);
-                }
-            }
-            Dc::Mount => {
-                if let Some(path) = target
-                    .and_then(|i| self.desktop.as_ref()?.entries.get(i))
-                    .map(|e| e.path.clone())
-                {
-                    self.mount_image(&path);
-                }
-            }
-            Dc::DiskUsage => {
-                if let Some(dir) = target.and_then(|i| self.icon_folder(i)) {
-                    self.spawn_disk_usage(dir);
-                }
-            }
-            Dc::Compress => {
-                if let Some(i) = target {
-                    self.zip_files(self.aimed_paths(i));
-                }
-            }
-            Dc::Rotate(cw) => {
-                if let Some(i) = target {
-                    self.rotate_files(self.aimed_files(i), cw);
-                }
-            }
-            Dc::Play | Dc::Enqueue => {
-                if let Some((songs, _)) = target.and_then(|i| self.playable(i)) {
-                    self.play_files(&songs, cmd == Dc::Enqueue);
-                }
-            }
-            Dc::CopyAsPath => {
-                if let Some(i) = target {
-                    self.copy_paths(&self.aimed_paths(i));
-                }
-            }
-            Dc::Explore => {
-                if let Some(i) = target {
-                    self.open_icon(i);
-                }
-            }
             Dc::OpenTerminal => {
                 let dir = match target {
                     Some(i) => self.icon_folder(i),
@@ -982,47 +916,6 @@ impl State {
                 };
                 if let Some(dir) = dir {
                     self.spawn_terminal_in(&dir);
-                }
-            }
-            Dc::Pin(pin) => {
-                if let Some(dir) = target.and_then(|i| self.icon_folder(i)) {
-                    let file = (self.dialogs.pins.as_ref())
-                        .map_or_else(reprisefs::pins::bookmarks_file, |p| p.file().to_path_buf());
-                    let title = reprisekit::kit_tr!("placesbar-name");
-                    let action = Action::changes(title.clone(), |_| {});
-                    self.spawn_fs_action(action, move |gate| {
-                        if !gate.change(&file) {
-                            return Box::new(|_| {});
-                        }
-                        let set = reprisefs::pins::set_pinned(&file, &dir, pin);
-                        Box::new(move |state: &mut State| {
-                            if let Err(e) = set {
-                                let text = reprisefs::pins::not_saved(&e);
-                                state.open_dialog(Dialog::error(&title, text));
-                            }
-                        })
-                    });
-                }
-            }
-            Dc::Trash => {
-                if let Some(i) = target {
-                    self.trash_selection(i);
-                }
-            }
-            Dc::Rename => {
-                if let Some(i) = target {
-                    self.begin_rename(i);
-                }
-            }
-            Dc::CreateShortcut => {
-                if let Some(i) = target {
-                    let sources = self.drag_sources(i);
-                    self.shortcuts_beside(i, &sources);
-                }
-            }
-            Dc::Cut | Dc::Copy => {
-                if let Some(i) = target {
-                    self.copy_icons(i, cmd == Dc::Cut);
                 }
             }
             Dc::Paste | Dc::PasteShortcut => {
@@ -1033,76 +926,11 @@ impl State {
                     self.paste_files(target, cmd == Dc::PasteShortcut);
                 }
             }
-            Dc::PasteInto => {
-                let into = target.and_then(|i| self.desktop.as_ref()?.entries.get(i)).map(|e| {
-                    match e.zip {
-                        Some(_) => DropTarget::Zip(e.path.clone()),
-                        None => DropTarget::Folder(e.path.clone()),
-                    }
-                });
-                if let Some(into) = into {
-                    self.paste_files(into, false);
-                }
-            }
-            Dc::PasteOpen => {
-                let app = target.and_then(|i| self.desktop.as_ref()?.entries.get(i)).and_then(
-                    |e| match &e.target {
-                        Target::Launch(app) => Some((**app).clone()),
-                        _ => None,
-                    },
-                );
-                if let Some(app) = app {
-                    self.paste_open(app);
-                }
-            }
-            Dc::AllowLaunching => {
-                let path = target
-                    .and_then(|i| self.desktop.as_ref()?.entries.get(i))
-                    .filter(|e| e.allow_launching)
-                    .map(|e| e.path.clone());
-                if let Some(path) = path {
-                    self.ask_allow_launching(path);
-                }
-            }
             Dc::DesktopProperties => {
                 self.spawn_argv_activated(&["reprise-settings", "--page", "background"])
             }
             Dc::RepriseSettings => self.spawn_argv_activated(&["reprise-settings"]),
             Dc::AboutReprise => self.spawn_argv_activated(&["reprise-about"]),
-            Dc::OpenWithApp(app) => {
-                let Some(i) = target else {
-                    return;
-                };
-                self.open_files_with(self.aimed_files(i), &app);
-            }
-            Dc::EditText => {
-                let Some(i) = target else {
-                    return;
-                };
-                for path in self.aimed_launchers(i) {
-                    self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path));
-                }
-            }
-            Dc::StartMenu(add) => {
-                let entry = target.and_then(|i| self.desktop.as_ref()?.entries.get(i));
-                if let Some(path) = entry.map(|e| e.path.clone()) {
-                    self.put_in_start_menu(path, add);
-                }
-            }
-            Dc::Print | Dc::Edit => {
-                let Some(i) = target else {
-                    return;
-                };
-                self.print_or_edit(self.aimed_files(i), cmd == Dc::Print);
-            }
-            Dc::SetBackground => {
-                if let Some(path) = target
-                    .and_then(|i| self.desktop.as_ref()?.entries.get(i))
-                    .map(|e| e.path.clone())
-                {
-                    self.set_background(path);
-                }
-            }
             Dc::ArrangeBy(by) => self.arrange_by(by),
             Dc::AutoArrange => self.toggle_auto_arrange(),
             Dc::DropCopy | Dc::DropMove | Dc::DropShortcut => {
@@ -1124,42 +952,104 @@ impl State {
                 self.drags.pending_drop = None;
                 self.drop_menu_answered(None);
             }
-            Dc::SendToDest(row) => {
-                if let Some(i) = target {
-                    self.send_to(i, row);
-                }
-            }
-            Dc::Extract(at) => {
-                if let Some(i) = target {
-                    self.extract_files(at, self.aimed_files(i));
-                }
-            }
-            Dc::ZipPassword(rekey) => {
-                if let Some(path) = target
-                    .and_then(|i| self.desktop.as_ref()?.entries.get(i))
-                    .map(|e| e.path.clone())
-                {
-                    self.zip_password(rekey, path);
-                }
-            }
             // Only ever a submenu opener; picking it does nothing.
             Dc::ArrangeIcons | Dc::Widgets | Dc::New | Dc::OpenWith | Dc::SendTo => {}
             Dc::ToggleWidget(kind) | Dc::RemoveWidget(kind) => self.toggle_widget(kind),
             Dc::ClockFace(_) | Dc::ClockSeconds | Dc::MeterLook(_) => self.widget_option(&cmd),
-            // Only the launcher's file menu (`filemenu`) has this row.
-            Dc::OpenFileLocation => {}
-            Dc::IconProperties => {
-                if let Some(i) = target {
-                    self.open_icon_properties(i);
-                }
-            }
-            Dc::ChooseProgram => {
-                if let Some(i) = target {
-                    self.open_icon_chooser(i);
-                }
-            }
             Dc::BinProperties => self.open_bin_properties(),
             Dc::EmptyBin => self.empty_bin(),
+            _ => {
+                if let Some(i) = target {
+                    self.icon_command(cmd, i);
+                }
+            }
+        }
+    }
+
+    fn icon_command(&mut self, cmd: DesktopCommand, i: usize) {
+        use DesktopCommand as Dc;
+        let Some(entry) = self.desktop.as_ref().and_then(|v| v.entries.get(i)) else {
+            return;
+        };
+        let path = entry.path.clone();
+        match cmd {
+            Dc::Open => self.open_selection(i),
+            Dc::Run(open) => self.run_aimed(i, open),
+            Dc::OpenInProgram => self.open_image_in_program(&path),
+            Dc::Mount => self.mount_image(&path),
+            Dc::DiskUsage => {
+                if let Some(dir) = self.icon_folder(i) {
+                    self.spawn_disk_usage(dir);
+                }
+            }
+            Dc::Compress => self.zip_files(self.aimed_paths(i)),
+            Dc::Rotate(cw) => self.rotate_files(self.aimed_files(i), cw),
+            Dc::Play | Dc::Enqueue => {
+                if let Some((songs, _)) = self.playable(i) {
+                    self.play_files(&songs, cmd == Dc::Enqueue);
+                }
+            }
+            Dc::CopyAsPath => self.copy_paths(&self.aimed_paths(i)),
+            Dc::Explore => self.open_icon(i),
+            Dc::Pin(pin) => {
+                if let Some(dir) = self.icon_folder(i) {
+                    let file = (self.dialogs.pins.as_ref())
+                        .map_or_else(reprisefs::pins::bookmarks_file, |p| p.file().to_path_buf());
+                    let title = reprisekit::kit_tr!("placesbar-name");
+                    let action = Action::changes(title.clone(), |_| {});
+                    self.spawn_fs_action(action, move |gate| {
+                        if !gate.change(&file) {
+                            return Box::new(|_| {});
+                        }
+                        let set = reprisefs::pins::set_pinned(&file, &dir, pin);
+                        Box::new(move |state: &mut State| {
+                            if let Err(e) = set {
+                                let text = reprisefs::pins::not_saved(&e);
+                                state.open_dialog(Dialog::error(&title, text));
+                            }
+                        })
+                    });
+                }
+            }
+            Dc::Trash => self.trash_selection(i),
+            Dc::Rename => self.begin_rename(i),
+            Dc::CreateShortcut => {
+                let sources = self.drag_sources(i);
+                self.shortcuts_beside(i, &sources);
+            }
+            Dc::Cut | Dc::Copy => self.copy_icons(i, cmd == Dc::Cut),
+            Dc::PasteInto => {
+                let into = match entry.zip {
+                    Some(_) => DropTarget::Zip(path),
+                    None => DropTarget::Folder(path),
+                };
+                self.paste_files(into, false);
+            }
+            Dc::PasteOpen => {
+                if let Target::Launch(app) = &entry.target {
+                    self.paste_open((**app).clone());
+                }
+            }
+            Dc::AllowLaunching => {
+                if entry.allow_launching {
+                    self.ask_allow_launching(path);
+                }
+            }
+            Dc::OpenWithApp(app) => self.open_files_with(self.aimed_files(i), &app),
+            Dc::EditText => {
+                for path in self.aimed_launchers(i) {
+                    self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path));
+                }
+            }
+            Dc::StartMenu(add) => self.put_in_start_menu(path, add),
+            Dc::Print | Dc::Edit => self.print_or_edit(self.aimed_files(i), cmd == Dc::Print),
+            Dc::SetBackground => self.set_background(path),
+            Dc::SendToDest(row) => self.send_to(i, row),
+            Dc::Extract(at) => self.extract_files(at, self.aimed_files(i)),
+            Dc::ZipPassword(rekey) => self.zip_password(rekey, path),
+            Dc::IconProperties => self.open_icon_properties(i),
+            Dc::ChooseProgram => self.open_icon_chooser(i),
+            _ => debug_assert!(false, "{cmd:?} acts on no icon"),
         }
     }
 }
