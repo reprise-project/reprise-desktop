@@ -7,8 +7,8 @@
   <interface name="reprise_window_v1" version="2">
     <description summary="what a program's own toplevels ask for beyond xdg-shell">
       One global. Each request and event names one toplevel of the client
-      that bound it; a request about another client's is ignored. What is
-      asked before a toplevel maps holds from the map on.
+      that bound it. What is asked before a toplevel maps holds from the
+      map on.
     </description>
 
     <enum name="caption">

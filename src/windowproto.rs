@@ -65,17 +65,11 @@ fn argument(a: Option<String>) -> Option<String> {
     a.filter(|a| !a.is_empty() && a.len() <= ARGUMENT_MAX && !a.contains(char::is_control))
 }
 
-/// None for another client's toplevel.
-fn own_window(state: &State, client: &Client, toplevel: &XdgToplevel) -> Option<WindowId> {
-    let own = toplevel.client().map(|c| c.id()) == Some(client.id());
-    own.then(|| state.window_of_toplevel(toplevel))?
-}
-
 impl Dispatch2<RepriseWindowV1, State> for WindowData {
     fn request(
         &self,
         state: &mut State,
-        client: &Client,
+        _client: &Client,
         _resource: &RepriseWindowV1,
         request: reprise_window_v1::Request,
         _dh: &DisplayHandle,
@@ -84,7 +78,7 @@ impl Dispatch2<RepriseWindowV1, State> for WindowData {
         match request {
             reprise_window_v1::Request::Destroy => {}
             reprise_window_v1::Request::SetOnTop { toplevel, on_top } => {
-                let Some(w) = own_window(state, client, &toplevel) else {
+                let Some(w) = state.window_of_toplevel(&toplevel) else {
                     return;
                 };
                 let on = on_top != 0;
@@ -95,7 +89,7 @@ impl Dispatch2<RepriseWindowV1, State> for WindowData {
                 }
             }
             reprise_window_v1::Request::SetCaption { toplevel, caption } => {
-                let Some(w) = own_window(state, client, &toplevel) else {
+                let Some(w) = state.window_of_toplevel(&toplevel) else {
                     return;
                 };
                 let bare = caption == WEnum::Value(Caption::Bare);
@@ -107,7 +101,7 @@ impl Dispatch2<RepriseWindowV1, State> for WindowData {
                 }
             }
             reprise_window_v1::Request::SetReopen { toplevel, argument: a } => {
-                let Some(w) = own_window(state, client, &toplevel) else {
+                let Some(w) = state.window_of_toplevel(&toplevel) else {
                     return;
                 };
                 let a = argument(a);

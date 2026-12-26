@@ -238,7 +238,7 @@ impl Dispatch2<RepriseFocusV1, State> for FocusData {
     fn request(
         &self,
         state: &mut State,
-        client: &Client,
+        _client: &Client,
         _resource: &RepriseFocusV1,
         request: reprise_focus_v1::Request,
         _dh: &DisplayHandle,
@@ -251,9 +251,7 @@ impl Dispatch2<RepriseFocusV1, State> for FocusData {
             }
             reprise_focus_v1::Request::Clear { surface } => (surface, None),
         };
-        if surface.client().map(|c| c.id()) == Some(client.id()) {
-            store(state, &surface, rect, Source::Own);
-        }
+        store(state, &surface, rect, Source::Own);
     }
 }
 
