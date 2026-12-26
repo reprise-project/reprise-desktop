@@ -48,18 +48,7 @@ fn select_opens_the_folder_on_the_entry() {
     let start = args(&["--select".as_ref(), last.as_os_str()]);
     assert_eq!(start.place, Place::Folder(dir.path().to_path_buf()));
     assert_eq!(start.select, std::slice::from_ref(&last));
-    assert_eq!(
-        args(&["--select".as_ref(), "f59.txt".as_ref()]),
-        Start {
-            place: Place::Home,
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        }
-    );
+    assert_eq!(args(&["--select".as_ref(), "f59.txt".as_ref()]), Start::at(Place::Home));
 
     let mut ctx = test_ctx();
     let mut app = Lazy { start, inner: None, units: TextUnits::ONE };

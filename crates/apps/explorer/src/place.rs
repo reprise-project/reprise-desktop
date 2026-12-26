@@ -443,10 +443,6 @@ impl Place {
         }
     }
 
-    pub fn parent(&self) -> Option<Place> {
-        self.parent_in(&[])
-    }
-
     pub fn read_only(&self) -> bool {
         matches!(
             self,
@@ -614,10 +610,6 @@ impl Place {
         chain.reverse();
         chain
     }
-
-    pub fn chain(&self) -> Vec<Place> {
-        self.chain_in(&[])
-    }
 }
 
 /// In the order of the tree, the address drop and the Desktop view.
@@ -625,12 +617,9 @@ pub fn desktop_places() -> [Place; 5] {
     [Place::Documents, Place::Home, Place::Computer, Place::network(), Place::RecycleBin]
 }
 
-pub fn not_found_text(typed: &str) -> String {
-    repriseapp::navrow::panel::not_found(typed)
-}
-
 /// `groups` heads Computer's rows: a name and the index into `items` where it starts; empty ones
 /// are left out.
+#[derive(Default)]
 pub struct Listed {
     pub items: Vec<Item>,
     pub groups: Vec<(String, usize)>,
@@ -813,17 +802,6 @@ pub fn eject_target_of<'a>(
     }
 }
 
-fn empty_listed() -> Listed {
-    Listed {
-        items: Vec::new(),
-        groups: Vec::new(),
-        error: None,
-        zip_writes: false,
-        extract_to: None,
-        hidden: 0,
-    }
-}
-
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum ColumnKey {
     Name,
@@ -994,32 +972,18 @@ pub fn list(
                     (Vec::new(), Some(why))
                 }
             };
-            Listed {
-                items: entries.iter().map(network_item).collect(),
-                groups: Vec::new(),
-                error,
-                zip_writes: false,
-                extract_to: None,
-                hidden: 0,
-            }
+            Listed { items: entries.iter().map(network_item).collect(), error, ..Listed::default() }
         }
         Place::RecycleBin => {
             let dirs = bin_dirs();
             let items = (dirs.iter()).flat_map(|dir| reprisefs::listing::read_bin(dir, globs));
             let (items, hidden) = less_hidden(items.collect(), show_hidden);
-            Listed {
-                items,
-                groups: Vec::new(),
-                error: None,
-                zip_writes: false,
-                extract_to: None,
-                hidden,
-            }
+            Listed { items, hidden, ..Listed::default() }
         }
         Place::Desktop => desktop_listing(place.path().as_deref(), globs, show_hidden),
         _ => {
             let Some(dir) = place.path() else {
-                return empty_listed();
+                return Listed::default();
             };
             let ((items, hidden), error) = match read_folder(&dir, globs, show_hidden) {
                 Ok(read) => (read, None),
@@ -1033,7 +997,7 @@ pub fn list(
                     (Default::default(), Some(unread))
                 }
             };
-            Listed { items, groups: Vec::new(), error, zip_writes: false, extract_to: None, hidden }
+            Listed { items, error, hidden, ..Listed::default() }
         }
     }
 }
@@ -1068,14 +1032,7 @@ pub(crate) fn desktop_listing(
     if let Some(dir) = dir {
         items.extend(read_folder(dir, globs, show_hidden).unwrap_or_default().0);
     }
-    Listed {
-        items,
-        groups: Vec::new(),
-        error: None,
-        zip_writes: false,
-        extract_to: None,
-        hidden: 0,
-    }
+    Listed { items, ..Listed::default() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1090,23 +1047,8 @@ fn row_item(place: &Place) -> Option<Item> {
         name: place.title(),
         path: place.row_path()?,
         is_dir: true,
-        is_link: false,
-        broken_link: false,
-        exec: false,
-        program: None,
-        hidden: false,
-        size: 0,
-        modified: None,
-        mime: None,
         kind: tr!("place-row-item-system-folder"),
-        drive: None,
-        mount_root: false,
-        takes_writes: false,
-        allow_launching: false,
-        changed: None,
-        folder_sized: false,
-        trashed: None,
-        shortcut: None,
+        ..Item::default()
     })
 }
 
@@ -1132,14 +1074,14 @@ pub fn archive_listing(
                 && !reprisefs::archive::zip_encrypted(file),
             extract_to: reprisefs::archivecopy::dialog_folder(file)
                 .filter(|d| reprisefs::ops::can_write(d)),
-            ..empty_listed()
+            ..Listed::default()
         },
         Err(why) => Listed {
             error: Some(match archives.wants_key(file) {
                 true => Unread::Locked,
                 false => Unread::Why(why),
             }),
-            ..empty_listed()
+            ..Listed::default()
         },
     }
 }
@@ -1219,21 +1161,10 @@ fn archive_item(
         name,
         path,
         is_dir,
-        is_link: false,
-        broken_link: false,
-        exec: false,
-        program: None,
         size: c.size,
         modified: c.modified,
         mime,
-        drive: None,
-        mount_root: false,
-        takes_writes: false,
-        allow_launching: false,
-        changed: None,
-        folder_sized: false,
-        trashed: None,
-        shortcut: None,
+        ..Item::default()
     }
 }
 
@@ -1242,23 +1173,10 @@ fn drive_item(d: &Drive) -> Item {
         name: d.name(),
         path: d.mount.clone(),
         is_dir: true,
-        is_link: false,
-        broken_link: false,
-        exec: false,
-        program: None,
-        hidden: false,
         size: d.space.total,
-        modified: None,
-        mime: None,
         kind: d.kind().label(),
         drive: Some(d.kind()),
-        mount_root: false,
-        takes_writes: false,
-        allow_launching: false,
-        changed: None,
-        folder_sized: false,
-        trashed: None,
-        shortcut: None,
+        ..Item::default()
     }
 }
 
@@ -1276,23 +1194,10 @@ pub(crate) fn volume_item(volumes: &Snapshot, v: &Volume) -> Item {
         name: format!("{} ({})", v.name(disk), v.device),
         path: PathBuf::from(&v.device),
         is_dir: true,
-        is_link: false,
-        broken_link: false,
-        exec: false,
-        program: None,
-        hidden: false,
         size: v.size,
-        modified: None,
-        mime: None,
         kind: kind.label(),
         drive: Some(kind),
-        mount_root: false,
-        takes_writes: false,
-        allow_launching: false,
-        changed: None,
-        folder_sized: false,
-        trashed: None,
-        shortcut: None,
+        ..Item::default()
     }
 }
 
@@ -1308,23 +1213,10 @@ fn remote_item(name: &str, path: PathBuf, kind: DriveKind) -> Item {
         name: name.to_string(),
         path,
         is_dir: true,
-        is_link: false,
-        broken_link: false,
-        exec: false,
-        program: None,
-        hidden: false,
-        size: 0,
-        modified: None,
-        mime: None,
         kind: kind.label(),
         drive: Some(kind),
         mount_root: true,
-        takes_writes: false,
-        allow_launching: false,
-        changed: None,
-        folder_sized: false,
-        trashed: None,
-        shortcut: None,
+        ..Item::default()
     }
 }
 
@@ -1341,23 +1233,8 @@ fn folder_row(name: String, path: PathBuf) -> Item {
         name,
         path,
         is_dir: true,
-        is_link: false,
-        broken_link: false,
-        exec: false,
-        program: None,
-        hidden: false,
-        size: 0,
-        modified: None,
-        mime: None,
         kind: tr!("place-build-computer-file-folder"),
-        drive: None,
-        mount_root: false,
-        takes_writes: false,
-        allow_launching: false,
-        changed: None,
-        folder_sized: false,
-        trashed: None,
-        shortcut: None,
+        ..Item::default()
     }
 }
 
@@ -1441,7 +1318,7 @@ fn build_computer(
         );
     }
 
-    Listed { items, groups, error: None, zip_writes: false, extract_to: None, hidden: 0 }
+    Listed { items, groups, ..Listed::default() }
 }
 
 #[cfg(test)]
@@ -1590,12 +1467,12 @@ mod tests {
 
     #[test]
     fn parent_chain_reaches_computer_then_desktop_then_none() {
-        assert_eq!(Place::Folder(PathBuf::from("/")).parent(), Some(Place::Computer));
-        assert_eq!(Place::Computer.parent(), Some(Place::Desktop));
-        assert_eq!(Place::Desktop.parent(), None);
-        assert_eq!(Place::Documents.parent(), Some(Place::Desktop));
-        assert_eq!(Place::Home.parent(), Some(Place::Desktop));
-        assert_eq!(Place::RecycleBin.parent(), Some(Place::Desktop));
+        assert_eq!(Place::Folder(PathBuf::from("/")).parent_in(&[]), Some(Place::Computer));
+        assert_eq!(Place::Computer.parent_in(&[]), Some(Place::Desktop));
+        assert_eq!(Place::Desktop.parent_in(&[]), None);
+        assert_eq!(Place::Documents.parent_in(&[]), Some(Place::Desktop));
+        assert_eq!(Place::Home.parent_in(&[]), Some(Place::Desktop));
+        assert_eq!(Place::RecycleBin.parent_in(&[]), Some(Place::Desktop));
     }
 
     #[test]
@@ -1635,6 +1512,7 @@ mod tests {
     fn parse_address_expands_home_and_rejects_missing_paths() {
         assert_eq!(Place::parse_address("~", None), Some(Place::Home));
         assert_eq!(Place::parse_address("/no/such/dir", None), None);
+        assert_eq!(Place::parse_address("nowhere", None), None);
         assert_eq!(Place::parse_address("/tmp", None), Some(Place::from_path(Path::new("/tmp"))));
     }
 
@@ -1652,15 +1530,6 @@ mod tests {
             assert_eq!(dir.as_deref(), Some(Path::new(want)), "{typed}");
             assert_eq!(place.address_in(&[]), want, "{typed}");
         }
-    }
-
-    #[test]
-    fn an_unparsable_address_gets_not_found_wording() {
-        assert_eq!(Place::parse_address("nowhere", None), None);
-        assert_eq!(
-            not_found_text("nowhere"),
-            "Cannot find 'nowhere'. Check the spelling and try again."
-        );
     }
 
     #[test]
@@ -1727,23 +1596,8 @@ mod tests {
             name: name.to_string(),
             path: PathBuf::from("/").join(name),
             is_dir: true,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
-            size: 0,
-            modified: None,
-            mime: None,
             kind: "File Folder".to_string(),
-            drive: None,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         };
         // A symlink to a folder is a shortcut, which the tree leaves out.
         let link = Item {
@@ -1753,14 +1607,8 @@ mod tests {
             ..dir("usr link")
         };
         let zip = Item { is_dir: false, kind: "Compressed Folder".to_string(), ..dir("a.zip") };
-        let listed = Listed {
-            items: vec![dir("home"), dir("usr"), link, zip],
-            groups: Vec::new(),
-            error: None,
-            zip_writes: false,
-            extract_to: None,
-            hidden: 0,
-        };
+        let listed =
+            Listed { items: vec![dir("home"), dir("usr"), link, zip], ..Listed::default() };
         assert_eq!(
             tree_subfolders(&listed, &mounts, |_| false),
             vec![("usr".to_string(), Place::Folder(PathBuf::from("/usr")))]
@@ -1799,23 +1647,8 @@ mod tests {
             name: name.to_string(),
             path: PathBuf::from("/d").join(name),
             is_dir,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
             size,
-            modified: None,
-            mime: None,
-            kind: String::new(),
-            drive: None,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         };
         let items = [
             item("b", true, 44),
@@ -1839,23 +1672,9 @@ mod tests {
             name: name.to_string(),
             path: PathBuf::from("/d").join(name),
             is_dir,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
             size: 1,
-            modified: None,
             mime: mime.map(Into::into),
-            kind: String::new(),
-            drive: None,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         };
         let song = |name: &str| item(name, false, Some("audio/mpeg"));
         let items = [
@@ -1892,24 +1711,9 @@ mod tests {
         let item = |name: &str| Item {
             name: name.to_string(),
             path: PathBuf::from("/d").join(name),
-            is_dir: false,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
             size: 1,
-            modified: None,
-            mime: None,
             kind: "File".into(),
-            drive: None,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         };
         let items = ["item10", "item2", "Item1", "item100"].map(item);
         let names = |field, asc| -> Vec<&str> {
@@ -2120,26 +1924,10 @@ mod tests {
     fn only_rows_on_a_removable_drive_have_an_eject_target() {
         let snap = udisks_snapshot();
         let row = |path: &str, drive: Option<DriveKind>| Item {
-            name: String::new(),
             path: PathBuf::from(path),
             is_dir: true,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
-            size: 0,
-            modified: None,
-            mime: None,
-            kind: String::new(),
             drive,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         };
         let card = row("/run/media/u/CARD", Some(DriveKind::Removable));
         let stick = row("/dev/sdb1", Some(DriveKind::Removable));

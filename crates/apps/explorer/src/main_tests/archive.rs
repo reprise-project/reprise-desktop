@@ -100,7 +100,7 @@ fn a_zips_copy_that_names_no_holder_has_no_parent() {
     let copy = (reprisefs::archive::scratch(&reprisefs::archive::Store::Cache)
         .expect("a scratch folder"))
     .join("a.zip");
-    assert_eq!(Place::Archive(copy, PathBuf::new()).parent(), None);
+    assert_eq!(Place::Archive(copy, PathBuf::new()).parent_in(&[]), None);
 }
 
 #[test]

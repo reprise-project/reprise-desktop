@@ -4850,6 +4850,20 @@ impl repriseapp::Extended for Lazy {
 /// folder still to be checked to exist, and the entry to select once it is listed.
 #[derive(Clone, Debug, PartialEq)]
 struct Start {
+impl Start {
+    fn at(place: Place) -> Start {
+        Start {
+            place,
+            dir: None,
+            select: Vec::new(),
+            connect: None,
+            alone: None,
+            search: None,
+            tabs: None,
+        }
+    }
+}
+
     place: Place,
     dir: Option<PathBuf>,
     select: Vec<PathBuf>,
@@ -4955,22 +4969,11 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
     let first = args.next();
     if let Some(tabs) = first.as_ref().and_then(|a| tabs::Restored::parse(a.to_str()?)) {
         let place = tabs.list[tabs.open].0.clone();
-        return Start {
-            dir: place.path(),
-            place,
-            select: Vec::new(),
-            connect: None,
-            alone: None,
-            search: None,
-            tabs: Some(tabs),
-        };
+        return Start { dir: place.path(), tabs: Some(tabs), ..Start::at(place) };
     }
     if first.as_deref() == Some("--archive".as_ref()) {
         let file = args.next().map(PathBuf::from).filter(|p| p.is_absolute());
-        return Start {
-            place: file.map_or(Place::Home, |f| Place::Archive(f, PathBuf::new())),
-            ..parse_args(std::iter::empty())
-        };
+        return Start::at(file.map_or(Place::Home, |f| Place::Archive(f, PathBuf::new())));
     }
     if first.as_deref() == Some("--search".as_ref()) {
         let mut rest: std::collections::VecDeque<_> = args.collect();
@@ -4983,15 +4986,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
         return Start { search: Some(text), ..parse_args(rest) };
     }
     if let Some(addr) = first.as_ref().and_then(|a| a.to_str()).and_then(Address::parse) {
-        return Start {
-            place: Place::Computer,
-            dir: None,
-            select: Vec::new(),
-            connect: Some(addr.uri()),
-            alone: None,
-            search: None,
-            tabs: None,
-        };
+        return Start { connect: Some(addr.uri()), ..Start::at(Place::Computer) };
     }
     let alone = match first.as_ref().and_then(|a| a.to_str()) {
         Some("--properties") => {
@@ -5067,15 +5062,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             | Alone::Print(paths)
             | Alone::Extract(_, paths) => paths[0].parent().map_or(Place::Home, Place::from_path),
         };
-        return Start {
-            place,
-            dir: None,
-            select: Vec::new(),
-            connect: None,
-            alone: Some(alone),
-            search: None,
-            tabs: None,
-        };
+        return Start { alone: Some(alone), ..Start::at(place) };
     }
     let (place, dir, select) = if first.as_deref() == Some("--select".as_ref()) {
         let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
@@ -5099,7 +5086,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
         let (place, dir) = read.unwrap_or((Place::Home, None));
         (place, dir, Vec::new())
     };
-    Start { place, dir, select, connect: None, alone: None, search: None, tabs: None }
+    Start { dir, select, ..Start::at(place) }
 }
 
 /// The PLACE [`parse_args`] opens `p` again from: a network server opens the Network list, as

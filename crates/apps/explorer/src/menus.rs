@@ -307,12 +307,6 @@ impl MenuState {
     }
 }
 
-/// Shown on a folder and on the background of a place with a folder on disk, which Computer and
-/// the Recycle Bin are not.
-fn terminal() -> String {
-    reprisefs::itemmenu::open_in_terminal()
-}
-
 fn row(label: impl AsRef<str>, enabled: bool) -> MenuItem {
     MenuItem::item(label.as_ref()).enabled(enabled)
 }
@@ -546,7 +540,7 @@ fn modes_menu(mode: Mode) -> Menu {
 /// A program Open With offers, with the name and icon of its row.
 pub type OpenWithRow = (reprisefs::apps::DesktopId, String, Option<Canvas>);
 
-fn open_with_menu(open_with: &[OpenWithRow]) -> Menu {
+pub(crate) fn open_with_menu(open_with: &[OpenWithRow]) -> Menu {
     let mut m = Menu::default();
     for (app, name, icon) in open_with {
         m.row(MenuItem::entry(name.as_str()).icon(icon.clone()), Command::OpenWith(app.clone()));
@@ -761,10 +755,6 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     m.sep();
     m.row(row(tr!("organize-close"), true), Command::Close);
     m
-}
-
-pub fn open_with_items(open_with: &[OpenWithRow]) -> Menu {
-    open_with_menu(open_with)
 }
 
 /// Each row wears its mode's glyph, the current one's in the check's box.
@@ -1016,7 +1006,7 @@ pub fn background_menu(state: &MenuState) -> Menu {
     m.sub(row(tr!("menu-arrange-icons-by"), true), arrange_menu(state));
     m.row(row(tr!("menu-background-refresh"), true), Command::Refresh);
     if writable {
-        m.row(row(terminal(), true), Command::OpenTerminalHere);
+        m.row(row(itemmenu::open_in_terminal(), true), Command::OpenTerminalHere);
     }
     if state.sort_photos_here {
         sort_photos_row(&mut m, state);
