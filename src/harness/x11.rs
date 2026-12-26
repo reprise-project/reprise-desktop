@@ -395,6 +395,22 @@ impl Harness {
         self.show_x11(x, id)
     }
 
+    /// `x` grabs the pointer on X window `xid`, confined to it when `confine` is set.
+    pub fn x_grab(&mut self, x: &X11Client, xid: u32, confine: bool) {
+        use x11rb::protocol::xproto::{EventMask, GrabMode, GrabStatus};
+        let confine_to = if confine { xid } else { x11rb::NONE };
+        let got = x_answer(self, x, &GrabStatus::SUCCESS, |c| {
+            let mask = EventMask::POINTER_MOTION | EventMask::BUTTON_PRESS;
+            let (mode, time) = (GrabMode::ASYNC, x11rb::CURRENT_TIME);
+            (c.grab_pointer(false, xid, mask, mode, mode, confine_to, x11rb::NONE, time))
+                .unwrap()
+                .reply()
+                .unwrap()
+                .status
+        });
+        assert_eq!(got, GrabStatus::SUCCESS);
+    }
+
     /// [`Harness::map_x11_override`] for an untyped window whose WM_HINTS refuse input.
     pub fn map_x11_override_deaf(&mut self, x: &X11Client, w: u16, h: u16) -> WindowId {
         let id = Self::create_x11_override(x, w, h, None);

@@ -101,9 +101,10 @@ pub fn dismiss(state: &mut State) {
     let mut target = None;
     for w in &state.windows {
         let Some(x) = w.x11() else { continue };
-        windows.push(x.geometry());
+        // `geometry()` has the size alone, at (0, 0).
+        windows.push(x.last_configure());
         if w.override_redirect {
-            popups.push(x.geometry());
+            popups.push(x.last_configure());
         }
         if is_open_menu(state, w) {
             menus.push(x.window_id());
@@ -207,6 +208,40 @@ mod tests {
         );
         let everywhere = rect(0, 0, 1920, 1080);
         assert_eq!(press_at(area, &[fullscreen, everywhere], &[everywhere]), None);
+    }
+
+    #[test]
+    fn an_open_x11_menu_hears_the_press_and_no_window_is_under_it() {
+        use crate::harness::x11::{await_x, x_once};
+        use x11rb::protocol::Event;
+        const POPUP: Option<&str> = Some("_NET_WM_WINDOW_TYPE_POPUP_MENU");
+        // X's button, and where on the screens: the last window fills the last of them.
+        for (kind, screens, button, at) in
+            [(POPUP, 2, 1, (0, 479)), (None, 2, 1, (0, 479)), (POPUP, 1, 10, (0, 479))]
+        {
+            let mut h = crate::harness::Harness::new();
+            let outputs: Vec<_> =
+                (1..=screens).map(|n| h.output(&format!("TEST-{n}"), 640, 480)).collect();
+            let x = h.connect_x11();
+            let program = h.map_x11(&x, "test.program", 200, 100);
+            let full = h.map_x11(&x, "test.full", 300, 200);
+            h.state.set_fullscreen_on(full, true, outputs.last().cloned());
+            h.x11_settle(full);
+            // An untyped menu is known by the pointer grab it opens under.
+            h.x_grab(&x, h.x11_id(program), false);
+            h.map_x11_override(&x, 80, 40, kind);
+            if kind.is_none() {
+                h.until("the grab is known", |s| !s.xwayland.grabbing.is_empty());
+            }
+            dismiss(&mut h.state);
+            let heard = x_once(&mut h, &x, |c| {
+                await_x(c, |e| match e {
+                    Event::ButtonPress(e) => Some((e.detail, (e.root_x, e.root_y))),
+                    _ => None,
+                })
+            });
+            assert_eq!(heard, (button, at), "{kind:?}, {screens} screens");
+        }
     }
 
     #[test]
