@@ -432,10 +432,8 @@ fn field(
     caret: Caret,
     px: u32,
 ) {
-    let inner = widgets::draw_sunken_field(c, p, r, p.cs.window);
-    if edit.is_read_only() {
-        c.fill_rect(r.inset(2 * p.s), p.cs.button_face);
-    }
+    let fill = if edit.is_read_only() { p.cs.button_face } else { p.cs.window };
+    let inner = widgets::draw_sunken_field(c, p, r, fill);
     let first = match caret.focused() {
         true => edit_first_visible(text, edit, inner.width, px, 0),
         false => 0,

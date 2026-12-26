@@ -1,7 +1,7 @@
 //! The file dialog's places bar (`reprisefs::places::dialog_places` lists its tiles).
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::{BarHit, ScrollParts, scrollbar_parts};
+use crate::classic::widgets::{BarHit, ScrollParts, flat_grey, scrollbar_parts};
 use crate::controls::iconview::wrap_label;
 use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::look::Paint;
@@ -247,12 +247,19 @@ pub fn draw(
                 let band = Rect::new(sr.x, tile_y, band_w, tile_h);
                 draw_focus_ring(c, p, ring.intersect(&band), cs.button_text);
             }
+            // High Contrast White's grey sinks into this bar's fill, its white does not.
+            let on_bar = |ink: crate::theme::Color| ink.contrast(cs.button_shadow);
+            let grey_sinks = p.look.style().is_none()
+                && flat_grey(cs)
+                && on_bar(cs.gray_text) < on_bar(cs.button_hilight);
             for (j, line) in lines.iter().enumerate() {
                 let ly = label_y + j as i32 * stride;
                 let lr = Rect::new(content_x, ly, content_w, step);
                 let lr = text.ink_box(lr, line, false, px, c.scale());
                 if place.enabled {
                     text.draw(c, lr, line, false, cs.button_text, Align::Center, px);
+                } else if grey_sinks {
+                    text.draw(c, lr, line, false, cs.button_hilight, Align::Center, px);
                 } else {
                     // Etched: gray_text equals this panel's button_shadow fill.
                     let line = &escape_mnemonic(line);
@@ -518,6 +525,29 @@ mod tests {
             }
         }
         assert_eq!(cut, Vec::new(), "(text size, scale, by the canvas, line, ink rows cut)");
+    }
+
+    #[test]
+    fn a_greyed_place_reads_at_2_to_1_on_the_bar_in_high_contrast() {
+        let text = TextRenderer::load(&FontConfig::default());
+        for (name, cs) in crate::schemes::SCHEMES {
+            if !crate::schemes::is_high_contrast(cs) {
+                continue;
+            }
+            let drawn = |label: &str| {
+                let place = Place { label: label.into(), ..Place::default() };
+                let pb = PlacesBar { places: vec![place], ..PlacesBar::default() };
+                let r = Rect::new(0, 0, WIDTH, 60);
+                let mut c = Canvas::new(WIDTH as u32, 60);
+                draw(&mut c, &text, &classic_paint(cs, 1), &pb, r, false, 11);
+                c.pixels
+            };
+            let best = (drawn("Stick").iter().zip(drawn("")))
+                .filter(|(ink, bar)| **ink != *bar)
+                .map(|(&ink, _)| packed(ink).contrast(cs.button_shadow))
+                .fold(0.0, f64::max);
+            assert!(best >= 2.0, "{name}: {best:.2}");
+        }
     }
 
     #[test]

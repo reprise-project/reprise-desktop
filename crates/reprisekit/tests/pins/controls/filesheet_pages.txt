@@ -3,9 +3,9 @@ Classic folder 4b7e5a23913c57c1 7fe129740a796641
 Classic set of files 7fcc9214c02c4910 0c635fe0ff51547d
 Classic set with a folder 1a5dc4dae63436f0 e876a487517d2abd
 Classic summary 8f150f3e19c18082 c9bd78cadd6d02e5
-Classic shortcut 835fbe6e47b4c096 c874b68867003bf4
-Classic symlink c93e1606e12c5bb7 4c1cf5e251441948
-Classic web document 6dabbc09d7f2fdd3 ed619a3fa91189f1
+Classic shortcut 1d3d43127dcd5ec6 e94d2a6ee3ed8bd4
+Classic symlink 271f2a6238633a07 2dccc10112316808
+Classic web document 752a8dd1ccae42f3 f99ac116f3e261f1
 Classic sharing 8fe770954daf58a4 916a9b5591f14ec5
 Classic compatibility a2e3c784283bb9cc 3b091b05173445a2
 Classic bin item 5ac10eb923a1d45e bca65fcb93380c35
