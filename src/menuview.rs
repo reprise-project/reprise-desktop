@@ -447,6 +447,15 @@ pub enum MenuRoot {
     Other,
 }
 
+/// What a relisted menu knows a row by: what it opens, else the row itself.
+fn row_keys<T: Clone>(
+    rows: &[Option<T>],
+    items: &[MenuItem],
+) -> Vec<(Option<T>, Option<MenuItem>)> {
+    let key = |(r, it): (&Option<T>, &MenuItem)| (r.clone(), r.is_none().then(|| it.clone()));
+    rows.iter().zip(items).map(key).collect()
+}
+
 impl Menu {
     /// Relists a Documents menu or a jump list in place. Returns whether a row changed. `fit` gives
     /// the column width the new rows need (`MenuLayout::fit_column`).
@@ -464,16 +473,7 @@ impl Menu {
                     paths: new_paths, tips: new_tips, clears: new_clears, ..
                 },
             ) => {
-                let keys = |paths: &[Option<PathBuf>],
-                            items: &[MenuItem]|
-                 -> Vec<(Option<PathBuf>, bool)> {
-                    paths
-                        .iter()
-                        .zip(items)
-                        .map(|(p, it)| (p.clone(), matches!(it, MenuItem::Separator)))
-                        .collect()
-                };
-                let (old, new) = (keys(paths, &self.items), keys(&new_paths, &items));
+                let (old, new) = (row_keys(paths, &self.items), row_keys(&new_paths, &items));
                 if old == new {
                     return false;
                 }
@@ -502,16 +502,7 @@ impl Menu {
                 self.icons = icons;
             }
             (MenuKind::JumpList { rows, .. }, MenuKind::JumpList { rows: new_rows, .. }) => {
-                let keys = |rows: &[Option<JumpRow>],
-                            items: &[MenuItem]|
-                 -> Vec<(Option<JumpRow>, Option<String>)> {
-                    let heading = |it: &MenuItem| match it {
-                        MenuItem::Heading(t) => Some(t.clone()),
-                        _ => None,
-                    };
-                    (rows.iter().zip(items)).map(|(r, it)| (r.clone(), heading(it))).collect()
-                };
-                let (old, new) = (keys(rows, &self.items), keys(&new_rows, &items));
+                let (old, new) = (row_keys(rows, &self.items), row_keys(&new_rows, &items));
                 if old == new {
                     return false;
                 }
