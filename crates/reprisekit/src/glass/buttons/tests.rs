@@ -746,6 +746,38 @@ fn grown_strips_are_as_big_as_the_frame_lays_them_out() {
 }
 
 #[test]
+fn a_grown_strip_on_an_opaque_maximized_bar_is_drawn_for_that_bar() {
+    use crate::glass::{Frame, Mode, Style};
+    for frame in FRAMES {
+        for style in Style::ALL {
+            for mode in Mode::ALL {
+                let s = Settings {
+                    frame,
+                    style,
+                    mode,
+                    opaque_when_maximized: true,
+                    ..Settings::default()
+                };
+                let st = crate::glass::style(&s);
+                let side = st.metrics.caption_group.unwrap().restored.height + GROWN[0];
+                let st = st.at_button_side(side).unwrap();
+                let img = st.part(Part::MaxCaptionGroup).unwrap();
+                let what = format!("{frame:?} {style:?} {mode:?}");
+                if frame == Frame::Rounded {
+                    assert!(img.atlas.pixels.iter().all(|&px| px >> 24 == 0xFF), "{what}");
+                    continue;
+                }
+                let title = st.max_title.map_or(st.caption_text.color, |(inks, _)| inks[0]);
+                let f = img.frame(State::Normal);
+                let mark = (f.y..f.bottom())
+                    .any(|y| (f.x..f.x + 26).any(|x| img.atlas.get(x, y) == title.argb()));
+                assert!(mark, "{what}: the marks have the title's ink");
+            }
+        }
+    }
+}
+
+#[test]
 fn grown_strips_pin_at_scale_1_and_2() {
     let mut got = Vec::new();
     for frame in FRAMES {
