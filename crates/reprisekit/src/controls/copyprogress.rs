@@ -77,6 +77,7 @@ impl Kind {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Phase {
+    /// Walks the sources for the totals.
     #[default]
     Preparing,
     /// Waits for another job on the same file to end.

@@ -4,9 +4,9 @@
 
 use crate::{Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
-use reprisefs::progress::{Phase as JobPhase, Snapshot};
+use reprisefs::progress::Snapshot;
 use reprisekit::access::Tree;
-use reprisekit::controls::copyprogress::{CopyProgress, Kind, Outcome, Phase, SHOW_AFTER, Status};
+use reprisekit::controls::copyprogress::{CopyProgress, Kind, Outcome, SHOW_AFTER, Status};
 use reprisekit::raster::Canvas;
 use std::time::Instant;
 
@@ -78,12 +78,7 @@ pub fn is_input(ev: &Event) -> bool {
 /// `waiting` is the jobs queued behind this one.
 pub fn status(s: Snapshot, waiting: usize) -> Status {
     Status {
-        phase: match s.phase {
-            JobPhase::Preparing => Phase::Preparing,
-            JobPhase::Waiting => Phase::Waiting,
-            JobPhase::Copying => Phase::Copying,
-            JobPhase::Finishing => Phase::Finishing,
-        },
+        phase: s.phase,
         paused: s.paused,
         asking: s.asking,
         bytes: s.bytes,

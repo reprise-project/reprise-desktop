@@ -3,6 +3,7 @@
 
 use crate::ops::Why;
 use reprisebus::mutex::lock;
+pub use reprisekit::controls::copyprogress::Phase;
 use reprisekit::tr;
 use std::cell::RefCell;
 use std::ffi::OsStr;
@@ -10,18 +11,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Phase {
-    /// Walking the sources for the totals.
-    #[default]
-    Preparing,
-    /// Waiting for another job on the same file to end before it starts.
-    Waiting,
-    Copying,
-    /// The last byte is written; the destination's drive is being flushed.
-    Finishing,
-}
 
 /// What the host picked for an item that failed in a job that asks ([`Meter::ask_on_failure`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
