@@ -146,7 +146,7 @@ fn free(doc: &DocumentMut, keys: &str) -> bool {
 }
 
 /// The most shortcuts an app keeps; a bind past it adds no new ids.
-const MAX_PER_APP: usize = 64;
+pub(crate) const MAX_PER_APP: usize = 64;
 /// The longest id or description, in bytes.
 const MAX_TEXT: usize = 256;
 
@@ -177,7 +177,6 @@ fn assign(doc: &DocumentMut, trigger: &str) -> String {
 pub fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted], all: bool) -> Vec<String> {
     let had = entries(doc, app);
     let mut d = doc.clone();
-    let mut seen = Vec::new();
     let bound = bind(&mut d, app, wanted);
     let mut listed = if all { entries(&d, app) } else { bound };
     listed.sort_by_key(|e| match Chord::parse(&e.keys).and_then(|c| programs_use(&c)) {
@@ -188,13 +187,6 @@ pub fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted], all: bool) -> Ve
     listed
         .into_iter()
         .filter(|e| all || !had.iter().any(|h| h.id == e.id))
-        .filter(|e| {
-            let new = !seen.contains(&e.id);
-            if new {
-                seen.push(e.id.clone());
-            }
-            new
-        })
         .map(|e| {
             let what = if e.description.is_empty() { e.id } else { e.description };
             let Some(chord) = Chord::parse(&e.keys) else {
@@ -243,11 +235,8 @@ fn programs_use(chord: &Chord) -> Option<&'static str> {
     }
 }
 
-/// Allow `app` and give it `wanted`: a new id gets its trigger when free,
-/// else no key; an existing one keeps its keys and takes a new
-/// description. Ids not in `wanted` stay. An empty, long or control-character
-/// id, or one past `MAX_PER_APP`, is not added. Returns `wanted`'s entries
-/// in its order.
+/// Allows `app` and gives it `wanted`, whose entries it returns. A new id gets its trigger when
+/// free, up to `MAX_PER_APP` ids; an existing one keeps its keys and takes a new description.
 pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
     put_on_list(doc, &DENIED, app, false);
     let mut kept = entries(doc, app).len();
@@ -262,7 +251,7 @@ pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
                     t["description"] = value(&description);
                 }
             }
-            None if !id_fits(&w.id) || kept >= MAX_PER_APP => {
+            None if kept >= MAX_PER_APP => {
                 log::warn!("GlobalShortcuts: not adding {:?} for {app:?}", w.id);
             }
             None => {
@@ -340,11 +329,8 @@ mod tests {
     }
 
     #[test]
-    fn a_bind_adds_no_bad_ids_and_no_more_than_the_cap() {
+    fn a_bind_adds_no_more_than_the_cap() {
         let mut d = doc("");
-        let long = "x".repeat(MAX_TEXT + 1);
-        let got = bind(&mut d, "t", &[w("", ""), w(&long, ""), w("a\nb", "")]);
-        assert!(got.is_empty(), "{got:?}");
         let many: Vec<Wanted> = (0..MAX_PER_APP + 5).map(|i| w(&i.to_string(), "")).collect();
         assert_eq!(bind(&mut d, "t", &many).len(), MAX_PER_APP);
         assert_eq!(bind(&mut d, "t", &[w("late", "")]).len(), 0);
@@ -478,7 +464,7 @@ mod tests {
     fn the_prompt_lists_what_bind_would_give() {
         let d = doc("");
         assert_eq!(
-            preview(&d, "t", &[w("talk", "Pause"), w("x", "ALT+Tab"), w("talk", "F5")], false),
+            preview(&d, "t", &[w("talk", "Pause"), w("x", "ALT+Tab")], false),
             ["Pause: talk desc", "x desc (no key)"]
         );
     }
@@ -540,7 +526,6 @@ mod tests {
             ],
             "the entries the bind did not name are listed too"
         );
-        assert!(preview(&d, "t", &[w("talk", "F5"), w("", "")], false).is_empty());
         let full: Vec<Wanted> = (1..MAX_PER_APP).map(|i| w(&i.to_string(), "")).collect();
         bind(&mut d, "t", &full);
         assert!(

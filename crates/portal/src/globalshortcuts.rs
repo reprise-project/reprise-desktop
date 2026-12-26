@@ -3,19 +3,20 @@
 //! session is open; a sandboxed app's session holds it only once the app owns the entries
 //! (`owns`). The permit answer is kept in config.toml (`shortcutconf`).
 
-use crate::inputlink::{Link, MAX_SHORTCUTS, ShortcutEvent, ShortcutsHandle};
+use crate::inputlink::{Link, ShortcutEvent, ShortcutsHandle};
 use crate::permit::Answer;
 use crate::shortcutconf::{self, Entry, Wanted};
 use crate::{RESPONSE_CANCELLED, RESPONSE_OK, RESPONSE_OTHER, Results, SessionKind, Sessions};
-use std::collections::HashMap;
+use reprisebus::inputlimits::SHORTCUTS;
+use std::collections::{HashMap, HashSet};
 use zbus::object_server::SignalEmitter;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
 type Shortcuts = Vec<(String, HashMap<String, OwnedVariant>)>;
 
-/// The sessions one app may hold, well under the compositor's `MAX_SHORTCUTS`.
+/// The sessions one app may hold, well under what the compositor takes.
 const MAX_SESSIONS_PER_APP: usize = 4;
-const _: () = assert!(MAX_SESSIONS_PER_APP < MAX_SHORTCUTS);
+const _: () = assert!(MAX_SESSIONS_PER_APP < SHORTCUTS);
 
 pub(crate) struct ShortcutsSession {
     app: String,
@@ -46,9 +47,13 @@ fn string_opt(opts: &HashMap<String, OwnedVariant>, key: &str) -> String {
     opts.get(key).and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default()
 }
 
+/// The first of each id that fits, at most [`shortcutconf::MAX_PER_APP`].
 fn wanted(shortcuts: Shortcuts) -> Vec<Wanted> {
+    let mut seen = HashSet::new();
     shortcuts
         .into_iter()
+        .filter(|(id, _)| shortcutconf::id_fits(id) && seen.insert(id.clone()))
+        .take(shortcutconf::MAX_PER_APP)
         .map(|(id, o)| Wanted {
             description: string_opt(&o, "description"),
             trigger: string_opt(&o, "preferred_trigger"),
@@ -83,7 +88,7 @@ fn step(doc: &toml_edit::DocumentMut, app: &str, sandboxed: bool, wanted: &[Want
     let first = shortcutconf::entries(doc, app).is_empty();
     if sandboxed && !first && !shortcutconf::bound_sandboxed(doc, app) {
         // A bind naming no id hands nothing over, so it asks nothing.
-        if !wanted.iter().any(|w| shortcutconf::id_fits(&w.id)) {
+        if wanted.is_empty() {
             return Step::Nothing;
         }
         return match shortcutconf::preview(doc, app, wanted, true) {
@@ -148,7 +153,7 @@ fn owns(doc: &toml_edit::DocumentMut, app: &str, sandboxed: bool) -> bool {
 }
 
 /// The compositor object for `app`'s session at `session`, its events relayed as the
-/// session's signals; None while `MAX_SHORTCUTS` are live.
+/// session's signals; None while [`SHORTCUTS`] are live.
 fn go_live(
     link: &Link,
     conn: &zbus::Connection,
@@ -289,7 +294,7 @@ impl GlobalShortcuts {
             true => {
                 let made = go_live(&self.link, conn, &self.sessions, key, &app, self.config);
                 if made.is_none() {
-                    log::warn!("{app:?} binds with no compositor object: {MAX_SHORTCUTS} are open");
+                    log::warn!("{app:?} binds with no compositor object: {SHORTCUTS} are open");
                     return (RESPONSE_OTHER, Results::new());
                 }
                 made
@@ -357,6 +362,8 @@ impl GlobalShortcuts {
             return Ok((RESPONSE_OTHER, Results::new()));
         }
         let doc = read(self.config).await;
+        let sandboxed = self.frontend.sandboxed_app(session_handle.as_str()).await;
+        // No await from the count until the session is stored, so calls sent at once count each other.
         if !may_open(&doc, &app_id, sessions_of(&self.sessions, &app_id)) {
             log::warn!(
                 "GlobalShortcuts: refusing {app_id:?}: it is in shortcuts_denied or holds {MAX_SESSIONS_PER_APP} sessions"
@@ -364,14 +371,13 @@ impl GlobalShortcuts {
             return Ok((RESPONSE_OTHER, Results::new()));
         }
         log::info!("GlobalShortcuts.CreateSession {} for {app_id:?}", session_handle.as_str());
-        let sandboxed = self.frontend.sandboxed_app(session_handle.as_str()).await;
         let key = session_handle.as_str();
         let live = match owns(&doc, &app_id, sandboxed) {
             true => match go_live(&self.link, conn, &self.sessions, key, &app_id, self.config) {
                 Some(l) => Some(l),
                 None => {
                     log::warn!(
-                        "GlobalShortcuts: refusing {app_id:?}: {MAX_SHORTCUTS} sessions are open, the most the compositor keeps"
+                        "refusing {app_id:?}: {SHORTCUTS} sessions are open, the most the compositor keeps"
                     );
                     return Ok((RESPONSE_OTHER, Results::new()));
                 }
@@ -411,10 +417,7 @@ impl GlobalShortcuts {
             return Ok((RESPONSE_OTHER, Results::new()));
         };
         let wanted = wanted(shortcuts);
-        log::info!(
-            "GlobalShortcuts.BindShortcuts {key} for {app:?}: {:?}",
-            wanted.iter().map(|w| &w.id).collect::<Vec<_>>()
-        );
+        log::info!("GlobalShortcuts.BindShortcuts {key} for {app:?}: {} shortcuts", wanted.len());
         let request = crate::Served::new(server, &handle, &asker, &app).await?;
         let out = self.bind(conn, &request, key, app, wanted, parent_window).await;
         request.end().await;
@@ -584,7 +587,12 @@ mod tests {
             "preferred_trigger".to_string(),
             OwnedVariant::try_from(Variant::from("Pause")).unwrap(),
         );
-        let got = wanted(vec![("talk".into(), opts), ("bare".into(), HashMap::new())]);
+        let bare = |id: &str| (id.to_string(), HashMap::new());
+        let long = "x".repeat(257);
+        let bad = ["", long.as_str(), "a\nb", "talk"].map(bare);
+        let more = (0..shortcutconf::MAX_PER_APP + 1000).map(|i| bare(&i.to_string()));
+        let asked = [("talk".into(), opts), bare("bare")].into_iter().chain(bad).chain(more);
+        let got = wanted(asked.collect());
         assert_eq!(
             got[0],
             Wanted {
@@ -597,6 +605,8 @@ mod tests {
             got[1],
             Wanted { id: "bare".into(), description: String::new(), trigger: String::new() }
         );
+        assert_eq!(got[2].id, "0", "no id that is empty, long, broken or there already");
+        assert_eq!(got.len(), shortcutconf::MAX_PER_APP);
     }
 
     #[test]
@@ -632,7 +642,6 @@ mod tests {
     fn a_first_bind_of_nothing_asks_nothing() {
         let none = toml_edit::DocumentMut::new();
         assert_eq!(step(&none, "t", false, &[]), Step::Nothing, "nothing to ask about");
-        assert_eq!(step(&none, "t", false, &[w("", "")]), Step::Nothing, "no id is added");
         assert_eq!(
             step(&none, "t", false, &[w("talk", "")]),
             Step::Ask { first: true, new: vec!["talk (no key)".into()] }

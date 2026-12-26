@@ -4,6 +4,7 @@
 
 use crate::inputlink::{Barrier, CaptureEvent, CaptureHandle, Link, Zone};
 use crate::{RESPONSE_OK, RESPONSE_OTHER, SessionData, SessionKind, Sessions};
+use reprisebus::inputlimits::{BARRIERS, CAPTURES};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -13,9 +14,8 @@ use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 pub const CAP_KEYBOARD: u32 = 1;
 pub const CAP_POINTER: u32 = 2;
 
-/// The barriers one capture holds. The compositor ends the whole `reprise_input_v1` with `too_many`
-/// past its `inputcapture::MAX_BARRIERS`, so the two must stay equal (or this lower).
-pub const MAX_BARRIERS: usize = 64;
+/// The captures one app may hold, so that it leaves some of [`CAPTURES`] for the others.
+const CAPTURES_PER_APP: usize = 2;
 
 /// Remembered Allows: the app id maps to `yes` and the devices granted (see [`grant`]), and
 /// `sandboxed` for a sandboxed app's, in table and id `input-capture`.
@@ -53,6 +53,8 @@ fn grant(caps: u32) -> Vec<&'static str> {
 
 pub(crate) struct CaptureSession {
     capture: CaptureHandle,
+    /// Whose share of [`CAPTURES_PER_APP`] this is ([`crate::trusted::share_of`]).
+    app: String,
     /// The capabilities the session was granted: its receiver gets only these devices.
     caps: u32,
     eis: Option<crate::inputlink::EisHandle>,
@@ -100,19 +102,27 @@ impl InputCapture {
         };
         allowed.unwrap_or_default() && !request.closed()
     }
+
+    /// Whether `app` may hold one more capture.
+    fn room(&self, app: &str) -> bool {
+        let sessions = self.sessions.lock().unwrap();
+        let held = sessions.values().filter_map(SessionData::capture).filter(|c| c.app == app);
+        let room = held.count() < CAPTURES_PER_APP && !self.link.captures_full();
+        if !room {
+            log::warn!("refusing {app:?}: it holds {CAPTURES_PER_APP}, or all {CAPTURES}");
+        }
+        room
+    }
 }
 
-pub fn validate(barriers: &[Barrier], zones: &[Zone]) -> Vec<u32> {
-    barriers.iter().filter(|b| !barrier_ok(b, zones)).map(|b| b.id).collect()
-}
-
-/// The barriers to forward and the ids that failed: the invalid ones and any past `MAX_BARRIERS`.
-pub fn accept(barriers: &[Barrier], zones: &[Zone]) -> (Vec<Barrier>, Vec<u32>) {
-    let mut failed = validate(barriers, zones);
-    let mut good: Vec<Barrier> =
-        barriers.iter().filter(|b| !failed.contains(&b.id)).copied().collect();
-    if good.len() > MAX_BARRIERS {
-        failed.extend(good.split_off(MAX_BARRIERS).iter().map(|b| b.id));
+/// The barriers to forward and the ids that failed: the invalid ones and any past [`BARRIERS`].
+fn accept(barriers: &[Barrier], zones: &[Zone]) -> (Vec<Barrier>, Vec<u32>) {
+    let (mut good, mut failed) = (Vec::new(), Vec::new());
+    for b in barriers {
+        match good.len() < BARRIERS && barrier_ok(b, zones) {
+            true => good.push(*b),
+            false => failed.push(b.id),
+        }
     }
     (good, failed)
 }
@@ -201,6 +211,10 @@ impl InputCapture {
             "InputCapture.CreateSession {} for {app_id:?}: capabilities {caps}",
             session_handle.as_str()
         );
+        let app = crate::trusted::share_of(&app_id, &handle);
+        if !self.room(&app) {
+            return Ok((RESPONSE_OTHER, HashMap::new()));
+        }
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
         let ok = self.allowed(&request, &app_id, caps, &parent_window).await;
         request.end().await;
@@ -208,19 +222,21 @@ impl InputCapture {
             log::info!("InputCapture.CreateSession for {app_id:?} denied");
             return Ok((crate::RESPONSE_CANCELLED, HashMap::new()));
         }
-        let Some(capture) = self.link.create_capture() else {
-            log::warn!(
-                "InputCapture.CreateSession for {app_id:?}: {} captures are live already",
-                crate::inputlink::MAX_CAPTURES
-            );
+        // Again, as other calls may have been answered meanwhile; no await until it is stored.
+        let Some(capture) = self.room(&app).then(|| self.link.create_capture()).flatten() else {
             return Ok((RESPONSE_OTHER, HashMap::new()));
         };
         let events = capture.events();
         let path: OwnedObjectPath = session_handle.clone().into();
         // The task dies with the session's data.
         let task = zruntime::spawn(relay(conn.clone(), path, events));
-        let kind =
-            SessionKind::InputCapture(CaptureSession { capture, caps, eis: None, _relay: task });
+        let kind = SessionKind::InputCapture(CaptureSession {
+            capture,
+            app,
+            caps,
+            eis: None,
+            _relay: task,
+        });
         let opened = self.frontend.open_session(conn, &self.sessions, &hdr, &session_handle, kind);
         let code = opened.await?;
         if code != RESPONSE_OK {
@@ -273,6 +289,14 @@ impl InputCapture {
         zone_set: u32,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         self.frontend.check(&hdr).await?;
+        let sessions = self.sessions.lock().unwrap();
+        let Some(c) = sessions
+            .get(session_handle.as_str())
+            .and_then(SessionData::capture)
+            .map(|s| &s.capture)
+        else {
+            return Ok((RESPONSE_OTHER, HashMap::new()));
+        };
         let (zones, current) = self.link.zones();
         let parsed: Vec<Barrier> = barriers
             .iter()
@@ -290,14 +314,6 @@ impl InputCapture {
             (Vec::new(), parsed.iter().map(|b| b.id).collect())
         } else {
             accept(&parsed, &zones)
-        };
-        let sessions = self.sessions.lock().unwrap();
-        let Some(c) = sessions
-            .get(session_handle.as_str())
-            .and_then(SessionData::capture)
-            .map(|s| &s.capture)
-        else {
-            return Ok((RESPONSE_OTHER, HashMap::new()));
         };
         c.set_barriers(&good);
         log::info!(
@@ -485,7 +501,7 @@ mod tests {
             b(5, 0, 0, 0, 1079),       // left of left
             b(6, 3840, 0, 3840, 1079), // right of right
         ];
-        assert_eq!(validate(&ok, &z), Vec::<u32>::new());
+        assert_eq!(accept(&ok, &z), (ok.to_vec(), vec![]));
     }
 
     #[test]
@@ -497,7 +513,7 @@ mod tests {
             b(9, 0, 0, 3839, 0),       // top edge across both zones
             b(10, 0, 500, 1919, 500),  // inside a zone
         ];
-        assert_eq!(validate(&bad, &z), vec![7, 8, 9, 10]);
+        assert_eq!(accept(&bad, &z), (vec![], vec![7, 8, 9, 10]));
     }
 
     #[test]
@@ -514,7 +530,7 @@ mod tests {
             b(5, 1920, 500, 3839, 500),  // top of the short zone
             b(6, 1920, 1580, 3839, 1580), // bottom of the short zone
         ];
-        assert_eq!(validate(&edges, &z), vec![1]);
+        assert_eq!(accept(&edges, &z), (edges[1..].to_vec(), vec![1]));
     }
 
     #[test]
@@ -523,17 +539,66 @@ mod tests {
         let many: Vec<Barrier> =
             (0..70).map(|i| b(i, i as i32 * 10, 0, i as i32 * 10 + 5, 0)).collect();
         let (good, failed) = accept(&many, &z);
-        assert_eq!(good.len(), MAX_BARRIERS, "64 barriers are forwarded");
+        assert_eq!(good.len(), BARRIERS);
         assert_eq!(failed, (64..70).collect::<Vec<u32>>(), "the last 6 ids fail");
     }
 
     #[test]
     fn nothing_is_valid_without_zones() {
-        assert_eq!(validate(&[b(1, 0, 0, 10, 0)], &[]), vec![1]);
+        assert_eq!(accept(&[b(1, 0, 0, 10, 0)], &[]), (vec![], vec![1]));
     }
 
     fn the_pointer_stored(_: &str, app: &str) -> zbus::Result<Option<Vec<String>>> {
         Ok((app == "org.example.Share").then(|| vec!["yes".into(), "pointer".into()]))
+    }
+
+    /// The response of a CreateSession for the pointer, its request and session named `token`.
+    async fn create(
+        client: &zbus::Connection,
+        portal: &zbus::Connection,
+        token: &str,
+        app: &str,
+        parent: &str,
+    ) -> u32 {
+        let sender = client.unique_name().unwrap().trim_start_matches(':').replace('.', "_");
+        let handle = format!("{}{sender}/{token}", crate::REQUEST_PREFIX);
+        let session = format!("{}{sender}/{token}", crate::SESSION_PREFIX);
+        let handle = ObjectPath::try_from(handle.as_str()).unwrap();
+        let session = ObjectPath::try_from(session.as_str()).unwrap();
+        let options = HashMap::from([("capabilities", Variant::from(CAP_POINTER))]);
+        let body = (handle, session, app, parent, options);
+        let reply =
+            crate::tests::call_portal(client, portal, "InputCapture", "CreateSession", &body);
+        let (code, _): (u32, HashMap<String, OwnedVariant>) =
+            reply.await.unwrap().body().deserialize().unwrap();
+        code
+    }
+
+    #[test]
+    fn an_app_past_its_share_and_one_past_the_pool_are_refused_unasked() {
+        static LOOKED_UP: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let bus = crate::lockmode::tests::bus();
+        zbus::block_on(async {
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| InputCapture {
+                sessions: Default::default(),
+                link: crate::inputlink::tests::idle_link(),
+                frontend,
+                stored: |_, app| {
+                    LOOKED_UP.lock().unwrap().push(app.into());
+                    Ok(Some(vec!["yes".into(), "pointer".into()]))
+                },
+            })
+            .await;
+            for app in ["org.example.A", "org.example.B", "org.example.C", "org.example.D"] {
+                for (n, code) in [(1, RESPONSE_OK), (2, RESPONSE_OK), (3, RESPONSE_OTHER)] {
+                    let token = format!("{}{n}", app.replace('.', "_"));
+                    assert_eq!(create(&client, &portal, &token, app, "").await, code, "{token}");
+                }
+            }
+            let late = create(&client, &portal, "late", "org.example.Late", "").await;
+            assert_eq!(late, RESPONSE_OTHER);
+            assert_eq!(LOOKED_UP.lock().unwrap().len(), CAPTURES, "the refused ones ask nobody");
+        });
     }
 
     #[test]
@@ -552,18 +617,7 @@ mod tests {
                 stored: the_pointer_stored,
             })
             .await;
-            let sender = client.unique_name().unwrap().trim_start_matches(':');
-            let sender = sender.replace('.', "_");
-            let handle = format!("{}{sender}/ic", crate::REQUEST_PREFIX);
-            let session = format!("{}{sender}/ic", crate::SESSION_PREFIX);
-            let handle = ObjectPath::try_from(handle.as_str()).unwrap();
-            let session = ObjectPath::try_from(session.as_str()).unwrap();
-            let options = HashMap::from([("capabilities", Variant::from(CAP_POINTER))]);
-            let body = (handle, session, "org.example.Share", "x11:3a00007", options);
-            let reply =
-                crate::tests::call_portal(&client, &portal, "InputCapture", "CreateSession", &body);
-            let (code, _): (u32, HashMap<String, OwnedVariant>) =
-                reply.await.unwrap().body().deserialize().unwrap();
+            let code = create(&client, &portal, "ic", "org.example.Share", "x11:3a00007").await;
             assert_eq!(code, RESPONSE_OK);
         });
         let _last = link.export_x11(LAST, std::process::id());
