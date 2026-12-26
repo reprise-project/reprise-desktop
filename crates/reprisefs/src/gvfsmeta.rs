@@ -487,6 +487,7 @@ fn ops(j: &[u8]) -> Vec<Op<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn hex(s: &str) -> Vec<u8> {
         let s: String = s.split_whitespace().collect();
@@ -641,7 +642,7 @@ mod tests {
         let home = tempfile::tempdir().expect("a temp dir");
         let db = tempfile::tempdir().expect("a temp dir");
         std::fs::create_dir_all(home.path().join("gvfs-probe/a")).expect("mkdir");
-        std::fs::write(db.path().join("home"), tree()).expect("tree");
+        db.file("home", tree());
         let dir = home.path().join("gvfs-probe/a");
         assert_eq!(
             icon_in(&dir, db.path(), Some(home.path()), &no_drive).as_deref(),
@@ -651,8 +652,8 @@ mod tests {
         let other = tempfile::tempdir().expect("a temp dir");
         std::fs::create_dir_all(other.path().join("gvfs-probe/a")).expect("mkdir");
         let j = journal(&[(2, &["/gvfs-probe/a", "custom-icon"])]);
-        std::fs::write(other.path().join("home"), tree()).expect("tree");
-        std::fs::write(other.path().join("home-256f3361.log"), j).expect("journal");
+        other.file("home", tree());
+        other.file("home-256f3361.log", j);
         assert_eq!(
             icon_in(&dir, other.path(), Some(home.path()), &no_drive).as_deref(),
             Some("folder-music"),
@@ -665,12 +666,10 @@ mod tests {
     fn a_cleared_icon_unsets_the_keys_its_folder_sets() {
         let home = tempfile::tempdir().expect("a temp dir");
         let db = tempfile::tempdir().expect("a temp dir");
-        let dir = home.path().join("gvfs-probe/a");
-        std::fs::create_dir_all(&dir).expect("mkdir");
-        let tree_file = db.path().join("home");
-        std::fs::write(&tree_file, tree()).expect("tree");
+        let dir = home.folder("gvfs-probe/a");
+        let tree_file = db.file("home", tree());
         let to_unset = |entries: &[(u8, &[&str])]| {
-            std::fs::write(db.path().join("home-256f3361.log"), journal(entries)).expect("journal");
+            db.file("home-256f3361.log", journal(entries));
             forget(&tree_file);
             let mut places = Places::new(db.path().to_path_buf(), Some(home.path()), &no_drive);
             set_keys_in(&dir, &mut places)
@@ -716,7 +715,7 @@ mod tests {
             None,
             "no tree for the drive yet: the root tree, which has none"
         );
-        std::fs::write(db.path().join("uuid-0EE3-8076"), tree()).expect("tree");
+        db.file("uuid-0EE3-8076", tree());
         assert_eq!(
             icon_in(&dir, db.path(), None, &named).as_deref(),
             Some("/usr/share/pixmaps/x y.png")
@@ -727,7 +726,7 @@ mod tests {
     fn one_hundred_folders_resolve_the_drive_once() {
         let drive = tempfile::tempdir().expect("a temp dir");
         let db = tempfile::tempdir().expect("a temp dir");
-        std::fs::write(db.path().join("uuid-0EE3-8076"), tree()).expect("tree");
+        db.file("uuid-0EE3-8076", tree());
         let top = std::fs::canonicalize(drive.path()).expect("canonical");
         let asked = std::cell::Cell::new(0);
         let named = |_: u64| {
@@ -736,8 +735,7 @@ mod tests {
         };
         let mut cached = None;
         for i in 0..100 {
-            let dir = drive.path().join(format!("f{i}"));
-            std::fs::create_dir(&dir).expect("mkdir");
+            let dir = drive.folder(format!("f{i}"));
             let found =
                 places_in(&mut cached, db.path().to_path_buf(), None, &named, |p| icon_of(&dir, p));
             assert_eq!(found, None);
@@ -760,8 +758,7 @@ mod tests {
         let mut cached = None;
         let mut icon = || places_in(&mut cached, db.clone(), None, &named, |p| icon_of(&dir, p));
         assert_eq!(icon(), None, "no database yet");
-        std::fs::create_dir(&db).expect("mkdir");
-        std::fs::write(db.join("uuid-0EE3-8076"), tree()).expect("tree");
+        db.file("uuid-0EE3-8076", tree());
         assert_eq!(icon().as_deref(), Some("/usr/share/pixmaps/x y.png"));
     }
 

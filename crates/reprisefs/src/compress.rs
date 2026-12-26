@@ -437,6 +437,7 @@ fn entries(dir: &Path, m: &Meter) -> Result<Vec<(PathBuf, Metadata)>, Shut> {
 pub(crate) mod tests {
     use super::*;
     use reprisebus::testbus::until;
+    use reprisebus::testsession::TestDir as _;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -534,10 +535,9 @@ pub(crate) mod tests {
     fn a_folder_and_a_file_land_in_one_zip_numbered_past_a_taken_name() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::create_dir_all(d.join("Docs/sub")).unwrap();
-        std::fs::write(d.join("Docs/sub/b.txt"), "b").unwrap();
-        std::fs::write(d.join("a.txt"), "a").unwrap();
-        std::fs::write(d.join("Docs.zip"), "taken").unwrap();
+        d.file("Docs/sub/b.txt", "b");
+        d.file("a.txt", "a");
+        d.file("Docs.zip", "taken");
         let c = Compress { paths: vec![d.join("Docs"), d.join("a.txt")], zip: d.join("Docs.zip") };
         let m = Meter::default();
         let got = events(&c, &m, None);
@@ -562,7 +562,7 @@ pub(crate) mod tests {
     fn an_item_named_at_a_sibling_zips_itself_and_not_the_archive_it_names() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::write(d.join("inner.txt"), "inner").unwrap();
+        d.file("inner.txt", "inner");
         let st = std::process::Command::new("bsdtar")
             .arg("-cf")
             .arg(d.join("x"))
@@ -572,7 +572,7 @@ pub(crate) mod tests {
             .status()
             .unwrap();
         assert!(st.success(), "bsdtar made the tar");
-        std::fs::write(d.join("@x"), "at").unwrap();
+        d.file("@x", "at");
         let c = Compress { paths: vec![d.join("@x")], zip: d.join("@x.zip") };
         let got = events(&c, &Meter::default(), None);
         assert!(
@@ -610,7 +610,7 @@ pub(crate) mod tests {
         ] {
             let t = tempfile::tempdir().unwrap();
             let d = t.path();
-            std::fs::write(d.join("a.txt"), "a").unwrap();
+            d.file("a.txt", "a");
             let (_bin, path) =
                 fake_bsdtar(&format!("{TARGET}\necho half > \"$f\"\n{said}\n{delayed}\nexit 1"));
             let c = Compress { paths: vec![d.join("a.txt")], zip: d.join("a.zip") };
@@ -640,7 +640,7 @@ pub(crate) mod tests {
         for file in ["a.txt", "[b].txt", "bb.txt", "sub/a.txt", "shut/in.txt"] {
             std::fs::write(docs.join(file), file).unwrap();
         }
-        std::fs::write(t.path().join("z.txt"), "z").unwrap();
+        t.file("z.txt", "z");
         let shut = ["[b].txt", "sub/a.txt", "shut"].map(|n| docs.join(n));
         shut.iter().for_each(|p| chmod(p, 0o000));
         let c =
@@ -786,8 +786,8 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let docs = t.path().join("Docs");
         std::fs::create_dir_all(docs.join("sub/nas")).unwrap();
-        std::fs::write(docs.join("a.txt"), "a").unwrap();
-        std::fs::write(docs.join("sub/b.txt"), "b").unwrap();
+        docs.file("a.txt", "a");
+        docs.file("sub/b.txt", "b");
         let mut mount = reprisebus::testsession::StoppedMount::over(&docs.join("sub/nas"));
         mount.die();
         let c = Compress { paths: vec![docs], zip: t.path().join("Docs.zip") };
@@ -805,9 +805,8 @@ pub(crate) mod tests {
     #[test]
     fn a_pipe_is_left_out_unasked_and_named_at_the_end() {
         let t = tempfile::tempdir().unwrap();
-        let docs = t.path().join("Docs");
-        std::fs::create_dir(&docs).unwrap();
-        std::fs::write(docs.join("a.txt"), "a").unwrap();
+        let docs = t.folder("Docs");
+        docs.file("a.txt", "a");
         reprisebus::testbus::mkfifo(&docs.join("pipe"));
         let zip = t.path().join("Docs.zip");
         for (paths, name, held) in [
@@ -837,8 +836,7 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         std::fs::create_dir_all(d.join("Docs")).unwrap();
-        std::fs::create_dir(d.join("shut")).unwrap();
-        std::fs::write(d.join("shut/f.txt"), "shut").unwrap();
+        d.file("shut/f.txt", "shut");
         std::os::unix::fs::symlink("../shut", d.join("Docs/link")).unwrap();
         std::fs::set_permissions(d.join("shut"), std::fs::Permissions::from_mode(0o000)).unwrap();
         let c = Compress { paths: vec![d.join("Docs")], zip: d.join("Docs.zip") };
@@ -860,8 +858,7 @@ pub(crate) mod tests {
     #[test]
     fn a_quoted_name_under_none_of_the_items_is_left_as_bsdtar_said() {
         let t = tempfile::tempdir().unwrap();
-        let a = t.path().join("a.txt");
-        std::fs::write(&a, "a").unwrap();
+        let a = t.file("a.txt", "a");
         let why = "Can't open `gone.txt': No such file or directory";
         assert_eq!(locate(why.into(), &[a]), why);
     }
@@ -870,7 +867,7 @@ pub(crate) mod tests {
     fn a_cancelled_run_stops_bsdtar_and_removes_the_temp_file() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path().to_path_buf();
-        std::fs::write(d.join("big"), "x").unwrap();
+        d.file("big", "x");
         let (_bin, path) =
             fake_bsdtar(&format!("{TARGET}\necho half > \"$f\"\necho 'a big' >&2\nexec sleep 30"));
         let c = Compress { paths: vec![d.join("big")], zip: d.join("big.zip") };
@@ -895,8 +892,7 @@ pub(crate) mod tests {
     fn the_bar_counts_the_bytes_bsdtar_has_read_before_its_entry_line() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path().to_path_buf();
-        let big = d.join("big");
-        std::fs::write(&big, vec![7u8; 4 << 20]).unwrap();
+        let big = d.file("big", vec![7u8; 4 << 20]);
         let (_bin, path) =
             fake_bsdtar(&format!("{TARGET}\ncat '{}' > \"$f\"\nexec sleep 30", big.display()));
         let c = Compress { paths: vec![big], zip: d.join("big.zip") };
@@ -920,10 +916,9 @@ pub(crate) mod tests {
     fn a_name_like_an_option_or_an_archive_is_stored_as_its_name() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::create_dir(d.join("-dir")).unwrap();
-        std::fs::write(d.join("-dir/a.txt"), "a").unwrap();
-        std::fs::write(d.join("-x.txt"), "x").unwrap();
-        std::fs::write(d.join("@y"), "y").unwrap();
+        d.file("-dir/a.txt", "a");
+        d.file("-x.txt", "x");
+        d.file("@y", "y");
         let c = Compress {
             paths: vec![d.join("-dir"), d.join("-x.txt"), d.join("@y")],
             zip: d.join("z.zip"),
@@ -953,9 +948,8 @@ pub(crate) mod tests {
     fn a_name_holding_a_backslash_is_refused_before_bsdtar_runs() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::create_dir(d.join("Docs")).unwrap();
-        std::fs::write(d.join("Docs/back\\slash.txt"), "b").unwrap();
-        std::fs::write(d.join("a.txt"), "a").unwrap();
+        d.file("Docs/back\\slash.txt", "b");
+        d.file("a.txt", "a");
         let c = Compress { paths: vec![d.join("Docs"), d.join("a.txt")], zip: d.join("Docs.zip") };
         let got = events(&c, &Meter::default(), None);
         assert!(
@@ -970,7 +964,7 @@ pub(crate) mod tests {
     fn a_zip_entry_holding_a_backslash_lists_as_a_folder() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::write(d.join("back\\slash.txt"), "b").unwrap();
+        d.file("back\\slash.txt", "b");
         let zip = d.join("z.zip");
         let st = std::process::Command::new("bsdtar")
             .args(["-c", "--format", "zip", "-f"])
@@ -989,9 +983,8 @@ pub(crate) mod tests {
     #[test]
     fn a_read_only_folder_fails_before_bsdtar_runs() {
         let t = tempfile::tempdir().unwrap();
-        let d = t.path().join("ro");
-        std::fs::create_dir(&d).unwrap();
-        std::fs::write(d.join("a.txt"), "a").unwrap();
+        let d = t.folder("ro");
+        d.file("a.txt", "a");
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o555)).unwrap();
         let c = Compress { paths: vec![d.join("a.txt")], zip: d.join("a.zip") };
         let got = events(&c, &Meter::default(), None);

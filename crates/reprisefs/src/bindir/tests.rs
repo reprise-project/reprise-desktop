@@ -1,4 +1,5 @@
 use crate::trash::{self, Bins};
+use reprisebus::testsession::TestDir as _;
 use std::fs;
 use std::io;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -24,13 +25,11 @@ fn drive() -> Drive {
     let root = top.join(format!(".Trash-{}", uid()));
     let victim = t.path().join("victim");
     fs::create_dir_all(&root).unwrap();
-    fs::create_dir_all(&victim).unwrap();
-    fs::write(victim.join("keep.txt"), "mine").unwrap();
-    fs::create_dir(victim.join("dir")).unwrap();
-    fs::write(victim.join("dir/deep.txt"), "mine").unwrap();
+    victim.file("keep.txt", "mine");
+    victim.file("dir/deep.txt", "mine");
     let old = trash::trashinfo(Path::new("keep.txt"), 1_000_000);
-    fs::write(victim.join("keep.txt.trashinfo"), &old).unwrap();
-    fs::write(victim.join("dir.trashinfo"), &old).unwrap();
+    victim.file("keep.txt.trashinfo", &old);
+    victim.file("dir.trashinfo", &old);
     Drive { t, top, root, victim }
 }
 
@@ -69,8 +68,7 @@ fn empty_refuses_a_drive_trash_that_is_a_link() {
     let d = drive();
     let linked = d.top.join(format!(".Trash-{}", uid()));
     fs::remove_dir(&linked).unwrap();
-    fs::create_dir(d.victim.join("files")).unwrap();
-    fs::write(d.victim.join("files/keep.txt"), "mine").unwrap();
+    d.victim.file("files/keep.txt", "mine");
     symlink(&d.victim, &linked).unwrap();
     let e = trash::empty_in(&linked).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
@@ -82,8 +80,7 @@ fn empty_refuses_a_shared_trash_without_the_sticky_bit() {
     let d = drive();
     let shared = d.top.join(".Trash");
     let own = shared.join(uid().to_string());
-    fs::create_dir_all(own.join("files")).unwrap();
-    fs::write(own.join("files/keep.txt"), "mine").unwrap();
+    own.file("files/keep.txt", "mine");
     fs::set_permissions(&shared, fs::Permissions::from_mode(0o777)).unwrap();
     let e = trash::empty_in(&own).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
@@ -99,8 +96,8 @@ fn the_daily_purge_never_walks_a_linked_files_or_info() {
     symlink(&d.victim, d.root.join("files")).unwrap();
     fs::create_dir(d.root.join("info")).unwrap();
     let old = trash::trashinfo(Path::new("keep.txt"), 1_000_000);
-    fs::write(d.root.join("info/keep.txt.trashinfo"), &old).unwrap();
-    fs::write(d.root.join("info/dir.trashinfo"), &old).unwrap();
+    d.root.file("info/keep.txt.trashinfo", &old);
+    d.root.file("info/dir.trashinfo", &old);
     crate::binage::purge_in(&d.root, 1, 1_800_000_000);
     victim_whole(&d);
 
@@ -143,8 +140,7 @@ fn every_record_is_handed_to_the_drive_as_it_is_written() {
     use std::os::unix::fs::MetadataExt;
     let t = tempfile::tempdir().unwrap();
     let bins = Bins::new(t.path().join("Trash"), Vec::new());
-    let x = t.path().join("x.txt");
-    fs::write(&x, "x").unwrap();
+    let x = t.file("x.txt", "x");
     super::RECORDS_HANDED.set(0);
     bins.trash_only(&x, None).unwrap();
     assert_eq!(super::RECORDS_HANDED.get(), 1, "a Delete");
@@ -161,8 +157,7 @@ fn an_expunged_that_is_a_link_or_a_file_takes_nothing_and_goes_with_an_empty() {
         let d = drive();
         fs::create_dir(d.root.join("files")).unwrap();
         fs::create_dir(d.root.join("info")).unwrap();
-        let item = d.root.join("files/old");
-        fs::write(&item, "old").unwrap();
+        let item = d.root.file("files/old", "old");
         let stray = d.root.join("expunged");
         match linked {
             true => symlink(&d.victim, &stray).unwrap(),
@@ -211,8 +206,7 @@ fn a_drive_trash_with_a_linked_files_takes_nothing_and_lists_nothing() {
     symlink(&d.victim, d.root.join("files")).unwrap();
     let bins =
         Bins::new(d.t.path().join("home/Trash"), vec![d.t.path().to_path_buf(), d.top.clone()]);
-    let src = d.top.join("x.txt");
-    fs::write(&src, "x").unwrap();
+    let src = d.top.file("x.txt", "x");
     let e = bins.trash(&src, None).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::CrossesDevices);
     assert!(src.exists());
@@ -276,8 +270,7 @@ fn a_drive_restore_never_follows_a_link_on_the_drive() {
 fn a_restore_into_an_open_folder_names_it_as_opened_until_it_moves() {
     use std::os::fd::AsFd;
     let d = drive();
-    let real = d.top.join("Work");
-    fs::create_dir(&real).unwrap();
+    let real = d.top.folder("Work");
     let linked = d.t.path().join("linked");
     symlink(&real, &linked).unwrap();
     let at = fs::File::open(&linked).unwrap();
@@ -307,11 +300,10 @@ fn a_drive_restore_makes_its_folders_and_numbers_a_taken_name() {
 #[test]
 fn the_size_cache_is_never_read_or_written_through_a_link() {
     let d = drive();
-    fs::create_dir_all(d.root.join("files/dir")).unwrap();
-    fs::write(d.root.join("files/dir/a"), "abc").unwrap();
+    d.root.file("files/dir/a", "abc");
     fs::create_dir(d.root.join("info")).unwrap();
     let old = trash::trashinfo(Path::new("dir"), 1_000_000);
-    fs::write(d.root.join("info/dir.trashinfo"), old).unwrap();
+    d.root.file("info/dir.trashinfo", old);
     let sizes = d.root.join("directorysizes");
     symlink(d.victim.join("keep.txt"), &sizes).unwrap();
     crate::bincap::used(&d.root);
@@ -357,7 +349,7 @@ fn empty_removes_a_tree_thousands_of_folders_deep() {
     let levels = deep_tree(&root.join("files"), "deep", 10_000);
     assert!(levels >= 4_000, "only {levels} levels");
     let info = trash::trashinfo(Path::new("deep"), 1_000_000);
-    fs::write(root.join("info/deep.trashinfo"), info).unwrap();
+    root.file("info/deep.trashinfo", info);
     // Depth must cost heap, not stack: a small stack overflows on a walk that recurses.
     let emptied = std::thread::Builder::new()
         .stack_size(256 * 1024)

@@ -1,5 +1,6 @@
 use super::*;
 use reprisebus::testbus::{script, until};
+use reprisebus::testsession::TestDir as _;
 use std::os::unix::fs::PermissionsExt;
 
 fn entry(exec: &str, mimes: &str) -> String {
@@ -98,8 +99,7 @@ fn an_exact_type_beats_a_wildcard_and_an_earlier_folder_wins() {
 #[test]
 fn a_thumbnailer_runs_at_idle_priority_and_its_png_comes_back() {
     let dir = tempfile::tempdir().unwrap();
-    let fixture = dir.path().join("fixture.png");
-    std::fs::write(&fixture, png(40, 30)).unwrap();
+    let fixture = dir.file("fixture.png", png(40, 30));
     let nice = dir.path().join("nice");
     let fake = script(
         dir.path(),
@@ -112,8 +112,7 @@ fn a_thumbnailer_runs_at_idle_priority_and_its_png_comes_back() {
     );
     let t =
         Thumbnailer::parse(&entry(&format!("{} %i %o %s", fake.display()), "a/b"), "f").unwrap();
-    let input = dir.path().join("doc.pdf");
-    std::fs::write(&input, b"%PDF").unwrap();
+    let input = dir.file("doc.pdf", b"%PDF");
     let r = runner(dir.path(), PLENTY);
     assert_eq!(r.run(&t, &input, 128), Ok(png(40, 30)));
     assert_eq!(std::fs::read_to_string(&nice).unwrap().trim(), "19");
@@ -140,13 +139,10 @@ fn a_run_gets_none_of_this_programs_environment() {
 #[test]
 fn no_png_a_bad_png_or_a_failing_exit_is_a_failure() {
     let dir = tempfile::tempdir().unwrap();
-    let input = dir.path().join("doc.pdf");
-    std::fs::write(&input, b"%PDF").unwrap();
+    let input = dir.file("doc.pdf", b"%PDF");
     let r = runner(dir.path(), PLENTY);
-    let huge = dir.path().join("huge.png");
-    std::fs::write(&huge, png(MAX_SIDE + 1, 1)).unwrap();
-    let good = dir.path().join("good.png");
-    std::fs::write(&good, png(2, 2)).unwrap();
+    let huge = dir.file("huge.png", png(MAX_SIDE + 1, 1));
+    let good = dir.file("good.png", png(2, 2));
     for (name, body) in [
         ("none.sh", "exit 0".to_string()),
         ("text.sh", "echo hello > \"$2\"".into()),
@@ -256,11 +252,9 @@ fn a_jailed_thumbnailer_sees_only_its_input_and_output_and_no_network() {
     let Some(jail) = bwrap_jail(dir.path()) else { return };
     let r = Runner::new(dir.path(), PLENTY, jail);
     let host_net = std::fs::read_link("/proc/self/ns/net").unwrap();
-    let secret = dir.path().join("secret");
-    std::fs::write(&secret, "x").unwrap();
+    let secret = dir.file("secret", "x");
     let escaped = dir.path().join("escaped");
-    let input = dir.path().join("doc.pdf");
-    std::fs::write(&input, png(4, 4)).unwrap();
+    let input = dir.file("doc.pdf", png(4, 4));
     let fake = script(
         dir.path(),
         "jail.sh",
@@ -303,8 +297,7 @@ fn a_jail_probe_that_times_out_is_tried_again_at_the_next_run() {
     let ran = dir.path().join("ran");
     let fake = script(dir.path(), "f.sh", &format!("touch '{}'", ran.display()));
     let t = Thumbnailer::parse(&entry(&format!("{} %i %o", fake.display()), "a/b"), "f").unwrap();
-    let input = dir.path().join("a.pdf");
-    std::fs::write(&input, b"%PDF").unwrap();
+    let input = dir.file("a.pdf", b"%PDF");
     let slow = dir.path().join("slow");
     let skip = "while [ \"$1\" != -- ]; do shift; done; shift; exec \"$@\"";
     let first_slow = format!(
@@ -329,8 +322,7 @@ fn a_jail_that_does_not_start_runs_nothing_until_a_later_test_of_it_passes() {
     let ran = dir.path().join("ran");
     let fake = script(dir.path(), "f.sh", &format!("touch '{}'", ran.display()));
     let t = Thumbnailer::parse(&entry(&format!("{} %i %o", fake.display()), "a/b"), "f").unwrap();
-    let input = dir.path().join("a.pdf");
-    std::fs::write(&input, b"%PDF").unwrap();
+    let input = dir.file("a.pdf", b"%PDF");
     let r = Runner::new(dir.path(), PLENTY, fake_jail(dir.path(), "--unshare-all"));
     assert!(matches!(r.run(&t, &input, 128), Err(RunError::NoJail(_))));
     fake_jail(dir.path(), "unbindable");
@@ -440,7 +432,7 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
     std::fs::create_dir_all(mine).unwrap();
     std::fs::create_dir_all(system).unwrap();
     let theirs = entry("/bin/sh %i %o", "image/x-system");
-    std::fs::write(system.join("system.thumbnailer"), theirs).unwrap();
+    system.file("system.thumbnailer", theirs);
     let stopped = reprisebus::testsession::StoppedMount::over(mine);
     let list = crate::testfs::within(installed);
     assert!(list.for_mime("image/x-system").is_some(), "the system's thumbnailer");
@@ -459,7 +451,7 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
     );
     assert!(read.ended());
     assert!(home_read().is_none());
-    std::fs::write(mine.join("mine.thumbnailer"), entry("/bin/sh", "image/x-mine")).unwrap();
+    mine.file("mine.thumbnailer", entry("/bin/sh", "image/x-mine"));
     until("the user's thumbnailer once home answers", || {
         installed().for_mime("image/x-mine").is_some()
     });
@@ -682,8 +674,7 @@ pub(crate) fn bwrap_jail(dir: &Path) -> Option<Jail> {
 fn each_jail_of_a_batch_sees_only_its_own_input_and_a_fresh_scratch_folder() {
     let dir = tempfile::tempdir().unwrap();
     let Some(jail) = bwrap_jail(dir.path()) else { return };
-    let music = dir.path().join("music");
-    std::fs::create_dir(&music).unwrap();
+    let music = dir.folder("music");
     let (a, b, key, notes) =
         (music.join("a.mp3"), music.join("b.mp3"), dir.path().join("key"), music.join("notes.mp3"));
     std::fs::write(&a, "A").unwrap();
@@ -765,9 +756,8 @@ fn a_thumbnailer_in_its_scope_gets_its_arguments_as_written() {
 
 /// Its pid is past the kernel's highest, so no process has it.
 fn dead_scratch(parent: &Path, n: u32) -> PathBuf {
-    let dir = parent.join(format!("{SCRATCH_PREFIX}{}-{n}", u32::MAX - 1));
-    std::fs::create_dir(&dir).unwrap();
-    std::fs::write(dir.join("batch.sh"), b"x").unwrap();
+    let dir = parent.folder(format!("{SCRATCH_PREFIX}{}-{n}", u32::MAX - 1));
+    dir.file("batch.sh", b"x");
     dir
 }
 
@@ -837,9 +827,8 @@ fn the_sweeps_limit_counts_the_folders_removed_and_not_the_ones_that_stay() {
 
 /// As a run may: 200 folders deep, with `a/b` and `dir` closed to their owner.
 fn fill(dir: &Path) {
-    let inner = dir.join("a/b");
-    std::fs::create_dir_all(&inner).unwrap();
-    std::fs::write(inner.join("f"), b"x").unwrap();
+    let inner = dir.folder("a/b");
+    inner.file("f", b"x");
     std::fs::create_dir_all(dir.join(vec!["d"; 200].join("/"))).unwrap();
     for closed in [&inner, &dir.join("a"), dir] {
         std::fs::set_permissions(closed, std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -894,9 +883,8 @@ fn the_first_run_of_a_process_sweeps_and_a_later_one_does_not() {
 #[test]
 fn a_removal_never_follows_a_link_even_one_swapped_in_for_an_open_folder() {
     let dir = tempfile::tempdir().unwrap();
-    let outside = dir.path().join("outside");
-    std::fs::create_dir(&outside).unwrap();
-    std::fs::write(outside.join("keep"), b"x").unwrap();
+    let outside = dir.folder("outside");
+    outside.file("keep", b"x");
     std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o750)).unwrap();
     let link = |at: &Path| std::os::unix::fs::symlink(&outside, at).unwrap();
     let untouched = || {

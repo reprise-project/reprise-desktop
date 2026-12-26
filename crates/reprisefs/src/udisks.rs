@@ -1243,6 +1243,7 @@ fn already_off(names: &[String]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -2313,8 +2314,7 @@ pub(crate) mod tests {
         fn fake(image: Image, set_up: bool) -> Fake {
             let bus = bus();
             let dir = tempfile::tempdir().unwrap();
-            let file = dir.path().join("disk.img");
-            std::fs::write(&file, b"image").unwrap();
+            let file = dir.file("disk.img", b"image");
             let file = std::fs::canonicalize(&file).unwrap();
             let state = Arc::new(Mutex::new(State {
                 image,
@@ -2376,10 +2376,9 @@ pub(crate) mod tests {
             let mounted = "Mount loop0 options=Some(\"ro\")";
             assert_eq!(calls(&f), [mounted]);
 
-            let held = f.udisks.sys.join("block/loop0/loop");
-            std::fs::create_dir_all(&held).unwrap();
+            let held = f.udisks.sys.folder("block/loop0/loop");
             let gone = format!("{} (deleted)\n", f.file.display());
-            std::fs::write(held.join("backing_file"), gone).unwrap();
+            held.file("backing_file", gone);
             f.state.lock().unwrap().mounted.clear();
             f.udisks.mount_image(&f.file, None).expect("mounted");
             assert_eq!(calls(&f), [mounted, "LoopSetup read-only=Some(true)", mounted]);
@@ -2645,7 +2644,7 @@ pub(crate) mod tests {
                 if let Some((block, goes)) = &st.block {
                     std::thread::sleep(LOOK_EVERY * 3);
                     if *goes == Goes::AfterItsWrites {
-                        std::fs::write(block.join("inflight"), "0 0").unwrap();
+                        block.file("inflight", "0 0");
                         std::thread::sleep(CUT_WITHIN + LOOK_EVERY * 3);
                     }
                     if matches!(goes, Goes::UnderItsWrites | Goes::AfterItsWrites) {
@@ -2803,9 +2802,8 @@ pub(crate) mod tests {
                 ("0 2", Goes::ByPowerOff, None),
             ] {
                 let f = fake(State { power_off_fails: says.is_some(), ..State::default() });
-                let block = f.sys.path().join("class/block/sdb1");
-                std::fs::create_dir_all(&block).unwrap();
-                std::fs::write(block.join("inflight"), inflight).unwrap();
+                let block = f.sys.folder("class/block/sdb1");
+                block.file("inflight", inflight);
                 f.state.lock().unwrap().block = Some((block, goes));
                 let said = f.remove("Stick").err();
                 let said = said.and_then(|e| eject_failed_text("Kingston", &e));

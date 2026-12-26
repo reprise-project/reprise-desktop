@@ -1152,6 +1152,7 @@ fn root_of(mounts: &[u8]) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn a_drive_is_mounted_one_or_two_folders_below_the_media_folder() {
@@ -1177,10 +1178,9 @@ mod tests {
             let t = tempfile::tempdir().unwrap();
             let (at, part) = (t.path().join(disk), t.path().join(disk).join("part1"));
             std::fs::create_dir_all(at.join("device")).unwrap();
-            std::fs::create_dir(&part).unwrap();
-            std::fs::write(part.join("partition"), "1\n").unwrap();
+            part.file("partition", "1\n");
             if let Some(state) = state {
-                std::fs::write(at.join("device/state"), state).unwrap();
+                at.file("device/state", state);
             }
             assert_eq!((disk_went(&at), disk_went(&part)), (went, went), "{disk} {state:?}");
         }
@@ -1507,15 +1507,13 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         assert!(usable_drive(t.path()));
-        let file = t.path().join("file");
-        std::fs::write(&file, "").unwrap();
+        let file = t.file("file", "");
         assert!(!usable_drive(&file), "a file is no drive");
         assert!(
             !usable_drive(Path::new("/usr")),
             "a root-owned 0755 folder has the owner's write bit but is not this user's"
         );
-        let shut = t.path().join("shut");
-        std::fs::create_dir(&shut).unwrap();
+        let shut = t.folder("shut");
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o500)).unwrap();
         assert!(!usable_drive(&shut));
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -1528,7 +1526,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         assert!(trash_empty(&dir));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(trash_empty(&dir));
-        std::fs::write(dir.join("a"), "").unwrap();
+        dir.file("a", "");
         assert!(!trash_empty(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -535,6 +535,7 @@ pub(super) fn sweep(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn a_part_name_tells_its_owner_numbered_or_not() {
@@ -555,8 +556,7 @@ mod tests {
     /// A folder part of `pid` and `start` in `dir`, holding `sub/keep.txt`.
     fn part_in(dir: &Path, pid: u32, start: u64) -> PathBuf {
         let part = dir.join(format!("{PREFIX}{pid}-{start}{SUFFIX}"));
-        std::fs::create_dir_all(part.join("sub")).unwrap();
-        std::fs::write(part.join("sub/keep.txt"), "half").unwrap();
+        part.file("sub/keep.txt", "half");
         part
     }
 
@@ -579,9 +579,8 @@ mod tests {
     }
     /// Copy a folder into `usb`, which sweeps it.
     fn copy_into(t: &Path, usb: &Path) {
-        let src = t.join("Photos");
-        std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(src.join("a.jpg"), "a").unwrap();
+        let src = t.folder("Photos");
+        src.file("a.jpg", "a");
         let landed =
             crate::ops::put_in(&src, "Photos", false, usb, crate::ops::DropOp::Copy, &[], &|_| {
                 None
@@ -594,18 +593,15 @@ mod tests {
     fn a_folder_copy_removes_recorded_parts_left_by_a_gone_program_and_keeps_live_ones() {
         use std::fs;
         let t = tempfile::tempdir().unwrap();
-        let usb = t.path().join("usb");
-        fs::create_dir(&usb).unwrap();
+        let usb = t.folder("usb");
         let mut live = std::process::Command::new("sleep").arg("60").spawn().unwrap();
         let live_start = start_of(&live.id().to_string()).unwrap().unwrap();
         let gone = gone_pid();
         let dead = part_in(&usb, gone, 1);
-        let reused = usb.join(format!(
-            "{PREFIX}{}-{}{SUFFIX}",
-            std::process::id(),
-            own_start().unwrap() + 1
-        ));
-        fs::write(&reused, "half").unwrap();
+        let reused = usb.file(
+            format!("{PREFIX}{}-{}{SUFFIX}", std::process::id(), own_start().unwrap() + 1),
+            "half",
+        );
         let running = part_in(&usb, live.id(), live_start);
         for part in [&dead, &reused, &running] {
             record(part);
@@ -613,7 +609,7 @@ mod tests {
         let unmade = part_in(&usb, gone, 2);
         new_record(&record_path(&unmade)).unwrap();
         let records = [&dead, &unmade].map(|p| record_path(p));
-        fs::write(usb.join(".reprise.part"), "no owner").unwrap();
+        usb.file(".reprise.part", "no owner");
 
         let cancelled = std::sync::Arc::new(crate::progress::Meter::default());
         cancelled.cancel();
@@ -663,8 +659,7 @@ mod tests {
     fn the_sweep_keeps_a_part_not_recorded_on_this_machine_as_it_is_now() {
         use std::fs;
         let t = tempfile::tempdir().unwrap();
-        let usb = t.path().join("usb");
-        fs::create_dir(&usb).unwrap();
+        let usb = t.folder("usb");
         let gone = gone_pid();
         let unrecorded = part_in(&usb, gone, 1);
         let elsewhere = part_in(&usb, gone, 2);
@@ -693,11 +688,9 @@ mod tests {
     fn the_part_sweep_does_not_follow_a_folder_swapped_for_a_link() {
         use std::fs;
         let t = tempfile::tempdir().unwrap();
-        let outside = t.path().join("outside");
-        fs::create_dir(&outside).unwrap();
-        fs::write(outside.join("keep.txt"), "mine").unwrap();
-        let usb = t.path().join("usb");
-        fs::create_dir(&usb).unwrap();
+        let outside = t.folder("outside");
+        outside.file("keep.txt", "mine");
+        let usb = t.folder("usb");
         let dead = part_in(&usb, gone_pid(), 1);
         record(&dead);
         let (sub, moved) = (dead.join("sub"), usb.join("moved"));
@@ -727,13 +720,11 @@ mod tests {
 
     #[test]
     fn a_part_is_recorded_as_soon_as_its_top_entry_exists() {
-        use std::fs;
         let t = tempfile::tempdir().unwrap();
         let part = Part::making(t.path().join(own())).unwrap();
         let record = part.record.clone().unwrap();
         let recorded = std::cell::RefCell::new(None);
-        let src = t.path().join("a.txt");
-        fs::write(&src, "a").unwrap();
+        let src = t.file("a.txt", "a");
         crate::ops::copy_read(&src, crate::ops::Top::Follow, &Recording(&part, &recorded)).unwrap();
         assert_eq!(
             *recorded.borrow(),
@@ -781,8 +772,7 @@ mod tests {
     #[test]
     fn a_part_has_one_record_however_its_folder_is_spelled() {
         let t = tempfile::tempdir().unwrap();
-        let real = t.path().join("Desktop");
-        std::fs::create_dir(&real).unwrap();
+        let real = t.folder("Desktop");
         std::os::unix::fs::symlink(&real, t.path().join("link")).unwrap();
         let name = ".reprise-1-2.part";
         let spellings =
@@ -862,8 +852,7 @@ mod tests {
     fn a_part_numbered_anew_is_named_unless_its_handle_was_kept() {
         let t = tempfile::tempdir().unwrap();
         for held in [false, true] {
-            let path = t.path().join(format!("{held}.part"));
-            std::fs::write(&path, "half").unwrap();
+            let path = t.file(format!("{held}.part"), "half");
             let part = Part::making(path.clone()).unwrap();
             let file = std::fs::File::open(&path).unwrap();
             match held {
@@ -873,8 +862,7 @@ mod tests {
                 }
                 false => part.made(),
             }
-            let anew = t.path().join("anew");
-            std::fs::write(&anew, "half").unwrap();
+            let anew = t.file("anew", "half");
             std::fs::rename(&anew, &path).unwrap();
             collect_left();
             part.give_up();
@@ -945,11 +933,9 @@ mod tests {
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
-        let usb = t.path().join("usb");
-        fs::create_dir(&usb).unwrap();
+        let usb = t.folder("usb");
         let dead = part_in(&usb, gone_pid(), 1);
-        fs::create_dir(dead.join("sub/closed")).unwrap();
-        fs::write(dead.join("sub/closed/b.txt"), "half").unwrap();
+        dead.file("sub/closed/b.txt", "half");
         fs::set_permissions(dead.join("sub/closed"), fs::Permissions::from_mode(0o000)).unwrap();
         fs::set_permissions(dead.join("sub"), fs::Permissions::from_mode(0o500)).unwrap();
         record(&dead);

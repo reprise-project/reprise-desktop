@@ -361,7 +361,7 @@ fn fence(watches: &Watches, shared: &Mutex<Shared>) {
     let dir = tempfile::tempdir().expect("tempdir");
     let wd = (watches.add(dir.path(), WatchMask::CREATE)).expect("fence watch");
     lock(shared).fence = Fence { wd: Some(wd.clone()), ..Fence::default() };
-    std::fs::write(dir.path().join("fence"), "").expect("fence");
+    std::fs::write(dir.path().join("fence"), "").expect("write");
     reprisebus::testbus::until("the watch thread passes the fence", || lock(shared).fence.passed);
     lock(shared).fence = Fence::default();
     let _ = watches.remove(wd);
@@ -529,6 +529,7 @@ impl Drop for Watch {
 mod tests {
     use super::*;
     use reprisebus::testbus::until;
+    use reprisebus::testsession::TestDir as _;
 
     /// The thread's half of the coalescing: however many events it sees, it sets one flag, and the
     /// view takes it exactly once.
@@ -564,7 +565,7 @@ mod tests {
         watch.sync();
         assert!(!watch.take_changed(), "our own rm_watch was taken for a change");
 
-        std::fs::write(dir.path().join("new.txt"), "x").expect("write");
+        dir.file("new.txt", "x");
         watch.sync();
         assert!(watch.take_changed());
     }
@@ -604,7 +605,7 @@ mod tests {
         let mut watch = Watch::new(|| {}).expect("inotify");
         let dir = tempfile::tempdir().expect("tempdir");
         watch.watch_all(&[(dir.path().to_path_buf(), Some("Trash".into()))]);
-        std::fs::write(dir.path().join("recently-used.xbel"), "x").expect("write");
+        dir.file("recently-used.xbel", "x");
         watch.sync();
         assert!(!watch.take_changed(), "another entry is not a change");
 
@@ -633,8 +634,7 @@ mod tests {
     fn a_folder_watched_for_one_entry_counts_its_own_move_and_deletion() {
         let mut watch = Watch::new(|| {}).expect("inotify");
         let top = tempfile::tempdir().expect("tempdir");
-        let dir = top.path().join("gtk-3.0");
-        std::fs::create_dir(&dir).expect("mkdir");
+        let dir = top.folder("gtk-3.0");
         watch.watch_all(&[(dir.clone(), Some("bookmarks".into()))]);
         std::fs::rename(&dir, top.path().join("old")).expect("mv");
         watch.sync();
@@ -696,10 +696,10 @@ mod tests {
         watch.watch(shown.path()).run();
         late.run();
         assert!(!watched(left.path()), "the folder left is not watched");
-        std::fs::write(left.path().join("a.txt"), "x").expect("write");
+        left.file("a.txt", "x");
         watch.sync();
         assert!(!watch.take_changed(), "the folder left is not a change");
-        std::fs::write(shown.path().join("b.txt"), "x").expect("write");
+        shown.file("b.txt", "x");
         watch.sync();
         assert!(watch.take_changed(), "the folder shown is");
 
@@ -718,12 +718,12 @@ mod tests {
         watch.watch(shown.path()).run();
         late.run(&[(bin.path().to_path_buf(), None)]);
         assert!(!watched(bin.path()), "the bin left is not watched");
-        std::fs::write(bin.path().join("a.txt"), "x").expect("write");
+        bin.file("a.txt", "x");
         watch.sync();
         assert!(!watch.take_changed(), "the bin left is not a change");
 
         watch.watch_all_later().run(&[(bin.path().to_path_buf(), None)]);
-        std::fs::write(bin.path().join("b.txt"), "x").expect("write");
+        bin.file("b.txt", "x");
         watch.sync();
         assert!(watch.take_changed(), "the bin shown is");
     }
@@ -751,7 +751,7 @@ mod tests {
         let (old, new) = (top.path().join("old"), top.path().join("new"));
         std::fs::create_dir(&old).expect("mkdir");
         watch.watch(&old).run();
-        std::fs::write(top.path().join("other.txt"), "x").expect("write");
+        top.file("other.txt", "x");
         std::fs::rename(top.path().join("other.txt"), top.path().join("moved.txt")).expect("mv");
         watch.sync();
         assert_eq!(watch.take_gone(), None, "another entry moving in the parent");
@@ -769,8 +769,7 @@ mod tests {
     fn a_rename_read_in_two_parts_is_gone_to_its_new_name_once() {
         let mut watch = Watch::new(|| {}).expect("inotify");
         let top = tempfile::tempdir().expect("tempdir");
-        let old = top.path().join("old");
-        std::fs::create_dir(&old).expect("mkdir");
+        let old = top.folder("old");
         watch.watch(&old).run();
         let levels = (lock(&watch.shared).shown.as_ref().expect("shown").levels).clone();
         let note = |watch: &Watch, k: usize, mask: EventMask, name: Option<&'static str>| {
@@ -791,8 +790,7 @@ mod tests {
     /// Files `names` in `top/shown`, watched.
     fn shown_with(names: &[&str]) -> (tempfile::TempDir, PathBuf, Watch) {
         let top = tempfile::tempdir().expect("tempdir");
-        let shown = top.path().join("shown");
-        std::fs::create_dir(&shown).expect("mkdir");
+        let shown = top.folder("shown");
         for name in names {
             std::fs::write(shown.join(name), name).expect("write");
         }
@@ -839,8 +837,7 @@ mod tests {
     fn a_folder_deleted_before_its_watch_is_kept_is_gone() {
         let mut watch = Watch::new(|| {}).expect("inotify");
         let top = tempfile::tempdir().expect("tempdir");
-        let shown = top.path().join("shown");
-        std::fs::create_dir(&shown).expect("mkdir");
+        let shown = top.folder("shown");
         let mut add = watch.watch(&shown);
         let (doomed, watches, shared) =
             (shown.clone(), watch.watches.clone(), watch.shared.clone());

@@ -167,6 +167,7 @@ pub fn not_responding_text(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn an_error_box_says_why_without_the_errno() {
@@ -229,7 +230,7 @@ mod tests {
     #[test]
     fn a_new_folder_takes_the_first_name_free_on_disk() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("New Folder"), "").unwrap();
+        t.file("New Folder", "");
         let name = new_folder(t.path(), "New Folder", &[]).unwrap();
         assert_eq!(name, "New Folder (2)");
         assert!(t.path().join("New Folder (2)").is_dir());
@@ -238,8 +239,8 @@ mod tests {
     #[test]
     fn a_rename_onto_a_name_on_disk_is_refused_and_overwrites_nothing() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "a").unwrap();
-        std::fs::write(t.path().join("b.txt"), "b").unwrap();
+        t.file("a.txt", "a");
+        t.file("b.txt", "b");
         let from = t.path().join("a.txt");
         assert!(rename(&from, "a.txt", "b.txt", &[]).is_err());
         assert_eq!(std::fs::read(t.path().join("b.txt")).unwrap(), b"b");
@@ -251,10 +252,9 @@ mod tests {
     #[test]
     fn shift_delete_erases_after_asking_and_delete_erases_what_has_no_bin() {
         let t = tempfile::tempdir().unwrap();
-        let home = t.path().join("home");
-        std::fs::create_dir(&home).unwrap();
+        let home = t.folder("home");
         let home = home.canonicalize().unwrap();
-        std::fs::write(home.join("a.txt"), "").unwrap();
+        home.file("a.txt", "");
         let bins = trash::Bins::new(home.join(".trash"), vec![home.clone()]);
         let item = vec![home.join("a.txt")];
         let shift = mode_in(Some(&bins), &item, true);
@@ -271,8 +271,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let _bin = trash::TempBin::at(t.path());
         let config = t.path().join("config.toml");
-        let item = t.path().join("a.txt");
-        std::fs::write(&item, "").unwrap();
+        let item = t.file("a.txt", "");
         let mode = |path: &Path| delete_mode(&[path.to_path_buf()], false);
         let harsh = "[recycle_bin]\nconfirm = false\nremove_immediately = true\n";
         std::fs::write(&config, harsh).unwrap();
@@ -295,11 +294,9 @@ mod tests {
     fn an_erase_removes_a_folder_with_its_contents_and_only_a_link_itself() {
         let t = tempfile::tempdir().unwrap();
         let dir = t.path().join("Reports");
-        std::fs::create_dir_all(dir.join("2026")).unwrap();
-        std::fs::write(dir.join("2026/q1.txt"), "q1").unwrap();
-        let kept = t.path().join("kept");
-        std::fs::create_dir(&kept).unwrap();
-        std::fs::write(kept.join("b.txt"), "b").unwrap();
+        dir.file("2026/q1.txt", "q1");
+        let kept = t.folder("kept");
+        kept.file("b.txt", "b");
         let link = t.path().join("link");
         std::os::unix::fs::symlink(&kept, &link).unwrap();
         let erase = |p: &Path| (p.to_path_buf(), bincap::Plan::Erase);
@@ -313,8 +310,7 @@ mod tests {
     fn a_failed_erase_stops_the_rest_and_says_which_item() {
         let t = tempfile::tempdir().unwrap();
         let gone = t.path().join("gone.txt");
-        let after = t.path().join("after.txt");
-        std::fs::write(&after, "").unwrap();
+        let after = t.file("after.txt", "");
         let plan = vec![(gone.clone(), bincap::Plan::Erase), (after.clone(), bincap::Plan::Erase)];
         let (path, e) = delete(plan).unwrap_err();
         assert_eq!(path, gone);

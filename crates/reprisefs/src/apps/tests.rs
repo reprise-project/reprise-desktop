@@ -1,5 +1,6 @@
 use super::*;
 use crate::program::unheld;
+use reprisebus::testsession::TestDir as _;
 
 const FIREFOX: &str =
     "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\nIcon=firefox\n";
@@ -226,8 +227,7 @@ fn a_written_launcher_is_executable_and_trusted_and_a_plain_file_is_not() {
     assert!(is_trusted(&path));
     let mode = std::fs::metadata(&path).unwrap().permissions().mode();
     assert_ne!(mode & 0o111, 0, "executable");
-    let plain = t.path().join("plain.desktop");
-    std::fs::write(&plain, FIREFOX).unwrap();
+    let plain = t.file("plain.desktop", FIREFOX);
     assert!(!is_trusted(&plain));
     assert!(!is_trusted(&t.path().join("missing.desktop")));
 }
@@ -236,8 +236,7 @@ fn a_written_launcher_is_executable_and_trusted_and_a_plain_file_is_not() {
 fn renaming_a_launcher_rewrites_it_in_place_and_keeps_its_mode_and_trust() {
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
-    let path = t.path().join("firefox.desktop");
-    std::fs::write(&path, FIREFOX).unwrap();
+    let path = t.file("firefox.desktop", FIREFOX);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
     set_trusted(&path).unwrap();
     set_launcher_name(&path, "Web").unwrap();
@@ -789,34 +788,19 @@ fn scan_orders_and_overrides() {
     let user = base.join("user");
     let sys = base.join("sys");
     std::fs::create_dir_all(&user).unwrap();
-    std::fs::create_dir_all(&sys).unwrap();
-    std::fs::write(sys.join("b.desktop"), "[Desktop Entry]\nType=Application\nName=beta\nExec=b\n")
-        .unwrap();
-    std::fs::write(
-        sys.join("a.desktop"),
-        "[Desktop Entry]\nType=Application\nName=Alpha\nExec=a-sys\n",
-    )
-    .unwrap();
-    std::fs::write(
-        user.join("a.desktop"),
-        "[Desktop Entry]\nType=Application\nName=alpha\nExec=a-user\n",
-    )
-    .unwrap();
-    std::fs::write(
-        sys.join("c.desktop"),
-        "[Desktop Entry]\nType=Application\nName=gamma\nExec=c-sys\n",
-    )
-    .unwrap();
-    std::fs::write(
-        user.join("c.desktop"),
+    sys.file("b.desktop", "[Desktop Entry]\nType=Application\nName=beta\nExec=b\n");
+    sys.file("a.desktop", "[Desktop Entry]\nType=Application\nName=Alpha\nExec=a-sys\n");
+    user.file("a.desktop", "[Desktop Entry]\nType=Application\nName=alpha\nExec=a-user\n");
+    sys.file("c.desktop", "[Desktop Entry]\nType=Application\nName=gamma\nExec=c-sys\n");
+    user.file(
+        "c.desktop",
         "[Desktop Entry]\nType=Application\nName=gamma\nExec=c-user\nHidden=true\n",
-    )
-    .unwrap();
+    );
     for name in ["Edge", "Écran", "Eclipse"] {
         let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n");
-        std::fs::write(sys.join(format!("{name}.desktop")), text).unwrap();
+        sys.file(format!("{name}.desktop"), text);
     }
-    std::fs::write(sys.join("notes.txt"), "ignored").unwrap();
+    sys.file("notes.txt", "ignored");
     let list = scan(&[user.clone(), sys.clone()]);
     let started: Vec<&str> = list.iter().map(|e| e.exec_line.as_str()).collect();
     assert_eq!(started, ["a-user", "b", "Eclipse", "Écran", "Edge"]);
@@ -885,7 +869,7 @@ fn a_scanned_entry_keeps_its_subtitle_and_comment() {
     let dir = tempfile::tempdir().unwrap();
     let text = "[Desktop Entry]\nType=Application\nName=Writer\nGenericName=Word Processor\n\
                 Comment=Write letters\nExec=writer\n";
-    std::fs::write(dir.path().join("writer.desktop"), text).unwrap();
+    dir.file("writer.desktop", text);
     write_entry(&dir.path().join("plain.desktop"), "plain");
     let (_, files) = scan_files(&[dir.path().to_path_buf()]);
     let writer = &files[&"writer.desktop".parse().unwrap()];
@@ -900,10 +884,9 @@ fn a_linked_desktop_file_is_read_on_its_own_thread() {
     let t = tempfile::tempdir().unwrap();
     let (apps, store) = (t.path().join("applications"), t.path().join("store"));
     std::fs::create_dir_all(&apps).unwrap();
-    std::fs::create_dir_all(&store).unwrap();
-    std::fs::write(store.join("vlc.desktop"), FIREFOX.replace("Firefox", "VLC")).unwrap();
+    store.file("vlc.desktop", FIREFOX.replace("Firefox", "VLC"));
     std::os::unix::fs::symlink(store.join("vlc.desktop"), apps.join("vlc.desktop")).unwrap();
-    std::fs::write(apps.join("firefox.desktop"), FIREFOX).unwrap();
+    apps.file("firefox.desktop", FIREFOX);
 
     let (found, files) = merge_dirs([&scan_dir(&apps)]);
     let names: Vec<&str> = found.iter().map(|a| a.name.as_str()).collect();
@@ -1177,7 +1160,7 @@ fn entries_of_one_name_all_list_reprise_s_own_first_and_each_with_its_maker() {
         let text = format!(
             "[Desktop Entry]\nType=Application\nName={name}\nExec={id}\nCategories=Utility;\n"
         );
-        std::fs::write(dir.path().join(format!("{id}.desktop")), text).unwrap();
+        dir.file(format!("{id}.desktop"), text);
     }
     let apps = scan(&[dir.path().to_path_buf()]);
     let stems: Vec<&str> = apps.iter().map(|a| a.id.stem()).collect();
@@ -2459,9 +2442,9 @@ fn a_link_repointed_after_the_check_copies_the_menus_file() {
     for d in [&apps, &own, &folder] {
         std::fs::create_dir(d).unwrap();
     }
-    std::fs::write(apps.join("app.desktop"), FIREFOX).unwrap();
+    apps.file("app.desktop", FIREFOX);
     let swapped = "[Desktop Entry]\nType=Application\nName=Swapped\nExec=swapped\n";
-    std::fs::write(own.join("app.desktop"), swapped).unwrap();
+    own.file("app.desktop", swapped);
     let link = t.path().join("lnk");
     std::os::unix::fs::symlink(&apps, &link).unwrap();
 
@@ -2514,8 +2497,7 @@ impl Drop for Flipping {
 /// A trusted executable launcher holding `GOOD` at `dir/app.desktop`.
 pub(crate) fn trusted_good(dir: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let path = dir.join("app.desktop");
-    std::fs::write(&path, GOOD).unwrap();
+    let path = dir.file("app.desktop", GOOD);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     set_trusted(&path).unwrap();
     assert!(is_trusted(&path));
@@ -2565,8 +2547,7 @@ fn allow_shown_refuses_a_symlink_and_leaves_its_target_alone() {
     use sha2::Digest;
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
-    let target = t.path().join("keys");
-    std::fs::write(&target, GOOD).unwrap();
+    let target = t.file("keys", GOOD);
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
     let link = t.path().join("app.desktop");
     std::os::unix::fs::symlink(&target, &link).unwrap();
@@ -2583,8 +2564,7 @@ fn allow_shown_refuses_a_symlink_and_leaves_its_target_alone() {
 fn allow_shown_marks_only_the_bytes_the_box_showed() {
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
-    let path = t.path().join("app.desktop");
-    std::fs::write(&path, GOOD).unwrap();
+    let path = t.file("app.desktop", GOOD);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o4646)).unwrap();
     let Launchable::Asks(shown) = launchable(&path) else {
         panic!("a launcher to allow");
@@ -2626,8 +2606,7 @@ fn allow_written_marks_the_file_written_never_one_put_in_its_place() {
     let path = t.path().join("site.desktop");
     let mut file = std::fs::File::create_new(&path).unwrap();
     file.write_all(GOOD.as_bytes()).unwrap();
-    let planted = t.path().join("planted");
-    std::fs::write(&planted, RUIN).unwrap();
+    let planted = t.file("planted", RUIN);
     std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o644)).unwrap();
     std::fs::rename(&planted, &path).unwrap();
     allow_written(&file, GOOD.as_bytes()).unwrap();
@@ -2680,13 +2659,11 @@ fn a_program_dropped_as_a_launcher_written_over_as_it_lands_trusts_only_the_menu
     use std::os::unix::fs::FileExt;
     use std::sync::atomic::{AtomicBool, Ordering};
     let t = tempfile::tempdir().unwrap();
-    let src = t.path().join("app.desktop");
-    std::fs::write(&src, GOOD).unwrap();
+    let src = t.file("app.desktop", GOOD);
     set_trusted(&src).unwrap();
     assert!(is_trusted(&src));
     for n in 0..200 {
-        let folder = t.path().join(format!("drop{n}"));
-        std::fs::create_dir(&folder).unwrap();
+        let folder = t.folder(format!("drop{n}"));
         let dest = folder.join("app.desktop");
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let halt = stop.clone();
@@ -2751,8 +2728,7 @@ fn a_written_link_marks_the_file_it_wrote_never_one_put_in_its_place() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path();
     let text = link_text("Site", "https://example.org").unwrap();
-    let planted = dir.join("planted");
-    std::fs::write(&planted, RUIN).unwrap();
+    let planted = dir.file("planted", RUIN);
     std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o644)).unwrap();
     let dest = write_link_then(dir, "Site", &text, |dest| {
         std::fs::rename(&planted, dest).unwrap();
@@ -2860,8 +2836,7 @@ fn an_ending_no_type_claims_is_a_type_of_its_own_to_keep_a_program_under() {
 #[test]
 fn a_kept_ending_wins_over_the_editor_for_a_script_of_that_ending() {
     let t = tempfile::tempdir().unwrap();
-    let file = t.path().join("clip.scad");
-    std::fs::write(&file, "#!/usr/bin/openscad\n").unwrap();
+    let file = t.file("clip.scad", "#!/usr/bin/openscad\n");
     let entry = |name: &str, exec: &str| {
         let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
         parse_desktop(&text, &format!("{exec}.desktop").parse().unwrap()).unwrap()

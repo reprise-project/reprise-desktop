@@ -516,6 +516,7 @@ mod tests {
     };
     use crate::trash::{TempBin, restore, trashed};
     use reprisebus::testbus::until;
+    use reprisebus::testsession::TestDir as _;
     use std::fs;
 
     const HOUR: u64 = 3600;
@@ -675,8 +676,7 @@ mod tests {
             }
             Holds::SavedThere => fs::write(&path, "mine").unwrap(),
             Holds::FolderMade => {
-                fs::create_dir(&path).unwrap();
-                fs::write(path.join("in.txt"), "mine").unwrap();
+                path.file("in.txt", "mine");
             }
         }
         Program::of(holds, &path)
@@ -807,7 +807,7 @@ mod tests {
     /// copy is leased, of what was older than that; the folder.
     fn settled_while(t: &Path, meanwhile: Meanwhile) -> PathBuf {
         let dir = make_scratch(t, "XXXXXX", &Store::Cache).unwrap();
-        fs::write(dir.join("a.txt"), "copy").unwrap();
+        dir.file("a.txt", "copy");
         finish(&dir).unwrap();
         settled_clock();
         let before = SystemTime::now();
@@ -895,9 +895,8 @@ mod tests {
             let base = t.path().join("archives");
             make_base(&base).unwrap();
             let dir = make_scratch(&base, &format!("{HELD_PREFIX}XXXXXX"), &Store::Cache).unwrap();
-            let docs = dir.join("docs");
-            fs::create_dir(&docs).unwrap();
-            fs::write(docs.join("a.txt"), "copy").unwrap();
+            let docs = dir.folder("docs");
+            docs.file("a.txt", "copy");
             finish(&dir).unwrap();
             settled_clock();
             let ino = fs::metadata(docs.join("a.txt")).unwrap().ino();
@@ -948,8 +947,7 @@ mod tests {
     #[test]
     fn a_lease_waits_for_a_file_about_to_be_closed_and_ends_with_its_holder() {
         let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("a.txt");
-        fs::write(&path, "copy").unwrap();
+        let path = t.file("a.txt", "copy");
         let open = || File::open(&path).unwrap();
         let held = open();
         assert!(Closed::of(open(), Instant::now()).is_err(), "it is open");
@@ -975,8 +973,7 @@ mod tests {
     #[test]
     fn a_lease_taken_back_meanwhile_does_not_count_even_when_it_would_be_granted_again() {
         let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("a.txt");
-        fs::write(&path, "copy").unwrap();
+        let path = t.file("a.txt", "copy");
         let closed = Closed::of(File::open(&path).unwrap(), Instant::now()).unwrap();
         assert!(closed.still());
         // As the kernel does to a holder that stalls longer than lease-break-time.
@@ -1023,12 +1020,11 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let _bin = TempBin::at(t.path());
         let dir = t.path().join("copy-a");
-        fs::create_dir_all(dir.join("project/deep")).unwrap();
-        fs::write(dir.join("project/deep/a.txt"), "old").unwrap();
+        dir.file("project/deep/a.txt", "old");
         settled_clock();
         let between = SystemTime::now();
         settled_clock();
-        fs::write(dir.join("project/deep/a.txt"), "mine").unwrap();
+        dir.file("project/deep/a.txt", "mine");
         settle(&dir, between, Instant::now());
         let kept = fs::read_to_string(dir.join("project/deep/a.txt"));
         assert_eq!(kept.unwrap(), "mine");
@@ -1043,7 +1039,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let _bin = TempBin::at(t.path());
         // A file where the trash folder would be made.
-        fs::write(t.path().join("Trash"), "").unwrap();
+        t.file("Trash", "");
         let base = t.path().join("archives");
         make_base(&base).unwrap();
         let dir = make_scratch(&base, "XXXXXX", &Store::Cache).unwrap();
@@ -1060,10 +1056,10 @@ mod tests {
     fn a_finished_folder_is_not_recorded_again() {
         let t = tempfile::tempdir().unwrap();
         let dir = make_scratch(t.path(), "XXXXXX", &Store::Cache).unwrap();
-        fs::write(dir.join("a.txt"), "copy").unwrap();
+        dir.file("a.txt", "copy");
         finish(&dir).unwrap();
         settled_clock();
-        fs::write(dir.join("a.txt"), "mine").unwrap();
+        dir.file("a.txt", "mine");
         let record = Wrote::of(&dir);
         finish(&dir).unwrap();
         assert_eq!(Wrote::of(&dir), record, "an edit is not taken for a copy");

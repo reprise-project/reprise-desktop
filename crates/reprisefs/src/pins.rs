@@ -770,6 +770,7 @@ pub fn not_saved(e: &io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::collections::HashSet;
 
     impl Bookmarks {
@@ -1018,8 +1019,7 @@ smb://nas/My%20Files\n";
     #[test]
     fn favorites_name_and_grey_as_the_file_says() {
         let dir = tempfile::tempdir().unwrap();
-        let here = dir.path().join("Here");
-        std::fs::create_dir(&here).unwrap();
+        let here = dir.folder("Here");
         let mut b = Bookmarks::parse("smb://nas/My%20Files\nsftp://h/srv Server\n");
         b.add(&here, "Mine");
         b.add(Path::new("/nonexistent-pin/Gone"), "");
@@ -1122,8 +1122,7 @@ smb://nas/My%20Files\n";
     #[test]
     fn shown_labels_by_name_and_greys_a_missing_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let here = dir.path().join("Here");
-        std::fs::create_dir(&here).unwrap();
+        let here = dir.folder("Here");
         let mut b = Bookmarks::default();
         b.pin(&here);
         b.pin(Path::new("/nonexistent-pin/Gone"));
@@ -1191,8 +1190,7 @@ smb://nas/My%20Files\n";
         use std::os::unix::fs::FileTypeExt;
         assert!(std::fs::symlink_metadata(&fifo).unwrap().file_type().is_fifo());
 
-        let folder = dir.path().join("folder");
-        std::fs::create_dir(&folder).unwrap();
+        let folder = dir.folder("folder");
         assert!(edit_at(&folder, |b| b.pin(Path::new("/srv/b"))).is_err());
         assert!(folder.is_dir());
     }
@@ -1257,7 +1255,7 @@ smb://nas/My%20Files\n";
             [(gtk.clone(), name.clone()), (real.clone(), name.clone())],
             "dangling"
         );
-        std::fs::write(real.join("bookmarks"), "").unwrap();
+        real.file("bookmarks", "");
         assert_eq!(watches(&file), [(gtk, name.clone()), (real, name)]);
     }
 
@@ -1284,12 +1282,11 @@ smb://nas/My%20Files\n";
         let dir = tempfile::tempdir().unwrap();
         let (gtk, real) = (dir.path().join("gtk-3.0"), dir.path().join("dotfiles"));
         std::fs::create_dir_all(&gtk).unwrap();
-        std::fs::create_dir_all(&real).unwrap();
-        std::fs::write(real.join("bookmarks"), "").unwrap();
+        real.file("bookmarks", "");
         std::os::unix::fs::symlink(real.join("bookmarks"), gtk.join("bookmarks")).unwrap();
         let (pins, woke) = reading(&gtk.join("bookmarks"));
         wait_until(&pins, &woke, |p| lock(&p.shared).generation > 0);
-        std::fs::write(real.join(".new"), "file:///srv/a A\n").unwrap();
+        real.file(".new", "file:///srv/a A\n");
         std::fs::rename(real.join(".new"), real.join("bookmarks")).unwrap();
         wait_until(&pins, &woke, |p| p.favorites().len() == 1);
     }
@@ -1297,15 +1294,14 @@ smb://nas/My%20Files\n";
     #[test]
     fn the_thread_follows_its_folder_renamed_and_made_again() {
         let dir = tempfile::tempdir().unwrap();
-        let gtk = dir.path().join("gtk-3.0");
-        std::fs::create_dir(&gtk).unwrap();
-        std::fs::write(gtk.join("bookmarks"), "file:///srv/a A\n").unwrap();
+        let gtk = dir.folder("gtk-3.0");
+        gtk.file("bookmarks", "file:///srv/a A\n");
         let (pins, woke) = reading(&gtk.join("bookmarks"));
         wait_until(&pins, &woke, |p| p.favorites().len() == 1);
         std::fs::rename(&gtk, dir.path().join("old")).unwrap();
         std::fs::create_dir(&gtk).unwrap();
         wait_until(&pins, &woke, |p| p.favorites().is_empty());
-        std::fs::write(gtk.join("bookmarks"), "file:///srv/b B\nfile:///srv/c C\n").unwrap();
+        gtk.file("bookmarks", "file:///srv/b B\nfile:///srv/c C\n");
         wait_until(&pins, &woke, |p| p.favorites().len() == 2);
     }
 

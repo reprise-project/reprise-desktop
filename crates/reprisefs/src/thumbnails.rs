@@ -513,6 +513,7 @@ pub fn encode(thumb: &Rgba, text: &[(&str, String)]) -> Result<Vec<u8>, png::Enc
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     const EDGE: u32 = 128;
     /// Larger than [`EDGE`], so the thumbnail is kept.
@@ -529,8 +530,7 @@ mod tests {
 
     fn setup(max_bytes: u64) -> (tempfile::TempDir, PathBuf, Thumbnails) {
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("a.png");
-        std::fs::write(&src, b"not really a png").unwrap();
+        let src = dir.file("a.png", b"not really a png");
         let cache = Thumbnails::at(dir.path().join("thumbnails"), PROGRAM, max_bytes);
         (dir, src, cache)
     }
@@ -595,8 +595,7 @@ mod tests {
         put(&mut cache, &src, &meta);
         cache.put_failed(&src, &meta, false);
         let ours = cache.measure();
-        let other = dir.path().join("b.png");
-        std::fs::write(&other, b"another picture").unwrap();
+        let other = dir.file("b.png", b"another picture");
         let other_meta = std::fs::metadata(&other).unwrap();
         let mut theirs = Thumbnails::at(cache.root.clone(), "gnome-thumbnail-factory", 1 << 20);
         put(&mut theirs, &other, &other_meta);
@@ -832,8 +831,7 @@ mod tests {
         }
         // p0 is looked at again, so p1 is now the least recently used.
         assert!(cache.get(&srcs[0].0, &srcs[0].1, EDGE).is_some());
-        let p = dir.path().join("p3.png");
-        std::fs::write(&p, b"x").unwrap();
+        let p = dir.file("p3.png", b"x");
         let m = std::fs::metadata(&p).unwrap();
         put(&mut cache, &p, &m);
         assert!(cache.get(&srcs[0].0, &srcs[0].1, EDGE).is_some());
@@ -858,8 +856,7 @@ mod tests {
         }
         assert!(cache.measure() > cache.max_bytes);
 
-        let p = dir.path().join("mine.png");
-        std::fs::write(&p, b"x").unwrap();
+        let p = dir.file("mine.png", b"x");
         put(&mut cache, &p, &std::fs::metadata(&p).unwrap());
         assert!(
             cache.measure() > cache.max_bytes,

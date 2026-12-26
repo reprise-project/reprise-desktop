@@ -377,11 +377,11 @@ pub fn write_summary(path: &Path, moves: &[(usize, String)]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn file() -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("a.txt");
-        std::fs::write(&f, "a").unwrap();
+        let f = dir.file("a.txt", "a");
         (dir, f)
     }
 
@@ -417,11 +417,7 @@ mod tests {
         assert_eq!(folder_icon(d), None);
         set_folder_icon(d, Some("folder-music")).unwrap();
         assert_eq!(folder_icon(d).as_deref(), Some("folder-music"));
-        std::fs::write(
-            d.join(DIRECTORY_FILE),
-            "[Desktop Entry]\nIcon=folder-music\nName=Tunes\n[Other]\nIcon=x\n",
-        )
-        .unwrap();
+        d.file(DIRECTORY_FILE, "[Desktop Entry]\nIcon=folder-music\nName=Tunes\n[Other]\nIcon=x\n");
         set_folder_icon(d, Some("/p/pic.png")).unwrap();
         assert_eq!(
             std::fs::read_to_string(d.join(DIRECTORY_FILE)).unwrap(),
@@ -430,7 +426,7 @@ mod tests {
         set_folder_icon(d, None).unwrap();
         assert_eq!(folder_icon(d), None);
         assert!(d.join(DIRECTORY_FILE).exists(), "Name= keeps the file");
-        std::fs::write(d.join(DIRECTORY_FILE), "[Desktop Entry]\nIcon=a\n").unwrap();
+        d.file(DIRECTORY_FILE, "[Desktop Entry]\nIcon=a\n");
         set_folder_icon(d, None).unwrap();
         assert!(!d.join(DIRECTORY_FILE).exists(), "nothing left, no file");
     }
@@ -438,8 +434,7 @@ mod tests {
     #[test]
     fn a_folders_picture_inside_it_is_kept_relative_and_one_outside_whole() {
         let t = tempfile::tempdir().unwrap();
-        let d = t.path().join("Trip");
-        std::fs::create_dir(&d).unwrap();
+        let d = t.folder("Trip");
         let read = || std::fs::read_to_string(d.join(DIRECTORY_FILE)).unwrap();
         let set = |p: Option<&Path>| {
             set_folder_look(&d, FolderLook { picture: Some(p), ..FolderLook::default() })
@@ -465,7 +460,7 @@ mod tests {
         let d = dir.path();
         let at = |v: &str| {
             let text = format!("[Desktop Entry]\nX-Reprise-Picture={v}\n");
-            std::fs::write(d.join(DIRECTORY_FILE), text).unwrap();
+            d.file(DIRECTORY_FILE, text);
             folder_look(d).1
         };
         assert_eq!(at("../Pictures/a.png"), None);
@@ -481,8 +476,7 @@ mod tests {
     #[test]
     fn a_rewritten_directory_file_keeps_only_its_read_and_write_bits() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join(DIRECTORY_FILE);
-        std::fs::write(&file, "[Desktop Entry]\nName=Tunes\n").unwrap();
+        let file = dir.file(DIRECTORY_FILE, "[Desktop Entry]\nName=Tunes\n");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o6755)).unwrap();
         set_folder_icon(dir.path(), Some("folder-music")).unwrap();
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
@@ -493,11 +487,10 @@ mod tests {
     fn an_icon_and_a_picture_change_in_one_write_beside_the_other_keys() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
-        std::fs::write(
-            d.join(DIRECTORY_FILE),
+        d.file(
+            DIRECTORY_FILE,
             "[Desktop Entry]\nName=Tunes\nX-Reprise-Picture = old.png\n[Other]\nIcon=x\n",
-        )
-        .unwrap();
+        );
         let both = FolderLook {
             icon: Some(Some("folder-music")),
             picture: Some(Some(Path::new("/srv/cover.png"))),
@@ -521,10 +514,9 @@ mod tests {
     fn a_folder_without_write_access_keeps_its_directory_file() {
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
-        let d = t.path().join("locked");
-        std::fs::create_dir(&d).unwrap();
+        let d = t.folder("locked");
         let old = "[Desktop Entry]\nX-Reprise-Picture=a.png\n";
-        std::fs::write(d.join(DIRECTORY_FILE), old).unwrap();
+        d.file(DIRECTORY_FILE, old);
         std::fs::set_permissions(&d, PermissionsExt::from_mode(0o555)).unwrap();
         let look =
             FolderLook { icon: Some(Some("folder-music")), picture: Some(Some(&d.join("b.png"))) };
@@ -551,7 +543,7 @@ mod tests {
         std::os::unix::fs::symlink("/dev/zero", zero.join(DIRECTORY_FILE)).unwrap();
         let mut text = "[Desktop Entry]\nIcon=folder-music\n".to_string();
         text.push_str(&"#\n".repeat(DIRECTORY_MAX as usize));
-        std::fs::write(big.join(DIRECTORY_FILE), text).unwrap();
+        big.file(DIRECTORY_FILE, text);
         for d in [fifo, zero, big] {
             assert_eq!(crate::testfs::within(move || folder_icon(&d)), None);
         }
@@ -564,15 +556,13 @@ mod tests {
         let (linked, own) = (t.path().join("linked"), t.path().join("own"));
         std::fs::create_dir(&linked).unwrap();
         std::fs::create_dir(&own).unwrap();
-        let victim = t.path().join("victim");
-        std::fs::write(&victim, "keep\r\n").unwrap();
+        let victim = t.file("victim", "keep\r\n");
         std::os::unix::fs::symlink("../victim", linked.join(DIRECTORY_FILE)).unwrap();
         let refused = set_folder_icon(&linked, Some("folder-music")).expect_err("a link");
         assert!(refused.get_ref().is_some_and(|e| e.is::<DirectoryIsLink>()));
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep\r\n");
 
-        let file = own.join(DIRECTORY_FILE);
-        std::fs::write(&file, "[Desktop Entry]\nName=Tunes\n").unwrap();
+        let file = own.file(DIRECTORY_FILE, "[Desktop Entry]\nName=Tunes\n");
         std::fs::set_permissions(&file, PermissionsExt::from_mode(0o600)).unwrap();
         let before = std::fs::metadata(&file).unwrap().ino();
         set_folder_icon(&own, Some("folder-music")).unwrap();

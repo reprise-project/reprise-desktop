@@ -2656,6 +2656,7 @@ fn copy_tree_within(
 pub(crate) mod tests {
     use super::*;
     use reprisebus::testbus::until;
+    use reprisebus::testsession::TestDir as _;
     use std::process::Command;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
@@ -2848,7 +2849,7 @@ pub(crate) mod tests {
     #[test]
     fn a_zip_lists_from_its_headers_without_reading_member_data() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("big"), vec![0u8; 4 << 20]).unwrap();
+        t.file("big", vec![0u8; 4 << 20]);
         bsdtar(t.path(), &["-a", "-cf", "t.zip", "big"]);
         let zip = t.path().join("t.zip");
         let mut bytes = std::fs::read(&zip).unwrap();
@@ -2878,8 +2879,7 @@ pub(crate) mod tests {
     #[test]
     fn a_read_head_gives_an_entrys_first_bytes_up_to_its_cap() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::create_dir(t.path().join("d")).unwrap();
-        std::fs::write(t.path().join("d/notes.txt"), "0123456789").unwrap();
+        t.file("d/notes.txt", "0123456789");
         bsdtar(t.path(), &["-cf", "t.tar", "d"]);
         let tar = t.path().join("t.tar");
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -2893,11 +2893,10 @@ pub(crate) mod tests {
     #[test]
     fn a_copy_out_cancelled_or_larger_than_listed_or_than_the_room_leaves_nothing() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("big"), "0123456789").unwrap();
+        t.file("big", "0123456789");
         bsdtar(t.path(), &["-cf", "t.tar", "big"]);
         let tar = t.path().join("t.tar");
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let lying = entry("big", Kind::File, 4);
         assert!(copy_out_within((&tar, None), &lying, &into, u64::MAX, &Meter::default()).is_err());
         assert!(!into.join("big").exists(), "a refused copy leaves nothing");
@@ -2919,10 +2918,10 @@ pub(crate) mod tests {
         let (one, two) = (t.path().join("one"), t.path().join("two"));
         std::fs::create_dir_all(one.join("b")).unwrap();
         std::fs::create_dir_all(&two).unwrap();
-        std::fs::write(one.join("a"), "first").unwrap();
-        std::fs::write(two.join("a"), "second!").unwrap();
-        std::fs::write(one.join("b/y"), "below").unwrap();
-        std::fs::write(two.join("b"), "file b").unwrap();
+        one.file("a", "first");
+        two.file("a", "second!");
+        one.file("b/y", "below");
+        two.file("b", "file b");
         let tar = t.path().join("t.tar");
         bsdtar(&one, &["-cf", tar.to_str().unwrap(), "a", "b"]);
         bsdtar(&two, &["-rf", tar.to_str().unwrap(), "a", "b"]);
@@ -2943,12 +2942,10 @@ pub(crate) mod tests {
     #[test]
     fn a_copy_out_never_writes_through_a_link_in_its_folder() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("f"), "new").unwrap();
+        t.file("f", "new");
         bsdtar(t.path(), &["-cf", "t.tar", "f"]);
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
-        let victim = t.path().join("victim");
-        std::fs::write(&victim, "old").unwrap();
+        let into = t.folder("into");
+        let victim = t.file("victim", "old");
         std::os::unix::fs::symlink(&victim, into.join("f")).unwrap();
         let e = entry("f", Kind::File, 3);
         assert!(copy_out((&t.path().join("t.tar"), None), &e, &into, &Meter::default()).is_err());
@@ -2958,8 +2955,7 @@ pub(crate) mod tests {
     #[test]
     fn a_hostile_archive_lists_without_its_climbing_and_rooted_entries() {
         let t = tempfile::tempdir().unwrap();
-        let work = t.path().join("work");
-        std::fs::create_dir(&work).unwrap();
+        let work = t.folder("work");
         for n in ["evil", "abs", "fine"] {
             std::fs::write(work.join(n), "x").unwrap();
         }
@@ -2989,10 +2985,9 @@ pub(crate) mod tests {
     #[test]
     fn a_listing_past_the_cap_or_cancelled_stops_and_a_file_that_is_no_archive_says_so() {
         let t = tempfile::tempdir().unwrap();
-        let f = t.path().join("x.zip");
-        std::fs::write(&f, "not a zip").unwrap();
+        let f = t.file("x.zip", "not a zip");
         assert!(list(&f, &Meter::default()).is_err());
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        t.file("a", "a");
         bsdtar(t.path(), &["-cf", "t.tar", "a"]);
         let m = Meter::default();
         m.cancel();
@@ -3002,8 +2997,7 @@ pub(crate) mod tests {
     #[test]
     fn a_listing_whose_names_pass_their_most_is_refused_as_it_passes_them() {
         let t = tempfile::tempdir().unwrap();
-        let work = t.path().join("work");
-        std::fs::create_dir(&work).unwrap();
+        let work = t.folder("work");
         let names: Vec<String> = (0..50).map(|i| format!("{i:02}{}", "n".repeat(98))).collect();
         for n in &names {
             std::fs::write(work.join(n), "").unwrap();
@@ -3025,13 +3019,13 @@ pub(crate) mod tests {
     #[test]
     fn listings_are_kept_until_the_archive_changes() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        t.file("a", "a");
         bsdtar(t.path(), &["-cf", "t.tar", "a"]);
         let tar = t.path().join("t.tar");
         let l = Listings::default();
         let one = l.entries(&tar).unwrap();
         assert!(Arc::ptr_eq(&one, &l.clone().entries(&tar).unwrap()), "listed once");
-        std::fs::write(t.path().join("b"), "b").unwrap();
+        t.file("b", "b");
         bsdtar(t.path(), &["-rf", "t.tar", "b"]);
         let two = l.entries(&tar).unwrap();
         assert_eq!(two.len(), 2, "a changed archive lists again");
@@ -3040,9 +3034,8 @@ pub(crate) mod tests {
     #[test]
     fn a_listing_counts_the_links_a_folder_of_the_archive_holds() {
         let t = tempfile::tempdir().unwrap();
-        let d = t.path().join("d");
-        std::fs::create_dir(&d).unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        t.folder("d");
+        t.file("a", "a");
         for link in ["l", ".dot", "d/one", "d/two"] {
             std::os::unix::fs::symlink("a", t.path().join(link)).unwrap();
         }
@@ -3071,7 +3064,7 @@ pub(crate) mod tests {
     #[test]
     fn a_listing_beside_takes_one_kept_and_leaves_the_running_one_and_the_kept_alone() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        t.file("a", "a");
         bsdtar(t.path(), &["-cf", "t.tar", "a"]);
         bsdtar(t.path(), &["-cf", "u.tar", "a"]);
         let (tar, other) = (t.path().join("t.tar"), t.path().join("u.tar"));
@@ -3094,13 +3087,13 @@ pub(crate) mod tests {
     #[test]
     fn a_listing_beside_is_kept_beside_until_the_archive_changes() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        t.file("a", "a");
         bsdtar(t.path(), &["-cf", "t.tar", "a"]);
         let tar = t.path().join("t.tar");
         let l = Listings::default();
         let one = l.entries_beside(&tar).unwrap();
         assert!(Arc::ptr_eq(&one, &l.clone().entries_beside(&tar).unwrap()), "listed once");
-        std::fs::write(t.path().join("b"), "b").unwrap();
+        t.file("b", "b");
         bsdtar(t.path(), &["-rf", "t.tar", "b"]);
         assert_eq!(l.entries_beside(&tar).unwrap().len(), 2, "a changed archive lists again");
     }
@@ -3135,7 +3128,7 @@ pub(crate) mod tests {
     /// Two tars of one file `a`: `t.tar` and `u.tar`.
     fn two_tars() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        t.file("a", "a");
         bsdtar(t.path(), &["-cf", "t.tar", "a"]);
         bsdtar(t.path(), &["-cf", "u.tar", "a"]);
         let (tar, other) = (t.path().join("t.tar"), t.path().join("u.tar"));
@@ -3338,7 +3331,7 @@ pub(crate) mod tests {
     #[test]
     fn listings_keep_the_last_few_archives_and_their_failures() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        t.file("a", "a");
         let l = Listings::default();
         for n in 0..=KEPT_LISTINGS {
             bsdtar(t.path(), &["-cf", &format!("{n}.tar"), "a"]);
@@ -3346,8 +3339,7 @@ pub(crate) mod tests {
         }
         let kept = |l: &Listings| l.0.lock().unwrap().listed.len();
         assert_eq!(kept(&l), KEPT_LISTINGS);
-        let bad = t.path().join("bad.zip");
-        std::fs::write(&bad, "not a zip").unwrap();
+        let bad = t.file("bad.zip", "not a zip");
         assert!(l.entries(&bad).is_err());
         let inner = l.0.lock().unwrap();
         assert!(
@@ -3424,7 +3416,7 @@ pub(crate) mod tests {
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&one), 0o700);
         assert_eq!(mode(&base), 0o700);
-        std::fs::write(one.join("f"), "x").unwrap();
+        one.file("f", "x");
         let two = scratch_in(&base, 3600, &Store::Cache).unwrap();
         assert_ne!(one, two);
         assert!(one.exists(), "a folder opened within the hour stays");
@@ -3437,7 +3429,7 @@ pub(crate) mod tests {
 
     /// A zip of `a.txt` encrypted with `how` (`zipcrypt` or `aes256`), in `dir`.
     fn locked_zip(dir: &Path, how: &str, extra: &str) -> PathBuf {
-        std::fs::write(dir.join("a.txt"), "secret").unwrap();
+        dir.file("a.txt", "secret");
         let options = format!("zip:encryption={how}{extra}");
         let args = ["--options", &options, "--passphrase", "pw", "-a", "-cf", "locked.zip"];
         bsdtar(dir, &[&args[..], &["a.txt"]].concat());
@@ -3449,8 +3441,7 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let zip = locked_zip(t.path(), "aes256", "");
         let open = std::fs::File::open(&zip).unwrap();
-        let other = t.path().join("other");
-        std::fs::write(&other, b"not a zip").unwrap();
+        let other = t.file("other", b"not a zip");
         std::fs::rename(&other, &zip).unwrap();
         let m = Meter::default();
         let mut read = 0;
@@ -3698,8 +3689,7 @@ pub(crate) mod tests {
     #[test]
     fn a_wrong_password_whose_garbled_file_runs_past_its_size_is_wrong() {
         let t = tempfile::tempdir().unwrap();
-        let zip = t.path().join("locked.zip");
-        std::fs::write(&zip, NOPE_RUNS_LONG).unwrap();
+        let zip = t.file("locked.zip", NOPE_RUNS_LONG);
         assert_eq!(try_key(&zip, &key("nope"), &Meter::default()), Ok(false));
         assert_eq!(try_key(&zip, &key("pw"), &Meter::default()), Ok(true));
         let said = [
@@ -3722,7 +3712,7 @@ pub(crate) mod tests {
         for n in &odd {
             std::fs::write(d.join(n), "x").unwrap();
         }
-        std::fs::write(d.join("plain.txt"), "plain".repeat(100)).unwrap();
+        d.file("plain.txt", "plain".repeat(100));
         let mut args: Vec<OsString> =
             ["--options", "zip:encryption=aes256", "--passphrase"].map(OsString::from).to_vec();
         args.extend(["pw", "-a", "-cf", "odd.zip", "plain.txt"].map(OsString::from));
@@ -3772,7 +3762,7 @@ pub(crate) mod tests {
     fn a_name_that_is_not_utf8_loses_its_flag_wherever_its_header_is() {
         let t = tempfile::tempdir().unwrap();
         let bad = OsStr::from_bytes(b"caf\x82");
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        t.file("a", "a");
         std::fs::write(t.path().join(bad), "bad").unwrap();
         let zip = t.path().join("a.zip");
         // The size, the compressed size and the offset, by where a record holds them.
@@ -3815,7 +3805,7 @@ pub(crate) mod tests {
     #[test]
     fn plain_zips_tars_and_truncated_files_are_not_encrypted() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "plain").unwrap();
+        t.file("a.txt", "plain");
         bsdtar(t.path(), &["-a", "-cf", "plain.zip", "a.txt"]);
         bsdtar(t.path(), &["-czf", "plain.tar.gz", "a.txt"]);
         for name in ["plain.zip", "plain.tar.gz", "a.txt"] {
@@ -3823,7 +3813,7 @@ pub(crate) mod tests {
         }
         let zip = std::fs::read(t.path().join("plain.zip")).unwrap();
         for cut in [4, 30, zip.len() - 10] {
-            std::fs::write(t.path().join("cut.zip"), &zip[..cut]).unwrap();
+            t.file("cut.zip", &zip[..cut]);
             assert!(!zip_encrypted(&t.path().join("cut.zip")), "cut at {cut}");
         }
         reprisebus::testbus::mkfifo(&t.path().join("fifo.zip"));
@@ -3834,8 +3824,8 @@ pub(crate) mod tests {
     fn a_zip_is_sealed_only_when_every_entry_with_bytes_is_aes() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::write(d.join("a.txt"), "secret").unwrap();
-        std::fs::write(d.join("e.txt"), "").unwrap();
+        d.file("a.txt", "secret");
+        d.file("e.txt", "");
         let made = |zip: &str, how: Option<&str>| {
             let options = how.map(|h| format!("zip:encryption={h}"));
             let mut args = vec!["--format", "zip"];
@@ -3848,7 +3838,7 @@ pub(crate) mod tests {
         assert!(zip_sealed(&made("aes.zip", Some("aes256"))), "AES, the empty file plain");
         assert!(!zip_sealed(&made("crypt.zip", Some("zipcrypt"))), "the traditional encryption");
         assert!(!zip_sealed(&made("plain.zip", None)));
-        std::fs::write(d.join("a.txt"), "").unwrap();
+        d.file("a.txt", "");
         assert!(!zip_sealed(&made("empty.zip", Some("aes256"))), "nothing with bytes to seal");
     }
 
@@ -3869,8 +3859,7 @@ pub(crate) mod tests {
     #[test]
     fn an_address_below_a_file_splits_into_the_file_and_its_inner_path() {
         let t = tempfile::tempdir().unwrap();
-        let zip = t.path().join("a.zip");
-        std::fs::write(&zip, "x").unwrap();
+        let zip = t.file("a.zip", "x");
         std::fs::create_dir(t.path().join("dir")).unwrap();
         let split = |rest: &str| address(&t.path().join(rest));
         assert_eq!(split("a.zip"), Some((zip.clone(), PathBuf::new())));
@@ -3922,9 +3911,9 @@ pub(crate) mod tests {
         let work = dir.join("work");
         std::fs::create_dir_all(work.join("docs/deep")).unwrap();
         std::fs::create_dir_all(work.join("empty")).unwrap();
-        std::fs::write(work.join("docs/a.txt"), "a").unwrap();
-        std::fs::write(work.join("docs/deep/-C n\nl"), "odd").unwrap();
-        std::fs::write(work.join("top.txt"), "top").unwrap();
+        work.file("docs/a.txt", "a");
+        work.file("docs/deep/-C n\nl", "odd");
+        work.file("top.txt", "top");
         bsdtar(&work, &["-czf", "../pack.tar.gz", "docs", "top.txt", "empty"]);
         dir.join("pack.tar.gz")
     }
@@ -3935,8 +3924,7 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let archive = pack(t.path());
         let entries = listed(&archive);
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let picked = ["docs", "top.txt", "empty"].map(PathBuf::from);
         let m = Meter::default();
         let got = copy_tree_out(&archive, &entries, &picked, &into, None, &m).expect("copied");
@@ -4069,8 +4057,7 @@ pub(crate) mod tests {
         for (what, extra) in cases {
             let t = tempfile::tempdir().unwrap();
             let archive = raw_zip((t.path(), "f.zip"), &[(b"f.txt", 0, &extra, (b"hi", b"hi"))]);
-            let into = t.path().join("x");
-            std::fs::create_dir(&into).unwrap();
+            let into = t.folder("x");
             bsdtar(&into, &["-xf", archive.to_str().unwrap()]);
             let want = std::fs::metadata(into.join("f.txt")).unwrap().mtime();
             let l = Listings::default();
@@ -4108,8 +4095,7 @@ pub(crate) mod tests {
         bsdtar(&work, &["-cf", "../dated.zip", "--format", "zip", "d", "shared.txt"]);
         let archive = t.path().join("dated.zip");
         let entries = listed(&archive);
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let picked = ["d", "shared.txt"].map(PathBuf::from);
         copy_tree_out(&archive, &entries, &picked, &into, None, &Meter::default()).expect("copied");
         let listed_at = |p: &str| {
@@ -4158,8 +4144,7 @@ pub(crate) mod tests {
         args.extend(names.iter().map(String::as_str));
         bsdtar(&work, &args);
         let archive = t.path().join("p.tar.gz");
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let picked = ["a", "b"].map(PathBuf::from);
         let m = Meter::default();
         copy_tree_out(&archive, &listed(&archive), &picked, &into, None, &m).expect("copied");
@@ -4181,7 +4166,7 @@ pub(crate) mod tests {
         for i in 0..BATCH_FILES + 1 {
             std::fs::write(work.join(name(i)), format!("{i}-").repeat(i % 4)).unwrap();
         }
-        std::fs::write(work.join("big2/beside"), "not picked").unwrap();
+        work.file("big2/beside", "not picked");
         std::os::unix::fs::symlink("0/3", work.join("big/link")).unwrap();
         for (archive, twice) in
             [("a.tar", false), ("a.zip", false), ("a.7z", false), ("a.tar", true)]
@@ -4196,8 +4181,7 @@ pub(crate) mod tests {
             let listings = Listings::default();
             let zip = work.join(archive);
             let entries = listings.entries(&zip).unwrap();
-            let into = t.path().join(format!("{archive}-{twice}"));
-            std::fs::create_dir(&into).unwrap();
+            let into = t.folder(format!("{archive}-{twice}"));
             runs();
             let held = (&entries[..], &listings.links(&zip)[..]);
             let (to, m) = ((into.as_path(), None), Meter::default());
@@ -4227,8 +4211,7 @@ pub(crate) mod tests {
         let mut entries = listed(&archive);
         let a = (entries.iter_mut()).find(|e| e.path == Path::new("docs/a.txt"));
         a.expect("listed").size += 1;
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let picked = [PathBuf::from("docs")];
         assert_eq!(
             copy_tree_out(&archive, &entries, &picked, &into, None, &Meter::default()),
@@ -4243,18 +4226,17 @@ pub(crate) mod tests {
         let (one, two) = (t.path().join("one"), t.path().join("two"));
         std::fs::create_dir_all(one.join("d/b")).unwrap();
         std::fs::create_dir_all(two.join("d")).unwrap();
-        std::fs::write(one.join("d/a"), "first").unwrap();
-        std::fs::write(two.join("d/a"), "second!").unwrap();
-        std::fs::write(one.join("d/b/y"), "below").unwrap();
-        std::fs::write(two.join("d/b"), "file b").unwrap();
-        std::fs::write(two.join("d/c"), "after").unwrap();
+        one.file("d/a", "first");
+        two.file("d/a", "second!");
+        one.file("d/b/y", "below");
+        two.file("d/b", "file b");
+        two.file("d/c", "after");
         let tar = t.path().join("t.tar");
         bsdtar(&one, &["-cf", tar.to_str().unwrap(), "d"]);
         // An updated file appended, then a new one: the batch holding `d/a` ends past the copy.
         bsdtar(&two, &["-rf", tar.to_str().unwrap(), "d/a", "d/b"]);
         bsdtar(&two, &["-rf", tar.to_str().unwrap(), "d/c"]);
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let picked = [PathBuf::from("d")];
         copy_tree_out(&tar, &listed(&tar), &picked, &into, None, &Meter::default())
             .expect("copied");
@@ -4270,17 +4252,16 @@ pub(crate) mod tests {
         let (one, two) = (t.path().join("one"), t.path().join("two"));
         std::fs::create_dir_all(&one).unwrap();
         std::fs::create_dir_all(&two).unwrap();
-        std::fs::write(one.join("x"), "plain").unwrap();
-        std::fs::write(two.join("x"), "dotted!").unwrap();
-        std::fs::write(two.join("z"), "last").unwrap();
+        one.file("x", "plain");
+        two.file("x", "dotted!");
+        two.file("z", "last");
         let tar = t.path().join("t.tar");
         bsdtar(&one, &["-cf", tar.to_str().unwrap(), "x"]);
         bsdtar(&two, &["-rf", tar.to_str().unwrap(), "./x", "z"]);
         let entries = listed(&tar);
         let xs = entries.iter().filter(|e| e.path == Path::new("x")).count();
         assert_eq!(xs, 2, "both list as x");
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let picked = ["x", "z"].map(PathBuf::from);
         copy_tree_out(&tar, &entries, &picked, &into, None, &Meter::default()).expect("copied");
         assert_eq!(std::fs::read_to_string(into.join("x")).unwrap(), "plain");
@@ -4292,8 +4273,7 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let archive = pack(t.path());
         let entries = listed(&archive);
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let m = Meter::default();
         let copy = |entries: &[Entry], picked: &str| {
             copy_tree_out(&archive, entries, &[PathBuf::from(picked)], &into, None, &m)
@@ -4377,9 +4357,8 @@ pub(crate) mod tests {
 
     /// `big.tar.gz` in `dir`, holding `big`: `size` zero bytes.
     fn big_pack(dir: &Path, size: usize) -> PathBuf {
-        let work = dir.join("big-work");
-        std::fs::create_dir_all(&work).unwrap();
-        std::fs::write(work.join("big"), vec![0u8; size]).unwrap();
+        let work = dir.folder("big-work");
+        work.file("big", vec![0u8; size]);
         bsdtar(&work, &["-czf", "../big.tar.gz", "big"]);
         std::fs::remove_file(work.join("big")).unwrap();
         dir.join("big.tar.gz")
@@ -4391,8 +4370,7 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let archive = big_pack(t.path(), 64 << 20);
         let entries = listed(&archive);
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let m = Arc::new(Meter::default());
         m.set_paused(true);
         let copy = {
@@ -4435,8 +4413,7 @@ pub(crate) mod tests {
     /// `docs/a.txt` in `dir`, as the copy of a folder that its owner may not write.
     fn copied_docs(dir: &Path) {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::create_dir(dir.join("docs")).unwrap();
-        std::fs::write(dir.join("docs/a.txt"), "a").unwrap();
+        dir.file("docs/a.txt", "a");
         std::fs::set_permissions(dir.join("docs"), PermissionsExt::from_mode(0o500)).unwrap();
     }
 
@@ -4470,7 +4447,7 @@ pub(crate) mod tests {
         let base = t.path().join("archives");
         let owner = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = owner.path().to_path_buf();
-        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        dir.file("a.txt", "a");
         wrote::finish(&dir).unwrap();
         let reader = Scratch::hold_in(&base, &dir.join("a.txt")).expect("held");
         let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
@@ -4609,16 +4586,15 @@ pub(crate) mod tests {
         let (one, two) = (t.path().join("one"), t.path().join("two"));
         std::fs::create_dir_all(&one).unwrap();
         std::fs::create_dir_all(two.join("docs")).unwrap();
-        std::fs::write(one.join("docs"), "a file").unwrap();
-        std::fs::write(two.join("docs/x"), "below").unwrap();
+        one.file("docs", "a file");
+        two.file("docs/x", "below");
         let tar = t.path().join("t.tar");
         bsdtar(&one, &["-cf", tar.to_str().unwrap(), "docs"]);
         bsdtar(&two, &["-rf", tar.to_str().unwrap(), "docs/x"]);
         let entries = listed(&tar);
         let shown = children(&entries, Path::new(""));
         assert_eq!(shown[0].kind, Kind::File, "{shown:?}");
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let picked = [PathBuf::from("docs")];
         copy_tree_out(&tar, &entries, &picked, &into, None, &Meter::default()).expect("copied");
         assert_eq!(std::fs::read_to_string(into.join("docs")).unwrap(), "a file");
@@ -4642,8 +4618,7 @@ pub(crate) mod tests {
         );
         let twice = copy_tree_out(&archive, &sized, &picked, &into, Some(&dest), &m);
         assert!(twice.unwrap_err().starts_with("it takes "), "refused unrun");
-        let beside = dest.join("staged");
-        std::fs::create_dir(&beside).unwrap();
+        let beside = dest.folder("staged");
         runs();
         let once = copy_tree_out(&archive, &sized, &picked, &beside, Some(&dest), &m);
         assert!(once.is_err() && !runs().is_empty(), "a put moves it on, so once fits");

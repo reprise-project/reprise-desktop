@@ -832,6 +832,7 @@ mod tests {
     use super::*;
     use crate::testfs::waker;
     use reprisebus::testbus::{CEILING, until};
+    use reprisebus::testsession::TestDir as _;
     use std::sync::mpsc::channel;
     use std::time::Duration;
 
@@ -926,8 +927,8 @@ mod tests {
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         std::fs::create_dir_all(&src).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(src.join("a.txt"), "a").unwrap();
-        std::fs::write(src.join("b.txt"), "b").unwrap();
+        src.file("a.txt", "a");
+        src.file("b.txt", "b");
         let got = put(
             vec![item(src.join("a.txt"), DropOp::Copy), item(src.join("b.txt"), DropOp::Move)],
             dest.clone(),
@@ -955,7 +956,7 @@ mod tests {
         std::fs::create_dir_all(src.join("copy")).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
         for i in 0..500 {
-            std::fs::write(src.join(format!("copy/f{i}")), "x").unwrap();
+            src.file(format!("copy/f{i}"), "x");
         }
         crate::testfs::slow::set(&dest, Duration::ZERO);
         let got = put(vec![item(src.join("copy"), DropOp::Copy)], dest.clone());
@@ -981,9 +982,9 @@ mod tests {
         for d in [&one, &two, &dest] {
             std::fs::create_dir_all(d).unwrap();
         }
-        std::fs::write(one.join("x.txt"), "one").unwrap();
-        std::fs::write(two.join("x.txt"), "two").unwrap();
-        std::fs::write(dest.join("x.txt"), "old").unwrap();
+        one.file("x.txt", "one");
+        two.file("x.txt", "two");
+        dest.file("x.txt", "old");
         let seen = crate::replace::Seen::of(&dest.join("x.txt"));
         let replacing = |src: PathBuf, op| PutItem {
             replace: seen.map(|seen| crate::replace::Replacing {
@@ -1019,9 +1020,8 @@ mod tests {
     #[test]
     fn a_failure_stops_the_batch() {
         let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(t.path().join("ok.txt"), "").unwrap();
+        let dest = t.folder("dest");
+        t.file("ok.txt", "");
         for op in [DropOp::Copy, DropOp::Shortcut] {
             let items = ["missing.txt", "ok.txt"].map(|n| item(t.path().join(n), op));
             let got = put(items.into(), dest.clone());
@@ -1060,9 +1060,8 @@ mod tests {
     #[test]
     fn a_skipped_failure_goes_on_to_the_next_item() {
         let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(t.path().join("ok.txt"), "ok").unwrap();
+        let dest = t.folder("dest");
+        t.file("ok.txt", "ok");
         let (wake, woke) = waker();
         let job = PutJob::start_asking(
             vec![
@@ -1154,7 +1153,7 @@ mod tests {
             for dir in [&from, &dest] {
                 std::fs::create_dir_all(dir).unwrap();
             }
-            std::fs::write(from.join("a"), "a").unwrap();
+            from.file("a", "a");
             let batch = Batch {
                 history: Some(SharedUndo::at(t.path().join("history"))),
                 ..vec![item(from.join("a"), DropOp::Copy)].into()
@@ -1240,8 +1239,7 @@ mod tests {
             reprisekit::ioerr::why(&full(e, t.path(), || Some(bins.clone())))
         };
         assert_eq!(said(libc::ENOSPC), "The drive is full");
-        let file = t.path().join("old");
-        std::fs::write(&file, [0; 2048]).unwrap();
+        let file = t.file("old", [0; 2048]);
         bins.trash_only(&file, None).unwrap();
         assert_eq!(said(libc::ENOSPC), "The drive is full. Its Recycle Bin holds 2.00 KB");
         assert_eq!(said(libc::EACCES), "Access is denied");
@@ -1534,8 +1532,7 @@ mod tests {
     #[test]
     fn a_retried_failure_runs_the_same_item_again() {
         let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
+        let dest = t.folder("dest");
         let late = t.path().join("late.txt");
         let (wake, woke) = waker();
         let job = PutJob::start_asking(
@@ -1619,7 +1616,7 @@ mod tests {
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         std::fs::create_dir(&src).unwrap();
         std::fs::create_dir(&dest).unwrap();
-        std::fs::write(src.join("big.bin"), vec![7; 2 << 20]).unwrap();
+        src.file("big.bin", vec![7; 2 << 20]);
         let (wake, woke) = waker();
         ops::LOST.set(true);
         let job = PutJob::start_asking(
@@ -1716,7 +1713,7 @@ mod tests {
             std::fs::write(src.join(name), name).unwrap();
         }
         std::os::unix::fs::symlink("a.txt", src.join("ln")).unwrap();
-        std::fs::write(shm.join(".hidden"), "src\n").unwrap();
+        shm.file(".hidden", "src\n");
         let locked = src.join("sub/b.txt");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
         let (wake, woke) = waker();
@@ -1746,7 +1743,7 @@ mod tests {
             std::fs::create_dir_all(src.join(name).parent().unwrap()).unwrap();
             std::fs::write(src.join(name), name).unwrap();
         }
-        std::fs::write(dest.join("src/sub/old.txt"), "old").unwrap();
+        dest.file("src/sub/old.txt", "old");
         let locked = src.join(locked);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
         let seen = crate::replace::Seen::of(&dest.join("src")).expect("the folder to merge into");
@@ -2092,9 +2089,9 @@ mod tests {
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(src.join("a"), vec![1; 3000]).unwrap();
-        std::fs::write(src.join("sub/b"), vec![2; 5000]).unwrap();
-        std::fs::write(t.path().join("c"), vec![3; 2_500_000]).unwrap();
+        src.file("a", vec![1; 3000]);
+        src.file("sub/b", vec![2; 5000]);
+        t.file("c", vec![3; 2_500_000]);
         let (wake, woke) = waker();
         let job = PutJob::start(
             vec![item(src.clone(), DropOp::Copy), item(t.path().join("c"), DropOp::Copy)],
@@ -2117,9 +2114,8 @@ mod tests {
         let eio = ops::PutError::Io(std::io::Error::from_raw_os_error(libc::EIO)).to_string();
         for (pulled, why) in [(false, &*eio), (true, "the drive STICK is not connected")] {
             let t = tempfile::tempdir().unwrap();
-            let dest = t.path().join("STICK");
-            std::fs::create_dir_all(&dest).unwrap();
-            std::fs::write(t.path().join("a"), "a").unwrap();
+            let dest = t.folder("STICK");
+            t.file("a", "a");
             crate::places::PULLED.set(pulled.then(|| dest.clone()));
             let got = put(vec![item(t.path().join("a"), DropOp::Copy)], dest);
             crate::places::PULLED.set(None);
@@ -2138,8 +2134,7 @@ mod tests {
 
         // Off another file system, as one that shares blocks copies none.
         let (from, t) = (tempfile::tempdir_in("/dev/shm").unwrap(), tempfile::tempdir().unwrap());
-        let large = from.path().join("large");
-        std::fs::write(&large, vec![1; 2 * progress::WINDOW as usize + 1]).unwrap();
+        let large = from.file("large", vec![1; 2 * progress::WINDOW as usize + 1]);
         let (wtx, woke) = channel();
         let dest = t.path().to_path_buf();
         let job = PutJob::start(vec![item(large, DropOp::Copy)], dest, move || _ = wtx.send(()));
@@ -2157,9 +2152,8 @@ mod tests {
         let release: &'static std::sync::Barrier = Box::leak(Box::new(std::sync::Barrier::new(2)));
         progress::FLUSH_FAULT.set(Some(progress::FlushFault::Hang(release)));
         let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        let dest = t.folder("dest");
+        t.file("a", "a");
         let clock = Clock::held();
         let (wake, woke) = waker();
         let job = PutJob::start_until(
@@ -2190,9 +2184,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         ONTO_A_DRIVE.set(Some(true));
         let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        let dest = t.folder("dest");
+        t.file("a", "a");
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o300)).unwrap();
         let got = put(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone());
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -2206,9 +2199,8 @@ mod tests {
     fn a_copy_onto_the_internal_disk_ends_without_a_flush() {
         ONTO_A_DRIVE.set(Some(false));
         let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
+        let dest = t.folder("dest");
+        t.file("a", "a");
         let (wake, woke) = waker();
         let job = PutJob::start(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone(), wake);
         let meter = job.meter.clone();
@@ -2294,9 +2286,8 @@ mod tests {
     #[test]
     fn cancel_skips_the_rest() {
         let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(t.path().join("a.txt"), "").unwrap();
+        let dest = t.folder("dest");
+        t.file("a.txt", "");
         let (wake, woke) = waker();
         let job =
             PutJob::start(vec![item(t.path().join("a.txt"), DropOp::Copy)], dest.clone(), wake);
@@ -2321,9 +2312,8 @@ mod tests {
     #[test]
     fn a_put_that_stops_answering_fails_as_not_responding_and_finishes() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "a").unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
+        t.file("a.txt", "a");
+        let dest = t.folder("dest");
         let (release, gate) = channel();
         let clock = Clock::held();
         let (wake, woke) = waker();
@@ -2357,9 +2347,8 @@ mod tests {
     #[test]
     fn a_put_that_gave_up_settles_once_its_stuck_call_returns() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "a").unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
+        t.file("a.txt", "a");
+        let dest = t.folder("dest");
         let (release, gate) = channel();
         let (wake, woke) = waker();
         let mut job = PutJob::start_until(
@@ -2382,9 +2371,8 @@ mod tests {
     #[test]
     fn a_put_that_gave_up_makes_nothing_once_its_stuck_call_returns() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "a").unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
+        t.file("a.txt", "a");
+        let dest = t.folder("dest");
         let (release, gate) = channel();
         let (wake, woke) = waker();
         let mut job = PutJob::start_until(
@@ -2465,8 +2453,8 @@ mod tests {
             let (src, dest) = (t.path().join("src"), t.path().join("dest"));
             std::fs::create_dir_all(&src).unwrap();
             std::fs::create_dir_all(&dest).unwrap();
-            std::fs::write(src.join("x.txt"), "new").unwrap();
-            std::fs::write(dest.join("x.txt"), "old").unwrap();
+            src.file("x.txt", "new");
+            dest.file("x.txt", "old");
             let replacing = PutItem {
                 replace: crate::replace::Seen::of(&dest.join("x.txt")).map(|seen| {
                     crate::replace::Replacing {
@@ -2493,8 +2481,8 @@ mod tests {
             let (src, dest) = (t.path().join("src"), t.path().join("dest"));
             std::fs::create_dir_all(&src).unwrap();
             std::fs::create_dir_all(&dest).unwrap();
-            std::fs::write(src.join("x.txt"), "new").unwrap();
-            std::fs::write(dest.join("x.txt"), "old").unwrap();
+            src.file("x.txt", "new");
+            dest.file("x.txt", "old");
             let replacing = PutItem {
                 replace: crate::replace::Seen::of(&dest.join("x.txt")).map(|seen| {
                     crate::replace::Replacing {
@@ -2508,7 +2496,7 @@ mod tests {
             };
             let x = dest.join("x.txt");
             let mut job = gave_up_at_then(vec![replacing], &dest, "exchange", &x, || {
-                std::fs::write(dest.join("saving"), "saved").unwrap();
+                dest.file("saving", "saved");
                 std::fs::rename(dest.join("saving"), &x).unwrap();
             });
             assert!(job.late().is_empty(), "{op:?}: nothing landed late");
@@ -2533,8 +2521,8 @@ mod tests {
             let (src, dest) = (t.path().join("src"), t.path().join("dest"));
             std::fs::create_dir_all(src.join("Photos/2026")).unwrap();
             std::fs::create_dir_all(&dest).unwrap();
-            std::fs::write(src.join("Photos/2026/a.jpg"), "Photos").unwrap();
-            std::fs::write(src.join("big.bin"), "big.bin").unwrap();
+            src.file("Photos/2026/a.jpg", "Photos");
+            src.file("big.bin", "big.bin");
             for name in ["big.bin", "Photos"] {
                 let at = dest.join(name);
                 crate::trash::CROSS_MOUNTS.set(far);
@@ -2561,7 +2549,7 @@ mod tests {
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         std::fs::create_dir_all(src.join("Photos")).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(src.join("x.txt"), "x").unwrap();
+        src.file("x.txt", "x");
         for name in ["x.txt", "Photos"] {
             let mut job = gave_up_at(
                 vec![item(src.join(name), DropOp::Move)],
@@ -2582,12 +2570,11 @@ mod tests {
             let (src, dest) = (t.path().join("src"), t.path().join("dest"));
             std::fs::create_dir_all(&src).unwrap();
             std::fs::create_dir_all(&dest).unwrap();
-            std::fs::write(src.join("x.txt"), "ours").unwrap();
+            src.file("x.txt", "ours");
             let at = dest.join("x.txt");
             let mut job =
                 gave_up_at_then(vec![item(src.join("x.txt"), op)], &dest, "rename", &at, || {
-                    let theirs = dest.join("theirs.tmp");
-                    std::fs::write(&theirs, "theirs").unwrap();
+                    let theirs = dest.file("theirs.tmp", "theirs");
                     std::fs::rename(&theirs, &at).unwrap();
                 });
             let late = job.late();
@@ -2644,8 +2631,7 @@ mod tests {
     #[test]
     fn a_move_to_another_drive_that_kept_a_changed_file_lands_as_a_copy() {
         let (other, t) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let src = t.path().join("x.txt");
-        std::fs::write(&src, "old").unwrap();
+        let src = t.file("x.txt", "old");
         let at = other.path().join("x.txt");
         crate::testfs::dead::hold("rename", &at);
         let (wake, woke) = waker();
@@ -2670,7 +2656,7 @@ mod tests {
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         std::fs::create_dir_all(&src).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(src.join("x.txt"), "x").unwrap();
+        src.file("x.txt", "x");
         let mut job = gave_up_at(
             vec![item(src.join("x.txt"), DropOp::Copy)],
             &dest,
@@ -2719,9 +2705,8 @@ mod tests {
     #[test]
     fn a_paused_put_is_not_taken_for_one_that_stopped_answering() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "a").unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
+        t.file("a.txt", "a");
+        let dest = t.folder("dest");
         let (release, gate) = channel();
         let (wake, woke) = waker();
         let meter = Arc::new(Meter::default());
@@ -2759,9 +2744,8 @@ mod tests {
     #[test]
     fn a_paused_put_let_go_is_cancelled_and_its_threads_end() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "a").unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
+        t.file("a.txt", "a");
+        let dest = t.folder("dest");
         let (wake, woke) = waker();
         let meter = Arc::new(Meter::default());
         meter.set_paused(true);

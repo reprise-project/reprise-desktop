@@ -514,6 +514,7 @@ pub fn recorded(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::path::Path;
 
     #[test]
@@ -659,9 +660,7 @@ mod tests {
     fn a_recorded_file_parses_back_with_its_program() {
         let dir = std::env::temp_dir().join(format!("reprise-recent-rec-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let doc = dir.join("Fish & chips.txt");
-        std::fs::write(&doc, "").unwrap();
+        let doc = dir.file("Fish & chips.txt", "");
         let xbel = dir.join("share/recently-used.xbel");
         let at = |s: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s);
         let notes = editor();
@@ -679,8 +678,7 @@ mod tests {
         assert_eq!(recent.current(10), vec![doc.clone()]);
         assert_eq!(recent.for_app(10, &notes), vec![doc.clone()]);
 
-        let other = dir.join("other.txt");
-        std::fs::write(&other, "").unwrap();
+        let other = dir.file("other.txt", "");
         record_in(&xbel, &[(&other, None, None)], || at(1_800_000_100)).unwrap();
         record_in(&xbel, &[(&doc, Some(&notes), None)], || at(1_800_000_200)).unwrap();
         let text = std::fs::read_to_string(&xbel).unwrap();
@@ -760,14 +758,13 @@ mod tests {
     fn relative_and_dotdot_past_a_symlink_paths_record_the_file_reached() {
         let dir = tempfile::tempdir().unwrap();
         let dir = std::fs::canonicalize(dir.path()).unwrap();
-        let doc = dir.join("a.txt");
-        std::fs::write(&doc, "").unwrap();
+        let doc = dir.file("a.txt", "");
         let up: PathBuf =
             std::env::current_dir().unwrap().components().skip(1).map(|_| "..").collect();
         let relative = up.join(doc.strip_prefix("/").unwrap());
         std::fs::create_dir_all(dir.join("deep/inner")).unwrap();
-        std::fs::write(dir.join("deep/b.txt"), "").unwrap();
-        std::fs::write(dir.join("b.txt"), "").unwrap();
+        dir.file("deep/b.txt", "");
+        dir.file("b.txt", "");
         std::os::unix::fs::symlink(dir.join("deep/inner"), dir.join("link")).unwrap();
         let past_link = dir.join("link/../b.txt");
         let xbel = dir.join("recently-used.xbel");
@@ -785,8 +782,7 @@ mod tests {
     #[test]
     fn a_missing_xbel_is_made_private() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = dir.path().join("a.txt");
-        std::fs::write(&doc, "").unwrap();
+        let doc = dir.file("a.txt", "");
         let xbel = dir.path().join("share/recently-used.xbel");
         record_at(&xbel, &[(&doc, Some(&editor()), None)]).unwrap();
         let mode = std::os::unix::fs::PermissionsExt::mode(

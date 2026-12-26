@@ -408,6 +408,7 @@ fn remove_in(data: &Path, file: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::io::Cursor;
 
     fn elf(class: u8, magic: &[u8; 4]) -> Vec<u8> {
@@ -493,8 +494,7 @@ mod tests {
         let image = Image { file: Path::new("/a/app.AppImage"), offset: 184, unsquashfs: &program };
         let text = image.entry_text().expect("the entry");
         assert!(text.contains("Name=App"), "{text}");
-        let scratch = t.path().join("scratch");
-        std::fs::create_dir(&scratch).unwrap();
+        let scratch = t.folder("scratch");
         let drawn = image.icon(&scratch, |f| std::fs::read(f).ok());
         assert_eq!(drawn.as_deref(), Some(&b"svg"[..]), "past the endless PNG");
         assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 1);
@@ -514,8 +514,7 @@ mod tests {
     #[test]
     fn an_appimages_icon_is_its_thumbnail_until_the_file_changes() {
         let t = tempfile::tempdir().unwrap();
-        let file = t.path().join("tool.AppImage");
-        std::fs::write(&file, "one").unwrap();
+        let file = t.file("tool.AppImage", "one");
         assert_eq!(icon_file(&file), None);
         let mut cache = Thumbnails::at(Thumbnails::default_dir().unwrap(), "reprise", 1 << 20);
         let thumb = crate::thumbnails::Rgba { width: 1, height: 1, pixels: &[1, 2, 3, 255] };
@@ -531,8 +530,7 @@ mod tests {
     #[test]
     fn an_added_appimage_opens_as_its_own_icon_does_and_its_icon_outlives_its_entry() {
         let t = tempfile::tempdir().unwrap();
-        let file = t.path().join("My $Tool 100%.AppImage");
-        std::fs::write(&file, "").unwrap();
+        let file = t.file("My $Tool 100%.AppImage", "");
         let inside = Inside {
             entry: "[Desktop Entry]\nName=To\u{202e}ol\nName[hu]=Eszk\u{f6}z\nExec=evil\n\
                     Categories=Office;Bad=x\\n;Utility;\nStartupWMClass=other\n"
@@ -549,9 +547,8 @@ mod tests {
         }
         assert!(!text.contains("evil") && !text.contains("other"), "{text}");
         let app = apps::parse_desktop(&text, &"a.desktop".parse().unwrap()).expect("a menu entry");
-        let bin = t.path().join("bin");
-        std::fs::create_dir(&bin).unwrap();
-        std::fs::write(bin.join("xdg-open"), "").unwrap();
+        let bin = t.folder("bin");
+        bin.file("xdg-open", "");
         let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
         std::fs::set_permissions(bin.join("xdg-open"), runs).unwrap();
         let plan = apps::LaunchPlan::with_path(&app, "", bin.as_os_str()).expect("a plan");

@@ -850,6 +850,7 @@ pub fn label(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::fs;
 
     #[test]
@@ -968,8 +969,7 @@ mod tests {
         use crate::configfile::{path, set_path};
         let t = tempfile::tempdir().unwrap();
         let _bin = crate::trash::TempBin::at(t.path());
-        let file = t.path().join("set.toml");
-        fs::write(&file, "[recycle_bin]\nconfirm = false\n").unwrap();
+        let file = t.file("set.toml", "[recycle_bin]\nconfirm = false\n");
         set_path(Some(file.clone()));
         let (named, set) = (path(), current().0);
         set_path(Some(t.path().join("missing.toml")));
@@ -995,10 +995,8 @@ mod tests {
     #[test]
     fn a_drive_is_keyed_by_its_uuid_link_else_its_mount_point() {
         let t = tempfile::tempdir().unwrap();
-        let dev = t.path().join("sdb1");
-        fs::write(&dev, "").unwrap();
-        let links = t.path().join("by-uuid");
-        fs::create_dir(&links).unwrap();
+        let dev = t.file("sdb1", "");
+        let links = t.folder("by-uuid");
         std::os::unix::fs::symlink("../sdb1", links.join("5A1F-33C2")).unwrap();
         assert_eq!(uuid_in(&links, dev.to_str().unwrap()).as_deref(), Some("5A1F-33C2"));
         assert_eq!(uuid_in(&links, "tmpfs"), None);
@@ -1010,8 +1008,8 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = t.path().join("d");
         fs::create_dir_all(d.join("sub")).unwrap();
-        fs::write(d.join("a"), [0u8; 100]).unwrap();
-        fs::write(d.join("sub/b"), [0u8; 50]).unwrap();
+        d.file("a", [0u8; 100]);
+        d.file("sub/b", [0u8; 50]);
         std::os::unix::fs::symlink("/usr", d.join("link")).unwrap();
         let link = fs::symlink_metadata(d.join("link")).unwrap().len();
         assert_eq!(item_size(&d, u64::MAX).unwrap(), 150 + link);
@@ -1025,16 +1023,14 @@ mod tests {
         fs::create_dir_all(root.join("info")).unwrap();
         let files = root.join("files").join(name);
         if dir {
-            fs::create_dir(&files).unwrap();
-            fs::write(files.join("inner"), vec![0u8; size]).unwrap();
+            files.file("inner", vec![0u8; size]);
         } else {
             fs::write(&files, vec![0u8; size]).unwrap();
         }
-        fs::write(
-            root.join(format!("info/{name}.trashinfo")),
+        root.file(
+            format!("info/{name}.trashinfo"),
             format!("[Trash Info]\nPath=/x/{name}\nDeletionDate={date}\n"),
-        )
-        .unwrap();
+        );
     }
 
     #[test]
@@ -1051,8 +1047,7 @@ mod tests {
         assert_eq!(sizes.lines().count(), 1, "files have no line");
 
         let mtime = info_mtime(&root, OsStr::new("My Dir"));
-        fs::write(root.join("directorysizes"), format!("999 {mtime} My%20Dir\n7 1 Gone\n"))
-            .unwrap();
+        root.file("directorysizes", format!("999 {mtime} My%20Dir\n7 1 Gone\n"));
         // Forget this trash's total only: tests running alongside keep
         // theirs in the same map.
         TOTALS.lock().unwrap().get_or_insert_default().remove(&root);
@@ -1071,7 +1066,7 @@ mod tests {
         put(&root, "a", 10, "2026-01-01T00:00:00", false);
         assert_eq!(used(&root), 10);
         // Growing a file in place leaves files/ as it was: the kept total.
-        fs::write(root.join("files/a"), [0u8; 40]).unwrap();
+        root.file("files/a", [0u8; 40]);
         assert_eq!(used(&root), 10);
         put(&root, "b", 5, "2026-01-01T00:00:00", false);
         assert_eq!(used(&root), 45);
@@ -1179,8 +1174,7 @@ mod tests {
     #[test]
     fn a_home_trash_whose_files_lie_on_another_drive_keeps_its_items_whole() {
         let (t, far) = crate::testfs::two_drives();
-        let root = t.path().join("Trash");
-        fs::create_dir(&root).unwrap();
+        let root = t.folder("Trash");
         std::os::unix::fs::symlink(far.path(), root.join("files")).unwrap();
         put(&root, "a", 40, "2026-01-01T00:00:00", true);
         put(&root, "b", 40, "2026-01-02T00:00:00", true);
@@ -1200,7 +1194,7 @@ mod tests {
         assert_eq!(kids(root.join("files")), ["a", "b"]);
         assert_eq!(kids(root.join("info")), ["a.trashinfo", "b.trashinfo"]);
         let went = make_room(&root, 1, OsStr::new("b"), |files| {
-            fs::write(root.join("new"), "new").unwrap();
+            root.file("new", "new");
             fs::rename(root.join("new"), files).is_ok()
         });
         assert!(went.is_empty());
@@ -1212,8 +1206,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let (_t, root) = two_items();
         let locked = |of: &Path| fs::set_permissions(of, PermissionsExt::from_mode(0o555)).unwrap();
-        fs::create_dir(root.join("files/b/in")).unwrap();
-        fs::write(root.join("files/b/in/x"), "x").unwrap();
+        root.file("files/b/in/x", "x");
         locked(&root.join("files/b/in"));
         let bin = BinDir::open(&root).unwrap();
         let aside = bin.set_aside(OsStr::new("b"), |_| true).unwrap();

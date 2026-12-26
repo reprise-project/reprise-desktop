@@ -2066,6 +2066,7 @@ pub(crate) fn io_count(pid: u32, field: &str) -> Option<u64> {
 pub(crate) mod tests {
     use super::*;
     use crate::archive::tests::{Raw, SECRET_BY_PW, garbling_zip, raw_zip, two_password_zip};
+    use reprisebus::testsession::TestDir as _;
 
     type Look = Box<dyn FnMut(bool)>;
 
@@ -2116,7 +2117,7 @@ pub(crate) mod tests {
         use std::io::Write;
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::write(d.join("big.bin"), vec![7; 4 << 20]).unwrap();
+        d.file("big.bin", vec![7; 4 << 20]);
         bsdtar(d, &["-cf", "whole.tar", "big.bin"]);
         let whole = std::fs::read(d.join("whole.tar")).unwrap();
         let src = d.join("a.tar");
@@ -2157,7 +2158,7 @@ pub(crate) mod tests {
         use crate::progress::{FLUSH_FAULT, FlushFault};
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::write(d.join("a.txt"), "a").unwrap();
+        d.file("a.txt", "a");
         bsdtar(d, &["-cf", "a.tar", "a.txt"]);
         let finished = |onto_a_drive, fault| {
             crate::jobs::ONTO_A_DRIVE.set(Some(onto_a_drive));
@@ -2341,7 +2342,7 @@ pub(crate) mod tests {
         for how in ["zipcrypt", "aes256"] {
             let t = tempfile::tempdir().unwrap();
             let d = t.path();
-            std::fs::write(d.join("a.txt"), "secret").unwrap();
+            d.file("a.txt", "secret");
             let options = format!("zip:encryption={how}");
             let args = ["--options", &options, "--passphrase", "pw", "-a", "-cf", "locked.zip"];
             bsdtar(d, &[&args[..], &["a.txt"]].concat());
@@ -2374,7 +2375,7 @@ pub(crate) mod tests {
             let t = tempfile::tempdir().unwrap();
             let d = t.path();
             let pack = |text: &str| {
-                std::fs::write(d.join("a.txt"), text).unwrap();
+                d.file("a.txt", text);
                 let args = ["--options", "zip:encryption=aes256", "--passphrase", "pw"];
                 bsdtar(d, &[&args[..], &["-a", "-cf", "locked.zip", "a.txt"]].concat());
             };
@@ -2404,7 +2405,7 @@ pub(crate) mod tests {
     fn extract_names_an_encrypted_file_without_the_ask_for_its_password() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::write(d.join("a.txt"), "secret").unwrap();
+        d.file("a.txt", "secret");
         let args = ["--options", "zip:encryption=aes256", "--passphrase", "pw"];
         bsdtar(d, &[&args[..], &["-a", "-cf", "locked.zip", "a.txt"]].concat());
         std::fs::create_dir(d.join("out")).unwrap();
@@ -2665,7 +2666,7 @@ pub(crate) mod tests {
     fn a_lone_compressed_file_lands_beside_a_file_of_its_name_and_undo_takes_it_back() {
         let t = tempfile::tempdir().unwrap();
         let src = lone(t.path(), "notes.txt.gz", "gzip", b"new");
-        std::fs::write(t.path().join("notes.txt"), "old").unwrap();
+        t.file("notes.txt", "old");
         let events = only(&src, true);
         let landed = t.path().join("notes (2).txt");
         let [ArchiveEvent::Landed { into, undo: ForUndo::Entry(u), .. }, ArchiveEvent::Finished] =
@@ -2699,8 +2700,7 @@ pub(crate) mod tests {
             let t = tempfile::tempdir().unwrap();
             let src = lone(t.path(), "dump.sql.gz", "gzip", b"hello");
             std::fs::set_permissions(&src, PermissionsExt::from_mode(0o777)).unwrap();
-            let into = t.path().join("into");
-            std::fs::create_dir(&into).unwrap();
+            let into = t.folder("into");
             std::fs::set_permissions(&into, PermissionsExt::from_mode(folder)).unwrap();
             let to = into.join("dump.sql");
             let limits = Limits::from_free(1 << 20, None);
@@ -2722,8 +2722,7 @@ pub(crate) mod tests {
     #[test]
     fn a_file_that_is_not_compressed_as_named_fails_and_leaves_nothing() {
         let t = tempfile::tempdir().unwrap();
-        let src = t.path().join("bad.gz");
-        std::fs::write(&src, "not compressed").unwrap();
+        let src = t.file("bad.gz", "not compressed");
         let events = only(&src, true);
         let [ArchiveEvent::Failed { text, .. }, ..] = events.as_slice() else {
             panic!("{events:?}");
@@ -2762,8 +2761,7 @@ pub(crate) mod tests {
         {
             IO_COUNTS_LEFT.with(|c| c.set(counts));
             let t = tempfile::tempdir().unwrap();
-            let src = t.path().join("src");
-            std::fs::create_dir_all(&src).unwrap();
+            let src = t.folder("src");
             let names: Vec<String> = (0..files).map(|i| format!("f{i}")).collect();
             for n in &names {
                 std::fs::write(src.join(n), vec![b'x'; size]).unwrap();
@@ -2772,8 +2770,7 @@ pub(crate) mod tests {
             let mut args = vec!["-czf", tar.to_str().unwrap()];
             args.extend(names.iter().map(String::as_str));
             bsdtar(&src, &args);
-            let out = t.path().join("out");
-            std::fs::create_dir(&out).unwrap();
+            let out = t.folder("out");
             let a = Archive { src: tar, here: false, to: Some(out.clone()) };
             let lying = Listed { entries: files, bytes: listed, ..Listed::default() };
             assert_eq!(
@@ -2797,8 +2794,7 @@ pub(crate) mod tests {
     fn without_a_write_count_an_extraction_past_its_listing_is_stopped_part_way() {
         IO_COUNTS_LEFT.with(|c| c.set(0));
         let t = tempfile::tempdir().unwrap();
-        let src = t.path().join("src");
-        std::fs::create_dir_all(&src).unwrap();
+        let src = t.folder("src");
         // Long names fill bsdtar's stderr pipe in a few hundred lines, so it cannot run ahead of
         // the reader to the last entry.
         let files = 2000;
@@ -2807,11 +2803,9 @@ pub(crate) mod tests {
             std::fs::write(src.join(n), vec![b'x'; 4096]).unwrap();
         }
         let tar = t.path().join("p.tar");
-        let list = t.path().join("names");
-        std::fs::write(&list, names.join("\n")).unwrap();
+        let list = t.file("names", names.join("\n"));
         bsdtar(&src, &["-cf", tar.to_str().unwrap(), "-T", list.to_str().unwrap()]);
-        let out = t.path().join("out");
-        std::fs::create_dir(&out).unwrap();
+        let out = t.folder("out");
         let a = Archive { src: tar, here: false, to: Some(out.clone()) };
         let lying = Listed { entries: files as u64, bytes: 100 << 10, ..Listed::default() };
         let m = Meter::default();
@@ -2866,9 +2860,8 @@ pub(crate) mod tests {
     #[test]
     fn an_archive_that_climbs_out_is_refused_and_extracts_nothing() {
         let t = tempfile::tempdir().unwrap();
-        let work = t.path().join("work");
-        std::fs::create_dir(&work).unwrap();
-        std::fs::write(work.join("evil"), "x").unwrap();
+        let work = t.folder("work");
+        work.file("evil", "x");
         bsdtar(&work, &["-cf", "../evil.tar", "-s", ",^,../,", "evil"]);
         let got = run_job(
             vec![Archive { src: t.path().join("evil.tar"), here: false, to: None }],
@@ -2887,7 +2880,7 @@ pub(crate) mod tests {
     fn a_cancelled_password_leaves_its_zip_out_and_a_self_extracting_one_is_refused() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::write(d.join("a.txt"), "secret").unwrap();
+        d.file("a.txt", "secret");
         let locked = [
             "--options",
             "zip:encryption=zipcrypt",
@@ -2902,7 +2895,7 @@ pub(crate) mod tests {
         // A self-extracting zip, its leading bytes not a zip's, gets past the directory check
         // and is caught when bsdtar wants the passphrase.
         let zip = std::fs::read(d.join("locked.zip")).unwrap();
-        std::fs::write(d.join("sfx.zip"), [b"MZ-stub-".as_slice(), &zip].concat()).unwrap();
+        d.file("sfx.zip", [b"MZ-stub-".as_slice(), &zip].concat());
         std::fs::create_dir(d.join("out")).unwrap();
         bsdtar(d, &["-a", "-cf", "plain.zip", "a.txt"]);
         let items = ["locked.zip", "sfx.zip", "plain.zip"].map(|n| Archive {
@@ -2931,10 +2924,10 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         std::fs::create_dir_all(d.join("src/sub")).unwrap();
-        std::fs::write(d.join("src/a.txt"), "a").unwrap();
-        std::fs::write(d.join("src/sub/b.txt"), "b").unwrap();
+        d.file("src/a.txt", "a");
+        d.file("src/sub/b.txt", "b");
         bsdtar(&d.join("src"), &["-a", "-cf", "../pack.zip", "a.txt", "sub"]);
-        std::fs::write(d.join("broken.zip"), "not an archive").unwrap();
+        d.file("broken.zip", "not an archive");
         std::fs::create_dir(d.join("pack")).unwrap();
         let got = run_job(
             vec![
@@ -2962,8 +2955,7 @@ pub(crate) mod tests {
     fn a_paused_extract_let_go_is_cancelled_and_its_thread_ends() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::create_dir_all(d.join("src/d")).unwrap();
-        std::fs::write(d.join("src/d/a"), "a").unwrap();
+        d.file("src/d/a", "a");
         bsdtar(&d.join("src"), &["-cf", "../pack.tar", "d"]);
         std::fs::remove_dir_all(d.join("src")).unwrap();
         let (wtx, woke) = mpsc::channel();
@@ -2998,9 +2990,9 @@ pub(crate) mod tests {
         for dir in ["src/d", "more/e"] {
             std::fs::create_dir_all(d.join(dir)).unwrap();
         }
-        std::fs::write(d.join("src/d/a"), "a").unwrap();
-        std::fs::write(d.join("src/e"), "e").unwrap();
-        std::fs::write(d.join("more/e/f"), "f").unwrap();
+        d.file("src/d/a", "a");
+        d.file("src/e", "e");
+        d.file("more/e/f", "f");
         let mode = |m| std::fs::Permissions::from_mode(m);
         std::fs::set_permissions(d.join("src/d"), mode(0o555)).unwrap();
         bsdtar(&d.join("src"), &["-cf", "../pack.tar", "d", "e"]);
@@ -3031,7 +3023,7 @@ pub(crate) mod tests {
         let (d, to) = (t.path().join("d"), t.path().join("to"));
         std::fs::create_dir_all(d.join("src")).unwrap();
         std::fs::create_dir_all(to.join("pack")).unwrap();
-        std::fs::write(d.join("src/a.txt"), "a").unwrap();
+        d.file("src/a.txt", "a");
         bsdtar(&d.join("src"), &["-cf", "../pack.tar", "a.txt"]);
         let got = run_job(
             vec![Archive { src: d.join("pack.tar"), here: false, to: Some(to.clone()) }],
@@ -3051,10 +3043,9 @@ pub(crate) mod tests {
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::create_dir_all(d.join("src")).unwrap();
-        std::fs::write(d.join("src/a.txt"), "a").unwrap();
+        d.file("src/a.txt", "a");
         let spec = "#mtree\n./a.txt type=file mode=0644\n./locked type=dir mode=0300\n";
-        std::fs::write(d.join("src/spec"), spec).unwrap();
+        d.file("src/spec", spec);
         bsdtar(&d.join("src"), &["-cf", "../pack.tar", "@spec"]);
         let got = run_job(
             vec![Archive { src: d.join("pack.tar"), here: false, to: None }],
@@ -3088,8 +3079,8 @@ pub(crate) mod tests {
         let (d, src) = (t.path().join("d"), t.path().join("src"));
         std::fs::create_dir_all(src.join(".config/autostart")).unwrap();
         std::fs::create_dir(&d).unwrap();
-        std::fs::write(src.join(".config/autostart/x.desktop"), "x").unwrap();
-        std::fs::write(src.join("a.txt"), "a").unwrap();
+        src.file(".config/autostart/x.desktop", "x");
+        src.file("a.txt", "a");
         std::os::unix::fs::symlink("a.txt", src.join("ln")).unwrap();
         let tar = d.join("pack.tar");
         bsdtar(&src, &["-cf", tar.to_str().unwrap(), ".config", "a.txt", "ln"]);
@@ -3112,10 +3103,9 @@ pub(crate) mod tests {
     fn extract_here_puts_an_archive_with_a_link_to_nothing_in_it_in_a_new_folder() {
         let t = tempfile::tempdir().unwrap();
         let (d, src) = (t.path().join("d"), t.path().join("src"));
-        std::fs::create_dir_all(d.join(".ssh")).unwrap();
-        std::fs::write(d.join(".ssh/id"), "key").unwrap();
+        d.file(".ssh/id", "key");
         std::fs::create_dir_all(src.join("pkg")).unwrap();
-        std::fs::write(src.join("a.txt"), "a").unwrap();
+        src.file("a.txt", "a");
         for (i, (name, target)) in
             [("docs", ".ssh"), ("pkg/lnk", "../.ssh")].into_iter().enumerate()
         {
@@ -3176,9 +3166,8 @@ pub(crate) mod tests {
     #[test]
     fn an_archive_with_a_path_too_long_for_the_folder_is_refused_and_leaves_nothing() {
         let t = tempfile::tempdir().unwrap();
-        let d = t.path().join("d");
-        std::fs::create_dir(&d).unwrap();
-        std::fs::write(t.path().join("f"), "f").unwrap();
+        let d = t.folder("d");
+        t.file("f", "f");
         let long = format!("{}abcdefg", format!("{}/", "a".repeat(203)).repeat(20));
         assert_eq!(long.len(), 4087);
         let tar = d.join("pack.tar");
@@ -3228,7 +3217,7 @@ pub(crate) mod tests {
         let (d, src) = (t.path().join("d"), t.path().join("src"));
         std::fs::create_dir_all(&src).unwrap();
         std::fs::create_dir(&d).unwrap();
-        std::fs::write(src.join("b"), "b").unwrap();
+        src.file("b", "b");
         let tar = d.join("abs.tar");
         bsdtar(&src, &["-cf", tar.to_str().unwrap(), "-P", "-s", ",^b,/abs/b,", "b"]);
         for here in [false, true] {
@@ -3249,9 +3238,9 @@ pub(crate) mod tests {
         for dir in [d.join("real"), src.join("real"), src.join("linked"), away.clone()] {
             std::fs::create_dir_all(dir).unwrap();
         }
-        std::fs::write(d.join("real/old.txt"), "old").unwrap();
-        std::fs::write(src.join("real/new.txt"), "new").unwrap();
-        std::fs::write(src.join("linked/x"), "x").unwrap();
+        d.file("real/old.txt", "old");
+        src.file("real/new.txt", "new");
+        src.file("linked/x", "x");
         std::os::unix::fs::symlink(&away, d.join("linked")).unwrap();
         let (one, two) = (d.join("one.tar"), d.join("two.tar"));
         bsdtar(&src, &["-cf", one.to_str().unwrap(), "real"]);
@@ -3279,11 +3268,10 @@ pub(crate) mod tests {
     fn a_file_hard_linked_from_outside_the_extraction_leads_out() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("pack");
-        std::fs::create_dir_all(root.join("sub")).unwrap();
-        std::fs::write(root.join("sub/a"), "a").unwrap();
+        root.file("sub/a", "a");
         std::fs::hard_link(root.join("sub/a"), root.join("b")).unwrap();
         assert_eq!(leads_out(&root).unwrap().out, None, "links within the folder are fine");
-        std::fs::write(t.path().join("secret"), "s").unwrap();
+        t.file("secret", "s");
         std::fs::hard_link(t.path().join("secret"), root.join("sub/c")).unwrap();
         assert_eq!(leads_out(&root).unwrap().out.as_deref(), Some("sub/c"));
     }
@@ -3292,9 +3280,8 @@ pub(crate) mod tests {
     fn the_listing_counts_entries_sums_file_sizes_and_sees_the_longest_and_hidden_ones() {
         let t = tempfile::tempdir().unwrap();
         let src = t.path().join("src");
-        std::fs::create_dir_all(src.join("dir name")).unwrap();
-        std::fs::write(src.join("dir name/a b"), "abc").unwrap();
-        std::fs::write(src.join("e"), "12345").unwrap();
+        src.file("dir name/a b", "abc");
+        src.file("e", "12345");
         std::fs::hard_link(src.join("e"), src.join("dir name/e2")).unwrap();
         std::os::unix::fs::symlink("e", src.join("l -> x")).unwrap();
         let tar = t.path().join("p.tar");
@@ -3305,11 +3292,10 @@ pub(crate) mod tests {
             Listed { entries: 5, bytes: 8, longest: "dir name/a b".len(), ..Listed::default() },
             "a hard link adds no bytes"
         );
-        std::fs::write(src.join(".rc"), "").unwrap();
+        src.file(".rc", "");
         bsdtar(&src, &["-cf", tar.to_str().unwrap(), "e", ".rc"]);
         assert!(list(&tar, false, &Meter::default()).unwrap().hidden);
-        std::fs::create_dir_all(src.join("bin")).unwrap();
-        std::fs::write(src.join("bin/sudo"), "").unwrap();
+        src.file("bin/sudo", "");
         std::fs::create_dir_all(src.join("pkg/bin")).unwrap();
         bsdtar(&src, &["-cf", tar.to_str().unwrap(), "e", "pkg"]);
         assert!(!list(&tar, false, &Meter::default()).unwrap().bin, "a bin below the top");
@@ -3321,8 +3307,7 @@ pub(crate) mod tests {
     fn the_longest_path_counts_raw_name_bytes_and_no_symlink_target() {
         use std::os::unix::ffi::OsStrExt;
         let t = tempfile::tempdir().unwrap();
-        let src = t.path().join("src");
-        std::fs::create_dir_all(&src).unwrap();
+        let src = t.folder("src");
         let raw = [[0xff_u8; 100].as_slice(), [b'\\'; 50].as_slice()].concat();
         std::fs::write(src.join(OsStr::from_bytes(&raw)), "").unwrap();
         std::os::unix::fs::symlink(format!("/{}", "x".repeat(1000)), src.join("s")).unwrap();
@@ -3376,8 +3361,7 @@ pub(crate) mod tests {
     fn an_archive_past_the_folder_limits_fails_and_writes_nothing() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::create_dir(d.join("src")).unwrap();
-        std::fs::write(d.join("src/a.txt"), "a").unwrap();
+        d.file("src/a.txt", "a");
         bsdtar(&d.join("src"), &["-cf", "../pack.tar", "a.txt"]);
         std::fs::remove_dir_all(d.join("src")).unwrap();
         for here in [false, true] {
@@ -3431,7 +3415,7 @@ pub(crate) mod tests {
         let (d, src) = (t.path().join("d"), t.path().join("src"));
         std::fs::create_dir_all(src.join("pkg/sub")).unwrap();
         std::fs::create_dir(&d).unwrap();
-        std::fs::write(src.join("pkg/sub/g.txt"), "g").unwrap();
+        src.file("pkg/sub/g.txt", "g");
         let mode = |m| std::fs::Permissions::from_mode(m);
         std::fs::set_permissions(src.join("pkg/sub"), mode(0o500)).unwrap();
         std::fs::set_permissions(src.join("pkg"), mode(0o555)).unwrap();
@@ -3469,11 +3453,11 @@ pub(crate) mod tests {
         let (src, away) = (t.path().join("src"), t.path().join("away"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
         std::fs::create_dir(&away).unwrap();
-        std::fs::write(src.join("sub/x.txt"), "x").unwrap();
+        src.file("sub/x.txt", "x");
         let mut names = vec![];
         for i in 0..6 {
             for p in ["a", "z"] {
-                std::fs::write(src.join(format!("{p}{i}.txt")), "n").unwrap();
+                src.file(format!("{p}{i}.txt"), "n");
                 names.push(format!("{p}{i}.txt"));
             }
         }
@@ -3483,8 +3467,7 @@ pub(crate) mod tests {
         args.push("sub");
         args.extend(names[6..].iter().map(String::as_str));
         for (case, there) in ["a link", "a read-only folder"].into_iter().enumerate() {
-            let d = t.path().join(format!("d{case}"));
-            std::fs::create_dir(&d).unwrap();
+            let d = t.folder(format!("d{case}"));
             let _ = std::fs::remove_file(t.path().join("pack.tar"));
             bsdtar(&src, &args);
             std::fs::rename(t.path().join("pack.tar"), d.join("pack.tar")).unwrap();
@@ -3514,8 +3497,8 @@ pub(crate) mod tests {
         let (src, d) = (t.path().join("src"), t.path().join("d"));
         std::fs::create_dir_all(src.join("sub/deep")).unwrap();
         std::fs::create_dir_all(d.join("sub/deep")).unwrap();
-        std::fs::write(src.join("sub/x.txt"), "x").unwrap();
-        std::fs::write(src.join("sub/deep/y.txt"), "y").unwrap();
+        src.file("sub/x.txt", "x");
+        src.file("sub/deep/y.txt", "y");
         let (one, two) = (d.join("one.tar"), d.join("two.tar"));
         bsdtar(&src, &["-cf", one.to_str().unwrap(), "sub/x.txt"]);
         bsdtar(&src, &["-cf", two.to_str().unwrap(), "sub/deep/y.txt"]);
@@ -3549,8 +3532,7 @@ pub(crate) mod tests {
     fn an_item_whose_name_a_later_one_took_is_named_as_left_out() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::create_dir_all(d.join("src/sub")).unwrap();
-        std::fs::write(d.join("src/sub/a.txt"), "two").unwrap();
+        d.file("src/sub/a.txt", "two");
         let item = |text: &'static [u8]| (&b"sub/a.txt"[..], 0, &b""[..], (text, text));
         crate::archive::tests::raw_zip((d, "both.zip"), &[item(b"one"), item(b"two")]);
         // A later one in a tar is a newer copy.
@@ -3578,11 +3560,10 @@ pub(crate) mod tests {
     fn extract_here_keeps_a_file_already_there() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        std::fs::create_dir(d.join("src")).unwrap();
-        std::fs::write(d.join("src/a.txt"), "new").unwrap();
-        std::fs::write(d.join("src/b.txt"), "b").unwrap();
+        d.file("src/a.txt", "new");
+        d.file("src/b.txt", "b");
         bsdtar(&d.join("src"), &["-cf", "../pack.tar", "a.txt", "b.txt"]);
-        std::fs::write(d.join("a.txt"), "old").unwrap();
+        d.file("a.txt", "old");
         let got = run_job(
             vec![Archive { src: d.join("pack.tar"), here: true, to: None }],
             Decision::Abort,

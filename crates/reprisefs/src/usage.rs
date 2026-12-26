@@ -538,6 +538,7 @@ fn btrfs_fsid(path: &Path) -> std::io::Result<Option<[u8; 16]>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::fs;
     use std::sync::mpsc;
 
@@ -584,8 +585,8 @@ mod tests {
         let r = d.path();
         fs::create_dir_all(r.join("a/deep")).unwrap();
         fs::create_dir(r.join("b")).unwrap();
-        fs::write(r.join("a/deep/big"), vec![7u8; 64 * 1024]).unwrap();
-        fs::write(r.join("b/small"), b"x").unwrap();
+        r.file("a/deep/big", vec![7u8; 64 * 1024]);
+        r.file("b/small", b"x");
         fs::hard_link(r.join("a/deep/big"), r.join("b/link")).unwrap();
         let t = scan(r, &[]);
         let big = blocks(&r.join("a/deep/big"));
@@ -639,9 +640,8 @@ mod tests {
         assert!(scan(&r.join("gone"), &[]).node(ROOT).unreadable);
 
         use std::os::unix::fs::PermissionsExt;
-        let shut = r.join("shut");
-        fs::create_dir(&shut).unwrap();
-        fs::write(shut.join("f"), vec![1u8; 9000]).unwrap();
+        let shut = r.folder("shut");
+        shut.file("f", vec![1u8; 9000]);
         let mode = |m| fs::set_permissions(&shut, PermissionsExt::from_mode(m)).unwrap();
         mode(0o644);
         if fs::symlink_metadata(shut.join("f")).is_ok() {
@@ -672,8 +672,7 @@ mod tests {
     fn a_mount_point_under_the_folder_is_not_entered() {
         let d = tempfile::tempdir().unwrap();
         let r = d.path();
-        fs::create_dir_all(r.join("media/stick")).unwrap();
-        fs::write(r.join("media/stick/f"), vec![1u8; 9000]).unwrap();
+        r.file("media/stick/f", vec![1u8; 9000]);
         let link = r.join("link");
         std::os::unix::fs::symlink(r.join("media"), &link).unwrap();
         for root in [r.join("media"), link] {
@@ -734,8 +733,7 @@ mod tests {
     fn a_mount_of_the_folder_s_own_device_is_counted_in_it() {
         let d = tempfile::tempdir().unwrap();
         let r = d.path();
-        fs::create_dir_all(r.join("home/me")).unwrap();
-        fs::write(r.join("home/me/f"), vec![1u8; 9000]).unwrap();
+        r.file("home/me/f", vec![1u8; 9000]);
         let t = scan_with(
             r,
             Mounts { other: HashSet::new(), own: [(r.join("home"), true)].into() },
@@ -752,8 +750,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let r = d.path();
         fs::create_dir_all(r.join("var/www")).unwrap();
-        fs::create_dir_all(r.join("srv/www")).unwrap();
-        fs::write(r.join("srv/www/f"), vec![1u8; 9000]).unwrap();
+        r.file("srv/www/f", vec![1u8; 9000]);
         let t = scan_with(
             r,
             Mounts { other: HashSet::new(), own: [(r.join("srv/www"), false)].into() },
@@ -793,12 +790,11 @@ mod tests {
     fn entries_sort_by_size_files_or_name_with_ties_by_name() {
         let d = tempfile::tempdir().unwrap();
         let r = d.path();
-        fs::write(r.join("b"), vec![0u8; 40_000]).unwrap();
-        fs::write(r.join("a"), vec![0u8; 40_000]).unwrap();
-        fs::write(r.join("C"), b"c").unwrap();
-        fs::create_dir(r.join("d")).unwrap();
-        fs::write(r.join("d/1"), b"1").unwrap();
-        fs::write(r.join("d/2"), b"2").unwrap();
+        r.file("b", vec![0u8; 40_000]);
+        r.file("a", vec![0u8; 40_000]);
+        r.file("C", b"c");
+        r.file("d/1", b"1");
+        r.file("d/2", b"2");
         for n in ["file10", "file2"] {
             fs::write(r.join(n), b"").unwrap();
         }
@@ -820,9 +816,8 @@ mod tests {
     fn a_removed_entry_takes_its_size_off_every_folder_above() {
         let d = tempfile::tempdir().unwrap();
         let r = d.path();
-        fs::create_dir_all(r.join("a/b")).unwrap();
-        fs::write(r.join("a/b/f"), vec![0u8; 20_000]).unwrap();
-        fs::write(r.join("g"), b"g").unwrap();
+        r.file("a/b/f", vec![0u8; 20_000]);
+        r.file("g", b"g");
         let mut t = scan(r, &[]);
         let (root, a) = (t.node(ROOT).size, t.node(named(&t, "a")).size);
         let b = named(&t, "a/b");

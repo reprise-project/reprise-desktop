@@ -329,6 +329,7 @@ fn turn_all(paths: &[PathBuf], cw: bool) -> Turned {
 mod tests {
     use super::*;
     use crate::undo::{Label, SharedUndo, landed};
+    use reprisebus::testsession::TestDir as _;
 
     fn jpeg() -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -377,8 +378,7 @@ mod tests {
     #[test]
     fn an_undo_leaves_a_picture_changed_since_as_it_is() {
         let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("a.jpg");
-        std::fs::write(&path, jpeg()).unwrap();
+        let path = t.file("a.jpg", jpeg());
         let turned = turn_all(std::slice::from_ref(&path), false);
         std::fs::write(&path, jpeg()).unwrap();
         let mut out = crate::undo::Reversed::default();
@@ -464,8 +464,7 @@ mod tests {
     #[test]
     fn a_batch_move_with_turned_pictures_undoes_in_one_step() {
         let t = tempfile::tempdir().unwrap();
-        let into = t.path().join("into");
-        std::fs::create_dir(&into).unwrap();
+        let into = t.folder("into");
         let undos = SharedUndo::at(t.path().join("undo"));
         let names = ["a.jpg", "b.jpg", "c.jpg"];
         let moves = names.map(|n| {
@@ -528,7 +527,7 @@ mod tests {
         let mut pictures = vec![copy.clone(), back.clone()];
         for d in [&folder, &zip] {
             std::fs::create_dir_all(d.join("sub")).unwrap();
-            std::fs::write(d.join("notes.txt"), "notes").unwrap();
+            d.file("notes.txt", "notes");
             pictures.push(d.join("sub/c.jpg"));
         }
         for p in &pictures {
@@ -577,8 +576,7 @@ mod tests {
     fn what_landed_is_followed_through_a_later_rename() {
         let t = tempfile::tempdir().unwrap();
         let [a, b] = ["a", "b"].map(|n| t.path().join(n));
-        std::fs::create_dir(&a).unwrap();
-        std::fs::write(a.join("c.jpg"), jpeg()).unwrap();
+        a.file("c.jpg", jpeg());
         let undos = SharedUndo::at(t.path().join("undo"));
         undos.push(Undoable::Landed(a.clone(), landed(&a), Label::Copy));
         undos.push(rename(&a, &b));
@@ -594,8 +592,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let a = t.path().join("a");
         let picture = a.join("x.jpg");
-        std::fs::create_dir(&a).unwrap();
-        std::fs::write(a.join("notes.txt"), "notes").unwrap();
+        a.file("notes.txt", "notes");
         let undos = SharedUndo::at(t.path().join("undo"));
         undos.push(Undoable::Landed(a.clone(), landed(&a), Label::Copy));
         std::fs::write(&picture, jpeg()).unwrap();
@@ -644,8 +641,7 @@ mod tests {
     #[test]
     fn each_turn_dates_the_picture_to_a_later_second() {
         let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("a.jpg");
-        std::fs::write(&path, jpeg()).unwrap();
+        let path = t.file("a.jpg", jpeg());
         let second = || std::fs::metadata(&path).unwrap().mtime();
         let mut last = second();
         for _ in 0..3 {
@@ -665,8 +661,7 @@ mod tests {
     fn undo_and_redo_of_a_turn_give_the_picture_the_date_it_had() {
         for old in [(1_068_854_400, 123_456_789), (-86_400, 5)] {
             let t = tempfile::tempdir().unwrap();
-            let path = t.path().join("a.jpg");
-            std::fs::write(&path, jpeg()).unwrap();
+            let path = t.file("a.jpg", jpeg());
             let f = File::options().write(true).open(&path).unwrap();
             f.set_modified(time(old).unwrap()).unwrap();
             let undos = SharedUndo::at(t.path().join("undo"));
@@ -691,8 +686,7 @@ mod tests {
     #[test]
     fn undo_of_a_turn_leaves_a_date_given_since() {
         let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("a.jpg");
-        std::fs::write(&path, jpeg()).unwrap();
+        let path = t.file("a.jpg", jpeg());
         let undos = SharedUndo::at(t.path().join("undo"));
         let turned = turn_all(std::slice::from_ref(&path), true);
         undos.push_turned(turned.undos, &turned.replaced);
@@ -707,8 +701,7 @@ mod tests {
     #[test]
     fn a_picture_written_while_it_turns_keeps_that_write_and_is_named() {
         let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("a.jpg");
-        std::fs::write(&path, jpeg()).unwrap();
+        let path = t.file("a.jpg", jpeg());
         crate::ops::AFTER_STAT.set(Some(|p| std::fs::write(p, "newer").unwrap()));
         let turned = turn_all(std::slice::from_ref(&path), true);
         crate::ops::AFTER_STAT.set(None);
@@ -800,8 +793,7 @@ mod tests {
     #[test]
     fn a_rotate_cancelled_while_it_writes_leaves_the_picture_and_no_copy() {
         let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("a.jpg");
-        std::fs::write(&path, jpeg()).unwrap();
+        let path = t.file("a.jpg", jpeg());
         crate::ops::AFTER_STAT.set(Some(|_| progress::current().unwrap().cancel()));
         let turned =
             progress::metered(&Default::default(), || turn_all(std::slice::from_ref(&path), true));
