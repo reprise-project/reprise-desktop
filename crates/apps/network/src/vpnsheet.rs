@@ -985,7 +985,7 @@ mod tests {
         f.focus_id(id);
         let mut last = form::Event::None;
         for ch in s.chars() {
-            last = f.key(form::Key::Char(ch));
+            last = f.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
         }
         last
     }
@@ -1190,7 +1190,7 @@ mod tests {
         let ev = s.sheet.key(form::Key::Enter, None);
         assert_eq!(s.event(ev), Outcome::Redraw);
         for ch in "mtu=1400".chars() {
-            s.sheet.key(form::Key::Char(ch), None);
+            s.sheet.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())), None);
         }
         let ev = s.sheet.key(form::Key::NewLine, None);
         assert_eq!(

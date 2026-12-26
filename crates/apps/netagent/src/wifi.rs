@@ -376,12 +376,7 @@ impl WifiBox {
     /// After a field or Caps Lock changed.
     fn sync(&mut self) {
         let valid = self.valid();
-        let focused = self.form.focus() == self.form.index_of("connect");
-        self.form.set_enabled("connect", valid);
-        // A greyed button is no tab stop, so the focus cannot stay on it.
-        if focused && !valid {
-            self.form.focus_id("key");
-        }
+        self.form.set_enabled_or("connect", valid, "key");
         let wrong = (self.fields.iter().zip(self.ids())).find(|(f, id)| {
             let text = self.form.edit_text(id);
             !text.is_empty() && !f.secret.valid(text)
@@ -452,7 +447,7 @@ mod tests {
         b.form.focus_id("key");
         let mut out = Outcome::None;
         for c in s.chars() {
-            let ev = b.form.key(form::Key::Char(c));
+            let ev = b.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(c.into())));
             out = b.event(ev);
         }
         out

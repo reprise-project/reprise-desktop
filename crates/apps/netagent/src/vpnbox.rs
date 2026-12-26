@@ -186,12 +186,7 @@ impl VpnBox {
     /// After a field or Caps Lock changed.
     fn sync(&mut self) {
         let valid = self.valid();
-        let focused = self.form.focus() == self.form.index_of("connect");
-        self.form.set_enabled("connect", valid);
-        // A greyed button is no tab stop, so the focus cannot stay on it.
-        if focused && !valid && self.rows > 0 {
-            self.form.focus_id(FIELDS[0]);
-        }
+        self.form.set_enabled_or("connect", valid, FIELDS[0]);
         // One line: the note that keys came too early stands in for Caps Lock's until it goes.
         let status = match (self.retyped, self.caps_lock) {
             (true, _) => Some(kit_tr!("keys-too-early")),
@@ -266,7 +261,7 @@ mod tests {
     fn type_into(b: &mut VpnBox, id: &str, s: &str) {
         b.form.focus_id(id);
         for c in s.chars() {
-            let ev = b.form.key(form::Key::Char(c));
+            let ev = b.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(c.into())));
             b.event(ev);
         }
     }

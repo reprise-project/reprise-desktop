@@ -166,11 +166,7 @@ impl SavedKeys {
     /// The keyboard Remove had goes to the list when it greys.
     fn sync_remove(&mut self) {
         let on = !self.busy && self.picked().is_some();
-        let focused = self.form.focus() == self.form.index_of(REMOVE);
-        self.form.set_enabled(REMOVE, on);
-        if focused && !on {
-            self.form.focus_id(LIST);
-        }
+        self.form.set_enabled_or(REMOVE, on, LIST);
     }
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {

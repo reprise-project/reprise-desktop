@@ -49,8 +49,7 @@ pub enum Key {
     /// Alt+Left, which presses the round Back button wherever the focus is.
     GoBack,
     Char(char),
-    /// Alt+letter. A bare `Char` reaches a focused edit field, list or combo first; this never
-    /// does.
+    /// Alt+letter. A bare `Char` reaches a focused list, tree or combo first; this never does.
     Access(char),
     Edit(EditKey),
     Drop,
@@ -144,7 +143,7 @@ impl Form {
         if moved {
             self.rehit_thumb(i);
         }
-        self.changed(i, moved)
+        Event::changed(self.items[i].id, moved)
     }
 
     /// False while a drop-down is open over it.
@@ -236,8 +235,8 @@ impl Form {
             Key::End => i64::MAX / 2,
             _ => return Event::None,
         };
-        let ch = list.step(delta, visible);
-        self.changed(i, ch)
+        let moved = list.step(delta, visible);
+        Event::changed(self.items[i].id, moved)
     }
 
     pub fn key(&mut self, key: Key) -> Event {
@@ -310,7 +309,7 @@ impl Form {
                 && let Control::UpDown(u) = &mut self.items[i].control
                 && let Some(ch) = u.key(k)
             {
-                return self.changed(i, ch);
+                return Event::changed(self.items[i].id, ch);
             }
             let to_field = !open
                 && self.focus.is_some_and(|i| match &self.items[i].control {
@@ -366,13 +365,7 @@ impl Form {
             Key::Char(ch) => self.char_key(ch),
             Key::Access(ch) => self.access_key(ch),
             Key::GoBack => self.press_nav_back(),
-            Key::Backspace
-                if self.nav_back().is_some()
-                    && !(self.focus)
-                        .is_some_and(|i| matches!(self.items[i].control, Control::UpDown(_))) =>
-            {
-                self.press_nav_back()
-            }
+            Key::Backspace if self.nav_back().is_some() => self.press_nav_back(),
             Key::Edit(k) => {
                 // The guard at the top of `key` sends editing keys only to a
                 // focused edit, memo or editable combo.
@@ -390,11 +383,6 @@ impl Form {
                 let Some(i) = self.focus else {
                     return Event::None;
                 };
-                if other == Key::Space
-                    && let Some(ev) = self.combo_typed(i, " ")
-                {
-                    return ev;
-                }
                 let steered = match (&self.items[i].control, self.items[i].steers, &other) {
                     (
                         Control::Edit { .. },
@@ -415,13 +403,6 @@ impl Form {
                     (Control::Check { checked, mixed, .. }, Key::Space) if plain => {
                         toggle_check(checked, mixed);
                         Event::Changed(id)
-                    }
-                    (Control::Memo(m), Key::Space) => {
-                        if m.edit.edit_key(EditKey::Insert(" ".into())).edited() {
-                            Event::Changed(id)
-                        } else {
-                            Event::Redraw
-                        }
                     }
                     (
                         Control::IconList(l),
@@ -509,25 +490,15 @@ impl Form {
                         }
                     }
                     (Control::Radio { .. }, Key::Space) if plain => {
-                        let ch = self.pick_radio(i);
-                        self.changed(i, ch)
+                        Event::changed(id, self.pick_radio(i))
                     }
-                    (Control::Radio { .. }, Key::Up | Key::Left) if plain => {
-                        match self.next_radio(i, true) {
+                    (Control::Radio { .. }, k @ (Key::Up | Key::Left | Key::Down | Key::Right))
+                        if plain =>
+                    {
+                        match self.next_radio(i, matches!(k, Key::Up | Key::Left)) {
                             Some(j) => {
                                 self.set_focus(Some(j));
-                                let ch = self.pick_radio(j);
-                                self.changed(j, ch)
-                            }
-                            None => Event::None,
-                        }
-                    }
-                    (Control::Radio { .. }, Key::Down | Key::Right) if plain => {
-                        match self.next_radio(i, false) {
-                            Some(j) => {
-                                self.set_focus(Some(j));
-                                let ch = self.pick_radio(j);
-                                self.changed(j, ch)
+                                Event::changed(self.items[j].id, self.pick_radio(j))
                             }
                             None => Event::None,
                         }
@@ -571,12 +542,11 @@ impl Form {
                                 return Event::Redraw;
                             }
                             Key::Left => {
-                                let ch = tv.collapse_selected(&lay);
-                                return self.changed(i, ch);
+                                return Event::changed(id, tv.collapse_selected(&lay));
                             }
                             _ => return Event::None,
                         };
-                        self.changed(i, ch)
+                        Event::changed(id, ch)
                     }
                     (Control::Calendar(cal), k) => {
                         let delta = match k {
@@ -586,74 +556,32 @@ impl Form {
                             Key::Down => 7,
                             _ => return Event::None,
                         };
-                        let ch = cal.step_day(delta);
-                        self.changed(i, ch)
+                        Event::changed(id, cal.step_day(delta))
                     }
                     (Control::Time(tf), k) => match k {
                         Key::Up | Key::Down => {
-                            let ch = tf.step(if k == Key::Up { 1 } else { -1 });
-                            self.changed(i, ch)
+                            Event::changed(id, tf.step(if k == Key::Up { 1 } else { -1 }))
                         }
                         Key::Left | Key::Right => {
                             tf.move_part(if k == Key::Left { -1 } else { 1 });
                             Event::Redraw
                         }
-                        Key::Space => {
-                            let ch = tf.char(' ');
-                            self.changed(i, ch)
-                        }
+                        Key::Space => Event::changed(id, tf.char(' ')),
                         _ => Event::None,
                     },
-                    (Control::UpDown(u), Key::Up) => {
-                        let ch = u.step(1);
-                        self.changed(i, ch)
-                    }
-                    (Control::UpDown(u), Key::Down) => {
-                        let ch = u.step(-1);
-                        self.changed(i, ch)
-                    }
-                    (Control::UpDown(u), Key::Backspace) => {
-                        let ch = u.backspace();
-                        self.changed(i, ch)
-                    }
-                    (Control::UpDown(u), k @ (Key::Left | Key::Right | Key::Home | Key::End)) => {
-                        let k = match k {
-                            Key::Left => EditKey::Left { select: false, word: false },
-                            Key::Right => EditKey::Right { select: false, word: false },
-                            Key::Home => EditKey::Home { select: false },
-                            _ => EditKey::End { select: false },
+                    (Control::UpDown(u), Key::Up) => Event::changed(id, u.step(1)),
+                    (Control::UpDown(u), Key::Down) => Event::changed(id, u.step(-1)),
+                    (Control::TrackBar(t), k) => {
+                        let moved = match k {
+                            Key::Left | Key::Down => t.step(-1),
+                            Key::Right | Key::Up => t.step(1),
+                            Key::Home => t.set(0),
+                            Key::End => t.set(t.count - 1),
+                            Key::PageUp => t.step(-(t.page as i32)),
+                            Key::PageDown => t.step(t.page as i32),
+                            _ => return Event::None,
                         };
-                        u.key(&k);
-                        Event::Redraw
-                    }
-                    (Control::TrackBar(t), Key::Left | Key::Down) => {
-                        let ch = t.step(-1);
-                        self.track_keyed(i, ch)
-                    }
-                    (Control::TrackBar(t), Key::Right | Key::Up) => {
-                        let ch = t.step(1);
-                        self.track_keyed(i, ch)
-                    }
-                    (Control::TrackBar(t), Key::Home) => {
-                        let ch = t.set(0);
-                        self.track_keyed(i, ch)
-                    }
-                    (Control::TrackBar(t), Key::End) => {
-                        let ch = t.set(t.count - 1);
-                        self.track_keyed(i, ch)
-                    }
-                    (Control::TrackBar(t), Key::PageUp) => {
-                        let ch = t.step(-(t.page as i32));
-                        self.track_keyed(i, ch)
-                    }
-                    (Control::TrackBar(t), Key::PageDown) => {
-                        let ch = t.step(t.page as i32);
-                        self.track_keyed(i, ch)
-                    }
-                    // A space in a field is text.
-                    (Control::Edit { edit, .. }, Key::Space) => {
-                        let changed = edit.key(EditKey::Insert(" ".into())).edited();
-                        if changed { Event::Changed(id) } else { Event::Redraw }
+                        self.track_keyed(i, moved)
                     }
                     _ => Event::None,
                 }
@@ -661,31 +589,15 @@ impl Form {
         }
     }
 
-    /// A digit into a spinner, type-ahead in a combo, list box or tree, else an access key, which a
-    /// consent form takes with Alt only.
+    /// Into a time, type-ahead in a combo, list or tree, else an access key, which a consent form
+    /// takes with Alt only.
     fn char_key(&mut self, ch: char) -> Event {
         if let Some(i) = self.focus {
-            if let Some(ev) = self.combo_typed(i, &ch.to_string()) {
-                return ev;
-            }
             let id = self.items[i].id;
             let rect = self.at(&self.items[i]);
             match &mut self.items[i].control {
-                Control::Memo(m) => {
-                    let changed = m.edit.edit_key(EditKey::Insert(ch.to_string())).edited();
-                    return if changed { Event::Changed(id) } else { Event::Redraw };
-                }
-                Control::Edit { edit, .. } => {
-                    let changed = edit.key(EditKey::Insert(ch.to_string())).edited();
-                    return if changed { Event::Changed(id) } else { Event::Redraw };
-                }
                 Control::Time(tf) if tf.enabled && (ch.is_ascii_alphanumeric() || ch == ':') => {
-                    let changed = tf.char(ch);
-                    return self.changed(i, changed);
-                }
-                Control::UpDown(u) if ch.is_ascii_digit() => {
-                    let changed = u.digit(ch);
-                    return if changed { Event::Changed(id) } else { Event::Redraw };
+                    return Event::changed(id, tf.char(ch));
                 }
                 Control::Combo(c) => match c.key(Key::Char(ch)) {
                     Act::Picked(_) => return Event::Changed(id),

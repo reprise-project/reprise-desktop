@@ -1649,7 +1649,7 @@ mod tests {
         let p = app.props.as_mut().unwrap();
         let page = &mut p.sheet.pages[props::TAB_GENERAL];
         page.focus_id("name");
-        let ev = page.key(form::Key::Char('x'));
+        let ev = page.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert('x'.into())));
         p.event(propsheet::Event::Page(props::TAB_GENERAL, ev), |_| Err(String::new()));
         let (tx, rx) = channel();
         let failed = Err(acct::Failure::Text("Not authorized.".into()));
@@ -2394,7 +2394,7 @@ mod tests {
         for ch in s.chars() {
             let page = &mut app.props.as_mut().unwrap().sheet.pages[props::TAB_PASSWORD];
             page.focus_id(id);
-            let ev = page.key(form::Key::Char(ch));
+            let ev = page.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
             app.sheet_event(propsheet::Event::Page(props::TAB_PASSWORD, ev), &mut test_ctx());
         }
     }

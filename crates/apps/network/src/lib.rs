@@ -2584,7 +2584,9 @@ mod tests {
         for id in ["key", "confirm"] {
             p.form.focus_id(id);
             for ch in "hunter22".chars() {
-                let ev = p.form.key(reprisekit::controls::form::Key::Char(ch));
+                let ev = p.form.key(reprisekit::controls::form::Key::Edit(
+                    reprisekit::textedit::EditKey::Insert(ch.into()),
+                ));
                 p.event(ev);
             }
         }
@@ -2748,7 +2750,9 @@ mod tests {
         p.event(ev);
         p.form.focus_id("dns1");
         for ch in "9.9.9.9".chars() {
-            let ev = p.form.key(reprisekit::controls::form::Key::Char(ch));
+            let ev = p.form.key(reprisekit::controls::form::Key::Edit(
+                reprisekit::textedit::EditKey::Insert(ch.into()),
+            ));
             p.event(ev);
         }
         app.event(STATUS_BOX, enter(), &mut ctx);
@@ -2808,7 +2812,9 @@ mod tests {
         p.event(ev);
         p.form.focus_id("dns1");
         for ch in "9.9.9.9".chars() {
-            let ev = p.form.key(reprisekit::controls::form::Key::Char(ch));
+            let ev = p.form.key(reprisekit::controls::form::Key::Edit(
+                reprisekit::textedit::EditKey::Insert(ch.into()),
+            ));
             p.event(ev);
         }
         app.event(STATUS_BOX, enter(), &mut ctx);

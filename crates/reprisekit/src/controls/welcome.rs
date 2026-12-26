@@ -356,11 +356,7 @@ impl Welcome {
             ),
         };
         let mut wizard = Wizard::new(header, items, page == self.first(), page == Page::Ready);
-        if let Some(Control::Button { label, .. }) =
-            wizard.form.item_mut(form::CANCEL).map(|i| &mut i.control)
-        {
-            *label = tr!("welcome-skip");
-        }
+        wizard.form.set_text(form::CANCEL, &tr!("welcome-skip"));
         wizard.set_cancel_enabled(page != Page::Ready);
         let size = self.sizes.iter().position(|&p| p == self.shown_size());
         wizard.form.set_combo(TEXT_SIZE, size.unwrap_or(0));

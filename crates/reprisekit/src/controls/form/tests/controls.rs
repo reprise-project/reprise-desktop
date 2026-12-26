@@ -108,11 +108,11 @@ fn tab_walks_the_focusable_items_and_keys_reach_the_focused_one() {
     assert_eq!(f.key(Key::Enter), Event::Default);
     assert_eq!(f.key(Key::Escape), Event::Cancel);
     f.focus = Some(4);
-    assert_eq!(f.key(Key::Char('p')), Event::Changed("check"));
-    assert_eq!(f.key(Key::Char('T')), Event::Redraw);
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('p'.into()))), Event::Changed("check"));
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('T'.into()))), Event::Redraw);
     assert_eq!(f.focus, Some(1));
     f.focus_id("spin");
-    assert_eq!(f.key(Key::Char('4')), Event::Changed("spin"));
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('4'.into()))), Event::Changed("spin"));
     assert!(matches!(&f.items[3].control, Control::UpDown(u) if u.value() == 4));
     assert_eq!(f.key(Key::Up), Event::Changed("spin"));
     f.focus_id("cancel");
@@ -156,16 +156,16 @@ fn a_spinner_takes_a_right_press_and_the_clipboard_keys() {
 fn a_spinner_left_and_tabbed_back_to_replaces_its_number() {
     let mut f = form();
     f.focus_id("spin");
-    f.key(Key::Char('3'));
-    f.key(Key::Char('0'));
+    f.key(Key::Edit(EditKey::Insert('3'.into())));
+    f.key(Key::Edit(EditKey::Insert('0'.into())));
     assert_eq!(spin(&f).value(), 30);
     f.key(Key::Tab { back: false });
     assert!(!spin(&f).editing(), "leaving drops the typed digits");
     f.key(Key::Tab { back: true });
-    assert_eq!(f.key(Key::Char('1')), Event::Changed("spin"));
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('1'.into()))), Event::Changed("spin"));
     assert_eq!((spin(&f).value(), spin(&f).shown().as_str()), (1, "1"));
-    f.key(Key::Char('2'));
-    f.key(Key::Char('3'));
+    f.key(Key::Edit(EditKey::Insert('2'.into())));
+    f.key(Key::Edit(EditKey::Insert('3'.into())));
     assert_eq!((spin(&f).value(), spin(&f).shown().as_str()), (99, "123"));
     f.set_focus(None);
     assert_eq!(spin(&f).shown(), "99");
@@ -197,7 +197,7 @@ fn a_double_click_in_a_spinner_selects_its_digits() {
     f.click(Some(h));
     assert_eq!(f.double_click(Some(h)), Event::Redraw);
     assert_eq!(spin(&f).edit().map(|e| e.selection()), Some(0..2));
-    f.key(Key::Char('7'));
+    f.key(Key::Edit(EditKey::Insert('7'.into())));
     assert_eq!(spin(&f).value(), 7, "a typed digit replaces the number");
 }
 
@@ -209,7 +209,7 @@ fn clicking_a_spinner_puts_the_caret_under_the_pointer() {
     assert_eq!(h.part, Part::UpDown(updown::Hit::Edit(0)));
     assert_eq!(f.click(Some(h)), Event::Redraw);
     assert_eq!(f.focus(), f.index_of("spin"));
-    f.key(Key::Char('2'));
+    f.key(Key::Edit(EditKey::Insert('2'.into())));
     assert_eq!(spin(&f).shown(), "210", "typed in front, not over it");
     // Its up arrow steps the value and selects it for the next digit.
     let up = f.hit(50, 83, &tr(), PX).unwrap();
@@ -217,7 +217,7 @@ fn clicking_a_spinner_puts_the_caret_under_the_pointer() {
     f.focus_id("ok");
     f.click(Some(up));
     assert_eq!(spin(&f).shown(), "99");
-    f.key(Key::Char('4'));
+    f.key(Key::Edit(EditKey::Insert('4'.into())));
     assert_eq!(spin(&f).value(), 4);
 }
 
@@ -395,13 +395,13 @@ fn a_list_box_takes_type_ahead_and_a_double_click_is_the_default() {
         Item::button("ok", Rect::new(10, 80, 75, 23), "OK", true, true),
     ]);
     f.focus_id("apps");
-    assert_eq!(f.key(Key::Char('p')), Event::Changed("apps"));
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('p'.into()))), Event::Changed("apps"));
     let list = |f: &Form| match &f.items[0].control {
         Control::ListBox { list, .. } => list.selected,
         _ => unreachable!(),
     };
     assert_eq!(list(&f), Some(2));
-    assert_eq!(f.key(Key::Char('z')), Event::Redraw);
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('z'.into()))), Event::Redraw);
     assert_eq!(f.key(Key::Enter), Event::Default);
     let row = f.hit(30, 12 + 17, &tr(), PX).unwrap();
     assert_eq!(row.part, Part::List(listbox::Hit::Row(1)));
@@ -454,9 +454,9 @@ fn a_name_typed_on_a_list_picks_its_row_and_fires_no_access_key() {
 #[test]
 fn a_first_letter_no_row_starts_with_is_an_access_key_and_alt_always_is() {
     let mut f = pictures(&[]);
-    assert_eq!(f.key(Key::Char('o')), Event::Changed("clock"));
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('o'.into()))), Event::Changed("clock"));
     let mut f = pictures(&[]);
-    f.key(Key::Char('b'));
+    f.key(Key::Edit(EditKey::Insert('b'.into())));
     assert_eq!(f.key(Key::Access('l')), Event::Changed("lock"));
 }
 
@@ -717,7 +717,7 @@ fn the_calendar_and_time_field_take_clicks_and_keys() {
         _ => 99,
     };
     assert_eq!(hour(&f), 12, "11 PM steps to 12 PM, inside its half");
-    assert_eq!(f.key(Key::Char('3')), Event::Changed("time"));
+    assert_eq!(f.key(Key::Edit(EditKey::Insert('3'.into()))), Event::Changed("time"));
     assert_eq!(hour(&f), 15);
     f.set_enabled("cal", false);
     let hit = f.hit(84, 130, &text, 11);
@@ -737,15 +737,15 @@ fn a_focused_time_field_takes_a_typed_time_with_its_separators() {
         _ => (99, 99),
     };
     for ch in "2:7".chars() {
-        f.key(Key::Char(ch));
+        f.key(Key::Edit(EditKey::Insert(ch.into())));
     }
     assert_eq!(hm(&f), (2, 7), "':' ends the hour");
     if let Control::Time(t) = &mut f.items[0].control {
         t.select(0);
     }
-    f.key(Key::Char('1'));
+    f.key(Key::Edit(EditKey::Insert('1'.into())));
     f.key(Key::Space);
-    f.key(Key::Char('5'));
+    f.key(Key::Edit(EditKey::Insert('5'.into())));
     assert_eq!(hm(&f), (1, 5), "a space ends the hour");
 }
 
@@ -764,17 +764,17 @@ fn a_time_field_left_and_reentered_takes_a_separator_afresh() {
         _ => (99, 99),
     };
     f.set_focus(Some(0));
-    f.key(Key::Char('9'));
+    f.key(Key::Edit(EditKey::Insert('9'.into())));
     f.set_focus(Some(1));
     f.set_focus(Some(0));
-    f.key(Key::Char(':'));
+    f.key(Key::Edit(EditKey::Insert(':'.into())));
     assert_eq!(time(&f), (9, 2), "the ':' moves from the minutes to the seconds");
     f.key(Key::Left);
     f.key(Key::Left);
-    f.key(Key::Char('1'));
+    f.key(Key::Edit(EditKey::Insert('1'.into())));
     f.set_focus(Some(1));
     f.set_focus(Some(0));
-    f.key(Key::Char('5'));
+    f.key(Key::Edit(EditKey::Insert('5'.into())));
     assert_eq!(time(&f), (5, 1), "the 5 is no second digit of the 1");
 }
 

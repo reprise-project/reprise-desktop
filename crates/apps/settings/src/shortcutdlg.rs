@@ -209,13 +209,8 @@ impl ShortcutDialog {
         let note = self.note();
         self.form.set_enabled("command", spawn);
         self.form.set_lines("note", &note);
-        let focus = self.form.focus();
         self.form.set_enabled(OK, valid);
         self.form.set_enabled(CLEAR, has_keys);
-        // A greyed button is no tab stop, so the focus cannot stay on it.
-        if focus.is_some_and(|i| self.form.items[i].id == OK && !valid) {
-            self.form.focus_edge(false);
-        }
     }
 
     fn hotkey(&self) -> Option<&HotKey> {

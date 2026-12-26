@@ -184,12 +184,7 @@ impl WgBox {
     /// After a key or Caps Lock changed.
     fn sync(&mut self) {
         let valid = self.valid();
-        let focused = self.form.focus() == self.form.index_of("connect");
-        self.form.set_enabled("connect", valid);
-        // A greyed button is no tab stop, so the focus cannot stay on it.
-        if focused && !valid {
-            self.form.focus_id(FIELD_IDS[0]);
-        }
+        self.form.set_enabled_or("connect", valid, FIELD_IDS[0]);
         let wrong = self.ids().iter().any(|id| {
             let key = self.form.edit_text(id);
             !key.is_empty() && !crate::wireguard::valid(key)
@@ -262,7 +257,7 @@ mod tests {
         b.form.focus_id(id);
         let mut out = Outcome::None;
         for c in s.chars() {
-            let ev = b.form.key(form::Key::Char(c));
+            let ev = b.form.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(c.into())));
             out = b.event(ev);
         }
         out

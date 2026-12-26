@@ -1188,7 +1188,7 @@ fn a_files_summary_writes_its_fields() {
         Some(Control::Edit { edit, .. }) if edit.text() == "Ann"
     ));
     page.focus_id(SUMMARY_IDS[0]);
-    page.key(reprisekit::controls::form::Key::Char('Q'));
+    type_into(page, "Q");
     assert!(p.dirty());
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1214,7 +1214,7 @@ fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
     p.sheet.open_tab(1);
     let page = p.sheet.open_mut();
     page.focus_id(SUMMARY_IDS[0]);
-    page.key(reprisekit::controls::form::Key::Char('Q'));
+    type_into(page, "Q");
     // A file of one's own that is only read-only takes the write: its folder has to refuse it.
     let mode = |m| std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(m));
     mode(0o000).expect("chmod");
@@ -1458,9 +1458,7 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
     assert_eq!(p.sheet.tabs.open, 1);
     let page = p.sheet.open_mut();
     page.focus_id(SHORTCUT_IDS[1]);
-    for c in "/tmp".chars() {
-        page.key(form::Key::Char(c));
-    }
+    type_into(page, "/tmp");
     assert!(p.dirty(), "Apply lights");
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1638,9 +1636,7 @@ fn a_symlinks_shortcut_tab_points_it_elsewhere() {
     let page = p.sheet.open_mut();
     page.focus_id(SHORTCUT_IDS[0]);
     page.key(form::Key::Edit(reprisekit::textedit::EditKey::SelectAll));
-    for c in "Music".chars() {
-        page.key(form::Key::Char(c));
-    }
+    type_into(page, "Music");
     assert!(p.dirty(), "Apply lights");
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1672,9 +1668,7 @@ fn a_web_links_web_document_tab_writes_its_url() {
     );
     page.focus_id(SHORTCUT_IDS[0]);
     page.key(form::Key::Edit(reprisekit::textedit::EditKey::End { select: false }));
-    for c in "news".chars() {
-        page.key(form::Key::Char(c));
-    }
+    type_into(page, "news");
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.props.is_none(), "OK closed the sheet");
@@ -2756,6 +2750,11 @@ pub(crate) fn drive_sheet(volume: reprisefs::udisks::Volume, label: &str) -> Pro
     p.opened_name = label.into();
     p.opened_read_only = reprisekit::controls::filesheet::read_only(p.general());
     p
+}
+
+pub(crate) fn type_into(page: &mut reprisekit::controls::form::Form, text: &str) {
+    let text = reprisekit::textedit::EditKey::Insert(text.into());
+    page.key(reprisekit::controls::form::Key::Edit(text));
 }
 
 /// Types `text` into the sheet's name field.

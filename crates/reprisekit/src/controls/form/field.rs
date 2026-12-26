@@ -85,27 +85,9 @@ impl Form {
             return self.combo_paste(i, text);
         }
         match field.map(|i| (self.items[i].id, &mut self.items[i].control)) {
-            Some((id, Control::Memo(m))) => {
-                if m.edit.paste(text) {
-                    Event::Changed(id)
-                } else {
-                    Event::Redraw
-                }
-            }
-            Some((id, Control::Edit { edit, .. })) => {
-                if edit.paste(text, &[]) {
-                    Event::Changed(id)
-                } else {
-                    Event::Redraw
-                }
-            }
-            Some((id, Control::UpDown(u))) if u.enabled => {
-                if u.paste(text) {
-                    Event::Changed(id)
-                } else {
-                    Event::Redraw
-                }
-            }
+            Some((id, Control::Memo(m))) => Event::changed(id, m.edit.paste(text)),
+            Some((id, Control::Edit { edit, .. })) => Event::changed(id, edit.paste(text, &[])),
+            Some((id, Control::UpDown(u))) if u.enabled => Event::changed(id, u.paste(text)),
             _ => Event::None,
         }
     }

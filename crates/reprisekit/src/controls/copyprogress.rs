@@ -315,11 +315,8 @@ impl CopyProgress {
         let paused_changed = status.paused != self.status.paused;
         let changed = status != self.status;
         self.status = status;
-        if paused_changed
-            && let Some(form::Control::Button { label, .. }) =
-                self.form.item_mut(PAUSE).map(|i| &mut i.control)
-        {
-            *label = pause_label(self.status.paused);
+        if paused_changed {
+            self.form.set_text(PAUSE, &pause_label(self.status.paused));
         }
         self.sample();
         changed || self.anim_ms / FRAME_MS != frame
