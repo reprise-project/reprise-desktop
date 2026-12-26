@@ -507,9 +507,14 @@ fn a_profile_s_shell_counts_as_the_tab_s() {
 fn a_command_after_e_asks_first_unless_it_is_a_shell_at_its_prompt() {
     // As Explorer opens a launcher's program.
     let held = |cmd: &str| reprisefs::program::held("x", Held::Launcher, argv(&[cmd]));
+    let dir = tempfile::tempdir().unwrap();
+    // The kernel cuts it inside a letter.
+    let long = dir.path().join("Калькулятор");
+    std::os::unix::fs::symlink("/bin/sh", &long).unwrap();
     for (cmd, asks, shows) in [
         (argv(&["cat"]), true, ""),
         (argv(&["/bin/sh", "-c", "cat; true"]), true, ""),
+        (argv(&[long.to_str().unwrap(), "-c", "cat; true"]), true, ""),
         (argv(&["/bin/sh", "-c", "(echo here; read x); true"]), true, "here"),
         (held("cat"), true, ""),
         (held("false"), false, "Press Enter to close"),

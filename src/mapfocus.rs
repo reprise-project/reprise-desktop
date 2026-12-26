@@ -14,6 +14,7 @@
 
 use crate::window::WindowId;
 use reprisebus::mutex::lock;
+use reprisebus::procfile;
 use reprisefs::apps::DesktopId;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -442,9 +443,7 @@ fn parse_stat(stat: &str) -> Option<(i32, i32)> {
 const MAX_LINEAGE: usize = 32;
 
 pub fn lineage(pid: i32) -> (Vec<i32>, Option<i32>) {
-    let read = |p: i32| {
-        std::fs::read_to_string(format!("/proc/{p}/stat")).ok().and_then(|s| parse_stat(&s))
-    };
+    let read = |p: i32| procfile::text(format!("/proc/{p}/stat")).ok().and_then(|s| parse_stat(&s));
     let mut chain = vec![pid];
     let first = read(pid);
     let mut next = first.map(|(ppid, _)| ppid);
@@ -506,7 +505,7 @@ fn descendants(pid: i32) -> Vec<i32> {
     let parents: Vec<(i32, i32)> = dir
         .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<i32>().ok())
         .filter_map(|p| {
-            let stat = std::fs::read_to_string(format!("/proc/{p}/stat")).ok()?;
+            let stat = procfile::text(format!("/proc/{p}/stat")).ok()?;
             Some((p, parse_stat(&stat)?.0))
         })
         .collect();
@@ -1506,6 +1505,22 @@ mod tests {
             assert_eq!(chain.get(1), Some(&ppid), "the parent comes second");
         }
         assert_eq!(session, Some(sid));
+
+        let long = crate::harness::scratch_dir("lineage").join("Калькулятор");
+        std::os::unix::fs::symlink("/bin/sh", &long).unwrap();
+        let mut child = std::process::Command::new(&long)
+            .args(["-c", "read x"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let comm = format!("/proc/{}/comm", child.id());
+        reprisebus::testbus::until("the exec is done", || {
+            std::fs::read(&comm).is_ok_and(|c| !c.is_ascii())
+        });
+        let (chain, _) = lineage(child.id() as i32);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(chain.get(1), Some(&me), "a name the kernel cut inside a letter");
     }
 
     /// An editor holding the keyboard of `h`, typed into a moment ago, its client, and a client

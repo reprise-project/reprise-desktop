@@ -12,6 +12,8 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use reprisebus::procfile;
+
 use inotify::{Event, Inotify, WatchDescriptor, WatchMask};
 use smithay::reexports::calloop::channel::Sender;
 
@@ -169,11 +171,11 @@ pub fn scan(proc: &Path, sys: &Path) -> Vec<Holder> {
             if runs_in_skipped_unit(&dir) {
                 return None;
             }
-            let comm = read_trim(&dir.join("comm"));
             let exe = std::fs::read_link(dir.join("exe"))
                 .ok()
                 .and_then(|p| Some(p.file_name()?.to_str()?.to_string()))
-                .unwrap_or(comm);
+                .or_else(|| procfile::comm(&dir))
+                .unwrap_or_default();
             Some(Holder { chain: chain(proc, pid), exe })
         })
         .collect()
@@ -212,7 +214,7 @@ fn is_loopback(sys: &Path, node: &OsStr) -> bool {
 }
 
 fn read_trim(path: &Path) -> String {
-    std::fs::read_to_string(path).map(|s| s.trim_end().to_string()).unwrap_or_default()
+    procfile::text(path).map(|s| s.trim_end().to_string()).unwrap_or_default()
 }
 
 /// `pid` and its parents, nearest first, up to `CHAIN` long, without init.

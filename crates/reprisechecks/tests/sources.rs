@@ -116,6 +116,15 @@ const RULES: &[Rule] = &[
                   that means there is none",
     },
     Rule {
+        banned: &["read_to_string(*/comm\""],
+        part: Part::Product,
+        under: "",
+        home: "",
+        // Reprise's own name, and whether another process has it.
+        right: &[("src/spawn.rs", "/comm\"")],
+        instead: "reprisebus::procfile::comm, as the kernel cuts a name inside a letter",
+    },
+    Rule {
         banned: &["filetransfer::shared(", "FileTransfer::on("],
         part: Part::Product,
         under: "",

@@ -1427,7 +1427,7 @@ fn leftovers(
 }
 
 fn parent_of(pid: u32) -> Option<u32> {
-    parent_in_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    parent_in_stat(&reprisebus::procfile::text(format!("/proc/{pid}/stat")).ok()?)
 }
 
 /// Run it before this session starts any scope. None when the scopes are another session's, were

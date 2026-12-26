@@ -141,13 +141,13 @@ fn describe_surface(state: &State, surface: &WlSurface) -> String {
         return format!("{sub}{popup}{}", describe_window(state, w));
     }
     let pid = state.surface_pid(&root);
-    let comm = pid.and_then(|p| std::fs::read_to_string(format!("/proc/{p}/comm")).ok());
+    let comm = pid.and_then(|p| reprisebus::procfile::comm(format!("/proc/{p}")));
     let mut by = String::new();
     if let Some(pid) = pid {
         let _ = write!(by, ", pid {pid}");
     }
     if let Some(c) = comm {
-        let _ = write!(by, " {}", c.trim());
+        let _ = write!(by, " {c}");
     }
     match state.layer_of(&root) {
         Some(l) => format!(
