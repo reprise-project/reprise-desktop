@@ -565,7 +565,8 @@ impl Explorer {
                             }
                             Err(_) => return Reply::redraw_all(),
                         };
-                        let listed = self.once_listed(place, AfterRead::LeaveAddress, ctx);
+                        let leave = AfterRead::LeaveAddress(Some(self.touches));
+                        let listed = self.once_listed(place, leave, ctx);
                         let reply = reply.and(listed);
                         Reply { redraw_all: true, ..reply }
                     }
@@ -1117,7 +1118,7 @@ pub(crate) mod tests {
                     read()
                 }),
             ));
-            ex.once_listed(place.clone(), AfterRead::LeaveAddress, &mut ctx);
+            ex.once_listed(place.clone(), AfterRead::LeaveAddress(Some(ex.touches)), &mut ctx);
             assert!(ex.focus == Focus::Address, "till the folder is listed");
             if typed {
                 let end = crate::tests::key_in(keysym::END);

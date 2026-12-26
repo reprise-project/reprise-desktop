@@ -4,7 +4,7 @@
 
 use crate::commands::mode_from_name;
 use crate::place::Place;
-use crate::{BTN_LEFT, Explorer, reopen_arg};
+use crate::{BTN_LEFT, Explorer, TabView, reopen_arg};
 use repriseapp::{Ctx, Reply};
 use reprisekit::access::Tree;
 use reprisekit::controls::shellview::{self, Mode};
@@ -236,7 +236,12 @@ impl Explorer {
         let mode = (t.place.sort_key().and_then(|k| self.settings.own_view(&k))).unwrap_or(t.mode);
         self.sv.set_mode(mode);
         self.sv.sort = t.sort;
-        self.tab_view = Some((t.place.clone(), t.selected, t.scroll));
+        self.tab_view = Some(TabView {
+            place: t.place.clone(),
+            selected: t.selected,
+            scroll: t.scroll,
+            since: Some(self.touches),
+        });
         // A tab on the folder shown relists it, which would keep the field's typing.
         self.reset_address_here(ctx);
         let gone = (t.on_drive).is_some_and(|root| !reprisefs::listing::is_mount_root(&root));
@@ -252,15 +257,17 @@ impl Explorer {
         Reply { redraw_all: true, ..reply }
     }
 
-    /// Gives a tab that opened its selection and scroll back once its listing has landed.
+    /// Gives a tab that opened its selection and scroll back once its listing has landed, unless
+    /// the person picked in the window meanwhile.
     pub(crate) fn follow_tab_view(&mut self, ctx: &mut Ctx) {
         if self.reading.is_some() {
             return;
         }
-        let Some((place, selected, (top, left))) = self.tab_view.take() else {
+        let Some(TabView { place, selected, scroll: (top, left), since }) = self.tab_view.take()
+        else {
             return;
         };
-        if place != self.place {
+        if place != self.place || since != Some(self.touches) {
             return;
         }
         self.select_paths(&selected);

@@ -219,7 +219,7 @@ fn a_put_of_shortcuts_runs_as_making_shortcuts() {
     }
     let (mut ctx, mut ex) = folder_window(dir.path());
 
-    ex.put_all(&paths, dest.path(), DropOp::Shortcut, false, &mut ctx);
+    ex.put_all(&paths, dest.path(), DropOp::Shortcut, None, &mut ctx);
     let kind = ex.put.as_ref().expect("the shortcuts' job").progress.kind;
     assert_eq!(kind, reprisekit::controls::copyprogress::Kind::Shortcut);
     ex.finish_puts(&mut ctx);

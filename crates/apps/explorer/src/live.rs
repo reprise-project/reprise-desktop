@@ -701,6 +701,7 @@ impl Explorer {
             && h.due(now, POINT)
         {
             self.sv.selection.set_only(Some(i));
+            self.touches += 1;
             self.refresh_chrome(ctx);
             pointed = true;
         }

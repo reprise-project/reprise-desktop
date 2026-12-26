@@ -1336,14 +1336,15 @@ impl Explorer {
                 DropOp::Copy | DropOp::Shortcut => Reply::none(),
             };
         }
-        let select = self.place.path().as_deref() == Some(dir);
-        self.put_all(paths, dir, op, select, ctx)
+        let since = (self.place.path().as_deref() == Some(dir)).then_some(self.touches);
+        self.put_all(paths, dir, op, since, ctx)
     }
 
     fn drop_links(&mut self, links: Vec<Uri>, dir: &Path, ctx: &mut Ctx) -> Reply {
         let dir = dir.to_path_buf();
         let at = dir.clone();
         let title = reprisefs::dropdata::made_by(&links).failure_title();
+        let since = Some(self.touches);
         let work = move |gate: &Gate| {
             if !gate.change(&at) {
                 return ((Vec::new(), Ok(())), Vec::new());
@@ -1360,7 +1361,7 @@ impl Explorer {
             move |ex, (made, result), ctx| {
                 let reply = if ex.place.path().as_deref() == Some(&*dir) {
                     let reply = ex.refresh(ctx);
-                    ex.select_once_listed(ex.place.clone(), made, ctx);
+                    ex.select_once_listed(ex.place.clone(), made, since, ctx);
                     reply
                 } else {
                     Reply::redraw()

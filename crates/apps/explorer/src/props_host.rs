@@ -1164,7 +1164,7 @@ impl Explorer {
         sheet: SheetId,
         ctx: &mut Ctx,
     ) -> Reply {
-        let selected = self.selection_paths() == paths;
+        let since = (self.selection_paths() == paths).then_some(self.touches);
         let picked = attrs.allow.clone();
         let work = move |gate: &Gate| {
             if !paths.first().is_some_and(|p| gate.change(p)) {
@@ -1189,7 +1189,7 @@ impl Explorer {
                     (w.renames.iter()).map(|(from, to, _)| (from.clone(), to.clone())).collect();
                 let moved = ex.follow_renames(&renames, ctx).unwrap_or_default();
                 ex.allow_inside(w.whole, picked, ctx);
-                let renamed = (selected && !w.renames.is_empty()).then(|| w.now.clone());
+                let renamed = (!w.renames.is_empty()).then(|| w.now.clone());
                 let failed = w.failed.first().map(|(p, e)| change_failed_text(p, e));
                 let kept = reprisefs::rights::kept_box(&w.kept);
                 let tell = move |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -1212,7 +1212,7 @@ impl Explorer {
                     }
                 };
                 if let Some(now) = renamed {
-                    ex.select_once_listed(ex.place.clone(), now, ctx);
+                    ex.select_once_listed(ex.place.clone(), now, since, ctx);
                 }
                 reply.and(moved)
             },
@@ -1294,7 +1294,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let old = info.file_name();
-        let selected = self.selection_paths() == [info.path.clone()];
+        let since = (self.selection_paths() == [info.path.clone()]).then_some(self.touches);
         let to = new_name.map(|name| info.path.with_file_name(name));
         let from = info.path.clone();
         let picked = attrs.allow.clone();
@@ -1341,8 +1341,8 @@ impl Explorer {
                     ex.allow_inside(vec![path.clone()], picked, ctx);
                 }
                 let written = ex.attrs_written(write, &path, close, sheet, ctx);
-                if let Some(to) = renamed.filter(|_| selected) {
-                    ex.select_renamed(vec![to], ctx);
+                if let Some(to) = renamed {
+                    ex.select_renamed(vec![to], since, ctx);
                 }
                 moved.unwrap_or_default().and(written)
             },

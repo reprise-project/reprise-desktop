@@ -595,7 +595,7 @@ impl Explorer {
         let renamed = self.renamed.take();
         let reply = match again.as_ref() == self.search.shown() {
             true => {
-                let renamed = renamed.filter(|(_, picked)| *picked == self.selection_paths());
+                let renamed = renamed.filter(|(_, since)| *since == Some(self.touches));
                 let shown = self.keeping_view(ctx, |ex, ctx| ex.show_read(found.read, ctx));
                 if let Some((to, _)) = renamed {
                     // One whose new name is no match is not picked, nor is the next item.
@@ -604,7 +604,10 @@ impl Explorer {
                 }
                 shown
             }
-            false => self.show_read(found.read, ctx),
+            false => {
+                self.close_menus();
+                self.show_read(found.read, ctx)
+            }
         };
         reply.and(self.rerun_stale(ctx).unwrap_or_default())
     }

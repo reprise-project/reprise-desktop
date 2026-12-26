@@ -293,8 +293,9 @@ pub(crate) mod tests {
             vec![vec![Undoable::Rename { from: was, to: new, id }]]
         };
         let made = to.clone();
-        let then =
-            move |ex: &mut Explorer, ctx: &mut Ctx| ex.item_made("two.txt", Ok(made), true, ctx);
+        let then = move |ex: &mut Explorer, ctx: &mut Ctx| {
+            ex.item_made("two.txt", Ok(made), (true, Some(ex.touches)), ctx)
+        };
         answered_late(&mut ex, &mut ctx, (Action::changes("Rename"), dir.path()), change, then);
         wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&to).is_some());
         assert!(!ex.renaming(), "no rename box takes the keys");

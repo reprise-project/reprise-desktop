@@ -111,7 +111,7 @@ fn an_entry_this_window_removed_hands_its_selection_on_whichever_report_comes_fi
                 match moved {
                     true => {
                         let to = top.folder("elsewhere");
-                        ex.put_all(&paths, &to, DropOp::Move, true, &mut ctx);
+                        ex.put_all(&paths, &to, DropOp::Move, Some(ex.touches), &mut ctx);
                         wake_until(&mut ex, &mut ctx, |ex| {
                             ex.put.is_some() || !dir.join(gone[1]).exists()
                         });
@@ -638,14 +638,27 @@ fn the_shown_folder_is_followed_when_renamed_and_left_for_its_parent_when_delete
     assert_eq!(ex.items.len(), 1);
     assert!(!ex.history.can_back(), "the new name takes the old one's place");
 
-    ex.select_paths(&[new.join("a.txt")]);
-    ex.context_menu_key(&mut ctx);
-    assert!(ex.popup.is_some());
     std::fs::remove_dir_all(&new).expect("rm");
     left(&mut ex, &mut ctx, &new);
     assert_eq!(ex.place, Place::Folder(top.path().to_path_buf()));
-    assert!(ex.popup.is_none(), "the menu of its file went with it");
     assert!(!ex.history.can_back());
+}
+
+#[test]
+fn a_menu_closes_with_the_folder_it_opened_in() {
+    let top = tempfile::tempdir().expect("a temp dir");
+    for picked in [&["a.txt"][..], &[]] {
+        let dir = top.folder("shown");
+        dir.file("a.txt", "1");
+        let (mut ctx, mut ex) = folder_window(&dir);
+        wake_until(&mut ex, &mut ctx, watched);
+        ex.select_paths(&picked.iter().map(|n| dir.join(n)).collect::<Vec<_>>());
+        ex.context_menu_key(&mut ctx);
+        assert!(ex.popup.is_some());
+        std::fs::remove_dir_all(&dir).expect("rm");
+        left(&mut ex, &mut ctx, &dir);
+        assert!(ex.popup.is_none(), "with {picked:?} selected");
+    }
 }
 
 #[test]
@@ -1190,7 +1203,7 @@ fn a_search_result_that_is_renamed_stays_selected_once_a_slow_search_lands() {
         std::fs::rename(&from, &to).expect("rename");
         let closed = gate.write().expect("lock");
         ex.refresh(&mut ctx);
-        ex.select_renamed(vec![to.clone()], &mut ctx);
+        ex.select_renamed(vec![to.clone()], Some(ex.touches), &mut ctx);
         assert!(ex.search_job.is_some(), "the search still runs");
         drop(closed);
         wake_until(&mut ex, &mut ctx, |ex| ex.search_job.is_none());
@@ -1214,11 +1227,14 @@ fn a_search_under_way_names_itself_and_drops_the_press_enter_note() {
     let note = ex.sv.note.as_ref().expect("the view's note");
     assert_eq!(note.text, "Searching...");
     assert!(note.labels.is_empty(), "the note has no buttons");
+    ex.context_menu_key(&mut ctx);
+    assert!(ex.popup.is_some());
 
     drop(closed);
     ex.held = None;
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
     assert_eq!(shown(&ex), ["inner.txt"]);
+    assert!(ex.popup.is_none(), "the menu goes with the list it opened over");
     assert_eq!(ex.sv.note, None);
     assert_eq!(ex.status.panels[0].text, "1 object");
 }
