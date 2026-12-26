@@ -388,12 +388,6 @@ async fn notify(
     reply.body().deserialize::<u32>()
 }
 
-/// The object path `org.freedesktop.Application` is served at for
-/// `app_id`: dots become slashes and dashes underscores.
-pub fn app_path(app_id: &str) -> String {
-    format!("/{}", app_id.replace('.', "/").replace('-', "_"))
-}
-
 fn platform_data(token: Option<&str>) -> HashMap<&'static str, Variant<'_>> {
     token.map(|t| ("activation-token", Variant::from(t))).into_iter().collect()
 }
@@ -452,7 +446,7 @@ where
         return Err(zbus::Error::Failure(format!("{app_id:?} is not a bus name")));
     }
     let iface = Some("org.freedesktop.Application");
-    let path = app_path(app_id);
+    let path = reprisebus::application::object_path(app_id);
     conn.call_method(Some(app_id), path.as_str(), iface, method, body).await.map(drop)
 }
 
@@ -689,9 +683,8 @@ mod tests {
     }
 
     #[test]
-    fn bodies_are_escaped_and_paths_derived() {
+    fn bodies_are_escaped() {
         assert_eq!(escape("a & <b>"), "a &amp; &lt;b&gt;");
-        assert_eq!(app_path("org.gnome.Foo-Bar"), "/org/gnome/Foo_Bar");
     }
 
     #[test]
