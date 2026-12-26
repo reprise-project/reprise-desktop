@@ -124,7 +124,7 @@ fn a_list_keeps_at_most_max_names() {
 fn a_parallel_snaps_paths_by_its_name_open_beneath_its_instance() {
     let top = tempfile::tempdir().unwrap();
     let (mounted, home, runtime) =
-        (top.path().join("snap"), top.path().join("home"), top.path().join("run"));
+        (top.path().join("lib/snap"), top.path().join("home"), top.path().join("run"));
     write(&mounted.join("chat_beta/1/icon.png"), "instance");
     write(&mounted.join("chat/1/icon.png"), "other instance");
     write(&home.join("chat_beta/common/x.png"), "home");
@@ -133,13 +133,14 @@ fn a_parallel_snaps_paths_by_its_name_open_beneath_its_instance() {
     let read = |p: PathBuf| String::from_utf8(files.read(&p, MAX).ok()?).ok();
     let reads =
         |p: PathBuf, want: &str| assert_eq!(read(p.clone()).as_deref(), Some(want), "{p:?}");
-    reads(mounted.join("chat/1/icon.png"), "instance");
-    reads(mounted.join("chat_beta/1/icon.png"), "instance");
+    reads("/snap/chat/1/icon.png".into(), "instance");
+    reads("/snap/chat_beta/1/icon.png".into(), "instance");
     reads(home.join("chat/common/x.png"), "home");
     reads(runtime.join("snap.chat/x.png"), "runtime");
     let plain = Confined::snap_under("chat", &mounted, Some(&home), Some(&runtime));
     let read = |p: PathBuf| plain.read(&p, MAX).ok();
-    assert_eq!(read(mounted.join("chat_beta/1/icon.png")), None, "an instance's own folder");
+    assert_eq!(read("/snap/chat/1/icon.png".into()).as_deref(), Some(&b"other instance"[..]));
+    assert_eq!(read("/snap/chat_beta/1/icon.png".into()), None, "an instance's own folder");
 }
 
 #[test]

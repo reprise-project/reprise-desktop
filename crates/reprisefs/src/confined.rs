@@ -19,15 +19,22 @@ pub enum Confined {
     Beneath(Vec<(PathBuf, OwnedFd)>),
 }
 
+/// Where a snap sees the snaps.
+const SNAPS: &str = "/snap";
+
+/// Where snapd mounts them on distributions without a `/snap`, as Arch and Fedora.
+const SNAPS_ELSEWHERE: &str = "/var/lib/snapd/snap";
+
 impl Confined {
     /// `/snap/<snap>`, `~/snap/<snap>` and `$XDG_RUNTIME_DIR/snap.<snap>`, those that exist.
     pub fn snap(snap: &str) -> Confined {
         let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("snap"));
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-        Confined::snap_under(snap, Path::new("/snap"), home.as_deref(), runtime.as_deref())
+        let mounted = if Path::new(SNAPS).is_dir() { SNAPS } else { SNAPS_ELSEWHERE };
+        Confined::snap_under(snap, Path::new(mounted), home.as_deref(), runtime.as_deref())
     }
 
-    /// [`Confined::snap`] under `mounted`, `home` and `runtime`. A parallel instance
+    /// [`Confined::snap`] with [`SNAPS`] in `mounted`, `home` and `runtime`. A parallel instance
     /// `<name>_<key>` sees its folders under `<name>` too, so a path by either name opens there.
     pub(crate) fn snap_under(
         snap: &str,
@@ -44,11 +51,11 @@ impl Confined {
         let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
         let mut dirs = Vec::new();
         let bases = [
-            Some((mounted, String::new())),
-            home.map(|h| (h, String::new())),
-            runtime.map(|r| (r, "snap.".to_string())),
+            Some((Path::new(SNAPS), mounted, "")),
+            home.map(|h| (h, h, "")),
+            runtime.map(|r| (r, r, "snap.")),
         ];
-        for (base, prefix) in bases.into_iter().flatten() {
+        for (named, base, prefix) in bases.into_iter().flatten() {
             let own = base.join(format!("{prefix}{snap}"));
             let Some(fd) = (c_path(&own).ok()).and_then(|c| open_at(cwd(), &c, flags).ok()) else {
                 continue;
@@ -56,9 +63,9 @@ impl Confined {
             if name != snap
                 && let Ok(copy) = fd.try_clone()
             {
-                dirs.push((base.join(format!("{prefix}{name}")), copy));
+                dirs.push((named.join(format!("{prefix}{name}")), copy));
             }
-            dirs.push((own, fd));
+            dirs.push((named.join(format!("{prefix}{snap}")), fd));
         }
         Confined::Beneath(dirs)
     }

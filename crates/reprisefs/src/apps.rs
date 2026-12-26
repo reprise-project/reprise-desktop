@@ -1980,7 +1980,7 @@ pub fn document_file(argv: &[OsString], dir: Option<&Path>) -> Result<Option<Doc
     }
     let text = file.to_string_lossy();
     let (path, part) = match file_address(&text) {
-        Some((host, _)) if !is_this_computer(host) => {
+        Some((host, _)) if !crate::dropdata::is_this_computer(host) => {
             return Err(Refusal::OtherComputer(host.to_string()));
         }
         Some((_, rest)) => {
@@ -2025,13 +2025,6 @@ fn file_address(text: &str) -> Option<(&str, &str)> {
         Some(rest) => rest.split_at(rest.find(['/', '#', '?']).unwrap_or(rest.len())),
         None => ("", rest),
     })
-}
-
-fn is_this_computer(host: &str) -> bool {
-    host.is_empty()
-        || host.eq_ignore_ascii_case("localhost")
-        || std::fs::read_to_string("/proc/sys/kernel/hostname")
-            .is_ok_and(|own| own.trim().eq_ignore_ascii_case(host))
 }
 
 /// Whether `text` starts with a URI scheme, by `xdg-open`'s rule.
