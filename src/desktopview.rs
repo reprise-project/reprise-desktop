@@ -331,11 +331,12 @@ impl DesktopCommand {
 /// globs and the saved positions are read on a file job, since home can sit on a mount that stopped
 /// answering: the outputs and the desk widgets may come first.
 pub fn setup(state: &mut State) {
+    let persisted = state.persisted.clone();
     state.spawn_fs_job(|| {
         let read = (
             reprisefs::places::user_dir("DESKTOP", "Desktop"),
             apps::mime_globs(),
-            crate::state::load(),
+            persisted.unwrap_or_else(crate::state::load),
         );
         Box::new(move |state: &mut State| {
             let (dir, mime, persisted) = read;
