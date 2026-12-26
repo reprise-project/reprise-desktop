@@ -1,10 +1,10 @@
 //! `[[window_rules]]` as the Window Rules page edits them. Apply writes each rule over the table it
 //! came from, so its comments stay.
 
-use crate::startmenu::{array, in_blocks, keep_head, merged, paired, set_tables, tables};
+use crate::startmenu::{array, in_blocks, paired, rewritten, set_tables, tables};
 pub use repriseconf::config::file::FileWindowRule as Rule;
 use repriseconf::{Key, key as k};
-use toml_edit::{DocumentMut, Item, Table, TableLike};
+use toml_edit::{DocumentMut, Item, TableLike};
 
 pub const KEY: Key = k("", "window_rules");
 
@@ -113,21 +113,8 @@ pub fn write(doc: &mut DocumentMut, want: &[Rule], base: &[Rule], have: &[Rule])
     }
     let rules = merge(want, base, have);
     let old = array(doc, &KEY);
-    let read: Vec<Rule> = old.iter().map(|t| read_rule(t)).collect();
-    let from = paired(&read, &rules, 3, alike);
-    let mut out: Vec<Table> = (rules.iter().zip(&from))
-        .map(|(w, f)| match f {
-            Some(j) if read[*j] == *w => {
-                let mut t = old[*j].clone();
-                t.set_position(None);
-                t
-            }
-            Some(j) => merged(&old[*j], w.table()),
-            None => w.table(),
-        })
-        .collect();
-    keep_head(&old, &from, &mut out);
-    set_tables(doc, &KEY, out);
+    let read: Vec<Option<Rule>> = old.iter().map(|t| Some(read_rule(t))).collect();
+    set_tables(doc, &KEY, rewritten(&old, &read, &rules, alike, Rule::table));
 }
 
 #[cfg(test)]
