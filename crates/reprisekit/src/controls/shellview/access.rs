@@ -70,7 +70,7 @@ pub fn access(
             None => id,
         };
         let mut o = accesskit::Node::new(Role::ListBoxOption);
-        o.set_label(e.name.as_str());
+        o.set_label(e.label());
         let rest: Vec<String> = sv
             .columns
             .iter()

@@ -146,6 +146,27 @@ fn f2_renames_the_selected_entry_in_place() {
 }
 
 #[test]
+fn a_rename_leaves_out_a_hidden_extension_and_puts_it_back() {
+    let mut d = multi(DlgMode::Open, false);
+    let e = &mut d.shell.entries[1];
+    (e.name, e.hidden_ext) = ("a.b.txt".into(), ".txt".into());
+    d.click(R, entry_hit(1), Mods::default());
+    assert_eq!(d.filename.text(), "a.b.txt", "File name takes the true name");
+    d.begin_rename();
+    assert_eq!(d.focused_edit().map(TextEdit::selected_text), Some("a.b"), "all of it");
+    assert!(matches!(d.commit_rename(), Event::Redraw), "left as it was");
+    for typed in ["b", "b.txt"] {
+        d.begin_rename();
+        d.key(R, form::Key::Edit(EditKey::Insert(typed.into())), None, Mods::default());
+        let Event::Rename { from, to } = d.commit_rename() else { panic!("{typed} renames") };
+        assert_eq!((from, &to), ("a.b.txt".to_string(), &format!("{typed}.txt")));
+        assert!(d.resume_rename("a.b.txt", &to));
+        assert_eq!(d.focused_edit().map(TextEdit::text), Some(typed), "refused");
+        d.shell.edit = None;
+    }
+}
+
+#[test]
 fn a_press_outside_the_rename_box_renames() {
     let text = text();
     let mut d = multi(DlgMode::Open, false);

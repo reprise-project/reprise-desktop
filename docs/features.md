@@ -92,7 +92,7 @@ The desktop shows Documents, Computer, Home, Recycle Bin and the files of `~/Des
 
 **Launchers and scripts.** A `.desktop` file on the desktop asks for Allow Launching before its first start. After that, files that you drop on it open in its program. A program file or a script asks each time (`confirm_scripts`), and `script_open` says whether a script runs with or without a terminal. A script without the execute permission or a `#!` line opens in an editor, and so does one that a browser or another program opens: it never runs. [security.md](security.md#programs-and-files) has the rules.
 
-**File dialogs** remember folder, view, sort order, size and position for each program. `F5`, `Ctrl+H`, `Ctrl+Shift+N`, `F2`, `Delete` and `Alt`+arrows work as in Explorer. Pin to Places adds a folder for GTK programs too. Under Glass, `Alt+D` or `F4` types a path and `Ctrl+E` narrows the folder.
+**File dialogs** remember folder, view, sort order, size and position for each program. `F5`, `Ctrl+H`, `Ctrl+Shift+N`, `F2`, `Delete` and `Alt`+arrows work as in Explorer. Extensions that Folder Options hides are left off in the list, and File name always shows them. Pin to Places adds a folder for GTK programs too. Under Glass, `Alt+D` or `F4` types a path and `Ctrl+E` narrows the folder.
 
 ## Clipboard, emoji and screenshots
 

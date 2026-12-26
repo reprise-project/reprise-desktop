@@ -523,8 +523,8 @@ suspend_after = 1200
 # single_click = false       # true: pointing at an item selects it and a click opens it; false: a double click opens
 # show_hidden = false        # true lists hidden files too: a leading dot, or a line of the folder's .hidden. Ctrl+H
 #                            # in Explorer flips it
-# hide_extensions = false    # true leaves off a known file type's extension: report.pdf lists as report,
-#                            # report.pdf.sh always in full
+# hide_extensions = false    # true leaves off a known file type's extension, in file dialogs too: report.pdf
+#                            # lists as report, report.pdf.sh always in full
 # tips = true                # Explorer shows an item's description when the pointer rests on it
 
 # [thumbnail_cache]          # thumbnails in Explorer and every file dialog, in ~/.cache/thumbnails, shared with other

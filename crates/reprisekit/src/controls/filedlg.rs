@@ -958,9 +958,9 @@ impl FileDlg {
         (self.shell.entries.iter()).position(|e| !e.is_dir && e.name == name)
     }
 
-    /// Opens the rename box on `name` again holding `typed`, all of it selected: the host could
-    /// not rename the entry to it.
-    pub fn resume_rename(&mut self, name: &str, typed: &str) -> bool {
+    /// Opens the rename box on `name` again holding `to` less the extension the list hides, all of
+    /// it selected: the host did not rename the entry to it.
+    pub fn resume_rename(&mut self, name: &str, to: &str) -> bool {
         if !self.select_named(name) {
             return false;
         }
@@ -969,7 +969,8 @@ impl FileDlg {
         };
         self.focus = Focus::Shell;
         self.context = None;
-        let mut ed = TextEdit::rename(typed, true);
+        let hidden = self.shell.entries[i].hidden_ext.as_str();
+        let mut ed = TextEdit::rename(to.strip_suffix(hidden).unwrap_or(to), true);
         ed.select_all();
         self.shell.edit = Some((i, ed));
         self.renames += 1;

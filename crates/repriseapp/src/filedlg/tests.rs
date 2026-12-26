@@ -16,6 +16,7 @@ fn listed(
     let path = folders.path(id).expect("the id resolves").to_path_buf();
     let r = read(
         path,
+        Extensions::Show,
         false,
         picks(folders_only, None, keep),
         icons.scale(),
@@ -1441,8 +1442,14 @@ fn a_late_listing_lands_with_the_icons_its_thread_read() {
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
     let id = h.folder.unwrap();
-    let read =
-        read(dir.clone(), false, |_: &Item| true, icons.scale(), reprisekit::icontheme::LISTING_PX);
+    let read = read(
+        dir.clone(),
+        Extensions::Show,
+        false,
+        |_: &Item| true,
+        icons.scale(),
+        reprisekit::icontheme::LISTING_PX,
+    );
     std::fs::remove_file(dir.join("sub/.directory")).unwrap();
     std::fs::remove_file(&own).unwrap();
     let (answer, gate) = std::sync::mpsc::channel::<()>();
@@ -1476,7 +1483,14 @@ fn a_relist_of_a_folder_being_read_waits_on_that_read() {
     let mut dlg = open_dlg(&mut h);
     let id = h.folder.unwrap();
     let in_flight = |h: &mut Host, key: ReadKey| {
-        let before = read(t.clone(), false, |_: &Item| true, 1, reprisekit::icontheme::LISTING_PX);
+        let before = read(
+            t.clone(),
+            Extensions::Show,
+            false,
+            |_: &Item| true,
+            1,
+            reprisekit::icontheme::LISTING_PX,
+        );
         h.reading = Some((key, Job::spawn(None, move || before)));
     };
     let names =
@@ -1505,7 +1519,7 @@ fn a_first_folder_that_does_not_answer_is_told_in_the_list_until_it_does() {
     let dir = t.clone();
     let hung = Job::spawn(None, move || {
         gate.recv().ok();
-        read(dir, false, |_: &Item| true, 1, reprisekit::icontheme::LISTING_PX)
+        read(dir, Extensions::Show, false, |_: &Item| true, 1, reprisekit::icontheme::LISTING_PX)
     });
     h.reading = Some((ReadKey::of(&dlg, id, icons.scale()), hung));
     dlg.say("the open waited".into());
@@ -1883,21 +1897,21 @@ fn focus_list(h: &mut Host, dlg: &mut FileDlg) {
     send(h, dlg, &press);
 }
 
-fn answer(h: &mut Host, sym: u32) -> Outcome {
-    box_key(h, press(sym, false, false, None))
+fn answer(h: &mut Host, dlg: &mut FileDlg, sym: u32) -> Outcome {
+    box_key(h, dlg, press(sym, false, false, None))
 }
 
 /// Alt+Y: Yes, whichever button Enter presses.
-fn answer_yes(h: &mut Host) -> Outcome {
+fn answer_yes(h: &mut Host, dlg: &mut FileDlg) -> Outcome {
     let Event::Key(mut k) = press('y' as u32, false, false, Some("y")) else { unreachable!() };
     k.mods.alt = true;
-    box_key(h, Event::Key(k))
+    box_key(h, dlg, Event::Key(k))
 }
 
-fn box_key(h: &mut Host, ev: Event) -> Outcome {
+fn box_key(h: &mut Host, dlg: &mut FileDlg, ev: Event) -> Outcome {
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let win = h.ask.win().expect("a box is up");
-    h.box_event(win, &ev, &text, &Theme::default())
+    h.box_event(dlg, win, &ev, &text, &Theme::default())
 }
 
 fn ok_box(text: &str) -> MsgBox {
@@ -1940,7 +1954,7 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
                 .to_string()
         )
     );
-    assert!(matches!(answer(&mut h, keysym::RETURN), Outcome::Closed(Some(0))));
+    assert!(matches!(answer(&mut h, &mut dlg, keysym::RETURN), Outcome::Closed(Some(0))));
     settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
     assert!(!dir.join("Papers").exists());
     assert!(t.path().join("trash/files/Papers").is_dir(), "Yes moves it to the Recycle Bin");
@@ -1960,6 +1974,68 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
     assert_eq!(title, "Rename");
     assert!(text.starts_with("A file name cannot contain"), "{text}");
     assert!(dir.join("a.txt").is_file());
+}
+
+#[test]
+fn with_extensions_hidden_the_list_leaves_them_off_and_a_rename_and_a_pick_keep_them() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.folder("docs");
+    for name in ["a.pdf", "a.txt", "b.txt"] {
+        dir.file(name, name);
+    }
+    let _config = fake_bins(t.path(), "[folders]\nhide_extensions = true\n");
+    let mut h = host_in(&dir);
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut dlg = h.open(&dir, open_fields(), TextUnits::ONE);
+    h.thumbs_on(&crate::waker());
+    h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
+    let labels =
+        |d: &FileDlg| d.entries().iter().map(|e| e.label().to_string()).collect::<Vec<_>>();
+    assert_eq!(labels(&dlg), ["a", "a", "b"]);
+
+    let rename = |h: &mut Host, dlg: &mut FileDlg, from: &str, to: &str| {
+        assert!(dlg.select_named(from));
+        dlg.resume_rename(from, to);
+        send(h, dlg, &press(keysym::RETURN, false, false, None));
+    };
+    rename(&mut h, &mut dlg, "a.txt", "b.txt");
+    let (_, text) = asked(&mut h, &mut dlg, &mut icons);
+    assert!(text.contains("a.txt"), "the name is taken: {text}");
+    assert_eq!(dlg.focused_edit().map(|e| e.text()), Some("b"), "it comes back as typed");
+    answer(&mut h, &mut dlg, keysym::RETURN);
+    send(&mut h, &mut dlg, &press('c' as u32, false, false, Some("c")));
+    send(&mut h, &mut dlg, &press(keysym::RETURN, false, false, None));
+    assert_eq!(std::fs::read_to_string(dir.join("c.txt")).unwrap(), "a.txt");
+    until(&mut h, &mut dlg, &mut icons, |d| labels(d) == ["a", "b", "c"]);
+    assert_eq!(dlg.file_name(), "c.txt", "File name holds the true name");
+}
+
+#[test]
+fn a_rename_that_changes_the_type_asks_first() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.folder("docs");
+    dir.file("a.txt", "");
+    let mut h = host_in(&dir);
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut dlg = open_dlg(&mut h);
+    h.thumbs_on(&crate::waker());
+    h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
+    for yes in [false, true] {
+        assert!(dlg.resume_rename("a.txt", "a.pdf"));
+        send(&mut h, &mut dlg, &press(keysym::RETURN, false, false, None));
+        let (_, text) = asked(&mut h, &mut dlg, &mut icons);
+        assert_eq!(text, reprisefs::names::new_ending_text("a.pdf", ".txt"));
+        assert!(
+            dir.join("a.txt").exists() && dlg.focused_edit().is_none_or(|e| e.text().is_empty())
+        );
+        match yes {
+            true => answer_yes(&mut h, &mut dlg),
+            false => answer(&mut h, &mut dlg, keysym::RETURN),
+        };
+        assert_eq!(dir.join("a.pdf").exists(), yes, "Enter is No");
+        let typed = dlg.focused_edit().map(|e| e.text().to_string());
+        assert_eq!(typed.as_deref() == Some("a.pdf"), !yes, "No opens the box again");
+    }
 }
 
 #[test]
@@ -2054,18 +2130,18 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
             "Are you sure you want to permanently delete 'a.txt'?".to_string()
         )
     );
-    assert_eq!(answer(&mut h, keysym::ESCAPE), Outcome::Closed(None));
+    assert_eq!(answer(&mut h, &mut dlg, keysym::ESCAPE), Outcome::Closed(None));
     assert!(h.asking().is_none());
     assert!(dir.join("a.txt").is_file(), "No keeps it");
 
     send(&mut h, &mut dlg, &shift_delete);
     asked(&mut h, &mut dlg, &mut icons);
-    assert_eq!(answer(&mut h, keysym::RETURN), Outcome::Closed(Some(1)));
+    assert_eq!(answer(&mut h, &mut dlg, keysym::RETURN), Outcome::Closed(Some(1)));
     assert!(dir.join("a.txt").is_file(), "Enter presses No and keeps it");
 
     send(&mut h, &mut dlg, &shift_delete);
     asked(&mut h, &mut dlg, &mut icons);
-    answer_yes(&mut h);
+    answer_yes(&mut h, &mut dlg);
     settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
     assert!(!dir.join("a.txt").exists());
     assert!(!t.path().join("trash/files/a.txt").exists(), "Yes deletes it for good");
@@ -2074,7 +2150,7 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
     send(&mut h, &mut dlg, &shift_delete);
     asked(&mut h, &mut dlg, &mut icons);
     std::fs::remove_file(dir.join("b.txt")).unwrap();
-    answer_yes(&mut h);
+    answer_yes(&mut h, &mut dlg);
     let (title, text) = asked(&mut h, &mut dlg, &mut icons);
     assert_eq!(title, "Error Deleting File or Folder");
     assert!(text.starts_with("Cannot delete 'b.txt': "), "{text}");
@@ -2100,16 +2176,16 @@ fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
         asked(&mut h, &mut dlg, &mut icons).1,
         "'big.iso' is too big for the Recycle Bin. Do you want to delete it permanently?"
     );
-    answer(&mut h, keysym::ESCAPE);
+    answer(&mut h, &mut dlg, keysym::ESCAPE);
     assert!(t.path().join("big.iso").is_file(), "Escape keeps it");
     send(&mut h, &mut dlg, &delete);
     asked(&mut h, &mut dlg, &mut icons);
-    answer(&mut h, keysym::RETURN);
+    answer(&mut h, &mut dlg, keysym::RETURN);
     settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
     assert!(t.path().join("big.iso").is_file(), "Enter presses No and keeps it");
     send(&mut h, &mut dlg, &delete);
     asked(&mut h, &mut dlg, &mut icons);
-    answer_yes(&mut h);
+    answer_yes(&mut h, &mut dlg);
     settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
     assert!(!t.path().join("big.iso").exists());
     assert!(!t.path().join("trash/files/big.iso").exists());
@@ -3014,8 +3090,9 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut h = host_of(&file, "test.app");
     let keep = |_: &Item| true;
-    let read_of =
-        |dir: &Path| read(dir.to_path_buf(), false, keep, 1, reprisekit::icontheme::LISTING_PX);
+    let read_of = |dir: &Path| {
+        read(dir.to_path_buf(), Extensions::Show, false, keep, 1, reprisekit::icontheme::LISTING_PX)
+    };
 
     let mut cancelled = h.open(&first, open_fields(), u);
     h.ensure_listed(&mut cancelled, &mut icons, &keep);
@@ -3023,7 +3100,9 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     let (answer, job) = Job::pair();
     let start: StartRead = Box::new(move |path: &Path, _| {
         let path = path.to_path_buf();
-        Job::spawn(None, move || read(path, false, keep, 1, reprisekit::icontheme::LISTING_PX))
+        Job::spawn(None, move || {
+            read(path, Extensions::Show, false, keep, 1, reprisekit::icontheme::LISTING_PX)
+        })
     });
     h.again = Some((key.clone(), slow.clone(), start));
     h.reading = Some((key, job));

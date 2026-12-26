@@ -136,7 +136,7 @@ pub fn draw(
         }
         let icon = shellgrid::faded(entry, list_icon(entry, slot, s).map(|c| &**c));
         let row = ListRow {
-            name: &entry.name,
+            name: entry.label(),
             icon: icon.as_deref(),
             slot,
             mark: if editing { Mark::default() } else { sv.mark(i) },

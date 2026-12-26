@@ -247,7 +247,7 @@ impl listview::Rows for DetailsRows<'_> {
             return Cow::Borrowed("");
         };
         match self.1.get(col) {
-            Some(Field::Name) => Cow::Borrowed(&e.name),
+            Some(Field::Name) => Cow::Borrowed(e.label()),
             Some(Field::Folder) => Cow::Borrowed(&e.folder),
             Some(Field::Size) if e.is_folder() && !e.sized => Cow::Borrowed(""),
             Some(Field::Size) => Cow::Owned(size_text(e.size)),

@@ -101,7 +101,7 @@ pub fn label_rect(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, p
         Mode::List => {
             let x = lay.controls.text.len(ICON_PX) + listview::NAME_GAP;
             let w = (cell.width - x).max(0);
-            let shown = text.ellipsize_name(&e.name, w, px);
+            let shown = text.ellipsize_name(e.label(), w, px);
             Rect::new(cell.x + x, cell.y, text.measure(&shown, false, px).min(w), cell.height)
         }
         mode => shellgrid::label_of(mode, cell, e, text, px, lay.controls.text, 1),
@@ -127,7 +127,7 @@ pub(super) fn cell_parts(
     match sv.mode {
         Mode::List | Mode::Details => [cell, Rect::default()],
         Mode::Icons => {
-            iconview::hit_rects(text, &e.name, px, shellgrid::icons_cell(cell, u), u, cell)
+            iconview::hit_rects(text, e.label(), px, shellgrid::icons_cell(cell, u), u, cell)
         }
         Mode::Tiles => {
             let label = label_rect(sv, lay, i, text, px);
@@ -154,18 +154,18 @@ pub fn name_cut(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, px:
     let w = match sv.mode {
         Mode::Icons => {
             let cell = shellgrid::icons_cell(cell, u);
-            let label = iconview::label_layout(text, &e.name, px, 1, cell, u);
+            let label = iconview::label_layout(text, e.label(), px, 1, cell, u);
             let lines: Vec<String> = label.lines.into_iter().map(|l| l.text).collect();
-            return iconview::label_cut(&e.name, &lines);
+            return iconview::label_cut(e.label(), &lines);
         }
         mode if mode.frames() => {
-            let lines = shellgrid::thumb_lines(text, &e.name, mode.frame(), px, u, 1);
-            return iconview::label_cut(&e.name, &lines);
+            let lines = shellgrid::thumb_lines(text, e.label(), mode.frame(), px, u, 1);
+            return iconview::label_cut(e.label(), &lines);
         }
         Mode::List => (cell.width - u.len(ICON_PX) - listview::NAME_GAP).max(0),
         _ => shellgrid::label_room(Mode::Tiles, cell.width, u),
     };
-    text.ellipsize(&e.name, w, false, px) != e.name.as_str()
+    text.ellipsize(e.label(), w, false, px) != e.label()
 }
 
 /// With List's names unmeasured, every column [`COL_W`] wide; a [`LayoutCache`] fits them.
@@ -367,12 +367,12 @@ impl Fit {
         let mut known = HashMap::with_capacity(sv.entries.len());
         let order = (sv.entries.iter())
             .map(|e| {
-                let w = self.known.get(&e.name).copied().unwrap_or_else(|| {
+                let w = self.known.get(e.label()).copied().unwrap_or_else(|| {
                     #[cfg(test)]
                     MEASURED.set(MEASURED.get() + 1);
-                    text.measure(&e.name, false, *px)
+                    text.measure(e.label(), false, *px)
                 });
-                known.insert(e.name.clone(), w);
+                known.insert(e.label().to_string(), w);
                 w
             })
             .collect();
@@ -384,7 +384,7 @@ impl Fit {
 
     /// Whether `order` still holds the widths of the names `sv` shows, in its order.
     fn holds(&self, sv: &ShellView) -> bool {
-        (sv.entries.iter().zip(&self.order)).all(|(e, w)| self.known.get(&e.name) == Some(w))
+        (sv.entries.iter().zip(&self.order)).all(|(e, w)| self.known.get(e.label()) == Some(w))
     }
 
     /// None before a face is set.

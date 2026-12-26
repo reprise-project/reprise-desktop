@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{Event, PointerInput};
 use reprisefs::listing::{Item, Row};
+use reprisefs::names::Extensions;
 use reprisefs::netshare::{Address, Share, Snapshot};
 use reprisefs::pins::{Pin, Pins};
 use reprisefs::places::{ComputerDrives, DialogPlace, Drive, LinkKind, UserDirs};
@@ -30,7 +31,7 @@ use crate::listjob::Job;
 use crate::oneshot::{MsgBox, Outcome};
 use crate::thumbs::Thumbs;
 use reprisefs::bincap::{self, ConfirmKind, Plan, TooBig, TooBigStep};
-use reprisefs::dialogops;
+use reprisefs::dialogops::{self, Renamed};
 use reprisefs::folders::FolderTable;
 use reprisekit::art::viewsicon;
 use reprisekit::controls::dlgtemplate::{self, FOLDER_TEXT_H, Template};
@@ -255,13 +256,14 @@ struct Read {
 /// of it may sit on a mount that never answers.
 fn read(
     path: PathBuf,
+    shown: Extensions,
     hidden: bool,
     keep: impl FnMut(&Item) -> bool,
     scale: i32,
     sizes: [i32; 4],
 ) -> Read {
     let globs = reprisefs::apps::mime_globs();
-    let (rows, unread) = match reprisefs::listing::dialog_rows(&path, &globs, hidden, keep) {
+    let (rows, unread) = match reprisefs::listing::dialog_rows(&path, &globs, shown, hidden, keep) {
         Ok(rows) => (rows, None),
         Err(e) => (Vec::new(), Some(e)),
     };
@@ -378,6 +380,7 @@ fn listing(
                 icon48,
                 thumb_icon,
                 name: it.name,
+                hidden_ext: r.hidden_ext,
                 is_dir: it.is_dir,
                 link: it.is_link,
                 broken: it.broken_link,
@@ -631,6 +634,13 @@ enum Then {
     /// The answer about the item too big for its bin goes to the asker; the folders are the
     /// batch's.
     TooBig(TooBig, Vec<PathBuf>),
+    /// Yes renames the entry `from` at `path` to `to`, which changes its type; anything else opens
+    /// the rename box on it again.
+    Rename {
+        path: PathBuf,
+        from: String,
+        to: String,
+    },
 }
 
 /// Starts a read of a folder with the last [`Host::list`]'s filter and sizes, listing hidden
@@ -651,6 +661,8 @@ pub struct Host {
     clicks: DoubleClick<Option<Hit>>,
     aliases: HashMap<String, OsString>,
     thumbs: Option<Thumbs>,
+    /// `[folders] hide_extensions` as the last dialog opened.
+    extensions: Extensions,
     /// `[thumbnail_cache]` as the last dialog opened: what `thumbs` keeps its pictures by.
     cache: Option<repriseconf::ThumbnailCache>,
     pictures: Pictures,
@@ -845,7 +857,9 @@ impl Host {
             w.clear();
             w.take_changed();
         }
-        self.follow_cache(repriseconf::current().thumbnail_cache);
+        let config = repriseconf::current();
+        self.extensions = Extensions::hidden(config.folders.hide_extensions);
+        self.follow_cache(config.thumbnail_cache);
         self.start_pins();
         self.start_shares();
         let tiles = self.tiles();
@@ -1695,29 +1709,44 @@ impl Host {
                     None => {}
                 }
             }
-            E::Rename { from, to } => {
-                let (path, old, typed) = (path_of(&from), from.clone(), to.clone());
-                let job = Job::spawn(None, move || dialogops::rename(&path, &old, &typed, &taken));
-                match waited(&dir, job) {
-                    Some(Ok(name)) => {
-                        // A press that ended the rename may have picked another entry.
-                        if dlg.selected().iter().map(|e| &e.name).eq([&from]) {
-                            dlg.expect(&name, false);
-                        }
-                    }
-                    Some(Err(why)) => {
-                        dlg.resume_rename(&from, &to);
-                        self.tell(&tr!("file-dialog-rename"), why);
-                    }
-                    None => {}
-                }
-            }
+            E::Rename { from, to } => return self.rename(dlg, path_of(&from), from, to, false),
             E::Delete { names, erase } => {
                 let paths: Vec<PathBuf> = names.iter().map(|n| path_of(n)).collect();
                 let name = names.into_iter().next().unwrap_or_default();
                 return self.delete(paths, name, erase);
             }
             _ => return,
+        }
+        self.refresh();
+    }
+
+    /// Renames the entry `from`, which is at `path`; `sure` as [`dialogops::rename`] has it.
+    fn rename(&mut self, dlg: &mut FileDlg, path: PathBuf, from: String, to: String, sure: bool) {
+        let taken: Vec<String> = dlg.entries().iter().map(|e| e.name.clone()).collect();
+        let (at, old, typed) = (path.clone(), from.clone(), to.clone());
+        let job = Job::spawn(None, move || {
+            let globs = reprisefs::apps::mime_globs();
+            dialogops::rename(&at, &old, &typed, &taken, &globs, sure)
+        });
+        match waited(&path, job) {
+            Some(Ok(Renamed::To(name))) => {
+                // A press that ended the rename may have picked another entry.
+                if dlg.selected().iter().map(|e| &e.name).eq([&from]) {
+                    dlg.expect(&name, false);
+                }
+            }
+            Some(Ok(Renamed::Asks(question))) => {
+                let buttons = [dlgtemplate::yes(), dlgtemplate::no()];
+                let fields = msgbox::Fields { default: 1, ..box_fields(question, &buttons) };
+                let title = tr!("file-dialog-rename");
+                let msg = MsgBox::on_template(title, Template::MessageBox, fields);
+                self.ask.ask(msg, Pending::new(WARNING_ICON, Then::Rename { path, from, to }));
+            }
+            Some(Err(why)) => {
+                dlg.resume_rename(&from, &to);
+                self.tell(&tr!("file-dialog-rename"), why);
+            }
+            None => {}
         }
         self.refresh();
     }
@@ -1765,7 +1794,7 @@ impl Host {
                     ..box_fields(text, &buttons)
                 };
                 let icon = match erases {
-                    true => ERASE_ICON,
+                    true => WARNING_ICON,
                     false => "user-trash-full",
                 };
                 let then = Then::Delete { paths, erase: mode.erase };
@@ -1826,7 +1855,7 @@ impl Host {
             ..box_fields(text, &buttons)
         };
         let msg = MsgBox::on_template(title, Template::MessageBox, fields);
-        (self.ask).ask_held(msg, Pending::new(ERASE_ICON, Then::TooBig(asker, dirs)));
+        (self.ask).ask_held(msg, Pending::new(WARNING_ICON, Then::TooBig(asker, dirs)));
     }
 
     /// An OK box titled `title` saying `text`, behind any box up.
@@ -1874,6 +1903,7 @@ impl Host {
     /// answer about an item too big for its bin goes on to the next), and the next box is up.
     pub(crate) fn box_event(
         &mut self,
+        dlg: &mut FileDlg,
         win: crate::WinId,
         ev: &Event,
         text: &TextRenderer,
@@ -1883,14 +1913,14 @@ impl Host {
             asks::Answer::None => Outcome::None,
             asks::Answer::Redraw => Outcome::Redraw,
             asks::Answer::Closed(p, button) => {
-                self.answered(p.then, button);
+                self.answered(dlg, p.then, button);
                 Outcome::Closed(button)
             }
         }
     }
 
     /// Button `button` pressed on the box, None for Escape or the close box.
-    fn answered(&mut self, then: Then, button: Option<usize>) {
+    fn answered(&mut self, dlg: &mut FileDlg, then: Then, button: Option<usize>) {
         use reprisefs::bincap::Answer;
         match then {
             Then::Nothing => {}
@@ -1908,6 +1938,10 @@ impl Host {
                 asker.answer(a.unwrap_or(Answer::Cancel));
                 self.too_big_step(asker, dirs);
             }
+            Then::Rename { path, from, to } => match button {
+                Some(0) => self.rename(dlg, path, from, to, true),
+                _ => _ = dlg.resume_rename(&from, &to),
+            },
         }
     }
 
@@ -1945,11 +1979,11 @@ impl Host {
         let start = {
             let (keep, scale, sizes) = (keep.clone(), key.scale, key.sizes);
             let (folders_only, typed) = (key.folders_only, key.typed.clone());
-            let wake = self.wake.clone();
+            let (wake, shown) = (self.wake.clone(), self.extensions);
             move |path: &Path, hidden: bool| {
                 let (path, keep) =
                     (path.to_path_buf(), picks(folders_only, typed.clone(), keep.clone()));
-                Job::spawn(wake.as_ref(), move || read(path, hidden, keep, scale, sizes))
+                Job::spawn(wake.as_ref(), move || read(path, shown, hidden, keep, scale, sizes))
             }
         };
         let job = match self.reading.take() {
@@ -2298,7 +2332,7 @@ impl Host {
         let keep = picks(folders_only, dlg.wildcard().map(str::to_string), keep);
         let sizes = shellview::listing_px(dlg.view(), dlg.text());
         let cancel = StopOnDrop::default();
-        let (stop, run) = (cancel.flag(), self.search_run.clone());
+        let (stop, run, shown) = (cancel.flag(), self.search_run.clone(), self.extensions);
         let job = Job::spawn(self.wake.as_ref(), move || {
             let paths = match run {
                 Some(run) => run(&query, &stop),
@@ -2308,7 +2342,8 @@ impl Host {
             let live = (paths.iter().flatten())
                 .take_while(|_| !stop.load(Ordering::Relaxed))
                 .map(PathBuf::as_path);
-            let rows = reprisefs::listing::found_rows(live, &globs, query.filter.hidden, keep);
+            let hidden = query.filter.hidden;
+            let rows = reprisefs::listing::found_rows(live, &globs, shown, hidden, keep);
             let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
             let read = Read { path: query.root, rows, unread: None, icons, sizes, device: None };
             Found { serial, read }
@@ -2476,7 +2511,7 @@ impl Host {
 }
 
 /// The icon of a question whose Yes deletes for good.
-const ERASE_ICON: &str = "dialog-warning";
+const WARNING_ICON: &str = "dialog-warning";
 const ERROR_ICON: &str = "dialog-error";
 
 /// A box's fields: `text` over `buttons`, the first the default; its icon comes later

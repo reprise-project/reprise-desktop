@@ -30,7 +30,7 @@ pub(crate) fn follow(app: &mut dyn App, owner: WinId, ctx: &mut Ctx) -> (Option<
 
 pub(crate) fn event(app: &mut dyn App, owner: WinId, win: WinId, ev: &Event, ctx: &Ctx) -> Outcome {
     match app.drop_file_dialog(owner) {
-        Some(f) => f.host.box_event(win, ev, &ctx.text, &ctx.forms()),
+        Some(f) => f.host.box_event(f.dlg, win, ev, &ctx.text, &ctx.forms()),
         None => Outcome::None,
     }
 }

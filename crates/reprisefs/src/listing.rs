@@ -4,6 +4,7 @@
 //! the row type it draws and fills in the icon.
 
 use crate::apps::MimeDb;
+use crate::names::{self, Extensions};
 use crate::program::EXECUTABLE;
 use crate::{hidden, locale, places, props, recent};
 use reprisebus::mutex::lock;
@@ -707,6 +708,8 @@ fn statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc::statx
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub item: Item,
+    /// What the dialog leaves off a file's name ([`names::hidden_ext`]).
+    pub hidden_ext: String,
     pub modified: String,
 }
 
@@ -716,14 +719,16 @@ pub struct Row {
 pub fn dialog_rows(
     dir: &Path,
     globs: &MimeDb,
+    shown: Extensions,
     hidden: bool,
     keep: impl FnMut(&Item) -> bool,
 ) -> std::io::Result<Vec<Row>> {
     if places::is_recent(dir) {
         let files = recent::RecentFiles::new().current(RECENT_LIMIT);
-        return Ok(recent_rows(&files, globs, hidden, keep));
+        return Ok(recent_rows(&files, globs, shown, hidden, keep));
     }
-    Ok(rows(try_entries_with(dir, globs, link_target_of, LINK_WAIT)?, hidden, keep))
+    let entries = try_entries_with(dir, globs, link_target_of, LINK_WAIT)?;
+    Ok(rows(entries, globs, shown, hidden, keep))
 }
 
 const RECENT_LIMIT: usize = 50;
@@ -732,6 +737,7 @@ const RECENT_LIMIT: usize = 50;
 fn recent_rows(
     files: &[PathBuf],
     globs: &MimeDb,
+    shown: Extensions,
     hidden: bool,
     keep: impl FnMut(&Item) -> bool,
 ) -> Vec<Row> {
@@ -741,7 +747,7 @@ fn recent_rows(
         .map(|p| item_at(p, globs))
         .filter(|i| seen.insert(i.name.clone()))
         .map(|i| (i, true));
-    rows(items, hidden, keep)
+    rows(items, globs, shown, hidden, keep)
 }
 
 /// `paths` a search found, filtered as [`dialog_rows`] does. A name may repeat, from another
@@ -749,17 +755,20 @@ fn recent_rows(
 pub fn found_rows<'a>(
     paths: impl IntoIterator<Item = &'a Path>,
     globs: &MimeDb,
+    shown: Extensions,
     hidden: bool,
     keep: impl FnMut(&Item) -> bool,
 ) -> Vec<Row> {
     let paths: Vec<PathBuf> = paths.into_iter().map(Path::to_path_buf).collect();
     let items = items_at(&paths, globs, None).into_iter().map(|i| (i, true));
-    rows(items, hidden, keep)
+    rows(items, globs, shown, hidden, keep)
 }
 
 /// Those not hidden (any, with `hidden`) that `keep` accepts or whose target never answered.
 fn rows(
     entries: impl IntoIterator<Item = (Item, bool)>,
+    globs: &MimeDb,
+    shown: Extensions,
     hidden: bool,
     mut keep: impl FnMut(&Item) -> bool,
 ) -> Vec<Row> {
@@ -769,6 +778,10 @@ fn rows(
         .filter(|(i, followed)| (hidden || !i.hidden) && (!followed || keep(i)))
         .map(|(item, _)| Row {
             modified: item.modified.map(|s| date_text(s, is_12h)).unwrap_or_default(),
+            hidden_ext: match item.is_dir {
+                true => String::new(),
+                false => names::hidden_ext(&item.name, globs, shown).to_string(),
+            },
             item,
         })
         .collect()
@@ -933,7 +946,8 @@ mod tests {
     fn a_dialog_tells_an_unreadable_folder_from_an_empty_one() {
         let t = tempfile::tempdir().unwrap();
         let db = MimeDb::empty();
-        let rows = |dir: &Path| dialog_rows(dir, &db, true, |_| true).map(|r| r.len());
+        let rows =
+            |dir: &Path| dialog_rows(dir, &db, Extensions::Show, true, |_| true).map(|r| r.len());
         assert_eq!(rows(t.path()).unwrap(), 0);
         assert!(rows(&t.path().join("gone")).is_err(), "a folder not there");
         let shut = t.folder("shut");
@@ -1358,7 +1372,9 @@ mod tests {
         t.file("b.txt", "");
         let wait = Duration::from_millis(100);
         let entries = try_entries_with(t.path(), &MimeDb::empty(), waits_on_a_pipe, wait).unwrap();
-        let rows = rows(entries, false, |i| i.is_dir || i.name.ends_with(".txt"));
+        let rows = rows(entries, &MimeDb::empty(), Extensions::Show, false, |i| {
+            i.is_dir || i.name.ends_with(".txt")
+        });
         let names: Vec<&str> = rows.iter().map(|r| r.item.name.as_str()).collect();
         assert_eq!(names, ["folder", "b.txt", "dead"]);
         unblock(&t.path().join("pipe"));
@@ -1622,7 +1638,7 @@ mod tests {
             (false, &[("dir", false), ("b.txt", false)][..]),
             (true, &[("dir", false), (".dot.txt", true), ("b.txt", false), ("listed.txt", true)]),
         ] {
-            let rows = dialog_rows(t.path(), &MimeDb::empty(), hidden, |i| {
+            let rows = dialog_rows(t.path(), &MimeDb::empty(), Extensions::Show, hidden, |i| {
                 i.is_dir || i.name.ends_with(".txt")
             })
             .unwrap();
@@ -1643,7 +1659,8 @@ mod tests {
         for p in [&new, &old, &pic] {
             std::fs::write(p, "").unwrap();
         }
-        let rows = recent_rows(&[new.clone(), pic, old], &MimeDb::empty(), false, |i| {
+        let files = [new.clone(), pic, old];
+        let rows = recent_rows(&files, &MimeDb::empty(), Extensions::Show, false, |i| {
             i.name.ends_with(".txt")
         });
         let got: Vec<(&str, &Path)> =

@@ -923,8 +923,7 @@ pub(crate) mod tests {
             stay.push(d.file(&name, "mine"));
             age(&d.join(&name), 25);
         }
-        let target = t.path().join("target");
-        std::fs::write(&target, "mine").unwrap();
+        let target = t.file("target", "mine");
         age(&target, 25);
         let link = d.join(format!(".b.zip.{tag}.compress"));
         std::os::unix::fs::symlink(&target, &link).unwrap();
