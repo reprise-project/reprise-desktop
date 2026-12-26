@@ -48,8 +48,8 @@ const SAMPLES: [&str; 21] = [
     "power.locker",
     "lock.away_device",
     "screensaver.folder",
-    "idle.battery.screen_off_after",
-    "idle.battery.suspend_after",
+    "idle.screen_off_after",
+    "idle.suspend_after",
     "display.gpu",
     "workspaces.names",
     "accessibility.high_contrast_scheme",
@@ -353,14 +353,27 @@ fn an_absolute_prompt_path_matches_that_file_alone() {
 }
 
 #[test]
-fn idle_battery_overrides_fall_back_to_idle() {
-    let c = Config::parse("[idle]\nscreen_off_after = 100\n[idle.battery]\nsuspend_after = 5\n")
-        .unwrap();
-    let times = |on_battery: bool| {
-        let i = c.idle_for(on_battery);
-        (i.lock_after, i.screen_off_after, i.blank_after, i.suspend_after)
-    };
-    assert_eq!((times(true), times(false)), ((600, 100, 0, 5), (600, 100, 0, 0)));
+fn the_battery_has_times_of_its_own_until_the_file_sets_one() {
+    // Screen off and suspend, plugged in and on battery.
+    for (text, plugged_in, on_battery) in [
+        ("", (900, 0), (300, 1200)),
+        ("[idle]\nlock_after = 60\n[idle.battery]\nlock_after = 30\n", (900, 0), (300, 1200)),
+        ("[idle]\nscreen_off_after = 100\n", (100, 0), (100, 1200)),
+        ("[idle]\nscreen_off_after = 0\nsuspend_after = 0\n", (0, 0), (0, 0)),
+        ("[idle]\nsuspend_after = 1800\n", (900, 1800), (300, 1800)),
+        ("[idle.battery]\nscreen_off_after = 0\nsuspend_after = 0\n", (900, 0), (0, 0)),
+        ("[idle]\nscreen_off_after = 100\n[idle.battery]\nsuspend_after = 5\n", (100, 0), (100, 5)),
+    ] {
+        let c = Config::parse(text).unwrap();
+        let times = |on_battery| {
+            let i = c.idle_for(on_battery);
+            (i.screen_off_after, i.suspend_after)
+        };
+        assert_eq!((times(false), times(true)), (plugged_in, on_battery), "{text}");
+    }
+    let c = Config::parse("[idle]\nblank_after = 7\n[idle.battery]\nlock_after = 30\n").unwrap();
+    let i = c.idle_for(true);
+    assert_eq!((i.lock_after, i.blank_after), (30, 7));
     assert!(Config::parse("[idle.battery]\nsuspend_after = -1\n").is_err());
     assert!(Config::parse("[idle.battery]\nbogus = 1\n").is_err());
 }

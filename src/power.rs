@@ -667,7 +667,11 @@ pub(crate) fn report(state: &mut State, r: Report) {
                 log::info!("power: {}", if v { "on battery" } else { "plugged in" });
                 state.power.on_battery = v;
                 state.powering.critical_waits &= v;
-                crate::idle::arm(state);
+                // The battery's shorter times count from here, not from the last input on mains.
+                match v {
+                    true => crate::idle::resumed(state),
+                    false => crate::idle::arm(state),
+                }
                 if heard {
                     use repriseaudio::sounds::Event;
                     state.event_sound(if v { Event::PowerUnplug } else { Event::PowerPlug });

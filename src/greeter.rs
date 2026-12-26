@@ -160,7 +160,14 @@ pub fn config_from(g: &Greeting) -> Config {
             options: g.keyboard.options.clone(),
             ..Default::default()
         },
-        idle: crate::config::IdleConfig { lock_after: 0, lock_fade: 0, ..Default::default() },
+        // No battery times: a person's Never does not reach the login screen, and their programs
+        // may still run behind it.
+        idle: crate::config::IdleConfig {
+            lock_after: 0,
+            lock_fade: 0,
+            battery: Default::default(),
+            ..Default::default()
+        },
         outputs: g.outputs.iter().map(output).collect(),
         ..Default::default()
     };
@@ -686,9 +693,12 @@ mod tests {
 
     #[test]
     fn the_greeter_never_locks_itself() {
-        let idle = config_from(&greeting()).idle_for(false);
-        assert_eq!((idle.lock_after, idle.lock_fade), (0, 0), "no idle lock");
-        assert_eq!(idle.screen_off_after, 900, "the screen still powers off");
+        for on_battery in [false, true] {
+            let idle = config_from(&greeting()).idle_for(on_battery);
+            assert_eq!((idle.lock_after, idle.lock_fade), (0, 0), "no idle lock");
+            assert_eq!(idle.screen_off_after, 900, "the screen still powers off");
+            assert_eq!(idle.suspend_after, 0, "it sleeps for nobody's Never");
+        }
 
         let mut h = Harness::with_host(Default::default(), Host::Greeter);
         assert_eq!(h.state.config.idle.lock_after, 600);

@@ -7,8 +7,6 @@ use toml_edit::{Array, DocumentMut, Item, Value};
 pub enum Field<S> {
     Text(Key, Lens<S, String>),
     Int(Key, Lens<S, i64>),
-    /// An integer that may be left out (`[idle.battery]`'s, which inherit `[idle]`'s).
-    OptInt(Key, Lens<S, Option<i64>>),
     Flag(Key, Lens<S, bool>),
     /// A comma-separated string against a TOML array of strings (`fonts.family`).
     List(Key, Lens<S, String>),
@@ -29,7 +27,6 @@ impl<S> Field<S> {
         match self {
             Field::Text(k, _)
             | Field::Int(k, _)
-            | Field::OptInt(k, _)
             | Field::Flag(k, _)
             | Field::List(k, _)
             | Field::Words(k, _)
@@ -44,18 +41,15 @@ impl<S> Field<S> {
         match self {
             Field::Text(_, at) | Field::List(_, at) | Field::Words(_, at) => at.name,
             Field::Int(_, at) | Field::Tenths(_, at, _) => at.name,
-            Field::OptInt(_, at) => at.name,
             Field::Flag(_, at) => at.name,
             Field::Names(_, at) | Field::Strings(_, at) => at.name,
         }
     }
 
-    /// The value written for `s`; None for an [`Field::OptInt`] left out.
-    pub fn value(&self, s: &S) -> Option<Value> {
-        Some(match self {
+    pub fn value(&self, s: &S) -> Value {
+        match self {
             Field::Text(_, at) => Value::from(at.get(s).as_str()),
             Field::Int(_, at) => Value::from(*at.get(s)),
-            Field::OptInt(_, at) => Value::from((*at.get(s))?),
             Field::Flag(_, at) => Value::from(*at.get(s)),
             Field::List(_, at) => {
                 Value::Array(text_to_list(at.get(s)).into_iter().collect::<Array>())
@@ -65,14 +59,13 @@ impl<S> Field<S> {
             Field::Names(_, at) | Field::Strings(_, at) => {
                 Value::Array(at.get(s).iter().map(String::as_str).collect::<Array>())
             }
-        })
+        }
     }
 
     pub fn same(&self, a: &S, b: &S) -> bool {
         match self {
             Field::Text(_, at) | Field::List(_, at) | Field::Words(_, at) => at.get(a) == at.get(b),
             Field::Int(_, at) | Field::Tenths(_, at, _) => at.get(a) == at.get(b),
-            Field::OptInt(_, at) => at.get(a) == at.get(b),
             Field::Flag(_, at) => at.get(a) == at.get(b),
             Field::Names(_, at) | Field::Strings(_, at) => at.get(a) == at.get(b),
         }
@@ -84,7 +77,6 @@ impl<S> Field<S> {
                 *at.get_mut(to) = at.get(from).clone()
             }
             Field::Int(_, at) | Field::Tenths(_, at, _) => *at.get_mut(to) = *at.get(from),
-            Field::OptInt(_, at) => *at.get_mut(to) = *at.get(from),
             Field::Flag(_, at) => *at.get_mut(to) = *at.get(from),
             Field::Names(_, at) | Field::Strings(_, at) => *at.get_mut(to) = at.get(from).clone(),
         }
@@ -101,11 +93,6 @@ impl<S> Field<S> {
             Field::Int(_, at) => {
                 if let Some(v) = item.as_integer() {
                     *at.get_mut(s) = v;
-                }
-            }
-            Field::OptInt(_, at) => {
-                if let Some(v) = item.as_integer() {
-                    *at.get_mut(s) = Some(v);
                 }
             }
             Field::Flag(_, at) => {
@@ -156,7 +143,7 @@ pub fn load<S>(doc: &DocumentMut, fields: &[Field<S>], s: &mut S) {
 }
 
 /// Writes into `doc` each of `fields` that `want` moved from `base`, unless the file (`have`)
-/// already holds it. A value back at its default `def`, or left out, is removed.
+/// already holds it. A value back at its default `def` is removed.
 pub fn save<'a, S: 'a>(
     doc: &mut DocumentMut,
     fields: impl IntoIterator<Item = &'a Field<S>>,
@@ -169,9 +156,9 @@ pub fn save<'a, S: 'a>(
         if f.same(want, base) || f.same(want, have) {
             continue;
         }
-        match f.value(want) {
-            Some(v) if !f.same(want, def) => set(doc, f.key(), v)?,
-            _ => remove(doc, f.key()),
+        match f.same(want, def) {
+            true => remove(doc, f.key()),
+            false => set(doc, f.key(), f.value(want))?,
         }
     }
     Ok(())

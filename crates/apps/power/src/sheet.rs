@@ -491,12 +491,12 @@ impl Sheet {
             }
             "bat_monitor" => {
                 if let Some(v) = seconds(id) {
-                    p.battery_screen_off_after = (v != p.screen_off_after).then_some(v);
+                    p.battery_screen_off_after = v;
                 }
             }
             "bat_standby" => {
                 if let Some(v) = seconds(id) {
-                    p.battery_suspend_after = (v != p.suspend_after).then_some(v);
+                    p.battery_suspend_after = v;
                 }
             }
             "low_check" => {
@@ -575,8 +575,8 @@ impl Sheet {
             let page = &mut self.sheet.pages[TAB_SCHEMES];
             page.set_combo("ac_monitor", minutes_index(p.screen_off_after));
             page.set_combo("ac_standby", minutes_index(p.suspend_after));
-            page.set_combo("bat_monitor", minutes_index(p.battery_screen_off()));
-            page.set_combo("bat_standby", minutes_index(p.battery_suspend()));
+            page.set_combo("bat_monitor", minutes_index(p.battery_screen_off_after));
+            page.set_combo("bat_standby", minutes_index(p.battery_suspend_after));
         }
         if let Some(page) = self.alarms() {
             let low_on = p.battery_low > 0;
@@ -1464,27 +1464,25 @@ mod tests {
     }
 
     #[test]
-    fn the_battery_column_inherits_until_it_differs() {
+    fn a_plugged_in_time_leaves_the_battery_column_alone() {
         let mut s = sheet();
         assert!(!s.dirty());
         s.open_tab(TAB_SCHEMES);
-        s.sheet.pages[TAB_SCHEMES].set_combo("ac_monitor", 3);
+        s.sheet.pages[TAB_SCHEMES].set_combo("ac_monitor", 1);
         changed(&mut s, "ac_monitor");
-        assert_eq!(s.pending.screen_off_after, 300);
-        assert_eq!(s.pending.battery_screen_off_after, None);
+        assert_eq!(s.pending.screen_off_after, 120);
+        assert_eq!(s.pending.battery_screen_off_after, 300);
         match &s.sheet.pages[TAB_SCHEMES].item("bat_monitor").unwrap().control {
             Control::Combo(c) => assert_eq!(MINUTES[c.selected], 5),
             _ => panic!(),
         }
         s.sheet.pages[TAB_SCHEMES].set_combo("bat_monitor", 0);
         changed(&mut s, "bat_monitor");
-        assert_eq!(s.pending.battery_screen_off_after, Some(60));
-        s.sheet.pages[TAB_SCHEMES].set_combo("bat_monitor", 3);
-        changed(&mut s, "bat_monitor");
-        assert_eq!(s.pending.battery_screen_off_after, None);
         assert!(s.dirty());
         match s.event(propsheet::Event::Apply) {
-            Outcome::Apply(w, None) => assert_eq!(w.screen_off_after, 300),
+            Outcome::Apply(w, None) => {
+                assert_eq!((w.screen_off_after, w.battery_screen_off_after), (120, 60))
+            }
             other => panic!("{other:?}"),
         }
     }
