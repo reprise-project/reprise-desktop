@@ -152,25 +152,6 @@ pub struct OwnField {
     drawn: Option<Rect>,
 }
 
-pub fn field_route(route: &KeyRoute) -> bool {
-    field_editor(route).is_some()
-}
-
-/// The field a field route's keys type into.
-pub fn field_editor(route: &KeyRoute) -> Option<Editor> {
-    Some(match route {
-        KeyRoute::Launcher => Editor::Launcher,
-        KeyRoute::StartPanel => Editor::StartPanel,
-        KeyRoute::Dialog => Editor::Dialog,
-        KeyRoute::ClipView => Editor::ClipView,
-        KeyRoute::EmojiView => Editor::EmojiView,
-        KeyRoute::Rename => Editor::Rename,
-        KeyRoute::StartRename => Editor::StartRename,
-        KeyRoute::NotifyReply => Editor::NotifyReply,
-        _ => return None,
-    })
-}
-
 type Data = Arc<dyn ObjectData<State>>;
 
 /// Smithay's global `I` with each object it makes wrapped by `tap`.
@@ -289,7 +270,7 @@ impl ObjectData<State> for ImTap {
         }
         if edits && data.ime.vk.text_answers_app(&client_id) {
             let session = data.ime.vk.turn_session();
-            let route = if serving { KeyRoute::Dialog } else { KeyRoute::Client };
+            let route = if serving { KeyRoute::Field(Editor::Dialog) } else { KeyRoute::Client };
             let refused = data.with_session(crate::inputproto::InputSource::App, session, |s| {
                 s.consent_refuses_text(&route)
             });
@@ -449,7 +430,8 @@ impl State {
     /// The press of `code`, on its way to Reprise's own field under `route`, through the field's
     /// compose sequence: true when the sequence took it.
     pub fn compose_field_key(&mut self, route: &KeyRoute, code: Keycode) -> bool {
-        let Some(field) = self.own_field().filter(|f| field_editor(route) == Some(f.editor)) else {
+        let own = self.own_field().filter(|f| *route == KeyRoute::Field(f.editor));
+        let Some(field) = own else {
             return false;
         };
         let keyboard = self.keyboard();
@@ -531,14 +513,8 @@ impl State {
         };
         self.restart_caret();
         match editor {
-            Editor::Launcher => self.launcher_key(&k),
-            Editor::StartPanel => self.start_panel_key(&k),
-            Editor::Dialog => self.dialog_key(&k),
-            Editor::ClipView => self.clipview_key(&k),
-            Editor::EmojiView => self.emoji_key(&k),
             Editor::Rename => self.rename_key(code, &k.syms),
-            Editor::StartRename => self.start_rename_key(&k),
-            Editor::NotifyReply => crate::notifyview::key(self, &k),
+            _ => self.editor_key(editor, &k),
         }
     }
 
@@ -552,22 +528,8 @@ impl State {
     /// Apply `keys` to `editor`'s field as committed text and edits.
     pub fn field_edits(&mut self, editor: Editor, keys: Vec<EditKey>) {
         for key in keys {
-            match editor {
-                Editor::Rename => self.rename_edit(key),
-                _ => {
-                    let k = DialogKey { syms: Vec::new(), mods: 0, edit: Some(key) };
-                    match editor {
-                        Editor::Launcher => self.launcher_key(&k),
-                        Editor::StartPanel => self.start_panel_key(&k),
-                        Editor::Dialog => self.dialog_key(&k),
-                        Editor::ClipView => self.clipview_key(&k),
-                        Editor::EmojiView => self.emoji_key(&k),
-                        Editor::NotifyReply => crate::notifyview::key(self, &k),
-                        Editor::StartRename => self.start_rename_key(&k),
-                        Editor::Rename => {}
-                    }
-                }
-            }
+            let k = DialogKey { syms: Vec::new(), mods: 0, edit: Some(key) };
+            self.editor_key(editor, &k);
         }
         self.restart_caret();
         self.redraw_editor(editor);

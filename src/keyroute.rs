@@ -5,6 +5,7 @@
 //! every key beside the route and fires on a release, so the keys still reach whoever the route
 //! gives them to.
 
+use crate::caret::Editor;
 use crate::config::{Action, Keybind};
 use crate::desktop::IconMove;
 use crate::keys::*;
@@ -152,22 +153,15 @@ pub enum KeyRoute {
     Swallow,
     /// The first keysym that is not Super.
     Menu(u32),
-    Dialog,
-    Launcher,
+    Field(Editor),
     Overview,
     SnapPicker(u32),
     /// The display switcher.
     Projector(u32),
     /// The security page takes the press (its Latin letter, else its first keysym lowercased).
     Security(u32),
-    /// The Glass Start menu.
-    StartPanel,
-    ClipView,
-    EmojiView,
     /// The notification history.
     NotifyCenter(u32),
-    /// A balloon's reply field.
-    NotifyReply,
     /// The region overlay takes the press (its Latin letter, else its first keysym).
     Region(u32),
     /// The clock's month popup.
@@ -178,9 +172,6 @@ pub enum KeyRoute {
     TrayFlyoutClose,
     TrayFlyout(u32),
     Taskbar(u32),
-    Rename,
-    /// A Start menu row's rename box.
-    StartRename,
     /// Shift extends the selection from its anchor, Ctrl moves the focus alone.
     IconMove(IconMove, Mods),
     /// Ctrl+Space.
@@ -250,7 +241,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             None if k.pressed && bound(k, binds).contains(&Action::ScreenReader) => {
                 KeyRoute::Binds(vec![Action::ScreenReader])
             }
-            None if modes.dialog_has_keyboard && k.pressed => KeyRoute::Dialog,
+            None if modes.dialog_has_keyboard && k.pressed => KeyRoute::Field(Editor::Dialog),
             None if modes.up(Popup::Menu) && k.pressed => menu_key(k),
             None => KeyRoute::Greeter,
         });
@@ -401,7 +392,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         return disarm(route);
     }
     if modes.up(Popup::Menu) && modes.start_renaming && k.pressed {
-        return with(popup_press(modes, k, binds).unwrap_or(KeyRoute::StartRename));
+        return with(popup_press(modes, k, binds).unwrap_or(KeyRoute::Field(Editor::StartRename)));
     }
     if modes.up(Popup::Menu) && k.pressed {
         return with(menu_press(modes, k, binds));
@@ -460,7 +451,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     if modes.up(Popup::StartPanel) && k.pressed {
         let r = own(Action::StartMenu).or_else(|| popup_press(modes, k, binds));
-        return with(r.unwrap_or(KeyRoute::StartPanel));
+        return with(r.unwrap_or(KeyRoute::Field(Editor::StartPanel)));
     }
     // Binds and global shortcuts run past the clock's popup and close it first (`keyboard`).
     if modes.up(Popup::Calendar) && k.pressed {
@@ -479,21 +470,21 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     if modes.up(Popup::Launcher) && k.pressed {
         let r = own(Action::Launcher).or_else(|| popup_press(modes, k, binds));
-        return with(r.unwrap_or(KeyRoute::Launcher));
+        return with(r.unwrap_or(KeyRoute::Field(Editor::Launcher)));
     }
     if modes.up(Popup::ClipView) && k.pressed {
         let r = own(Action::ClipboardHistory).or_else(|| popup_press(modes, k, binds));
-        return with(r.unwrap_or(KeyRoute::ClipView));
+        return with(r.unwrap_or(KeyRoute::Field(Editor::ClipView)));
     }
     if modes.up(Popup::EmojiView) && k.pressed {
         let r = own(Action::EmojiPicker).or_else(|| popup_press(modes, k, binds));
-        return with(r.unwrap_or(KeyRoute::EmojiView));
+        return with(r.unwrap_or(KeyRoute::Field(Editor::EmojiView)));
     }
     // As a dialog's field does.
     if modes.notify_reply_focused && k.pressed {
         let pickers: Vec<Action> = bound(k, binds).into_iter().filter(opens_picker).collect();
         return with(match pickers.is_empty() {
-            true => switch().unwrap_or(KeyRoute::NotifyReply),
+            true => switch().unwrap_or(KeyRoute::Field(Editor::NotifyReply)),
             false => KeyRoute::Binds(pickers),
         });
     }
@@ -527,12 +518,15 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         if modes.dialog_modal && switches {
             return with(KeyRoute::Swallow);
         }
-        return with(switch().unwrap_or(KeyRoute::Dialog));
+        return with(switch().unwrap_or(KeyRoute::Field(Editor::Dialog)));
     }
     // Binds and global shortcuts act as on the desktop; the rename waits while what they open has
     // the keyboard.
     if modes.renaming && modes.desktop_has_keyboard && k.pressed {
-        return with(claimed(desktop_close(bound(k, binds), modes)).unwrap_or(KeyRoute::Rename));
+        return with(
+            claimed(desktop_close(bound(k, binds), modes))
+                .unwrap_or(KeyRoute::Field(Editor::Rename)),
+        );
     }
     // The desktop icons when nothing else has the keyboard. A bound key goes to its bind or global
     // shortcut, so Super+Ctrl+arrows switch desktops from an empty one.

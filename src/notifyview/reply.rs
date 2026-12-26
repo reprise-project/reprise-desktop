@@ -1,8 +1,10 @@
 use reprisekit::controls::tooltip::{ReplyEvent, ReplyField, ReplyKey};
 use reprisekit::textedit::{EditKey, TextEdit};
 
+use crate::caret::Editor;
 use crate::compositor::State;
 use crate::dialogview::DialogKey;
+use crate::keyroute::KeyRoute;
 use crate::tray::TrayCommand;
 use crate::tray::notify::INLINE_REPLY;
 
@@ -124,7 +126,7 @@ pub fn reply_focused(state: &State) -> bool {
 /// The reply field has the keyboard and nothing that takes presses ahead of it (the switcher, a
 /// popup with keys) is up.
 pub fn reply_takes_typing(state: &State) -> bool {
-    reply_focused(state) && state.field_letter_route() == crate::keyroute::KeyRoute::NotifyReply
+    reply_focused(state) && state.field_letter_route() == KeyRoute::Field(Editor::NotifyReply)
 }
 
 /// Redraws the reply field once typing has moved to or from it (`State::follow_field_keyboard`).
