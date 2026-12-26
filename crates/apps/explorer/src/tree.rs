@@ -542,7 +542,7 @@ impl Explorer {
                 Reply { copy: Some(reprisefs::ops::shell_paths([dir.as_path()])), ..Reply::none() }
             }
             Verb::CreateShortcut => match dir.parent().map(Path::to_path_buf) {
-                Some(parent) => self.put_all(&[dir], &parent, DropOp::Shortcut, false, ctx),
+                Some(parent) => self.put_all(&[dir], &parent, DropOp::Shortcut, None, ctx),
                 None => Reply::none(),
             },
             _ => Reply::none(),

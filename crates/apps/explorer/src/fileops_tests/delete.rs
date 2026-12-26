@@ -923,7 +923,7 @@ fn undos_erase_answer_erases_only_the_item_it_asked_about() {
 }
 
 /// Polls `ex` until the undo it was asked for took its entry and runs.
-fn until_undo_runs(ex: &mut Explorer, ctx: &mut Ctx) {
+pub(super) fn until_undo_runs(ex: &mut Explorer, ctx: &mut Ctx) {
     until("the undo starts", || {
         ex.poll_jobs(ctx);
         ex.removing.is_some()

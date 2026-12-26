@@ -36,7 +36,7 @@ fn a_paste_whose_clash_check_answers_late_asks_on_a_later_wake() {
     let (mut ctx, mut ex) = folder_window(&dest);
     let closed = Held::reads(&mut ex);
     for name in ["Reports", "a.txt"] {
-        ex.put_all(&[src.join(name)], &dest, DropOp::Copy, false, &mut ctx);
+        ex.put_all(&[src.join(name)], &dest, DropOp::Copy, None, &mut ctx);
     }
     assert_eq!(asked(&ex), None, "no prompt before the check answers");
     assert!(ex.busy(), "a close waits for the check");
@@ -54,7 +54,7 @@ fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
     let (mut ctx, mut ex) = folder_window(&dest);
     ex.action_deadline = std::time::Duration::from_millis(20);
     let closed = Held::reads(&mut ex);
-    ex.put_all(&[src.join("a.txt")], &dest, DropOp::Copy, false, &mut ctx);
+    ex.put_all(&[src.join("a.txt")], &dest, DropOp::Copy, None, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     match ex.dialog() {
         Some(Dialog::Message { title, text, .. }) => assert_eq!(
@@ -77,7 +77,7 @@ fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
     let (mut ctx, mut ex) = folder_window(&dest);
     let checking = Held::reads(&mut ex);
     for name in ["a.txt", "b.txt"] {
-        ex.put_all(&[src.join(name)], &dest, DropOp::Copy, false, &mut ctx);
+        ex.put_all(&[src.join(name)], &dest, DropOp::Copy, None, &mut ctx);
     }
     let statting = Held::reads(&mut ex);
     drop(checking);
@@ -105,7 +105,7 @@ fn a_failure_raised_while_a_prompts_files_are_read_comes_up_after_the_prompt() {
     let (_t, src, dest) = two_folders(&[("a.txt", "x")], &[("a.txt", "x")]);
     let (mut ctx, mut ex) = folder_window(&dest);
     let checking = Held::reads(&mut ex);
-    ex.put_all(&[src.join("a.txt")], &dest, DropOp::Copy, false, &mut ctx);
+    ex.put_all(&[src.join("a.txt")], &dest, DropOp::Copy, None, &mut ctx);
     let statting = Held::reads(&mut ex);
     drop(checking);
     wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
@@ -128,7 +128,7 @@ fn a_paste_whose_clash_check_answers_after_close_keeps_the_clashes_puts_the_rest
     let (_t, src, dest) = two_folders(&[("a.txt", "new"), ("b.txt", "b")], &[("a.txt", "old")]);
     let (mut ctx, mut ex) = folder_window(&dest);
     let closed = Held::reads(&mut ex);
-    ex.put_all(&[src.join("a.txt"), src.join("b.txt")], &dest, DropOp::Copy, false, &mut ctx);
+    ex.put_all(&[src.join("a.txt"), src.join("b.txt")], &dest, DropOp::Copy, None, &mut ctx);
     assert!(!ex.run(Command::Close, &mut ctx).quit, "the check is out");
     closed.let_go(&mut ex);
 
@@ -147,7 +147,7 @@ fn a_paste_whose_prompt_is_still_reading_at_close_keeps_the_clashes_puts_the_res
     let (mut ctx, mut ex) = folder_window(&dest);
     let checking = Held::reads(&mut ex);
     for batch in [&[src.join("a.txt"), src.join("c.txt")][..], &[src.join("b.txt")]] {
-        ex.put_all(batch, &dest, DropOp::Copy, false, &mut ctx);
+        ex.put_all(batch, &dest, DropOp::Copy, None, &mut ctx);
     }
     let statting = Held::reads(&mut ex);
     drop(checking);
@@ -178,7 +178,7 @@ fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste(
     let (mut ctx, mut ex) = folder_window(&dest);
     let checking = Held::reads(&mut ex);
     for batch in [&[src.join("a.txt")][..], &[src.join("b.txt"), src.join("d.txt")]] {
-        ex.put_all(batch, &dest, DropOp::Copy, false, &mut ctx);
+        ex.put_all(batch, &dest, DropOp::Copy, None, &mut ctx);
     }
     let statting = Held::reads(&mut ex);
     drop(checking);
@@ -218,7 +218,7 @@ fn closing_with_the_replace_prompt_up_answers_no_puts_the_rest_and_quits() {
     );
     let (mut ctx, mut ex) = folder_window(&dest);
     for batch in [&[src.join("a.txt"), src.join("c.txt")][..], &[src.join("b.txt")]] {
-        ex.put_all(batch, &dest, DropOp::Copy, false, &mut ctx);
+        ex.put_all(batch, &dest, DropOp::Copy, None, &mut ctx);
     }
     wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty() && !ex.reading());
     assert!(asked(&ex).is_some() && ex.pastes_waiting() == 1);
@@ -394,7 +394,6 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
         let (mut ctx, mut ex) = folder_window(&dest);
         copied_earlier(&dest, &mut ex);
         let pending = PendingPut {
-            select_landed: false,
             ..PendingPut::new(
                 DropOp::Copy,
                 vec![PutItem::new(t.path().join("Reports"), "Reports", DropOp::Copy)],
@@ -656,7 +655,7 @@ fn the_prompt_names_the_work_cancel_stops() {
         (std::slice::from_ref(&a), DropOp::Copy, None),
     ];
     for (paths, op, want) in cases {
-        ex.put_all(paths, &dest, op, false, &mut ctx);
+        ex.put_all(paths, &dest, op, None, &mut ctx);
         match ex.dialog() {
             Some(Dialog::Replace(r)) => assert_eq!(r.fields.cancels, want),
             _ => panic!("the replace prompt is up"),

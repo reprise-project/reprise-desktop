@@ -391,7 +391,9 @@ fn two_folders_that_swap_names_in_one_rename_keep_their_own_tabs_nodes_sorts_and
     // As a rename that numbers them the other way round does.
     let steps = vec![(a.clone(), held.clone()), (b.clone(), a.clone()), (held, b.clone())];
     let landed = vec![b.clone(), a.clone()];
-    ex.remove(crate::removing::PendingRemoval::rename(steps, landed, String::new()), &ctx);
+    let mut renames = crate::removing::PendingRemoval::rename(steps, landed, String::new());
+    renames.since = Some(ex.touches);
+    ex.remove(renames, &ctx);
     ex.finish_puts(&mut ctx);
     follows(&ex, 1, "A", &b);
     follows(&ex, 2, "B", &a);
@@ -469,7 +471,7 @@ fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
     type_text(&mut ex, "B", &mut ctx);
     let made = dir.folder("New folder");
 
-    ex.item_made("New folder", Ok(made), true, &mut ctx);
+    ex.item_made("New folder", Ok(made), (true, Some(ex.touches)), &mut ctx);
     assert!(ex.sv.edit.is_none());
     let boxed = ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
     assert_eq!(boxed.as_deref(), Some("B"));

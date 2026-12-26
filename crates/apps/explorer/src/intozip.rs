@@ -124,7 +124,7 @@ impl Explorer {
                 zip_clashes(&archives.entries(&at)?, &under, &paths)
             }
         };
-        let zip = zip.to_path_buf();
+        let (zip, since) = (zip.to_path_buf(), Some(self.touches));
         let title = reprisefs::compress::failure_title();
         self.act(ctx, Action::reads(title.clone()), read, move |ex, read, ctx| {
             let checked = match read {
@@ -139,7 +139,9 @@ impl Explorer {
                 return ex.message_box(&title, text, ctx);
             }
             let gone = reprisefs::replace::every_file(&checked.clashes);
-            let pending = PendingPut::into_zip(&paths, &zip, checked.folders, checked.into, taken);
+            let mut pending =
+                PendingPut::into_zip(&paths, &zip, checked.folders, checked.into, taken);
+            pending.since = since;
             ex.ask_replace(
                 crate::fileops::Pending::Put(pending),
                 // A put into a zip replaces whatever it lands on.
@@ -161,7 +163,7 @@ impl Explorer {
             New::CompressedFolder => Made::Zip,
         };
         let batch = Batch::MakeInZip { zip: zip.to_path_buf(), under: inner.to_path_buf(), made };
-        self.queue_archive_job(batch, ctx);
+        self.queue_archive_job(batch, Some(self.touches), ctx);
         Reply::none()
     }
 
@@ -174,7 +176,7 @@ impl Explorer {
         ctx: &Ctx,
     ) -> Reply {
         let batch = Batch::DeleteInZip { zip, roots, for_good };
-        self.queue_archive_job(batch, ctx);
+        self.queue_archive_job(batch, Some(self.touches), ctx);
         Reply::redraw_all()
     }
 
@@ -185,7 +187,7 @@ impl Explorer {
         };
         let zip = zip.to_path_buf();
         let name = name.into();
-        self.queue_archive_job(Batch::RenameInZip { zip, from, name }, ctx);
+        self.queue_archive_job(Batch::RenameInZip { zip, from, name }, Some(self.touches), ctx);
         Reply::redraw()
     }
 
@@ -225,6 +227,7 @@ impl Explorer {
             .collect();
         self.queue_archive_job(
             Batch::AddToZip { zip: pending.dir, adds, shown: entries, taken: pending.taken },
+            pending.since,
             ctx,
         );
         Reply::none()

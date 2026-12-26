@@ -3,8 +3,8 @@
 use crate::cli::{Alone, Start};
 use crate::place::{Found, Listed, Place, archive_place, list};
 use crate::{
-    AfterRead, Checking, Explorer, Focus, Follow, NoteAct, Read, Reading, Unmounted, departures,
-    mediaprobe, pane, place, search, zipkey,
+    AfterRead, Checking, Explorer, Focus, Follow, NoteAct, Read, Reading, Since, Unmounted,
+    departures, mediaprobe, pane, place, search, zipkey,
 };
 use repriseapp::listicons::ReadIcons;
 use repriseapp::listjob::Job;
@@ -200,7 +200,7 @@ impl Explorer {
         }
         ex.for_desktop = matches!(alone, Some(Alone::Delete { .. } | Alone::EmptyBin));
         if !select.is_empty() {
-            ex.select_once_listed(place.clone(), select, ctx);
+            ex.select_once_listed(place.clone(), select, Some(ex.touches), ctx);
         }
         if let Some(job) = check {
             // A listing still being read means the mount is slow: the check would be too.
@@ -249,7 +249,7 @@ impl Explorer {
         };
         let reply = show(self, place.clone(), ctx);
         if let Some(left) = left {
-            self.select_once_listed(place, vec![left], ctx);
+            self.select_once_listed(place, vec![left], Some(self.touches), ctx);
         }
         reply
     }
@@ -260,11 +260,17 @@ impl Explorer {
     }
 
     /// Selects `paths` in `place`, the first scrolled into view ([`Explorer::once_listed`]).
-    pub(crate) fn select_once_listed(&mut self, place: Place, paths: Vec<PathBuf>, ctx: &mut Ctx) {
+    pub(crate) fn select_once_listed(
+        &mut self,
+        place: Place,
+        paths: Vec<PathBuf>,
+        since: Since,
+        ctx: &mut Ctx,
+    ) {
         if self.late {
             return;
         }
-        let _ = self.once_listed(place, AfterRead::Select(paths), ctx);
+        let _ = self.once_listed(place, AfterRead::Select(paths, since), ctx);
     }
 
     /// Runs `after` on `place`'s listing: now when it is the listing shown, else once the read
@@ -285,23 +291,30 @@ impl Explorer {
         let mut reply = Reply::none();
         for a in after {
             reply = reply.and(match a {
-                AfterRead::Select(paths) => {
+                AfterRead::Select(_, since)
+                | AfterRead::Made(_, _, since)
+                | AfterRead::LeaveAddress(since)
+                    if since != Some(self.touches) =>
+                {
+                    Reply::none()
+                }
+                AfterRead::Select(paths, _) => {
                     self.select_shown(&paths, ctx);
                     Reply::none()
                 }
-                AfterRead::Made(path, rename) => {
+                AfterRead::Made(path, rename, _) => {
                     self.pick_made(path, rename, ctx);
                     Reply::none()
                 }
                 AfterRead::Search(text) => self.search_in_place(text, ctx),
                 AfterRead::New(_) if self.unread.is_some() => Reply::none(),
                 AfterRead::New(cmd) => self.run(cmd, ctx),
-                AfterRead::LeaveAddress if self.focus == Focus::Address => {
+                AfterRead::LeaveAddress(_) if self.focus == Focus::Address => {
                     self.focus = Focus::View;
                     self.sync_nav_row();
                     Reply::redraw()
                 }
-                AfterRead::LeaveAddress => Reply::none(),
+                AfterRead::LeaveAddress(_) => Reply::none(),
             });
         }
         reply
@@ -644,12 +657,10 @@ impl Explorer {
         let moved = place != self.place;
         if moved {
             self.departures.leave();
-            if !self.sv.selection.is_empty() {
-                self.close_menus();
-            }
+            self.close_menus();
             self.settings.follow_folder(place.sort_key().as_deref());
             let tab_put = self.settings.view.is_none()
-                && (self.tab_view.as_ref()).is_some_and(|(p, ..)| *p == place);
+                && (self.tab_view.as_ref()).is_some_and(|t| t.place == place);
             if !tab_put {
                 let view = self.settings.folder_view(pane::kind_view(&self.roots, &place));
                 match &mut self.folder_mode {

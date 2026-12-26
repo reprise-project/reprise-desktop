@@ -76,7 +76,6 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
     let gate = std::sync::Mutex::new(gate);
     let pending = PendingPut {
         label: None,
-        select_landed: false,
         ..PendingPut::new(
             DropOp::Shortcut,
             vec![PutItem {

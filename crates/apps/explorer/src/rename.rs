@@ -4,7 +4,7 @@ use crate::place::{Place, in_archive};
 use crate::removing::PendingRemoval;
 use crate::replacelook::Count;
 use crate::shares::Asking;
-use crate::{Explorer, Focus};
+use crate::{Explorer, Focus, Since};
 use repriseapp::{Ctx, KeyInput, Reply};
 use reprisefs::batchrename;
 use reprisefs::bydate::{Date, Photo, Said};
@@ -547,7 +547,7 @@ impl Explorer {
 
     /// Renames `t.from` to `to` on a job; [`Explorer::rename_done`] takes the answer.
     fn rename_path(&mut self, t: Typed, to: PathBuf, ctx: &mut Ctx) -> Reply {
-        let (from, dest) = (t.from.clone(), to.clone());
+        let (from, dest, since) = (t.from.clone(), to.clone(), Some(self.touches));
         let work = move |gate: &Gate| {
             if !gate.change(&from) {
                 return (Ok(()), Vec::new());
@@ -561,7 +561,7 @@ impl Explorer {
             }
         };
         self.act_undoably(ctx, Action::changes(tr!("rename-title")), work, move |ex, done, ctx| {
-            ex.rename_done(&t, to, done, ctx)
+            ex.rename_done(&t, (to, since), done, ctx)
         })
     }
 
@@ -571,7 +571,7 @@ impl Explorer {
     fn rename_done(
         &mut self,
         t: &Typed,
-        to: PathBuf,
+        (to, since): (PathBuf, Since),
         done: std::io::Result<()>,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -606,20 +606,20 @@ impl Explorer {
             };
         }
         let reply = self.refresh(ctx);
-        self.select_renamed(vec![to], ctx);
+        self.select_renamed(vec![to], since, ctx);
         reply
     }
 
     /// Selects the items renamed to `to` in the listing or search just asked for, which kept the
     /// selection by path and so lost it.
-    pub(crate) fn select_renamed(&mut self, to: Vec<PathBuf>, ctx: &mut Ctx) {
-        if self.late {
+    pub(crate) fn select_renamed(&mut self, to: Vec<PathBuf>, since: Since, ctx: &mut Ctx) {
+        if self.late || since != Some(self.touches) {
             return;
         }
         if self.reading.is_some() {
-            self.select_once_listed(self.place.clone(), to, ctx);
+            self.select_once_listed(self.place.clone(), to, since, ctx);
         } else if self.search_job.is_some() {
-            self.renamed = Some((to, self.selection_paths()));
+            self.renamed = Some((to, since));
         } else if to.iter().any(|path| self.index_of(path).is_some()) {
             self.select_paths(&to);
             self.refresh_chrome(ctx);
@@ -1145,7 +1145,9 @@ impl Explorer {
                     .map(|((path, _), r)| path.with_file_name(&r.new))
                     .collect();
                 let from = self.place.title_in(&self.shares.shares);
-                self.remove(PendingRemoval::rename(steps, landed, from), ctx);
+                let mut renames = PendingRemoval::rename(steps, landed, from);
+                renames.since = Some(self.touches);
+                self.remove(renames, ctx);
                 Reply::redraw_all()
             }
             form::Event::None => Reply::none(),
@@ -1163,7 +1165,7 @@ pub(crate) mod tests {
     use reprisekit::controls::form::Control;
     use std::sync::atomic::Ordering;
 
-    fn names(dir: &std::path::Path) -> Vec<String> {
+    pub(crate) fn names(dir: &std::path::Path) -> Vec<String> {
         let mut n: Vec<String> = std::fs::read_dir(dir)
             .expect("the folder")
             .map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned())
@@ -1205,7 +1207,12 @@ pub(crate) mod tests {
         }
     }
 
-    fn type_into(ex: &mut Explorer, id: &'static str, text: &str, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn type_into(
+        ex: &mut Explorer,
+        id: &'static str,
+        text: &str,
+        ctx: &mut Ctx,
+    ) -> Reply {
         if let Some(edit) = form_of(ex).edit_mut(id) {
             *edit = TextEdit::new(text, false);
         }
@@ -1894,7 +1901,7 @@ pub(crate) mod tests {
         let taken = std::io::Error::from(std::io::ErrorKind::AlreadyExists);
 
         let typed = Typed { tree: false, from: it.path, text: "b.txt".into() };
-        ex.rename_done(&typed, dir.path().join("b.txt"), Err(taken), &mut ctx);
+        ex.rename_done(&typed, (dir.path().join("b.txt"), None), Err(taken), &mut ctx);
 
         assert!(ex.dialog().is_some());
         let (i, edit) = ex.sv.edit.as_ref().expect("the other rename box");

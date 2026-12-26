@@ -7,7 +7,7 @@
 
 use crate::copydlg::Progress;
 use crate::place::Place;
-use crate::{AfterRead, Explorer};
+use crate::{AfterRead, Explorer, Since};
 use repriseapp::{CopyLater, Ctx, Reply};
 use reprisefs::archive::{self, Scratch, Store};
 use reprisefs::compress::{self, Compress};
@@ -59,6 +59,7 @@ pub(crate) struct Extracting {
     renaming: Option<(PathBuf, PathBuf, PathBuf)>,
     /// The folder of the zip that New makes an item in, which is named there.
     making: Option<Place>,
+    since: Since,
 }
 
 /// The copies a compressed folder's Copy put on the clipboard. Replacing them lets go of them;
@@ -196,7 +197,7 @@ impl Explorer {
     /// Extract Here (`here`) or Extract to on the archives at `paths`, after the job running.
     fn extract_paths(&mut self, paths: Vec<PathBuf>, here: bool, ctx: &Ctx) {
         let batch = (paths.into_iter()).map(|src| Archive { src, here, to: None }).collect();
-        self.queue_archive_job(Batch::Extract(batch), ctx);
+        self.queue_archive_job(Batch::Extract(batch), Some(self.touches), ctx);
     }
 
     /// `--extract`: the row `at` of an archive's menu on the archives at `paths`, with no folder
@@ -235,7 +236,7 @@ impl Explorer {
         let batch = (archives.into_iter())
             .map(|src| Archive { src, here: false, to: Some(dir.clone()) })
             .collect();
-        self.queue_archive_job(Batch::Extract(batch), ctx);
+        self.queue_archive_job(Batch::Extract(batch), Some(self.touches), ctx);
     }
 
     /// Where Extract puts the entries picked in the compressed folder shown, as its listing read
@@ -283,9 +284,10 @@ impl Explorer {
     /// may not lie in the cache folder comes out in the target, as memory may be too small.
     pub(crate) fn copy_out(&mut self, picks: Picks, then: Then, ctx: &mut Ctx) -> Reply {
         let store = self.archives.store(&picks.archive);
+        let since = Some(self.touches);
         let dest = match &then {
             Then::Into(dest) if store != Store::Cache => dest.clone(),
-            _ => return self.copy_out_in(Scratch::new(&store), picks, then, ctx),
+            _ => return self.copy_out_in(Scratch::new(&store), picks, (then, since), ctx),
         };
         // A folder that takes none, like a zip, says why in the put, or takes the copies.
         let make = move |_: &reprisefs::deadline::Gate| {
@@ -293,7 +295,7 @@ impl Explorer {
         };
         let action = crate::acting::Action::changes(tr!("archive-open-failed-title"));
         self.act(ctx, action, make, move |ex, scratch, ctx| {
-            ex.copy_out_in(scratch, picks, then, ctx)
+            ex.copy_out_in(scratch, picks, (then, since), ctx)
         })
     }
 
@@ -301,7 +303,7 @@ impl Explorer {
         &mut self,
         scratch: std::io::Result<Scratch>,
         picks: Picks,
-        then: Then,
+        (then, since): (Then, Since),
         ctx: &mut Ctx,
     ) -> Reply {
         let scratch = match scratch {
@@ -312,7 +314,7 @@ impl Explorer {
             Then::Clipboard(copy) => Some(copy.clone()),
             Then::Into(_) => None,
         };
-        self.queue_archive_job(Batch::CopyOut { picks, scratch, then }, ctx);
+        self.queue_archive_job(Batch::CopyOut { picks, scratch, then }, since, ctx);
         Reply { copy_later, ..Reply::none() }
     }
 
@@ -361,7 +363,7 @@ impl Explorer {
     /// on a job, after the one running.
     pub(crate) fn compress(&mut self, ctx: &mut Ctx) -> Reply {
         if let Some(c) = self.compress_target() {
-            self.queue_archive_job(Batch::Compress(c), ctx);
+            self.queue_archive_job(Batch::Compress(c), Some(self.touches), ctx);
         }
         Reply::none()
     }
@@ -377,22 +379,23 @@ impl Explorer {
             c
         };
         let action = crate::acting::Action::reads(compress::failure_title());
-        self.act(ctx, action, work, |ex, c, ctx| {
+        let since = Some(self.touches);
+        self.act(ctx, action, work, move |ex, c, ctx| {
             if let Some(c) = c {
-                ex.queue_archive_job(Batch::Compress(c), ctx);
+                ex.queue_archive_job(Batch::Compress(c), since, ctx);
             }
             Reply::none()
         })
     }
 
-    pub(crate) fn queue_archive_job(&mut self, batch: Batch, ctx: &Ctx) {
+    pub(crate) fn queue_archive_job(&mut self, batch: Batch, since: Since, ctx: &Ctx) {
         match self.extracting {
-            Some(_) => self.extract_queue.push_back(batch),
-            None => self.start_archive_job(batch, ctx),
+            Some(_) => self.extract_queue.push_back((batch, since)),
+            None => self.start_archive_job((batch, since), ctx),
         }
     }
 
-    fn start_archive_job(&mut self, mut batch: Batch, ctx: &Ctx) {
+    fn start_archive_job(&mut self, (mut batch, since): (Batch, Since), ctx: &Ctx) {
         let name = |p: Option<&std::path::Path>| {
             p.and_then(|p| p.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
@@ -521,6 +524,7 @@ impl Explorer {
             taken,
             renaming,
             making,
+            since,
         });
     }
 
@@ -702,7 +706,7 @@ impl Explorer {
                 Then::Into(dir) => {
                     let unwatched = ex.progress.unwatched();
                     self.put_holds.extend(ex.scratch.map(|scratch| (scratch, unwatched)));
-                    self.put_all(&landed, &dir, DropOp::Copy, true, ctx)
+                    self.put_all(&landed, &dir, DropOp::Copy, ex.since, ctx)
                 }
             };
             return Some(match boxed {
@@ -734,16 +738,16 @@ impl Explorer {
         let here: Vec<PathBuf> =
             landed.into_iter().filter(|f| f.parent() == shown.as_deref()).collect();
         if !here.is_empty() {
-            self.select_once_listed(self.place.clone(), here, ctx);
+            self.select_once_listed(self.place.clone(), here, ex.since, ctx);
         }
         if let Some((zip, from, to)) = ex.renaming.filter(|_| landed_all) {
             let _ = self.follow_rename_in(&zip, &from, &to, ctx);
             let entry = crate::place::in_archive(&zip, &to);
             let folder = from.parent().unwrap_or(Path::new("")).to_path_buf();
-            self.select_once_listed(Place::Archive(zip, folder), vec![entry], ctx);
+            self.select_once_listed(Place::Archive(zip, folder), vec![entry], ex.since, ctx);
         }
         if let Some((place, made)) = ex.making.zip(made) {
-            let _ = self.once_listed(place, AfterRead::Made(made, true), ctx);
+            let _ = self.once_listed(place, AfterRead::Made(made, true, ex.since), ctx);
         }
         if let Some(next) = self.extract_queue.pop_front() {
             self.start_archive_job(next, ctx);
