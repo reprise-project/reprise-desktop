@@ -2,7 +2,7 @@
 //! the share dialog or a drag in the region select is the consent; the rest ask through the Access
 //! prompt unless the frontend's permission store settled it ([`plan`]). The files are a hand-over
 //! to the app, kept in the runtime dir for `KEEP` up to `MAX_KEPT_BYTES`. Only an interactive
-//! call's share dialog waits, the seconds of its Delay box ([`offers_delay`]); a wait that ends
+//! call's share dialog waits, the seconds of its Delay box ([`Plan::Pick`]); a wait that ends
 //! with the desktop locked takes nothing. PickColor needs no prompt: the click is the consent.
 
 use crate::stills::{Output, grab, grab_framed};
@@ -112,9 +112,11 @@ impl Screenshot {
                 return (crate::RESPONSE_OTHER, HashMap::new());
             }
         };
-        let delay = match offers_delay(&plan, options) {
-            true => Some(blocking::unblock(|| repriseconf::current().screenshot.delay).await),
-            false => None,
+        let delay = match plan {
+            Plan::Pick(_, true) => {
+                Some(blocking::unblock(|| repriseconf::current().screenshot.delay).await)
+            }
+            _ => None,
         };
         let chosen = self.choose(plan, request, app_id, parent_window, delay).await;
         let (shot, wait) = match chosen {
@@ -183,7 +185,7 @@ impl Screenshot {
         delay: Option<u8>,
     ) -> Result<Option<(Shot, u8)>, String> {
         let shot = match plan {
-            Plan::Pick(types) => {
+            Plan::Pick(types, _) => {
                 let owner = self.owner(request, parent_window).await;
                 let parent = owner.handle.clone();
                 let id = app_id.to_string();
@@ -276,8 +278,9 @@ fn picked(rgb: Option<u32>) -> (u32, HashMap<String, OwnedVariant>) {
 /// How a Screenshot call chooses what it takes, and so where its consent comes from.
 #[derive(Debug, PartialEq, Eq)]
 enum Plan {
-    /// The screen or window, of the `SOURCE_*` kinds, the user picks in the share picker.
-    Pick(u32),
+    /// The screen or window, of the `SOURCE_*` kinds, the user picks in the share picker, which
+    /// shows a Delay box when `true`: the only wait a Screenshot call makes.
+    Pick(u32, bool),
     /// The area the user drags in the compositor's region select.
     Area,
     /// Every screen (the client's in lock mode), after the Access prompt when `ask`.
@@ -286,30 +289,23 @@ enum Plan {
     ActiveWindow { ask: bool },
 }
 
-/// An interactive call picks in the share picker, and a Window target always does; an Area
-/// target always drags. A Screen target or none takes every screen, and an Active Window
-/// target the focused window, both asking as [`needs_consent`] says. Err for a `target` not in
-/// `AVAILABLE_TARGETS`.
+/// A pick or a drag is the consent; any other call asks unless it is not interactive and the
+/// frontend's permission store settled it. Err for a `target` not in `AVAILABLE_TARGETS`.
 fn plan(options: &HashMap<String, Variant<'_>>) -> Result<Plan, String> {
-    let interactive = matches!(options.get("interactive"), Some(Variant::Bool(true)));
-    let ask = needs_consent(options);
+    let flag = |key| matches!(options.get(key), Some(Variant::Bool(true)));
+    let interactive = flag("interactive");
+    let ask = interactive || !flag("permission_store_checked");
     match options.get("target") {
-        None if interactive => Ok(Plan::Pick(crate::SOURCE_MONITOR | crate::SOURCE_WINDOW)),
-        Some(Variant::U32(TARGET_SCREEN)) if interactive => Ok(Plan::Pick(crate::SOURCE_MONITOR)),
+        None if interactive => Ok(Plan::Pick(crate::SOURCE_MONITOR | crate::SOURCE_WINDOW, true)),
+        Some(Variant::U32(TARGET_SCREEN)) if interactive => {
+            Ok(Plan::Pick(crate::SOURCE_MONITOR, true))
+        }
         None | Some(Variant::U32(TARGET_SCREEN)) => Ok(Plan::Desktop { ask }),
-        Some(Variant::U32(TARGET_WINDOW)) => Ok(Plan::Pick(crate::SOURCE_WINDOW)),
+        Some(Variant::U32(TARGET_WINDOW)) => Ok(Plan::Pick(crate::SOURCE_WINDOW, interactive)),
         Some(Variant::U32(TARGET_AREA)) => Ok(Plan::Area),
         Some(Variant::U32(TARGET_ACTIVE_WINDOW)) => Ok(Plan::ActiveWindow { ask }),
         Some(v) => Err(format!("target {v} is not served")),
     }
-}
-
-/// Whether the call's share dialog shows a Delay box, the only wait a Screenshot call makes:
-/// an interactive pick. A drag, a prompt or a non-interactive Window target's pick takes the
-/// picture at once.
-fn offers_delay(plan: &Plan, options: &HashMap<String, Variant<'_>>) -> bool {
-    let interactive = matches!(options.get("interactive"), Some(Variant::Bool(true)));
-    interactive && matches!(plan, Plan::Pick(_))
 }
 
 #[derive(Debug)]
@@ -321,13 +317,6 @@ enum Shot {
     Framed(String),
     /// An area in logical layout coordinates.
     Area(Rect),
-}
-
-/// False only when the frontend already settled the `screenshot`
-/// permission: a non-interactive call with `permission_store_checked`.
-fn needs_consent(options: &HashMap<String, Variant<'_>>) -> bool {
-    let flag = |key| matches!(options.get(key), Some(Variant::Bool(true)));
-    flag("interactive") || !flag("permission_store_checked")
 }
 
 /// The screen ([`crate::on_desk`] for `desk`) or window, of the `types` kinds, the user picks for
@@ -692,28 +681,6 @@ mod tests {
     }
 
     #[test]
-    fn only_an_interactive_pick_offers_a_delay() {
-        let waits = |options: HashMap<String, Variant<'static>>| {
-            offers_delay(&plan(&options).unwrap(), &options)
-        };
-        let interactive = [("interactive", true), ("permission_store_checked", true)];
-        let checked = [("permission_store_checked", true)];
-        for t in [TARGET_SCREEN, TARGET_WINDOW] {
-            assert!(waits(with_target(&interactive, t)), "target {t}");
-        }
-        assert!(waits(opts(&interactive)), "no target");
-        for t in [TARGET_AREA, TARGET_ACTIVE_WINDOW] {
-            assert!(!waits(with_target(&interactive, t)), "interactive target {t}");
-        }
-        for pairs in [&[][..], &checked] {
-            assert!(!waits(opts(pairs)), "non-interactive {pairs:?}");
-            for t in [TARGET_SCREEN, TARGET_WINDOW, TARGET_AREA, TARGET_ACTIVE_WINDOW] {
-                assert!(!waits(with_target(pairs, t)), "non-interactive {pairs:?} {t}");
-            }
-        }
-    }
-
-    #[test]
     fn a_pick_or_a_drag_is_the_consent_and_the_rest_ask_unless_the_store_settled_it() {
         let both = crate::SOURCE_MONITOR | crate::SOURCE_WINDOW;
         let checked = [("permission_store_checked", true)];
@@ -723,12 +690,13 @@ mod tests {
             (opts(&[("permission_store_checked", false)]), Plan::Desktop { ask: true }),
             (opts(&checked), Plan::Desktop { ask: false }),
             (opts(&[("interactive", false), checked[0]]), Plan::Desktop { ask: false }),
-            (opts(&interactive), Plan::Pick(both)),
+            (opts(&interactive), Plan::Pick(both, true)),
             (with_target(&[], TARGET_SCREEN), Plan::Desktop { ask: true }),
             (with_target(&checked, TARGET_SCREEN), Plan::Desktop { ask: false }),
-            (with_target(&interactive, TARGET_SCREEN), Plan::Pick(crate::SOURCE_MONITOR)),
-            (with_target(&checked, TARGET_WINDOW), Plan::Pick(crate::SOURCE_WINDOW)),
-            (with_target(&interactive, TARGET_WINDOW), Plan::Pick(crate::SOURCE_WINDOW)),
+            (with_target(&interactive, TARGET_SCREEN), Plan::Pick(crate::SOURCE_MONITOR, true)),
+            (with_target(&[], TARGET_WINDOW), Plan::Pick(crate::SOURCE_WINDOW, false)),
+            (with_target(&checked, TARGET_WINDOW), Plan::Pick(crate::SOURCE_WINDOW, false)),
+            (with_target(&interactive, TARGET_WINDOW), Plan::Pick(crate::SOURCE_WINDOW, true)),
             (with_target(&[], TARGET_AREA), Plan::Area),
             (with_target(&checked, TARGET_AREA), Plan::Area),
             (with_target(&interactive, TARGET_AREA), Plan::Area),
