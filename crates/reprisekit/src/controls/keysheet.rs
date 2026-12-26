@@ -1,5 +1,5 @@
-//! The keyboard shortcut sheet: groups of bindings in columns, a group never split across two. It
-//! takes no clicks.
+//! The keyboard shortcut sheet: groups of bindings in columns. A group breaks across two only where
+//! the sheet is taller than its room otherwise. It takes no clicks.
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::{Paint, panel};
@@ -7,6 +7,7 @@ use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits, Theme};
 use accesskit::{NodeId, Role};
+use std::ops::Range;
 
 pub fn title() -> String {
     tr!("keysheet-title")
@@ -50,43 +51,89 @@ pub struct Layout {
     pub width: i32,
     pub height: i32,
     pub title: Rect,
-    /// The full column width each.
-    pub headings: Vec<Rect>,
-    /// Each group's rows: the keys' rect and the description's.
-    pub rows: Vec<Vec<(Rect, Rect)>>,
+    pub parts: Vec<Part>,
     pub columns: usize,
 }
 
-/// The fewest columns of `heights` (stacked `gap` apart, in order) no taller than `limit`.
-fn columns_needed(heights: &[i32], gap: i32, limit: i32) -> usize {
-    let (mut cols, mut used) = (1, 0);
-    for &h in heights {
-        if used > 0 && used + gap + h > limit {
-            cols += 1;
-            used = h;
-        } else if used > 0 {
-            used += gap + h;
-        } else {
-            used = h;
-        }
-    }
-    cols
+/// The rows of one group that stand in one column.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    /// Its place in [`KeySheet::groups`].
+    pub group: usize,
+    /// The group's first row here.
+    pub first: usize,
+    /// The full column width.
+    pub heading: Rect,
+    /// The keys' rect and the description's.
+    pub rows: Vec<(Rect, Rect)>,
 }
 
-fn balanced_limit(heights: &[i32], gap: i32, cols: usize) -> i32 {
-    let (mut lo, mut hi) = (
-        heights.iter().copied().max().unwrap_or(0),
-        heights.iter().sum::<i32>() + gap * heights.len() as i32,
-    );
+/// Logical px of a heading, of a row and between two groups.
+#[derive(Clone, Copy)]
+struct Steps {
+    head: i32,
+    line: i32,
+    gap: i32,
+}
+
+struct Span {
+    group: usize,
+    rows: Range<usize>,
+    col: i32,
+    /// From the top of the columns.
+    y: i32,
+}
+
+/// The groups in order in columns no taller than `limit`. One that does not fit goes into the next
+/// column whole, or with `breaks` from the first row that is past the limit.
+fn stack(groups: &[Group], m: Steps, limit: i32, breaks: bool) -> Vec<Span> {
+    let mut spans = Vec::new();
+    let (mut col, mut y) = (0, 0);
+    for (group, g) in groups.iter().enumerate() {
+        let mut first = 0;
+        loop {
+            let top = if y > 0 { y + m.gap } else { 0 };
+            let left = g.rows.len() - first;
+            let room = (limit - top - m.head).div_euclid(m.line);
+            let n = if left as i32 <= room {
+                left
+            } else if breaks && room > 0 {
+                room as usize
+            } else if y > 0 {
+                (col, y) = (col + 1, 0);
+                continue;
+            } else {
+                left
+            };
+            spans.push(Span { group, rows: first..first + n, col, y: top });
+            y = top + m.head + n as i32 * m.line;
+            first += n;
+            if first == g.rows.len() {
+                break;
+            }
+        }
+    }
+    spans
+}
+
+fn columns(spans: &[Span]) -> i32 {
+    spans.last().map_or(1, |s| s.col + 1)
+}
+
+/// `groups` in at most `cols` columns, the tallest as short as can be.
+fn balanced(groups: &[Group], m: Steps, cols: i32, breaks: bool) -> Vec<Span> {
+    let heights = || groups.iter().map(|g| m.head + g.rows.len() as i32 * m.line);
+    let least = if breaks { m.head + m.line } else { heights().max().unwrap_or(0) };
+    let (mut lo, mut hi) = (least, heights().sum::<i32>() + m.gap * groups.len() as i32);
     while lo < hi {
         let mid = (lo + hi) / 2;
-        if columns_needed(heights, gap, mid) <= cols {
+        if columns(&stack(groups, m, mid, breaks)) <= cols {
             hi = mid;
         } else {
             lo = mid + 1;
         }
     }
-    lo
+    stack(groups, m, lo, breaks)
 }
 
 /// `text`'s width in logical px, measured at `theme`'s scale and text size.
@@ -96,11 +143,34 @@ fn width_of(text: &TextRenderer, theme: &Theme, s: &str, bold: bool) -> i32 {
     (w + scale - 1) / scale
 }
 
+/// [`layout`] at the largest text up to `theme`'s, never under 100%, that fits `room`, with the
+/// theme that draws it.
+pub fn fitted(
+    k: &KeySheet,
+    theme: &Theme,
+    text: &TextRenderer,
+    room: (i32, i32),
+) -> (Theme, Layout) {
+    let base = theme.text.base_px(theme.fonts.size_px);
+    let mut theme = theme.clone();
+    let mut lay = layout(k, &theme, text, room);
+    for u in theme.text.smaller() {
+        if lay.width <= room.0 && lay.height <= room.1 {
+            break;
+        }
+        theme.text = u;
+        theme.fonts.size_px = u.px(base);
+        lay = layout(k, &theme, text, room);
+    }
+    (theme, lay)
+}
+
 /// The fewest columns that keep the sheet within [`TALL`] of `room`'s height, at most as many as
 /// fit its width.
 pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)) -> Layout {
     let u: TextUnits = theme.text;
-    let (pad, line, head, gap) = (u.len(PAD), u.len(LINE_H), u.len(HEAD_H), u.len(GROUP_GAP));
+    let pad = u.len(PAD);
+    let m = Steps { head: u.len(HEAD_H), line: u.len(LINE_H), gap: u.len(GROUP_GAP) };
     let rows = k.groups.iter().flat_map(|g| &g.rows);
     let keys_need = (rows.clone()).map(|b| width_of(text, theme, &b.keys, true)).max().unwrap_or(0);
     let heads = k.groups.iter().map(|g| width_of(text, theme, &g.title, true));
@@ -113,48 +183,48 @@ pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)
     let keys_least = keys_need.min(u.len(KEYS_MAX));
     let col_gap = u.len(COL_GAP);
     let title_h = u.len(TITLE_H);
-    let heights: Vec<i32> = (k.groups.iter()).map(|g| head + g.rows.len() as i32 * line).collect();
     let least_col = keys_least + key_gap + what_w;
-    let max_cols = ((room.0 - 2 * pad + col_gap) / (least_col + col_gap)).max(1) as usize;
+    let max_cols = ((room.0 - 2 * pad + col_gap) / (least_col + col_gap)).max(1);
     let fit_h = room.1 * TALL / 100 - 2 * pad - title_h;
-    let cols = columns_needed(&heights, gap, fit_h).min(max_cols);
+    let top = pad + title_h;
+    let bottom = |spans: &[Span]| {
+        let ends = spans.iter().map(|s| s.y + m.head + s.rows.len() as i32 * m.line);
+        top + ends.max().unwrap_or(0)
+    };
+    let placed = |breaks: bool| {
+        let cols = columns(&stack(&k.groups, m, fit_h, breaks)).min(max_cols);
+        (cols, balanced(&k.groups, m, cols, breaks))
+    };
+    let (mut cols, mut spans) = placed(false);
+    if bottom(&spans) + pad > room.1 {
+        (cols, spans) = placed(true);
+    }
     // The columns come first; the chords take what room each has left, at least KEYS_MAX.
-    let per_col = (room.0 - 2 * pad - (cols as i32 - 1) * col_gap) / cols as i32;
+    let per_col = (room.0 - 2 * pad - (cols - 1) * col_gap) / cols;
     let keys_w = keys_need.min((per_col - key_gap - what_w).max(u.len(KEYS_MAX)));
     let col_w = keys_w + key_gap + what_w;
-    let limit = balanced_limit(&heights, gap, cols);
-    let mut headings = Vec::with_capacity(k.groups.len());
-    let mut placed = Vec::with_capacity(k.groups.len());
-    let top = pad + title_h;
-    let (mut col, mut y, mut bottom) = (0, top, top);
-    for (g, &h) in k.groups.iter().zip(&heights) {
-        if y > top && y - top + gap + h > limit {
-            col += 1;
-            y = top;
-        } else if y > top {
-            y += gap;
+    let part = |s: &Span| {
+        let (x, y) = (pad + s.col * (col_w + col_gap), top + s.y);
+        let rows = (0..s.rows.len() as i32).map(|i| {
+            let ry = y + m.head + i * m.line;
+            let keys = Rect::new(x, ry, keys_w, m.line);
+            (keys, Rect::new(x + keys_w + key_gap, ry, what_w, m.line))
+        });
+        Part {
+            group: s.group,
+            first: s.rows.start,
+            heading: Rect::new(x, y, col_w, m.head),
+            rows: rows.collect(),
         }
-        let x = pad + col * (col_w + col_gap);
-        headings.push(Rect::new(x, y, col_w, head));
-        let rows = (0..g.rows.len() as i32)
-            .map(|i| {
-                let ry = y + head + i * line;
-                (Rect::new(x, ry, keys_w, line), Rect::new(x + keys_w + key_gap, ry, what_w, line))
-            })
-            .collect();
-        placed.push(rows);
-        y += h;
-        bottom = bottom.max(y);
-    }
-    let used_cols = if k.groups.is_empty() { 1 } else { col + 1 };
+    };
+    let used_cols = columns(&spans);
     let width = 2 * pad + used_cols * col_w + (used_cols - 1) * col_gap;
     let width = width.max(2 * pad + width_of(text, theme, &title(), true));
     Layout {
         width,
-        height: bottom + pad,
+        height: bottom(&spans) + pad,
         title: Rect::new(pad, pad, width - 2 * pad, title_h),
-        headings,
-        rows: placed,
+        parts: spans.iter().map(part).collect(),
         columns: used_cols as usize,
     }
 }
@@ -191,8 +261,9 @@ fn body(
         text.measure(&t, bold, px)
     };
     put(c, lay.title, &title(), true);
-    for ((g, head), rows) in k.groups.iter().zip(&lay.headings).zip(&lay.rows) {
-        let label_w = put(c, *head, &g.title, true);
+    for p in &lay.parts {
+        let (g, head) = (&k.groups[p.group], p.heading);
+        let label_w = put(c, head, &g.title, true);
         let x0 = head.x * s + label_w + RULE_GAP * s;
         let (x1, y) = (head.right() * s, (head.y + head.height / 2) * s);
         if x0 < x1 {
@@ -201,7 +272,7 @@ fn body(
                 None => c.etched_hline_t(x0, x1, y, cs, s),
             }
         }
-        for (b, (keys, what)) in g.rows.iter().zip(rows) {
+        for (b, (keys, what)) in g.rows[p.first..].iter().zip(&p.rows) {
             put(c, *keys, &b.keys, true);
             put(c, *what, &b.what, false);
         }
@@ -212,10 +283,11 @@ fn body(
 pub fn access(k: &KeySheet, lay: &Layout, at: Rect, tree: &mut Tree, parent: NodeId) -> NodeId {
     let shift = |r: Rect| Rect::new(at.x + r.x, at.y + r.y, r.width, r.height);
     let id = tree.push(parent, "keysheet", access::named(Role::Group, at, &title()));
-    for (gi, ((g, head), rows)) in k.groups.iter().zip(&lay.headings).zip(&lay.rows).enumerate() {
-        let span = rows.iter().fold(*head, |r, (keys, what)| r.union(keys).union(what));
-        let gid = tree.push(id, gi, access::named(Role::Group, shift(span), &g.title));
-        for (i, (b, (keys, what))) in g.rows.iter().zip(rows).enumerate() {
+    for (pi, p) in lay.parts.iter().enumerate() {
+        let g = &k.groups[p.group];
+        let span = p.rows.iter().fold(p.heading, |r, (keys, what)| r.union(keys).union(what));
+        let gid = tree.push(id, pi, access::named(Role::Group, shift(span), &g.title));
+        for (i, (b, (keys, what))) in g.rows[p.first..].iter().zip(&p.rows).enumerate() {
             let line = format!("{}: {}", b.keys, b.what);
             tree.push(gid, i, access::static_text(shift(keys.union(what)), &line, true));
         }
@@ -262,16 +334,14 @@ mod tests {
         let theme = Theme::default();
         let lay = layout(&sample(), &theme, &fonts(), (1920, 500));
         assert_eq!(lay.columns, 2, "the fewest columns within 300 px");
-        let col_of = |r: &Rect| r.x;
-        let xs: Vec<i32> = lay.headings.iter().map(col_of).collect();
+        let xs: Vec<i32> = lay.parts.iter().map(|p| p.heading.x).collect();
         assert_eq!(xs[0], xs[1]);
         assert!(xs[2] > xs[0], "Launch and search starts the second column");
         assert!(lay.height <= 500 * TALL / 100);
-        let first_col_bottom = lay.rows[1].last().unwrap().0.bottom();
-        let second_col_bottom = lay.rows[4].last().unwrap().0.bottom();
+        let first_col_bottom = lay.parts[1].rows.last().unwrap().0.bottom();
+        let second_col_bottom = lay.parts[4].rows.last().unwrap().0.bottom();
         assert!((first_col_bottom - second_col_bottom).abs() <= 2 * LINE_H + HEAD_H);
-        let wide = lay.headings[2].x - lay.headings[0].x;
-        assert_eq!(wide, lay.headings[0].width + COL_GAP);
+        assert_eq!(xs[2] - xs[0], lay.parts[0].heading.width + COL_GAP);
     }
 
     #[test]
@@ -291,9 +361,9 @@ mod tests {
         let need = width_of(&text, &theme, chords, true);
         assert!(need > KEYS_MAX, "the chords are wider than the least column");
         let lay = layout(&k, &theme, &text, (1920, 1080));
-        assert_eq!(lay.rows[1][0].0.width, need, "a wide room holds every chord");
+        assert_eq!(lay.parts[1].rows[0].0.width, need, "a wide room holds every chord");
         let narrow = layout(&k, &theme, &text, (300, 1080));
-        assert_eq!(narrow.rows[1][0].0.width, KEYS_MAX, "a narrow room cuts them");
+        assert_eq!(narrow.parts[1].rows[0].0.width, KEYS_MAX, "a narrow room cuts them");
     }
 
     #[test]
@@ -310,11 +380,16 @@ mod tests {
     }
 
     #[test]
-    fn a_group_never_breaks_across_columns() {
-        let k = KeySheet { groups: vec![group("A", 10), group("B", 10)] };
-        let lay = layout(&k, &Theme::default(), &fonts(), (1920, 150));
-        for (head, rows) in lay.headings.iter().zip(&lay.rows) {
-            assert!(rows.iter().all(|(k, _)| k.x == head.x));
+    fn a_group_breaks_only_where_the_sheet_is_too_tall_otherwise() {
+        let k = KeySheet { groups: vec![group("A", 14), group("B", 6)] };
+        let whole: &[(usize, usize, usize, i32)] = &[(0, 0, 14, 0), (1, 0, 6, 1)];
+        let broken: &[(usize, usize, usize, i32)] = &[(0, 0, 11, 0), (0, 11, 3, 1), (1, 0, 6, 1)];
+        for (height, want) in [(292, whole), (291, broken), (100, broken)] {
+            let lay = layout(&k, &Theme::default(), &fonts(), (300, height));
+            let col = |p: &Part| (p.heading.x - PAD) / (p.heading.width + COL_GAP);
+            let got: Vec<_> =
+                lay.parts.iter().map(|p| (p.group, p.first, p.rows.len(), col(p))).collect();
+            assert_eq!(got, want, "{height} px");
         }
     }
 
@@ -324,8 +399,8 @@ mod tests {
         let big = base.with_text_size(200);
         let small = layout(&sample(), &base, &fonts(), (4000, 4000));
         let lay = layout(&sample(), &big, &fonts(), (4000, 4000));
-        assert_eq!(lay.headings[0].y, 2 * small.headings[0].y);
-        assert_eq!(lay.rows[0][0].0.height, 2 * LINE_H);
+        assert_eq!(lay.parts[0].heading.y, 2 * small.parts[0].heading.y);
+        assert_eq!(lay.parts[0].rows[0].0.height, 2 * LINE_H);
     }
 
     #[test]
