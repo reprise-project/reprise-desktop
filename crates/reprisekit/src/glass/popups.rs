@@ -40,11 +40,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 4] {
         .sizing(Insets::new(10, 9, 14, 11))
         .outset(Insets::new(0, 0, TIP_SHADOW, TIP_SHADOW))
         .content(Insets::new(5, TIP_TEXT_TOP, 5, 5));
-    let places = {
-        let mut a = Canvas::new(1, 1);
-        a.fill_rect(a.bounds(), PLACES_FILL);
-        PartImage::new(a, &[State::Normal], 1)
-    };
+    let places = PartImage::new(Canvas::new(1, 1).filled(PLACES_FILL), &[State::Normal], 1);
     [
         (Part::Tooltip, tip),
         (Part::CalendarBand, band()),
@@ -158,8 +154,7 @@ pub fn preview_close(d: i32) -> PartImage {
 
 /// Clear inside, so the box's own fill shows.
 fn calendar_frame() -> PartImage {
-    let mut a = Canvas::new(3, 3);
-    a.fill_rect(a.bounds(), CALENDAR_LINE);
+    let mut a = Canvas::new(3, 3).filled(CALENDAR_LINE);
     a.put_raw(1, 1, 0);
     let mut img = PartImage::new(a, &[State::Normal], 1).sizing(Insets::new(1, 1, 1, 1));
     img.border_only = true;

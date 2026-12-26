@@ -125,8 +125,8 @@ pub fn key_sheet(scale: i32) -> Canvas {
     let row_h = glass.iter().map(|p| p.0.height as i32).max().unwrap_or(0) + gap;
     let w =
         (striped.width as i32).max(glass.iter().map(|p| p.0.width as i32 + gap).sum::<i32>() + gap);
-    let mut c = Canvas::new(w as u32, striped.height + row_h as u32);
-    c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+    let mut c =
+        Canvas::new(w as u32, striped.height + row_h as u32).filled(Color::rgb(0xFF, 0xFF, 0xFF));
     c.blit_over(0, 0, &striped);
     let mut x = gap;
     for (p, left, top) in &glass {

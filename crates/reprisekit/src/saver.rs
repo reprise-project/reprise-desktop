@@ -633,8 +633,8 @@ fn line_canvas(text: &TextRenderer, line: &str, size_px: u32, max_w: i32, scale:
     let shown = text.ellipsize(line, room, false, size_px);
     let w = text.pinned(shown.lang).measure(&shown.text, false, size_px).min(room) + 2 * pad;
     let h = (size_px as i32 * 3 / 2) + 2 * pad;
-    let mut c = Canvas::with_scale(w.max(1) as u32, h.max(1) as u32, scale);
-    c.fill_rect(c.bounds(), Color::rgb(0, 0, 0));
+    let mut c =
+        Canvas::with_scale(w.max(1) as u32, h.max(1) as u32, scale).filled(Color::rgb(0, 0, 0));
     text.pinned(shown.lang).draw(
         &mut c,
         Rect::new(pad, pad, w - 2 * pad, h - 2 * pad),
@@ -653,8 +653,8 @@ pub fn wordmark(text: &TextRenderer, size_px: u32, scale: i32) -> Canvas {
     let pad = (size_px / 4) as i32;
     let w = text.measure(WORDMARK, true, size_px) + 2 * pad;
     let h = (size_px as i32 * 3 / 2) + 2 * pad;
-    let mut c = Canvas::with_scale(w.max(1) as u32, h.max(1) as u32, scale);
-    c.fill_rect(c.bounds(), Color::rgb(0, 0, 0));
+    let mut c =
+        Canvas::with_scale(w.max(1) as u32, h.max(1) as u32, scale).filled(Color::rgb(0, 0, 0));
     text.draw(
         &mut c,
         Rect::new(pad, pad, w - 2 * pad, h - 2 * pad),
@@ -690,8 +690,7 @@ pub fn fit_from(
     h: u32,
     scaled: impl FnOnce(u32, u32) -> Canvas,
 ) -> Canvas {
-    let mut out = Canvas::new(w.max(1), h.max(1));
-    out.fill_rect(out.bounds(), Color::rgb(0, 0, 0));
+    let mut out = Canvas::new(w.max(1), h.max(1)).filled(Color::rgb(0, 0, 0));
     if sw == 0 || sh == 0 {
         return out;
     }

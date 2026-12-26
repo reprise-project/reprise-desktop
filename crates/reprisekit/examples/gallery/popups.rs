@@ -408,8 +408,7 @@ pub fn render_glass_items(theme: &Theme) -> Canvas {
     let px = theme.fonts.size_px;
     let p = theme.paint();
     let cm = theme.look.controls_at_100();
-    let mut c = Canvas::new(950, 230);
-    c.fill_rect(c.bounds(), theme.colors.window);
+    let mut c = Canvas::new(950, 230).filled(theme.colors.window);
     let rows = |n: usize| -> Vec<listview::Row> {
         (0..n)
             .map(|i| listview::Row {
@@ -544,8 +543,7 @@ pub fn render_glass_popup_parts(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
     let p = theme.paint();
-    let mut c = Canvas::new(950, 200);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(950, 200).filled(theme.colors.button_face);
     let backs = [Color::rgb(0, 0, 0), Color::rgb(0x80, 0x80, 0x80), Color::rgb(0xFF, 0xFF, 0xFF)];
     for (i, back) in backs.into_iter().enumerate() {
         c.fill_rect(Rect::new(0, 50 * i as i32, 350, 50), back);
@@ -696,8 +694,7 @@ pub fn render_clip_pictures(scale: i32) -> Canvas {
             // A desktop with a window, 16:9 and fitted to the width; a 4:3 one with two windows.
             let shot = |w: i32, h: i32, windows: &[(i32, i32)]| {
                 let (w, h) = (w * scale, h * scale);
-                let mut c = Canvas::new(w as u32, h as u32);
-                c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+                let mut c = Canvas::new(w as u32, h as u32).filled(Color::rgb(58, 110, 165));
                 for &(x, y) in windows {
                     let r = Rect::new(w * x / 8, h * y / 8, w / 2, h / 2);
                     c.fill_rect(r, Color::rgb(236, 233, 216));
@@ -730,8 +727,7 @@ pub fn render_clip_pictures(scale: i32) -> Canvas {
     let gap = 20 * scale;
     let width = panels.iter().map(|p| p.width as i32 + gap).sum::<i32>() + gap;
     let height = panels.iter().map(|p| p.height as i32).max().unwrap_or(0) + 2 * gap;
-    let mut c = Canvas::new(width as u32, height as u32);
-    c.fill_rect(c.bounds(), Color::rgb(0, 128, 128));
+    let mut c = Canvas::new(width as u32, height as u32).filled(Color::rgb(0, 128, 128));
     let mut x = gap;
     for p in &panels {
         c.blit_over(x, gap, p);
@@ -759,8 +755,7 @@ pub fn render_preview_media() -> Canvas {
     use reprisekit::pointer::Interaction;
     let (w, h) = (500, 280);
     let mut c = blurred_stripes(3 * w, h);
-    let mut window = Canvas::new(160, 96);
-    window.fill_rect(window.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+    let mut window = Canvas::new(160, 96).filled(Color::rgb(0xFF, 0xFF, 0xFF));
     window.fill_rect(Rect::new(0, 0, 160, 8), Color::rgb(0xDD, 0xE6, 0xF2));
     for (i, look) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
     {
@@ -810,8 +805,7 @@ pub fn render_preview_media() -> Canvas {
 pub fn render_now_playing() -> Canvas {
     use volumepopup::{NowPlaying, Transport};
     let (w, h) = (480, 430);
-    let mut c = Canvas::new(3 * w as u32, 2 * h as u32);
-    c.fill_rect(c.bounds(), Theme::default().colors.background);
+    let mut c = Canvas::new(3 * w as u32, 2 * h as u32).filled(Theme::default().colors.background);
     for (i, look) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
     {
         let theme = cued(interfaces::theme_for(look));
@@ -904,8 +898,7 @@ fn at_output(look: Interface, n: i32) -> Theme {
 pub fn render_volume_popup_meters(look: Interface, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = &at_output(look, n);
-    let mut c = Canvas::with_scale(620, 460, n);
-    c.fill_rect(c.bounds(), theme.colors.background);
+    let mut c = Canvas::with_scale(620, 460, n).filled(theme.colors.background);
     let m = volumepopup::Mix { metered: true, ..sample_mix(4) };
     let mut vp = volumepopup::VolumePopup::new(&m);
     let t = std::time::Instant::now();
@@ -929,8 +922,7 @@ pub fn render_volume_popup_meters(look: Interface, n: i32) -> Canvas {
 pub fn render_volume_popup(look: Interface, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = &at_output(look, n);
-    let mut c = Canvas::with_scale(950, 930, n);
-    c.fill_rect(c.bounds(), theme.colors.background);
+    let mut c = Canvas::with_scale(950, 930, n).filled(theme.colors.background);
     let edge = reprisekit::taskbar::Edge::Bottom;
     let mut seven = sample_mix(7);
     seven.playing = Some(volumepopup::NowPlaying {
@@ -970,8 +962,7 @@ pub fn render_volume_popup(look: Interface, n: i32) -> Canvas {
 pub fn render_volume_popup_stream_tip(look: Interface, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = &at_output(look, n);
-    let mut c = Canvas::with_scale(520, 460, n);
-    c.fill_rect(c.bounds(), theme.colors.background);
+    let mut c = Canvas::with_scale(520, 460, n).filled(theme.colors.background);
     let mut m = sample_mix(2);
     m.apps[0].label = "Media Player: Evening Mix by The Band (Live)".into();
     m.apps[1].label = "Web Browser: Morning News".into();
@@ -992,8 +983,7 @@ pub fn render_volume_popup_stream_tip(look: Interface, n: i32) -> Canvas {
 pub fn render_volume_popup_blurred(n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = &at_output(Interface::Glass, n);
-    let mut c = Canvas::with_scale(360, 380, n);
-    c.fill_rect(c.bounds(), theme.colors.background);
+    let mut c = Canvas::with_scale(360, 380, n).filled(theme.colors.background);
     let vp = volumepopup::VolumePopup::new(&sample_mix(1));
     let edge = reprisekit::taskbar::Edge::Bottom;
     let lay = volumepopup::layout(&vp, theme, &text, (180, 376), edge, c.bounds());
@@ -1238,8 +1228,7 @@ pub fn render_launchers(pct: u32) -> Canvas {
     let row_h = |r: &[Canvas]| r.iter().map(|p| p.height as i32).max().unwrap_or(0) + 30;
     let w = rows.iter().map(|r| row_w(r)).max().unwrap_or(0);
     let h = rows.iter().map(|r| row_h(r)).sum::<i32>() + 30;
-    let mut c = Canvas::new(w as u32, h as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    let mut c = Canvas::new(w as u32, h as u32).filled(Color::rgb(58, 110, 165));
     let mut y = 30;
     for r in &rows {
         let mut x = 30;

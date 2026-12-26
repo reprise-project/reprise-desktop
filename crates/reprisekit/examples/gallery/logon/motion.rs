@@ -92,8 +92,8 @@ pub fn render(scale: i32) -> Canvas {
     }
     let rows = (cells.len() as i32 + COLS - 1) / COLS;
     let at = |i: i32, n: i32| (GAP + i * (n + GAP)) * scale;
-    let mut c = Canvas::new(at(COLS, OUTPUT.width) as u32, at(rows, OUTPUT.height) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(0x60, 0x60, 0x60));
+    let mut c = Canvas::new(at(COLS, OUTPUT.width) as u32, at(rows, OUTPUT.height) as u32)
+        .filled(Color::rgb(0x60, 0x60, 0x60));
     for (i, screen) in cells.iter().enumerate() {
         let i = i as i32;
         c.blit_canvas(at(i % COLS, OUTPUT.width), at(i / COLS, OUTPUT.height), screen);

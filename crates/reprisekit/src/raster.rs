@@ -210,6 +210,12 @@ impl Canvas {
         }
     }
 
+    /// Every px set to `c`.
+    pub fn filled(mut self, c: Color) -> Canvas {
+        self.fill_rect(self.bounds(), c);
+        self
+    }
+
     /// At `target`'s scale, its text in `target`'s subpixel order.
     pub fn with_target(width: u32, height: u32, target: Target) -> Self {
         let mut c = Canvas::with_scale(width, height, target.scale());

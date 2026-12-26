@@ -845,9 +845,8 @@ impl State {
             match canvas {
                 Some(c) => self.water_picture(&out, Pane::Desktop, Picture::Canvas(c), false),
                 None if shows != Some(bg) => {
-                    let mut c = Canvas::new(1, 1);
-                    c.fill_rect(c.bounds(), bg);
-                    self.water_picture(&out, Pane::Desktop, Picture::Canvas(c), false);
+                    let c = Picture::Canvas(Canvas::new(1, 1).filled(bg));
+                    self.water_picture(&out, Pane::Desktop, c, false);
                     if let Some(p) = self.water.panes.borrow_mut().get_mut(&key) {
                         p.solid = Some(bg);
                     }

@@ -754,8 +754,7 @@ pub fn draw_badge(theme: &Theme, text: &TextRenderer, numbers: &[u32]) -> Canvas
             text.draw_run(c, x, baseline, b, &digits, true, panel::ink(&p), size);
         });
     }
-    let mut c = Canvas::new((BADGE * s) as u32, (BADGE * s) as u32);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new((BADGE * s) as u32, (BADGE * s) as u32).filled(cs.button_face);
     c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
     let b = c.bounds();
     text.draw(&mut c, b, &digits, true, cs.button_text, Align::Center, size);

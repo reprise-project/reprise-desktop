@@ -69,8 +69,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, p: &StatsPanel) -> Canvas {
             body(c, paint, text, theme.fonts.size_px, p, Some(panel::ink(paint)))
         });
     }
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(cs.button_face);
     c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
     body(&mut c, paint, text, theme.fonts.size_px, p, None);
     c

@@ -732,8 +732,7 @@ mod tests {
             let theme =
                 crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &glass);
             let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
-            let mut canvas = Canvas::new(160, 140);
-            canvas.fill_rect(canvas.bounds(), cs.button_face);
+            let mut canvas = Canvas::new(160, 140).filled(cs.button_face);
             draw(&mut canvas, &text, &p, &list, &strip(1, false), &lay, false, px);
             let lit = (row.y..row.bottom())
                 .any(|y| (row.x..row.right()).any(|x| canvas.get(x, y) == cs.hilight.argb()));
@@ -1027,8 +1026,7 @@ mod tests {
                     [("rest", false, None), ("cursor", true, Some(0)), ("focused", true, None)]
                 {
                     list.cursor = cursor;
-                    let mut c = Canvas::new(160 * s as u32, 160 * s as u32);
-                    c.fill_rect(c.bounds(), cs.button_face);
+                    let mut c = Canvas::new(160 * s as u32, 160 * s as u32).filled(cs.button_face);
                     let strip = strip(1, focused);
                     let cues = state == "focused";
                     draw(&mut c, &text, &p, &list, &strip, &lay, cues, px);
@@ -1057,8 +1055,7 @@ mod tests {
                 list.set_link_enabled(1, false);
                 let lay = layout(&list, LINK_FRAME, &cm);
                 for (state, focused) in [("rest", false), ("focused", true)] {
-                    let mut c = Canvas::new(160 * s as u32, 160 * s as u32);
-                    c.fill_rect(c.bounds(), inks.pane[0]);
+                    let mut c = Canvas::new(160 * s as u32, 160 * s as u32).filled(inks.pane[0]);
                     draw(&mut c, &text, &p, &list, &strip(1, focused), &lay, focused, px);
                     got.push((format!("{mode:?} {s} {state}"), fnv(&c)));
                 }
@@ -1070,8 +1067,7 @@ mod tests {
         let cm = p.look.controls_at_100().grown(p.text);
         let list = PageList::new(LINK_GROUPS);
         let lay = layout(&list, LINK_FRAME, &cm);
-        let mut c = Canvas::with_scale(160, 160, 2);
-        c.fill_rect(c.bounds(), Color::rgb(0, 0, 0));
+        let mut c = Canvas::with_scale(160, 160, 2).filled(Color::rgb(0, 0, 0));
         draw(&mut c, &text, &p, &list, &strip(1, false), &lay, false, px);
         let r2 = lay.rows[2];
         let y = 2 * (r2.y + r2.height / 2);
@@ -1190,8 +1186,7 @@ mod tests {
                 assert!(list.shows_none());
                 let lay = layout(&list, LINK_FRAME, &cm);
                 assert_eq!((lay.total, lay.scrollbar), (0, None));
-                let mut c = Canvas::new(160 * s as u32, 160 * s as u32);
-                c.fill_rect(c.bounds(), cs.button_face);
+                let mut c = Canvas::new(160 * s as u32, 160 * s as u32).filled(cs.button_face);
                 let strip = TabStrip::new(&["Night Light", "Effects", "Mouse"], 1);
                 draw(&mut c, &text, &p, &list, &strip, &lay, false, px);
                 got.push((format!("{i:?} {s}"), fnv(&c)));

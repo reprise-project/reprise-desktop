@@ -332,8 +332,7 @@ mod tests {
 
     /// A 17x17 dialog face, `draw` given the 13x13 rect at (2, 2).
     fn glass(draw: impl Fn(&mut Canvas, Rect)) -> Canvas {
-        let mut c = Canvas::new(17, 17);
-        c.fill_rect(c.bounds(), crate::theme::Color::rgb(0xEF, 0xEE, 0xEF));
+        let mut c = Canvas::new(17, 17).filled(crate::theme::Color::rgb(0xEF, 0xEE, 0xEF));
         draw(&mut c, Rect::new(2, 2, 13, 13));
         c
     }
@@ -455,8 +454,7 @@ mod tests {
             c
         };
         let frame = |part, check, state, x, y| {
-            let mut c = Canvas::new(120, 70);
-            c.fill_rect(c.bounds(), crate::theme::Color::rgb(0xEF, 0xEE, 0xEF));
+            let mut c = Canvas::new(120, 70).filled(crate::theme::Color::rgb(0xEF, 0xEE, 0xEF));
             st.draw_check(&mut c, Rect::new(x, y, 13, 13), part, check, state, 1);
             c
         };
@@ -556,8 +554,8 @@ mod tests {
         let draw = |s: i32| {
             let theme = theme_for(Interface::Glass).scaled(s);
             let p = theme.paint();
-            let mut c = Canvas::new(30 * s as u32, 17 * s as u32);
-            c.fill_rect(c.bounds(), crate::theme::Color::rgb(0xEF, 0xEE, 0xEF));
+            let mut c = Canvas::new(30 * s as u32, 17 * s as u32)
+                .filled(crate::theme::Color::rgb(0xEF, 0xEE, 0xEF));
             let r = Rect::new(2, 2, 13, 13).scaled(s);
             draw_checkbox_state(&mut c, &p, r, CheckState::On, Interaction::Idle);
             let r = Rect::new(16, 2, 13, 13).scaled(s);

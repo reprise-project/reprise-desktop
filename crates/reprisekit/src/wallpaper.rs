@@ -75,11 +75,7 @@ pub fn composed_known(
     scale: f32,
     known_opaque: Option<bool>,
 ) -> Cow<'_, Canvas> {
-    let blank = || {
-        let mut out = Canvas::new(w, h);
-        out.fill_rect(out.bounds(), bg);
-        out
-    };
+    let blank = || Canvas::new(w, h).filled(bg);
     if img.width == 0 || img.height == 0 || w == 0 || h == 0 {
         return Cow::Owned(blank());
     }
@@ -132,8 +128,7 @@ pub fn composed_known(
                 out.blit_over((w as i32 - sw as i32) / 2, (h as i32 - sh as i32) / 2, tile);
             } else {
                 // One band of tiles, its rows copied down: every band blends over the same colour.
-                let mut band = Canvas::new(w, sh.min(h));
-                band.fill_rect(band.bounds(), bg);
+                let mut band = Canvas::new(w, sh.min(h)).filled(bg);
                 for x in (0..w).step_by(sw as usize) {
                     band.blit_over(x as i32, 0, tile);
                 }
@@ -180,8 +175,7 @@ pub fn spanned(img: &Canvas, w: u32, h: u32, whole: Rect, part: Rect, bg: Color)
     if opaque(&fitted) {
         return fitted;
     }
-    let mut out = Canvas::new(w, h);
-    out.fill_rect(out.bounds(), bg);
+    let mut out = Canvas::new(w, h).filled(bg);
     out.blit_over(0, 0, &fitted);
     out
 }

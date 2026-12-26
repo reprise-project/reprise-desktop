@@ -168,8 +168,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, k: &KeySheet, lay: &Layout) -> C
             body(c, paint, text, theme.fonts.size_px, k, lay, Some(panel::ink(paint)))
         });
     }
-    let mut c = Canvas::new((lay.width * s) as u32, (lay.height * s) as u32);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new((lay.width * s) as u32, (lay.height * s) as u32).filled(cs.button_face);
     c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
     body(&mut c, paint, text, theme.fonts.size_px, k, lay, None);
     c

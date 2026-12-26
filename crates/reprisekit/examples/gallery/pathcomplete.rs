@@ -24,8 +24,8 @@ pub fn render(scale: i32) -> Canvas {
     let mut c = Canvas::new((W * looks.len() as i32 * scale) as u32, (H * scale) as u32);
     for (i, look) in looks.into_iter().enumerate() {
         let theme = interfaces::theme_for(look).scaled(scale);
-        let mut cell = Canvas::new((W * scale) as u32, (H * scale) as u32);
-        cell.fill_rect(cell.bounds(), theme.colors.button_face);
+        let mut cell =
+            Canvas::new((W * scale) as u32, (H * scale) as u32).filled(theme.colors.button_face);
         let (mut pc, edit) = completing("~/Do");
         let p = theme.paint();
         let px = theme.fonts.size_px;
@@ -54,8 +54,8 @@ pub fn render_terms(scale: i32) -> Canvas {
     let mut c = Canvas::new((W * looks.len() as i32 * scale) as u32, (H * scale) as u32);
     for (i, look) in looks.into_iter().enumerate() {
         let theme = interfaces::theme_for(look).scaled(scale);
-        let mut cell = Canvas::new((W * scale) as u32, (H * scale) as u32);
-        cell.fill_rect(cell.bounds(), theme.colors.button_face);
+        let mut cell =
+            Canvas::new((W * scale) as u32, (H * scale) as u32).filled(theme.colors.button_face);
         let values = ["Folder", "Document", "Picture", "Music"]
             .map(|v| TermValue { label: v.into(), text: v.to_lowercase() });
         let mut terms = SearchTerms::new(vec![TermKey {
@@ -127,8 +127,8 @@ pub fn render_run(scale: i32) -> Canvas {
             }
             let theme = base.scaled(scale);
             let (w, h) = lay.size;
-            let mut cell = Canvas::new((w * scale) as u32, (h * scale) as u32);
-            cell.fill_rect(cell.bounds(), theme.colors.button_face);
+            let mut cell = Canvas::new((w * scale) as u32, (h * scale) as u32)
+                .filled(theme.colors.button_face);
             let px = theme.fonts.size_px;
             form::draw(&mut cell, text, &theme.paint(), &f, true, px);
             cell

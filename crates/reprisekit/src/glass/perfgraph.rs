@@ -74,8 +74,7 @@ fn level_meter(
     let level = [fraction.clamp(0.0, 1.0) as f32; 2];
     let g = Graph { lines: &[&level], span: level.len(), ticks: 0 };
     let (w, h) = (w.max(1), h.max(1));
-    let mut c = Canvas::new((w * d) as u32, (h * d) as u32);
-    c.fill_rect(c.bounds(), cs.window);
+    let mut c = Canvas::new((w * d) as u32, (h * d) as u32).filled(cs.window);
     let graph = perfart::paint_graph(&g, ink, w, (h - label_h).max(1), d);
     c.blit_over(0, 0, &graph);
     c

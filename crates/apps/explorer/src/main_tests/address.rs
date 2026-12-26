@@ -756,8 +756,7 @@ fn a_chevron_menu_row_wears_its_folders_own_icon() {
     std::fs::create_dir(&plain).expect("mkdir");
     std::fs::create_dir(&own).expect("mkdir");
     let png = real.join("icon.png");
-    let mut art = Canvas::new(16, 16);
-    art.fill_rect(art.bounds(), reprisekit::theme::Color::rgb(0xFF, 0, 0));
+    let art = Canvas::new(16, 16).filled(reprisekit::theme::Color::rgb(0xFF, 0, 0));
     std::fs::write(&png, reprisekit::raster::to_png(&art)).expect("png");
     let entry = format!("[Desktop Entry]\nIcon={}\n", png.display());
     std::fs::write(own.join(".directory"), entry).expect(".directory");

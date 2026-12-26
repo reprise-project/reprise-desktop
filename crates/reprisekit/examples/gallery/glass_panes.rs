@@ -155,8 +155,8 @@ pub fn render_glass_panes(s: i32) -> Canvas {
 pub fn render_panes(style: glass::Style, s: i32) -> Canvas {
     let col = DETAILS.0.max(4 * (NAV.0 + GAP)) + GAP;
     let h = GAP + NAV.1 + GAP + 3 * (DETAILS.1 + GAP) + HEADING.1 + GAP;
-    let mut c = Canvas::new((2 * col * s) as u32, (h * s) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(0x80, 0x80, 0x80));
+    let mut c =
+        Canvas::new((2 * col * s) as u32, (h * s) as u32).filled(Color::rgb(0x80, 0x80, 0x80));
     for (m, mode) in glass::Mode::ALL.into_iter().enumerate() {
         let t = theme(mode, style);
         let x0 = m as i32 * col + GAP;

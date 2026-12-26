@@ -230,11 +230,7 @@ pub fn draw_appearance(
     let (cw, ch) = ((w * s) as u32, (h * s) as u32);
     let mut c = match desktop {
         Some(b) => desktop_picture(b, cw, ch),
-        None => {
-            let mut c = Canvas::new(cw, ch);
-            c.fill_rect(c.bounds(), theme.colors.background);
-            c
-        }
+        None => Canvas::new(cw, ch).filled(theme.colors.background),
     };
     // The message box rises where it would run within 6 px of the bottom.
     let message_h = message.height + (message_growth(theme, text) + s - 1) / s;

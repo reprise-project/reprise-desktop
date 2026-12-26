@@ -149,8 +149,8 @@ pub fn render(scale: i32) -> Canvas {
     let mut c = Canvas::new(
         ((GAP + looks.len() as i32 * (cell_w + GAP)) * scale) as u32,
         ((box_h.max(palette::height(1) + GAP + VIEW_H) + 2 * GAP) * scale) as u32,
-    );
-    c.fill_rect(c.bounds(), Color::rgb(0x60, 0x60, 0x60));
+    )
+    .filled(Color::rgb(0x60, 0x60, 0x60));
     for (i, theme) in looks.iter().enumerate() {
         let theme = theme.scaled(scale);
         let p = theme.paint();

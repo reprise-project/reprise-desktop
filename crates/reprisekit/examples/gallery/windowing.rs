@@ -49,8 +49,7 @@ pub fn render_snap_layouts() -> Canvas {
     let bar_order = [0, 1, 3, 4, 2, 5].map(|i| fixed[i].clone());
     let cells: Vec<CellSpec> = [vec![suggestion.clone()], fixed].concat();
     let bar_cells: Vec<CellSpec> = [vec![suggestion], bar_order.to_vec()].concat();
-    let mut app = Canvas::new(16, 16);
-    app.fill_rect(app.bounds(), Color::rgb(0x31, 0x6A, 0xC5));
+    let app = Canvas::new(16, 16).filled(Color::rgb(0x31, 0x6A, 0xC5));
     for (k, i) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate() {
         let theme = cued(interfaces::theme_for(i));
         let x0 = k as i32 * w;
@@ -89,8 +88,7 @@ pub fn render_snap_layouts() -> Canvas {
         let zone = Rect::new(desk.x + w / 2, desk.y, w / 2, desk.height);
         let ol =
             OverviewLayout::compute_assist(2, Rect::new(0, 0, zone.width, zone.height), screen);
-        let mut icon = Canvas::new(16, 16);
-        icon.fill_rect(icon.bounds(), Color::rgb(0x31, 0x6A, 0xC5));
+        let icon = Canvas::new(16, 16).filled(Color::rgb(0x31, 0x6A, 0xC5));
         let titles = ["Untitled - Notepad", "Terminal"];
         let pictures: Vec<Option<Rect>> =
             (0..2).map(|n| Some(taskpreview::fit(800, 600, ol.well(n).unwrap(), 1))).collect();
@@ -123,14 +121,12 @@ pub fn render_overview() -> Canvas {
         let theme = cued(interfaces::theme_for(i));
         let x0 = k as i32 * w;
         c.fill_rect(Rect::new(x0, 0, w, h), theme.colors.background);
-        let mut dim = Canvas::new(w as u32, h as u32);
-        dim.fill_rect(dim.bounds(), Color::rgb(0, 0, 0));
+        let dim = Canvas::new(w as u32, h as u32).filled(Color::rgb(0, 0, 0));
         c.blit_over_faded(x0, 0, &dim, 153, 255);
         let area = Rect::new(0, 0, w, h);
         let row = overview::desktops_row(4, area, theme.line_growth());
         let l = OverviewLayout::compute_under(5, area, theme.line_growth(), &row);
-        let mut icon = Canvas::new(16, 16);
-        icon.fill_rect(icon.bounds(), Color::rgb(0x31, 0x6A, 0xC5));
+        let icon = Canvas::new(16, 16).filled(Color::rgb(0x31, 0x6A, 0xC5));
         let titles = ["Terminal", "Untitled - Notepad", "My Documents", "Calculator", "Run"];
         let pictures: Vec<Option<Rect>> = (0..5)
             .map(|n| (n != 2).then(|| taskpreview::fit(800, 600, l.well(n).unwrap(), 1)))
@@ -155,8 +151,8 @@ pub fn render_overview() -> Canvas {
             vec![],
         ];
         let wb = overview::wallpaper_box(row.pictures[0], 1);
-        let mut wallpaper = Canvas::new(wb.width as u32, wb.height as u32);
-        wallpaper.fill_rect(wallpaper.bounds(), Color::rgb(0x3A, 0x6E, 0xA5));
+        let mut wallpaper =
+            Canvas::new(wb.width as u32, wb.height as u32).filled(Color::rgb(0x3A, 0x6E, 0xA5));
         let ground = wb.height * 2 / 3;
         wallpaper.fill_rect(
             Rect::new(0, ground, wb.width, wb.height - ground),

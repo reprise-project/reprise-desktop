@@ -118,8 +118,7 @@ fn a_greyed_note_is_drawn_grey_and_rewraps() {
     assert!(matches!(note.control, Control::GreyedLines(_)));
     assert_eq!(note.clone().enabled(true), live);
     let form = Form::new(vec![note]);
-    let mut c = Canvas::new(200, 60);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new(200, 60).filled(cs.button_face);
     draw(&mut c, &text, &classic_paint(cs, 1), &form, false, PX);
     let count = |colour: Color| c.pixels.iter().filter(|&&p| p == colour.argb()).count();
     assert!(count(cs.gray_text) > 20);
@@ -136,8 +135,7 @@ fn a_greyed_note_draws_its_ampersand_like_the_live_note() {
     let theme = Theme::default();
     let cs = &theme.colors;
     let ink = |item: Item| {
-        let mut c = Canvas::new(120, 30);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(120, 30).filled(cs.button_face);
         draw(&mut c, &text, &classic_paint(cs, 1), &Form::new(vec![item]), false, PX);
         let cols: Vec<i32> = (0..c.width as i32)
             .filter(|&x| (0..c.height as i32).any(|y| c.get(x, y) != cs.button_face.argb()))
@@ -192,8 +190,7 @@ fn a_focused_check_box_with_an_empty_label_keeps_its_focus_ring() {
     let cs = &Theme::default().colors;
     let f = Form::new(vec![Item::check("c", 10, 10, "")]);
     let shot = |cues: bool| {
-        let mut c = Canvas::new(60, 40);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(60, 40).filled(cs.button_face);
         draw(&mut c, &t, &classic_paint(cs, 1), &f, cues, PX);
         c
     };
@@ -239,8 +236,7 @@ fn a_note_draws_its_short_wording_when_its_text_needs_more_rows_than_its_rect() 
         let rect = Rect::new(10, 4, width, 2 * LINE_H);
         let mut f = Form::new(vec![Item::lines("note", rect, &[])]).set_in(DialogFont::ShellDlg);
         f.set_note("note", note.to_string(), short.map(str::to_string));
-        let mut c = Canvas::new(220, 40);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(220, 40).filled(cs.button_face);
         draw(&mut c, &text, &classic_paint(cs, 1), &f, false, 11);
         assert!(f.overflows(&text, 11).is_empty(), "{note} at {width} px");
         (0..220)
@@ -359,8 +355,7 @@ fn a_form_draws_in_its_dialog_font() {
     let text = TextRenderer::load(&FontConfig::default()).with_shell_dlg(stub);
     let ink = |font: DialogFont| -> Vec<(i32, i32)> {
         let form = Form::new(vec![Item::label_at("l", 10, 10, 60, "EN")]).set_in(font);
-        let mut c = Canvas::new(80, 30);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(80, 30).filled(cs.button_face);
         draw(&mut c, &text, &classic_paint(cs, 1), &form, false, 11);
         (0..80)
             .flat_map(|x| (0..30).map(move |y| (x, y)))
@@ -382,8 +377,7 @@ fn labels_at_their_ink_start_on_the_same_column_in_either_dialog_font() {
     let frame = Rect::new(20, 30, 200, 60);
     let items = || vec![Item::group("g", frame, "NENE"), Item::label_at("l", 7, 100, 60, "EN")];
     let draw_with = |text: &TextRenderer, form: Form| {
-        let mut c = Canvas::new(240, 120);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(240, 120).filled(cs.button_face);
         draw(&mut c, text, &classic_paint(cs, 1), &form, false, 11);
         c
     };
@@ -415,8 +409,7 @@ fn a_check_boxs_label_starts_five_px_past_the_box() {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
     let mut form = Form::new(vec![Item::check("ro", 10, 10, "&Read-only")]);
-    let mut c = Canvas::new(100, 40);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new(100, 40).filled(cs.button_face);
     draw(&mut c, &text, &classic_paint(cs, 1), &form, false, px);
     let ink = (24..60).find(|&x| (8..26).any(|y| c.get(x, y) == cs.button_text.argb()));
     assert_eq!(ink, Some(28));
@@ -519,8 +512,7 @@ fn lines_wider_than_their_rect_wrap_inside_it() {
         Rect::new(10, 10, w, 2 * LINE_H),
         Control::Lines(lines.iter().map(|l| l.to_string()).collect()),
     )]);
-    let mut c = Canvas::new(400, 100);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new(400, 100).filled(cs.button_face);
     draw(&mut c, &text, &classic_paint(cs, 1), &f, false, 11);
     let ink = cs.button_text.argb();
     let inked =

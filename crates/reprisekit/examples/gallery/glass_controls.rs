@@ -23,8 +23,7 @@ pub fn render_glass_scrollbars(theme: &Theme) -> Canvas {
     // Classic helpers with no look::widgets twin.
     use reprisekit::classic::widgets::ScrollHit;
     let p = theme.paint();
-    let mut c = Canvas::new(950, 170);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(950, 170).filled(theme.colors.button_face);
     let (hot, held) = (Interaction::Hot, Interaction::Pressed);
     let upright = [
         None,
@@ -62,11 +61,9 @@ pub fn render_glass_scrollbars(theme: &Theme) -> Canvas {
 
 pub fn render_glass_wells(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let mut c = Canvas::new(950, 210);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(950, 210).filled(theme.colors.button_face);
     let picture = |w: u32, h: u32| {
-        let mut pic = Canvas::new(w, h);
-        pic.fill_rect(pic.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+        let mut pic = Canvas::new(w, h).filled(Color::rgb(0xFF, 0xFF, 0xFF));
         pic.fill_rect(Rect::new(8, 8, 16, 16), Color::rgb(40, 120, 220));
         Some(pic)
     };
@@ -96,8 +93,7 @@ pub fn render_glass_lists(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let p = theme.paint();
     let cm = theme.look.controls_at_100();
-    let mut c = Canvas::new(950, 250);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(950, 250).filled(theme.colors.button_face);
     for (i, (sort, hot, held)) in
         [((0, true), Some(1), None), ((0, false), Some(0), Some(2)), ((1, true), None, Some(0))]
             .into_iter()
@@ -151,8 +147,7 @@ pub fn render_glass_lists(theme: &Theme) -> Canvas {
 
 /// A marquee over patches, and over stripes as a snap outline.
 pub fn render_glass_marquees(theme: &Theme) -> Canvas {
-    let mut c = Canvas::new(950, 110);
-    c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+    let mut c = Canvas::new(950, 110).filled(Color::rgb(0xFF, 0xFF, 0xFF));
     let p = theme.paint();
     let backs = [Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0x80, 0x80, 0x80)];
     for (i, back) in backs.into_iter().enumerate() {
@@ -174,8 +169,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
     let px = theme.fonts.size_px;
     let p = theme.paint();
     let cm = theme.look.controls_at_100();
-    let mut c = Canvas::new(950, 150);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(950, 150).filled(theme.colors.button_face);
     let big = |hot: usize, pressed: Option<usize>, latched: Option<usize>, history: bool| {
         let button = |id, label: Option<&str>| Item::Button {
             id,
@@ -374,8 +368,7 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
 /// Menu bars, a context menu, a desktop submenu, the Shut down options and a jump list.
 pub fn render_glass_menus(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let mut c = Canvas::new(950, 520);
-    c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+    let mut c = Canvas::new(950, 520).filled(Color::rgb(0xFF, 0xFF, 0xFF));
     blue_variants::menu::draw(&mut c, theme, &text, Rect::new(0, 0, 520, 250));
     let mut icon = Canvas::new(16, 16);
     icon.fill_rect(Rect::new(2, 2, 12, 12), Color::rgb(40, 120, 220));
@@ -553,8 +546,7 @@ pub fn render_glass_fields(theme: &Theme) -> Canvas {
     let p = theme.paint();
     let cm = theme.look.controls_at_100();
     let px = theme.fonts.size_px;
-    let mut c = Canvas::new(950, 150);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(950, 150).filled(theme.colors.button_face);
     let edits = [(false, Interaction::Idle), (false, Interaction::Hot), (true, Interaction::Idle)];
     for (i, (focused, ptr)) in edits.into_iter().enumerate() {
         let r = Rect::new(10 + i as i32 * 80, 10, 75, 21);
@@ -632,8 +624,7 @@ pub fn render_glass_open_lists(theme: &Theme) -> Canvas {
     let p = theme.paint();
     let cm = theme.look.controls_at_100();
     let px = theme.fonts.size_px;
-    let mut c = Canvas::new(950, 110);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(950, 110).filled(theme.colors.button_face);
     c.fill_rect(Rect::new(0, 0, 320, 110), theme.colors.window);
     let lists: [(Rect, &[&str], usize, usize, usize); 2] = [
         (
@@ -699,8 +690,7 @@ pub fn render_glass_open_lists(theme: &Theme) -> Canvas {
 pub fn render_glass_choices(theme: &Theme) -> Canvas {
     use reprisekit::style::{Check, Part, State};
     let text = TextRenderer::load(&FontConfig::default());
-    let mut c = Canvas::new(950, 120);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(950, 120).filled(theme.colors.button_face);
     let choices = form::Form::new(vec![
         Item::check("check", 10, 10, "&Check box").checked(true),
         Item::check("greyed_check", 10, 34, "&Greyed check box").checked(true).enabled(false),

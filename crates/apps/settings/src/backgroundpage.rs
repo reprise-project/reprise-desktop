@@ -793,8 +793,7 @@ pub fn spread(s: &Settings, target: &Target, monitors: &[Monitor]) -> Option<Spr
 
 /// One part covers the `w` x `h` screen of `bg`; several fit in it together.
 fn spread_screen(img: &Canvas, w: u32, h: u32, sp: &Spread, bg: Color) -> Canvas {
-    let mut out = Canvas::new(w, h);
-    out.fill_rect(out.bounds(), bg);
+    let mut out = Canvas::new(w, h).filled(bg);
     let Some(frame) = sp.parts.iter().copied().reduce(|a, b| a.union(&b)) else {
         return out;
     };

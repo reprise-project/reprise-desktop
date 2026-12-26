@@ -205,8 +205,8 @@ pub(crate) fn short_label_gaps(
                 let mut theme = theme_for(i);
                 theme.look = theme.look.at_scale(s);
                 let form = build();
-                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
-                c.fill_rect(c.bounds(), theme.colors.button_face);
+                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s)
+                    .filled(theme.colors.button_face);
                 let px = theme.fonts.size_px;
                 controls::form::draw(&mut c, &text, &theme.paint(), &form, false, px);
                 for &(label, next) in pairs {
@@ -279,8 +279,8 @@ pub fn sheets_unfit_without_tahoma(
                     for k in 0..sheet.pages.len() {
                         sheet.tabs.open = k;
                         let (w, h) = sheet.size;
-                        let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                        c.fill_rect(c.bounds(), theme.colors.button_face);
+                        let mut c = Canvas::with_scale(w as u32, h as u32, s)
+                            .filled(theme.colors.button_face);
                         let p = theme.paint();
                         controls::propsheet::draw(&mut c, &text, &p, &sheet, px);
                         let tab = sheet.tabs.labels.get(k).cloned().unwrap_or_default();

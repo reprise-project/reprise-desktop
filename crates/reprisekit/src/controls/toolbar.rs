@@ -667,8 +667,7 @@ mod tests {
         let u = TextUnits::new(22, 11);
         let cm = ControlMetrics::CLASSIC.grown(u);
         let text = renderer();
-        let mut icon = Canvas::new(32, 32);
-        icon.fill_rect(icon.bounds(), RED);
+        let icon = Canvas::new(32, 32).filled(RED);
         let tb = small(vec![
             Item::Button { id: UP, icon: Some(icon), label: None, enabled: true },
             Item::Separator,
@@ -772,8 +771,7 @@ mod tests {
         let cs = Theme::default().colors;
         let tb = ToolBar { big: true, ..small(vec![drop_button(VIEWS, None, true)]) };
         let r = Rect::new(0, 0, VIEWS_W, BIG_HEIGHT);
-        let mut c = Canvas::new(VIEWS_W as u32, BIG_HEIGHT as u32);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(VIEWS_W as u32, BIG_HEIGHT as u32).filled(cs.button_face);
         draw(&mut c, &renderer(), &classic_paint(&cs, 1), &tb, r, &[r], 11);
         let inked: Vec<i32> = (0..VIEWS_W)
             .filter(|&x| (0..BIG_HEIGHT).any(|y| c.get(x, y) == cs.button_text.argb()))
@@ -870,8 +868,8 @@ mod tests {
                     [("rest", false, false), ("hot", true, false), ("held", true, true)]
                 {
                     let tb = ToolBar { more_hot: hot, more_held: held, ..small(Vec::new()) };
-                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                    c.fill_rect(c.bounds(), p.cs.button_face);
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32)
+                        .filled(p.cs.button_face);
                     draw_more(&mut c, &p, &tb, r, held, None);
                     got.push((format!("{i:?}@{s} {name}"), crate::pins::fnv(&c)));
                 }
@@ -976,8 +974,8 @@ mod tests {
         let r = Rect::new(0, 0, 23, HEIGHT);
         let mut got = Vec::new();
         for s in [1, 2] {
-            let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-            c.fill_rect(c.bounds(), cs.button_face);
+            let mut c =
+                Canvas::new((r.width * s) as u32, (r.height * s) as u32).filled(cs.button_face);
             draw_focus(&mut c, &classic_paint(&cs, s), r);
             got.push((format!("@{s}"), crate::pins::fnv(&c)));
         }
@@ -1056,8 +1054,7 @@ mod tests {
         let greyed = Color::rgb(0x66, 0x66, 0x66);
         assert_eq!(crate::look::greyed_on_glass(&p, ink), greyed, "3/5 from the white glow");
         let red = Color::rgb(0xFF, 0, 0);
-        let mut icon = Canvas::new(BIG_ICON as u32, BIG_ICON as u32);
-        icon.fill_rect(icon.bounds(), red);
+        let icon = Canvas::new(BIG_ICON as u32, BIG_ICON as u32).filled(red);
         let tb = ToolBar {
             items: vec![Item::DropButton {
                 id: BACK,
@@ -1103,8 +1100,8 @@ mod tests {
             400,
             (crate::controls::rebar::height(&rb, &crate::metrics::RebarMetrics::CLASSIC) + 1)
                 as u32,
-        );
-        c.fill_rect(c.bounds(), cs.button_face);
+        )
+        .filled(cs.button_face);
         crate::controls::rebar::draw(&mut c, &classic_paint(cs, 1), &rb, r);
         let tb = explorer_strip();
         let band =

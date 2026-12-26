@@ -292,9 +292,7 @@ mod tests {
     }
 
     fn filled(w: i32, h: i32, s: i32, bg: Color) -> Canvas {
-        let mut c = Canvas::with_scale(w as u32, h as u32, s);
-        c.fill_rect(Rect::new(0, 0, w, h), bg);
-        c
+        Canvas::with_scale(w as u32, h as u32, s).filled(bg)
     }
 
     #[track_caller]

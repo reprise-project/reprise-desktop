@@ -26,8 +26,8 @@ pub fn render(scale: i32) -> Canvas {
         (Interface::Glass, contrast),
     ];
     let at = |i: i32, n: i32| (GAP + i * (n + GAP)) * scale;
-    let mut c = Canvas::new(at(5, OUTPUT.width) as u32, at(2, OUTPUT.height) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(0x60, 0x60, 0x60));
+    let mut c = Canvas::new(at(5, OUTPUT.width) as u32, at(2, OUTPUT.height) as u32)
+        .filled(Color::rgb(0x60, 0x60, 0x60));
     for (col, (i, g)) in looks.iter().enumerate() {
         let theme = theme_with(*i, Default::default(), false, g).scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
