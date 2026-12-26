@@ -1,6 +1,7 @@
 //! The battery alarms as an edge detector: each fires once as the charge falls to its line, and
-//! re-arms when the battery charges or climbs `REARM_MARGIN` points above it. [`Saver`] is on from
-//! the low line until the low alarm would re-arm.
+//! re-arms when the battery charges or climbs `REARM_MARGIN` points above it, the critical one also
+//! when a charger comes and goes. [`Saver`] is on from the low line until the low alarm would
+//! re-arm.
 
 use crate::upower::{Power, State};
 
@@ -17,11 +18,15 @@ pub enum Alarm {
 pub struct Alarms {
     low_armed: bool,
     critical_armed: bool,
+    /// As last fed.
+    on_battery: bool,
+    /// The charger came and UPower still says that the battery empties, as it does for some seconds.
+    plugged: bool,
 }
 
 impl Default for Alarms {
     fn default() -> Self {
-        Alarms { low_armed: true, critical_armed: true }
+        Alarms { low_armed: true, critical_armed: true, on_battery: false, plugged: false }
     }
 }
 
@@ -29,11 +34,16 @@ impl Alarms {
     /// `low` and `critical` are percents, 0 for an alarm that is off. Critical wins when both would
     /// fire.
     pub fn feed(&mut self, p: &Power, low: u32, critical: u32) -> Option<Alarm> {
+        let was = std::mem::replace(&mut self.on_battery, p.on_battery);
         let Some(b) = p.discharging() else {
-            self.low_armed = true;
-            self.critical_armed = true;
+            *self = Alarms { on_battery: p.on_battery, ..Alarms::default() };
             return None;
         };
+        // A pulled plug shows in the battery first, and that alarm must not go out twice.
+        self.plugged |= was && !p.on_battery;
+        if p.on_battery && std::mem::take(&mut self.plugged) {
+            self.critical_armed = true;
+        }
         let pct = u32::from(b.percent);
         if critical > 0 && pct <= critical {
             if self.critical_armed {
@@ -172,6 +182,41 @@ mod tests {
             for (percent, state, alarm) in steps {
                 let got = a.feed(&at(*percent, *state), low, critical);
                 assert_eq!(got, *alarm, "{case}: {percent}% {state:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_critical_alarm_comes_again_once_a_charger_that_came_goes_but_not_twice_for_one_pull() {
+        type Step = (State, bool, Option<Alarm>);
+        let critical = Some(Alarm::Critical(4));
+        let cases: [(&str, &[Step]); 2] = [
+            (
+                "in and out for a second",
+                &[
+                    (Discharging, true, critical),
+                    (Discharging, false, None),
+                    (Discharging, true, critical),
+                    (Discharging, true, None),
+                ],
+            ),
+            (
+                "pulled, the battery first",
+                &[
+                    (Discharging, true, critical),
+                    (Discharging, false, None),
+                    (Charging, false, None),
+                    (Discharging, false, critical),
+                    (Discharging, false, None),
+                    (Discharging, true, None),
+                ],
+            ),
+        ];
+        for (case, steps) in cases {
+            let mut a = Alarms::default();
+            for (i, (state, on_battery, alarm)) in steps.iter().enumerate() {
+                let p = Power { on_battery: *on_battery, ..at(4, *state) };
+                assert_eq!(a.feed(&p, 10, 5), *alarm, "{case}: step {i}");
             }
         }
     }
