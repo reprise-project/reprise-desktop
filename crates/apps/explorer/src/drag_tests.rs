@@ -1580,12 +1580,12 @@ fn a_drop_on_a_closed_tab_lands_in_its_folder() {
     let r = ex.drag_enter(at.0, at.1, FILES, true, &ctx);
     let a = r.drag_accept.flatten().expect("the tab's folder takes it");
     assert_eq!(a.preferred, Some(DragAction::Move), "a move inside a drive");
-    assert_eq!(ex.tabs.strip.hot, Some(1), "the tab lights");
+    assert_eq!(ex.tabs.strip.lit_tab(), Some(1), "the tab lights");
 
     let computer = tab_centre(&ex, &ctx, 2);
     let r = ex.drag_over(computer.0, computer.1, &ctx);
     assert_eq!(r.drag_accept, Some(None), "Computer takes no drop");
-    assert_eq!(ex.tabs.strip.hot, Some(2), "but its tab lights to open");
+    assert_eq!(ex.tabs.strip.lit_tab(), Some(2), "but its tab lights to open");
 
     ex.drag_over(at.0, at.1, &ctx);
     drop_at(&mut ex, &mut ctx, at, paths, DragAction::Move);
@@ -1593,7 +1593,7 @@ fn a_drop_on_a_closed_tab_lands_in_its_folder() {
     assert!(dir.path().join("Box/a.txt").exists(), "the file moved into Box");
     assert!(!dir.path().join("a.txt").exists());
     assert_eq!(ex.tabs.strip.open, 0, "the window stays on its tab");
-    assert_eq!(ex.tabs.strip.hot, None);
+    assert_eq!(ex.tabs.strip.lit_tab(), None);
 }
 
 #[test]
@@ -1639,14 +1639,14 @@ fn a_drag_moving_off_a_tab_stops_its_wait() {
     let (_, since) = ex.resting.clone().expect("resting on tab 1");
     let bg = background(&ex, &ctx);
     ex.drag_over(bg.0, bg.1, &ctx);
-    assert!(ex.resting.is_none() && ex.tabs.strip.hot.is_none());
+    assert!(ex.resting.is_none() && ex.tabs.strip.lit_tab().is_none());
     let r = ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert!(!r.tick);
     assert_eq!(ex.tabs.strip.open, 0, "no tab opened");
 
     ex.drag_over(at.0, at.1, &ctx);
     ex.drag_leave();
-    assert!(ex.resting.is_none() && ex.tabs.strip.hot.is_none());
+    assert!(ex.resting.is_none() && ex.tabs.strip.lit_tab().is_none());
 }
 
 #[test]

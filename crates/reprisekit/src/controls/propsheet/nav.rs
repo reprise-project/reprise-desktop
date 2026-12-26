@@ -192,7 +192,7 @@ pub(super) fn turned(tabs: &mut TabStrip, pages: &mut [Form], was: usize) {
     if let Some(old) = pages.get_mut(was) {
         old.cancel_pointer();
     }
-    tabs.hot = None;
+    tabs.pointer.clear();
     if let Some(page) = pages.get_mut(tabs.open) {
         if tabs.focused {
             page.set_focus(None);

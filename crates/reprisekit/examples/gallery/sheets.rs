@@ -55,7 +55,7 @@ pub fn render_glass_sheet(theme: &Theme) -> Canvas {
     let lr = Rect::new(g.x + 10, g.y - 5, 60, 13);
     draw_group_box(&mut c, &text, &p, g, lr, "&Group box", true, px);
     let mut strip = tabstrip::TabStrip::new(&["First", "Second", "Third"], 0);
-    strip.hot = Some(2);
+    strip.hover(Some(2));
     strip.focused = true;
     let page = Rect::new(470, 65, 300, 85);
     let tabs = tabstrip::layout(

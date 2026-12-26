@@ -406,12 +406,12 @@ impl Explorer {
                 Reply { redraw: true, ..self.switch_tab(i, ctx) }
             }
             (BTN_LEFT, DocHit::Close(i)) => {
-                self.tabs.strip.press(DocHit::Close(i));
+                self.tabs.strip.pointer.press(Some(hit), false);
                 self.tab_press = Some(TabPress::Close(i));
                 Reply::redraw()
             }
             (BTN_LEFT, DocHit::Add) => {
-                self.tabs.strip.press(DocHit::Add);
+                self.tabs.strip.pointer.press(Some(hit), false);
                 self.tab_press = Some(TabPress::Add);
                 Reply::redraw()
             }
@@ -461,6 +461,7 @@ impl Explorer {
             .as_ref()
             .filter(|l| l.area.contains(x, y))
             .map_or(DocHit::Empty, |l| tabstrip::doc_hit(l, x, y));
+        self.tabs.strip.doc_hover(hit);
         Some(match press {
             TabPress::Close(i) if hit == DocHit::Close(i) => self.close_tab(i, ctx),
             TabPress::Add if hit == DocHit::Add => self.new_tab(ctx),
@@ -472,10 +473,8 @@ impl Explorer {
     pub(crate) fn tab_strip_let_go(&mut self) -> Option<TabPress> {
         let press = self.tab_press.take()?;
         let strip = &mut self.tabs.strip;
-        strip.held = None;
+        strip.pointer.release();
         strip.dragging = None;
-        strip.hot_close = None;
-        strip.hot_adder = None;
         Some(press)
     }
 

@@ -12,7 +12,7 @@ use crate::look::widgets::{
     DocTab, draw_doc_adder, draw_doc_arrow, draw_doc_tab, draw_page, draw_tab, draw_tab_focus,
     glass_tabs,
 };
-use crate::pointer::Interaction;
+use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State};
 use crate::text::TextRenderer;
@@ -37,24 +37,12 @@ const MENU_W: i32 = 14;
 const ARROW: i32 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AdderPart {
-    Add,
-    Menu,
-}
-
-/// A document strip's scroll arrow: towards the first tab, or the last.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ArrowPart {
-    Back,
-    Forward,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocHit {
     Tab(usize),
     Close(usize),
     Add,
     Menu,
+    /// The scroll arrow towards the first tab.
     Back,
     Forward,
     Empty,
@@ -74,14 +62,8 @@ pub struct TabStrip {
     /// By tab; one past the end wears none.
     pub icons: Vec<Option<Canvas>>,
     pub open: usize,
-    pub hot: Option<usize>,
     pub focused: bool,
-    pub hot_close: Option<usize>,
-    pub hot_adder: Option<AdderPart>,
-    pub hot_arrow: Option<ArrowPart>,
-    /// What a left press holds down ([`TabStrip::press`]); drawn pressed while the pointer is on
-    /// it.
-    pub held: Option<DocHit>,
+    pub pointer: Pointer<DocHit>,
     pub dragging: Option<Drag>,
     /// A document strip's new-tab button has its menu part.
     pub adder_menu: bool,
@@ -102,12 +84,8 @@ impl TabStrip {
             open: open.min(labels.len().saturating_sub(1)),
             labels,
             icons: Vec::new(),
-            hot: None,
             focused: false,
-            hot_close: None,
-            hot_adder: None,
-            hot_arrow: None,
-            held: None,
+            pointer: Pointer::new(),
             dragging: None,
             adder_menu: true,
             first: Cell::new(0),
@@ -137,53 +115,26 @@ impl TabStrip {
         } else {
             self.open
         };
-        self.hot = None;
-        self.hot_close = None;
+        self.pointer.clear();
     }
 
-    /// A close box lights its tab too. True when anything lit changed.
+    /// True when anything lit changed; the open tab never lights.
     pub fn doc_hover(&mut self, hit: DocHit) -> bool {
-        let (tab, close, adder, arrow) = match hit {
-            DocHit::Tab(i) => (Some(i), None, None, None),
-            DocHit::Close(i) => (Some(i), Some(i), None, None),
-            DocHit::Add => (None, None, Some(AdderPart::Add), None),
-            DocHit::Menu => (None, None, Some(AdderPart::Menu), None),
-            DocHit::Back => (None, None, None, Some(ArrowPart::Back)),
-            DocHit::Forward => (None, None, None, Some(ArrowPart::Forward)),
-            DocHit::Empty => (None, None, None, None),
-        };
-        let tab = tab.filter(|&i| i != self.open);
-        let lit = (tab, close, adder, arrow);
-        let changed = lit != (self.hot, self.hot_close, self.hot_adder, self.hot_arrow);
-        (self.hot, self.hot_close, self.hot_adder, self.hot_arrow) = lit;
-        changed
+        self.pointer
+            .motion(Some(hit).filter(|&h| h != DocHit::Empty && h != DocHit::Tab(self.open)))
     }
 
-    /// Holds until the host's release clears [`TabStrip::held`].
-    pub fn press(&mut self, part: DocHit) {
-        self.doc_hover(part);
-        self.held = Some(part);
+    /// The closed tab under the pointer, by its close box too.
+    pub fn lit_tab(&self) -> Option<usize> {
+        match self.pointer.lit()?.0 {
+            DocHit::Tab(i) | DocHit::Close(i) => Some(i).filter(|&i| i != self.open),
+            _ => None,
+        }
     }
 
     pub fn press_arrow(&mut self, l: &DocLayout, forward: bool) {
-        self.press(if forward { DocHit::Forward } else { DocHit::Back });
+        self.pointer.press(Some(if forward { DocHit::Forward } else { DocHit::Back }), false);
         self.scroll_tabs(l, forward);
-    }
-
-    fn part_ptr(&self, part: DocHit) -> Interaction {
-        let hot = match part {
-            DocHit::Close(i) => self.hot_close == Some(i),
-            DocHit::Add => self.hot_adder == Some(AdderPart::Add),
-            DocHit::Menu => self.hot_adder == Some(AdderPart::Menu),
-            DocHit::Back => self.hot_arrow == Some(ArrowPart::Back),
-            DocHit::Forward => self.hot_arrow == Some(ArrowPart::Forward),
-            DocHit::Tab(_) | DocHit::Empty => false,
-        };
-        match (hot, self.held == Some(part)) {
-            (true, true) => Interaction::Pressed,
-            (true, false) => Interaction::Hot,
-            _ => Interaction::Idle,
-        }
     }
 
     /// Passes every neighbour whose middle the dragged tab's middle passed. True when the order
@@ -242,12 +193,8 @@ impl TabStrip {
         }
     }
 
-    /// Only a closed tab lights. True when the lit tab changed.
     pub fn hover(&mut self, over: Option<usize>) -> bool {
-        let hot = over.filter(|&i| i != self.open);
-        let changed = hot != self.hot;
-        self.hot = hot;
-        changed
+        self.doc_hover(over.map_or(DocHit::Empty, DocHit::Tab))
     }
 
     pub fn cycle(&mut self, backwards: bool) -> bool {
@@ -384,7 +331,7 @@ pub fn draw(
     for i in order {
         let (r, label) = (&tabs[i], &strip.labels[i]);
         if i != strip.open {
-            let hot = strip.hot == Some(i);
+            let hot = strip.lit_tab() == Some(i);
             draw_tab(c, text, p, r.scaled(s), label, false, hot, page.scaled(s), px);
         }
     }
@@ -580,14 +527,14 @@ pub fn doc_draw(
     let row = Rect::new(l.area.x, l.area.y, l.add.x - l.area.x, l.area.height).scaled(s);
     let dragged = strip.dragging.map(|d| d.tab).filter(|&i| i < l.tabs.len());
     let tab = |c: &mut Canvas, i: usize, dx: i32| {
-        let close = strip.part_ptr(DocHit::Close(i));
+        let close = strip.pointer.of(DocHit::Close(i));
         let shift = |r: Rect| Rect::new(r.x + dx, r.y, r.width, r.height).scaled(s);
         let t = DocTab {
             r: shift(l.tabs[i]),
             label: &strip.labels[i],
             icon: strip.icons.get(i).and_then(Option::as_ref),
             open: i == strip.open,
-            hot: strip.hot == Some(i),
+            hot: strip.lit_tab() == Some(i),
             close: shift(l.closes[i]),
             close_ptr: close,
             glyph: l.glyph,
@@ -605,15 +552,15 @@ pub fn doc_draw(
         p,
         l.add.scaled(s),
         l.menu.scaled(s),
-        strip.part_ptr(DocHit::Add),
-        strip.part_ptr(DocHit::Menu),
+        strip.pointer.of(DocHit::Add),
+        strip.pointer.of(DocHit::Menu),
         l.glyph,
         glass,
         px,
     );
     if let Some([(back, b), (on, f)]) = l.arrows {
         let arrow = |c: &mut Canvas, r: Rect, arrow, which, enabled| {
-            let ptr = strip.part_ptr(which);
+            let ptr = strip.pointer.of(which);
             draw_doc_arrow(c, p, r.scaled(s), arrow, enabled, ptr, l.glyph, glass);
         };
         arrow(c, back, Arrow::Left, DocHit::Back, b);
@@ -694,6 +641,7 @@ mod tests {
     use crate::interface::Interface;
     use crate::interfaces;
     use crate::look::classic_paint;
+    use crate::pointer::Interaction;
     use crate::testink::dark_box;
     use crate::text::Align;
     use crate::theme::{Color, FontConfig, Theme};
@@ -1193,19 +1141,16 @@ mod tests {
     fn hovering_lights_one_part_at_a_time() {
         let mut strip = TabStrip::document(labels(3), 0);
         assert!(strip.doc_hover(DocHit::Close(1)));
-        assert_eq!((strip.hot, strip.hot_close, strip.hot_adder), (Some(1), Some(1), None));
+        assert_eq!((strip.pointer.hot(), strip.lit_tab()), (Some(DocHit::Close(1)), Some(1)));
         assert!(strip.doc_hover(DocHit::Menu));
-        assert_eq!(
-            (strip.hot, strip.hot_close, strip.hot_adder),
-            (None, None, Some(AdderPart::Menu))
-        );
+        assert_eq!((strip.pointer.hot(), strip.lit_tab()), (Some(DocHit::Menu), None));
         assert!(!strip.doc_hover(DocHit::Menu));
         assert!(strip.doc_hover(DocHit::Tab(0)));
-        assert_eq!(
-            (strip.hot, strip.hot_close, strip.hot_adder),
-            (None, None, None),
-            "the open tab never lights"
-        );
+        assert_eq!(strip.pointer.hot(), None, "the open tab never lights");
+        strip.pointer.press(Some(DocHit::Close(1)), false);
+        assert_eq!(strip.lit_tab(), Some(1));
+        strip.doc_hover(DocHit::Tab(2));
+        assert_eq!(strip.lit_tab(), None, "no other while a close box is held");
     }
 
     #[test]
@@ -1269,29 +1214,11 @@ mod tests {
         };
         vec![
             ("open and closed", base.clone()),
-            ("hot", with(&|s| s.hot = Some(1))),
-            (
-                "hot close",
-                with(&|s| {
-                    s.hot = Some(2);
-                    s.hot_close = Some(2);
-                }),
-            ),
-            (
-                "held close",
-                with(&|s| {
-                    s.hot_close = Some(0);
-                    s.held = Some(DocHit::Close(0));
-                }),
-            ),
-            ("adder hot", with(&|s| s.hot_adder = Some(AdderPart::Add))),
-            (
-                "adder held",
-                with(&|s| {
-                    s.hot_adder = Some(AdderPart::Menu);
-                    s.held = Some(DocHit::Menu);
-                }),
-            ),
+            ("hot", with(&|s| _ = s.doc_hover(DocHit::Tab(1)))),
+            ("hot close", with(&|s| _ = s.doc_hover(DocHit::Close(2)))),
+            ("held close", with(&|s| _ = s.pointer.press(Some(DocHit::Close(0)), false))),
+            ("adder hot", with(&|s| _ = s.doc_hover(DocHit::Add))),
+            ("adder held", with(&|s| _ = s.pointer.press(Some(DocHit::Menu), false))),
             ("dragged", with(&|s| s.dragging = Some(Drag { tab: 0, grab: 5, x: 70 }))),
             ("plain adder", with(&|s| s.adder_menu = false)),
             ("icons", with(&|s| s.icons = vec![Some(scene_icon(1)); 3])),
@@ -1299,7 +1226,7 @@ mod tests {
                 "plain adder hot",
                 with(&|s| {
                     s.adder_menu = false;
-                    s.hot_adder = Some(AdderPart::Add);
+                    s.doc_hover(DocHit::Add);
                 }),
             ),
             ("scrolled", {
@@ -1316,13 +1243,13 @@ mod tests {
             ("back arrow hot", {
                 let mut s = TabStrip::document(vec![String::new(); 6], 3);
                 s.first.set(1);
-                s.hot_arrow = Some(ArrowPart::Back);
+                s.doc_hover(DocHit::Back);
                 s
             }),
             ("forward arrow held", {
                 let mut s = TabStrip::document(vec![String::new(); 6], 3);
                 s.first.set(1);
-                (s.hot_arrow, s.held) = (Some(ArrowPart::Forward), Some(DocHit::Forward));
+                s.pointer.press(Some(DocHit::Forward), false);
                 s
             }),
         ]
@@ -1384,26 +1311,13 @@ mod tests {
         let at = |r: Rect| (r.x + 3, r.y + 3);
         let (fx, fy) = at(on);
         assert!(strip.doc_hover(doc_hit(&l, fx, fy)));
-        assert_eq!((strip.hot_arrow, strip.held), (Some(ArrowPart::Forward), None));
+        assert_eq!(strip.pointer.of(DocHit::Forward), Interaction::Hot);
         strip.press_arrow(&l, true);
-        assert_eq!(strip.part_ptr(DocHit::Forward), Interaction::Pressed);
+        assert_eq!(strip.pointer.of(DocHit::Forward), Interaction::Pressed);
         let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
         assert_eq!(l.first, 1, "the press scrolls one tab");
         assert!(strip.doc_hover(DocHit::Empty));
-        assert_eq!(strip.hot_arrow, None);
-    }
-
-    #[test]
-    fn only_the_held_part_draws_pressed() {
-        let mut strip = TabStrip::document(labels(3), 0);
-        strip.press(DocHit::Forward);
-        strip.doc_hover(DocHit::Close(1));
-        assert_eq!(strip.part_ptr(DocHit::Close(1)), Interaction::Hot);
-        strip.doc_hover(DocHit::Add);
-        assert_eq!(strip.part_ptr(DocHit::Add), Interaction::Hot);
-        assert_eq!(strip.part_ptr(DocHit::Forward), Interaction::Idle);
-        strip.doc_hover(DocHit::Forward);
-        assert_eq!(strip.part_ptr(DocHit::Forward), Interaction::Pressed, "back on the held arrow");
+        assert_eq!(strip.pointer.lit(), None);
     }
 
     fn scene_icon(s: i32) -> Canvas {

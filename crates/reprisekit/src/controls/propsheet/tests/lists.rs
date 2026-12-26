@@ -486,7 +486,7 @@ fn a_press_on_a_row_opens_its_page_and_focuses_the_list() {
     assert!(!s.tabs.focused, "the page's control takes the focus back");
     let (x, y) = at(rows[4]);
     s.motion(x, y, s.hit(x, y, &text, px));
-    assert_eq!(s.tabs.hot, None);
+    assert_eq!(s.tabs.lit_tab(), None);
 }
 
 #[test]

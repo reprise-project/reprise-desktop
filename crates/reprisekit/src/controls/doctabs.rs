@@ -44,14 +44,15 @@ impl<T> Tabs<T> {
         if i < s.open || s.open >= self.list.len() {
             s.open = s.open.saturating_sub(1);
         }
-        (s.hot, s.hot_close, s.dragging) = (None, None, None);
+        s.pointer.clear();
+        s.dragging = None;
         self.list.is_empty()
     }
 
     pub fn select(&mut self, i: usize) {
         if i < self.list.len() {
             self.strip.open = i;
-            self.strip.hot = None;
+            self.strip.pointer.clear();
         }
     }
 
