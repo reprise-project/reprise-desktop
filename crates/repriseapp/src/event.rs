@@ -31,21 +31,20 @@ impl KeyInput {
     }
 }
 
-/// Whether Enter is down, for a window where a held one acts once.
+/// The keysym of the key that is down, for a window where a held one acts once.
 #[derive(Default)]
-pub struct EnterHeld(bool);
+pub struct HeldKey(Option<u32>);
 
-impl EnterHeld {
-    /// Whether `ev` repeats the Enter still held. Takes every event of the window.
-    pub fn repeats(&mut self, ev: &Event) -> bool {
-        let was = self.0;
+impl HeldKey {
+    /// The key that `ev` repeats: it was not let go. Takes every event of the window.
+    pub fn repeated<'a>(&mut self, ev: &'a Event) -> Option<&'a KeyInput> {
         match ev {
-            Event::Key(k) => self.0 = k.is_enter(),
-            Event::KeyUp(k) if k.is_enter() => self.0 = false,
-            Event::Focus(false) => self.0 = false,
-            _ => return false,
+            Event::Key(k) => return (self.0.replace(k.sym) == Some(k.sym)).then_some(k),
+            Event::KeyUp(k) if self.0 == Some(k.sym) => self.0 = None,
+            Event::Focus(false) => self.0 = None,
+            _ => {}
         }
-        was && self.0
+        None
     }
 }
 

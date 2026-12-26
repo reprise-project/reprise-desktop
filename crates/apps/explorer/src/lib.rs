@@ -91,7 +91,7 @@ use repriseapp::oneshot;
 use repriseapp::print::Printing;
 use repriseapp::thumbs::Thumbs;
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, EnterHeld, Event, FileDrop, MAIN, PointerInput,
+    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, Event, FileDrop, HeldKey, MAIN, PointerInput,
     Reply, WinId,
 };
 use reprisefs::folderwatch::Watch;
@@ -635,7 +635,7 @@ pub struct Explorer {
     /// For the double click on a Details column divider that fits the column.
     divider_clicks: DoubleClick<usize>,
     alt_arm: AltArm,
-    enter: EnterHeld,
+    held_key: HeldKey,
     /// The main window holds the keyboard, so a focused field's caret shows and blinks.
     keyboard: bool,
     /// The main window has held the keyboard once ([`Explorer::keyboard_entered`]).
@@ -1127,7 +1127,7 @@ impl Explorer {
             dialog_clicks: DoubleClick::default(),
             divider_clicks: DoubleClick::default(),
             alt_arm: AltArm::default(),
-            enter: EnterHeld::default(),
+            held_key: HeldKey::default(),
             keyboard: false,
             entered: false,
             drop_asked: None,
@@ -2205,8 +2205,10 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
     if copydlg::WINDOWS.contains(&win) {
         return ex.progress_event(win, ev, ctx);
     }
-    // A repeat would open what the first press gave the keyboard to.
-    let repeats = ex.enter.repeats(&ev);
+    // A repeat would open what the first press gave the keyboard to, or delete the file that is
+    // selected once the first one's is gone.
+    let repeats = (ex.held_key.repeated(&ev))
+        .is_some_and(|k| k.is_enter() || k.is_delete() && ex.text_field().is_none());
     let reply = match ev {
         Event::Key(_) if repeats => Reply::none(),
         Event::Key(k) => ex.key(k, ctx),

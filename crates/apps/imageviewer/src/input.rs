@@ -317,6 +317,10 @@ impl Viewer {
     }
 
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        // A repeat would delete the next picture as soon as it shows.
+        if self.held_key.repeated(&ev).is_some_and(KeyInput::is_delete) {
+            return Reply::none();
+        }
         if let Some(r) = self.context_event(&ev, ctx) {
             return r;
         }

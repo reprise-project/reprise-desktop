@@ -42,7 +42,7 @@ use repriseapp::keys::{dialog_input, has_password_field, sheet_dialog_input, sho
 use repriseapp::listjob::Job;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{
-    App, Child, Ctx, DropForm, EnterHeld, Event, FileDrop, PointerInput, ReaderForm, Reply, WinId,
+    App, Child, Ctx, DropForm, Event, FileDrop, HeldKey, PointerInput, ReaderForm, Reply, WinId,
 };
 use reprisebus::airplane::Mode;
 use reprisebus::instance::Handoff;
@@ -256,7 +256,7 @@ struct NetApp {
     folder: folder::Folder,
     /// VPNs to connect once their click's token is here ([`Event::Handoff`]), in the order clicked.
     starting: VecDeque<String>,
-    enter: EnterHeld,
+    held_key: HeldKey,
     chooser: Option<chooser::Chooser>,
     /// Saved networks whose last join failed on the key, which the chooser asks for again.
     refused: HashSet<nm::Ssid>,
@@ -938,7 +938,7 @@ impl NetApp {
 
     fn folder_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         // A repeat would disconnect the VPN that the first press is connecting.
-        if self.enter.repeats(&ev) {
+        if self.held_key.repeated(&ev).is_some_and(repriseapp::KeyInput::is_enter) {
             return Reply::none();
         }
         if self.folder.follow_look(&self.snapshot, ctx) {
