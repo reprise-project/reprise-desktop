@@ -553,6 +553,15 @@ impl Jobs {
     }
 }
 
+/// The copying of the configured pictures, one job at a time: a mount that no longer answers holds
+/// one of the file threads, not one more at each change.
+#[derive(Default)]
+pub struct Copies {
+    running: bool,
+    /// Asked for meanwhile, with the `whole` of [`State::keep_wallpaper_files`].
+    again: Option<bool>,
+}
+
 pub struct Slideshow {
     folder: PathBuf,
     timer: Option<RegistrationToken>,
@@ -770,6 +779,8 @@ impl State {
         });
         let jobs = self.wallpaper_jobs.clone();
         let spawned = std::thread::Builder::new().name("wallpaper".into()).spawn(move || {
+            // Before the turn: on a mount that no longer answers this never returns.
+            let _ = std::fs::File::open(&path);
             // A skipped decode sends nothing: the wallpaper that wanted it is gone.
             let wanted = crate::wallpaper::Wanted {
                 deadline: reprisekit::wallpaper::DECODE_DEADLINE,
@@ -1045,18 +1056,24 @@ impl State {
         if self.host == crate::compositor::Host::Greeter {
             return;
         }
-        let jobs = self.wallpaper_copies.clone();
-        let serial = jobs.next();
+        if self.wallpaper_copies.running {
+            self.wallpaper_copies.again = Some(whole);
+            return;
+        }
+        self.wallpaper_copies.running = true;
         let files = self.config.wallpaper.picture_files();
         let dir = crate::wallpaper::kept_dir();
         self.spawn_fs_job(move || {
-            jobs.run(serial, || {
-                reprisefs::keptpicture::keep(&dir, &files);
-                if whole {
-                    reprisefs::keptpicture::remove_others(&dir, &files);
+            reprisefs::keptpicture::keep(&dir, &files);
+            if whole {
+                reprisefs::keptpicture::remove_others(&dir, &files);
+            }
+            Box::new(|state: &mut State| {
+                state.wallpaper_copies.running = false;
+                if let Some(whole) = state.wallpaper_copies.again.take() {
+                    state.keep_wallpaper_files(whole);
                 }
-            });
-            Box::new(|_: &mut State| {})
+            })
         });
     }
 
@@ -3187,6 +3204,49 @@ mod tests {
 
     fn slide_shown(s: &State) -> Option<&PathBuf> {
         s.slideshow.as_ref().and_then(|s| s.shown.as_ref())
+    }
+
+    #[test]
+    fn a_background_on_a_drive_that_stopped_answering_holds_up_neither_the_next_nor_file_jobs() {
+        use crate::harness::{Harness, StoppedMount, in_child_with_mounts, scratch};
+        if !in_child_with_mounts(
+            "wallpaperview::tests::\
+             a_background_on_a_drive_that_stopped_answering_holds_up_neither_the_next_nor_file_jobs",
+        ) {
+            return;
+        }
+        let (drive, _) = slides(&scratch(), "stopped-drive", &[]);
+        let (_, p) = slides(&scratch(), "pictures", &["beach.png"]);
+        let stopped = StoppedMount::over(&drive);
+        let mut h = Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.config.wallpaper.image = Some(drive.join("a.png"));
+        h.state.apply_wallpaper_config();
+        h.add_output("A-1", 320, 200, None);
+        h.until("the first decode hangs on the drive", |_| {
+            (std::fs::read_dir("/proc/self/task").unwrap().flatten())
+                .filter_map(|t| std::fs::read_to_string(t.path().join("stat")).ok())
+                .any(|s| s.contains("(wallpaper)") && crate::harness::proc_state(&s) != Some('R'))
+        });
+        h.state.keep_wallpaper_files(true);
+        h.state.config.wallpaper.image = Some(p[0].clone());
+        h.state.apply_wallpaper_config();
+        h.until("the picture picked next is composed", |s| {
+            settled(s) && s.wallpaper.as_ref().is_some_and(|w| !w.nodes.is_empty())
+        });
+        for _ in 0..crate::fsjobs::MAX_THREADS {
+            h.state.keep_wallpaper_files(true);
+        }
+        let (ran, done) = std::sync::mpsc::channel();
+        h.state.spawn_fs_job(move || {
+            let _ = ran.send(());
+            Box::new(|_| {})
+        });
+        h.until("another file job", |_| done.try_recv().is_ok());
+        let copies = crate::wallpaper::kept_dir();
+        assert!(!copies.exists(), "no second copy job beside the one that hangs");
+        drop(stopped);
+        h.until("the picture's copy", |_| std::fs::read_dir(&copies).is_ok_and(|d| d.count() == 1));
     }
 
     #[test]
