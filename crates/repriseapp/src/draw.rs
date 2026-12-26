@@ -63,7 +63,7 @@ impl Host {
         if let Some(n) = buffer_scale {
             s.scaling.buffer_scale = n.max(1);
         }
-        let drawn = draw_scale(s.scaling.fraction_120, s.scaling.buffer_scale, s.size);
+        let drawn = draw_scale(s.scaling.fraction_120, s.scaling.buffer_scale, s.fit.size);
         if drawn != s.scaling.drawn || s.scaling.layer_scale() != layer_was {
             s.dirty = true;
             s.layer_failed = None;
@@ -94,7 +94,7 @@ impl Host {
     /// Marks slot `i` for drawing when the target its text takes has changed.
     fn retarget(&mut self, i: usize) {
         let s = &self.slots[i];
-        let scale = draw_scale(s.scaling.fraction_120, s.scaling.buffer_scale, s.size);
+        let scale = draw_scale(s.scaling.fraction_120, s.scaling.buffer_scale, s.fit.size);
         if self.target_for(i, scale) != s.canvas.target() {
             self.slots[i].dirty = true;
         }
@@ -152,7 +152,7 @@ impl Host {
     /// blurred backdrop.
     fn blur_region(&self, i: usize, glass_top: i32) -> Vec<Rect> {
         let s = &self.slots[i];
-        let (w, h) = s.size;
+        let (w, h) = s.fit.size;
         if s.window.toplevel().is_none() {
             let panel = (self.app.flyout()).filter(|f| f.id == s.id).and_then(|f| f.panel);
             return match (panel, self.ctx.flyout_backdrop()) {
@@ -202,7 +202,7 @@ impl Host {
             return;
         }
         let motion_only = self.slots[i].motion.only();
-        let (w, h) = self.slots[i].size;
+        let (w, h) = self.slots[i].fit.size;
         let sc = &mut self.slots[i].scaling;
         let scale = draw_scale(sc.fraction_120, sc.buffer_scale, (w, h));
         if std::mem::replace(&mut sc.drawn, scale) != scale {
@@ -244,7 +244,7 @@ impl Host {
         }
         self.ctx.size = (w, h);
         self.ctx.maximized = self.slots[i].maximized;
-        self.ctx.at_pick = self.slots[i].fit().at_pick();
+        self.ctx.at_pick = self.slots[i].fit.at_pick();
         self.ctx.flyout = self.slots[i].flyout;
         self.ctx.reader = self.slots[i].access.state.active;
         let preedit = self
@@ -413,7 +413,7 @@ impl Host {
         self.app.follow_fraction(id, fraction);
         self.app.follow_scale(id, scale, &mut self.ctx);
         let paste = self.edit_menu.is_pending(id) && self.clipboard_text();
-        let within = self.menu_within(self.slots[i].size);
+        let within = self.menu_within(self.slots[i].fit.size);
         let box_owner = crate::filebox::owner(&self.file_box, id);
         let app = &mut self.app;
         let menu = &mut self.edit_menu;

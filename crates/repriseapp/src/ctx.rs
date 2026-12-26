@@ -167,9 +167,9 @@ impl Ctx {
     }
 
     pub(crate) fn aim(&mut self, s: &Slot) {
-        self.size = s.size;
+        self.size = s.fit.size;
         self.maximized = s.maximized;
-        self.at_pick = s.fit().at_pick();
+        self.at_pick = s.fit.at_pick();
         self.flyout = s.flyout;
         self.reader = s.access.state.active;
     }

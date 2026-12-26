@@ -208,7 +208,7 @@ impl Host {
         if self.app.keeps_canvas(win) {
             return false;
         }
-        let within = self.menu_within(self.slots[i].size);
+        let within = self.menu_within(self.slots[i].fit.size);
         let cx = MenuCtx { text: &self.ctx.text, theme: &self.ctx.theme, within };
         let paste = self.clipboard_text();
         let out = self.edit_menu.event(win, ev, self.slots[i].spot.as_ref(), paste, &cx);
@@ -433,12 +433,12 @@ impl Host {
         if let Some(size) = reply.size
             && let Some(s) = self.slot_mut(MAIN)
         {
-            s.picked = sane_size(size);
-            let size = bounded(s.picked, s.bounds);
-            if s.size != size {
+            s.fit.picked = sane_size(size);
+            let size = bounded(s.fit.picked, s.fit.bounds);
+            if s.fit.size != size {
                 resized = true;
-                s.left = Some(s.size);
-                s.size = size;
+                s.fit.left = Some(s.fit.size);
+                s.fit.size = size;
                 s.buffers = [None, None];
                 s.pool = None;
                 s.dirty = true;
@@ -448,9 +448,9 @@ impl Host {
                     w.set_max_size(Some((w_, h_)));
                 }
             }
-            s.own = true;
-            s.given = None;
-            s.held = (true, true);
+            s.fit.own = true;
+            s.fit.given = None;
+            s.fit.held = (true, true);
         }
         if resized {
             self.send(MAIN, Event::Resized);

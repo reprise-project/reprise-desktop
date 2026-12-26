@@ -240,7 +240,7 @@ impl Host {
             return;
         }
         let title = if s.title.is_empty() { self.app.title() } else { s.title.clone() };
-        let (size, modal) = (s.size, s.modal);
+        let (size, modal) = (s.fit.size, s.modal);
         self.ctx.aim(s);
         let box_owner = crate::filebox::owner(&self.file_box, id);
         let (app, ctx) = (&mut self.app, &self.ctx);
