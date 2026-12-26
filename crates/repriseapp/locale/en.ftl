@@ -195,6 +195,8 @@ unlock-title = Unlock Drive
 # name is the drive's name.
 unlock-message = '{ $name }' is encrypted. Type its passphrase to unlock it.
 unlock-label = &Passphrase:
+# While what was typed is tried, a second or more.
+unlock-checking = Checking...
 unlock-wrong = The passphrase is not correct.
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
 
