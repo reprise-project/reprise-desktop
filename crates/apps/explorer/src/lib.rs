@@ -106,7 +106,7 @@ use reprisekit::icontheme::ListingIcons;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
-use reprisekit::textedit::keysym;
+use reprisekit::textedit::{FieldPress, keysym};
 use reprisekit::theme::{TextUnits, Theme};
 use settings::Settings;
 use std::collections::{HashMap, HashSet};
@@ -605,10 +605,7 @@ pub struct Explorer {
     /// For the double click that opens an item, by its path: a listing that lands between the
     /// presses gives the rows other numbers.
     clicks: DoubleClick<PathBuf>,
-    /// For the double click in the rename box that selects a word.
-    rename_clicks: DoubleClick<()>,
-    /// A left press in the rename box holds the pointer: motion extends its selection.
-    rename_drag: bool,
+    rename_press: FieldPress,
     /// For the double click that takes a list row as the default button, keyed by the form item.
     dialog_clicks: DoubleClick<Option<usize>>,
     /// For the double click on a Details column divider that fits the column.
@@ -1412,8 +1409,7 @@ impl Explorer {
             dialog_text: ctx.text.clone(),
             forms: Theme::default(),
             clicks: DoubleClick::default(),
-            rename_clicks: DoubleClick::default(),
-            rename_drag: false,
+            rename_press: FieldPress::default(),
             dialog_clicks: DoubleClick::default(),
             divider_clicks: DoubleClick::default(),
             alt_arm: AltArm::default(),
