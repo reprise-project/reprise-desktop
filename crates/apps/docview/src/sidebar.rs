@@ -7,7 +7,7 @@ use repriseapp::detailslist::typed_char;
 use reprisekit::access::ROOT;
 use reprisekit::access::accesskit::NodeId;
 use reprisekit::controls::explorerbar::{self, Layout as BarLayout};
-use reprisekit::controls::imageview::{self, Layout};
+use reprisekit::controls::imageview::{self, Layout, WHEEL_STEP};
 use reprisekit::controls::pagecolumn::{self, Column, SELECTION_PAD};
 use reprisekit::controls::scrollbar::{PageScroll, Press};
 use reprisekit::controls::treeview::{self, Node};
@@ -17,8 +17,6 @@ use reprisekit::pointer::Axis;
 const THUMB: i32 = 96;
 /// Logical px between two thumbnails, past their frame, shadow and highlight.
 const THUMB_GAP: i32 = 8;
-/// Device px a wheel row scrolls the thumbnails, at output scale 1.
-const WHEEL_STEP: i32 = 16;
 
 /// The outline's entries as a collapsed tree, each node's id its entry's index; an entry
 /// without a page greys.
@@ -277,6 +275,10 @@ impl Viewer {
                 let top = self.outline.top_at(&tl, y, grab);
                 return std::mem::replace(&mut self.outline.top, top) != top;
             }
+            if let Some(grab) = self.outline_thumb.grab(Axis::Horizontal) {
+                let left = self.outline.left_at(&tl, x, grab);
+                return std::mem::replace(&mut self.outline.left, left) != left;
+            }
             return false;
         }
         match self.thumbs_frame(ctx) {
@@ -292,16 +294,23 @@ impl Viewer {
     }
 
     /// `None` when the pointer is not over its body.
-    pub(crate) fn side_wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Option<bool> {
+    pub(crate) fn side_wheel(
+        &mut self,
+        (x, y): (i32, i32),
+        (cols, rows): (i32, i32),
+        ctx: &Ctx,
+    ) -> Option<bool> {
         let bl = self.side_layout(ctx)?;
         if !bl.body.contains(x, y) {
             return None;
         }
         if let Some(tl) = self.outline_layout(ctx) {
-            return Some(self.outline.scroll(i64::from(rows), &tl));
+            let across = self.outline.hscroll(cols * WHEEL_STEP, &tl);
+            return Some(self.outline.scroll(i64::from(rows), &tl) | across);
         }
         let t = self.thumbs_frame(ctx)?;
-        Some(self.thumbs.pan(0, rows * WHEEL_STEP * self.scale, &t.lay))
+        let by = |n: i32| n * WHEEL_STEP * self.scale;
+        Some(self.thumbs.pan(by(cols), by(rows), &t.lay))
     }
 
     /// `None` for a key it leaves to the window.

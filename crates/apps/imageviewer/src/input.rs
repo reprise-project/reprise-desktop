@@ -5,7 +5,7 @@ use menu::{KEYS, row, title};
 use repriseapp::ctxmenu::Step as MenuStep;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisekit::controls::editmenu;
-use reprisekit::controls::imageview::LINE;
+use reprisekit::controls::imageview::{self, LINE, WHEEL_STEP};
 use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::statusbar;
 use reprisekit::pointer::{Nav, nav_button};
@@ -104,6 +104,8 @@ impl Viewer {
         let pan = match k.sym {
             keysym::UP | keysym::KP_UP => Some((0, -LINE)),
             keysym::DOWN | keysym::KP_DOWN => Some((0, LINE)),
+            keysym::LEFT | keysym::KP_LEFT if k.mods.ctrl => Some((-LINE, 0)),
+            keysym::RIGHT | keysym::KP_RIGHT if k.mods.ctrl => Some((LINE, 0)),
             _ => None,
         };
         if let Some((dx, dy)) = pan {
@@ -263,7 +265,15 @@ impl Viewer {
                 Reply { tick, pointer: shape, redraw: reply.redraw || bar, ..reply }
             }
             PointerInput::Scroll { x, y, rows } => self.wheel(x, y, rows, ctx),
-            PointerInput::ScrollAcross { .. } | PointerInput::Wheel { .. } => Reply::none(),
+            PointerInput::ScrollAcross { cols, .. } => {
+                if !self.view.pan(imageview::device(cols * WHEEL_STEP, lay.d), 0, &lay) {
+                    return Reply::none();
+                }
+                // A swipe that drifts up or down leaves the picture shown.
+                self.wheel_rows = RowCarry::default();
+                Reply::redraw()
+            }
+            PointerInput::Wheel { .. } => Reply::none(),
         }
     }
 
