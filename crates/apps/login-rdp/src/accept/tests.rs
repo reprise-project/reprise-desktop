@@ -41,7 +41,7 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use tokio_rustls::rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
-const HOST: &str = "reprise-box.lan";
+const HOST: &str = "attic.lan";
 
 pub(crate) fn ctx() -> Ctx {
     let dir = tempfile::tempdir().unwrap();
@@ -1496,10 +1496,10 @@ async fn a_verdict_not_heard_within_verdict_wait_of_the_authenticate_is_refused(
 async fn spnego_clients_log_on_under_each_name_form_of_the_user() {
     let forms = [
         (None, "anna"),
-        (Some("REPRISE-BOX"), "anna"),
-        (Some("reprise-box"), "anna"),
+        (Some("ATTIC"), "anna"),
+        (Some("attic"), "anna"),
         (Some("."), "anna"),
-        (None, "anna@reprise-box.lan"),
+        (None, "anna@attic.lan"),
         (None, "Anna"),
     ];
     for (domain, user) in forms {
@@ -1562,7 +1562,7 @@ fn the_credssp_list_holds_each_user_under_four_names_with_its_nt_hash() {
     let want = [
         Username::new("anna", None).unwrap(),
         Username::new_down_level_logon_name("anna", ".").unwrap(),
-        Username::new_down_level_logon_name("anna", "REPRISE-BOX").unwrap(),
+        Username::new_down_level_logon_name("anna", "ATTIC").unwrap(),
         Username::new_upn("anna", HOST).unwrap(),
     ];
     for (got, want) in list.iter().zip(&want) {
