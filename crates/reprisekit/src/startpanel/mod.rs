@@ -377,11 +377,16 @@ impl StartPanel {
     /// Left, Right, Home and End are the bare keys, which move the caret in the search field and walk
     /// the rows elsewhere. Modified ones (Shift+Left) come as `Edit`.
     pub fn key(&mut self, k: Key) -> Event {
-        if self.shape == Shape::Blue {
-            return self.blue_key(k);
-        }
+        let blue = self.shape == Shape::Blue;
         let in_field = self.mode == Mode::Search && self.focus == Spot::Search;
         match k {
+            Key::Edit(EditKey::Insert(s)) if blue => match s.chars().next() {
+                Some(c) if !c.is_control() && !c.is_whitespace() => self.letter(c),
+                _ => Event::None,
+            },
+            Key::Edit(_) if blue => Event::None,
+            Key::Left if blue => self.blue_left(),
+            Key::Right if blue => self.blue_right(),
             Key::Edit(ek) => self.edit_key(ek),
             Key::Left if in_field => self.edit_key(EditKey::Left { select: false, word: false }),
             Key::Right if in_field => self.edit_key(EditKey::Right { select: false, word: false }),
@@ -956,30 +961,6 @@ impl StartPanel {
 }
 
 impl StartPanel {
-    fn blue_key(&mut self, k: Key) -> Event {
-        match k {
-            Key::Edit(EditKey::Insert(s)) => match s.chars().next() {
-                Some(c) if !c.is_control() && !c.is_whitespace() => self.letter(c),
-                _ => Event::None,
-            },
-            Key::Edit(_) => Event::None,
-            Key::Up => self.walk(Step::By(-1)),
-            Key::Down => self.walk(Step::By(1)),
-            Key::Home => self.walk(Step::First),
-            Key::End => self.walk(Step::Last),
-            Key::Left => self.blue_left(),
-            Key::Right => self.blue_right(),
-            Key::Tab { back } => self.tab(back),
-            Key::Enter => self.enter(),
-            Key::Escape => self.escape(),
-            Key::Menu => match self.lit() {
-                Some(s) if self.has_context(s) => Event::Context(s),
-                _ => Event::None,
-            },
-            _ => Event::None,
-        }
-    }
-
     /// Log Off and Turn Off take none.
     fn jump_letter(&self, s: Spot) -> Option<char> {
         let first = |l: &str| l.chars().next();
