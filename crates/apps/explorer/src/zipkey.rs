@@ -342,7 +342,7 @@ impl Explorer {
     }
 
     /// `None` for Cancel.
-    fn answer_extract(&mut self, key: Option<Key>) -> Reply {
+    pub(crate) fn answer_extract(&mut self, key: Option<Key>) -> Reply {
         if let Some(Dialog::Unlock(_, Unlocks::Extract(asked))) = self.take_up() {
             match &self.extracting {
                 Some(ex) if asked.is_for(ex.job.meter()) => ex.job.unlock(key, asked),
