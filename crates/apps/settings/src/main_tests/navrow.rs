@@ -323,7 +323,7 @@ fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
         let mut a = app(&format!("nav-pins-{mode:?}"));
         sample_startup(&mut a);
         let mut ctx = test_ctx();
-        ctx.theme = reprisekit::pins::glass_theme(mode);
+        ctx.theme = reprisekit::interfaces::glass_theme(mode);
         ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
         a.follow_text(&ctx);
         ctx.size = a.min_window();

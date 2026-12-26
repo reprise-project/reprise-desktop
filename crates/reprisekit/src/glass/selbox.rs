@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn dark_glass_keeps_the_box() {
-        let theme = crate::pins::glass_theme(crate::glass::Mode::Dark);
+        let theme = crate::interfaces::glass_theme(crate::glass::Mode::Dark);
         assert_eq!(theme.look.style().and_then(|s| s.selection_box), Some(super::BOX));
     }
 }

@@ -164,7 +164,7 @@ pub fn render_task_attention(scale: i32) -> Canvas {
     themes.extend(reprisekit::blue::Variant::ALL.into_iter().map(interfaces::blue_theme));
     themes.extend([
         glass_with(Default::default()),
-        glass_with(reprisekit::pins::glass(reprisekit::glass::Mode::Dark)),
+        glass_with(reprisekit::glass::in_mode(reprisekit::glass::Mode::Dark)),
         glass_with(reprisekit::glass::Settings {
             material: reprisekit::glass::Material::Smoked,
             ..Default::default()

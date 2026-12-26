@@ -164,7 +164,7 @@ mod tests {
                 "Ends your session and shuts down the computer.",
             );
             got.push((format!("tip@{scale}"), crate::pins::fnv(&tip)));
-            let dark = crate::pins::glass(Mode::Dark);
+            let dark = crate::glass::in_mode(Mode::Dark);
             let dark = crate::interfaces::glass(&dark).scaled(scale);
             let c = draw_notify_balloon(&dark, &t, &short, Some(&icon), &[], None, None, None);
             got.push((format!("dark@{scale}"), crate::pins::fnv(&c)));

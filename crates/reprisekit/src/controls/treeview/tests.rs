@@ -1028,7 +1028,7 @@ fn dark_glass_lightens_a_greyed_node_on_its_selection_box() {
         (crate::glass::Mode::Light, None),
         (crate::glass::Mode::Dark, Some(crate::glass::DARK_DIMMED_ON_SELECTION)),
     ] {
-        let base = crate::pins::glass_theme(mode);
+        let base = crate::interfaces::glass_theme(mode);
         for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {
             let theme = base.scaled(s);
             let text = TextRenderer::load(&base.fonts);

@@ -125,7 +125,7 @@ fn render(mode: crate::glass::Mode, s: i32, set: impl Fn(&mut TreeView)) -> Canv
 }
 
 fn render_on(c: &mut Canvas, mode: crate::glass::Mode, s: i32, set: impl Fn(&mut TreeView)) {
-    let theme = crate::pins::glass_theme(mode);
+    let theme = crate::interfaces::glass_theme(mode);
     let mut tv = nav();
     set(&mut tv);
     let one = TextRenderer::load(&theme.fonts);

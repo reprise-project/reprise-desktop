@@ -403,7 +403,7 @@ fn access_names_the_document_and_each_shown_page() {
 
 #[test]
 fn a_message_stays_dark_on_the_paper_under_a_light_window_text() {
-    let dark = crate::pins::glass_theme(crate::glass::Mode::Dark);
+    let dark = crate::interfaces::glass_theme(crate::glass::Mode::Dark);
     assert!(dark.colors.window_text.luminance() > 0.5);
     let c = drawn(&dark, 1, |c, p, t, px| draw_page(c, p, PAGE, None, Some((t, "Not shown", px))));
     let darkest = (PAGE.y..PAGE.bottom())

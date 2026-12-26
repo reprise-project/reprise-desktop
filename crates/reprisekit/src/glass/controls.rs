@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn check_and_radio_pin_at_scale_1_and_2() {
         let smoked = Settings { material: crate::glass::Material::Smoked, ..Settings::default() };
-        let dark = crate::pins::glass(Mode::Dark);
+        let dark = crate::glass::in_mode(Mode::Dark);
         let mut got = Vec::new();
         for (name, s) in [("sky", Settings::default()), ("dark", dark)] {
             for d in [1, 2] {

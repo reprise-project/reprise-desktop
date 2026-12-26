@@ -426,7 +426,7 @@ mod tests {
     }
 
     fn render(bar: &PictureBar, mode: Mode, s: i32) -> Canvas {
-        let base = crate::pins::glass_theme(mode);
+        let base = crate::interfaces::glass_theme(mode);
         let l = layout(Rect::new(0, 0, W, HEIGHT));
         let theme = base.scaled(s);
         let mut c = Canvas::new((W * s) as u32, (HEIGHT * s) as u32);

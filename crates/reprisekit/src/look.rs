@@ -693,7 +693,7 @@ mod tests {
         let border = (339, 60);
         let mut got = Vec::new();
         for (mode, m) in [(Mode::Dark, "dark"), (Mode::Light, "light")] {
-            let g = crate::pins::glass(mode);
+            let g = crate::glass::in_mode(mode);
             for (desk, d) in [(Color::rgb(255, 255, 255), "white"), (Color::rgb(0, 0, 0), "black")]
             {
                 let theme = sample_theme(Interface::Glass, "", false, &g, Some(desk));

@@ -235,10 +235,10 @@ mod tests {
     use crate::controls::rebar;
     use crate::glass::{Material, Mode, Settings};
     use crate::interface::Interface;
+    use crate::interfaces::glass_theme;
     use crate::interfaces::theme_for;
     use crate::look::styled::fixture::{doubles_at_paint_scale_2, part_doubles_at_scale_2};
     use crate::look::widgets::toolbar::{draw_button, draw_separator};
-    use crate::pins::glass_theme;
     use crate::raster::{Canvas, Rect};
     use crate::style::{Part, PartImage, State};
     use crate::theme::{Color, Theme};

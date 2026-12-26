@@ -180,7 +180,7 @@ mod tests {
     use crate::pins::fnv;
 
     fn part(mode: Mode, part: Part, d: i32) -> PartImage {
-        let s = crate::pins::glass(mode);
+        let s = crate::glass::in_mode(mode);
         build_at(&s, d).part(part).expect("glass paints the part").clone()
     }
 

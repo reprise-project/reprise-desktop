@@ -759,7 +759,7 @@ pub(crate) mod tests {
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
             for k in [1, 2] {
-                let theme = reprisekit::pins::glass_theme(mode);
+                let theme = reprisekit::interfaces::glass_theme(mode);
                 let row_h = reprisekit::controls::navrow::height(&theme.controls());
                 let text = std::rc::Rc::new(reprisekit::text::TextRenderer::load(&theme.fonts));
                 let ctx = Ctx::new(

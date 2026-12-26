@@ -468,7 +468,7 @@ mod tests {
 
     /// The parts Onyx paints over Glass's, hashed.
     fn own(mode: Mode, d: i32) -> Vec<(String, u64)> {
-        let glass = super::super::startpanel::parts(&crate::pins::glass(mode), d);
+        let glass = super::super::startpanel::parts(&crate::glass::in_mode(mode), d);
         super::super::startpanel::parts(&onyx(mode), d)
             .iter()
             .zip(&glass)

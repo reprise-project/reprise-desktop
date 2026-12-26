@@ -1170,7 +1170,7 @@ mod tests {
 
     #[test]
     fn a_caption_without_an_icon_shows_the_light_glyph_under_dark_glass() {
-        let theme = crate::pins::glass_theme(Mode::Dark);
+        let theme = crate::interfaces::glass_theme(Mode::Dark);
         let style = theme.look.style().unwrap();
         let text = TextRenderer::load(&style.caption_text.font());
         let g = FrameGeometry::layout(&theme.metrics, 300, 100, false, Chrome::WINDOW);
@@ -1194,7 +1194,7 @@ mod tests {
     fn a_bare_caption_keeps_its_pixels_and_draws_no_icon_or_title() {
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
-            let glass = crate::pins::glass(mode);
+            let glass = crate::glass::in_mode(mode);
             let theme = crate::interfaces::glass(&glass);
             let style = theme.look.style().unwrap();
             let text = TextRenderer::load(&style.caption_text.font());
@@ -1254,7 +1254,7 @@ mod tests {
         };
         let mut got = Vec::new();
         for (mode, color, reach) in [(Mode::Light, 0xFF, [17, 36]), (Mode::Dark, 0, [3, 7])] {
-            let st = crate::glass::style(&crate::pins::glass(mode));
+            let st = crate::glass::style(&crate::glass::in_mode(mode));
             let g = st.caption_title.glow.unwrap();
             assert_eq!(
                 g.rows,

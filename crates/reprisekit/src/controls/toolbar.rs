@@ -884,7 +884,7 @@ mod tests {
         use crate::icon::testing::{GLYPH_GREY, dark_glyph};
         let onyx =
             Settings { style: Style::Onyx, opaque_when_maximized: true, ..Default::default() };
-        let dark = crate::pins::glass(Mode::Dark);
+        let dark = crate::glass::in_mode(Mode::Dark);
         // Light Onyx fills a maximized window's band with dark navy.
         for (what, settings, maximized, light_ink) in [
             ("light Glass", Settings::default(), false, false),
@@ -937,7 +937,7 @@ mod tests {
     fn over_glass_a_light_labels_edges_are_partial_ink() {
         // So the glow laid under the label shows through its edges.
         crate::pins::fonts();
-        let theme = crate::pins::glass_theme(crate::glass::Mode::Light);
+        let theme = crate::interfaces::glass_theme(crate::glass::Mode::Light);
         let text = TextRenderer::load(&theme.fonts);
         let ink = crate::look::ink_on_glass(&theme).expect("Glass inks over glass");
         let px = theme.fonts.size_px;

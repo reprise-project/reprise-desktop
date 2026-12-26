@@ -1235,10 +1235,10 @@ mod tests {
         use crate::icon::testing::{GLYPH_GREY, dark_glyph};
         let onyx = Settings {
             style: super::super::Style::Onyx,
-            ..crate::pins::glass(crate::glass::Mode::Dark)
+            ..crate::glass::in_mode(crate::glass::Mode::Dark)
         };
         for (settings, dark) in [
-            (crate::pins::glass(crate::glass::Mode::Dark), true),
+            (crate::glass::in_mode(crate::glass::Mode::Dark), true),
             (onyx, true),
             (Settings::default(), false),
         ] {
@@ -1298,7 +1298,7 @@ mod tests {
     fn a_key_lights_the_shut_down_half_it_stands_on_and_the_pointer_both() {
         lights_shut_down(&Settings::default(), "glass/start_shut_down");
         lights_shut_down(
-            &crate::pins::glass(crate::glass::Mode::Dark),
+            &crate::glass::in_mode(crate::glass::Mode::Dark),
             "glass/start_shut_down_dark",
         );
     }
@@ -1387,7 +1387,7 @@ mod tests {
         let mut got = Vec::new();
         for d in [1, 2] {
             let style =
-                super::super::style(&crate::pins::glass(crate::glass::Mode::Dark)).at_scale(d);
+                super::super::style(&crate::glass::in_mode(crate::glass::Mode::Dark)).at_scale(d);
             for (name, p, lit) in &states {
                 let l = layout(p).scaled(d);
                 let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);

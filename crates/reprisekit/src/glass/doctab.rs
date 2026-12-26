@@ -91,7 +91,7 @@ mod tests {
     use crate::raster::{Canvas, Rect};
 
     fn frame(mode: Mode, state: State, d: i32) -> Canvas {
-        let st = style(&crate::pins::glass(mode)).at_scale(d);
+        let st = style(&crate::glass::in_mode(mode)).at_scale(d);
         let img = st.part(Part::GlassTab).expect("the part is built");
         let r = img.frame(state);
         let mut c = Canvas::new(r.width as u32, r.height as u32);

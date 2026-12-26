@@ -394,7 +394,7 @@ mod tests {
     fn under_glass_the_message_boxs_ok_sits_on_a_band() {
         use crate::glass::Mode;
         use crate::interface::Interface;
-        let dark = crate::pins::glass(Mode::Dark);
+        let dark = crate::glass::in_mode(Mode::Dark);
         let themes = [
             ("glass", theme_for(Interface::Glass)),
             ("glass dark", crate::interfaces::glass(&dark)),

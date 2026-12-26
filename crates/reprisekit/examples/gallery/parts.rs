@@ -40,7 +40,7 @@ pub fn pages(n: i32, at: &str) -> Vec<crate::Page> {
     };
     let glass = [
         ("sky", Settings::default()),
-        ("dark", reprisekit::pins::glass(Mode::Dark)),
+        ("dark", reprisekit::glass::in_mode(Mode::Dark)),
         ("smoked", Settings { material: Material::Smoked, ..Settings::default() }),
         ("onyx-opaque", onyx_opaque),
         ("onyx-opaque-bar", reprisekit::glass::opaque_bar(&onyx_opaque)),

@@ -96,7 +96,7 @@ fn access_names_the_pane_and_reads_each_fact() {
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![("Classic".to_string(), Theme::default())];
     for mode in crate::glass::Mode::ALL {
-        let t = crate::pins::glass_theme(mode);
+        let t = crate::interfaces::glass_theme(mode);
         out.push((format!("Glass {mode:?}"), t));
     }
     out
