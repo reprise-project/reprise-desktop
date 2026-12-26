@@ -507,7 +507,7 @@ fn a_note_has_no_frame_and_its_strip_and_edges_move_and_resize_it() {
 
 use reprisekit::pins::fnv;
 
-/// A focused yellow note long enough for a scroll bar, New lit.
+/// A focused yellow note of wrapped lines scrolled to its end, New lit.
 fn long_note(i: Interface, scale: i32) -> Canvas {
     long_note_in(reprisekit::interfaces::theme_for(i), scale, || None)
 }
@@ -519,10 +519,11 @@ fn long_note_in(theme: Theme, scale: i32, light: fn() -> Option<Theme>) -> Canva
     n.light_theme = light;
     let win = n.add(Saved {
         id: "1".into(),
-        text: "Call the plumber\nabout the sink\n\n1\n2\n3\n4\n5\n6\n7\n8".into(),
+        text: format!("{PARAGRAPH}\n\n{PARAGRAPH}\n\n{PARAGRAPH}"),
         colour: Colour::Yellow,
         size: None,
     });
+    n.event(win, edit_key(keysym::END, EditKey::End { select: false }), &mut ctx);
     n.event(win, Event::Pointer(PointerInput::Motion { x: 8, y: 8 }), &mut ctx);
     let mut c = Canvas::with_scale(NOTE_SIZE.0 as u32, NOTE_SIZE.1 as u32, scale);
     ctx.at_scale(scale, |ctx| n.draw(win, &mut c, ctx));
@@ -616,31 +617,6 @@ fn a_long_paragraph_wraps_and_rewraps_when_the_note_is_resized() {
     n.event(win, Event::Resized, &mut ctx);
     let wide = rows(&n, &ctx);
     assert!(wide < narrow, "{wide} rows at twice the width, {narrow} before");
-}
-
-#[test]
-fn a_wrapped_note_pins_in_every_interface_at_scale_1_and_2() {
-    reprisekit::pins::fonts();
-    let mut got = Vec::new();
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        for scale in [1, 2] {
-            let mut ctx = ctx_with(reprisekit::interfaces::theme_for(i));
-            let mut n = Notes::new(None, false);
-            let win = n.add(Saved {
-                id: "1".into(),
-                text: format!("{PARAGRAPH}\n\n{PARAGRAPH}\n\n{PARAGRAPH}"),
-                colour: Colour::Green,
-                size: None,
-            });
-            n.event(win, edit_key(keysym::END, EditKey::End { select: false }), &mut ctx);
-            n.event(win, Event::Pointer(PointerInput::Motion { x: 8, y: 8 }), &mut ctx);
-            let mut c = Canvas::with_scale(NOTE_SIZE.0 as u32, NOTE_SIZE.1 as u32, scale);
-            ctx.at_scale(scale, |ctx| n.draw(win, &mut c, ctx));
-            got.push((format!("{i:?}@{scale}"), fnv(&c)));
-        }
-    }
-    let file = reprisekit::crate_dir!().join("tests/pins/wrapped_note.txt");
-    reprisekit::pins::check_file(&file, &got);
 }
 
 /// Holds the home worker as a mount that stopped answering does, until the returned sender sends.
