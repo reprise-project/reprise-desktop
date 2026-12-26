@@ -239,7 +239,7 @@ impl SettingsApp {
     /// The compositor places the next set of monitors from `[[outputs]]`. Past
     /// [`SettingsApp::home`]'s wait the page shows the layouts gone, and the file goes once home
     /// answers.
-    pub(crate) fn forget_layouts(&mut self) -> Reply {
+    pub(crate) fn forget_layouts(&mut self) {
         let path = self.display.layouts.clone();
         let home = self.home();
         let stuck = home.stuck();
@@ -253,8 +253,7 @@ impl SettingsApp {
             Some(Err(e)) => {
                 log::warn!("{path}: {e}");
                 let why = reprisekit::ioerr::why_ended(&e);
-                self.fail(&tr!("displayhost-layouts-not-forgotten", why = why));
-                return Reply::redraw();
+                return self.fail(&tr!("displayhost-layouts-not-forgotten", why = why));
             }
             None => {
                 log::warn!("{path}: home does not answer; the layouts go once it does");
@@ -264,7 +263,7 @@ impl SettingsApp {
         self.mark_layouts(false);
         self.display.layouts_text.clear();
         self.display.model.homes = self.display_homes(self.display.model.connected());
-        self.display_changed()
+        self.display_changed();
     }
 
     pub(crate) fn start_display(&mut self, press: Press, req: &mut HeadRequests) -> Reply {

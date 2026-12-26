@@ -858,6 +858,8 @@ layoutdlg-variant = &Variant:
 
 defaultshost-cannot-use = Cannot use '{ $id }': { $why }.
 
+events-forget-layouts-question = Forget the saved layouts of all your monitors?
+events-forget = &Forget
 events-new-certificate-question = Make a new certificate? Computers that connected before will warn that this computer's certificate changed.
 
 loginhost-the-login-managers-settings-could-not = The login manager's settings could not be saved.
@@ -1079,6 +1081,8 @@ lib-no-value = { $option } needs a value after it.
 lib-icon-theme-row-with-folder = { $name } ({ $folder })
 
 wake-no-desktop = The desktop did not answer. This works only while you are logged in to Reprise.
+# With backuphost-remove and Cancel under it.
+menuhost-remove-quick-question = Remove '{ $name }' from Quick Launch?
 menuhost-button-not-written = The Quick Launch button could not be written: { $why }
 menuhost-folder-not-written = The Quick Launch folder could not be written: { $why }
 menuhost-recent-not-cleared = The recent items could not be cleared: { $why }.

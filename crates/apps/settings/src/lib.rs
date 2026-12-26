@@ -3,7 +3,7 @@
 //! `--page night-light` opens a page of `registry::GROUPS`, else the one last left opens
 //! (`winstate`); a second start hands its page to the running sheet (`reprisebus::instance`). OK
 //! and Apply write; the Startup list's Add... and Remove, Quick Launch changes, Forget, Clear,
-//! Export and Import act at once. The Display page goes through wlr-output-management
+//! Export and Import do not wait for them. The Display page goes through wlr-output-management
 //! (`repriseapp::heads`), and only a Yes on its question writes `[[outputs]]`.
 
 #[cfg(test)]

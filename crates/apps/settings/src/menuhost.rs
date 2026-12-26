@@ -2,7 +2,7 @@
 
 use crate::homeread::Then;
 use crate::registry::{self, Page};
-use crate::{SettingsApp, additem, menupage, pages, quickpage, renamedlg, startmenu};
+use crate::{SettingsApp, additem, backuphost, menupage, pages, quickpage, renamedlg, startmenu};
 use repriseapp::keys::dialog_input;
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::openwith;
@@ -255,38 +255,59 @@ impl SettingsApp {
         Reply::redraw_all()
     }
 
-    pub(crate) fn quick_button(&mut self, id: &str) -> Reply {
+    fn picked_quick(&self) -> Option<usize> {
         let page = &self.sheet.pages[Page::StartMenu.index()];
-        let (Some(dir), Some(i)) = (self.quick_dir.clone(), quickpage::selected(page)) else {
+        quickpage::selected(page).filter(|i| *i < self.quick.len())
+    }
+
+    /// It asks first: a button may have no other copy, and Cancel on the sheet does not bring it
+    /// back.
+    pub(crate) fn ask_remove_quick(&mut self) -> Reply {
+        let Some(l) = self.picked_quick().map(|i| &self.quick[i]) else {
             return Reply::none();
         };
-        let Some(file) = self.quick.get(i).map(|l| l.file.clone()) else {
+        let said = tr!("menuhost-remove-quick-question", name = l.name.clone());
+        let then = backuphost::Then::RemoveQuick(l.file.clone());
+        self.ask_cancel(said, tr!("backuphost-remove"), then);
+        Reply::redraw_all()
+    }
+
+    /// Picks the button after it, or else the last one.
+    pub(crate) fn remove_quick(&mut self, file: &str) {
+        let Some(dir) = self.quick_dir.clone() else {
+            return;
+        };
+        let Some(i) = self.quick.iter().position(|l| l.file == file) else {
+            return;
+        };
+        self.quick.remove(i);
+        let pick = self.quick.get(i).or(self.quick.last()).map(|l| l.file.clone());
+        let done = quickpage::remove(&dir, file).and_then(|()| quickpage::store(&dir, &self.quick));
+        self.quick_changed(done, pick.as_deref());
+    }
+
+    /// The picked one, towards the first with `up`.
+    pub(crate) fn move_quick(&mut self, up: bool) -> Reply {
+        let (Some(dir), Some(i)) = (self.quick_dir.clone(), self.picked_quick()) else {
             return Reply::none();
         };
-        let mut pick = Some(file.clone());
-        let done = match id {
-            quickpage::REMOVE => {
-                self.quick.remove(i);
-                pick = self.quick.get(i).or(self.quick.last()).map(|l| l.file.clone());
-                quickpage::remove(&dir, &file).and_then(|()| quickpage::store(&dir, &self.quick))
-            }
-            quickpage::UP if i > 0 => {
-                self.quick.swap(i, i - 1);
-                quickpage::store(&dir, &self.quick)
-            }
-            quickpage::DOWN if i + 1 < self.quick.len() => {
-                self.quick.swap(i, i + 1);
-                quickpage::store(&dir, &self.quick)
-            }
-            _ => return Reply::none(),
+        let to = if up { i.checked_sub(1) } else { Some(i + 1) };
+        let Some(to) = to.filter(|to| *to < self.quick.len()) else {
+            return Reply::none();
         };
+        let file = self.quick[i].file.clone();
+        self.quick.swap(i, to);
+        self.quick_changed(quickpage::store(&dir, &self.quick), Some(&file));
+        Reply::redraw()
+    }
+
+    fn quick_changed(&mut self, done: std::io::Result<()>, pick: Option<&str>) {
         if let Err(e) = done {
-            log::warn!("quick launch {id} {file}: {e}");
+            log::warn!("quick launch: {e}");
             self.fail(&tr!("menuhost-folder-not-written", why = ioerr::why_ended(&e)));
         }
-        self.quick_reload(pick.as_deref());
+        self.quick_reload(pick);
         self.sync_apply();
-        Reply::redraw()
     }
 }
 

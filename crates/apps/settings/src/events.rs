@@ -185,7 +185,11 @@ impl SettingsApp {
                     Reply::redraw_all()
                 }
                 displaypage::IDENTIFY => self.identify(),
-                displaypage::FORGET => self.forget_layouts(),
+                displaypage::FORGET => {
+                    let said = tr!("events-forget-layouts-question");
+                    self.ask_cancel(said, tr!("events-forget"), Then::ForgetLayouts);
+                    Reply::redraw_all()
+                }
                 pages::TRAY_CUSTOMIZE => self.ask_desktop(reprisebus::tray::customize),
                 pages::FORGET_FRAMES => self.ask_desktop(reprisebus::tray::forget_window_frames),
                 pages::ADD => self.open_startup_chooser(),
@@ -253,7 +257,8 @@ impl SettingsApp {
                     self.add_to_quick = id == quickpage::ADD;
                     Reply::redraw_all()
                 }
-                quickpage::REMOVE | quickpage::UP | quickpage::DOWN => self.quick_button(id),
+                quickpage::REMOVE => self.ask_remove_quick(),
+                quickpage::UP | quickpage::DOWN => self.move_quick(id == quickpage::UP),
                 menupage::RENAME => {
                     let page = &self.sheet.pages[Page::StartMenu.index()];
                     match menupage::selected_label(page, &self.want.startmenu) {

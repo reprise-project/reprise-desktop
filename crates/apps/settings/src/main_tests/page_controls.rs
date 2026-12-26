@@ -127,6 +127,40 @@ fn the_remote_desktop_page_follows_what_the_server_says() {
     assert_eq!(pages::shown_print(page), "");
 }
 
+fn answer_question(a: &mut SettingsApp, ctx: &mut Ctx, sym: u32) {
+    let win = a.asking.win().expect("it asks");
+    let typed = char::from_u32(sym).filter(char::is_ascii_lowercase).map(String::from);
+    a.event(win, Event::Key(key_input(sym, Mods::default(), typed.as_deref())), ctx);
+    assert!(a.asking.is_empty());
+}
+
+#[test]
+fn saved_layouts_and_a_quick_launch_button_go_only_after_the_question() {
+    let (mut a, mut ctx) = (app("asks-first"), test_ctx());
+    let dir = tmp("asks-first-files");
+    a.display.layouts = dir.file("displays.toml", "outputs_seen = \"0\"\n");
+    let mine = "[Desktop Entry]\nType=Application\nName=Mine\nExec=mine\n";
+    let button = dir.file("quick/mine.desktop", mine);
+    a.quick_dir = Some(dir.join("quick"));
+    a.quick_reload(Some("mine.desktop"));
+    let rows = [
+        (Page::Display, displaypage::FORGET, a.display.layouts.clone(), 'f'),
+        (Page::StartMenu, quickpage::REMOVE, button, 'r'),
+    ];
+    for (page, id, file, yes) in rows {
+        let press = |a: &mut SettingsApp| {
+            a.sheet_event(propsheet::Event::Page(page.index(), form::Event::Pressed(id)));
+        };
+        press(&mut a);
+        answer_question(&mut a, &mut ctx, keysym::RETURN);
+        assert!(file.exists(), "{id}: Enter is Cancel");
+        press(&mut a);
+        answer_question(&mut a, &mut ctx, yes as u32);
+        assert!(!file.exists(), "{id}");
+    }
+    assert!(a.quick.is_empty() && !a.error.is_shown());
+}
+
 #[test]
 fn other_on_the_colour_button_opens_the_color_dialog_whose_ok_sets_the_desktop() {
     let mut a = app("othercolor");
