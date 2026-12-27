@@ -56,7 +56,7 @@ fingerprints d8aea385609aff65 f47d5e7dfc09961a
 checksums b127ddbedf5f4002 7598092d382d2279
 mini-view 211d8e06c8512a19 00e3d3d306444480
 page-column 32443458a4f62c8b ae6ad9bac4a4b002
-desk-widgets a706c12c180c23dd 8d00895476c50f51
+desk-widgets f38bffc543cf9851 82ebfa2c57892b1e
 notes 54ac396a2e4915c9 87076c4606b9131f
 shield 4b9c7b4607790acb b882cde6b6ec52db
 fonts cac7123437b1349d 8f99304f7484f433
@@ -140,7 +140,7 @@ glass-preview@1 1f9ced76a90e0acf
 glass-switcher@1 b3a5f529fb6861d9
 overview@1 b044a8f842d94ff5
 snap-layouts@1 22f2adb7653b61d2
-glass-popups@1 66e07725432f80bb
+glass-popups@1 fdf53bb38217a673
 start-panel@1 0b2cb93a409bfffc
 onyx-start-panel-dark@1 624f1e95a45a4726
 list-sheet@1 52983e4a0f852cce

@@ -388,13 +388,15 @@ pub fn draw(theme: &Theme, text: &TextRenderer, panel: &DisplayPanel) -> Canvas 
         Rect::new(if right { r.right() - w } else { r.x }, r.y, w, r.height)
     };
     let put = |c: &mut Canvas, r: Rect, t: &str, ink, right: bool| {
-        text.draw(c, fit(r, t, right), t, false, ink, Align::Left, px);
+        let r = text.ink_box(fit(r, t, right), t, false, px, 1);
+        text.draw(c, r, t, false, ink, Align::Left, px);
     };
     for (i, (row, rl)) in panel.rows.iter().zip(&lay.rows).enumerate() {
         row.icon.paint(&mut c, rl.icon.x * s, rl.icon.y * s, s);
         let label_ink = if row.level == Level::Fixed { cs.gray_text } else { cs.button_text };
         let lr = rl.label.scaled(s);
         let label = text.ellipsize(&row.label, lr.width, false, px);
+        let lr = text.ink_box(lr, &label, false, px, 1);
         text.draw(&mut c, lr, &label, false, label_ink, Align::Left, px);
         match row.level {
             Level::At(v) => put(&mut c, rl.percent, &format!("{v}%"), cs.button_text, true),

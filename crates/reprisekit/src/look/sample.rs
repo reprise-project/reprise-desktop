@@ -156,7 +156,8 @@ pub fn draw_message_box(
     let body = Rect { x: body.x.max(client.x + TEXT_GAP * s), ..body };
     let wider = f.width - theme.text.len(MESSAGE_W) * s;
     let ok = Rect { x: ok.x + wider / 2, ..ok };
-    text.draw(c, body, &message(), false, cs.button_text, Align::Left, px);
+    let ink = text.ink_box(body, &message(), false, px, 1);
+    text.draw(c, ink, &message(), false, cs.button_text, Align::Left, px);
     draw_button(c, text, p, ok, &tr!("ok"), false, Interaction::Idle, true, false, px);
 }
 

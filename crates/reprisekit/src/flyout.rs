@@ -97,7 +97,7 @@ pub fn draw_link(
     px: u32,
 ) {
     let ink = p.look.style().and_then(|st| st.page).map_or(p.cs.hot_light, |inks| inks.link);
-    text.draw(c, r, label, false, ink, Align::Left, px);
+    text.draw(c, text.ink_box(r, label, false, px, c.scale()), label, false, ink, Align::Left, px);
     if underline && let Some(base) = text.baseline(r, false, px) {
         let w = text.measure(label, false, px);
         c.fill_rect(Rect::new(r.x, base + p.s, w, p.s), ink);
