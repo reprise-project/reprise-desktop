@@ -1110,6 +1110,7 @@ impl State {
         crate::session::settle(self);
         crate::tray::publish_view(self);
         self.ime_field_sync();
+        self.sync_lights();
         crate::promptnotice::sync(self);
         self.decode_wanted_icons();
         self.look_under_pointer();
