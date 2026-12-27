@@ -612,15 +612,17 @@ impl PickData {
 impl Dispatch2<RepriseColorPickV1, State> for PickData {
     fn request(
         &self,
-        _state: &mut State,
+        state: &mut State,
         _client: &Client,
-        _resource: &RepriseColorPickV1,
+        resource: &RepriseColorPickV1,
         request: reprise_color_pick_v1::Request,
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
-        if let reprise_color_pick_v1::Request::Asker { app_id } = request {
-            let _ = self.asker.set(app_id);
+        if let reprise_color_pick_v1::Request::Asker { app_id } = request
+            && self.asker.set(app_id).is_ok()
+        {
+            state.color_pick_asker(resource);
         }
     }
 

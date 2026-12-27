@@ -3,6 +3,7 @@
 //! copies a pick as `#rrggbb` and shows a notice; a portal's PickColor hears it on its
 //! `reprise_color_pick_v1`.
 
+use reprisekit::controls::askingapp::AskingApp;
 use reprisekit::controls::colorpick::{self, ColorPick, Event, Still};
 use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::tr;
@@ -39,6 +40,8 @@ pub struct ColorPickView {
     pick: Pick,
     tree: TreeId,
     loupe: BufferId,
+    /// Names the app that a portal's picker is for.
+    tip: Option<Tip>,
     asker: Asker,
     /// Since it opened: only their releases act.
     pressed: Vec<u32>,
@@ -64,6 +67,13 @@ impl ColorPickView {
     pub(crate) fn asked(&self) -> bool {
         self.opened.is_some()
     }
+}
+
+struct Tip {
+    app: AskingApp,
+    buffer: BufferId,
+    /// On the screen of the point.
+    at: Rect,
 }
 
 struct Pick {
@@ -116,7 +126,12 @@ impl Pick {
 
 /// A colour well on the output under the point, valued by the pixel there.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
-    pick_access(&state.panels.colorpick.as_ref()?.pick)
+    let v = state.panels.colorpick.as_ref()?;
+    let mut tree = pick_access(&v.pick)?;
+    if let Some(tip) = &v.tip {
+        colorpick::access_tip(&tip.app, tip.at, &mut tree, reprisekit::access::ROOT);
+    }
+    Some(tree)
 }
 
 fn pick_access(pick: &Pick) -> Option<reprisekit::access::Tree> {
@@ -169,6 +184,12 @@ impl State {
         let tree = self.scene.tree_create(self.layers.overlay);
         crate::glass::leave_out(&mut self.scene, tree);
         self.scene.raise_to_top(tree);
+        // Under the loupe.
+        let tip = matches!(asker, Asker::Portal(_)).then(|| Tip {
+            app: AskingApp::default(),
+            buffer: self.scene.buffer_create(tree),
+            at: Rect::default(),
+        });
         let loupe = self.scene.buffer_create(tree);
         let mut pick =
             Pick { model: ColorPick::default(), area: crate::console::desk_box(self), stills };
@@ -178,6 +199,7 @@ impl State {
             pick,
             tree,
             loupe,
+            tip,
             opened: matches!(asker, Asker::Portal(_)).then(Instant::now),
             asker,
             pressed: Vec::new(),
@@ -200,6 +222,20 @@ impl State {
         self.redraw_all();
         self.repoint_here();
         Some(v)
+    }
+
+    /// The portal told which app `r` is for.
+    pub fn color_pick_asker(&mut self, r: &RepriseColorPickV1) {
+        let asked =
+            |v: &&mut ColorPickView| matches!(&v.asker, Asker::Portal(a) if a.id() == r.id());
+        if let Some(v) = self.panels.colorpick.as_mut().filter(asked)
+            && let Some(tip) = &mut v.tip
+            && let Some(id) = PickData::asker_of(r)
+        {
+            let name = crate::privacy::app_name(&self.app_index, id);
+            tip.app = AskingApp { name, id: id.into() };
+            self.redraw_color_pick();
+        }
     }
 
     /// The portal's object went: the picker closes unheard.
@@ -302,7 +338,8 @@ impl State {
         };
         let place = colorpick::layout(local, (r.width, r.height)).loupe;
         let out = self.output_at(p.0, p.1);
-        let scale = self.draw_scale_at(out.as_ref());
+        let target = self.target_at(out.as_ref());
+        let scale = target.scale();
         let mut c = Canvas::with_scale(colorpick::W as u32, colorpick::H as u32, scale);
         colorpick::draw(&mut c, &self.text, self.config.theme.fonts.size_px, still, local);
         let (dw, dh) = c.device_size();
@@ -310,6 +347,15 @@ impl State {
         flat.pixels = c.pixels;
         upload_scaled(&mut self.scene, v.loupe, &flat, scale);
         self.scene.set_position(v.loupe, r.x + place.x, r.y + place.y);
+        let size = (r.width, r.height);
+        let State { panels, config, scene, text, .. } = self;
+        if let Some(tip) = panels.colorpick.as_mut().and_then(|v| v.tip.as_mut()) {
+            let shown = colorpick::tip(&tip.app, text, &config.theme, r.width, scale);
+            tip.at = colorpick::tip_rect(&shown, local, size);
+            let (theme, text) = (config.theme.scaled(scale), text.for_target(target));
+            upload_scaled(scene, tip.buffer, &colorpick::draw_tip(&shown, &theme, text), scale);
+            scene.set_position(tip.buffer, r.x + tip.at.x, r.y + tip.at.y);
+        }
         self.redraw_all();
     }
 }
@@ -347,12 +393,13 @@ mod tests {
     /// The harness takes no stills, so the picker opens over one made here.
     fn portals_picker(h: &mut Harness, portal: &mut Portal, asker: &str) {
         let pick = portal.input.pick_color(&portal.c.qh(), ());
-        pick.asker(asker.into());
         h.roundtrip(&mut portal.c);
         let object = h.server_object(&portal.c, &pick);
         let r = h.state.layout_box(None);
         let still = flat((r.width, r.height), 0xff11_2233);
         h.state.show_color_pick(vec![(r, still)], Asker::Portal(object));
+        pick.asker(asker.into());
+        h.roundtrip(&mut portal.c);
     }
 
     fn arm(h: &mut Harness) {
@@ -377,6 +424,31 @@ mod tests {
         h.state.color_pick_button(BTN_LEFT, true);
         h.state.color_pick_button(BTN_LEFT, false);
         assert!(h.state.panels.colorpick.is_none());
+    }
+
+    #[test]
+    fn a_portal_s_picker_says_which_app_asks_and_one_s_own_asks_nothing() {
+        let chat = "Color for Chat: click a point on the screen.\n\
+                    The system knows this program by the app ID org.example.Chat.\n";
+        let nobody = "Color for an app: click a point on the screen.\nOr press";
+        let question = |h: &Harness| {
+            let tree = access(&h.state).expect("a tree");
+            tree.get(reprisekit::access::ROOT).unwrap().description().map(str::to_owned)
+        };
+        for (asker, says) in [("org.example.Chat", chat), ("", nobody)] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            h.state.app_index = vec![crate::harness::app("org.example.Chat.desktop", "Chat", "c")];
+            let mut portal = Portal::new(&mut h);
+            portals_picker(&mut h, &mut portal, asker);
+            let said = question(&h).expect("it asks");
+            assert!(said.starts_with(says), "{said}");
+            let tip = h.state.panels.colorpick.as_ref().unwrap().tip.as_ref().unwrap();
+            assert!(h.state.scene.buffer_canvas(tip.buffer).is_some());
+            h.state.cancel_color_pick();
+            open_over_flat(&mut h);
+            assert_eq!(question(&h), None);
+        }
     }
 
     #[test]
@@ -542,6 +614,7 @@ mod tests {
             pick: view((0.0, 0.0)),
             tree,
             loupe,
+            tip: None,
             asker: Asker::Bind,
             pressed: Vec::new(),
             opened: None,
@@ -561,6 +634,7 @@ mod tests {
             pick: view((0.0, 0.0)),
             tree,
             loupe,
+            tip: None,
             asker: Asker::Bind,
             pressed: Vec::new(),
             opened: None,

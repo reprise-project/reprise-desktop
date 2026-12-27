@@ -584,7 +584,8 @@
 
     <request name="asker" since="18">
       <description summary="the app that asked for the pick">
-        As for reprise_area_pick_v1.
+        As for reprise_area_pick_v1. The picker names it by its desktop
+        entry.
       </description>
       <arg name="app_id" type="string"/>
     </request>

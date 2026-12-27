@@ -3,13 +3,18 @@
 //! it would leave the output.
 //!
 //! Motion moves the point, the release of the primary button or Enter picks the pixel under it, that
-//! of another button or Escape cancels, and the arrow keys nudge the point a device pixel.
+//! of another button or Escape cancels, and the arrow keys nudge the point a device pixel. A tip
+//! names the app that a pick is for.
 
 use crate::access::{self, Tree};
+use crate::controls::askingapp::AskingApp;
+use crate::controls::regionselect::{ModeTip, Parts, mode_tip, parts_said, place_mode};
+use crate::controls::tooltip::draw_noted_tip;
+use crate::keycap::shown_chord;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::keysym;
-use crate::theme::{Color, packed};
+use crate::theme::{Color, Theme, packed};
 use accesskit::{NodeId, Role};
 
 /// The loupe's cells a side (odd, so one sits under the point) and each cell's logical size.
@@ -172,6 +177,46 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, px: u32, still: &Still, p: (f64
     text.draw(c, lay.label, &hex(argb), false, WHITE, Align::Left, px);
 }
 
+fn tip_parts(app: &AskingApp) -> Parts {
+    let mode = match app.said().as_str() {
+        "" => tr!("colorpick-for-app"),
+        app => tr!("colorpick-for", app = app),
+    };
+    let keys = tr!("colorpick-keys", enter = shown_chord("Enter"), esc = shown_chord("Esc"));
+    let id = app.id_under(&mode);
+    (mode, id, keys)
+}
+
+/// `theme` and `text` are at scale 1, whatever `scale` is.
+pub fn tip(
+    app: &AskingApp,
+    text: &TextRenderer,
+    theme: &Theme,
+    screen_w: i32,
+    scale: i32,
+) -> ModeTip {
+    mode_tip(&tip_parts(app), text, theme, screen_w, scale)
+}
+
+/// `theme` and `text` are at the scale the tip was made for.
+pub fn draw_tip(tip: &ModeTip, theme: &Theme, text: &TextRenderer) -> Canvas {
+    draw_noted_tip(theme, text, &tip.label, tip.id)
+}
+
+/// At the top of an output of `size`, or at its bottom while the point or the loupe is at the top.
+pub fn tip_rect(tip: &ModeTip, p: (f64, f64), size: (i32, i32)) -> Rect {
+    let point = Rect::new(p.0 as i32, p.1 as i32, 1, 1);
+    let taken = layout(p, size).loupe.union(&point);
+    place_mode(tip.size, Rect::new(0, 0, size.0, size.1), Some(taken), None, false).0
+}
+
+/// The tip of a pick for `app` at `r`, which a reader says as the picker opens.
+pub fn access_tip(app: &AskingApp, r: Rect, tree: &mut Tree, parent: NodeId) {
+    let said = parts_said(&tip_parts(app));
+    tree.push(parent, "tip", access::static_text(r, &said, true));
+    tree.ask(said);
+}
+
 /// A focused colour well named and valued `#rrggbb`: AT-SPI shows a colour well's name, not its
 /// value.
 pub fn access(
@@ -233,6 +278,21 @@ mod tests {
         assert_eq!(loupe((1915, 1075), (1920, 1080)), Rect::new(1785, 923, 110, 132));
         // No room either side: pinned to the top-left.
         assert_eq!(loupe((50, 50), (120, 140)), Rect::new(0, 0, 110, 132));
+    }
+
+    #[test]
+    fn the_tip_leaves_the_edge_of_the_screen_that_the_point_or_the_loupe_is_at() {
+        let app = AskingApp { name: "Paint".into(), id: "org.example.Paint".into() };
+        let text = TextRenderer::load(&FontConfig::default());
+        let size = (1280, 720);
+        let tip = tip(&app, &text, &Theme::default(), size.0, 1);
+        let at = |p| tip_rect(&tip, p, size);
+        let (top, low) = (at((640.0, 400.0)), at((640.0, 60.0)));
+        assert!(top.y < 100 && low.bottom() > 620, "{top:?} {low:?}");
+        for (x, y) in [(top.x - 40, 30), (top.right() - 1, top.bottom() - 1), (640, 0)] {
+            assert_eq!(at((x.into(), y.into())), low, "at {x}, {y}");
+        }
+        assert_eq!(at((640.0, 719.0)), top);
     }
 
     fn lit(c: &Canvas, r: Rect) -> usize {

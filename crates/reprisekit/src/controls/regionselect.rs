@@ -313,10 +313,8 @@ pub fn layout(
     scale: i32,
 ) -> Layout {
     debug_assert_eq!(theme.scale, 1, "layout scales the theme itself");
-    let (scaled, t) = (theme.scaled(scale), text.for_output(scale));
-    let (mode_label, mode_id) = mode_label(m, t, &scaled, screen.width);
-    let (w, h) = noted_tip_size(t, &scaled, &mode_label, mode_id);
-    let size = ((w + scale - 1) / scale, (h + scale - 1) / scale);
+    let ModeTip { label: mode_label, id: mode_id, size } =
+        mode_tip(&mode_parts(m), text, theme, screen.width, scale);
     let sel = m.selection().map(|s| s.intersect(&area));
     let readout =
         sel.map(|sel| place_readout(m.spot(&[screen]), tip_size(text, theme, &label(sel)), screen));
@@ -343,13 +341,19 @@ pub fn layout(
 
 /// The mode tip as a reader hears it.
 pub fn mode_text(m: &RegionSelect) -> String {
-    let (mode, id, keys) = mode_parts(m);
-    let id = id.map(|id| id_said(&id));
-    [Some(mode), id, Some(keys)].into_iter().flatten().collect::<Vec<_>>().join("\n")
+    parts_said(&mode_parts(m))
 }
 
-/// What the mode tip says: the mode, the app id under it and the keys.
-fn mode_parts(m: &RegionSelect) -> (String, Option<String>, String) {
+/// What an overlay's tip says: what it does, the app id under that and the keys.
+pub(crate) type Parts = (String, Option<String>, String);
+
+pub(crate) fn parts_said((mode, id, keys): &Parts) -> String {
+    let id = id.as_deref().map(id_said);
+    let id = id.as_deref();
+    [Some(mode.as_str()), id, Some(keys)].into_iter().flatten().collect::<Vec<_>>().join("\n")
+}
+
+fn mode_parts(m: &RegionSelect) -> Parts {
     let (v, s) = (shown_chord("V"), shown_chord("S"));
     let (tab, shift, enter) = (shown_chord("Tab"), shown_chord("Shift"), shown_chord("Enter"));
     let app = m.app.as_ref().map(AskingApp::said);
@@ -370,31 +374,53 @@ fn mode_parts(m: &RegionSelect) -> (String, Option<String>, String) {
     (mode, id, keys)
 }
 
+/// An overlay's tip for a screen `screen_w` wide at `scale`: its lines, which of them is the app
+/// id, and its logical size. `theme` and `text` are at scale 1.
+pub struct ModeTip {
+    pub(crate) label: String,
+    pub(crate) id: Option<usize>,
+    pub(crate) size: (i32, i32),
+}
+
+pub(crate) fn mode_tip(
+    parts: &Parts,
+    text: &TextRenderer,
+    theme: &Theme,
+    screen_w: i32,
+    scale: i32,
+) -> ModeTip {
+    let (scaled, t) = (theme.scaled(scale), text.for_output(scale));
+    let (label, id) = mode_label(parts, t, &scaled, screen_w);
+    let (w, h) = noted_tip_size(t, &scaled, &label, id);
+    let size = ((w + scale - 1) / scale, (h + scale - 1) / scale);
+    ModeTip { label, id, size }
+}
+
 /// Wrapped so its tip fits `screen_w` logical px less `MODE_MARGIN` each side, and which line is
 /// the app id, cut to one.
 fn mode_label(
-    m: &RegionSelect,
+    parts: &Parts,
     text: &TextRenderer,
     theme: &Theme,
     screen_w: i32,
 ) -> (String, Option<usize>) {
-    let (mode, id, keys) = mode_parts(m);
+    let (mode, id, keys) = parts;
     let room = (screen_w - 2 * MODE_MARGIN) * theme.scale - tip_size(text, theme, "").0;
     let px = theme.fonts.size_px;
-    let text = text.lang_of(&mode_text(m));
-    let mut lines = wrap(text, &mode, room, px);
-    let at = id.map(|id| {
-        let cut = text.ellipsize_keeping(&id, kept_end(&id), room, false, small_print(px));
+    let text = text.lang_of(&parts_said(parts));
+    let mut lines = wrap(text, mode, room, px);
+    let at = id.as_ref().map(|id| {
+        let cut = text.ellipsize_keeping(id, kept_end(id), room, false, small_print(px));
         lines.push(cut.into_owned());
         lines.len() - 1
     });
-    lines.extend(wrap(text, &keys, room, px));
+    lines.extend(wrap(text, keys, room, px));
     (lines.join("\n"), at)
 }
 
 /// At the top of `screen`, or at its bottom (true) when that covers neither `sel` nor `readout`
 /// and either the top would cover `sel` or the tip is `low` already.
-fn place_mode(
+pub(crate) fn place_mode(
     (w, h): (i32, i32),
     screen: Rect,
     sel: Option<Rect>,
