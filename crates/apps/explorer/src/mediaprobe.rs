@@ -1183,7 +1183,7 @@ mod tests {
                 let started = Instant::now();
                 while !stop.load(Ordering::Relaxed)
                     && !hold.load(Ordering::Relaxed)
-                    && started.elapsed() < Duration::from_secs(10)
+                    && started.elapsed() < reprisebus::testbus::CEILING
                 {
                     std::thread::sleep(Duration::from_millis(5));
                 }
@@ -1673,7 +1673,7 @@ mod tests {
             let started = Instant::now();
             while nth == 1
                 && !go.load(Ordering::Relaxed)
-                && started.elapsed() < Duration::from_secs(10)
+                && started.elapsed() < reprisebus::testbus::CEILING
             {
                 std::thread::sleep(Duration::from_millis(5));
             }

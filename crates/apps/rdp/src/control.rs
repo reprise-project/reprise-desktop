@@ -400,7 +400,7 @@ pub(crate) mod tests {
             let mut changes = props.receive_properties_changed().await.unwrap();
             let runtime = zruntime::SharedRuntime::current().unwrap();
             let mut next_change = async || {
-                let next = runtime.timeout(std::time::Duration::from_secs(5), changes.next());
+                let next = runtime.timeout(reprisebus::testbus::CEILING, changes.next());
                 next.await.expect("a change is signalled").unwrap()
             };
             status.send_modify(|s| s.clients = vec![client()]);

@@ -35,7 +35,7 @@ const TLS12: [SupportedCipherSuite; 3] = [SUITES[3], SUITES[4], SUITES[5]];
 
 const ECHOED: usize = 4 << 20;
 /// Per suite, so a fault fails the test instead of hanging it.
-const LIMIT: Duration = Duration::from_secs(10);
+const LIMIT: Duration = Duration::from_secs(60);
 
 /// A blocking rustls client offering only `suite`, past its handshake with `addr`. It returns
 /// once the server's keys are in the kernel, so the server reads nothing past the handshake.

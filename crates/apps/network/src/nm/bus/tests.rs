@@ -1912,7 +1912,7 @@ fn a_started_hotspot_is_followed() {
             let result = command(c, &cmd, &wakes).await;
             let start = std::time::Instant::now();
             while !calls.lock().unwrap().contains(&("followed", false))
-                && start.elapsed() < std::time::Duration::from_secs(10)
+                && start.elapsed() < reprisebus::testbus::CEILING
             {
                 // A call lets the other tasks of this thread run.
                 super::snapshot::get_all(c, MANAGER_PATH, NAME).await;

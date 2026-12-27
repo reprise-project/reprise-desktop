@@ -172,11 +172,9 @@ mod tests {
     use crate::intake::tests::own_uid;
     use crate::ipc;
 
-    const TEST_WAIT: Duration = Duration::from_secs(5);
-
     async fn reply_of(stream: &mut UnixStream) -> AccountReply {
         let mut frames = Frames::new(stream);
-        let body = tokio::time::timeout(TEST_WAIT, frames.next())
+        let body = tokio::time::timeout(reprisebus::testbus::CEILING, frames.next())
             .await
             .expect("a reply in time")
             .expect("a reply frame");
@@ -185,7 +183,10 @@ mod tests {
 
     async fn closed(stream: &mut UnixStream) -> bool {
         let mut buf = [0u8; 64];
-        matches!(tokio::time::timeout(TEST_WAIT, stream.read(&mut buf)).await, Ok(Ok(0) | Err(_)))
+        matches!(
+            tokio::time::timeout(reprisebus::testbus::CEILING, stream.read(&mut buf)).await,
+            Ok(Ok(0) | Err(_))
+        )
     }
 
     #[tokio::test]
@@ -202,7 +203,7 @@ mod tests {
                     login_password: zeroize::Zeroizing::new("hunter2".into()),
                 };
                 stream.write_all(&frame::encode(&request).unwrap()).await.unwrap();
-                let got = tokio::time::timeout(TEST_WAIT, rx.recv())
+                let got = tokio::time::timeout(reprisebus::testbus::CEILING, rx.recv())
                     .await
                     .expect("an input in time")
                     .expect("the channel is open");
@@ -236,7 +237,7 @@ mod tests {
                 assert!(closed(&mut fifth).await);
                 let mut first = open.remove(0);
                 first.write_all(&frame::encode(&AccountRequest::Status).unwrap()).await.unwrap();
-                let got = tokio::time::timeout(TEST_WAIT, rx.recv()).await;
+                let got = tokio::time::timeout(reprisebus::testbus::CEILING, rx.recv()).await;
                 assert!(
                     matches!(got, Ok(Some(Input::Account { .. }))),
                     "the first four are read: {got:?}"
@@ -296,10 +297,13 @@ mod tests {
         RELEASE.store(true, Ordering::SeqCst);
         assert_eq!(past_cap, None);
         assert_eq!(calls, MAX_LOOKUPS, "no look-up starts past the cap");
-        let deadline = std::time::Instant::now() + TEST_WAIT;
+        let deadline = std::time::Instant::now() + reprisebus::testbus::CEILING;
         while lookups.available_permits() < MAX_LOOKUPS && std::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        assert_eq!(name_of(1, stuck, &lookups, TEST_WAIT).await, Some("anna".into()));
+        assert_eq!(
+            name_of(1, stuck, &lookups, reprisebus::testbus::CEILING).await,
+            Some("anna".into())
+        );
     }
 }

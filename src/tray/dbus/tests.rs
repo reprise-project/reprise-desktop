@@ -16,7 +16,7 @@ use crate::tray::{
 use repriseaudio::sounds::Sound;
 use reprisebus::launcher;
 use reprisebus::peer::AppIdentity;
-use reprisebus::testbus::{connect, until_async};
+use reprisebus::testbus::{CEILING, connect, until_async};
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
 use reprisekit::icon::IconSource;
@@ -703,8 +703,6 @@ async fn register(wakes: &async_channel::Sender<Wake>, path: &str) {
     wakes.send(Wake::Registered { bus, path }).await.unwrap();
 }
 
-const CEILING: Duration = Duration::from_secs(10);
-
 /// Waits 300 ms more for any extra read.
 async fn reads_after(h: &Harness, n: usize) -> usize {
     until_async(&format!("{n} Title reads"), || h.titles.load(Ordering::Relaxed) >= n).await;
@@ -1243,7 +1241,7 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
             lp.handle_command(TrayCommand::View(view)).await;
             let mut heard = Vec::new();
             for _ in SCREENSAVER_PATHS {
-                let next = reprisebus::or_late(Duration::from_secs(5), changes.next()).await;
+                let next = reprisebus::or_late(CEILING, changes.next()).await;
                 let Some(Some(Ok(m))) = next else {
                     break;
                 };
@@ -1303,7 +1301,7 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
         lp.handle_command(TrayCommand::View(seen)).await;
         let mut changed = Vec::new();
         for _ in 0..2 {
-            let next = reprisebus::or_late(Duration::from_secs(5), changes.next()).await;
+            let next = reprisebus::or_late(CEILING, changes.next()).await;
             let Some(Some(Ok(m))) = next else {
                 break;
             };
@@ -1625,7 +1623,7 @@ fn notified_with_body(
         let call = client.call_method(Some(to), NOTIFY_PATH, Some(NOTIFY_NAME), "Notify", &body);
         call.await.unwrap();
     });
-    match events.recv_timeout(Duration::from_secs(5)) {
+    match events.recv_timeout(CEILING) {
         Ok(TrayEvent::Notify(n)) => (n, std::mem::take(&mut lock(&kept.senders))),
         _ => panic!("no notification shown"),
     }
@@ -2060,7 +2058,7 @@ fn a_notifications_files_are_read_on_the_decoders_and_left_out_when_none_is_free
     let (_, ((app, image), took)) = zbus::block_on(async { futures_util::join!(held, asked) });
     assert!(app.is_empty(), "the app icon file waits for a thread");
     assert!(image.sources.is_empty(), "the picture file waits for a thread");
-    assert!(took < reprisebus::testbus::CEILING / 2, "the handler waited {took:?}");
+    assert!(took < CEILING / 2, "the handler waited {took:?}");
 }
 
 /// For reads that need only some answer.
@@ -2548,7 +2546,7 @@ fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
             }
             false
         };
-        let failed = reprisebus::or_late(Duration::from_secs(10), failed).await;
+        let failed = reprisebus::or_late(CEILING, failed).await;
         assert_eq!(failed, Some(true), "a try back fails on the host name");
         observer.release_name(host.as_str()).await.unwrap();
         let mut back = None;

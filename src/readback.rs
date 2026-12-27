@@ -395,7 +395,7 @@ mod tests {
     fn read_rows(r: &mut GlesRenderer, slot: &Slot, rows: Range<i32>) -> Vec<u8> {
         slot.read(r, rows.clone()).unwrap();
         let fence = crate::gpufence::fence_now(r).unwrap();
-        assert!(crate::gpufence::reached_within(&fence, Duration::from_secs(5)));
+        assert!(crate::gpufence::reached_within(&fence, reprisebus::testbus::CEILING));
         slot.bytes(r, rows, <[u8]>::to_vec).unwrap()
     }
 

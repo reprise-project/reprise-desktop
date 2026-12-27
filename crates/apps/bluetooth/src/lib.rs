@@ -2375,7 +2375,7 @@ mod tests {
 
         pick_run(&mut a, &mut ctx);
         a.event(repriseapp::MAIN, handoff(), &mut ctx);
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let end = std::time::Instant::now() + reprisebus::testbus::CEILING;
         while !ran.exists() && std::time::Instant::now() < end {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }

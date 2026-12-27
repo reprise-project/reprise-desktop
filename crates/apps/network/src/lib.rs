@@ -2433,7 +2433,7 @@ mod tests {
         let import = |app: &mut NetApp, file| {
             app.import_file(file);
             let start = std::time::Instant::now();
-            while app.importing.is_some() && start.elapsed() < std::time::Duration::from_secs(10) {
+            while app.importing.is_some() && start.elapsed() < reprisebus::testbus::CEILING {
                 app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT));
             }
         };

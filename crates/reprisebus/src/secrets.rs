@@ -596,10 +596,11 @@ mod tests {
         assert!(crate::or_late(limit, heard).await.is_some(), "{what} within {limit:?}");
     }
 
-    /// The next `n` things `seen` reports, each waited for up to [`WAIT`], then any already
-    /// there: a disarm or close the prompt stopped waiting for still reports.
+    /// The next `n` things `seen` reports, then any already there: a disarm or close the prompt
+    /// stopped waiting for still reports.
     fn next(seen: &mpsc::Receiver<&'static str>, n: usize) -> Vec<&'static str> {
-        let mut got: Vec<_> = (0..n).map_while(|_| seen.recv_timeout(WAIT).ok()).collect();
+        let mut got: Vec<_> =
+            (0..n).map_while(|_| seen.recv_timeout(crate::testbus::CEILING).ok()).collect();
         got.extend(seen.try_iter());
         got
     }
@@ -699,8 +700,6 @@ mod tests {
         OwnedObjectPath::try_from(PROMPT_PATH).unwrap()
     }
 
-    const WAIT: Duration = Duration::from_secs(5);
-
     #[test]
     fn a_service_leaving_the_bus_during_its_prompt_reads_as_dismissed() {
         let bus = bus();
@@ -710,9 +709,9 @@ mod tests {
             let mut forever: Until<'_> = pin!(std::future::pending());
             let _ = tx.send(crate::wait(secrets.prompt(&prompt_path(), Some(&mut forever))));
         });
-        assert_eq!(seen.recv_timeout(WAIT), Ok("shown"));
+        assert_eq!(seen.recv_timeout(crate::testbus::CEILING), Ok("shown"));
         crate::wait(service.release_name(NAME)).unwrap();
-        let answer = answered.recv_timeout(WAIT).expect("the wait ended");
+        let answer = answered.recv_timeout(crate::testbus::CEILING).expect("the wait ended");
         assert!(matches!(answer, Err(Error::Dismissed)), "{answer:?}");
     }
 
@@ -725,8 +724,8 @@ mod tests {
         });
         let answer = crate::wait(secrets.prompt(&prompt_path(), Some(&mut until)));
         assert!(matches!(answer, Err(Error::Dismissed)), "{answer:?}");
-        assert_eq!(seen.recv_timeout(WAIT), Ok("shown"));
-        assert_eq!(seen.recv_timeout(WAIT), Ok("dismissed"));
+        assert_eq!(seen.recv_timeout(crate::testbus::CEILING), Ok("shown"));
+        assert_eq!(seen.recv_timeout(crate::testbus::CEILING), Ok("dismissed"));
     }
 
     /// A service whose one item is locked behind the prompt at [`PROMPT_PATH`].
@@ -944,7 +943,7 @@ mod tests {
         let mut forever: Until<'_> = pin!(std::future::pending());
         let answer = crate::wait(secrets.prompt(&prompt_path(), Some(&mut forever)));
         assert!(matches!(answer, Err(Error::Bus(_))), "{answer:?}");
-        assert_eq!(seen.recv_timeout(WAIT), Ok("shown"));
-        assert_eq!(seen.recv_timeout(WAIT), Ok("dismissed"));
+        assert_eq!(seen.recv_timeout(crate::testbus::CEILING), Ok("shown"));
+        assert_eq!(seen.recv_timeout(crate::testbus::CEILING), Ok("dismissed"));
     }
 }

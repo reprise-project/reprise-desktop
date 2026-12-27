@@ -456,7 +456,7 @@ mod tests {
     }
 
     fn next(answers: &Answers) -> (bool, u32) {
-        answers.recv_timeout(Duration::from_secs(10)).unwrap()
+        answers.recv_timeout(reprisebus::testbus::CEILING).unwrap()
     }
 
     #[test]
@@ -532,9 +532,9 @@ mod tests {
         for n in 2..=4 {
             census.ask(Owner::Clipboard, Probe(n, dropped_tx.clone()));
         }
-        assert_eq!(dropped.recv_timeout(Duration::from_secs(10)), Ok(4), "the fourth");
+        assert_eq!(dropped.recv_timeout(reprisebus::testbus::CEILING), Ok(4), "the fourth");
         go.send(()).unwrap();
-        let (clears, probe) = answers.recv_timeout(Duration::from_secs(10)).unwrap();
+        let (clears, probe) = answers.recv_timeout(reprisebus::testbus::CEILING).unwrap();
         assert!(clears && probe.0 == 1);
     }
 
@@ -549,7 +549,7 @@ mod tests {
         census.ask(Owner::Clipboard, Probe(2, dropped_tx));
         let mut gone = [0; 2];
         for g in &mut gone {
-            *g = dropped.recv_timeout(Duration::from_secs(10)).unwrap();
+            *g = dropped.recv_timeout(reprisebus::testbus::CEILING).unwrap();
         }
         gone.sort();
         assert_eq!(gone, [1, 2]);

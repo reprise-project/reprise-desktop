@@ -211,7 +211,7 @@ fn opening(program: Program, deadlines: Deadlines, path: PathBuf) -> Worker {
 }
 
 fn opened(w: &Worker) -> Result<Opened, OpenError> {
-    match w.msgs.recv_timeout(Duration::from_secs(5)) {
+    match w.msgs.recv_timeout(reprisebus::testbus::CEILING) {
         Ok(Msg::Opened(doc)) => doc.map(|(doc, _)| doc),
         _ => panic!("opened"),
     }
@@ -227,7 +227,7 @@ fn worker_on(program: Program, deadlines: Deadlines, dir: &tempfile::TempDir) ->
 }
 
 fn next_drawn(w: &Worker) -> (u64, Job, Result<Vec<u32>, PageError>) {
-    match w.msgs.recv_timeout(Duration::from_secs(5)) {
+    match w.msgs.recv_timeout(reprisebus::testbus::CEILING) {
         Ok(Msg::Drawn { seq, job, got }) => (
             seq,
             job,

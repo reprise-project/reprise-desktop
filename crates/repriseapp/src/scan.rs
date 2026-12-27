@@ -470,7 +470,7 @@ mod tests {
         let out = run_capped(sh(&script), 16, SCAN_WITHIN, &AtomicBool::new(false));
         assert_eq!(out, Ok(b"png".to_vec()));
         let pid = std::fs::read_to_string(&left).unwrap();
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + reprisebus::testbus::CEILING;
         let alive = || {
             let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
             let stat = stat.unwrap_or_default();

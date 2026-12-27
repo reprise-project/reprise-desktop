@@ -397,7 +397,7 @@ mod tests {
         }
 
         async fn next(&mut self) -> Option<DisplayUpdate> {
-            let next = tokio::time::timeout(Duration::from_secs(5), self.lives.next());
+            let next = tokio::time::timeout(reprisebus::testbus::CEILING, self.lives.next());
             next.await.expect("an update or the end")
         }
 

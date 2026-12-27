@@ -755,7 +755,7 @@ mod tests {
         }
         leave.arrived();
         gate.notify_one();
-        tokio::time::timeout(Duration::from_secs(10), left)
+        tokio::time::timeout(reprisebus::testbus::CEILING, left)
             .await
             .expect("the leave ends once the lock call returns");
         assert!(marker.exists());

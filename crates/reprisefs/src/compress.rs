@@ -680,7 +680,7 @@ pub(crate) mod tests {
         });
         let (mut got, mut asked) = (Vec::new(), Vec::new());
         while !job.is_finished() {
-            rx.recv_timeout(Duration::from_secs(20)).expect("an event");
+            rx.recv_timeout(reprisebus::testbus::CEILING).expect("an event");
             for ev in job.poll() {
                 match ev {
                     ArchiveEvent::Unread { text } => {
@@ -963,7 +963,7 @@ pub(crate) mod tests {
         assert_eq!(names_in(&d).len(), 2, "the temp file is being written");
         m.cancel();
         let ev = rx
-            .recv_timeout(std::time::Duration::from_secs(10))
+            .recv_timeout(reprisebus::testbus::CEILING)
             .expect("the job ends without waiting for bsdtar");
         assert!(matches!(ev, ArchiveEvent::Finished), "{ev:?}");
         worker.join().unwrap();
@@ -989,7 +989,7 @@ pub(crate) mod tests {
         assert_eq!((s.bytes, s.total_bytes), (4 << 20, 4 << 20));
         assert_eq!((s.items, s.total_items), (0, 1), "no entry line yet");
         m.cancel();
-        let ev = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        let ev = rx.recv_timeout(reprisebus::testbus::CEILING).unwrap();
         assert!(matches!(ev, ArchiveEvent::Finished), "{ev:?}");
         worker.join().unwrap();
     }

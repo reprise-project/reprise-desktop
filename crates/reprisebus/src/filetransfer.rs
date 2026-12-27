@@ -436,7 +436,7 @@ mod tests {
     }
 
     fn eventually(seen: &Mutex<Seen>, done: impl Fn(&Seen) -> bool) -> bool {
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testbus::CEILING;
         while Instant::now() < until {
             if done(&seen.lock().unwrap()) {
                 return true;
@@ -451,7 +451,7 @@ mod tests {
         transfers.send_key(paths.to_vec(), move |bytes| {
             let _ = tx.send(bytes);
         });
-        rx.recv_timeout(Duration::from_secs(5)).ok().and_then(|b| decode_key(&b))
+        rx.recv_timeout(crate::testbus::CEILING).ok().and_then(|b| decode_key(&b))
     }
 
     #[test]

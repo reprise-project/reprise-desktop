@@ -178,7 +178,7 @@ where
     };
     let served = local.spawn_local(serve(server, intake, logins, handlers, stopped));
     let reported = status_rx.wait_for(|s| !s.listening.is_empty() || s.port_error.is_some());
-    let listening = (tokio::time::timeout(Duration::from_secs(5), reported).await)
+    let listening = (tokio::time::timeout(reprisebus::testbus::CEILING, reported).await)
         .expect("where it listens is reported")
         .unwrap()
         .listening
@@ -196,7 +196,7 @@ async fn two_listed(s: &mut Running) -> [(TcpStream, String); 2] {
         connected.push((c, address));
     }
     let listed = s.status.wait_for(|s| s.clients.len() == 2);
-    (tokio::time::timeout(Duration::from_secs(5), listed).await)
+    (tokio::time::timeout(reprisebus::testbus::CEILING, listed).await)
         .expect("both clients are listed")
         .unwrap();
     connected.try_into().ok().unwrap()
@@ -209,7 +209,7 @@ fn listed(s: &Running) -> Vec<String> {
 
 async fn listed_become(s: &mut Running, want: &[&str]) {
     let waited = tokio::time::timeout(
-        Duration::from_secs(5),
+        reprisebus::testbus::CEILING,
         s.status
             .wait_for(|s| s.clients.iter().map(|c| c.address.as_str()).eq(want.iter().copied())),
     )
@@ -219,7 +219,7 @@ async fn listed_become(s: &mut Running, want: &[&str]) {
 }
 
 async fn closed_soon(c: &mut TcpStream) -> bool {
-    tokio::time::timeout(Duration::from_secs(5), until_closed(c)).await.is_ok()
+    tokio::time::timeout(reprisebus::testbus::CEILING, until_closed(c)).await.is_ok()
 }
 
 async fn still_open(c: &mut TcpStream) -> bool {
@@ -368,7 +368,7 @@ async fn a_third_connection_logging_in_from_one_address_is_closed() {
             let _second = TcpStream::connect(addr).await.unwrap();
             let mut third = TcpStream::connect(addr).await.unwrap();
             let closed =
-                tokio::time::timeout(Duration::from_secs(5), until_closed(&mut third)).await;
+                tokio::time::timeout(reprisebus::testbus::CEILING, until_closed(&mut third)).await;
             assert_eq!(closed.ok(), Some(0), "closed at once with nothing sent");
             let peer = third.local_addr().unwrap();
             assert!(logged(&format!("{peer}: closed; 127.0.0.1 has 2 connections logging in")));
@@ -390,7 +390,7 @@ async fn a_connection_over_the_cap_is_closed_and_not_listed() {
             listed_become(&mut s, &[address.as_str()]).await;
             let mut second = TcpStream::connect(s.addr).await.unwrap();
             let closed =
-                tokio::time::timeout(Duration::from_secs(5), until_closed(&mut second)).await;
+                tokio::time::timeout(reprisebus::testbus::CEILING, until_closed(&mut second)).await;
             assert_eq!(closed.ok(), Some(0), "closed at once with nothing sent");
             assert_eq!(listed(&s), [address]);
             let peer = second.local_addr().unwrap();
@@ -492,13 +492,13 @@ async fn a_replacing_login_counts_as_shown_before_the_client_it_replaces_leaves(
                 }
             };
             let arrived =
-                tokio::time::timeout(Duration::from_secs(5), steps(|s| !s.is_empty())).await;
+                tokio::time::timeout(reprisebus::testbus::CEILING, steps(|s| !s.is_empty())).await;
             assert_eq!(arrived.expect("the first client arrives"), ["arrived"]);
             let mut second = TcpStream::connect(s.addr).await.unwrap();
             assert!(confirmed(&mut second).await);
             assert!(closed_soon(&mut first).await);
             let left = tokio::time::timeout(
-                Duration::from_secs(5),
+                reprisebus::testbus::CEILING,
                 steps(|s| s.iter().any(|s| s.starts_with("left"))),
             )
             .await;
@@ -568,7 +568,8 @@ async fn an_address_in_back_off_is_closed_before_it_takes_a_place() {
             for n in 0..3 {
                 let mut refused = TcpStream::connect(s.addr).await.unwrap();
                 let closed =
-                    tokio::time::timeout(Duration::from_secs(5), until_closed(&mut refused)).await;
+                    tokio::time::timeout(reprisebus::testbus::CEILING, until_closed(&mut refused))
+                        .await;
                 assert_eq!(closed.ok(), Some(0), "closed at once with nothing sent");
                 let peer = refused.local_addr().unwrap();
                 let line = format!(
@@ -735,7 +736,7 @@ async fn an_nla_only_client_is_refused_with_a_tls_hint() {
             assert_eq!(last_refused(&s), None);
             let mut c = TcpStream::connect(s.addr).await.unwrap();
             c.write_all(&connection_request(HYBRID)).await.unwrap();
-            tokio::time::timeout(Duration::from_secs(5), until_closed(&mut c))
+            tokio::time::timeout(reprisebus::testbus::CEILING, until_closed(&mut c))
                 .await
                 .expect("the connection ends at once");
             tokio::task::yield_now().await;
@@ -758,7 +759,7 @@ async fn an_nla_client_leaving_once_tls_is_chosen_gets_the_hint() {
             let mut confirm = [0u8; 19];
             c.read_exact(&mut confirm).await.unwrap();
             drop(c);
-            tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::time::timeout(reprisebus::testbus::CEILING, async {
                 while !hinted(port) {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
@@ -847,7 +848,7 @@ async fn a_port_move_that_cannot_bind_keeps_the_old_port_and_its_client() {
             s.config.send_modify(|_| {});
             listening_at(&mut s.status, &format!("127.0.0.1:{port}")).await;
             let closed =
-                tokio::time::timeout(Duration::from_secs(5), until_closed(&mut client)).await;
+                tokio::time::timeout(reprisebus::testbus::CEILING, until_closed(&mut client)).await;
             assert!(closed.is_ok(), "the move ends the client once it binds");
         })
         .await;
@@ -1019,7 +1020,7 @@ async fn session(
             }
         }
     };
-    let ended = tokio::time::timeout(Duration::from_secs(10), async {
+    let ended = tokio::time::timeout(reprisebus::testbus::CEILING, async {
         let ((), listed) = tokio::join!(
             run(
                 rdp,
@@ -1098,7 +1099,7 @@ async fn a_stop_locks_with_every_client_connected_then_ends_them() {
             s.stop.take().unwrap().send(()).unwrap();
             assert!(closed_soon(&mut a).await);
             assert!(closed_soon(&mut b).await);
-            let served = tokio::time::timeout(Duration::from_secs(5), s.served).await;
+            let served = tokio::time::timeout(reprisebus::testbus::CEILING, s.served).await;
             assert!(served.is_ok());
             assert_eq!(at_stop.get(), Some(2), "the lock comes before either ends");
         })
@@ -1131,7 +1132,7 @@ async fn a_session_end_queued_as_the_server_stops_tells_every_client_it_logged_o
             s.stop.take().unwrap().send(()).unwrap();
             assert!(closed_soon(&mut a).await);
             assert!(closed_soon(&mut b).await);
-            let served = tokio::time::timeout(Duration::from_secs(5), s.served).await;
+            let served = tokio::time::timeout(reprisebus::testbus::CEILING, s.served).await;
             assert!(served.is_ok());
             for peer in [first, second] {
                 assert!(
@@ -1159,7 +1160,7 @@ async fn a_shutdown_tells_every_client_it_logged_off_then_lets_its_delay_lock_go
             assert!(closed_soon(&mut a).await);
             assert!(closed_soon(&mut b).await);
             let mut byte = [0u8; 1];
-            let read = tokio::time::timeout(Duration::from_secs(5), held.read(&mut byte));
+            let read = tokio::time::timeout(reprisebus::testbus::CEILING, held.read(&mut byte));
             assert!(matches!(read.await, Ok(Ok(0))));
             assert!(s.status.borrow().clients.is_empty());
             for peer in [first, second] {
@@ -1214,7 +1215,7 @@ async fn lock_mode_screens_gone(unlocked: bool) -> (Ending, Console) {
     let ending = Ending::default();
     assert!(ending.granted(true, &[crate::portal::tests::screen((1920, 1080), true)]));
     ending.screen_gone();
-    tokio::time::timeout(Duration::from_secs(1), ending.0.gone.wait())
+    tokio::time::timeout(reprisebus::testbus::CEILING, ending.0.gone.wait())
         .await
         .expect("the run hears the screens went");
     let console = Console { unlocked, ending: ending.clone(), cut_when_asked: Cell::new(None) };
@@ -1400,7 +1401,7 @@ async fn an_accepted_connection_that_never_arrived_does_not_leave() {
             let viewer =
                 Viewer { id, peer, kicked, ending: Ending::default(), alive: mpsc::channel(1).0 };
             let ran = run(rdp, stream, None, viewer, check, watch::channel(false).1, shared);
-            tokio::time::timeout(Duration::from_secs(10), ran)
+            tokio::time::timeout(reprisebus::testbus::CEILING, ran)
                 .await
                 .expect("the closed connection ends");
             assert!(steps.borrow().is_empty());
@@ -1437,8 +1438,6 @@ async fn a_shown_connection_whose_task_panics_still_locks() {
         })
         .await;
 }
-
-const WAIT: Duration = Duration::from_secs(5);
 
 /// A client that logs on over TLS as the session user with the empty password a hand-over's
 /// replayed Client Info carries.
@@ -1569,7 +1568,9 @@ where
                 .unwrap_or_else(|e| panic!("the client fails at {state}: {e}"));
         }
     };
-    tokio::time::timeout(WAIT, connected).await.expect("the client connects");
+    tokio::time::timeout(reprisebus::testbus::CEILING, connected)
+        .await
+        .expect("the client connects");
     assert_eq!(client.state.name(), "Connected");
     framed
 }
@@ -1644,7 +1645,7 @@ async fn a_handed_over_connection_runs_to_the_session_at_the_size_its_client_ask
             };
             assert_eq!((result.desktop_size.width, result.desktop_size.height), (1280, 800));
             let listed = status_rx.wait_for(|s| !s.clients.is_empty());
-            let listed = (tokio::time::timeout(WAIT, listed).await)
+            let listed = (tokio::time::timeout(reprisebus::testbus::CEILING, listed).await)
                 .expect("the client is listed")
                 .unwrap()
                 .clients
@@ -1653,7 +1654,7 @@ async fn a_handed_over_connection_runs_to_the_session_at_the_size_its_client_ask
             assert_eq!(listed[0].address, peer.to_string());
             assert_eq!(listed[0].user, "alice");
             drop(framed);
-            (tokio::time::timeout(WAIT, served).await)
+            (tokio::time::timeout(reprisebus::testbus::CEILING, served).await)
                 .expect("the connection ends with its client")
                 .unwrap();
             assert!(status_rx.borrow().clients.is_empty());
@@ -1833,7 +1834,9 @@ async fn a_dynamic_channel_message_over_1_mib_closes_its_channel_and_not_the_ses
                 unreachable!("connect_over leaves it connected");
             };
             let opened = |r: &_| echo_channel(r).is_some();
-            assert!(answered_until(&mut framed, result, WAIT, opened).await);
+            assert!(
+                answered_until(&mut framed, result, reprisebus::testbus::CEILING, opened).await
+            );
             let channel = echo_channel(result).unwrap();
             let closed = |r: &_| echo_channel(r).is_none();
 
@@ -1845,7 +1848,9 @@ async fn a_dynamic_channel_message_over_1_mib_closes_its_channel_and_not_the_ses
             );
 
             data_first(&mut framed, result, channel, MAX_DYNAMIC_MESSAGE + 1).await;
-            assert!(answered_until(&mut framed, result, WAIT, closed).await);
+            assert!(
+                answered_until(&mut framed, result, reprisebus::testbus::CEILING, closed).await
+            );
             assert!(!served.is_finished());
         })
         .await;
@@ -1943,7 +1948,8 @@ async fn a_handed_over_connection_whose_replay_diverges_is_closed() {
             let accepted = accepted.into_std().unwrap();
             let _ = arrivals.send(handed_over(accepted, peer, steps, tls));
             let mut read = Vec::new();
-            (tokio::time::timeout(WAIT, client_end.read_to_end(&mut read)).await)
+            (tokio::time::timeout(reprisebus::testbus::CEILING, client_end.read_to_end(&mut read))
+                .await)
                 .expect("the connection is closed")
                 .unwrap();
             assert!(read.is_empty(), "the client reads EOF and nothing else: {read:?}");
@@ -2007,7 +2013,8 @@ async fn a_stopping_server_drops_its_intake_at_once() {
             let logins = auth::HandedOverLogins::new("alice".into());
             let intake = Dropped(dropped.clone());
             let served = serve(server, intake, logins, handlers, std::future::ready(()));
-            (tokio::time::timeout(WAIT, served).await).expect("serve ends with its stop");
+            (tokio::time::timeout(reprisebus::testbus::CEILING, served).await)
+                .expect("serve ends with its stop");
             assert_eq!(at_stop.get(), Some(true), "the intake goes before the lock");
         })
         .await;
@@ -2174,7 +2181,7 @@ async fn a_hand_over_is_served_over_kernel_tls_to_the_session() {
             connect_over_tls(&mut client, addr).await;
             let _arrivals = handing.await.unwrap();
             let listed = status.wait_for(|s| !s.clients.is_empty());
-            let listed = (tokio::time::timeout(WAIT, listed).await)
+            let listed = (tokio::time::timeout(reprisebus::testbus::CEILING, listed).await)
                 .expect("the client is listed")
                 .unwrap()
                 .clients

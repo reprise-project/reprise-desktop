@@ -3977,7 +3977,7 @@ mod tests {
             })
         });
         let runs_after = || {
-            RERUN.worker.send(|| ()).wait(std::time::Duration::from_secs(5)).expect("the runs end");
+            RERUN.worker.send(|| ()).wait(reprisebus::testbus::CEILING).expect("the runs end");
             RUNS.load(Ordering::SeqCst)
         };
         let held = super::lock(&HOLD);
@@ -4159,7 +4159,7 @@ mod tests {
         std::thread::spawn(move || {
             let _ = looked.send(running(u32::MAX));
         });
-        let free = answer.recv_timeout(std::time::Duration::from_secs(10));
+        let free = answer.recv_timeout(reprisebus::testbus::CEILING);
         release.send(()).expect("the start waits");
         assert!(start.join().expect("no panic").is_err());
         assert_eq!(free, Ok(false), "the loop's reaping reads the children meanwhile");

@@ -520,7 +520,7 @@ mod tests {
         let Compose::Loading(rx) = std::mem::take(&mut xkb.compose) else {
             panic!("the table is still loading");
         };
-        assert!(rx.recv_timeout(Duration::from_secs(10)).is_ok());
+        assert!(rx.recv_timeout(reprisebus::testbus::CEILING).is_ok());
     }
 
     #[test]

@@ -375,7 +375,7 @@ pub(crate) mod tests {
     ) -> std::thread::JoinHandle<Vec<Vec<u8>>> {
         std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, version);
-            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            theirs.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
             let mut lock = None;
             let mut layouts = Vec::new();
             while let Ok((object, opcode, body)) = request(&mut theirs) {
@@ -424,7 +424,7 @@ pub(crate) mod tests {
     }
 
     async fn within<T>(f: impl Future<Output = T>) -> T {
-        reprisebus::or_late(Duration::from_secs(5), f).await.expect("within 5 s")
+        reprisebus::or_late(reprisebus::testbus::CEILING, f).await.expect("in time")
     }
 
     type Begun = Result<Pick, NotBegun>;

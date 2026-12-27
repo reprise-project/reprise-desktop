@@ -242,7 +242,7 @@ mod tests {
         let mut child = std::process::Command::new(&prog).arg("60").spawn().unwrap();
         let pid = child.id() as i32;
         // spawn returns before the child's exec; until then comm is the test thread's name.
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + reprisebus::testbus::CEILING;
         let stat = loop {
             let raw = std::fs::read(format!("/proc/{pid}/stat")).unwrap();
             let stat = crate::procfs::parse_stat(&crate::procfs::stat_text(&raw)).unwrap();
@@ -273,7 +273,7 @@ mod tests {
             let _ = tx.send(2);
         });
         let got: Vec<i32> =
-            (0..2).map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap()).collect();
+            (0..2).map(|_| rx.recv_timeout(reprisebus::testbus::CEILING).unwrap()).collect();
         assert_eq!(got, [1, 2]);
     }
 
@@ -300,8 +300,11 @@ mod tests {
         let h = spawn(s, || {});
         assert!(h.rx.recv_timeout(Duration::from_millis(100)).is_err(), "paused at start");
         h.tx.send(Cmd::Every(Some(Duration::from_millis(20)))).unwrap();
-        assert!(h.rx.recv_timeout(Duration::from_secs(2)).is_ok(), "resuming samples at once");
-        assert!(h.rx.recv_timeout(Duration::from_secs(2)).is_ok(), "and again each interval");
+        assert!(
+            h.rx.recv_timeout(reprisebus::testbus::CEILING).is_ok(),
+            "resuming samples at once"
+        );
+        assert!(h.rx.recv_timeout(reprisebus::testbus::CEILING).is_ok(), "and again each interval");
         h.tx.send(Cmd::Every(None)).unwrap();
         while h.rx.recv_timeout(Duration::from_millis(100)).is_ok() {}
         h.tx.send(Cmd::Net(true)).unwrap();

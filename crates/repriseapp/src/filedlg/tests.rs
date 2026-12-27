@@ -2770,7 +2770,7 @@ fn folders_dropped_on_the_pane_are_pinned() {
     h.pins_at = Some(file.clone());
     let _dlg = h.open(&t, open_fields(), TextUnits::ONE);
     h.pin_dropped(&[t.join("sub"), t.join("a.txt")]);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let end = std::time::Instant::now() + reprisebus::testbus::CEILING;
     while h.dropped.is_some() || h.pins.as_ref().is_some_and(|p| p.busy()) {
         h.land_dropped();
         assert!(std::time::Instant::now() < end, "the pins thread writes it");
@@ -3044,7 +3044,7 @@ fn closing_the_dialog_stops_the_search_under_way() {
     let begun = started.clone();
     let run: Runner = Arc::new(move |_: &Query, cancel: &AtomicBool| {
         begun.store(true, Ordering::Relaxed);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + reprisebus::testbus::CEILING;
         while !cancel.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }

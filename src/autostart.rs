@@ -617,7 +617,7 @@ mod tests {
         fn start(&self) -> Option<u32> {
             self.count.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             *self.on.lock().unwrap() = Some(std::thread::current().id());
-            let until = Instant::now() + Duration::from_secs(5);
+            let until = Instant::now() + reprisebus::testbus::CEILING;
             while !self.go.load(std::sync::atomic::Ordering::Acquire) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(5));
             }

@@ -478,7 +478,7 @@ mod tests {
     }
 
     async fn next_of(lives: &mut Lives) -> Option<DisplayUpdate> {
-        let next = tokio::time::timeout(Duration::from_secs(5), lives.next());
+        let next = tokio::time::timeout(reprisebus::testbus::CEILING, lives.next());
         next.await.expect("an update or the end")
     }
 
@@ -575,7 +575,7 @@ mod tests {
         let mut resized = two_monitors();
         resized[1].right = 1399;
         c.joint.set_client(&resized);
-        let next = tokio::time::timeout(Duration::from_secs(5), c.lives[0].next());
+        let next = tokio::time::timeout(reprisebus::testbus::CEILING, c.lives[0].next());
         assert!(matches!(
             next.await.expect("an update"),
             Some(DisplayUpdate::Resize(DesktopSize { width: 1400, height: 400 }))

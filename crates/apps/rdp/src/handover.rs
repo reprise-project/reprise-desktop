@@ -331,8 +331,6 @@ mod tests {
     use tokio::io::AsyncReadExt;
     use zeroize::Zeroizing;
 
-    const WAIT: Duration = Duration::from_secs(5);
-
     struct Linked {
         intake: HandOverIntake,
         link: UnixStream,
@@ -363,7 +361,7 @@ mod tests {
             link.read_exact(&mut body).await.ok()?;
             Some(frame::decode(&body).unwrap())
         };
-        tokio::time::timeout(WAIT, read).await.expect("a report or the end")
+        tokio::time::timeout(reprisebus::testbus::CEILING, read).await.expect("a report or the end")
     }
 
     async fn closed(link: &mut UnixStream) {
@@ -428,7 +426,8 @@ mod tests {
         let peer = client.local_addr().unwrap();
         send(&l.link, &hand_over(peer), Some(accepted.as_fd()));
         drop(accepted);
-        let arrival = tokio::time::timeout(WAIT, l.intake.next()).await.unwrap();
+        let arrival =
+            tokio::time::timeout(reprisebus::testbus::CEILING, l.intake.next()).await.unwrap();
         let Arrival::HandedOver { tcp, handover } = arrival else {
             panic!("a hand-over arrives");
         };
@@ -502,7 +501,7 @@ mod tests {
         send(&l.link, &hand_over_of(9, peer), Some(accepted.as_fd()));
         send(&l.link, &hand_over_of(10, peer), Some(accepted.as_fd()));
         no_report(&mut l.link).await;
-        tokio::time::timeout(WAIT, l.intake.next()).await.unwrap();
+        tokio::time::timeout(reprisebus::testbus::CEILING, l.intake.next()).await.unwrap();
         drop(l.intake);
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Took { conn: 9 }));
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
@@ -518,7 +517,7 @@ mod tests {
         send(&l.link, &hand_over_of(9, peer), Some(accepted.as_fd()));
         send(&l.link, &hand_over_of(10, peer), Some(accepted.as_fd()));
         send(&l.link, &[1, 0, 0, 0, b'x'], None);
-        tokio::time::timeout(WAIT, l.intake.next()).await.unwrap();
+        tokio::time::timeout(reprisebus::testbus::CEILING, l.intake.next()).await.unwrap();
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Took { conn: 9 }));
         assert_eq!(read_report(&mut l.link).await, None);
     }
@@ -529,7 +528,8 @@ mod tests {
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         let (client, accepted) = tcp_pair();
         send(&l.link, &hand_over(client.local_addr().unwrap()), Some(accepted.as_fd()));
-        let _served = tokio::time::timeout(WAIT, l.intake.next()).await.unwrap();
+        let _served =
+            tokio::time::timeout(reprisebus::testbus::CEILING, l.intake.next()).await.unwrap();
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Took { conn: 9 }));
 
         let mut again = UnixStream::connect(l._dir.path().join("handover.sock")).await.unwrap();
@@ -539,7 +539,7 @@ mod tests {
         drop(copy);
         stays_pending(&mut l.intake).await;
         assert_eq!(read_report(&mut again).await, Some(IntakeReport::Took { conn: 9 }));
-        copy_client.set_read_timeout(Some(WAIT)).unwrap();
+        copy_client.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
         assert_eq!(std::io::Read::read(&mut copy_client, &mut [0]).unwrap(), 0);
     }
 
@@ -561,7 +561,7 @@ mod tests {
             };
             assert_eq!(report, Some(IntakeReport::Took { conn: 9 }));
             unlock.send(()).unwrap();
-            tokio::time::timeout(WAIT, lock_wait).await.unwrap();
+            tokio::time::timeout(reprisebus::testbus::CEILING, lock_wait).await.unwrap();
         }
         let arrival = tokio::time::timeout(Duration::from_millis(10), l.intake.next())
             .await
@@ -588,7 +588,7 @@ mod tests {
             (0..2).map(|_| std::os::unix::net::UnixStream::connect(&path).unwrap()).collect();
         refuse_waiting(&listener);
         for link in &mut waiting {
-            link.set_read_timeout(Some(WAIT)).unwrap();
+            link.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
             assert_eq!(std::io::Read::read(link, &mut [0]).unwrap(), 0, "closed");
         }
         assert_eq!(

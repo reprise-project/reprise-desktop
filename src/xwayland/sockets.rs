@@ -177,7 +177,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || tx.send(lock_at(&fifo).map_err(|e| e.kind())));
         let taken = rx
-            .recv_timeout(std::time::Duration::from_secs(5))
+            .recv_timeout(reprisebus::testbus::CEILING)
             .expect("lock_at returns without a writer on the FIFO");
         assert_eq!(taken, Err(io::ErrorKind::AlreadyExists));
     }

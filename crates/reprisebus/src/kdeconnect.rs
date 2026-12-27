@@ -348,7 +348,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let me = zbus::block_on(connect(&bus.1));
         std::thread::spawn(move || follow_on(&me, move |d| drop(tx.send(d))));
-        let next = || rx.recv_timeout(Duration::from_secs(5)).expect("a list");
+        let next = || rx.recv_timeout(crate::testbus::CEILING).expect("a list");
         assert_eq!(next(), None, "no kdeconnectd yet");
 
         let calls = Calls::default();
@@ -378,7 +378,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let me = zbus::block_on(connect(&bus.1));
         std::thread::spawn(move || follow_on(&me, move |d| drop(tx.send(d))));
-        let first = rx.recv_timeout(Duration::from_secs(5)).expect("a list");
+        let first = rx.recv_timeout(crate::testbus::CEILING).expect("a list");
         assert_eq!(first.map(|v| v.len()), Some(1), "kdeconnectd is up");
 
         crate::wait(async {

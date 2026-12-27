@@ -312,7 +312,7 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     pick(&mut d, "photo.jpg");
     d.ask_trash(r.join("photo.jpg"));
     assert!(d.confirm.is_empty());
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + reprisebus::testbus::CEILING;
     while names(&d).contains(&"photo.jpg") {
         assert!(Instant::now() < until, "the move lands");
         std::thread::sleep(Duration::from_millis(5));
@@ -430,7 +430,7 @@ fn cleanup_places(root: &Path) -> Places {
 }
 
 fn wake_until(d: &mut DiskUsage, what: &str, done: impl Fn(&DiskUsage) -> bool) {
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + reprisebus::testbus::CEILING;
     while !done(d) {
         assert!(Instant::now() < until, "{what}");
         std::thread::sleep(Duration::from_millis(5));

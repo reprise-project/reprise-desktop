@@ -126,7 +126,7 @@ fn a_secret_prompt_round_trips_over_the_socket() {
 #[test]
 fn cancel_while_prompting_ends_the_conversation() {
     let (worker, mut daemon) = UnixStream::pair().unwrap();
-    worker.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    worker.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
     let mut conv = SocketConverse::stoppable(worker, &NEVER, || {});
     let ended = conv.ended();
     let daemon = std::thread::spawn(move || {

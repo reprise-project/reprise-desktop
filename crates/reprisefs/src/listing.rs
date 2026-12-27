@@ -914,7 +914,7 @@ mod tests {
             "<mime-type type=\"application/x-reprise-home\">\n<comment>Home Notes</comment>\n";
         std::fs::write(&described, xml).unwrap();
         // The read given up on ends now that home answers.
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + reprisebus::testbus::CEILING;
         while kinds() != [shortcut_text(), "Home Notes".to_string()] {
             assert!(Instant::now() < until, "a later listing has the text");
             std::thread::yield_now();

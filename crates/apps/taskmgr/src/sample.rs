@@ -1003,7 +1003,7 @@ mod tests {
                 break;
             }
             assert!(
-                asked.elapsed() < Duration::from_secs(10),
+                asked.elapsed() < reprisebus::testbus::CEILING,
                 "the slow answer is taken once it comes"
             );
         }
