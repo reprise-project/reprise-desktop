@@ -324,6 +324,13 @@ impl NetApp {
         }
     }
 
+    /// Cancel in `sheet`, whose save may wait for a password.
+    fn cancelled(&self, sheet: WinId) {
+        if let Some(h) = &self.nm {
+            h.prompted.cancel(sheet);
+        }
+    }
+
     /// A sheet already showing `path` stays. One that was open comes back as the window to raise,
     /// since it is already mapped.
     fn open_status(&mut self, path: &str) -> Option<WinId> {
@@ -1158,6 +1165,7 @@ impl NetApp {
             vpnsheet::Outcome::None => Reply::none(),
             vpnsheet::Outcome::Redraw => Reply::redraw(),
             vpnsheet::Outcome::Close => {
+                self.cancelled(VPN);
                 self.close_vpn();
                 Reply::redraw_all()
             }
@@ -1224,6 +1232,7 @@ impl NetApp {
             wifiprops::Outcome::None => Reply::none(),
             wifiprops::Outcome::Redraw => Reply::redraw(),
             wifiprops::Outcome::Cancel => {
+                self.cancelled(PROPS);
                 self.props = None;
                 Reply::redraw_all()
             }
@@ -1272,6 +1281,7 @@ impl NetApp {
                 ipprops::Outcome::None => Reply::none(),
                 ipprops::Outcome::Redraw => Reply::redraw(),
                 ipprops::Outcome::Cancel => {
+                    self.cancelled(STATUS_BOX);
                     self.status_box = None;
                     Reply::redraw_all()
                 }
@@ -2481,6 +2491,37 @@ mod tests {
             app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT));
             assert_eq!(shown(&app).expect("a box is up").0, text);
             assert_eq!(app.notices.up().unwrap().0.title, title);
+        }
+    }
+
+    #[test]
+    fn cancel_in_a_sheet_gives_up_the_save_it_waits_for() {
+        let ap = nm::AccessPoint {
+            ssid: "home".into(),
+            profiles: vec![nm::SavedProfile::default()],
+            ..nm::AccessPoint::default()
+        };
+        let mut snapshot = radios(&["/dev/1"]);
+        snapshot.devices[0].wifi = Some(nm::Wifi { aps: vec![ap], ..nm::Wifi::default() });
+        for sheet in [VPN, PROPS, STATUS_BOX] {
+            let mut ctx = test_ctx(folder::CLIENT);
+            let (nm, _sent) = nm::NmHandle::channel();
+            let prompted = nm.prompted.clone();
+            let snapshot = snapshot.clone();
+            let mut app = NetApp { nm: Some(nm), snapshot, ..NetApp::default() };
+            app.show_vpn(VpnWin::Plugin(vpnsheet::PluginSheet::new("/conn/b", "Lab", "vpnc", &[])));
+            app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+            app.chooser_outcome(chooser::Outcome::Properties("home".into()));
+            let ip4 = ipprops::IpProps::new("/dev/1", "uuid-1", &nm::ProfileIp4::default());
+            app.status_box = Some(StatusBox::Ip4(ip4));
+            prompted.begin(sheet);
+            for win in [VPN, PROPS, STATUS_BOX].into_iter().filter(|win| *win != sheet) {
+                app.event(win, Event::CloseRequest, &mut ctx);
+            }
+            assert!(!prompted.end(), "another sheet's");
+            prompted.begin(sheet);
+            app.event(sheet, Event::CloseRequest, &mut ctx);
+            assert!(prompted.end());
         }
     }
 

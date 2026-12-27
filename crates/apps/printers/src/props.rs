@@ -62,6 +62,7 @@ struct Fields {
 pub enum Outcome {
     None,
     Redraw,
+    /// Cancel: a change that still waits for its password goes too.
     Close,
     TestPage,
     Apply {
@@ -520,7 +521,10 @@ impl PropsSheet {
                 Ok((change, rename)) => Outcome::Apply { change, rename, close: true },
                 Err(why) => Outcome::Refused(why),
             },
-            propsheet::Event::Ok | propsheet::Event::Cancel => Outcome::Close,
+            propsheet::Event::Ok => {
+                Outcome::Apply { change: Change::default(), rename: None, close: true }
+            }
+            propsheet::Event::Cancel => Outcome::Close,
         }
     }
 }

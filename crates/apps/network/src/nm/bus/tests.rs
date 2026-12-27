@@ -263,10 +263,10 @@ fn a_dismissed_prompt_has_no_message_box_and_a_refusal_has_one() {
     };
     let dismissed = auth_failure(denied(), || true);
     assert_eq!(dismissed, Failure::Dismissed);
-    assert!(matches!(ran(&join(), Err(dismissed)), Wake::Ran { error: None, .. }));
+    assert!(matches!(ran(&join(), Err(dismissed), false), Wake::Ran { error: None, .. }));
     let refused = auth_failure(denied(), || false);
     assert_eq!(refused, Failure::Text(reprisekit::kit_tr!("polkit-not-allowed")));
-    assert!(matches!(ran(&join(), Err(refused)), Wake::Ran { error: Some(_), .. }));
+    assert!(matches!(ran(&join(), Err(refused), false), Wake::Ran { error: Some(_), .. }));
 }
 
 #[test]
@@ -2311,19 +2311,21 @@ fn every_save_is_answered_and_its_log_line_names_no_field() {
     };
     let ip4 =
         Cmd::SaveIp4 { device: DEV.into(), uuid: HOME_UUID.into(), ip4: ProfileIp4::default() };
-    for (cmd, name) in [
-        (wifi, format!("SaveWifi on {DEV}")),
-        (ip4, format!("SaveIp4 on {DEV}")),
-        (wireguard_typed(), "SaveWireGuard".into()),
-        (plugin_typed(), "SavePluginVpn".into()),
+    for (cmd, name, sheet) in [
+        (wifi, format!("SaveWifi on {DEV}"), crate::PROPS),
+        (ip4, format!("SaveIp4 on {DEV}"), crate::STATUS_BOX),
+        (wireguard_typed(), "SaveWireGuard".into(), crate::VPN),
+        (plugin_typed(), "SavePluginVpn".into(), crate::VPN),
     ] {
         assert_eq!(logged(&cmd), name);
-        for (result, want) in [
-            (Ok(None), None),
-            (Err(Failure::Dismissed), Some("")),
-            (Err(Failure::Text("No.".into())), Some("No.")),
+        assert_eq!(sheet_of(&cmd), Some(sheet), "{name}");
+        for (result, cancelled, want) in [
+            (Ok(None), false, None),
+            (Err(Failure::Dismissed), false, Some("")),
+            (Err(Failure::Text("No.".into())), false, Some("No.")),
+            (Err(Failure::Text("No.".into())), true, Some("")),
         ] {
-            let Wake::Ran { error, reply, .. } = ran(&cmd, result) else {
+            let Wake::Ran { error, reply, .. } = ran(&cmd, result, cancelled) else {
                 panic!("a command's wake");
             };
             assert_eq!(error, None, "no balloon");
@@ -2343,7 +2345,8 @@ fn every_save_is_answered_and_its_log_line_names_no_field() {
 fn a_refused_rename_comes_back_for_a_box_and_another_refusal_for_the_balloon() {
     let rename =
         Cmd::RenameProfile { device: DEV.into(), uuid: HOME_UUID.into(), name: "Office".into() };
-    let Wake::Ran { error, reply, .. } = ran(&rename, Err(Failure::Text("No.".into()))) else {
+    let Wake::Ran { error, reply, .. } = ran(&rename, Err(Failure::Text("No.".into())), false)
+    else {
         panic!("a command's wake");
     };
     assert_eq!(error, None, "no balloon");
@@ -2352,7 +2355,7 @@ fn a_refused_rename_comes_back_for_a_box_and_another_refusal_for_the_balloon() {
         Some(&NmMsg::RenameRefused { device: DEV.into(), why: "No.".into() })
     );
     let Wake::Ran { error, reply, .. } =
-        ran(&Cmd::Repair(DEV.into()), Err(Failure::Text("No.".into())))
+        ran(&Cmd::Repair(DEV.into()), Err(Failure::Text("No.".into())), false)
     else {
         panic!("a command's wake");
     };

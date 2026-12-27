@@ -65,7 +65,7 @@ fn printer_icon(theme: &Theme) -> &'static str {
 enum Ask {
     CancelAll(String),
     Delete(String),
-    Rename { old: String, new: String },
+    Rename { old: String, new: String, from: WinId },
 }
 
 impl Ask {
@@ -522,14 +522,14 @@ impl PrintersApp {
         let hidden =
             self.snapshot.printer(&old).is_some_and(|p| cups::may_hide_password(&p.device_uri));
         if device_uri.is_some() || !hidden {
-            return self.rename(old, new, device_uri);
+            return self.rename(old, new, device_uri, from);
         }
         let text = tr!("rename-text", old = old.as_str(), new = new.as_str());
-        self.ask(from, tr!("rename-title"), text, Ask::Rename { old, new });
+        self.ask(from, tr!("rename-title"), text, Ask::Rename { old, new, from });
     }
 
-    fn rename(&self, old: String, new: String, device_uri: Option<String>) {
-        self.send(Cmd::Rename { old, new, device_uri: device_uri.map(cups::DeviceUri) });
+    fn rename(&self, old: String, new: String, device_uri: Option<String>, from: WinId) {
+        self.send(Cmd::Rename { old, new, device_uri: device_uri.map(cups::DeviceUri), from });
     }
 
     /// The windows of `old` take the name `new` once cupsd `made` it; else a sheet's name field
@@ -839,7 +839,7 @@ impl PrintersApp {
             props::Outcome::Apply { change, rename, close } => {
                 let typed_uri = change.device_uri.clone();
                 if !change.is_empty() {
-                    self.send(Cmd::Modify { printer: printer.clone(), change });
+                    self.send(Cmd::Modify { printer: printer.clone(), change, sheet: win });
                 }
                 if let Some(new) = rename {
                     self.start_rename(printer, new, typed_uri, win);
@@ -855,6 +855,9 @@ impl PrintersApp {
                 Reply::redraw_all()
             }
             props::Outcome::Close => {
+                if let Some(worker) = &self.worker {
+                    worker.prompted.cancel(win);
+                }
                 self.props.close(win);
                 self.sync_watching();
                 Reply::redraw_all()
@@ -966,9 +969,9 @@ impl PrintersApp {
                         self.send(Cmd::CancelAll(printer))
                     }
                     Ask::Delete(printer) if button == Some(0) => self.send(Cmd::Delete(printer)),
-                    Ask::Rename { old, new } if button == Some(0) => {
+                    Ask::Rename { old, new, from } if button == Some(0) => {
                         self.ports_after = Some(new.clone());
-                        self.rename(old, new, None);
+                        self.rename(old, new, None, from);
                     }
                     _ => {}
                 }
@@ -1813,9 +1816,32 @@ mod tests {
         app.event(win, enter(), &mut ctx);
         assert!(matches!(
             &sent()[..],
-            [Cmd::Rename { old, new, device_uri: None }] if old == "Inkjet" && new == "Office"
+            [Cmd::Rename { old, new, device_uri: None, from }]
+                if old == "Inkjet" && new == "Office" && *from == sheet
         ));
         assert!(question(&app).is_none());
+    }
+
+    #[test]
+    fn cancel_in_a_sheet_gives_up_the_change_that_sheet_waits_for() {
+        let mut app = two_printers();
+        let (worker, _sent) = worker::Handle::channel();
+        let prompted = worker.prompted.clone();
+        app.worker = Some(worker);
+        let mut ctx = test_ctx(folder::CLIENT);
+        let enter = || Event::Key(KeyInput::pressed(keysym::RETURN, None, Mods::default()));
+        for (waits, ev, gone) in [
+            ("Laser", Event::CloseRequest, true),
+            ("Laser", enter(), false),
+            ("Inkjet", Event::CloseRequest, false),
+        ] {
+            let [laser, _] =
+                ["Laser", "Inkjet"].map(|p| app.open_props(p, props::GENERAL).unwrap().id());
+            prompted.begin(app.props.of(waits).unwrap());
+            app.event(laser, ev, &mut ctx);
+            assert!(app.props.of("Laser").is_none());
+            assert_eq!(prompted.end(), gone, "{waits}");
+        }
     }
 
     #[test]
