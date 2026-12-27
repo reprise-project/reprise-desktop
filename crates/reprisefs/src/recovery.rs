@@ -64,7 +64,7 @@ pub fn keep(
         // Others may write in a document's folder: what they put in the file's place is replaced,
         // never written through.
         let private = std::fs::Permissions::from_mode(0o600);
-        crate::ops::write_beside(at, Some(private), |f| {
+        crate::ops::write_beside_open(at, Some(private), |f| {
             let locked = f.try_clone();
             lock = locked.and_then(|f| crate::flock::Locked::try_new(f, libc::LOCK_EX)).ok();
             if let Some(origin) = origin {
@@ -612,6 +612,20 @@ mod tests {
         assert_eq!(origin(kept.path()).as_deref(), Some(b"two".as_slice()));
         let kept = write(None, Some(&kept));
         assert_eq!(origin(kept.path()), None);
+    }
+
+    #[test]
+    fn work_on_a_drive_that_would_have_to_be_asked_for_it_closed_is_refused_at_once() {
+        let t = tempfile::tempdir().unwrap();
+        let keep = |left| {
+            crate::testfs::hiding(crate::progress::Hidden::Open, left, || {
+                super::keep(t.path(), None, "a", "txt", b"work", None, None)
+            })
+        };
+        assert!(keep(40 << 10).is_err());
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0);
+        let kept = keep(5 << 30).unwrap();
+        assert_eq!(std::fs::read(kept.path()).unwrap(), b"work");
     }
 
     #[test]

@@ -310,12 +310,12 @@ fn zip(
     }
     let named = crate::archive::unflag_bad_names(&file);
     // bsdtar opened the zip anew and closed it without asking what became of it.
-    let whole = ops::written(&file).and_then(|()| match ops::is_full(&file) {
-        true => Err(std::io::Error::from_raw_os_error(libc::ENOSPC)),
-        false => named,
+    let whole = ops::written(&file).and_then(|()| match named {
+        Err(_) if ops::is_full(&file) => Err(std::io::Error::from_raw_os_error(libc::ENOSPC)),
+        named => named,
     });
+    let whole = whole.and_then(|()| ops::close_written(file, &tmp, false));
     whole.map_err(|e| undo(io_err(e)))?;
-    drop(file);
     let made = ops::rename_numbered(&tmp, &c.zip).map_err(|e| undo(io_err(e)))?;
     Ok((Some(made), left))
 }

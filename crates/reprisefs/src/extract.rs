@@ -1102,14 +1102,16 @@ fn extract(
         let why = and_others(said(&first.unwrap_or_default(), &tr!("archive-unread")), others);
         return Err(undo(Failure::Tool(why)));
     }
-    // bsdtar closes its files without asking what became of them.
-    if crate::ops::is_full(&into_fd) {
-        return Err(undo(io(std::io::Error::from_raw_os_error(libc::ENOSPC))));
-    }
     let modes = open_up(&into).map_err(io).map_err(undo)?;
     // What landed holds whatever the write count or the reported entries missed.
-    if landed_bytes(&into).map_err(io).map_err(undo)? > listed.bytes {
+    let full = crate::ops::is_full(&into_fd);
+    let bytes = landed_bytes(&into, full).map_err(io).map_err(undo)?;
+    if bytes > listed.bytes {
         return Err(undo(Failure::Refused(tr!("archive-more-than-listed"))));
+    }
+    // bsdtar closes its files without asking what became of them.
+    if full && bytes < listed.bytes {
+        return Err(undo(io(std::io::Error::from_raw_os_error(libc::ENOSPC))));
     }
     let reach = leads_out(&into).map_err(io).map_err(undo)?;
     if let Some(entry) = reach.out {
@@ -1209,7 +1211,7 @@ fn unpack(
         // Refused where the file system holds no modes (FAT); the file is no more open than it was.
         let mode = meta.mode() & folder.mode() & 0o666;
         let _ = out.set_permissions(PermissionsExt::from_mode(mode));
-        return Ok(());
+        return crate::ops::close_written(out, to, false).map(drop).map_err(io);
     }
     if out.metadata().map_err(io)?.len() >= limits.bytes {
         return Err(Failure::Refused(tr!(
@@ -1955,9 +1957,10 @@ pub(crate) fn finish_status(
     child.wait().map_err(|e| Failure::of(&e))
 }
 
-/// Each file counts once however many links it has. No link is followed.
-fn landed_bytes(root: &Path) -> std::io::Result<u64> {
-    use crate::ops::at::{c_path, cwd, open_dir, stat_at};
+/// Each file counts once however many links it has, by what it gives when `read`. No link is
+/// followed.
+fn landed_bytes(root: &Path, read: bool) -> std::io::Result<u64> {
+    use crate::ops::at::{c_path, cwd, open_dir, path_in, stat_at};
     let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
     let mut seen = std::collections::HashSet::new();
     let mut bytes = 0u64;
@@ -1973,7 +1976,10 @@ fn landed_bytes(root: &Path) -> std::io::Result<u64> {
             match st.st_mode & libc::S_IFMT {
                 libc::S_IFDIR => pending.push((fd.clone(), name)),
                 libc::S_IFREG if st.st_nlink == 1 || seen.insert((st.st_dev, st.st_ino)) => {
-                    bytes = bytes.saturating_add(st.st_size as u64);
+                    bytes = bytes.saturating_add(match read {
+                        true => crate::ops::read_back(&path_in(fd.as_fd(), &name))?,
+                        false => st.st_size as u64,
+                    });
                 }
                 _ => {}
             }
@@ -2218,7 +2224,7 @@ pub(crate) mod tests {
             }
             true
         };
-        crate::testfs::hiding(false, 0, || {
+        crate::testfs::hiding(crate::progress::Hidden::Cut, 0, || {
             for (name, here) in
                 [("a.tar", false), ("a.tar", true), ("b.txt.gz", false), ("b.txt.gz", true)]
             {

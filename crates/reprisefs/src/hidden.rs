@@ -3,7 +3,7 @@
 //! Writes go through [`edit`]: atomic, with untouched lines left as they are, and a file Reprise
 //! created (xattr `user.reprise.created`) deleted once it lists nothing.
 
-use crate::ops::at::{create_at, keep_open, open_at, proc_path};
+use crate::ops::at::{create_at, keep_open, open_at, path_in, proc_path};
 use crate::ops::unlink_at;
 use reprisekit::tr;
 use std::collections::HashSet;
@@ -234,6 +234,7 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
         // Last: a read-only file takes no `user.` attribute.
         crate::ops::take_mode(&file, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
         crate::ops::sync_written(&file)?;
+        crate::ops::close_written(file, &path_in(dir.as_fd(), &tmp), false)?;
         // SAFETY: `dfd` is open and both names are NUL-terminated.
         if unsafe { libc::renameat(dfd, tmp.as_ptr(), dfd, FILE_C.as_ptr()) } != 0 {
             return Err(std::io::Error::last_os_error());

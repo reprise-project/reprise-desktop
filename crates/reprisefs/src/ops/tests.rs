@@ -3731,12 +3731,16 @@ fn old_doc(mode: u32) -> (tempfile::TempDir, PathBuf) {
 
 #[test]
 fn a_save_on_a_full_drive_that_hides_it_keeps_the_old_text() {
-    for told in [true, false] {
+    use crate::progress::Hidden;
+    let full = io::ErrorKind::StorageFull;
+    for (hidden, want) in
+        [(Hidden::Error, full), (Hidden::Cut, full), (Hidden::Open, io::ErrorKind::Other)]
+    {
         let (tmp, doc) = old_doc(0o644);
         let there = fs::symlink_metadata(&doc).unwrap();
         let save = || super::write_document(&doc, Some(&there), b"new");
-        let saved = crate::testfs::hiding(told, 0, save);
-        assert_eq!(saved.unwrap_err().kind(), io::ErrorKind::StorageFull, "told: {told}");
+        let saved = crate::testfs::hiding(hidden, 40 << 10, save);
+        assert_eq!(saved.unwrap_err().kind(), want, "{hidden:?}");
         assert_eq!(texts(tmp.path()), BTreeMap::from([("doc.txt".into(), "old".into())]));
     }
 }
@@ -5787,15 +5791,21 @@ fn a_move_to_another_drive_that_could_not_write_the_copy_changes_nothing() {
 
 #[test]
 fn a_put_on_a_drive_that_hides_what_it_could_not_write_changes_nothing() {
-    use crate::progress::Cause;
+    use crate::progress::{Cause, Hidden};
     let room = 5 << 30;
-    for (told, left, want) in [
-        (true, 0, Some(Cause::Full)),
-        (true, 40 << 10, Some(Cause::Full)),
-        (true, room, Some(Cause::Gone)),
-        (false, 0, Some(Cause::Full)),
-        (false, 40 << 10, None),
-        (false, room, None),
+    for (hidden, left, want) in [
+        (Hidden::Error, 0, Some(Cause::Full)),
+        (Hidden::Error, 40 << 10, Some(Cause::Full)),
+        (Hidden::Error, room, Some(Cause::Gone)),
+        (Hidden::Cut, 0, Some(Cause::Full)),
+        (Hidden::Cut, 40 << 10, Some(Cause::Full)),
+        (Hidden::Cut, room, Some(Cause::Full)),
+        (Hidden::Middle, 40 << 10, Some(Cause::Full)),
+        (Hidden::Open, 40 << 10, Some(Cause::Item)),
+        (Hidden::Open, room, None),
+        (Hidden::Nothing, 0, None),
+        (Hidden::Nothing, 40 << 10, None),
+        (Hidden::Nothing, room, None),
     ] {
         for (name, op) in [("a.txt", DropOp::Copy), ("a.txt", DropOp::Move), ("R", DropOp::Move)] {
             let b = Binned::new();
@@ -5806,10 +5816,10 @@ fn a_put_on_a_drive_that_hides_what_it_could_not_write_changes_nothing() {
             let before = b.tree();
             crate::trash::CROSS_MOUNTS.set(true);
             let put =
-                crate::testfs::hiding(told, left, || b.put(name, op, &AtomicBool::new(false)));
+                crate::testfs::hiding(hidden, left, || b.put(name, op, &AtomicBool::new(false)));
             crate::trash::CROSS_MOUNTS.set(false);
             let cause = put.err().map(|u| Cause::of(&u.error.into_io()));
-            let row = format!("{name} {op:?}, told: {told}, {left} left");
+            let row = format!("{name} {op:?}, {hidden:?}, {left} left");
             assert_eq!(cause, want, "{row}");
             assert_eq!(b.tree() == before, want.is_some(), "{row}");
         }
