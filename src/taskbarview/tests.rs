@@ -1396,17 +1396,19 @@ fn a_sandboxed_x11_programs_group_and_jump_list_go_by_its_entry() {
 
 #[test]
 fn a_middle_click_starts_the_program_of_a_button_without_a_pin_again() {
-    let (mut h, _c, one, two) = pager_desk("glass", true);
-    let id = "one.desktop".parse().unwrap();
-    let text = "[Desktop Entry]\nType=Application\nName=One\nExec=one --window\n";
-    h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).unwrap()];
-    crate::spawn::record();
-    for (w, starts) in [(two, 0), (one, 1)] {
-        let r = h.state.task_button_rect(w.id).expect("its button");
-        h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
-        h.button(crate::input::BTN_MIDDLE, true);
-        h.button(crate::input::BTN_MIDDLE, false);
-        assert_eq!(crate::spawn::recorded().len(), starts);
+    for (interface, pinned) in [("glass", true), ("blue", false), ("classic", false)] {
+        let (mut h, _c, one, two) = pager_desk(interface, pinned);
+        let id = "one.desktop".parse().unwrap();
+        let text = "[Desktop Entry]\nType=Application\nName=One\nExec=one --window\n";
+        h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).unwrap()];
+        crate::spawn::record();
+        for (w, starts) in [(two, 0), (one, 1)] {
+            let r = h.state.task_button_rect(w.id).expect("its button");
+            h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+            h.button(crate::input::BTN_MIDDLE, true);
+            h.button(crate::input::BTN_MIDDLE, false);
+            assert_eq!(crate::spawn::recorded().len(), starts, "{interface}");
+        }
     }
 }
 
