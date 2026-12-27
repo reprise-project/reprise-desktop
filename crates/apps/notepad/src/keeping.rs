@@ -102,9 +102,10 @@ impl Notepad {
         kept.map_or(!self.blank(), |edits| edits != self.edit.edits())
     }
 
-    /// Whether the recovery file has the text shown, so it outlives Notepad however that ends.
+    /// Whether the recovery file has the text shown and the next session finds it, however this one
+    /// ends.
     pub(crate) fn kept(&self) -> bool {
-        self.rescued.is_some()
+        self.rescued.as_ref().is_some_and(Claim::lasts)
             && self.keeping.writing.is_none()
             && self.keeping.holds == self.edit.edits()
     }
@@ -144,7 +145,11 @@ impl Notepad {
         // The next Notepad may start in another folder.
         let path = (self.path.as_ref()).and_then(|p| std::path::absolute(p).ok());
         let origin = path.map(|path| document::Origin { path, stamp: self.stamp, format });
-        move || document::keep_recovery(&dir, &stem, &text, format, origin.as_ref(), over.as_ref())
+        let beside = self.beside.clone();
+        move || {
+            let (beside, origin) = (beside.as_deref(), origin.as_ref());
+            document::keep_recovery(&dir, beside, &stem, &text, format, origin, over.as_ref())
+        }
     }
 
     fn take_kept(&mut self, now: Instant) {
@@ -178,6 +183,7 @@ impl Notepad {
     /// The document shown is the text of the recovery file `claim` holds, saved nowhere else.
     pub(crate) fn recovered_shown(&mut self, claim: Claim) {
         self.edit.mark_unsaved();
+        self.beside = claim.beside();
         self.rescued = Some(claim);
         self.keeping.holds = self.edit.edits();
     }

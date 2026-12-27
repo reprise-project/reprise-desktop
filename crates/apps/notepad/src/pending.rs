@@ -14,8 +14,9 @@ pub enum PendingAction {
     OpenRecent(PathBuf),
     /// From the Open dialog; None detects the encoding.
     Pick(PathBuf, Option<Encoding>),
-    /// The lossy copy and the recovery file it came from.
-    Lossy(String, Option<reprisefs::recovery::Claim>),
+    /// The lossy copy, the recovery file it came from, and what
+    /// [`beside`](reprisefs::recovery::beside) says of any other file.
+    Lossy(String, Option<reprisefs::recovery::Claim>, Option<PathBuf>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

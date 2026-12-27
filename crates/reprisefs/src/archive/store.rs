@@ -194,7 +194,7 @@ pub(super) fn limits(into: &Path) -> Limits {
 
 /// How many bytes the tmpfs that `dir` is on takes until half of it is full, whoever filled it, and
 /// how many that half is; None on another file system.
-pub(super) fn room(dir: &Path) -> Option<(u64, u64)> {
+pub(crate) fn room(dir: &Path) -> Option<(u64, u64)> {
     #[cfg(test)]
     if let Some(room) = tests::small_tmpfs(dir) {
         return Some(room);

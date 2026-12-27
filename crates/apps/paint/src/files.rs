@@ -66,19 +66,25 @@ pub(crate) struct Loading {
 pub(crate) struct Loaded {
     pub(crate) doc: Doc,
     pub(crate) stamp: Option<Stamp>,
+    /// What [`reprisefs::recovery::beside`] says of the file.
+    pub(crate) beside: Option<PathBuf>,
     pub(crate) zip: Option<ZipOrigin>,
 }
 
 fn read(path: &Path, what: Load) -> Result<Loaded, String> {
     if let Load::Paste = what {
         let doc = Doc::new(file::load(path)?);
-        return Ok(Loaded { doc, stamp: None, zip: None });
+        return Ok(Loaded { doc, stamp: None, beside: None, zip: None });
+    }
+    if let Load::Recovered = what {
+        let doc = file::recovered(path)?;
+        return Ok(Loaded { doc, stamp: None, beside: None, zip: None });
     }
     let (doc, stamp) = file::open(path)?;
     let copy = path.to_path_buf();
     // The zip may lie on a share that no longer answers: its copy opens without it.
     let zip = aside(move || zip_origin(&copy)).flatten();
-    Ok(Loaded { doc, stamp, zip })
+    Ok(Loaded { doc, stamp, beside: reprisefs::recovery::beside(path), zip })
 }
 
 /// How many times its size a picture must grow to cover the screen before Paint asks to center it:
@@ -233,6 +239,7 @@ impl Paint {
         self.doc.opts = old.opts;
         self.path = None;
         self.stamp = None;
+        self.beside = None;
         self.zip_entry = None;
         self.locked_zip = None;
         self.scroll.across.top = 0;
@@ -486,7 +493,7 @@ impl Paint {
         Reply::redraw_all()
     }
 
-    /// As a PNG, in place of the recovery file the picture came from.
+    /// As a PNG, over the recovery file the picture came from.
     pub(crate) fn rescue(&mut self) {
         let Some(dir) = self.rescue_dir.clone() else {
             return;
@@ -502,18 +509,15 @@ impl Paint {
             .unwrap_or_else(|| tr!("untitled"));
         let said = Said::of(&self.doc);
         let coded = file::encode_with(&self.doc.img, &RECOVERY, &said, file::encode);
+        let held = (self.rescued.as_deref())
+            .and_then(|file| self.claims.iter().find(|c| c.path() == file));
         let kept = coded.and_then(|coded| {
-            let pid = std::process::id();
-            reprisefs::recovery::write(&dir, pid, &stem, RECOVERY.extension(), &coded.bytes)
+            let (beside, ext) = (self.beside.as_deref(), RECOVERY.extension());
+            reprisefs::recovery::keep(&dir, beside, &stem, ext, &coded.bytes, None, held)
                 .map_err(|e| reprisekit::ioerr::why(&e))
         });
         match kept {
-            Ok(kept) => {
-                log::error!("unsaved picture kept in {}", kept.display());
-                if self.rescued.as_ref().is_some_and(|old| *old != kept) {
-                    self.forget_rescued();
-                }
-            }
+            Ok(kept) => log::error!("unsaved picture kept in {}", kept.path().display()),
             Err(e) => log::error!("cannot keep the unsaved picture in {}: {e}", dir.display()),
         }
     }
@@ -580,12 +584,14 @@ impl Paint {
     fn show_rescued(&mut self, doc: Doc, file: PathBuf) {
         self.show(doc);
         self.doc.dirty = true;
+        let claim = self.claims.iter().find(|c| c.path() == file);
+        self.beside = claim.and_then(reprisefs::recovery::Claim::beside);
         self.rescued = Some(file);
     }
 
     pub(crate) fn forget_rescued(&mut self) {
         if let Some(file) = self.rescued.take() {
-            if let Err(e) = std::fs::remove_file(&file) {
+            if let Err(e) = reprisefs::recovery::remove(&file) {
                 log::warn!("remove {}: {e}", file.display());
             }
             self.claims.retain(|c| c.path() != file);
@@ -710,6 +716,7 @@ impl Paint {
         self.show(read.doc);
         self.path = Some(path);
         self.stamp = read.stamp;
+        self.beside = read.beside;
         match read.zip {
             Some(ZipOrigin::Updatable(zip, inner)) => self.zip_entry = Some((zip, inner, false)),
             Some(ZipOrigin::Locked(zip)) => self.locked_zip = Some(zip),

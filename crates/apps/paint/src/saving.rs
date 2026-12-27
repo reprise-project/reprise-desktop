@@ -101,6 +101,8 @@ enum Found {
     Failed(String),
     Written {
         stamp: Option<Stamp>,
+        /// What [`reprisefs::recovery::beside`] says of the file.
+        beside: Option<PathBuf>,
         /// Over the picture's own file.
         own: bool,
         profile_refused: bool,
@@ -171,7 +173,8 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
             log::warn!("the old file does not answer; its comment is not carried");
         }
     }
-    Found::Written { stamp, own, profile_refused: coded.profile_refused }
+    let beside = reprisefs::recovery::beside(path);
+    Found::Written { stamp, beside, own, profile_refused: coded.profile_refused }
 }
 
 impl Paint {
@@ -371,18 +374,24 @@ impl Paint {
                 }
                 _ => self.save_refused(save_failed(&path, &why)),
             },
-            Found::Written { stamp, own, profile_refused } => {
+            Found::Written { stamp, beside, own, profile_refused } => {
                 let unread = self.doc.untold.is_some_and(|u| u.exif == Fate::Lost);
                 self.profile_refused = profile_refused;
                 self.exif_unread =
                     unread && !own && how != Still::Bmp && matches!(to, Dest::File(..));
-                return self.written(to, stamp, own);
+                return self.written(to, stamp, beside, own);
             }
         }
         Reply::redraw_all()
     }
 
-    fn written(&mut self, to: Dest, stamp: Option<Stamp>, own: bool) -> Reply {
+    fn written(
+        &mut self,
+        to: Dest,
+        stamp: Option<Stamp>,
+        beside: Option<PathBuf>,
+        own: bool,
+    ) -> Reply {
         let (path, after) = match to {
             Dest::File(path, after) => (path, after),
             Dest::Copy(..) => {
@@ -399,6 +408,7 @@ impl Paint {
         self.doc.dirty = false;
         self.doc.untold = None;
         self.stamp = stamp;
+        self.beside = beside;
         self.forget_rescued();
         let then = match after {
             After::Then(then) => then,
@@ -537,7 +547,7 @@ mod tests {
             (None, "The drive dunes.png is on is read-only."),
         ] {
             let (doc, stamp) = (Doc::new(Bitmap::new(2, 2, BLACK)), None);
-            p.opened(path.clone(), Ok(Loaded { doc, stamp, zip }), false);
+            p.opened(path.clone(), Ok(Loaded { doc, stamp, beside: None, zip }), false);
             let to = Dest::File(path.clone(), After::Then(Some(Then::Quit)));
             let refused = Found::ReadOnly(ErrorKind::ReadOnlyFilesystem);
             assert!(!p.save_found(PNG, to, refused).quit);

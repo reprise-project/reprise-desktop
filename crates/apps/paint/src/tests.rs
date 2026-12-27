@@ -1389,7 +1389,8 @@ impl Paint {
     fn keep_for_recovery(&self, dir: &Path, pid: u32, stem: &str) {
         let bytes =
             file::encode(&self.doc.img, &crate::files::RECOVERY, None).expect("encoded").bytes;
-        reprisefs::recovery::write(dir, pid, stem, "png", &bytes).expect("written");
+        std::fs::create_dir_all(dir).expect("mkdir");
+        std::fs::write(dir.join(format!("recovery-{pid}-{stem}.png")), bytes).expect("written");
     }
 }
 
@@ -1445,6 +1446,68 @@ fn yes_on_the_recovered_question_opens_the_picture_unsaved_and_a_save_removes_th
     next.path = Some(dir.path().join("saved.png"));
     next.event(MAIN, key(0x73, true), &mut ctx);
     assert!(!kept[0].exists());
+}
+
+#[test]
+fn an_unsaved_picture_of_a_file_on_an_encrypted_drive_stays_there_or_in_memory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("recovery");
+    let runtime = reprisexdg::runtime_dir().expect("a test session");
+    // What comes out of an archive on an encrypted drive lies in such a folder and counts as on it.
+    let vault = runtime.folder("reprise-archives/paint-vault");
+    let mut ctx = test_ctx();
+    let kept = |mut p: Paint, folder: &Path| {
+        p.doc.dirty = true;
+        p.emergency();
+        drop(p);
+        let kept = recovery_files(&dir);
+        let folders = kept.iter().map(|file| reprisefs::recovery::at(file));
+        let folders: Vec<_> = folders.map(|at| at.parent().unwrap().to_path_buf()).collect();
+        assert_eq!(folders, [folder]);
+    };
+    let next = |ctx: &mut Ctx| {
+        let mut p = Paint::new(None);
+        p.rescue_dir = Some(dir.clone());
+        p.offer_recovered();
+        let win = prompt_up(&p).expect("the question is up").1;
+        p.event(win, key(0xff0d, false), ctx);
+        p
+    };
+
+    let mut saved = edited_picture(&dir, &mut ctx);
+    saved.saveas_dialog();
+    saved.saveas_driven(Driven::Picked(vault.join("a.png")));
+    kept(saved, &vault);
+    kept(next(&mut ctx), &vault);
+    let mut last = next(&mut ctx);
+    last.path = Some(tmp.path().join("saved.png"));
+    last.event(MAIN, key(0x73, true), &mut ctx);
+    let left = [&dir, &vault].map(|dir| std::fs::read_dir(dir).unwrap().count());
+    assert_eq!(left, [0, 1], "only a.png");
+
+    let mut opened = Paint::new(Some(vault.join("a.png")));
+    opened.rescue_dir = Some(dir.clone());
+    kept(opened, &vault);
+    // Another program with this folder puts a link in its place while the question is up.
+    let (link, mut asked) = (recovery_files(&dir).remove(0), Paint::new(None));
+    let (hidden, away) = (reprisefs::recovery::at(&link), vault.join("away"));
+    std::fs::rename(&hidden, &away).unwrap();
+    std::os::unix::fs::symlink(vault.join("a.png"), &hidden).unwrap();
+    asked.recovered_answered(link, Some(0));
+    assert!(asked.rescued.is_none() && !asked.doc.dirty);
+    std::fs::rename(&away, &hidden).unwrap();
+    let mut blank = next(&mut ctx);
+    blank.forget_rescued();
+    blank.show(Doc::new(Bitmap::new(2, 2, WHITE)));
+    kept(blank, &dir);
+    next(&mut ctx).forget_rescued();
+
+    let mut opened = Paint::new(Some(vault.join("a.png")));
+    opened.rescue_dir = Some(dir.clone());
+    kept(opened, &vault);
+    let recovered = next(&mut ctx);
+    std::fs::remove_dir_all(&vault).expect("lock the drive");
+    kept(recovered, &runtime);
 }
 
 #[test]
