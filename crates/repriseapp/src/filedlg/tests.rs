@@ -2125,7 +2125,7 @@ fn delete_of_a_folder_says_whose_files_it_holds_and_that_the_settings_cannot_be_
     let mut dlg = open_dlg(&mut h);
     let others =
         reprisefs::owners::Others { people: vec!["Anna".into()], files: 3, ..Default::default() };
-    let mut mode = bincap::delete_mode(others.ask(), &[bincap::Fate::Recycle], false);
+    let mut mode = bincap::delete_mode(others.ask(), &[(bincap::Fate::Recycle, None)], false);
     mode.unread = Some("The settings cannot be read.".into());
     h.deleted(Deleting::Mode {
         paths: vec![t.path().join("docs")],
@@ -2186,11 +2186,12 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
     assert!(dlg.select_named("b.txt"));
     send(&mut h, &mut dlg, &shift_delete);
     asked(&mut h, &mut dlg, &mut icons);
-    std::fs::remove_file(dir.join("b.txt")).unwrap();
+    std::fs::rename(t.file("new", "newer"), dir.join("b.txt")).unwrap();
     answer_yes(&mut h, &mut dlg);
     let (title, text) = asked(&mut h, &mut dlg, &mut icons);
     assert_eq!(title, "Error Deleting File or Folder");
-    assert!(text.starts_with("Cannot delete 'b.txt': "), "{text}");
+    assert!(text.starts_with("Cannot delete 'b.txt': another item took this name"), "{text}");
+    assert_eq!(std::fs::read_to_string(dir.join("b.txt")).unwrap(), "newer");
 }
 
 #[test]

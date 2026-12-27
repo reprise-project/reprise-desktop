@@ -594,7 +594,7 @@ fn nothing_is_selected_once_a_drag_took_the_selection_away() {
     let at = centre(&ex, &ctx, index_of(&ex, "c.txt"));
     let left = crate::tests::press_at(at.0, at.1, 0);
     ex.event(crate::MAIN, left, &mut ctx);
-    ex.delete_now(&[dir.path().join("c.txt")], &[true], &mut ctx);
+    ex.erase_now(&[dir.path().join("c.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(selected(&ex), ["e.txt"], "a delete hands its place on");
 }

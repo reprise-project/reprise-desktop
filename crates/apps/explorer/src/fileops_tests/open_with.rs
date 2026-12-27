@@ -518,7 +518,7 @@ fn cancel_drops_the_undo_waiting_for_a_rotate() {
     let mut ctx = test_ctx();
     let mut ex = renamed_picture(dir.path(), &mut ctx);
     let gone = dir.file("gone.txt", "text");
-    let plan = vec![(gone, reprisefs::bincap::Plan::Erase)];
+    let plan = vec![erasing(gone)];
     let erase = crate::removing::PendingRemoval::delete(plan, None, String::new());
     ex.remove(erase, &ctx);
     rotate_one(&mut ex, "a.jpg", &mut ctx);
@@ -543,7 +543,7 @@ fn cancel_puts_an_undo_or_redo_waiting_for_a_delete_back_on_its_list() {
         }
         let (heads, there) = (ex.undos.heads(), dir.path().join("a.jpg").exists());
         let gone = dir.file("gone.txt", "text");
-        let plan = vec![(gone, reprisefs::bincap::Plan::Erase)];
+        let plan = vec![erasing(gone)];
         ex.remove(crate::removing::PendingRemoval::delete(plan, None, String::new()), &ctx);
         ex.run(command, &mut ctx);
         reprisebus::testbus::until("it waits for the delete", || {
@@ -598,7 +598,7 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
         assert_eq!(other.undo, Some(Label::Rename));
 
         let gone = dir.file("gone.txt", "text");
-        let plan = vec![(gone, reprisefs::bincap::Plan::Erase)];
+        let plan = vec![erasing(gone)];
         ex.remove(crate::removing::PendingRemoval::delete(plan, None, String::new()), &ctx);
         rotate_one(&mut ex, "a.jpg", &mut ctx);
         assert_eq!(history.held(), None, "it has not started");

@@ -183,12 +183,17 @@ fn every_box_leaves_the_same_by_its_close_box_as_by_escape() {
 
 /// The question of row `i` about `file`; `None` past the last row.
 fn question(i: usize, file: PathBuf) -> Option<Asks> {
-    use reprisefs::bincap::{Measured, Plan, TooBig};
     Some(match i {
-        0 => Asks::Delete { paths: vec![file], erase: vec![true] },
+        0 => {
+            let (path, plan) = erasing(file);
+            Asks::Delete { paths: vec![path], plans: vec![plan] }
+        }
         1 => {
-            let big = Plan::Trash(Some(Measured::unstamped(3, 2)));
-            Asks::TooBig(TooBig::new(vec![file], vec![big]))
+            let dir = file.parent().expect("a folder").canonicalize().expect("its path");
+            let mut bins = Bins::new(dir.join(".trash"), vec![dir]);
+            bins.policy.global.max_percent = 0;
+            let plans = vec![Plan::Trash(None)];
+            Asks::TooBig(reprisefs::dialogops::measure_in(Some(&bins), vec![file], plans))
         }
         2 => Asks::InZip { zip: file, paths: vec!["x".into()], for_good: true },
         3 => Asks::Mount(file),

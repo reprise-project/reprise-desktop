@@ -27,8 +27,8 @@ use std::time::Duration;
 pub enum Removal {
     /// To the Recycle Bin, its size from the room check when it still holds.
     Trash { path: PathBuf, known: Option<Measured> },
-    /// For good, file by file.
-    Erase(PathBuf),
+    /// For good, file by file, while `path` holds what its question saw there.
+    Erase { path: PathBuf, asked: Option<crate::ops::Marked> },
     /// A Recycle Bin entry for good while it is still the item its question asked about, `counted`
     /// ([`Arrival::of`]); `record` names it.
     EraseTrashed { files: PathBuf, record: Option<Trashed>, counted: Option<Arrival> },
@@ -115,7 +115,7 @@ impl Removal {
     /// Delete's item for `path` as `plan` says: to the bin or for good.
     pub fn planned(path: PathBuf, plan: crate::bincap::Plan) -> Removal {
         match plan {
-            crate::bincap::Plan::Erase => Removal::Erase(path),
+            crate::bincap::Plan::Erase(asked) => Removal::Erase { path, asked },
             crate::bincap::Plan::Trash(known) => Removal::Trash { path, known },
         }
     }
@@ -131,7 +131,7 @@ impl Removal {
     /// one drive is a rename, one item of no bytes.
     fn totals(&self, m: &Meter) -> Option<Totals> {
         let path = match self {
-            Removal::Trash { path, .. } | Removal::Erase(path) => path.clone(),
+            Removal::Trash { path, .. } | Removal::Erase { path, .. } => path.clone(),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files.clone(),
             Removal::Empty(counted) => counted.root().join("files"),
             Removal::Attrs(inside) => inside.path.clone(),
@@ -183,7 +183,7 @@ impl Removal {
     pub fn name(&self) -> &std::ffi::OsStr {
         let path = match self {
             Removal::Trash { path, .. }
-            | Removal::Erase(path)
+            | Removal::Erase { path, .. }
             | Removal::Turn { path, .. }
             | Removal::Allow { path, .. } => path,
             Removal::Attrs(inside) => &inside.path,
@@ -201,7 +201,9 @@ impl Removal {
     /// fail the job's later items too ([`Cause::at`]). None for those that ask nothing.
     fn place(&self) -> Option<(PathBuf, PathBuf)> {
         let (path, folder) = match self {
-            Removal::Trash { path, .. } | Removal::Erase(path) => (path, path.parent()?.into()),
+            Removal::Trash { path, .. } | Removal::Erase { path, .. } => {
+                (path, path.parent()?.into())
+            }
             Removal::EraseTrashed { files, .. } => (files, files.parent()?.into()),
             Removal::Restore { files, into: Some(into), .. } => (files, into.clone()),
             Removal::Restore { files, record, .. } => {
@@ -245,8 +247,8 @@ impl Removal {
                 };
                 Ok(Removed::Trashed { trashed })
             }
-            Removal::Erase(path) => {
-                trash::erase_with_record(path, Some(m)).map(|()| Removed::Erased)
+            Removal::Erase { path, asked } => {
+                trash::erase_with_record(path, *asked, Some(m)).map(|()| Removed::Erased)
             }
             Removal::EraseTrashed { files, counted, .. } => {
                 trash::erase_counted(files, counted.as_ref(), Some(m)).map(|()| Removed::Erased)
@@ -612,6 +614,10 @@ mod tests {
         run_held(&mut job, &woke, &Clock::Real, |_, _| false)
     }
 
+    fn erase(path: &Path) -> Removal {
+        Removal::Erase { path: path.into(), asked: crate::ops::Marked::at(path) }
+    }
+
     #[test]
     fn a_delete_on_a_share_whose_server_is_gone_names_the_server() {
         let t = tempfile::tempdir().unwrap();
@@ -619,7 +625,7 @@ mod tests {
         gvfs.set(Some(t.path().to_path_buf()));
         let (wake, woke) = waker();
         let file = t.path().join("sftp:host=nas/music/a.txt");
-        let job = RemoveJob::start(vec![Removal::Erase(file)], None, wake);
+        let job = RemoveJob::start(vec![erase(&file)], None, wake);
         gvfs.set(None);
         let got = run(job, woke);
         let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
@@ -634,7 +640,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let stick = t.folder("STICK");
         let [a, b] = ["a.txt", "b.txt"].map(|n| stick.join(n));
-        for item in [Removal::Erase(a.clone()), Removal::Rename([(a, b)].into())] {
+        for item in [erase(&a), Removal::Rename([(a, b)].into())] {
             crate::places::PULLED.set(Some(stick.clone()));
             let job = RemoveJob::start(vec![item], None, || {});
             crate::places::PULLED.set(None);
@@ -710,11 +716,7 @@ mod tests {
         tree(&a, 30);
         std::fs::write(&b, "b").unwrap();
         let (wake, woke) = waker();
-        let job = RemoveJob::start(
-            vec![Removal::Erase(a.clone()), Removal::Erase(b.clone())],
-            None,
-            wake,
-        );
+        let job = RemoveJob::start(vec![erase(&a), erase(&b)], None, wake);
         let meter = job.meter().clone();
         let got = run(job, woke);
         assert!(
@@ -741,7 +743,7 @@ mod tests {
         let meter = Arc::new(Meter::default());
         meter.set_paused(true);
         let job = RemoveJob::start_metered(
-            vec![Removal::Erase(a.clone())],
+            vec![erase(&a)],
             (None, None),
             meter.clone(),
             ACTION_DEADLINE,
@@ -767,6 +769,33 @@ mod tests {
     }
 
     #[test]
+    fn a_file_saved_over_the_name_while_the_erase_waited_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.file("a.txt", "a");
+        let (wake, woke) = waker();
+        let meter = Arc::new(Meter::default());
+        meter.set_paused(true);
+        let (items, clock) = (vec![erase(&a)], Clock::Real);
+        let job = RemoveJob::start_metered(
+            items,
+            (None, None),
+            meter.clone(),
+            ACTION_DEADLINE,
+            clock,
+            wake,
+        );
+        until("the job waits", || meter.snapshot().phase == Phase::Copying);
+        std::fs::rename(t.file("a.new", "newer"), &a).unwrap();
+        meter.set_paused(false);
+        let got = run(job, woke);
+        let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
+            panic!("{got:?}")
+        };
+        assert!(error.to_string().starts_with("another item took this name"), "{error}");
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "newer");
+    }
+
+    #[test]
     fn a_removal_that_stops_answering_fails_as_not_responding_and_finishes() {
         let t = tempfile::tempdir().unwrap();
         let a = t.file("a.txt", "a");
@@ -778,7 +807,7 @@ mod tests {
         let clock = Clock::held();
         let (wake, woke) = waker();
         let mut job = RemoveJob::start_metered(
-            vec![Removal::Erase(a.clone()), Removal::Trash { path: b.clone(), known: None }],
+            vec![erase(&a), Removal::Trash { path: b.clone(), known: None }],
             (
                 Some(Bins::new(root.clone(), Vec::new())),
                 Some(SharedUndo::at(t.path().join("undo"))),
@@ -1334,7 +1363,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let shut = t.folder("shut");
-        let mut items = vec![Removal::Erase(t.path().join("gone.txt"))];
+        let mut items = vec![erase(&t.path().join("gone.txt"))];
         for n in ["a.txt", "b.txt"] {
             let path = t.path().join(n);
             std::fs::write(&path, n).unwrap();
@@ -1661,7 +1690,7 @@ mod tests {
         let meter = Arc::new(Meter::default());
         meter.set_paused(true);
         let job = RemoveJob::start_metered(
-            vec![Removal::Erase(a.clone())],
+            vec![erase(&a)],
             (None, None),
             meter.clone(),
             ACTION_DEADLINE,

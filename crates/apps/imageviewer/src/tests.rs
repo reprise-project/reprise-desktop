@@ -1189,7 +1189,7 @@ fn delete_of_someone_elses_picture_says_whose_it_is() {
     let others =
         reprisefs::owners::Others { people: vec!["Anna".into()], files: 1, ..Default::default() };
     let fate = reprisefs::bincap::Fate::Recycle;
-    let mode = reprisefs::bincap::delete_mode(others.ask(), &[fate], false);
+    let mode = reprisefs::bincap::delete_mode(others.ask(), &[(fate, None)], false);
     let (_, seen) = v.on_screen().expect("the picture shows");
     v.fated(path, mode, &others, seen);
     let (b, _) = v.delete.up().expect("it asks with the confirmation off");

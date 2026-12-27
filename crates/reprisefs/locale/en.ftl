@@ -575,6 +575,8 @@ undo-unread = { $since ->
    *[copied] '{ $name }' could not be read when it was copied, so it may have changed since
 }
 delete-failed = Cannot delete '{ $name }': { $why }.
+# Why a Delete for good left an item, after "Cannot delete NAME: ".
+delete-item-replaced = another item took this name after you were asked, and was not deleted. To delete that one too, delete it again
 # The line over the names of the $count items that failed for one reason.
 delete-failed-many = Cannot delete { $count } items: { $why }
 

@@ -3058,7 +3058,8 @@ fn delete_erases_a_name_that_is_not_utf8() {
     fs::write(&lossy, "lossy").unwrap();
 
     let mut trashing = crate::trash::Trashing::begin();
-    delete(&raw, crate::bincap::Plan::Erase, &mut trashing).unwrap();
+    let plan = crate::bincap::Plan::Erase(Marked::at(&raw));
+    delete(&raw, plan, &mut trashing).unwrap();
 
     assert!(!raw.exists());
     assert_eq!(fs::read_to_string(&lossy).unwrap(), "lossy");

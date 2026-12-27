@@ -1,26 +1,68 @@
 use super::at::{open_at, open_dir, proc_path, stat_at, stat_fd};
 use super::copy::{Ident, Made, in_tree};
 use super::left::{LeftOut, Stayed, Why};
+use super::unfit::renumbers;
 use super::{refuse_holding_mount, refuse_mount_point};
 use crate::progress::Meter;
-use crate::undo::FileId;
+use crate::undo::{FileId, ItemId};
 use std::ffi::{CStr, CString};
+use std::fs::Metadata;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// A folder goes with everything under it. A mount point, or a folder holding one, is refused
 /// before anything goes.
 pub fn erase(path: &Path) -> io::Result<()> {
-    erase_tree(path, None)
+    erase_tree(path, None, |_| Ok(()))
 }
 
-/// [`erase`] one file at a time into `meter`; a cancel stops with `Interrupted`, keeping what is
-/// left. Folders are opened without following links, so one swapped for a link is never walked
-/// into.
-pub(crate) fn erase_counted(path: &Path, meter: &Meter) -> io::Result<()> {
-    meter.hold()?;
-    erase_tree(path, Some(meter))
+/// [`erase`] while `path` is the item `asked`, one file at a time into `meter`; a cancel stops with
+/// `Interrupted`. Folders are opened without following links, so one swapped for a link is safe.
+pub(crate) fn erase_asked(
+    path: &Path,
+    asked: Option<Marked>,
+    meter: Option<&Meter>,
+) -> io::Result<()> {
+    // A pause can last until another program saved over the name, so the look comes after it.
+    if let Some(m) = meter {
+        m.hold()?;
+    }
+    erase_tree(path, meter, |now| still_asked(path, asked, now))
+}
+
+/// An item as a question about erasing it saw it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Marked {
+    id: ItemId,
+    /// ext4 gives the number of an item just deleted to the next one made.
+    born: Option<SystemTime>,
+}
+
+impl Marked {
+    pub fn at(path: &Path) -> Option<Marked> {
+        std::fs::symlink_metadata(path).ok().map(|m| Marked::of(&m))
+    }
+
+    pub(crate) fn of(m: &Metadata) -> Marked {
+        Marked { id: ItemId::of(m), born: m.created().ok() }
+    }
+
+    fn still(&self, now: &Metadata, path: &Path) -> bool {
+        let now_is = Marked::of(now);
+        // exFAT gives a folder another birth with each item renamed into it.
+        let same_birth = self.born == now_is.born || now.is_dir() && renumbers(path);
+        self.id.still(&now_is.id, path) && same_birth
+    }
+}
+
+/// Refuses `path`, which holds `now`, unless that is `asked`, what a question about it saw there.
+pub(crate) fn still_asked(path: &Path, asked: Option<Marked>, now: &Metadata) -> io::Result<()> {
+    match asked.is_some_and(|asked| asked.still(now, path)) {
+        true => Ok(()),
+        false => Err(io::Error::other(reprisekit::tr!("delete-item-replaced"))),
+    }
 }
 
 /// Removes from folder `path`, the original of a move, only what a copy of it made: an entry
@@ -143,9 +185,15 @@ pub(crate) fn remove_dir(path: &Path) -> io::Result<()> {
 }
 
 /// Counted on `meter` (an item, a pause and cancel between two) or only stepping this thread's job.
-fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
+/// `may` refuses what the path holds right before it goes.
+fn erase_tree(
+    path: &Path,
+    meter: Option<&Meter>,
+    may: impl FnOnce(&Metadata) -> io::Result<()>,
+) -> io::Result<()> {
     refuse_mount_point(path)?;
-    let meta = std::fs::symlink_metadata(path)?;
+    let meta = super::stat_now(path)?;
+    may(&meta)?;
     if !meta.is_dir() {
         std::fs::remove_file(path)?;
         if let Some(m) = meter {
@@ -593,6 +641,7 @@ fn whole(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn an_entry_whose_stat_fails_counts_as_changed_unless_it_is_gone() {
@@ -677,5 +726,17 @@ mod tests {
         // SAFETY: the stream is open as long as `entries`, and its descriptor with it.
         let flags = unsafe { libc::fcntl(libc::dirfd(entries.0), libc::F_GETFD) };
         assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
+    }
+
+    #[test]
+    fn an_item_made_on_the_number_that_a_deleted_one_freed_is_another() {
+        let t = tempfile::tempdir().unwrap();
+        for path in [t.file("a.txt", "a"), t.folder("out")] {
+            let now = std::fs::symlink_metadata(&path).unwrap();
+            let asked = Marked::of(&now);
+            let earlier = asked.born.map(|born| born - std::time::Duration::from_secs(1));
+            assert!(asked.still(&now, &path));
+            assert!(!Marked { born: earlier, ..asked }.still(&now, &path), "{}", path.display());
+        }
     }
 }

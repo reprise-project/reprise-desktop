@@ -1336,16 +1336,19 @@ pub fn bin_entry(path: &Path) -> Option<PathBuf> {
     names_bin_entry(&real).then_some(real)
 }
 
-/// Erase `path` for good: an entry of a trash's `files/` ([`bin_entry`]) with its record, as
-/// [`erase_counted`], anything else as [`crate::ops::erase`]. Each file counts on `meter` when
-/// given.
-pub(crate) fn erase_with_record(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
+/// Erase `path` for good while it is the item `asked`, an entry of a trash's `files/`
+/// ([`bin_entry`]) with its record. Each file counts on `meter` when given.
+pub(crate) fn erase_with_record(
+    path: &Path,
+    asked: Option<crate::ops::Marked>,
+    meter: Option<&Meter>,
+) -> io::Result<()> {
     let Some(files) = bin_entry(path) else {
-        return match meter {
-            Some(m) => crate::ops::erase_counted(path, m),
-            None => crate::ops::erase(path),
-        };
+        return crate::ops::erase_asked(path, asked, meter);
     };
+    if let Ok(now) = std::fs::symlink_metadata(&files) {
+        crate::ops::still_asked(&files, asked, &now)?;
+    }
     let now = Arrival::of(&files, trashed(&files).ok().as_ref());
     erase_counted(&files, now.as_ref(), meter)
 }
@@ -2794,7 +2797,10 @@ mod tests {
         let link = t.path().join("link");
         std::os::unix::fs::symlink(&root, &link).unwrap();
 
-        erase_with_record(&link.join("files/x.txt"), None).unwrap();
+        let entry = link.join("files/x.txt");
+        assert!(erase_with_record(&entry, crate::ops::Marked::at(&link), None).is_err());
+        assert!(entry.exists(), "another item than the one asked about");
+        erase_with_record(&entry, crate::ops::Marked::at(&entry), None).unwrap();
 
         assert!(!root.join("files/x.txt").exists());
         assert!(!root.join("info/x.txt.trashinfo").exists());
@@ -2875,8 +2881,9 @@ mod tests {
 
         let fates = [bins.fate(&local), bins.fate(&remote)];
         assert_eq!(fates, [Fate::Recycle, Fate::NoBin]);
-        let mode = bincap::delete_mode(true, &fates, false);
-        assert_eq!(mode.erase, [false, true], "only the share's item is erased");
+        let mode = bincap::delete_mode(true, &fates.map(|fate| (fate, None)), false);
+        let erases = mode.plans.iter().map(bincap::Plan::erases);
+        assert!(erases.eq([false, true]));
         assert!(mode.ask);
         assert_eq!(mode.no_bin, bincap::BinLack::Some { lacking: 1, in_bin: 0, kept: 1 });
     }

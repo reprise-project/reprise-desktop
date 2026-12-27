@@ -367,6 +367,26 @@ fn enter_on_the_shift_delete_prompt_keeps_the_file() {
 }
 
 #[test]
+fn a_late_yes_leaves_a_file_that_was_saved_over_the_name_and_says_so() {
+    let home = OwnBin::new();
+    let dir = home.folder();
+    let draft = dir.file("draft.txt", "old");
+    let (mut ctx, mut ex) = folder_window(&dir);
+    ex.sv.selection.set_only(Some(0));
+    ex.run(Command::Delete { erase: true }, &mut ctx);
+    std::fs::rename(home.path().file("new", "newer"), &draft).expect("a save");
+    ex.dialog_outcome(form::Event::Pressed(BUTTON_IDS[0]), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let said = ex.answer_failed(reprisefs::progress::Decision::Abort, &mut ctx);
+    assert_eq!(
+        said.expect("a box").1,
+        "Cannot delete 'draft.txt': another item took this name after you were asked, and was not \
+         deleted. To delete that one too, delete it again."
+    );
+    assert_eq!(std::fs::read_to_string(&draft).expect("it stays"), "newer");
+}
+
+#[test]
 fn the_tree_menus_file_rows_skip_a_drive() {
     let home = crate::tests::shown_dir();
     let dir = home.path().join("folder");
@@ -450,7 +470,7 @@ fn delete_trashes_the_selection_and_undo_restores_it() {
     assert!(ex.dialog().is_some());
     assert!(dir.join("a.txt").exists());
 
-    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
+    ex.trash_now(&[dir.join("a.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
 
     assert!(!dir.join("a.txt").exists());
@@ -477,7 +497,7 @@ fn a_delete_that_purges_the_bin_drops_the_purged_items_undo() {
     for name in ["a.iso", "b.iso", "c.iso"] {
         let path = dir.join(name);
         std::fs::File::create(&path).and_then(|f| f.set_len(cap * 2 / 5)).expect("a sparse file");
-        ex.delete_now(&[path], &[], &mut ctx);
+        ex.trash_now(&[path], &mut ctx);
         ex.finish_puts(&mut ctx);
     }
     let trashed: Vec<_> = std::fs::read_dir(home.path().join("Trash/files"))
@@ -516,7 +536,7 @@ fn undoing_a_delete_that_erased_its_own_first_items_puts_back_the_rest() {
         })
         .collect();
 
-    ex.delete_now(&paths, &[], &mut ctx);
+    ex.trash_now(&paths, &mut ctx);
     ex.finish_puts(&mut ctx);
     let binned = |p: &PathBuf| {
         let name = p.file_name().expect("a name");
@@ -546,7 +566,7 @@ fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
     std::fs::write(&small, "s").expect("write");
     let (mut ctx, mut ex) = folder_window(&dir);
 
-    ex.delete_now(&[big.clone(), small.clone()], &[], &mut ctx);
+    ex.trash_now(&[big.clone(), small.clone()], &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
     assert_eq!(
@@ -563,7 +583,7 @@ fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
     assert!(big.exists(), "No leaves it");
     assert!(!small.exists(), "the rest of the batch is trashed");
 
-    ex.delete_now(std::slice::from_ref(&big), &[], &mut ctx);
+    ex.trash_now(std::slice::from_ref(&big), &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
     assert_eq!(c.buttons(), ["&Yes", "&No"], "one item: Yes or No");
@@ -589,7 +609,7 @@ fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question(
     dir.file("small.txt", "s");
     let (mut ctx, mut ex) = folder_window(dir);
     let dim = |ex: &Explorer| -> Vec<bool> { ex.sv.entries.iter().map(|e| e.cut).collect() };
-    ex.delete_now(std::slice::from_ref(&big), &[], &mut ctx);
+    ex.trash_now(std::slice::from_ref(&big), &mut ctx);
     assert_eq!(dim(&ex), [true, false]);
     ex.refresh(&mut ctx);
     assert_eq!(dim(&ex), [true, false], "in a new listing too");
@@ -709,7 +729,7 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
         id: item_id(&dir.join("b.txt")),
     });
 
-    ex.delete_now(std::slice::from_ref(&copy), &[true], &mut ctx);
+    ex.erase_now(std::slice::from_ref(&copy), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!copy.exists());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
@@ -766,7 +786,7 @@ fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
 
     std::fs::write(&b, "b").expect("write");
     ex.undos.push(renamed(&a, &b));
-    ex.delete_now(std::slice::from_ref(&b), &[true], &mut ctx);
+    ex.erase_now(std::slice::from_ref(&b), &mut ctx);
     made_late(&mut ex, Removed::Erased, &mut ctx);
     assert_eq!(ex.undo, None);
 
@@ -1123,7 +1143,7 @@ fn erasing_a_symlink_to_a_folder_removes_only_the_link() {
     std::os::unix::fs::symlink(&target, &link).expect("symlink");
     let (mut ctx, mut ex) = folder_window(&dir);
 
-    ex.delete_now(std::slice::from_ref(&link), &[true], &mut ctx);
+    ex.erase_now(std::slice::from_ref(&link), &mut ctx);
     ex.finish_puts(&mut ctx);
 
     assert!(!link.exists() && std::fs::symlink_metadata(&link).is_err());
@@ -1145,7 +1165,7 @@ fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
     };
     let (mut ctx, mut ex) = folder_window(home.path());
     let mut delete = |ex: &mut Explorer| {
-        ex.delete_now(std::slice::from_ref(&src), &[true], &mut ctx);
+        ex.erase_now(std::slice::from_ref(&src), &mut ctx);
         ex.finish_puts(&mut ctx);
         ex.answer_failed(Decision::Abort, &mut ctx).map(|(_, text)| text)
     };
@@ -1181,7 +1201,7 @@ fn skip_all_in_a_delete_asks_no_more_and_names_what_stays() {
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o500)).expect("chmod");
     let (mut ctx, mut ex) = folder_window(home.path());
     let all: Vec<_> = paths.iter().cloned().chain([free.clone()]).collect();
-    ex.delete_now(&all, &[true; 4], &mut ctx);
+    ex.erase_now(&all, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.holds_a_job(), "the first failure asks");
     ex.event(ex.dialog_win(), alt('a'), &mut ctx);
