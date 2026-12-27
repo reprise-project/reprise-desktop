@@ -80,11 +80,20 @@ pub(crate) fn rename_free_by(
                     )
                 } == 0;
             if linked {
-                let moved = super::unlink_at(from_dir, from, 0);
-                if moved.is_err() {
-                    let _ = super::unlink_at(to_dir, to, 0);
-                }
-                return moved;
+                #[cfg(test)]
+                crate::testfs::dead::at(
+                    "linked",
+                    &proc_path(to_dir).join(OsStr::from_bytes(to.to_bytes())),
+                );
+                let Err(e) = super::unlink_at(from_dir, from, 0) else {
+                    return Ok(());
+                };
+                // The server may have done it, and only its answer got lost: the new name is all then.
+                return match stat_at_now(from_dir, from) {
+                    Err(gone) if gone.kind() == io::ErrorKind::NotFound => Ok(()),
+                    Ok(_) => super::unlink_at(to_dir, to, 0).and(Err(e)),
+                    Err(_) => Err(e),
+                };
             }
             let e = io::Error::last_os_error();
             if file && e.raw_os_error() == Some(libc::EEXIST) {
