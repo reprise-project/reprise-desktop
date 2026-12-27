@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 const PREFIX: &str = "recovery-";
 /// The xattr that holds what [`keep`] was given as `origin`.
 const ORIGIN: &str = "user.reprise.recovery";
+/// The xattr of work in memory: its file in the folder [`keep`] was given as `beside`.
+const DRIVE: &str = "user.reprise.recovery.drive";
 /// How long the temp file of a write no process finished stays: far longer than any write takes.
 const TEMP_LEFT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
@@ -47,8 +49,15 @@ pub fn keep(
     held: Option<&Claim>,
 ) -> std::io::Result<Claim> {
     use std::io::Write;
+    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    // A pid comes again after a restart, and the file kept under it may still be there.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let number = format!("{}{:019}", std::process::id(), now.unwrap_or_default().as_nanos());
+    let path = named(dir, &number, stem, ext);
+    let drive = (held.and_then(Claim::on_drive))
+        .or_else(|| beside.map(|folder| folder.join(hidden(&path))));
     let mut lock = None;
     let mut put = |at: &Path| {
         // Others may write in a document's folder: what they put in the file's place is replaced,
@@ -58,29 +67,39 @@ pub fn keep(
             let locked = f.try_clone();
             lock = locked.and_then(|f| crate::flock::Locked::try_new(f, libc::LOCK_EX)).ok();
             if let Some(origin) = origin {
-                note_origin(f, origin);
+                note(f, ORIGIN, origin);
+            }
+            if let Some(drive) = drive.as_ref().filter(|_| in_memory(at)) {
+                note(f, DRIVE, drive.as_os_str().as_bytes());
             }
             f.write_all(bytes)
         })
     };
     // Never made anew where it was: a drive that went leaves plain storage at its place.
     let held = held.filter(|c| c.at.exists() && (c.lock.is_some() || claim(&c.path).is_some()));
-    if let Some(held) = held {
-        let wrote = put(&held.at);
-        if wrote.is_ok() || beside.is_none() {
-            let lock = lock.map(std::sync::Arc::new);
-            return wrote.map(|()| Claim { lock, ..held.clone() });
-        }
-    }
-    // A pid comes again after a restart, and the file kept under it may still be there.
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    let number = format!("{}{:019}", std::process::id(), now.unwrap_or_default().as_nanos());
-    let path = named(dir, &number, stem, ext);
-    let at = match beside {
-        Some(folder) => put_apart(&path, folder, bytes.len() as u64, put)?,
-        None => put(&path).map(|()| path.clone())?,
+    // Work in memory goes to its drive again once that is there.
+    let back = held.zip(beside).filter(|(c, folder)| in_memory(&c.at) && private(folder));
+    let over = match back {
+        Some((memory, folder)) => memory.left_on_drive(folder),
+        None => held.cloned(),
     };
-    Ok(Claim { path, at, lock: lock.map(std::sync::Arc::new) })
+    let wrote = over.map(|over| put(&over.at).map(|()| over));
+    let kept = match (wrote, beside) {
+        (Some(Ok(over)), _) => over,
+        (Some(Err(e)), None) => return Err(e),
+        (None, None) => put(&path).map(|()| Claim { at: path.clone(), path, lock: None })?,
+        (_, Some(folder)) => {
+            let at = put_apart(&path, folder, bytes.len() as u64, put)?;
+            Claim { path, at, lock: None }
+        }
+    };
+    // Only here, with the work synced in its other place.
+    if let Some((memory, _)) = back
+        && let Err(e) = remove(&memory.path)
+    {
+        log::warn!("{} stays: {e}", memory.path.display());
+    }
+    Ok(Claim { lock: lock.map(std::sync::Arc::new), ..kept })
 }
 
 /// Where `put` wrote a hidden file that `path` is a link to: in `folder`, or in memory while that
@@ -129,12 +148,12 @@ fn hidden(file: &Path) -> OsString {
     name
 }
 
-fn note_origin(f: &std::fs::File, origin: &[u8]) {
+fn note(f: &std::fs::File, name: &str, value: &[u8]) {
     use std::os::fd::AsRawFd;
-    let name = std::ffi::CString::new(ORIGIN).expect("no NUL in it");
-    // SAFETY: the fd is open, `name` is NUL-terminated and `origin` is valid for its length.
+    let name = std::ffi::CString::new(name).expect("no NUL in it");
+    // SAFETY: the fd is open, `name` is NUL-terminated and `value` is valid for its length.
     let set = unsafe {
-        libc::fsetxattr(f.as_raw_fd(), name.as_ptr(), origin.as_ptr().cast(), origin.len(), 0)
+        libc::fsetxattr(f.as_raw_fd(), name.as_ptr(), value.as_ptr().cast(), value.len(), 0)
     };
     if set != 0 {
         let e = std::io::Error::last_os_error();
@@ -242,7 +261,24 @@ impl Claim {
 
     /// What [`beside`] said of the document the work belongs to, for its next [`keep`].
     pub fn beside(&self) -> Option<PathBuf> {
-        (self.at != self.path).then(|| self.at.parent().map(Path::to_path_buf)).flatten()
+        self.on_drive()?.parent().map(Path::to_path_buf)
+    }
+
+    /// The file beside the document: that of the work or, for work in memory, the one it was in
+    /// before or would have been in.
+    fn on_drive(&self) -> Option<PathBuf> {
+        use std::os::unix::ffi::OsStringExt;
+        let noted = in_memory(&self.at).then(|| crate::meta::get_bytes(&self.at, DRIVE).ok());
+        let noted = noted.flatten().flatten().map(|at| OsString::from_vec(at).into());
+        noted.or_else(|| (self.at != self.path).then(|| self.at.clone()))
+    }
+
+    /// The older file that the drive with `folder` still has of this work in memory, unless
+    /// another instance took it.
+    fn left_on_drive(&self, folder: &Path) -> Option<Claim> {
+        let at = self.on_drive()?;
+        let link = at.file_name()?.to_str()?.strip_prefix('.')?;
+        claim(&self.path.with_file_name(link)).filter(|c| c.at.parent() == Some(folder))
     }
 
     /// Whether the next session finds the work for sure: memory ends with this one, and a renamed
@@ -463,7 +499,8 @@ mod tests {
         std::os::unix::fs::symlink(&was_there, &link).unwrap();
         let before = claim(&link).unwrap();
         std::fs::remove_file(&was_there).unwrap();
-        let elsewhere = kept(tmp.path(), Some(&mount_point), b"text", Some(&before));
+        let elsewhere = kept(tmp.path(), Some(&mount_point), b"old", Some(&before));
+        let elsewhere = kept(tmp.path(), Some(&mount_point), b"text", Some(&elsewhere));
 
         let on_drive = kept(&dir, Some(&vault), b"old", None);
         std::fs::remove_dir_all(&vault).unwrap();
@@ -480,6 +517,57 @@ mod tests {
         assert!(claim_found(&dir, "txt").is_empty());
         let links = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path());
         assert_eq!(links.collect::<Vec<_>>(), [on_drive.path()], "for when the drive is back");
+    }
+
+    #[test]
+    fn work_in_memory_goes_to_its_drive_again_and_leaves_memory_only_then() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, vault) = (tmp.path().join("state"), vault("back"));
+        let away = vault.with_file_name("back-away");
+        let mode =
+            |dir: &Path, mode| std::fs::set_permissions(dir, PermissionsExt::from_mode(mode));
+        let same = |held: Claim| held;
+        let restarted = |held| {
+            drop(held);
+            claim_found(&dir, "txt").pop().unwrap()
+        };
+        let unlocked = |held: Claim| Claim::unlocked(held.path());
+        let holders: [(&str, &dyn Fn(Claim) -> Claim); 3] =
+            [("the same", &same), ("restarted", &restarted), ("unlocked", &unlocked)];
+        for ((who, holder), older) in holders.into_iter().flat_map(|h| [(h, true), (h, false)]) {
+            let row = format!("{who}, an older file on the drive: {older}");
+            let before = older.then(|| kept(&dir, Some(&vault), b"old", None));
+            std::fs::rename(&vault, &away).unwrap();
+            let first = kept(&dir, Some(&vault), b"new", before.as_ref());
+            drop(before);
+            let again = kept(&dir, Some(&vault), b"newer", Some(&first));
+            assert_eq!(again, first, "{row}");
+            let gone = holder(again);
+            assert_eq!(gone.beside().as_ref(), Some(&vault), "{row}");
+            std::fs::rename(&away, &vault).unwrap();
+
+            if !older {
+                // Neither place takes the new file.
+                mode(&dir, 0o500).unwrap();
+                let work = keep(&dir, Some(&vault), "notes", "txt", b"lost", None, Some(&gone));
+                mode(&dir, 0o700).unwrap();
+                assert!(work.is_err(), "{row}");
+                assert_eq!(std::fs::read(gone.path()).unwrap(), b"newer", "{row}");
+            }
+            mode(&vault, 0o500).unwrap();
+            let refused = kept(&dir, Some(&vault), b"newer still", Some(&gone));
+            mode(&vault, 0o700).unwrap();
+            assert!(in_memory(&refused.at), "{row}");
+            assert_eq!(std::fs::read(refused.path()).unwrap(), b"newer still", "{row}");
+
+            let in_memory = [gone.at.clone(), refused.at.clone()];
+            let back = kept(&dir, Some(&vault), b"newest", Some(&holder(refused)));
+            assert_eq!(std::fs::read(back.path()).unwrap(), b"newest", "{row}");
+            assert_eq!((back.at.parent(), files_in(&vault)), (Some(&*vault), 1), "{row}");
+            assert!(!in_memory.iter().any(|at| at.exists()), "{row}");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "{row}");
+            remove(back.path()).unwrap();
+        }
     }
 
     #[test]
