@@ -59,8 +59,9 @@ pub(crate) enum Found {
     /// What refuses the write: the drive (`ReadOnlyFilesystem`) or the file's mode.
     ReadOnly(io::ErrorKind),
     Taken,
-    /// No look stopped it and it had nothing to write.
-    Clear,
+    /// No look stopped it and it had nothing to write. The file as it was then, None when there was
+    /// none.
+    Clear(Option<Seen>),
     /// Before it wrote.
     Cancelled,
     /// With what [`reprisefs::recovery::beside`] says of the file.
@@ -94,11 +95,11 @@ fn look(l: Look, wrote: &Wrote, step: &Step) -> Found {
 fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     let cancelled = || step.load(Ordering::Acquire) == CANCELLED;
     let p = &l.path;
+    let now = match Seen::now(p) {
+        Ok(now) => now,
+        Err(e) => return Found::Failed(unsaved(p, &e)),
+    };
     if let Some(stamp) = l.unchanged {
-        let now = match Seen::now(p) {
-            Ok(now) => now,
-            Err(e) => return Found::Failed(unsaved(p, &e)),
-        };
         // No program changed it: the drive went, which may leave its folder on plain storage.
         let away = || match (&l.beside, p.parent()) {
             (Some(beside), _) => !reprisefs::recovery::private(beside),
@@ -139,11 +140,12 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     if cancelled() {
         return Found::Cancelled;
     }
-    if l.taken && repriseapp::filedlg::taken(p) {
+    // A link that leads nowhere has the name too.
+    if l.taken && (now.is_some() || repriseapp::filedlg::taken(p)) {
         return Found::Taken;
     }
     let Some(bytes) = l.bytes else {
-        return Found::Clear;
+        return Found::Clear(now);
     };
     if (step.compare_exchange(WAITING, WRITING, Ordering::AcqRel, Ordering::Acquire)).is_err() {
         return Found::Cancelled;

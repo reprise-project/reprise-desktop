@@ -136,8 +136,14 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
     if l.rescued.is_some_and(|rescued| one_file(&rescued, path)) {
         return Found::Recovery;
     }
-    if l.taken && repriseapp::filedlg::taken(path) {
-        return Found::Taken;
+    let taken = || match Seen::now(path) {
+        // A link that leads nowhere has the name too.
+        Ok(None) if !repriseapp::filedlg::taken(path) => None,
+        Ok(_) => Some(Found::Taken),
+        Err(e) => Some(Found::Failed(reprisefs::ops::save_why(path, &e))),
+    };
+    if let Some(stop) = l.taken.then(taken).flatten() {
+        return stop;
     }
     let own = l.own.is_some_and(|own| one_file(&own, path));
     let over = own && !l.copy;
@@ -162,7 +168,8 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
         Err(why) => return Found::Failed(why),
     };
     // An encode can take seconds.
-    if let Some(stop) = over.then(changed).flatten() {
+    let stop = l.taken.then(taken).flatten().or_else(|| over.then(changed).flatten());
+    if let Some(stop) = stop {
         return stop;
     }
     if settled.swap(true, Ordering::AcqRel) {
@@ -580,6 +587,34 @@ mod tests {
         assert!(!path.exists() && p.doc.dirty);
     }
 
+    fn look(path: &Path) -> Look {
+        Look {
+            path: path.to_path_buf(),
+            late: Vec::new(),
+            rescued: None,
+            taken: false,
+            own: None,
+            copy: false,
+            loses: None,
+            stamp: None,
+            beside: None,
+            comment_of: None,
+        }
+    }
+
+    #[test]
+    fn save_as_asks_about_a_file_that_got_the_name_while_the_picture_was_encoded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.png");
+        let encode = || {
+            std::fs::write(&path, "theirs").unwrap();
+            Ok(b"ours".to_vec().into())
+        };
+        let found = save(Look { taken: true, ..look(&path) }, encode, &AtomicBool::new(false));
+        assert!(matches!(found, Found::Taken));
+        assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
+    }
+
     #[test]
     fn a_cancelled_job_leaves_the_file_alone_and_a_save_keeps_its_link_and_mode() {
         use std::os::unix::fs::{PermissionsExt, symlink};
@@ -589,20 +624,8 @@ mod tests {
         std::fs::set_permissions(&file, PermissionsExt::from_mode(0o640)).unwrap();
         symlink("photo.png", &path).unwrap();
         for cancelled in [true, false] {
-            let look = Look {
-                path: path.clone(),
-                late: Vec::new(),
-                rescued: None,
-                taken: false,
-                own: None,
-                copy: false,
-                loses: None,
-                stamp: None,
-                beside: None,
-                comment_of: None,
-            };
             let encode = || Ok(b"new".to_vec().into());
-            let found = save(look, encode, &AtomicBool::new(cancelled));
+            let found = save(look(&path), encode, &AtomicBool::new(cancelled));
             assert_eq!(matches!(found, Found::Cancelled), cancelled);
             let held: &[u8] = if cancelled { b"old" } else { b"new" };
             assert_eq!(std::fs::read(&file).unwrap(), held);

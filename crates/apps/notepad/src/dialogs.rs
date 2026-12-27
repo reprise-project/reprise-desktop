@@ -15,9 +15,9 @@ pub(crate) enum Ask {
     Lossy(PendingAction, Option<u64>),
     /// The claim on a recovery file and the name its prompt gave it.
     Recovered(reprisefs::recovery::Claim, String),
-    /// The encoding picked cannot hold the text; Yes saves in UTF-8 to Save As's pick, or with
-    /// `None` over the document's file.
-    Unheld(Option<PathBuf>),
+    /// The encoding picked cannot hold the text; Yes saves in UTF-8 to Save As's pick, while the
+    /// file there is as seen, or with `None` over the document's file.
+    Unheld(Option<(PathBuf, Option<Seen>)>),
     /// Save As picked a name another file has.
     Overwrite(PathBuf),
     /// The file takes no writes; OK opens Save As on its name.

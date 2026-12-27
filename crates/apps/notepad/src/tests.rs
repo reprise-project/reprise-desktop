@@ -1675,25 +1675,37 @@ fn no_to_utf8_during_exit_says_the_file_was_not_saved_and_stays_open() {
 
 #[test]
 fn save_as_cp1252_that_cannot_hold_the_text_asks_over_save_as() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let mut np = Notepad::new(None);
-    np.edit = MultiEdit::new("\u{151}");
-    np.saveas_dialog();
-    let cp1252 = ENCODINGS.iter().position(|&(_, e, _)| e == Encoding::Cp1252);
-    pick_encoding(np.saveas.as_mut(), cp1252.expect("a CP1252 row"));
-    let out = tmp.path().join("out.txt");
-    np.saveas_write(out.clone());
-    assert!(matches!(np.asks.up(), Some((_, Ask::Unheld(Some(_))))));
-    assert_eq!(np.parent(box_win(&np)), Some(SAVEAS));
-    np.answer_box(Some(1));
-    assert!(np.saveas.is_some(), "No goes back to Save As");
-    assert!(!out.exists());
+    for theirs in [false, true] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut np = Notepad::new(None);
+        np.beside = Some("/an/encrypted/drive/that/went".into());
+        np.edit = MultiEdit::new("\u{151}");
+        np.saveas_dialog();
+        let cp1252 = ENCODINGS.iter().position(|&(_, e, _)| e == Encoding::Cp1252);
+        pick_encoding(np.saveas.as_mut(), cp1252.expect("a CP1252 row"));
+        let out = tmp.path().join("out.txt");
+        np.saveas_write(out.clone());
+        assert!(matches!(np.asks.up(), Some((_, Ask::Unheld(Some(_))))));
+        assert_eq!(np.parent(box_win(&np)), Some(SAVEAS));
+        np.answer_box(Some(1));
+        assert!(np.saveas.is_some(), "No goes back to Save As");
+        assert!(!out.exists());
 
-    np.saveas_write(out.clone());
-    np.answer_box(Some(0));
-    assert!(np.saveas.is_none());
-    assert_eq!(std::fs::read(&out).expect("read"), "\u{151}".as_bytes());
-    assert_eq!(np.format.encoding, Encoding::Utf8);
+        np.saveas_write(out.clone());
+        if theirs {
+            std::fs::write(&out, "theirs").expect("write");
+        }
+        np.answer_box(Some(0));
+        if theirs {
+            assert_eq!(overwriting(&np), Some(&*out), "it got the name under the question");
+            assert_eq!(std::fs::read(&out).expect("read"), b"theirs");
+            np.answer_box(Some(0));
+            np.answer_box(Some(0));
+        }
+        assert!(np.saveas.is_none());
+        assert_eq!(std::fs::read(&out).expect("read"), "\u{151}".as_bytes());
+        assert_eq!(np.format.encoding, Encoding::Utf8);
+    }
 }
 
 #[test]
