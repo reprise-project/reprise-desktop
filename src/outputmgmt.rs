@@ -46,9 +46,8 @@ pub struct HeadState {
     pub modes: Vec<ModeInfo>,
     pub current: Option<usize>,
     pub enabled: bool,
+    /// Its [`crate::output::placed_rect`]'s: it may be shown further right or down.
     pub position: (i32, i32),
-    /// Its [`crate::output::placed_rect`]'s, not published: `position` may be further right or down.
-    pub place: (i32, i32),
     pub transform: Transform,
     pub scale: f64,
     pub adaptive_sync: bool,
@@ -67,8 +66,6 @@ pub enum ModeAsk {
 pub struct HeadAsk {
     pub enabled: bool,
     pub mode: ModeAsk,
-    pub place: Option<(i32, i32)>,
-    /// In place of `place`, by where the heads are shown.
     pub position: Option<(i32, i32)>,
     pub transform: Transform,
     pub scale: f64,
@@ -85,13 +82,12 @@ impl HeadState {
 
 impl HeadAsk {
     /// Enabling `head` with nothing set yet: what it runs, at its place.
-    /// A disabled head asks no place (`State::apply_head` picks it).
+    /// A disabled head asks no position (`State::apply_head` picks it).
     fn from_head(head: &HeadState) -> HeadAsk {
         HeadAsk {
             enabled: true,
             mode: ModeAsk::Keep,
-            place: head.enabled.then_some(head.place),
-            position: None,
+            position: head.enabled.then_some(head.position),
             transform: head.transform,
             scale: head.scale,
             adaptive_sync: head.adaptive_sync,
@@ -222,8 +218,7 @@ pub fn publish(state: &mut State) {
                 modes: h.modes,
                 current: h.current,
                 enabled: h.enabled,
-                position: (o.current_location().x, o.current_location().y),
-                place: crate::output::placed_rect(o).loc.into(),
+                position: crate::output::placed_rect(o).loc.into(),
                 transform: o.current_transform(),
                 scale: o.current_scale().fractional_scale(),
                 adaptive_sync: h.vrr_on,
@@ -260,16 +255,12 @@ pub fn resolve(
         .map(|h| (true, h.position.0, h.position.1))
         .collect();
     on.extend(asks.iter().map(|(_, a)| {
-        let (x, y) = a.position.or(a.place).unwrap_or_default();
+        let (x, y) = a.position.unwrap_or_default();
         (a.enabled, x, y)
     }));
     if !acceptable(&on) {
         return None;
     }
-    // One below 0 is where a script or a profile has the layout, asked anew at each start: a place.
-    let places = asks.iter().filter_map(|(_, a)| a.position).any(|(x, y)| x < 0 || y < 0);
-    let by = (heads.iter().find(|h| h.enabled && !places))
-        .map_or((0, 0), |h| (h.position.0 - h.place.0, h.position.1 - h.place.1));
     let mut out = Vec::with_capacity(asks.len());
     for (name, a) in asks {
         let head = heads.iter().find(|h| h.name == *name)?;
@@ -294,7 +285,7 @@ pub fn resolve(
             HeadRequest {
                 enabled: a.enabled,
                 mode,
-                position: a.position.map(|(x, y)| (x - by.0, y - by.1)).or(a.place),
+                position: a.position,
                 transform: a.transform,
                 scale: a.scale,
                 adaptive_sync: (a.adaptive_sync != head.adaptive_sync)
@@ -911,7 +902,6 @@ mod tests {
             current: Some(0),
             enabled,
             position: (0, 0),
-            place: (0, 0),
             transform: Transform::Normal,
             scale: 1.0,
             adaptive_sync: false,
@@ -961,7 +951,7 @@ mod tests {
     fn nothing_set_keeps_what_runs_and_where() {
         let mut heads = [head("A", true)];
         heads[0].current = Some(1);
-        heads[0].place = (100, 0);
+        heads[0].position = (100, 0);
         let r = resolve(&heads, &[ask(&heads[0])]).unwrap();
         assert_eq!(r[0].1.mode, Some(1));
         assert_eq!(r[0].1.position, Some((100, 0)));
@@ -972,15 +962,15 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_counts_from_where_the_heads_are_shown_but_below_0_from_their_places() {
+    fn a_place_that_a_tool_sets_is_the_one_it_is_told_and_no_other_head_moves() {
         let (right, left) = ((0, 0), (-1920, 0));
-        for (what, asked, shown) in [
-            ("no place", [None, None], [1920, 0]),
-            ("the one below 0 at each start", [None, Some(left)], [1920, 0]),
-            ("both at each start", [Some(right), Some(left)], [1920, 0]),
-            ("as they are shown", [Some((1920, 0)), Some((0, 0))], [1920, 0]),
-            ("past the other", [None, Some((3840, 0))], [0, 1920]),
-            ("swapped", [Some((0, 0)), Some((1920, 0))], [0, 1920]),
+        for (what, asked, told, shown) in [
+            ("no place", [None, None], [0, -1920], [1920, 0]),
+            ("the one below 0 at each start", [None, Some(left)], [0, -1920], [1920, 0]),
+            ("both at each start", [Some(right), Some(left)], [0, -1920], [1920, 0]),
+            ("to the right", [None, Some((1920, 0))], [0, 1920], [0, 1920]),
+            ("swapped", [Some((0, 0)), Some((1920, 0))], [0, 1920], [0, 1920]),
+            ("past the one below 0", [Some((-3840, 0)), None], [-3840, -1920], [0, 1920]),
         ] {
             let mut h = Harness::new();
             let outputs = ["DP-1", "DP-2"].map(|name| h.head(name, 1920, 1080));
@@ -989,14 +979,16 @@ mod tests {
                 let heads = h.state.outputs_mgmt.heads().to_vec();
                 let mut asks: Vec<_> = heads.iter().map(ask).collect();
                 for ((_, a), at) in asks.iter_mut().zip(asked) {
-                    a.position = at;
+                    a.position = at.or(a.position);
                 }
                 assert!(super::apply(&mut h.state, resolve(&heads, &asks).unwrap()));
                 h.dispatch();
-                outputs.each_ref().map(|o| o.current_location().x)
+                let told: Vec<_> =
+                    h.state.outputs_mgmt.heads().iter().map(|h| h.position.0).collect();
+                (told, outputs.each_ref().map(|o| o.current_location().x))
             };
-            assert_eq!(apply([None, Some(left)]), [1920, 0]);
-            assert_eq!(apply(asked), shown, "{what}");
+            assert_eq!(apply([None, Some(left)]), (vec![0, -1920], [1920, 0]));
+            assert_eq!(apply(asked), (told.to_vec(), shown), "{what}");
         }
     }
 
