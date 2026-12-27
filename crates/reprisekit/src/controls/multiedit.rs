@@ -1147,6 +1147,9 @@ impl MultiEdit {
                 self.move_to(to, select);
             }
             EditKey::SelectAll => self.select_all(),
+            EditKey::Select { anchor, caret } => {
+                self.select(self.pos_of(anchor), self.pos_of(caret));
+            }
             EditKey::Cut => {
                 if self.has_selection() {
                     self.checkpoint(Edit::None);

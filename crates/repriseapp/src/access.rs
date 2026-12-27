@@ -17,6 +17,7 @@ use reprisekit::controls::{
 };
 use reprisekit::raster::Rect;
 use reprisekit::text::TextRenderer;
+use reprisekit::textedit::EditKey;
 
 pub(crate) type Msg = reprisekit::access::Msg<WinId>;
 
@@ -313,10 +314,11 @@ impl Host {
         // On the tree the reader chose in: the one that `reader_target` builds may hold other runs.
         let picked = match req.act {
             Act::Select(sel) => {
-                let slot = self.slot_mut(win);
-                let Some(picked) =
-                    slot.and_then(|s| s.access.state.published.selected(req.node, sel))
-                else {
+                let picked = self.slot_mut(win).and_then(|s| {
+                    let published = &s.access.state.published;
+                    Some((published.selected(req.node, sel)?, published.has_focus(req.node)))
+                });
+                let Some(picked) = picked else {
                     log::debug!("no text in {:?} for a caret; dropped", req.node);
                     return;
                 };
@@ -327,10 +329,13 @@ impl Host {
         let Some(target) = reader_target(&mut Window(self, win), req) else {
             return;
         };
-        if let Some((anchor, caret)) = picked {
+        if let Some(((anchor, caret), focused)) = picked {
             self.caret_blink.stir();
             let at = (target.at.0 as i32, target.at.1 as i32);
-            self.reader_act(win, Reader::Select { at, anchor, caret });
+            // A field outside a form takes it as a key, which goes to the focused one alone.
+            if !self.reader_act(win, Reader::Select { at, anchor, caret }) && focused {
+                self.typed(win, EditKey::Select { anchor, caret });
+            }
             return;
         }
         let Some(g) = reprisekit::access::gesture(req.act, target) else {
@@ -371,16 +376,19 @@ impl Host {
         self.reader_act(win, Reader::Focus((at.0 as i32, at.1 as i32)));
     }
 
-    fn reader_act(&mut self, win: WinId, act: Reader) {
+    /// True when `act` changed something.
+    fn reader_act(&mut self, win: WinId, act: Reader) -> bool {
         let Some(s) = self.slots.iter().find(|s| s.id == win) else {
-            return;
+            return false;
         };
         self.ctx.aim(s);
-        if self.app.reader(win, act, &self.ctx) {
+        let changed = self.app.reader(win, act, &self.ctx);
+        if changed {
             self.mark_dirty(win);
         } else {
             log::debug!("{act:?} changed nothing");
         }
+        changed
     }
 }
 

@@ -51,6 +51,7 @@ impl Inline {
                     | EditKey::Home { .. }
                     | EditKey::End { .. }
                     | EditKey::SelectAll
+                    | EditKey::Select { .. }
                     | EditKey::Copy
             );
             if moves {

@@ -1038,11 +1038,12 @@ impl Form {
         let Some(i) = at.filter(|_| self.focus == at) else {
             return moved;
         };
+        let key = crate::textedit::EditKey::Select { anchor, caret };
         let edit = match &mut self.items[i].control {
             Control::Edit { edit, .. } => Some(edit),
             Control::Combo(c) => c.edit.as_mut(),
             Control::Memo(m) => {
-                m.edit.select(m.edit.pos_of(anchor), m.edit.pos_of(caret));
+                m.edit.edit_key(key);
                 return Event::Redraw;
             }
             _ => None,
@@ -1050,8 +1051,7 @@ impl Form {
         let Some(edit) = edit else {
             return moved;
         };
-        edit.place(anchor, false);
-        edit.set_selection(anchor, caret);
+        edit.key(key);
         Event::Redraw
     }
 

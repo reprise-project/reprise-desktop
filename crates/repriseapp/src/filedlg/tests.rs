@@ -4,6 +4,7 @@ use reprisebus::testbus;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::filedlg::CLIENT;
 use reprisekit::controls::pathcomplete::Entry as CompleteEntry;
+use reprisekit::textedit::EditKey;
 use std::os::unix::fs::PermissionsExt;
 
 /// Folder `id` as [`Host::list`] lists it, read on the test's thread.
@@ -1990,6 +1991,20 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
 }
 
 #[test]
+fn a_readers_caret_lands_in_the_name_field() {
+    let t = tempfile::tempdir().unwrap();
+    let mut h = host_in(t.path());
+    let mut dlg = h.open(t.path(), open_fields(), TextUnits::ONE);
+    let edit = |edit| {
+        let mods = crate::Mods::default();
+        Event::Key(crate::KeyInput { sym: 0, utf8: None, mods, edit: Some(edit) })
+    };
+    send(&mut h, &mut dlg, &edit(EditKey::Insert("abcd".into())));
+    send(&mut h, &mut dlg, &edit(EditKey::Select { anchor: 1, caret: 3 }));
+    assert_eq!(dlg.focused_edit().map(|e| e.selection()), Some(1..3));
+}
+
+#[test]
 fn with_extensions_hidden_the_list_leaves_them_off_and_a_rename_and_a_pick_keep_them() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.folder("docs");
@@ -3132,12 +3147,12 @@ fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_prima
         .expect("File name is drawn");
     let shift = crate::Mods::SHIFT;
     dlg.click(r, Some(Hit::FileName), reprisekit::selection::Mods::default());
-    let end = reprisekit::textedit::EditKey::End { select: false };
+    let end = EditKey::End { select: false };
     let plain = reprisekit::selection::Mods::default();
     dlg.key(r, reprisekit::controls::form::Key::Edit(end), None, plain);
     dlg.key(
         r,
-        reprisekit::controls::form::Key::Edit(reprisekit::textedit::EditKey::Home { select: true }),
+        reprisekit::controls::form::Key::Edit(EditKey::Home { select: true }),
         None,
         reprisekit::selection::Mods::SHIFT,
     );

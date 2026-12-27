@@ -162,6 +162,7 @@ impl UpDown {
             | EditKey::Home { .. }
             | EditKey::End { .. }
             | EditKey::SelectAll
+            | EditKey::Select { .. }
             | EditKey::Cut
             | EditKey::Undo
             | EditKey::Redo => {}

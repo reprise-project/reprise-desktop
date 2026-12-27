@@ -305,6 +305,7 @@ fn a_readers_caret_lands_in_a_line_a_combo_and_a_memo_and_brings_the_keyboard() 
         combo,
         Item::memo("m", Rect::new(0, 60, 120, 80), "n\u{e9}\nxy", true),
         Item::edit("off", Rect::new(0, 150, 120, 21), "n\u{e9} xy", false),
+        Item::secret("pw", Rect::new(0, 180, 120, 21)),
     ]);
     for (id, y) in [("m", 90), ("c", 40), ("e", 10)] {
         assert_eq!(f.select_at((20, y), (4, 5), &text, 11), Event::Redraw, "{id}");
@@ -313,6 +314,9 @@ fn a_readers_caret_lands_in_a_line_a_combo_and_a_memo_and_brings_the_keyboard() 
     }
     assert_eq!(f.select_at((20, 160), (4, 5), &text, 11), Event::None, "a greyed field");
     assert_eq!(f.focus().map(|i| f.items[i].id), Some("e"));
+    f.edit_mut("pw").unwrap().key(EditKey::Insert("secret".into()));
+    f.select_at((20, 190), (1, 2), &text, 11);
+    assert_eq!(f.edit("pw").unwrap().selection(), 6..6, "a password takes no reader's caret");
 }
 
 #[test]

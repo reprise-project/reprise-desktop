@@ -12,6 +12,7 @@
 use reprisebus::a11y::{KeyEcho, KeyNote};
 use reprisekit::access::accesskit::{Affine, Role, TreeUpdate};
 use reprisekit::access::{Act, Gesture, Published, ROOT, Request, Reveal, Route, Tree};
+use reprisekit::textedit::EditKey;
 use reprisescene::TreeId;
 use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::LoopHandle;
@@ -22,6 +23,7 @@ use zeroize::Zeroizing;
 use crate::caret::Editor;
 use crate::compositor::State;
 use crate::console::Side;
+use crate::dialogview::DialogKey;
 use crate::fsjobs::on_loop;
 use crate::input::{Hit, Interaction};
 use crate::keyroute::{KeyPress, KeyRoute, Modes, letter_route};
@@ -508,6 +510,17 @@ fn lands_on(state: &State, surface: Surface, hit: &Hit) -> bool {
     }
 }
 
+/// A reader's caret goes into `surface`'s field as a key, while that field has the keyboard.
+fn put_caret(state: &mut State, surface: Surface, (anchor, caret): (usize, usize)) {
+    if holder(state) == Some(surface)
+        && let Some(editor) = state.editor()
+    {
+        let edit = Some(EditKey::Select { anchor, caret });
+        state.restart_caret();
+        state.editor_key(editor, &DialogKey { syms: Vec::new(), mods: 0, edit });
+    }
+}
+
 /// Carries out a reader's `req` as the click `reprisekit::access::gesture` picks, at the node's
 /// middle, if that point still lands on the surface. Focus presses nothing: a taskbar item or a
 /// dialog's button takes the keyboard, a row is lit or selected. A row out of view is scrolled in
@@ -517,6 +530,14 @@ fn act(state: &mut State, surface: Surface, req: Request) {
     // Any program in the session could send these: the lock takes none. The login screen takes
     // only keys, like the lock it draws.
     if matches!(surface, Surface::Lock | Surface::Greeter) {
+        return;
+    }
+    if let Act::Select(sel) = req.act {
+        let slot = state.access.slots.iter().find(|x| x.surface == surface && x.active);
+        let focused = slot.map(|x| &x.published).filter(|p| p.has_focus(req.node));
+        if let Some(bytes) = focused.and_then(|p| p.selected(req.node, sel)) {
+            put_caret(state, surface, bytes);
+        }
         return;
     }
     // A move publishes nothing on its own: aim at where the frame stands now.
@@ -1617,6 +1638,31 @@ mod tests {
         assert!(!crate::calendarview::is_open(&h.state));
         assert_eq!(holder(&h.state), Some(Surface::Popup(Popup::ClipView)));
         assert!(!c.side.keys.iter().any(|&(k, _)| k == KEY_DOWN));
+    }
+
+    #[test]
+    fn a_readers_caret_lands_in_the_field_with_the_keyboard_alone() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let picked = |h: &crate::harness::Harness, editor| match h.state.focused_edit(editor) {
+            Some(reprisekit::controls::form::FocusedEdit::Line(e)) => e.selected_text().to_string(),
+            _ => panic!("{editor:?} has no line"),
+        };
+        let typed = |h: &mut crate::harness::Harness, editor, text: &str| {
+            let edit = Some(EditKey::Insert(text.into()));
+            h.state.editor_key(editor, &DialogKey { syms: Vec::new(), mods: 0, edit });
+        };
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        let run = holder(&h.state).expect("the Run box");
+        typed(&mut h, Editor::Dialog, "abcd");
+        put_caret(&mut h.state, run, (1, 3));
+        assert_eq!(picked(&h, Editor::Dialog), "bc");
+        h.state.toggle_launcher();
+        typed(&mut h, Editor::Launcher, "efgh");
+        put_caret(&mut h.state, run, (0, 1));
+        assert_eq!(picked(&h, Editor::Launcher), "", "asked of the Run box");
+        put_caret(&mut h.state, Surface::Popup(Popup::Launcher), (1, 3));
+        assert_eq!(picked(&h, Editor::Launcher), "fg");
     }
 
     #[test]
