@@ -568,8 +568,9 @@ pub fn pacman_install(
     step: &mut dyn FnMut(f64, Option<String>),
 ) -> Result<(), Failure> {
     use std::io::Read;
-    let not_started =
-        |e: io::Error| Failure::Text(tr!("pkgfile-pkexec-failed", why = e.to_string()));
+    let not_started = |e: io::Error| {
+        Failure::Text(tr!("pkgfile-pkexec-failed", why = reprisekit::ioerr::start_why(&e)))
+    };
     // Wide enough for pacman to leave its names whole.
     let (master, slave) = open_pty(200).map_err(not_started)?;
     let mut cmd = pkexec::command(Path::new("/usr/bin/pacman")).map_err(not_started)?;
@@ -598,7 +599,7 @@ pub fn pacman_install(
         pending.extend_from_slice(&buf[..n]);
         follow.feed(&mut pending, step);
     }
-    let status = child.wait().map_err(|e| Failure::Text(e.to_string()))?;
+    let status = child.wait().map_err(|e| Failure::Text(reprisekit::ioerr::why_ended(&e)))?;
     let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
     pacman_ended(status.code(), &stderr)
 }

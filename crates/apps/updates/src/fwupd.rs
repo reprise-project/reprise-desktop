@@ -379,7 +379,7 @@ fn download(url: &str, to: &Path, most: u64) -> Result<(), String> {
         .args(curl_args(url, to, most))
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| tr!("fwupd-curl-failed", why = e.to_string()))?;
+        .map_err(|e| tr!("fwupd-curl-failed", why = reprisekit::ioerr::start_why(&e)))?;
     if out.status.success() {
         Ok(())
     } else {
@@ -398,7 +398,11 @@ fn fetch(location: &str, scratch: &Scratch, most: u64) -> Result<File, String> {
         }
     };
     File::open(&path).map_err(|e| {
-        tr!("fwupd-open-failed", path = path.display().to_string(), why = e.to_string())
+        tr!(
+            "fwupd-open-failed",
+            path = path.display().to_string(),
+            why = reprisekit::ioerr::why(&e)
+        )
     })
 }
 

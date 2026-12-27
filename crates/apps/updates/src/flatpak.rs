@@ -61,7 +61,7 @@ fn run(args: &[&str]) -> Result<String, String> {
         Ok(ran) if ran.status.success() => Ok(ran.stdout),
         Ok(ran) => Err(complaint(&ran.stderr)),
         Err(subprocess::Error::Timeout) => Err(tr!("flatpak-timeout")),
-        Err(e) => Err(tr!("flatpak-start-failed", why = e.to_string())),
+        Err(e) => Err(tr!("flatpak-start-failed", why = e.why())),
     }
 }
 

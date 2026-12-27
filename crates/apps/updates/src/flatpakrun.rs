@@ -139,7 +139,9 @@ fn drive(
     watch: Watch<'_>,
     said: &mut Follow,
 ) -> Result<(bool, String), Stop> {
-    let failed = |e: std::io::Error| Stop::Failed(tr!("flatpak-start-failed", why = e.to_string()));
+    let failed = |e: std::io::Error| {
+        Stop::Failed(tr!("flatpak-start-failed", why = reprisekit::ioerr::start_why(&e)))
+    };
     // Flatpak lays its table out for 80 columns when it writes to a pipe.
     let (master, slave) = crate::pkgfile::open_pty(80).map_err(failed)?;
     raw(&slave).map_err(failed)?;
@@ -158,7 +160,7 @@ fn drive(
     if matches!(stopped, Err(Stop::Failed(_))) {
         let _ = child.kill();
     }
-    let status = child.wait().map_err(|e| Stop::Failed(e.to_string()))?;
+    let status = child.wait().map_err(|e| Stop::Failed(reprisekit::ioerr::why_ended(&e)))?;
     let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
     stopped?;
     Ok((status.success(), stderr))
@@ -476,7 +478,8 @@ pub fn fetch(url: &str, started: &mut dyn FnMut(Pidfd)) -> Result<String, String
 }
 
 fn fetch_command(mut cmd: Command, started: &mut dyn FnMut(Pidfd)) -> Result<String, String> {
-    let failed = |e: std::io::Error| tr!("fwupd-curl-failed", why = e.to_string());
+    let failed =
+        |e: std::io::Error| tr!("fwupd-curl-failed", why = reprisekit::ioerr::start_why(&e));
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

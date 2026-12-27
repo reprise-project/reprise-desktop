@@ -683,7 +683,7 @@ fn remove_appimage(
         Err(e) if e.kind() != std::io::ErrorKind::NotFound || !file_gone(image) => Err(e),
         _ => leave_start(image),
     }
-    .map_err(|e| Failure::Text(e.to_string()))
+    .map_err(|e| Failure::Text(reprisekit::ioerr::why_ended(&e)))
 }
 
 fn to_recycle_bin(path: &Path) -> std::io::Result<()> {
@@ -1136,14 +1136,14 @@ fn run(
         (Plan::Pacman { file, .. }, _) => {
             pkgfile::pacman_install(file, &mut |f, s| report(Some(f), s)).map_err(Failure::from)
         }
-        (Plan::Launcher(file), _) => reprisefs::software::remove_launcher(file)
-            .map_err(|e| Failure::Text(tr!("installer-launcher-failed", why = e.to_string()))),
+        (Plan::Launcher(file), _) => reprisefs::software::remove_launcher(file).map_err(|e| {
+            Failure::Text(tr!("installer-launcher-failed", why = reprisekit::ioerr::why(&e)))
+        }),
         (Plan::AppImage(image), _) => {
             remove_appimage(image, to_recycle_bin, reprisefs::appimage::remove)
         }
-        (Plan::AppImageEntry(image), _) => {
-            reprisefs::appimage::remove(image).map_err(|e| Failure::Text(e.to_string()))
-        }
+        (Plan::AppImageEntry(image), _) => reprisefs::appimage::remove(image)
+            .map_err(|e| Failure::Text(reprisekit::ioerr::why_ended(&e))),
         (Plan::Wine { prefix, key }, _) => {
             report(None, Some(tr!("installer-doing-wine")));
             let stays = || report(None, Some(tr!("installer-doing-wine-stays")));
