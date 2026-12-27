@@ -225,6 +225,7 @@ impl Notepad {
         let look = crate::saving::Look {
             path: path.clone(),
             unchanged,
+            beside: self.beside.clone(),
             rescued: self.rescued.as_ref().map(|r| r.path().to_path_buf()),
             read_only: true,
             taken,

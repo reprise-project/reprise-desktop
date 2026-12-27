@@ -72,6 +72,7 @@ impl Notepad {
         let look = saving::Look {
             path: p.clone(),
             unchanged,
+            beside: self.beside.clone(),
             rescued: None,
             read_only: plain,
             taken: false,

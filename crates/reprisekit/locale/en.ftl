@@ -46,6 +46,8 @@ text-size-restart = Some programs need a restart.
 changed-on-disk =
     { $name } has changed on disk since you opened it.
     Save anyway?
+# Why a document was not saved, ending a sentence that names it ("notes.txt was not saved: ...").
+folder-away = its folder is not there. Its drive may be locked or unplugged.
 already-exists =
     { $path } already exists.
     Do you want to replace it?

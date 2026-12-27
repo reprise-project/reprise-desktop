@@ -31,8 +31,9 @@ pub fn beside(file: &Path) -> Option<PathBuf> {
     held.parent().map(Path::to_path_buf)
 }
 
-/// Whether the state folder may keep nothing of what is at `path`.
-fn private(path: &Path) -> bool {
+/// Whether the state folder may keep nothing of what is at `path`. False once its drive went, also
+/// for the folder on plain storage that may be left there.
+pub fn private(path: &Path) -> bool {
     let state = reprisexdg::state_home().unwrap_or_default();
     (std::fs::metadata(path)).is_ok_and(|meta| !crate::thumbnails::may_keep(path, &meta, &state))
 }
