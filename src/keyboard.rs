@@ -209,7 +209,7 @@ impl State {
             return;
         }
         if crate::console::physical(self) {
-            crate::keymonitor::console_key(self, code, pressed);
+            crate::keymonitor::console_key(self);
             crate::console::keys::key(self, code, pressed);
             return;
         }

@@ -49,8 +49,29 @@ pub struct Key {
     /// The character the keysym types, or 0.
     pub unichar: u32,
     pub time_ms: u32,
-    /// Typed into a password field: only a client that grabs the press hears of the key.
-    pub secret: bool,
+    /// Whether the person made it, and no program.
+    pub person: bool,
+    pub heard: Heard,
+}
+
+/// Which clients hear of a press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heard {
+    ByAll,
+    /// Typed into a password field: only one that grabs it.
+    ByGrab,
+    /// Typed into the administrator's password box: only one whose own key it is, or whose own key
+    /// was pressed there and is held. No other grab counts, and the box gets no key that is told.
+    AsCommand,
+}
+
+/// A press that a client was told of.
+struct Told {
+    /// The unique bus names of those told.
+    to: Vec<String>,
+    keysym: u32,
+    grabbed: bool,
+    heard: Heard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,12 +131,10 @@ impl Taps {
 #[derive(Default)]
 pub struct Grabs {
     clients: Vec<Client>,
-    /// The keysym of each grabbed press, by keycode, until its release.
-    held: HashMap<u32, u32>,
+    /// By [`Key::person`] and keycode, until the release. A release that has no entry is told to no
+    /// one, and a program's key neither makes nor ends an entry of the person's.
+    told: HashMap<(bool, u32), Told>,
     taps: Taps,
-    /// The keycodes whose press was private ([`Grabs::withheld`], [`Key::secret`]), until their
-    /// release.
-    hidden: HashSet<u32>,
 }
 
 impl Grabs {
@@ -170,65 +189,64 @@ impl Grabs {
         self.clients.iter().any(|c| c.name == name)
     }
 
-    /// Whether a key needs [`Grabs::key`]: some client listens, or a grabbed key is down.
+    /// Whether a key needs [`Grabs::key`]: some client listens, or a key told of is down.
     pub fn listening(&self) -> bool {
-        !self.clients.is_empty()
-            || !self.held.is_empty()
-            || !self.taps.tapped.is_empty()
-            || !self.hidden.is_empty()
+        !self.clients.is_empty() || !self.told.is_empty() || !self.taps.tapped.is_empty()
     }
 
-    /// `k` stays private (the lock, a password prompt), and so does its release once the keys are
-    /// no longer private. Forgets the grabbed keys held down.
-    pub fn withheld(&mut self, k: &Key) {
-        self.held.clear();
+    /// A key stays private (the lock, a password prompt), and so does its release once the keys are
+    /// no longer private. Forgets the keys held down.
+    pub fn withheld(&mut self) {
+        self.told.clear();
         self.taps = Taps::default();
-        if k.pressed {
-            self.hidden.insert(k.keycode);
-        } else {
-            self.hidden.remove(&k.keycode);
-        }
     }
 
     fn grabs_for(&self, c: &Client, k: &Key) -> bool {
-        let modifier_held = |m: &u32| self.held.values().any(|s| s == m);
-        c.grab_all
-            || (c.modifiers.iter()).any(|m| *m == k.keysym || modifier_held(m))
-            || (c.keystrokes.iter()).any(|&(sym, mods)| sym == k.keysym && mods == k.mods)
+        let boxed = k.heard == Heard::AsCommand;
+        let own = |m: &u32| {
+            let held =
+                |t: &Told| t.grabbed && t.keysym == *m && (!boxed || t.heard == Heard::AsCommand);
+            *m == k.keysym || self.told.values().any(held)
+        };
+        let chord = |&(sym, mods): &(u32, u32)| sym == k.keysym && mods == k.mods;
+        c.modifiers.iter().any(own) || !boxed && (c.grab_all || c.keystrokes.iter().any(chord))
     }
 
     /// What becomes of `k`, and the clients to tell about it.
     pub fn key(&mut self, k: &Key, repeat_delay: u32) -> (Verdict, Vec<String>) {
-        if self.hidden.remove(&k.keycode) && !k.pressed {
-            return (Verdict::Pass, Vec::new());
-        }
-        let grabbed_modifier = (self.clients.iter()).any(|c| c.modifiers.contains(&k.keysym));
-        let lone = self.taps.lone(k, grabbed_modifier, repeat_delay);
-        let secret = k.pressed && k.secret;
-        let tell: Vec<_> = (self.clients.iter())
-            .filter(|c| c.watch && !secret || self.grabs_for(c, k))
-            .map(|c| c.name.clone())
-            .collect();
-        if secret && tell.is_empty() {
-            self.hidden.insert(k.keycode);
-        }
-        let grabbed = if !k.pressed {
-            self.held.remove(&k.keycode).is_some()
-        } else if grabbed_modifier && !lone {
-            false
-        } else {
-            let any = (self.clients.iter()).any(|c| self.grabs_for(c, k));
-            if any {
-                self.held.insert(k.keycode, k.keysym);
+        let was = self.told.remove(&(k.person, k.keycode));
+        let own = k.pressed && (self.clients.iter()).any(|c| c.modifiers.contains(&k.keysym));
+        let lone = self.taps.lone(k, own, repeat_delay);
+        let (grabbed, to) = if k.pressed {
+            // Pressed twice, a reader's own key is a plain one.
+            let plain = own && !lone;
+            let grabs = |c: &Client| self.grabs_for(c, k);
+            let hears = |c: &&Client| match k.heard {
+                Heard::ByAll => c.watch || grabs(c),
+                Heard::ByGrab | Heard::AsCommand => !plain && grabs(c),
+            };
+            let to: Vec<_> = self.clients.iter().filter(hears).map(|c| c.name.clone()).collect();
+            let grabbed = !plain && self.clients.iter().any(grabs);
+            if !to.is_empty() {
+                let told = Told { to: to.clone(), keysym: k.keysym, grabbed, heard: k.heard };
+                self.told.insert((k.person, k.keycode), told);
             }
-            any
+            (grabbed, to)
+        } else {
+            // In the box only a command's release is told.
+            let boxed = k.heard == Heard::AsCommand;
+            let was = was.filter(|t| t.grabbed || !boxed);
+            let grabbed = was.as_ref().is_some_and(|t| t.grabbed);
+            let mut to = was.map_or_else(Vec::new, |t| t.to);
+            to.retain(|name| self.serves(name));
+            (grabbed, to)
         };
         let verdict = match (lone, grabbed) {
             (true, _) => Verdict::Tapped,
             (false, true) => Verdict::Grabbed,
             (false, false) => Verdict::Pass,
         };
-        (verdict, tell)
+        (verdict, to)
     }
 }
 
@@ -290,8 +308,8 @@ impl KeyMonitor {
         lock(&self.grabs).listening()
     }
 
-    pub fn withheld(&self, k: &Key) {
-        lock(&self.grabs).withheld(k);
+    pub fn withheld(&self) {
+        lock(&self.grabs).withheld();
     }
 
     /// Never waits. With the reports thread gone no client would hear a grabbed key, so every grab
@@ -553,7 +571,17 @@ mod tests {
 
     /// A key whose keycode stands for its keysym's key.
     fn key(pressed: bool, keysym: u32, mods: u32, time_ms: u32) -> Key {
-        Key { pressed, keysym, mods, keycode: keysym & 0xff, unichar: 0, time_ms, secret: false }
+        let keycode = keysym & 0xff;
+        Key {
+            pressed,
+            keysym,
+            mods,
+            keycode,
+            unichar: 0,
+            time_ms,
+            person: true,
+            heard: Heard::ByAll,
+        }
     }
 
     /// Watches every key and grabs Insert and Ctrl+S.
@@ -620,7 +648,7 @@ mod tests {
         );
         use Verdict::*;
         assert_eq!(v, [Tapped, Grabbed, Tapped, Grabbed, Pass]);
-        assert!(g.held.is_empty());
+        assert!(g.told.values().all(|t| !t.grabbed));
     }
 
     #[test]
@@ -639,11 +667,11 @@ mod tests {
     #[test]
     fn a_key_pressed_while_withheld_is_told_to_no_one_at_its_release() {
         let mut g = reader();
-        g.withheld(&key(true, S, 0, 0));
+        g.withheld();
         assert_eq!(g.key(&key(false, S, 0, 50), DELAY), (Verdict::Pass, vec![]));
         assert_eq!(g.key(&key(true, S, 0, 100), DELAY).1, [":1.7"]);
         assert_eq!(g.key(&key(false, S, 0, 150), DELAY).1, [":1.7"]);
-        g.withheld(&key(true, S, 0, 200));
+        g.withheld();
         assert_eq!(
             g.key(&key(true, S, 0, 300), DELAY).1,
             [":1.7"],
