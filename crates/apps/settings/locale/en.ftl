@@ -258,7 +258,7 @@ pages-input-model-default = (Default)
 pages-input-model-with-code = { $model } ({ $code })
 # Under Options. ctrl:nocaps is typed as it is.
 pages-input-options-hint = Options, with commas: ctrl:nocaps makes Caps Lock Ctrl.
-pages-input-a-second = a second
+pages-input-per-second-0-is-off = /s (0: off)
 pages-input-shortcuts = Shortcuts
 pages-input-on-screen-display = On-screen display
 pages-input-on-screen-keyboard = On-screen keyboard
@@ -1161,7 +1161,6 @@ import-font = Font
 import-gtk-theme = GTK theme
 import-icon-theme = Icon theme
 import-input-method = Input method
-import-key-repeat = Key repeat
 import-shortcut = Shortcut
 import-title-bar-buttons = Title bar buttons
 

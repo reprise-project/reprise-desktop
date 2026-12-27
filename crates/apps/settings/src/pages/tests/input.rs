@@ -233,6 +233,12 @@ fn the_switch_note_follows_the_next_layout_keys() {
 }
 
 #[test]
+fn key_repeat_turned_off_shows_as_a_rate_of_zero() {
+    let s = with(&Settings { repeat_rate: 0, ..Settings::default() });
+    assert_eq!(s.pages[Page::Keyboard.index()].spin("repeat_rate").unwrap().value(), 0);
+}
+
+#[test]
 fn the_shortcut_list_shows_key_caps_and_the_actions_plain_name() {
     let mut lv = new_shortcut_list();
     let s = Settings {

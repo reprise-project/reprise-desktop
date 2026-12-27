@@ -465,6 +465,19 @@ fn a_plasma_account_becomes_reprise_changes() {
 }
 
 #[test]
+fn key_repeat_turned_off_is_taken_over_and_its_speed_left_out() {
+    let dir = scratch("no-repeat");
+    dir.file("kcminputrc", "[Keyboard]\nKeyRepeat=nothing\nRepeatRate=40\n");
+    let dump = "[org/gnome/desktop/peripherals/keyboard]\nrepeat=false\n\
+                repeat-interval=uint32 30\n";
+    for found in [gnome::settings(dump), plasma::settings(&dir, "/home/sam")] {
+        let p = plan("Desktop", &found, "", &fake());
+        let rows: Vec<_> = p.lines.iter().map(|l| (l.what.as_str(), cells(l))).collect();
+        assert_eq!(rows, [("Key repeat rate", ("25 a second", "Off", false))]);
+    }
+}
+
+#[test]
 fn a_wallpaper_package_shows_its_largest_picture() {
     let dir = scratch("package");
     let images = dir.folder("Next/contents/images");

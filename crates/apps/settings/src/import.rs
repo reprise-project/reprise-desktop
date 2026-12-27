@@ -268,6 +268,7 @@ impl Setting {
             KbOptions(_) if s.kb_options.is_empty() => tr!("import-none"),
             KbOptions(_) => s.kb_options.clone(),
             LayoutPerWindow(_) => on(s.layout_per_window),
+            RepeatRate(_) if s.repeat_rate == 0 => on(false),
             RepeatRate(_) => tr!("import-per-second", n = s.repeat_rate.to_string()),
             RepeatDelay(_) => tr!("pages-bind-ms", n = s.repeat_delay.to_string()),
             Speed(Device::Mouse, _) => speed_text(s.mouse_speed),
