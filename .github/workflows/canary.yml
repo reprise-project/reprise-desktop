@@ -10,13 +10,22 @@ permissions:
 jobs:
   canary:
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    container:
+      image: archlinux:latest
+      # The rights that ci.yml's test job gives its container, for the reason there.
+      options: >-
+        --device /dev/fuse
+        --cap-add SYS_ADMIN --cap-add MAC_ADMIN --security-opt seccomp=unconfined
+        --security-opt apparmor=unconfined --security-opt systempaths=unconfined
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0
       CARGO_HOME: /home/builder/.cargo
       REPRISE_TEST_STRICT: 1
     steps:
+      - run: |
+          f=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [ -e "$f" ]; then echo 0 >"$f"; fi
       # The first checkout downloads the tree for .github/pacman.sh; the second clones once git
       # is in, as the licence test lists tracked files.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
