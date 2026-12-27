@@ -48,7 +48,7 @@ pub(crate) struct SlotChanged {
 }
 
 impl SlotChanged {
-    /// Pointer motion and ticks are `quiet`: an answer that asks for nothing changed nothing. Other
+    /// [`quiet`](crate::deliver::quiet): an answer that asks for nothing changed nothing. Other
     /// events often change what only the next frame shows.
     pub(crate) fn heard(&mut self, quiet: bool) {
         self.before = self.doubt;
