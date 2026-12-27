@@ -891,27 +891,44 @@ mod tests {
     }
 
     #[test]
-    fn the_server_exits_after_a_sink_dropped_on_its_runtime_gives_the_default_back() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let given_back = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let code = crate::run_to_end(&rt, tokio::task::LocalSet::new(), {
-            let given_back = given_back.clone();
-            async move {
+    fn the_server_gives_the_default_back_and_ends_despite_a_hung_driver() {
+        const GIVEN_BACK: &str = "REPRISE_TEST_GIVEN_BACK";
+        extern "C" fn hang() {
+            loop {
+                std::thread::park();
+            }
+        }
+        if let Some(given_back) = std::env::var_os(GIVEN_BACK) {
+            // SAFETY: `hang` takes no arguments and is never unloaded.
+            assert_eq!(unsafe { libc::atexit(hang) }, 0);
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            crate::run_to_end(&rt, tokio::task::LocalSet::new(), async {
                 let (holding, held) = mpsc::channel();
                 let sink = Worker::spawn("test-sink", move |_stopped| {
                     let _one = ONE.take(JOIN);
                     let _ = holding.send(());
                     std::thread::sleep(Duration::from_millis(200));
-                    given_back.store(true, std::sync::atomic::Ordering::SeqCst);
+                    fs::write(given_back, "").unwrap();
                 })
                 .unwrap();
                 held.recv().unwrap();
                 drop(sink);
-                std::process::ExitCode::SUCCESS
-            }
-        });
-        assert_eq!(code, std::process::ExitCode::SUCCESS);
-        assert!(given_back.load(std::sync::atomic::Ordering::SeqCst));
+                3
+            })
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let given_back = dir.path().join("given-back");
+        let name = "sink::tests::the_server_gives_the_default_back_and_ends_despite_a_hung_driver";
+        let ended = std::process::Command::new("timeout")
+            .arg("20")
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env(GIVEN_BACK, &given_back)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert_eq!(ended.code(), Some(3));
+        assert!(given_back.exists());
     }
 
     #[tokio::test]

@@ -183,7 +183,7 @@ fn main() -> ExitCode {
             }
             Some(Err(e)) => {
                 log::error!("hand-over socket: {e}");
-                return ExitCode::FAILURE;
+                return 1;
             }
             None => None,
         };
@@ -293,12 +293,12 @@ fn main() -> ExitCode {
                     }
                 };
                 listen::serve(server, intake, logins, handlers, stop).await;
-                ExitCode::SUCCESS
+                0
             }
             None => {
                 let intake = intake::TcpIntake::new(tcp::ALL, config_rx.clone(), tcp_status);
                 let logins = auth::PasswordLogins::new(session_user);
-                let code = Cell::new(ExitCode::SUCCESS);
+                let code = Cell::new(0);
                 let stop = async { code.set(session_stop(terminated(), display).await) };
                 listen::serve(server, intake, logins, handlers, stop).await;
                 code.get()
@@ -312,27 +312,34 @@ fn main() -> ExitCode {
 async fn session_stop(
     terminated: impl Future<Output = ()>,
     display: oneshot::Receiver<Result<wayland_client::Connection, String>>,
-) -> ExitCode {
+) -> u8 {
     tokio::select! {
-        () = terminated => ExitCode::SUCCESS,
+        () = terminated => 0,
         gone = display_gone(display) => match gone {
-            DisplayGone::Closed => ExitCode::SUCCESS,
-            DisplayGone::Unreachable => ExitCode::from(reprisebus::remote::NO_DISPLAY),
+            DisplayGone::Closed => 0,
+            DisplayGone::Unreachable => reprisebus::remote::NO_DISPLAY,
         },
     }
 }
 
-/// Runs `serve` on `local` to its exit code. The connections its stop dropped on the runtime give
-/// the shared sink's default back on threads of their own; the exit waits for that.
+/// Runs `serve` on `local`, then ends the process with its exit status. The connections its stop
+/// dropped on the runtime give the shared sink's default back on threads; the end waits for that.
 fn run_to_end(
     rt: &tokio::runtime::Runtime,
     local: tokio::task::LocalSet,
-    serve: impl Future<Output = ExitCode>,
-) -> ExitCode {
-    let code = local.block_on(rt, serve);
+    serve: impl Future<Output = u8>,
+) -> ! {
+    let status = local.block_on(rt, serve);
     drop(local);
     sink::settle();
-    code
+    leave(status)
+}
+
+/// Ends the process without the GPU drivers' exit handlers. NVIDIA's never returns while a thread
+/// still closes its encoder, and any may wait for a thread that hangs in the driver.
+fn leave(status: u8) -> ! {
+    // SAFETY: _exit takes no pointers.
+    unsafe { libc::_exit(status.into()) }
 }
 
 /// The only peer the hand-over socket takes: reprise-login runs as root.
@@ -726,7 +733,6 @@ mod tests {
 
     #[tokio::test]
     async fn the_session_server_succeeds_once_its_display_closes_and_fails_without_one() {
-        use std::process::ExitCode;
         let (compositor, client) = std::os::unix::net::UnixStream::pair().unwrap();
         let conn = wayland_client::Connection::from_socket(client).unwrap();
         let (connected, display) = tokio::sync::oneshot::channel();
@@ -738,14 +744,14 @@ mod tests {
         let code = (tokio::time::timeout(reprisebus::testbus::CEILING, stop).await)
             .expect("a closed display stops it")
             .unwrap();
-        assert_eq!(code, ExitCode::SUCCESS);
+        assert_eq!(code, 0);
         let (connected, display) = tokio::sync::oneshot::channel();
         connected.send(Err("no Wayland display".into())).unwrap();
         let code =
             (tokio::time::timeout(wait, super::session_stop(std::future::pending(), display)))
                 .await
                 .expect("no display at start stops it");
-        assert_eq!(code, ExitCode::from(reprisebus::remote::NO_DISPLAY));
+        assert_eq!(code, reprisebus::remote::NO_DISPLAY);
     }
 
     #[tokio::test]
@@ -758,7 +764,7 @@ mod tests {
         let (connected, display) = tokio::sync::oneshot::channel();
         drop(connected);
         let code = super::session_stop(std::future::ready(()), display).await;
-        assert_eq!(code, std::process::ExitCode::SUCCESS);
+        assert_eq!(code, 0);
     }
 
     /// The exit statuses `unit` (under data/systemd/user) does not restart on.

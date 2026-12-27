@@ -48,9 +48,7 @@ pub fn answer(device: &Path) -> ! {
     let text = Found::on(device).to_text();
     let mut out = std::io::stdout().lock();
     let written = out.write_all(text.as_bytes()).and_then(|()| out.flush());
-    // SAFETY: _exit takes no pointers. It skips the drivers' exit handlers, which a thread still
-    // hung in a driver could hold up.
-    unsafe { libc::_exit(written.is_err().into()) }
+    crate::leave(written.is_err().into())
 }
 
 #[cfg(test)]
