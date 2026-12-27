@@ -1074,6 +1074,7 @@ impl State {
             return;
         };
         if std::mem::replace(&mut win.dialog_tag, tag) != tag {
+            self.refresh_prompt(w);
             self.ownership_changed(w);
         }
     }
@@ -1082,7 +1083,8 @@ impl State {
     pub(crate) fn refresh_prompt(&mut self, w: WindowId) {
         let pid = self.prompt_pid(w);
         let tagged = self.win(w).is_some_and(|x| x.device_prompt);
-        let dialog = (self.win(w)).is_some_and(|x| x.parent_handle().is_some());
+        let dialog = (self.win(w))
+            .is_some_and(|x| x.parent_handle().is_some() || x.dialog_tag != DialogTag::None);
         let password = self.win(w).is_some_and(|x| x.password);
         let asks = pid.is_some_and(|pid| {
             crate::mapfocus::is_prompt_window(pid, tagged)

@@ -932,11 +932,13 @@ mod tests {
             c.side.shells[t.shell].toplevel.set_parent(Some(&owner));
             h.roundtrip(c);
         };
+        let alone: Late = |h, _, _, t| h.state.set_tag(t.id, "fixed-dialog");
         let nothing: Late = |_, _, _, _| {};
         let cases = [
             (TEST_BLUETOOTH_PID, "reprise.bluetooth", tag, false),
             (TEST_NETWORK_PID, "reprise.network", parent, false),
             (TEST_NETAGENT_PID, "reprise.netagent", nothing, true),
+            (TEST_NETWORK_PID, "reprise.network", alone, false),
         ];
         for (pid, app_id, late, at_map) in cases {
             let mut h = Harness::new();

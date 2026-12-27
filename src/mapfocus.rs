@@ -583,9 +583,8 @@ pub fn asks_passwords(pid: i32) -> bool {
 /// that maps behind the focused window carries no tag.
 const KEY_BOXES: &str = "reprise-netagent";
 
-/// Whether a window of process `pid` may hold a prompt that arms as the keyboard enters it: an
-/// [`is_prompt_window`], any window of [`KEY_BOXES`], or a dialog (`dialog`: it has a parent) of
-/// a [`PROMPT_DIALOGS`] program.
+/// Whether a window of process `pid` may hold a prompt that arms as the keyboard enters it.
+/// `dialog`: it has a parent or a dialog's tag.
 pub fn arms_on_enter(pid: i32, device_prompt: bool, dialog: bool) -> bool {
     is_prompt_window(pid, device_prompt)
         || runs_installed(pid, KEY_BOXES)
