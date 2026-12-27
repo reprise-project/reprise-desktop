@@ -8,6 +8,7 @@ use super::{
 use crate::ops::at::{c_name, mkdir_at, open_at, open_resolved, stat_at, stat_fd};
 use crate::ops::copy::{Ident, Top, copy_read, of_entry, open_entry, own_made};
 use crate::ops::{entries_at, fileio, foreign, parts, unfit};
+use crate::replace::Seen;
 use crate::undo::FileId;
 use reprisekit::{ioerr, tr};
 use std::cell::Cell;
@@ -258,7 +259,7 @@ impl Walk<'_> {
             dest: &dest,
             shown: &shown,
             expect: id_of(&there),
-            asked: None,
+            asked: Some(Seen::of_meta(&there)),
             gone: true,
             settled: true,
             bins: None,
@@ -606,6 +607,22 @@ mod tests {
         assert_eq!(text(c.to.join("a.txt")), "two");
         assert_eq!(text(snapshot), "one");
         assert_eq!(fs::read_dir(&c.to).unwrap().count(), 1, "no part stays");
+    }
+
+    #[test]
+    fn a_file_written_to_there_during_its_copy_stays_and_the_copy_lands_beside() {
+        let c = Case::new();
+        put(&c.from.join("a.txt"), "one", 5);
+        assert_eq!(c.run(), (1, vec![]));
+        put(&c.from.join("a.txt"), "two", 2);
+        let there = c.to.join("a.txt");
+        let theirs = there.clone();
+        BEFORE_READ.set(Some(Box::new(move |_: &Path| fs::write(&theirs, "theirs").unwrap())));
+        let ran = c.run();
+        BEFORE_READ.take();
+        assert_eq!(ran, (1, vec![("a.txt".into(), CopyNote::Beside("a (2).txt".into()))]));
+        assert_eq!(text(there), "theirs");
+        assert_eq!(text(c.to.join("a (2).txt")), "two");
     }
 
     #[test]
