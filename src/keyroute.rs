@@ -490,10 +490,12 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     // As a dialog's field does.
     if modes.notify_reply_focused && k.pressed {
-        let pickers: Vec<Action> = bound(k, binds).into_iter().filter(opens_picker).collect();
-        return with(match pickers.is_empty() {
+        let passing: Vec<Action> = (bound(k, binds).into_iter())
+            .filter(|a| opens_picker(a) || *a == Action::StartMenu)
+            .collect();
+        return with(match passing.is_empty() {
             true => switch().unwrap_or(KeyRoute::Field(Editor::NotifyReply)),
-            false => KeyRoute::Binds(pickers),
+            false => KeyRoute::Binds(passing),
         });
     }
     // It has no field, so binds and global shortcuts keep working over it.
@@ -506,16 +508,15 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         let actions = desktop_close(bound(k, binds), modes);
         return with(claimed(actions).unwrap_or_else(|| first(KeyRoute::Taskbar)));
     }
-    // The dialog's field wants the text, so only binds that move no focus (`passes_dialog`) pass,
-    // with the switchers', the security page's (which a shortcuts inhibitor keeps for its client)
-    // and the close bind, which closes the dialog.
+    // The dialog's field wants the text, so what moves the focus stays out (`passes_dialog`), but
+    // for the ways out of the dialog. A shortcuts inhibitor keeps the security page's bind.
     if modes.dialog_has_keyboard && k.pressed {
         let actions = bound(k, binds);
         let switches = actions.iter().any(opens_switcher);
         let passing: Vec<Action> = (actions.into_iter())
             .filter(|a| {
                 passes_dialog(a)
-                    || matches!(a, Action::Close | Action::Security)
+                    || matches!(a, Action::Close | Action::Security | Action::StartMenu)
                     || modes.dialog_takes_picks && opens_picker(a)
             })
             .collect();

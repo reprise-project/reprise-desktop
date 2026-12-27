@@ -305,6 +305,7 @@ fn zoom_lock_screenshot_and_volume_binds_pass_a_dialog_but_window_binds_do_not()
     ] {
         b.push(Keybind { mods, trigger: Trigger::Key(keysym), action });
     }
+    b.extend(menu_binds());
     let mut m = Modes { dialog_has_keyboard: true, ..Modes::default() };
     for modal in [false, true] {
         m.dialog_modal = modal;
@@ -317,6 +318,7 @@ fn zoom_lock_screenshot_and_volume_binds_pass_a_dialog_but_window_binds_do_not()
         assert_eq!(r(&press(KEY_Print, 0)), KeyRoute::Binds(vec![Action::Screenshot]));
         assert_eq!(r(&press(KEY_Up, MOD_LOGO)), KeyRoute::Binds(vec![Action::VolumeUp]));
         assert_eq!(r(&press(KEY_XF86AudioRaiseVolume, 0)), KeyRoute::Media(Action::VolumeUp));
+        assert_eq!(r(&press(KEY_Escape, MOD_CTRL)), KeyRoute::Binds(vec![Action::StartMenu]));
         assert_eq!(r(&press(KEY_Down, MOD_LOGO)), KeyRoute::Field(Editor::Dialog));
         assert_eq!(r(&press(KEY_r, MOD_LOGO)), KeyRoute::Field(Editor::Dialog));
         assert_eq!(r(&press(KEY_Escape, 0)), KeyRoute::Field(Editor::Dialog));
@@ -856,11 +858,13 @@ fn a_bind_then_a_global_shortcut_run_past_each_surface_that_types_nothing_and_a_
 }
 
 #[test]
-fn a_clicked_reply_field_takes_every_press_but_the_switchers_and_the_pickers() {
+fn a_clicked_reply_field_takes_every_press_but_the_switchers_start_and_the_pickers() {
     let m = Modes { notify_reply_focused: true, desktop_has_keyboard: true, ..Modes::default() };
     for (sym, mods) in [(KEY_a, 0), (KEY_Return, 0), (KEY_Escape, 0), (KEY_r, MOD_LOGO)] {
         assert_eq!(r(&m, &press(sym, mods)), KeyRoute::Field(Editor::NotifyReply), "{sym:#x}");
     }
+    let start = route(&m, &press(KEY_Escape, MOD_CTRL), &menu_binds(), &[]).route;
+    assert_eq!(start, KeyRoute::Binds(vec![Action::StartMenu]));
     assert_eq!(r(&m, &press(KEY_Tab, MOD_ALT)), KeyRoute::Binds(vec![Action::Cycle]));
     assert_eq!(r(&m, &press(KEY_Tab, MOD_LOGO)), KeyRoute::Binds(vec![Action::Flip]));
     assert_eq!(r(&m, &press(KEY_v, MOD_LOGO)), KeyRoute::Binds(vec![Action::ClipboardHistory]));
