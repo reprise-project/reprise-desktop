@@ -463,12 +463,17 @@ pub(crate) fn delete_title() -> String {
 }
 
 /// Reads the paths, everything in them and their mounts, so it runs off the loop. A delete asks
-/// first when files of others go with it.
-fn read_mode(paths: &[PathBuf], erase: bool) -> (DeleteMode, reprisefs::owners::Others) {
+/// first when files of others go with it. Err says why one of them cannot be deleted.
+fn read_mode(
+    paths: &[PathBuf],
+    erase: bool,
+) -> Result<(DeleteMode, reprisefs::owners::Others), String> {
+    reprisefs::dialogops::deletable(paths)
+        .map_err(|(path, e)| reprisefs::dialogops::delete_failed_text(&path, &e))?;
     let others = reprisefs::owners::others(paths);
     let mut mode = reprisefs::dialogops::delete_mode(paths, erase);
     mode.ask |= others.ask();
-    (mode, others)
+    Ok((mode, others))
 }
 
 /// A Delete's work on its job: each path trashed into `bins` or erased, stopping at the first
@@ -2183,7 +2188,11 @@ impl Explorer {
             (read_mode(&read, erase), bin)
         };
         let action = Action::reads(delete_title());
-        self.act(ctx, action, work, move |ex, ((mode, others), bin), ctx| {
+        self.act(ctx, action, work, move |ex, (read, bin), ctx| {
+            let (mode, others) = match read {
+                Ok(read) => read,
+                Err(why) => return ex.message_box(&delete_title(), why, ctx),
+            };
             if !in_bin && !mode.ask {
                 return ex.delete_now(&paths, &mode.plans, ctx);
             }
@@ -2224,7 +2233,11 @@ impl Explorer {
         let read = vec![path.clone()];
         let work = move |_: &Gate| read_mode(&read, erase);
         let action = Action::reads(delete_title());
-        self.act(ctx, action, work, move |ex, (mode, others), ctx| {
+        self.act(ctx, action, work, move |ex, read, ctx| {
+            let (mode, others) = match read {
+                Ok(read) => read,
+                Err(why) => return ex.message_box(&delete_title(), why, ctx),
+            };
             let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
             let kind = ConfirmKind::Folder;
             let asks = Asks::Delete { paths: vec![path], plans: mode.plans.clone() };
@@ -2375,7 +2388,11 @@ impl Explorer {
             };
             (read_mode(&read, erase), one)
         };
-        self.act(ctx, Action::reads(delete_title()), work, move |ex, ((mode, others), one), ctx| {
+        self.act(ctx, Action::reads(delete_title()), work, move |ex, (read, one), ctx| {
+            let (mode, others) = match read {
+                Ok(read) => read,
+                Err(why) => return ex.message_box(&delete_title(), why, ctx),
+            };
             match (mode.ask, undo) {
                 (false, Some(entry)) => {
                     return ex.reverse_entry(entry, mode.erases(), false, ctx);

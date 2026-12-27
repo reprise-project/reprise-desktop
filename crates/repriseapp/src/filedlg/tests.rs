@@ -2158,6 +2158,11 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
     let shift_delete = press(keysym::DELETE, false, true, None);
     focus_list(&mut h, &mut dlg);
 
+    h.delete(vec!["/proc".into()], "proc".into(), true);
+    let (_, text) = asked(&mut h, &mut dlg, &mut icons);
+    assert_eq!(text, "Cannot delete 'proc': /proc is the root of a mounted drive.");
+    answer(&mut h, &mut dlg, keysym::ESCAPE);
+
     assert!(dlg.select_named("a.txt"));
     send(&mut h, &mut dlg, &shift_delete);
     assert_eq!(

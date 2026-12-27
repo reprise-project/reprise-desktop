@@ -2948,6 +2948,8 @@ fn a_subvolume_is_renamed_and_named_as_one_where_it_cannot_go() {
         refused(refuse_holding_mount(&home)),
         format!("{} contains the btrfs subvolume {}, {cannot}", home.display(), vms.display())
     );
+    let (path, _) = crate::dialogops::deletable(&[home.clone(), vms.clone()]).unwrap_err();
+    assert_eq!(path, vms);
     move_to_free(&vms, &moved).unwrap();
     super::mounts::OWN_DEVICE.set(None);
     assert!(moved.is_dir() && !vms.exists());
