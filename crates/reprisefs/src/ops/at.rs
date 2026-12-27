@@ -25,6 +25,16 @@ pub(crate) fn rename_free(
     to_dir: BorrowedFd,
     to: &CStr,
 ) -> io::Result<()> {
+    rename_into((from_dir, from), (to_dir, to), false)
+}
+
+/// [`rename_free`]. `own` says that no other program takes the name `to`: then nothing is linked,
+/// as the unlink after it would remove what a program saved as `from` in between.
+pub(crate) fn rename_into(
+    (from_dir, from): (BorrowedFd, &CStr),
+    (to_dir, to): (BorrowedFd, &CStr),
+    own: bool,
+) -> io::Result<()> {
     super::make_room(&proc_path(to_dir).join(OsStr::from_bytes(to.to_bytes())))?;
     let rename = |flags| {
         #[cfg(test)]
@@ -48,7 +58,7 @@ pub(crate) fn rename_free(
             _ => Err(io::Error::last_os_error()),
         }
     };
-    rename_free_by(rename, (from_dir, from), (to_dir, to))
+    rename_free_by(rename, (from_dir, from), (to_dir, to), own)
 }
 
 /// `rename` is `renameat2` with the flags given.
@@ -56,6 +66,7 @@ pub(crate) fn rename_free_by(
     rename: impl Fn(libc::c_uint) -> io::Result<()>,
     (from_dir, from): (BorrowedFd, &CStr),
     (to_dir, to): (BorrowedFd, &CStr),
+    own: bool,
 ) -> io::Result<()> {
     let taken = || io::Error::from_raw_os_error(libc::EEXIST);
     // For the flag an SMB share looks at the name and then replaces what came there meanwhile.
@@ -72,9 +83,9 @@ pub(crate) fn rename_free_by(
     match rename(libc::RENAME_NOREPLACE) {
         Err(e) if super::unsupported(&e) => {
             // NFS links the file it remembers here, and unlinks the one that has the name by now.
-            let file = stat_at_now(from_dir, from)?.st_mode & libc::S_IFMT != libc::S_IFDIR;
+            let link = !own && stat_at_now(from_dir, from)?.st_mode & libc::S_IFMT != libc::S_IFDIR;
             // SAFETY: both names are NUL-terminated and both folders are open.
-            let linked = file
+            let linked = link
                 && unsafe {
                     libc::linkat(
                         from_dir.as_raw_fd(),
@@ -101,14 +112,14 @@ pub(crate) fn rename_free_by(
                 };
             }
             let e = io::Error::last_os_error();
-            if file && e.raw_os_error() == Some(libc::EEXIST) {
+            if link && e.raw_os_error() == Some(libc::EEXIST) {
                 return Err(taken());
             }
             match stat_at_now(to_dir, to) {
                 Ok(_) => Err(taken()),
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                Err(_) if file => rename_over_own(rename, 0, to_dir, to),
-                // A folder replaces at most an empty one.
+                Err(_) if link => rename_over_own(rename, 0, to_dir, to),
+                // A folder replaces at most an empty one, and nobody else takes a name of our own.
                 Err(_) => rename(0),
             }
         }

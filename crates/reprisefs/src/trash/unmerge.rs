@@ -17,7 +17,7 @@ use crate::bincap;
 use crate::bindir::{self, BinDir, with_owner_write};
 use crate::ops::LeftOut;
 use crate::ops::at::{
-    c_name, is_held, keep_open, open_at, proc_path, rename_free, stat_at, stat_fd,
+    c_name, is_held, keep_open, open_at, proc_path, rename_free, rename_into, stat_at, stat_fd,
 };
 use crate::undo::FileId;
 
@@ -88,9 +88,10 @@ pub(crate) fn move_by_entry(
     }
     #[cfg(test)]
     bindir::before_move();
-    let in_bin = if to.starts_with(files) { &into } else { &from };
+    let binned = to.starts_with(files);
+    let in_bin = if binned { &into } else { &from };
     with_owner_write(in_bin.as_fd(), || {
-        match bin_rename((from.as_fd(), &name), (into.as_fd(), &leaf)) {
+        match bin_rename((from.as_fd(), &name), (into.as_fd(), &leaf), binned) {
             Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
                 if topdir_of(root).is_some() {
                     return Err(bindir::other_drive());
@@ -122,16 +123,16 @@ pub(super) fn drive_away(root: &Path, table: impl FnOnce() -> Vec<u8>) -> bool {
 pub(super) fn put_back(h: &Trashed, folder: BorrowedFd, leaf: &CStr) -> io::Result<()> {
     let bin = BinDir::open(bin_root(&h.files)?)?;
     let name = item_name(&h.files)?;
-    bin_rename((bin.files_fd()?, &c_name(name)?), (folder, leaf))?;
+    bin_rename((bin.files_fd()?, &c_name(name)?), (folder, leaf), false)?;
     let to = proc_path(folder).join(OsStr::from_bytes(leaf.to_bytes()));
     super::restored_from_drive(&bin, h, &to)
 }
 
-/// [`rename_free`] that tests fail with [`super::CROSS_MOUNTS`].
-fn bin_rename(from: (BorrowedFd, &CStr), to: (BorrowedFd, &CStr)) -> io::Result<()> {
+/// [`rename_into`] that tests fail with [`super::CROSS_MOUNTS`].
+fn bin_rename(from: (BorrowedFd, &CStr), to: (BorrowedFd, &CStr), own: bool) -> io::Result<()> {
     #[cfg(test)]
     if super::CROSS_MOUNTS.get() {
         return Err(io::Error::from_raw_os_error(libc::EXDEV));
     }
-    rename_free(from.0, from.1, to.0, to.1)
+    rename_into(from, to, own)
 }
