@@ -342,18 +342,18 @@ fn day_event(
 ) -> DayEvent {
     let all_day = o.all_day || (o.start <= from && o.end >= to);
     let when = if all_day {
-        "All day".to_string()
+        tr!("desk-calendar-all-day")
     } else if o.start >= from {
         time(o.start)
     } else {
-        format!("Until {}", time(o.end))
+        tr!("desk-calendar-until", time = time(o.end))
     };
     DayEvent {
         all_day,
         start: o.start.max(from),
         when,
         summary: match reprisefs::names::shown_line(&o.summary, SUMMARY_MAX).trim() {
-            "" => "Untitled event".into(),
+            "" => tr!("desk-calendar-untitled"),
             s => s.to_string(),
         },
     }
