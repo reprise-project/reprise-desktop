@@ -14,7 +14,8 @@ use std::path::Path;
 use std::time::Duration;
 
 /// These tell at the write or the close what they could not write, as gvfs does.
-const TELL: [&[u8]; 2] = [b"fuse.sshfs", b"fuse.gocryptfs"];
+const TELL: [&[u8]; 5] =
+    [b"fuse.sshfs", b"fuse.gocryptfs", b"fuse.mergerfs", b"fuse.bindfs", b"fuse.s3fs"];
 
 /// How often [`let_go`] looks, at least a millisecond apart.
 const LOOKS: u32 = if cfg!(test) { 10 } else { 5000 };
@@ -213,6 +214,9 @@ mod tests {
             ("fuse.sshfs", false),
             ("fuse.gvfsd-fuse", false),
             ("fuse.gocryptfs", false),
+            ("fuse.mergerfs", false),
+            ("fuse.bindfs", false),
+            ("fuse.s3fs", false),
             ("fuseblk", false),
             ("btrfs", false),
             ("nfs4", false),
