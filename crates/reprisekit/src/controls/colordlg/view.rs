@@ -42,6 +42,7 @@ const CUSTOM_LABEL_Y: i32 = 164;
 const CUSTOM_Y: i32 = 180;
 const DEFINE_Y: i32 = 232;
 const BUTTONS_Y: i32 = 265;
+const CANCEL_X: i32 = M + BUTTON_W + 6;
 const RIGHT_X: i32 = 232;
 const FIELD_W: i32 = 216;
 const FIELD_H: i32 = 184;
@@ -53,7 +54,10 @@ const ARROW: (i32, i32) = (7, 11);
 const PREVIEW_Y: i32 = 198;
 const PREVIEW_SIZE: (i32, i32) = (64, 40);
 const SPIN_PITCH: i32 = 22;
+/// Under the last spinner.
+const ROW_GAP: i32 = BUTTONS_Y - (PREVIEW_Y + 2 * SPIN_PITCH + updown::HEIGHT);
 const SPIN_COLS: [(i32, i32, i32); 2] = [(304, 30, 336), (392, 40, 434)];
+const ADD_W: i32 = SPIN_COLS[1].2 + updown::WIDTH - RIGHT_X;
 /// A well's inset from its cell, and the crosshair's gap from its point and arm length.
 const WELL_INSET: i32 = 3;
 const CROSS_GAP: i32 = 3;
@@ -93,7 +97,7 @@ pub fn form(dlg: &ColorDlg) -> Form {
             false,
         ),
         Item::push_button(OK, M, BUTTONS_Y, &tr!("ok")).default(),
-        Item::push_button(CANCEL, M + BUTTON_W + 6, BUTTONS_Y, &tr!("cancel")),
+        Item::push_button(CANCEL, CANCEL_X, BUTTONS_Y, &tr!("cancel")),
     ];
     if wide {
         let hsl = dlg.hsl();
@@ -134,25 +138,33 @@ pub fn form(dlg: &ColorDlg) -> Form {
                 items.push(spin(id, sx, y, *value, *max));
             }
         }
-        let right = SPIN_COLS[1].2 + updown::WIDTH;
         items.push(Item::button(
             ADD,
-            Rect::new(RIGHT_X, BUTTONS_Y, right - RIGHT_X, BUTTON_H),
+            Rect::new(RIGHT_X, BUTTONS_Y, ADD_W, BUTTON_H),
             &tr!("colordlg-add"),
             true,
             false,
         ));
     }
-    let mut f = Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |form, room| {
-        let (w, h) = if form.item(FIELD).is_some() { CLIENT_WIDE } else { CLIENT_NARROW };
-        // OK stands at the left, where a client too narrow would push it out.
-        (w.min(room.0), h)
-    }));
+    let fit = FormScroll::new(&[OK, CANCEL, ADD], lay).inset(0, ROW_GAP);
+    let mut f = Form::new(items).fits(fit);
     f.focus_id(OK);
     if dlg.grid.is_some() {
         f.set_focus(None);
     }
     f
+}
+
+/// OK and Cancel stand at the left, where a client too narrow would push them out, so Add gives way.
+fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
+    let (w, h) = if form.item(FIELD).is_some() { CLIENT_WIDE } else { CLIENT_NARROW };
+    let w = w.min(room.0);
+    if let Some(add) = form.item_mut(ADD) {
+        let right = (RIGHT_X + ADD_W).min(w - M);
+        add.rect.x = (right - ADD_W).max(CANCEL_X + BUTTON_W + 6);
+        add.rect.width = right - add.rect.x;
+    }
+    (w, h)
 }
 
 /// `skip` is the spinner being typed in.

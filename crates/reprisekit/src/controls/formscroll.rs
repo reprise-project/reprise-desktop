@@ -137,6 +137,11 @@ impl FormScroll {
         }
     }
 
+    /// What `form` takes where nothing cuts it, in px at its text size.
+    pub(crate) fn whole(&self, form: &mut Form) -> (i32, i32) {
+        form.units().size((self.lay)(form, (i32::from(i16::MAX), i32::from(i16::MAX))))
+    }
+
     /// [`FormScroll::reveal_focus`], then back until the head items' top-left shows.
     fn reveal_under_head(&mut self, form: &mut Form) {
         self.reveal_focus(form);

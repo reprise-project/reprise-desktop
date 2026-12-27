@@ -129,12 +129,13 @@ impl HotspotDialog {
             let y = CAPS_Y + LINE_H + WARNING_GAP;
             items.push(Item::lines_at("warning", MARGIN, y, CLIENT.0 - 2 * MARGIN, &lines));
         }
+        let fit = FormScroll::new(&["start", CANCEL], |form, _| {
+            let end = form.item(CANCEL).map_or(0, |it| it.rect.bottom());
+            (CLIENT.0, end + MARGIN)
+        });
         let mut d = HotspotDialog {
             device: device.to_string(),
-            form: Form::new(items).fits(FormScroll::new(&["start", CANCEL], |form, _| {
-                let end = form.item(CANCEL).map_or(0, |it| it.rect.bottom());
-                (CLIENT.0, end + MARGIN)
-            })),
+            form: Form::new(items).fits(fit.inset(0, BTN_Y - (CAPS_Y + LINE_H))),
             client: (CLIENT.0, CLIENT.1 + grow),
             opened: spot,
             kept,
