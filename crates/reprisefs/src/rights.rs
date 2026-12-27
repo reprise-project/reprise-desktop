@@ -59,7 +59,7 @@ pub struct Rights {
 
 impl Rights {
     /// Those of the item at `path`: of a link its owner alone, as it has no permissions of its own.
-    /// None when they cannot be read; on a drive that makes them up, a line that says so.
+    /// None when they cannot be read; on a drive that makes them up, a line in their place.
     pub fn read(path: &Path) -> Option<Rights> {
         use std::os::unix::fs::MetadataExt;
         let meta = std::fs::symlink_metadata(path).ok()?;
@@ -182,7 +182,7 @@ impl Rights {
     /// labels.
     pub fn lines(&self, names: &Names) -> Vec<(String, usize)> {
         if self.unkept {
-            return vec![(tr!("rights-drive"), 0)];
+            return vec![(tr!("rights-not-told"), 0)];
         }
         let labels = (self.choices.as_ref()).map(|c| c.labels(names));
         let Some(all) = &self.lines else {
