@@ -778,7 +778,13 @@ impl DiskUsage {
                 (self.form).tab_beside_list(k.sym == keysym::ISO_LEFT_TAB || k.mods.shift);
                 Reply::redraw()
             }
-            _ if on_list && k.is_enter() => self.open_picked(ctx),
+            _ if on_list && k.is_enter() => {
+                // In a folder just opened the ring stands on the first row, which is not picked.
+                if self.list.selected().is_none() {
+                    self.list.select(self.list.view.selection.focus, r, ctx);
+                }
+                self.open_picked(ctx)
+            }
             _ if on_list && k.is_delete() => match self.picked_path() {
                 Some(p) if self.picked().is_some_and(|l| l.kind != Kind::Mount) => {
                     self.ask_trash(p)
