@@ -2783,6 +2783,28 @@ fn a_file_that_took_the_name_while_the_sheet_was_up_gets_no_choice() {
 }
 
 #[test]
+fn what_a_change_of_everything_inside_left_is_told_over_the_sheet_that_asked() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let full = dir.folder("Reports");
+    let file = full.file("a.txt", "a");
+    with_mode(&file, 0o600);
+    std::fs::hard_link(&file, dir.path().join("again.txt")).expect("a second name");
+    with_mode(&full, 0o770);
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.open_properties(&full, "Reports", "Reports", &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let p = ex.props.as_mut().expect("the sheet");
+    p.general_mut().set_combo(ALLOW_OTHERS, CAN_OPEN);
+    p.follow_rights();
+    p.general_mut().set_check_state(ALLOW_INSIDE, CheckState::On);
+    ex.props_outcome(propsheet::Event::Apply, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let Some(Dialog::Message { title, .. }) = ex.dialog() else { panic!("a box") };
+    assert_eq!(title, "Some Items Keep Their Permissions");
+    assert_eq!(ex.parent_of(ex.dialog_win()), PROPS);
+}
+
+#[test]
 fn a_change_undo_has_no_room_for_asks_first_and_then_goes_without() {
     use reprisekit::controls::dlgtemplate;
     let dir = tempfile::tempdir().expect("a temp dir");

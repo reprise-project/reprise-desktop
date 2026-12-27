@@ -723,7 +723,7 @@ impl Explorer {
             None => self.record_removal(&mut r, ctx),
         };
         if let Some((title, text)) = r.failed.take() {
-            reply = reply.and(self.message_box(&title, text, ctx));
+            reply = reply.and(self.message_over(self.asked_from(&r), &title, text, ctx));
         }
         if let Some(picked) = r.no_undo.take() {
             let from = self.place.title_in(&self.shares.shares);
@@ -743,6 +743,11 @@ impl Explorer {
             reply = reply.and(self.reverse_last(redo, ctx));
         }
         Some(reply)
+    }
+
+    /// The Properties sheet that asked for the changes of `r`, while it is open.
+    fn asked_from(&self, r: &Removing) -> Option<crate::dialogs::SheetId> {
+        matches!(r.purpose, Purpose::Rights | Purpose::Attrs).then(|| self.sheet_on(&r.paths))?
     }
 
     /// Records what the call that a removal was given up on for did once it returned.
@@ -822,7 +827,8 @@ impl Explorer {
         if r.purpose == Purpose::Rename && r.failed.is_none() && !r.progress.meter.cancelled() {
             self.select_renamed(r.paths.clone(), r.since, ctx);
         }
-        if matches!(r.purpose, Purpose::Rights | Purpose::Attrs) {
+        let sheet = self.asked_from(r);
+        if sheet.is_some() {
             reply = reply.and(self.insides_written(&r.paths, ctx));
         }
         let warned = take(&mut r.left_out)
@@ -831,7 +837,7 @@ impl Explorer {
             .or_else(|| reprisefs::rights::kept_box(&take(&mut r.kept)))
             .or_else(|| take(&mut r.attrs).left_box());
         if let Some((title, text)) = warned {
-            reply = reply.and(self.warning_over(None, &title, text, ctx));
+            reply = reply.and(self.warning_over(sheet, &title, text, ctx));
         }
         if let Some((read, moved)) = &mut r.cut
             && !moved.is_empty()
