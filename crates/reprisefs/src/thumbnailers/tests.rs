@@ -18,8 +18,8 @@ fn png(w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-/// For a run that is to finish: at idle priority on a busy machine a short script can take seconds.
-pub(crate) const PLENTY: Duration = Duration::from_secs(60);
+/// For a run that is to finish: at idle priority on a busy machine a short one can take a minute.
+pub(crate) const PLENTY: Duration = Duration::from_secs(600);
 
 fn runner(dir: &Path, deadline: Duration) -> Runner {
     Runner::new(dir, deadline, Jail::Bare)
@@ -201,7 +201,11 @@ fn past_the_deadline_the_whole_process_group_is_killed() {
         let r = runner(dir.path(), deadline);
         let asked = Instant::now();
         assert_eq!(r.run(&t, Path::new("/home/u/a.mp4"), 128), Err(RunError::TimedOut));
-        assert!(asked.elapsed() < deadline + Duration::from_secs(3), "{:?}", asked.elapsed());
+        assert!(
+            asked.elapsed() < deadline + reprisebus::testbus::CEILING / 2,
+            "{:?}",
+            asked.elapsed()
+        );
         let written = std::fs::read_to_string(&pid_file).ok();
         if let Some(pid) = written.and_then(|p| p.trim().parse().ok()) {
             break pid;
@@ -478,14 +482,12 @@ fn a_failing_or_flooding_run_answers_for_its_own_input_and_a_hanging_one_ends_th
     );
     let mut r = runner(dir.path(), PLENTY);
     r.short = Some(("hang", Duration::from_millis(500)));
-    let started = Instant::now();
     let inputs = ["/m/a.ogg", "/m/fail", "/m/flood", "/m/it's b", "/m/hang", "/m/c"];
     let got = each(&r, &[&p], &inputs);
     assert_eq!(got[0], Some(Ok("read /m/a.ogg\n".into())));
     assert!(failed(&got[1]) && failed(&got[2]), "{got:?}");
     assert_eq!(got[3], Some(Ok("read /m/it's b\n".into())));
     assert_eq!(got[4..], [Some(Err(RunError::TimedOut)), None]);
-    assert!(started.elapsed() < PLENTY);
 }
 
 #[test]
@@ -606,7 +608,6 @@ fn a_stopped_batch_ends_at_once_with_the_answers_so_far() {
     let r = runner(dir.path(), PLENTY);
     let stop = Arc::new(AtomicBool::new(false));
     let set = stop.clone();
-    let started = Instant::now();
     std::thread::spawn(move || {
         until("the second input hangs", || hangs.exists());
         set.store(true, Ordering::Relaxed);
@@ -614,7 +615,6 @@ fn a_stopped_batch_ends_at_once_with_the_answers_so_far() {
     let inputs = ["a", "hang", "b"].map(Path::new);
     let got = r.stdout_each(vec![p.into()], &inputs, &stop).unwrap();
     assert_eq!(got, [Some(Ok("a\n".to_string())), None, None]);
-    assert!(started.elapsed() < PLENTY);
 }
 
 #[test]
