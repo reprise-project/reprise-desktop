@@ -18,7 +18,7 @@ use crate::look::widgets::{
     draw_calc_key, draw_checkbox_state, draw_checkbox_state_disabled, draw_disabled_field,
     draw_disabled_label, draw_edit_dropping, draw_edit_field, draw_focus_ring, draw_group_box,
     draw_label, draw_link, draw_progress, draw_radio, draw_radio_disabled, draw_running_progress,
-    draw_sheet_clock, draw_shield_button, draw_trackbar, draw_well, group_label_ink, page,
+    draw_sheet_clock, draw_shield_button, draw_trackbar, draw_well, page,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -242,13 +242,6 @@ pub fn draw_only(
                         draw_disabled_label(c, text, p, lr, &line, Align::Left, px, None);
                     }
                 }
-            }
-            Control::GroupTitle(title) => {
-                let dy = p.look.style().map_or(0, |st| st.group_label.nudge.1);
-                let r = at_ink(Rect::new(r.x, r.y + dy * s, r.width, r.height));
-                let r = text.ink_box(r, title, false, px, c.scale());
-                let ink = group_label_ink(p);
-                draw_label(c, text, p, r, title, ink, Align::Left, px);
             }
             Control::Group { title: label, enabled } => {
                 // The label is laid out at its ink, 10 px in; the line's break opens 2 px before

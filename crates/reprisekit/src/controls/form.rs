@@ -114,9 +114,6 @@ pub enum Control {
         title: String,
         enabled: bool,
     },
-    /// A group box title set on its own, over a [`Control::Blank`] break in the group's top line,
-    /// for one the group's own inset does not place.
-    GroupTitle(String),
     Separator,
     /// A solid `button_shadow` rule, where no etched divider fits.
     Rule,

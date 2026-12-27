@@ -431,14 +431,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 reprisekit::classic::widgets::CheckState::Mixed,
                 reprisekit::classic::widgets::CheckState::On,
             ]);
-            let adv = filesheet::advanced_form(
-                subject,
-                None,
-                robots,
-                text,
-                px,
-                reprisekit::theme::TextUnits::ONE,
-            );
+            let adv = filesheet::advanced_form(subject, None, robots);
             form::draw(&mut adv_c, text, &p, &adv, true, px);
             c.blit_canvas(x, 4630, &adv_c);
         }

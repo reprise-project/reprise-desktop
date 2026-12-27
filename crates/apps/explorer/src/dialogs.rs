@@ -855,14 +855,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let icon = IconSlot::chrome(&mut ctx.icons, &["document-properties"], 32);
-        let form = reprisekit::controls::filesheet::advanced_form(
-            subject,
-            icon.icon(),
-            robots,
-            &self.dialog_text,
-            self.forms.fonts.size_px,
-            self.forms.text,
-        );
+        let form = reprisekit::controls::filesheet::advanced_form(subject, icon.icon(), robots);
         let live = robots.is_some();
         self.raise(Dialog::Advanced { form, subject, live, icon })
     }

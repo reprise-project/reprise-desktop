@@ -668,7 +668,6 @@ pub fn draw_calendar_band(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool) -> 
     classic::widgets::calendar_letters(p.cs)
 }
 
-/// Also [`crate::controls::form::Control::GroupTitle`]'s ink.
 pub fn group_label_ink(p: &Paint) -> Color {
     p.look
         .style()

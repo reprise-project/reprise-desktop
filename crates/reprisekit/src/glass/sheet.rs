@@ -549,31 +549,6 @@ mod tests {
         assert_eq!(got, black(&want), "the label sits a pixel up and left");
     }
 
-    #[test]
-    fn a_glass_group_title_rides_a_pixel_higher_at_its_own_x() {
-        use crate::controls::form::{self, Form, Item};
-        let theme = glass();
-        let text = TextRenderer::load(&theme.fonts);
-        let px = theme.fonts.size_px;
-        let mut got = filled(120, 40, 1, FACE);
-        let f = Form::new(vec![Item::group_title("t", 10, 12, 80, "Choices")]);
-        form::draw(&mut got, &text, &theme.paint(), &f, false, px);
-        let mut want = filled(120, 40, 1, FACE);
-        let r = Rect::new(10, 11, 80, crate::classic::widgets::LINE_H);
-        crate::classic::widgets::draw_label(
-            &mut want,
-            &text,
-            r,
-            "Choices",
-            false,
-            Color::rgb(0, 0, 0),
-            crate::text::Align::Left,
-            px,
-            1,
-        );
-        assert!(got == want, "the title is drawn at x 10, a row above y 12");
-    }
-
     fn strip_hot(s: i32, hot: Option<usize>) -> Canvas {
         let theme = glass();
         let text = TextRenderer::load(&theme.fonts);
