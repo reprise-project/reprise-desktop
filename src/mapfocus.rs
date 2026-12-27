@@ -213,9 +213,12 @@ pub const CLOSE_ANSWER: Duration = Duration::from_secs(5);
 
 /// Whose next window may take the keyboard from `heir`, which has it meanwhile: the Wayland
 /// connection or X11 process `client`, whose window left with it or was asked to close.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Handover {
     pub client: usize,
+    /// The app scope of the start through Wine that X11 process `client` runs in. Every X11
+    /// process there counts as `client`: an installer starts the program it installed as another.
+    pub wine: Option<std::path::PathBuf>,
     pub heir: Option<crate::window::WindowId>,
     pub turns: u64,
     /// The user's input count then, where any input since ends it: X11 programs share a

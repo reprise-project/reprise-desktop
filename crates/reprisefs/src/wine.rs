@@ -38,6 +38,12 @@ fn entry_on(installed: impl Fn(&str) -> bool) -> Option<AppEntry> {
     apps::parse_desktop_any(&text, &ID.parse().ok()?)
 }
 
+/// Whether `app`, a desktop entry id without `.desktop`, runs in Wine: [`entry`], a package's
+/// `wine` or one from the folder `wine` of the menu builder, which starts each id there.
+pub fn starts(app: &str) -> bool {
+    format!("{app}.desktop") == ID || app == "wine" || app.starts_with("wine-")
+}
+
 /// Wine's menu builder writes one for each program installed under Wine.
 pub fn wrote_entry(file: &apps::EntryFile) -> bool {
     apps::is_below(file, "applications/wine")
@@ -236,6 +242,20 @@ mod tests {
         let text =
             format!("[Desktop Entry]\nType=Application\nName=O\nExec=o %f\nMimeType={types};\n");
         apps::parse_desktop(&text, &"o.desktop".parse().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_start_by_reprise_the_package_or_the_menu_builder_runs_in_wine() {
+        for (app, runs) in [
+            ("reprise-wine", true),
+            ("wine", true),
+            ("wine-stable", true),
+            ("wine-Programs-Notepad++-Notepad++", true),
+            ("winetricks", false),
+            ("foot", false),
+        ] {
+            assert_eq!(starts(app), runs, "{app}");
+        }
     }
 
     #[test]

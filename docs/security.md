@@ -348,7 +348,7 @@ Explorer marks what a file job puts up by itself, such as its progress. A window
 In four more cases a window follows one of its own program, as long as the keyboard has not moved on since and you have not turned:
 
 - **Shown again.** Within 0.5 s a window that had the keyboard comes back after hiding, or its program makes the same main window again: same app ID and title, or for X11 the same class and the same window or title. Typing on is no turn here, but a press anywhere is. Each window that left is replaced once.
-- **The next box.** The program's window closed or hid while it had the keyboard, and the next one comes within 1 s. A splash or menu of an X11 program hands nothing on. After an X11 window, any key, press or tap ends this.
+- **The next box.** The program's window closed or hid while it had the keyboard, and the next one comes within 1 s. A splash or menu of an X11 program hands nothing on. After an X11 window, any key, press or tap ends this. X11 programs of one start that Reprise made through Wine count as one program here, such as an installer and the program that it opens at its end. Those of two starts do not.
 - **After a drop.** The program took your drop, and its next window comes within 3 s, before any input to another program or to Reprise. This holds for one window, not for a sticky note or an X11 program.
 - **After a close.** Reprise or another program asked it to close from outside its windows, such as with Task Manager's `End Task` or the taskbar, and its save box comes within 5 s. When several programs are ended at once, only the first box takes the keyboard. If another program sent the close, your next input counts as a turn wherever it goes.
 
