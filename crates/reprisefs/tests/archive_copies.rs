@@ -1,6 +1,7 @@
 //! What the programs do with a file copied out of a compressed folder. Its own binary, in a test
 //! session of its own, so its cache and data folders start empty and go with the session.
 
+use reprisebus::testsession::TestDir as _;
 use reprisefs::{archive, archivecopy, recent};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -18,8 +19,11 @@ fn home() -> PathBuf {
 
 /// A read-only copy named `name` in a fresh scratch folder, as Explorer leaves one.
 fn copy(name: &str, bytes: &[u8]) -> PathBuf {
-    let copy = archive::scratch(&archive::Store::Cache).expect("a scratch folder").join(name);
-    std::fs::write(&copy, bytes).expect("write the copy");
+    copy_in(archive::Store::Cache, name, bytes)
+}
+
+fn copy_in(store: archive::Store, name: &str, bytes: &[u8]) -> PathBuf {
+    let copy = archive::scratch(&store).expect("a scratch folder").file(name, bytes);
     std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o400)).expect("chmod");
     copy
 }
@@ -64,6 +68,18 @@ fn a_background_from_a_compressed_folder_is_kept_in_the_data_dir() {
     assert_eq!(archivecopy::lasting_background(&own).expect("own"), own);
     let around = session("XDG_CACHE_HOME").join("reprise/archives/../../docs/dunes.png");
     assert_eq!(archivecopy::lasting_background(&around).expect("own"), around);
+}
+
+#[test]
+fn a_background_from_an_archive_on_an_encrypted_drive_is_refused_and_leaves_no_copy() {
+    let locked = copy_in(archive::Store::Memory(None), "vault.png", b"secret");
+    let refused = archivecopy::lasting_background(&locked).expect_err("refused");
+    assert_eq!(
+        refused.to_string(),
+        "Copy the picture out of its compressed folder first, as that folder is on an encrypted \
+         drive."
+    );
+    assert!(!session("XDG_DATA_HOME").join("reprise/backgrounds/vault.png").exists());
 }
 
 #[test]

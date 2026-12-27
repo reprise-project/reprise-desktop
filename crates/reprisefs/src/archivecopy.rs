@@ -186,7 +186,7 @@ pub fn dialog_folder(path: &Path) -> Option<PathBuf> {
 }
 
 /// What `[wallpaper] image` points at for `picture`: itself, or for an archive copy a file in the
-/// data folder that outlives the scratch folder. One there with the same bytes is used again.
+/// data folder that outlives the scratch folder, unless its archive's drive can be locked.
 pub fn lasting_background(picture: &Path) -> io::Result<PathBuf> {
     use std::io::Write;
     use std::os::unix::fs::MetadataExt;
@@ -199,6 +199,9 @@ pub fn lasting_background(picture: &Path) -> io::Result<PathBuf> {
     let name = picture.file_name().ok_or_else(|| io::Error::other(tr!("background-no-name")))?;
     // The config holds the path as UTF-8.
     let name = OsString::from(name.to_string_lossy().into_owned());
+    if !crate::thumbnails::may_keep(picture, &std::fs::metadata(picture)?, &dir) {
+        return Err(io::Error::other(tr!("background-encrypted")));
+    }
     let bytes = std::fs::read(picture)?;
     std::fs::create_dir_all(&dir)?;
     let same = |p: &Path| {
