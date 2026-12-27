@@ -1792,7 +1792,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
     if let Some((i, ed)) = &lv.edit {
         let b = lv.edit_rect(lay, *i, text, px).scaled(s);
         let caret = Caret::new(p.active, c.caret_on());
-        draw_rename_box(c, text, p, ed, b, px, caret);
+        draw_fitted_rename_box(c, text, p, ed, b, px, caret);
     }
 }
 
@@ -1947,6 +1947,22 @@ pub(crate) fn draw_rename_box(
     if let Some(spot) = c.take_spot() {
         c.report_spot(TextSpot { field: b, home, ..spot });
     }
+}
+
+/// [`draw_rename_box`] in a `b` as wide as `ed`'s text, wider by what an input method composes.
+pub(crate) fn draw_fitted_rename_box(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    ed: &TextEdit,
+    b: Rect,
+    px: u32,
+    caret: Caret,
+) {
+    let (shown, ..) = crate::controls::iconview::rename_shown(ed, c.preedit(), caret);
+    let more = text.measure(shown.text(), false, px) - text.measure(ed.text(), false, px);
+    let b = Rect { width: b.width + more * p.s, ..b };
+    draw_rename_box(c, text, p, ed, b, px, caret);
 }
 
 pub fn draw<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>>(

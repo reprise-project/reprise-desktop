@@ -1333,6 +1333,8 @@ fn a_rename_box_growing_with_its_text_stays_one_field_for_the_input_method() {
             );
         }
         assert!(fields.len() > 1, "{mode:?}: the box grew");
+        let composing = drawn(1, "item1", "nihao wo men qu").field;
+        assert_eq!(composing, drawn(1, "item1nihao wo men qu", "").field, "{mode:?}");
         let next = ime.sync(Some(drawn(2, "item2", "")));
         assert_eq!(
             next[..3],
