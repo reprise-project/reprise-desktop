@@ -53,6 +53,8 @@ pub struct TextEdit {
     limit: Option<Limit>,
     /// A pick by the pointer or Shift waits to be offered ([`TextEdit::settle_pick`]).
     picked: bool,
+    /// The byte a rename box last drew from.
+    pub(crate) first: Cell<usize>,
 }
 
 impl std::fmt::Debug for TextEdit {
