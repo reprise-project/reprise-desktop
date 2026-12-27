@@ -265,14 +265,15 @@ impl State {
         }
     }
 
-    /// The fullscreen windows that keep their screen to themselves, over its taskbar: each one
-    /// shown, until another window on that screen has the keyboard after it. Windows elsewhere
-    /// take nothing from it, nor do what it owns and the windows over a Reprise dialog.
+    /// The shown fullscreen windows that lie over their screen's taskbar: until that bar or another
+    /// window there, not one they own or one over a Reprise dialog, has the keyboard after them.
     fn screen_keepers(&self) -> Vec<WindowId> {
         let bound = self.bind_window();
+        let bar = (self.bar_shared.keys).and_then(|k| self.bar(k.bar)).map(|b| &b.output);
         (self.windows.iter())
             .filter(|x| x.fullscreen && self.shown_here(x.id))
             .map(|x| x.id)
+            .filter(|&k| bar.is_none() || self.fit_output(k).as_ref() != bar)
             .filter(|&k| bound == Some(k) || self.screen_takers(k).is_empty())
             .collect()
     }
@@ -1655,12 +1656,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_taskbar_taking_the_keyboard_keeps_a_fullscreen_window_over_it() {
+    fn the_taskbar_shows_over_a_fullscreen_window_while_it_has_the_keyboard() {
         let mut two = TwoScreens::new();
-        two.h.state.focus_window(two.show.id);
-        two.h.state.focus_taskbar(false);
-        assert!(two.h.state.bar_shared.keys.is_some());
-        assert_eq!(two.bars_reached(), [false, true]);
+        for leave in [State::leave_bar_keys, State::end_bar_keys] {
+            two.h.state.focus_window(two.show.id);
+            assert_eq!(two.bars_reached(), [false, true]);
+            two.h.state.focus_taskbar(false);
+            two.h.roundtrip(&mut two.c);
+            assert!(two.h.state.bar_shared.keys.is_some());
+            assert_eq!(two.bars_reached(), [true, true]);
+            leave(&mut two.h.state);
+            two.h.roundtrip(&mut two.c);
+            assert_eq!(two.bars_reached(), [false, true]);
+        }
     }
 
     /// Pids no process has, so neither program descends from the other.
