@@ -304,5 +304,6 @@ impl Notepad {
             Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
         )
         .yes_no(1)
+        .armed()
     }
 }

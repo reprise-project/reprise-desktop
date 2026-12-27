@@ -329,7 +329,7 @@ impl MsgBox {
     }
 
     /// Holds keys and presses back for [`form::CONSENT_ARM`] after the box gets the keyboard, for a
-    /// box that may map while the user is still typing.
+    /// box that comes by itself: a key or click may be meant for what was there before.
     pub fn armed(mut self) -> MsgBox {
         self.gate = Some(form::Arm::prompt(Instant::now()));
         self
