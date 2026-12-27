@@ -451,7 +451,6 @@ impl Form {
                 | Control::Lines(_)
                 | Control::GreyedLines(_)
                 | Control::Group { .. }
-                | Control::GroupTitle(_)
                 | Control::Separator
                 | Control::Rule
                 | Control::Progress { .. }

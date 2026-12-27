@@ -294,10 +294,7 @@ impl Form {
                         need: measure(label) + 2 * fit::BUTTON_PAD + shield_lead(it, u),
                     },
                     Control::Group { .. } => fit::Kind::Group,
-                    Control::GroupTitle(_)
-                    | Control::Blank
-                    | Control::Separator
-                    | Control::Rule => fit::Kind::Apart,
+                    Control::Blank | Control::Separator | Control::Rule => fit::Kind::Apart,
                     _ => fit::Kind::Fixed,
                 };
                 (r, kind)

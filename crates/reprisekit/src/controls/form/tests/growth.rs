@@ -260,7 +260,6 @@ fn grown_labels_keep_their_descenders() {
                 for dy in 0..4 {
                     let f = Form::new(vec![
                         Item::group("g", Rect::new(6, 10 + dy, 220, 150), "Group gypsy"),
-                        Item::group_title("t", 16, 26 + dy, 180, "Title gypsy"),
                         Item::label_at("l", 16, 44 + dy, 180, "&Label gypsy").enabled(on),
                         Item::check("c", 16, 62 + dy, "&Check gypsy").enabled(on),
                         Item::radio("r", 16, 80 + dy, "&Radio gypsy", "rg").enabled(on),
@@ -330,7 +329,6 @@ fn a_bar_hanging_past_the_descent_keeps_its_ink() {
         for (s, by_canvas) in [(1, false), (2, false), (2, true)] {
             let f = Form::new(vec![
                 Item::group("g", Rect::new(6, 10, 400, 200), "Group 1|1"),
-                Item::group_title("t", 16, 30, 380, "Title 1|1"),
                 Item::label_at("l", 16, 50, 380, "Color|Solid"),
                 Item::check("c", 16, 70, "Check 1|1"),
                 Item::radio("r", 16, 90, "Radio 1|1", "rg"),

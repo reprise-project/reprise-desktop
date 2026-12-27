@@ -608,10 +608,7 @@ mod tests {
                         .map(|(it, &(r, group))| {
                             let apart = matches!(
                                 it.control,
-                                Control::Blank
-                                    | Control::GroupTitle(_)
-                                    | Control::Separator
-                                    | Control::Rule
+                                Control::Blank | Control::Separator | Control::Rule
                             );
                             !group && !apart && !r.is_empty()
                         })
@@ -758,7 +755,7 @@ mod tests {
         let mut out = Vec::new();
         for it in &f.items {
             let named = match &it.control {
-                C::Label { text, .. } | C::GroupTitle(text) => {
+                C::Label { text, .. } => {
                     label = Some(shown(text));
                     continue;
                 }
@@ -871,9 +868,7 @@ mod tests {
                 }
             }
             titles.extend(f.items.iter().filter_map(|it| match &it.control {
-                C::Group { title: t, .. } | C::GroupTitle(t) => {
-                    Some((p, reprisekit::text::split_mnemonic(t).0))
-                }
+                C::Group { title: t, .. } => Some((p, reprisekit::text::split_mnemonic(t).0)),
                 _ => None,
             }));
         }

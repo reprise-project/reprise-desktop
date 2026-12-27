@@ -249,10 +249,6 @@ impl Item {
         Item::new(id, rect, Control::Group { title: title.into(), enabled: true })
     }
 
-    pub fn group_title(id: &'static str, x: i32, y: i32, w: i32, title: &str) -> Item {
-        Item::new(id, Rect::new(x, y, w, LINE_H), Control::GroupTitle(title.into()))
-    }
-
     pub fn progress(id: &'static str, rect: Rect, done: u32, of: u32) -> Item {
         Item::new(id, rect, Control::Progress { done, of, running: false })
     }
