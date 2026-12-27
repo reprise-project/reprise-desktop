@@ -2,10 +2,10 @@
 
 use super::{
     ADD, AUDIO_DEVICES, Area, BACKUP_EXPORT, BACKUP_FROM_DESKTOP, BACKUP_IMPORT, BACKUP_STATUS,
-    DEBUG_IN_CAPTURES, DEBUG_OVERLAY, EDIT_FILE, FORGET, GX, PASSWORD_PROMPTS, PRIVACY_LOCATION,
-    PROMPTS_ROW, REMOVE, SHM_GPU_COPY, SHM_GPU_COPY_WHY, THUMBNAILERS, THUMBS, THUMBS_CLEAR,
-    THUMBS_CLEARED, THUMBS_MB, X, X11_NATIVE_SCALE, button, choice, combo, combo_of, edit,
-    ends_track, field, grey_choices, group, list, permissions, radio, spin, time,
+    DEBUG_IN_CAPTURES, DEBUG_OVERLAY, EDIT_FILE, FORGET, GX, PASSWORD_PROMPTS, PERMISSIONS_NOTE,
+    PRIVACY_LOCATION, PROMPTS_ROW, REMOVE, SHM_GPU_COPY, SHM_GPU_COPY_WHY, THUMBNAILERS, THUMBS,
+    THUMBS_CLEAR, THUMBS_CLEARED, THUMBS_MB, X, X11_NATIVE_SCALE, button, choice, combo, combo_of,
+    edit, ends_track, field, grey_choices, group, list, permissions, radio, spin, time,
 };
 use crate::model::Label;
 use crate::model::{
@@ -166,6 +166,12 @@ pub fn privacy(a: Area) -> Form {
         ),
         Item::check(PRIVACY_LOCATION, GX, 66, &tr!("label-privacy-privacy_location")),
         button(FORGET, a.gright() - BUTTON_W, 61, &tr!("label-privacy-permission_forget")),
+        Item::new(
+            PERMISSIONS_NOTE,
+            Rect::new(GX, prompts_y, a.gw() - PROMPTS_W - 8, 2 * LINE_H),
+            Control::Lines(Vec::new()),
+        )
+        .live(),
         Item::button(
             PASSWORD_PROMPTS,
             Rect::new(a.gright() - PROMPTS_W, prompts_y, PROMPTS_W, BUTTON_H),
