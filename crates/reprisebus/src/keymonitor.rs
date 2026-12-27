@@ -49,6 +49,8 @@ pub struct Key {
     /// The character the keysym types, or 0.
     pub unichar: u32,
     pub time_ms: u32,
+    /// Typed into a password field: only a client that grabs the press hears of the key.
+    pub secret: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,7 +113,8 @@ pub struct Grabs {
     /// The keysym of each grabbed press, by keycode, until its release.
     held: HashMap<u32, u32>,
     taps: Taps,
-    /// The keycodes pressed while private ([`Grabs::withheld`]), until their release.
+    /// The keycodes whose press was private ([`Grabs::withheld`], [`Key::secret`]), until their
+    /// release.
     hidden: HashSet<u32>,
 }
 
@@ -201,10 +204,14 @@ impl Grabs {
         }
         let grabbed_modifier = (self.clients.iter()).any(|c| c.modifiers.contains(&k.keysym));
         let lone = self.taps.lone(k, grabbed_modifier, repeat_delay);
-        let tell = (self.clients.iter())
-            .filter(|c| c.watch || self.grabs_for(c, k))
+        let secret = k.pressed && k.secret;
+        let tell: Vec<_> = (self.clients.iter())
+            .filter(|c| c.watch && !secret || self.grabs_for(c, k))
             .map(|c| c.name.clone())
             .collect();
+        if secret && tell.is_empty() {
+            self.hidden.insert(k.keycode);
+        }
         let grabbed = if !k.pressed {
             self.held.remove(&k.keycode).is_some()
         } else if grabbed_modifier && !lone {
@@ -546,7 +553,7 @@ mod tests {
 
     /// A key whose keycode stands for its keysym's key.
     fn key(pressed: bool, keysym: u32, mods: u32, time_ms: u32) -> Key {
-        Key { pressed, keysym, mods, keycode: keysym & 0xff, unichar: 0, time_ms }
+        Key { pressed, keysym, mods, keycode: keysym & 0xff, unichar: 0, time_ms, secret: false }
     }
 
     /// Watches every key and grabs Insert and Ctrl+S.

@@ -315,6 +315,8 @@ The monitor neither reports nor holds back a key:
 
 Nor does it report the release of a key pressed in one of those, even when the key comes up later.
 
+In a password field of any other program the monitor does not report what you type, if the program marks the field as one over Wayland's text input protocol. A key that the reader has grabbed as a command goes to the reader there too, and never into the field. Accepted: where nothing marks the field, the monitor reports a password like any other text. Among these are X11 programs, terminals, programs that type through `GTK_IM_MODULE`, and GTK and Qt Quick fields that only hide their letters.
+
 A reader can hold back only Insert, keypad Insert or Caps Lock as its own key, never Shift, Control, Alt or Super. It cannot take the power and sleep keys, a VT switch, or the shortcuts that lock, log off, turn off, exit, open Task Manager or stop the screen reader. So a reader that hangs cannot hold the keyboard.
 
 Typing never waits for the bus. Reprise drops presses when 256 are waiting, or when the accessibility registry leaves one unanswered for 5 seconds. A reader that hangs behind a working registry gets all the keys once it goes on.
