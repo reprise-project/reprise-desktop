@@ -3770,10 +3770,33 @@ fn a_save_whose_mode_is_refused_writes_in_place_and_keeps_the_mode() {
 
 #[test]
 fn a_save_on_a_drive_that_cannot_rename_over_a_file_writes_in_place() {
-    let (tmp, doc) = old_doc(0o644);
-    super::fileio::RENAME_FAILS.set(&[(libc::EEXIST, false)]);
-    write_document(&doc, b"new").expect("saved");
-    assert_eq!(texts(tmp.path()), [("doc.txt".into(), "new".into())].into());
+    for fs in [0xef53, 0x6969] {
+        let (tmp, doc) = old_doc(0o644);
+        super::fileio::RENAME_FAILS.set(&[(libc::EEXIST, false)]);
+        FS_TYPE.set(Some(fs));
+        let saved = write_document(&doc, b"new");
+        FS_TYPE.set(None);
+        saved.unwrap_or_else(|e| panic!("{fs:x}: {e}"));
+        assert_eq!(texts(tmp.path()), [("doc.txt".into(), "new".into())].into(), "{fs:x}");
+    }
+}
+
+#[test]
+fn a_save_lets_go_of_the_old_file_before_its_last_look_on_nfs_alone() {
+    for (fs, open) in [(0x6969, false), (0x4d44, true), (0xff53_4d42, true), (0xef53, true)] {
+        let (_tmp, doc) = old_doc(0o644);
+        let (at, there) = (doc.clone(), fs::metadata(&doc).unwrap());
+        let looked = dead::during("ask", &doc, move || {
+            assert_eq!(!crate::flock::tests::opened(&at).1.is_empty(), open, "{fs:x}: a document");
+        });
+        FS_TYPE.set(Some(fs));
+        let saved = super::write_document(&doc, Some(&there), b"new");
+        let kept = super::at::keep_open(&doc).is_some();
+        FS_TYPE.set(None);
+        looked.join().unwrap();
+        saved.unwrap();
+        assert_eq!(kept, open, "{fs:x}: a list or a shortcut");
+    }
 }
 
 #[test]

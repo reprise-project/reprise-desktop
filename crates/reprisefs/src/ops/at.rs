@@ -287,10 +287,17 @@ pub(crate) fn hold(fd: BorrowedFd) -> io::Result<OwnedFd> {
     open_at(cwd(), &c_path(&proc_path(fd))?, libc::O_PATH)
 }
 
-/// Holds what `path` names, a link itself, while another file takes its name. FAT frees a replaced
-/// file with its last descriptor, and that sends the new name to the stick before its data.
-pub(crate) fn keep_open(path: &Path) -> io::Result<OwnedFd> {
-    open_at(cwd(), &c_path(path)?, libc::O_PATH | libc::O_NOFOLLOW)
+/// Holds what `path` names, a link itself, while another file takes its name: FAT frees a replaced
+/// file at its last close, the new name on the stick before its data. None if [`moved_aside`].
+pub(crate) fn keep_open(path: &Path) -> Option<OwnedFd> {
+    let old = open_at(cwd(), &c_path(path).ok()?, libc::O_PATH | libc::O_NOFOLLOW).ok()?;
+    (!moved_aside(&old)).then_some(old)
+}
+
+/// Whether the drive of `held`, open here, first moves it aside when another file takes its name,
+/// as an NFS client does: nothing has the name for that moment. Asks the server.
+pub(crate) fn moved_aside(held: impl AsFd) -> bool {
+    super::put::fs_type(&proc_path(held.as_fd())) == Some(libc::NFS_SUPER_MAGIC as u64)
 }
 
 /// The `statfs` type of the file system `file` is on.

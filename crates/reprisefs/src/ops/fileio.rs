@@ -663,7 +663,7 @@ pub(super) fn save_error(path: &Path, e: io::Error) -> io::Error {
 /// The new file's `stat` is of its open file before that has the name: a program that writes there
 /// right after leaves other times.
 fn save(
-    spot: Spot,
+    mut spot: Spot,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<Option<std::fs::Metadata>> {
     use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
@@ -738,6 +738,10 @@ fn save(
             rename_free(dir, &named, dir, &spot.name).map_err(taken)
         }
         _ => {
+            // Asks the server, so before the last look.
+            if spot.held.as_ref().is_some_and(super::at::moved_aside) {
+                spot.held = None;
+            }
             if let Err(e) = spot.unchanged() {
                 spot.unlink(&named);
                 return Err(e);
@@ -774,7 +778,7 @@ fn taken(e: io::Error) -> io::Error {
 /// left it half written, on the way keeps the new one, under its own name if need be
 /// ([`LeftUnder`]). `tmp` is gone else.
 pub(crate) fn rename_over(tmp: &Path, path: &Path) -> io::Result<()> {
-    let spot = Spot::of(path, false)?;
+    let mut spot = Spot::of(path, false)?;
     let tmp = super::at::c_name(tmp.file_name().unwrap_or_default())?;
     match spot.rename_over(&tmp) {
         Err(e) => (spot.replace_after(&tmp, e).map(drop)).map_err(|e| save_error(path, e)),
@@ -797,7 +801,8 @@ struct Spot {
     name: std::ffi::CString,
     /// The path the walk took, for logs and test hooks.
     shown: PathBuf,
-    /// What is at `name`, never a link, held `O_PATH` as the walk found it.
+    /// What is at `name`, never a link, held `O_PATH` as the walk found it. None too during the
+    /// rename where it would be [`moved_aside`](super::at::moved_aside).
     held: Option<std::fs::File>,
     meta: Option<std::fs::Metadata>,
     /// Whether a link at the end of the path led here.
@@ -1104,12 +1109,15 @@ impl Spot {
     /// that leaves it half written. A drive may replace by removing the old file first
     /// (libsmbclient does) and fail between the two: `tmp` then takes the free name, or stays. An
     /// error names a `tmp` that stays, as it may be the only copy there.
-    fn replace_after(&self, tmp: &std::ffi::CStr, e: io::Error) -> io::Result<Replaced> {
+    fn replace_after(&mut self, tmp: &std::ffi::CStr, e: io::Error) -> io::Result<Replaced> {
         use std::os::unix::fs::MetadataExt;
         let Some(old) = &self.meta else {
             self.unlink(tmp);
             return Err(e);
         };
+        if self.held.is_none() {
+            self.held = self.open(libc::O_PATH | libc::O_NOFOLLOW).ok();
+        }
         match super::at::id_now(self.dir.as_fd(), &self.name) {
             Ok(now) if now == (old.dev(), old.ino()) => {
                 let done = match super::at::cannot_replace(&e) && old.is_file() {
