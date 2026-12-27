@@ -517,6 +517,16 @@ mod tests {
     }
 
     #[test]
+    fn a_menu_open_as_the_desktop_locks_closes() {
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
+        let menu = h.map_popup(&mut c, t, 100, 80);
+        crate::lockview::lock(&mut h.state);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.popups_done, [menu.popup]);
+    }
+
+    #[test]
     fn a_menu_its_client_hides_on_escape_gives_the_keyboard_back_to_its_window() {
         let (mut h, mut c, t) =
             crate::harness::Harness::new().screen_and_window("test.app", 300, 200);

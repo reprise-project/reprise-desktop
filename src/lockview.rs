@@ -625,8 +625,11 @@ pub fn seal(state: &mut State, raise: impl FnOnce(&mut State)) {
     state.close_panels();
     // A screenshot whose delay ends under the lock would show what the lock hides.
     state.cancel_waiting_shot();
-    // A client popup grab the drag holds would be set again at its end, under the lock.
-    state.dnd.dismiss_held_popup();
+    // An open menu would take the first keys after the lock. One that a drag holds would be set
+    // again at the drag's end, under the lock.
+    crate::popupgrab::dismiss(state);
+    // `refocus` closes the X11 ones.
+    crate::xwayland::menus::ask_again(state);
     // Before the focus clearing below: the drag's end puts the pointer back on a client, which it takes away.
     state.cancel_drag();
     state.abort_interaction();
@@ -640,8 +643,7 @@ pub fn seal(state: &mut State, raise: impl FnOnce(&mut State)) {
     state.raises.clear();
     raise(state);
     crate::saverview::locked(state);
-    // A client's popup grab keeps the keyboard on its popup, refuses the focus changes below and would
-    // leave a locker without keys. Ending it closes the popup.
+    // A grab would refuse the focus changes below and leave a locker without keys.
     let k = state.keyboard();
     k.unset_grab(state);
     let p = state.pointer();
@@ -921,6 +923,8 @@ fn remote_focus(state: &State) -> Option<RemoteFocus> {
 /// Focus a layer surface that claimed exclusive keyboard interactivity while locked, else what held
 /// the keyboard when the lock engaged, else the top window.
 fn refocus(state: &mut State, (prev, prev_layer, prev_desktop): Refocus) {
+    // An X11 menu open since before the lock would take the first keys.
+    crate::xwayland::menus::dismiss(state);
     if crate::layer::holds_keyboard(state) {
         // Recorded, not entered, while locked (by `layer::focus_layer` or mapping with exclusive interactivity).
         if let Some(s) = state.layers_shell.focused.clone() {

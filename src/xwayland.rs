@@ -110,8 +110,8 @@ pub struct Xwayland {
     claims: claims::Claims,
     /// The X11 menus `menus::dismiss` has pressed for.
     pressed: Vec<X11Window>,
-    /// The untyped override-redirect windows that showed while an X client held the pointer
-    /// grab: menus to `menus::is_open_menu`.
+    /// The override-redirect windows of no type or a dialog's that showed while an X client held
+    /// the pointer grab: menus to `menus::is_open_menu`.
     grabbing: Vec<X11Window>,
     /// The USSize each X window gave at its first map ([`State::x11_user_size`]), until it is
     /// destroyed.
@@ -1139,10 +1139,8 @@ impl XWaylandShellHandler for State {
         &mut self.xwayland.shell
     }
 
-    /// Xwayland draws X11 window `x` into `wl`: it becomes a window, which
-    /// maps on `wl`'s first buffer. Its frame follows its Motif hints, and
-    /// its icon is fetched. An untyped override-redirect window may be a
-    /// menu: the helper says whether an X client holds the pointer grab.
+    /// Xwayland draws X11 window `x` into `wl`, which maps on its first buffer. The helper reads
+    /// its icon and, for what may be a menu, whether an X client holds the pointer grab.
     fn surface_associated(&mut self, _xwm: XwmId, wl: WlSurface, x: X11Surface) {
         if let Some(old) = self.window_for_x11(&x) {
             self.destroy_window(old);
@@ -1150,7 +1148,7 @@ impl XWaylandShellHandler for State {
         let or = x.is_override_redirect();
         let csd = !or && !framed(&x);
         let id = x.window_id();
-        let untyped = x.window_type().is_none();
+        let maybe_menu = menus::maybe_menu(&x);
         let property = x.startup_id();
         let pid = client_pid(&x);
         let pidfd = pid.and_then(|p| crate::hang::process_pidfd(p).ok());
@@ -1173,7 +1171,7 @@ impl XWaylandShellHandler for State {
         }
         self.note_shadow(w);
         self.xwayland.send(helper::Req::Opened(id));
-        if or && untyped {
+        if maybe_menu {
             self.xwayland.send(helper::Req::Grabbed(id));
         }
         // The class and title are known now and the surface has no buffer yet: the first one has
