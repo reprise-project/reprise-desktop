@@ -423,9 +423,12 @@ mod tests {
         let grey = speaker(1, true);
         let mut two_hues = grey.clone();
         two_hues.fill_rect(Rect::new(4, 20, 4, 4), Color::rgb(0x30, 0x60, 0xC0));
+        let mut shaded = speaker(1, false);
+        shaded.fill_rect(Rect::new(4, 8, 8, 16), Color::rgb(0x80, 0x82, 0x84));
         for (name, theme, icon, kept) in [
             ("Onyx, grey and red", &onyx, &grey, false),
             ("Onyx, grey, red and blue", &onyx, &two_hues, true),
+            ("Onyx, shaded in two greys", &onyx, &shaded, true),
             ("Glass, grey and red", &glass, &grey, true),
         ] {
             let text = TextRenderer::load(&theme.fonts);
