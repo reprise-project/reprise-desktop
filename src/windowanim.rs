@@ -171,6 +171,12 @@ impl State {
             }
             return;
         }
+        // The portal takes the picture its prompt allowed as soon as the prompt is gone.
+        if self.win(w).is_some_and(|x| x.consent) {
+            self.finish_window_anim(w);
+            self.bar_shared.snaps = true;
+            return;
+        }
         if let Some(r) = self.ripple_frame(w) {
             self.water_ring(r);
         }
@@ -668,6 +674,24 @@ mod tests {
             h.state.window_anims.blank_stills = true;
             h.state.window_closing(w);
             assert_eq!(h.state.window_anims.list.is_empty(), reduce, "a closing too");
+        }
+    }
+
+    #[test]
+    fn a_portal_prompt_and_its_task_button_go_at_once() {
+        for consent in [false, true] {
+            crate::animclock::hold_clock();
+            let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
+            let (prompt, app) = crate::consent::tests::prompt_and_window(&mut h);
+            h.state.finish_window_anims();
+            crate::animclock::pass(1000);
+            crate::animclock::step(&mut h.state, crate::animclock::now());
+            h.state.window_anims.blank_stills = true;
+            let (mut client, window) = if consent { prompt } else { app };
+            client.destroy(window);
+            h.roundtrip(&mut client);
+            assert_eq!(h.state.window_anims.list.is_empty(), consent);
+            assert_eq!(h.state.bars[0].task_ghosts.is_empty(), consent);
         }
     }
 

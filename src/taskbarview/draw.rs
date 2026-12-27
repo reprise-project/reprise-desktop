@@ -137,7 +137,9 @@ impl State {
         let theme = if scale == 1 { Cow::Borrowed(base) } else { Cow::Owned(base.scaled(scale)) };
         let px = theme.icon_size();
         let active = self.active_task_window();
-        let slide = self.config.effects.task_button_slide && !self.task_dragging(bar.tree);
+        let slide = self.config.effects.task_button_slide
+            && !self.task_dragging(bar.tree)
+            && !self.bar_shared.snaps;
         let row_source = taskslide::RowSource {
             desktop: self.desktops.current,
             pins: (self.quicklaunch.iter())
