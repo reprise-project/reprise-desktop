@@ -2464,6 +2464,7 @@ pub(crate) mod tests {
     use crate::harness::x11::{X11Client, x_answer, x_once};
     use crate::window::FIXED_DIALOG_TAG;
     use x11rb::connection::Connection;
+    use x11rb::protocol::Event;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, InputFocus, PropMode};
     use x11rb::wrapper::ConnectionExt as _;
 
@@ -2509,7 +2510,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_program_that_takes_the_x_focus_again_each_time_is_answered_at_a_slow_rate() {
-        use x11rb::protocol::{Event, xproto};
+        use x11rb::protocol::xproto;
         const FOR: std::time::Duration = std::time::Duration::from_millis(500);
         let (mut h, x, _term, _) = beside_x11(true);
         let thief = h.map_x11(&x, "thief", 200, 100);
@@ -2564,14 +2565,23 @@ pub(crate) mod tests {
         move_x_focus(&x, thief_xid);
         let at = x_answer(&mut h, &x, &none, x_focus);
         assert_eq!(at, none, "taken before it answers");
-        move_x_focus(&x, asker_xid);
+        let asked = x_once(&mut h, &x, |c| {
+            let events = std::iter::from_fn(|| c.poll_for_event().expect("an event"));
+            let times = events.filter_map(|e| match e {
+                Event::ClientMessage(m) if m.window == asker_xid => Some(m.data.as_data32()[1]),
+                _ => None,
+            });
+            times.last()
+        });
+        let time = asked.filter(|t| *t != x11rb::CURRENT_TIME).expect("asked at a time");
+        (x.conn()).set_input_focus(InputFocus::NONE, asker_xid, time).expect("set_input_focus");
+        x.conn().flush().expect("X flush");
         h.run_for(SETTLED_MS);
         assert_eq!(x_once(&mut h, &x, x_focus), asker_xid, "its answer");
     }
 
     #[test]
     fn a_window_that_loses_the_x_focus_soon_after_taking_it_is_asked_again() {
-        use x11rb::protocol::Event;
         let (mut h, x, _term, heir) = beside_x11(false);
         let asker = map_asker(&mut h, &x);
         let asker_xid = h.x11_id(asker);

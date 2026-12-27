@@ -179,10 +179,10 @@ smithay-drm-extras.workspace = true
 input = { version = "0.10", default-features = false, features = ["libinput_1_26"] }
 # gbm_bo_map with write-only transfer flags (`gbm` maps read-write).
 gbm-sys = "0.4"
-# focus, `_NET_WM_ICON`, X11 programs' bells (XKB), the primary output (RandR)
-# and counting the X11 programs (X-Resource) to stop an idle server
-# (`xwayland`).
-x11rb = { version = "0.14", default-features = false, features = ["randr", "res", "xkb"] }
+# focus and its time (Sync), `_NET_WM_ICON`, X11 programs' bells (XKB), the
+# primary output (RandR) and counting the X11 programs (X-Resource) to stop an
+# idle server (`xwayland`).
+x11rb = { version = "0.14", default-features = false, features = ["randr", "res", "sync", "xkb"] }
 # Walks and names the main thread's stack for a stall report (`stall`).
 backtrace = "0.3"
 reprisekit = { path = "crates/reprisekit" }
