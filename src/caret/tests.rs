@@ -1,5 +1,6 @@
 use super::BLINK;
 use crate::harness::keys::*;
+use crate::harness::x11::{x_answer, x_once};
 use crate::harness::{Harness, KeyHeard, LEFT, TestClient};
 use crate::popups::Popup;
 
@@ -113,6 +114,70 @@ fn a_click_beside_the_switcher_hides_alts_release_from_its_window_alone() {
         let released = moves_on.then_some(KeyHeard::Key(KEY_LEFTALT, false));
         let heard: Vec<_> = released.into_iter().chain([KeyHeard::Mods(0)]).collect();
         assert_eq!(c.side.key_log, heard, "moves on: {moves_on}");
+    }
+}
+
+#[test]
+fn an_x11_window_back_from_the_switcher_learns_that_alt_is_up_and_hears_no_tap() {
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::Event;
+    use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask};
+    const X_ALT: u8 = KEY_LEFTALT as u8 + 8;
+    let back = [(KEY_LEFTSHIFT, true), (KEY_TAB, true), (KEY_TAB, false), (KEY_LEFTSHIFT, false)];
+    for (name, ends, closed) in [
+        ("Escape", &[(KEY_ESC, true), (KEY_ESC, false)][..], true),
+        ("Shift+Tab", &back[..], false),
+    ] {
+        let (mut h, _c, _) = Harness::new().screen_and_window("test.a", 300, 200);
+        let x = h.connect_x11();
+        let w = h.map_x11(&x, "editor", 400, 300);
+        h.state.focus_window(w);
+        let xid = h.x11_id(w);
+        let has_focus = |c: &x11rb::rust_connection::RustConnection| {
+            c.get_input_focus().unwrap().reply().unwrap().focus == xid
+        };
+        assert!(x_answer(&mut h, &x, &true, has_focus), "{name}");
+        let mask = EventMask::KEY_PRESS
+            | EventMask::KEY_RELEASE
+            | EventMask::FOCUS_CHANGE
+            | EventMask::KEYMAP_STATE;
+        x_once(&mut h, &x, |c| {
+            let events = ChangeWindowAttributesAux::new().event_mask(mask);
+            c.change_window_attributes(xid, &events).unwrap().check().unwrap();
+        });
+
+        keys(&mut h, &[(KEY_LEFTALT, true), (KEY_TAB, true), (KEY_TAB, false)]);
+        let mut heard = Vec::new();
+        let mut hear = |h: &mut Harness, last: &str| {
+            let end = std::time::Instant::now() + crate::harness::CEILING;
+            while heard.last().is_none_or(|e| e != last) && std::time::Instant::now() < end {
+                h.run_for(5);
+                while let Some(e) = x.conn().poll_for_event().unwrap() {
+                    heard.push(match e {
+                        Event::KeyPress(k) => format!("press {}", k.detail),
+                        Event::KeyRelease(k) => format!("release {}", k.detail),
+                        Event::FocusOut(_) => "focus out".into(),
+                        Event::FocusIn(_) => "focus in".into(),
+                        // One bit for each key code, from 8 on.
+                        Event::KeymapNotify(k) => format!("down {:?}", k.keys.iter().max()),
+                        // Every client hears of a changed key map.
+                        Event::MappingNotify(_) => continue,
+                        e => panic!("{name}: {e:?}"),
+                    });
+                }
+            }
+            heard.clone()
+        };
+        let press = format!("press {X_ALT}");
+        assert_eq!(hear(&mut h, &press), [press.as_str()], "{name}");
+        keys(&mut h, ends);
+        h.dispatch();
+        assert_eq!(h.state.switcher.is_open(), !closed, "{name}");
+        assert!(h.state.caret.x11_left.is_some(), "{name}: not before Alt is up");
+        h.key(KEY_LEFTALT, false);
+        let none = "down Some(0)";
+        assert_eq!(hear(&mut h, none), [&press, "focus out", "focus in", none], "{name}");
+        assert_eq!(h.state.focused, Some(w), "{name}");
     }
 }
 

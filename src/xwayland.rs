@@ -231,6 +231,10 @@ impl Xwayland {
         }
     }
 
+    pub(crate) fn renew_focus(&self) {
+        self.send(helper::Req::Renew);
+    }
+
     pub fn census(&self) -> Option<&census::Census<Asked>> {
         self.helper.as_ref().map(|h| h.census())
     }
