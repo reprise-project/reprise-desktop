@@ -18,8 +18,8 @@ Classic dark right column sorted down 035be5247fedb652 33857f03a09b1a1d
 Classic dark picked 6232a6749c5c091a f27e16d61580deca
 Classic dark picked whole, no keyboard 6e0777c1f33fe3e6 65d14215ed28c54d
 Classic dark drop row, no keyboard 9c5b488d052787e5 1e728b4e0717265d
-Classic dark rename 60ace11a1a64ad9d 9b4683f58eae90fe
-Classic dark rename, inactive window 2f1cbc57bcc138da a2c587ac9b1622f6
+Classic dark rename e3cdb200d32b768d 0dff1171bb58c0ae
+Classic dark rename, inactive window d4d05fef96f7771a ae499fc6b3742676
 Classic dark grouped 2aec45140bd5d6b9 9d06173ed6d1036d
 Classic dark scrolled sideways 04e1251a613c1e70 fc5c269e38af7fc8
 Blue rest 62a912574122096a a2d086c71bdf84ed
