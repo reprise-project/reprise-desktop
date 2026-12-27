@@ -443,7 +443,7 @@ mod tests {
     use crate::startmenu::MenuStyle;
     use reprisebus::testsession::TestDir as _;
     use std::os::unix::fs::OpenOptionsExt;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     fn xbel(paths: &[&Path]) -> String {
         let marks: String = paths
@@ -514,7 +514,7 @@ mod tests {
         reprisebus::testbus::until("the check ends", || !docs.found(&folder).is_none());
         let listed = Instant::now();
         assert_eq!(docs.current(10), [kept.clone(), hang.clone(), later.clone()]);
-        assert!(listed.elapsed() < Duration::from_secs(1));
+        assert!(listed.elapsed() < reprisebus::testbus::CEILING / 2);
         assert!(!job.is_finished(), "the check still hangs");
 
         // A writer opening the pipe answers the blocked open.

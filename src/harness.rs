@@ -505,14 +505,16 @@ impl Harness {
         self.state.turn_end();
     }
 
-    /// Runs `queue` from an idle callback, then one more turn with a 3 s poll: how long that
-    /// poll blocked. An idle that `queue` adds runs only after a poll returns.
-    pub fn after_idle(&mut self, queue: impl FnOnce(&mut State) + 'static) -> Duration {
+    /// Runs `queue` from an idle callback, then one more turn, whose poll is to return at once. An
+    /// idle that `queue` adds runs only after a poll returns.
+    #[track_caller]
+    pub fn after_idle(&mut self, queue: impl FnOnce(&mut State) + 'static) {
+        let long = reprisebus::testbus::CEILING;
         self.state.handle.insert_idle(queue);
         self.dispatch();
         let started = std::time::Instant::now();
-        self.event_loop.dispatch(Some(Duration::from_secs(3)), &mut self.state).expect("dispatch");
-        started.elapsed()
+        self.event_loop.dispatch(Some(long), &mut self.state).expect("dispatch");
+        assert!(started.elapsed() < long / 2, "the poll returned at once");
     }
 
     /// Turns of the loop while `ms` pass, so timers that long fire in their order. The first

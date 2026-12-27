@@ -156,7 +156,6 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, mpsc};
-    use std::time::Duration;
     use zbus::object_server::SignalEmitter;
 
     use crate::testbus::{bus, connect};
@@ -392,8 +391,8 @@ mod tests {
             Daemon::device_list_changed(daemon.signal_emitter()).await.unwrap();
         });
         let renamed = rx
-            .recv_timeout(Duration::from_secs(2))
-            .expect("the list read behind 100 signals, within 2 s");
+            .recv_timeout(crate::METHOD_TIMEOUT * 4 / 5)
+            .expect("the list read behind 100 signals, before the call gives up");
         let names: Option<Vec<String>> = renamed.map(|v| v.into_iter().map(|d| d.name).collect());
         assert_eq!(names, Some(vec!["Renamed".to_string()]));
     }

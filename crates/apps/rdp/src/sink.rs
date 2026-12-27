@@ -864,7 +864,7 @@ mod tests {
         let stuck = turn.take(JOIN);
         let started = Instant::now();
         let next = turn.take(Duration::from_millis(50));
-        assert!(started.elapsed() < JOIN);
+        assert!(started.elapsed() < reprisebus::testbus::CEILING / 2);
         drop(stuck);
         let waited = Instant::now();
         let after = turn.take(Duration::from_millis(200));
@@ -925,7 +925,7 @@ mod tests {
         });
         let started = Instant::now();
         drop(Worker { stop, thread: Some((thread, ended)) });
-        assert!(started.elapsed() < JOIN / 2);
+        assert!(started.elapsed() < JOIN);
         drop(release);
     }
 

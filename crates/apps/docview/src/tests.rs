@@ -157,7 +157,7 @@ fn print_preview_then_print_on_another_thread_draws_every_page() {
 #[test]
 fn a_stop_ends_an_open_under_way() {
     let dir = tempfile::tempdir().unwrap();
-    let slow = Deadlines { open: Duration::from_secs(30), ..QUICK };
+    let slow = Deadlines { open: reprisebus::testbus::CEILING, ..QUICK };
     let stop = Arc::new(AtomicBool::new(false));
     let later = stop.clone();
     std::thread::spawn(move || {
@@ -175,7 +175,7 @@ fn a_stop_ends_an_open_under_way() {
     );
     let Err(OpenError::Lost(why)) = got else { panic!("lost") };
     assert_eq!(why, "stopped");
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < reprisebus::testbus::CEILING / 2);
 }
 
 fn prints_first_page(program: Program) -> bool {

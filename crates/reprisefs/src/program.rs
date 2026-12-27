@@ -1369,7 +1369,7 @@ mod tests {
         let d = dir("close-group");
         let pid_file = d.join("pid");
         let body = format!(
-            "#!/bin/sh\nsleep 0.3 &\nsetsid sleep 30 >/dev/null 2>&1 &\necho $! > '{}'\n",
+            "#!/bin/sh\nsleep 0.3 &\nsetsid sleep 60 >/dev/null 2>&1 &\necho $! > '{}'\n",
             pid_file.display()
         );
         let script = file(&d, "bg.sh", body.as_bytes(), 0o755);
@@ -1395,7 +1395,7 @@ mod tests {
             "the wrapper waits for the group's sleep 0.3, took {took:?}"
         );
         assert!(
-            took < std::time::Duration::from_secs(2),
+            took < reprisebus::testbus::CEILING / 2,
             "the wrapper ends once the group is empty, took {took:?}"
         );
         let _ = std::fs::remove_dir_all(&d);

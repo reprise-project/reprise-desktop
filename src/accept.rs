@@ -481,7 +481,7 @@ mod tests {
 
         fn until_read(&mut self, n: usize) {
             let start = Instant::now();
-            while self.done.get() < n && start.elapsed() < Duration::from_secs(5) {
+            while self.done.get() < n && start.elapsed() < reprisebus::testbus::CEILING {
                 self.turn(PAUSE);
             }
             assert_eq!(self.done.get(), n);

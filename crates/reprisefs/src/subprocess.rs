@@ -299,6 +299,7 @@ fn signal_group(group: libc::pid_t, signal: libc::c_int) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::CEILING;
     use std::os::unix::process::ExitStatusExt;
     use std::path::Path;
     use std::process::Stdio;
@@ -355,16 +356,16 @@ mod tests {
     #[test]
     fn a_program_that_hangs_is_killed_with_what_it_started() {
         let dir = tempfile::tempdir().unwrap();
-        let script = format!("sleep 60 & echo $! >{}/left; wait", dir.path().display());
-        let started = Instant::now();
-        let ran = run(&mut sh(&script), Duration::from_secs(2));
+        let ran = run(&mut sh("sleep 60"), Duration::from_millis(200));
         assert!(matches!(ran, Err(Error::Timeout)), "{ran:?}");
-        assert!(started.elapsed() < Duration::from_secs(5));
-        assert!(gone(dir.path()));
+        let left = dir.path().join("left");
+        let script = format!("sleep 60 & echo $! >{}; wait", left.display());
+        let up = || std::fs::read_to_string(&left).is_ok_and(|s| s.ends_with('\n'));
         // Past the program's own end, which would be Ok.
         let within = Duration::from_secs(600);
-        let ran = run_until(&mut sh("sleep 60"), within, 1, &|| true, Duration::ZERO);
+        let ran = run_until(&mut sh(&script), within, 1, &up, Duration::ZERO);
         assert!(matches!(ran, Err(Error::Timeout)), "told to stop: {ran:?}");
+        assert!(gone(dir.path()));
     }
 
     #[test]
@@ -397,11 +398,11 @@ mod tests {
         let script =
             format!("echo out; echo err >&2; sleep 60 & echo $! >{}/left", dir.path().display());
         let started = Instant::now();
-        let ran = run(&mut sh(&script), Duration::from_secs(30)).unwrap();
+        let ran = run(&mut sh(&script), CEILING).unwrap();
         assert!(ran.status.success());
         assert_eq!((ran.stdout.as_str(), ran.stderr.as_str()), ("out\n", "err\n"));
         assert!(
-            started.elapsed() < Duration::from_secs(5),
+            started.elapsed() < CEILING / 2,
             "the readers do not wait on the pipes the leftover holds"
         );
         assert!(gone(dir.path()));
@@ -425,10 +426,10 @@ mod tests {
     #[test]
     fn a_program_that_writes_past_the_cap_is_killed_at_once() {
         let started = Instant::now();
-        let ran = run_capped(&mut sh("yes; sleep 60"), Duration::from_secs(30), 64 * 1024);
+        let ran = run_capped(&mut sh("yes; sleep 60"), CEILING, 64 * 1024);
         assert!(matches!(ran, Err(Error::TooMuch)), "{ran:?}");
-        assert!(started.elapsed() < Duration::from_secs(5));
-        let ran = run_capped(&mut sh("printf 1234"), Duration::from_secs(30), 4).unwrap();
+        assert!(started.elapsed() < CEILING / 2);
+        let ran = run_capped(&mut sh("printf 1234"), CEILING, 4).unwrap();
         assert_eq!(ran.stdout, "1234", "a program that writes just the cap is read");
     }
 
@@ -456,12 +457,12 @@ mod tests {
         });
         assert!(matches!(ran, Err(Error::Timeout)), "{ran:?}");
         assert!(chunks >= 2, "{chunks} chunks");
-        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(started.elapsed() < CEILING / 2);
         let dir = tempfile::tempdir().unwrap();
         let script =
             format!("sleep 60 & echo $! >{}; printf done; wait", dir.path().join("left").display());
         let mut got = String::new();
-        let ran = streamed(&mut sh(&script), Duration::from_secs(30), &never, |s| {
+        let ran = streamed(&mut sh(&script), CEILING, &never, |s| {
             got.push_str(s);
             got != "done"
         });
@@ -470,16 +471,16 @@ mod tests {
         let mut quiet = sh("true");
         quiet.stdout(std::process::Stdio::null());
         let started = Instant::now();
-        let ran = streamed(&mut quiet, Duration::from_secs(30), &never, |_| true);
+        let ran = streamed(&mut quiet, CEILING, &never, |_| true);
         assert!(ran.is_ok(), "{ran:?}");
-        assert!(started.elapsed() < Duration::from_secs(5), "no stdout to wait for");
+        assert!(started.elapsed() < CEILING / 2, "no stdout to wait for");
     }
 
     #[test]
     fn a_streamed_run_past_its_byte_cap_or_told_to_stop_is_killed() {
         let never = AtomicBool::new(false);
         let started = Instant::now();
-        let ran = streamed(&mut sh("yes"), Duration::from_secs(30), &never, |_| true);
+        let ran = streamed(&mut sh("yes"), CEILING, &never, |_| true);
         assert!(matches!(ran, Err(Error::TooMuch)), "{ran:?}");
         let stop = Arc::new(AtomicBool::new(false));
         let set = stop.clone();
@@ -487,9 +488,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(200));
             set.store(true, Ordering::Relaxed);
         });
-        let ran = streamed(&mut sh("sleep 60"), Duration::from_secs(30), &stop, |_| true);
+        let ran = streamed(&mut sh("sleep 60"), CEILING, &stop, |_| true);
         assert!(ran.is_ok(), "{ran:?}");
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < CEILING / 2);
     }
 
     #[test]

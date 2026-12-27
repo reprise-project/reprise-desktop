@@ -1646,12 +1646,12 @@ mod tests {
 
     #[test]
     fn a_pipewire_that_stops_answering_cannot_hold_a_snapshot_or_a_write() {
-        let script = script("hung", "exec sleep 30");
+        let script = script("hung", "exec sleep 60");
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let within = Duration::from_millis(200);
         let started = std::time::Instant::now();
         assert_eq!(snapshot_of(path, within), Snapshot::default());
-        assert!(started.elapsed() < Duration::from_secs(3), "the dump was cut off");
+        assert!(started.elapsed() < LONG / 2, "the dump was cut off");
 
         let w = Writer::new(within);
         let (tx, rx) = mpsc::channel();
@@ -1664,9 +1664,7 @@ mod tests {
                 Box::new(move |took| tx.send((id, took)).unwrap()),
             ));
         }
-        let heard: Vec<_> = (0..2)
-            .map(|_| rx.recv_timeout(Duration::from_secs(3)).expect("a write ended"))
-            .collect();
+        let heard: Vec<_> = (0..2).map(|_| rx.recv_timeout(LONG).expect("a write ended")).collect();
         assert_eq!(heard, [(1, false), (2, false)], "each write was cut off");
         let _ = std::fs::remove_file(&script);
     }

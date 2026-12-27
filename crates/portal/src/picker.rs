@@ -542,7 +542,7 @@ mod tests {
     fn until_waiting(turns: &Turns, n: usize) {
         let start = std::time::Instant::now();
         while lock(&turns.line).waiting.len() < n {
-            assert!(start.elapsed() < Duration::from_secs(5), "{n} callers never lined up");
+            assert!(start.elapsed() < reprisebus::testbus::CEILING, "{n} callers never lined up");
             std::thread::yield_now();
         }
     }

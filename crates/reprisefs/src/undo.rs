@@ -2901,9 +2901,10 @@ mod tests {
         let mut u = UndoStack::default();
         u.push_all((0..5_000).map(renamed).collect());
         let erased: Vec<_> = (0..5_000).map(|i| p(format!("new {i}/f"))).collect();
-        let begun = std::time::Instant::now();
+        let begun = reprisebus::testbus::thread_cpu_time();
         u.forget_erased(&erased);
-        assert!(begun.elapsed() < std::time::Duration::from_secs(1), "{:?}", begun.elapsed());
+        let took = reprisebus::testbus::thread_cpu_time() - begun;
+        assert!(took < std::time::Duration::from_secs(1), "{took:?} of CPU");
         assert_eq!(u.entries.len(), 1);
     }
 

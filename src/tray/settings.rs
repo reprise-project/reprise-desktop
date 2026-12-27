@@ -391,9 +391,9 @@ mod tests {
         assert_eq!(hung.wait(std::time::Duration::ZERO), None);
         let check = SandboxCheck::Asked(worker.send(|| false));
         lock(&SANDBOX_CHECKS).get_or_insert_default().insert("Behind".into(), check);
-        let start = std::time::Instant::now();
-        assert!(family_opens_in_sandbox("Behind"));
-        assert!(start.elapsed() < WAIT);
+        assert!(
+            reprisebus::testbus::quickest(|| assert!(family_opens_in_sandbox("Behind"))) < WAIT
+        );
         drop(release);
         reprisebus::testbus::until("the late answer", || !family_opens_in_sandbox("Behind"));
     }

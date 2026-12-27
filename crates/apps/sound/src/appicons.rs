@@ -601,7 +601,7 @@ mod tests {
         let list = [app(&["late-app"], None)];
         let start = Instant::now();
         assert_eq!(centre(&r.icons(&list, &like, (16, 32))["k"].small), None);
-        assert!(start.elapsed() < WAIT * 2, "the loop waited on the scan");
+        assert!(start.elapsed() < reprisebus::testbus::CEILING / 2, "the loop waited on the scan");
 
         go.send(()).unwrap();
         let until = Instant::now() + Duration::from_secs(30);

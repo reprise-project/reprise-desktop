@@ -223,7 +223,7 @@ mod tests {
             let hang = self.hang;
             std::thread::spawn(move || {
                 if hang {
-                    std::thread::sleep(Duration::from_secs(2));
+                    std::thread::sleep(crate::testbus::CEILING);
                 }
                 let mut f = std::fs::File::from(fd);
                 let _ = f.write_all(&rows);
@@ -274,7 +274,7 @@ mod tests {
         let start = Instant::now();
         let got = search(&client, "late", 5, Duration::from_millis(300), &AtomicBool::new(false));
         assert!(got.is_err(), "{got:?}");
-        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+        assert!(start.elapsed() < crate::testbus::CEILING / 2, "{:?}", start.elapsed());
     }
 
     struct Stuck;
@@ -311,7 +311,7 @@ mod tests {
         let start = Instant::now();
         let got = search(&client, "stuck", 5, Duration::from_millis(300), &AtomicBool::new(false));
         assert!(got.is_err(), "{got:?}");
-        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+        assert!(start.elapsed() < crate::testbus::CEILING / 2, "{:?}", start.elapsed());
 
         let cancel = Arc::new(AtomicBool::new(false));
         let setter = cancel.clone();
@@ -320,9 +320,9 @@ mod tests {
             setter.store(true, Ordering::Relaxed);
         });
         let start = Instant::now();
-        let got = search(&client, "stuck", 5, Duration::from_secs(10), &cancel);
+        let got = search(&client, "stuck", 5, crate::testbus::CEILING, &cancel);
         assert_eq!(got, Err("cancelled".to_string()));
-        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+        assert!(start.elapsed() < crate::testbus::CEILING / 2, "{:?}", start.elapsed());
     }
 
     #[test]

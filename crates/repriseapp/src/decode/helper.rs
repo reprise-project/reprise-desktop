@@ -277,14 +277,14 @@ pub(crate) mod tests {
     #[test]
     fn a_helper_past_its_deadline_is_killed_and_reads_as_unreadable() {
         let dir = tempfile::tempdir().unwrap();
-        let path = reprisebus::testbus::script(dir.path(), "reprise-decode", "exec sleep 30");
+        let path = reprisebus::testbus::script(dir.path(), "reprise-decode", "exec sleep 60");
         let d = HelperDecoder {
             slack: Duration::from_millis(200),
             ..HelperDecoder::new(Format::Jxl, Ok(path), Duration::ZERO)
         };
         let start = std::time::Instant::now();
         assert_eq!(decode(&d).err(), Some(Unread::Unreadable));
-        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(start.elapsed() < reprisebus::testbus::CEILING / 2);
     }
 
     #[test]

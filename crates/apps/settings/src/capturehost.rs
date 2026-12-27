@@ -79,7 +79,7 @@ mod tests {
         let hang = script(dir.path(), "exec sleep 60\n");
         let started = Instant::now();
         assert_eq!(run_probe(hang.as_os_str(), Duration::from_millis(300)), ProbeState::Failed);
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < reprisebus::testbus::CEILING / 2);
     }
 
     #[test]

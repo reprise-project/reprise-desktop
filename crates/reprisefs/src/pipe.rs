@@ -485,7 +485,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         let got = read_all(read);
         assert!(got.len() < big.len(), "the fd closes with the rest unsent");
-        assert!(t.elapsed() < Duration::from_secs(5));
+        assert!(t.elapsed() < CEILING / 2);
     }
 
     #[test]

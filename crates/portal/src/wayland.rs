@@ -1433,7 +1433,10 @@ mod tests {
         let start = Instant::now();
         let r = dispatch_until(&mut queue, &mut state, Duration::from_millis(100), |s| s.synced);
         assert!(r.is_err());
-        assert!(start.elapsed() < Duration::from_secs(1), "the wait ends at its deadline");
+        assert!(
+            start.elapsed() < reprisebus::testbus::CEILING / 2,
+            "the wait ends at its deadline"
+        );
         assert!(!state.synced);
     }
 

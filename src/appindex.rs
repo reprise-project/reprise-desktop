@@ -345,15 +345,14 @@ mod tests {
         assert!(listed());
 
         let stopped = reprisebus::testsession::StoppedMount::over(&remote);
-        let started = std::time::Instant::now();
         assert!(listed(), "a walk takes the last answer");
-        assert!(listed(), "so does the next");
+        let next = reprisebus::testbus::quickest(|| assert!(listed()));
+        assert!(next < reprisexdg::worker::WAIT, "only the first walk waits");
         assert_eq!(
             reprisefs::apps::entry_folders(&apps),
             std::slice::from_ref(&apps),
             "no folder below a link is watched"
         );
-        assert!(started.elapsed() < reprisexdg::worker::WAIT * 2, "only the first walk waits");
         drop(stopped);
     }
 
@@ -601,12 +600,12 @@ mod tests {
         let dirs = [root.clone()];
         let started = std::time::Instant::now();
         sync_with(&mut h.state, move || {
-            let _ = stalled.recv_timeout(Duration::from_secs(5));
+            let _ = stalled.recv_timeout(reprisebus::testbus::CEILING);
             wants(&dirs)
         });
         h.run_for(50);
         assert!(
-            started.elapsed() < Duration::from_secs(2),
+            started.elapsed() < reprisebus::testbus::CEILING / 2,
             "the loop turned while the lookups hung"
         );
         assert!(h.state.apps_watch.watch.syncing());

@@ -1042,7 +1042,7 @@ fn a_file_changed_while_the_prompt_was_up_is_shown_and_not_overwritten() {
 fn a_withdrawn_save_stops_its_helper_at_once() {
     let dir = tmp("withdraw");
     let (helper, ran) = (dir.join("helper"), dir.join("ran"));
-    std::fs::write(&helper, format!("touch {}\nexec sleep 30\n", ran.display())).unwrap();
+    std::fs::write(&helper, format!("touch {}\nexec sleep 60\n", ran.display())).unwrap();
     let withdraw = Withdraw::default();
     let w = withdraw.clone();
     let start = std::time::Instant::now();
@@ -1068,7 +1068,7 @@ fn a_save_withdrawn_before_pkexec_starts_never_starts_it() {
     let out = loginhost::run_helper(Path::new("/bin/sh"), &helper, b"", &withdraw);
     assert!(out.is_err(), "nothing ran: {out:?}");
     assert!(!ran.exists());
-    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(start.elapsed() < reprisebus::testbus::CEILING / 2);
 }
 
 fn head(name: &str, mode: (i32, i32, i32), scale: f64, position: (i32, i32)) -> Head {

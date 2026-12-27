@@ -2060,7 +2060,7 @@ fn a_notifications_files_are_read_on_the_decoders_and_left_out_when_none_is_free
     let (_, ((app, image), took)) = zbus::block_on(async { futures_util::join!(held, asked) });
     assert!(app.is_empty(), "the app icon file waits for a thread");
     assert!(image.sources.is_empty(), "the picture file waits for a thread");
-    assert!(took < Duration::from_secs(1), "the handler waited {took:?}");
+    assert!(took < reprisebus::testbus::CEILING / 2, "the handler waited {took:?}");
 }
 
 /// For reads that need only some answer.

@@ -573,7 +573,7 @@ mod tests {
         let started = Instant::now();
         let stuck = answers_within(Duration::from_millis(50), move || held.recv().is_ok());
         assert_eq!(stuck, None);
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(started.elapsed() < reprisebus::testbus::CEILING / 2);
         assert_eq!(answers_within(Duration::from_secs(60), || true), Some(true));
     }
 

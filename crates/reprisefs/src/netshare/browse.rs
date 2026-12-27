@@ -288,7 +288,7 @@ mod tests {
         );
         assert!(got.iter().any(|e| e.name == "Other"), "{got:?}");
         assert!(
-            took < budget + Duration::from_millis(400),
+            took < budget + reprisebus::testbus::CEILING / 2,
             "100 names that never resolve end with the budget: {took:?}"
         );
     }

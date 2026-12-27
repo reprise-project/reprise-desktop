@@ -3065,7 +3065,7 @@ fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothi
 
     let start = Instant::now();
     np.answer_box(Some(1));
-    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(start.elapsed() < reprisebus::testbus::CEILING / 2);
     let refused = |np: &Notepad| {
         (np.asks.iter()).any(|(b, ask)| {
             matches!(ask, Ask::Error) && b.fields.text.contains("could not go to the Recycle Bin")
@@ -4252,7 +4252,7 @@ fn a_rescue_on_a_recovery_dir_that_does_not_answer_ends_within_its_wait() {
     let (mut np, go) = rescuing(&dir);
     let start = Instant::now();
     np.rescue_within(Duration::from_millis(50));
-    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(start.elapsed() < reprisebus::testbus::CEILING / 2);
     assert!(recovered_in(&dir).is_empty());
 
     go.send(()).expect("release");
@@ -4303,7 +4303,7 @@ fn no_on_untitled_recovered_text_names_it_without_a_read_on_the_loop() {
     let go = reprisebus::testbus::held(np.home());
     let start = Instant::now();
     np.answer_box(Some(1));
-    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(start.elapsed() < reprisebus::testbus::CEILING / 2);
 
     go.send(()).expect("release");
     let until = Instant::now() + Duration::from_secs(30);

@@ -949,7 +949,7 @@ fn a_start_on_a_home_that_does_not_answer_runs_on_the_defaults_until_the_file_la
     let state = dir.path().join("state.toml");
     let mut t = Terminal::open(home, config, state, cmd, None);
     t.start(repriseapp::waker());
-    assert!(start.elapsed() < std::time::Duration::from_secs(5), "the start waited on home");
+    assert!(start.elapsed() < reprisebus::testbus::CEILING / 2, "the start waited on home");
     assert_eq!(t.settings, Settings::default());
     go.send(()).unwrap();
     wake_until(&mut t, "the settings never landed", |t| t.settings.scrollback == 300);
@@ -1310,15 +1310,6 @@ fn a_toolbar_press_survives_a_closed_tab() {
     assert_eq!(t.children(&ctx).first().map(|c| c.id), Some(OPTIONS));
 }
 
-/// The calling thread's CPU time, which a busy host does not stretch the way it does wall time.
-fn thread_cpu_time() -> std::time::Duration {
-    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: `t` is a valid timespec to write to.
-    let r = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
-    assert_eq!(r, 0);
-    std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
-}
-
 /// A 1 MB paste into a program reading raw bytes reaches the PTY as one write and arrives whole.
 fn paste_arrives(bracketed: bool) {
     const MB: usize = 1 << 20;
@@ -1338,10 +1329,10 @@ fn paste_arrives(bracketed: bool) {
     let text = format!("{}\n", "a".repeat(1023)).repeat(1024);
     assert_eq!(text.len(), MB);
     t.w.tabs.current().unwrap().written.borrow_mut().clear();
-    let start = thread_cpu_time();
+    let start = reprisebus::testbus::thread_cpu_time();
     t.event(MAIN, Event::Pasted(text.into()), &mut ctx);
     // Only an O(n^2) pass gets near this; a linear one takes a few ms even unoptimised.
-    let took = thread_cpu_time() - start;
+    let took = reprisebus::testbus::thread_cpu_time() - start;
     assert!(took < std::time::Duration::from_millis(250), "the paste took {took:?} of CPU");
     let lens: Vec<usize> =
         t.w.tabs.current().unwrap().written.borrow().iter().map(Vec::len).collect();

@@ -1549,11 +1549,11 @@ u@h:/ /home/u nfs rw 0 0
 
     #[test]
     fn abandoning_a_tool_returns_at_once_and_reaps_it_later() {
-        let child = sh("sleep 30").spawn().unwrap();
+        let child = sh("sleep 60").spawn().unwrap();
         let pid = child.id();
         let t = Instant::now();
         abandon(child);
-        assert!(t.elapsed() < Duration::from_millis(500));
+        assert!(t.elapsed() < testbus::CEILING / 2);
         let gone = (0..200).any(|_| {
             std::thread::sleep(Duration::from_millis(10));
             !Path::new(&format!("/proc/{pid}")).exists()

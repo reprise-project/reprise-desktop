@@ -527,11 +527,7 @@ mod tests {
         config.taskbar.auto_hide = true;
         let mut h = crate::harness::Harness::with_config(config);
         h.run_for(200);
-        let waited = h.after_idle(poke);
+        h.after_idle(poke);
         assert!(!h.state.bar_hide.queued, "the queued step ran");
-        assert!(
-            waited < std::time::Duration::from_secs(1),
-            "the poll returned at once, not after its 3 s timeout"
-        );
     }
 }

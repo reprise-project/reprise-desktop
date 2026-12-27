@@ -835,9 +835,10 @@ fn a_linked_desktop_file_that_hangs_holds_none_of_the_others() {
     let shown = [Some("a.desktop".to_string()), None, Some("b.desktop".to_string())];
 
     assert_eq!(texts(linked_files(t.path(), links.to_vec(), read)), shown);
-    let again = std::time::Instant::now();
-    assert_eq!(texts(linked_files(t.path(), links.to_vec(), read)), shown);
-    assert!(again.elapsed() < reprisexdg::worker::WAIT, "a later walk skips the hung file at once");
+    let again = reprisebus::testbus::quickest(|| {
+        assert_eq!(texts(linked_files(t.path(), links.to_vec(), read)), shown);
+    });
+    assert!(again < reprisexdg::worker::WAIT, "a later walk skips the hung file at once");
     OPEN.store(true, Ordering::SeqCst);
 }
 
@@ -940,9 +941,10 @@ fn find_file_walks_only_the_folders_its_id_names_and_skips_a_hung_link() {
     );
 
     hung_until(&OPEN, &apps.join("dead"));
-    let started = std::time::Instant::now();
-    assert_eq!(find("dead-app.desktop"), None, "nothing behind the hung link");
-    assert!(started.elapsed() < reprisexdg::worker::WAIT);
+    let found = reprisebus::testbus::quickest(|| {
+        assert_eq!(find("dead-app.desktop"), None, "nothing behind the hung link");
+    });
+    assert!(found < reprisexdg::worker::WAIT);
     OPEN.store(true, Ordering::SeqCst);
 }
 

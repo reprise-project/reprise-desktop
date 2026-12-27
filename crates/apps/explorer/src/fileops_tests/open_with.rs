@@ -61,7 +61,7 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     assert_eq!(rows(&mut ex, &mut ctx), 1);
     assert!(ex.defaults_read.is_some());
     assert_eq!(rows(&mut ex, &mut ctx), 1);
-    assert!(start.elapsed() < Duration::from_secs(5), "a menu waited");
+    assert!(start.elapsed() < reprisebus::testbus::CEILING / 2, "a menu waited");
     assert!(Arc::ptr_eq(&first, &ex.defaults));
 
     let next_held = Held::reads(&mut ex);

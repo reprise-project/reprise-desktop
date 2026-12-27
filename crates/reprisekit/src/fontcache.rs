@@ -1187,10 +1187,9 @@ mod tests {
         }));
         let font = Path::new("/srv/fonts/a.ttf");
         let reads = Worker::new("test");
-        let wait = Duration::from_secs(1);
 
         let (answer, read) = hanging();
-        let first = read_unmapped_on(&reads, wait, &LATE, &WAKE, font, read);
+        let first = read_unmapped_on(&reads, Duration::from_millis(50), &LATE, &WAKE, font, read);
         assert_eq!(first, Err(Unread::Waiting));
         answer.send(not_connected()).unwrap();
         assert_eq!(
@@ -1201,12 +1200,12 @@ mod tests {
 
         let (answer, read) = hanging();
         let asked = Instant::now();
-        let again = read_unmapped_on(&reads, wait, &LATE, &WAKE, font, read);
-        assert!(asked.elapsed() < wait / 2);
+        let again = read_unmapped_on(&reads, LONG, &LATE, &WAKE, font, read);
+        assert!(asked.elapsed() < LONG / 2);
         assert_eq!(again, Err(Unread::Waiting));
         answer.send(Ok(b"bytes".to_vec().into())).unwrap();
         assert_eq!(woken.recv_timeout(LONG), Ok(()), "the bytes land");
-        let taken = read_unmapped_on(&reads, wait, &LATE, &WAKE, font, |_| not_connected());
+        let taken = read_unmapped_on(&reads, LONG, &LATE, &WAKE, font, |_| not_connected());
         assert_eq!(taken.as_deref(), Ok(&b"bytes"[..]));
         assert!(!lock(&LATE).failed_late.contains(font), "an answer clears the file");
     }

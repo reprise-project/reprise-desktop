@@ -170,7 +170,6 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, mpsc};
-    use std::time::Duration;
     use zbus::OwnedVariant;
 
     use crate::testbus::bus;
@@ -381,8 +380,8 @@ mod tests {
         .unwrap();
         loop {
             let c = rx
-                .recv_timeout(Duration::from_secs(2))
-                .expect("the drop, behind 200 signals, within 2 s");
+                .recv_timeout(crate::METHOD_TIMEOUT * 4 / 5)
+                .expect("the drop, behind 200 signals, before the call gives up");
             if !c {
                 break;
             }
