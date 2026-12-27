@@ -1757,8 +1757,8 @@ enum RunLine {
     Command,
 }
 
-/// What Run does with `line` when it is an address; None for an [`own_address`]. The box says why a
-/// broken one opens nothing: `sh` would write it to the journal with the password in it.
+/// What Run does with `line` when it is an address or `C:\x`; None for an [`own_address`]. The box
+/// says why a broken one opens nothing: `sh` would write it to the journal with the password in it.
 fn address_line(line: &str) -> Option<RunLine> {
     use reprisefs::{dropdata, netshare};
     if let Some(server) = netshare::Address::parse(line) {
@@ -1771,6 +1771,11 @@ fn address_line(line: &str) -> Option<RunLine> {
     let shown = netshare::without_password(line);
     if let Some(share) = dropdata::file_uri_share(&shown) {
         return Some(RunLine::OtherComputer(shown, share));
+    }
+    let path = shown.trim_start_matches(['"', '\'']);
+    let drive = reprisefs::apps::uri_scheme(path).filter(|s| s.len() == 1);
+    if drive.is_some_and(|s| path[s.len()..].starts_with(":\\")) {
+        return Some(RunLine::Missing(shown));
     }
     let word = shown.split_whitespace().next()?;
     let (scheme, _) = word.split_once("://")?;
@@ -4972,6 +4977,8 @@ pub(crate) mod tests {
             ("sftp://bob:pw@nas:a/b", "sftp://bob@nas:a/b"),
             ("https://bob:pw@example.com and more", "https://bob@example.com"),
             ("file://localhost", "file://localhost"),
+            (r"C:\x", r"C:\x"),
+            (r#""d:\My Games\a.exe" -w"#, r#""d:\My Games\a.exe" -w"#),
         ] {
             let missing = RunLine::Missing(word.into());
             assert_eq!(address_line(line), Some(missing), "{line}");
