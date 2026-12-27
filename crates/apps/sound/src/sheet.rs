@@ -1058,16 +1058,17 @@ fn volume_bar(scale: Scale) -> TrackBar {
     TrackBar::new(0, scale.count()).boosted(scale.full_at())
 }
 
-/// Puts `rows` in the `list` on the page, which keeps its scroll, its lit row and the letters
-/// typed; `sel` comes into view only when it is another row than before.
+/// The `list` on the page keeps its scroll and the letters typed, and lights the row that is under
+/// the pointer then; `sel` comes into view only when it is another row than before.
 fn update_list(list: &mut ListBox, rows: ListBox, sel: Option<usize>, visible: usize) {
     let was = list.selected;
     let top = list.top.min(rows.items.len().saturating_sub(visible));
-    let hot = list.hot.filter(|_| top == list.top);
-    list.refill(ListBox { selected: sel, top, hot: hot.filter(|&i| i < rows.items.len()), ..rows });
+    let under = list.hot.map(|i| i - list.top);
+    list.refill(ListBox { selected: sel, top, ..rows });
     if let Some(i) = sel.filter(|_| sel != was) {
         list.reveal(i, visible);
     }
+    list.hot = under.map(|row| list.top + row).filter(|&i| i < list.items.len());
 }
 
 /// The trackbar's step is all the sheet can express, and so all it ever compares.
@@ -2039,14 +2040,14 @@ mod tests {
             fewer.sinks.pop();
             fewer.apps.pop();
             s.refresh(&fewer);
-            assert_eq!(at(&s), (Some(0), 1, None), "{id}: no gap under the last row");
+            assert_eq!(at(&s), (Some(0), 1, Some(2)), "{id}: no gap under the last row");
 
             let mut moved = snap.clone();
             moved.sinks.rotate_left(1);
             moved.apps.rotate_left(1);
             s.refresh(&moved);
             let last = visible + 1;
-            assert_eq!(at(&s), (Some(last), 2, None), "{id}: the picked row is in view");
+            assert_eq!(at(&s), (Some(last), 2, Some(3)), "{id}: the picked row is in view");
         }
     }
 
