@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{CANCEL, Control, Form, Item, OK};
+use crate::controls::formscroll::FormScroll;
 use crate::raster::{Canvas, Rect};
 use crate::textedit::TextEdit;
 
@@ -26,6 +27,22 @@ pub fn wrong() -> String {
 }
 pub const CONNECT_ICON: &str = "network-server";
 pub const LOGIN_ICON: &str = "dialog-password";
+
+/// What stays while the message scrolls in a client cut short.
+const BELOW_MESSAGE: [&str; 12] = [
+    "address_l",
+    ADDRESS,
+    "user_l",
+    USER,
+    "domain_l",
+    DOMAIN,
+    "password_l",
+    PASSWORD,
+    REMEMBER,
+    STATUS,
+    OK,
+    CANCEL,
+];
 
 const WIDTH: i32 = 378;
 const ICON: Rect = Rect::new(10, 12, 32, 32);
@@ -122,7 +139,8 @@ pub fn connect_form(lines: &[String], address: &str, icon: Option<Canvas>) -> Fo
             .live(),
     );
     items.extend(buttons("C&onnect", CONNECT_CLIENT));
-    let mut form = Form::new(items);
+    let fit = FormScroll::new(&BELOW_MESSAGE, |form, _| connect_client(form));
+    let mut form = Form::new(items).fits(fit.inset(0, 0));
     form.focus_id(ADDRESS);
     follow(&mut form);
     form
@@ -181,7 +199,8 @@ pub fn login_form(l: &Login, icon: Option<Canvas>) -> Form {
         Item::label(STATUS, Rect::new(LABEL_X, status_y, WIDTH - LABEL_X - 16, LINE_H), "").live(),
     );
     items.extend(buttons("OK", size));
-    let mut form = Form::new(items);
+    let fit = FormScroll::new(&BELOW_MESSAGE, |f, _| login_client(f.item(DOMAIN).is_some()));
+    let mut form = Form::new(items).fits(fit.inset(0, 0));
     form.focus_id(if l.asks_user && l.user.is_empty() { USER } else { PASSWORD });
     follow(&mut form);
     form
