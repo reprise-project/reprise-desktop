@@ -1306,7 +1306,7 @@ impl Explorer {
     pub fn shell_layout(&self, ctx: &Ctx) -> Option<window::ShellLayout> {
         window::is_shell(&ctx.theme).then(|| {
             let cm = ctx.theme.controls();
-            let active = self.bar.is_active();
+            let active = self.bar.stands();
             let strip = self.strip_h(ctx);
             window::shell_layout(ctx.size, &self.settings, active, strip, &cm)
         })
@@ -2241,7 +2241,10 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             }
             Reply::none()
         }
-        Event::Pointer(p) => ex.pointer(p, ctx),
+        Event::Pointer(p) => {
+            let r = ex.pointer(p, ctx);
+            repriseapp::cmdbar::settle_menus(&mut ex.bar, &p, r)
+        }
         Event::PastedFiles(clip, read) => ex.pasted_read(clip, read, ctx),
         Event::PastedImage(bytes) => ex.pasted_image(bytes, ctx),
         Event::Pasted(text) | Event::PastedPrimary(text) => ex.paste_text(&text),

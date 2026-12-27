@@ -3,7 +3,7 @@
 //! on the press. Alt+letter presses an `&` label whether or not the bar has the keyboard.
 
 use crate::keys::dialog_key;
-use crate::{BTN_LEFT, KeyInput, PointerInput};
+use crate::{BTN_LEFT, KeyInput, PointerInput, Reply};
 use reprisekit::access::{Tree, accesskit::NodeId};
 use reprisekit::controls::commandbar::{self, Commandbar, Drop, Hit, Item, Key, Layout};
 use reprisekit::controls::form;
@@ -23,7 +23,14 @@ pub fn shown(theme: &Theme) -> bool {
 /// Always in a look without a command bar; else while `menus` is active or the program `kept` it
 /// shown.
 pub fn menu_shown(theme: &Theme, menus: &menubar::Bar, kept: bool) -> bool {
-    !shown(theme) || kept || menus.is_active()
+    !shown(theme) || kept || menus.stands()
+}
+
+/// `reply` to `p`, after which a menu bar that stood for a held button goes.
+pub fn settle_menus(menus: &mut menubar::Bar, p: &PointerInput, reply: Reply) -> Reply {
+    let up = matches!(p, PointerInput::Release { .. } | PointerInput::Leave);
+    let gone = up && menus.let_go();
+    Reply { redraw: reply.redraw || gone, ..reply }
 }
 
 /// `None` for a separator or a greyed row.

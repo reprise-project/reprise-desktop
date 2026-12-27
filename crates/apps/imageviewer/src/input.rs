@@ -347,7 +347,10 @@ impl Viewer {
                 Reply { redraw: r.redraw || tip, ..r }
             }
             Event::KeyUp(k) => self.key_up(k, ctx),
-            Event::Pointer(p) => self.pointer(p, ctx),
+            Event::Pointer(p) => {
+                let r = self.pointer(p, ctx);
+                repriseapp::cmdbar::settle_menus(&mut self.bar, &p, r)
+            }
             Event::Wake => Reply::redraw_if(self.drain()),
             Event::CloseRequest => self.leave(save::Leave::Quit),
             Event::Focus(true) => {
