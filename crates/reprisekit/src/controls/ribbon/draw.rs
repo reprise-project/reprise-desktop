@@ -408,13 +408,16 @@ pub(super) fn draw_drawer(
     px: u32,
 ) {
     let (x, y) = (d.rect.x + by.0, d.rect.y + by.1);
-    draw_panel(c, p, Rect::new(x, y, d.rect.width, d.rect.height));
-    for (g, gl) in &d.groups {
-        draw_group(c, text, p, rb, *g, &gl.moved(x, y), px);
-    }
-    if rb.tips == Tips::Drawer {
-        draw_badges(c, text, p, rb, &Layout::default(), by, px);
-    }
+    let r = Rect::new(x, y, d.rect.width, d.rect.height);
+    draw_panel(c, p, r);
+    c.with_clip(r.scaled(p.s).inset(p.s), |c| {
+        for (g, gl) in &d.groups {
+            draw_group(c, text, p, rb, *g, &gl.moved(x, y), px);
+        }
+        if rb.tips == Tips::Drawer {
+            draw_badges(c, text, p, rb, &Layout::default(), by, px);
+        }
+    });
 }
 
 impl Ribbon {

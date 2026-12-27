@@ -427,6 +427,7 @@ fn a_file_dialogs_views_menu_is_the_windows_popup_while_open() {
     let mut ctx = test_ctx(Theme::default()).with_size((600, 400));
     ctx.output_size = Some((600, 400));
     ctx.bounds = Some((590, 60));
+    assert_eq!(ctx.menu_within(), Rect::new(0, 0, 590, 60));
     let fields = Fields {
         title: "Open".into(),
         accept_label: "Open".into(),

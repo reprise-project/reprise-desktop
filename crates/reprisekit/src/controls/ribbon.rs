@@ -1,7 +1,8 @@
 //! A ribbon: a quick access row, a row of tabs led by the application button, and the current tab's
 //! commands in labelled groups. Groups that do not fit fold, rightmost first, into one button each
 //! that opens the group in a drawer. Minimized, a tab opens all its groups in a drawer. A ribbon
-//! too narrow for any tab's groups even folded lays out as minimized, whichever tab is current.
+//! too narrow for any tab's groups even folded lays out as minimized, whichever tab is current. A
+//! drawer wider than the screen scrolls sideways with the wheel, and to the focus.
 //!
 //! Alt or F10 shows key tips: a tab's tip turns to it and shows its commands' tips, a folded
 //! group's opens its drawer, and Esc steps back a level. Menus and drawers show on the host's
@@ -222,9 +223,34 @@ pub struct Drawer {
     pub rect: Rect,
     pub anchor: Anchor,
     pub groups: Vec<(usize, GroupLayout)>,
+    /// How far the groups reach past the rect's left and right ends.
+    hidden: (i32, i32),
 }
 
 impl Drawer {
+    /// `size` holds the groups; the drawer is at most `room` wide.
+    fn new(
+        group: Option<usize>,
+        (x, y): (i32, i32),
+        (w, h): (i32, i32),
+        room: i32,
+        anchor: Anchor,
+        groups: Vec<(usize, GroupLayout)>,
+    ) -> Drawer {
+        let rect = Rect::new(x, y, w.min(room), h);
+        Drawer { group, rect, anchor, groups, hidden: (0, w - rect.width) }
+    }
+
+    /// Moves the groups `by` px to the left, to their ends at most; true when they moved.
+    fn scroll(&mut self, by: i32) -> bool {
+        let by = by.clamp(-self.hidden.0, self.hidden.1);
+        self.hidden = (self.hidden.0 + by, self.hidden.1 - by);
+        for (_, g) in &mut self.groups {
+            *g = g.moved(-by, 0);
+        }
+        by != 0
+    }
+
     /// `g`'s layout in the owner's coordinates.
     pub fn group_at(&self, g: usize) -> Option<GroupLayout> {
         let (_, l) = self.groups.iter().find(|(i, _)| *i == g)?;
@@ -535,6 +561,7 @@ impl Ribbon {
                     _ => None,
                 };
                 if let Some(rows) = drop {
+                    self.reveal(l, t);
                     let at = self.target_rect(l, t).unwrap_or_default();
                     self.open_menu(t, rows, at, by_key, cx);
                     return Action::Redraw;
@@ -573,6 +600,15 @@ impl Ribbon {
         }
     }
 
+    /// Scrolls the drawer until `t` shows whole in it.
+    fn reveal(&mut self, l: &Layout, t: Target) {
+        let at = self.target_rect(l, t);
+        if let (Some(r), Some(d)) = (at, &mut self.drawer) {
+            let (left, right) = (r.x - d.rect.x, r.right() - d.rect.right());
+            d.scroll(if left < 0 { left } else { right.max(0) });
+        }
+    }
+
     fn open_menu(
         &mut self,
         from: Target,
@@ -601,29 +637,23 @@ impl Ribbon {
         };
         let cm = cx.theme.controls();
         let (text, px) = (cx.text, cx.theme.fonts.size_px);
+        let room = cx.within.width;
         let d = match group {
             Some(g) => {
                 let Some(b) = l.groups.get(g).map(|gl| gl.bounds) else {
                     return;
                 };
                 let (gl, size) = layout::drawer_group(&tab.groups[g], text, px, &cm);
-                Drawer {
-                    group,
-                    rect: Rect::new(b.x, b.bottom() + 1, size.0, size.1),
-                    anchor: Anchor::Below(b),
-                    groups: vec![(g, gl)],
-                }
+                let at = (b.x, b.bottom() + 1);
+                Drawer::new(group, at, size, room, Anchor::Below(b), vec![(g, gl)])
             }
             None => {
                 let row = l.tab_row;
                 let (groups, w) = layout::unfolded(tab, text, px, &cm);
-                let h = layout::panel_h(&cm);
-                Drawer {
-                    group,
-                    rect: Rect::new(row.x, row.bottom(), w.max(row.width), h),
-                    anchor: Anchor::Below(row),
-                    groups: groups.into_iter().enumerate().collect(),
-                }
+                let at = (row.x, row.bottom());
+                let size = (w.max(row.width), layout::panel_h(&cm));
+                let groups = groups.into_iter().enumerate().collect();
+                Drawer::new(group, at, size, room, Anchor::Below(row), groups)
             }
         };
         self.pressed = group.map(Target::Group).or(Some(Target::Tab(self.current)));
@@ -734,5 +764,17 @@ impl Hosted for Ribbon {
 
     fn pointer_left(&mut self) -> bool {
         self.menu.as_mut().is_some_and(|m| m.chain.leave())
+    }
+
+    fn wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
+        if let Some(m) = &mut self.menu {
+            return m.chain.wheel(x, y, rows);
+        }
+        let over = self.drawer.as_mut().filter(|d| d.rect.contains(x, y));
+        let moved = over.is_some_and(|d| d.scroll(rows * d.rect.height / 4));
+        if moved {
+            self.hot = self.hit(&Layout::default(), x, y);
+        }
+        moved
     }
 }
