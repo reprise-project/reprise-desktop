@@ -26,6 +26,14 @@ impl State {
     }
 
     pub fn relayout(&mut self, w: WindowId) {
+        self.lay_out(w);
+        // X11 clients track their own absolute position.
+        self.place_x11(w);
+    }
+
+    /// [`State::relayout`] for a caller that has yet to move the frame: an X11 program would take
+    /// the place its client has until then for its own.
+    pub(super) fn lay_out(&mut self, w: WindowId) {
         self.session.owe();
         self.toplevels.dirty = true;
         let m = self.config.theme.metrics.clone();
@@ -70,8 +78,6 @@ impl State {
         }
         self.sync_popups(w);
         self.redraw_frame(w);
-        // X11 clients track their own absolute position.
-        self.place_x11(w);
         self.flip_window_changed(w);
         if resized {
             self.switcher_window_resized(w);

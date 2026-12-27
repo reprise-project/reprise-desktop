@@ -131,6 +131,7 @@ impl State {
             fit_on_hints: false,
             alone_at: None,
             places_itself: false,
+            reframed: false,
             asked_maximized: false,
             asked_minimized: false,
             carried: None,
