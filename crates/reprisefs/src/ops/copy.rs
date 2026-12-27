@@ -693,7 +693,7 @@ fn copy_file(
         let size = match crate::progress::current() {
             Some(meter) => {
                 meter.set_current(from.file_name().unwrap_or_default());
-                copy_metered(&mut src, &dst, &meter)?
+                copy_metered(&mut src, &dst, asked.hides, &meter)?
             }
             None => io::copy(&mut src, &mut dst)?,
         };
@@ -791,10 +791,13 @@ fn next_data(file: &File, from: u64) -> io::Result<Option<(u64, u64)>> {
 fn copy_metered(
     src: &mut std::fs::File,
     dst: &std::fs::File,
+    hides: bool,
     meter: &crate::progress::Meter,
 ) -> io::Result<u64> {
     use std::io::{Read, Seek, SeekFrom, Write};
     const CHUNK: usize = 1 << 20;
+    // One flush at the end of a large file could outlast the job's watch, and hears no Cancel.
+    const FLUSH_EVERY: u64 = if cfg!(test) { 2 << 20 } else { 64 << 20 };
     // A flush: the file system writes out what is dirty of `src` before it shares the blocks.
     let cloned = meter.flush_wait(|| {
         #[cfg(test)]
@@ -889,6 +892,9 @@ fn copy_metered(
         }
         len += n as u64;
         back.advance(dst, len, meter)?;
+        if hides && len / FLUSH_EVERY > (len - n as u64) / FLUSH_EVERY {
+            program::sync_written(dst)?;
+        }
         meter.wrote(n as u64)?;
     }
     if sparse {

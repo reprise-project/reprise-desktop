@@ -1589,6 +1589,23 @@ mod tests {
     }
 
     #[test]
+    fn a_large_copy_hears_of_what_a_drive_hides_before_its_end() {
+        let t = tempfile::tempdir().unwrap();
+        let src = t.file("big.bin", vec![1; 5 << 20]);
+        let (wake, woke) = waker();
+        let job = crate::testfs::hiding(progress::Hidden::Error, 5 << 30, || {
+            let to = t.folder("dest");
+            PutJob::start_asking(vec![item(src, DropOp::Copy)], to, ACTION_DEADLINE, wake)
+        });
+        let mut counted = 0;
+        run_deciding(job, woke, |job| {
+            counted = job.meter().snapshot().bytes;
+            job.meter().decide(Decision::Abort);
+        });
+        assert!((1..=2 << 20).contains(&counted), "{counted}");
+    }
+
+    #[test]
     fn a_retry_takes_back_what_the_lost_attempt_counted() {
         const LEN: usize = 3000;
         progress::FLUSH_FAULT.set(Some(progress::FlushFault::AtClose));
