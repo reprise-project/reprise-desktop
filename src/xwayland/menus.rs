@@ -5,16 +5,17 @@ use smithay::{
     backend::input::{ButtonState, InputTime},
     input::pointer::{ButtonEvent, MotionEvent},
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
-    xwayland::xwm::{WmWindowType, X11Window},
+    xwayland::xwm::{WmWindowType, X11Surface, X11Window},
 };
 
+use super::helper::Req;
 use crate::compositor::State;
 use crate::window::Window;
 
 /// `BTN_LEFT` from linux/input-event-codes.h.
 const BTN_LEFT: u32 = 0x110;
-/// `BTN_FORWARD`, which Xwayland sends as X button 10: a press programs leave unbound, though a
-/// menu's grab still closes on it.
+/// `BTN_FORWARD`, which Xwayland sends as X button 10: a press programs leave unbound, though the
+/// menus of GTK, Qt and Tk close on it. Wine's do not: it knows nine buttons.
 const BTN_FORWARD: u32 = 0x115;
 
 #[cfg(test)]
@@ -36,7 +37,22 @@ fn is_menu(kind: Option<WmWindowType>) -> bool {
     )
 }
 
-/// Typed as a menu, or an untyped override-redirect window that showed during an X pointer grab.
+/// Whether a pointer grab makes `x` a menu. Wine types its menus as dialogs.
+pub fn maybe_menu(x: &X11Surface) -> bool {
+    x.is_override_redirect() && matches!(x.window_type(), None | Some(WmWindowType::Dialog))
+}
+
+/// Asks the helper again about the shown windows that may be menus: Wine grabs the pointer for a
+/// right-click menu only after it shows.
+pub fn ask_again(state: &State) {
+    for x in state.windows.iter().filter(|w| w.mapped).filter_map(Window::x11) {
+        if maybe_menu(x) && !state.xwayland.grabbing.contains(&x.window_id()) {
+            state.xwayland.send(Req::Grabbed(x.window_id()));
+        }
+    }
+}
+
+/// Typed as a menu, or known by an X client's pointer grab ([`maybe_menu`]).
 pub fn is_open_menu(state: &State, w: &Window) -> bool {
     w.mapped
         && w.override_redirect
@@ -147,6 +163,10 @@ pub fn dismiss(state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::x11::{await_x, x_once};
+
+    const POPUP: Option<&str> = Some("_NET_WM_WINDOW_TYPE_POPUP_MENU");
+    const DIALOG: Option<&str> = Some("_NET_WM_WINDOW_TYPE_DIALOG");
 
     fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Logical> {
         Rectangle::new((x, y).into(), (w, h).into())
@@ -212,14 +232,15 @@ mod tests {
 
     #[test]
     fn an_open_x11_menu_hears_the_press_and_no_window_is_under_it() {
-        use crate::harness::x11::{await_x, x_once};
         use x11rb::connection::Connection as _;
         use x11rb::protocol::{Event, xproto::ConnectionExt as _};
-        const POPUP: Option<&str> = Some("_NET_WM_WINDOW_TYPE_POPUP_MENU");
         // X's button, and where on the screens: the last window fills the last of them.
-        for (kind, screens, button, at) in
-            [(POPUP, 2, 1, (0, 479)), (None, 2, 1, (0, 479)), (POPUP, 1, 10, (0, 479))]
-        {
+        for (kind, screens, button, at) in [
+            (POPUP, 2, 1, (0, 479)),
+            (None, 2, 1, (0, 479)),
+            (DIALOG, 2, 1, (0, 479)),
+            (POPUP, 1, 10, (0, 479)),
+        ] {
             let mut h = crate::harness::Harness::new();
             let outputs: Vec<_> =
                 (1..=screens).map(|n| h.output(&format!("TEST-{n}"), 640, 480)).collect();
@@ -228,10 +249,10 @@ mod tests {
             let full = h.map_x11(&x, "test.full", 300, 200);
             h.state.set_fullscreen_on(full, true, outputs.last().cloned());
             h.x11_settle(full);
-            // An untyped menu is known by the pointer grab it opens under.
+            // A menu typed as none is known by the pointer grab it opens under.
             h.x_grab(&x, h.x11_id(program), false);
             h.map_x11_override(&x, 80, 40, kind);
-            if kind.is_none() {
+            if kind != POPUP {
                 h.until("the grab is known", |s| !s.xwayland.grabbing.is_empty());
             }
             dismiss(&mut h.state);
@@ -249,6 +270,41 @@ mod tests {
             h.until("the server is gone", |s| s.xwayland.wm_id().is_none());
             let left = (&h.state.xwayland.grabbing, &h.state.xwayland.pressed);
             assert_eq!(left, (&vec![], &vec![]), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_menu_open_at_the_lock_hears_a_press_before_the_first_key_after_it() {
+        use x11rb::protocol::{Event, xproto::ConnectionExt as _, xproto::GrabMode};
+        for kind in [POPUP, DIALOG] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 640, 480);
+            let x = h.connect_x11();
+            let program = h.map_x11(&x, "test.program", 200, 100);
+            let xid = h.x11_id(program);
+            x_once(&mut h, &x, |c| {
+                let mode = GrabMode::ASYNC;
+                let asked = c.grab_keyboard(false, xid, x11rb::CURRENT_TIME, mode, mode);
+                asked.unwrap().reply().unwrap()
+            });
+            h.map_x11_override(&x, 80, 40, kind);
+            // Wine's right-click menu shows before its grab too.
+            h.x_grab(&x, xid, false);
+            crate::lockview::lock(&mut h.state);
+            if kind != POPUP {
+                h.until("the grab is known", |s| !s.xwayland.grabbing.is_empty());
+            }
+            h.run_for(1);
+            crate::lockview::unlock(&mut h.state);
+            h.tap_key(crate::harness::keys::KEY_A);
+            let first = x_once(&mut h, &x, |c| {
+                await_x(c, |e| match e {
+                    Event::ButtonPress(_) => Some("a press"),
+                    Event::KeyPress(_) => Some("a key"),
+                    _ => None,
+                })
+            });
+            assert_eq!(first, "a press", "{kind:?}");
         }
     }
 

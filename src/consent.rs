@@ -415,9 +415,10 @@ impl State {
         let surface = root.filter(|_| own.is_none()).unwrap_or(focus);
         self.flush_motion();
         crate::wake::rearming(self, |state| {
-            // Every menu grab closes, so none a drag holds takes the keyboard at its end; the
-            // window's popups close too, as the lock ends a grab, not the menu.
+            // Every menu grab closes, so none a drag holds takes the keyboard at its end.
             crate::popupgrab::dismiss(state);
+            // With a list open its program would take the leave and enter for a move to its menu
+            // and not start its wait again.
             crate::popupgrab::close_on(&surface, |_| true);
             for to in [Some(surface.clone()), None, Some(surface)] {
                 keyboard.set_focus(state, to, SERIAL_COUNTER.next_serial());

@@ -969,24 +969,30 @@ mod tests {
 
     #[test]
     fn a_prompt_with_a_popup_open_hears_the_keyboard_again_once_the_picture_is_back() {
-        let mut h = Harness::new();
-        let o = monitor(&mut h);
-        let (mut c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        let popup = h.map_popup(&mut c, t, 80, 40);
-        h.roundtrip(&mut c);
-        c.side.focus_log.clear();
-        crate::idle::screen_off(&mut h.state);
-        tap(&mut h, KEY_A);
-        assert!(crate::popupgrab::open(&h.state), "the popup holds the seat through the wake");
-        present(&mut h, &o);
-        h.roundtrip(&mut c);
-        assert!(!crate::popupgrab::open(&h.state), "the popup closes");
-        let window = c.side.shells[t.shell].surface.clone();
-        assert!(
-            entered_afresh(&c.side.focus_log, &window, &[popup.popup]),
-            "the prompt window leaves and enters after the popup closed"
-        );
-        assert_eq!(c.side.keyboard_focus, Some(window), "the prompt window keeps it");
+        for grabs in [true, false] {
+            let mut h = Harness::new();
+            let o = monitor(&mut h);
+            let (mut c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
+            let popup = match grabs {
+                true => h.map_popup(&mut c, t, 80, 40),
+                false => h.map_popup_ungrabbed(&mut c, t, (80, 40)),
+            };
+            h.roundtrip(&mut c);
+            c.side.focus_log.clear();
+            crate::idle::screen_off(&mut h.state);
+            tap(&mut h, KEY_A);
+            assert_eq!(crate::popupgrab::open(&h.state), grabs, "held through the wake");
+            assert!(c.side.popups_done.is_empty(), "open through the wake");
+            present(&mut h, &o);
+            h.roundtrip(&mut c);
+            assert!(!crate::popupgrab::open(&h.state), "the popup closes");
+            let window = c.side.shells[t.shell].surface.clone();
+            assert!(
+                entered_afresh(&c.side.focus_log, &window, &[popup.popup]),
+                "grabs {grabs}: the prompt window leaves and enters after the popup closed"
+            );
+            assert_eq!(c.side.keyboard_focus, Some(window), "the prompt window keeps it");
+        }
     }
 
     #[test]
