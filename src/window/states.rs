@@ -97,6 +97,9 @@ impl State {
             return;
         }
         self.reframe(w);
+        if let Some(win) = self.win_mut(w) {
+            win.reframed = true;
+        }
     }
 
     /// Lays mapped `w`'s frame out again after its chrome may have changed. When its layout moved,
@@ -107,7 +110,7 @@ impl State {
             return;
         };
         let ((cx, cy), before) = (win.client_origin(), win.geom);
-        self.relayout(w);
+        self.lay_out(w);
         let Some(win) = self.win(w).filter(|x| x.geom != before) else {
             return;
         };

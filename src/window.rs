@@ -349,6 +349,8 @@ pub struct Window {
     /// An X11 window that no rule, window memory or session restore placed as it mapped, and no
     /// person since.
     pub places_itself: bool,
+    /// Its program took off its frame or put it back, and has not asked for a place or size since.
+    pub reframed: bool,
     /// Its client asked to open maximized before it mapped; the pending state also holds a plan's.
     pub asked_maximized: bool,
     /// Its Wayland client asked to open minimized; an X11 one's request is in its surface.

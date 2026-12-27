@@ -1091,11 +1091,11 @@ impl State {
         self.buttons_down > 0 && self.focused == Some(w)
     }
 
-    /// `w`'s program asks for its client at `x`, `y`: done while the person holds a button on it,
-    /// as a program does whose own title bar is dragged, and as it opens
-    /// ([`crate::window::Window::places_itself`]).
+    /// Done while the person holds a button on `w`, as on a title bar that its program draws, as it
+    /// opens ([`Window::places_itself`]) and with a change of its frame ([`Window::reframed`]).
     fn x11_places(&mut self, w: WindowId, x: Option<i32>, y: Option<i32>) {
         let dragged = self.x11_grab_allowed(w);
+        let reframed = self.win_mut(w).is_some_and(|w| std::mem::take(&mut w.reframed));
         let Some(win) = self.win(w) else {
             return;
         };
@@ -1104,15 +1104,13 @@ impl State {
             && self.tabs.groups.group_of(w).is_none();
         let (old, client) = (win.client_origin(), win.geom.client);
         let to = (x.unwrap_or(old.0), y.unwrap_or(old.1));
-        if to == old || !(dragged || opening) || self.interaction.acts_on(w) {
+        if to == old || !(dragged || opening || reframed) || self.interaction.acts_on(w) {
             return;
         }
         let frame = win.frame_rect();
         let to = Rect::new(to.0 - client.x, to.1 - client.y, frame.width, frame.height);
         let (x, y) = self.caption_held(win, to);
         self.drag_to(w, x, y);
-        // At once: Xwayland works out the pointer it tells the program from the window's X place.
-        self.place_x11(w);
         if dragged {
             self.user_placed(w);
         } else if let Some(win) = self.win_mut(w) {
@@ -1431,7 +1429,11 @@ impl XwmHandler for State {
             Some(id) if self.layout_holds(id) => {}
             Some(id) => {
                 self.x11_places(id, x, y);
-                if (cw, ch) != (last.size.w, last.size.h) {
+                // At once, as Xwayland works out the pointer from it, and in one configure with the
+                // size, as a program takes the first for its answer.
+                if (cw, ch) == (last.size.w, last.size.h) {
+                    self.place_x11(id);
+                } else {
                     self.x11_asks(id, (cw, ch));
                 }
             }
@@ -1774,6 +1776,7 @@ impl XwmHandler for State {
 mod tests {
     use super::*;
 
+    use crate::harness::{LEFT, x11};
     use reprisekit::classic::frame::FrameGeometry;
     use std::os::linux::net::SocketAddrExt;
     use x11rb::connection::Connection as _;
@@ -1885,7 +1888,6 @@ mod tests {
 
     #[test]
     fn an_x11_window_follows_the_program_that_moves_it_by_its_own_title_bar() {
-        use crate::harness::{LEFT, x11};
         use x11rb::protocol::xproto::*;
 
         let mut h = crate::harness::Harness::new();
@@ -1931,8 +1933,59 @@ mod tests {
     }
 
     #[test]
+    fn an_x11_window_stays_in_place_as_its_program_takes_off_its_frame_and_puts_it_back() {
+        use x11rb::protocol::xproto::*;
+
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let editor = h.map_x11(&x, "test.editor", 300, 200);
+        let find = h.map_x11(&x, "test.find", 300, 200);
+        h.state.move_to(editor, 20, 20);
+        h.state.move_to(find, 500, 300);
+        h.state.win_mut(find).unwrap().places_itself = false;
+        h.x11_handled(&x, find, "placed");
+        let xid = h.x11_id(find);
+        let heard = ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY);
+        x.conn().change_window_attributes(xid, &heard).unwrap();
+        let mut rect = x11::x_once(&mut h, &x, |c| x11::x_rect(c, x.root(), xid));
+        let frame = h.state.win(find).unwrap().frame_rect();
+        // As Wine does with a box that is see-through while another window is active. Its own idea
+        // of a frame's size is not Reprise's.
+        for (round, active) in [editor, find, editor, find].into_iter().enumerate() {
+            let (px, py) = h.centre(active);
+            h.pointer_to(px, py);
+            h.button(LEFT, true);
+            let framed = active == find;
+            h.set_x11_property(&x, find, "_MOTIF_WM_HINTS", &[2, 0, framed.into(), 0, 0]);
+            let by = if framed { 1 } else { -1 };
+            rect = (rect.0 + 4 * by, rect.1 + 30 * by, rect.2 - 8 * by, rect.3 - 34 * by);
+            let to = ConfigureWindowAux::new().x(rect.0).y(rect.1);
+            let to = to.width(rect.2 as u32).height(rect.3 as u32);
+            x.conn().configure_window(xid, &to).unwrap();
+            h.x11_handled(&x, find, &format!("round {round}"));
+            let told = x11::x_once(&mut h, &x, |c| {
+                // Its answer comes behind the events.
+                x11::x_rect(c, x.root(), xid);
+                let events = std::iter::from_fn(|| c.poll_for_event().unwrap());
+                let told = events.filter_map(|e| match e {
+                    Event::ConfigureNotify(e) if e.response_type & 0x80 != 0 => {
+                        Some((e.x.into(), e.y.into(), e.width.into(), e.height.into()))
+                    }
+                    _ => None,
+                });
+                told.collect::<Vec<(i32, i32, i32, i32)>>()
+            });
+            assert!(!told.is_empty() && told.iter().all(|r| *r == rect), "{rect:?}: {told:?}");
+            h.button(LEFT, false);
+            h.x11_settle(find);
+        }
+        assert_eq!(h.state.win(find).unwrap().frame_rect(), frame);
+    }
+
+    #[test]
     fn a_program_places_the_x11_window_it_opens_unless_something_else_has() {
-        use crate::harness::{Harness, LEFT, x11::X11Client};
+        use crate::harness::{Harness, x11::X11Client};
 
         const RULE: &str = "[[window_rules]]\napp_id = \"test.centred\"\nposition = [200, 100]\n";
         const SCREEN: &str = "[[window_rules]]\napp_id = \"test.centred\"\noutput = \"TEST-1\"\n";
