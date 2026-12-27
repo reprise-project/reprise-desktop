@@ -2902,13 +2902,18 @@ mod saving {
 
     #[test]
     fn a_copy_keeps_the_color_profile_and_resolution_also_turned_resized_and_cropped() {
+        use reprisefs::pngturn;
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
         let icc = icc(b"RGB ");
         let png = Still::Png(reprisefs::stillfile::PngLevel::Fast);
         for (name, how) in [("a.jpg", Still::Jpg(90)), ("a.png", png)] {
             let path = dir.path().join(name);
-            std::fs::write(&path, tagged(&how, &icc)).unwrap();
+            let code = pngturn::chunk(*b"cICP", &[12, 13, 0, 1]).unwrap();
+            let file = tagged(&how, &icc);
+            let file =
+                if how == png { pngturn::with_chunks(&file, &[code]).unwrap() } else { file };
+            std::fs::write(&path, &file).unwrap();
             let resized = Resize { size: (12, 8), filter: repriseapp::picture::Filter::Nearest };
             for (what, size, filter) in [
                 ("as it is", (6, 4), 0),
@@ -2935,6 +2940,9 @@ mod saving {
                 std::fs::remove_file(&copy).unwrap();
                 let kept = repriseapp::decode::profile(&bytes);
                 assert!(kept.rgb() == Some(&icc), "{name} {what} as {filter}");
+                if filter == 0 {
+                    assert!(kept == repriseapp::decode::profile(&file), "{name} {what}");
+                }
                 let dpi = repriseapp::decode::dpi(&bytes);
                 assert_eq!(dpi, Some(300), "{name} {what} as {filter}");
                 let got = image::load_from_memory(&bytes).unwrap();

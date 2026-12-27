@@ -41,7 +41,8 @@ pub enum Over {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Losses {
     pub deep: bool,
-    /// Its color is stated by a cICP, or by an iCCP the turned RGB cannot be in ([`Embedded`]).
+    /// Its color is stated in a chunk decoders ignore, or by an iCCP the turned RGB cannot be in
+    /// ([`Embedded`]).
     pub profile: bool,
     /// An eXIf chunk the copy cannot carry as the screen shows it: the first comes after IDAT
     /// ([`exif_shown`]), or cannot be read.
@@ -56,7 +57,11 @@ const COLOR_TYPE: usize = 25;
 
 /// The chunks a turn copies into the new file as they are, but for pHYs's axes. Each says the
 /// same of the turned pixels and may stand right after IHDR.
-const CARRIED: [[u8; 4]; 5] = [*b"sRGB", *b"gAMA", *b"cHRM", *b"pHYs", *b"iCCP"];
+const CARRIED: [[u8; 4]; 8] =
+    [*b"sRGB", *b"gAMA", *b"cHRM", *b"pHYs", *b"iCCP", CODED[0].0, CODED[1].0, CODED[2].0];
+
+/// The chunks that state a PNG's color by code, the first ahead of its iCCP, and their lengths.
+pub(crate) const CODED: [([u8; 4], usize); 3] = [(*b"cICP", 4), (*b"mDCV", 24), (*b"cLLI", 8)];
 
 /// One chunk of a PNG: its type, its data, and its bytes from length to CRC.
 struct Chunk<'a> {
@@ -68,6 +73,11 @@ struct Chunk<'a> {
 impl Chunk<'_> {
     fn carried(&self) -> bool {
         CARRIED.contains(&self.kind)
+    }
+
+    /// Of [`CODED`] and as long as it has to be.
+    fn codes_color(&self) -> bool {
+        CODED.contains(&(self.kind, self.data.len()))
     }
 
     /// Whether its CRC is right. Decoders skip an ancillary chunk whose CRC is wrong.
@@ -247,6 +257,24 @@ pub fn decoder(file: &[u8]) -> image::ImageResult<PngDecoder<Cursor<&[u8]>>> {
 
 /// A grey PNG's is [`Embedded::Unfit`]: an RGB profile is not valid there and readers skip it.
 pub fn profile(file: &[u8]) -> Embedded {
+    let mut coded: Vec<Chunk> = Vec::new();
+    let ahead = |c: &Chunk| c.kind != *b"PLTE" && c.kind != *b"IDAT";
+    for c in (Chunks::of(file).into_iter().flatten()).take_while(ahead) {
+        if c.codes_color() && c.sound() && coded.iter().all(|k| k.kind != c.kind) {
+            coded.push(c);
+        }
+    }
+    let icc = icc_profile(file);
+    match coded.is_empty() {
+        true => icc,
+        false => Embedded::Coded {
+            chunks: coded.iter().flat_map(|c| c.whole).copied().collect(),
+            icc: icc.rgb().map(Into::into),
+        },
+    }
+}
+
+fn icc_profile(file: &[u8]) -> Embedded {
     use image::ImageDecoder as _;
     if !(Chunks::of(file).into_iter().flatten()).any(|c| c.kind == *b"iCCP") {
         return Embedded::None;
@@ -275,7 +303,8 @@ impl Over {
                 let early = !idat && (c.kind == *b"pHYs" || !plte);
                 let odd = !early || !c.sound() || std::mem::replace(&mut seen[k], true);
                 match &c.kind {
-                    b"iCCP" => lost.profile |= odd || profile(bytes).rgb().is_none(),
+                    b"iCCP" => lost.profile |= odd || icc_profile(bytes).rgb().is_none(),
+                    b"cICP" | b"mDCV" | b"cLLI" => lost.profile |= odd || !c.codes_color(),
                     _ => lost.details |= odd,
                 }
                 continue;
@@ -286,7 +315,6 @@ impl Over {
                 b"IDAT" => idat = true,
                 b"tRNS" | b"IEND" | b"eXIf" => {}
                 b"acTL" | b"fcTL" | b"fdAT" => lost.animated = true,
-                b"cICP" | b"mDCV" | b"cLLI" => lost.profile = true,
                 k if k[0].is_ascii_lowercase() => lost.details = true,
                 _ => return Over::Never,
             }
@@ -393,6 +421,24 @@ mod tests {
                 assert_eq!(Over::of(&file), want, "{ty:?} in {space:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_color_stated_by_code_goes_into_a_png_and_the_profile_beside_it_into_any_copy() {
+        let icc = test_profile(b"RGB ", 600);
+        let code = chunk(*b"cICP", &[12, 13, 0, 1]).unwrap();
+        let file = png(ExtendedColorType::Rgb8, &[9; 3], &icc);
+        let file = with_chunks(&file, std::slice::from_ref(&code)).unwrap();
+        let color = profile(&file);
+        assert_eq!(color.rgb(), Some(&icc[..]));
+        let plain = png(ExtendedColorType::Rgb8, &[9; 3], &icc);
+        assert_eq!(profile(&color.carried(plain)), color);
+        assert_eq!(color.carried(b"jpeg".to_vec()), b"jpeg");
+        assert!(!color.lost_in(&Still::Png(PngLevel::Fast)) && color.lost_in(&Still::Jpg(90)));
+        let mut broken = code;
+        *broken.last_mut().unwrap() ^= 1;
+        let bad = png(ExtendedColorType::Rgb8, &[9; 3], &icc);
+        assert!(matches!(profile(&with_chunks(&bad, &[broken]).unwrap()), Embedded::Rgb(_)));
     }
 
     /// Names the PNG the test reads in a process of its own, whose peak memory is then the read's.
