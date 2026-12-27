@@ -403,10 +403,8 @@ impl State {
         });
         let here = self.pointer_output();
         let focus = shown.and_then(|s| s.focus);
-        let next = (focus.filter(|&w| self.shown_here(w))).or_else(|| {
-            (self.focus_order.iter().rev().copied())
-                .find(|&w| self.falls_to(w) && self.window_output(w) == here.as_ref())
-        });
+        let next = (focus.filter(|&w| self.shown_here(w)))
+            .or_else(|| self.next_in_line(|w| self.window_output(w) == here.as_ref()));
         match next {
             Some(w) => self.focus_window(w),
             None => {

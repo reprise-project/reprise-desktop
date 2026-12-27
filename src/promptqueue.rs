@@ -119,6 +119,7 @@ impl State {
         }
         if let Some(win) = self.win_mut(w) {
             win.held = front;
+            win.behind = false;
         }
         // A Reprise box with the keyboard leaves `focused` empty, so `w` is last.
         self.queue_focus(w, self.focused);
@@ -283,9 +284,7 @@ impl State {
     /// The window that gets the keyboard back where no waiting prompt takes it.
     fn heir(&self) -> Option<WindowId> {
         let waits = |w| (self.prompt_of(w).and_then(|p| self.win(p))).is_some_and(|x| x.waits);
-        (self.focus_order.iter().rev().copied())
-            .find(|&w| self.falls_to(w) && !waits(w))
-            .map(|w| self.modal_target(w))
+        self.next_in_line(|w| !waits(w)).map(|w| self.modal_target(w))
     }
 
     /// The oldest waiting prompt, where it opened before `form`, that takes the keyboard over
@@ -358,9 +357,7 @@ impl State {
             return false;
         }
         let holder = match had_keyboard {
-            true => (self.focus_order.iter().rev().copied())
-                .find(|&p| self.falls_to(p))
-                .map(|p| self.modal_target(p)),
+            true => self.next_in_line(|_| true).map(|p| self.modal_target(p)),
             false => self.focused,
         };
         if (holder.and_then(|h| self.prompt_of(h)))

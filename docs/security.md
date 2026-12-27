@@ -318,7 +318,7 @@ Typing never waits for the bus. Reprise drops presses when 256 are waiting, or w
 
 ## Focus
 
-A new window opens behind the one you are in and flashes its task button, except in the cases below. Most of them need something you did just before. While the desktop is locked no window takes the keyboard.
+A new window opens behind the one you are in and flashes its task button, except in the cases below. Most of them need something you did just before. When the one in front closes, the keyboard goes back to one you used before, if any is left. While the desktop is locked no window takes the keyboard.
 
 This page uses two words for that:
 

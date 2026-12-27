@@ -3585,6 +3585,47 @@ fn a_closing_box_gives_the_keyboard_to_its_owner_not_a_program_that_mapped_behin
 }
 
 #[test]
+fn a_window_that_opened_behind_gets_the_keyboard_after_the_one_used_before() {
+    const TERMINAL: i32 = i32::MAX - 833;
+    const EDITOR: i32 = i32::MAX - 834;
+    const BACKGROUND: i32 = i32::MAX - 835;
+    type Leave = fn(&mut crate::harness::Harness, &mut crate::harness::TestClient, Toplevel);
+    let closes: Leave = |h, c, t| {
+        c.destroy(t);
+        h.roundtrip(c);
+    };
+    let ways: [(&str, Leave); 2] =
+        [("closed", closes), ("minimized", |h, _, t| h.state.set_minimized(t.id, true))];
+    for (way, leave) in ways {
+        for restored in [false, true] {
+            let mut h = forgetful();
+            let mut t = h.connect_as(TERMINAL);
+            let mut e = h.connect_as(EDITOR);
+            let mut b = h.connect_as(BACKGROUND);
+            let terminal = h.map_toplevel(&mut t, "test.terminal", 400, 300);
+            let editor = h.map_toplevel(&mut e, "test.editor", 400, 300);
+            h.state.focus_window(terminal.id);
+            h.state.focus_window(editor.id);
+            let late = h.map_toplevel(&mut b, "test.background", 300, 200);
+            if restored {
+                h.state.focus_window(late.id);
+                h.state.set_minimized(late.id, true);
+                h.state.focus_window(editor.id);
+                h.state.restore_on_request(late.id);
+            }
+            let what = format!("{way}, restored {restored}");
+            assert_eq!(h.state.focused, Some(editor.id), "{what}: it opens behind");
+            leave(&mut h, &mut e, editor);
+            assert_eq!(h.state.focused, Some(terminal.id), "{what}");
+            assert!(h.state.win(late.id).unwrap().attention.is_some(), "{what}");
+            assert_eq!(stacking(&h).last(), Some(&terminal.id), "{what}");
+            closes(&mut h, &mut t, terminal);
+            assert_eq!(h.state.focused, Some(late.id), "{what}: no other is left");
+        }
+    }
+}
+
+#[test]
 fn create_new_task_finds_only_a_task_manager_window_of_the_caller() {
     use crate::mapfocus::TASKMGR_APP_ID;
     const TASKMGR: i32 = i32::MAX - 840;

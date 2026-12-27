@@ -49,12 +49,21 @@ impl State {
     }
 
     fn next_window(&self) -> Option<WindowId> {
-        self.focus_order.iter().rev().copied().find(|&w| self.falls_to(w))
+        self.next_in_line(|_| true)
+    }
+
+    /// The window among those `fits` takes that the keyboard falls back to: the last in
+    /// `focus_order`, one that opened behind the others only where none of them is left.
+    pub(crate) fn next_in_line(&self, fits: impl Fn(WindowId) -> bool) -> Option<WindowId> {
+        let left =
+            || (self.focus_order.iter().rev().copied()).filter(|&w| self.falls_to(w) && fits(w));
+        let behind = |w| self.win(w).is_some_and(|x| x.behind);
+        left().find(|&w| !behind(w)).or_else(|| left().next())
     }
 
     /// Whether the keyboard may fall back to `w`: shown here, and not a sticky note the user never
     /// gave it to.
-    pub(crate) fn falls_to(&self, w: WindowId) -> bool {
+    fn falls_to(&self, w: WindowId) -> bool {
         self.shown_here(w) && self.win(w).is_some_and(|x| x.keyboard_seq.is_some() || !x.is_note())
     }
 
@@ -621,6 +630,11 @@ impl State {
             x.keyboard_seq = Some(crate::taskbar::next_seq());
             x.held = None;
         }
+        for x in self.with_owners(w) {
+            if let Some(x) = self.win_mut(x) {
+                x.behind = false;
+            }
+        }
         self.end_wait(w);
         self.toplevels.dirty = true;
         self.focus_order.retain(|p| *p != w);
@@ -1151,6 +1165,11 @@ impl State {
             self.scene.place_below(node, below);
         }
         self.queue_focus(w, Some(f));
+        // One that opens on another desktop is what the user finds there.
+        let shown = self.shown_here(w);
+        if let Some(x) = self.win_mut(w) {
+            x.behind = shown;
+        }
     }
 
     /// Move the seat's keyboard to `w`. An exclusive layer surface keeps it
