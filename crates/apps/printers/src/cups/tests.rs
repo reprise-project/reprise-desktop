@@ -441,6 +441,24 @@ fn one_name_announced_by_two_hosts_is_two_printers() {
 }
 
 #[test]
+fn driverless_printers_of_one_model_show_by_their_network_names() {
+    let found = |host: &str| Device {
+        uri: format!("ipp://{host}._ipp._tcp.local/"),
+        info: "Example Printer (driverless)".into(),
+        class: "network".into(),
+        ..Default::default()
+    };
+    let mut network = seen("Front Desk", "_ipp._tcp", "a.local");
+    network.extend(seen("Attic", "_ipp._tcp", "b.local"));
+    let shown = merge(&[found("Front%20Desk"), found("Attic")], &network);
+    let labels: Vec<String> = shown.iter().map(Device::label).collect();
+    assert_eq!(
+        labels,
+        ["Attic (network, no driver needed)", "Front Desk (network, no driver needed)"]
+    );
+}
+
+#[test]
 fn two_usb_printers_of_one_model_both_show_with_their_serial_numbers() {
     let usb = |serial: &str| Device {
         uri: format!("usb://HP/LaserJet?serial={serial}&interface=1"),

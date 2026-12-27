@@ -497,8 +497,7 @@ impl AddWizard {
         let uri = self.uri();
         if self.name.trim().is_empty() || self.named_for != uri {
             let from = match self.chosen_device() {
-                Some(d) if !d.info.is_empty() => d.info.clone(),
-                Some(d) => d.make_model.clone(),
+                Some(d) => d.name().to_string(),
                 None => address_name(uri.as_deref().unwrap_or_default()),
             };
             self.name = free_name(&suggest_name(&from), s);
@@ -762,8 +761,7 @@ impl AddWizard {
         self.say(tr!("wizard-adding"));
         self.sync_next();
         let info = match self.chosen_device() {
-            Some(d) if !d.info.is_empty() => d.info.clone(),
-            Some(d) => d.make_model.clone(),
+            Some(d) => d.name().to_string(),
             None => String::new(),
         };
         Outcome::Add {
@@ -866,7 +864,7 @@ mod tests {
         vec![
             Device {
                 uri: "dnssd://Office%20Jet._ipp._tcp.local/?uuid=1".into(),
-                info: "Office Jet".into(),
+                info: "Office Jet (driverless)".into(),
                 make_model: "HP OfficeJet 5200".into(),
                 class: "network".into(),
                 device_id: String::new(),

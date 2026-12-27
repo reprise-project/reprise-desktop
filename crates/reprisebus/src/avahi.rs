@@ -51,6 +51,8 @@ pub struct Service {
 /// Where an announcement came from: its host, and the TXT `uuid` it carries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Origin {
+    /// The service's, as announced.
+    pub name: String,
     pub host: String,
     pub uuid: Option<String>,
 }
@@ -69,7 +71,11 @@ impl Origin {
 
 impl Service {
     pub fn origin(&self) -> Origin {
-        Origin { host: self.host.clone(), uuid: self.get("uuid").map(str::to_string) }
+        Origin {
+            name: self.name.clone(),
+            host: self.host.clone(),
+            uuid: self.get("uuid").map(str::to_string),
+        }
     }
 
     /// `k` is a lower-case TXT key.

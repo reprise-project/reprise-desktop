@@ -58,10 +58,12 @@ impl Device {
             || self.uri.starts_with("dnssd://") && service_of(&self.uri, &["_ipps._tcp"]).is_some()
     }
 
-    fn name(&self) -> &str {
-        let name = if self.info.is_empty() { &self.make_model } else { &self.info };
-        // The driverless backend names its finds "... (driverless)" already.
-        name.trim_end_matches(" (driverless)")
+    /// The one it has on the network, where avahi-daemon saw it. The driverless backend names its
+    /// finds "MODEL (driverless)".
+    pub fn name(&self) -> &str {
+        let found = if self.info.is_empty() { &self.make_model } else { &self.info };
+        let found = found.trim_end_matches(" (driverless)");
+        self.origin.as_ref().map_or(found, |o| &o.name)
     }
 
     pub fn label(&self) -> String {
@@ -153,7 +155,7 @@ fn tidy(found: Vec<Device>) -> Vec<Device> {
         found.into_iter().filter(|d| d.uri.contains(':') && d.uri.contains('/')).collect();
     // A printer both announced over DNS-SD and found another way shows
     // once, as its driverless address when it has one.
-    out.sort_by_cached_key(|d| (!d.driverless(), reprisekit::names::natural_key(&d.info)));
+    out.sort_by_cached_key(|d| (!d.driverless(), reprisekit::names::natural_key(d.name())));
     let mut kept: Vec<Known> = Vec::new();
     for d in out.iter().map(Known::of) {
         if !kept.iter().any(|k| k.same(&d)) {
