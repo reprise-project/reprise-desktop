@@ -23,16 +23,7 @@ use zeroize::{Zeroize, Zeroizing};
 /// level: the option keeps to the first layout, and another may define that key itself. Empty when
 /// they don't compile or no key composes.
 pub fn without_compose(layouts: &str, variants: &str, options: &str) -> Vec<usize> {
-    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-    let Some(keymap) = xkb::Keymap::new_from_names(
-        &context,
-        "",
-        "",
-        layouts,
-        variants,
-        Some(options.to_string()),
-        xkb::COMPILE_NO_FLAGS,
-    ) else {
+    let Some(keymap) = compiled(layouts, variants, options) else {
         return Vec::new();
     };
     let (low, high) = (keymap.min_keycode().raw(), keymap.max_keycode().raw());
@@ -53,6 +44,29 @@ pub fn without_compose(layouts: &str, variants: &str, options: &str) -> Vec<usiz
         .filter(|&k| !keys.iter().any(|&key| composes(key, k)))
         .map(|k| k as usize)
         .collect()
+}
+
+/// Whether one of the comma-separated `layouts` types Latin letters. True when they don't compile.
+pub fn types_latin(layouts: &str, variants: &str) -> bool {
+    compiled(layouts, variants, "").is_none_or(|keymap| layouts_of(keymap, 0).any_latin())
+}
+
+fn compiled(layouts: &str, variants: &str, options: &str) -> Option<xkb::Keymap> {
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let options = Some(options.to_string());
+    let flags = xkb::COMPILE_NO_FLAGS;
+    xkb::Keymap::new_from_names(&context, "", "", layouts, variants, options, flags)
+}
+
+fn layouts_of(keymap: xkb::Keymap, active: u32) -> Layouts<impl Fn(u32, u32, u32) -> Option<u32>> {
+    Layouts {
+        active,
+        count: keymap.num_layouts(),
+        sym: move |code, layout, level| {
+            let syms = keymap.key_get_syms_by_level(xkb::Keycode::new(code), layout, level);
+            syms.first().map(|s| s.raw())
+        },
+    }
 }
 
 /// The state is [`Host::xkb`].
@@ -232,15 +246,7 @@ impl Xkb {
 
     fn layouts(&self) -> Option<Layouts<impl Fn(u32, u32, u32) -> Option<u32>>> {
         let state = self.state.as_ref()?;
-        let keymap = state.get_keymap();
-        Some(Layouts {
-            active: state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE),
-            count: keymap.num_layouts(),
-            sym: move |code, layout, level| {
-                let syms = keymap.key_get_syms_by_level(xkb::Keycode::new(code), layout, level);
-                syms.first().map(|s| s.raw())
-            },
-        })
+        Some(layouts_of(state.get_keymap(), state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE)))
     }
 
     /// When the active layout gives the key `sym` ([`Layouts::latin`]).
@@ -433,10 +439,7 @@ mod tests {
     }
 
     fn layouts_fd(layouts: &str) -> (OwnedFd, usize) {
-        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let keymap =
-            xkb::Keymap::new_from_names(&context, "", "", layouts, "", None, xkb::COMPILE_NO_FLAGS)
-                .expect("the keymap compiles");
+        let keymap = compiled(layouts, "", "").expect("the keymap compiles");
         let text = keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(text.as_bytes()).unwrap();
@@ -479,6 +482,21 @@ mod tests {
         let us_de = without_compose("us,de", "", "compose:102-altgr");
         assert_eq!(us_de, [1], "its < > key has four levels of its own");
         assert_eq!(us_hu("compose:none"), [0; 0]);
+    }
+
+    #[test]
+    fn one_layout_with_latin_letters_types_latin() {
+        for (layouts, variants, latin) in [
+            ("us", "", true),
+            ("ru,us", "", true),
+            ("de", "nodeadkeys", true),
+            ("ru", "", false),
+            ("ru", "phonetic", false),
+            ("ru,gr", "", false),
+            ("no-such-layout", "", true),
+        ] {
+            assert_eq!(types_latin(layouts, variants), latin, "{layouts} ({variants})");
+        }
     }
 
     static COMPOSE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());

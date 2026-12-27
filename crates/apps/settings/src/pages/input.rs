@@ -2,9 +2,10 @@
 
 use super::{
     Area, BOUNCE_DELAY, CURSOR_FIXED_ROWS, CURSOR_PREVIEW, DOUBLE_CLICK, GX, KB_ADD, KB_CAPS,
-    KB_COMPOSE, KB_DOWN, KB_LAYOUTS, KB_MODEL, KB_OPTIONS_NOTE, KB_REMOVE, KB_SWITCH_NOTE, KB_UP,
-    MK_ACCEL, MK_SPEED, POINTER_SPEED, SC_ADD, SC_EDIT, SC_OVERLAY_MS, SC_REMOVE, SCROLL_SPEED,
-    SLOW_DELAY, X, button, choice, edit, ends_track, group, shortcuts, spin, theme_combo, updown,
+    KB_COMPOSE, KB_DOWN, KB_LATIN_NOTE, KB_LAYOUTS, KB_MODEL, KB_OPTIONS_NOTE, KB_REMOVE,
+    KB_SWITCH_NOTE, KB_UP, MK_ACCEL, MK_SPEED, POINTER_SPEED, SC_ADD, SC_EDIT, SC_OVERLAY_MS,
+    SC_REMOVE, SCROLL_SPEED, SLOW_DELAY, X, button, choice, edit, ends_track, group, shortcuts,
+    spin, theme_combo, updown,
 };
 use crate::model::{
     ATTENTION_FLASH_MAX, CAPS_LOCK, CLICK_METHODS, COMPOSE_KEY, CURSOR_SIZES, GESTURE_FINGERS,
@@ -25,7 +26,9 @@ use reprisekit::trackbar::{self, TrackBar};
 
 const LAYOUTS_Y: i32 = 62;
 
-const BUTTON_ROW: i32 = BUTTON_H + 4;
+const BUTTON_PITCH: i32 = BUTTON_H + 4;
+/// How far Move Down and [`KB_LATIN_NOTE`] push the rows under them.
+const BUTTON_ROW: i32 = BUTTON_PITCH + LINE_H;
 const NUM_LOCK_ROW: i32 = 22;
 
 fn layouts(a: Area) -> Rect {
@@ -59,11 +62,17 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
     ));
     let bx = a.gright() - BUTTON_W;
     items.push(button(KB_ADD, bx, LAYOUTS_Y, &tr!("label-keyboard-kb_add")));
-    items.push(button(KB_REMOVE, bx, LAYOUTS_Y + BUTTON_ROW, &tr!("label-keyboard-kb_remove")));
-    items.push(button(KB_UP, bx, LAYOUTS_Y + 2 * BUTTON_ROW, &tr!("label-keyboard-kb_up")));
-    items.push(button(KB_DOWN, bx, LAYOUTS_Y + 3 * BUTTON_ROW, &tr!("label-keyboard-kb_down")));
+    items.push(button(KB_REMOVE, bx, LAYOUTS_Y + BUTTON_PITCH, &tr!("label-keyboard-kb_remove")));
+    items.push(button(KB_UP, bx, LAYOUTS_Y + 2 * BUTTON_PITCH, &tr!("label-keyboard-kb_up")));
+    items.push(button(KB_DOWN, bx, LAYOUTS_Y + 3 * BUTTON_PITCH, &tr!("label-keyboard-kb_down")));
     let list = layouts(a);
     items.push(Item::label_at(KB_SWITCH_NOTE, list.x, list.bottom() + 5, list.width, ""));
+    let below = LAYOUTS_Y + 3 * BUTTON_PITCH + BUTTON_H + 1;
+    items.push(
+        Item::new(KB_LATIN_NOTE, Rect::new(GX, below, a.gw(), LINE_H), Control::Lines(Vec::new()))
+            .shrinks()
+            .live(),
+    );
     items.push(Item::check(
         "layout_per_window",
         GX + 84,

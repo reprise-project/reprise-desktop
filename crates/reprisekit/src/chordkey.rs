@@ -49,6 +49,10 @@ impl<F: Fn(u32, u32, u32) -> Option<u32>> Layouts<F> {
         letters.count() >= LATIN_LETTERS
     }
 
+    pub fn any_latin(&self) -> bool {
+        (0..self.count).any(|l| self.is_latin(l))
+    }
+
     /// The Latin keysym of a key that types `syms` on a non-Latin layout: the first Latin layout's,
     /// else the US one's.
     pub fn latin(&self, code: u32, syms: &[u32]) -> Option<u32> {
