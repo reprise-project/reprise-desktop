@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use reprisefs::apps::{self, AppEntry};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::controls::rowsdlg::{MARGIN, Rows};
 use reprisekit::raster::{Canvas, Rect};
@@ -16,6 +17,7 @@ const GENERIC_ICON: &str = "application-x-executable";
 
 const ROWS: Rows = Rows { client: CLIENT };
 const LIST: Rect = Rect::new(MARGIN, 30, ROWS.inner_w(), 10 * listbox::ROW_H + 4);
+const LIST_LEAST: i32 = 3 * listbox::ROW_H + 4;
 const ROW_Y: [i32; 2] = [LIST.y + LIST.height + 14, LIST.y + LIST.height + 42];
 
 pub const PROGRAMS: &str = "programs";
@@ -136,7 +138,9 @@ impl AddItemDialog {
         ];
         items.extend(ROWS.ok_cancel());
         let mut d = AddItemDialog {
-            form: Form::new(items),
+            form: Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |form, room| {
+                form.give_height((PROGRAMS, LIST.height, LIST_LEAST), CLIENT, room)
+            })),
             apps,
             terminal: terminal.to_string(),
             icons_due: true,

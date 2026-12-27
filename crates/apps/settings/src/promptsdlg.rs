@@ -12,6 +12,7 @@ use repriseconf::config::{DEFAULT_PROMPTS, prompt_matches};
 use reprisefs::apps::{self, AppEntry};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::controls::openwith::PROGRAM_ICON;
 use reprisekit::controls::rowsdlg::{MARGIN, Rows};
@@ -25,6 +26,7 @@ const NOTE: Rect = Rect::new(MARGIN, MARGIN, ROWS.inner_w(), 3 * LINE_H);
 const LIST_LABEL_Y: i32 = NOTE.y + NOTE.height + 8;
 const LIST: Rect =
     Rect::new(MARGIN, LIST_LABEL_Y + LINE_H + 4, ROWS.inner_w(), 6 * listbox::ROW_H + 4);
+const LIST_LEAST: i32 = 3 * listbox::ROW_H + 4;
 const BUTTONS_Y: i32 = LIST.y + LIST.height + 6;
 const RESTORE_W: i32 = 100;
 
@@ -139,7 +141,9 @@ impl PromptsDialog {
         ];
         items.extend(ROWS.ok_cancel());
         let mut d = PromptsDialog {
-            form: Form::new(items),
+            form: Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |form, room| {
+                form.give_height((PROGRAMS, LIST.height, LIST_LEAST), CLIENT, room)
+            })),
             listed: listed.to_vec(),
             apps,
             which,

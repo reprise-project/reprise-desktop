@@ -11,6 +11,7 @@ use reprisefs::portable::{self, Device as Camera};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::{COMBO_H, Combo};
 use reprisekit::controls::form::{CANCEL, Control, Item};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisexdg::worker::StopOnDrop;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -376,6 +377,7 @@ pub fn form() -> Form {
         button(SCAN, 1, &tr!("scan-scan"), true),
         button(CANCEL, 0, &reprisekit::kit_tr!("cancel"), false).enabled(true),
     ])
+    .fits(FormScroll::new(&[PREVIEW, SCAN, CANCEL], |_, _| CLIENT))
 }
 
 impl Paint {

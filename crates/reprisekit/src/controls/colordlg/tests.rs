@@ -285,6 +285,43 @@ fn a_drag_on_the_field_carries_on_past_its_edges() {
 }
 
 #[test]
+fn in_a_window_cut_short_the_wells_scroll_with_the_form_and_stay_off_the_buttons() {
+    let (theme, (w, h)) = (Theme::default(), (CLIENT_WIDE.0, 150));
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let mut dlg = ColorDlg::new(BASIC[0], custom());
+    dlg.expand();
+    let mut f = form(&dlg);
+    f.drawn_with(&theme.paint());
+    let mut fit = f.fit.take().unwrap();
+    fit.fit(&mut f, (w, h), &text, px);
+    f.fit = Some(fit);
+    let view = f.view.unwrap().rect;
+    let below = layout(&f).well(Grid::Custom, 0);
+    assert!(below.y >= view.bottom());
+    assert_eq!(dlg.press(&mut f, below.x + 2, below.y + 2), None, "out of sight");
+    let drawn = |f: &Form| {
+        let mut c = Canvas::new(w as u32, h as u32).filled(theme.colors.button_face);
+        draw_window(&mut c, &text, &theme.paint(), f, &dlg, px);
+        c
+    };
+    let bare = {
+        let mut c = Canvas::new(w as u32, h as u32).filled(theme.colors.button_face);
+        form::draw(&mut c, &text, &theme.paint(), &f, true, px);
+        c
+    };
+    let c = drawn(&f);
+    for y in view.bottom()..h {
+        assert!((0..w).all(|x| c.get(x, y) == bare.get(x, y)), "row {y} is the buttons'");
+    }
+    assert_ne!(c, bare, "the wells in sight draw");
+    dlg.focus_grid(&mut f, Grid::Custom);
+    show_cursor(&mut f, &dlg);
+    let cell = layout(&f).cell(Grid::Custom, 0);
+    assert_eq!(view.intersect(&cell), cell, "the keyboard's well scrolls in");
+}
+
+#[test]
 fn a_press_on_a_well_takes_the_keyboard_from_the_form() {
     let (mut dlg, mut f) = wide(BASIC[0]);
     assert!(f.focus().is_some());

@@ -35,6 +35,7 @@ impl ColorDialog {
             Event::CloseRequest => return Outcome::Cancel,
             Event::Key(k) => {
                 if let Some(o) = dialog_key(k).and_then(|key| dlg.key(f, key)) {
+                    colordlg::show_cursor(f, dlg);
                     return o;
                 }
             }

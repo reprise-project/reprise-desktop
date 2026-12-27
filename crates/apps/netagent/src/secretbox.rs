@@ -7,6 +7,7 @@ use std::cell::Cell;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
@@ -127,7 +128,11 @@ impl SecretBox {
         ]);
         let height = btn_y + BUTTON_H + MARGIN;
         let top = btn_y - form::BAND_ABOVE;
-        let mut form = Form::new(items);
+        // The status says that Caps Lock is on.
+        let keep = &["status", "connect", CANCEL];
+        let mut form = Form::new(items).fits(FormScroll::new(keep, |form, _| {
+            form.band.map_or((0, 0), |b| (b.right(), b.bottom()))
+        }));
         form.band = Some(Rect::new(0, top, CLIENT_W, height - top));
         let empty = ids.iter().find(|(id, _)| form.edit_text(id).is_empty());
         form.focus_id(empty.unwrap_or(&ids[0]).0);

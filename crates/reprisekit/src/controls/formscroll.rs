@@ -254,7 +254,7 @@ impl FormScroll {
         let room = (u.within(self.client.0), u.within(self.client.1));
         let kept = (form.items.iter()).filter(|it| self.pinned_item(it));
         let bottom = (kept.map(|it| it.rect.y).min()).map_or(room.1, |y| y - self.gap);
-        let bottom = form.band.map_or(bottom, |b| b.y);
+        let bottom = form.band.map_or(bottom, |b| b.y.min(bottom));
         let view_top = self.top(form);
         let bottom = bottom.max(view_top);
         let (left, top) = self.scroll.offset();

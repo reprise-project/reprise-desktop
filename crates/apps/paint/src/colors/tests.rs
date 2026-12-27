@@ -35,6 +35,8 @@ fn edit_colors_defines_a_custom_colour_that_ok_sets_and_paint_keeps() {
     p.state_path = Some(path.clone());
     p.command(menu::title::COLORS, menu::row::EDIT_COLORS, &ctx);
     let lay = shown(&mut p, &ctx);
+    let Some(ReaderForm::Form(d)) = p.reader_form(COLORS) else { panic!("its form") };
+    assert!(d.form.fit.is_some(), "the run loop scrolls it");
     let d = &p.edit_colors.as_ref().unwrap().0;
     assert_eq!(d.dlg.color(), Color::rgb(0, 0, 0), "it opens on the first colour");
     assert!(d.dlg.picked().is_some_and(|w| w.grid == Grid::Basic));

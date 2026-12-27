@@ -172,14 +172,13 @@ pub fn sample_theme(
 }
 
 /// A line for each item of `build`'s forms that runs over, in each look, face and text size, each
-/// closing button that [`small_room`] cuts off with text up to 150%, and each unnamed control.
+/// closing button that [`small_room`] cuts off, and each unnamed control.
 pub fn form_overflows(
     mut build: impl FnMut(Interface, &Theme, &TextRenderer) -> Vec<(String, controls::form::Form)>,
 ) -> Vec<String> {
     let (mut trees, mut unnamed) = (HashSet::new(), Vec::new());
     let mut found = overflows(|i, theme, text| {
         let mut over = Vec::new();
-        let largest = theme_for(i).with_form_text(150);
         for (name, form) in build(i, theme, text) {
             form.drawn_with(&theme.paint());
             if trees.insert(name.clone()) {
@@ -191,9 +190,7 @@ pub fn form_overflows(
             for (id, by) in form.overflows(text, px) {
                 over.push((name.clone(), id, by));
             }
-            if theme.text.len(100) <= largest.text.len(100)
-                && let Some((id, by)) = below_small_room(form, i, text, px)
-            {
+            if let Some((id, by)) = below_small_room(form, i, text, px) {
                 over.push((format!("{name}, below a small screen's edge"), id, by));
             }
         }

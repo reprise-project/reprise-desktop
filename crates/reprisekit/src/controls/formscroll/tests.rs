@@ -122,6 +122,36 @@ fn a_short_client_pins_the_buttons_and_scrolls_the_rest_under_the_bar() {
 }
 
 #[test]
+fn a_list_gives_up_rows_and_what_is_beside_it_stays() {
+    let list = Rect::new(9, 9, 100, 180);
+    let lay: Lay = |f, room| f.give_height(("list", 180, 60), SIZE, room);
+    let mut f = form();
+    f.items = vec![
+        Item::new("list", list, Control::ListBox { list: Default::default(), icons: Vec::new() }),
+        Item::push_button("up", 116, 40, "Up"),
+        Item::label("under", Rect::new(9, 189, 100, 13), "Under"),
+        Item::push_button("ok", OK.x, OK.y, "OK"),
+    ];
+    let (f, fs) = fit_form(f, &classic(), 100, (200, 141), lay);
+    assert!(!fs.scrolls(&f));
+    let y = ["up", "under", "ok"].map(|id| rect(&f, id).y);
+    assert_eq!((rect(&f, "list").height, y), (80, [40, 89, 109]));
+}
+
+#[test]
+fn a_kept_line_over_the_buttons_band_ends_the_view() {
+    let mut f = form();
+    f.band = Some(Rect::new(0, 199, 200, 42));
+    f.items.push(Item::label("status", Rect::new(9, 183, 150, 13), "Caps Lock is on."));
+    let t = classic();
+    f.drawn_with(&t.paint());
+    let mut fs = FormScroll::new(&["status", "ok", "cancel"], as_built);
+    fs.fit(&mut f, (200, 141), &TextRenderer::load(&t.fonts), t.fonts.size_px);
+    assert_eq!(rect(&f, "status").y, 83);
+    assert_eq!(f.view.unwrap().rect.bottom(), 83 - BAND_GAP);
+}
+
+#[test]
 fn an_inset_view_starts_under_the_header_and_ends_its_gap_over_the_buttons() {
     let t = classic().with_form_text(150);
     let u = t.text;

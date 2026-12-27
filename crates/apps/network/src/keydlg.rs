@@ -2,6 +2,7 @@ pub mod eap;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, CHECK, Form, Item};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
 
@@ -105,7 +106,7 @@ impl KeyDialog {
             ap: ap.into(),
             security,
             hidden: false,
-            form: armed(items),
+            form: scrolled(items),
             shared: false,
         }
     }
@@ -160,7 +161,7 @@ impl KeyDialog {
             ap: "/".into(),
             security: HIDDEN_KINDS[0].0,
             hidden: true,
-            form: armed(items),
+            form: scrolled(items),
             shared: false,
         };
         d.sync_button();
@@ -305,6 +306,14 @@ fn armed(items: Vec<Item>) -> Form {
     let mut form = Form::new(items);
     form.set_armed();
     form
+}
+
+/// Scrolls on a small screen; Connect and Cancel stay put.
+fn scrolled(items: Vec<Item>) -> Form {
+    armed(items).fits(FormScroll::new(&["connect", CANCEL], |form, _| {
+        let end = form.item(CANCEL).map_or(0, |it| it.rect.bottom());
+        (CLIENT.0, end + MARGIN)
+    }))
 }
 
 /// The first submit after keys an armed form dropped ([`Form::take_retype`]): the status line says

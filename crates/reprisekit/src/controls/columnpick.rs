@@ -5,6 +5,7 @@ use crate::access::Tree;
 use crate::access::accesskit::Role;
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{self, CANCEL, Control, Form, Item, OK};
+use crate::controls::formscroll::FormScroll;
 use crate::controls::listbox::{self, ListBox};
 use crate::controls::listview::MIN_COL_W;
 use crate::controls::updown::{self, UpDown};
@@ -25,6 +26,8 @@ const LIST_Y: i32 = 30;
 const LIST_W: i32 = 180;
 /// Ten rows show; the rest scroll.
 const LIST_H: i32 = 10 * listbox::ROW_H + 4;
+/// Down past Move Down beside it.
+const LIST_LEAST: i32 = 4 * listbox::ROW_H + 4;
 const BUTTONS_X: i32 = EDGE + LIST_W + 8;
 const WIDTH_Y: i32 = LIST_Y + LIST_H + 8;
 const WIDTH_LABEL_W: i32 = 205;
@@ -260,7 +263,12 @@ fn form(intro: &str, list: ListBox, width: Option<i32>) -> Form {
     items
         .push(Item::push_button(OK, w - 2 * BUTTON_W - 14, h - BUTTON_H - 8, &tr!("ok")).default());
     items.push(Item::push_button(CANCEL, w - BUTTON_W - 8, h - BUTTON_H - 8, &tr!("cancel")));
-    let mut f = Form::new(items);
+    // [`ColumnPick::fit_text`] moves the buttons, so the size comes from where they are.
+    let mut f = Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |form, room| {
+        let cut = LIST_H - form.item(LIST).map_or(LIST_H, |it| it.rect.height);
+        let end = form.item(CANCEL).map(|it| (it.rect.right() + 8, it.rect.bottom() + 8 + cut));
+        form.give_height((LIST, LIST_H, LIST_LEAST), end.unwrap_or_default(), room)
+    }));
     f.focus_id(LIST);
     f
 }

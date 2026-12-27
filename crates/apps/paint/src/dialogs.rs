@@ -9,6 +9,7 @@ use repriseapp::{BTN_LEFT, KeyInput, PointerInput};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::{self, Combo};
 use reprisekit::controls::form::{CANCEL, CHECK, Control, Item, OK, Part};
+use reprisekit::controls::formscroll::FormScroll;
 
 use reprisekit::textedit::{TextEdit, keysym};
 use std::time::Instant;
@@ -137,7 +138,7 @@ pub fn stretch_form() -> Form {
         &tr!("stretch-degrees"),
     ));
     items.extend(buttons(Kind::Stretch.client(), false));
-    Form::new(items)
+    Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |_, _| Kind::Stretch.client()))
 }
 
 pub fn flip_form() -> Form {

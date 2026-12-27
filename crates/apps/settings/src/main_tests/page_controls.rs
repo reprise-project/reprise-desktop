@@ -189,6 +189,10 @@ fn other_on_the_colour_button_opens_the_color_dialog_whose_ok_sets_the_desktop()
     let p = Page::Background.index();
     a.sheet_event(propsheet::Event::Page(p, form::Event::Pressed("background")));
     assert!(a.children(&ctx).iter().any(|c| c.id == COLOR_WIN));
+    let Some(repriseapp::ReaderForm::Form(d)) = a.reader_form(COLOR_WIN) else {
+        panic!("its form")
+    };
+    assert!(d.form.fit.is_some(), "the run loop scrolls it");
     let (d, ..) = a.color_dlg.as_mut().unwrap();
     d.dlg.pick(Well { grid: Grid::Basic, i: 28 });
     d.dlg.add_custom();
