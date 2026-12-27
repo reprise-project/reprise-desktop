@@ -460,7 +460,6 @@ impl Paint {
         }
         self.show(Doc::new(pic));
         self.doc.dirty = true;
-        self.zoom = view::ACTUAL;
     }
 }
 
