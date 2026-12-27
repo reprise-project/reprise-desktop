@@ -5708,6 +5708,26 @@ fn a_drive_that_gives_each_link_a_number_of_its_own_takes_the_old_file_into_its_
 }
 
 #[test]
+fn an_old_file_that_is_nowhere_after_the_swap_is_told_as_gone_and_not_as_kept() {
+    for op in [DropOp::Copy, DropOp::Move] {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        let dirs = [b.p("src"), b.p("dest")];
+        let lose = move || {
+            let mut files = dirs.iter().flat_map(|dir| fs::read_dir(dir).unwrap().flatten());
+            let old = files.find(|e| fs::read(e.path()).unwrap() == b"old").unwrap();
+            fs::remove_file(old.path()).unwrap();
+        };
+        let other = dead::during("exchange", &b.p("dest/a.txt"), lose);
+        let over = b.put("a.txt", op, &AtomicBool::new(false)).unwrap().over;
+        other.join().unwrap();
+        assert_eq!((b.read("dest/a.txt").as_str(), over.gone), ("new", true), "{op:?}");
+        assert_eq!(over.kept, [], "{op:?}");
+    }
+}
+
+#[test]
 fn a_move_over_a_file_on_fat_that_cannot_flush_the_new_name_keeps_the_original() {
     for (fs, far, goes) in [
         (0x4d44, true, false),

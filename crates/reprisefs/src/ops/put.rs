@@ -116,9 +116,8 @@ impl Replace<'_> {
         Undoable::displaced(old, self.shown.to_path_buf())
     }
 
-    /// Sends the file, whose name another has by now, from `now` to its `bin` while it is `id`
-    /// there, or removes it for good as its question said, and notes that in `over`. One that will
-    /// not go for good stays there with a warning.
+    /// Sends the file from `now`, where it is `id`, to its `bin`, or removes it for good as its
+    /// question said, and notes that in `over`. One that will not go for good stays with a warning.
     fn away(
         &self,
         (now, id): (&Path, FileId),
@@ -151,9 +150,28 @@ impl Replace<'_> {
         Ok(())
     }
 
-    /// The id of the file, as its `link` has it where there is one, while the server still has the
-    /// file asked about at the name, not written since. An SMB share tells one that is open here
-    /// from memory, but not the link made to the name just now.
+    /// Notes in `over` that the file is beside its own name, as `name`, or that it is gone when a
+    /// look finds nothing there, or the file that has its own name.
+    fn kept_as(&self, name: OsString, over: &mut Over) {
+        let look = |p: &Path| std::fs::symlink_metadata(p);
+        let there = match look(&self.dest.with_file_name(&name)) {
+            Ok(kept) => !look(self.dest).is_ok_and(|now| same_inode(&kept, &now)),
+            Err(e) => e.kind() != io::ErrorKind::NotFound,
+        };
+        if there {
+            over.kept.push((self.shown.to_path_buf(), name));
+        } else {
+            log::error!(
+                "reprisefs: replaced {}, and the old file is not beside it as {}",
+                self.dest.display(),
+                name.to_string_lossy()
+            );
+            over.gone = true;
+        }
+    }
+
+    /// The file's id, or that of its new `link`, while it has its name, not written since the
+    /// question. An SMB share tells a file that is open here from memory, but not a new link.
     fn stays(&self, link: Option<&Path>) -> Option<FileId> {
         let now = super::stat_now(self.dest).ok()?;
         let link = link.map(std::fs::symlink_metadata).transpose().ok()?;
@@ -206,7 +224,7 @@ impl Replace<'_> {
             let old = make_part(dir, |part| crate::trash::rename_free(self.dest, part))?;
             let landed = land(&old).inspect_err(|_| {
                 if crate::trash::rename_free(&old, self.dest).is_err() {
-                    over.kept.push((self.shown.to_path_buf(), keep_beside(&old, self.dest)));
+                    self.kept_as(keep_beside(&old, self.dest), over);
                 }
             })?;
             self.away((&old, self.expect), None, over)?;
@@ -272,7 +290,7 @@ impl Replace<'_> {
         let (steps, kept) = (over.steps.len(), over.kept.len());
         let done = swap_in(new, self, bin.as_ref(), moved, stop, over);
         if let Ok((Swap::Displaced(name), _)) = &done {
-            over.kept.push((self.shown.to_path_buf(), name.clone()));
+            self.kept_as(name.clone(), over);
         }
         let by_bin = std::mem::take(&mut over.refused);
         if done.is_err() && !self.gone && over.steps.len() == steps && there() {
@@ -844,10 +862,7 @@ fn swap_in(
                         unlink(aside)
                     }
                     // It may have gone through after all: the original keeps a visible name.
-                    Some(aside) => {
-                        let kept = keep_beside(aside, dest);
-                        over.kept.push((there.shown.to_path_buf(), kept));
-                    }
+                    Some(aside) => there.kept_as(keep_beside(aside, dest), over),
                     None => {}
                 }
                 return Err(e.into());
@@ -962,7 +977,7 @@ fn put_back(
             dest.display(),
             kept.to_string_lossy()
         );
-        (over.borrow_mut().kept).push((there.shown.to_path_buf(), kept));
+        there.kept_as(kept, &mut over.borrow_mut());
     };
     // After `ours` said no: `dest` ours after all keeps everything. A failed look keeps everything
     // too, and a copy or a move to another drive stops. Else the put back ends; their save wins (a
