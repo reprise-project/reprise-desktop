@@ -1279,6 +1279,56 @@ fn a_scrolled_view_moves_its_rows_and_draws_the_rest_as_a_whole_frame_does() {
 }
 
 #[test]
+fn a_scrolled_folder_tree_draws_its_pane_as_a_whole_frame_does() {
+    let dir = shown_dir();
+    let open = dir.path().join("Folder 05 gj");
+    for i in 0..40 {
+        let name = format!("Folder {i:02} gj of a name wider than the pane it stands in");
+        std::fs::create_dir(dir.path().join(name)).expect("a folder");
+    }
+    std::fs::create_dir(&open).expect("a folder");
+    for (look, mut ctx, scale) in [
+        ("Classic", plain(Interface::Classic), 1),
+        ("Blue", plain(Interface::Blue), 2),
+        ("Glass", glass_in(reprisekit::glass::Style::Glass, false), 1),
+    ] {
+        ctx.size = (620, 430);
+        let mut ex = test_explorer(Place::Folder(open.clone()), &mut ctx);
+        ex.settings.folders = false;
+        ex.build_tree(&mut ctx);
+        ex.show(Place::Folder(open.clone()), &mut ctx);
+        ex.run(Command::ToggleLayout(LayoutPart::Folders), &mut ctx);
+        let pane = ex.layout(&ctx).tree.expect("the Folders pane");
+        let bar = ex.tree_layout(&ctx).and_then(|tl| tl.scrollbar).expect("it scrolls");
+        let mut app = window(ex);
+        let _ = app.event(MAIN, Event::Resized, &mut ctx);
+        let (x, y) = (pane.x + 60, pane.y + 90);
+        let turn = |rows| PointerInput::Scroll { x, y, rows };
+        let across = |cols| PointerInput::ScrollAcross { x, y, cols };
+        // On the thumb, past the arrow above it.
+        let (bx, by) = (bar.x + bar.width / 2, bar.y + bar.width + 4);
+        let (button, mods) = (BTN_LEFT, Default::default());
+        let drag = |by_px| PointerInput::Motion { x: bx, y: by + by_px };
+        let turns = [turn(3), turn(-1), across(2), across(-2), turn(90), turn(-90)];
+        // A press, and the first frame after a grab, draw whole.
+        let steps = (turns.map(|ev| (ev, true)).into_iter()).chain([
+            (PointerInput::Press { x: bx, y: by, button, time: 0, mods }, false),
+            (drag(20), false),
+            (drag(50), true),
+            (drag(0), true),
+            (PointerInput::Release { x: bx, y: by, button, mods }, false),
+        ]);
+        let target = reprisekit::raster::Target::plain(scale);
+        let mut frames = FrameCheck::new(&mut app, MAIN, target, &mut ctx);
+        for (ev, alone) in steps {
+            let frame = frames.event(&mut app, Event::Pointer(ev), &mut ctx);
+            let pane_only = matches!(&frame, Frame::Parts(areas, _) if *areas == [pane]);
+            assert!(pane_only || !alone, "{look}@{scale}, {ev:?}: {frame:?}");
+        }
+    }
+}
+
+#[test]
 fn a_scroll_asks_for_the_thumbnails_of_what_came_near() {
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..90 {
