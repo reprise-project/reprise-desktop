@@ -142,6 +142,33 @@ impl State {
         self.on_top_changed(w);
     }
 
+    /// [`State::set_on_top`] as `w`'s own program asks, which brings it over no window of its layer
+    /// that has the keyboard.
+    pub(crate) fn ask_on_top(&mut self, w: WindowId, on: bool) {
+        if self.win(w).is_none_or(|x| x.on_top == on) {
+            return;
+        }
+        self.redraw_changed(|s| {
+            s.set_on_top(w, on);
+            s.stack_behind_focus(w);
+        });
+    }
+
+    /// `w`'s program made it modal or not: one now modal over the focused window takes the focus,
+    /// one no longer modal keeps it.
+    pub(crate) fn modal_changed(&mut self, w: WindowId, modal: bool) {
+        if self.focused == Some(w) {
+            self.restack();
+        }
+        if modal
+            && !self.desktop_locked()
+            && let Some(f) = self.focused
+            && self.modal_target(f) != f
+        {
+            self.focus_window(f);
+        }
+    }
+
     pub(crate) fn owned_by(&self, w: WindowId) -> Vec<WindowId> {
         let Some(own) = self.win(w).map(Window::handle) else {
             return Vec::new();

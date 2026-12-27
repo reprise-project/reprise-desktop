@@ -466,9 +466,8 @@ pub struct Window {
     /// The startup id an X11 window's program was started with, once it told it
     /// ([`crate::mapfocus::Launch::token`]).
     pub x11_startup: Option<String>,
-    /// Its process runs in a sandbox or could not be placed, so it presents no startup id: `/proc`
-    /// is read for it once, whatever ids it sends.
-    pub x11_startup_refused: bool,
+    /// Its X11 process was found in a sandbox or could not be placed ([`State::x11_from_host`]).
+    pub x11_unplaced: bool,
     /// The shadow an X11 client draws inside its window around the frame it shows
     /// (`_GTK_FRAME_EXTENTS`), as it last drew one: maximized or tiled, it drops it.
     pub client_shadow: crate::raster::Insets,

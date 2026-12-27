@@ -996,6 +996,10 @@ impl State {
         };
         self.scene.raise_to_top(tree);
         self.raise_children(w);
+        let lifted = self.focused_modal().or(self.focused_answer());
+        if lifted.is_some() && self.scene.parent(tree) == Some(self.layers.on_top) {
+            self.stack_behind_focus(w);
+        }
         self.queue_focus(w, self.focused);
         if self.held_under_prompt(w) {
             self.raise_front_prompt();
@@ -1147,28 +1151,30 @@ impl State {
             }
             return;
         };
-        // Bounded: a parent chain is the client's to loop.
-        let mut root = f;
-        for _ in 0..self.windows.len() {
-            match self.parent_window(root) {
-                Some(p) => root = p,
-                None => break,
-            }
-        }
-        let (Some(node), Some(below)) =
-            (self.win(w).map(|x| x.tree), self.win(root).map(|x| x.tree))
-        else {
-            return;
-        };
-        // A fullscreen family sits in a tree above every window already.
-        if root != w && self.scene.parent(node) == self.scene.parent(below) {
-            self.scene.place_below(node, below);
-        }
+        self.stack_behind_focus(w);
         self.queue_focus(w, Some(f));
         // One that opens on another desktop is what the user finds there.
         let shown = self.shown_here(w);
         if let Some(x) = self.win_mut(w) {
             x.behind = shown;
+        }
+    }
+
+    /// Puts `w` with what it owns under the windows of the focused one's family that lie in its
+    /// layer, as a modal dialog lifted over the on-top windows does ([`State::restack`]).
+    pub(crate) fn stack_behind_focus(&mut self, w: WindowId) {
+        let home = self.focused.map(|f| self.home(f)).filter(|&h| h != self.home(w));
+        let Some((home, tree)) = home.zip(self.win(w).map(|x| x.tree)) else {
+            return;
+        };
+        let family =
+            |n| (self.windows.iter()).any(|x| x.tree.node() == n && self.home(x.id) == home);
+        let below = (self.scene.parent(tree))
+            .and_then(|l| self.scene.children(l).iter().copied().find(|&n| family(n)));
+        for k in self.with_chain_below(w) {
+            if let Some((below, tree)) = below.zip(self.win(k).map(|x| x.tree)) {
+                self.scene.place_below(tree, below);
+            }
         }
     }
 
@@ -2124,11 +2130,7 @@ pub(crate) mod tests {
 
     /// `x` asks for its X window `window` to be active.
     fn send_ask(x: &X11Client, window: u32) {
-        use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
-        let atom = x.atom("_NET_ACTIVE_WINDOW");
-        let event = ClientMessageEvent::new(32, window, atom, [2, 0, 0, 0, 0]);
-        let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
-        (x.conn().send_event(false, x.root(), mask, event)).expect("the message");
+        x.ask(window, "_NET_ACTIVE_WINDOW", [2, 0, 0, 0, 0]);
     }
 
     /// [`send_ask`], and Reprise has heard it.
