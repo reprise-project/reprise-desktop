@@ -307,6 +307,7 @@ pub(crate) fn id_now(dir: BorrowedFd, name: &CStr) -> io::Result<crate::undo::Fi
 pub(crate) fn stat_at_now(dir: BorrowedFd, name: &CStr) -> io::Result<libc::stat> {
     #[cfg(test)]
     crate::testfs::dead::at("ask", &proc_path(dir).join(OsStr::from_bytes(name.to_bytes())));
+    super::fileio::ask_sshfs(dir, name)?;
     id_now(dir, c"")?;
     id_now(dir, name)?;
     stat_at(dir, name)

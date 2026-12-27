@@ -3,7 +3,7 @@ use super::mounts::mountinfo;
 use crate::flock::Locked;
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 /// The regular file at `path` ([`open_regular`]), at most `max` bytes, else `FileTooLarge`; a FIFO
@@ -60,12 +60,48 @@ pub fn open_regular_stat(path: &Path) -> (io::Result<std::fs::File>, Option<std:
 pub(crate) fn stat_now(path: &Path) -> io::Result<std::fs::Metadata> {
     #[cfg(test)]
     crate::testfs::dead::at("ask", path);
+    ask_sshfs(cwd(), &super::at::c_path(path)?)?;
     sync_name(path, libc::AT_SYMLINK_NOFOLLOW)?;
     #[cfg(test)]
     if let Some(Ok(old)) = crate::flock::tests::remembered(path) {
         return old.metadata();
     }
     std::fs::symlink_metadata(path)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: every drive is an sshfs mount.
+    pub(crate) static SSHFS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Has sshfs get a new `stat` of the file `name` in `dir`: it tells one of the last 20 s to each
+/// question, but asks its server when a file is opened, and forgets one that it may not open.
+pub(super) fn ask_sshfs(dir: BorrowedFd, name: &std::ffi::CStr) -> io::Result<()> {
+    let Some(st) = statx(dir.as_raw_fd(), name, libc::AT_SYMLINK_NOFOLLOW) else {
+        return Ok(());
+    };
+    // SFTP has no birth time. The mount table is read only for a file without one.
+    let maybe = u32::from(st.stx_mode) & libc::S_IFMT == libc::S_IFREG
+        && st.stx_mask & libc::STATX_BTIME == 0;
+    let info = maybe.then(mountinfo).flatten().unwrap_or_default();
+    let mount = crate::places::mount_by_id(&info, st.stx_mnt_id);
+    let sshfs = mount.is_some_and(|m| m.fs == b"fuse.sshfs");
+    #[cfg(test)]
+    let sshfs = sshfs || SSHFS.get();
+    if !sshfs {
+        return Ok(());
+    }
+    #[cfg(test)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::OsStr::from_bytes(name.to_bytes());
+        crate::testfs::dead::at("open", &super::at::proc_path(dir).join(name));
+    }
+    match open_at(dir, name, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+        opened => opened.map(drop),
+    }
 }
 
 /// The file that `path` names on its server now, opened to read, never through a link, and its
@@ -1487,7 +1523,8 @@ fn statx(dir: libc::c_int, path: &std::ffi::CStr, flags: libc::c_int) -> Option<
     // it.
     let rc = unsafe {
         let flags = flags | libc::AT_STATX_DONT_SYNC;
-        libc::statx(dir, path.as_ptr(), flags, libc::STATX_MNT_ID, &mut st)
+        let mask = libc::STATX_MNT_ID | libc::STATX_BTIME;
+        libc::statx(dir, path.as_ptr(), flags, mask, &mut st)
     };
     (rc == 0).then_some(st)
 }
