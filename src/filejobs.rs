@@ -372,7 +372,7 @@ impl State {
             Ok(None) => {}
             Err(e) => {
                 log::error!("desktop: {argv:?}: {e}");
-                let text = tr!("dlg-job-explorer-failed", error = e.to_string());
+                let text = tr!("dlg-job-explorer-failed", error = reprisekit::ioerr::start_why(&e));
                 self.open_dialog(crate::dialog::Dialog::error(&what.failure_title(), text));
             }
         }

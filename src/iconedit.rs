@@ -570,7 +570,7 @@ impl State {
                         why: tr!(
                             "dlg-edit-rename-failed",
                             name = entry.label.as_str(),
-                            error = e.to_string()
+                            error = reprisekit::ioerr::why_ended(&e)
                         ),
                         name_refused: false,
                     },

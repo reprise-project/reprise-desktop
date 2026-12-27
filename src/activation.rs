@@ -1486,7 +1486,7 @@ impl State {
             }
         };
         let refused = |e: &std::io::Error| {
-            let why = reprisekit::ioerr::why(e);
+            let why = reprisekit::ioerr::start_why(e);
             move |name: &str| reprisekit::tr!("start-refused", name = name, why = why.as_str())
         };
         if dir.is_none() && !crate::spawn::waits_on_program(argv, app) {

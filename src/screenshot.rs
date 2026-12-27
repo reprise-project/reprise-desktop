@@ -357,7 +357,7 @@ impl State {
                                 Failed::NoLibrary => tr!("screenshot-note-no-library"),
                                 Failed::Killed(_) => tr!("screenshot-note-killed"),
                                 Failed::Codec(e) => {
-                                    tr!("screenshot-note-codec", error = e.to_string())
+                                    tr!("screenshot-note-codec", error = e.as_str())
                                 }
                             };
                             let note = (!wants_png).then_some(note.as_str());
