@@ -527,6 +527,11 @@ pub enum EditKey {
         select: bool,
     },
     SelectAll,
+    /// A screen reader's caret, in bytes of the value. A password takes none.
+    Select {
+        anchor: usize,
+        caret: usize,
+    },
     /// Ctrl+C / X / V. The model only deletes on Cut; the view moves text through the seat's clipboard.
     Copy,
     Cut,
@@ -1032,6 +1037,12 @@ impl TextEdit {
             EditKey::Home { select } => self.move_to(0, select),
             EditKey::End { select } => self.move_to(self.text.len(), select),
             EditKey::SelectAll => self.select_all(),
+            EditKey::Select { anchor, caret } => {
+                if !self.secret {
+                    self.undo.last = Edit::None;
+                    self.set_selection(anchor, caret);
+                }
+            }
             // A secret's text never reaches the clipboard, so a cut would only lose it: it does nothing, as Copy does.
             EditKey::Cut => {
                 if self.has_selection() && !self.secret {
