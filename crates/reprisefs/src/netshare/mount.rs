@@ -183,14 +183,15 @@ fn run(
     stopped: async_channel::Receiver<()>,
 ) {
     let secrets = Secrets::open();
-    let stored = in_address(&addr).or_else(|| {
-        let stop = async {
+    let stored = match (in_address(&addr), &secrets) {
+        (Some(login), _) => vec![login],
+        (None, Some(secrets)) => stored(secrets, &addr, async {
             let _ = stopped.recv().await;
-        };
-        secrets.as_ref().and_then(|s| stored(s, &addr, stop))
-    });
+        }),
+        (None, None) => Vec::new(),
+    };
     let guest =
-        stored.is_none() && addr.user.is_none() && GUEST_SCHEMES.contains(&addr.scheme.as_str());
+        stored.is_empty() && addr.user.is_none() && GUEST_SCHEMES.contains(&addr.scheme.as_str());
     let mut talk = Talk {
         addr: &addr,
         stored,
@@ -232,8 +233,8 @@ struct Kept {
 
 struct Talk<'a> {
     addr: &'a Address,
-    /// The address's password, else the Secret Service's for the server, until it is tried.
-    stored: Option<Kept>,
+    /// The address's password, else the Secret Service's for the server, each until it is tried.
+    stored: Vec<Kept>,
     /// What the person typed last for a request whose answer can be kept.
     typed: Option<Kept>,
     /// The words of the request the person is answering, while its answer can be kept.
@@ -366,16 +367,16 @@ impl Talk<'_> {
         }
     }
 
-    /// A guest login the first time, else the stored password once; None once the person is asked.
+    /// A guest login the first time, else the request's stored password once; None once the person
+    /// is asked.
     fn credentials(&mut self, ask: Ask, post: &mut impl FnMut(Step)) -> Option<Reply> {
         if std::mem::take(&mut self.guest) && ask.guest {
             return Some(Reply::Guest);
         }
-        let answers =
-            |k: &mut Kept| ask.keeps && k.request.as_ref().is_none_or(|r| *r == ask.message);
-        if let Some(s) = self.stored.take_if(answers) {
+        let answers = |k: &Kept| ask.keeps && k.request.as_ref().is_none_or(|r| *r == ask.message);
+        if let Some(i) = self.stored.iter().position(answers) {
             self.asked += 1;
-            return Some(Reply::Login(s.login));
+            return Some(Reply::Login(self.stored.remove(i).login));
         }
         self.request = ask.keeps.then(|| ask.message.clone());
         // What the person typed is offered again after a wrong password: gvfs would offer the
@@ -522,23 +523,28 @@ fn in_address(addr: &Address) -> Option<Kept> {
     Some(Kept { login: Credentials { user, domain, password, remember: false }, request: None })
 }
 
-/// `stop` ends an unlock prompt.
-fn stored(
-    secrets: &Secrets,
-    addr: &Address,
-    stop: impl Future<Output = ()> + Send,
-) -> Option<Kept> {
+/// The newest login of each request. `stop` ends an unlock prompt.
+fn stored(secrets: &Secrets, addr: &Address, stop: impl Future<Output = ()> + Send) -> Vec<Kept> {
     let attrs = addr.secret_attributes();
     let query: HashMap<&str, &str> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let found = secrets.lookup(&query, |kept| addr.takes_login(kept), stop)?;
-    let get = |k: &str| found.attributes.get(k).cloned().unwrap_or_default();
-    let login = Credentials {
-        user: get("user"),
-        domain: get("domain"),
-        password: found.secret,
-        remember: false,
-    };
-    Some(Kept { login, request: found.attributes.get(REQUEST).cloned() })
+    let mut stop = std::pin::pin!(stop);
+    let mut all: Vec<Kept> = Vec::new();
+    loop {
+        let other = |kept: &HashMap<String, String>| {
+            addr.takes_login(kept) && all.iter().all(|k| k.request.as_ref() != kept.get(REQUEST))
+        };
+        let Some(found) = secrets.lookup(&query, other, stop.as_mut()) else {
+            return all;
+        };
+        let get = |k: &str| found.attributes.get(k).cloned().unwrap_or_default();
+        let login = Credentials {
+            user: get("user"),
+            domain: get("domain"),
+            password: found.secret,
+            remember: false,
+        };
+        all.push(Kept { login, request: found.attributes.get(REQUEST).cloned() });
+    }
 }
 
 fn remember(secrets: &Secrets, addr: &Address, kept: &Kept) -> Result<(), String> {
@@ -725,8 +731,8 @@ mod tests {
         ] {
             let addr = Address::parse(address).unwrap();
             let found = stored(&secrets, &addr, std::future::pending());
-            let found = found.map(|k| k.login.password.to_string());
-            assert_eq!(found.as_deref(), password, "{address}");
+            let found: Vec<&str> = found.iter().map(|k| k.login.password.as_str()).collect();
+            assert_eq!(found, password.as_slice(), "{address}");
         }
     }
 
@@ -737,7 +743,7 @@ mod tests {
         let logins = vec![(of("ann"), "ann's", 1), (of("bob"), "bob's", 2)];
         let (secrets, fake) = keyring(&bus, logins);
         let addr = Address::parse("smb://nas/photos").unwrap();
-        let next = || stored(&secrets, &addr, std::future::pending()).map(|k| k.login.user);
+        let next = || stored(&secrets, &addr, std::future::pending()).pop().map(|k| k.login.user);
         assert_eq!(next().as_deref(), Some("bob"));
         let ann = Credentials { domain: String::new(), ..creds("ann", "ann's") };
         let ann = Kept { login: ann, request: Some("Password for nas:".into()) };
@@ -768,7 +774,7 @@ mod tests {
             let addr = Address::parse(address).unwrap();
             assert_eq!(remember(&secrets, &addr, &bob()), Ok(()));
             assert_eq!(gvfs(&addr.scheme), seen, "{address}");
-            let found = stored(&secrets, &addr, std::future::pending()).unwrap();
+            let found = stored(&secrets, &addr, std::future::pending()).pop().unwrap();
             assert_eq!(found.login.password.as_str(), "pw");
             assert_eq!(found.request.as_deref(), request, "{address}");
         }
@@ -778,7 +784,7 @@ mod tests {
         Talk {
             addr,
             guest: stored.is_none(),
-            stored: stored.map(|login| Kept { login, request: None }),
+            stored: stored.map(|login| Kept { login, request: None }).into_iter().collect(),
             typed: None,
             request: None,
             asked: 0,
@@ -934,7 +940,7 @@ mod tests {
             (None, sftp_ask(code, false), false),
         ] {
             let mut talk = talk(&addr, Some(creds("bob", "kept")));
-            talk.stored.as_mut().unwrap().request = request.map(Into::into);
+            talk.stored[0].request = request.map(Into::into);
             let (_, replies, posted) = conversation(&mut talk, vec![asks, cancelled()]);
             assert_eq!((replies.len(), posted.len()), (sent.into(), (!sent).into()), "{request:?}");
         }
@@ -954,6 +960,33 @@ mod tests {
         let kept = (kept.login.password.as_str(), kept.request.as_deref());
         assert_eq!(kept, ("of bob", Some(password)));
         assert!(matches!(&posted[2], Step::Login(l) if l.remember == Remember::Never));
+    }
+
+    #[test]
+    fn each_request_is_answered_once_with_the_newest_login_kept_for_it() {
+        let bus = reprisebus::testbus::bus_with_no_services();
+        let (key, password) = ("Enter passphrase for the key:", "Enter password:");
+        let of = |domain, request| {
+            kept("sftp", "nas", &[("user", "bob"), ("domain", domain), (REQUEST, request)])
+        };
+        let logins = vec![
+            (of("", key), "of the key", 1),
+            (of("OLD", password), "older", 2),
+            (of("", password), "of bob", 3),
+        ];
+        let (secrets, _fake) = keyring(&bus, logins);
+        let addr = Address::parse("sftp://bob@nas/").unwrap();
+        for (first, then, sent) in [
+            (key, password, ["login bob of the key", "login bob of bob"]),
+            (password, key, ["login bob of bob", "login bob of the key"]),
+        ] {
+            let mut talk = talk(&addr, None);
+            talk.stored = stored(&secrets, &addr, std::future::pending());
+            let asked = [first, then, then].map(|message| sftp_ask(message, true));
+            let asked = asked.into_iter().chain([cancelled()]).collect();
+            let (_, replies, posted) = conversation(&mut talk, asked);
+            assert_eq!((&replies[..], posted.len()), (&sent.map(String::from)[..], 1), "{first}");
+        }
     }
 
     #[test]
