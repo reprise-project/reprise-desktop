@@ -27,3 +27,4 @@ zeroize.workspace = true
 [dev-dependencies]
 image.workspace = true
 tempfile.workspace = true
+zbus.workspace = true

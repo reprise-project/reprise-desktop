@@ -11,7 +11,12 @@ pub fn timed_out(e: &zbus::Error) -> bool {
         || name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.NoReply")
 }
 
-/// The service does not run, and the bus has nothing to start for it.
+/// The bus has nothing that could start the service.
+pub fn not_installed(e: &zbus::Error) -> bool {
+    name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.ServiceUnknown")
+}
+
+/// The service does not run and is [`not_installed`], or dbus-broker could not start it.
 pub fn no_service(e: &zbus::Error) -> bool {
     name(e).is_some_and(|n| {
         matches!(
@@ -98,14 +103,14 @@ mod tests {
     fn a_service_that_is_not_there_is_told_from_one_that_failed() {
         let lost = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
         assert!(!no_service(&lost));
-        for (n, gone) in [
-            ("ServiceUnknown", true),
-            ("NameHasNoOwner", true),
-            ("NoReply", false),
-            ("AccessDenied", false),
+        for (n, gone, missing) in [
+            ("ServiceUnknown", true, true),
+            ("NameHasNoOwner", true, false),
+            ("NoReply", false, false),
+            ("AccessDenied", false, false),
         ] {
             let e = reply(&format!("org.freedesktop.DBus.Error.{n}"), "");
-            assert_eq!(no_service(&e), gone, "{n}");
+            assert_eq!((no_service(&e), not_installed(&e)), (gone, missing), "{n}");
         }
     }
 

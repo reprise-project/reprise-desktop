@@ -169,7 +169,7 @@ fn portal_answers() -> (Vec<(Kind, Vec<Held>)>, bool) {
         };
         match held {
             Ok(held) => out.push((kind, held)),
-            Err(e) if reprisebus::error::no_service(&e) => break,
+            Err(e) if reprisebus::error::not_installed(&e) => break,
             Err(e) => {
                 log::warn!("no app permissions from the permission store: {e}");
                 return (out, true);

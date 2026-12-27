@@ -1,5 +1,5 @@
 use super::*;
-use reprisebus::testbus::bus_with_no_services;
+use reprisebus::testbus::{bus_with_no_services, service};
 use reprisebus::testsession::{TestDir as _, alone};
 
 fn forget_enabled(app: &SettingsApp) -> bool {
@@ -247,6 +247,16 @@ fn f5_and_a_change_in_the_store_read_the_list_again_and_keep_the_picked_row() {
     assert!(app.reading_permissions.is_none(), "nothing changed");
 }
 
+/// Answers as dbus-broker does for a store that it could not start.
+struct NotStarted;
+
+#[zbus::interface(name = "org.freedesktop.impl.portal.PermissionStore")]
+impl NotStarted {
+    fn lookup(&self, _table: String, _id: String) -> zbus::fdo::Result<()> {
+        Err(zbus::fdo::Error::NameHasNoOwner("Could not activate remote peer".into()))
+    }
+}
+
 #[test]
 fn a_list_the_store_did_not_give_whole_says_so_but_not_where_there_is_no_store() {
     // Run alone: the session bus is the process's.
@@ -266,6 +276,12 @@ fn a_list_the_store_did_not_give_whole_says_so_but_not_where_there_is_no_store()
     app.permissions_due = true;
     read_permissions_on_privacy(&mut app);
     assert_eq!(note(&app), "");
+    let store = "org.freedesktop.impl.portal.PermissionStore";
+    let at = "/org/freedesktop/impl/portal/PermissionStore";
+    let _store = reprisebus::wait(service(&bus.1, store, |b| b.serve_at(at, NotStarted)));
+    app.permissions_due = true;
+    read_permissions_on_privacy(&mut app);
+    assert_eq!(note(&app), "This list is not complete. Press F5 to read it again.");
 }
 
 #[test]
