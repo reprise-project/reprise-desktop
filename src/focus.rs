@@ -89,6 +89,7 @@ impl State {
         let x11 = self.win(w).is_some_and(|x| x.x11().is_some());
         self.focus_handover = self.program_key(w).map(|client| mapfocus::Handover {
             client,
+            wine: self.wine_scope(w),
             heir,
             turns: self.turns.count(),
             inputs: x11.then(|| self.turns.inputs()),
@@ -106,6 +107,7 @@ impl State {
         let now = std::time::Instant::now();
         let asked = mapfocus::Handover {
             client,
+            wine: None,
             heir: self.focused,
             turns: self.turns.count(),
             inputs: None,
@@ -113,7 +115,7 @@ impl State {
             within: mapfocus::CLOSE_ANSWER,
         };
         (self.close_answers).retain(|h| h.client != client && !h.lapsed(now));
-        self.close_answers.push(asked);
+        self.close_answers.push(asked.clone());
         if let Some(win) = self.win_mut(w) {
             win.close_asked = Some(asked);
         }
@@ -128,7 +130,8 @@ impl State {
 
     /// The newest close asked from outside an owner up `w`'s chain, which `w` mapping answers.
     pub(crate) fn answers_close(&self, w: WindowId) -> Option<mapfocus::Handover> {
-        let marks = self.owner_chain(w).into_iter().filter_map(|p| self.win(p)?.close_asked);
+        let marks =
+            self.owner_chain(w).into_iter().filter_map(|p| self.win(p)?.close_asked.clone());
         marks.max_by_key(|a| a.at)
     }
 
@@ -153,7 +156,7 @@ impl State {
             }
             let held = (self.focused.map(|f| self.home(f)))
                 .is_some_and(|f| self.tabs.groups.members_of(p).contains(&f));
-            let handed = (self.win(p).and_then(|x| x.close_asked))
+            let handed = (self.win(p).and_then(|x| x.close_asked.as_ref()))
                 .is_some_and(|a| a.hands_to(Some(a.client), self.focused, &self.turns, now));
             if held && !handed {
                 self.ask_attention(p);
@@ -173,6 +176,16 @@ impl State {
             Some(c) => Some(client_key(&c)),
             None => win.x11_pid.map(x11_key),
         }
+    }
+
+    /// The app scope of the start through Wine that X11 window `w`'s process runs in; None once
+    /// the process ended.
+    fn wine_scope(&self, w: WindowId) -> Option<std::path::PathBuf> {
+        let pid = self.win(w)?.x11_live_pid()?;
+        let cgroup = self.xwayland.proc.join(format!("{pid}/cgroup"));
+        let scope = crate::startfail::scope_of(&reprisebus::procfile::text(cgroup).ok()?)?;
+        let app = reprisebus::peer::scope_app(scope.file_name()?.to_str()?)?;
+        reprisefs::wine::starts(&app).then_some(scope)
     }
 
     /// Who draws `w`, to know it when its program makes it again ([`mapfocus::Drawer`]).
@@ -686,8 +699,11 @@ impl State {
     pub(crate) fn handed(&self, w: WindowId, now: std::time::Instant) -> (bool, bool) {
         let key = self.program_key(w);
         let reprise = self.reprise_types() || self.desktop_holds();
-        let hands =
-            |h: &mapfocus::Handover| !reprise && h.hands_to(key, self.focused, &self.turns, now);
+        let hands = |h: &mapfocus::Handover| {
+            let same_start = h.wine.is_some() && h.wine == self.wine_scope(w);
+            let key = if same_start { Some(h.client) } else { key };
+            !reprise && h.hands_to(key, self.focused, &self.turns, now)
+        };
         // The session end's box leaves the keyboard to a question it waits for.
         let boxed = crate::sessionend::box_has_keys(self);
         let answers =
@@ -1925,6 +1941,27 @@ pub(crate) mod tests {
             h.state.focus_window(heir);
             h.map_x11(&x, "setup.exe", 200, 100);
             assert_eq!(h.state.focused, Some(heir), "only the first one");
+        }
+    }
+
+    #[test]
+    fn a_program_that_an_installer_starts_under_wine_gets_the_keyboard_after_it() {
+        let wine = "app-reprise-reprise\\x2dwine-1ax2.scope";
+        for (what, installer, program, comes) in [
+            ("one start", wine, wine, true),
+            ("two starts", wine, "app-reprise-reprise\\x2dwine-1ax3.scope", false),
+            ("a terminal's", "app-reprise-foot-1ax2.scope", "app-reprise-foot-1ax2.scope", false),
+        ] {
+            let (mut h, x, _term, heir) = beside_x11(false);
+            let proc = crate::sandbox::test_proc(program, None);
+            let of = |pid: u32| proc.join(format!("{pid}/cgroup"));
+            let cgroup = std::fs::read_to_string(of(std::process::id())).expect("its cgroup");
+            std::fs::create_dir(proc.join(JOB.to_string())).expect("a folder");
+            std::fs::write(of(JOB as u32), cgroup.replace(program, installer)).expect("a cgroup");
+            h.state.xwayland.proc = proc;
+            click_x11_box_away(&mut h, &x, heir, Some(JOB));
+            let next = h.map_x11(&x, "notepad++.exe", 500, 360);
+            assert_eq!(h.state.focused, Some(if comes { next } else { heir }), "{what}");
         }
     }
 

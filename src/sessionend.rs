@@ -5174,7 +5174,7 @@ mod tests {
             hear(&mut h.state, Vec::new());
         }
         let asked = |h: &crate::harness::Harness| {
-            let asked = h.state.win(w).and_then(|x| x.close_asked);
+            let asked = h.state.win(w).and_then(|x| x.close_asked.as_ref());
             asked.expect("asked, and still open").at
         };
         let first = asked(&h);

@@ -170,7 +170,7 @@ pub fn before_reap(pid: i32) {
 }
 
 /// None for a cgroup that is gone or no app scope.
-fn scope_of(cgroup: &str) -> Option<PathBuf> {
+pub fn scope_of(cgroup: &str) -> Option<PathBuf> {
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::/"))?;
     let name = path.rsplit('/').next()?;
     (name.starts_with("app-") && name.ends_with(".scope"))
