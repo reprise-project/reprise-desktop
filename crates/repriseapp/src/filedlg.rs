@@ -2477,12 +2477,25 @@ impl Host {
         dlg: &FileDlg,
         name: &str,
     ) -> Result<(Resolved, Option<bool>), String> {
-        if !dlg.one_name(name) {
-            return self.resolve_probed(name);
-        }
         let base = self.folder.and_then(|id| self.folders.path(id));
-        let path = reprisefs::dialogops::named_path(base, name, &self.aliases)?;
-        self.probe(path)
+        let recent = base.is_some_and(reprisefs::places::is_recent);
+        let led = match dlg.one_name(name) {
+            true => reprisefs::dialogops::named_path(base, name, &self.aliases)
+                .and_then(|path| self.probe(path)),
+            false => self.resolve_probed(name),
+        };
+        let nowhere = match &led {
+            Ok((Resolved::File(_), there)) => *there == Some(false),
+            Ok(_) => false,
+            Err(_) => recent,
+        };
+        // A file listed without its extension opens by the name shown, unless two show it.
+        let mut shown = dlg.entries().iter().filter(|e| e.label() == name);
+        let only = shown.next().filter(|e| shown.next().is_none() && e.name != name);
+        match only.filter(|_| nowhere && dlg.mode() == DlgMode::Open) {
+            Some(e) => self.resolve_probed(&dlg.pick_name(e)),
+            None => led,
+        }
     }
 
     fn resolve_probed(&mut self, name: &str) -> Result<(Resolved, Option<bool>), String> {
