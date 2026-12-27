@@ -733,7 +733,7 @@ fn cached_statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc
 }
 
 /// `statx` of `p` with `flags`, leaving an automount point unmounted (`AT_NO_AUTOMOUNT`).
-fn statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc::statx> {
+pub(crate) fn statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc::statx> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
     let flags = flags | libc::AT_NO_AUTOMOUNT;
@@ -877,7 +877,7 @@ pub fn date_text(secs: i64, is_12h: bool) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use reprisebus::testbus::{CEILING, until};
     use reprisebus::testsession::TestDir as _;
@@ -1001,7 +1001,7 @@ mod tests {
 
     thread_local! {
         /// Each `statx` this thread made, with its flags.
-        pub(super) static STATX_CALLS: std::cell::RefCell<Vec<(PathBuf, libc::c_int)>> =
+        pub(crate) static STATX_CALLS: std::cell::RefCell<Vec<(PathBuf, libc::c_int)>> =
             const { std::cell::RefCell::new(Vec::new()) };
     }
 
