@@ -191,6 +191,7 @@ fn holders(a: &SettingsApp) -> [bool; 4] {
         a.sheet.open().focus().is_some(),
     ]
 }
+const SEARCH: [bool; 4] = [true, false, false, false];
 const SIDE_LIST: [bool; 4] = [false, true, false, false];
 const PAGE: [bool; 4] = [false, false, false, true];
 

@@ -209,7 +209,7 @@ Press `Super+I` to open Reprise Settings. Names that end in `...` open a program
 - **Network.** Connections..., Airplane and Proxy, Remote Desktop.
 - **System.** Power Options..., Startup, Default Programs, Privacy, Date and Time..., Region and Language, User Accounts..., Login Manager, Software Updates..., Advanced, Backup.
 
-`Ctrl+F` searches pages and controls. `Restore Defaults` takes the current page's keys out of `config.toml`. A display change goes back after 15 s unless you confirm it. `Backup` exports your settings to a file and imports one; before an import, it saves the old ones as `~/.config/reprise/reprise-settings-before-import.toml`.
+Type as the window opens, or press `Ctrl+F`, to search pages and controls. `Restore Defaults` takes the current page's keys out of `config.toml`. A display change goes back after 15 s unless you confirm it. `Backup` exports your settings to a file and imports one; before an import, it saves the old ones as `~/.config/reprise/reprise-settings-before-import.toml`.
 
 `reprise-settings` takes `--page <slug>` (such as `display`), `--focus <control>`, `--export FILE` and `--import FILE`. `--help` lists the pages.
 
