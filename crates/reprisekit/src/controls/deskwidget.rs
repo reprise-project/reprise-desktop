@@ -278,6 +278,7 @@ fn put_text(
     align: Align,
     px: u32,
 ) {
+    let r = text.ink_box(r, words, bold, px, 1);
     if !glass {
         return text.draw(c, r, words, bold, ink, align, px);
     }
