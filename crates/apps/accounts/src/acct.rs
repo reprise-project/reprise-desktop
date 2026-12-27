@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
@@ -386,6 +387,8 @@ pub struct Sources {
     pub names: fn() -> Vec<String>,
     pub password_mode: fn(&str, bool) -> zbus::Result<PasswordMode>,
     pub apply: fn(&[Op]) -> Result<(), Failure>,
+    /// Takes the password prompt of the changes under way.
+    pub withdraw: fn(),
     /// What in the folders is not the account's with that user ID.
     pub others: fn(&[PathBuf], u32) -> Others,
 }
@@ -398,6 +401,7 @@ impl Default for Sources {
                 names: Vec::new,
                 password_mode: |_, _| Err(zbus::Error::Failure("no accounts under test".into())),
                 apply: |_| Err(Failure::Text("no accounts under test".into())),
+                withdraw: || {},
                 others: |_, _| Others::default(),
             }
         } else {
@@ -406,6 +410,7 @@ impl Default for Sources {
                 names: names_in_use,
                 password_mode,
                 apply,
+                withdraw,
                 others: reprisefs::owners::others_than,
             }
         }
@@ -496,7 +501,20 @@ pub fn refusal(ops: &[Op], rows: &[User]) -> Option<String> {
     None
 }
 
+/// A Cancel withdrew the prompt of the changes under way, so its refusal is no news.
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+fn withdraw() {
+    CANCELLED.store(true, Ordering::Relaxed);
+    std::thread::spawn(polkit::withdraw);
+}
+
+fn dismissed() -> bool {
+    CANCELLED.load(Ordering::Relaxed) || polkit::dismissed()
+}
+
 pub fn apply(ops: &[Op]) -> Result<(), Failure> {
+    CANCELLED.store(false, Ordering::Relaxed);
     removing_pictures(ops, |ops| {
         check_fresh(ops)?;
         zbus::block_on(async {
@@ -624,7 +642,7 @@ fn expired(u: &User) -> Result<bool, Failure> {
         {
             return Ok(false);
         }
-        let (at, ..) = answer.map_err(|e| describe(METHOD, e, polkit::dismissed))?;
+        let (at, ..) = answer.map_err(|e| describe(METHOD, e, dismissed))?;
         let day = (at >= 0).then_some(at / 86400);
         Ok(helper::switch::expired(day, helper::switch::today()))
     })
@@ -745,7 +763,7 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
                 };
                 hand_over(gone)
             };
-            let Err(why) = answer.map_err(|e| describe("DeleteUser", e, polkit::dismissed)) else {
+            let Err(why) = answer.map_err(|e| describe("DeleteUser", e, dismissed)) else {
                 return hand();
             };
             // A timeout or a lost connection after userdel ran still leaves its files to hand over.
@@ -1228,7 +1246,7 @@ fn and_why(why: Failure) -> String {
 async fn user_name(conn: &zbus::Connection, path: &str) -> Result<String, Failure> {
     let name: String = reprisebus::property(conn, DEST, path, USER_IFACE, "UserName")
         .await
-        .map_err(|e| describe("UserName", e, polkit::dismissed))?;
+        .map_err(|e| describe("UserName", e, dismissed))?;
     match name.is_empty() {
         false => Ok(name),
         true => Err(Failure::Text(format!("{path} has no user name"))),
@@ -1246,7 +1264,7 @@ where
 {
     ask(conn, path, USER_IFACE, method, body, APPLY_TIMEOUT)
         .await
-        .map_err(|e| describe(method, e, polkit::dismissed))
+        .map_err(|e| describe(method, e, dismissed))
 }
 
 /// Sets the flag that lets the daemon's polkit check ask for a password; without it, a change that
@@ -1979,6 +1997,8 @@ mod tests {
         assert_eq!(describe("SetRealName", denied(), || true), Failure::Dismissed);
         let not_allowed = Failure::Refused(reprisekit::kit_tr!("polkit-not-allowed"));
         assert_eq!(describe("SetRealName", denied(), || false), not_allowed);
+        CANCELLED.store(true, Ordering::Relaxed);
+        assert_eq!(describe("SetRealName", denied(), dismissed), Failure::Dismissed, "withdrawn");
         let failed = reply("org.freedesktop.Accounts.Error.Failed", "running 'useradd' failed");
         let other = describe("CreateUser", failed, || {
             panic!("only a PermissionDenied asks whether the prompt was dismissed")

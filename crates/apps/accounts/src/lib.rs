@@ -470,6 +470,14 @@ impl AccountsApp {
         true
     }
 
+    /// Cancel in the window whose change, `mine`, is under way: left up, its password prompt would
+    /// be behind the main window.
+    fn cancelled(&self, mine: impl Fn(After) -> bool) {
+        if self.job.as_ref().is_some_and(|(_, after)| mine(*after)) {
+            (self.accounts.withdraw)();
+        }
+    }
+
     fn set_busy(&mut self, busy: bool) {
         self.users.set_busy(busy);
         let held = matches!(self.mode_read, Some((_, Some(_))));
@@ -1053,6 +1061,9 @@ impl AccountsApp {
                 Reply::redraw_all()
             }
             props::Outcome::Close => {
+                self.cancelled(
+                    |after| matches!(after, After::Props { sheet: s, .. } if s == sheet),
+                );
                 self.close_props();
                 Reply::redraw_all()
             }
@@ -1083,6 +1094,8 @@ impl AccountsApp {
             adduser::Outcome::Redraw => Reply::redraw(),
             adduser::Outcome::Create(op) => self.create(op),
             adduser::Outcome::Cancel => {
+                let dialog = self.adds;
+                self.cancelled(|after| after == After::Add { dialog });
                 self.close_add();
                 Reply::redraw_all()
             }
@@ -2530,6 +2543,7 @@ mod tests {
             const { std::cell::Cell::new(acct::PasswordMode::Regular) };
         static APPLIED: std::cell::RefCell<Vec<Vec<Op>>> =
             const { std::cell::RefCell::new(Vec::new()) };
+        static WITHDRAWN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     }
 
     /// Reads give `ROWS` and `MODE`; what Apply runs lands in `APPLIED`.
@@ -2544,6 +2558,7 @@ mod tests {
                 APPLIED.with_borrow_mut(|a| a.push(ops.to_vec()));
                 Ok(())
             },
+            withdraw: || WITHDRAWN.set(WITHDRAWN.get() + 1),
             ..Default::default()
         };
         let pictures = faces(rows.len());
@@ -2563,6 +2578,26 @@ mod tests {
     fn apply_lit(app: &AccountsApp) -> bool {
         app.props.as_ref().unwrap().sheet.pages[props::TAB_PASSWORD].enabled(propsheet::APPLY)
             == Some(true)
+    }
+
+    #[test]
+    fn cancel_takes_the_password_prompt_of_its_own_windows_change_with_it() {
+        let mut app =
+            stub_accounts(vec![user(1000, "jo", true, true)], acct::PasswordMode::Regular);
+        let mut ctx = test_ctx();
+        let mut cancel = |app: &mut AccountsApp, win, after: fn(&AccountsApp) -> After| {
+            app.open_props(1000);
+            app.open_add();
+            app.job = Some((channel().1, after(app)));
+            app.event(win, Event::CloseRequest, &mut ctx);
+            WITHDRAWN.take()
+        };
+        let sheet = |a: &AccountsApp| After::Props { close: true, sheet: a.sheets, uid: 1000 };
+        let dialog = |a: &AccountsApp| After::Add { dialog: a.adds };
+        assert_eq!(cancel(&mut app, PROPS, sheet), 1);
+        assert_eq!(cancel(&mut app, ADD, dialog), 1);
+        assert_eq!(cancel(&mut app, PROPS, dialog), 0, "another window's change goes on");
+        assert_eq!(cancel(&mut app, ADD, sheet), 0);
     }
 
     fn you_with(mode: acct::PasswordMode) -> User {
