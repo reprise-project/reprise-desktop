@@ -1182,7 +1182,7 @@ mod tests {
             app_id: &str,
             grant: Option<&str>,
         ) -> (ObjectPath<'static>, ObjectPath<'static>) {
-            let request = format!("/org/freedesktop/portal/desktop/request/1_99/r{n}");
+            let request = format!("/org/freedesktop/portal/desktop/request/app/r{n}");
             let (handle, path) = (ObjectPath::try_from(request).unwrap(), session_path(n));
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
             let (code, _): (u32, HashMap<String, OwnedVariant>) =

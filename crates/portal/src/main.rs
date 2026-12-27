@@ -640,8 +640,12 @@ impl<'a> Served<'a> {
         // had no ledger entry to mark.
         if on_leave == OnLeave::Close {
             asker.frontend.follow(&cancel, handle.as_str());
-        } else if asker.frontend.requester_left(handle.as_str()).await {
-            asker.frontend.leave(&cancel);
+        }
+        if asker.frontend.requester_left(handle.as_str()).await {
+            match on_leave {
+                OnLeave::Close => cancel.store(true, Ordering::SeqCst),
+                OnLeave::Stay => asker.frontend.leave(&cancel),
+            }
         }
         let pid = asker.frontend.requester_pid(handle.as_str()).await;
         let unnamed = pid.filter(|_| app_id.is_empty() && !confined);
@@ -2999,7 +3003,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_gone_before_its_box_opens_has_left_it() {
+    fn a_program_gone_before_its_box_opens_has_left_it_or_closed_it() {
         let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let (client, portal) = portal_with(&bus, Checked).await;
@@ -3010,27 +3014,32 @@ mod tests {
             };
             let app = reprisebus::testbus::connect(&bus.1).await;
             let name = app.unique_name().unwrap().to_string();
-            let left = async |token: &str, app_id: &str| {
+            let left = async |token: &str, app_id: &str, on_leave: OnLeave| {
                 let handle = format!("{REQUEST_PREFIX}{}/{token}", name[1..].replace('.', "_"));
                 let handle = ObjectPath::try_from(handle).unwrap();
-                let (server, stay) = (portal.object_server(), OnLeave::Stay);
+                let server = portal.object_server();
                 let served =
-                    Served::serve(REQUEST_PREFIX, server, &handle, &asker, app_id, stay, &[]);
+                    Served::serve(REQUEST_PREFIX, server, &handle, &asker, app_id, on_leave, &[]);
                 let served = served.await.unwrap();
-                assert!(!served.closed());
-                let left = lock(&asker.frontend.requests).open[0].left;
+                let closed = served.closed();
+                let left = lock(&asker.frontend.requests).open[0].left || closed;
                 let (from, unnamed) = (served.asker.clone(), served.unnamed);
                 served.end().await;
                 assert_eq!(from.app_id.unwrap_or_default(), app_id);
                 assert_eq!(from.pid, (!left).then(std::process::id));
                 assert_eq!(unnamed, from.pid.filter(|_| app_id.is_empty()));
+                assert_eq!(closed, left && on_leave == OnLeave::Close);
                 left
             };
-            assert!(!left("there", "org.example.App").await);
-            assert!(!left("nameless", "").await);
+            for on_leave in [OnLeave::Stay, OnLeave::Close] {
+                assert!(!left("there", "org.example.App", on_leave).await);
+                assert!(!left("nameless", "", on_leave).await);
+            }
             app.close().await.unwrap();
             while trusted::pid_of(&client, &name).await.is_some() {}
-            assert!(left("gone", "org.example.App").await);
+            for on_leave in [OnLeave::Stay, OnLeave::Close] {
+                assert!(left("gone", "org.example.App", on_leave).await, "{on_leave:?}");
+            }
         });
     }
 
@@ -3449,7 +3458,7 @@ mod tests {
             let chooser = filechooser::FileChooser { frontend: frontend(), link: link.clone() };
             testbus::serve(&portal, PATH, chooser).await;
 
-            let at = |prefix: &str| ObjectPath::try_from(format!("{prefix}9_9/no")).unwrap();
+            let at = |prefix: &str| ObjectPath::try_from(format!("{prefix}app/no")).unwrap();
             let (handle, session) = (&at(REQUEST_PREFIX), &at(SESSION_PREFIX));
             let app = "org.example.Nag";
             let none: &HashMap<&str, Variant<'_>> = &HashMap::new();

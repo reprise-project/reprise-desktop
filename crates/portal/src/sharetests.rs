@@ -171,9 +171,10 @@ impl Desk {
     async fn share(&self, asks: Asks<'_>) -> Went {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path =
-            |prefix: &str| ObjectPath::try_from(format!("{prefix}{}/t{n}", asks.sender)).unwrap();
-        let (handle, session) = (path(REQUEST_PREFIX), path(SESSION_PREFIX));
+        let path = |at: String| ObjectPath::try_from(format!("{at}/t{n}")).unwrap();
+        // The box of a sender that is not on the bus closes, so the request names none.
+        let handle = path(format!("{REQUEST_PREFIX}app"));
+        let session = path(format!("{SESSION_PREFIX}{}", asks.sender));
         let none: HashMap<&str, Variant<'_>> = HashMap::new();
         let body = (&handle, &session, asks.app, &none);
         assert_eq!(self.call("CreateSession", &body).await.0, RESPONSE_OK);
