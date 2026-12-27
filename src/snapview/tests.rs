@@ -1480,6 +1480,32 @@ fn a_snapped_window_carried_to_the_other_output_takes_the_same_zone_there() {
 }
 
 #[test]
+fn a_snapped_window_carried_maximized_or_fullscreen_goes_back_to_the_same_zone_there() {
+    for (maximized, fullscreen) in [(true, false), (false, true), (true, true)] {
+        let (mut h, mut c, w, _, big) = two_sizes();
+        super_arrow(&mut h, &mut c, KEY_RIGHT);
+        if maximized {
+            super_arrow(&mut h, &mut c, KEY_UP);
+        }
+        assert_eq!(h.state.win(w).expect("window").maximized, maximized);
+        h.state.set_fullscreen(w, fullscreen);
+        h.roundtrip(&mut c);
+        super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+        h.state.set_fullscreen(w, false);
+        h.roundtrip(&mut c);
+        if maximized {
+            super_arrow(&mut h, &mut c, KEY_DOWN);
+        }
+        let bw = h.state.usable_area(Some(&big));
+        assert_eq!(
+            h.state.win(w).expect("window").frame_rect(),
+            Rect::new(bw.x + bw.width / 2, bw.y, bw.width / 2, bw.height),
+            "maximized: {maximized}, fullscreen: {fullscreen}"
+        );
+    }
+}
+
+#[test]
 fn super_down_walks_maximized_and_snapped_back_to_restored_then_minimizes() {
     let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     let before = h.state.win(t.id).expect("window").frame_rect();

@@ -1060,8 +1060,15 @@ impl State {
         };
         let carry = |r: Rect| crate::snap::carried_frame(r, sw, tw);
         let snapped = win.snapped.map(carry);
+        let zone = self.carried_zone(w, &from, &to);
+        // The frame under a maximized or fullscreen one: a snapped window's is its zone.
+        let restore = |r: Rect| zone.map_or_else(|| carry(r), |z| self.active_zones(&to).0[z]);
         if win.fullscreen {
-            let (saved, normal) = (win.saved.map(carry), win.saved_fullscreen.map(carry));
+            let saved = win.saved.map(restore);
+            let normal = match win.maximized {
+                true => win.saved_fullscreen.map(carry),
+                false => win.saved_fullscreen.map(restore),
+            };
             let b = self.layout_box(Some(&to));
             // The group stays behind.
             self.wm.snap.leave_group(w);
@@ -1073,7 +1080,7 @@ impl State {
             return;
         }
         if win.maximized {
-            let saved = win.saved.map(carry);
+            let saved = win.saved.map(restore);
             // The snap goes along as a restore rect; the group stays behind.
             self.wm.snap.leave_group(w);
             if let Some(win) = self.win_mut(w) {
@@ -1085,7 +1092,7 @@ impl State {
             return;
         }
         let r = win.frame_rect();
-        if let Some(zone) = self.carried_zone(w, &from, &to, r) {
+        if let Some(zone) = zone {
             let live = self.snap_live();
             let landing =
                 (self.wm.snap).key_zone(w, &to.name(), tw, zone, false, |m| live.contains(&m));
@@ -1139,13 +1146,14 @@ impl State {
     }
 
     /// The zone of `to`'s active layout holding most of `w`'s zone, carried over.
-    fn carried_zone(&self, w: WindowId, from: &Output, to: &Output, r: Rect) -> Option<usize> {
+    fn carried_zone(&self, w: WindowId, from: &Output, to: &Output) -> Option<usize> {
         let win = self.win(w)?;
         let grouped = win.snapped.is_some() || self.wm.snap.group_of(w).is_some();
         let (zones, _) = self.active_zones(from);
         let live = self.snap_live();
         let member = (self.wm.snap).member_zone(w, &from.name(), &|m| live.contains(&m));
-        let at = member.or_else(|| grouped.then(|| crate::snap::zone_of(&zones, r)).flatten())?;
+        let own = || crate::snap::zone_of(&zones, win.normal_frame());
+        let at = member.or_else(|| grouped.then(own).flatten())?;
         let (sw, tw) = (self.usable_area(Some(from)), self.usable_area(Some(to)));
         let carried = crate::snap::carried(*zones.get(at)?, sw, tw);
         crate::snap::zone_of(&self.active_zones(to).0, carried)
