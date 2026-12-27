@@ -20,6 +20,7 @@ netagent-macsec-intro = The MACsec connection '{ $network }' needs its pre-share
 # $ckn is the key's name, up to 64 hexadecimal digits.
 netagent-macsec-ckn = Key name (CKN): { $ckn }
 netagent-again = '{ $network }' did not accept it. Type it again.
+netagent-eap-again = Logging on to '{ $network }' failed. Type the password again. If it was right, click Cancel and check the user name and the domain in the connection's properties.
 netagent-wps = You can also press the WPS button on the router.
 netagent-key = Network &key:
 netagent-password = &Password:
