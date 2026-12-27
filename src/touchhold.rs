@@ -2,15 +2,16 @@
 //! a finger that lands presses nothing yet: lifted it clicks, moved it drags from where it landed,
 //! and held for half a second it right-clicks. A ring closes round it meanwhile.
 //!
-//! Everywhere else a finger presses as it lands: on what a held button moves or repeats, on a
-//! program's window, whose own a hold is, on a box's buttons, and on the lock and login screens.
+//! Everywhere else a finger presses as it lands: on what a held button moves or repeats, on a box's
+//! buttons, on the lock and login screens, and in a program's window. There the hold is the program's
+//! own, unless it offers this one for the press (`reprise_window_v1.hold_opens_menu`).
 
 use std::time::Duration;
 
 use smithay::{
     backend::input::{ButtonState, InputTime},
     reexports::calloop::{RegistrationToken, timer::TimeoutAction},
-    utils::{Logical, Point},
+    utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
 
 use reprisekit::controls::{cliphistory, emojipicker};
@@ -19,7 +20,7 @@ use crate::{
     compositor::{Host, State},
     desktop::IconId,
     dialog::DialogHit,
-    input::{BTN_RIGHT, Hit},
+    input::{BTN_LEFT, BTN_RIGHT, Hit},
     locatepointer,
     taskbar::{TaskKey, TaskbarHit},
     window::WindowId,
@@ -32,11 +33,17 @@ const SHORTEST: Duration = Duration::from_millis(500);
 /// The share of the wait that shows no ring, so that a tap draws none.
 const UNSEEN: f64 = 0.4;
 
-/// The finger that has pressed nothing yet.
 pub struct Hold {
     at: Point<f64, Logical>,
-    on: Target,
+    on: On,
     timer: Option<RegistrationToken>,
+}
+
+enum On {
+    /// The finger has pressed nothing yet.
+    Ours(Target),
+    /// The window's program heard the finger press on this serial.
+    Program(WindowId, Serial),
 }
 
 #[derive(PartialEq)]
@@ -56,9 +63,23 @@ enum Item {
 impl State {
     /// For a finger that landed at `at`. False where it presses at once.
     pub(crate) fn hold_begin(&mut self, at: Point<f64, Logical>) -> bool {
-        let Some(on) = self.hold_target(at) else {
-            return false;
-        };
+        let on = self.hold_target(at).map(On::Ours);
+        let begins = on.is_some();
+        if let Some(on) = on {
+            self.hold_arm(at, on);
+        }
+        begins
+    }
+
+    /// `w`'s program opens a menu on a right click where it heard the press `serial`.
+    pub(crate) fn hold_offered(&mut self, w: WindowId, serial: Serial) {
+        let (at, on) = (self.press_at.into(), On::Program(w, serial));
+        if self.devices.touch.hold.is_none() && self.hold_stands(at, &on) {
+            self.hold_arm(at, on);
+        }
+    }
+
+    fn hold_arm(&mut self, at: Point<f64, Logical>, on: On) {
         let wait = self.double_click().max(SHORTEST);
         let unseen = wait.mul_f64(UNSEEN);
         let mut left = Some(wait - unseen);
@@ -73,24 +94,36 @@ impl State {
             }
         });
         self.devices.touch.hold = Some(Hold { at, on, timer: Some(timer) });
-        true
     }
 
-    /// Whether a waiting finger that is at `to` drags.
+    /// Whether a held finger that is at `to` drags.
     pub(crate) fn hold_moved(&self, to: Point<f64, Logical>) -> bool {
         (self.devices.touch.hold.as_ref())
             .is_some_and(|h| (to.x - h.at.x).abs().max((to.y - h.at.y).abs()) >= STILL_PX)
     }
 
-    /// Where the waiting finger landed, for its press. None when what it landed on went away or
-    /// something came over it.
+    /// Where the held finger landed, for its press. None once that went, was covered or is dragged.
     pub(crate) fn hold_end(&mut self) -> Option<Point<f64, Logical>> {
         let h = self.devices.touch.hold.take()?;
         if let Some(t) = h.timer {
             self.handle.remove(t);
         }
         locatepointer::stop_hold(self);
-        (self.hold_target(h.at)? == h.on).then_some(h.at)
+        self.hold_stands(h.at, &h.on).then_some(h.at)
+    }
+
+    fn hold_stands(&self, at: Point<f64, Logical>, on: &On) -> bool {
+        match on {
+            On::Ours(target) => self.hold_target(at).as_ref() == Some(target),
+            // A drag that the press started keeps its serial.
+            On::Program(w, serial) => {
+                self.shell_leaves_pointer()
+                    && self.devices.touch.drives_pointer()
+                    && self.pointer().has_grab(*serial)
+                    && !self.prompt_window(*w)
+                    && matches!(self.scene_hit(at), Hit::Surface { window, .. } if window == Some(*w))
+            }
+        }
     }
 
     fn hold_over(&mut self) {
@@ -98,11 +131,20 @@ impl State {
             h.timer = None;
         }
         let at = self.hold_end();
-        self.devices.touch.ignore_waiting();
+        let pressed = self.devices.touch.drives_pointer();
+        if at.is_some() || !pressed {
+            self.devices.touch.ignore_held();
+        }
         let Some(at) = at else {
             return;
         };
         let time = InputTime::now();
+        if pressed {
+            // The program hears its pointer leave, which ends the press there without a click.
+            self.pointer().unset_grab(self, SERIAL_COUNTER.next_serial(), time);
+            self.pointer_motion(None, at, time);
+            self.handle_button(BTN_LEFT, ButtonState::Released, time);
+        }
         self.pointer_to(at, time);
         self.handle_button(BTN_RIGHT, ButtonState::Pressed, time);
         self.handle_button(BTN_RIGHT, ButtonState::Released, time);
@@ -173,7 +215,7 @@ impl State {
 mod tests {
     use super::*;
     use crate::harness::touchscreen::TestDevice;
-    use crate::harness::{Harness, TestClient};
+    use crate::harness::{Harness, TestClient, Toplevel};
     use crate::input::Interaction;
     use crate::menuview::{MenuKind, MenuRoot};
     use reprisefs::program::{Asked, Question};
@@ -348,6 +390,47 @@ mod tests {
         assert_eq!(h.state.bars[0].slots.len(), 1);
         h.finger_up(0);
         assert!(!h.state.win(second.id).unwrap().minimized);
+    }
+
+    #[test]
+    fn a_program_that_offers_the_hold_hears_its_press_end_and_a_right_click() {
+        type Act = fn(&mut Harness, &mut TestClient, Toplevel, (f64, f64));
+        const STILL: Act = |_, _, _, _| {};
+        // The offer names the press this many serials before the finger's.
+        let rows: [(&str, u32, Act, bool); 7] = [
+            ("held", 0, STILL, true),
+            ("another press", 1, STILL, false),
+            ("wanders", 0, |h, _, _, at| h.finger_to(0, at.0 + STILL_PX - 1.0, at.1), true),
+            ("moves away", 0, |h, _, _, at| h.finger_to(0, at.0 + STILL_PX, at.1), false),
+            ("drags", 0, |_, c, w, _| c.start_text_drag(w.shell), false),
+            ("lifts", 0, |h, _, _, _| h.finger_up(0), false),
+            ("a prompt", 0, |h, _, w, _| h.state.win_mut(w.id).unwrap().prompt = true, false),
+        ];
+        for (what, before, act, opens) in rows {
+            let (mut h, mut c) = touchscreen();
+            let m = c.bind_window();
+            let w = h.map_titled(&mut c, "test.app", "Notes", (300, 200));
+            let at = h.centre(w.id);
+            h.finger_down(0, at.0, at.1);
+            h.roundtrip(&mut c);
+            let serial = c.side.button_serial - before;
+            m.hold_opens_menu(&c.side.shells[w.shell].toplevel, serial);
+            h.roundtrip(&mut c);
+            let enters = c.side.pointer_enters;
+            act(&mut h, &mut c, w, at);
+            h.roundtrip(&mut c);
+            wait(&mut h);
+            h.roundtrip(&mut c);
+            let rights = [(BTN_LEFT, true), (BTN_RIGHT, true), (BTN_RIGHT, false)];
+            assert_eq!(c.side.buttons == rights, opens, "{what}: {:?}", c.side.buttons);
+            assert!(opens || c.side.buttons.iter().all(|b| b.0 != BTN_RIGHT), "{what}");
+            if opens {
+                assert_eq!(c.side.pointer_enters, enters + 1, "{what}: left, and entered anew");
+                h.finger_up(0);
+                h.roundtrip(&mut c);
+                assert_eq!(c.side.buttons.len(), 3, "{what}: the lift is no button");
+            }
+        }
     }
 
     #[test]

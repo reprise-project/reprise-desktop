@@ -37,7 +37,7 @@ Virtual keys act like hardware keys, key binds and menus included, except at the
 - **Security.** `wp_security_context_manager_v1`.
 - **Reprise protocols.** For unsandboxed programs only:
   - `reprise_tabs_v1` ([spec](../protocols/reprise-tabs-v1.xml)): tabs in the title bar.
-  - `reprise_window_v1` ([spec](../protocols/reprise-window-v1.xml)): a window kept on top, a caption without icon and title, what a program starts again with.
+  - `reprise_window_v1` ([spec](../protocols/reprise-window-v1.xml)): a window kept on top, a caption without icon and title, what a program starts again with, where a held finger opens its menu.
   - `reprise_focus_v1` ([spec](../protocols/reprise-focus-v1.xml)): the focused control, for the magnifier.
   - `reprise_output_trial_manager_v1` ([spec](../protocols/reprise-output-trial-v1.xml)): display settings on trial for 1 to 60 s, then reverted.
   - `reprise_input_v1`, for the installed `reprise-portal` alone: what the portals and Remote Desktop need.

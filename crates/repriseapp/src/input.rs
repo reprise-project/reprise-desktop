@@ -1,6 +1,7 @@
 //! The seat: keyboard, pointer and input method.
 
-use crate::{Event, Host, KeyInput, MAIN, Mods, PointerInput, Shell, WinId, textinput};
+use crate::windowproto::reprise_window_v1;
+use crate::{BTN_LEFT, Event, Host, KeyInput, MAIN, Mods, PointerInput, Shell, WinId, textinput};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::EditKey;
 use smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::zwp_text_input_v3;
@@ -13,7 +14,7 @@ use smithay_client_toolkit::{
     },
 };
 use wayland_client::{
-    Connection, QueueHandle,
+    Connection, Proxy, QueueHandle,
     protocol::{wl_keyboard, wl_pointer, wl_seat, wl_surface},
 };
 use zeroize::Zeroize;
@@ -570,9 +571,36 @@ impl PointerHandler for Host {
             if focus_click {
                 self.input(id, Event::FocusClick);
             }
+            let landed = match input {
+                PointerInput::Press { x, y, button: BTN_LEFT, .. } if own => Some((x, y)),
+                _ => None,
+            };
             self.pointer(id, input);
+            if let Some(at) = landed {
+                self.offer_hold(id, at);
+            }
         }
         self.fine_pointer = None;
+    }
+}
+
+impl Host {
+    /// Whether a finger made the press only the desktop knows.
+    fn offer_hold(&mut self, id: WinId, at: (i32, i32)) {
+        let since = reprise_window_v1::REQ_HOLD_OPENS_MENU_SINCE;
+        let Some(m) = self.window_manager.as_ref().filter(|m| m.version() >= since) else {
+            return;
+        };
+        let Some(s) = self.slots.iter().find(|s| s.id == id) else {
+            return;
+        };
+        let Some(w) = s.window.toplevel() else {
+            return;
+        };
+        self.ctx.aim(s);
+        if self.app.hold_opens_menu(id, at, &self.ctx) {
+            m.hold_opens_menu(w.xdg_toplevel(), self.press_serial);
+        }
     }
 }
 

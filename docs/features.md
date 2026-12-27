@@ -176,7 +176,7 @@ Settings > Display sets resolution, scale (1 to 4 in steps of 0.25), rotation, p
 
 Input methods (`fcitx5`, `ibus`) and an on-screen keyboard (`squeekboard`) need the packages in [install.md](install.md#optional). Touchpad swipes with three or four fingers (`[gestures]`), touchscreens and drawing tablets with their pads work too.
 
-**Touchscreens.** On the desktop, the taskbar, the Start menu and Reprise's own boxes, hold a finger still for half a second to open the right-click menu. A ring closes around the finger while you hold it. On a liquid wallpaper, a held finger pours color instead. In a program's window, the program decides what a held finger does.
+**Touchscreens.** On the desktop, the taskbar, the Start menu and Reprise's own boxes, hold a finger still for half a second to open the right-click menu. A ring closes around the finger while you hold it. On a liquid wallpaper, a held finger pours color instead. Explorer and Notepad open their menus this way too. In other programs' windows, the program decides what a held finger does.
 
 ## Accessibility
 

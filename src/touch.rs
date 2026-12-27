@@ -53,10 +53,17 @@ impl TouchState {
         }
     }
 
+    /// A finger drives the pointer and holds its left button.
+    pub(crate) fn drives_pointer(&self) -> bool {
+        self.points.iter().any(|(_, r)| *r == Route::Pointer)
+    }
+
     /// The hold is over: its finger goes nowhere until it lifts.
-    pub(crate) fn ignore_waiting(&mut self) {
-        for (_, r) in self.points.iter_mut().filter(|(_, r)| *r == Route::Waits) {
-            *r = Route::Ignored;
+    pub(crate) fn ignore_held(&mut self) {
+        for (_, r) in &mut self.points {
+            if matches!(r, Route::Pointer | Route::Waits) {
+                *r = Route::Ignored;
+            }
         }
     }
 }
@@ -497,6 +504,9 @@ impl State {
             }
             Some(Route::Pointer) => {
                 let pos = self.touch_point(ev);
+                if self.hold_moved(pos) {
+                    self.hold_end();
+                }
                 self.pointer_to(pos, Event::time(ev));
             }
             Some(Route::Waits) => {
@@ -549,7 +559,10 @@ impl State {
                     self.devices.touch.frame_due = true;
                 }
             }
-            Route::Pointer => self.touch_button(false, time),
+            Route::Pointer => {
+                self.hold_end();
+                self.touch_button(false, time)
+            }
             Route::Waits => {
                 if let Some(at) = self.hold_end() {
                     self.pointer_to(at, time);

@@ -2646,6 +2646,10 @@ impl repriseapp::Extended for Lazy {
         }
     }
 
+    fn hold_opens_menu(&mut self, win: WinId, at: (i32, i32), ctx: &Ctx) -> bool {
+        win == MAIN && self.inner.as_ref().is_some_and(|ex| ex.hold_opens_menu(at, ctx))
+    }
+
     fn cancel_pointer(&mut self, win: WinId) {
         match (win, &mut self.inner) {
             (MAIN, Some(ex)) => ex.cancel_pointer(),

@@ -1763,7 +1763,7 @@ impl TestClient {
     /// Bind `reprise_window_v1`; its events land in [`ClientSide::on_top`],
     /// [`ClientSide::keyboard_kept`] and [`ClientSide::tool_frames`].
     pub fn bind_window(&self) -> window_client::reprise_window_v1::RepriseWindowV1 {
-        self.bind("reprise_window_v1", 2)
+        self.bind("reprise_window_v1", 3)
     }
 
     pub fn bind_tabs(&self) -> tabs_client::reprise_tabs_v1::RepriseTabsV1 {

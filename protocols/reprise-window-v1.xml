@@ -4,7 +4,7 @@
     reprise private protocol: what a program asks for and hears about its own windows.
   </copyright>
 
-  <interface name="reprise_window_v1" version="2">
+  <interface name="reprise_window_v1" version="3">
     <description summary="what a program's own toplevels ask for beyond xdg-shell">
       One global. Each request and event names one toplevel of the client
       that bound it. What is asked before a toplevel maps holds from the
@@ -59,6 +59,18 @@
       </description>
       <arg name="toplevel" type="object" interface="xdg_toplevel"/>
       <arg name="argument" type="string" allow-null="true"/>
+    </request>
+
+    <request name="hold_opens_menu" since="3">
+      <description summary="a right click where serial pressed opens a menu">
+        Sent after a left press on toplevel where a right click opens a menu
+        and the press can be taken back: nothing there moves, repeats or acts
+        while it is held. If a finger made the press and holds still, the
+        program hears its pointer leave, which ends the press, and then a
+        right click at the same place. Any other serial does nothing.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="serial" type="uint" summary="of the wl_pointer.button event"/>
     </request>
 
     <event name="on_top_changed">

@@ -2259,6 +2259,26 @@ fn single_click_opens_on_a_release_without_a_drag() {
     assert_eq!(ex.place, Place::Folder(dir.path().join("Box")));
 }
 
+#[test]
+fn a_finger_held_on_an_item_or_the_empty_view_opens_its_menu_and_opens_no_item() {
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
+    ex.folders.single_click = true;
+    for at in [centre(&ex, &ctx, index_of(&ex, "Box")), background(&ex, &ctx)] {
+        press(&mut ex, &mut ctx, at, BTN_LEFT);
+        assert!(ex.hold_opens_menu(at, &ctx));
+        ex.pointer(PointerInput::Leave, &mut ctx);
+        press(&mut ex, &mut ctx, at, BTN_RIGHT);
+        release(&mut ex, &mut ctx, at, BTN_RIGHT, SeatMods::default());
+        assert!(ex.popup.is_some());
+        assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
+        assert!(!ex.hold_opens_menu(at, &ctx), "its menu is open");
+        ex.popup = None;
+    }
+    ex.sv.set_mode(Mode::Details);
+    let v = ex.layout(&ctx).view;
+    assert!(!ex.hold_opens_menu((v.x + 20, v.y + 5), &ctx), "a column title sorts");
+}
+
 /// A point in entry `i`'s cell beside its icon.
 fn beside(ex: &Explorer, ctx: &Ctx, i: usize) -> (i32, i32) {
     let c = cell(ex, ctx, i);

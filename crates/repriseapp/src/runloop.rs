@@ -163,7 +163,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh).ok();
     let tab_groups: Option<reprise_tabs_v1::RepriseTabsV1> = offered(&globals, &qh, NoEvents);
     TAB_GROUPS.store(tab_groups.is_some(), std::sync::atomic::Ordering::Relaxed);
-    let window_manager: Option<RepriseWindowV1> = globals.bind(&qh, 1..=2, OwnWindows).ok();
+    let window_manager: Option<RepriseWindowV1> = globals.bind(&qh, 1..=3, OwnWindows).ok();
     // Only Reprise offers reprise_window_v1.
     BY_REPRISE.store(
         app.starts_by_reprise() && window_manager.is_some(),
