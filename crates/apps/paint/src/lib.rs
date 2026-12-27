@@ -119,6 +119,8 @@ struct Paint {
     path: Option<PathBuf>,
     /// The file at `path` as Paint last read or wrote it.
     stamp: Option<Stamp>,
+    /// Where the recovery file of the picture goes ([`reprisefs::recovery::beside`]).
+    beside: Option<PathBuf>,
     /// The zip the picture was copied out of, the path inside it, and whether a Yes to updating the
     /// zip was given, after which saves update it without asking.
     zip_entry: Option<(PathBuf, PathBuf, bool)>,
@@ -274,6 +276,7 @@ impl Paint {
             fx: effects::Effects::default(),
             path: None,
             stamp: None,
+            beside: None,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             zoom: view::ACTUAL,
             zoom_rows: RowCarry::default(),

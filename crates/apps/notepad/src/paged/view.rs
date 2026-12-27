@@ -64,7 +64,7 @@ impl Notepad {
                 let first = p.read(0);
                 self.show_paged_from(p, first, path, Stamp::of(path));
             }
-            Err(e) => self.open_failed(path, &e, None),
+            Err(e) => self.open_failed(path, &e, None, None),
         }
     }
 

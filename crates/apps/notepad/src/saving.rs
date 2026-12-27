@@ -61,7 +61,8 @@ pub(crate) enum Found {
     Clear,
     /// Before it wrote.
     Cancelled,
-    Written(Option<Stamp>),
+    /// With what [`reprisefs::recovery::beside`] says of the file.
+    Written(Option<Stamp>, Option<PathBuf>),
     /// The text of its box.
     Failed(String),
 }
@@ -141,7 +142,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     if let Some(s) = stamp {
         *lock(wrote) = Some((p.clone(), s));
     }
-    Found::Written(stamp)
+    Found::Written(stamp, reprisefs::recovery::beside(p))
 }
 
 /// Why `p` was not written, for a box. Asks the drive ([`reprisefs::ops::save_why`]), so never on

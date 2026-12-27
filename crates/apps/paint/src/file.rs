@@ -44,19 +44,30 @@ pub fn open(path: &Path) -> Result<(Doc, Option<Stamp>), String> {
 pub fn open_with(decoders: &Decoders, path: &Path) -> Result<(Doc, Option<Stamp>), String> {
     let stamp = Stamp::of(path);
     let bytes = read(path)?;
-    let d = decoders.decode_to_save(&bytes, Budget::viewer()).map_err(unread)?;
+    Ok((doc_of(decoders, &bytes)?, stamp.map(|s| s.holding(&bytes))))
+}
+
+/// The picture of recovery file `path`. Others may write in its folder, so it follows no link there.
+pub fn recovered(path: &Path) -> Result<Doc, String> {
+    let at = reprisefs::recovery::at(path);
+    let bytes = reprisefs::ops::read_regular_nofollow(&at, Budget::viewer().file).map_err(why)?;
+    doc_of(&Decoders::viewer_set(), &bytes)
+}
+
+fn doc_of(decoders: &Decoders, bytes: &[u8]) -> Result<Doc, String> {
+    let d = decoders.decode_to_save(bytes, Budget::viewer()).map_err(unread)?;
     let mut doc = Doc::new(Bitmap::from_canvas(&d.canvas));
     doc.profile = d.profile;
-    doc.exif = exif::tiff_of(&bytes).and_then(|tiff| orient::without_pictures(&tiff));
-    doc.text = PhotoText::of(&bytes);
-    doc.dpi = decode::dpi(&bytes);
+    doc.exif = exif::tiff_of(bytes).and_then(|tiff| orient::without_pictures(&tiff));
+    doc.text = PhotoText::of(bytes);
+    doc.dpi = decode::dpi(bytes);
     doc.untold = Some(Untold {
-        exif: exif::Fate::of(&bytes),
-        profile: decode::profile_lost(&bytes),
-        animated: decode::animated(&bytes),
-        deep: deep(&bytes),
+        exif: exif::Fate::of(bytes),
+        profile: decode::profile_lost(bytes),
+        animated: decode::animated(bytes),
+        deep: deep(bytes),
     });
-    Ok((doc, stamp.map(|s| s.holding(&bytes))))
+    Ok(doc)
 }
 
 /// Whether `bytes` are a PNG of 16 bits a channel, by its IHDR's bit depth.
@@ -71,15 +82,18 @@ pub fn load(path: &Path) -> Result<Bitmap, String> {
 
 /// A FIFO or device is refused, never opened to read.
 fn read(path: &Path) -> Result<Vec<u8>, String> {
+    reprisefs::ops::read_regular(path, Budget::viewer().file).map_err(why)
+}
+
+fn why(e: std::io::Error) -> String {
     use std::io::ErrorKind;
-    let cap = Budget::viewer().file;
-    reprisefs::ops::read_regular(path, cap).map_err(|e| match e.kind() {
+    match e.kind() {
         ErrorKind::FileTooLarge => tr!("picture-too-large"),
         ErrorKind::NotFound => tr!("read-not-found"),
         ErrorKind::PermissionDenied => tr!("read-denied"),
         ErrorKind::InvalidInput | ErrorKind::IsADirectory => tr!("read-not-a-file"),
         _ => reprisekit::ioerr::why(&e),
-    })
+    }
 }
 
 /// PNG and JPEG XL keep the transparency, JPEG and BMP draw it on white. Blocking: a JPEG XL takes

@@ -113,6 +113,8 @@ struct Notepad {
     zip_save: JobBox,
     /// `path` as it was opened or last saved; a save asks first when the file no longer matches.
     stamp: Option<Stamp>,
+    /// Where the recovery file of the document goes ([`reprisefs::recovery::beside`]).
+    beside: Option<PathBuf>,
     /// What the file was opened or last saved with; a save writes it.
     format: Format,
     /// Where the held selection drag's pointer last was; ticks scroll from there.
@@ -262,6 +264,7 @@ impl Notepad {
             settings_path: None,
             bar,
             stamp: None,
+            beside: None,
             zip_entry: None,
             locked_zip: None,
             origin_read: None,
@@ -729,8 +732,10 @@ impl Notepad {
         }
     }
 
-    /// Forgets the zip the document came out of, and starts reading the one `path` came out of.
+    /// Forgets where the document before was and the zip it came out of, and starts reading the one
+    /// `path` came out of.
     fn adopt_origin(&mut self, path: Option<&Path>) {
+        self.beside = None;
         self.zip_entry = None;
         self.locked_zip = None;
         self.origin_read = read_origin(path);

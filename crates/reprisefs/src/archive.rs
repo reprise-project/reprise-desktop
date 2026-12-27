@@ -22,7 +22,7 @@ mod store;
 mod wrote;
 
 pub use store::Store;
-pub(crate) use store::{make_room, off_locked_drive, sealed_source};
+pub(crate) use store::{make_room, off_locked_drive, room, sealed_source};
 pub(crate) use wrote::rewriting;
 
 /// Folders under the scratch folder older than this are removed when another file is opened.

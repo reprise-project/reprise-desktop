@@ -2,6 +2,10 @@ use super::*;
 use crate::document::recovered_in;
 use crate::tests::test_ctx;
 use reprisebus::testbus::held;
+use reprisebus::testsession::TestDir as _;
+
+/// What it does, for a failure, and how.
+type Step<'a> = (&'a str, &'a dyn Fn(&mut Notepad));
 
 fn keeper(dir: &Path) -> Notepad {
     let mut np = Notepad::new(None);
@@ -105,8 +109,7 @@ fn the_recovery_file_goes_once_the_text_is_saved_undone_emptied_or_discarded() {
         let asked = *asked;
         np.savechanges_answered(asked, Some(1));
     };
-    type End<'a> = (&'a str, &'a dyn Fn(&mut Notepad));
-    let ends: [End; 4] = [
+    let ends: [Step; 4] = [
         ("saved", &|np| assert!(np.save())),
         ("undone", &undo),
         ("emptied", &empty),
@@ -295,6 +298,85 @@ fn saving_a_recovered_text_over_a_file_written_since_asks_first() {
         assert_eq!(saved, format!("bread, {}", before.unwrap_or_default()));
         assert!(kept(&dir).is_empty());
     }
+}
+
+#[test]
+fn unsaved_text_of_a_file_on_an_encrypted_drive_stays_there_or_in_memory() {
+    use reprisefs::recovery;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let runtime = reprisexdg::runtime_dir().expect("a test session");
+    // What comes out of an archive on an encrypted drive lies in such a folder and counts as on it.
+    let vault = runtime.join("reprise-archives/notepad-vault");
+    vault.file("a.txt", "old");
+    vault.file("damaged.txt", b"\xFF\xFEa\0\x00\xD8");
+    let open = |np: &mut Notepad, name| {
+        np.open_file(vault.join(name), None, opening::Missing::New);
+    };
+    let folder = || recovery::at(&recovered_in(&dir)[0]).parent().map(Path::to_path_buf);
+    let ways: [Step; 5] = [
+        ("opened", &|np| open(np, "a.txt")),
+        ("not there yet", &|np| open(np, "b.txt")),
+        ("damaged", &|np| {
+            open(np, "damaged.txt");
+            np.answer_box(Some(0));
+        }),
+        ("recovered from memory and saved there", &|np| {
+            open(np, "a.txt");
+            np.beside = Some(runtime.clone());
+            assert!(np.save());
+        }),
+        ("saved there", &|np| {
+            np.saveas_write_in(vault.join("c.txt"), Format::default());
+        }),
+    ];
+    for (how, go) in ways {
+        let mut np = keeper(&dir);
+        go(&mut np);
+        paste(&mut np, "new ");
+        at(&mut np, Instant::now() + REST * 2);
+        assert_eq!(folder().as_ref(), Some(&vault), "{how}");
+        assert!(!np.kept(), "{how}: a rename of the folder hides it");
+        let text = np.edit.text();
+        drop(np);
+
+        let mut next = recovered(&dir);
+        assert_eq!(next.edit.text(), text, "{how}");
+        next.run_pending(PendingAction::New);
+        next.forget_rescued();
+        next.home().send(|| ()).recv();
+        assert!(recovered_in(&dir).is_empty(), "{how}");
+        paste(&mut next, "of no file");
+        at(&mut next, Instant::now() + REST * 2);
+        assert_eq!(folder().as_ref(), Some(&dir), "{how}");
+        assert!(next.kept(), "{how}");
+        next.forget_rescued();
+        next.home().send(|| ()).recv();
+    }
+
+    // Another program that may write in the vault can write the mark too.
+    let format = Format::default();
+    for (path, own) in [(vault.join("a.txt"), true), (tmp.path().join("other.txt"), false)] {
+        let origin = document::Origin { path, stamp: None, format };
+        let at = Some(&*vault);
+        let kept = document::keep_recovery(&dir, at, "a", "text", format, Some(&origin), None);
+        let kept = kept.expect("write");
+        assert_eq!(document::Origin::of(kept.path()).is_some(), own);
+        recovery::remove(kept.path()).expect("remove");
+    }
+
+    let mut np = keeper(&dir);
+    open(&mut np, "a.txt");
+    paste(&mut np, "new ");
+    np.rescue();
+    drop(np);
+    let mut np = recovered(&dir);
+    std::fs::remove_dir_all(&vault).expect("lock the drive");
+    std::fs::remove_file(&recovered_in(&dir)[0]).expect("remove");
+    paste(&mut np, "newer ");
+    at(&mut np, Instant::now() + REST * 2);
+    assert_eq!(folder(), Some(runtime));
+    assert!(np.rescued.is_some() && !np.kept(), "a log off ends it");
 }
 
 #[test]

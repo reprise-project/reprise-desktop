@@ -268,11 +268,12 @@ impl Notepad {
                 let b = self.unheld_box(&path, format);
                 self.asks.ask_over(SAVEAS, b, Ask::Unheld(Some(path)));
             }
-            Found::Written(stamp) => {
+            Found::Written(stamp, beside) => {
                 self.recent.record(&path);
                 self.format = format;
                 self.stamp = stamp;
                 self.adopt_origin(None);
+                self.beside = beside;
                 self.path = Some(path);
                 self.edit.mark_saved();
                 self.forget_rescued();

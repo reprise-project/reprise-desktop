@@ -2011,7 +2011,7 @@ fn a_large_file_whose_first_page_fails_after_no_keeps_the_text() {
     let p = crate::paged::Paged::open(&big, None, crate::paged::PAGE_BYTES).expect("paged");
     let first = Err(std::io::Error::other("the disk went away"));
     let read = crate::opening::Read::Paged(Box::new(p), first);
-    np.land(big, (Ok(read), None), no);
+    np.land(big, ((Ok(read), None), None), no);
     assert!(np.paged.is_none());
     kept_unsaved(&np, &kept);
     assert!(np.discarding.is_some(), "Open keeps the No for its next pick");
@@ -2576,19 +2576,6 @@ fn replace_that_matches_nothing_does_not_scroll() {
     ));
     np.finder_outcome(form::Event::Pressed(finddlg::REPLACE), &ctx);
     assert_eq!(np.view.top, 50);
-}
-
-#[test]
-fn write_recovery_round_trips_into_a_private_dir() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let dir = tmp.path().join("reprise").join("notepad");
-    let crlf = Format { line_end: document::LineEnd::Crlf, ..Format::default() };
-    let kept = write_recovery(&dir, 42, "notes", &["one", "two"], crlf).expect("write");
-    assert_eq!(kept, dir.join("recovery-42-notes.txt"));
-    assert_eq!(recovered_in(&dir), std::slice::from_ref(&kept));
-    assert_eq!(document::read_text_as(&kept, None).expect("read").0, "one\r\ntwo");
-    let mode = std::fs::metadata(&dir).expect("dir").permissions().mode();
-    assert_eq!(mode & 0o777, 0o700);
 }
 
 #[test]

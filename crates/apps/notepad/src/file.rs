@@ -101,7 +101,8 @@ impl Notepad {
             }
             Found::Recovery | Found::Taken | Found::Cancelled => false,
             Found::Clear => self.save_held(&p, format),
-            Found::Written(stamp) => {
+            Found::Written(stamp, beside) => {
+                self.beside = beside;
                 self.format = format;
                 self.recent.record(&p);
                 self.stamp = stamp;
@@ -305,8 +306,14 @@ impl Notepad {
     }
 
     /// `no` is the No answered before the open; the undecodable file's question and the Open dialog
-    /// carry it on.
-    pub(crate) fn open_failed(&mut self, path: &Path, e: &std::io::Error, no: Option<u64>) {
+    /// carry it on. `beside` is of the file.
+    pub(crate) fn open_failed(
+        &mut self,
+        path: &Path,
+        e: &std::io::Error,
+        beside: Option<PathBuf>,
+        no: Option<u64>,
+    ) {
         log::warn!("open {}: {e}", path.display());
         if let Some(bad) = e.get_ref().and_then(|inner| inner.downcast_ref::<Undecodable>()) {
             let text = tr!(
@@ -314,7 +321,8 @@ impl Notepad {
                 path = path.display().to_string(),
                 encoding = encoding_name(bad.encoding)
             );
-            self.ask(self.lossy_box(text), Ask::Lossy(bad.lossy.clone(), None, no));
+            let lossy = PendingAction::Lossy(bad.lossy.clone(), None, beside);
+            self.ask(self.lossy_box(text), Ask::Lossy(lossy, no));
             return;
         }
         self.keep_discarding(no);
@@ -394,7 +402,7 @@ impl Notepad {
             claims
                 .filter(|c| {
                     let empty = document::recovered_nothing(c.path());
-                    if empty && let Err(e) = std::fs::remove_file(c.path()) {
+                    if empty && let Err(e) = reprisefs::recovery::remove(c.path()) {
                         log::warn!("remove {}: {e}", c.path().display());
                     }
                     !empty
@@ -635,7 +643,8 @@ impl Notepad {
         if let Some(bad) = e.get_ref().and_then(|e| e.downcast_ref::<Undecodable>()) {
             let text =
                 tr!("recovered-undecodable", name = name, encoding = encoding_name(bad.encoding));
-            let (b, k) = (self.lossy_box(text), Ask::Lossy(bad.lossy.clone(), Some(claim), None));
+            let lossy = PendingAction::Lossy(bad.lossy.clone(), Some(claim), None);
+            let (b, k) = (self.lossy_box(text), Ask::Lossy(lossy, None));
             match at_once {
                 true => self.asks.ask_first_over(self.event_win, b, k),
                 false => self.ask(b, k),
@@ -723,8 +732,9 @@ impl Notepad {
                 Reply::redraw_all()
             }
             PendingAction::Pick(path, read_as) => self.open_picked(path, read_as),
-            PendingAction::Lossy(text, recovered) => {
+            PendingAction::Lossy(text, recovered, beside) => {
                 self.show_lossy(&text);
+                self.beside = beside;
                 if let Some(file) = recovered {
                     self.recovered_shown(file);
                 }
@@ -834,7 +844,7 @@ fn recycle_failed(name: &str, e: &std::io::Error) -> String {
 fn is_recovery_file(dir: &Path, file: &Path) -> bool {
     file.parent() == Some(dir)
         && reprisefs::recovery::stem(file).is_some()
-        && match file.symlink_metadata() {
+        && match reprisefs::recovery::at(file).symlink_metadata() {
             Ok(meta) => meta.is_file(),
             Err(e) => e.kind() == std::io::ErrorKind::NotFound,
         }

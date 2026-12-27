@@ -33,13 +33,16 @@ pub(crate) enum Read {
 /// The file's stamp once it read.
 pub(crate) type Landed = (io::Result<Read>, Option<Stamp>);
 
+/// With what [`reprisefs::recovery::beside`] says of the file.
+type Placed = (Landed, Option<PathBuf>);
+
 pub(crate) struct Opening {
     path: PathBuf,
     /// The window the open's boxes cover.
     over: WinId,
     /// The No that discarded the document shown.
     discarding: Option<u64>,
-    ended: Receiver<Landed>,
+    ended: Receiver<Placed>,
 }
 
 /// `read_as` None detects the encoding.
@@ -93,12 +96,12 @@ impl Notepad {
             if let Some(gate) = &gate {
                 let _ = gate.recv();
             }
-            read(&at, read_as, missing)
+            (read(&at, read_as, missing), reprisefs::recovery::beside(&at))
         };
         let ended = repriseapp::listjob::thread("notepad-open", Some(&repriseapp::waker()), job);
         match ended.recv_timeout(wait) {
             Ok(landed) => self.land(path, landed, discarding),
-            Err(RecvTimeoutError::Disconnected) => self.land(path, lost(), discarding),
+            Err(RecvTimeoutError::Disconnected) => self.land(path, (lost(), None), discarding),
             Err(RecvTimeoutError::Timeout) => {
                 let name = (path.file_name()).map_or_else(
                     || path.display().to_string(),
@@ -118,7 +121,7 @@ impl Notepad {
         let landed = match self.opening.as_ref()?.ended.try_recv() {
             Ok(landed) => landed,
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => lost(),
+            Err(TryRecvError::Disconnected) => (lost(), None),
         };
         let o = self.opening.take()?;
         self.asks.withdraw(|ask| matches!(ask, Ask::Opening));
@@ -150,14 +153,20 @@ impl Notepad {
 
     /// With `discarding` the document shown goes once the file shows, and its recovery file unless
     /// that is the file shown.
-    pub(crate) fn land(&mut self, path: PathBuf, (read, stamp): Landed, discarding: Option<u64>) {
+    pub(crate) fn land(
+        &mut self,
+        path: PathBuf,
+        ((read, stamp), beside): Placed,
+        discarding: Option<u64>,
+    ) {
         let shown = match read {
             Ok(Read::Whole(text, format)) => {
                 self.show_document(&text, format, Some(path.clone()), stamp);
+                self.beside = beside;
                 true
             }
             Ok(Read::Paged(p, first)) => self.show_paged_from(*p, first, &path, stamp),
-            Err(e) => return self.open_failed(&path, &e, discarding),
+            Err(e) => return self.open_failed(&path, &e, beside, discarding),
         };
         if !shown {
             self.keep_discarding(discarding);

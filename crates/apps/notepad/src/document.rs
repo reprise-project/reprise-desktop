@@ -331,9 +331,9 @@ pub(crate) fn read_text_as(
     Ok((text, format, stamp.map(|s| s.holding(&bytes))))
 }
 
-/// Does not follow a link; `max` is in bytes.
+/// Follows no link but that of [`reprisefs::recovery::at`]; `max` is in bytes.
 pub(crate) fn read_recovered(path: &Path, max: u64) -> std::io::Result<(String, Format)> {
-    let bytes = reprisefs::ops::read_regular_nofollow(path, max)?;
+    let bytes = reprisefs::ops::read_regular_nofollow(&reprisefs::recovery::at(path), max)?;
     decode(&bytes, None).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
@@ -419,17 +419,19 @@ impl Origin {
         path.is_absolute().then(|| Origin { path, stamp, format: format.with_encoding_row(row) })
     }
 
-    /// None for an Untitled text, and for a copy out of an archive that is gone.
+    /// None for an Untitled text, for a copy out of an archive that is gone, and when it names a
+    /// file whose work is kept elsewhere.
     pub(crate) fn of(file: &Path) -> Option<Origin> {
         let origin = Origin::from_bytes(&reprisefs::recovery::origin(file)?)?;
         let gone = reprisefs::archive::is_copy(&origin.path) && !origin.path.exists();
-        (!gone).then_some(origin)
+        (!gone && reprisefs::recovery::may_be_of(file, &origin.path)).then_some(origin)
     }
 }
 
-/// Writes the recovery file `held` claims, or a new one in `dir` for `stem`.
+/// Writes the recovery file `held` claims, or a new one for `stem` ([`reprisefs::recovery::keep`]).
 pub(crate) fn keep_recovery(
     dir: &Path,
+    beside: Option<&Path>,
     stem: &str,
     text: &str,
     format: Format,
@@ -439,8 +441,7 @@ pub(crate) fn keep_recovery(
     let lines: Vec<&str> = text.split('\n').collect();
     let bytes = recovery_bytes(&lines, format)?;
     let origin = origin.map(Origin::to_bytes);
-    let pid = std::process::id();
-    reprisefs::recovery::keep(dir, pid, stem, "txt", &bytes, origin.as_deref(), held)
+    reprisefs::recovery::keep(dir, beside, stem, "txt", &bytes, origin.as_deref(), held)
 }
 
 /// UTF-8 for a code page: it holds whatever was typed, and nothing in the file would say which code
@@ -462,8 +463,10 @@ pub(crate) fn write_recovery(
     lines: &[impl AsRef<str>],
     format: Format,
 ) -> std::io::Result<PathBuf> {
-    let bytes = recovery_bytes(lines, format)?;
-    reprisefs::recovery::write(dir, pid, stem, "txt", &bytes)
+    std::fs::create_dir_all(dir)?;
+    let file = dir.join(format!("recovery-{pid}-{stem}.txt"));
+    std::fs::write(&file, recovery_bytes(lines, format)?)?;
+    Ok(file)
 }
 
 /// By name, those that a Notepad holds too.
@@ -651,7 +654,8 @@ mod tests {
         for encoding in [Encoding::Cp1252, Encoding::Cp1250, Encoding::Iso8859_2] {
             let format = Format { encoding, ..Format::default() };
             let text = "\u{151}\u{65e5}";
-            let kept = keep_recovery(tmp.path(), "a", text, format, None, None).expect("write");
+            let kept = keep_recovery(tmp.path(), None, "a", text, format, None, None);
+            let kept = kept.expect("write");
             assert_eq!(std::fs::read(kept.path()).expect("read"), text.as_bytes());
         }
     }
