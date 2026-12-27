@@ -213,7 +213,7 @@ pub fn can_write(dir: &Path) -> bool {
 }
 
 /// [`can_write`], with what refuses it.
-pub(crate) fn check_write(dir: &Path) -> io::Result<()> {
+pub fn check_write(dir: &Path) -> io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
     // SAFETY: `c` is a NUL-terminated path that outlives the call.
