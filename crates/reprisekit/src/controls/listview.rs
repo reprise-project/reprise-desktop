@@ -1940,9 +1940,8 @@ pub(crate) fn draw_rename_box(
     let home = Rect { width: 0, ..b };
     let (b, inner) = rename_box(text, ed.text(), b, px, s, c.scale());
     c.fill_rect(b, cs.window);
-    // The dark High Contrast schemes' frame colour is their window's.
-    let edge = if is_high_contrast(cs) { cs.window_text } else { cs.window_frame };
-    c.ring_t(b, edge, edge, s);
+    // In a dark scheme `window_frame` hardly shows on the window.
+    c.ring_t(b, cs.window_text, cs.window_text, s);
     let first = scroll_to_caret(ed, &ed.first, text, inner.width, px);
     draw_edit(c, text, ed, inner, px, p, caret, first);
     // The field is the whole box: a press on its frame is a press in the field.
