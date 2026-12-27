@@ -1,4 +1,4 @@
-classic device 278255dec2cec4e2 fabbc14e76f06ae9
+classic device 80b02601c3e4b2fa d80b261ff50c3e89
 classic vpn d2f6e1d09043ed9f 1a6b1dae0d51ce90
-blue device 573541ac7ea57be1 86071454b84780f7
-blue vpn dc934ac0438379fe 1e8ed8dd3cd3c1cf
+blue device 69df2a2fd42065b4 a527cd517bba49c4
+blue vpn c1b6732abfa80e0b 218e77d77b529e80

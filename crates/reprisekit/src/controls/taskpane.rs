@@ -32,7 +32,6 @@ const TEXT_INSET: i32 = 13;
 const BODY_TOP_PAD: i32 = 10;
 const LINKS_BOTTOM_PAD: i32 = 6;
 const LINES_BOTTOM_PAD: i32 = 10;
-const TITLE_RIGHT: i32 = 18;
 const SCROLL_STEP: i32 = ROW_H;
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -224,8 +223,10 @@ fn lay_in(
     icon: i32,
 ) -> Layout {
     let pane_w = r.width - sb.map_or(0, |s| s.width);
-    let sect_w = (pane_w - tm.section_inset).max(1);
-    let sect_x = r.x + tm.section_x;
+    // Beside a scroll bar half the left margin goes to the groups, whose titles run up to an arrow.
+    let given = sb.map_or(0, |_| tm.section_x / 2);
+    let sect_w = (pane_w - tm.section_inset + given).max(1);
+    let sect_x = r.x + tm.section_x - given;
     let text_x = sect_x + TEXT_INSET + icon + ICON_GAP + tm.text_dx;
     let text_w = (text_right(sect_x, sect_w) - text_x).max(1);
     let lead = tm.lead.min(r.width);
@@ -507,7 +508,7 @@ fn draw_in(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: &
         let title = Rect::new(
             hr.x + TEXT_INSET * s,
             hr.y + TITLE_DY * s,
-            (head.width - TEXT_INSET - TITLE_RIGHT).max(0) * s,
+            (head.width - TEXT_INSET).max(0) * s,
             hr.height,
         );
         let ptr = if tp.hot_header == Some(i) { Interaction::Hot } else { Interaction::Idle };
@@ -639,6 +640,7 @@ pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interface::Interface;
     use crate::look::classic_paint;
     use crate::theme::{Color, FontConfig, Theme};
 
@@ -955,7 +957,6 @@ mod tests {
 
     #[test]
     fn the_focused_link_wears_a_focus_rectangle_and_is_scrolled_to() {
-        use crate::interface::Interface;
         use crate::interfaces::theme_for;
         crate::pins::fonts();
         let (_, text) = renderer();
@@ -987,8 +988,32 @@ mod tests {
     }
 
     #[test]
+    fn beside_a_scroll_bar_a_wide_title_ends_whole_before_its_arrow() {
+        crate::pins::fonts();
+        let pins: Vec<_> = crate::pins::without_tahoma(|| {
+            let mut pins = Vec::new();
+            for i in [Interface::Classic, Interface::Blue] {
+                for (pct, s) in [(100, 1), (100, 2), (200, 1)] {
+                    let base = crate::interfaces::theme_for(i).with_text_size(pct);
+                    let text = TextRenderer::load(&base.fonts);
+                    let (px, r) = (base.fonts.size_px, Rect::new(0, 0, base.text.len(200), 100));
+                    let lay = layout(&pane(), &text, px, r, &base.controls());
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    let (p, text) = (base.scaled(s), text.for_output(s));
+                    let ((), cut) = crate::pins::shortened_text(|| {
+                        draw(&mut c, text, &p.paint(), &pane(), &lay, px * s as u32)
+                    });
+                    assert!(cut.is_empty(), "{i:?} at {pct}% scale {s}: {cut:?}");
+                    pins.push((format!("{i:?} {pct}% {s}"), crate::pins::fnv(&c)));
+                }
+            }
+            pins
+        });
+        crate::pins::check("controls/taskpane_beside_bar", &pins);
+    }
+
+    #[test]
     fn link_icons_grow_with_the_text_and_labels_clear_them() {
-        use crate::interface::Interface;
         crate::pins::fonts();
         const INK: u32 = 0xFF12_3456;
         let labels = ["Make a new folder", "Publish this folder to the Web", "Desktop"];
@@ -1250,7 +1275,7 @@ mod tests {
                 200
             )
         );
-        assert_eq!(lay.sections[0].header.width, 186 - ControlMetrics::CLASSIC.scroll);
+        assert_eq!(lay.sections[0].header, Rect::new(6, 95, 176, 23), "less margin beside the bar");
         assert!(lay.content_h > short.height);
         let mut tp2 = tp.clone();
         let mut click = |x, y| {
@@ -1418,7 +1443,6 @@ mod tests {
     #[test]
     fn accents_over_capitals_keep_their_ink_in_lines_and_links() {
         // An accent on a capital stands above the line box ("Ő" at 125%).
-        use crate::interface::Interface;
         crate::pins::fonts();
         let tp = TaskPane {
             sections: vec![

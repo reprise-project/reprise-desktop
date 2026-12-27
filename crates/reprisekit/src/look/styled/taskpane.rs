@@ -42,6 +42,7 @@ pub fn draw_header(
     }
     let lit = if state == State::Normal { State::Normal } else { State::Hot };
     let ink = st.text_color(Part::TaskGroupHeader, lit).unwrap_or(p.cs.button_text);
+    let title_r = Rect { width: (r.right() - w - title_r.x).max(0), ..title_r };
     text.draw(c, title_r, title, true, ink, Align::Left, px);
     true
 }
