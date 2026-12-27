@@ -126,7 +126,7 @@ impl State {
                     }
                     return;
                 }
-                if pinned && button == BTN_MIDDLE {
+                if button == BTN_MIDDLE {
                     self.task_button_launch(tree, i);
                     return;
                 }
