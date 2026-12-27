@@ -140,7 +140,7 @@ impl State {
         self.close_menu();
         self.close_launcher();
         self.key_input.start_word.clear();
-        let Some(output) = self.bar(bar).map(|b| b.output.clone()) else {
+        let Some(output) = self.popup_output(bar) else {
             return;
         };
         let scale = self.draw_scale_at(Some(&output));

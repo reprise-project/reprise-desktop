@@ -407,7 +407,7 @@ impl State {
 
     /// Where the Start menu stands on `output`'s bar, a little over its edge in some looks.
     fn start_menu_place(&self, output: &Output, size: (i32, i32)) -> Option<(i32, i32)> {
-        let start = self.bars.iter().find(|b| b.output == *output)?.layout.start;
+        let start = self.bar_for(output)?.layout.start;
         let p = self.bar_placement(output);
         let dock = self.config.theme.taskbar_shape().start_menu;
         Some(start_menu_at(dock, &p, p.cell(start), size, self.usable_area(Some(output))))
@@ -508,7 +508,7 @@ impl State {
         self.close_menu();
         self.close_launcher();
         self.key_input.start_word.clear();
-        let Some(output) = self.bar(bar).map(|b| b.output.clone()) else {
+        let Some(output) = self.popup_output(bar) else {
             return;
         };
         let entries = self.config.startmenu.clone();
