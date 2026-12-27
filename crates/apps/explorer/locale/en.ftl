@@ -432,6 +432,11 @@ fileops-undo-shortcuts = { $count ->
     [one] Are you sure you want to send the shortcut '{ $name }' to the Recycle Bin? What it opens stays where it is.
    *[other] Are you sure you want to send these { $count } shortcuts to the Recycle Bin? What they open stays where it is.
 }
+# Undo of a copy; $folder holds the one copy, $question asks what Delete of the copies asks.
+fileops-undo-copies = { $count ->
+    [one] Undo removes only the copy in '{ $folder }'. { $question }
+   *[other] Undo removes only the copies. { $question }
+}
 undo-failed-title = Error Undoing File Operation
 redo-failed-title = Error Redoing File Operation
 # $e is the reason, a sentence without its full stop.

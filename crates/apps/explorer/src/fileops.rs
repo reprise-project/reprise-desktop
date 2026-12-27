@@ -2446,6 +2446,9 @@ impl Explorer {
             let shortcuts = shortcuts
                 .then(|| tr!("fileops-undo-shortcuts", count = paths.len(), name = name.as_str()));
             let count = paths.len();
+            // The original may be selected in the window under it, and has the same name.
+            let copied_to = (undo.is_some() && ex.undo == Some(Label::Copy))
+                .then(|| paths[0].parent().map(file_label).unwrap_or_default());
             let asks = match undo {
                 Some(entry) => Asks::Undo { entry, erase },
                 None => Asks::Delete { paths, plans: mode.plans.clone() },
@@ -2453,6 +2456,11 @@ impl Explorer {
             let mut c = ex.delete_question(kind, &name, count, mode.no_bin, icon, asks);
             if let Some(text) = shortcuts {
                 c.text = text;
+            }
+            if let Some(folder) = copied_to {
+                let question = c.text.as_str();
+                c.text =
+                    tr!("fileops-undo-copies", count = count, folder = folder, question = question);
             }
             c.text = mode.lead(others.lead(kind, c.text));
             ex.raise(Dialog::Confirm(c))
