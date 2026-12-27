@@ -2,7 +2,7 @@
 //! Everywhere else (taskbar, frame, menu, desktop, a client without wl_touch), and while Reprise
 //! has the pointer, a finger drives the pointer: the cursor jumps to it and the left button is held
 //! until it lifts. Only a finger that lands with no other down does that; the rest are ignored
-//! until every finger is up. Fluid desktop: all stir.
+//! until every finger is up. Fluid desktop with nothing over it: all stir.
 //!
 //! Each touchscreen covers one output: the one `[touchscreen] output` names, else the one udev tags
 //! the device with (`WL_OUTPUT`), else the laptop's own panel when there is exactly one, else the
@@ -461,7 +461,10 @@ impl State {
                 }
             }
             _ => {
-                let fluid = !self.console_locked() && self.stir_takes(pos);
+                // The pointer may stir already, a finger that drives it too.
+                let bare = self.clients_may_have_touch()
+                    || self.interaction == Interaction::Stir && !self.console_locked();
+                let fluid = bare && self.stir_takes(pos);
                 let route = desktop_route(fluid, &hit, first && !self.inputproto.gated());
                 if route == Route::Stir {
                     self.stir_down(finger(slot), pos);
@@ -669,6 +672,9 @@ pub(crate) fn place(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::Harness;
+    use crate::raster::Rect;
+    use crate::screenshot::Take;
 
     fn slot(n: u32) -> TouchSlot {
         TouchSlot::from(Some(n))
@@ -727,6 +733,33 @@ mod tests {
     }
 
     #[test]
+    fn gl_a_finger_stirs_a_liquid_wallpaper_only_where_nothing_lies_over_the_desktop() {
+        let mut h = Harness::with_toml("[wallpaper]\nwater = \"ink\"\n");
+        h.output("TEST-1", 1024, 768);
+        h.add_touchscreen();
+        let mut renderer = reprisefx::headless::renderer();
+        h.state.water.fluid_fx(&mut renderer).expect("the fluid's shaders");
+        let stirs = |h: &Harness, n| h.state.route(slot(n)) == Some(Route::Stir);
+        h.finger_down(0, 300.0, 300.0);
+        assert!(stirs(&h, 0));
+        h.finger_up(0);
+
+        h.state.open_desktop_menu((300, 300));
+        h.finger_down(0, 700.0, 600.0);
+        assert!(h.state.menus.is_empty(), "a tap beside a menu closes it");
+        h.finger_down(1, 600.0, 600.0);
+        assert!(stirs(&h, 1), "a finger beside the pointer's stir");
+        h.finger_up(1);
+        h.finger_up(0);
+
+        h.state.open_region(false);
+        h.finger_down(0, 100.0, 100.0);
+        h.finger_to(0, 300.0, 200.0);
+        h.finger_up(0);
+        assert_eq!(h.state.shots.taken, [Take::Area(Rect::new(100, 100, 200, 100))]);
+    }
+
+    #[test]
     fn style_change_ignores_stirring_fingers() {
         let mut points =
             vec![(slot(0), Route::Stir), (slot(1), client(20.0)), (slot(2), Route::Stir)];
@@ -741,7 +774,7 @@ mod tests {
 
     #[test]
     fn a_finger_drives_no_pointer_while_a_program_captures_the_input() {
-        let mut h = crate::harness::Harness::new();
+        let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.add_touchscreen();
         let from = h.state.pointer_location();
