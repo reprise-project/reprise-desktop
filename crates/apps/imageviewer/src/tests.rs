@@ -746,9 +746,8 @@ fn the_picture_before_stays_in_the_box_until_the_next_opens_or_half_a_second_pas
                     });
                 }
                 _ => {
-                    assert_eq!(v.blank_text(), "");
                     due_at(&mut v, start + LINGER);
-                    assert_eq!(v.blank_text(), "The picture is still opening.");
+                    assert_eq!(v.blank_text(), refused);
                 }
             }
             let after = drawn(&mut v);
@@ -790,6 +789,10 @@ fn a_slideshow_shows_a_slow_picture_for_three_seconds_once_it_opens() {
     let (dir, mut v, start, _jobs) = slow_slideshow(&mut ctx);
     due_at(&mut v, start + SLIDE);
     assert_eq!(name(&v), "2.bmp");
+    assert_eq!(v.blank_text(), "The picture is still opening.");
+    press(&mut v, keysym::DELETE, &mut ctx);
+    assert!(v.full, "with no status bar to answer");
+    assert_eq!(v.blank_text(), "The picture is still opening. Try again when it shows.");
     let opened_at = start + Duration::from_secs(5);
     v.clock = Some(opened_at);
     v.handle(load::run(

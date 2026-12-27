@@ -442,7 +442,7 @@ impl Viewer {
         (of == path).then_some((path, source))
     }
 
-    /// The status bar says that the picture is not open yet, until it is.
+    /// The status bar and the empty box say that the picture is not open yet, until it is.
     fn too_early(&mut self) -> Reply {
         match &mut self.blank {
             Blank::Loading { refused, .. } if self.picture.is_none() => {

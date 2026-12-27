@@ -247,6 +247,7 @@ impl Viewer {
     pub(crate) fn blank_text(&self) -> String {
         match &self.blank {
             Blank::Nothing => tr!("no-picture"),
+            Blank::Loading { refused: true, .. } => tr!("still-opening"),
             Blank::Loading { slow: true, .. } => tr!("opening"),
             Blank::Loading { .. } => String::new(),
             Blank::Failed(e) => e.clone(),
