@@ -342,11 +342,8 @@ pub(super) fn add_calls(p: &NewPrinter) -> Vec<Call> {
     ]
 }
 
-/// CUPS has no rename: a new queue takes over the old one's settings, jobs (all or none) and
-/// default, then the old one goes. A queue holding a kept failed document is refused.
-/// cups-pk-helper's PrinterRename leaves the defaults the PPD does not hold, which follow as calls,
-/// and loses the state message, reasons and quotas. cupsd reports the address without its user name
-/// and password, so `device_uri`, when given, is the address the new queue takes.
+/// CUPS has no rename: a new queue takes over what the old one has, then the old one goes.
+/// `device_uri` is the address with its user name and password, which cupsd does not report.
 pub fn rename(
     c: &Client,
     old: &str,
@@ -374,9 +371,8 @@ pub(super) fn rename_in(
     if !kept_failed(c, Some(old))?.is_empty() {
         return Err(Error::Refused(tr!("cups-rename-kept", old = old)));
     }
-    let ppd = ppd_of(c, old)?;
-    let defaults = carried_defaults(&options(c, old)?, ppd.is_some());
-    let peer = rename_by_peer(c, old, new, device_uri, s, ppd.clone(), &defaults);
+    let taken = Taken::read(c, old)?;
+    let peer = rename_by_peer(c, old, new, device_uri, s, &taken);
     let by_root = c.helped() || c.pkexec;
     if matches!(peer, Err(Error::Denied))
         && by_root
@@ -386,10 +382,8 @@ pub(super) fn rename_in(
     }
     match peer {
         Err(Error::Denied) if !c.helped() && c.pkexec => {
-            let settings = settings_of(c, old)?;
-            let verbs =
-                pkexec_rename_verbs(old, new, device_uri, s, ppd.is_some(), &defaults, &settings)?;
-            if let Err(f) = pkexec::run_verbs(&verbs, ppd.as_deref()) {
+            let verbs = pkexec_rename_verbs(old, new, device_uri, s, &taken)?;
+            if let Err(f) = pkexec::run_verbs(&verbs, taken.ppd.as_deref()) {
                 if matches!(f, pkexec::Failed::Tool(_))
                     && settings_of(c, new).is_ok()
                     && !undo_rename(old, new, &verbs)
@@ -404,11 +398,12 @@ pub(super) fn rename_in(
                 return Err(f.into());
             }
         }
-        peer => c.admin(peer, || helper_rename_calls(old, new, device_uri, &defaults))?,
+        peer => c.admin(peer, || helper_rename_calls(old, new, device_uri, &taken.defaults()))?,
     }
     let own = read_lpoptions(lpoptions)?;
-    if renamed_default(&own, &system_lpoptions_text(), old, new).is_some() {
-        edit_lpoptions(lpoptions, |text| with_user_default(text, new))?;
+    let renamed = |text: &str| with_renamed(text, &system_lpoptions_text(), old, new);
+    if renamed(&own) != own {
+        edit_lpoptions(lpoptions, renamed)?;
     }
     Ok(())
 }
@@ -424,8 +419,8 @@ pub fn name_clash(old: &str, new: &str, s: &Snapshot) -> Option<String> {
     })
 }
 
-/// The cups-pk-helper calls renaming `old` to `new`: PrinterRename copies the address without its
-/// user name and password, so a given `device_uri` follows it.
+/// PrinterRename copies the address without its user name and password and leaves the defaults, so
+/// both follow it. The state message, the reasons and the quotas stay behind.
 pub(super) fn helper_rename_calls(
     old: &str,
     new: &str,
@@ -443,16 +438,14 @@ pub(super) fn helper_rename_calls(
     calls
 }
 
-/// The helper's verbs renaming `old` to `new` as root, the PPD on stdin when `has_ppd`. The state
+/// The helper's verbs renaming `old` to `new` as root, the PPD on stdin if there is one. The state
 /// message and reasons stay behind. A setting the helper would refuse refuses the rename.
 pub(super) fn pkexec_rename_verbs(
     old: &str,
     new: &str,
     device_uri: Option<&DeviceUri>,
     s: &Snapshot,
-    has_ppd: bool,
-    defaults: &[(String, Value)],
-    settings: &ipp::Group,
+    taken: &Taken,
 ) -> Result<Vec<Verb>> {
     let Some(p) = s.printer(old) else {
         return Err(Error::Refused(tr!("cups-gone", old = old)));
@@ -461,18 +454,19 @@ pub(super) fn pkexec_rename_verbs(
     let mut verbs = vec![Verb::Add {
         name: n(),
         uri: device_uri.map_or(p.device_uri.clone(), |u| u.0.clone()),
-        driver: if has_ppd { HelperDriver::Stdin } else { HelperDriver::Raw },
+        driver: if taken.ppd.is_some() { HelperDriver::Stdin } else { HelperDriver::Raw },
         info: p.info.clone(),
         location: p.location.clone(),
     }];
     if p.shared {
         verbs.push(Verb::Share(n(), true));
     }
-    for (k, v) in defaults {
-        let Some(text) = value_text(v) else { continue };
-        verbs.push(Verb::QueueDefault(n(), option_of(k).into(), text));
+    verbs.extend(taken.classes.iter().map(|(class, _)| Verb::JoinClass(n(), class.clone())));
+    for (k, v) in taken.defaults() {
+        let Some(text) = value_text(&v) else { continue };
+        verbs.push(Verb::QueueDefault(n(), option_of(&k).into(), text));
     }
-    for a in (settings.attrs.iter()).filter(|a| CARRIED.contains(&a.name.as_str())) {
+    for a in (taken.settings.attrs.iter()).filter(|a| CARRIED.contains(&a.name.as_str())) {
         if a.name == "printer-state-message" {
             continue;
         }
@@ -482,7 +476,7 @@ pub(super) fn pkexec_rename_verbs(
         };
         verbs.push(Verb::QueueSetting(n(), a.name.clone(), texts.join(",")));
     }
-    let accepting = settings.bool("printer-is-accepting-jobs").unwrap_or(p.accepting);
+    let accepting = taken.settings.bool("printer-is-accepting-jobs").unwrap_or(p.accepting);
     if !accepting {
         verbs.push(Verb::Reject(n()));
     }
@@ -543,32 +537,63 @@ pub(super) fn helper_rename_refusal(old: &str, s: &Snapshot) -> Option<Error> {
         .then(|| Error::Refused(tr!("cups-rename-busy", old = old)))
 }
 
-/// The user's lpoptions `user` after printer `old` became `new`, when the default it or the
-/// system's lpoptions `system` names was `old`: the system's file is not the user's to write, so
-/// the user's own default takes the new name. None when the default was another printer.
-pub(super) fn renamed_default(user: &str, system: &str, old: &str, new: &str) -> Option<String> {
-    (own_default_in(user, system).as_deref() == Some(old)).then(|| with_user_default(user, new))
+/// What the new queue of a rename takes from the old one.
+#[derive(Default)]
+pub(super) struct Taken {
+    pub ppd: Option<Vec<u8>>,
+    pub settings: ipp::Group,
+    /// Each class the queue is in, with its `member-uris`.
+    pub classes: Vec<(String, Vec<Value>)>,
 }
 
-/// The `*-default` attributes a renamed queue keeps: color and quality,
-/// and media and sides unless a PPD holds them.
-pub(super) fn carried_defaults(o: &Options, has_ppd: bool) -> Vec<(String, Value)> {
-    let mut out = Vec::new();
-    let mut keep = |attr: &str, value: Option<Value>| {
-        if let Some(v) = value {
-            out.push((attr.to_string(), v));
-        }
-    };
-    if !has_ppd {
-        keep("media-default", o.media.default.as_deref().map(Value::keyword));
-        keep("sides-default", o.sides.default.as_deref().map(Value::keyword));
+/// The defaults cupsd reports from a queue's PPD.
+const FROM_PPD: &[&str] =
+    &["media-default", "sides-default", "output-bin-default", "printer-resolution-default"];
+
+/// The defaults cupsd reports where nobody set one, with the value it then gives.
+const UNSET: &[(&str, &str)] = &[
+    ("copies-default", "1"),
+    ("document-format-default", "application/octet-stream"),
+    ("finishings-default", "3"),
+    ("job-cancel-after-default", "10800"),
+    ("job-hold-until-default", "no-hold"),
+    ("job-priority-default", "50"),
+    ("notify-events-default", "job-completed"),
+    ("notify-lease-duration-default", "86400"),
+    ("number-up-default", "1"),
+];
+
+impl Taken {
+    pub fn read(c: &Client, old: &str) -> Result<Taken> {
+        let (ppd, settings) = (ppd_of(c, old)?, settings_of(c, old)?);
+        let req = Request::new(CUPS_GET_CLASSES).requested(&[
+            "printer-name",
+            "member-names",
+            "member-uris",
+        ]);
+        let r = c.call("/", req)?;
+        let values = |g: &ipp::Group, name| g.get(name).unwrap_or_default().to_vec();
+        let classes = (r.groups.iter())
+            .filter(|g| values(g, "member-names").iter().any(|v| v.as_str() == Some(old)))
+            .map(|g| (g.string("printer-name"), values(g, "member-uris")))
+            .collect();
+        Ok(Taken { ppd, settings, classes })
     }
-    keep("print-color-mode-default", o.color.default.as_deref().map(Value::keyword));
-    keep(
-        "print-quality-default",
-        o.quality.default.as_deref().and_then(|q| q.parse().ok()).map(Value::Enum),
-    );
-    out
+
+    /// The `*-default` attributes of one value that someone set, and that the PPD does not bring.
+    pub fn defaults(&self) -> Vec<(String, Value)> {
+        let set = |k: &str, v: &str| !UNSET.contains(&(k, v));
+        (self.settings.attrs.iter())
+            .filter(|a| a.name.ends_with("-default"))
+            .filter(|a| self.ppd.is_none() || !FROM_PPD.contains(&a.name.as_str()))
+            .filter_map(|a| match &a.values[..] {
+                [v] => {
+                    value_text(v).filter(|t| set(&a.name, t)).map(|_| (a.name.clone(), v.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 /// What a renamed queue copies from the old one; cupsd's Add-Modify-Printer sets each.
@@ -588,23 +613,23 @@ const CARRIED: &[&str] = &[
 const PASSING_REASONS: &[&str] =
     &["connecting-to-device", "cups-insecure-filter-warning", "cups-missing-filter-warning"];
 
-/// Queue `name`'s [`CARRIED`] attributes, printer-state-reasons and printer-is-accepting-jobs.
+/// Queue `name`'s [`CARRIED`] and `*-default` attributes, and the `others`. No port-monitor: cupsd
+/// reports "none" for one that lpadmin set.
 fn settings_of(c: &Client, name: &str) -> Result<ipp::Group> {
+    let others = ["printer-state-reasons", "printer-is-accepting-jobs", "printer-defaults"];
     let req = Request::new(GET_PRINTER_ATTRIBUTES)
         .op_attr("printer-uri", Value::uri(&printer_uri(name)))
-        .requested(&[CARRIED, &["printer-state-reasons", "printer-is-accepting-jobs"]].concat());
+        .requested(&[CARRIED, &others].concat());
     Ok(c.call("/", req)?.first(PRINTER).cloned().unwrap_or_default())
 }
 
 /// The CUPS-Add-Modify-Printer request creating `new` as a copy of `p`, in its state, at
-/// `device_uri` when given, with the [`CARRIED`] attributes in `settings`.
+/// `device_uri` when given, with the PPD, the defaults and the [`CARRIED`] attributes in `taken`.
 pub(super) fn rename_request(
     new: &str,
     p: &Printer,
     device_uri: Option<&DeviceUri>,
-    ppd: Option<Vec<u8>>,
-    defaults: &[(String, Value)],
-    settings: &ipp::Group,
+    taken: &Taken,
 ) -> Request {
     let uri = device_uri.map_or(p.device_uri.as_str(), |u| u.0.as_str());
     let mut req = Request::new(CUPS_ADD_MODIFY_PRINTER)
@@ -618,14 +643,14 @@ pub(super) fn rename_request(
             "printer-state",
             Value::Enum(if p.state == PrinterState::Stopped { 5 } else { 3 }),
         );
-    for (k, v) in defaults {
-        req = req.printer_attr(k, v.clone());
+    for (k, v) in taken.defaults() {
+        req = req.printer_attr(&k, v);
     }
-    for a in settings.attrs.iter().filter(|a| CARRIED.contains(&a.name.as_str())) {
+    for a in taken.settings.attrs.iter().filter(|a| CARRIED.contains(&a.name.as_str())) {
         req = req.add(PRINTER, &a.name, a.values.clone());
     }
-    if let Some(ppd) = ppd {
-        req = req.with_data(ppd);
+    if let Some(ppd) = &taken.ppd {
+        req = req.with_data(ppd.clone());
     }
     req
 }
@@ -654,16 +679,15 @@ pub(super) fn rename_by_peer(
     new: &str,
     device_uri: Option<&DeviceUri>,
     s: &Snapshot,
-    ppd: Option<Vec<u8>>,
-    defaults: &[(String, Value)],
+    taken: &Taken,
 ) -> Result<()> {
     let Some(p) = s.printer(old) else {
         return Err(Error::Refused(tr!("cups-gone", old = old)));
     };
-    let settings = settings_of(c, old)?;
+    let settings = &taken.settings;
     // `new` is made stopped when `old` is, so no job starts on it as it moves over.
-    c.call("/admin/", rename_request(new, p, device_uri, ppd, defaults, &settings))?;
-    if let Some(req) = reasons_request(new, &settings)
+    c.call("/admin/", rename_request(new, p, device_uri, taken))?;
+    if let Some(req) = reasons_request(new, settings)
         && let Err(e) = c.call("/admin/", req)
     {
         log::warn!("carrying {old}'s state reasons to {new}: {e:?}");
@@ -672,12 +696,30 @@ pub(super) fn rename_by_peer(
         accepting: settings.bool("printer-is-accepting-jobs").unwrap_or(p.accepting),
         message: settings.string("printer-state-message"),
     };
-    if let Err(e) = move_jobs(c, old, new, &shut) {
+    if let Err(e) =
+        join_classes(c, new, &taken.classes).and_then(|()| move_jobs(c, old, new, &shut))
+    {
         unmake_rename(c, old, new, &shut);
         return Err(e);
     }
     let default = (s.server_default.as_deref() == Some(old)).then(|| set_server_default(c, new));
     finish_rename(old, new, default, || delete(c, old).inspect_err(|_| reopen(c, old, &shut)))
+}
+
+/// Puts `new` beside the members of `classes`. cupsd takes a queue out of its classes as it
+/// deletes it, `old` after a rename and `new` after one that is undone.
+fn join_classes(c: &Client, new: &str, classes: &[(String, Vec<Value>)]) -> Result<()> {
+    for (class, members) in classes {
+        let uri = format!("ipp://localhost/classes/{}", escape(class));
+        let members = [members, &[Value::uri(&printer_uri(new))][..]].concat();
+        let req = Request::new(CUPS_ADD_MODIFY_CLASS).op_attr("printer-uri", Value::uri(&uri)).add(
+            PRINTER,
+            "member-uris",
+            members,
+        );
+        c.call("/admin/", req)?;
+    }
+    Ok(())
 }
 
 /// How the old queue stood before a rename stopped it taking jobs.

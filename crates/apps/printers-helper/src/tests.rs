@@ -41,6 +41,7 @@ fn each_verb_round_trips_through_its_command_line() {
         Verb::QueueDefault("Lab".into(), "print-quality".into(), "4".into()),
         Verb::DropDefault("Lab".into(), "sides".into()),
         Verb::QueueSetting("Lab".into(), "job-sheets-default".into(), "none,none".into()),
+        Verb::JoinClass("Lab".into(), "Pool".into()),
         Verb::MoveJobs("Lab".into(), "Office".into()),
         Verb::Cancel(4),
         Verb::Purge(5),
@@ -101,6 +102,7 @@ fn each_verb_runs_one_tool_with_each_value_its_own_argument() {
             Verb::QueueSetting(n(), "printer-op-policy".into(), "default".into()),
             ("lpadmin", "-p|Lab|-o|printer-op-policy=default"),
         ),
+        (Verb::JoinClass(n(), "Pool".into()), ("lpadmin", "-p|Lab|-c|Pool")),
         (Verb::MoveJobs(n(), "Office".into()), ("lpmove", "Lab|Office")),
         (Verb::Cancel(4), ("cancel", "4")),
         (Verb::Purge(4), ("cancel", "-x|4")),
@@ -124,7 +126,10 @@ fn names_cupsd_or_a_tool_would_misread_are_refused() {
         "a\tb", &long,
     ] {
         assert_eq!(parse(&line(&format!("delete|{bad}"))), Err(Refused::Name), "{bad:?}");
-        assert_eq!(parse(&line(&format!("move-jobs|Lab|{bad}"))), Err(Refused::Name), "{bad:?}");
+        for verb in ["move-jobs", "join-class"] {
+            let two = line(&format!("{verb}|Lab|{bad}"));
+            assert_eq!(parse(&two), Err(Refused::Name), "{verb} {bad:?}");
+        }
     }
     assert!(parse(&line("delete|Bürodrucker")).is_ok());
 }

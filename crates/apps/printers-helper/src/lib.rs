@@ -86,6 +86,8 @@ pub enum Verb {
     DropDefault(String, String),
     /// One of [`SETTINGS`].
     QueueSetting(String, String, String),
+    /// The queue joins the class, which is made when it is not there.
+    JoinClass(String, String),
     /// Every job of the first queue moves to the second.
     MoveJobs(String, String),
     Cancel(i32),
@@ -154,6 +156,7 @@ impl Verb {
             Verb::QueueDefault(n, k, v) => s(&["queue-default", n, k, v]),
             Verb::DropDefault(n, k) => s(&["drop-default", n, k]),
             Verb::QueueSetting(n, k, v) => s(&["queue-setting", n, k, v]),
+            Verb::JoinClass(n, class) => s(&["join-class", n, class]),
             Verb::MoveJobs(a, b) => s(&["move-jobs", a, b]),
             Verb::Cancel(j) => s(&["cancel", &j.to_string()]),
             Verb::Purge(j) => s(&["purge", &j.to_string()]),
@@ -220,7 +223,7 @@ impl Verb {
                 }
                 check_value(v)
             }
-            Verb::MoveJobs(a, b) => {
+            Verb::JoinClass(a, b) | Verb::MoveJobs(a, b) => {
                 check_name(a)?;
                 check_name(b)
             }
@@ -284,6 +287,7 @@ impl Verb {
             }
             Verb::QueueDefault(n, k, v) => lpadmin(&["-p", n, "-o", &format!("{k}-default={v}")]),
             Verb::DropDefault(n, k) => lpadmin(&["-p", n, "-R", &format!("{k}-default")]),
+            Verb::JoinClass(n, class) => lpadmin(&["-p", n, "-c", class]),
             Verb::MoveJobs(a, b) => ("lpmove", s(&[a, b])),
             Verb::Cancel(j) => ("cancel", s(&[&j.to_string()])),
             Verb::Purge(j) => ("cancel", s(&["-x", &j.to_string()])),
@@ -310,9 +314,8 @@ pub fn parse(args: &[String]) -> Result<Vec<Verb>, Refused> {
     while let Some((word, tail)) = rest.split_first() {
         let arity = match word.as_str() {
             "add" => 5,
-            "info" | "location" | "device" | "share" | "drop-default" | "move-jobs" | "devices" => {
-                2
-            }
+            "info" | "location" | "device" | "share" | "drop-default" | "join-class"
+            | "move-jobs" | "devices" => 2,
             "ppd-option" | "queue-default" | "queue-setting" => 3,
             "delete" | "enable" | "disable" | "accept" | "reject" | "default" | "cancel"
             | "purge" | "hold" | "release" | "restart" => 1,
@@ -364,6 +367,7 @@ pub fn parse(args: &[String]) -> Result<Vec<Verb>, Refused> {
             "queue-default" => Verb::QueueDefault(o(0), o(1), o(2)),
             "drop-default" => Verb::DropDefault(o(0), o(1)),
             "queue-setting" => Verb::QueueSetting(o(0), o(1), o(2)),
+            "join-class" => Verb::JoinClass(o(0), o(1)),
             "move-jobs" => Verb::MoveJobs(o(0), o(1)),
             "cancel" => Verb::Cancel(job()?),
             "purge" => Verb::Purge(job()?),
