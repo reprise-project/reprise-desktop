@@ -47,6 +47,8 @@ pub struct BarShared {
     /// Open `hold_taskbars` scopes, and whether one owes a redraw.
     held: u32,
     owed: bool,
+    /// The next redraw animates no task button that comes, goes or moves.
+    pub(crate) snaps: bool,
     /// By cell and px: a redraw drawing one the same keeps it, so the bar sees no change.
     pub(crate) builtin_icons:
         Vec<(crate::tray::builtin::Builtin, i32, Arc<reprisekit::icon::TrayIcon>)>,
@@ -70,6 +72,7 @@ impl BarShared {
             keys: None,
             held: 0,
             owed: false,
+            snaps: false,
             builtin_icons: Vec::new(),
             pin_apps: Default::default(),
         };
@@ -710,6 +713,7 @@ impl State {
             }
         }
         self.bars = bars;
+        self.bar_shared.snaps = false;
         crate::trayflyout::bar_redrawn(self, None);
         self.mark_task_overflow();
         self.drop_ended_windows();
