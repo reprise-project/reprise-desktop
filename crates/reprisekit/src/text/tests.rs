@@ -707,6 +707,14 @@ fn a_script_whose_marks_stand_on_its_letters_takes_no_bitmap_face() {
 }
 
 #[test]
+fn a_letter_and_its_marks_draw_as_the_letter_the_font_has_for_them() {
+    let r = TextRenderer::monospace(13);
+    let drawn = |t: &str| r.pieces(t, false).map(|(.., p)| p).collect::<Vec<_>>();
+    assert_eq!(drawn("cafe\u{301} и\u{306}"), drawn("café й"));
+    assert_eq!(drawn("x\u{301}"), ['x', '\u{301}'].map(Piece::Char), "no letter stands for both");
+}
+
+#[test]
 fn missing_chars_share_one_notdef_entry() {
     let r = renderer();
     let missing: String = missing_chars(&r, 200).into_iter().collect();

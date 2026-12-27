@@ -16,6 +16,7 @@ use crate::textedit::words::{cluster_ceil, cluster_floor};
 use crate::theme::{Color, FontConfig};
 use freetype::Library;
 use freetype::face::LoadFlag;
+use icu_normalizer::properties::CanonicalCompositionBorrowed;
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
@@ -483,6 +484,22 @@ impl<'t> Shaped<'t> {
     }
 }
 
+impl Pieces<'_, '_> {
+    /// The letter that stands for `ch`, at the start of `rest`, and the marks after it, and their
+    /// bytes: a font's lone mark sits at a capital's height or in a cell of its own.
+    fn composed(&self, ch: char) -> (char, usize) {
+        let table = CanonicalCompositionBorrowed::new();
+        let mut whole = (ch, ch.len_utf8());
+        for (at, mark) in self.rest.char_indices().skip(1).take_while(|&(_, c)| c >= '\u{300}') {
+            match table.compose(whole.0, mark).filter(|&c| self.r.draws(c, ch, self.bold)) {
+                Some(c) => whole = (c, at + mark.len_utf8()),
+                None => break,
+            }
+        }
+        whole
+    }
+}
+
 impl<'t> Iterator for Pieces<'t, '_> {
     type Item = (usize, &'t str, Piece);
 
@@ -513,11 +530,12 @@ impl<'t> Iterator for Pieces<'t, '_> {
                 Some((cluster, Piece::Emoji(gid)))
             });
         let (s, piece) = sequence.unwrap_or_else(|| {
+            let (ch, len) = self.composed(ch);
             let lang = cjk(ch)
                 .then(|| *self.lang.get_or_insert_with(|| self.r.lang_for(self.whole)))
                 .flatten();
             let piece = lang.map_or(Piece::Char(ch), |lang| Piece::Hinted(ch, lang));
-            (&self.rest[..ch.len_utf8()], piece)
+            (&self.rest[..len], piece)
         });
         let at = self.at;
         self.rest = &self.rest[s.len()..];
@@ -1551,6 +1569,15 @@ impl TextRenderer {
         #[cfg(test)]
         scanned(text.len());
         Pieces { r: self, lang, whole: text, rest: text, at: 0, bold, shaped: None, plain: 0 }
+    }
+
+    /// Whether the UI face has `ch`, or where it lacks `like` too, a fallback face has.
+    fn draws(&self, ch: char, like: char, bold: bool) -> bool {
+        let has = |f: &Face, c: char| f.get_char_index(c as usize).is_some();
+        self.face(bold).is_some_and(|ui| match has(ui, like) || self.own_glyphs {
+            true => has(ui, ch),
+            false => self.fallback_face(ch, bold, false, None).is_some_and(|f| has(&f, ch)),
+        })
     }
 
     /// The slot of the face that draws all of `run`, and its glyphs there
