@@ -457,6 +457,8 @@ struct SettingsApp {
     permission_icons_due: bool,
     /// Reprise's own location prompt's answers (`location.toml`).
     location_file: PathBuf,
+    /// The commented list of every key, which the package installs.
+    option_list: PathBuf,
     /// When the Privacy page first shows, and again after a failed Forget.
     permissions_due: bool,
     /// By the threads that follow the permission store and the location answers.
@@ -976,6 +978,7 @@ impl SettingsApp {
             permission_icons: Vec::new(),
             permission_icons_due: false,
             location_file: repriseconf::location::path(),
+            option_list: "/usr/share/doc/reprise/config.example.toml".into(),
             permissions_due: true,
             permissions_touched: Arc::default(),
             permissions_followed: false,
@@ -1138,14 +1141,14 @@ impl SettingsApp {
         self.preview_for = Some(key);
     }
 
-    fn edit_file(&self) -> Reply {
+    fn open_text(&self, path: &Path) -> Reply {
         let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
         let globs = reprisefs::apps::mime_globs();
-        let open = reprisefs::props::open_in(&self.path, &globs, &apps, &self.want.terminal);
+        let open = reprisefs::props::open_in(path, &globs, &apps, &self.want.terminal);
         // Settings has no Open With: a type with no program goes to xdg-open.
         let open = open.map(|open| {
             open.unwrap_or_else(|| reprisefs::props::Opening {
-                argv: reprisefs::apps::open_argv_for(&self.path),
+                argv: reprisefs::apps::open_argv_for(path),
                 app: None,
                 dir: None,
             })

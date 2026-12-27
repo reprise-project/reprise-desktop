@@ -2,7 +2,8 @@
 //! a program without a shown entry greys its row or button.
 
 use crate::SettingsApp;
-use crate::pages::PROGRAM_BUTTONS;
+use crate::pages::{OPTION_LIST, PROGRAM_BUTTONS};
+use crate::registry::Page;
 use repriseapp::Reply;
 use repriseconf::pages::{PROGRAMS, links};
 use reprisefs::apps::{
@@ -90,6 +91,8 @@ impl SettingsApp {
                 page.set_enabled(button, shown);
             }
         }
+        self.sheet.pages[Page::Advanced.index()]
+            .set_enabled(OPTION_LIST, self.option_list.is_file());
         let Some(list) = self.sheet.list_mut() else {
             return;
         };

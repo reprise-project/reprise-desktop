@@ -259,6 +259,8 @@ impl Area {
 }
 
 pub const EDIT_FILE: &str = "edit_file";
+/// Greyed while config.example.toml is not installed.
+pub const OPTION_LIST: &str = "option_list";
 pub const AUDIO_DEVICES: &str = "audio_devices";
 
 /// A button's or link's id, desktop entry id, arguments.
