@@ -983,14 +983,17 @@ filesheet-customize-what-kind-of-folder-do-you = What kind of folder do you want
 filesheet-customize-use-this-folder-type-as-a = Use this folder type as a &template:
 filesheet-customize-also-apply-this-template-to-all = Also apply this template to all &subfolders
 filesheet-customize-folder-pictures = Folder pictures
-filesheet-customize-for-thumbnails-view-you-can-put = For Thumbnails view, you can put a
-filesheet-customize-picture-on-this-folder-to-remind = picture on this folder to remind you of
-filesheet-customize-the-contents = the contents.
+filesheet-customize-for-thumbnails-view-you-can-put =
+    For Thumbnails view, you can put a
+    picture on this folder to remind you of
+    the contents.
 filesheet-customize-preview = Preview:
 filesheet-customize-choose-picture = Choose &Picture...
 filesheet-customize-restore-default = &Restore Default
 filesheet-customize-folder-icons = Folder icons
-filesheet-customize-for-all-views-except-thumbnails-you = For all views except Thumbnails, you can change the standard
+filesheet-customize-for-all-views-except-thumbnails-you =
+    For all views except Thumbnails, you can change the standard
+    "folder" icon to another icon.
 filesheet-customize-change-icon = Change &Icon...
 filesheet-customize-look-for-icons-in-this-file = &Look for icons in this file:
 # The screen-reader name of an icon in that list that is a picture file, which has no name of its own.
@@ -1025,15 +1028,18 @@ filesheet-inert-local-sharing-and-security = Local sharing and security
 filesheet-inert-share-with-people-here = To share this folder with other people on this computer, use Permissions on the General page. In Computer, Shared with Me lists only home folders and the folders directly in them that they can change.
 filesheet-inert-make-this-folder-private = &Make this folder private
 filesheet-inert-network-sharing-and-security = Network sharing and security
-filesheet-inert-this-computer-shares-no-folders-on = This computer shares no folders on the network.
-filesheet-inert-a-file-server-such-as-samba = A file server such as Samba, set up outside
-filesheet-inert-reprise-shares-folders = Reprise, shares folders.
-filesheet-inert-if-you-understand-the-security-risks = If you understand the security risks, add this folder
-filesheet-inert-to-the-file-server-s-shares = to the file server's shares yourself.
+filesheet-inert-this-computer-shares-no-folders-on =
+    This computer shares no folders on the network.
+    A file server such as Samba, set up outside
+    Reprise, shares folders.
+filesheet-inert-if-you-understand-the-security-risks =
+    If you understand the security risks, add this folder
+    to the file server's shares yourself.
 filesheet-inert-learn-more-about-sharing-and-security = Learn more about sharing and security.
-filesheet-inert-if-you-have-problems-with-this = If you have problems with this program and it worked correctly
-filesheet-inert-on-an-earlier-system-select-the = on an earlier system, select the compatibility mode that
-filesheet-inert-matches-that-earlier-system = matches that earlier system.
+filesheet-inert-if-you-have-problems-with-this =
+    If you have problems with this program and it worked correctly
+    on an earlier system, select the compatibility mode that
+    matches that earlier system.
 filesheet-inert-compatibility-mode = Compatibility mode
 filesheet-inert-run-this-program-in-compatibility-mode = &Run this program in compatibility mode for:
 filesheet-inert-display-settings = Display settings
@@ -1233,11 +1239,15 @@ propsheet-link-opened = This program opened in its own window.
 
 palette-colors = Colors
 
+# The existing file is shown between the two lines, and the new one under the second.
 replacebox-would-you-like-to-replace-the = { $op ->
-    [restore] Would you like to move the existing file to the Recycle Bin and replace it
-   *[put] Would you like to replace the existing file
+    [restore]
+        Would you like to move the existing file to the Recycle Bin and replace it
+        with this one?
+   *[put]
+        Would you like to replace the existing file
+        with this one?
 }
-replacebox-with-this-one = with this one?
 # Under the question, where the existing file does not go to a Recycle Bin: its drive has none, or one too small for it and the others replaced with it, or too little room to keep it, or it is in a zip.
 replacebox-for-good = The existing file is deleted permanently. This and earlier actions cannot be undone.
 
@@ -1430,7 +1440,6 @@ remotepassword-remove = Re&move my Remote Desktop password...
 netconnect-remember = &Remember this password
 netconnect-remember-keyring = &Remember this password (needs a keyring)
 filesheet-checksums-working = Calculating... { NUMBER($percent, useGrouping: "false") }%
-filesheet-customize-folder-icon = "folder" icon to another icon.
 osd-lock-on = { $name } On
 osd-lock-off = { $name } Off
 # Under a link, before the host it leads to, as in "Opens: example.org".
@@ -1635,9 +1644,15 @@ copyprogress-verb-in-zip = { $doing ->
     [restore] Restoring
    *[delete] Deleting
 }
-copyprogress-lead = { $verb } { $items } from
-copyprogress-lead-size = { $verb } { $items } ({ $size }) from
-copyprogress-to = to
+# $dest is "no" for a job that has no folder to write to, such as Delete.
+copyprogress-header = { $dest ->
+    [no] { $verb } { $items } from { $from }
+   *[yes] { $verb } { $items } from { $from } to { $to }
+}
+copyprogress-header-size = { $dest ->
+    [no] { $verb } { $items } ({ $size }) from { $from }
+   *[yes] { $verb } { $items } ({ $size }) from { $from } to { $to }
+}
 copyprogress-finishing-to = Finishing: writing to { $to }...
 copyprogress-finishing = Finishing...
 copyprogress-cancelling = Cancelling...

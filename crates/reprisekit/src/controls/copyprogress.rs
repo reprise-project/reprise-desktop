@@ -785,50 +785,56 @@ impl CopyProgress {
         )
     }
 
-    /// The header up to its folders: "Copying 12 items (1.2 GB) from".
-    fn lead(&self) -> String {
+    /// "Copying 12 items (1.2 GB) from Downloads to KINGSTON", with `from` and `to` as the folders.
+    fn header(&self, from: &str, to: &str) -> String {
+        let (verb, items) = (self.verb(), self.items_text());
+        let dest = if self.kind.has_dest() { "yes" } else { "no" };
         match self.status.phase {
-            Phase::Copying | Phase::Finishing if !self.kind.by_items() => tr!(
-                "copyprogress-lead-size",
-                verb = self.verb().as_str(),
-                items = self.items_text().as_str(),
-                size = crate::i18n::short_size(self.status.total_bytes).as_str()
-            ),
+            Phase::Copying | Phase::Finishing if !self.kind.by_items() => {
+                let size = crate::i18n::short_size(self.status.total_bytes);
+                tr!(
+                    "copyprogress-header-size",
+                    dest = dest,
+                    verb = verb,
+                    items = items,
+                    size = size,
+                    from = from,
+                    to = to
+                )
+            }
             _ => tr!(
-                "copyprogress-lead",
-                verb = self.verb().as_str(),
-                items = self.items_text().as_str()
+                "copyprogress-header",
+                dest = dest,
+                verb = verb,
+                items = items,
+                from = from,
+                to = to
             ),
         }
     }
 
-    /// "Copying 12 items (1.2 GB) from Downloads to KINGSTON", the folders in the link ink.
+    /// The folders are in the link ink, each cut to an equal share of what the words leave.
     fn draw_header(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, r: Rect, px: u32) {
-        let lead = self.lead() + " ";
-        let to = if self.kind.has_dest() {
-            format!(" {} ", tr!("copyprogress-to"))
-        } else {
-            String::new()
-        };
-        let fixed = text.measure(&lead, false, px) + text.measure(&to, false, px);
-        let each =
-            if to.is_empty() { (r.width - fixed).max(0) } else { ((r.width - fixed) / 2).max(0) };
-        let from = text.ellipsize(&self.from, each, false, px);
-        let dest = if to.is_empty() {
-            Default::default()
-        } else {
-            text.ellipsize(&self.to, each, false, px)
-        };
+        // Of the private use area, which no message holds.
+        const FROM: char = '\u{e000}';
+        const TO: char = '\u{e001}';
+        let header = self.header(&FROM.to_string(), &TO.to_string());
+        let words: i32 = header.split([FROM, TO]).map(|s| text.measure(s, false, px)).sum();
+        let each = (r.width - words).max(0) / if self.kind.has_dest() { 2 } else { 1 };
         let mut x = r.x;
-        for (s, ink) in [
-            (lead.as_str(), p.cs.window_text),
-            (&from, p.cs.hot_light),
-            (to.as_str(), p.cs.window_text),
-            (&dest, p.cs.hot_light),
-        ] {
-            let w = text.measure(s, false, px);
-            text.draw(c, Rect::new(x, r.y, w + 1, r.height), s, false, ink, Align::Left, px);
-            x += w;
+        for part in header.split_inclusive([FROM, TO]) {
+            let folder = match part.chars().last() {
+                Some(FROM) => &self.from,
+                Some(TO) => &self.to,
+                _ => "",
+            };
+            let folder = text.ellipsize(folder, each, false, px);
+            let plain = part.trim_end_matches([FROM, TO]);
+            for (s, ink) in [(plain, p.cs.window_text), (&folder, p.cs.hot_light)] {
+                let w = text.measure(s, false, px);
+                text.draw(c, Rect::new(x, r.y, w + 1, r.height), s, false, ink, Align::Left, px);
+                x += w;
+            }
         }
     }
 
@@ -1090,7 +1096,7 @@ mod tests {
         cp.status.current = "a.txt".into();
         assert_eq!(cp.name_line(), "a.txt");
         cp.status.total_items = 21;
-        assert_eq!(cp.lead(), "Creating shortcuts of 21 items from");
+        assert_eq!(cp.header("a", "b"), "Creating shortcuts of 21 items from a to b");
     }
 
     #[test]

@@ -46,11 +46,7 @@ pub fn customize_page() -> Form {
         32,
         162,
         185,
-        &[
-            &tr!("filesheet-customize-for-thumbnails-view-you-can-put"),
-            &tr!("filesheet-customize-picture-on-this-folder-to-remind"),
-            &tr!("filesheet-customize-the-contents"),
-        ],
+        &tr!("filesheet-customize-for-thumbnails-view-you-can-put").lines().collect::<Vec<_>>(),
     ));
     items.push(Item::label_at("cu_preview_l", 226, 162, 100, &tr!("filesheet-customize-preview")));
     items.push(Item::picture(CUSTOM_PREVIEW, Rect::new(225, 181, PREVIEW_PX, PREVIEW_PX), None));
@@ -76,10 +72,7 @@ pub fn customize_page() -> Form {
         32,
         312,
         300,
-        &[
-            &tr!("filesheet-customize-for-all-views-except-thumbnails-you"),
-            &tr!("filesheet-customize-folder-icon"),
-        ],
+        &tr!("filesheet-customize-for-all-views-except-thumbnails-you").lines().collect::<Vec<_>>(),
     ));
     items.push(button(
         CHANGE_ICON,

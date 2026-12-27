@@ -822,13 +822,11 @@ fn plan_note(profile: &str) -> String {
     }
 }
 
-/// The Power Schemes intro; its last two lines name the batteries column.
-fn intro(battery: bool) -> Vec<String> {
-    let mut lines = vec![tr!("schemes-intro-1")];
-    if battery {
-        lines.extend([tr!("schemes-intro-2"), tr!("schemes-intro-3")]);
+fn intro(battery: bool) -> String {
+    match battery {
+        true => [tr!("schemes-intro"), tr!("schemes-intro-batteries")].join("\n"),
+        false => tr!("schemes-intro"),
     }
-    lines
 }
 
 fn timeouts(battery: bool, top: i32) -> Vec<Item> {
@@ -848,7 +846,7 @@ fn timeouts(battery: bool, top: i32) -> Vec<Item> {
 fn plans_page(battery: bool) -> Form {
     let intro = intro(battery);
     let mut items = vec![
-        lines("intro", X, 48, &intro.iter().map(String::as_str).collect::<Vec<_>>()),
+        lines("intro", X, 48, &intro.lines().collect::<Vec<_>>()),
         group("schemes_g", 102, 112, &tr!("schemes-group")),
     ];
     for (k, (name, id, note)) in PLANS.into_iter().enumerate() {
@@ -873,7 +871,7 @@ fn schemes_page(icon: Option<Canvas>, battery: bool) -> Form {
     let intro = intro(battery);
     let mut items = vec![
         picture("intro_icon", X, 48, ICON_PX, icon),
-        lines("intro", X + 46, 50, &intro.iter().map(String::as_str).collect::<Vec<_>>()),
+        lines("intro", X + 46, 50, &intro.lines().collect::<Vec<_>>()),
         group("schemes_g", 106, 52, &tr!("schemes-group")),
         combo("profile", GX, 126, GW, &[]).named(tr!("scheme-name")),
         group("settings_g", 170, 130, &tr!("settings-group")),

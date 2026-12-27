@@ -29,16 +29,10 @@ pub fn countdown_text(left: u32) -> String {
 
 impl MonitorDialog {
     pub fn new(seconds: u32, icon: Option<Canvas>) -> MonitorDialog {
+        let question = tr!("monitordlg-your-desktop-has-been-reconfigured-do");
         let items = vec![
             Item::picture(ICON, Rect::new(7, 12, 32, 32), icon),
-            Item::lines(
-                "text",
-                Rect::new(50, 12, 288, 26),
-                &[
-                    &tr!("monitordlg-your-desktop-has-been-reconfigured-do"),
-                    &tr!("monitordlg-these-settings"),
-                ],
-            ),
+            Item::lines("text", Rect::new(50, 12, 288, 26), &question.lines().collect::<Vec<_>>()),
             Item::label_at(COUNTDOWN, 11, 76, 160, &countdown_text(seconds)),
             Item::push_button(YES, 182, 64, &reprisekit::kit_tr!("yes")),
             Item::push_button(NO, 263, 64, &reprisekit::kit_tr!("no")).default(),

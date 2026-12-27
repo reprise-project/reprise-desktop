@@ -460,8 +460,9 @@ fn plan_of(
                 true => Op::Put,
                 false => f.op,
             };
-            lines.push((tr!("replacebox-would-you-like-to-replace-the", op = op_key(op)), rows[0]));
-            lines.push((tr!("replacebox-with-this-one"), rows[2]));
+            let question = tr!("replacebox-would-you-like-to-replace-the", op = op_key(op));
+            let (replace, with) = question.split_once('\n').unwrap_or((&question, ""));
+            lines.extend([(replace.to_string(), rows[0]), (with.to_string(), rows[2])]);
             Plan {
                 lines,
                 sides: vec![(rows[1], Side::clone(existing)), (rows[3], Side::clone(incoming))],
