@@ -399,6 +399,11 @@ impl Meter {
         self.total_items.fetch_add(t.items, Ordering::Relaxed);
     }
 
+    fn counted(&self) -> Totals {
+        let read = |n: &AtomicU64| n.load(Ordering::Relaxed);
+        Totals { bytes: read(&self.bytes), items: read(&self.items) }
+    }
+
     /// The walk's totals stay the bar's one measure, whatever the copy counted on the way.
     pub(crate) fn settle(&self, done: Totals) {
         self.stir();
@@ -752,18 +757,31 @@ pub(crate) fn shown_as<T>(access: &Path, shown: &Path, f: impl FnOnce() -> T) ->
     f()
 }
 
+/// What this thread's job counted so far, for [`entry_failed`].
+pub(crate) fn counted() -> Totals {
+    current().map(|m| m.counted()).unwrap_or_default()
+}
+
 /// The host's answer about `from`, an entry of a folder copy that failed with `e`; `Err(e)` when
-/// this thread asks no one, and the copy fails whole.
-pub(crate) fn entry_failed(from: &Path, e: std::io::Error) -> std::io::Result<(Decision, Why)> {
+/// this thread asks no one, and the copy fails whole. A Retry counts the entry from `before` again.
+pub(crate) fn entry_failed(
+    from: &Path,
+    e: std::io::Error,
+    before: Totals,
+) -> std::io::Result<(Decision, Why)> {
     let shown = SHOWN.with_borrow(|s| {
         let (access, shown) = s.as_ref()?;
         Some(shown.join(from.strip_prefix(access).ok()?))
     });
     let from = shown.as_deref().unwrap_or(from);
-    ASK_ENTRY.with(|a| match a.borrow().as_ref() {
+    let answer = ASK_ENTRY.with(|a| match a.borrow().as_ref() {
         Some(ask) => Ok(ask(from, e)),
         None => Err(e),
-    })
+    })?;
+    if let (Decision::Retry, Some(m)) = (answer.0, current()) {
+        m.settle(before);
+    }
+    Ok(answer)
 }
 
 /// One step of an uncounted walk or remove under this thread's job, so [`watch`] sees it moving.
