@@ -588,20 +588,27 @@ impl Explorer {
     }
 
     /// The folder and label of the node at `path` when it is a plain folder: not a drive, an
-    /// unmounted drive nor another mount point. Asked of the tree alone, never of the folder.
+    /// unmounted drive nor another mount point.
     pub(crate) fn folder_at(&self, path: &[usize]) -> Option<(PathBuf, String)> {
         let node = self.tree.node(path)?;
         let place = foldertree::place_of(&self.tree, &self.tree_places, path)?;
         match &place {
-            Place::Folder(dir)
-                if self.unmounted_at(&place).is_none()
-                    && !self.drive_mounts.contains(dir)
-                    && !self.tree_places.is_mount(&place) =>
-            {
+            Place::Folder(dir) if self.unmounted_at(&place).is_none() && !self.is_mount(&place) => {
                 Some((dir.clone(), node.label.clone()))
             }
             _ => None,
         }
+    }
+
+    /// By the tree's last read, which knows a folder reached through a link too, and by the mount
+    /// table, which knows what was mounted since. Never asked of the folder: it may not answer.
+    pub(crate) fn is_mount(&self, place: &Place) -> bool {
+        let Place::Folder(dir) = place else {
+            return false;
+        };
+        self.drive_mounts.contains(dir)
+            || self.tree_places.is_mount(place)
+            || reprisefs::ops::mount_points().contains(dir)
     }
 
     pub fn tree_path_of(&self, place: &Place) -> Option<Vec<usize>> {

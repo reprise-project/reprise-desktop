@@ -1006,6 +1006,39 @@ fn the_tree_menu_takes_a_mount_point_from_the_nodes_read() {
 }
 
 #[test]
+fn a_share_mounted_under_the_open_tree_loses_delete_at_once_and_gains_a_plus_once_read() {
+    if !reprisebus::testsession::alone_with_mounts() {
+        return;
+    }
+    let ran = |command: &str, args: &[&std::path::Path]| {
+        let done = std::process::Command::new(command).args(args).status();
+        assert!(done.expect(command).success(), "{command} {args:?}");
+    };
+    for opened in [false, true] {
+        let (dir, files) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let nas = dir.folder("nas");
+        files.folder("Photos");
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        ex.folders.show_hidden = true;
+        ex.build_tree(&mut ctx);
+        let share = Place::Folder(nas.clone());
+        ex.tree_follow(&share, &mut ctx);
+        let node = ex.tree_path_of(&share).expect("the folder's node");
+        let plus = |ex: &Explorer| ex.tree.node(&node).is_some_and(|n| n.has_children);
+        assert!(!plus(&ex) && ex.folder_at(&node).is_some(), "an empty folder");
+
+        ran("mount", &["--bind".as_ref(), files.path(), &nas]);
+        assert_eq!(ex.folder_at(&node), None, "its menu is a mount's");
+        match opened {
+            true => ex.go(share, &mut ctx),
+            false => ex.refresh_asked(&mut ctx),
+        };
+        crate::tests::wake_until(&mut ex, &mut ctx, plus);
+        ran("umount", &["-l".as_ref(), &nas]);
+    }
+}
+
+#[test]
 fn a_tree_menu_row_acts_on_its_node_once_the_selection_moved_to_its_parent() {
     let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
