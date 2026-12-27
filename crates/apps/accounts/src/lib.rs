@@ -667,9 +667,9 @@ impl AccountsApp {
                                 self.close_props();
                             }
                         } else {
-                            if let Err(acct::Failure::Partly { picture, .. }) = done {
+                            if let Err(acct::Failure::Partly { picture, expired, .. }) = done {
                                 reread_remote = p.user.remote != u.remote;
-                                p.partly_applied(u, picture);
+                                p.partly_applied(u, picture, expired);
                             }
                             p.unapplied();
                         }
@@ -2053,9 +2053,10 @@ mod tests {
         page.set_check("standard", false);
         page.set_check("admin", true);
         page.set_check("remote", true);
+        p.sheet.pages[props::TAB_PASSWORD].set_check("at_login", true);
         let after = After::Props { close: true, sheet: app.sheets, uid: 1001 };
         let said = "The other changes to the account were made.";
-        let failed = acct::Failure::Partly { text: said.into(), picture: true };
+        let failed = acct::Failure::Partly { text: said.into(), picture: true, expired: true };
         // The full name is another program's change meanwhile.
         let fresh = User { admin: true, real_name: "Al Bo".into(), ..al };
         let (tx, rx) = channel();
