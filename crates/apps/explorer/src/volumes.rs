@@ -203,15 +203,9 @@ impl Explorer {
         })
     }
 
-    /// Goes to `at`, in the folder of a share gvfs just mounted.
-    pub(crate) fn open_mounted(&mut self, at: PathBuf, ctx: &mut Ctx) -> Reply {
-        self.count_as_drive(&at);
-        self.go(Place::Folder(at), ctx)
-    }
-
     /// gvfs lists the mount holding `at` a moment after it is made. It counts as a drive's at once,
     /// so that the Folders tree walks to it under Computer and not through Local Disk.
-    fn count_as_drive(&mut self, at: &Path) {
+    pub(crate) fn count_as_drive(&mut self, at: &Path) {
         let mount = reprisefs::netshare::mount_of(at);
         if !self.drive_mounts.iter().any(|m| m == mount) {
             self.drive_mounts.push(mount.to_path_buf());

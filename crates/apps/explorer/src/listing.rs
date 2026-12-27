@@ -145,7 +145,7 @@ impl Explorer {
     /// Checks on a listing thread that the folder `dir` typed for `place` is there, through
     /// `is_dir`, or else that it names a folder of a compressed folder ([`archive_place`]) or a
     /// file.
-    fn check_place(
+    pub(crate) fn check_place(
         &mut self,
         place: Place,
         dir: PathBuf,
@@ -173,12 +173,17 @@ impl Explorer {
         })
     }
 
-    /// The file `it` typed into the Address as `typed` opens as a double click opens it, and the
-    /// field names the place shown again unless it has been typed in since.
+    /// Opens the file `it` typed into the Address as `typed`, and the field names the place shown
+    /// again unless it has been typed in since.
     fn open_typed(&mut self, typed: &str, it: Item, ctx: &mut Ctx) -> Reply {
         if self.address.text().trim() == typed {
             self.reset_address_here(ctx);
         }
+        self.open_named(it, ctx)
+    }
+
+    /// The file `it` that an address names opens as a double click opens it.
+    pub(crate) fn open_named(&mut self, it: Item, ctx: &mut Ctx) -> Reply {
         let how = Confirm::on_open(repriseconf::current().confirm_scripts);
         self.open_item(it, repriseconf::current().script_open, how, Follow::Here, ctx)
     }

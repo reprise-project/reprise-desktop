@@ -338,7 +338,8 @@ fn a_phone_just_mounted_is_not_walked_to_through_local_disk() {
     std::fs::create_dir_all(at.join("Internal shared storage")).expect("mkdir");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let here = Place::Folder(at.clone());
-    ex.open_mounted(at.clone(), &mut ctx);
+    ex.count_as_drive(&at);
+    ex.go(here.clone(), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.place == here && ex.filling.is_empty());
     let picked = (ex.tree.selected.as_ref()).and_then(|p| ex.place_of(p));
     assert_eq!(picked, Some(Place::Computer), "the tree waits under Computer");
