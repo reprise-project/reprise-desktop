@@ -156,7 +156,7 @@ A left click paints in the primary colour, a right click in the secondary. `Colo
 
 - **Tools.** Select, eraser, fill, colour picker, magnifier, pencil, brush, airbrush, text, line, curve and shapes. `Enter` finishes a polygon or a curve. By keyboard, `Tab` goes between tools, options and colours, the arrows move, `Space` picks, and `Shift+Space` or `Ctrl+Enter` sets the secondary colour.
 - **View.** `Ctrl`+wheel zooms from 10% to 800%, `Ctrl+1` fits the picture into the window, and `View > Show Grid` shows the pixels from 400% on.
-- **Edit.** `Edit > Copy To...` saves the selection as a file, `Edit > Paste From...` puts a file onto the picture, and `Ctrl+Z` undoes up to 50 steps. `Image` has flip, rotate, resize, skew, crop, Invert Colors, Grayscale, Sepia, Brightness/Contrast, Blur, Sharpen and Hue Shift, for the selection or the whole picture.
+- **Edit.** `Edit > Copy To...` saves the selection as a file, `Edit > Paste From...` puts a file onto the picture, a drag out of a web page puts its picture there, and `Ctrl+Z` undoes up to 50 steps. `Image` has flip, rotate, resize, skew, crop, Invert Colors, Grayscale, Sepia, Brightness/Contrast, Blur, Sharpen and Hue Shift, for the selection or the whole picture.
 - **Files.** Paint opens what Image Viewer does and saves PNG, JPEG, JPEG XL and BMP. PNG and JPEG XL keep transparency. A saved picture keeps its date taken, camera, keywords and color profile, but not in a BMP, and Paint asks before a save loses something else.
 - **Print.** `Ctrl+P` prints at 96 dpi, or with Page Setup's `Fit to page` as large as fits.
 - **Scan.** `File > From Scanner or Camera...` scans through SANE. `Preview` shows the page, `Scan` opens it as a new picture.

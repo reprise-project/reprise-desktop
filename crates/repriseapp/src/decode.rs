@@ -93,6 +93,16 @@ impl Decoders {
         d
     }
 
+    /// For a picture that a web page hands over: this program decodes none of it itself. `helper`
+    /// gives reprise-decode for a format.
+    pub fn confined(helper: impl Fn(Format) -> HelperDecoder) -> Decoders {
+        let mut d = Decoders { list: Vec::new() };
+        for format in [Format::Avif, Format::Photo] {
+            d.register(Box::new(helper(format)));
+        }
+        d
+    }
+
     pub fn register(&mut self, d: Box<dyn ImageDecoder>) {
         self.list.push(d);
     }

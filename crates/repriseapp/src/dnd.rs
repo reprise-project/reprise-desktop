@@ -8,6 +8,7 @@
 
 use crate::URI_LIST;
 use reprisebus::mutex::lock;
+use reprisefs::dragpicture;
 use reprisefs::dropdata::Mark;
 use reprisekit::raster::Canvas;
 use std::path::{Path, PathBuf};
@@ -144,6 +145,8 @@ pub enum DropKind {
     /// [`DropKind::Uris`], or the picture beside a browser's link in place of the link
     /// ([`reprisefs::dragpicture`]).
     Web,
+    /// The picture beside a browser's link. A drag that offers none is refused.
+    Picture,
     Text,
 }
 
@@ -179,6 +182,7 @@ pub fn mime_for(mimes: &[String], kind: DropKind) -> Option<&'static str> {
         DropKind::Files => &[URI_LIST, BIN_FILES],
         DropKind::Uris | DropKind::Web if is_link(mimes) => &[MOZ_URL],
         DropKind::Uris | DropKind::Web => &[URI_LIST, BIN_FILES],
+        DropKind::Picture => return dragpicture::mime(mimes).map(|_| MOZ_URL),
         DropKind::Text => &TEXT_MIMES,
     };
     want.iter().copied().find(|w| mimes.iter().any(|m| m == w))
@@ -213,7 +217,7 @@ pub fn drop_mime(
         .then(|| mime_for(mimes, DropKind::Files))
         .flatten();
     let mime = listed.or_else(|| mime_for(mimes, kind));
-    let portal = kind != DropKind::Text && portal;
+    let portal = portal && !matches!(kind, DropKind::Text | DropKind::Picture);
     match mime {
         Some(URI_LIST) | None if portal => Some(FILE_TRANSFER),
         m => m,
@@ -264,7 +268,9 @@ pub enum Dropped {
 
 pub fn portal_drop(paths: Vec<PathBuf>, kind: DropKind) -> Dropped {
     match kind {
-        DropKind::Uris | DropKind::Web => Dropped::Uris(paths.into_iter().map(Uri::File).collect()),
+        DropKind::Uris | DropKind::Web | DropKind::Picture => {
+            Dropped::Uris(paths.into_iter().map(Uri::File).collect())
+        }
         DropKind::Files | DropKind::Text => Dropped::Files(paths),
     }
 }
@@ -273,7 +279,9 @@ pub fn portal_drop(paths: Vec<PathBuf>, kind: DropKind) -> Dropped {
 pub fn decode_drop(bytes: &[u8], kind: DropKind, mime: &str) -> Dropped {
     match kind {
         DropKind::Files => Dropped::Files(reprisefs::fileclip::decode(URI_LIST, bytes).paths),
-        DropKind::Uris | DropKind::Web => Dropped::Uris(reprisefs::dropdata::decode(mime, bytes)),
+        DropKind::Uris | DropKind::Web | DropKind::Picture => {
+            Dropped::Uris(reprisefs::dropdata::decode(mime, bytes))
+        }
         DropKind::Text => Dropped::Text(String::from_utf8_lossy(bytes).into_owned()),
     }
 }
@@ -296,7 +304,7 @@ pub fn picture_drop(
         Some(_) => return None,
         None => Vec::new(),
     };
-    let picture = reprisefs::dragpicture::dropped(mime, bytes.into(), &items)?;
+    let picture = dragpicture::dropped(mime, bytes.into(), &items)?;
     Some(Dropped::Uris(vec![picture]))
 }
 
@@ -556,6 +564,14 @@ mod tests {
         assert_eq!(drop_mime(&mimes(&[MOZ_URL]), DropKind::Uris, true, false), Some(MOZ_URL));
         let list = mimes(&[URI_LIST]);
         assert_eq!(mime_for(&list, DropKind::Uris), Some(URI_LIST));
+        for (offered, read) in [
+            (&[MOZ_URL, "text/html", "image/png", URI_LIST, FILE_TRANSFER][..], Some(MOZ_URL)),
+            (&[MOZ_URL, "text/html", URI_LIST, FILE_TRANSFER], None),
+            (&[URI_LIST, FILE_TRANSFER], None),
+        ] {
+            let got = drop_mime(&mimes(offered), DropKind::Picture, false, true);
+            assert_eq!(got, read, "a picture out of {offered:?}");
+        }
         assert_eq!(
             decode_drop(
                 b"# c\r\nhttps://a.org/\r\nfile:///tmp/x\r\njavascript:alert(1)\r\n",

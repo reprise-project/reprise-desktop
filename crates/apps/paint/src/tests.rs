@@ -578,6 +578,10 @@ fn an_empty_paste_changes_nothing() {
 const JXL: &[u8] = &[0xff, 0x0a, 0, 0];
 const AVIF: &[u8] = b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf\0\0\x01\x0ameta";
 
+/// reprise-decode's answer: black, then transparent.
+const SENDS_2X1: &str =
+    r"printf '\000\002\000\000\000\001\000\000\000\000\000\000\377\000\000\000\000'";
+
 /// Decodes JPEG XL and AVIF with a stand-in that runs `body` after reading its request.
 fn with_fake_helper(dir: &Path, body: &str) -> Paint {
     use repriseapp::decode::{Format, HelperDecoder};
@@ -589,6 +593,7 @@ fn with_fake_helper(dir: &Path, body: &str) -> Paint {
     for format in [Format::Jxl, Format::Avif] {
         (p.decoders).register(Box::new(HelperDecoder::at(format, path.clone())));
     }
+    p.confined = Arc::new(Decoders::confined(|format| HelperDecoder::at(format, path.clone())));
     p
 }
 
@@ -599,11 +604,9 @@ pub(crate) fn prompt_text(p: &Paint) -> Option<String> {
 #[test]
 fn a_pasted_jpeg_xl_or_avif_is_decoded_by_reprise_decode_and_floats() {
     let dir = tempfile::tempdir().unwrap();
-    // A 2x1 picture: black, then transparent.
-    let reply = r"\000\002\000\000\000\001\000\000\000\000\000\000\377\000\000\000\000";
     for bytes in [JXL, AVIF] {
         let mut ctx = test_ctx();
-        let mut p = with_fake_helper(dir.path(), &format!("printf '{reply}'"));
+        let mut p = with_fake_helper(dir.path(), SENDS_2X1);
         p.event(MAIN, Event::PastedImage(bytes.to_vec()), &mut ctx);
         assert!(p.prompt.is_empty(), "{:?}", prompt_text(&p));
         let s = p.doc.sel.as_ref().expect("the paste is a selection");
@@ -2369,7 +2372,7 @@ fn an_open_that_does_not_end_shows_a_box_and_cancel_keeps_the_picture_as_it_was(
     file::save(&Bitmap::new(3, 3, BLACK), &picked, &PNG).unwrap();
     let mut ctx = test_ctx();
     type Ask<'a> = &'a dyn Fn(&mut Paint, &Ctx);
-    let asks: [(&str, Ask); 3] = [
+    let asks: [(&str, Ask); 4] = [
         ("open", &|p, ctx| {
             p.open_driven(Driven::Picked(picked.clone()), ctx);
         }),
@@ -2378,6 +2381,10 @@ fn an_open_that_does_not_end_shows_a_box_and_cancel_keeps_the_picture_as_it_was(
         }),
         ("recovered", &|p, _| {
             p.recovered_answered(picked.clone(), Some(0));
+        }),
+        ("out of a web page", &|p, ctx| {
+            p.confined = Arc::new(Decoders::built_in());
+            p.paste_dropped("picked.png", std::fs::read(&picked).unwrap().into(), ctx);
         }),
     ];
     for (how, ask) in asks {
@@ -4932,6 +4939,48 @@ fn a_picture_dropped_on_the_window_opens_after_save_changes() {
     answer(&mut p, Some(1));
     assert_eq!(p.path.as_deref(), Some(dropped.as_path()), "No opens the drop");
     assert_eq!((p.doc.img.w, p.doc.img.h), (3, 3));
+}
+
+#[test]
+fn a_web_pages_picture_floats_out_of_reprise_decode_alone_and_its_link_opens_no_file() {
+    use repriseapp::{Actions, DragAction, DropId, DropKind, Dropped, Offered, Uri};
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut p = with_fake_helper(dir.path(), SENDS_2X1);
+    let enter = Event::DragEnter {
+        x: 100,
+        y: 100,
+        offered: Offered { files: true, link: true, text: true },
+        source: Actions::ALL,
+        action: None,
+        own: false,
+    };
+    for ev in [enter, Event::DragFiles { paths: Vec::new() }] {
+        let taken = p.event(MAIN, ev, &mut ctx).drag_accept.flatten();
+        assert_eq!(taken.expect("taken").kind, DropKind::Picture);
+    }
+    let drop = |p: &mut Paint, ctx: &mut Ctx, item| {
+        let (action, source) = (DragAction::Ask, Actions::ALL);
+        let data = Dropped::Uris(vec![item]);
+        let ev = Event::DragDrop { x: 100, y: 100, data, action, source, drop: DropId(1) };
+        p.event(MAIN, ev, ctx).answer_drop
+    };
+    let png = file::encode(&Bitmap::new(5, 4, BLACK), &PNG, None).unwrap().bytes;
+    let own = dir.path().file("own.png", &png);
+    let picture = Uri::Picture { name: "a.png".into(), bytes: png.into() };
+    assert_eq!(drop(&mut p, &mut ctx, picture), Some(Some(DragAction::Copy)));
+    until("the picture comes", || {
+        p.event(MAIN, Event::Wake, &mut ctx);
+        p.loading.is_none()
+    });
+    assert!(p.prompt.is_empty(), "{:?}", prompt_text(&p));
+    assert_eq!(p.doc.sel.as_ref().map(|s| s.rect), Some(Rect::new(0, 0, 2, 1)));
+    let page = Uri::Url { url: "https://example.org/a.svg".into(), title: None };
+    for item in [page, Uri::File(own)] {
+        assert_eq!(drop(&mut p, &mut ctx, item.clone()), Some(None), "{item:?}");
+        assert_eq!(prompt_text(&p), Some(tr!("unreadable")), "{item:?}");
+        p.prompt.close();
+    }
 }
 
 #[test]

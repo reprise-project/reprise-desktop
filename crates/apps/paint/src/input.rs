@@ -4,7 +4,11 @@ use super::*;
 use crate::doc::{Effect, Ink, Mods};
 use crate::mapping::Zoom;
 use crate::view::{self, Options, options_of};
-use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, PointerInput};
+use repriseapp::fielddrop::accept_as;
+use repriseapp::{
+    Actions, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, DragAction, DropKind, Dropped, KeyInput, Offered,
+    PointerInput, Uri,
+};
 use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::multiedit::MultiKey;
 use reprisekit::controls::palette;
@@ -19,10 +23,26 @@ use std::time::Instant;
 /// Window px a tick, past the view's edge.
 const SIZING_STEP: i32 = 32;
 
+/// Refused by the host when the drag offers no picture.
+fn web_accept(modal: bool) -> Reply {
+    let picture = accept_as(DropKind::Picture, Actions::default());
+    Reply::drag_accept((!modal).then_some(picture))
+}
+
 impl Paint {
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         self.focus_cue |= matches!(ev, Event::Key(_)) || repriseapp::focus_cues();
         let modal = || self.children(ctx).iter().any(|c| c.modal);
+        match &ev {
+            Event::DragEnter { offered: Offered { link: true, .. }, .. } => {
+                return web_accept(modal());
+            }
+            Event::DragFiles { paths } if paths.is_empty() => return web_accept(modal()),
+            Event::DragDrop { data: Dropped::Uris(items), action, .. } if !modal() => {
+                return self.web_drop(items.first(), *action, ctx);
+            }
+            _ => {}
+        }
         if let Some((reply, path)) = repriseapp::opendrop::event(&ev, modal) {
             return match path {
                 Some(path) => {
@@ -75,6 +95,25 @@ impl Paint {
             Event::Blink => Reply::redraw(),
             _ => Reply::none(),
         }
+    }
+
+    /// A link to a file of this computer opens nothing: the page may have written it.
+    fn web_drop(&mut self, item: Option<&Uri>, action: DragAction, ctx: &Ctx) -> Reply {
+        self.bar.close();
+        self.ribbon.close();
+        let took = match item {
+            Some(Uri::Picture { name, bytes }) => {
+                self.paste_dropped(name, bytes.clone(), ctx);
+                true
+            }
+            _ => {
+                self.error(tr!("unreadable"));
+                false
+            }
+        };
+        let asked = action == DragAction::Ask;
+        let answer_drop = asked.then_some(took.then_some(DragAction::Copy));
+        Reply { answer_drop, ..Reply::redraw_all() }
     }
 
     fn paste_image(&mut self, bytes: &[u8], ctx: &Ctx) -> Reply {

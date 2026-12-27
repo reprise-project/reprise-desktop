@@ -29,7 +29,7 @@ use doc::{Doc, Tool};
 use repriseapp::about::AboutBox;
 use repriseapp::asks::Asks;
 use repriseapp::colordlg::ColorDialog;
-use repriseapp::decode::Decoders;
+use repriseapp::decode::{Decoders, HELPER_TIME_LIMIT, HelperDecoder};
 use repriseapp::filedlg::Host;
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
@@ -251,6 +251,8 @@ struct Paint {
     slot2: bool,
     /// For a pasted picture.
     decoders: Decoders,
+    /// For a picture dragged out of a web page.
+    confined: Arc<Decoders>,
     scan: Option<scan::Scan>,
     /// Tests put their own in.
     scan_backend: scan::Backend,
@@ -345,6 +347,9 @@ impl Paint {
             host: Host::default(),
             glyphs: view::Glyphs::default(),
             decoders: Decoders::default_set(),
+            confined: Arc::new(Decoders::confined(|f| {
+                HelperDecoder::installed(f, HELPER_TIME_LIMIT)
+            })),
             scan: None,
             scan_backend: scan::Backend::SANE,
         };
