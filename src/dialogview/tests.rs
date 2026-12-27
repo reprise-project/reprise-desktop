@@ -637,6 +637,24 @@ fn a_box_is_laid_out_again_from_its_top_for_a_smaller_screen() {
 }
 
 #[test]
+fn a_held_letter_on_a_message_box_taller_than_the_screen_acts_once() {
+    use reprisefs::program::{Asked, Program, Question, ScriptOpen};
+    let mut h = Harness::with_toml("[accessibility]\ntext_size = 200\n");
+    h.output("TEST-1", 640, 480);
+    let path = std::path::PathBuf::from(format!("/home/user/{}.sh", "long name ".repeat(24)));
+    let q = Question::new(&path, Asked::Script);
+    h.state.open_dialog(Dialog::ask_run(path, ScriptOpen::Run, Program::Script, &q));
+    let top = |h: &Harness| {
+        let f = &h.state.dialogs.views[0].dialog.form().unwrap().form;
+        f.fit.as_ref().expect("the box scrolls").offset().1
+    };
+    h.key(KEY_R, true);
+    assert!(top(&h) > 0, "it shows Run first");
+    assert!(h.state.key_input.field_repeat.is_none());
+    h.key(KEY_R, false);
+}
+
+#[test]
 fn the_first_click_on_a_box_counts_while_a_window_has_the_keyboard() {
     let mut h = Harness::new();
     h.output("TEST-1", 1920, 1080);

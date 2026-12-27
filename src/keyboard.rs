@@ -741,11 +741,16 @@ impl State {
             return;
         }
         let once = [keys::KEY_Return, keys::KEY_KP_Enter, keys::KEY_Escape];
+        let typed =
+            matches!(&key, Some(DialogKey { edit: Some(crate::textedit::EditKey::Insert(_)), .. }));
+        let message_box =
+            || self.dialogs.views.last().is_some_and(|v| !v.dialog.answers().is_empty());
         // The lock and the login screen repeat only Backspace: no password character is kept.
         if press.syms.iter().any(|s| once.contains(s))
             || (lock && !press.syms.contains(&keys::KEY_BackSpace))
             || (field && route != KeyRoute::Field(Editor::Rename) && key.is_none())
-            || (route == KeyRoute::Field(Editor::Dialog) && press.mods & keys::MOD_ALT != 0)
+            || (route == KeyRoute::Field(Editor::Dialog)
+                && (press.mods & keys::MOD_ALT != 0 || (typed && message_box())))
         {
             return;
         }
