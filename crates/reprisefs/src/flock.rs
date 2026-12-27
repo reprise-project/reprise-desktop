@@ -176,6 +176,7 @@ fn share_byte(op: libc::c_int) -> libc::flock {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::os::fd::AsFd;
     use std::path::PathBuf;
     use std::sync::Mutex;
 
@@ -207,8 +208,8 @@ pub(crate) mod tests {
         SHARES.lock().unwrap().push((dir.to_path_buf(), share));
     }
 
-    pub(crate) fn path_of(file: &File) -> Option<PathBuf> {
-        std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()
+    pub(crate) fn path_of(file: impl AsFd) -> Option<PathBuf> {
+        std::fs::read_link(crate::ops::at::proc_path(file.as_fd())).ok()
     }
 
     /// Whether a copy of the descriptor of `file`, which is locked, is open here: the lock stops no
@@ -249,10 +250,10 @@ pub(crate) mod tests {
         refused.then(|| Err(io::Error::from_raw_os_error(libc::EINVAL)))
     }
 
-    /// The answer of `fstatfs` where `file` is on a share, else None.
-    pub(crate) fn type_on_share(file: &File) -> Option<io::Result<u64>> {
+    /// The answer of `fstatfs` where `file`, or the folder itself, is on a share, else None.
+    pub(crate) fn type_on_share(file: impl AsFd) -> Option<io::Result<u64>> {
         let path = path_of(file)?;
-        let errno = match share_of(&path)? {
+        let errno = match share_of(&path).or_else(|| share_of(&path.join("entry")))? {
             Share::Silent => libc::EOPNOTSUPP,
             _ if path.exists() => return Some(Ok(crate::ops::unfit::SERVED[0])),
             _ => libc::ENOENT,

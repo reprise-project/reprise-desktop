@@ -2,7 +2,7 @@
 
 use std::ffi::{CStr, CString, OsStr};
 use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -26,6 +26,8 @@ pub(crate) fn rename_free(
         if NO_NOREPLACE.get() && flags == libc::RENAME_NOREPLACE {
             return Err(io::Error::from_raw_os_error(libc::EINVAL));
         }
+        #[cfg(test)]
+        let flags = if super::unfit::on_share(to_dir) { 0 } else { flags };
         // SAFETY: both names are NUL-terminated and both folders are open.
         let rc = unsafe {
             libc::renameat2(
@@ -51,6 +53,17 @@ pub(crate) fn rename_free_by(
     (to_dir, to): (BorrowedFd, &CStr),
 ) -> io::Result<()> {
     let taken = || io::Error::from_raw_os_error(libc::EEXIST);
+    // For the flag an SMB share looks at the name and then replaces what came there meanwhile.
+    if super::unfit::on_share(to_dir) {
+        if stat_fd(from_dir)?.st_dev != stat_fd(to_dir)?.st_dev {
+            return Err(io::Error::from_raw_os_error(libc::EXDEV));
+        }
+        // No link and unlink: the server's own recycle bin keeps the old name, a program elsewhere
+        // that has the file open refuses to let it go, and a read-only file ends up hidden.
+        if stat_at(from_dir, from)?.st_mode & libc::S_IFMT != libc::S_IFDIR {
+            return rename_over_own(rename, libc::RENAME_NOREPLACE, to_dir, to);
+        }
+    }
     match rename(libc::RENAME_NOREPLACE) {
         Err(e) if super::unsupported(&e) => {
             // NFS links the file it remembers here, and unlinks the one that has the name by now.
@@ -80,7 +93,7 @@ pub(crate) fn rename_free_by(
             match stat_at_now(to_dir, to) {
                 Ok(_) => Err(taken()),
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                Err(_) if file => rename_over_own(|| rename(0), to_dir, to),
+                Err(_) if file => rename_over_own(rename, 0, to_dir, to),
                 // A folder replaces at most an empty one.
                 Err(_) => rename(0),
             }
@@ -89,34 +102,40 @@ pub(crate) fn rename_free_by(
     }
 }
 
-/// `rename` of a file to `to`, where it replaces what has the name: an empty file of ours takes the
-/// name first. Only what is saved there in the moment right before `rename` can still be lost.
+/// `rename` of a file to `to`, with the flags `free` while nothing has the name: an empty file of
+/// ours takes it first. A program that opens that one meanwhile can still lose what it writes.
 fn rename_over_own(
-    rename: impl Fn() -> io::Result<()>,
+    rename: impl Fn(libc::c_uint) -> io::Result<()>,
+    free: libc::c_uint,
     dir: BorrowedFd,
     to: &CStr,
 ) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
     match create_at(dir, to, 0o600) {
         Err(e) if e.raw_os_error() == Some(libc::EEXIST) => return Err(e),
         // A full drive takes no new file, but still another name.
-        Err(_) => return rename(),
+        Err(_) => return rename(free),
         Ok(own) => drop(own),
     }
     let path = proc_path(dir).join(OsStr::from_bytes(to.to_bytes()));
     #[cfg(test)]
     crate::testfs::dead::at("name held", &path);
-    let empty = || super::stat_now(&path).map(|own| own.len() == 0);
-    if !empty()? {
+    let empty = || super::stat_now(&path).map(|now| (now.len() == 0).then(|| now.ino()));
+    let Some(own) = empty()? else {
         return Err(io::Error::from_raw_os_error(libc::EEXIST));
-    }
-    let done = rename();
-    // After another error, such as a lost connection, the name may hold the file already.
-    let refused = |e: &io::Error| cannot_replace(e) || e.kind() == io::ErrorKind::PermissionDenied;
-    if !done.as_ref().is_err_and(refused) || !matches!(empty(), Ok(true)) {
+    };
+    let done = rename(0);
+    // After another error, such as a lost connection, the name may hold the file already. An SMB
+    // share says that a file is busy while a program elsewhere has it open.
+    let refused = |e: &io::Error| {
+        use io::ErrorKind::{NotFound, PermissionDenied, ResourceBusy};
+        cannot_replace(e) || matches!(e.kind(), NotFound | PermissionDenied | ResourceBusy)
+    };
+    if !done.as_ref().is_err_and(refused) || !empty().is_ok_and(|now| now == Some(own)) {
         return done;
     }
     super::unlink_at(dir, to, 0)?;
-    rename()
+    rename(free)
 }
 
 /// Whether a rename over a file failed with `e` as the drive replaces none.
@@ -266,7 +285,8 @@ pub(crate) fn keep_open(path: &Path) -> io::Result<OwnedFd> {
 }
 
 /// The `statfs` type of the file system `file` is on.
-pub(crate) fn fs_type(file: &std::fs::File) -> io::Result<u64> {
+pub(crate) fn fs_type(file: impl AsFd) -> io::Result<u64> {
+    let file = file.as_fd();
     #[cfg(test)]
     if let Some(answer) = crate::flock::tests::type_on_share(file) {
         return answer;

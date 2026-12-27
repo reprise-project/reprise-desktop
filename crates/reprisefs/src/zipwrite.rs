@@ -1526,7 +1526,7 @@ fn replace(
 /// is not the zip it read, cannot go back: that file renamed beside the zip under a free name the
 /// sweep leaves alone, or else left where it is.
 fn kept_apart(tmp: Temp, zip: &Path) -> String {
-    let kept = match rename_beside(&tmp.0, zip) {
+    let kept = match crate::ops::rename_numbered(&tmp.0, zip) {
         Ok(free) => free,
         Err(e) => {
             log::error!("reprisefs: cannot rename {}: {e}", tmp.0.display());
@@ -1535,17 +1535,6 @@ fn kept_apart(tmp: Temp, zip: &Path) -> String {
     };
     std::mem::forget(tmp);
     tr!("archive-update-kept", kept = kept.file_name().unwrap_or_default().to_string_lossy())
-}
-
-/// Renames `from`, in the folder of `zip`, to the first free name numbered from `zip`'s: its new
-/// path.
-fn rename_beside(from: &Path, zip: &Path) -> std::io::Result<PathBuf> {
-    use crate::ops::at::{c_path, cwd, rename_free};
-    let dir = zip.parent().unwrap_or(Path::new("."));
-    let from = c_path(from)?;
-    let put = |to: &Path| rename_free(cwd(), &from, cwd(), &c_path(to)?);
-    let name = zip.file_name().unwrap_or_default();
-    crate::ops::try_numbered(dir, name, false, put).map(|(_, path)| path)
 }
 
 /// Swaps what the names `a` and `b` of one folder name, in one step (`RENAME_EXCHANGE`).
@@ -1687,7 +1676,7 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
         let path = &left.path;
         let shown = path.display();
         let done = whole.and_then(|whole| match whole {
-            true => rename_beside(path, &zip).map(Some),
+            true => crate::ops::rename_numbered(path, &zip).map(Some),
             false => std::fs::remove_file(path).map(|()| None),
         });
         match done {
@@ -3324,7 +3313,7 @@ mod tests {
         for taken in ["a.zip", "a (2).zip"] {
             std::fs::write(t.path().join(taken), taken).unwrap();
         }
-        let free = rename_beside(&tmp, &t.path().join("a.zip")).unwrap();
+        let free = crate::ops::rename_numbered(&tmp, &t.path().join("a.zip")).unwrap();
         assert_eq!(free, t.path().join("a (3).zip"));
         assert_eq!(std::fs::read(&free).unwrap(), b"theirs");
         for taken in ["a.zip", "a (2).zip"] {

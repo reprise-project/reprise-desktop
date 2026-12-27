@@ -29,7 +29,7 @@ pub(crate) fn renumbers(path: &Path) -> bool {
 
 /// Whether `file` is on an SMB share. Such a share says ENOENT for the type of a file that is open
 /// here while nothing has its name.
-pub(crate) fn on_share(file: &std::fs::File) -> bool {
+pub(crate) fn on_share(file: impl std::os::fd::AsFd) -> bool {
     match super::at::fs_type(file) {
         Ok(t) => SERVED.contains(&t),
         Err(e) => e.kind() == io::ErrorKind::NotFound,
