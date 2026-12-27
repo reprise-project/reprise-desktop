@@ -231,6 +231,35 @@ fn a_balloon_with_buttons_counts_down_only_while_the_user_gives_input_after_it_s
 }
 
 #[test]
+fn a_critical_balloon_waits_for_no_input_behind_one_with_buttons() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let past = Instant::now() - Duration::from_secs(21);
+    let file = |id| {
+        let mut n = note(id, "Bluetooth");
+        n.actions = vec![("open".into(), "Open".into())];
+        n
+    };
+    let up = |h: &crate::harness::Harness| h.state.notify.stack[0].item.note().unwrap().id;
+    show(&mut h.state, file(1));
+    let mut crit = note(2, "Power");
+    crit.urgency = Urgency::Critical;
+    show(&mut h.state, crit);
+    for (first, stepped_aside) in [(1, false), (3, true)] {
+        if stepped_aside {
+            h.state.notify.stack[0].up_since = past;
+            show(&mut h.state, file(first));
+        }
+        let due = h.state.notify.stack[0].clock.due();
+        assert!(up(&h) == first && due.is_some(), "{first} counts down");
+        h.state.notify.stack[0].clock = Clock::start(1, past);
+        clock::due(&mut h.state);
+        assert_eq!(up(&h), 2, "then the critical one shows");
+        assert!(h.state.notify.log.get(first).is_some_and(|e| e.open), "in the history");
+    }
+}
+
+#[test]
 fn a_balloon_with_buttons_and_a_time_of_its_own_counts_down_while_the_user_is_idle() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
