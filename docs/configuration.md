@@ -29,7 +29,7 @@ Run `reprise --config FILE` to use another file. Programs get its path in `REPRI
 
 An `[[outputs]]` entry sets up the connector `name`. With `monitor` it counts for that one monitor alone and wins over an entry without it, so each monitor that you plug in there can have its own. Monitors of one model that send no serial number count as one.
 
-Settings adds `monitor` to the entry that it changes. To have that entry for every monitor on the connector, take the line out.
+Settings and Set as Desktop Background add `monitor` to the entry that they change. To have that entry for every monitor on the connector, take the line out.
 
 ## Screen saver
 

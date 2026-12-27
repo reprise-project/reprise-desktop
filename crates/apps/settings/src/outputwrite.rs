@@ -10,7 +10,7 @@ use repriseconf::displays::{
 };
 use repriseconf::hz_string;
 use repriseconf::outputs::{
-    OUTPUTS, bare, check_outputs, entries, entries_mut, entry_mut, keys as entry_keys, monitor_key,
+    OUTPUTS, bare, check_outputs, entries, entries_mut, entry_mut, keys as entry_keys,
 };
 use repriseconf::projection::Home;
 use repriseconf::startmenu::remove_entries;
@@ -102,7 +102,7 @@ pub fn write_wallpapers(
             }
             Some(at) => entries_mut(doc).swap_remove(at),
             None if only_gone => continue,
-            None => named_entry(doc, &w.name, w.monitor.as_deref().unwrap_or(&w.name)),
+            None => entry_mut(doc, &w.name, w.monitor.as_deref().unwrap_or(&w.name)),
         };
         for (k, v, _) in moved() {
             match v.is_empty() {
@@ -112,15 +112,6 @@ pub fn write_wallpapers(
         }
     }
     Ok(())
-}
-
-/// The entry that counts for the monitor `id` on `name`, which names that monitor from here on.
-fn named_entry<'a>(doc: &'a mut DocumentMut, name: &str, id: &str) -> &'a mut dyn TableLike {
-    let table = entry_mut(doc, name, id);
-    if let Some(m) = monitor_key(id, name).filter(|_| !table.contains_key("monitor")) {
-        table.insert("monitor", value(m));
-    }
-    table
 }
 
 /// Updates the entry that counts for the monitor, or adds it at the end. `doc` is unchanged on Err.
@@ -137,7 +128,7 @@ pub fn set_output_in(
         None => None,
     };
     check_outputs(doc)?;
-    let table = named_entry(doc, name, id);
+    let table = entry_mut(doc, name, id);
     let mut set = |key: &str, v: Value| drop(table.insert(key, value(v)));
     if let Some(m) = keys.mode {
         set("mode", mode_text(m).into());
