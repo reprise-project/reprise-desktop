@@ -174,9 +174,9 @@ pub(crate) fn with_jxl_box(bytes: &[u8], kind: [u8; 4], body: &[u8]) -> Option<V
     bare.then(|| [JXL_START, &len, &kind, body, &code, b"jxlc", bytes].concat())
 }
 
-/// The extensions of image/tiff and image/heif, whose Exif may lie past a file's first bytes. A
-/// camera's raw file is a TIFF inside, but its name says another type and its date is not read.
-const APART: [&str; 5] = ["tif", "tiff", "heic", "heif", "hif"];
+/// The extensions of TIFF, HEIF and AVIF, whose Exif may lie past a file's first bytes. A camera's
+/// raw file is a TIFF inside, but its name says another type and its date is not read.
+const APART: [&str; 7] = ["tif", "tiff", "heic", "heif", "hif", "avif", "avifs"];
 
 /// The first bytes of the picture file `path`, for [`crate::imagesize::dimensions`], and its Exif
 /// TIFF: of a JPEG, PNG or JPEG XL what is in those bytes, of a file named as [`APART`] up to
@@ -195,7 +195,7 @@ pub(crate) fn opening(path: &Path) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
     Some((head, tiff))
 }
 
-/// Only a JPEG's, PNG's or JPEG XL's: a TIFF's values and a HEIC's Exif may lie past `head`.
+/// Only a JPEG's, PNG's or JPEG XL's: a TIFF's values and a HEIC's or AVIF's Exif may lie past `head`.
 fn tiff_in_head(head: &[u8]) -> Option<Cow<'_, [u8]>> {
     let ahead = orient::is_jpeg(head) || is_png(head) || is_jxl(head);
     ahead.then(|| tiff_of(head)).flatten()
