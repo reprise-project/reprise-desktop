@@ -65,6 +65,10 @@ file-not-found = This file cannot be found. It may have been moved or deleted.
 password-to-open = '{ $name }' is password-protected. Type its password to open it.
 password-wrong = The password is not correct.
 caps-lock-on = Caps Lock is on.
+# In the empty password field of a box that came up while the person types in another window.
+type-here-cue = Click here to type
+# What a screen reader adds to the question of such a box.
+asks-elsewhere = This window does not have the keyboard. Switch to it to answer.
 # Enter came after keys typed before the box was ready, so nothing was sent.
 keys-too-early = Keys came too early, so the field was cleared.
 wpa-key-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.

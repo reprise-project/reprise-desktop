@@ -121,6 +121,18 @@ impl Tree {
         self.nodes[0].1.set_description(question);
     }
 
+    /// Adds what a window that asks says, with a word that it waits, as a text that a reader speaks
+    /// wherever the focus is.
+    fn ask_aloud(&mut self) {
+        let root = &self.nodes[0].1;
+        let Some(question) = root.description() else { return };
+        let said = [root.label().unwrap_or_default(), question, &tr!("asks-elsewhere")].join("\n");
+        let mut n = Node::new(Role::Label);
+        n.set_value(said);
+        n.set_live(accesskit::Live::Polite);
+        self.push(ROOT, "aloud", n);
+    }
+
     pub fn set_focus(&mut self, id: NodeId) {
         self.focus = id;
     }
@@ -330,6 +342,8 @@ pub struct Published {
     live: bool,
     /// The adapter was told that its window has the keyboard.
     focused: bool,
+    /// It was told so once: a reader went there and said what the window asks.
+    heard: bool,
     /// Set as the adapter starts over, which it does before the host reads [`Msg::Activate`].
     anew: Arc<AtomicBool>,
 }
@@ -366,6 +380,25 @@ impl Published {
             }),
             tree_id: TreeId::ROOT,
             focus,
+        }
+    }
+
+    /// [`Published::update`] where a window that `waits` without the keyboard asks aloud, as no
+    /// reader goes there: by a second update, since an adapter's first tree speaks nothing.
+    pub fn update_waiting(
+        &mut self,
+        mut tree: Tree,
+        waits: bool,
+    ) -> (accesskit::TreeUpdate, Option<accesskit::TreeUpdate>) {
+        if !waits || self.heard {
+            return (self.update(tree), None);
+        }
+        let first = (!self.is_live()).then(|| self.update(tree.clone()));
+        tree.ask_aloud();
+        let aloud = self.update(tree);
+        match first {
+            Some(first) => (first, Some(aloud)),
+            None => (aloud, None),
         }
     }
 
@@ -575,6 +608,7 @@ impl Published {
     /// first tree is focused already sends no `window:activate`, so the focus waits for that tree.
     pub fn window_focus(&mut self, on: bool) -> Option<bool> {
         let on = on && self.live;
+        self.heard |= on;
         (std::mem::replace(&mut self.focused, on) != on).then_some(on)
     }
 }
@@ -1869,6 +1903,37 @@ mod tests {
         assert!(second.tree.is_none());
         p.reset();
         assert_eq!(p.update(tree("B2")).nodes.len(), 3);
+    }
+
+    #[test]
+    fn a_question_that_comes_up_without_the_keyboard_is_spoken_until_it_had_it_once() {
+        let tree = |question: Option<&str>| {
+            let mut t = Tree::window("Run As", (10, 10));
+            if let Some(question) = question {
+                t.ask(question.into());
+            }
+            t
+        };
+        let spoken = |update: &accesskit::TreeUpdate| {
+            let live = update.nodes.iter().find(|(_, n)| n.live().is_some());
+            live.and_then(|(_, n)| n.value().map(str::to_owned))
+        };
+        let asks = || tree(Some("Type it."));
+        let mut p = Published::default();
+        let (first, aloud) = p.update_waiting(asks(), true);
+        assert_eq!(spoken(&first), None, "a first tree speaks nothing");
+        let said =
+            "Run As\nType it.\nThis window does not have the keyboard. Switch to it to answer.";
+        assert_eq!(aloud.as_ref().and_then(spoken).as_deref(), Some(said));
+        p.window_focus(true);
+        assert!(p.update_waiting(asks(), false).1.is_none());
+        p.window_focus(false);
+        assert_eq!(spoken(&p.update_waiting(asks(), true).0), None, "left on purpose");
+        let mut p = Published::default();
+        p.update(asks());
+        assert_eq!(spoken(&p.update_waiting(asks(), true).0).as_deref(), Some(said));
+        let mut p = Published::default();
+        assert_eq!(p.update_waiting(tree(None), true).1.as_ref().and_then(spoken), None);
     }
 
     #[test]

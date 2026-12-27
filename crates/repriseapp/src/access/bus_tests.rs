@@ -149,14 +149,14 @@ fn a_window_with_the_keyboard_is_activated_once_each_time_a_reader_takes_its_tre
     let mut win = SlotAccess::new(MAIN, None);
     win.window_focus(true);
     win.connect(MAIN, &tx);
-    win.publish(true, notepad);
+    win.publish(true, false, notepad);
     let mut heard = Vec::new();
     for _ in 0..2 {
         reader.turn(true);
         assert_eq!(next(&rx), Msg::Activate(MAIN));
         win.held(true);
-        win.publish(true, notepad);
-        win.publish(true, notepad);
+        win.publish(true, false, notepad);
+        win.publish(true, false, notepad);
         // The adapter drops the events still queued when the bus goes off.
         reader.hear("focused", &mut heard);
         reader.turn(false);
@@ -166,9 +166,9 @@ fn a_window_with_the_keyboard_is_activated_once_each_time_a_reader_takes_its_tre
     reader.turn(true);
     assert_eq!(next(&rx), Msg::Activate(MAIN));
     // A draw publishes before the loop comes to the adapter's message.
-    win.publish(true, notepad);
+    win.publish(true, false, notepad);
     win.held(true);
-    win.publish(true, notepad);
+    win.publish(true, false, notepad);
     win.window_focus(false);
     let one = ["Activate", "focused"];
     reader.hear("Deactivate", &mut heard);

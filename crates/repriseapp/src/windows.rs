@@ -916,6 +916,7 @@ impl WindowHandler for Host {
         s.fit = Fit { size: s.fit.size, ..fit };
         if s.mapped {
             s.activation.configured(configure.is_activated());
+            s.access.state.dirty = true;
         }
         let suspended = configure.state.contains(WindowState::SUSPENDED);
         let suspend_changed = std::mem::replace(&mut s.suspended, suspended) != suspended;

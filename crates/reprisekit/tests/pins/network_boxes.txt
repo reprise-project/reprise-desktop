@@ -3,18 +3,22 @@ Classic connect a9105fb683b10347 f4f4091370e7621c
 Classic connecting ec0a8968017ad143 262b94c42d364ed0
 Classic smb retry d89a173b13009dae 7b6a20868778c761
 Classic sftp no keyring 1fcba2513cf9dbb8 9f31626b27572139
+Classic sftp elsewhere 8ce5ffeaa3544d61 382f07be515a81b1
 Blue connect failed 5af53d0db647597f 8d98ef51acb78c9b
 Blue connect 9fb4b77a8ffc2cbc fc0df4da307cc585
 Blue connecting ecf901336b78ebb1 9c56339889451595
 Blue smb retry 17f515ea27dd07fb 0c0c6df703159bab
 Blue sftp no keyring 8f1333765a9681aa f615cf27157be221
+Blue sftp elsewhere 14378c8f68add63e ca8c6eab8ecc4054
 Glass Light connect failed 7b48efd1486b4f21 03f1f51dab4747f6
 Glass Light connect 2730cea648126b64 a6b8d2010f62c0f2
 Glass Light connecting 8725274b4728ad53 e5943918002af35c
 Glass Light smb retry 59f2eaa9083a804f edc3e5b592b7a4c1
 Glass Light sftp no keyring a532f104093e5788 69360f140e82c63d
+Glass Light sftp elsewhere 1b3f4aa3ca8f99b3 008c6ee414c9cbef
 Glass Dark connect failed d73f3a78be7104bb d3f4d95e83dc1336
 Glass Dark connect 3e24f3b7d4c49d75 e8042e52925f3ad6
 Glass Dark connecting 77476b3c18d9c206 d0047afedba0327e
 Glass Dark smb retry 568e4cf607ab833a f9d845af5b865ea3
 Glass Dark sftp no keyring 7a176598c1526fdf 16de56738d5ef48f
+Glass Dark sftp elsewhere 9a1bc890e75c201f a4a6874fc2f234b7

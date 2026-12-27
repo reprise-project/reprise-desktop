@@ -188,8 +188,10 @@ pub fn draw_only(
             r
         }
     };
+    // A box that comes up by itself may be without the keyboard, where typing goes elsewhere.
+    let elsewhere = form.arm.is_some() && !form.consent && !p.active;
     // An armed form's fields and default button grey while it holds input back.
-    let waiting = form.arm_waits();
+    let waiting = form.arm_waits() && !elsewhere;
     let default = form.default_button();
     for (i, it) in form.items.iter().enumerate() {
         if left_out[i] || !keep(it) {
@@ -319,10 +321,15 @@ pub fn draw_only(
                 } else {
                     draw_disabled_field(c, p, r)
                 };
-                let masked;
-                let shown = if edit.is_masked() {
-                    masked = edit.masked();
-                    &masked
+                let mut own;
+                let empty = edit.text().is_empty() && edit.cue().is_empty();
+                let cued = focused && !p.active && empty && (elsewhere || edit.is_secret());
+                let shown = if edit.is_masked() || cued {
+                    own = edit.masked();
+                    if cued {
+                        own.set_cue(tr!("type-here-cue"));
+                    }
+                    &own
                 } else {
                     edit
                 };
