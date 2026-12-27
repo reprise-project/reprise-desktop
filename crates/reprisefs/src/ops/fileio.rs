@@ -125,6 +125,15 @@ pub(crate) fn open_now(path: &Path) -> io::Result<(std::fs::File, std::fs::Metad
     Ok((file, stat))
 }
 
+/// [`stat_now`] of the file that `path` names, through links.
+pub fn stat_target_now(path: &Path) -> io::Result<std::fs::Metadata> {
+    let own = stat_now(path)?;
+    match own.is_symlink() {
+        true => stat_now(&std::fs::canonicalize(path)?),
+        false => Ok(own),
+    }
+}
+
 /// What the folder of `path` lists it with: an SMB share asks its server for that also while the
 /// file is open here. A server ignores case, so a name in another case counts if none is equal.
 pub(crate) fn listed_ino(path: &Path) -> io::Result<Option<u64>> {

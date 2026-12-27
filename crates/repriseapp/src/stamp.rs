@@ -68,17 +68,17 @@ impl Seen {
         Seen { mtime: m.mtime(), mtime_nsec: m.mtime_nsec(), len: m.len(), ino: m.ino() }
     }
 
-    /// The file at `path` now, None when it was removed. A server that does not answer, which on some
-    /// shares looks like a removed file, is an error.
+    /// The file at `path` as its server tells it now, None when it was removed. No answer, which on
+    /// some shares looks like a removed file, is an error.
     pub fn now(path: &Path) -> std::io::Result<Option<Seen>> {
-        if let Ok(m) = std::fs::metadata(path) {
+        if let Ok(m) = reprisefs::ops::stat_target_now(path) {
             return Ok(Some(Seen::of(&m)));
         }
         if let Some(silent) = reprisefs::netshare::silent(path) {
             return Err(silent);
         }
         // The share answers, perhaps only again.
-        match std::fs::metadata(path) {
+        match reprisefs::ops::stat_target_now(path) {
             Ok(m) => Ok(Some(Seen::of(&m))),
             Err(e) => match e.kind() {
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => Ok(None),
@@ -124,6 +124,27 @@ mod tests {
         rewrite(&path, b"his!", 2);
         assert!(!holds(before.holding(b"hers"), &path));
         assert!(holds(before.holding(b"his!"), &path), "read after his write");
+    }
+
+    #[test]
+    fn a_save_on_another_computer_is_seen_while_this_one_remembers_the_old_file() {
+        use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let (share, link) = (t.path().join("share"), t.path().join("link.txt"));
+        std::fs::create_dir(&share).unwrap();
+        std::os::unix::fs::symlink("share/a.txt", &link).unwrap();
+        let len = std::sync::Arc::new(AtomicU64::new(3));
+        let _share = reprisebus::testsession::StoppedMount::remembered(&share, len.clone());
+        for path in [share.join("a.txt"), link] {
+            let before = Stamp::of(&path).unwrap();
+            assert!(holds(before, &path), "{}", path.display());
+            len.fetch_add(1, Relaxed);
+            assert_eq!(Stamp::of(&path).unwrap().file, before.file, "from memory");
+            assert!(!holds(before, &path), "{}", path.display());
+        }
     }
 
     #[test]
