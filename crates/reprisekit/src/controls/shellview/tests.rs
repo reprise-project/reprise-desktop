@@ -330,6 +330,13 @@ fn right_and_left_go_through_all_thumbnails_row_after_row() {
         assert_eq!(sv.selection.picked(), Some(i));
     }
     assert!(!step(&mut sv, Step::Left, &lay, Mods::default()));
+    let short = Rect::new(0, 0, 400, 150);
+    sv.top = layout(&sv, short, &ControlMetrics::CLASSIC).max_top;
+    let away = layout(&sv, short, &ControlMetrics::CLASSIC);
+    assert!(away.cells[0].bottom() <= away.body.y);
+    assert!(!step(&mut sv, Step::First, &away, Mods::default()));
+    let back = layout(&sv, short, &ControlMetrics::CLASSIC);
+    assert!(back.cells[0].y >= back.body.y, "Home shows the first again");
 }
 
 #[test]

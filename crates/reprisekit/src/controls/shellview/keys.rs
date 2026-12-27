@@ -1,5 +1,5 @@
 use super::details::with_details;
-use super::scroll::{ensure_visible, hstep};
+use super::scroll::{ensure_visible, follow, hstep};
 use super::{Layout, Mode, ShellView};
 use crate::controls::iconview;
 use crate::gridstep::Step;
@@ -47,6 +47,7 @@ pub fn step(sv: &mut ShellView, dir: Step, lay: &Layout, mods: Mods) -> bool {
     // An arrow that finds no cell past an unselected focus selects the focus, as Details does.
     let stays = next == sv.selection.focus && next.is_some_and(|i| !sv.selection.is(i));
     if next == sv.selection.focus && !stays {
+        follow(sv, lay);
         return false;
     }
     let Some(to) = next else { return false };

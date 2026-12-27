@@ -63,6 +63,18 @@ fn an_item_out_of_view_is_scrolled_in_under_its_rename_box_and_once_renamed() {
         std::fs::rename(dir.path().join("z.txt"), dir.path().join("a0.txt")).expect("rename");
         ex.refresh(&mut ctx);
     }
+
+    let shortcut = dir.path().join("s.desktop");
+    let text = "[Desktop Entry]\nType=Application\nName=0\nExec=true\n";
+    reprisefs::apps::write_launcher(&shortcut, text).expect("write");
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.select_shown(&[ex.items[0].path.clone()], &mut ctx);
+    ex.run(Command::Rename, &mut ctx);
+    ex.sv.edit.as_mut().expect("the box is up").1 = TextEdit::new("z", false);
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
+    assert_eq!(ex.selected_paths(), [shortcut]);
+    assert!(in_view(&ex, &ctx), "a shortcut under its new label");
 }
 
 #[test]
