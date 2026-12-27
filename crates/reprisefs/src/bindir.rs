@@ -2,7 +2,8 @@
 //! Restore of a Recycle Bin goes through here.
 
 use crate::ops::at::{
-    c_name, c_path, create_at, cwd, mkdir_at, open_at, open_dir, rename_free, stat_at, stat_fd,
+    c_name, c_path, create_at, cwd, is_held, mkdir_at, open_at, open_dir, rename_free, stat_at,
+    stat_fd,
 };
 use crate::ops::{Mount, sync_each};
 use crate::progress::Meter;
@@ -156,7 +157,8 @@ impl BinDir {
         let expunged = self.expunged()?;
         // Held, so an item that takes the name meanwhile is told from it by its id.
         let held = open_at(files, &from, libc::O_PATH | libc::O_NOFOLLOW)?;
-        if !is(&stat_fd(held.as_fd())?) {
+        let found = stat_fd(held.as_fd())?;
+        if !is(&found) {
             return Err(changed());
         }
         #[cfg(test)]
@@ -170,8 +172,8 @@ impl BinDir {
                 moved => break moved.map(|()| (aside, at))?,
             }
         };
-        let id = |st: libc::stat| (st.st_dev, st.st_ino);
-        if stat_at(to, &at).ok().map(id) != stat_fd(held.as_fd()).ok().map(id) {
+        let id = (found.st_dev, found.st_ino);
+        if !stat_at(to, &at).is_ok_and(|st| is_held(&st, held.as_fd(), id)) {
             rename_free(to, &at, files, &from)?;
             return Err(changed());
         }
@@ -339,11 +341,10 @@ impl BinDir {
         let (Sub::Dir(files), Sub::Dir(info)) = (&self.files, &self.info) else {
             return Err(io::ErrorKind::NotFound.into());
         };
-        // The moved entry is compared with this held item, not with `id`: an overlay copy-up can
-        // give a lower file a new id, which the held item shares; an item swapped in still differs.
+        // Held, so an item that takes the name meanwhile is told from it by its id.
         let held = open_at(dir, name, libc::O_PATH | libc::O_NOFOLLOW)?;
-        let held_id = || stat_fd(held.as_fd()).map(|st| (st.st_dev, st.st_ino));
-        if held_id()? != id {
+        let st = stat_fd(held.as_fd())?;
+        if (st.st_dev, st.st_ino) != id {
             return Err(changed());
         }
         #[cfg(test)]
@@ -368,7 +369,7 @@ impl BinDir {
             match moved {
                 Ok(())
                     if stat_at(files.as_fd(), &to)
-                        .is_ok_and(|st| held_id().ok() == Some((st.st_dev, st.st_ino))) =>
+                        .is_ok_and(|st| is_held(&st, held.as_fd(), id)) =>
                 {
                     return Ok(stem);
                 }

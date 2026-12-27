@@ -16,7 +16,9 @@ use super::{Bins, Trashed, bin_root, folder_of, info_name, item_name, topdir_of}
 use crate::bincap;
 use crate::bindir::{self, BinDir, with_owner_write};
 use crate::ops::LeftOut;
-use crate::ops::at::{c_name, keep_open, open_at, proc_path, rename_free, stat_at, stat_fd};
+use crate::ops::at::{
+    c_name, is_held, keep_open, open_at, proc_path, rename_free, stat_at, stat_fd,
+};
 use crate::undo::FileId;
 
 /// Makes the bin folder `t` with `mode` unless it is still there as `t` lists it, and dates it now:
@@ -80,9 +82,6 @@ pub(crate) fn move_by_entry(
     let ((from, name), (into, leaf)) = (open(at)?, open(to)?);
     // Held, so an item that takes the name meanwhile is told from it by its id.
     let held = open_at(from.as_fd(), &name, libc::O_PATH | libc::O_NOFOLLOW)?;
-    let is_held = |st: libc::stat| {
-        stat_fd(held.as_fd()).is_ok_and(|h| (h.st_dev, h.st_ino) == (st.st_dev, st.st_ino))
-    };
     let st = stat_fd(held.as_fd())?;
     if (st.st_dev, st.st_ino) != id {
         return Err(bindir::changed());
@@ -101,7 +100,7 @@ pub(crate) fn move_by_entry(
             }
             moved => moved?,
         }
-        if !stat_at(into.as_fd(), &leaf).is_ok_and(is_held) {
+        if !stat_at(into.as_fd(), &leaf).is_ok_and(|st| is_held(&st, held.as_fd(), id)) {
             rename_free(into.as_fd(), &leaf, from.as_fd(), &name)?;
             return Err(bindir::changed());
         }

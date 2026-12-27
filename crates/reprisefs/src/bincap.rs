@@ -1120,15 +1120,21 @@ mod tests {
 
     #[test]
     fn a_job_that_starts_while_room_is_made_keeps_every_later_item_with_its_record() {
-        let (_t, root) = two_items();
-        let mut asked = 0;
-        let purged = make_room(&root, 30, OsStr::new(""), |_| {
-            asked += 1;
-            asked == 1
-        });
-        assert_eq!(purged, [root.join("files/a")]);
-        assert_eq!(kids(root.join("files")), ["b"]);
-        assert_eq!(kids(root.join("info")), ["b.trashinfo"]);
+        for by_name in [false, true] {
+            let (_t, root) = two_items();
+            let mut asked = 0;
+            let mut purge = || {
+                make_room(&root, 30, OsStr::new(""), |_| {
+                    asked += 1;
+                    asked == 1
+                })
+            };
+            let purged =
+                if by_name { crate::testfs::by_name(libc::ENOENT, purge) } else { purge() };
+            assert_eq!(purged, [root.join("files/a")], "{by_name}");
+            assert_eq!(kids(root.join("files")), ["b"]);
+            assert_eq!(kids(root.join("info")), ["b.trashinfo"]);
+        }
     }
 
     #[test]

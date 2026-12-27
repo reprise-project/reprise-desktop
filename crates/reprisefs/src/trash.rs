@@ -3341,7 +3341,9 @@ mod tests {
         let swapping = |src: &Path, aside: &Path| {
             let (src, aside) = (src.to_path_buf(), aside.to_path_buf());
             let swap = move || {
-                fs::rename(&src, &aside).unwrap();
+                // Not a rename, which the held file would follow.
+                fs::hard_link(&src, &aside).unwrap();
+                fs::remove_file(&src).unwrap();
                 fs::write(&src, "theirs").unwrap();
             };
             crate::bindir::BEFORE_MOVE.set(Some(Box::new(swap)));
@@ -3357,22 +3359,33 @@ mod tests {
         ];
 
         for (i, (root, binned)) in tries.iter().enumerate() {
-            fs::write(&src, "mine").unwrap();
-            let id = crate::undo::file_id(&src).unwrap();
-            swapping(&src, &aside);
-            let refused = binned(id);
-            crate::bindir::BEFORE_MOVE.set(None);
+            for by_name in [None, Some(libc::ENOENT), Some(libc::ESTALE)] {
+                fs::write(&src, "mine").unwrap();
+                let id = crate::undo::file_id(&src).unwrap();
+                swapping(&src, &aside);
+                let bin = || match by_name {
+                    Some(e) => crate::testfs::by_name(e, || binned(id)),
+                    None => binned(id),
+                };
+                let refused = bin();
+                crate::bindir::BEFORE_MOVE.set(None);
 
-            assert_eq!(
-                refused.map(|t| t.files).unwrap_err().to_string(),
-                "the item holding its name changed as it went to the Recycle Bin",
-                "try {i}"
-            );
-            assert_eq!(read(&src), "theirs", "try {i}: the swapped-in item is back");
-            assert_eq!(read(&aside), "mine", "try {i}");
-            assert!(names(&root.join("files")).is_empty(), "try {i}");
-            assert!(names(&root.join("info")).is_empty(), "try {i}");
-            fs::remove_file(&aside).unwrap();
+                assert_eq!(
+                    refused.map(|t| t.files).unwrap_err().to_string(),
+                    "the item holding its name changed as it went to the Recycle Bin",
+                    "try {i} {by_name:?}"
+                );
+                assert_eq!(read(&src), "theirs", "try {i}: the swapped-in item is back");
+                assert_eq!(read(&aside), "mine", "try {i} {by_name:?}");
+                assert!(names(&root.join("files")).is_empty(), "try {i} {by_name:?}");
+                assert!(names(&root.join("info")).is_empty(), "try {i} {by_name:?}");
+
+                fs::rename(&aside, &src).unwrap();
+                let t = bin().unwrap();
+                assert_eq!(read(&t.files), "mine", "try {i} {by_name:?}");
+                fs::remove_file(&t.files).unwrap();
+                fs::remove_file(&t.info).unwrap();
+            }
         }
     }
 
@@ -3925,19 +3938,23 @@ mod tests {
     #[test]
     fn undoing_a_whole_restore_merge_on_a_drive_lists_the_folder_as_it_was() {
         // A drive's trash records the path from the drive's top; the folder made again does too.
-        let (_t, bins, drive) = drives();
-        let old = [("a.txt", "a"), ("r.txt", "old r")];
-        let (dir, put, back) =
-            restore_merge(&bins, &drive, &old, &[("r.txt", "new r")], &["r.txt"]);
-        assert!(topdir_of(bin_root(&put.files).unwrap()).is_some(), "in the drive's trash");
+        let undone = || {
+            let (_t, bins, drive) = drives();
+            let old = [("a.txt", "a"), ("r.txt", "old r")];
+            let (dir, put, back) =
+                restore_merge(&bins, &drive, &old, &[("r.txt", "new r")], &["r.txt"]);
+            assert!(topdir_of(bin_root(&put.files).unwrap()).is_some(), "in the drive's trash");
 
-        let (error, reversed) = undo_merge(back, &bins);
+            let (error, reversed) = undo_merge(back, &bins);
 
-        assert!(error.is_none() && reversed.passed.is_empty(), "{error:?} {reversed:?}");
-        assert_eq!(read(&dir.join("r.txt")), "new r");
-        assert_binned_today(&put);
-        assert!(read(&put.info).contains("Path=D\n"), "{}", read(&put.info));
-        assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
+            assert!(error.is_none() && reversed.passed.is_empty(), "{error:?} {reversed:?}");
+            assert_eq!(read(&dir.join("r.txt")), "new r");
+            assert_binned_today(&put);
+            assert!(read(&put.info).contains("Path=D\n"), "{}", read(&put.info));
+            assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
+        };
+        undone();
+        crate::testfs::by_name(libc::ENOENT, undone);
     }
 
     #[test]

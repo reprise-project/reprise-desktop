@@ -6012,8 +6012,8 @@ fn a_merge_within_a_drive_flushes_each_entry_before_the_next_and_so_does_its_und
     }
 }
 
-/// Runs with swaps, with hard links only, and with neither, on a FUSE drive whose program takes a
-/// swap for a rename.
+/// Runs with swaps, with hard links only, with neither, on a FUSE drive whose program takes a swap
+/// for a rename, and on one like that of ntfs-3g ([`crate::testfs::by_name`]).
 fn each_way(run: impl Fn(&str)) {
     for way in ["swap", "link", "bare"] {
         NO_EXCHANGE.set(way == "link");
@@ -6022,7 +6022,7 @@ fn each_way(run: impl Fn(&str)) {
         run(way);
     }
     NO_LINK.set(false);
-    FS_TYPE.set(None);
+    crate::testfs::by_name(libc::ENOENT, || run("by name"));
 }
 
 #[test]
