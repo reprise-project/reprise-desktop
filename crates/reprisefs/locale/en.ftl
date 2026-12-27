@@ -147,6 +147,7 @@ archive-no-cache = there is no cache folder to copy it to.
 archive-no-runtime = it is on an encrypted drive, and there is no runtime folder to copy it to.
 background-no-data-dir = there is no data folder to keep the picture in.
 background-no-name = the picture has no file name.
+background-encrypted = Copy the picture out of its compressed folder first, as that folder is on an encrypted drive.
 archive-locked = it is password-protected.
 archive-wrong-key = the password given does not open it.
 archive-not-held = it no longer holds { $name }.
