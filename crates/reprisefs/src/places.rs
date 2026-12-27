@@ -552,6 +552,11 @@ impl Mount<'_> {
         mount_path(self.point)
     }
 
+    /// Whether a FUSE program keeps it, other than a disk's driver (`fuseblk`).
+    pub fn is_program(&self) -> bool {
+        self.fs == b"fuse" || self.fs.starts_with(b"fuse.")
+    }
+
     /// Whether it is the one that holds every share gvfs mounted.
     pub fn is_gvfs(&self) -> bool {
         self.fs == GVFS_FS.as_bytes()

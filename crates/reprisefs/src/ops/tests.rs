@@ -5774,6 +5774,37 @@ fn a_move_to_another_drive_that_could_not_write_the_copy_changes_nothing() {
 }
 
 #[test]
+fn a_put_on_a_drive_that_hides_what_it_could_not_write_changes_nothing() {
+    use crate::progress::Cause;
+    let room = 5 << 30;
+    for (told, left, want) in [
+        (true, 0, Some(Cause::Full)),
+        (true, 40 << 10, Some(Cause::Full)),
+        (true, room, Some(Cause::Gone)),
+        (false, 0, Some(Cause::Full)),
+        (false, 40 << 10, None),
+        (false, room, None),
+    ] {
+        for (name, op) in [("a.txt", DropOp::Copy), ("a.txt", DropOp::Move), ("R", DropOp::Move)] {
+            let b = Binned::new();
+            b.write("src/a.txt", "new");
+            b.write("dest/a.txt", "old");
+            b.write("src/R/in/b.txt", "new");
+            b.write("dest/R/there.txt", "there");
+            let before = b.tree();
+            crate::trash::CROSS_MOUNTS.set(true);
+            let put =
+                crate::testfs::hiding(told, left, || b.put(name, op, &AtomicBool::new(false)));
+            crate::trash::CROSS_MOUNTS.set(false);
+            let cause = put.err().map(|u| Cause::of(&u.error.into_io()));
+            let row = format!("{name} {op:?}, told: {told}, {left} left");
+            assert_eq!(cause, want, "{row}");
+            assert_eq!(b.tree() == before, want.is_some(), "{row}");
+        }
+    }
+}
+
+#[test]
 fn a_put_over_a_file_flushes_the_old_one_in_the_bin_and_then_the_new_one_where_it_landed() {
     let replaced = &[
         "Trash/files",
