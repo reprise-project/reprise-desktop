@@ -12,4 +12,4 @@ Glass clock 844729eb9e87a96f d5ff0bb67ef18192
 Glass clock alt 542ab8c63676d96c 35f0050b597adcb8
 Glass calendar 0f780993ee5afe19 c4e3eddb06aba061
 Glass meter 8251c24a4803fd60 50968498a42a8d31
-Glass meter alt f6253f0b72694d30 bc46f9632c808f9a
+Glass meter alt bf06b9152c43d063 212dbb5476759495

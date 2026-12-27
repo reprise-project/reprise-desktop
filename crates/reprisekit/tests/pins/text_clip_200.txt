@@ -249,7 +249,6 @@ blue-variants.png "Steel: task pane" x1
 blue-variants.png "Steel: toolbar" x1
 blue-variants.png "Steel: tooltip" x1
 blue-variants.png "Type" x40
-desk-widgets.png "Memory 42%" x1
 glass-contrast-controls.png "(None)" x20
 glass-contrast-controls.png "10" x8
 glass-contrast-controls.png "Default" x4
@@ -301,7 +300,6 @@ glass-dark.png "Item 4" x2
 glass-dark.png "Item 5" x2
 glass-dark.png "Item 6" x2
 glass-dark.png "Letters" x1
-glass-dark.png "Message Text" x1
 glass-dark.png "Music" x1
 glass-dark.png "My Music" x3
 glass-dark.png "My Pictures" x3
@@ -322,10 +320,6 @@ glass-dark.png "notes.txt" x3
 glass-dark.png "report.odt" x3
 glass-dark.png "setup.exe" x3
 glass-dialogs.png "Paired" x2
-glass-popups.png "Built-in display" x1
-glass-popups.png "Night light" x1
-glass-popups.png "Not adjustable" x1
-glass-popups.png "Settings..." x1
 glass.png "(None)" x6
 glass.png "0..." x2
 glass.png "1 KB" x3
@@ -360,7 +354,6 @@ glass.png "Item 4" x2
 glass.png "Item 5" x2
 glass.png "Item 6" x2
 glass.png "Letters" x1
-glass.png "Message Text" x1
 glass.png "Music" x1
 glass.png "My Music" x3
 glass.png "My Pictures" x3

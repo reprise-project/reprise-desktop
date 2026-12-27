@@ -1,4 +1,3 @@
-backgrounds cut "Message Text" x1
 calendar-events ellipsized "Team offsite planning" x2  # an event title in the calendar's column
 calendar-events@2 ellipsized "Team offsite planning" x2  # an event title in the calendar's column
 caption-tabs ellipsized "user@host: ~" x1  # a window title on a caption tab
@@ -18,18 +17,13 @@ doc-tabs ellipsized "~/projects" x11  # an icon shares each narrow tab in the ic
 file-dialog ellipsized "9/12/2026 10:13 AM" x5  # a date in a Details column the user can widen
 file-dialog-blue-dark ellipsized "9/12/2026 10:13 AM" x5
 glass cut "Group box" x1
-glass cut "Message Text" x1
 glass cut "On the page" x1
 glass ellipsized "14/09/2026 21:40" x15
 glass-contrast-controls cut "Group box" x4
 glass-contrast-controls cut "On the page" x4
 glass-dark cut "Group box" x1
-glass-dark cut "Message Text" x1
 glass-dark cut "On the page" x1
 glass-dark ellipsized "14/09/2026 21:40" x15
-glass-popups cut "Built-in display" x1
-glass-popups cut "Night light" x1
-glass-popups cut "Settings..." x1
 grouped-views ellipsized "OpenDocument Text" x2
 grouped-views@2 ellipsized "OpenDocument Text" x2
 import-sheet ellipsized "Touchpad natural scrolling" x4  # an imported setting's name in the sheet's list
