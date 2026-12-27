@@ -122,7 +122,7 @@ impl ImportApp {
             Ok(()) => (tr!("imported", count = picked.len(), desktop = plan.name), true),
             Err(e) => {
                 log::warn!("import from {}: {e}", plan.name);
-                (tr!("import-failed", error = e.to_string()), false)
+                (tr!("import-failed", error = e), false)
             }
         };
         let forms = ctx.forms();

@@ -343,6 +343,36 @@ const RULES: &[Rule] = &[
         right: &[],
         instead: "str::floor_char_boundary or ceil_char_boundary",
     },
+    Rule {
+        banned: &[
+            "= e.to_string()",
+            "= err.to_string()",
+            "= error.to_string()",
+            "=> e.to_string()",
+            "Text(e.to_string())",
+        ],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisekit/src/ioerr.rs",
+        right: &[
+            // Not from the system: a key, PAM's words, or a `PutError`, which words its own.
+            ("crates/reprisefs/src/autostart.rs", "Some(e) =>"),
+            ("crates/apps/login/src/worker.rs", "let text ="),
+            ("crates/reprisefs/src/extract.rs", "put-unflushed"),
+            ("crates/reprisefs/src/jobs.rs", "let why ="),
+            ("crates/reprisefs/src/ops.rs", "let why ="),
+            // The bus's error, whose reply has a message of its own.
+            ("crates/apps/bluetooth/src/bz/bus.rs", "None =>"),
+            ("crates/apps/network/src/nm/bus/call.rs", "let raw ="),
+            ("crates/apps/printers/src/pkhelper.rs", "pkhelper-no-bus"),
+            // For a log, or without the toolkit.
+            ("crates/apps/accounts-helper/src/lib.rs", "let s ="),
+            ("crates/apps/rdp/src/seat.rs", "Err(e) =>"),
+            ("crates/repriseconfine/src/helper.rs", "Err(e) =>"),
+        ],
+        instead: "reprisekit::ioerr::why, why_ended or start_why, as the system's text is English \
+                  with a number",
+    },
 ];
 
 /// The lines of `text` that `part` holds, with their numbers.
