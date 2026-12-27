@@ -1586,6 +1586,20 @@ fn save_as_writes_the_encoding_picked_and_the_document_keeps_it() {
     assert_eq!(encoding(&np), Some(3), "Save As starts on the document's encoding");
 }
 
+#[test]
+fn encodings_cut_on_a_narrow_screen_still_read_apart() {
+    let (mut np, ctx) = (Notepad::new(None), test_ctx());
+    np.saveas_dialog();
+    let form = np.saveas.as_mut().and_then(FileDlg::extra_mut).expect("row");
+    let items = &form.combo_mut("encoding").expect("the encodings").items;
+    let width = ctx.text.measure("Central European", false, 11);
+    let cut = |it: &reprisekit::controls::combo::ListItem| {
+        ctx.text.ellipsize_keeping(&it.text, it.keep, width, false, 11).into_owned()
+    };
+    let shown: std::collections::BTreeSet<String> = items.iter().map(cut).collect();
+    assert_eq!(shown.len(), items.len(), "{shown:?}");
+}
+
 fn pick_encoding(dlg: Option<&mut FileDlg>, row: usize) {
     let form = dlg.and_then(FileDlg::extra_mut).expect("the Encoding row");
     if let Some(c) = form.combo_mut("encoding") {

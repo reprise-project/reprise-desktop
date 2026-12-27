@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::opening::Missing;
-use reprisekit::controls::combo::{self, Combo};
+use reprisekit::controls::combo::{self, Combo, ListItem};
 use reprisekit::controls::filedlg;
 
 const ENCODING: &str = "encoding";
@@ -11,12 +11,19 @@ const ENCODING_ROW_H: i32 = combo::COMBO_H + 8;
 /// As far below its combo's top as the Files of type label.
 const ENCODING_LABEL_DY: i32 = 3;
 
+/// A name cut on a narrow screen keeps its brackets, as two are told apart only there.
+fn encoding_item(name: &&str) -> ListItem {
+    let keep = name.rfind('(').map_or(0, |at| name.len() - at);
+    ListItem { keep, ..ListItem::new(*name) }
+}
+
 /// The label sits under Files of type's, the combo of `names` under that field.
 fn encoding_row(names: &[&str], selected: usize) -> Form {
     let field =
         Rect::new(filedlg::FIELD_X, filedlg::EXTRA_Y, filedlg::field_w(CLIENT.0), combo::COMBO_H);
-    let combo =
-        Item::new(ENCODING, field, Control::Combo(Combo::new(names, selected, names.len())));
+    let items = names.iter().map(encoding_item).collect();
+    let combo = Combo::with_items(items, selected, names.len());
+    let combo = Item::new(ENCODING, field, Control::Combo(combo));
     Form::new(vec![
         Item::label_at(
             "encoding-label",
