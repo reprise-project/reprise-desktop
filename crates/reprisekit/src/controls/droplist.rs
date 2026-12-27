@@ -298,8 +298,9 @@ impl<T: Drops> Hosted for Popped<'_, T> {
             return Vec::new();
         }
         let list = layout(self.owner.list(), self.field, None, &self.cm).list;
-        let (f, x) = (self.field, list.x.min(self.field.x));
-        vec![Spot { rect: list, anchor: Anchor::Below(Rect::new(x, f.y, f.right() - x, f.height)) }]
+        // Off the field, not off where the list is: the field moves as the window changes size.
+        let (f, w) = (self.field, list.width);
+        vec![Spot { rect: list, anchor: Anchor::Below(Rect::new(f.right() - w, f.y, w, f.height)) }]
     }
 
     fn place(&mut self, level: usize, origin: (i32, i32)) {

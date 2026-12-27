@@ -178,11 +178,17 @@ fn a_list_wider_than_its_field_ends_at_the_fields_right_edge() {
     t.list.min_width = 90;
     let lay = layout(&t.list, field, None, &cm);
     assert_eq!((lay.list.x, lay.list.right()), (70, 160));
-    let popped = droplist::Popped { owner: &mut t, field, cm, px: 11 };
+    let mut popped = droplist::Popped { owner: &mut t, field, cm, px: 11 };
     assert!(popped.under_typing(), "its popup leaves the box the keys");
     let spots = popped.spots();
     assert!(
         matches!(spots[0].anchor, Anchor::Below(r) if (r.x, r.right()) == (70, 160)),
         "the popup opens under the list's own span"
+    );
+    popped.place(0, (70, 40));
+    popped.field.x += 500;
+    assert!(
+        matches!(popped.spots()[0].anchor, Anchor::Below(r) if (r.x, r.right()) == (570, 660)),
+        "the window grew, and the field went along with its right edge"
     );
 }
