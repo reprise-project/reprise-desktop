@@ -38,6 +38,10 @@ pub fn ensure_visible(sv: &mut ShellView, i: usize, lay: &Layout) {
         _ => {
             let by = PageScroll::reveal((body.y, body.bottom()), (cell.y, cell.bottom()));
             sv.top = sv.top.saturating_add_signed(by as isize);
+            // The margin or the group's heading above the first row comes along.
+            if by < 0 && cell.y == lay.cells[0].y {
+                sv.top = 0;
+            }
         }
     }
 }
