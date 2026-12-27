@@ -85,9 +85,6 @@ polkit-switch =
     }
 # An account keeps its password and has to pick a new one when it logs on next.
 polkit-expire = Ask { $account } for a new password at the next log on?
-# The files of a deleted account go to another one. $account is the user name it had, $uid its
-# user ID, $home its folder, $to who gets the files.
-polkit-give-files = Give the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left in { $home } to { $to }, remove its scheduled jobs and fingerprints, and end its background programs?
 # A change to who can log on over Remote Desktop. $account names whose; $on is yes when it
 # is to be let in, no when it no longer is.
 polkit-remote-log-on =
@@ -108,12 +105,14 @@ polkit-add =
            *[standard] Standard user
         } account { $account }?
     }
-# After an account was deleted. $known says which of $account, the user name it had, and $home,
-# the folder it kept, are known; $uid is its user ID.
-polkit-hand-over =
-    { $known ->
-        [account-home] Make root the owner of { $home } and the other files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left on this computer, remove its scheduled jobs and fingerprints, and end its background programs?
-        [account] Make root the owner of the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left on this computer, remove its scheduled jobs and fingerprints, and end its background programs?
-        [home] Make root the owner of { $home } and the other files the deleted account with user ID { NUMBER($uid, useGrouping: "false") } left on this computer, and remove its scheduled jobs?
-       *[none] Make root the owner of the files the deleted account with user ID { NUMBER($uid, useGrouping: "false") } left on this computer, and remove its scheduled jobs?
-    }
+# Deletes an account. $files is what becomes of the files in its folder $home: "remove" deletes them,
+# "give" makes $to their owner, "keep" root, "left" nobody. "none" and "mail" have no such folder.
+polkit-delete =
+    { $files ->
+        [remove] Delete the account { $account }, all files in { $home } and its mail?
+        [give] Delete the account { $account } and give its files in { $home } to { $to }?
+        [left] Delete the account { $account } and leave its files in { $home } as they are?
+        [mail] Delete the account { $account }, which has no folder of its own, and its mail?
+        [none] Delete the account { $account }, which has no folder of its own?
+       *[keep] Delete the account { $account } and make root the owner of its files in { $home }?
+    } Its scheduled jobs and fingerprints go too, and its background programs end. Files it left in shared folders like /tmp get root as their owner.

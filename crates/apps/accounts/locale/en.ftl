@@ -88,7 +88,6 @@ accounts-task-properties = Change the account
 accounts-task-remove = Remove the account
 accounts-reading = Reading the accounts...
 accounts-deleting = Deleting the account...
-accounts-handing = Handing over the account's files...
 # A row's second line; $on is "yes" while the account has a session open, "off" when it is
 # switched off, "locked" when its password is known to be locked and nothing more (a key may still
 # open it) and "none" when it opens without a password.
@@ -130,8 +129,6 @@ accounts-list = User accounts
 accounts-busy = Another change is still being made. Try again once it is done.
 accounts-unreadable = User Accounts needs AccountsService. Install the accountsservice package, then open User Accounts again.
 accounts-unread = The accounts could not be read. Close User Accounts and open it again.
-# A deleted account's files could not be handed over (account-kept-files-open).
-accounts-try-again = &Try Again
 accounts-account-failed =
     The account { $name }:
 
@@ -225,44 +222,22 @@ account-password-kept =
 account-switch-on-unsure = The password of the account may already have been changed.
 account-unreadable = The accounts could not be read, so nothing was changed.
 account-passwd-stopped = passwd stopped unexpectedly
+# These tell how far the delete of an account got. $why names what stopped it or was left, each on a
+# line of its own, after a blank line.
+account-not-deleted = The account { $login } was not deleted, and its files are as they were. Put right what is named here, then delete the account again.{ $why }
+# $uid is the number that the account had. $home is a folder of its own.
+account-home-open = The account { $login } was deleted, but its files in { $home } still belong to its old user ID { $uid }, which the next account added may be given. Before you add an account, make root the owner of that folder and close it to everybody else, in a terminal, as an administrator.{ $why }
+account-home-roots = The account { $login } was deleted, but its files were not all deleted or given away as you chose. What is left is in { $home }, which belongs to root now. An administrator can look through it in a terminal. Do not delete it before that, as another drive can still be mounted in it.{ $why }
+account-partly-given = The account { $login } was deleted and its folder { $home } is { $to }'s now, but not all of the files in it. What is named here was left as it was. An administrator can change the owner of the files there that still belong to the old user ID { $uid }, in a terminal.{ $why }
 # $places lists the shared folders searched, such as "/tmp, /var/tmp".
-# $case: whether the user ID was given to the account $taken, and whether the files' group ID $gid is told too.
-# "Try again" in these three is the button accounts-try-again.
-account-kept-files-open =
-    { $case ->
-        [taken] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, now belong to the account { $taken }, which has been given the old user ID { $uid }.
-        [taken-group] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, now belong to the account { $taken }, which has been given the old user ID { $uid }, or to the old group ID { $gid }.
-        [free-group] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid } or group ID { $gid }, which the next account or group added may be given. Try again before you add an account.
-       *[free] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid }, which the next account added may be given. Try again before you add an account.
-    }
-account-home-open = The account { $login } was deleted, but its files in { $home } still belong to its old user ID { $uid }, which the next account added may be given. Try again before you add an account.
-account-home-unsafe = The account { $login } was deleted, but its files in { $home } still belong to its old user ID { $uid }, which the next account added may be given. They were left as they are, because it is not certain that only root can change the folders above them. Before you add an account, have an administrator delete them or move them to a folder that only root can open.
-# $places lists the shared folders searched, such as "/tmp, /var/tmp".
-# $case: as for account-kept-files-open.
-account-left-files-open =
-    { $case ->
-        [taken] The account { $login } was deleted, but files it left in { $places } may now belong to the account { $taken }, which has been given the old user ID { $uid }.
-        [taken-group] The account { $login } was deleted, but files it left in { $places } may now belong to the account { $taken }, which has been given the old user ID { $uid }, or to the old group ID { $gid }.
-        [free-group] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid } or group ID { $gid }, which the next account or group added may be given. Try again before you add an account.
-       *[free] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the next account added may be given. Try again before you add an account.
-    }
-# After one of the texts here, when the folder $home still has the wrong owner. $command is for a shell.
-account-by-hand =
-    An administrator can change the owner of { $home } in a terminal with this command:
-    { $command }
-account-hand-refused = The program that changes their owner refused to run.
-# $now is "whole" when the folder $home has gone to the account $to with all that is in it, "given"
-# when some of that was left, "root" when it stopped before and root owns the folder. $why names what
-# was left, each on a line of its own.
-account-not-all-given =
-    { $now ->
-        [whole] The account { $login } was deleted, and its folder { $home } is { $to }'s now with all the files in it. Something outside that folder could not be done.{ $why }
-        [given] The account { $login } was deleted and its folder { $home } is { $to }'s now, but not all of the files in it.{ $why }
-       *[root] The account { $login } was deleted, but giving its files to { $to } stopped before the end. They are in { $home }, which only an administrator can open now, as root.{ $why }
-    }
-account-home-not-its-own = The account { $login } was not deleted, because its files cannot go to { $to }: { $home } is a link, or no folder of that account. Pick who can open them again, or delete them.
+account-outside-left = The account { $login } was deleted, and its home folder needs nothing more. But files it left in { $places } may still belong to its old user ID { $uid }, which the next account added may be given. Before you add an account, make root the owner of those files in a terminal, as an administrator.{ $why }
+# Nothing was changed in these three. The home of the account $other is in the folder $home too.
+# "Keep Files" is accounts-keep-files.
+account-home-shared = The account { $login } was not deleted, because the account { $other } uses the files in { $home } too. Choose Keep Files and pick { $other } there, or give { $other } another home folder first, in a terminal.
+# "An administrator, as root" is keep-files-root.
+account-home-not-its-own = The account { $login } was not deleted, because its files cannot go to { $to }: { $home } is a link, is no folder of that account, or is in a folder that others can change. Choose Keep Files again and pick An administrator, as root.
 # After Delete Files. Keep Files is accounts-keep-files.
-account-files-not-its-own = The account { $login } was not deleted: { $home } is a link, or belongs to somebody else, and Delete Files would delete what is in it. Choose Keep Files to delete the account alone.
+account-files-not-its-own = The account { $login } was not deleted: { $home } is a link, belongs to somebody else, or is in a folder that others can change, and Delete Files could delete what is not the account's. Choose Keep Files to delete the account alone.
 account-remote-failed = Whether the account { $login } can log on from another computer could not be changed.{ $why }
 account-expire-failed = The account { $login } could not be set to ask for a new password.{ $why }
 account-not-made = The account { $login } was not made.{ $why }

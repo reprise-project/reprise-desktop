@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 fn args(a: &[&str]) -> Vec<OsString> {
@@ -6,77 +7,21 @@ fn args(a: &[&str]) -> Vec<OsString> {
 }
 
 #[test]
-fn an_order_round_trips_through_its_command_line() {
-    for order in [
-        Order {
-            uid: 1001,
-            gid: Some(1002),
-            home: Some("/srv/-sam".into()),
-            login: Some("sam.b_1-x".into()),
-        },
-        Order { uid: 59999, gid: None, home: None, login: None },
-    ] {
-        assert_eq!(Task::parse(&order.args()), Ok(Task::HandOver(order)));
-    }
-    assert_eq!(
-        Order { uid: 1001, gid: None, home: None, login: None }.args(),
-        args(&["--hand-over", "1001", "-", "-", "-"])[..]
-    );
-}
-
-#[test]
 fn a_task_runs_only_under_its_own_switch() {
     for bad in [
         &[][..],
-        &["1001", "-", "-", "-"],
+        &["mia", "keep"],
         &["mia", "on"],
-        &["--hand-over", "mia", "on"],
+        &["--delete", "mia", "on"],
         &["--add", "mia", "on"],
         &["--remote-log-on", "mia", "standard", "keep", "Mia"],
-        &["--remote-log-on", "1001", "-", "-", "-"],
+        &["--remote-log-on", "mia", "keep"],
         &["--expire", "mia", "on"],
-        &["--hand-over=1001", "-", "-", "-"],
-        &["--Hand-Over", "1001", "-", "-", "-"],
-        &["-", "--hand-over", "1001", "-", "-", "-"],
+        &["--delete=mia", "keep"],
+        &["--Delete", "mia", "keep"],
+        &["-", "--delete", "mia", "keep"],
     ] {
         assert!(Task::parse(&args(bad)).is_err(), "{bad:?} is refused");
-    }
-}
-
-#[test]
-fn ids_outside_people_s_accounts_and_odd_spellings_are_refused() {
-    for bad in [
-        ["0", "-", "-", "-"],
-        ["999", "-", "-", "-"],
-        ["60000", "-", "-", "-"],
-        ["4294967295", "-", "-", "-"],
-        ["+1001", "-", "-", "-"],
-        ["1001 ", "-", "-", "-"],
-        ["", "-", "-", "-"],
-        ["-", "-", "-", "-"],
-        ["1001", "0", "-", "-"],
-        ["1001", "100", "-", "-"],
-        ["1001", "", "-", "-"],
-        ["1001", "-", "", "-"],
-        ["1001", "-", "home/sam", "-"],
-        ["1001", "-", "/", "-"],
-        ["1001", "-", "/srv/../etc", "-"],
-        ["1001", "-", "/srv/./sam", "-"],
-        ["1001", "-", "/srv//sam", "-"],
-        ["1001", "-", "/home/sam/", "-"],
-    ] {
-        assert!(Order::parse(&args(&bad)).is_err(), "{bad:?} is refused");
-    }
-    assert!(Order::parse(&args(&["1001", "-", "-"])).is_err(), "three arguments");
-    assert!(
-        Order::parse(&args(&["1001", "-", "-", "-", "/tmp"])).is_err(),
-        "the folders walked are the helper's own"
-    );
-    for login in ["", "/", "a/b", ".", "..", "-sam", "sam ", "sam$", "s\u{e9}", &"a".repeat(33)] {
-        assert!(
-            Order::parse(&args(&["1001", "-", "-", login])).is_err(),
-            "login {login:?} is refused"
-        );
     }
 }
 
@@ -286,39 +231,16 @@ fn a_cron_or_at_spool_loses_the_uid_s_files_and_keeps_its_folders() {
     assert!(a.join("other").exists(), "another uid's crontab stays");
 }
 
-fn give(uid: u32, gid: u32, home: &str, to: &str) -> Result<Task, String> {
-    let (uid, gid) = (uid.to_string(), gid.to_string());
-    Task::parse(&args(&[GIVE, &uid, &gid, home, "sam", to]))
-}
-
-#[test]
-fn files_are_given_only_with_a_home_and_a_plain_receiver() {
-    let task = give(1001, 1001, "/home/sam", "mia").unwrap();
-    let Task::Give(g) = &task else { panic!("{task:?}") };
-    assert_eq!((g.to.as_str(), g.order.uid), ("mia", 1001));
-    assert_eq!(Task::parse(&g.args()), Ok(task.clone()));
-    for (home, to) in [
-        ("-", "mia"),
-        ("/srv/../root", "mia"),
-        ("/home/sam", "-"),
-        ("/home/sam", ""),
-        ("/home/sam", "mia:0"),
-    ] {
-        assert!(give(1001, 1001, home, to).is_err(), "{home} {to}");
-    }
-    assert!(give(0, 1001, "/root", "mia").is_err());
-}
-
 #[test]
 fn only_another_person_s_account_receives_files() {
     for to in ["root", "nobody", "no-such-user-for-reprise"] {
-        assert!(receiver(to, 1001).is_err(), "{to}");
+        assert!(receiver(&remote::account, to, 1001).is_err(), "{to}");
     }
     let id = std::process::Command::new("id").arg("-un").output().expect("id runs");
     let me = String::from_utf8(id.stdout).unwrap();
     let a = remote::account(me.trim_end()).unwrap().expect("this account");
-    assert!(receiver(&a.name, a.uid).is_err(), "the account's own files");
-    assert_eq!(receiver(&a.name, a.uid + 1), Ok((a.uid, a.gid)));
+    assert!(receiver(&remote::account, &a.name, a.uid).is_err(), "the account's own files");
+    assert_eq!(receiver(&remote::account, &a.name, a.uid + 1), Ok((a.uid, a.gid)));
 }
 
 /// Driven from the folder itself: `/tmp` above a scratch folder is not root's alone.
@@ -462,17 +384,16 @@ fn each_task_has_a_polkit_action_of_its_own_that_only_its_switch_picks() {
     assert_eq!(
         picked,
         [
-            own("org.reprise.accounts.hand-over", HAND_OVER),
+            own("org.reprise.accounts.delete", delete::SWITCH),
             own("org.reprise.accounts.remote-log-on", remote::SWITCH),
             own("org.reprise.accounts.add", add::SWITCH),
-            own("org.reprise.accounts.give-files", GIVE),
             own("org.reprise.accounts.switch", switch::SWITCH),
             own("org.reprise.accounts.expire", expire::SWITCH),
         ]
     );
     let message = |a: &str| between(a, "<message>", "</message>").expect("a message");
-    let (hand_over, log_on) = (message(actions[0]), message(actions[1]));
-    assert!(hand_over.contains("files") && !hand_over.contains("log on"));
+    let (delete, log_on) = (message(actions[0]), message(actions[1]));
+    assert!(delete.contains("files") && !delete.contains("log on"));
     assert!(log_on.contains("log on") && !log_on.contains("files"));
     for a in actions {
         assert!(message(a).contains("$(command_line)"), "names what it is for: {a}");
@@ -492,7 +413,6 @@ fn a_crontab_named_after_the_login_goes_whoever_owns_it() {
     assert!(!spool.join("sam").exists() && !spool.join("crontabs/sam").exists());
     assert!(spool.join("ann").exists() && spool.join("crontabs/ann").exists());
     assert_eq!(remove_crontabs(spool, "sam"), Vec::<String>::new(), "none left is fine");
-    assert_eq!(name_free("root").ok(), Some(false));
 }
 
 #[test]
@@ -515,4 +435,136 @@ fn the_fingerprints_stored_under_a_name_go_and_no_link_is_followed() {
     std::os::unix::fs::symlink(prints, prints.join("top")).unwrap();
     assert!(remove_prints(&prints.join("top"), "ann").is_err());
     assert!(print("ann").exists());
+}
+
+#[test]
+fn a_deleted_home_goes_past_what_stays_and_not_where_a_link_leads() {
+    let (d, uid, gid) = scratch();
+    let home = d.path().join("a");
+    let shut = home.folder("sub/shut");
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let remove = |uid| {
+        let name = c_name(home.as_os_str()).unwrap();
+        let fd = open_at(libc::AT_FDCWD, &name, FOLDER).unwrap();
+        let st = stat(&fd, libc::STATX_UID | libc::STATX_GID | libc::STATX_MODE).unwrap();
+        remove_open(&home, &fd, &st, uid, (st.uid, gid))
+    };
+    let dir = open_at(libc::AT_FDCWD, &c_name(home.as_os_str()).unwrap(), FOLDER).unwrap();
+    let dev = stat(&dir, 0).unwrap().dev;
+    assert!(folder_in(&dir, c"sub", dev, 0).is_ok());
+    assert!(folder_in(&dir, c"out", dev, 0).is_err(), "a link put in a folder's place");
+    for open in [0o755, 0o700] {
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(open)).unwrap();
+        assert_eq!(remove(uid + 1).len(), 1, "somebody else's, mode {open:o}");
+        assert!(home.join("one").exists());
+    }
+    assert_eq!(remove(uid), [format!("{shut:?}: Permission denied")]);
+    assert_eq!(std::fs::read_dir(&home).unwrap().count(), 1, "one, sub/two and the link went");
+    assert_eq!(mode(&home), 0o700);
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(remove(uid), Vec::<String>::new());
+    assert!(!home.exists());
+    assert!(d.path().join("b/three").exists());
+}
+
+/// False off btrfs. `BTRFS_IOC_SUBVOL_CREATE`, whose argument is an fd that it does not read and
+/// the name.
+fn subvolume(at: &Path) -> bool {
+    let parent = c_name(at.parent().unwrap().as_os_str()).unwrap();
+    let parent = open_at(libc::AT_FDCWD, &parent, FOLDER).unwrap();
+    let mut arg = [0u8; 4096];
+    let name = at.file_name().unwrap().as_bytes();
+    arg[8..8 + name.len()].copy_from_slice(name);
+    // SAFETY: the call reads the 4096 bytes of `arg`; `parent` is open.
+    unsafe { libc::ioctl(parent.as_raw_fd(), 0x5000_940e, arg.as_ptr()) == 0 }
+}
+
+fn mount(at: &Path) {
+    let at = c_name(at.as_os_str()).unwrap();
+    let kind = c"tmpfs".as_ptr();
+    // SAFETY: each name is NUL-terminated, and tmpfs takes no data.
+    cvt(unsafe { libc::mount(kind, at.as_ptr(), kind, 0, std::ptr::null()) }).unwrap();
+}
+
+fn unmount(at: &Path) {
+    let at = c_name(at.as_os_str()).unwrap();
+    // SAFETY: `at` is NUL-terminated.
+    cvt(unsafe { libc::umount(at.as_ptr()) }).unwrap();
+}
+
+#[test]
+fn a_home_on_a_drive_or_a_subvolume_of_its_own_is_kept_given_and_deleted() {
+    if !reprisebus::testsession::alone_with_mounts() {
+        return;
+    }
+    const ROOT: (u32, u32) = (0, 0);
+    // Its own root folder, as only root may change what is above a home. Often a btrfs, unlike /tmp.
+    let d = tempfile::tempdir_in("/var/tmp").unwrap();
+    let outside = std::fs::File::open("/").unwrap();
+    std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::chroot(d.path()).unwrap();
+    std::env::set_current_dir("/").unwrap();
+    let home = Path::new("/home/sam");
+    std::fs::create_dir("/home").unwrap();
+    let fill = |folder: &Path| {
+        folder.file("a/b/c", "");
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    for kind in ["folder", "drive", "subvolume"] {
+        for way in ["keep", "give", "delete"] {
+            match kind {
+                "subvolume" if !subvolume(home) => {
+                    eprintln!("skipped: no btrfs at /var/tmp");
+                    break;
+                }
+                "subvolume" => {}
+                _ => std::fs::create_dir(home).unwrap(),
+            }
+            if kind == "drive" {
+                mount(home);
+            }
+            fill(home);
+            let left = match way {
+                "keep" => lock_home(home, 0, ROOT).err().into_iter().collect(),
+                "give" => {
+                    let mut walk = Walk::new(0, None, ROOT, Box::new(|| Ok(())));
+                    let left = give_home(home, &mut walk, ROOT, HOME_LIMIT);
+                    assert_eq!(walk.handed, 3, "{kind}");
+                    left
+                }
+                _ => remove_home(home, 0, ROOT),
+            };
+            assert_eq!(left, Vec::<String>::new(), "{kind} {way}");
+            if way == "delete" {
+                assert_eq!(home.exists(), kind == "drive", "a mount point stays");
+            } else {
+                assert!(home.join("a/b/c").exists());
+            }
+            if home.exists() {
+                assert_eq!(mode(home), 0o700, "{kind} {way}");
+                let files = std::fs::read_dir(home).unwrap().count();
+                assert_eq!(files, if way == "delete" { 0 } else { 1 });
+            }
+            if kind == "drive" {
+                unmount(home);
+            }
+            let _ = std::fs::remove_dir_all(home);
+        }
+    }
+    fill(home);
+    let inside = home.folder("a/drive");
+    mount(&inside);
+    fill(&inside);
+    let told = format!("{inside:?}: {ELSEWHERE}");
+    assert_eq!(remove_home(home, 0, ROOT), [told]);
+    assert!(inside.join("a/b/c").exists() && !home.join("a/b").exists());
+    assert_eq!(mode(home), 0o700, "what stays is root's alone");
+    unmount(&inside);
+    std::os::unix::fs::symlink(home, "/home/ann").unwrap();
+    assert_eq!(remove_home(Path::new("/home/ann"), 0, ROOT).len(), 1);
+    assert!(inside.exists(), "a home that is a link is not followed");
+    // Back out, where the drop of `d` finds it.
+    // SAFETY: `outside` is open.
+    cvt(unsafe { libc::fchdir(outside.as_raw_fd()) }).unwrap();
+    std::os::unix::fs::chroot(".").unwrap();
 }

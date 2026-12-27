@@ -1,25 +1,14 @@
-//! reprise-accounts-helper: hands what a deleted account left where the next account given its
-//! uid could open it to root. User Accounts starts it through pkexec after a delete; `main.rs`
-//! states what it takes and refuses, docs/security.md the rules.
+//! The file side of User Accounts' root helper: what a deleted account left where the next account
+//! given its uid or login could open it.
 //!
-//! Each entry under a shared folder is opened by name relative to its folder's descriptor
-//! without following a link, its owner read from that descriptor, and the owner and mode changed
-//! through the same descriptor: a name swapped for another file between the look and the change
-//! still changes only the file that was looked at. A mount point is never crossed.
+//! Each entry is opened by name relative to its folder's descriptor without following a link, and
+//! its owner and mode are read and changed through that one descriptor: a name swapped for another
+//! file in between still changes only the file that was looked at. No mount point below the folder
+//! asked for is crossed.
 //!
-//! A handed file gets no group or other write, and a handed regular file no set-id bit; a mail
-//! spool file gets mode 0600. A link, FIFO or socket of the account is removed instead: owned by
-//! root in a sticky folder it would lose the kernel's protected_symlinks and protected_fifos
-//! checks. A crontab or an at job of the account is removed too: cronie runs a crontab owned by
-//! root as the next account given its login name. The fingerprints stored under that name go when
-//! an account is deleted, and again before one is made: they would log its first owner on.
-//!
-//! [`Give`] hands the kept home to another person's account instead, the rest as above. In the
-//! home a link, FIFO or socket is handed over like a file.
-//!
-//! Its other tasks: [`add`] makes an account, [`remote`] lets one log on from another computer or
-//! not, [`switch`] switches one off and on, [`expire`] asks one for a new password. [`numbers`]
-//! keeps the highest account number given out, which every run looks at.
+//! In a shared folder a link, FIFO or socket is removed: owned by root in a sticky folder it would
+//! lose the kernel's protected_symlinks and protected_fifos checks. A crontab or an at job is too:
+//! cronie runs a crontab owned by root as the next account given its login.
 
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
@@ -30,6 +19,7 @@ use std::time::{Duration, Instant};
 
 pub mod add;
 mod command;
+pub mod delete;
 pub mod expire;
 pub mod numbers;
 pub mod remote;
@@ -40,19 +30,11 @@ pub use command::run;
 /// Every polkit action names this path, and each its task's switch.
 pub const PATH: &str = "/usr/lib/reprise/reprise-accounts-helper";
 
-pub const HAND_OVER: &str = "--hand-over";
-
-pub const GIVE: &str = "--give-files";
-
-/// The exit code when the home was given over whole and only something outside it was left.
-pub const HOME_WHOLE: u8 = 4;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Task {
-    HandOver(Order),
+    Delete(delete::Delete),
     RemoteLogOn(remote::LogOn),
     Add(add::Add),
-    Give(Give),
     Switch(switch::Switch),
     Expire(expire::Expire),
 }
@@ -61,10 +43,9 @@ impl Task {
     pub fn parse(args: &[OsString]) -> Result<Task, String> {
         let (switch, rest) = args.split_first().ok_or_else(usage)?;
         match switch.to_str() {
-            Some(HAND_OVER) => Order::parse(rest).map(Task::HandOver),
+            Some(delete::SWITCH) => delete::Delete::parse(rest).map(Task::Delete),
             Some(remote::SWITCH) => remote::LogOn::parse(rest).map(Task::RemoteLogOn),
             Some(add::SWITCH) => add::Add::parse(rest).map(Task::Add),
-            Some(GIVE) => Give::parse(rest).map(Task::Give),
             Some(switch::SWITCH) => switch::Switch::parse(rest).map(Task::Switch),
             Some(expire::SWITCH) => expire::Expire::parse(rest).map(Task::Expire),
             _ => Err(usage()),
@@ -74,9 +55,9 @@ impl Task {
 
 fn usage() -> String {
     format!(
-        "usage: reprise-accounts-helper {HAND_OVER} UID GID|- HOME|- LOGIN|-, {GIVE} UID GID|- HOME \
-         LOGIN|- RECEIVER, {} LOGIN on|off, {} LOGIN on|off|new-password, {} LOGIN, or {} LOGIN \
-         standard|admin keep|expire NAME",
+        "usage: reprise-accounts-helper {} LOGIN keep|remove|give [RECEIVER], {} LOGIN on|off, {} \
+         LOGIN on|off|new-password, {} LOGIN, or {} LOGIN standard|admin keep|expire NAME",
+        delete::SWITCH,
         remote::SWITCH,
         switch::SWITCH,
         expire::SWITCH,
@@ -121,92 +102,6 @@ const MAX_DEPTH: usize = 256;
 /// How long a look at passwd and group stays good for before the next owner change.
 const RECHECK: Duration = Duration::from_secs(1);
 
-/// What a deleted account left: files of `uid` and `gid`, the kept `home`, crontabs named `login`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Order {
-    pub uid: u32,
-    pub gid: Option<u32>,
-    pub home: Option<PathBuf>,
-    /// A name [`plain_login`] takes.
-    pub login: Option<String>,
-}
-
-impl Order {
-    pub fn args(&self) -> [OsString; 5] {
-        let id = |i: Option<u32>| i.map_or_else(|| "-".into(), |i| i.to_string().into());
-        [
-            HAND_OVER.into(),
-            self.uid.to_string().into(),
-            id(self.gid),
-            self.home.as_ref().map_or_else(|| "-".into(), |h| h.as_os_str().to_owned()),
-            self.login.as_deref().unwrap_or("-").into(),
-        ]
-    }
-
-    fn parse(args: &[OsString]) -> Result<Order, String> {
-        let [uid, gid, home, login] = args else {
-            return Err(usage());
-        };
-        let id = |a: &OsStr, what: &str| {
-            let n = a
-                .to_str()
-                .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-                .and_then(|s| s.parse::<u32>().ok())
-                .ok_or_else(|| format!("{what} {a:?} is not a number"))?;
-            if IDS.contains(&n) {
-                Ok(n)
-            } else {
-                Err(format!("{what} {n} is outside {}-{}", IDS.start(), IDS.end()))
-            }
-        };
-        let uid = id(uid, "uid")?;
-        let gid = match gid.as_bytes() {
-            b"-" => None,
-            _ => Some(id(gid, "gid")?),
-        };
-        let home = match home.as_bytes() {
-            b"-" => None,
-            _ => Some(
-                plain_path(Path::new(home))
-                    .ok_or_else(|| format!("home {home:?} is not a plain absolute path"))?,
-            ),
-        };
-        let login = match login.as_bytes() {
-            b"-" => None,
-            _ => Some(login_arg(login)?),
-        };
-        Ok(Order { uid, gid, home, login })
-    }
-}
-
-/// Only the home goes to the account `to`; the files in the shared folders still go to root.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Give {
-    /// Its home is there.
-    pub order: Order,
-    pub to: String,
-}
-
-impl Give {
-    pub fn args(&self) -> Vec<OsString> {
-        let mut args = self.order.args().to_vec();
-        args[0] = GIVE.into();
-        args.push(self.to.as_str().into());
-        args
-    }
-
-    fn parse(args: &[OsString]) -> Result<Give, String> {
-        let [order @ .., to] = args else {
-            return Err(usage());
-        };
-        let order = Order::parse(order)?;
-        if order.home.is_none() {
-            return Err("there is no home to give".into());
-        }
-        Ok(Give { order, to: login_arg(to)? })
-    }
-}
-
 /// A POSIX user name, which a crontab may be named after.
 pub fn plain_login(name: &str) -> bool {
     !name.is_empty()
@@ -220,10 +115,6 @@ pub fn plain_login(name: &str) -> bool {
 fn login_arg(arg: &OsStr) -> Result<String, String> {
     (arg.to_str().filter(|l| plain_login(l)).map(String::from))
         .ok_or_else(|| format!("login {arg:?} is not a plain user name"))
-}
-
-pub fn name_free(name: &str) -> io::Result<bool> {
-    Ok(remote::account(name)?.is_none())
 }
 
 /// Whoever owns them: cronie runs one root wrote with `crontab -u` as the next account given the
@@ -272,7 +163,12 @@ pub fn remove_prints(prints: &Path, login: &str) -> Result<(), String> {
         return Ok(());
     };
     let dev = statx(&top, 0, 0).map_err(told)?.dev;
-    empty(&own, dev, 0).and_then(|()| unlink_at(&top, &name, libc::AT_REMOVEDIR)).map_err(told)
+    let mut left = Vec::new();
+    empty(&own, dev, &mut prints.join(login), 0, &mut left);
+    match left.into_iter().next() {
+        Some(first) => Err(first),
+        None => unlink_at(&top, &name, libc::AT_REMOVEDIR).map_err(told),
+    }
 }
 
 /// logind's flags of lingering accounts, a file per user name.
@@ -289,25 +185,64 @@ pub fn remove_linger(dir: &Path, login: &str) -> Result<(), String> {
 
 const FOLDER: libc::c_int = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
 
-/// Removes what the open folder `dir` holds, up to the first entry that stays.
-fn empty(dir: &OwnedFd, dev: (u32, u32), depth: usize) -> io::Result<()> {
-    if mounted(dir, dev)? {
-        return Err(io::Error::other("another file system is mounted there"));
+const ELSEWHERE: &str = "another file system or a btrfs subvolume starts there";
+
+/// How many lines about what was left are told.
+pub const TOLD: usize = 3;
+
+/// Deletes what the folder `dir`, open at `path`, holds, and goes on past what stays, whose first
+/// lines go into `left`. Enters no other file system. True when all is gone.
+fn empty(
+    dir: &OwnedFd,
+    dev: (u32, u32),
+    path: &mut PathBuf,
+    depth: usize,
+    left: &mut Vec<String>,
+) -> bool {
+    let mut entries = match open_at(dir.as_raw_fd(), c".", FOLDER).and_then(|d| Entries::new(&d)) {
+        Ok(entries) => entries,
+        Err(e) => return stays(left, path, &e),
+    };
+    let mut all = true;
+    loop {
+        let name = match entries.next() {
+            Ok(Some(name)) => name,
+            Ok(None) => return all,
+            Err(e) => return stays(left, path, &e),
+        };
+        path.push(OsStr::from_bytes(name.to_bytes()));
+        let gone = match unlink_at(dir, &name, 0) {
+            Err(e) if e.raw_os_error() == Some(libc::EISDIR) => folder_in(dir, &name, dev, depth)
+                .and_then(|sub| match empty(&sub, dev, path, depth + 1, left) {
+                    true => unlink_at(dir, &name, libc::AT_REMOVEDIR).map(|()| true),
+                    false => Ok(false),
+                }),
+            done => done.map(|()| true),
+        };
+        all &= gone.unwrap_or_else(|e| stays(left, path, &e));
+        path.pop();
     }
-    if depth >= MAX_DEPTH {
+}
+
+fn stays(left: &mut Vec<String>, path: &Path, e: &io::Error) -> bool {
+    if left.len() < TOLD {
+        left.push(format!("{path:?}: {}", why(e)));
+    }
+    false
+}
+
+/// The folder `name` in `dir`, `depth` folders down, looked up alone until it is known to be on
+/// `dev`: to open another user's mount could wait for its server.
+fn folder_in(dir: &OwnedFd, name: &CStr, dev: (u32, u32), depth: usize) -> io::Result<OwnedFd> {
+    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+    let sub = open_at(dir.as_raw_fd(), name, flags)?;
+    if mounted(&sub, dev)? {
+        return Err(io::Error::other(ELSEWHERE));
+    }
+    if depth + 1 >= MAX_DEPTH {
         return Err(io::Error::other(format!("more than {MAX_DEPTH} folders deep")));
     }
-    let mut entries = Entries::new(dir)?;
-    while let Some(name) = entries.next()? {
-        match unlink_at(dir, &name, 0) {
-            Err(e) if e.raw_os_error() == Some(libc::EISDIR) => {
-                empty(&open_at(dir.as_raw_fd(), &name, FOLDER)?, dev, depth + 1)?;
-                unlink_at(dir, &name, libc::AT_REMOVEDIR)?;
-            }
-            done => done?,
-        }
-    }
-    Ok(())
+    Ok(sub)
 }
 
 fn unlink_at(dir: &OwnedFd, name: &CStr, flags: libc::c_int) -> io::Result<()> {
@@ -370,16 +305,16 @@ pub struct Taken(pub String);
 pub fn still_free(uid: u32, gid: Option<u32>) -> Result<(), Taken> {
     let check = |db, id, what| match free(db, id) {
         Ok(true) => Ok(()),
-        Ok(false) => Err(Taken(format!("{what} {id} is in use"))),
+        Ok(false) => Err(Taken(format!("{what} {id} was given to another one"))),
         Err(e) => Err(Taken(format!("{what} {id}: {}", why(&e)))),
     };
-    check(Db::Passwd, uid, "uid")?;
-    gid.map_or(Ok(()), |g| check(Db::Group, g, "gid"))
+    check(Db::Passwd, uid, "user ID")?;
+    gid.map_or(Ok(()), |g| check(Db::Group, g, "group ID"))
 }
 
 /// The uid and gid of the account `to`, which must be another person's.
-pub fn receiver(to: &str, uid: u32) -> Result<(u32, u32), String> {
-    match remote::account(to) {
+pub fn receiver(account: &remote::Find, to: &str, uid: u32) -> Result<(u32, u32), String> {
+    match account(to) {
         Ok(Some(a)) if a.name == to && a.uid != uid && remote::takes(a.uid, to) => {
             Ok((a.uid, a.gid))
         }
@@ -579,7 +514,7 @@ impl Walk {
             Ok(false) => {}
             Ok(true) => {
                 if rule == Rule::Give {
-                    self.left.push(format!("{path:?}: another file system is mounted there"));
+                    self.left.push(format!("{path:?}: {ELSEWHERE}"));
                 }
                 return Ok(Flow::On);
             }
@@ -743,17 +678,40 @@ impl Drop for Entries {
 
 /// `home` must be `uid`'s; one already `to`'s with mode 0700 is left as it is.
 pub fn lock_home(home: &Path, uid: u32, to: (u32, u32)) -> Result<(), String> {
-    let told = |e: io::Error| format!("{home:?}: {}", why(&e));
     let (fd, st) = home_at(home)?;
+    lock_open(home, &fd, &st, uid, to)
+}
+
+fn lock_open(home: &Path, fd: &OwnedFd, st: &Stat, uid: u32, to: (u32, u32)) -> Result<(), String> {
+    let told = |e: io::Error| format!("{home:?}: {}", why(&e));
     if (st.uid, st.gid, st.mode & 0o7777) == (to.0, to.1, 0o700) {
         return Ok(());
     }
-    owned_by(home, &st, uid)?;
+    owned_by(home, st, uid)?;
     // SAFETY: `fd` is open for each call.
     cvt(unsafe { libc::fchown(fd.as_raw_fd(), to.0, to.1) }).map_err(told)?;
     // SAFETY: as above.
     cvt(unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) }).map_err(told)?;
     Ok(())
+}
+
+/// Deletes `home`, which must be `uid`'s, with all in it, whoever owns that; a mount point stays,
+/// empty. It is `to`'s with mode 0700 first, so what stays is closed. Returns lines about that.
+pub fn remove_home(home: &Path, uid: u32, to: (u32, u32)) -> Vec<String> {
+    home_at(home).map_or_else(|why| vec![why], |(fd, st)| remove_open(home, &fd, &st, uid, to))
+}
+
+fn remove_open(home: &Path, fd: &OwnedFd, st: &Stat, uid: u32, to: (u32, u32)) -> Vec<String> {
+    // lock_open takes one that is root's already, which is none to empty.
+    if let Err(why) = owned_by(home, st, uid).and_then(|()| lock_open(home, fd, st, uid, to)) {
+        return vec![why];
+    }
+    let mut left = Vec::new();
+    if empty(fd, st.dev, &mut home.to_path_buf(), 0, &mut left) && !st.mount_root {
+        let gone = std::fs::remove_dir(home);
+        left.extend(gone.err().map(|e| format!("{home:?}: {}", why(&e))));
+    }
+    left
 }
 
 fn owned_by(home: &Path, st: &Stat, uid: u32) -> Result<(), String> {
@@ -841,11 +799,17 @@ fn home_at(home: &Path) -> Result<(OwnedFd, Stat), String> {
 
 fn root_held(dir: &OwnedFd) -> Result<(), String> {
     let st = stat(dir, libc::STATX_UID | libc::STATX_MODE).map_err(|e| why(&e))?;
-    if st.uid == 0 && st.mode & 0o022 == 0 {
-        Ok(())
-    } else {
-        Err("a folder above it is not root's alone".into())
+    match roots_alone(st.uid, st.mode) {
+        true => Ok(()),
+        false => Err(NOT_ROOTS.into()),
     }
+}
+
+const NOT_ROOTS: &str = "a folder above it is not root's alone";
+
+/// Whether only root can change a folder with this owner and mode.
+fn roots_alone(uid: u32, mode: u32) -> bool {
+    uid == 0 && mode & 0o022 == 0
 }
 
 #[cfg(test)]

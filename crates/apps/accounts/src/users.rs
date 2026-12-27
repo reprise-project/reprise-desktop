@@ -620,16 +620,16 @@ pub(crate) mod tests {
             let mut page = Users::new();
             page.restyle(true);
             page.shield_tasks(true);
-            let mut handing = Users::new();
-            handing.set_status(Some(tr!("accounts-handing")));
-            let mut page_handing = Users::new();
-            page_handing.restyle(true);
-            page_handing.set_status(Some(tr!("accounts-handing")));
+            let mut deleting = Users::new();
+            deleting.set_status(Some(tr!("accounts-deleting")));
+            let mut page_deleting = Users::new();
+            page_deleting.restyle(true);
+            page_deleting.set_status(Some(tr!("accounts-deleting")));
             vec![
                 ("users".into(), fitted(window)),
                 ("page".into(), fitted(page)),
-                ("handing".into(), fitted(handing)),
-                ("page handing".into(), fitted(page_handing)),
+                ("deleting".into(), fitted(deleting)),
+                ("page deleting".into(), fitted(page_deleting)),
             ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));

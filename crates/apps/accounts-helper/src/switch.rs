@@ -8,12 +8,14 @@ use std::ffi::OsString;
 use std::io;
 
 use crate::add::{Run, plain_hash, set_password};
-use crate::remote::{Account, Group, person, takes};
-use crate::{login_arg, why};
+use crate::remote::{Account, Find, Group, person};
+use crate::{IDS, login_arg, why};
 
 pub const SWITCH: &str = "--switch";
 
 const USERMOD: &str = "/usr/sbin/usermod";
+
+const NOBODY: u32 = 65534;
 
 /// Arch's `wheel`, and `sudo` and the older `admin` of Ubuntu, whose polkit rules name both.
 pub const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
@@ -103,7 +105,7 @@ pub fn today() -> i64 {
 }
 
 pub struct System<'a> {
-    pub account: &'a dyn Fn(&str) -> io::Result<Option<Account>>,
+    pub account: &'a Find<'a>,
     pub group: &'a dyn Fn(&str) -> io::Result<Option<Group>>,
     /// The people whose primary group has this gid.
     pub primary: &'a dyn Fn(u32) -> io::Result<Vec<String>>,
@@ -151,21 +153,11 @@ impl Switch {
         let usermod = |args: &[&str]| (sys.run)(USERMOD, &[args, &["--", login]].concat(), None);
         match self.to {
             Turn::Off => {
-                match sys.caller {
-                    None => return Err("who asks is not known".to_string().into()),
-                    Some(uid) if uid == who.uid => {
-                        let why = "nobody can switch their own account off";
-                        return Err(why.to_string().into());
-                    }
-                    Some(_) => {}
-                }
-                for group in ADMIN_GROUPS {
-                    self.others_in(group, &who, sys)?;
-                }
+                not_needed(&who, sys)?;
                 usermod(&["-L", "-e", "1"])?;
             }
             Turn::On => {
-                let was = self.entry(login, sys)?;
+                let was = entry(login, sys)?;
                 // usermod refuses to take a lock off nothing.
                 if was.locked && !was.password {
                     return Err(Failed::NoPassword);
@@ -176,7 +168,7 @@ impl Switch {
                 if !plain_hash(hash) {
                     return Err("the password's hash is not one".to_string().into());
                 }
-                let was = self.entry(login, sys)?;
+                let was = entry(login, sys)?;
                 if !was.locked && !was.expired(sys.today) {
                     return Err(format!("{login} is not switched off").into());
                 }
@@ -186,7 +178,7 @@ impl Switch {
                 })?;
             }
         }
-        let now = self.entry(login, sys)?;
+        let now = entry(login, sys)?;
         let off = now.locked && now.expired(sys.today);
         let on = !now.locked && !now.expired(sys.today);
         match self.to {
@@ -197,36 +189,49 @@ impl Switch {
             _ => Ok(()),
         }
     }
+}
 
-    /// `Ok` unless `who` is in the group `name` and nobody else in it can log on.
-    fn others_in(&self, name: &str, who: &Account, sys: &System) -> Result<(), String> {
-        let told = |e: io::Error| format!("group {name}: {}", why(&e));
-        let Some(group) = (sys.group)(name).map_err(told)? else {
-            return Ok(());
+/// Refuses the account pkexec ran the helper for, and the last administrator who can log on.
+pub(crate) fn not_needed(who: &Account, sys: &System) -> Result<(), String> {
+    match sys.caller {
+        None => return Err("who asks is not known".into()),
+        Some(uid) if uid == who.uid => return Err("nobody can do this to their own account".into()),
+        Some(_) => {}
+    }
+    ADMIN_GROUPS.iter().try_for_each(|group| others_in(group, who, sys))
+}
+
+/// `Ok` unless `who` is in the group `name` and nobody else in it can log on.
+fn others_in(name: &str, who: &Account, sys: &System) -> Result<(), String> {
+    let told = |e: io::Error| format!("group {name}: {}", why(&e));
+    let Some(group) = (sys.group)(name).map_err(told)? else {
+        return Ok(());
+    };
+    if !group.holds(who) {
+        return Ok(());
+    }
+    let mut members = (sys.primary)(group.gid).map_err(told)?;
+    members.extend(group.members);
+    for login in members.iter().filter(|l| **l != who.name) {
+        let another = |p: &Account| p.uid != who.uid && p.uid >= *IDS.start() && p.uid != NOBODY;
+        let Some(p) = (sys.account)(login).map_err(told)?.filter(another) else {
+            continue;
         };
-        if !group.holds(who) {
-            return Ok(());
+        match shadow_of(login, sys)? {
+            Some(s) if IDS.contains(&p.uid) && (s.locked || s.expired(sys.today)) => {}
+            // One of systemd-homed or a directory, whose lock shadow does not tell.
+            _ => return Ok(()),
         }
-        let mut members = (sys.primary)(group.gid).map_err(told)?;
-        members.extend(group.members);
-        for login in members.iter().filter(|l| **l != who.name) {
-            let person = (sys.account)(login).map_err(told)?;
-            if !person.is_some_and(|p| p.uid != who.uid && takes(p.uid, login)) {
-                continue;
-            }
-            let entry = self.entry(login, sys)?;
-            if !entry.locked && !entry.expired(sys.today) {
-                return Ok(());
-            }
-        }
-        Err(format!("{} is the only administrator", who.name))
     }
+    Err(format!("{} is the only administrator", who.name))
+}
 
-    fn entry(&self, login: &str, sys: &System) -> Result<Shadow, String> {
-        (sys.shadow)(login)
-            .map_err(|e| format!("shadow of {login}: {}", why(&e)))?
-            .ok_or_else(|| format!("{login} has no entry in shadow"))
-    }
+fn shadow_of(login: &str, sys: &System) -> Result<Option<Shadow>, String> {
+    (sys.shadow)(login).map_err(|e| format!("shadow of {login}: {}", why(&e)))
+}
+
+fn entry(login: &str, sys: &System) -> Result<Shadow, String> {
+    shadow_of(login, sys)?.ok_or_else(|| format!("{login} has no entry in shadow"))
 }
 
 fn primary(gid: u32) -> io::Result<Vec<String>> {
@@ -310,6 +315,10 @@ mod tests {
             "mia" | "MIA" => Some(1001),
             "leo" => Some(1002),
             "ida" => Some(1003),
+            "directory" => Some(1004),
+            "homed" => Some(60001),
+            "jo@corp" => Some(200_001),
+            "nobody" => Some(65534),
             _ => None,
         };
         let system = System {
@@ -458,6 +467,11 @@ mod tests {
             assert!(!off(&[("leo", entry)], &["mia", "leo"]), "{entry:?}");
         }
         assert!(off(&[("leo", OFF), ("ida", ON)], &["mia", "leo", "ida"]));
+        assert!(off(&[], &["mia", "directory"]), "no entry in shadow");
+        assert!(off(&[("homed", BARE)], &["mia", "homed"]));
+        assert!(off(&[], &["mia", "jo@corp"]));
+        assert!(!off(&[("nobody", ON)], &["mia", "nobody"]));
+        assert!(!off(&[("leo", BARE)], &["mia", "leo"]), "leo has no password");
     }
 
     #[test]

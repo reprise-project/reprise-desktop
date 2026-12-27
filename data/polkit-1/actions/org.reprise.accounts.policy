@@ -4,16 +4,16 @@
 <policyconfig>
   <vendor>Reprise</vendor>
   <vendor_url>https://github.com/reprise-project/reprise-desktop</vendor_url>
-  <action id="org.reprise.accounts.hand-over">
-    <description>Make root the owner of the files a deleted account left, remove its scheduled jobs and fingerprints and end its background programs</description>
-    <message>Authentication is required to run `$(command_line)', which makes root the owner of the files a deleted account left on this computer, removes its scheduled jobs and fingerprints and ends its background programs</message>
+  <action id="org.reprise.accounts.delete">
+    <description>Delete a user account, and delete its files or change their owner</description>
+    <message>Authentication is required to run `$(command_line)', which deletes a user account, and deletes its files or changes their owner</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>auth_admin</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/reprise/reprise-accounts-helper</annotate>
-    <annotate key="org.freedesktop.policykit.exec.argv1">--hand-over</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">--delete</annotate>
   </action>
   <action id="org.reprise.accounts.remote-log-on">
     <description>Set who can log on to this computer from another one</description>
@@ -36,17 +36,6 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/reprise/reprise-accounts-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">--add</annotate>
-  </action>
-  <action id="org.reprise.accounts.give-files">
-    <description>Give the files of a deleted account to another account, remove its scheduled jobs and fingerprints and end its background programs</description>
-    <message>Authentication is required to run `$(command_line)', which gives the files of a deleted account to another account, removes its scheduled jobs and fingerprints and ends its background programs</message>
-    <defaults>
-      <allow_any>auth_admin</allow_any>
-      <allow_inactive>auth_admin</allow_inactive>
-      <allow_active>auth_admin</allow_active>
-    </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/reprise/reprise-accounts-helper</annotate>
-    <annotate key="org.freedesktop.policykit.exec.argv1">--give-files</annotate>
   </action>
   <action id="org.reprise.accounts.switch">
     <description>Switch user accounts off and on</description>

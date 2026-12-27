@@ -18,7 +18,10 @@ const USERADD_CONF: &str = "/etc/default/useradd";
 const USERDEL: &str = "/usr/sbin/userdel";
 const CHPASSWD: &str = "/usr/sbin/chpasswd";
 const CHAGE: &str = "/usr/bin/chage";
-const BUSCTL: &str = "/usr/bin/busctl";
+pub(crate) const BUSCTL: &str = "/usr/bin/busctl";
+pub(crate) const ACCOUNTS: &str = "org.freedesktop.Accounts";
+pub(crate) const ACCOUNTS_PATH: &str = "/org/freedesktop/Accounts";
+pub(crate) const ACCOUNTS_USER: &str = "org.freedesktop.Accounts.User";
 
 const NAME_MAX: usize = 256;
 /// In bytes; crypt(3) gives at most 384.
@@ -270,14 +273,16 @@ pub(crate) fn expire(login: &str, run: &Run) -> Result<(), String> {
 
 /// Which groups make an administrator is AccountsService's choice, set when it is built.
 fn make_admin(login: &str, uid: u32, run: &Run) -> Result<(), String> {
-    const ACCOUNTS: &str = "org.freedesktop.Accounts";
-    const PATH: &str = "/org/freedesktop/Accounts";
-    // Its object for an account exists only once the account was asked for.
-    let find = ["--system", "call", ACCOUNTS, PATH, ACCOUNTS];
-    run(BUSCTL, &[&find[..], &["FindUserByName", "s", login]].concat(), None)?;
-    let user = format!("{PATH}/User{uid}");
-    let set = ["--system", "call", ACCOUNTS, &user, "org.freedesktop.Accounts.User"];
+    let user = user_object(login, uid, run)?;
+    let set = ["--system", "call", ACCOUNTS, &user, ACCOUNTS_USER];
     run(BUSCTL, &[&set[..], &["SetAccountType", "i", "1"]].concat(), None)
+}
+
+/// AccountsService's object for an account, which exists only once the account was asked for.
+pub(crate) fn user_object(login: &str, uid: u32, run: &Run) -> Result<String, String> {
+    let find = ["--system", "call", ACCOUNTS, ACCOUNTS_PATH, ACCOUNTS, "FindUserByName", "s"];
+    run(BUSCTL, &[&find[..], &[login]].concat(), None)?;
+    Ok(format!("{ACCOUNTS_PATH}/User{uid}"))
 }
 
 /// Whether passwd's comment field takes `name` as a full name.

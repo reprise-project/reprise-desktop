@@ -95,11 +95,6 @@ enum Ask {
     /// Log the account off first?, before Delete Account? for a logged-on account.
     LogOff(u32),
     ClearFingers,
-    /// Try to hand over what a deleted account left once more? `text` is why the last try failed.
-    HandOver {
-        text: String,
-        left: Box<acct::Gone>,
-    },
     /// Leave the changes in the open sheet for the Properties of this account?
     Properties(u32),
 }
@@ -452,7 +447,6 @@ impl AccountsApp {
         let src = self.accounts;
         self.users.set_status(ops.iter().find_map(|op| match op {
             Op::Delete { .. } => Some(tr!("accounts-deleting")),
-            Op::HandOver(_) => Some(tr!("accounts-handing")),
             _ => None,
         }));
         let rx = self.spawn(move || {
@@ -631,7 +625,7 @@ impl AccountsApp {
                     Ask::Remove(uid) | Ask::LogOff(uid) | Ask::Properties(uid) => {
                         !rows.iter().any(|u| u.uid == *uid)
                     }
-                    Ask::ClearFingers | Ask::HandOver { .. } => false,
+                    Ask::ClearFingers => false,
                 });
                 self.keep_files.take_if(|d| !d.lists(rows));
             }
@@ -695,14 +689,7 @@ impl AccountsApp {
         if let (Some(d), Some(taken)) = (&mut self.add, taken) {
             d.set_taken(taken);
         }
-        let failed = match done.err() {
-            Some(acct::Failure::Open { text, left }) => {
-                self.ask_hand_over(text, left);
-                None
-            }
-            failed => failed.and_then(acct::Failure::text),
-        };
-        if let Some(why) = failed {
+        if let Some(why) = done.err().and_then(acct::Failure::text) {
             // An Apply from a sheet closed since says whose account it was for.
             let whose = match after {
                 After::Props { uid, .. } if !ours => self.user(uid).map(User::named),
@@ -832,15 +819,6 @@ impl AccountsApp {
         b.fields.shield = [!self.admin, !self.admin, false];
         self.asking.ask(b, Ask::Remove(uid));
         true
-    }
-
-    fn ask_hand_over(&mut self, text: String, left: Box<acct::Gone>) {
-        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
-        let b = MsgBox::ask(title(), text.clone(), icon)
-            .buttons(vec![tr!("accounts-try-again"), kit_tr!("close")], 0)
-            .shielded(!self.admin)
-            .sounding(repriseapp::sound::Event::Error);
-        self.asking.ask(b, Ask::HandOver { text, left });
     }
 
     fn close_props(&mut self) {
@@ -1169,13 +1147,6 @@ impl AccountsApp {
                 self.close_props();
                 self.open_props(uid);
             }
-            (Ask::HandOver { text, left }, Some(0)) => {
-                let again = Op::HandOver((*left).clone());
-                if !self.run(vec![again], After::Remove) {
-                    self.ask_hand_over(text, left);
-                    self.fail(tr!("accounts-busy"));
-                }
-            }
             _ => {}
         }
     }
@@ -1290,9 +1261,7 @@ impl App for AccountsApp {
         self.users.restyle(page::inks(&self.forms.paint()).is_some());
         self.sync_row(ctx);
         let mut reply = self.dispatch(win, ev, ctx);
-        let handing = (self.asking.iter()).any(|(_, a)| matches!(a, Ask::HandOver { .. }));
-        let told = self.error.is_shown() || handing;
-        reply.quit |= self.ending() && !self.working() && !told;
+        reply.quit |= self.ending() && !self.working() && !self.error.is_shown();
         reply
     }
 
@@ -2264,16 +2233,11 @@ mod tests {
         let mut app = stub_accounts(rows, acct::PasswordMode::Regular);
         let intro =
             |app: &AccountsApp| app.users.form.label("intro").unwrap_or_default().to_string();
-        let left = acct::Gone { uid: 1001, gid: None, login: "al".into(), home: None, to: None };
-        for (op, says) in [
-            (Op::Delete { uid: 1001, files: acct::Files::Keep }, "Deleting the account..."),
-            (Op::HandOver(left), "Handing over the account's files..."),
-        ] {
-            assert!(app.run(vec![op], After::Remove));
-            assert_eq!(intro(&app), says);
-            assert!(app.accounts_done());
-            assert_eq!(intro(&app), "Pick an account to change, or add one for someone new.");
-        }
+        let op = Op::Delete { uid: 1001, files: acct::Files::Keep };
+        assert!(app.run(vec![op], After::Remove));
+        assert_eq!(intro(&app), "Deleting the account...");
+        assert!(app.accounts_done());
+        assert_eq!(intro(&app), "Pick an account to change, or add one for someone new.");
     }
 
     #[test]
@@ -2292,51 +2256,6 @@ mod tests {
             app.ask_remove(1002);
             assert_eq!(shield(&app), Some([!admin, !admin, false]), "Delete, Keep");
         }
-    }
-
-    #[test]
-    fn files_a_delete_left_open_are_handed_over_on_try_again() {
-        const WHY: &str = "The files are still open.";
-        let mut app = stub_accounts(vec![user(1000, "jo", true, true)], Default::default());
-        app.accounts.apply = |ops| match ops {
-            [Op::Delete { uid, .. }] => Err(acct::Failure::Open {
-                text: WHY.into(),
-                left: Box::new(acct::Gone {
-                    uid: *uid,
-                    gid: None,
-                    login: "al".into(),
-                    home: Some("/srv/al".into()),
-                    to: None,
-                }),
-            }),
-            [Op::HandOver(left)] if left.uid == 1001 => Ok(()),
-            ops => panic!("{ops:?}"),
-        };
-        app.delete(Op::Delete { uid: 1001, files: acct::Files::Keep });
-        app.closing = true;
-        let r = app.event(MAIN, Event::Wake, &mut test_ctx());
-        assert!(!r.quit, "a closed window waits for the answer");
-        let up = |app: &AccountsApp| {
-            let b = app.asking.up().map(|(b, _)| b.fields.clone());
-            b.map(|b| (b.text, b.buttons))
-        };
-        let asked = Some((WHY.into(), vec!["&Try Again".into(), "Close".into()]));
-        assert_eq!(up(&app), asked);
-
-        // Another read is out when the button is pressed.
-        let (_tx, rx) = channel();
-        app.job = Some((rx, After::Read));
-        let ask = app.asking.close().unwrap();
-        app.answered(ask, Some(0));
-        assert_eq!(up(&app), asked);
-        assert_eq!(error_text(&app), Some(tr!("accounts-busy")));
-        app.error.close();
-        app.job = None;
-
-        let ask = app.asking.close().unwrap();
-        app.answered(ask, Some(0));
-        let r = app.event(MAIN, Event::Wake, &mut test_ctx());
-        assert!(r.quit && app.asking.is_empty() && !app.error.is_shown());
     }
 
     #[test]
