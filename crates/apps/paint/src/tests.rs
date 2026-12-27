@@ -1,6 +1,7 @@
 use super::*;
 use crate::bitmap::{BLACK, TRANSPARENT};
 use crate::dialogs::{Fx, Kind};
+use crate::history::History;
 use crate::mapping::Zoom;
 use crate::view::Lay;
 use repriseapp::filedlg::Driven;
@@ -4002,6 +4003,27 @@ fn an_effect_with_nothing_selected_changes_the_whole_picture() {
     p.command(menu::title::IMAGE, menu::row::GRAYSCALE, &ctx);
     land_effects(&mut p, &mut ctx);
     assert_eq!(p.doc.img, Bitmap::new(8, 6, 0xFF36_3636));
+}
+
+#[test]
+fn inverts_and_a_flip_are_undone_when_the_steps_may_hold_no_pixels() {
+    let (mut p, mut ctx) = fresh();
+    p.doc.img = Bitmap::new(8, 6, WHITE);
+    p.doc.img.set(1, 1, RED);
+    p.doc.hist = History::with_budget(0);
+    let mut had = Vec::new();
+    for row in [menu::row::INVERT, menu::row::FLIP, menu::row::INVERT] {
+        had.push(p.doc.img.clone());
+        p.command(menu::title::IMAGE, row, &ctx);
+        if p.dialog.is_some() {
+            p.event(DIALOG, key(0xff0d, false), &mut ctx);
+        }
+        land_effects(&mut p, &mut ctx);
+    }
+    while let Some(img) = had.pop() {
+        assert!(p.doc.undo(), "{} steps are left", had.len() + 1);
+        assert_eq!(p.doc.img, img);
+    }
 }
 
 #[test]

@@ -171,36 +171,6 @@ impl Bitmap {
         }
     }
 
-    fn mapped(&self, w: i32, h: i32, from: impl Fn(i32, i32) -> (i32, i32)) -> Bitmap {
-        let mut out = Bitmap::new(w, h, WHITE);
-        for y in 0..h {
-            for x in 0..w {
-                let (sx, sy) = from(x, y);
-                out.px[(y * w + x) as usize] = self.get(sx, sy).unwrap_or(WHITE);
-            }
-        }
-        out
-    }
-
-    pub fn flipped_h(&self) -> Bitmap {
-        self.mapped(self.w, self.h, |x, y| (self.w - 1 - x, y))
-    }
-
-    pub fn flipped_v(&self) -> Bitmap {
-        self.mapped(self.w, self.h, |x, y| (x, self.h - 1 - y))
-    }
-
-    /// Turned clockwise by `quarters` right angles.
-    pub fn rotated(&self, quarters: u32) -> Bitmap {
-        let (w, h) = (self.w, self.h);
-        match quarters % 4 {
-            1 => self.mapped(h, w, |x, y| (y, h - 1 - x)),
-            2 => self.mapped(w, h, |x, y| (w - 1 - x, h - 1 - y)),
-            3 => self.mapped(h, w, |x, y| (w - 1 - y, x)),
-            _ => self.clone(),
-        }
-    }
-
     pub fn resized(&self, w: i32, h: i32, filter: Filter) -> Bitmap {
         Bitmap::from_rgba(&picture::resize(
             &self.to_rgba(),
@@ -391,16 +361,6 @@ mod tests {
         let mut b = from_rows(&["......", ".####.", ".#..#.", "......"]);
         b.flood(0, 0, R);
         assert_eq!(rows(&b), ["rrrrrr", "r####r", "r#rr#r", "rrrrrr"]);
-    }
-
-    #[test]
-    fn flips_and_turns_move_each_pixel() {
-        let b = from_rows(&["#..", "..."]);
-        assert_eq!(rows(&b.flipped_h()), ["..#", "..."]);
-        assert_eq!(rows(&b.flipped_v()), ["...", "#.."]);
-        assert_eq!(rows(&b.rotated(1)), [".#", "..", ".."]);
-        assert_eq!(rows(&b.rotated(2)), ["...", "..#"]);
-        assert_eq!(rows(&b.rotated(3)), ["..", "..", "#."]);
     }
 
     #[test]
