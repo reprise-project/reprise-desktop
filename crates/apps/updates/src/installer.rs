@@ -1013,17 +1013,13 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
                         ),
                     ];
                     match conn {
+                        // PackageKit's pacman backend takes no zstd packages and wants every file
+                        // signed.
                         _ if kind == pkgfile::Kind::Pacman => {
                             pacman_plan(path, &facts.name, &conflicts, &mut found)
                         }
-                        Some(c) if zbus::block_on(packagekit_takes_debs(c)) => {
-                            zbus::block_on(simulate_file(c, &arg, &name, &mut found))
-                        }
-                        Some(_) if reprisefs::software::packagekit_present() => {
-                            found.note = tr!("installer-note-other-packages");
-                            Plan::Nothing
-                        }
-                        _ => {
+                        Some(c) => zbus::block_on(deb_plan(c, &arg, &name, &mut found)),
+                        None => {
                             found.note = no_packagekit(Verb::Install);
                             Plan::Nothing
                         }
@@ -1035,11 +1031,16 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
     (found, plan)
 }
 
-/// An Arch package goes through pacman itself: PackageKit's pacman backend takes no zstd packages
-/// and wants every file signed.
-async fn packagekit_takes_debs(c: &Connection) -> bool {
-    let wanted = ["application/vnd.debian.binary-package", "application/x-deb"];
-    packagekit::file_types(c).await.is_ok_and(|t| t.iter().any(|t| wanted.contains(&t.as_str())))
+async fn deb_plan(c: &Connection, file: &str, name: &str, found: &mut Found) -> Plan {
+    let debs = ["application/vnd.debian.binary-package", "application/x-deb"];
+    found.note = match packagekit::file_types(c).await {
+        Ok(types) if types.iter().any(|t| debs.contains(&t.as_str())) => {
+            return simulate_file(c, file, name, found).await;
+        }
+        Ok(_) => tr!("installer-note-other-packages"),
+        Err(e) => pk_text(e, Verb::Install),
+    };
+    Plan::Nothing
 }
 
 /// Refused when it `conflicts` with installed packages: `pacman -U --noconfirm` declines to remove
@@ -2552,6 +2553,31 @@ mod tests {
         assert!(matches!(plan, Plan::InstallFile { .. }), "{plan:?}");
         assert!(found.ready && !found.refused);
         assert_eq!(found.note, "Installing it removes 1 package: foo.");
+    }
+
+    #[test]
+    fn a_deb_is_of_another_kind_only_when_packagekit_says_so() {
+        use reprisebus::testbus::{bus_with_no_services, connect, serve};
+        struct TakesRpms;
+        #[zbus::interface(name = "org.freedesktop.PackageKit")]
+        impl TakesRpms {
+            #[zbus(property)]
+            fn mime_types(&self) -> Vec<String> {
+                vec!["application/x-rpm".into()]
+            }
+        }
+        zbus::block_on(async {
+            let bus = bus_with_no_services();
+            let conn = connect(&bus.1).await;
+            let mut found = Found::default();
+            deb_plan(&conn, "/d/x.deb", "x", &mut found).await;
+            assert_eq!(found.note, no_packagekit(Verb::Install));
+            let services = connect(&bus.1).await;
+            serve(&services, packagekit::PATH, TakesRpms).await;
+            services.request_name(packagekit::NAME).await.unwrap();
+            deb_plan(&conn, "/d/x.deb", "x", &mut found).await;
+            assert_eq!(found.note, tr!("installer-note-other-packages"));
+        });
     }
 
     #[test]

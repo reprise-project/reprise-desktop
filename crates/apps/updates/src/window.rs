@@ -898,7 +898,7 @@ mod tests {
         assert_eq!(message(&w), "No updates were found.");
         assert_eq!(
             label(&w, "progress"),
-            "System packages are not checked because PackageKit is not installed."
+            "System packages are not checked: PackageKit is not installed or did not start."
         );
         env.sync(&mut w, &Phase::Ready, &[update("a")]);
         assert!(message(&w).contains("1 update"), "{}", message(&w));

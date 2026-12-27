@@ -621,6 +621,9 @@ impl From<zbus::Error> for Error {
         if reprisebus::error::timed_out(&e) {
             return late(ErrorKind::GaveUp, tr!("no-answer"));
         }
+        if reprisebus::error::not_installed(&e) {
+            return Error { message: tr!("udisks-missing"), ..bare(ErrorKind::NoService) };
+        }
         if reprisebus::error::no_service(&e) {
             return Error::no_service();
         }
@@ -633,7 +636,7 @@ impl From<zbus::Error> for Error {
 
 impl Error {
     pub fn no_service() -> Error {
-        Error { message: tr!("udisks-missing"), ..bare(ErrorKind::NoService) }
+        Error { message: reprisekit::kit_tr!("polkit-no-service"), ..bare(ErrorKind::NoService) }
     }
 
     /// This error of a call whose prompt was open too long in the call's own words: `nothing` for
@@ -1580,6 +1583,8 @@ pub(crate) mod tests {
         let failed = |said: &str| udisks("Failed", &format!("{at}{said}"));
         let missing = "UDisks2, which opens drives and disk images, is not installed. Install the \
                        udisks2 package, then try again.";
+        let stopped = "The system service that does this is not running. Start the service or \
+                       restart the computer, then try again.";
         let damaged = "The file system on this drive is damaged, or of a kind this computer cannot \
                        read.";
         for (e, told) in [
@@ -1592,7 +1597,7 @@ pub(crate) mod tests {
                 reply("org.freedesktop.DBus.Error.ServiceUnknown", "The name is not activatable"),
                 Some(missing),
             ),
-            (reply("org.freedesktop.DBus.Error.NameHasNoOwner", ""), Some(missing)),
+            (reply("org.freedesktop.DBus.Error.NameHasNoOwner", ""), Some(stopped)),
             (failed("wrong fs type, bad option, bad superblock on /dev/sdb1"), Some(damaged)),
             (failed("unknown filesystem type 'x'"), Some(damaged)),
             // What libmount 2.42.4 says on EUCLEAN, EBADMSG and EIO.

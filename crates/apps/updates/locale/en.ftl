@@ -67,7 +67,7 @@ needs-name-branch = { $name } ({ $branch })
 needs-name-branch-install = { $name } ({ $branch }, { $install })
 progress-line = { $doing } ({ $percent }%)
 check-skipped-metered = Reprise skips scheduled checks on a metered connection. Click Check Now to check.
-check-skipped-packages = System packages are not checked because PackageKit is not installed.
+check-skipped-packages = System packages are not checked: PackageKit is not installed or did not start.
 headline-available-admin = { $updates } { $count ->
         [one] is
        *[other] are
@@ -141,8 +141,8 @@ install-late-title = An update brought wide access
 install-needs-title = More updates are needed
 install-updating = Updating { $name }
 install-no-bus = There is no system bus.
-install-no-packagekit = PackageKit is not installed.
-install-no-fwupd = fwupd is not installed.
+install-no-packagekit = PackageKit is not installed or did not start.
+install-no-fwupd = fwupd is not installed or did not start.
 
 ## Install guard
 # A list of package names grown by one: $list holds the names before $name.
@@ -161,8 +161,8 @@ guard-refusal =
 ## Install sheet
 installer-no-packagekit =
     { $verb ->
-        [install] Reprise installs this kind of package through PackageKit, which is not installed.
-       *[uninstall] Reprise uninstalls the system's packages through PackageKit, which is not installed.
+        [install] Reprise installs this kind of package through PackageKit, which is not installed or did not start.
+       *[uninstall] Reprise uninstalls the system's packages through PackageKit, which is not installed or did not start.
     }
 installer-no-flatpak = Installing a Flatpak needs Flatpak, which is not installed.
 installer-bad-app-id = This program's Flatpak app ID is not valid, so Reprise cannot uninstall it.
