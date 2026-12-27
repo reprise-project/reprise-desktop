@@ -669,6 +669,8 @@ menupage-separator = (Separator)
 menupage-hidden-row = { $label } (hidden)
 menupage-places = Places
 
+# The one row of the Program Notifications list while it holds no program.
+notifypage-none-yet = Programs appear here after they send a notification.
 notifypage-no-balloons = No notifications
 notifypage-no-sounds = No sounds
 notifypage-no-balloons-or-sounds = No notifications or sounds
@@ -911,6 +913,7 @@ permissions-remote-control = Remote control
 # Remote control by a program that was also let answer permission prompts. The column is narrow.
 permissions-remote-control-prompts = Remote control and prompts
 permissions-unidentified-programs = Unidentified programs
+permissions-unread = This list is not complete. Press { $key } to read it again.
 permissions-the-answer-could-not-be-forgotten = The answer for { $name } could not be forgotten: { $why }
 # After Forget, for a program that shares the screen right now. "Stop sharing" is the menu's row.
 permissions-shares-on = The next time { $name } wants to share the screen, you are asked. It is sharing now and goes on: to stop it, click the red dot on the taskbar and pick Stop sharing.

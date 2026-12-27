@@ -151,7 +151,8 @@ impl SettingsApp {
         }
         changed |= self.take_picture_thumbs();
         changed |= self.take_localed();
-        if let Some(found) = landed(&mut self.reading_permissions, PermissionList::default) {
+        let unread = || PermissionList { unread: true, ..Default::default() };
+        if let Some(found) = landed(&mut self.reading_permissions, unread) {
             self.show_permissions(found);
             changed = true;
         }

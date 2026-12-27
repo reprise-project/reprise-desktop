@@ -62,12 +62,15 @@ pub fn picked<'a>(form: &Form, programs: &'a [Program]) -> Option<&'a Program> {
     programs.get(form.list(PROGRAMS)?.selected?)
 }
 
-/// The pick stays on its program.
+/// The pick stays on its program. With no `programs` a greyed row says how one gets here.
 pub fn fill(form: &mut Form, programs: &[Program], s: &Settings) {
     let Some(Control::ListBox { list, icons }) = form.control_mut(PROGRAMS) else {
         return;
     };
-    let names: Vec<String> = programs.iter().map(|p| p.name.clone()).collect();
+    let mut names: Vec<String> = programs.iter().map(|p| p.name.clone()).collect();
+    if names.is_empty() {
+        names.push(tr!("notifypage-none-yet"));
+    }
     if list.items != names {
         let picked = list.selected.and_then(|i| list.items.get(i)).cloned();
         let top = list.top;
@@ -76,6 +79,7 @@ pub fn fill(form: &mut Form, programs: &[Program], s: &Settings) {
         list.top = top.min(list.items.len().saturating_sub(ROWS));
         *icons = vec![None; programs.len()];
     }
+    list.greyed = if programs.is_empty() { vec![true] } else { Vec::new() };
     list.detail = programs.iter().map(|p| detail(s, &p.key)).collect();
     let picked = list.selected.and_then(|i| programs.get(i));
     let on = picked.map(|p| {
@@ -183,5 +187,22 @@ mod tests {
         let list = programs(&more, &s, |_| None);
         fill(&mut f, &list, &s);
         assert_eq!(picked(&f, &list).map(|p| p.key.as_str()), Some("chat"));
+    }
+
+    #[test]
+    fn an_empty_list_says_when_a_program_appears_and_picks_none() {
+        let s = Settings::default();
+        let mut f = notifications(Area::MIN);
+        fill(&mut f, &[], &s);
+        let lb = f.list(PROGRAMS).unwrap();
+        assert_eq!(lb.items, ["Programs appear here after they send a notification."]);
+        assert_eq!(lb.greyed, [true]);
+        pick(&mut f, 0);
+        fill(&mut f, &[], &s);
+        assert_eq!(picked(&f, &[]), None);
+        assert_eq!((f.enabled(BALLOONS), f.enabled(SOUNDS)), (Some(false), Some(false)));
+        fill(&mut f, &programs(&seen(), &s, |_| None), &s);
+        assert_eq!(f.list(PROGRAMS).unwrap().selected, None);
+        assert_eq!(f.list(PROGRAMS).unwrap().greyed, [false; 0]);
     }
 }

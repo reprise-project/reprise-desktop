@@ -5,6 +5,7 @@ use crate::wake::touching;
 use crate::{SettingsApp, pages, registry, take};
 use repriseapp::Reply;
 use reprisefs::apps::AppEntry;
+use reprisekit::keycap::shown_chord;
 use reprisekit::tr;
 use std::sync::mpsc::Receiver;
 
@@ -153,8 +154,9 @@ fn tokens(
     })
 }
 
-/// Holds the tables read before the store stopped answering.
-fn portal_answers() -> Vec<(Kind, Vec<Held>)> {
+/// The tables read before the store stopped answering, and whether it did. A computer without the
+/// store has nothing to read.
+fn portal_answers() -> (Vec<(Kind, Vec<Held>)>, bool) {
     use reprisebus::permissions::{answers, entries};
     let mut out = Vec::new();
     for kind in Kind::ALL {
@@ -167,13 +169,14 @@ fn portal_answers() -> Vec<(Kind, Vec<Held>)> {
         };
         match held {
             Ok(held) => out.push((kind, held)),
+            Err(e) if reprisebus::error::no_service(&e) => break,
             Err(e) => {
                 log::warn!("no app permissions from the permission store: {e}");
-                break;
+                return (out, true);
             }
         }
     }
-    out
+    (out, false)
 }
 
 /// The portal leaves another desktop's tokens in the store, and all of them when it can't start, so
@@ -234,6 +237,8 @@ pub(crate) struct PermissionList {
     pub(crate) answers: Vec<PermissionAnswer>,
     pub(crate) rows: Vec<(String, String, bool)>,
     pub(crate) icons: Vec<Option<String>>,
+    /// The store did not give every answer.
+    pub(crate) unread: bool,
 }
 
 /// Its name and icon. The portals file the programs they could not name under the empty id.
@@ -247,7 +252,8 @@ pub(crate) fn program(app: &str, entries: &[AppEntry]) -> (String, Option<String
 
 /// Sorted by the program's name.
 fn read_permissions(file: &std::path::Path) -> PermissionList {
-    let answers = permission_answers(repriseconf::location::load_from(file), portal_answers());
+    let (portal, unread) = portal_answers();
+    let answers = permission_answers(repriseconf::location::load_from(file), portal);
     let entries = if answers.is_empty() {
         Vec::new()
     } else {
@@ -261,7 +267,7 @@ fn read_permissions(file: &std::path::Path) -> PermissionList {
         })
         .collect();
     named.sort_by_cached_key(|(name, ..)| reprisekit::names::natural_key(name));
-    let mut list = PermissionList::default();
+    let mut list = PermissionList { unread, ..Default::default() };
     for (name, icon, a) in named {
         list.rows.push((name, a.label(), a.allow));
         list.icons.push(icon);
@@ -324,6 +330,8 @@ impl SettingsApp {
         self.permission_answers = found.answers;
         self.permissions.selection.set_only(picked);
         pages::fill_permissions(&mut self.permissions, &found.rows);
+        let note = found.unread.then(|| tr!("permissions-unread", key = shown_chord("F5")));
+        self.sheet.pages[Page::Privacy.index()].set_lines(pages::PERMISSIONS_NOTE, note.as_slice());
         self.sync_forget();
     }
 

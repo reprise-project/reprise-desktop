@@ -321,6 +321,8 @@ pub const SHM_GPU_COPY: &str = "shm_gpu_copy";
 pub const SHM_GPU_COPY_WHY: &str = "shm_gpu_copy_why";
 pub const X11_NATIVE_SCALE: &str = "xwayland_native_scale";
 pub const FORGET: &str = "permission_forget";
+/// Under the list of permissions: says when it is not whole.
+pub const PERMISSIONS_NOTE: &str = "permissions_note";
 pub const PASSWORD_PROMPTS: &str = "password_prompts";
 pub const WATER: &str = "wallpaper_water";
 pub const WATER_STYLE: &str = "water_style";

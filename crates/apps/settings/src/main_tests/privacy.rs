@@ -1,5 +1,6 @@
 use super::*;
-use reprisebus::testsession::TestDir as _;
+use reprisebus::testbus::bus_with_no_services;
+use reprisebus::testsession::{TestDir as _, alone};
 
 fn forget_enabled(app: &SettingsApp) -> bool {
     app.sheet.pages[Page::Privacy.index()].enabled(pages::FORGET).unwrap()
@@ -247,6 +248,27 @@ fn f5_and_a_change_in_the_store_read_the_list_again_and_keep_the_picked_row() {
 }
 
 #[test]
+fn a_list_the_store_did_not_give_whole_says_so_but_not_where_there_is_no_store() {
+    // Run alone: the session bus is the process's.
+    if !alone(|_| ()) {
+        return;
+    }
+    let mut app = app("unread-permissions");
+    let note = |app: &SettingsApp| match app.sheet.open().control(pages::PERMISSIONS_NOTE) {
+        Some(form::Control::Lines(lines)) => lines.concat(),
+        c => panic!("a note, not {c:?}"),
+    };
+    read_permissions_on_privacy(&mut app);
+    assert_eq!(note(&app), "This list is not complete. Press F5 to read it again.");
+    let bus = bus_with_no_services();
+    // SAFETY: this process runs no other test.
+    unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", &bus.1) };
+    app.permissions_due = true;
+    read_permissions_on_privacy(&mut app);
+    assert_eq!(note(&app), "");
+}
+
+#[test]
 fn the_answer_column_shows_every_answer_whole() {
     use reprisekit::controls::listview::cell_width;
     reprisekit::pins::fonts();
@@ -287,6 +309,7 @@ fn forget_deletes_the_picked_answer_from_its_table_in_the_store() {
             ("Share".into(), Kind::InputCapture.label(), true),
         ],
         icons: vec![None, None],
+        unread: false,
     });
     app.permissions.selection.set_only(Some(1));
     app.sync_apply();
@@ -329,6 +352,7 @@ fn forget_has_the_portal_forget_the_programs_tokens_and_says_when_it_shares_on()
             ("Meet".into(), Kind::RemoteDesktop.label(), true),
         ],
         icons: vec![None, None, None],
+        unread: false,
     });
     app.permissions.selection.set_only(Some(1));
     app.sync_apply();
