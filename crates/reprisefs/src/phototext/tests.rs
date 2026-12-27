@@ -56,6 +56,10 @@ fn jpeg(segments: &[Vec<u8>]) -> Vec<u8> {
     segments.iter().rev().fold(blank(&JPG), |jpeg, seg| orient::with_segment(&jpeg, seg).unwrap())
 }
 
+fn png(chunks: &[Vec<u8>]) -> Vec<u8> {
+    pngturn::with_chunks(&blank(&PNG), chunks).unwrap()
+}
+
 fn xmp_segment(packet: &str) -> Vec<u8> {
     orient::segment(0xe1, orient::XMP, packet.as_bytes()).unwrap()
 }
@@ -128,27 +132,70 @@ fn what_no_copy_carries_is_a_part_lost_and_how_the_file_was_made_is_not() {
     assert_eq!(PhotoText::of(&blank(&JPG)), PhotoText::default());
 
     let chunk = |data: &[u8]| {
-        let chunk = pngturn::chunk(*b"tEXt", data).unwrap();
-        PhotoText::of(&pngturn::with_chunks(&blank(&PNG), &[chunk]).unwrap()).lost_in(&PNG)
+        let words = PhotoText::of(&png(&[pngturn::chunk(*b"tEXt", data).unwrap()]));
+        (words.lost_in(&PNG), words.lost_in(&JPG), words.lost_in(&Still::Bmp))
     };
-    assert_eq!(chunk(b"Software\0GIMP"), Loss::None);
+    let silent = (Loss::None, Loss::None, Loss::None);
+    assert_eq!(chunk(b"Software\0GIMP"), silent);
     for time in ["create", "modify", "timestamp"] {
         let dated = format!("date:{time}\x002026-12-23T08:00:00+00:00");
-        assert_eq!(chunk(dated.as_bytes()), Loss::None, "{time}");
+        assert_eq!(chunk(dated.as_bytes()), silent, "{time}");
     }
-    assert_eq!(chunk(b"date:shot\x002026"), Loss::All);
-    assert_eq!(chunk(b"Comment\0hi"), Loss::Comment);
-    assert_eq!(chunk(b"Comment\0"), Loss::None);
-    assert_eq!(chunk(b"Comment\0 \n"), Loss::None);
-    assert_eq!(chunk(b"Title\0The gate"), Loss::All);
+    assert_eq!(chunk(b"date:shot\x002026"), (Loss::All, Loss::All, Loss::All));
+    assert_eq!(chunk(b"Comment\0hi"), (Loss::None, Loss::Comment, Loss::Comment));
+    assert_eq!(chunk(b"Comment\0"), silent);
+    assert_eq!(chunk(b"Comment\0 \n"), silent);
+    assert_eq!(chunk(b"Title\0The gate"), (Loss::None, Loss::None, Loss::All));
+    assert_eq!(chunk(b"Warning\0Loud"), (Loss::None, Loss::All, Loss::All));
+}
+
+#[test]
+fn a_png_s_words_go_into_every_kind_of_copy_and_its_exif_as_text_into_none() {
+    let place = b"exif:GPSLatitude\x0047/1, 29/1, 5236/100";
+    let raw = b"Raw profile type exif\0\nexif\n 12\n4d4d002a4750530a";
+    let old = [&b"Description\0"[..], b"Gy\xf6ri kapu"].concat();
+    let file = png(&[
+        pngturn::text("Title", "hu", "A kapu — Győr").unwrap(),
+        pngturn::chunk(*b"tEXt", b"author\0Eva").unwrap(),
+        pngturn::chunk(*b"tEXt", &old).unwrap(),
+        pngturn::text("Comment", "", "by the gate").unwrap(),
+        pngturn::chunk(*b"tEXt", place).unwrap(),
+        pngturn::chunk(*b"tEXt", raw).unwrap(),
+    ]);
+    let words = PhotoText::of(&file);
+    for how in [JPG, PNG, JXL] {
+        assert_eq!(words.lost_in(&how), Loss::Part, "{how:?}");
+        let copy = words.carried(blank(&how), &how);
+        assert!(!holds(&copy, b"5236/100") && !holds(&copy, b"4750530a"), "{how:?}");
+        let back = PhotoText::of(&copy);
+        assert_eq!(text(&back, "dc", "title"), ["A kapu — Győr"], "{how:?}");
+        assert_eq!(text(&back, "dc", "creator"), ["Eva"]);
+        assert_eq!(text(&back, "dc", "description"), ["Györi kapu"]);
+        assert!(!back.partly_lost);
+        if how == PNG {
+            assert_eq!(back.png, words.png);
+        }
+    }
+
+    let title = |xmp: &str| {
+        let packet = rdf(&format!("<rdf:Description dc:title='{xmp}'/>"));
+        let own = pngturn::text("Title", "", "The gate").unwrap();
+        PhotoText::of(&png(&[own, pngturn::xmp(&packet).unwrap()]))
+    };
+    assert_eq!(title("The gate").lost_in(&JPG), Loss::None);
+    assert_eq!(title("The street").lost_in(&JPG), Loss::Part, "two titles");
+    assert_eq!(title("The street").lost_in(&PNG), Loss::None);
+    let mut packed = pngturn::chunk(*b"zTXt", b"Title\0\0x\x9c").unwrap();
+    assert_eq!(PhotoText::of(&png(std::slice::from_ref(&packed))).lost_in(&PNG), Loss::All);
+    packed = pngturn::text("Title", "", &"x".repeat(PACKET_MAX + 1)).unwrap();
+    assert_eq!(PhotoText::of(&png(&[packed])).lost_in(&PNG), Loss::All);
 }
 
 #[test]
 fn a_packet_too_large_for_a_jpeg_segment_is_kept_by_a_png() {
     let long = "x".repeat(66_000);
     let inner = format!("<rdf:Description dc:title='{long}'/>");
-    let png = pngturn::with_xmp(&blank(&PNG), &rdf(&inner)).unwrap();
-    let words = PhotoText::of(&png);
+    let words = PhotoText::of(&png(&[pngturn::xmp(&rdf(&inner)).unwrap()]));
     assert_eq!(words.lost_in(&PNG), Loss::None);
     assert_eq!(words.lost_in(&JPG), Loss::All);
     assert_eq!(words.carried(blank(&JPG), &JPG), blank(&JPG));
@@ -172,8 +219,7 @@ fn a_hostile_packet_gives_nothing_and_costs_little() {
         rdf(&" ".repeat(PACKET_MAX)),
         "<a".to_string(),
     ] {
-        let png = pngturn::with_xmp(&blank(&PNG), &packet).unwrap();
-        let words = PhotoText::of(&png);
+        let words = PhotoText::of(&png(&[pngturn::xmp(&packet).unwrap()]));
         assert!(words.is_empty() && words.partly_lost, "{}", &packet[..60.min(packet.len())]);
     }
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());

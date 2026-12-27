@@ -150,46 +150,55 @@ pub fn png_exif(file: &[u8]) -> Option<Result<&[u8], ()>> {
 pub(crate) struct Texts<'a> {
     /// Its XMP; Err for one that is compressed or has a wrong CRC.
     pub xmp: Option<Result<&'a [u8], ()>>,
-    pub comment: bool,
-    pub others: bool,
+    pub others: Vec<Text<'a>>,
 }
 
-const XMP_KEYWORD: &[u8] = b"XML:com.adobe.xmp\0";
+pub(crate) struct Text<'a> {
+    pub keyword: &'a [u8],
+    /// Empty for none.
+    pub lang: &'a [u8],
+    /// None for one that is compressed or has a wrong CRC.
+    pub words: Option<&'a [u8]>,
+}
+
+const XMP_KEYWORD: &str = "XML:com.adobe.xmp";
 
 /// Keywords whose text is no word of the picture's: the program that wrote the file, and the times
 /// ImageMagick writes of the file it read and of the writing.
 const TECHNICAL: [&[u8]; 4] = [b"Software", b"date:create", b"date:modify", b"date:timestamp"];
 
 pub(crate) fn texts(file: &[u8]) -> Texts<'_> {
-    let mut out = Texts { xmp: None, comment: false, others: false };
+    let mut out = Texts { xmp: None, others: Vec::new() };
     let kinds = [*b"tEXt", *b"zTXt", *b"iTXt"];
     for c in (Chunks::of(file).into_iter().flatten()).filter(|c| kinds.contains(&c.kind)) {
-        let packet = c.data.strip_prefix(XMP_KEYWORD);
-        if packet.is_none() || out.xmp.is_some() {
-            let mut words = c.data.splitn(2, |&b| b == 0);
-            match words.next() {
-                Some(k) if k.eq_ignore_ascii_case(b"Comment") => {
-                    out.comment |= words.next().is_some_and(|w| w.iter().any(|&b| b > b' '));
-                }
-                Some(k) if TECHNICAL.contains(&k) => {}
-                _ => out.others = true,
+        let mut parts = c.data.splitn(2, |&b| b == 0);
+        let (keyword, rest) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+        let read = match (&c.kind, rest) {
+            (b"tEXt", words) => Some((&[][..], words)),
+            // Not compressed, then a language and a translated keyword, each up to a NUL.
+            (b"iTXt", [0, _, rest @ ..]) => {
+                let mut parts = rest.splitn(3, |&b| b == 0);
+                parts.next().zip(parts.nth(1))
             }
-            continue;
+            _ => None,
+        };
+        let (lang, words) = read.filter(|_| c.sound()).unzip();
+        if keyword == XMP_KEYWORD.as_bytes() && out.xmp.is_none() {
+            out.xmp = Some(words.ok_or(()));
+        } else if !TECHNICAL.contains(&keyword) {
+            out.others.push(Text { keyword, lang: lang.unwrap_or_default(), words });
         }
-        // Not compressed, then a language and a translated keyword, each up to a NUL.
-        out.xmp = Some(match packet {
-            Some([0, _, rest @ ..]) if c.kind == *b"iTXt" && c.sound() => {
-                rest.splitn(3, |&b| b == 0).nth(2).ok_or(())
-            }
-            _ => Err(()),
-        });
     }
     out
 }
 
-pub(crate) fn with_xmp(png: &[u8], packet: &str) -> Option<Vec<u8>> {
-    let data = [XMP_KEYWORD, b"\0\0\0\0", packet.as_bytes()].concat();
-    with_chunks(png, &[chunk(*b"iTXt", &data)?])
+/// `words` in `lang`, empty for none, as a text chunk.
+pub(crate) fn text(keyword: &str, lang: &str, words: &str) -> Option<Vec<u8>> {
+    chunk(*b"iTXt", format!("{keyword}\0\0\0{lang}\0\0{words}").as_bytes())
+}
+
+pub(crate) fn xmp(packet: &str) -> Option<Vec<u8>> {
+    text(XMP_KEYWORD, "", packet)
 }
 
 /// Decoders read the facing the screen shows only from an eXIf before the first IDAT.
