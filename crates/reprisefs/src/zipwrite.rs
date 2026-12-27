@@ -935,11 +935,19 @@ fn rewrite_keeping(
     let cpu = archive::cpu_secs(held.meta.len());
     let first = forced.unwrap_or(Duration::from_secs(2 * cpu));
     let watch = Watch::start(m.clone(), first);
-    let wrote = rewrite_watched((zip, held), (m, &watch), forced, writes, first);
+    let read = ZipFile::of(&held.meta);
+    let swapping = std::cell::Cell::new(false);
+    let wrote = rewrite_watched((zip, held), (m, &watch), forced, writes, first, &swapping);
+    let replaced =
+        || crate::ops::stat_now(zip).is_ok_and(|now| !read.still(&ZipFile::of(&now), zip));
     match wrote {
         Ok(wrote) => Ok(wrote),
         Err(_) if watch.passed() => Err(Unwritten::TooLong),
         Err(_) if m.cancelled() => Err(Unwritten::Cancelled),
+        // A server takes the file away under its reader once another zip has the name.
+        Err(_) if !swapping.get() && replaced() => {
+            Err(Unwritten::Failed(tr!("archive-update-changed")))
+        }
         Err(why) => Err(Unwritten::Failed(why)),
     }
 }
@@ -982,12 +990,14 @@ fn spelled<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<HashMap<PathBuf,
     Ok(spelled)
 }
 
+/// Sets `swapping` once the zip's name may hold the new file.
 fn rewrite_watched(
     (zip, held): (&Path, Held),
     (m, watch): (&Arc<Meter>, &Watch),
     forced: Option<Duration>,
     writes: Writes,
     stale: Duration,
+    swapping: &std::cell::Cell<bool>,
 ) -> Result<(Wrote, Rewrote), String> {
     let (keep_modes, most, password) = match writes {
         Writes::Adds { keep_modes, most, .. } => (keep_modes, most, None),
@@ -1401,6 +1411,7 @@ fn rewrite_watched(
     let ours = out.metadata().map_err(io)?;
     // While the zip is open to read, an SMB share tells what its name holds from memory.
     drop(file);
+    swapping.set(true);
     let old = replace((tmp, (ours.dev(), ours.ino())), zip, unchanged)?;
     if let Err(e) = m.flush_wait(|| crate::ops::sync_renamed(zip, zip)) {
         // The history still takes a Delete's copy: the zip may be without its entries by now.
@@ -2759,6 +2770,37 @@ mod tests {
             drop(reader);
             assert_eq!(out.err(), Some(tr!("archive-update-changed")), "{share:?}");
             assert_eq!(std::fs::read(&zip).unwrap(), EMPTY_ZIP, "{share:?}");
+        }
+    }
+
+    #[test]
+    fn a_rewrite_that_fails_as_its_zip_changed_says_so() {
+        for taken_away in [false, true] {
+            let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
+            let pick = |_: &[Entry], _: &HashSet<PathBuf>| {
+                if taken_away {
+                    std::fs::rename(t.file("theirs", EMPTY_ZIP), &zip).unwrap();
+                    return Err(io(std::io::Error::from_raw_os_error(libc::ESTALE)));
+                }
+                // bsdtar meets the end of a zip cut short.
+                let file = std::fs::File::options().write(true).open(&zip).unwrap();
+                file.set_len(40).unwrap();
+                Ok(vec![Adding {
+                    dir: zip.with_file_name("made"),
+                    names: vec!["a.txt".into()],
+                    under: "new".into(),
+                    over: Over::Replaces,
+                }])
+            };
+            let writes = Writes::Adds {
+                pick: &pick,
+                most: None,
+                keep_modes: false,
+                shown: None,
+                asks: None,
+            };
+            let refused = rewrite_keeping(&zip, &meter(), writes).err().map(|e| e.why());
+            assert_eq!(refused, Some(tr!("archive-update-changed")));
         }
     }
 
