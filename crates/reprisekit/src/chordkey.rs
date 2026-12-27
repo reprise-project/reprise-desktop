@@ -6,6 +6,7 @@ use crate::textedit::keysym;
 /// The xkb codes of the keys that type a sign, a digit or a letter, from 1 to slash.
 const TYPING_KEYS: std::ops::RangeInclusive<u32> = 10..=61;
 const ABOVE_TAB: u32 = 49;
+const LEFT_OF_BACKSPACE: u32 = 21;
 const LETTER_KEYS: std::ops::RangeInclusive<u32> = 24..=58;
 /// Latin layouts have 19 letters or more on [`LETTER_KEYS`], Bengali and Gujarati ones a lone z.
 const LATIN_LETTERS: usize = 10;
@@ -83,7 +84,7 @@ impl<F: Fn(u32, u32, u32) -> Option<u32>> Layouts<F> {
             19 => ch(b'0'),
             _ if types(b'+'.into()) || types(keysym::KP_ADD) => ch(b'='),
             _ if types(keysym::KP_SUBTRACT) => ch(b'-'),
-            21 if !self.types_equal() => ch(b'='),
+            LEFT_OF_BACKSPACE if !self.types_equal() => ch(b'='),
             _ => self
                 .latin(code, syms)
                 .or_else(|| (self.sym)(code, self.active, 1).filter(|&s| s == u32::from(b'.'))),
@@ -114,6 +115,7 @@ impl<F: Fn(u32, u32, u32) -> Option<u32>> Layouts<F> {
         }
         let place = match code {
             ABOVE_TAB => u32::from(b'`'),
+            LEFT_OF_BACKSPACE if !self.types_equal() => u32::from(b'='),
             _ => self.latin(code, &[sym]).filter(|&s| letter(s))?,
         };
         (place != sym && self.key_standing_for(sym).is_some()).then_some(place)
