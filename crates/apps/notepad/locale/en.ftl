@@ -171,6 +171,8 @@ open-not-found =
     { $path }
     File not found.
     Please verify the correct file name was given.
+# The $error of open-failed for a file whose folder is missing too.
+open-folder-away = Its folder is not there. Its drive may be locked or unplugged.
 # A file whose size says it is within the limit but which reads past it, so it cannot be shown a page at a time.
 open-too-large =
     The file { $path } is too large for Notepad, which opens files up to { $limit }.

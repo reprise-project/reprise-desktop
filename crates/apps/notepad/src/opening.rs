@@ -19,8 +19,8 @@ const OPEN_WAIT: Duration = if cfg!(test) { Duration::from_secs(60) } else { SHO
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Missing {
     Fails,
-    /// Shows an empty document saved as that file. Any other failure must not adopt the name, or a
-    /// save would write over the file.
+    /// Shows an empty document saved as that file, in a folder that is there: on a locked drive the
+    /// file may well be. Any other failure must not adopt the name, or a save would write over it.
     New,
 }
 
@@ -50,6 +50,9 @@ pub(crate) fn read(path: &Path, read_as: Option<Encoding>, missing: Missing) -> 
     let text = read_text_as(path, read_as).map_err(|e| reprisefs::netshare::met(path, e));
     let read = match text {
         Ok((text, format, stamp)) => return (Ok(Read::Whole(text, format)), stamp),
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !folder_there(path) => {
+            Err(io::Error::other(tr!("open-folder-away")))
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound && missing == Missing::New => {
             return (Ok(Read::Whole(String::new(), Format::default())), None);
         }
@@ -58,6 +61,11 @@ pub(crate) fn read(path: &Path, read_as: Option<Encoding>, missing: Missing) -> 
     };
     let stamp = read.as_ref().ok().and_then(|_| Stamp::of(path));
     (read, stamp)
+}
+
+fn folder_there(path: &Path) -> bool {
+    let at = std::path::absolute(path).and_then(|p| reprisefs::ops::real_path(&p));
+    at.is_ok_and(|at| at.parent().is_some_and(Path::is_dir))
 }
 
 /// A file whose size says it is within the limit, though it read past it, has no pages to show.

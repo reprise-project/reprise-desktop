@@ -194,6 +194,14 @@ fn a_missing_name_opens_as_a_new_file_only_where_asked() {
     assert!(stamp.is_none());
     let (failed, _) = read(&path, None, Missing::Fails);
     assert!(failed.is_err_and(|e| e.kind() == io::ErrorKind::NotFound));
+
+    let (locked, link) = (tmp.path().join("locked/note.txt"), tmp.path().join("link.txt"));
+    std::os::unix::fs::symlink("locked/note.txt", &link).expect("link");
+    for path in [locked, link] {
+        let (away, _) = read(&path, None, Missing::New);
+        let why = away.err().map(|e| e.to_string());
+        assert_eq!(why, Some(tr!("open-folder-away")), "{}", path.display());
+    }
 }
 
 #[test]
