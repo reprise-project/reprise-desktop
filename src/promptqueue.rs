@@ -1272,6 +1272,26 @@ mod tests {
     }
 
     #[test]
+    fn a_box_that_a_job_opens_leaves_the_keyboard_with_a_prompt() {
+        type Open = fn(&mut super::State, crate::dialog::Dialog);
+        let ways: [(&str, Open, bool); 2] = [
+            ("a pick", |s, d| s.open_dialog(d), true),
+            ("the answer of a job", |s, d| s.as_of(s.turns.queued(), |s| s.open_dialog(d)), false),
+        ];
+        for (way, open, takes) in ways {
+            for asked in [true, false] {
+                let mut h = desk();
+                let (_c, w) = app(&mut h);
+                let front = if asked { prompt(&mut h, POLKIT).1 } else { w };
+                open(&mut h.state, crate::dialog::Dialog::error("App", "It failed.".into()));
+                assert_eq!(h.state.dialogs.views.len(), 1, "{way}, a prompt {asked}");
+                let kept = asked && !takes;
+                assert_eq!(h.state.focused, kept.then_some(front.id), "{way}, a prompt {asked}");
+            }
+        }
+    }
+
+    #[test]
     fn the_location_prompt_is_held_back_while_a_prompt_has_the_keyboard() {
         let mut h = desk();
         let (mut a, one) = prompt(&mut h, CONSENT_APP_ID);
