@@ -574,6 +574,28 @@ fn an_ownerless_dialog_centres_on_the_usable_area() {
 }
 
 #[test]
+fn a_fixed_size_window_opens_clear_of_the_one_in_the_centre() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let mut open = |h: &mut crate::harness::Harness| {
+        let t = h.open_toplevel(&mut c, "fixed", |t| {
+            t.set_min_size(300, 200);
+            t.set_max_size(300, 200);
+        });
+        h.resize_self(&mut c, t, 300, 200);
+        let r = frame(h, t.id);
+        (t.id, (r.x, r.y))
+    };
+    let (first, centre) = open(&mut h);
+    let step = h.state.config.theme.metrics.cascade_step;
+    let stepped = |n: i32| (centre.0 + n * step, centre.1 + n * step);
+    let places = [open(&mut h).1, open(&mut h).1];
+    assert_eq!(places, [stepped(1), stepped(2)]);
+    h.state.set_minimized(first, true);
+    assert_eq!(open(&mut h).1, centre, "nothing shows there");
+}
+
+#[test]
 fn a_dialog_is_pushed_back_inside_the_usable_area() {
     let area = Rect::new(0, 0, 1920, 1030);
     let parent = Rect::new(1800, 980, 120, 50);

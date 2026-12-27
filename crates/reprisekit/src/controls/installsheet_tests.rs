@@ -127,7 +127,7 @@ fn each_stage_says_where_it_stands_and_offers_its_buttons() {
     install.verb = Verb::Install;
     let done = form(&install, &text, px, TextUnits::ONE);
     assert_eq!(lines(&done, HEAD), ["Foot was installed."]);
-    assert_eq!(install.title(), "Install Software");
+    assert_eq!(install.title(), "Foot - Install Software");
 }
 
 #[test]

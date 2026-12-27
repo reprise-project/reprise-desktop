@@ -1290,8 +1290,8 @@ remotepassword-no-manager = Reprise's login manager isn't running. Remote Deskto
 remotepassword-not-yours = Each user sets their own Remote Desktop password. You can only change yours.
 
 ## Messages that took a value, and enum labels
-installsheet-title-install = Install Software
-installsheet-title-uninstall = Uninstall Software
+installsheet-title-install = { $name } - Install Software
+installsheet-title-uninstall = { $name } - Uninstall Software
 installsheet-reading = Looking up { $name }...
 installsheet-ask-install = Do you want to install { $name }?
 installsheet-ask-uninstall = Do you want to uninstall { $name }?

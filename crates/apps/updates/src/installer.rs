@@ -1967,7 +1967,7 @@ impl Installer {
                         Stage::Asking { ready: true }
                     }
                     Err(Failure::Text(why)) => {
-                        log::warn!("{}: {why}", self.sheet.title());
+                        log::warn!("{:?}: {why}", self.sheet.verb);
                         Stage::Failed(with_added(&self.added, why))
                     }
                 };

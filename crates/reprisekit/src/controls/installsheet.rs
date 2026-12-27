@@ -124,9 +124,10 @@ pub struct Sheet {
 
 impl Sheet {
     pub fn title(&self) -> String {
+        let name = self.name.as_str();
         match self.verb {
-            Verb::Install => tr!("installsheet-title-install"),
-            Verb::Uninstall => tr!("installsheet-title-uninstall"),
+            Verb::Install => tr!("installsheet-title-install", name = name),
+            Verb::Uninstall => tr!("installsheet-title-uninstall", name = name),
         }
     }
 

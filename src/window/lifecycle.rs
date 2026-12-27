@@ -566,9 +566,21 @@ impl State {
                     }
                 }
             }
-            // A fixed-size ownerless window (polkit prompt, About box) centres on the screen.
+            // A fixed-size ownerless window (polkit prompt, About box) centres on the screen, or
+            // cascades from the one that lies there.
             (None, None, None) if !resizable || kind == Managed::Splash => {
-                centre_on(area, total, area)
+                let free = |at: &(i32, i32)| {
+                    (self.windows.iter())
+                        .all(|x| x.id == w || (x.x, x.y) != *at || !self.shown_here(x.id))
+                };
+                let centre = centre_on(area, total, area);
+                let next = |at: &(i32, i32)| {
+                    Some(keep_inside(cascade_from(*at, total, area, &m), total, area))
+                };
+                std::iter::successors(Some(centre), next)
+                    .take(self.windows.len())
+                    .find(free)
+                    .unwrap_or(centre)
             }
             (None, None, None) if self.win(w).is_some_and(|x| x.place_tag.is_some()) => {
                 let app_id = self.win(w).map(Window::app).unwrap_or_default();
