@@ -127,10 +127,9 @@ pub(crate) struct Incoming {
     /// Whether the files read ahead of the drop were there; None until that read lands. It picks
     /// the mime a `DropKind::Uris` drop is read in (`dnd::drop_mime`).
     files: Option<bool>,
-    /// Its files come through the document portal (`dnd::through_portal`) and are never moved.
+    /// Its files come through the document portal (`dnd::through_portal`).
     portal: bool,
-    /// A sandboxed program's URI list is held to [`dnd::held_drop`] for its app, and its files are
-    /// never moved.
+    /// A sandboxed program's URI list is held to [`dnd::held_drop`] for its app.
     mark: Mark,
 }
 
@@ -262,12 +261,7 @@ impl Host {
         let files = inc.files == Some(true);
         let answer = accept.and_then(|a| {
             let mime = dnd::drop_mime(&inc.mimes, a.kind, files, inc.portal)?;
-            let a = Accept {
-                actions: a.actions.read_as(mime == dnd::FILE_TRANSFER || inc.mark.sandboxed()),
-                ..a
-            }
-            .answering(&inc.mimes);
-            (a.actions != Actions::default()).then_some((a, mime))
+            Some((a.answering(&inc.mimes, inc.portal)?, mime))
         });
         if answer == inc.accept {
             return;
@@ -570,7 +564,7 @@ impl DataDeviceHandler for Host {
         let own = dnd::own_drag(&mimes, mark.and_then(|o| o.mark.as_deref()));
         let portal = dnd::through_portal(&mimes, own);
         let mark = Mark::of(&mimes);
-        let source = source.read_as(portal || mark.sandboxed());
+        let source = source.read_as(dnd::copy_only(&mimes, portal));
         let peek = dnd::peek_mime(&mimes, portal);
         self.drag_in = Some(Incoming {
             win,
@@ -688,7 +682,8 @@ impl DataOfferHandler for Host {
         actions: DndAction,
     ) {
         if let Some(inc) = self.drag_in.as_mut().filter(|i| &i.offer == offer.inner()) {
-            inc.source = Actions::from_wl(actions).read_as(inc.portal || inc.mark.sandboxed());
+            let copy_only = dnd::copy_only(&inc.mimes, inc.portal);
+            inc.source = Actions::from_wl(actions).read_as(copy_only);
         }
     }
 

@@ -9,7 +9,7 @@
 use crate::URI_LIST;
 use reprisebus::mutex::lock;
 use reprisefs::dragpicture;
-use reprisefs::dropdata::Mark;
+use reprisefs::dropdata::{self, Browser, Mark};
 use reprisekit::raster::Canvas;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -52,6 +52,12 @@ pub fn own_drag(mimes: &[String], mark: Option<&str>) -> bool {
 /// Never for the program's `own` drag.
 pub fn through_portal(mimes: &[String], own: bool) -> bool {
     !own && reprisefs::dropdata::through_portal(mimes)
+}
+
+/// Never moved: files through the `portal`, which lent them read-only, and those that a sandboxed
+/// program or a web page hands out.
+pub fn copy_only(mimes: &[String], portal: bool) -> bool {
+    portal || dropdata::sandboxed(mimes) || dropdata::from_browser(mimes) == Some(Browser::Page)
 }
 
 /// Best first.
@@ -122,8 +128,7 @@ impl Actions {
         }
     }
 
-    /// These, less a move when `copy_only`: the files come through the portal, which lent them
-    /// read-only, or from a sandboxed program.
+    /// These, less a move when [`copy_only`].
     pub fn read_as(self, copy_only: bool) -> Actions {
         Actions { move_: self.move_ && !copy_only, ..self }
     }
@@ -173,8 +178,8 @@ impl Offered {
 /// Not by [`MOZ_URL`] alone: Qt on X11 offers it beside every file list, with the first file in it.
 /// Out of a browser it is always one, as a page can name a local file there and leave out the HTML.
 fn is_link(mimes: &[String]) -> bool {
-    use reprisefs::dropdata::{from_browser, pick_mime};
-    pick_mime(mimes) == Some(MOZ_URL) || has(mimes, MOZ_URL) && from_browser(mimes)
+    let browser = dropdata::from_browser(mimes).is_some();
+    dropdata::pick_mime(mimes) == Some(MOZ_URL) || has(mimes, MOZ_URL) && browser
 }
 
 pub fn mime_for(mimes: &[String], kind: DropKind) -> Option<&'static str> {
@@ -235,15 +240,18 @@ pub struct Accept {
 }
 
 impl Accept {
-    /// A browser's drag prefers a copy, but not of files `in_place`.
-    pub(crate) fn answering(self, mimes: &[String]) -> Accept {
-        let browser = reprisefs::dropdata::from_browser(mimes);
-        let copies = self.actions.copy && !self.in_place && browser;
+    /// A browser's drag prefers a copy, but not of files `in_place`. None refuses the drag.
+    pub(crate) fn answering(self, mimes: &[String], portal: bool) -> Option<Accept> {
+        let actions = self.actions.read_as(copy_only(mimes, portal));
+        let browser = dropdata::from_browser(mimes);
+        let beside = self.in_place && browser == Some(Browser::Page);
+        let copies = actions.copy && !self.in_place && browser.is_some();
         let preferred = match self.preferred {
             Some(DragAction::Move) if copies => Some(DragAction::Copy),
             preferred => preferred,
         };
-        Accept { preferred, ..self }
+        let accept = Accept { actions, preferred, ..self };
+        (actions != Actions::default() && !beside).then_some(accept)
     }
 
     /// `set_actions`'s two arguments; a preferred action outside `actions`
@@ -477,26 +485,43 @@ mod tests {
     }
 
     #[test]
-    fn a_move_of_a_browsers_files_is_a_copy_unless_a_key_picks_it() {
-        let moves = Accept {
+    fn a_download_is_a_copy_unless_a_key_moves_it_and_a_pages_files_never_move() {
+        let any = Accept {
             kind: DropKind::Web,
             actions: Actions::ALL,
             preferred: Some(DragAction::Move),
             in_place: false,
         };
-        let download = mimes(&["application/x-moz-file", URI_LIST, FILE_TRANSFER]);
-        let (takes, prefers) = moves.answering(&download).wl_actions();
-        assert_eq!(prefers, DndAction::Copy);
-        assert!(takes.contains(DndAction::Move), "Shift still moves");
+        let there = Accept { in_place: true, ..any };
+        let bin = Accept { actions: Actions { move_: true, ..Actions::default() }, ..any };
+        let copies = Accept { preferred: Some(DragAction::Copy), ..any };
+        // Firefox 162, its list of downloads.
+        let list = ["application/x-moz-file", URI_LIST, "application/x-moz-custom-clipdata"];
+        let download = mimes(&list);
+        assert_eq!(any.answering(&download, false), Some(copies), "Shift still moves");
+        assert_eq!(there.answering(&download, false), Some(there), "a move leaves it");
+        assert_eq!(bin.answering(&download, false), Some(bin), "the Recycle Bin only moves");
+        let copy_only = Accept { actions: Actions { move_: false, ..Actions::ALL }, ..copies };
+        for page in [
+            &["application/x-moz-internal-item-list", URI_LIST][..],
+            &[MOZ_URL, "application/x-moz-file-promise-url", URI_LIST],
+            &["chromium/x-drag-id", URI_LIST],
+        ] {
+            let of = mimes(page);
+            assert_eq!(any.answering(&of, false), Some(copy_only), "{page:?}");
+            assert_eq!(there.answering(&of, false), None, "{page:?}: no copy beside it");
+            assert_eq!(bin.answering(&of, false), None, "{page:?}: the Recycle Bin");
+        }
         let files = mimes(&[FILE_TRANSFER, URI_LIST, GNOME_FILES, TEXT_UTF8, HOST_FILES]);
-        assert_eq!(moves.answering(&files), moves);
         let qt = mimes(&[MOZ_URL, URI_LIST]);
-        assert_eq!(moves.answering(&qt), moves, "a Qt file manager on X11");
-        let there = Accept { in_place: true, ..moves };
-        assert_eq!(there.answering(&download), there, "a move leaves them");
-        let mut bin = moves;
-        bin.actions.copy = false;
-        assert_eq!(bin.answering(&download), bin, "the Recycle Bin only moves");
+        for other in [&files, &qt] {
+            for accept in [any, there, bin] {
+                assert_eq!(accept.answering(other, false), Some(accept), "{other:?}");
+            }
+        }
+        let typed = mimes(&["application/x-moz-custom-clipdata", "text/plain"]);
+        let text = Accept { kind: DropKind::Text, ..any };
+        assert_eq!(text.answering(&typed, false), Some(text), "text still moves");
     }
 
     #[test]
@@ -644,8 +669,11 @@ mod tests {
 
     #[test]
     fn files_through_the_portal_are_never_moved() {
-        assert_eq!(Actions::ALL.read_as(true), Actions { copy: true, move_: false, ask: true });
-        assert_eq!(Actions::ALL.read_as(false), Actions::ALL);
+        let copy = Actions { move_: false, ..Actions::ALL };
+        for (offered, portal) in [(URI_LIST, true), (SANDBOXED, false)] {
+            assert_eq!(Actions::ALL.read_as(copy_only(&mimes(&[offered]), portal)), copy);
+        }
+        assert_eq!(Actions::ALL.read_as(copy_only(&mimes(&[URI_LIST]), false)), Actions::ALL);
     }
 
     #[test]

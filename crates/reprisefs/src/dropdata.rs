@@ -99,12 +99,27 @@ pub fn sandboxed<S: AsRef<str>>(offered: &[S]) -> bool {
     offered.iter().any(|m| m.as_ref() == SANDBOXED)
 }
 
-/// By the types a browser offers beside the files. It still lists a download dragged out of it, so
-/// a target copies unless asked to move. [`MOZ_URL`] says nothing: Qt offers it too.
-pub fn from_browser<S: AsRef<str>>(offered: &[S]) -> bool {
+/// Who a browser hands out files or links for ([`from_browser`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Browser {
+    /// A finished download of its list, which still names the file: copied unless asked to move.
+    Download,
+    /// Perhaps a web page, which can name any file here: only ever copied.
+    Page,
+}
+
+/// Firefox's, for a file of its own. It lets no page offer this type.
+const MOZ_FILE: &str = "application/x-moz-file";
+
+/// By the types a browser offers beside its own. [`MOZ_URL`] says nothing: Qt offers it too.
+pub fn from_browser<S: AsRef<str>>(offered: &[S]) -> Option<Browser> {
     let own = ["application/x-moz-", "chromium/"];
     let browsers = |m: &S| own.iter().any(|o| m.as_ref().starts_with(o));
-    offered.iter().any(browsers)
+    if !names_files(offered) || !offered.iter().any(browsers) {
+        return None;
+    }
+    let download = offered.iter().any(|m| m.as_ref() == MOZ_FILE);
+    Some(if download { Browser::Download } else { Browser::Page })
 }
 
 pub fn staged<S: AsRef<str>>(offered: &[S]) -> bool {
