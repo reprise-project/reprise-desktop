@@ -1,8 +1,8 @@
 //! The words of a picture file for a copy coded again: the title, creator, rights, caption,
-//! keywords, rating, label and place of its XMP and IPTC.
+//! keywords, rating, label and place of its XMP and IPTC, and a PNG's own texts.
 //!
-//! Both can hold previews of the whole picture, so no byte of either goes along: the properties of
-//! [`XMP`] and the datasets of [`IPTC`] are read out as text and written anew. The file is
+//! All can hold previews of the whole picture, so no byte goes along: the properties of [`XMP`],
+//! the datasets of [`IPTC`] and the texts of [`PNG`] are read out as text and written anew. The file is
 //! untrusted, so a packet is read up to [`PACKET_MAX`] and [`NODES_MAX`], without a DTD.
 
 use crate::heif;
@@ -186,6 +186,21 @@ const IPTC: [(u8, Option<(&str, &str)>); 25] = [
     (122, Some(("photoshop", "CaptionWriter"))),
 ];
 
+/// The keywords of a PNG's texts a copy carries, each with the XMP property that says the same in a
+/// JPEG or JPEG XL. Any other can hold the file's Exif, with where it was taken, or a preview.
+const PNG: [(&str, Option<(&str, &str)>); 9] = [
+    ("Title", Some(("dc", "title"))),
+    ("Author", Some(("dc", "creator"))),
+    ("Description", Some(("dc", "description"))),
+    ("Copyright", Some(("dc", "rights"))),
+    (COMMENT, None),
+    ("Creation Time", None),
+    ("Disclaimer", None),
+    ("Source", None),
+    ("Warning", None),
+];
+const COMMENT: &str = "Comment";
+
 /// Datasets of record 2 with no words of their own: its version, the program that wrote it, the
 /// date the scan was made and a preview.
 const IPTC_TECHNICAL: [u8; 8] = [0, 62, 63, 65, 70, 200, 201, 202];
@@ -196,6 +211,14 @@ struct Property {
     known: usize,
     /// Each text with its language, which only [`Shape::Alt`] has.
     items: Vec<(Option<String>, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PngText {
+    /// Of [`PNG`].
+    keyword: &'static str,
+    lang: Option<String>,
+    words: String,
 }
 
 /// What a copy of a picture says less than its file in words.
@@ -216,10 +239,12 @@ pub struct PhotoText {
     xmp: Vec<Property>,
     /// The number of each IPTC dataset and its text, in the file's order.
     iptc: Vec<(u8, String)>,
+    /// A PNG's texts, in the file's order.
+    png: Vec<PngText>,
     /// The file says something no copy carries: a property neither in [`XMP`] nor technical, a
-    /// packet that is unreadable or split over segments, or a PNG's text that is no comment.
+    /// packet that is unreadable or split over segments, or a PNG's text that is not in [`PNG`].
     partly_lost: bool,
-    /// The file holds a JPEG's or PNG's comment, which no copy carries.
+    /// The file holds a JPEG's comment, which no copy carries.
     comment: bool,
 }
 
@@ -230,14 +255,13 @@ impl PhotoText {
         if orient::is_jpeg(file) {
             out.read_jpeg(file);
         } else if pngturn::is_png(file) {
-            let text = pngturn::texts(file);
-            out.partly_lost = text.others;
-            out.comment = text.comment;
-            match text.xmp {
+            let texts = pngturn::texts(file);
+            match texts.xmp {
                 Some(Ok(packet)) => out.read_xmp(packet),
                 Some(Err(())) => out.partly_lost = true,
                 None => {}
             }
+            out.read_png(&texts.others);
         } else {
             let boxed = crate::exif::jxl_box(file, *b"xml ", PACKET_MAX);
             let item = || heif::item(file, heif::Item::Xmp, PACKET_MAX);
@@ -261,12 +285,12 @@ impl PhotoText {
     }
 
     fn is_empty(&self) -> bool {
-        self.xmp.is_empty() && self.iptc.is_empty()
+        self.xmp.is_empty() && self.iptc.is_empty() && self.png.is_empty()
     }
 
     /// What of the file's words a copy coded `how` lacks.
     pub fn lost_in(&self, how: &Still) -> Loss {
-        let kept = match how {
+        let mut kept = match how {
             Still::Bmp => PhotoText::default(),
             Still::Jpg(_) => PhotoText {
                 xmp: match self.xmp_segment() {
@@ -291,9 +315,17 @@ impl PhotoText {
                 }
             }
         };
-        let whole = kept.xmp == self.xmp && kept.iptc == self.iptc && !self.partly_lost;
+        let said = Said::of(&kept.xmp);
+        let (png, gone): (Vec<_>, Vec<_>) = (self.png.iter().cloned())
+            .partition(|t| matches!(how, Still::Png(_)) || said.has_png(t));
+        kept.png = png;
+        let comment = self.comment || gone.iter().any(|t| t.keyword == COMMENT);
+        let whole = kept.xmp == self.xmp
+            && kept.iptc == self.iptc
+            && gone.iter().all(|t| t.keyword == COMMENT)
+            && !self.partly_lost;
         match (whole, kept.is_empty()) {
-            (true, _) if !self.comment => Loss::None,
+            (true, _) if !comment => Loss::None,
             (true, true) => Loss::Comment,
             (false, true) => Loss::All,
             (_, false) => Loss::Part,
@@ -301,7 +333,7 @@ impl PhotoText {
     }
 
     /// `bytes`, a picture coded `how` that says nothing about itself yet, with these words: in a
-    /// JPEG's XMP and IPTC segments, a PNG's iTXt chunk or a JPEG XL's `xml ` box.
+    /// JPEG's XMP and IPTC segments, a PNG's iTXt chunks or a JPEG XL's `xml ` box.
     pub fn carried(&self, bytes: Vec<u8>, how: &Still) -> Vec<u8> {
         let with = match how {
             Still::Jpg(_) => {
@@ -312,7 +344,11 @@ impl PhotoText {
                     .fold(bytes, |jpeg, seg| orient::with_segment(&jpeg, &seg).unwrap_or(jpeg));
             }
             Still::Png(_) => {
-                packet(&self.all_xmp()).and_then(|packet| pngturn::with_xmp(&bytes, &packet))
+                let xmp = packet(&self.all_xmp()).and_then(|packet| pngturn::xmp(&packet));
+                let texts = (self.png.iter()).filter_map(|t| {
+                    pngturn::text(t.keyword, t.lang.as_deref().unwrap_or_default(), &t.words)
+                });
+                pngturn::with_chunks(&bytes, &texts.chain(xmp).collect::<Vec<_>>())
             }
             Still::Jxl(_) => packet(&self.all_xmp())
                 .and_then(|packet| crate::exif::with_jxl_box(&bytes, *b"xml ", packet.as_bytes())),
@@ -487,6 +523,38 @@ impl PhotoText {
         }
     }
 
+    /// Keeps the texts of [`PNG`], and puts what only they say into the XMP's words.
+    fn read_png(&mut self, texts: &[pngturn::Text]) {
+        let mut room = PACKET_MAX;
+        for t in texts {
+            let words = t.words.map(|w| read_text(w).replace('\0', ""));
+            if words.as_ref().is_some_and(|w| w.trim().is_empty()) {
+                continue;
+            }
+            let known = PNG.iter().find(|p| p.0.as_bytes().eq_ignore_ascii_case(t.keyword));
+            let (Some((keyword, _)), Some(words)) = (known, words.filter(|w| w.len() <= room))
+            else {
+                self.partly_lost = true;
+                continue;
+            };
+            room -= words.len();
+            let lang = std::str::from_utf8(t.lang).ok().filter(|l| is_lang(l)).map(Into::into);
+            self.png.push(PngText { keyword, lang, words });
+        }
+        for (keyword, _) in PNG {
+            let Some(known) = xmp_of_png(keyword) else {
+                continue;
+            };
+            let items: Vec<_> = (self.png.iter())
+                .filter(|t| t.keyword == keyword)
+                .map(|t| (t.lang.clone(), t.words.clone()))
+                .collect();
+            if !items.is_empty() && self.xmp.iter().all(|p| p.known != known) {
+                self.xmp.push(Property { known, items });
+            }
+        }
+    }
+
     /// Reads IPTC datasets `iim`, up to one cut short.
     fn read_iptc(&mut self, iim: &[u8]) {
         let mut rest = iim;
@@ -501,13 +569,7 @@ impl PhotoText {
             match (record, number) {
                 (2, n) if IPTC.iter().any(|(known, _)| known == n) => {
                     // The charset record 1 names is not asked: programs state it wrongly.
-                    let text = match std::str::from_utf8(value) {
-                        Ok(text) => text.to_string(),
-                        Err(e) => match cut_utf8(value, e) {
-                            Some(text) => text.to_string(),
-                            None => value.iter().map(|&b| cp1252(b)).collect(),
-                        },
-                    };
+                    let text = read_text(value);
                     let text = text.trim_end_matches('\0');
                     if !text.is_empty() {
                         self.iptc.push((*n, text.to_string()));
@@ -651,6 +713,12 @@ fn xmp_of_iptc(number: u8) -> Option<usize> {
     known(prefix, name)
 }
 
+/// The place in [`XMP`] of the property that says the same as a PNG's text of `keyword`.
+fn xmp_of_png(keyword: &str) -> Option<usize> {
+    let (prefix, name) = PNG.iter().find(|p| p.0 == keyword)?.1?;
+    known(prefix, name)
+}
+
 /// The text of IPTC dataset `number` as its XMP property writes it.
 fn xmp_text(number: u8, text: &str) -> String {
     match number {
@@ -685,6 +753,10 @@ impl Said {
         Said(out)
     }
 
+    fn has_png(&self, t: &PngText) -> bool {
+        xmp_of_png(t.keyword).is_some_and(|known| self.0.contains(&(known, words(&t.words))))
+    }
+
     /// Whether it says the `text` of IPTC dataset `number`.
     fn has(&self, number: u8, text: &str) -> bool {
         let (day, text) = match number {
@@ -698,6 +770,17 @@ impl Said {
             _ => (number, words(&xmp_text(number, text))),
         };
         xmp_of_iptc(day).is_some_and(|known| self.0.contains(&(known, text)))
+    }
+}
+
+/// `value` as UTF-8, or in the code page of a text that is none.
+fn read_text(value: &[u8]) -> String {
+    match std::str::from_utf8(value) {
+        Ok(text) => text.to_string(),
+        Err(e) => match cut_utf8(value, e) {
+            Some(text) => text.to_string(),
+            None => value.iter().map(|&b| cp1252(b)).collect(),
+        },
     }
 }
 
