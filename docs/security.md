@@ -310,10 +310,14 @@ The keyboard monitor (`org.freedesktop.a11y.KeyboardMonitor` on the session bus)
 The monitor neither reports nor holds back a key:
 
 - While the desktop is locked, and on the login screen.
-- While a password prompt has the keyboard. Those are Reprise's polkit and network prompts, the keyring's prompter, GnuPG's pinentry, `ksshaskpass`, the KDE wallet and the programs in `[focus] prompts`. A prompter is known by its installed program file.
+- While a password prompt has the keyboard, except for commands in the administrator's password box (below). Those are Reprise's polkit and network prompts, the keyring's prompter, GnuPG's pinentry, `ksshaskpass`, the KDE wallet and the programs in `[focus] prompts`. A prompter is known by its installed program file.
 - While a window has taken over the shortcuts, and during an input capture.
 
 Nor does it report the release of a key pressed in one of those, even when the key comes up later.
+
+In the administrator's password box (`reprise-polkit`) a key goes either to the reader or to the box, never to both. The reader gets only its own key, if you press it while the box has the keyboard, and the keys that you press while you hold it. Its own key is the one it asked for, Insert or Caps Lock, and is a plain key when you press it twice quickly. The reader's other grabs do nothing there, nor does its key when a program presses it through Reprise, such as an on-screen keyboard program or an app's RemoteDesktop session.
+
+Accepted: a letter that you type there while you hold the reader's key is a command, so the reader hears it and the box does not get it. The same happens if a program that may use `/dev/uinput` holds that key down for you, as Reprise cannot tell its device from a keyboard.
 
 In a password field of any other program the monitor does not report what you type, if the program marks the field as one over Wayland's text input protocol. A key that the reader has grabbed as a command goes to the reader there too, and never into the field. Accepted: where nothing marks the field, the monitor reports a password like any other text. Among these are X11 programs, terminals, programs that type through `GTK_IM_MODULE`, and GTK and Qt Quick fields that only hide their letters.
 

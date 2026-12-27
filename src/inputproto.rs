@@ -79,6 +79,13 @@ pub enum InputSource {
     Other,
 }
 
+impl InputSource {
+    /// Whether the person made it, here or over Remote Desktop, and no program.
+    pub fn is_person(self) -> bool {
+        matches!(self, InputSource::Physical | InputSource::Remote)
+    }
+}
+
 /// Looked up as it is used, so a session that ended has no name and no rights.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppSession {

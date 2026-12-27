@@ -3,14 +3,15 @@
 //! reported at its release either. A grab never takes the keys Reprise keeps
 //! (`keyroute::outranks_reader`).
 
-use reprisebus::keymonitor::{Key, KeyMonitor, Verdict};
+use reprisebus::keymonitor::{Heard, Key, KeyMonitor, Verdict};
 use smithay::input::keyboard::Keycode;
 
 use crate::compositor::State;
 use crate::keyroute::KeyPress;
 use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO};
 
-const SECRET_PROMPTS: [&str; 2] = ["reprise.polkit", "reprise.netagent"];
+const ADMIN_PROMPT: &str = "reprise.polkit";
+const NETWORK_PROMPT: &str = "reprise.netagent";
 
 /// Of the keyring, GnuPG, ssh-agent and the KDE wallet, by program file name
 /// (`config::prompt_matches`).
@@ -42,6 +43,7 @@ pub fn key(state: &State, code: Keycode, k: &KeyPress, mods: u32, time: u32) -> 
     };
     let keysym = k.syms.first().copied().unwrap_or(0);
     let unichar = crate::keys::key_char(keysym).filter(|c| !c.is_control());
+    let prompt = secret_prompt(state);
     let key = Key {
         pressed: k.pressed,
         keysym,
@@ -49,11 +51,18 @@ pub fn key(state: &State, code: Keycode, k: &KeyPress, mods: u32, time: u32) -> 
         keycode: code.raw(),
         unichar: unichar.map_or(0, u32::from),
         time_ms: time,
-        secret: types_text(keysym, mods) && state.client_takes_password(),
+        person: state.inputproto.source.is_person(),
+        heard: match prompt {
+            Some(_) => Heard::AsCommand,
+            None if types_text(keysym, mods) && state.client_takes_password() => Heard::ByGrab,
+            None => Heard::ByAll,
+        },
     };
     let elsewhere = state.key_input.inhibit.active() || state.inputproto.gated();
-    if crate::access::keys_private(state) || elsewhere || secret_prompt(state) {
-        monitor.withheld(&key);
+    // A program that held the reader's key down would make commands of the password.
+    let shut = prompt.is_some_and(|p| p == Prompt::Other || !key.person);
+    if crate::access::keys_private(state) || elsewhere || shut {
+        monitor.withheld();
         return Verdict::Pass;
     }
     if !monitor.listening() {
@@ -64,17 +73,9 @@ pub fn key(state: &State, code: Keycode, k: &KeyPress, mods: u32, time: u32) -> 
 
 /// Taken by the console's lock in lock mode: private, so its release is never reported either, even
 /// once unlock hands the keyboard back.
-pub fn console_key(state: &State, code: Keycode, pressed: bool) {
+pub fn console_key(state: &State) {
     if let Some(monitor) = &state.access.monitor {
-        monitor.withheld(&Key {
-            pressed,
-            keysym: 0,
-            mods: 0,
-            keycode: code.raw(),
-            unichar: 0,
-            time_ms: 0,
-            secret: false,
-        });
+        monitor.withheld();
     }
 }
 
@@ -82,15 +83,22 @@ fn types_text(keysym: u32, mods: u32) -> bool {
     mods & (MOD_CTRL | MOD_ALT | MOD_LOGO) == 0 && reprisekit::compose::makes_text(keysym)
 }
 
-/// Matching only hides the matching program's own keys, so a program passing as a prompt gains
-/// nothing.
-fn secret_prompt(state: &State) -> bool {
-    let Some(surface) = state.client_hearing_keys() else {
-        return false;
-    };
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Prompt {
+    /// The administrator's password box, where a reader hears its commands ([`Heard::AsCommand`]).
+    Administrator,
+    Other,
+}
+
+/// The password prompt with the keyboard. Matching only hides the matching program's own keys, so
+/// a program passing as a prompt gains nothing.
+fn secret_prompt(state: &State) -> Option<Prompt> {
+    let surface = state.client_hearing_keys()?;
     let window = state.windows.iter().find(|w| w.wl_surface() == &surface);
-    if window.is_some_and(|w| SECRET_PROMPTS.contains(&w.app_id().as_str())) {
-        return true;
+    match window.map(|w| w.app_id()).as_deref() {
+        Some(ADMIN_PROMPT) => return Some(Prompt::Administrator),
+        Some(NETWORK_PROMPT) => return Some(Prompt::Other),
+        _ => {}
     }
     let pid = match window {
         Some(w) => state.client_pid(w.id),
@@ -100,7 +108,7 @@ fn secret_prompt(state: &State) -> bool {
         .iter()
         .copied()
         .chain(state.config.focus.prompts.iter().map(String::as_str));
-    pid.is_some_and(|pid| crate::mapfocus::runs_listed_prompt(pid, listed))
+    pid.filter(|&pid| crate::mapfocus::runs_listed_prompt(pid, listed)).map(|_| Prompt::Other)
 }
 
 #[cfg(test)]
@@ -108,8 +116,10 @@ mod tests {
     use super::*;
     use crate::harness::keys::*;
     use crate::harness::{Harness, TestClient};
+    use crate::inputproto::InputSource;
     use reprisebus::keymonitor::{Grabs, Report};
     use reprisebus::mutex::lock;
+    use smithay::backend::input::InputTime;
     use std::sync::mpsc::Receiver;
     use std::sync::{Arc, Mutex};
     use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
@@ -210,12 +220,12 @@ mod tests {
         let mut agent = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut agent, "reprise.polkit", 300, 200);
         h.roundtrip(&mut agent);
-        assert!(secret_prompt(&h.state), "the prompt has the keyboard");
+        assert!(secret_prompt(&h.state).is_some(), "the prompt has the keyboard");
         keys(&mut h, &[(KEY_S, true), (KEY_ENTER, true)]);
         agent.destroy(prompt);
         h.roundtrip(&mut agent);
         h.roundtrip(&mut c);
-        assert!(!secret_prompt(&h.state), "the keyboard is back in notepad");
+        assert!(secret_prompt(&h.state).is_none(), "the keyboard is back in notepad");
         keys(&mut h, &[(KEY_S, false), (KEY_ENTER, false)]);
         assert_eq!(heard(&reports), [], "no release of a key typed into the prompt");
         keys(&mut h, &[(KEY_S, true), (KEY_S, false)]);
@@ -223,8 +233,8 @@ mod tests {
     }
 
     #[test]
-    fn in_a_password_prompt_nothing_is_reported_or_grabbed() {
-        for prompt in SECRET_PROMPTS {
+    fn in_a_password_prompt_nothing_typed_is_reported_or_grabbed() {
+        for prompt in [ADMIN_PROMPT, NETWORK_PROMPT] {
             let (mut h, mut c, grabs, reports) = reader_over(prompt);
             {
                 let mut g = lock(&grabs);
@@ -247,6 +257,125 @@ mod tests {
             h.roundtrip(&mut c);
             assert_eq!(c.side.keys, typed, "{prompt} gets every key");
             assert!(reports.try_recv().is_err(), "the reader hears none in {prompt}");
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Step {
+        Opens,
+        Closes,
+        Person(u32, bool),
+        /// Over a virtual keyboard.
+        Program(u32, bool),
+        /// Over a RemoteDesktop session.
+        App(u32, bool),
+    }
+
+    #[test]
+    fn a_key_in_the_administrators_box_goes_to_the_reader_as_its_command_or_to_the_box() {
+        use Step::{App, Closes, Opens, Person, Program};
+        const DOWN: bool = true;
+        const UP: bool = false;
+        const INSERT: u32 = KEY_INSERT;
+        let command = |by| {
+            [Person(by, DOWN), Person(KEY_A, DOWN), Person(KEY_A, UP), Person(by, UP)].to_vec()
+        };
+        let boxed = |steps: &[Step]| [&[Opens][..], steps].concat();
+        let taps = [Person(INSERT, DOWN), Person(INSERT, UP)];
+        let crossed = [
+            [Person(INSERT, DOWN), Person(KEY_A, DOWN), Person(INSERT, UP)],
+            [Person(KEY_S, DOWN), Person(KEY_A, UP), Person(KEY_S, UP)],
+        ];
+        let [held, a, a_up, up] = command(INSERT)[..] else { unreachable!() };
+        let [s, s_up] = [Person(KEY_S, DOWN), Person(KEY_S, UP)];
+        for (what, prompt, steps, told) in [
+            ("a command", ADMIN_PROMPT, boxed(&command(INSERT)), &[1, 2, 3, 4][..]),
+            ("a letter after it", ADMIN_PROMPT, boxed(&crossed.concat()), &[1, 2, 3, 5]),
+            (
+                "the reader's key twice",
+                ADMIN_PROMPT,
+                boxed(&[&taps[..], &command(INSERT)].concat()),
+                &[1, 2],
+            ),
+            ("held since before", ADMIN_PROMPT, vec![held, Opens, a, a_up, up], &[0, 4]),
+            (
+                "held by a program",
+                ADMIN_PROMPT,
+                boxed(&[Program(INSERT, DOWN), a, a_up, Program(INSERT, UP)]),
+                &[],
+            ),
+            ("not the reader's key", ADMIN_PROMPT, boxed(&command(KEY_CAPSLOCK)), &[]),
+            ("another prompt", NETWORK_PROMPT, boxed(&command(INSERT)), &[]),
+            ("a program's release", ADMIN_PROMPT, boxed(&[s, Program(KEY_S, UP), s_up]), &[]),
+            (
+                "an app's tap",
+                ADMIN_PROMPT,
+                boxed(&[s, App(KEY_S, DOWN), App(KEY_S, UP), s_up]),
+                &[],
+            ),
+            (
+                "an app's press as the box closes",
+                ADMIN_PROMPT,
+                boxed(&[s, Closes, App(KEY_S, DOWN), s_up]),
+                &[3],
+            ),
+            ("two keyboards", ADMIN_PROMPT, boxed(&[s, s, s_up, s_up]), &[]),
+            (
+                "a command's letter, then typed on another keyboard",
+                ADMIN_PROMPT,
+                vec![held, s, Opens, s, s_up, s_up, up],
+                &[0, 1, 6],
+            ),
+            ("a letter held since before", ADMIN_PROMPT, vec![s, Opens, s_up], &[0]),
+        ] {
+            let (mut h, _c, grabs, reports) = reader_over("notepad");
+            let mut agent = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+            let mut program = h.connect();
+            let vk = program.virtual_keyboard();
+            let (mut open, mut to_reader, mut to_box) = (None, vec![], vec![]);
+            let mut down = std::collections::HashSet::new();
+            for (i, step) in steps.into_iter().enumerate() {
+                match step {
+                    Opens => {
+                        lock(&grabs).grab_all(":1.7", true);
+                        let prompt = h.map_toplevel(&mut agent, prompt, 300, 200);
+                        // It opens without the keyboard after a key in another window.
+                        h.state.focus_window(prompt.id);
+                        assert!(secret_prompt(&h.state).is_some(), "{what}");
+                        open = Some(prompt);
+                    }
+                    Closes => {
+                        agent.destroy(open.take().expect("the box"));
+                        h.roundtrip(&mut agent);
+                    }
+                    Person(code, pressed) => h.key(code, pressed),
+                    Program(code, pressed) => {
+                        program.vk_key(vk, code, pressed);
+                        h.roundtrip(&mut program);
+                    }
+                    App(code, pressed) => h.from(InputSource::App, |s| {
+                        s.handle_key((code + 8).into(), pressed, InputTime::now())
+                    }),
+                }
+                let (Person(code, pressed) | Program(code, pressed) | App(code, pressed)) = step
+                else {
+                    continue;
+                };
+                // The box hears one press of a key that two keyboards hold.
+                let first = pressed && down.insert(code);
+                if !pressed {
+                    down.remove(&code);
+                }
+                if told.contains(&i) {
+                    to_reader.push((code, pressed));
+                } else if first && open.is_some() {
+                    to_box.push(code);
+                }
+            }
+            h.roundtrip(&mut agent);
+            assert_eq!(heard(&reports), to_reader, "{what}: the reader");
+            let presses = agent.side.keys.iter().filter(|k| k.1).map(|k| k.0);
+            assert_eq!(presses.collect::<Vec<_>>(), to_box, "{what}: the box");
         }
     }
 
@@ -278,6 +407,10 @@ mod tests {
         let taken = [&tap(KEY_SPACE)[..], &tap(KEY_ENTER), &capital, &tap(KEY_LEFTCTRL)];
         let last = [&held(KEY_LEFTCTRL, KEY_A)[..], &[(KEY_S, true)]].concat();
         assert_eq!(typed, [taken.concat(), last].concat(), "the field gets what it did before");
+        let mut program = h.connect();
+        let vk = program.virtual_keyboard();
+        program.vk_key(vk, KEY_S, false);
+        h.roundtrip(&mut program);
         keys(&mut h, &[(KEY_S, false)]);
         assert_eq!(heard(&reports), [], "no release of a letter of the password");
         keys(&mut h, &tap(KEY_S));
@@ -291,7 +424,7 @@ mod tests {
         let mut kiod = h.connect_as(crate::mapfocus::TEST_LISTED_PROMPT_PID);
         h.map_toplevel(&mut kiod, "org.kde.kiod6", 300, 200);
         h.roundtrip(&mut kiod);
-        assert!(secret_prompt(&h.state), "kiod6 is in [focus] prompts by default");
+        assert_eq!(secret_prompt(&h.state), Some(Prompt::Other), "in [focus] prompts by default");
     }
 
     #[test]

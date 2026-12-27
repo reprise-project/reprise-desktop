@@ -14,7 +14,6 @@ use reprisescene::TreeId;
 use smithay::reexports::wayland_server::Client;
 
 use crate::compositor::{ClientState, State};
-use crate::inputproto::InputSource;
 use crate::mapfocus::{JUST_TYPED, asks_passphrases, is_prompt};
 use crate::window::WindowId;
 
@@ -63,8 +62,7 @@ impl State {
 
     /// A press or key goes to `to`. Only the person's own counts: a program's could pick its moment.
     pub(crate) fn note_password_input(&mut self, to: Option<&Client>) {
-        let person = matches!(self.inputproto.source, InputSource::Physical | InputSource::Remote);
-        let Some(to) = to.filter(|_| person) else {
+        let Some(to) = to.filter(|_| self.inputproto.source.is_person()) else {
             return;
         };
         let pid = (to.get_data::<ClientState>()).and_then(|d| d.peer_pid());
