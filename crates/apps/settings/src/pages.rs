@@ -379,6 +379,8 @@ pub const KB_OPTIONS_NOTE: &str = "options_hint";
 pub const KB_MODEL: &str = "kb_model";
 /// Filled by [`show_keys`].
 pub const KB_SWITCH_NOTE: &str = "kb_switch_note";
+/// Empty while one of the layouts types Latin letters.
+pub const KB_LATIN_NOTE: &str = "kb_latin_note";
 
 pub(crate) fn edit(id: &'static str, x: i32, y: i32, w: i32) -> Item {
     Item::edit(id, Rect::new(x, y, w, EDIT_H), "", true)

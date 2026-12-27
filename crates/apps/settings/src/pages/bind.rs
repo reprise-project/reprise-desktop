@@ -12,9 +12,9 @@ use super::system::{
 };
 use super::{
     BOUNCE_DELAY, DEBUG_IN_CAPTURES, DOUBLE_CLICK, KB_ADD, KB_CAPS, KB_COMPOSE, KB_DOWN,
-    KB_LAYOUTS, KB_OPTIONS_NOTE, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, KELVIN, MK_ACCEL, MK_SPEED,
-    POINTER_SPEED, PRIVACY_LOCATION, SCROLL_SPEED, SHM_GPU_COPY, SHM_GPU_COPY_WHY, SLOW_DELAY,
-    Steps, THUMBS_MB, TRAY_CUSTOMIZE, WATER, WATER_STYLE, speed_text,
+    KB_LATIN_NOTE, KB_LAYOUTS, KB_OPTIONS_NOTE, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, KELVIN, MK_ACCEL,
+    MK_SPEED, POINTER_SPEED, PRIVACY_LOCATION, SCROLL_SPEED, SHM_GPU_COPY, SHM_GPU_COPY_WHY,
+    SLOW_DELAY, Steps, THUMBS_MB, TRAY_CUSTOMIZE, WATER, WATER_STYLE, speed_text,
 };
 use crate::capturepage as cap;
 use crate::notifypage::{QUIET, QUIET_DEFAULT, QUIET_TIMES};
@@ -747,7 +747,12 @@ pub fn fill_layouts(
         let n = rows.len();
         ListBox::new(rows, keep.filter(|&i| i < n))
     };
-    if let Some(l) = sheet.pages[Page::Keyboard.index()].list_mut(KB_LAYOUTS) {
+    let latin =
+        layouts.is_empty() || repriseapp::keyboard::types_latin(&s.kb_layout, &s.kb_variant);
+    let page = &mut sheet.pages[Page::Keyboard.index()];
+    let note = (!latin).then(|| tr!("pages-bind-no-latin"));
+    page.set_lines(KB_LATIN_NOTE, note.as_slice());
+    if let Some(l) = page.list_mut(KB_LAYOUTS) {
         *l = list;
     }
     follow(sheet, s);

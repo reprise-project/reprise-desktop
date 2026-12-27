@@ -239,6 +239,16 @@ fn key_repeat_turned_off_shows_as_a_rate_of_zero() {
 }
 
 #[test]
+fn layouts_without_latin_letters_say_that_a_password_may_need_one() {
+    let note = |layouts: &str| {
+        let s = with(&Settings { kb_layout: layouts.into(), ..Settings::default() });
+        lines(&s, Page::Keyboard, KB_LATIN_NOTE)
+    };
+    assert_eq!(note("ru"), ["Add a layout with Latin letters if your password has them."]);
+    assert_eq!(note("ru,us"), [""; 0]);
+}
+
+#[test]
 fn the_shortcut_list_shows_key_caps_and_the_actions_plain_name() {
     let mut lv = new_shortcut_list();
     let s = Settings {
