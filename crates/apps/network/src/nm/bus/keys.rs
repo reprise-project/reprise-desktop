@@ -55,15 +55,20 @@ async fn open() -> Result<Secrets, KeysWhy> {
     })
 }
 
+fn unread(e: secrets::Error) -> KeysWhy {
+    match e {
+        secrets::Error::Bus(e) => {
+            KeysWhy::Failed(reprisebus::told_text!(reprisebus::error::words(&e)))
+        }
+        _ => KeysWhy::Locked,
+    }
+}
+
 /// The unlocked items found, and whether any stayed locked. When every one is locked the keyring is
 /// unlocked first, through reprise-netagent, whose prompt takes the keyboard, or without an agent
 /// through a prompt of this program's.
 async fn search(s: &Secrets, query: &HashMap<&str, &str>) -> Result<(Vec<Item>, bool), KeysWhy> {
-    let failed = |e: secrets::Error| match e {
-        secrets::Error::Bus(e) => KeysWhy::Failed(e.to_string()),
-        _ => KeysWhy::Locked,
-    };
-    let mut items = s.search(query, None).await.map_err(failed)?;
+    let mut items = s.search(query, None).await.map_err(unread)?;
     if !items.is_empty() && items.iter().all(|i| i.locked) {
         let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
         let until: Until<'_> = pin!(secrets::prompt_wait());
@@ -78,7 +83,7 @@ async fn search(s: &Secrets, query: &HashMap<&str, &str>) -> Result<(Vec<Item>, 
                 s.search(query, None).await
             }
         }
-        .map_err(failed)?;
+        .map_err(unread)?;
     }
     let partly = items.iter().any(|i| i.locked);
     items.retain(|i| !i.locked);
@@ -176,10 +181,7 @@ async fn remove_with(conn: &Connection, s: &Secrets, uuid: &str) -> Result<(), F
             log::info!("deleting {}: {e}", item.path.as_str());
         }
     }
-    let left = match s.search(&query, None).await {
-        Ok(left) => left,
-        Err(e) => return Err(e.to_string().into()),
-    };
+    let left = s.search(&query, None).await.map_err(|e| failed(unread(e)))?;
     match left.iter().any(|i| slot(&i.attributes).is_some() || i.locked) {
         true => Err(tr!("savedkeys-not-removed").into()),
         false => Ok(()),
@@ -325,6 +327,13 @@ mod tests {
 
     fn flags(out: &crate::wg::Settings, setting: &str, key: &str) -> u32 {
         u32::try_from(out[setting][key].try_clone().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_keyring_that_drops_the_call_is_told_without_the_name_of_the_error() {
+        let gone = "Message recipient disconnected from message bus without replying";
+        let e = reprisebus::error::reply("org.freedesktop.DBus.Error.NoReply", gone);
+        assert_eq!(unread(secrets::Error::Bus(e)), KeysWhy::Failed(gone.into()));
     }
 
     #[test]

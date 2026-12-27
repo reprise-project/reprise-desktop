@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use futures_util::future::{Either, select};
 use futures_util::stream::StreamExt;
+use reprisebus::polkit::Told;
 use reprisebus::{PROPERTIES, Signal};
 use zbus::Connection;
 use zbus::{OwnedObjectPath, OwnedVariant};
@@ -161,10 +162,10 @@ fn hints(interactive: bool) -> Vec<String> {
 }
 
 fn failed(e: zbus::Error) -> Error {
-    if reprisebus::error::no_service(&e) {
-        return Error::Unavailable;
+    match reprisebus::error::words(&e) {
+        Told::NoService => Error::Unavailable,
+        told => Error::Failed(reprisebus::told_text!(told)),
     }
-    Error::Failed(e.to_string())
 }
 
 async fn transaction(
@@ -528,6 +529,9 @@ mod tests {
             let e = reprisebus::error::reply(name, "The name is not activatable");
             assert_eq!(failed(e), Error::Unavailable, "{name}");
         }
+        let gone = "Message recipient disconnected from message bus without replying";
+        let e = reprisebus::error::reply("org.freedesktop.DBus.Error.NoReply", gone);
+        assert_eq!(failed(e), Error::Failed(gone.into()));
     }
 
     #[test]
