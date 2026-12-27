@@ -248,15 +248,19 @@ pub fn flatpak_present() -> bool {
     crate::autostart::find_program("flatpak").is_some()
 }
 
-/// Looks for its service file where the system bus does.
+pub const PACKAGEKIT: &str = "org.freedesktop.PackageKit.service";
+
+/// The folders on this computer where the system bus looks for [`PACKAGEKIT`].
+pub fn packagekit_folders() -> Vec<PathBuf> {
+    ["/usr/local/share", "/usr/share", "/lib"]
+        .iter()
+        .map(|top| Path::new(top).join("dbus-1/system-services"))
+        .filter(|dir| dir.is_dir())
+        .collect()
+}
+
 pub fn packagekit_present() -> bool {
-    [
-        "/usr/local/share/dbus-1/system-services",
-        "/usr/share/dbus-1/system-services",
-        "/lib/dbus-1/system-services",
-    ]
-    .iter()
-    .any(|d| Path::new(d).join("org.freedesktop.PackageKit.service").is_file())
+    packagekit_folders().iter().any(|dir| dir.join(PACKAGEKIT).is_file())
 }
 
 #[cfg(test)]

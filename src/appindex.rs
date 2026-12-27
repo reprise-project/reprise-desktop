@@ -162,13 +162,22 @@ impl State {
     }
 }
 
-/// Watches `bins` for a Wine coming or going, and nothing else.
-fn wine_wants(bins: Vec<PathBuf>) -> impl Iterator<Item = Want> {
-    bins.into_iter().map(|dir| Want {
+/// Watches `dirs` for the files `names` coming or going, and nothing else.
+fn wants_of(dirs: Vec<PathBuf>, names: &[&str]) -> impl Iterator<Item = Want> {
+    let only: Vec<_> = names.iter().map(Into::into).collect();
+    dirs.into_iter().map(move |dir| Want {
         dir,
         mask: WatchMask::CREATE | WatchMask::DELETE | WatchMask::MOVED_FROM | WatchMask::MOVED_TO,
-        only: reprisefs::wine::NAMES.map(Into::into).to_vec(),
+        only: only.clone(),
     })
+}
+
+/// What changes a scan with no change to an applications folder: a Wine, and PackageKit, without
+/// which Uninstall is greyed.
+fn wants_beside() -> impl Iterator<Item = Want> {
+    use reprisefs::{software, wine};
+    let packagekit = wants_of(software::packagekit_folders(), &[software::PACKAGEKIT]);
+    wants_of(wine::watched_folders(), &wine::NAMES).chain(packagekit)
 }
 
 fn sync(state: &mut State) {
@@ -177,7 +186,7 @@ fn sync(state: &mut State) {
 
 fn watched() -> Vec<Want> {
     let mut want = wants(&reprisefs::apps::default_dirs());
-    want.extend(wine_wants(reprisefs::wine::watched_folders()));
+    want.extend(wants_beside());
     want
 }
 
@@ -414,7 +423,7 @@ mod tests {
     fn a_wine_coming_or_going_in_a_program_folder_is_seen_and_no_other_program() {
         let bin = crate::harness::scratch_dir("appindex-wine");
         let mut w = DirWatch::new().unwrap();
-        w.sync(&wine_wants(vec![bin.clone()]).collect::<Vec<_>>());
+        w.sync(&wants_of(vec![bin.clone()], &reprisefs::wine::NAMES).collect::<Vec<_>>());
         bin.file("winecfg", "");
         bin.file("wine-stable.dpkg-new", "");
         assert!(!w.drain(), "another program");
@@ -428,15 +437,16 @@ mod tests {
     }
 
     #[test]
-    fn a_session_watches_the_program_folders_for_a_wine() {
+    fn a_session_watches_for_a_wine_and_for_packagekit() {
         let mut h = crate::harness::Harness::new();
         setup(&mut h.state);
         h.until("the watch is synced", |s| !s.apps_watch.watch.syncing());
         let watch = h.state.apps_watch.watch.watch.as_ref().unwrap();
-        let bins = reprisefs::wine::watched_folders();
-        assert!(!bins.is_empty(), "PATH has a system folder");
-        for want in wine_wants(bins) {
+        for want in wants_beside() {
             assert!(watch.wants().contains(&want), "{want:?}");
+        }
+        for name in [reprisefs::wine::NAMES[0], reprisefs::software::PACKAGEKIT] {
+            assert!(watch.wants().iter().any(|w| w.only.contains(&name.into())), "{name}");
         }
     }
 
