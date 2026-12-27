@@ -3,8 +3,12 @@
 //! the compositor's Browse... buttons and Save as PDF start it.
 
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::process::Child;
+
+/// Follows the answer on the child's stdout. The pipe's own end can come long after the child's
+/// exit: a thread blocked on a mount that does not answer holds it open.
+pub const END: u8 = 0;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -82,33 +86,18 @@ pub enum Answer {
     Failed(String),
 }
 
-/// `child` was spawned with piped stdin and stdout. Blocks until it exits, and reaps it.
-pub fn exchange(child: &mut Child, input: &Input) -> Answer {
+/// `child` was spawned with piped stdin and stdout. Blocks until it answers, or ends without.
+pub fn exchange(mut child: Child, input: &Input) -> Answer {
     let text = toml::to_string(input).expect("strings, numbers and lists");
-    let wrote = match child.stdin.take() {
-        Some(mut stdin) => stdin.write_all(text.as_bytes()),
-        None => Err(std::io::ErrorKind::BrokenPipe.into()),
-    };
-    let mut answer = String::new();
-    let read = match child.stdout.take() {
-        Some(mut out) => out.read_to_string(&mut answer).map(drop),
-        None => Err(std::io::ErrorKind::BrokenPipe.into()),
-    };
-    match child.wait() {
-        Ok(status) if !status.success() => return Answer::Failed(status.to_string()),
-        Ok(_) => {}
-        Err(e) => return Answer::Failed(e.to_string()),
+    // A child that did not take its input gives no answer.
+    let _ = child.stdin.take().expect("piped").write_all(text.as_bytes());
+    let mut answer = Vec::new();
+    let _ = BufReader::new(child.stdout.take().expect("piped")).read_until(END, &mut answer);
+    if answer.pop() != Some(END) {
+        return Answer::Failed(format!("no answer: {:?}", child.wait()));
     }
-    if let Err(e) = wrote {
-        return Answer::Failed(format!("writing the input: {e}"));
-    }
-    if let Err(e) = read {
-        return Answer::Failed(format!("reading the answer: {e}"));
-    }
-    if answer.trim().is_empty() {
-        return Answer::Cancelled;
-    }
-    match toml::from_str::<Output>(&answer) {
+    crate::subprocess::reap(child);
+    match toml::from_slice::<Output>(&answer) {
         Ok(out) if out.paths.is_empty() => Answer::Cancelled,
         Ok(out) => Answer::Picked(out),
         Err(e) => Answer::Failed(format!("answer: {e}")),
@@ -119,34 +108,28 @@ pub fn exchange(child: &mut Child, input: &Input) -> Answer {
 mod tests {
     use super::*;
     use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
 
-    fn run(script: &str, answer: &str) -> Answer {
-        let mut child = Command::new("sh")
-            .args(["-c", script, "sh", answer])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("sh starts");
-        exchange(&mut child, &Input::default())
+    /// `script`'s answer, its `$1` being `out` as the child prints it.
+    fn run(script: &str, out: &Output) -> Answer {
+        let mut c = Command::new("sh");
+        c.args(["-c", script, "sh", &toml::to_string(out).unwrap()]);
+        crate::subprocess::die_with_thread(&mut c);
+        let child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("sh starts");
+        exchange(child, &Input::default())
     }
 
     #[test]
-    fn an_answer_printed_on_a_clean_exit_is_a_pick() {
+    fn the_answer_counts_once_it_is_whole_and_waits_for_no_exit() {
+        let none = Output::default();
         let out = Output { paths: vec![b"/tmp/a.pdf".to_vec()], filter: Some(1), choices: vec![] };
-        let text = toml::to_string(&out).unwrap();
-        assert_eq!(run("cat >/dev/null; printf %s \"$1\"", &text), Answer::Picked(out));
-    }
-
-    #[test]
-    fn a_clean_exit_with_nothing_picked_is_a_cancel() {
-        assert_eq!(run("cat >/dev/null", ""), Answer::Cancelled);
-        let none = toml::to_string(&Output::default()).unwrap();
-        assert_eq!(run("cat >/dev/null; printf %s \"$1\"", &none), Answer::Cancelled);
-    }
-
-    #[test]
-    fn a_failed_or_killed_child_is_a_failure_not_a_cancel() {
-        assert!(matches!(run("cat >/dev/null; exit 3", ""), Answer::Failed(_)));
-        assert!(matches!(run("kill -9 $$", ""), Answer::Failed(_)));
+        let hangs = "cat >/dev/null; printf '%s\\0' \"$1\"; exec sleep 60";
+        let start = Instant::now();
+        assert_eq!(run(hangs, &out), Answer::Picked(out.clone()));
+        assert_eq!(run(hangs, &none), Answer::Cancelled);
+        assert!(start.elapsed() < Duration::from_secs(60));
+        for script in ["printf %s \"$1\"", "printf %s \"$1\"; kill -9 $$", "exit 3"] {
+            assert!(matches!(run(script, &out), Answer::Failed(_)), "{script}");
+        }
     }
 }

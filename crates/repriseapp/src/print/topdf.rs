@@ -108,11 +108,11 @@ pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure>
     cmd.arg("--file").stdin(Stdio::piped()).stdout(Stdio::piped());
     handoff.apply(&mut cmd);
     reprisefs::subprocess::die_with_thread(&mut cmd);
-    let mut child = cmd.spawn().map_err(|e| {
+    let child = cmd.spawn().map_err(|e| {
         log::error!("save as pdf: reprise-portal --file: {e}");
         Failure::NoDialog
     })?;
-    match filechild::exchange(&mut child, input) {
+    match filechild::exchange(child, input) {
         Answer::Picked(out) => {
             Ok((out.paths.into_iter().next())
                 .map(|p| PathBuf::from(std::ffi::OsStr::from_bytes(&p))))

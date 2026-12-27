@@ -13,6 +13,7 @@ use repriseapp::keys::form_input;
 use repriseapp::{App, Ctx, Event, Reader, Reply, Waker, WinId};
 use reprisebus::asker::Asker;
 use reprisebus::mutex::lock;
+use reprisefs::filechild::END;
 use reprisekit::access::Tree;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -23,11 +24,11 @@ use reprisekit::text::{access_key, escape_mnemonic, split_mnemonic};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::cell::RefCell;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -99,8 +100,8 @@ fn run_typed<I: Serialize, O: DeserializeOwned>(
 /// How often a wait for the person looks whether its request was closed.
 pub(crate) const CHECK: Duration = Duration::from_millis(250);
 
-/// The child's whole stdout, read on a thread so a large answer never stalls it; with `updates`,
-/// stdin stays open as in `run_live`. The compositor is told what the child `asks` while it runs.
+/// What the child says up to its [`END`]; None when it ends without one or `cancel` ends it. With
+/// `updates`, stdin stays open as in `run_live`.
 fn run_cmd(
     mut cmd: Command,
     args: &[&str],
@@ -111,7 +112,7 @@ fn run_cmd(
 ) -> Option<String> {
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = spawn_tied(cmd).map_err(|e| log::warn!("dialog {args:?}: {e}")).ok()?;
-    let told = (LINK.get().zip(asks)).and_then(|(l, asks)| l.describe_prompt(child.id(), asks));
+    let _told = (LINK.get().zip(asks)).and_then(|(l, asks)| l.describe_prompt(child.id(), asks));
     let mut stdin = child.stdin.take();
     if let Some(s) = stdin.as_mut() {
         let _ = s.write_all(input.as_bytes());
@@ -123,12 +124,8 @@ fn run_cmd(
         stdin = None;
     }
     let mut stdout = child.stdout.take()?;
-    let (ended, answer) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut out = String::new();
-        let _ = ended.send(std::io::Read::read_to_string(&mut stdout, &mut out).map(|_| out));
-    });
-    let out = loop {
+    let mut out = Vec::new();
+    while !out.ends_with(&[END]) {
         if let Some(rx) = &updates {
             loop {
                 match rx.try_recv() {
@@ -147,18 +144,22 @@ fn run_cmd(
             }
         }
         if cancel.load(Ordering::SeqCst) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
+            // Not SIGKILL, after which a thread blocked on a dead mount would keep the window up.
+            // SAFETY: the child is not waited for yet, so its pid is still its own.
+            unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+            break;
         }
-        match answer.recv_timeout(CHECK) {
-            Err(RecvTimeoutError::Timeout) => {}
-            out => break out,
+        if let Ok(0) = reprisebus::ready(&stdout, libc::POLLIN, Some(CHECK)) {
+            continue;
         }
-    };
-    let status = child.wait().ok()?;
-    drop(told);
-    status.success().then_some(out.ok()?.ok()?)
+        let mut part = [0; 8192];
+        match stdout.read(&mut part) {
+            Ok(n) if n > 0 => out.extend_from_slice(&part[..n]),
+            _ => break,
+        }
+    }
+    reprisefs::subprocess::reap(child);
+    (out.pop() == Some(END)).then(|| String::from_utf8(out).ok())?
 }
 
 /// Stdin's NUL-separated documents in order, empty and non-UTF-8 ones skipped.
@@ -299,20 +300,22 @@ pub fn run_toml<I: Serialize, O: DeserializeOwned>(
 /// The child's answer to the portal, on stdout.
 pub fn answer(out: &impl Serialize) {
     match toml::to_string(out) {
-        Ok(s) => print!("{s}"),
+        Ok(s) => {
+            print!("{s}{}", char::from(END));
+            let _ = std::io::stdout().flush();
+        }
         Err(e) => log::warn!("dialog answer: {e}"),
     }
 }
 
 pub fn read_input<T: DeserializeOwned>() -> Option<T> {
     let mut text = String::new();
-    std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).ok()?;
+    std::io::stdin().read_to_string(&mut text).ok()?;
     toml::from_str(&text).map_err(|e| log::warn!("dialog input: {e}")).ok()
 }
 
-/// Spawn `cmd` with SIGTERM as its parent-death signal, so a dialog left by a
-/// killed portal closes. The signal follows the spawning thread, which polls
-/// until the child exits, so it fires only when the portal dies.
+/// With SIGTERM as the parent-death signal, so a dialog left by a killed portal closes. It follows
+/// the spawning thread, which stays until the child answered.
 fn spawn_tied(mut cmd: Command) -> std::io::Result<Child> {
     reprisefs::subprocess::die_with_thread_by(&mut cmd, libc::SIGTERM);
     cmd.spawn()
@@ -802,17 +805,40 @@ pub(crate) mod tests {
         assert!(matches!(cancel.control, Control::Button { default: true, .. }));
     }
 
+    /// What `script` says to a caller that never closes it.
+    fn said(script: &str, updates: Option<Receiver<String>>) -> Option<String> {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", script]);
+        run_cmd(cmd, &[], "first", updates, None, &AtomicBool::new(false))
+    }
+
     #[test]
-    fn a_large_answer_does_not_block_the_child() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let mut cmd = Command::new("sh");
-            cmd.args(["-c", "head -c 300000 /dev/zero | tr '\\0' a"]);
-            let out = run_cmd(cmd, &[], "", None, None, &AtomicBool::new(false));
-            let _ = tx.send(out.map(|s| s.len()));
+    fn the_answer_is_what_stands_before_its_end_mark_whatever_the_child_does_after() {
+        let large = "head -c 300000 /dev/zero | tr '\\0' a; printf '\\0'";
+        assert_eq!(said(large, None).map(|s| s.len()), Some(300_000), "past a pipe's room");
+        let start = Instant::now();
+        assert_eq!(said("printf 'x\\0'; exec sleep 60", None), Some("x".into()));
+        assert!(start.elapsed() < Duration::from_secs(60), "waits for no exit");
+        assert_eq!(said("printf x", None), None, "cut short");
+    }
+
+    #[test]
+    fn a_closed_request_has_its_child_take_its_window_down() {
+        use reprisebus::testbus::until;
+        let dir = tempfile::tempdir().unwrap();
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "trap '>gone; exit' TERM; >up; while :; do sleep 0.05; done"]);
+        cmd.current_dir(dir.path());
+        let there = |name| dir.path().join(name).exists();
+        let cancel = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                until("the child is up", || there("up"));
+                cancel.store(true, Ordering::SeqCst);
+            });
+            assert_eq!(run_cmd(cmd, &[], "", None, None, &cancel), None);
+            until("the child ends by its own handler", || there("gone"));
         });
-        let got = rx.recv_timeout(Duration::from_secs(60));
-        assert_eq!(got, Ok(Some(300000)), "the whole answer, in time");
     }
 
     #[test]
@@ -820,7 +846,7 @@ pub(crate) mod tests {
         use crate::permit::{Answer, Input, RemoteAnswer};
         let answered = |says: &str| {
             let mut cmd = Command::new("printf");
-            cmd.args(["%s", says]);
+            cmd.args(["%s\\0", says]);
             let cancel = AtomicBool::new(false);
             let out = run_typed(cmd, &[], &Input::default(), None, None, &cancel);
             let given: RemoteAnswer = out.unwrap_or_default();
@@ -847,10 +873,8 @@ pub(crate) mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         tx.send("second".to_string()).unwrap();
         drop(tx);
-        let out =
-            run_cmd(Command::new("cat"), &[], "first", Some(rx), None, &AtomicBool::new(false))
-                .unwrap();
-        assert_eq!(out, "first\0second\0");
+        let out = said("tr '\\0' ,; printf '\\0'", Some(rx));
+        assert_eq!(out.as_deref(), Some("first,second,"));
     }
 
     #[test]

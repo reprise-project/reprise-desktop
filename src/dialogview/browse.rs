@@ -43,14 +43,14 @@ pub fn input() -> Input {
 }
 
 /// Starts the child with `input`, its launch at turn count `turns`, and returns its pick, or a
-/// cancel when it fails or is killed; `started` hears its pid first. Blocks until it exits.
+/// cancel when it fails or is killed; `started` hears its pid first. Blocks until it answers.
 fn run_child(
     env: &crate::spawn::SessionEnv,
     input: &Input,
     turns: u64,
     started: impl FnOnce(i32),
 ) -> Output {
-    let mut child = match crate::spawn::spawn_piped(&["reprise-portal", "--file"], env, turns) {
+    let child = match crate::spawn::spawn_piped(&["reprise-portal", "--file"], env, turns) {
         Ok(Some(c)) => c,
         Ok(None) => return Output::default(),
         Err(e) => {
@@ -59,7 +59,7 @@ fn run_child(
         }
     };
     started(child.id() as i32);
-    match filechild::exchange(&mut child, input) {
+    match filechild::exchange(child, input) {
         Answer::Picked(out) => out,
         Answer::Cancelled => Output::default(),
         Answer::Failed(why) => {
@@ -183,7 +183,7 @@ impl State {
             .find(|&w| self.win(w).is_some_and(|x| x.mapped && x.over_dialog == Some(id)))
     }
 
-    /// The child over dialog `over` exited with `out`, or never started: the dialog comes back up
+    /// The child over dialog `over` answered `out`, or never started: the dialog comes back up
     /// with the keyboard and takes the pick.
     pub(crate) fn browse_answered(&mut self, over: u64, out: Output) {
         let Some(at) = self.dialogs.browsing.iter().position(|b| b.over == over) else {
