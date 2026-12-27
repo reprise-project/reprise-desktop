@@ -8,6 +8,7 @@ use smithay::input::keyboard::Keycode;
 
 use crate::compositor::State;
 use crate::keyroute::KeyPress;
+use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO};
 
 const SECRET_PROMPTS: [&str; 2] = ["reprise.polkit", "reprise.netagent"];
 
@@ -48,6 +49,7 @@ pub fn key(state: &State, code: Keycode, k: &KeyPress, mods: u32, time: u32) -> 
         keycode: code.raw(),
         unichar: unichar.map_or(0, u32::from),
         time_ms: time,
+        secret: types_text(keysym, mods) && state.client_takes_password(),
     };
     let elsewhere = state.key_input.inhibit.active() || state.inputproto.gated();
     if crate::access::keys_private(state) || elsewhere || secret_prompt(state) {
@@ -71,8 +73,13 @@ pub fn console_key(state: &State, code: Keycode, pressed: bool) {
             keycode: code.raw(),
             unichar: 0,
             time_ms: 0,
+            secret: false,
         });
     }
+}
+
+fn types_text(keysym: u32, mods: u32) -> bool {
+    mods & (MOD_CTRL | MOD_ALT | MOD_LOGO) == 0 && reprisekit::compose::makes_text(keysym)
 }
 
 /// Matching only hides the matching program's own keys, so a program passing as a prompt gains
@@ -105,6 +112,9 @@ mod tests {
     use reprisebus::mutex::lock;
     use std::sync::mpsc::Receiver;
     use std::sync::{Arc, Mutex};
+    use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
+        ContentHint, ContentPurpose,
+    };
 
     const XK_S: u32 = 0x73;
     const XK_INSERT: u32 = 0xff63;
@@ -238,6 +248,40 @@ mod tests {
             assert_eq!(c.side.keys, typed, "{prompt} gets every key");
             assert!(reports.try_recv().is_err(), "the reader hears none in {prompt}");
         }
+    }
+
+    #[test]
+    fn in_a_programs_password_field_the_reader_hears_its_commands_and_no_letter() {
+        let (mut h, mut c, _grabs, reports) = reader_over("firefox");
+        c.text_input();
+        let mut turn_to = |h: &mut Harness, purpose| {
+            let ti = &c.side.text_inputs[0];
+            ti.enable();
+            ti.set_content_type(ContentHint::None, purpose);
+            ti.commit();
+            h.roundtrip(&mut c);
+            std::mem::take(&mut c.side.keys)
+        };
+        turn_to(&mut h, ContentPurpose::Password);
+        let tap = |k| [(k, true), (k, false)];
+        let held = |by, k| [(by, true), (k, true), (k, false), (by, false)];
+        let capital = held(KEY_LEFTSHIFT, KEY_S);
+        keys(&mut h, &[tap(KEY_SPACE), tap(KEY_ENTER)].concat());
+        keys(&mut h, &capital);
+        assert_eq!(heard(&reports), [tap(KEY_ENTER), tap(KEY_LEFTSHIFT)].concat());
+        let chords = [KEY_INSERT, KEY_LEFTCTRL].map(|by| held(by, KEY_S)).concat();
+        keys(&mut h, &chords);
+        keys(&mut h, &held(KEY_LEFTCTRL, KEY_A));
+        assert_eq!(heard(&reports), [&chords[..], &held(KEY_LEFTCTRL, KEY_A)].concat());
+        keys(&mut h, &[(KEY_S, true)]);
+        let typed = turn_to(&mut h, ContentPurpose::Normal);
+        let taken = [&tap(KEY_SPACE)[..], &tap(KEY_ENTER), &capital, &tap(KEY_LEFTCTRL)];
+        let last = [&held(KEY_LEFTCTRL, KEY_A)[..], &[(KEY_S, true)]].concat();
+        assert_eq!(typed, [taken.concat(), last].concat(), "the field gets what it did before");
+        keys(&mut h, &[(KEY_S, false)]);
+        assert_eq!(heard(&reports), [], "no release of a letter of the password");
+        keys(&mut h, &tap(KEY_S));
+        assert_eq!(heard(&reports), tap(KEY_S));
     }
 
     #[test]
