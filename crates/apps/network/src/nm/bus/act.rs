@@ -4,7 +4,7 @@ use super::call::{Failure, activate, auth_failure, call_auth, clean, opath, prox
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, object_paths, saved};
 use super::wifi::{
-    ap_flags, connection_for, connections_for, forgets, key_flags, login_name, new_flags,
+    ap_flags, connection_for, connections_for, forgets, has_kept, key_flags, login_name, new_flags,
     new_key_mgmt, new_owner, new_uuid, radio_of, rekey, retyped_flags, wifi_settings, with_props,
     wpa3_gone,
 };
@@ -116,6 +116,9 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
             expect(&uuid, asked, None).await?;
             let active = activate(conn, &conn_path, device, ap).await?;
             Ok((active, held || moved))
+        }
+        ConnectPlan::Add { key } if key.is_some_and(|k| !has_kept(&HashMap::new(), k)) => {
+            Err(tr!("nm-connection-gone").into())
         }
         ConnectPlan::Add { key } => {
             let Some(owner) = login_name(conn).await else {

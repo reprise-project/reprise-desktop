@@ -329,6 +329,8 @@ eap-pkey-password = Private key pass&word:
 eap-show = &Show characters
 eap-remember = &Remember this password
 eap-browse = Browse...
+# In the empty field of a certificate or key file that the saved login holds without a path.
+eap-keep-cue = Empty keeps the saved one
 # What a screen reader calls a Browse... button here or on the OpenVPN sheet, by the field it fills.
 browse-name = { $field ->
         [ca] Browse for the CA certificate
@@ -541,4 +543,5 @@ wifiprops-name = Network name:
 wifiprops-security = Security:
 wifiprops-security-wep = WEP
 wifiprops-security-owe = Enhanced Open
+wifiprops-login = &Login...
 wifiprops-auto = Connect &automatically when this network is in range

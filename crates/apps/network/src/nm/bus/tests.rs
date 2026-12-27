@@ -604,6 +604,64 @@ fn a_tls_profile_carries_its_certificate_and_key() {
 }
 
 #[test]
+fn a_saved_login_reads_back_without_its_secrets() {
+    let peap = Enterprise {
+        anonymous_identity: "anonymous@uni.example".into(),
+        ca: CaSource::File("/etc/ssl/certs/uni.pem".into()),
+        domain: "radius.uni.example".into(),
+        identity: "alice".into(),
+        ..Enterprise::default()
+    };
+    let ttls = Enterprise {
+        eap: Eap::Ttls,
+        inner: Inner::Gtc,
+        ca: CaSource::System,
+        identity: "bob".into(),
+        ..Enterprise::default()
+    };
+    let tls = Enterprise {
+        eap: Eap::Tls,
+        identity: "alice".into(),
+        client_cert: Some("/home/alice/alice.crt".into()),
+        private_key: Some("/home/alice/alice.key".into()),
+        ..Enterprise::default()
+    };
+    for login in [peap.clone(), ttls, tls.clone()] {
+        let (password, private_key_password) = (Psk::new("hunter22"), Psk::new("swordfish"));
+        let typed = Enterprise { password, private_key_password, ..login.clone() };
+        assert!(Enterprise::read(&read_back(campus(typed))) == Some(login));
+    }
+
+    let with = |login: &Enterprise, changed: Vec<(&str, Variant<'static>)>| {
+        let mut s = read_back(campus(login.clone()));
+        for (key, value) in changed {
+            let (group, key) = key.split_once('.').unwrap();
+            s.get_mut(group).unwrap().insert(key.into(), value.try_to_owned().unwrap());
+        }
+        Enterprise::read(&s)
+    };
+    let der = || Variant::from(vec![0x30u8, 0x82]);
+    let by_value = with(
+        &tls,
+        vec![
+            ("802-1x.ca-cert", der()),
+            ("802-1x.client-cert", der()),
+            ("802-1x.private-key", der()),
+        ],
+    );
+    let kept: Vec<_> = by_value.unwrap().keeps().collect();
+    assert_eq!(kept, ["ca-cert", "client-cert", "private-key"]);
+    for foreign in [
+        ("802-1x.eap", vec!["pwd".to_string()].into()),
+        ("802-1x.phase2-auth", "chap".into()),
+        ("802-11-wireless-security.key-mgmt", "ieee8021x".into()),
+    ] {
+        let key = foreign.0;
+        assert!(with(&peap, vec![foreign]).is_none(), "{key}");
+    }
+}
+
+#[test]
 fn a_new_profiles_flags_follow_remember_and_the_keyring() {
     assert_eq!(new_flags(false, true), AGENT_OWNED, "kept by the agent");
     assert_eq!(new_flags(false, false), 0, "no keyring: the profile keeps it");
@@ -1651,6 +1709,39 @@ fn home_of_alice() -> HashMap<String, Props> {
     let mut s = home();
     s.extend(profile(vec![("connection.permissions", vec!["user:alice".to_string()].into())]));
     s
+}
+
+/// Its CA certificate is in the profile by value.
+fn home_eap_with_ca() -> HashMap<String, Props> {
+    let mut s = home_eap_agent_held();
+    let checks = profile(vec![
+        ("802-1x.ca-cert", vec![0x30u8, 0x82].into()),
+        ("802-1x.altsubject-matches", vec!["DNS:radius.uni.example".to_string()].into()),
+    ]);
+    s.get_mut("802-1x").unwrap().extend(checks.into_values().flatten());
+    s
+}
+
+#[test]
+fn a_corrected_login_keeps_the_profiles_ca_and_server_checks_or_is_refused() {
+    let login = || {
+        Key::Enterprise(Box::new(Enterprise {
+            ca: CaSource::Kept,
+            domain: "radius.uni.example".into(),
+            ..Enterprise::default()
+        }))
+    };
+    let (results, calls) = joins(home_eap_with_ca, vec![("Home", Some(login()))]);
+    assert!(results[0].is_ok(), "{results:?}");
+    let login_now = &calls.written()[0].settings["802-1x"];
+    assert_eq!(prop::<Vec<u8>>(login_now, "ca-cert").unwrap(), [0x30, 0x82]);
+    assert_eq!(strings(login_now, "altsubject-matches"), ["DNS:radius.uni.example"]);
+    let gone = reprisekit::tr!("nm-connection-gone");
+    for (ssid, why) in [("Home", reprisekit::tr!("nm-settings-changed")), ("Cafe", gone)] {
+        let (results, calls) = joins(home_eap_agent_held, vec![(ssid, Some(login()))]);
+        assert_eq!(results[0], Err(Failure::Text(why)), "{ssid}");
+        assert!(calls.lock().unwrap().is_empty(), "nothing written or joined");
+    }
 }
 
 /// Alice's own.

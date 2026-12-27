@@ -86,6 +86,8 @@ pub struct EapDialog {
     pub said: bool,
     /// The secrets the saved profile leaves to the agent.
     agent: AgentLogin,
+    /// Of [`PATHS`], those the saved profile holds without a path. An empty field keeps them.
+    kept: Vec<&'static str>,
     shared: bool,
 }
 
@@ -144,6 +146,7 @@ impl EapDialog {
             refit: false,
             said: false,
             agent: AgentLogin::default(),
+            kept: Vec::new(),
             shared: false,
         };
         d.sync_method();
@@ -164,6 +167,59 @@ impl EapDialog {
     pub fn asked_by_agent(mut self, agent: AgentLogin) -> EapDialog {
         self.set_asked(agent);
         self
+    }
+
+    /// With the `saved` login to correct.
+    pub fn filled(mut self, saved: &Enterprise) -> EapDialog {
+        let index = |at: Option<usize>| at.unwrap_or_default();
+        self.form.set_combo("method", index(Eap::ALL.iter().position(|e| *e == saved.eap)));
+        self.sync_method();
+        let inner = saved.eap.inner().iter().position(|i| *i == saved.inner);
+        self.form.set_combo("inner", index(inner));
+        for (id, text) in [
+            ("anon", &saved.anonymous_identity),
+            ("domain", &saved.domain),
+            ("user", &saved.identity),
+        ] {
+            self.fill(id, text);
+        }
+        for key in saved.keeps() {
+            let id = match key {
+                "ca-cert" => "ca",
+                "client-cert" => "cert",
+                _ => "pkey",
+            };
+            self.kept.push(id);
+            if let Some(edit) = self.form.edit_mut(id) {
+                edit.set_cue(tr!("eap-keep-cue"));
+            }
+        }
+        let ca = match &saved.ca {
+            CaSource::File(file) => Some(file),
+            CaSource::None | CaSource::System | CaSource::Kept => None,
+        };
+        for (id, path) in
+            [("ca", ca), ("cert", saved.client_cert.as_ref()), ("pkey", saved.private_key.as_ref())]
+        {
+            if let Some(path) = path {
+                self.fill(id, &path.to_string_lossy());
+            }
+        }
+        self.form.set_check("system_ca", saved.ca == CaSource::System);
+        self.form.set_check("no_ca", saved.ca == CaSource::None);
+        self.sync();
+        if self.form.enabled("password") == Some(true) {
+            self.form.focus_id("password");
+        }
+        self
+    }
+
+    fn fill(&mut self, id: &str, text: &str) {
+        if let Some(edit) = self.form.edit_mut(id) {
+            let cue = edit.cue().to_owned();
+            *edit = TextEdit::new(text, false);
+            edit.set_cue(cue);
+        }
     }
 
     /// A row that greys loses what was typed in it.
@@ -285,9 +341,7 @@ impl EapDialog {
 
     pub fn set_path(&mut self, id: &str, path: &Path) {
         let notes = self.notes();
-        if let Some(edit) = self.form.edit_mut(id) {
-            *edit = TextEdit::new(path.to_string_lossy(), false);
-        }
+        self.fill(id, &path.to_string_lossy());
         self.sync();
         self.noted(notes);
     }
@@ -332,7 +386,7 @@ impl EapDialog {
         for id in ["system_ca", "domain_l", "domain"] {
             self.form.set_enabled(id, !no_ca);
         }
-        let ca_chosen = system_ca || !self.form.edit_text("ca").is_empty();
+        let ca_chosen = system_ca || !self.form.edit_text("ca").is_empty() || self.keeps("ca");
         let warning = if no_ca {
             reprisekit::text::wrap_chars(&tr!("eap-no-ca-warning"), TEXT_COLS)
         } else if ca_chosen && self.domain().is_empty() {
@@ -364,6 +418,8 @@ impl EapDialog {
         } else {
             let ca = if self.form.checked("system_ca") == Some(true) {
                 CaSource::System
+            } else if self.keeps("ca") {
+                CaSource::Kept
             } else {
                 CaSource::File(self.absolute("ca")?)
             };
@@ -392,8 +448,12 @@ impl EapDialog {
                 e.password = password;
             }
             Eap::Tls => {
-                e.client_cert = Some(self.absolute("cert")?);
-                e.private_key = Some(self.absolute("pkey")?);
+                let file = |id| match self.keeps(id) {
+                    true => Some(None),
+                    false => self.absolute(id).map(Some),
+                };
+                e.client_cert = file("cert")?;
+                e.private_key = file("pkey")?;
                 e.private_key_password = typed("pkey_pw");
             }
         }
@@ -402,6 +462,10 @@ impl EapDialog {
 
     fn domain(&self) -> &str {
         self.form.edit_text("domain").trim()
+    }
+
+    fn keeps(&self, id: &str) -> bool {
+        self.kept.contains(&id) && self.form.edit_text(id).is_empty()
     }
 
     fn absolute(&self, id: &str) -> Option<PathBuf> {
@@ -570,6 +634,46 @@ mod tests {
                 ..Enterprise::default()
             }
         );
+    }
+
+    #[test]
+    fn a_saved_login_needs_only_its_password_and_keeps_what_it_holds_by_value() {
+        let peap = Enterprise {
+            ca: CaSource::File("/etc/ssl/certs/uni.pem".into()),
+            domain: "radius.uni.example".into(),
+            identity: "alice".into(),
+            anonymous_identity: "anonymous@uni.example".into(),
+            inner: Inner::Gtc,
+            ..Enterprise::default()
+        };
+        let kept = Enterprise { ca: CaSource::Kept, ..peap.clone() };
+        let ttls = Enterprise { eap: Eap::Ttls, ca: CaSource::System, ..peap.clone() };
+        let open = Enterprise { ca: CaSource::None, domain: String::new(), ..peap.clone() };
+        for saved in [peap, kept, ttls, open] {
+            let mut d = dialog().filled(&saved);
+            assert_eq!(d.form.items[d.form.focus().unwrap()].id, "password");
+            assert_eq!(d.login(), None, "no password yet");
+            type_into(&mut d, "password", "hunter22");
+            let typed = Enterprise { password: Psk::new("hunter22"), ..saved };
+            assert_eq!(d.login(), Some(typed));
+        }
+        let tls = Enterprise {
+            eap: Eap::Tls,
+            ca: CaSource::Kept,
+            domain: "radius.uni.example".into(),
+            identity: "alice".into(),
+            ..Enterprise::default()
+        };
+        let mut d = dialog().filled(&tls);
+        assert_eq!(d.login(), Some(tls.clone()));
+        d.set_path("cert", Path::new("/home/alice/new.crt"));
+        d.set_path("ca", Path::new("/home/alice/ca.crt"));
+        let new = Enterprise {
+            ca: CaSource::File("/home/alice/ca.crt".into()),
+            client_cert: Some("/home/alice/new.crt".into()),
+            ..tls
+        };
+        assert_eq!(d.login(), Some(new));
     }
 
     #[test]

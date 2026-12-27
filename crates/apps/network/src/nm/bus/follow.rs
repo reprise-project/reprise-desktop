@@ -164,8 +164,8 @@ pub(super) fn follow(
         };
         log::info!("{kind} did not connect: {why:?}");
         let reply = match (&joining, why) {
-            (Joining::Wifi { ssid, asked: false }, Why::Secrets) => {
-                Some(Box::new(NmMsg::KeyRefused(ssid.clone())))
+            (Joining::Wifi { ssid, asked }, Why::Secrets) => {
+                Some(Box::new(NmMsg::KeyRefused { ssid: ssid.clone(), asked: *asked }))
             }
             _ => None,
         };
