@@ -176,6 +176,7 @@ impl State {
             launch: None,
             close_asked: None,
             answered_close: false,
+            behind: false,
             keyboard_seq: None,
             layout: None,
             desktop: 0,
@@ -1025,6 +1026,7 @@ impl State {
         win.mapped = false;
         win.waits = false;
         win.held = None;
+        win.behind = false;
         win.keyboard_seq = None;
         win.activate_on_map = None;
         let tree = win.tree;

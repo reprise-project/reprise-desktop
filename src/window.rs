@@ -434,6 +434,8 @@ pub struct Window {
     /// It mapped as the box answering a close asked from outside an owner
     /// ([`State::answers_close`]) within [`crate::mapfocus::CLOSE_ANSWER`].
     pub answered_close: bool,
+    /// It opened behind the window in use and was not picked since ([`State::next_in_line`]).
+    pub behind: bool,
     /// When it last took the keyboard since it last mapped, in [`crate::taskbar::next_seq`]'s
     /// order; the keyboard falls back to a sticky note only once it has.
     pub keyboard_seq: Option<u64>,
