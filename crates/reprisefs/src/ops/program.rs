@@ -64,7 +64,7 @@ pub(crate) fn full_or(e: io::Error, file: impl AsFd) -> io::Error {
 
 /// An fsync by the handle that wrote `file`: Cryptomator tells no other what it could not write,
 /// and nobody when a full drive cut the last 32 KiB.
-fn sync_written(file: &File) -> io::Result<()> {
+pub(crate) fn sync_written(file: &File) -> io::Result<()> {
     let synced = crate::progress::flushing(|| file.sync_all());
     #[cfg(test)]
     let synced = match FLUSH_FAULT.get() {

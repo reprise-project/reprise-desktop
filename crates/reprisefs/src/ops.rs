@@ -56,7 +56,7 @@ pub use mounts::{
 };
 pub(crate) use mounts::{crosses_mounts, mount_root_error, mounted_at};
 pub(crate) use parts::{Part, collect_left, settle_left};
-pub(crate) use program::full_or;
+pub(crate) use program::{full_or, sync_written};
 pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;
 #[cfg(test)]
@@ -281,7 +281,7 @@ pub fn write_numbered(
 ) -> io::Result<PathBuf> {
     let (mut file, tmp) = create_temp_beside(path, None)?;
     write(&mut file)
-        .and_then(|()| file.sync_all())
+        .and_then(|()| sync_written(&file))
         .and_then(|()| rename_numbered(&tmp, path))
         .inspect_err(|_| drop(std::fs::remove_file(&tmp)))
         .and_then(|landed| {

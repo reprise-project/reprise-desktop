@@ -3729,6 +3729,18 @@ fn old_doc(mode: u32) -> (tempfile::TempDir, PathBuf) {
     (tmp, doc)
 }
 
+#[test]
+fn a_save_on_a_full_drive_that_hides_it_keeps_the_old_text() {
+    for told in [true, false] {
+        let (tmp, doc) = old_doc(0o644);
+        let there = fs::symlink_metadata(&doc).unwrap();
+        let save = || super::write_document(&doc, Some(&there), b"new");
+        let saved = crate::testfs::hiding(told, 0, save);
+        assert_eq!(saved.unwrap_err().kind(), io::ErrorKind::StorageFull, "told: {told}");
+        assert_eq!(texts(tmp.path()), BTreeMap::from([("doc.txt".into(), "old".into())]));
+    }
+}
+
 fn texts(dir: &Path) -> BTreeMap<String, String> {
     (std::fs::read_dir(dir).expect("list"))
         .map(|e| e.expect("entry"))

@@ -510,7 +510,7 @@ pub fn write_beside(
     let (mut f, tmp) = create_temp_beside(path, mode)?;
     let _old = super::at::keep_open(path);
     fill(&mut f)
-        .and_then(|()| f.sync_all())
+        .and_then(|()| super::sync_written(&f))
         .and_then(|()| std::fs::rename(&tmp, path))
         .inspect_err(|_| drop(std::fs::remove_file(&tmp)))?;
     // The new file has its name, so an error here would tell the caller that the old one stands.
@@ -676,7 +676,7 @@ fn save(
         let f = create_at(spot.dir.as_fd(), &spot.name, 0o666).map_err(taken)?;
         let f = File::from(f);
         fill(&f)?;
-        f.sync_all()?;
+        super::sync_written(&f)?;
         return Ok(f.metadata().ok());
     }
     let file = meta.is_some_and(|m| m.is_file());
@@ -715,7 +715,7 @@ fn save(
             spot.copy_xattrs(&f);
         }
         fill(&f)?;
-        f.sync_all()?;
+        super::sync_written(&f)?;
         let named = match &tmp {
             Some(t) => t.clone(),
             None => tmp.insert(spot.link(&f)?).clone(),
@@ -1319,7 +1319,7 @@ impl Backup {
 fn backup_beside(spot: &Spot, mut old: &std::fs::File) -> io::Result<Backup> {
     let (mut copy, at) = spot.create_temp(0o600)?;
     let copied = std::io::copy(&mut old, &mut copy)
-        .and_then(|_| copy.sync_all())
+        .and_then(|_| super::sync_written(&copy))
         .and_then(|()| std::fs::File::open(format!("/proc/self/fd/{}", copy.as_raw_fd())));
     match copied {
         Ok(back) => Ok(Backup::Beside(back, at)),
@@ -1355,7 +1355,7 @@ fn refill(
     }
     f.rewind()?;
     fill(f)?;
-    f.sync_all()
+    super::sync_written(f)
 }
 
 /// Give the fresh copy `to` the xattrs (with `trust`, the trust marker made anew), mode and times
