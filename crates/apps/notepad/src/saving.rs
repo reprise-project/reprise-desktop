@@ -45,7 +45,9 @@ pub(crate) struct Look {
     pub(crate) beside: Option<PathBuf>,
     /// The recovery file the text came from, whose name Save As refuses.
     pub(crate) rescued: Option<PathBuf>,
-    pub(crate) read_only: bool,
+    /// The save goes into the zip that `path` was copied out of: the copy is read-only, and gone
+    /// once its scratch folder is a day old.
+    pub(crate) into_zip: bool,
     /// Whether another file having the name stops the write.
     pub(crate) taken: bool,
     /// None writes nothing: a check the loop makes after the job's decides what comes next.
@@ -101,7 +103,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
         Err(e) => return Found::Failed(unsaved(p, &e)),
     };
     let now = there.as_ref().map(Seen::of);
-    if let Some(stamp) = l.unchanged {
+    if let Some(stamp) = l.unchanged.filter(|_| now.is_some() || !l.into_zip) {
         // No program changed it: the drive went, which may leave its folder on plain storage.
         let away = || match (&l.beside, p.parent()) {
             (Some(beside), _) => !reprisefs::recovery::private(beside),
@@ -136,7 +138,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
         return Found::Cancelled;
     }
     let refused = || reprisefs::ops::write_refused(p);
-    if let Some(why) = l.read_only.then(refused).flatten() {
+    if let Some(why) = (!l.into_zip).then(refused).flatten() {
         return Found::ReadOnly(why);
     }
     if cancelled() {

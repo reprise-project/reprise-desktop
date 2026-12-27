@@ -230,7 +230,7 @@ impl Notepad {
             unchanged,
             beside: self.beside.clone().filter(|_| own),
             rescued: self.rescued.as_ref().map(|r| r.path().to_path_buf()),
-            read_only: true,
+            into_zip: false,
             taken,
             bytes,
         };

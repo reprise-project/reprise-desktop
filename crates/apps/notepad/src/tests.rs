@@ -4249,6 +4249,8 @@ fn a_save_over_a_file_that_changed_in_its_zip_asks_first_and_again_when_it_chang
     finish_zip_save(&mut np);
     assert_eq!(held(&zip), b"mine");
 
+    // The copy goes with its scratch folder a day later.
+    np.path = Some(tmp.path().join("swept/notes.txt"));
     np.edit.mark_unsaved();
     theirs(Some("theirs"));
     np.save();

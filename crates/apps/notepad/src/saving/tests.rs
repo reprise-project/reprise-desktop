@@ -234,7 +234,7 @@ fn a_file_that_another_program_saves_while_this_one_is_written_is_asked_about() 
             unchanged: Some(Stamp::of(&path)),
             beside: None,
             rescued: None,
-            read_only: false,
+            into_zip: false,
             taken: false,
             bytes: Some(b"new".to_vec()),
         };

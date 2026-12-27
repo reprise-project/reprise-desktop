@@ -73,7 +73,7 @@ impl Notepad {
             unchanged,
             beside: self.beside.clone(),
             rescued: None,
-            read_only: plain,
+            into_zip: !plain,
             taken: false,
             bytes,
         };
