@@ -10,6 +10,10 @@ use std::io::{Read, Seek, SeekFrom};
 /// 64 KiB each.
 pub const HEAD_BYTES: usize = 256 << 10;
 
+/// How far [`head_of`] looks for a JPEG's frame header: a phone's photo may hold a depth map or a
+/// second picture of some megabytes in its APPn segments.
+const JPEG_MOST: usize = 16 << 20;
+
 /// `None` for a format this does not read, a header cut short, or a zero side.
 pub fn dimensions(head: &[u8]) -> Option<(u32, u32)> {
     let dims = if head.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -214,11 +218,16 @@ fn tiff(head: &[u8]) -> Option<(u32, u32)> {
     Some(upright((value(0x100)?, value(0x101)?), exif_turned(head)))
 }
 
-/// The first [`HEAD_BYTES`] of `file`, for [`dimensions`]. A TIFF's first IFD may follow its
-/// pixels: one not whole in those bytes gives the file's header pointed at that IFD, then the IFD.
+/// The first [`HEAD_BYTES`] of `file`, for [`dimensions`]; a JPEG's up to its frame header. Of a
+/// TIFF whose first IFD is not whole in them, the header pointed at that IFD, then the IFD.
 pub(crate) fn head_of(file: &mut (impl Read + Seek)) -> std::io::Result<Vec<u8>> {
     let mut head = Vec::new();
     file.take(HEAD_BYTES as u64).read_to_end(&mut head)?;
+    while head.starts_with(&[0xff, 0xd8]) && head.len() < JPEG_MOST && dimensions(&head).is_none() {
+        if file.take(head.len() as u64).read_to_end(&mut head)? == 0 {
+            break;
+        }
+    }
     let Some((big, ifd)) = tiff_order(&head).and_then(|b| Some((b, u32_in(&head, 4, b)?))) else {
         return Ok(head);
     };
@@ -829,6 +838,13 @@ mod tests {
         // Bytes that belong to no segment.
         let stray = [&big[..2], &[0, 7, 0xff, 0], &big[2..]].concat();
         assert_eq!(dimensions(&stray), Some((4032, 3024)));
+        for (segments, want) in [(5, Some((4032, 3024))), (300, None)] {
+            let app1 = big[20..20 + 4 + 65533].repeat(segments);
+            let far = [&big[..20], &app1, &big[20..]].concat();
+            let head = head_of(&mut std::io::Cursor::new(far)).expect("a read");
+            assert_eq!(dimensions(&head), want, "{segments} segments ahead of the frame");
+            assert!(head.len() <= JPEG_MOST);
+        }
     }
 
     #[test]
