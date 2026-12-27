@@ -1149,7 +1149,9 @@ rights-choice-group = Group { $name }:
 # For several items of different groups.
 rights-choice-groups = Their groups:
 rights-choice-others = Everyone else:
-# In place of the permissions, on a FAT drive or a share.
+# In place of the permissions, on a FAT drive or a share. Read-only can be set on most of them.
+rights-not-told = This drive does not tell who has access.
+# Why a change failed: the drive took it and kept what was there.
 rights-drive = This drive keeps no permissions.
 # Under the greyed choices.
 rights-fixed-owner = Only the owner can change this.
