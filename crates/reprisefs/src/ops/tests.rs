@@ -6,6 +6,7 @@ use super::put::{
     Replace, Swap, preflight_merge, refuse_read_only_folders, refuse_stuck_original,
 };
 use super::*;
+use crate::flock::tests::{Share, on_share};
 use crate::progress::{Decision, Meter, asking_entries, metered};
 use crate::replace::{Replacing, Seen};
 use crate::testfs::dead;
@@ -1311,10 +1312,17 @@ fn a_plain_replace_whose_rename_went_through_but_failed_is_reported_landed() {
 
 #[test]
 fn a_plain_replace_whose_answer_and_next_looks_are_lost_keeps_the_original_under_a_visible_name() {
-    for moving in [false, true] {
+    // Where the mount answers again, the old file seems to be there until the server is asked.
+    for (moving, answers) in [(false, false), (true, false), (false, true), (true, true)] {
         let t = tempfile::tempdir().unwrap();
-        let seams = || PLAIN_RENAME.set(PlainRename::MountDown);
-        let r = plain_replace_with(t.path(), moving, true, false, seams, || {});
+        let seams = move || match answers {
+            true => PLAIN_RENAME.set(PlainRename::Refused),
+            false => PLAIN_RENAME.set(PlainRename::MountDown),
+        };
+        let mut server = None;
+        let act = || server = answers.then(|| other_client(t.path(), &[("ask", Other::Lands)]));
+        let r = plain_replace_with(t.path(), moving, true, false, seams, act);
+        server.into_iter().for_each(|s| s.join().expect("the server is asked"));
         let b = t.path().join("b");
         assert!(
             matches!(&r, Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EIO)),
@@ -1444,6 +1452,8 @@ enum Other {
     TakesSource,
     /// Writes `b/x.txt` in place, keeping its inode.
     Edits,
+    /// The put's rename onto `b/x.txt`, whose answer was lost, shows.
+    Lands,
 }
 
 impl Other {
@@ -1457,6 +1467,11 @@ impl Other {
             }
             Other::TakesSource => fs::write(t.join("a/x.txt"), "theirs").unwrap(),
             Other::Edits => fs::write(b.join("x.txt"), "edited").unwrap(),
+            Other::Lands => {
+                let mut copies = names_in(&b).into_iter().map(|n| b.join(n));
+                let part = copies.find(|p| fs::read(p).unwrap() == b"new");
+                fs::rename(part.unwrap_or(t.join("a/x.txt")), b.join("x.txt")).unwrap();
+            }
         }
     }
 }
@@ -1480,6 +1495,47 @@ fn other_client(t: &Path, steps: &[(&'static str, Other)]) -> std::thread::JoinH
         }
         acted.unwrap();
     })
+}
+
+#[test]
+fn a_plain_replace_leaves_what_another_computer_put_there_and_lands_beside_it() {
+    use Other::*;
+    // When the save shows here, and whether a program here has the old file open to read, which an
+    // SMB share then tells for the name.
+    for (step, other, open) in
+        [("ask", Saves, false), ("ask", Edits, false), ("exchange", Saves, true)]
+    {
+        for (op, link) in [(DropOp::Copy, true), (DropOp::Move, true), (DropOp::Copy, false)] {
+            if open && !link {
+                continue;
+            }
+            let t = tempfile::tempdir().unwrap();
+            let (new, x) = (t.file("a/x.txt", "new"), t.file("b/x.txt", "old"));
+            let dir = x.parent().unwrap();
+            let old = open.then(|| fs::File::open(&x).unwrap());
+            if open {
+                on_share(dir, Share::Numbered);
+            }
+            let client = other_client(t.path(), &[(step, other)]);
+            let over = yes(Seen::of(&x));
+            NO_EXCHANGE.set(true);
+            NO_LINK.set(!link);
+            let sc = |_: &str| None;
+            let (over, stop) = (over.as_ref(), AtomicBool::new(false));
+            let r = put_in_until(&new, "x.txt", false, None, dir, op, &[], &sc, over, None, &stop);
+            NO_EXCHANGE.set(false);
+            NO_LINK.set(false);
+            drop(old);
+            let case = format!("{step}, {other:?}, {op:?}, linked {link}");
+            client.join().unwrap_or_else(|_| panic!("{case}: not reached"));
+            let landed = r.map(|l| (l.name, l.replaced)).map_err(|e| e.error);
+            assert_eq!(landed.ok(), Some(("x (2).txt".into(), false)), "{case}");
+            assert_eq!(names_in(dir), ["x (2).txt", "x.txt"], "{case}: no part stays");
+            assert_eq!(fs::read_to_string(dir.join("x (2).txt")).unwrap(), "new", "{case}");
+            let theirs = if matches!(other, Edits) { "edited" } else { "theirs" };
+            assert_eq!(fs::read_to_string(&x).unwrap(), theirs, "{case}");
+        }
+    }
 }
 
 /// Every name in `t`'s `a` and `b` (as `a/x.txt`) with its contents.
@@ -1659,6 +1715,9 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         ),
         // `dest` no longer holds the moved file, so the move is reported with nothing to undo.
         (Move, &[], &[("link back", Removes)], "overtaken", &[("b/x.txt", "old")]),
+        // A share tells of a save on another computer once it is asked.
+        (Copy, &[], &[("ask", Saves)], "stopped", BESIDE),
+        (Move, &[], &[("ask", Saves)], "overtaken", &BESIDE[1..]),
         (
             Move,
             &[],
@@ -1737,7 +1796,7 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
     }
     for (put, drive, steps, report, names) in rows {
         let t = tempfile::tempdir().unwrap();
-        let other = other_client(t.path(), steps);
+        let mut other = None;
         let seams = move || {
             FAIL_PUT_BACK.set(drive.contains(&RenameBackFails));
             FAIL_LOOK.set(drive.contains(&LookFails));
@@ -1753,9 +1812,10 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
             crate::trash::CROSS_MOUNTS.set(matches!(put, Far));
         };
         let moving = !matches!(put, Copy);
-        let r = plain_replace_left(t.path(), moving, true, true, seams, || {});
+        let act = || other = Some(other_client(t.path(), steps));
+        let r = plain_replace_left(t.path(), moving, true, true, seams, act);
         let case = format!("{put:?}, {drive:?}, {steps:?}");
-        other.join().unwrap_or_else(|_| panic!("{case}: a step was not reached"));
+        other.unwrap().join().unwrap_or_else(|_| panic!("{case}: a step was not reached"));
         assert_eq!(told(&r), report, "{case}");
         let names: BTreeMap<String, String> =
             (names.iter()).map(|(n, c)| (n.to_string(), c.to_string())).collect();

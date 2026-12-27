@@ -150,6 +150,16 @@ impl Replace<'_> {
         Ok(())
     }
 
+    /// Whether the server still has the file asked about at the name, not written since. An SMB
+    /// share tells one that is open here from memory, but not the `link` made to the name just now.
+    fn stays(&self, link: Option<&Path>) -> bool {
+        super::stat_now(self.dest).is_ok_and(|now| {
+            let unedited = |seen: Seen| seen.unedited(Some(Seen::of_meta(&now)));
+            let same = |link| std::fs::symlink_metadata(link).is_ok_and(|l| alike(&l, &now));
+            id_of(&now) == self.expect && self.asked.is_none_or(unedited) && link.is_none_or(same)
+        })
+    }
+
     /// Flushes what `swap` renamed from `from` ([`sync_renamed`]), a numbered one having been moved
     /// with its flush.
     fn sync(&self, from: &Path, swap: &Swap) -> io::Result<()> {
@@ -242,7 +252,7 @@ impl Replace<'_> {
     ) -> Result<(Swap, LeftOut), PutError> {
         let there = || id_at(self.dest) == Some(self.expect);
         // A copy to a slow drive leaves time for a save into the file.
-        if there() && self.asked.is_some_and(|seen| !seen.unedited(self.dest)) {
+        if there() && self.asked.is_some_and(|seen| !seen.unedited(Seen::of(self.dest))) {
             let dir = self.dest.parent().unwrap_or(Path::new("."));
             let name = self.dest.file_name().unwrap_or_default();
             let (name, left) = move_numbered(new, dir, name, None, stop)?;
@@ -782,9 +792,6 @@ fn swap_in(
             nothing_left(Swap::Numbered(move_numbered(new, dir, name, None, stop)?.0))
         }
         Err(e) if unsupported(&e) => {
-            if id_at(dest) != Some(expect) {
-                return nothing_left(Swap::Numbered(move_numbered(new, dir, name, None, stop)?.0));
-            }
             go_on(stop)?;
             let placed = Placed::of(new);
             let born = born_at(new);
@@ -794,6 +801,10 @@ fn swap_in(
                 false => born,
             };
             let mut aside = link_aside(dest, dir);
+            if !there.stays(aside.as_deref()) {
+                aside.into_iter().for_each(Part::give_up);
+                return nothing_left(Swap::Numbered(move_numbered(new, dir, name, None, stop)?.0));
+            }
             match (&mut aside, bin) {
                 (None, Some(_)) => return there.binned(new, bin, stop, over),
                 // With two entries of one name exFAT finds the old file, until its last write.
@@ -821,7 +832,9 @@ fn swap_in(
             };
             if let Err(e) = renamed {
                 match &aside {
-                    Some(aside) if id_at(dest) == Some(expect) => unlink(aside),
+                    Some(aside) if super::stat_now(dest).is_ok_and(|m| id_of(&m) == expect) => {
+                        unlink(aside)
+                    }
                     // It may have gone through after all: the original keeps a visible name.
                     Some(aside) => {
                         let kept = keep_beside(aside, dest);
@@ -921,7 +934,7 @@ fn put_back(
             log::warn!("reprisefs: {} stays: {e}", p.display());
         }
     };
-    let ours = || placed.is_some_and(|p| p.at(dest));
+    let ours = || super::stat_now(dest).is_ok() && placed.is_some_and(|p| p.at(dest));
     let original = id_at(aside);
     // The moved file holds `new` again through a link back.
     let linked = std::cell::Cell::new(false);
@@ -954,10 +967,10 @@ fn put_back(
         #[cfg(test)]
         let look = match FAIL_LOOK.get() {
             true => Err(io::Error::from_raw_os_error(libc::EIO)),
-            false => std::fs::symlink_metadata(dest),
+            false => super::stat_now(dest),
         };
         #[cfg(not(test))]
-        let look = std::fs::symlink_metadata(dest);
+        let look = super::stat_now(dest);
         match look {
             Ok(_) if ours() => return keep(),
             Ok(_) => {}
@@ -1080,15 +1093,17 @@ fn nothing_left(swap: Swap) -> Result<(Swap, LeftOut), PutError> {
 
 /// Whether `a` and `b` (links taken as links) are of one kind, size and modification time.
 fn looks_alike(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
     match (std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)) {
-        (Ok(a), Ok(b)) => {
-            a.file_type() == b.file_type()
-                && a.size() == b.size()
-                && (a.mtime(), a.mtime_nsec()) == (b.mtime(), b.mtime_nsec())
-        }
+        (Ok(a), Ok(b)) => alike(&a, &b),
         _ => false,
     }
+}
+
+fn alike(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.file_type() == b.file_type()
+        && a.size() == b.size()
+        && (a.mtime(), a.mtime_nsec()) == (b.mtime(), b.mtime_nsec())
 }
 
 /// Whether `dest` is still the file `placed`, though perhaps written in place since: its device

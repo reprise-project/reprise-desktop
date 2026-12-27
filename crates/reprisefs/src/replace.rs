@@ -40,16 +40,19 @@ pub struct Seen {
 
 impl Seen {
     pub fn of(path: &Path) -> Option<Seen> {
+        std::fs::symlink_metadata(path).ok().map(|m| Seen::of_meta(&m))
+    }
+
+    pub(crate) fn of_meta(m: &std::fs::Metadata) -> Seen {
         use std::os::unix::fs::MetadataExt;
-        let m = std::fs::symlink_metadata(path).ok()?;
-        Some(Seen {
+        Seen {
             dev: m.dev(),
             ino: m.ino(),
             mtime: (m.mtime(), m.mtime_nsec()),
             ctime: (m.ctime(), m.ctime_nsec()),
             len: m.len(),
             dir: m.is_dir(),
-        })
+        }
     }
 
     /// [`Seen::of`] from an `lstat` already made.
@@ -90,8 +93,7 @@ impl Seen {
     }
 
     /// Like [`Seen::still`], but a new link to the file or other rights on it do not count.
-    pub(crate) fn unedited(&self, path: &Path) -> bool {
-        let now = Seen::of(path);
+    pub(crate) fn unedited(&self, now: Option<Seen>) -> bool {
         self.still_as(now) || now.is_some_and(|now| self.renamed(now).is_some())
     }
 
