@@ -852,7 +852,14 @@ impl State {
             if let Some(win) = self.win_mut(w) {
                 win.activate_on_map = ask.or(win.activate_on_map);
             }
-        } else if !self.raise_by(w, ask) && self.focused != Some(w) {
+        } else {
+            self.raise_or_flag(w, ask);
+        }
+    }
+
+    /// [`State::raise_by`], else mapped `w`'s task button flashes.
+    pub(crate) fn raise_or_flag(&mut self, w: crate::window::WindowId, ask: Option<Ask>) {
+        if !self.raise_by(w, ask) && self.focused != Some(w) {
             self.ask_attention(w);
             self.redraw_taskbars();
         }
