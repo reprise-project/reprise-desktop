@@ -4,7 +4,9 @@
 use std::ffi::CStr;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -205,7 +207,47 @@ fn says_none(status: &str) -> bool {
 }
 
 pub fn change_own(current: &str, new: &str) -> Result<(), String> {
-    talk(Command::new(PASSWD), current, new)
+    let keyring = reprisexdg::runtime_dir().map(|dir| dir.join("keyring/control"));
+    change(Command::new(PASSWD), keyring, current, new)
+}
+
+fn change(
+    passwd: Command,
+    keyring: Option<PathBuf>,
+    current: &str,
+    new: &str,
+) -> Result<(), String> {
+    talk(passwd, current, new)?;
+    // Without an old password pam_gnome_keyring leaves the keyring alone too.
+    if let Some(control) = keyring.filter(|_| !current.is_empty()) {
+        match change_keyring(&control, current, new) {
+            Ok(0) => {}
+            kept => log::info!("the login keyring keeps its password ({kept:?})"),
+        }
+    }
+    Ok(())
+}
+
+/// Sends gnome-keyring what `pam_gnome_keyring` sends it, which Arch's `passwd` does not run. The
+/// answer is 0, or 1 for a keyring with another password, also where `passwd` changed it already.
+fn change_keyring(control: &Path, current: &str, new: &str) -> std::io::Result<u32> {
+    const CHANGE: u32 = 2;
+    let len = 16 + current.len() + new.len();
+    let mut packet = Zeroizing::new(Vec::with_capacity(1 + len));
+    packet.push(0);
+    packet.extend_from_slice(&(len as u32).to_be_bytes());
+    packet.extend_from_slice(&CHANGE.to_be_bytes());
+    for password in [current, new] {
+        packet.extend_from_slice(&(password.len() as u32).to_be_bytes());
+        packet.extend_from_slice(password.as_bytes());
+    }
+    let mut daemon = UnixStream::connect(control)?;
+    daemon.set_read_timeout(Some(QUIET))?;
+    daemon.write_all(&packet)?;
+    // Its own length, then the result.
+    let mut answer = [0; 8];
+    daemon.read_exact(&mut answer)?;
+    Ok(u64::from_be_bytes(answer) as u32)
 }
 
 fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
@@ -302,6 +344,8 @@ fn wait_echo_off(master: &std::fs::File) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::net::UnixListener;
+    use std::sync::mpsc;
 
     #[test]
     fn a_hash_is_a_crypt_string_that_checks_out() {
@@ -310,14 +354,14 @@ mod tests {
         assert_ne!(h, crypt("s3cret pass").unwrap(), "each hash gets its own salt");
     }
 
-    /// Prompts read with echo off: "old", then the same new one twice, succeeds.
+    /// Prompts read with echo off: "old-Pass-1", then the same new one twice, succeeds.
     fn fake_passwd() -> Command {
         let mut c = Command::new("sh");
         c.arg("-c").arg(
             "ask() { printf '%s' \"$1\"; stty -echo; read -r \"$2\"; stty echo; printf '\\n'; }; \
              fail() { echo 'passwd: Authentication token manipulation error'; exit 10; }; \
              printf 'Changing password for jo.\\n'; \
-             ask 'Current password: ' a; [ \"$a\" = old ] || fail; \
+             ask 'Current password: ' a; [ \"$a\" = old-Pass-1 ] || fail; \
              ask 'New password: ' b; ask 'Retype new password: ' c; \
              [ \"$b\" = \"$c\" ] || fail; echo 'passwd: password updated successfully'",
         );
@@ -327,7 +371,7 @@ mod tests {
     #[test]
     fn a_pty_talk_ends_when_the_program_exits() {
         let start = Instant::now();
-        assert_eq!(talk(fake_passwd(), "old", "new pw"), Ok(()));
+        assert_eq!(talk(fake_passwd(), "old-Pass-1", "new pw"), Ok(()));
         assert_eq!(
             talk(fake_passwd(), "wrong", "new pw"),
             Err("The current password is not correct.".into())
@@ -335,8 +379,7 @@ mod tests {
         assert!(start.elapsed() < QUIET);
     }
 
-    #[test]
-    fn an_account_without_a_password_gets_the_new_one_twice() {
+    fn passwd_without_an_old_one() -> Command {
         let mut c = Command::new("sh");
         c.arg("-c").arg(
             "printf 'Changing password for jo.\\nNew password: '; read b; \
@@ -345,7 +388,37 @@ mod tests {
                echo 'passwd: password updated successfully'; \
              else echo 'passwd: Authentication token manipulation error'; exit 10; fi",
         );
-        assert_eq!(talk(c, "", "new pw"), Ok(()));
+        c
+    }
+
+    #[test]
+    fn an_account_without_a_password_gets_the_new_one_twice() {
+        assert_eq!(talk(passwd_without_an_old_one(), "", "new pw"), Ok(()));
+    }
+
+    #[test]
+    fn the_keyring_hears_of_a_new_password_once_passwd_took_it_for_an_old_one() {
+        // From pam_gnome_keyring 51.1 for these two passwords.
+        const SENT: &[u8] = b"\0\0\0\0\x24\0\0\0\x02\0\0\0\x0aold-Pass-1\0\0\0\x0anew-Pass-2";
+        let control = std::env::temp_dir().join(format!("accounts-keyring-{}", std::process::id()));
+        let _ = std::fs::remove_file(&control);
+        let daemon = UnixListener::bind(&control).unwrap();
+        let (tell, told) = mpsc::channel();
+        std::thread::spawn(move || {
+            for client in daemon.incoming() {
+                let (mut client, mut got) = (client.unwrap(), [0; 100]);
+                let n = client.read(&mut got).unwrap();
+                client.write_all(&[0, 0, 0, 8, 0, 0, 0, 1]).unwrap();
+                tell.send(got[..n].to_vec()).unwrap();
+            }
+        });
+        let change = |passwd, current, new| change(passwd, Some(control.clone()), current, new);
+        assert!(change(fake_passwd(), "wrong", "new-Pass-2").is_err());
+        assert_eq!(change(passwd_without_an_old_one(), "", "new pw"), Ok(()));
+        assert_eq!(change(fake_passwd(), "old-Pass-1", "new-Pass-2"), Ok(()));
+        let first = told.recv_timeout(Duration::from_secs(60)).unwrap();
+        std::fs::remove_file(&control).unwrap();
+        assert_eq!(first.escape_ascii().to_string(), SENT.escape_ascii().to_string());
     }
 
     /// Like PAM's terminal conversation, throws away input from before it turned echo off.
