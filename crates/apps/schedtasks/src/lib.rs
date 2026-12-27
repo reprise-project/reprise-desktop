@@ -136,6 +136,35 @@ fn task_name<'a>(tasks: &'a [Task], unit: &'a str) -> &'a str {
     tasks.iter().find(|t| t.timer == unit || t.service == unit).map_or(unit, Task::name)
 }
 
+/// What the person is told of `u`; None for news that the list shows.
+fn told(tasks: &[Task], u: &Update) -> Option<String> {
+    let name = |unit| task_name(tasks, unit);
+    Some(match u {
+        Update::Refused(cmd, why) => {
+            let why = why.as_str();
+            match cmd {
+                Cmd::Run(unit) => tr!("refused-run", name = name(unit), why = why),
+                Cmd::Stop(unit) => tr!("refused-stop", name = name(unit), why = why),
+                Cmd::Turn { timer, on: true, .. } => {
+                    tr!("refused-enable", name = name(timer), why = why)
+                }
+                Cmd::Turn { timer, .. } => tr!("refused-disable", name = name(timer), why = why),
+                Cmd::Create { .. } => tr!("refused-create", why = why),
+                Cmd::Edit { timer, .. } => tr!("refused-edit", name = name(timer), why = why),
+                Cmd::Delete(timer) => tr!("refused-delete", name = name(timer), why = why),
+                Cmd::Refresh | Cmd::Output(_) | Cmd::End => return None,
+            }
+        }
+        Update::Returns(timer) => tr!("disable-returns", name = name(timer)),
+        Update::Unloaded(timer, why) => {
+            tr!("edit-unloaded", name = name(timer), why = why.as_str())
+        }
+        Update::Tasks(_) | Update::Output(..) | Update::Written(_) | Update::Created(_) => {
+            return None;
+        }
+    })
+}
+
 fn sort_key(t: &Task, col: usize, is_12h: bool) -> SortKey {
     match col {
         2 => SortKey::Time(t.next),
@@ -245,7 +274,24 @@ fn buttons(bar: bool) -> Vec<Item> {
     items
 }
 
+/// What fails once the window is closed is told in a balloon.
+impl Drop for SchedTasks {
+    fn drop(&mut self) {
+        for text in self.last_words() {
+            let name = tr!("name");
+            if let Err(e) = reprisebus::notify::notify(&name, ICON, &name, &text) {
+                log::warn!("no balloon for a refusal: {e}");
+            }
+        }
+    }
+}
+
 impl SchedTasks {
+    fn last_words(&mut self) -> Vec<String> {
+        let updates = self.bus.as_mut().map(Bus::end).unwrap_or_default();
+        updates.iter().filter_map(|u| told(&self.tasks, u)).collect()
+    }
+
     fn new() -> SchedTasks {
         let columns = columns().into_iter().map(|(t, w)| Column::new(&t, w)).collect();
         let mut list = List::new(columns);
@@ -592,50 +638,23 @@ impl SchedTasks {
                         o.show(read);
                     }
                 }
-                Update::Refused(cmd, why) => {
-                    let typed = match &cmd {
-                        Cmd::Create { task, .. } | Cmd::Edit { task, .. } => self.waits_for(task),
+                u @ (Update::Refused(..) | Update::Returns(_) | Update::Unloaded(..)) => {
+                    let typed = match &u {
+                        Update::Refused(Cmd::Create { task, .. } | Cmd::Edit { task, .. }, _) => {
+                            self.waits_for(task)
+                        }
                         _ => false,
                     };
                     if let Some(d) = self.new_task.as_mut().filter(|_| typed) {
                         d.waits_for(None);
                     }
-                    let name = |unit| task_name(&self.tasks, unit);
-                    let text = match &cmd {
-                        Cmd::Run(unit) => tr!("refused-run", name = name(unit), why = why),
-                        Cmd::Stop(unit) => tr!("refused-stop", name = name(unit), why = why),
-                        Cmd::Turn { timer, on: true, .. } => {
-                            tr!("refused-enable", name = name(timer), why = why)
-                        }
-                        Cmd::Turn { timer, .. } => {
-                            tr!("refused-disable", name = name(timer), why = why)
-                        }
-                        Cmd::Create { .. } => tr!("refused-create", why = why),
-                        Cmd::Edit { timer, .. } => {
-                            tr!("refused-edit", name = name(timer), why = why)
-                        }
-                        Cmd::Delete(timer) => {
-                            tr!("refused-delete", name = name(timer), why = why)
-                        }
-                        Cmd::Refresh | Cmd::Output(_) | Cmd::End => continue,
-                    };
+                    let Some(text) = told(&self.tasks, &u) else { continue };
                     let (title, icon) =
                         (tr!("name"), Some(repriseapp::box_icon(repriseapp::WARNING_ICON)));
                     match typed {
                         true => self.note.show_over(NEW_TASK, &title, text, icon),
                         false => self.note.show(&title, text, icon),
                     }
-                }
-                Update::Returns(timer) => {
-                    let text = tr!("disable-returns", name = task_name(&self.tasks, &timer));
-                    let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-                    self.note.show(&tr!("name"), text, icon);
-                }
-                Update::Unloaded(timer, why) => {
-                    let name = task_name(&self.tasks, &timer);
-                    let text = tr!("edit-unloaded", name = name, why = why);
-                    let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-                    self.note.show(&tr!("name"), text, icon);
                 }
             }
         }

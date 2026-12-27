@@ -969,25 +969,33 @@ fn a_refusal_says_what_was_refused_and_an_edits_whether_the_files_changed() {
     };
     let edit = Cmd::Edit { timer: timer.clone(), was: task.clone(), task };
     let why = || "Access denied".to_string();
-    for (update, want) in [
-        (
-            Update::Refused(Cmd::Run("backup.service".into()), why()),
-            "'Copy the photos' did not start: Access denied",
-        ),
-        (Update::Refused(edit, why()), "'Back up' was not changed: Access denied"),
-        (
-            Update::Refused(Cmd::Delete("gone.timer".into()), why()),
-            "'gone.timer' was not deleted: Access denied",
-        ),
-        (
-            Update::Unloaded(timer, why()),
-            "'Back up' was changed, but the service manager has not taken the change: Access denied",
-        ),
-    ] {
-        let mut w = window();
-        w.tell(Update::Tasks(Ok(vec![backup(), made()])));
-        w.tell(update);
-        assert_eq!(w.app.note.shown().expect("a box").fields.text, want);
+    for closed in [false, true] {
+        for (update, want) in [
+            (
+                Update::Refused(Cmd::Run("backup.service".into()), why()),
+                "'Copy the photos' did not start: Access denied",
+            ),
+            (Update::Refused(edit.clone(), why()), "'Back up' was not changed: Access denied"),
+            (
+                Update::Refused(Cmd::Delete("gone.timer".into()), why()),
+                "'gone.timer' was not deleted: Access denied",
+            ),
+            (
+                Update::Unloaded(timer.clone(), why()),
+                "'Back up' was changed, but the service manager has not taken the change: Access denied",
+            ),
+        ] {
+            let mut w = window();
+            w.tell(Update::Tasks(Ok(vec![backup(), made()])));
+            if closed {
+                w.updates.send(update).unwrap();
+                w.app.bus.as_mut().unwrap().worker = Some(std::thread::spawn(|| ()));
+                assert_eq!(w.app.last_words(), [want]);
+                continue;
+            }
+            w.tell(update);
+            assert_eq!(w.app.note.shown().expect("a box").fields.text, want);
+        }
     }
 }
 
