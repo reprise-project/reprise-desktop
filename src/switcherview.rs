@@ -444,26 +444,17 @@ impl State {
         self.switcher_commit();
     }
 
-    /// A press off the panel cancels it, and no press reaches a client. When it closes on the same
-    /// client with the bind's keys still down, their releases are held back too, so the client
-    /// never reads its Alt as a lone tap.
+    /// A press off the panel cancels it, and no press reaches a client.
     pub fn switcher_press(&mut self, button: u32) {
         if !self.switcher.taken.contains(&button) {
             self.switcher.taken.push(button);
         }
-        let keyboard = self.keyboard();
-        let focused = keyboard.current_focus();
         let pos = self.pointer_location();
         match self.scene_hit(pos) {
             crate::input::Hit::Switcher { cell } => self.switcher_click(cell, button),
             _ => {
                 self.switcher_escape();
                 self.repoint(pos, InputTime::now());
-            }
-        }
-        if !self.switcher.is_open() && keyboard.current_focus() == focused {
-            for k in keyboard.pressed_keys() {
-                self.key_input.held.hold_back(k.raw());
             }
         }
     }

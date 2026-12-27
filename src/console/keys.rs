@@ -89,7 +89,7 @@ fn let_go(state: &mut State) {
             }
         }
     }
-    state.key_input.held.forget_held_back();
+    state.key_input.held.forget_taken();
     state.stop_field_repeat();
     state.stop_media_repeat();
     state.aids_reset();
