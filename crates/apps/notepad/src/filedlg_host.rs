@@ -201,17 +201,12 @@ impl Notepad {
     /// Save As's accept once nothing stands in its way.
     pub(crate) fn saveas_write(&mut self, path: PathBuf) -> Reply {
         let format = self.saveas_format();
-        self.saveas_write_in(path, format)
-    }
-
-    /// A format that cannot hold the text asks over Save As first.
-    pub(crate) fn saveas_write_in(&mut self, path: PathBuf, format: Format) -> Reply {
         self.saveas_look(path, format, None, false)
     }
 
-    /// Asks first when the file is no longer as `unchanged` stamps it, and with `taken` when
-    /// another file has the name.
-    fn saveas_look(
+    /// Asks first when the file is no longer as `unchanged` stamps it, with `taken` when another
+    /// file has the name, and when `format` cannot hold the text.
+    pub(crate) fn saveas_look(
         &mut self,
         path: PathBuf,
         format: Format,
@@ -222,10 +217,11 @@ impl Notepad {
             true => encode(self.edit.lines(), format),
             false => None,
         };
+        let own = self.path.as_deref() == Some(&*path);
         let look = crate::saving::Look {
             path: path.clone(),
             unchanged,
-            beside: self.beside.clone(),
+            beside: self.beside.clone().filter(|_| own),
             rescued: self.rescued.as_ref().map(|r| r.path().to_path_buf()),
             read_only: true,
             taken,
@@ -262,12 +258,12 @@ impl Notepad {
                 self.asks.ask_over(SAVEAS, b, Ask::Overwrite(path));
             }
             Found::Cancelled => {}
-            Found::Clear if self.paged.is_some() => {
+            Found::Clear(_) if self.paged.is_some() => {
                 return self.saveas_paged(path).unwrap_or_else(Reply::redraw_all);
             }
-            Found::Clear => {
+            Found::Clear(seen) => {
                 let b = self.unheld_box(&path, format);
-                self.asks.ask_over(SAVEAS, b, Ask::Unheld(Some(path)));
+                self.asks.ask_over(SAVEAS, b, Ask::Unheld(Some((path, seen))));
             }
             Found::Written(stamp, beside) => {
                 self.recent.record(&path);
