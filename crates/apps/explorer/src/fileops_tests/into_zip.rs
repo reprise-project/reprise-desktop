@@ -931,6 +931,33 @@ fn a_delete_in_a_compressed_folder_whose_copy_cannot_be_kept_asks_again_to_delet
 }
 
 #[test]
+fn a_delete_in_a_zip_on_an_encrypted_drive_asks_once_and_leaves_no_copy_for_undo() {
+    let mut ctx = test_ctx();
+    let (t, packed, _) = zip_beside(&[("a.txt", "a"), ("b.txt", "b")], &[], &mut ctx);
+    // A zip out of a zip on an encrypted drive lies in memory, and counts as on that drive.
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").expect("a test session");
+    let zip = Path::new(&runtime).folder("reprise-archives/delete").join("a.zip");
+    std::fs::copy(&packed, &zip).expect("copy");
+    let mut ex = zip_view(&zip, "", &mut ctx);
+    ex.undos = reprisefs::undo::SharedUndo::at(t.path().join("reprise-undo"));
+    select_in(&mut ex, &zip.join("a.txt"), &mut ctx);
+    ex.run(Command::Delete { erase: false }, &mut ctx);
+    match ex.dialog() {
+        Some(Dialog::Confirm(c)) => assert_eq!(
+            c.text,
+            "This cannot be undone: Undo could not keep a copy of it, as the copy would not be \
+             encrypted. Are you sure you want to delete 'a.txt'?"
+        ),
+        _ => panic!("the Confirm box"),
+    }
+    answer_yes(&mut ex, &mut ctx);
+    assert!(ex.dialog().is_none());
+    assert_eq!(zip_holds(&zip), [("b.txt".into(), "b".into())]);
+    assert_eq!(ex.undo, None);
+    assert!(!ex.undos.kept_dir().expect("a folder").exists());
+}
+
+#[test]
 fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_name_and_undoes() {
     let mut ctx = test_ctx();
     let (_t, zip, _) = zip_beside(&[("a.txt", "a"), ("b.txt", "b")], &[], &mut ctx);

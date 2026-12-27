@@ -670,7 +670,9 @@ Reprise writes only into a zip, never into a tar or 7z. It must be a regular fil
 
 **Delete and Rename.** Delete is refused for a zip with other hard links, which would keep the contents, and for one with a name that leads out of its folder. Both are refused for an item that holds a link, and Delete also for one that holds a special file. A new name must hold no slash, not be `.` or `..`, and be free.
 
-**Undo of a Delete.** The deleted entries are kept in `~/.cache/reprise/zip-undo` (`0600`, at most 2 GiB for one Undo list) as long as Undo lists them. Undo puts them back only into the zip that the Delete, or a later write of yours, left, and only where nothing took their place. A copy that Undo can no longer use is moved beside the zip as `<name> deleted items.zip`, and a box names it. When the entries cannot be kept, the Delete removes nothing and asks again, saying that it cannot be undone. Yes then removes only files that are still as the box found them.
+**Undo of a Delete.** The deleted entries are kept in `~/.cache/reprise/zip-undo` (`0600`, at most 2 GiB for one Undo list) as long as Undo lists them. Undo puts them back only into the zip that the Delete, or a later write of yours, left, and only where nothing took their place. A copy that Undo can no longer use is moved beside the zip as `<name> deleted items.zip`, and a box names it.
+
+Of a zip on an encrypted drive or folder nothing is kept, unless the cache folder is encrypted too: the Delete says that it cannot be undone. When the entries cannot be kept for another reason, it removes nothing and asks again, saying the same. Yes then removes only files that are still as the box found them.
 
 A new session removes what an earlier one kept, except what an Undo still uses. It removes nothing while another session of yours runs or after a crash of the desktop. In a home folder on a share without locks it removes only what is more than a day older than the computer's last start.
 

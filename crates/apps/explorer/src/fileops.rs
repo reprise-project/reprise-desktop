@@ -14,6 +14,7 @@ use repriseapp::iconjobs::IconWaits;
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{CopyLater, Ctx, CutId, CutMoved, FileClip, Reply};
 use reprisefs::apps::{self, Launch};
+use reprisefs::archive::Store;
 use reprisefs::bincap::{BinLack, DeleteMode, Plan};
 use reprisefs::deadline::Gate;
 use reprisefs::jobs::{PutEvent, PutItem, PutJob};
@@ -26,6 +27,7 @@ use reprisefs::sendto::{self, SendTo};
 use reprisefs::stillfile;
 use reprisefs::trash::{Arrival, Bins};
 use reprisefs::undo::{Hold, Label, Undoable};
+use reprisefs::zipwrite::{NoUndo, delete_undo};
 use reprisekit::controls::copyprogress::Kind;
 use reprisekit::controls::menu::{ContextBitmaps, MenuStyle};
 use reprisekit::controls::msgbox::Message;
@@ -2247,10 +2249,8 @@ impl Explorer {
         })
     }
 
-    /// Delete, or Shift+Delete, in a compressed folder of a zip that takes files
-    /// ([`Explorer::zip_view`]): always asked, as for a drive with no Recycle Bin, worded as a
-    /// plain removal that Undo takes back, led by why Undo cannot when the listing shows it cannot
-    /// ([`reprisefs::zipwrite::delete_undo`]). Yes rewrites the zip without the selection.
+    /// In a zip that takes files ([`Explorer::zip_view`]). Led by why Undo cannot take it back, as
+    /// far as that is known here: the job may find another reason.
     fn confirm_zip_delete(&mut self, zip: PathBuf, ctx: &mut Ctx) -> Reply {
         // `picked` leaves a compressed folder's entries out, as they are not on disk.
         let paths = self.selection_paths();
@@ -2271,7 +2271,11 @@ impl Explorer {
             (own_icon.as_deref().into_iter()).chain(TRASH_ICON.iter().copied()).collect();
         let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
         let entries = self.archives.kept(&zip).unwrap_or_default();
-        let no_undo = reprisefs::zipwrite::delete_undo(&entries, &roots).err();
+        let no_undo = match self.archives.store(&zip) {
+            Store::Cache => delete_undo(&entries, &roots).err(),
+            // Undo's copy goes under the cache folder, where it outlasts the drive's lock.
+            Store::Memory(_) => Some(NoUndo::Unkept(tr!("zip-delete-copy-not-encrypted"))),
+        };
         self.zip_delete_box((zip, roots, entries), (kind, &name, icon), no_undo.as_ref())
     }
 
@@ -2285,7 +2289,7 @@ impl Explorer {
             std::sync::Arc<Vec<reprisefs::archive::Entry>>,
         ),
         (kind, name, icon): (ConfirmKind, &str, IconSlot),
-        no_undo: Option<&reprisefs::zipwrite::NoUndo>,
+        no_undo: Option<&NoUndo>,
     ) -> Reply {
         let count = roots.len();
         let asks = Asks::InZip { zip, paths: roots, shown: no_undo.map(|_| entries) };
@@ -2299,7 +2303,7 @@ impl Explorer {
     pub(crate) fn ask_delete_for_good(
         &mut self,
         (zip, roots): (PathBuf, Vec<PathBuf>),
-        no_undo: &reprisefs::zipwrite::NoUndo,
+        no_undo: &NoUndo,
         ctx: &mut Ctx,
     ) -> Reply {
         let entries = self.archives.kept(&zip).unwrap_or_default();

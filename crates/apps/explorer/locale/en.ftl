@@ -702,6 +702,9 @@ zipkey-too-long = A password can be at most { $most } bytes long.
 archive-copy-failed = Cannot open { $name } from the compressed folder: { $why }
 archive-runs = { $name } is a program, and programs do not run from inside a compressed folder. Extract the folder first, then run it from there.
 archive-copy-out-failed = Cannot copy from { $name }: { $why }
+# Why Undo keeps no copy of what a Delete takes out of a compressed folder on an encrypted drive. It
+# follows "This cannot be undone: Undo could not keep a copy of it, as".
+zip-delete-copy-not-encrypted = the copy would not be encrypted.
 
 ##
 
