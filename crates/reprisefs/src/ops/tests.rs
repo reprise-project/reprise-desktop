@@ -3357,6 +3357,7 @@ fn a_failed_save_names_the_folder_as_picked_through_a_linked_folder() {
     std::os::unix::fs::symlink("b.png", real.join("link.png")).unwrap();
     let other = dir.folder("other");
     std::os::unix::fs::symlink(real.join("b.png"), other.join("planted.png")).unwrap();
+    let share = dir.path().join("gvfs/smb-share:server=nas,share=public");
     let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
     let refused =
         |link: PathBuf| io::Error::new(io::ErrorKind::PermissionDenied, LinkRefused { link });
@@ -3375,6 +3376,7 @@ fn a_failed_save_names_the_folder_as_picked_through_a_linked_folder() {
             &real,
             "a link refused at a later hop is named by its own folder",
         ),
+        (share.join("b.png"), denied(), &"public on nas".into(), "a share by its name"),
     ] {
         let why = format!("you do not have permission to save in {}.", named.display());
         assert_eq!(save_why(&to, &e), why, "{case}");

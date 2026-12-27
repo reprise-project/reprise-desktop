@@ -82,7 +82,7 @@ fn rows(shown: &[Favorite]) -> Vec<Row> {
         .map(|f| Row {
             label: f.label.clone(),
             address: match &f.target {
-                Target::Folder(path) => path.display().to_string(),
+                Target::Folder(path) => reprisefs::netshare::shown_path(path),
                 Target::Uri(_) => f.target.default_name(),
             },
             state: state(f),
@@ -510,9 +510,18 @@ mod tests {
 
     #[test]
     fn an_unlabelled_server_is_named_on_its_host_and_a_special_folder_wears_its_icon() {
-        let file = "sftp://localhost/home/user\nsftp://bob@host\nftp://host\nfile:///srv/docs\n";
+        let file = "sftp://localhost/home/user\nsftp://bob@host\nftp://host\nfile:///srv/docs\n\
+                    file:///run/user/1000/gvfs/mtp:host=Ann/DCIM\n";
         let b = reprisefs::pins::Bookmarks::parse(file);
         let favorites = reprisefs::pins::favorites(&b, &Default::default());
+        reprisefs::netshare::note_names(&[reprisefs::netshare::Share {
+            name: "Ann's Phone".into(),
+            icon: "phone".into(),
+            path: "/run/user/1000/gvfs/mtp:host=Ann".into(),
+            backend: "mtp".into(),
+            host: "Ann".into(),
+        }]);
+        assert_eq!(super::rows(&favorites)[4].address, "Ann's Phone/DCIM");
         let specials = [(PathBuf::from("/srv/docs"), "folder-documents")];
         let rows = menu_rows(&favorites, &specials);
         let got: Vec<(&str, RowIcon)> = rows.iter().map(|r| (r.label.as_str(), r.icon)).collect();
@@ -523,6 +532,7 @@ mod tests {
                 ("bob on host", RowIcon::Server),
                 ("host", RowIcon::Server),
                 ("docs", RowIcon::Special("folder-documents")),
+                ("DCIM", RowIcon::Folder),
             ]
         );
     }

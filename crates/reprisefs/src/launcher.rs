@@ -1,4 +1,5 @@
 use crate::apps::{desktop_entry_kv, document_file, escape_value, exec_argv, label_value};
+use crate::netshare::shown_path;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -181,7 +182,7 @@ impl Launcher {
     pub fn not_found_text(&self, field: &str) -> String {
         match (self.kind, self.document(field)) {
             (Kind::Program, None) => tr!("link-no-program", name = field.trim()),
-            (_, Some(file)) => tr!("link-no-target", name = file.display().to_string()),
+            (_, Some(file)) => tr!("link-no-target", name = shown_path(&file)),
             _ => tr!("link-no-target", name = field.trim()),
         }
     }
