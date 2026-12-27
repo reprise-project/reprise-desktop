@@ -46,6 +46,16 @@ impl Fate {
             Fate::Lost => true,
         }
     }
+
+    /// The `$why` selector of the message that a finished copy, of a type that holds Exif, lacks
+    /// the file's. `copy` is the fate of its own bytes.
+    pub fn missing_in(self, copy: Fate) -> Option<&'static str> {
+        match self {
+            Fate::Lost => Some("unreadable"),
+            Fate::Kept if copy == Fate::None => Some("large"),
+            _ => None,
+        }
+    }
 }
 
 /// What a copy of a picture file lacks of what the file says about the picture.
@@ -65,13 +75,7 @@ impl Lost {
             (false, true) => "exif",
             (false, false) => "none",
         };
-        let text = match self.text {
-            Loss::None => "none",
-            Loss::Comment => "comment",
-            Loss::Part => "part",
-            Loss::All => "all",
-        };
-        (lost, text)
+        (lost, self.text.key())
     }
 }
 

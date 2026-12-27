@@ -414,14 +414,15 @@ impl Paint {
         }
     }
 
-    /// Runs `then`. When the encoder refused the color profile, or the Exif could not be read, a
-    /// box says so first, and Paint does not quit under it.
+    /// Runs `then`. When the file lacks its color profile, Exif or text and nothing asked, a box
+    /// says so first, and Paint does not quit under it.
     pub(crate) fn saved(&mut self, then: Option<Then>) -> Reply {
         let refused = std::mem::take(&mut self.profile_refused);
-        let unread = std::mem::take(&mut self.exif_unread);
+        let (exif, text) = std::mem::take(&mut self.left_out);
         let said = [
             refused.then(|| tr!("saved-without-profile")),
-            unread.then(|| tr!("saved-without-exif")),
+            exif.map(|why| tr!("saved-without-exif", why = why)),
+            (text != Default::default()).then(|| tr!("saved-without-text", text = text.key())),
         ];
         let said: Vec<String> = said.into_iter().flatten().collect();
         let boxed = !said.is_empty();

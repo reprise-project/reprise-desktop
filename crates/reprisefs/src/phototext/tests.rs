@@ -142,7 +142,9 @@ fn what_no_copy_carries_is_a_part_lost_and_how_the_file_was_made_is_not() {
         assert_eq!(chunk(dated.as_bytes()), silent, "{time}");
     }
     assert_eq!(chunk(b"date:shot\x002026"), (Loss::All, Loss::All, Loss::All));
-    assert_eq!(chunk(b"Comment\0hi"), (Loss::None, Loss::Comment, Loss::Comment));
+    assert_eq!(chunk(b"Comment\0hi"), (Loss::None, Loss::None, Loss::Comment));
+    let long = [b"Comment\0", &[b'x'; 0xffff][..]].concat();
+    assert_eq!(chunk(&long), (Loss::None, Loss::Comment, Loss::Comment), "past a segment");
     assert_eq!(chunk(b"Comment\0"), silent);
     assert_eq!(chunk(b"Comment\0 \n"), silent);
     assert_eq!(chunk(b"Title\0The gate"), (Loss::None, Loss::None, Loss::All));
@@ -175,6 +177,8 @@ fn a_png_s_words_go_into_every_kind_of_copy_and_its_exif_as_text_into_none() {
         if how == PNG {
             assert_eq!(back.png, words.png);
         }
+        let comment = back.png.iter().any(|t| t.words == "by the gate");
+        assert_eq!(comment, how != JXL, "{how:?}");
     }
 
     let title = |xmp: &str| {
@@ -279,22 +283,38 @@ fn a_description_an_artist_and_rights_of_the_tiff_kind_are_carried_or_told() {
     assert_eq!(of(&same).lost_in(&JPG), Loss::None, "the description too");
     let other = format!("{three}<tiff:Artist>Anna</tiff:Artist>");
     assert_eq!(of(&other).lost_in(&JPG), Loss::Part, "two artists");
-    let segment = |body: &[u8]| {
-        PhotoText::of(&jpeg(&[orient::segment(0xfe, b"", body).unwrap()])).lost_in(&JPG)
-    };
-    assert_eq!(segment(b"by the gate"), Loss::Comment);
-    assert_eq!(segment(b" \0"), Loss::None);
 }
 
 #[test]
-fn a_comment_beside_a_title_is_part_of_the_text_unless_the_title_goes_too() {
-    let packet = rdf("<rdf:Description dc:title='The gate'/>");
-    let words = PhotoText::of(&jpeg(&[
-        xmp_segment(&packet),
-        orient::segment(0xfe, b"", b"by the gate").unwrap(),
-    ]));
-    assert_eq!(words.lost_in(&JPG), Loss::Part);
-    assert_eq!(words.lost_in(&Still::Bmp), Loss::All);
+fn a_jpeg_s_comments_go_into_a_jpeg_and_a_png_and_no_box_after_a_copy_names_them() {
+    let comment = |body: &[u8]| orient::segment(0xfe, b"", body).unwrap();
+    let title = xmp_segment(&rdf("<rdf:Description dc:title='The gate'/>"));
+    let two = [comment("by the g\u{e1}te\0".as_bytes()), comment(b"CREATOR: gd-jpeg v1.0\n")];
+    let words = PhotoText::of(&jpeg(&two));
+    for how in [JPG, PNG] {
+        let back = PhotoText::of(&words.carried(blank(&how), &how));
+        let said: Vec<_> = back.png.iter().map(|t| &*t.words).collect();
+        assert_eq!(said, ["by the g\u{e1}te", "CREATOR: gd-jpeg v1.0\n"], "{how:?}");
+    }
+    let titled = PhotoText::of(&jpeg(&[title, comment(b"by the gate")]));
+    let bmp = Still::Bmp;
+    for (words, how, over, beside) in [
+        (&words, JPG, Loss::None, Loss::None),
+        (&words, PNG, Loss::None, Loss::None),
+        (&words, JXL, Loss::Comment, Loss::None),
+        (&titled, JPG, Loss::None, Loss::None),
+        (&titled, JXL, Loss::Part, Loss::None),
+        (&titled, bmp, Loss::All, Loss::All),
+        (&PhotoText::of(&jpeg(&[comment(b" \0")])), JPG, Loss::None, Loss::None),
+        (&PhotoText::of(&jpeg(&[comment(b"by the g\xe1te")])), JPG, Loss::All, Loss::All),
+        (&PhotoText::of(&jpeg(&[comment(b"\x01\x02 preview")])), JPG, Loss::All, Loss::All),
+    ] {
+        assert_eq!((words.lost_in(&how), words.lost_beside(&how)), (over, beside), "{how:?}");
+    }
+
+    let full = vec![comment(&[b'x'; 0xfffd]); 5];
+    let words = PhotoText::of(&jpeg(&full));
+    assert_eq!((words.png.len(), words.lost_in(&JPG)), (4, Loss::Part), "past the limit");
 }
 
 #[test]

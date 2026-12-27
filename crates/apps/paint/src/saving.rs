@@ -108,6 +108,8 @@ enum Found {
         /// Over the picture's own file.
         own: bool,
         profile_refused: bool,
+        /// Of the file written.
+        exif: Fate,
     },
 }
 
@@ -186,7 +188,8 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
         }
     }
     let beside = reprisefs::recovery::beside(path);
-    Found::Written { stamp, beside, own, profile_refused: coded.profile_refused }
+    let exif = Fate::of(&coded.bytes);
+    Found::Written { stamp, beside, own, profile_refused: coded.profile_refused, exif }
 }
 
 impl Paint {
@@ -387,11 +390,13 @@ impl Paint {
                 }
                 _ => self.save_refused(save_failed(&path, &why)),
             },
-            Found::Written { stamp, beside, own, profile_refused } => {
-                let unread = self.doc.untold.is_some_and(|u| u.exif == Fate::Lost);
+            Found::Written { stamp, beside, own, profile_refused, exif } => {
                 self.profile_refused = profile_refused;
-                self.exif_unread =
-                    unread && !own && how != Still::Bmp && matches!(to, Dest::File(..));
+                let copy = !own && how != Still::Bmp && matches!(to, Dest::File(..));
+                let untold = self.doc.untold.filter(|_| copy);
+                self.left_out = untold
+                    .map(|u| (u.exif.missing_in(exif), self.doc.text.lost_beside(&how)))
+                    .unwrap_or_default();
                 return self.written(to, stamp, beside, own);
             }
         }
