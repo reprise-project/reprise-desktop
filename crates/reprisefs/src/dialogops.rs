@@ -70,29 +70,30 @@ pub fn delete_mode(paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
 fn mode_in(bins: Option<&trash::Bins>, paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
     let fates: Vec<bincap::Fate> =
         (paths.iter()).map(|p| bins.map_or(bincap::Fate::NoBin, |b| b.fate(p))).collect();
+    let seen = paths.iter().map(|p| crate::ops::Marked::at(p));
+    let items: Vec<_> = fates.iter().copied().zip(seen).collect();
     let confirm = bins.map_or(bincap::Policy::default().confirm, |b| b.policy.confirm);
-    let mut mode = bincap::delete_mode(confirm, &fates, shift);
+    let mut mode = bincap::delete_mode(confirm, &items, shift);
     mode.unread = bins.and_then(|b| b.untold(&fates));
     mode
 }
 
-/// Plans a Delete of `paths`, measuring each one `erase` does not mark against its bin's cap. That
-/// walks a folder, so a host runs it off its loop.
-pub fn measure(paths: Vec<PathBuf>, erase: &[bool]) -> bincap::TooBig {
-    measure_in(trash::Bins::system().as_ref(), paths, erase)
+/// Measures what `plans` sends to a bin against that bin's cap. It walks folders, so a host runs it
+/// off its loop.
+pub fn measure(paths: Vec<PathBuf>, plans: Vec<bincap::Plan>) -> bincap::TooBig {
+    measure_in(trash::Bins::system().as_ref(), paths, plans)
 }
 
 pub fn measure_in(
     bins: Option<&trash::Bins>,
     paths: Vec<PathBuf>,
-    erase: &[bool],
+    mut plans: Vec<bincap::Plan>,
 ) -> bincap::TooBig {
-    let plans = (paths.iter().enumerate())
-        .map(|(i, p)| match erase.get(i) {
-            Some(true) => bincap::Plan::Erase,
-            _ => bincap::Plan::Trash(bins.and_then(|b| b.measure(p))),
-        })
-        .collect();
+    for (path, plan) in paths.iter().zip(&mut plans) {
+        if let bincap::Plan::Trash(known) = plan {
+            *known = bins.and_then(|b| b.measure(path));
+        }
+    }
     bincap::TooBig::new(paths, plans)
 }
 
@@ -338,7 +339,7 @@ mod tests {
         kept.file("b.txt", "b");
         let link = t.path().join("link");
         std::os::unix::fs::symlink(&kept, &link).unwrap();
-        let erase = |p: &Path| (p.to_path_buf(), bincap::Plan::Erase);
+        let erase = |p: &Path| (p.to_path_buf(), bincap::Plan::Erase(crate::ops::Marked::at(p)));
         assert!(delete(vec![erase(&dir), erase(&link)]).is_ok());
         assert!(!dir.exists());
         assert!(std::fs::symlink_metadata(&link).is_err());
@@ -346,11 +347,58 @@ mod tests {
     }
 
     #[test]
+    fn an_erase_takes_the_item_its_question_was_about_and_no_other_of_its_name() {
+        type Meanwhile = fn(&Path);
+        let cases: [(&str, Meanwhile, bool); 5] = [
+            ("nothing happened", |_| (), true),
+            ("it is still written to", |p| std::fs::write(p, "longer").unwrap(), true),
+            (
+                "a save over it",
+                |p| std::fs::rename(p.parent().unwrap().file("new", "newer"), p).unwrap(),
+                false,
+            ),
+            (
+                "a folder of its name",
+                |p| {
+                    std::fs::remove_file(p).unwrap();
+                    p.file("inside", "newer");
+                },
+                false,
+            ),
+            ("nothing was there before", |p| std::fs::write(p, "newer").unwrap(), false),
+        ];
+        for (case, meanwhile, goes) in cases {
+            for shift in [true, false] {
+                let t = tempfile::tempdir().unwrap();
+                let home = t.path().canonicalize().unwrap();
+                let path = home.join("draft.txt");
+                if case != "nothing was there before" {
+                    home.file("draft.txt", "old");
+                } else if !shift {
+                    continue;
+                }
+                let mut bins = trash::Bins::new(home.join(".trash"), vec![home.clone()]);
+                bins.policy.global.max_percent = 0;
+                let mode = mode_in(Some(&bins), std::slice::from_ref(&path), shift);
+                assert_eq!(mode.erases(), shift);
+                let mut asker = measure_in(Some(&bins), vec![path.clone()], mode.plans);
+                assert_eq!(matches!(asker.step(), bincap::TooBigStep::Ask(..)), !shift, "{case}");
+                asker.answer(bincap::Answer::Yes);
+                let bincap::TooBigStep::Done(plan) = asker.step() else { panic!("{case}") };
+                meanwhile(&path);
+                let done = delete(plan);
+                assert_eq!((done.is_ok(), path.exists()), (goes, !goes), "{case}, {shift}");
+            }
+        }
+    }
+
+    #[test]
     fn a_failed_erase_stops_the_rest_and_says_which_item() {
         let t = tempfile::tempdir().unwrap();
         let gone = t.path().join("gone.txt");
         let after = t.file("after.txt", "");
-        let plan = vec![(gone.clone(), bincap::Plan::Erase), (after.clone(), bincap::Plan::Erase)];
+        let erase = |p: &Path| (p.to_path_buf(), bincap::Plan::Erase(crate::ops::Marked::at(p)));
+        let plan = vec![erase(&gone), erase(&after)];
         let (path, e) = delete(plan).unwrap_err();
         assert_eq!(path, gone);
         assert!(after.is_file());

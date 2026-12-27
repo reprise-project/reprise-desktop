@@ -45,6 +45,24 @@ mod send_to;
 #[path = "fileops_tests/turns.rs"]
 mod turns;
 
+impl Explorer {
+    /// Yes to a Delete of `paths`, each to its Recycle Bin.
+    pub(crate) fn trash_now(&mut self, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
+        self.delete_now(paths, &vec![Plan::Trash(None); paths.len()], ctx)
+    }
+
+    /// Yes to a Shift+Delete of `paths` as they are now.
+    pub(crate) fn erase_now(&mut self, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
+        let plans: Vec<Plan> = paths.iter().map(|p| erasing(p.clone()).1).collect();
+        self.delete_now(paths, &plans, ctx)
+    }
+}
+
+pub(crate) fn erasing(path: PathBuf) -> (PathBuf, Plan) {
+    let seen = reprisefs::ops::Marked::at(&path);
+    (path, Plan::Erase(seen))
+}
+
 fn key_event_escape() -> repriseapp::Event {
     key_event(reprisekit::textedit::keysym::ESCAPE)
 }

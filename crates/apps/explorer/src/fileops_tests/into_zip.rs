@@ -871,7 +871,7 @@ fn a_zip_deletes_undo_outlives_a_permanent_delete_of_an_unrelated_file() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 
     let log = t.path().join("dir/tmp.log");
-    ex.delete_now(std::slice::from_ref(&log), &[true], &mut ctx);
+    ex.erase_now(std::slice::from_ref(&log), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!log.exists());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete), "the zip's Delete is still on top");

@@ -117,8 +117,8 @@ fn an_entry_this_window_removed_hands_its_selection_on_whichever_report_comes_fi
                         });
                     }
                     false => {
-                        let erase = |p: &PathBuf| (p.clone(), reprisefs::bincap::Plan::Erase);
-                        let plan = paths.iter().map(erase).collect();
+                        let erasing = crate::fileops::tests::erasing;
+                        let plan = paths.iter().cloned().map(erasing).collect();
                         let job =
                             crate::removing::PendingRemoval::delete(plan, None, String::new());
                         ex.remove(job, &ctx);
@@ -549,7 +549,7 @@ fn deleting_the_shown_folder_goes_to_the_folder_above() {
     let here = Place::Folder(shown.clone());
     let mut ex = test_explorer(here.clone(), &mut ctx);
 
-    ex.delete_now(std::slice::from_ref(&shown), &[true], &mut ctx);
+    ex.erase_now(std::slice::from_ref(&shown), &mut ctx);
     ex.finish_puts(&mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.place != here);
 
@@ -1268,7 +1268,7 @@ fn a_deleted_result_leaves_before_the_search_that_looks_again_answers() {
     assert_eq!(shown(&ex), ["inner-2.txt", "inner.txt"]);
 
     let closed = gate.write().expect("lock");
-    ex.delete_now(&[dir.path().join("sub/inner.txt")], &[true], &mut ctx);
+    ex.erase_now(&[dir.path().join("sub/inner.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.search.running());
     assert_eq!(shown(&ex), ["inner-2.txt"]);

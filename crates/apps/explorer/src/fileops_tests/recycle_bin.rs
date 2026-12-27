@@ -36,8 +36,8 @@ fn restore_puts_the_selection_back_then_everything() {
         std::fs::write(dir.join(n), n).expect("write");
     }
     let (mut ctx, mut ex) = folder_window(&dir);
-    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
-    ex.delete_now(&[dir.join("b.txt")], &[], &mut ctx);
+    ex.trash_now(&[dir.join("a.txt")], &mut ctx);
+    ex.trash_now(&[dir.join("b.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     assert_eq!(ex.items.len(), 2);
@@ -83,7 +83,7 @@ fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
     std::fs::create_dir(&letters).expect("mkdir");
     dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(&dir);
-    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
+    ex.trash_now(&[dir.join("a.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     ex.sv.selection.set_only(Some(0));
@@ -120,7 +120,7 @@ fn a_bin_item_another_program_erased_leaves_nothing_selected() {
     let (mut ctx, mut ex) = folder_window(home.path());
     for path in &paths {
         std::fs::write(path, "x").expect("write");
-        ex.delete_now(std::slice::from_ref(path), &[], &mut ctx);
+        ex.trash_now(std::slice::from_ref(path), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
@@ -145,7 +145,7 @@ fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
     dir.file("a.txt", "cut");
     other.file("a.txt", "other");
     let (mut ctx, mut ex) = folder_window(&dir);
-    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
+    ex.trash_now(&[dir.join("a.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     ex.sv.selection.set_only(Some(0));
@@ -154,7 +154,7 @@ fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
     let trash = home.path().join("Trash");
     std::fs::remove_file(trash.join("files/a.txt")).expect("empty");
     std::fs::remove_file(trash.join("info/a.txt.trashinfo")).expect("empty");
-    ex.delete_now(&[other.join("a.txt")], &[], &mut ctx);
+    ex.trash_now(&[other.join("a.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(trash.join("files/a.txt").exists(), "the other file took the slot");
 
@@ -181,7 +181,7 @@ fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
     }
     dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(&dir);
-    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
+    ex.trash_now(&[dir.join("a.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     ex.sv.selection.set_only(Some(0));
@@ -189,7 +189,7 @@ fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
     ex.restore_items(vec![ex.bin_item(0).expect("a.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     std::fs::rename(dir.join("a.txt"), other.join("a.txt")).expect("move");
-    ex.delete_now(&[other.join("a.txt")], &[], &mut ctx);
+    ex.trash_now(&[other.join("a.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.cut_here.len(), 1, "the window still holds its cut's record");
 
@@ -213,7 +213,7 @@ fn a_failed_restore_keeps_the_bin_item_cut() {
     }
     dir.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(&dir);
-    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
+    ex.trash_now(&[dir.join("a.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     ex.sv.selection.set_only(Some(0));
@@ -364,7 +364,7 @@ fn the_recycle_bin_holds_every_drives_trash() {
     let drive_files = drive.join(format!(".Trash-{uid}/files"));
     let (mut ctx, mut ex) = folder_window(&dir);
 
-    ex.delete_now(&[dir.join("h.txt"), drive.join("d.txt")], &[], &mut ctx);
+    ex.trash_now(&[dir.join("h.txt"), drive.join("d.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(drive_files.join("d.txt").exists());
     assert!(home.path().join("Trash/files/h.txt").exists());
@@ -379,7 +379,7 @@ fn the_recycle_bin_holds_every_drives_trash() {
     assert_eq!(std::fs::read_to_string(drive.join("d.txt")).expect("d"), "d");
     assert_eq!(ex.items.len(), 1);
 
-    ex.delete_now(&[drive.join("d.txt")], &[], &mut ctx);
+    ex.trash_now(&[drive.join("d.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.items.len(), 2, "the bin re-listed with it");
     empty_now(&mut ex, &mut ctx);
@@ -439,7 +439,7 @@ fn properties_greys_for_several_items_of_the_bin() {
         std::fs::write(path, "x").expect("write");
     }
     let (mut ctx, mut ex) = folder_window(home.path());
-    ex.delete_now(&gone, &[], &mut ctx);
+    ex.trash_now(&gone, &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     assert_eq!(ex.items.len(), 2);
@@ -469,7 +469,7 @@ fn a_recycled_folder_shows_and_counts_its_size() {
     dir.file("c.txt", [0u8; 200]);
     let (mut ctx, mut ex) = folder_window(&dir);
     let gone = [dir.join("big"), dir.join("empty"), dir.join("c.txt")];
-    ex.delete_now(&gone, &[], &mut ctx);
+    ex.trash_now(&gone, &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     let at = |name: &str| (ex.items.iter().position(|it| it.name == name)).expect(name);
@@ -511,7 +511,7 @@ fn the_bin_shows_origins_and_deletes_for_good() {
         std::fs::write(dir.join(n), n).expect("write");
     }
     let (mut ctx, mut ex) = folder_window(&dir);
-    ex.delete_now(&[dir.join("a.txt"), dir.join("b.txt")], &[], &mut ctx);
+    ex.trash_now(&[dir.join("a.txt"), dir.join("b.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     assert_eq!(ex.items.len(), 2);
@@ -576,7 +576,7 @@ fn the_bin_acts_only_on_the_item_it_listed() {
         d.file("a.txt", d.display().to_string());
     }
     let (mut ctx, mut ex) = folder_window(&one);
-    ex.delete_now(&[one.join("a.txt")], &[], &mut ctx);
+    ex.trash_now(&[one.join("a.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     ex.sv.selection.set_only(Some(0));
@@ -649,7 +649,7 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
         left: None,
         link: None,
     });
-    ex.delete_now(&[dir.join("b.txt")], &[], &mut ctx);
+    ex.trash_now(&[dir.join("b.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 
@@ -683,7 +683,7 @@ fn a_failed_empty_names_the_entry_by_its_path_in_the_bin() {
     let src = home.path().join("src");
     src.file("sub/locked", "x");
     let (mut ctx, mut ex) = folder_window(home.path());
-    ex.delete_now(std::slice::from_ref(&src), &[], &mut ctx);
+    ex.trash_now(std::slice::from_ref(&src), &mut ctx);
     ex.finish_puts(&mut ctx);
     let sub = home.path().join("Trash/files/src/sub");
     let _writable_again = Mode0700(sub.clone());
@@ -715,7 +715,7 @@ fn emptied_after(
 ) -> (Explorer, [Vec<String>; 2]) {
     let mut ex = crate::tests::test_explorer(Place::Folder(home.to_path_buf()), ctx);
     home.file("a.txt", "a");
-    ex.delete_now(&[home.join("a.txt")], &[], ctx);
+    ex.trash_now(&[home.join("a.txt")], ctx);
     ex.finish_puts(ctx);
     // Deleted an hour ago: a delete in the test then never falls on the same clock tick.
     let record = std::fs::File::open(home.join("Trash/info/a.txt.trashinfo")).expect("a record");
@@ -745,7 +745,7 @@ fn a_delete_while_the_empty_question_stands_keeps_its_undo() {
     let mut ctx = test_ctx();
     let late = home.file("late.txt", "late");
     let (mut ex, [files, info]) = emptied_after(home.path(), &mut ctx, |ex, ctx| {
-        ex.delete_now(std::slice::from_ref(&late), &[], ctx);
+        ex.trash_now(std::slice::from_ref(&late), ctx);
         ex.finish_puts(ctx);
     });
     assert_eq!((files, info), (vec!["late.txt".into()], vec!["late.txt.trashinfo".into()]));
@@ -787,7 +787,7 @@ fn an_item_that_went_while_the_question_stood_is_no_error() {
     assert!(ex.dialog().is_none(), "Empty");
     assert!(a.exists());
 
-    ex.delete_now(std::slice::from_ref(&a), &[], &mut ctx);
+    ex.trash_now(std::slice::from_ref(&a), &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: false }, &mut ctx);
@@ -828,7 +828,7 @@ fn a_file_deleted_under_an_erased_items_name_before_the_empty_ends_keeps_its_und
     let home = OwnBin::new();
     let (mut ctx, mut ex) = folder_window(home.path());
     let a = home.file("a.txt", "old");
-    ex.delete_now(std::slice::from_ref(&a), &[], &mut ctx);
+    ex.trash_now(std::slice::from_ref(&a), &mut ctx);
     ex.finish_puts(&mut ctx);
     // The window hears of the end of the job in `finish_puts`.
     empty_now(&mut ex, &mut ctx);
@@ -853,7 +853,7 @@ fn an_empty_that_fails_drops_the_undos_of_what_went_and_keeps_that_of_what_staye
     std::fs::create_dir_all(stuck.join("sub/f")).expect("mkdir");
     std::fs::write(&a, "a").expect("write");
     for path in [&stuck, &a] {
-        ex.delete_now(std::slice::from_ref(path), &[], &mut ctx);
+        ex.trash_now(std::slice::from_ref(path), &mut ctx);
         ex.finish_puts(&mut ctx);
     }
     let sub = home.path().join("Trash/files/stuck/sub");
@@ -881,7 +881,7 @@ fn a_picked_item_of_a_drive_that_went_is_told_and_keeps_its_undo() {
     std::fs::write(&table, row(home.path()) + &row(&drive)).expect("write");
     reprisefs::trash::set_mount_table(Some(table.clone()));
     let (mut ctx, mut ex) = folder_window(&drive);
-    ex.delete_now(&[drive.join("d.txt")], &[], &mut ctx);
+    ex.trash_now(&[drive.join("d.txt")], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     let d = ex.bin_item(0).expect("d.txt");
@@ -968,7 +968,7 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
     }
     let (mut ctx, mut ex) = folder_window(home.path());
     for d in [&one, &two] {
-        ex.delete_now(&[d.join("d")], &[], &mut ctx);
+        ex.trash_now(&[d.join("d")], &mut ctx);
         ex.finish_puts(&mut ctx);
     }
     let numbered = home.path().join("Trash/files/d.2");
@@ -1048,7 +1048,7 @@ fn a_numbered_duplicate_is_typed_by_its_original_name() {
     ex.globs_landed = true;
     for d in [&one, &two] {
         d.file("notes", "x");
-        ex.delete_now(&[d.join("notes")], &[], &mut ctx);
+        ex.trash_now(&[d.join("notes")], &mut ctx);
         ex.finish_puts(&mut ctx);
     }
     let numbered = home.path().join("Trash/files/notes.2");
@@ -1091,7 +1091,7 @@ fn bin_under_new_files(
     for (name, body) in files {
         write(name, body);
         let path = dir.join(name.trim_end_matches('/'));
-        ex.delete_now(&[path], &[], ctx);
+        ex.trash_now(&[path], ctx);
         ex.finish_puts(ctx);
         write(name, &body.replace("old", "new"));
     }
@@ -1451,7 +1451,7 @@ fn undoing_a_restore_of_two_same_named_items_brings_back_both_replaced_files() {
     let (mut ctx, mut ex) = folder_window(home.path());
     for dir in &dirs {
         let notes = dir.file("notes.txt", "old");
-        ex.delete_now(std::slice::from_ref(&notes), &[], &mut ctx);
+        ex.trash_now(std::slice::from_ref(&notes), &mut ctx);
         ex.finish_puts(&mut ctx);
         std::fs::write(&notes, "new").expect("write");
     }
@@ -1490,7 +1490,7 @@ fn ok_on_a_trashed_items_sheet_keeps_its_mode() {
     let link = dir.join("to-live");
     std::os::unix::fs::symlink(&live, &link).expect("symlink");
     let (mut ctx, mut ex) = folder_window(&dir);
-    ex.delete_now(&[script, link], &[], &mut ctx);
+    ex.trash_now(&[script, link], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     assert_eq!(ex.items.len(), 2);
@@ -1520,7 +1520,7 @@ fn a_bin_with_only_hidden_items_says_how_many() {
     let mut ctx = test_ctx();
     let place = Place::Folder(home.path().to_path_buf());
     let mut ex = crate::tests::test_explorer(place, &mut ctx);
-    ex.delete_now(&[env], &[], &mut ctx);
+    ex.trash_now(&[env], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     let note = ex.sv.note.as_ref().map(|n| n.text.as_str());

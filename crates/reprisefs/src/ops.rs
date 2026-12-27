@@ -22,13 +22,13 @@ pub(crate) use copy::{
 };
 #[cfg(test)]
 pub(crate) use cut::LOST;
-pub use erase::erase;
 #[cfg(test)]
 pub(crate) use erase::{BREAKS_OFF, LISTED};
 pub(crate) use erase::{
-    Failures, Mount, OPEN_LEVELS, entries_at, erase_at, erase_counted, erase_made, erase_wholly_at,
-    parent_and_name, remove_built, remove_dir, unlink_at,
+    Failures, Mount, OPEN_LEVELS, entries_at, erase_asked, erase_at, erase_made, erase_wholly_at,
+    parent_and_name, remove_built, remove_dir, still_asked, unlink_at,
 };
+pub use erase::{Marked, erase};
 #[cfg(test)]
 pub(crate) use fileio::AFTER_STAT;
 pub(crate) use fileio::mount_of;
@@ -36,7 +36,7 @@ pub(crate) use fileio::mount_of;
 pub(crate) use fileio::{EUID, MODE_FAILS, REFILL_FAILS, RENAME_FAILS, TIMES_FAIL};
 pub(crate) use fileio::{
     clear_stale_temps, create_temp_ending, gadget_folder, gvfs_root, left_temps, on_a_drive,
-    open_regular_nofollow_as, read_held, rename_over, take_mode, take_undated, temp_part,
+    open_regular_nofollow_as, read_held, rename_over, stat_now, take_mode, take_undated, temp_part,
 };
 pub use fileio::{
     copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with, open_regular,
@@ -341,7 +341,7 @@ pub(crate) fn delete(
     trashing: &mut crate::trash::Trashing,
 ) -> io::Result<()> {
     match plan {
-        crate::bincap::Plan::Erase => crate::trash::erase_with_record(path, None),
+        crate::bincap::Plan::Erase(asked) => crate::trash::erase_with_record(path, asked, None),
         crate::bincap::Plan::Trash(known) => gone_is_done(trashing.trash(path, known), path),
     }
 }

@@ -679,7 +679,7 @@ A new session removes what an earlier one kept, except what an Undo still uses. 
 
 ### Copies, links and network shares
 
-**Recycle Bins on drives.** Reprise uses only a real `.Trash-$uid` or sticky `.Trash/$uid` folder on the drive, never a symlink. Restore and Undo refuse `..`, a link on the way back and a path to another drive. A replaced file goes there only while it is still the file the question was about.
+**Recycle Bins on drives.** Reprise uses only a real `.Trash-$uid` or sticky `.Trash/$uid` folder on the drive, never a symlink. Restore and Undo refuse `..`, a link on the way back and a path to another drive. A replaced file goes there, and an item is deleted for good, only while it is still the one the question was about.
 
 **Copies.** A copy off a drive under `/run/media` or `/media` loses extended attributes, ACLs and the marker of a trusted launcher. Other copies keep them, except for a file's capabilities. A copied file, and a file moved to another drive, loses its set-user-ID and set-group-ID bits. A copied folder keeps set-group-ID.
 

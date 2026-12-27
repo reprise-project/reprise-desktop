@@ -2,7 +2,7 @@
 
 use crate::bindir::BinDir;
 use crate::configfile::table_in;
-use crate::ops::{refuse_holding_mount, refuse_mount_point};
+use crate::ops::{Marked, refuse_holding_mount, refuse_mount_point};
 use reprisebus::mutex::lock;
 pub use reprisekit::controls::binsheet::{MAX_DAYS, Policy, Rule};
 use reprisekit::tr;
@@ -212,14 +212,14 @@ pub fn item_size(path: &Path, limit: u64) -> io::Result<u64> {
     Ok(total)
 }
 
-/// An item's inode and change time. A folder's change time moves when an entry is added, removed or
+/// An item and its change time. A folder's change time moves when an entry is added, removed or
 /// renamed directly in it, not when something deeper changes.
-type ItemStamp = (u64, u64, i64, i64);
+type ItemStamp = (Marked, i64, i64);
 
 fn item_stamp(path: &Path) -> Option<ItemStamp> {
     use std::os::unix::fs::MetadataExt;
     let m = std::fs::symlink_metadata(path).ok()?;
-    Some((m.dev(), m.ino(), m.ctime(), m.ctime_nsec()))
+    Some((Marked::of(&m), m.ctime(), m.ctime_nsec()))
 }
 
 /// An item's size against its bin's cap, measured before a Delete asks about items too big for the
@@ -242,7 +242,8 @@ impl Measured {
     }
 
     /// A size with nothing to check it against: trashing measures again.
-    pub fn unstamped(size: u64, cap: u64) -> Measured {
+    #[cfg(test)]
+    fn unstamped(size: u64, cap: u64) -> Measured {
         Measured { size, cap, is_dir: false, stamp: None }
     }
 
@@ -257,11 +258,20 @@ impl Measured {
     }
 }
 
-/// What a Delete does to one item: erase it, or trash it with the size measured for it, if any.
+/// What a Delete does to one item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
-    Erase,
+    /// For good, while the path still holds what was seen there before the question; None when
+    /// nothing was.
+    Erase(Option<Marked>),
+    /// To the Recycle Bin, with the size measured for it, if any.
     Trash(Option<Measured>),
+}
+
+impl Plan {
+    pub fn erases(&self) -> bool {
+        matches!(self, Plan::Erase(_))
+    }
 }
 
 #[cfg(test)]
@@ -609,7 +619,7 @@ impl TooBig {
     fn measured(&self, i: usize) -> Option<Measured> {
         match self.plans[i] {
             Plan::Trash(m) => m,
-            Plan::Erase => None,
+            Plan::Erase(_) => None,
         }
     }
 
@@ -634,7 +644,10 @@ impl TooBig {
                 .enumerate()
                 .filter_map(|(i, p)| match (self.big(i), self.answers[i]) {
                     (false, _) => Some((p.clone(), self.plans[i])),
-                    (true, Some(true)) => Some((p.clone(), Plan::Erase)),
+                    (true, Some(true)) => {
+                        let seen = self.measured(i).and_then(|m| m.stamp);
+                        Some((p.clone(), Plan::Erase(seen.map(|(item, ..)| item))))
+                    }
                     (true, _) => None,
                 })
                 .collect(),
@@ -683,8 +696,8 @@ pub enum BinLack {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeleteMode {
-    /// Per item, in the order of the fates: erased rather than sent to its Recycle Bin.
-    pub erase: Vec<bool>,
+    /// Per item, in the order asked, nothing measured yet.
+    pub plans: Vec<Plan>,
     pub ask: bool,
     pub no_bin: BinLack,
     /// [`crate::trash::Bins::unread`], for the question to tell ([`DeleteMode::lead`]).
@@ -702,31 +715,33 @@ impl DeleteMode {
     }
 
     pub fn erases_all(&self) -> bool {
-        self.erase.iter().all(|e| *e)
+        self.plans.iter().all(Plan::erases)
     }
 
     pub fn erases(&self) -> bool {
-        self.erase.iter().any(|e| *e)
+        self.plans.iter().any(Plan::erases)
     }
 }
 
-/// Shift+Delete (`shift`) erases each item, Delete those with no Recycle Bin to go to. `confirm` is
-/// the settings' prompt: with it off only what Undo can take back goes without a question.
-pub fn delete_mode(confirm: bool, fates: &[Fate], shift: bool) -> DeleteMode {
-    let erase: Vec<bool> = fates.iter().map(|f| shift || *f != Fate::Recycle).collect();
-    let kept = erase.iter().filter(|e| !**e).count();
+/// `items` has what each path holds now. With `confirm`, the settings' prompt, off, only what Undo
+/// can take back goes without a question.
+pub fn delete_mode(confirm: bool, items: &[(Fate, Option<Marked>)], shift: bool) -> DeleteMode {
+    let plan = |&(fate, seen): &(Fate, Option<Marked>)| match shift || fate != Fate::Recycle {
+        true => Plan::Erase(seen),
+        false => Plan::Trash(None),
+    };
+    let count = |of| items.iter().filter(|(fate, _)| *fate == of).count();
+    let (kept, in_bin) = (count(Fate::Recycle), count(Fate::InBin));
     let no_bin = match kept {
         _ if shift => BinLack::None,
-        k if k == fates.len() => BinLack::None,
-        0 if fates.contains(&Fate::NoBin) => BinLack::All,
+        k if k == items.len() => BinLack::None,
+        0 if count(Fate::NoBin) > 0 => BinLack::All,
         0 => BinLack::None,
-        kept => {
-            let in_bin = fates.iter().filter(|f| **f == Fate::InBin).count();
-            BinLack::Some { lacking: fates.len() - kept - in_bin, in_bin, kept }
-        }
+        kept => BinLack::Some { lacking: items.len() - kept - in_bin, in_bin, kept },
     };
-    let ask = confirm || erase.contains(&true);
-    DeleteMode { erase, ask, no_bin, unread: None }
+    let plans: Vec<Plan> = items.iter().map(plan).collect();
+    let ask = confirm || plans.iter().any(Plan::erases);
+    DeleteMode { plans, ask, no_bin, unread: None }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1212,7 +1227,7 @@ mod tests {
         let fits = Some(Measured::unstamped(1, 2));
         let big = Some(Measured::unstamped(3, 2));
         let mut measured: Vec<Plan> = [fits, big, None, big, big].map(Plan::Trash).to_vec();
-        measured.push(Plan::Erase);
+        measured.push(Plan::Erase(None));
         let mut q = TooBig::new(paths.clone(), measured.clone());
         assert!(q.many());
         assert_eq!(q.step(), TooBigStep::Ask(Path::new("big1"), false));
@@ -1224,9 +1239,9 @@ mod tests {
             TooBigStep::Done(vec![
                 (p("a"), Plan::Trash(fits)),
                 (p("b"), Plan::Trash(None)),
-                (p("big2"), Plan::Erase),
-                (p("big3"), Plan::Erase),
-                (p("remote"), Plan::Erase),
+                (p("big2"), Plan::Erase(None)),
+                (p("big3"), Plan::Erase(None)),
+                (p("remote"), Plan::Erase(None)),
             ])
         );
 
@@ -1240,7 +1255,7 @@ mod tests {
         let mut one = TooBig::new(vec![p("big")], vec![Plan::Trash(big)]);
         assert!(!one.many());
         one.answer(Answer::Yes);
-        assert_eq!(one.step(), TooBigStep::Done(vec![(p("big"), Plan::Erase)]));
+        assert_eq!(one.step(), TooBigStep::Done(vec![(p("big"), Plan::Erase(None))]));
     }
 
     #[test]
@@ -1372,11 +1387,16 @@ mod tests {
     #[test]
     fn delete_mode_erases_only_what_cannot_be_recycled_and_asks_whatever_is_set() {
         use Fate::*;
+        let plan = |erases: &bool| if *erases { Plan::Erase(None) } else { Plan::Trash(None) };
         let m = |erase: &[bool], ask, no_bin| DeleteMode {
-            erase: erase.to_vec(),
+            plans: erase.iter().map(plan).collect(),
             ask,
             no_bin,
             unread: None,
+        };
+        let delete_mode = |confirm, fates: &[Fate], shift| {
+            let items: Vec<_> = fates.iter().map(|fate| (*fate, None)).collect();
+            delete_mode(confirm, &items, shift)
         };
         assert_eq!(delete_mode(true, &[Recycle], false), m(&[false], true, BinLack::None));
         assert_eq!(delete_mode(false, &[Recycle], false), m(&[false], false, BinLack::None));

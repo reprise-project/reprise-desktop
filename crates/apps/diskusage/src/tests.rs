@@ -387,7 +387,7 @@ fn the_question_before_the_recycle_bin_is_led_by_why_it_comes() {
         (true, Some(unread), Others::default(), unread),
     ] {
         let mut d = counted(t.path());
-        let mut mode = bincap::delete_mode(confirm, &[bincap::Fate::Recycle], false);
+        let mut mode = bincap::delete_mode(confirm, &[(bincap::Fate::Recycle, None)], false);
         mode.unread = unread.map(String::from);
         let looked = Trashed::Looked {
             path: t.path().join("notes.txt"),

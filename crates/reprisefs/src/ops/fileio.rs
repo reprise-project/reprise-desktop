@@ -42,15 +42,12 @@ pub fn open_regular(path: &Path) -> io::Result<std::fs::File> {
 /// [`open_regular`] and the file's `stat`, or that of what had the name before when it does not
 /// open. The server is asked for both: a network drive remembers a `stat`, sshfs for 20 s.
 pub fn open_regular_stat(path: &Path) -> (io::Result<std::fs::File>, Option<std::fs::Metadata>) {
-    // NFS looks a name up again once it knows that the folder changed.
-    for named in path.parent().into_iter().chain([path]) {
-        sync_stat(libc::AT_FDCWD, named);
-    }
+    sync_name(path, 0);
     let named = std::fs::metadata(path).or_else(|_| std::fs::symlink_metadata(path));
     match open_regular(path) {
         // sshfs asks its server for a file's stat when it opens it.
         Ok(file) => {
-            sync_stat(file.as_raw_fd(), Path::new(""));
+            sync_stat(file.as_raw_fd(), Path::new(""), 0);
             let stat = file.metadata().ok();
             (Ok(file), stat)
         }
@@ -58,13 +55,29 @@ pub fn open_regular_stat(path: &Path) -> (io::Result<std::fs::File>, Option<std:
     }
 }
 
+/// `path`'s own `stat` as its server tells it now. While this computer has a file of a share open,
+/// its name answers from memory, also once another computer gave the name to another file.
+pub(crate) fn stat_now(path: &Path) -> io::Result<std::fs::Metadata> {
+    sync_name(path, libc::AT_SYMLINK_NOFOLLOW);
+    std::fs::symlink_metadata(path)
+}
+
+/// [`sync_stat`] of `path` and of its folder, as NFS looks a name up again once it knows that the
+/// folder changed.
+fn sync_name(path: &Path, flags: libc::c_int) {
+    if let Some(dir) = path.parent() {
+        sync_stat(libc::AT_FDCWD, dir, 0);
+    }
+    sync_stat(libc::AT_FDCWD, path, flags);
+}
+
 /// Has the kernel ask the server for the `stat` of `path` below `dir`, which the next `stat` tells.
-fn sync_stat(dir: std::os::fd::RawFd, path: &Path) {
+fn sync_stat(dir: std::os::fd::RawFd, path: &Path, flags: libc::c_int) {
     use std::os::unix::ffi::OsStrExt;
     let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return;
     };
-    let flags = libc::AT_EMPTY_PATH | libc::AT_STATX_FORCE_SYNC;
+    let flags = flags | libc::AT_EMPTY_PATH | libc::AT_STATX_FORCE_SYNC;
     let mut st = std::mem::MaybeUninit::<libc::statx>::uninit();
     // SAFETY: `path` is NUL-terminated and `st` has room for the answer, which nothing reads.
     unsafe {

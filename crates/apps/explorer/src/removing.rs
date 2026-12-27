@@ -302,7 +302,7 @@ impl PendingRemoval {
 
     /// Delete or Shift+Delete of `plan` outside the bin, from the folder titled `from`.
     pub(crate) fn delete(plan: Vec<(PathBuf, Plan)>, bins: Option<Bins>, from: String) -> Self {
-        let erase = plan.iter().all(|(_, p)| matches!(p, Plan::Erase));
+        let erase = plan.iter().all(|(_, p)| p.erases());
         let (paths, items) =
             plan.into_iter().map(|(path, p)| (path.clone(), Removal::planned(path, p))).unzip();
         let kind = if erase { Kind::Erase } else { Kind::Delete };

@@ -45,11 +45,12 @@ pub(crate) fn is_dialog(win: WinId) -> bool {
 pub const PROGRAM_BROWSE: WinId = WinId::named("program browse");
 
 pub use reprisefs::bincap::ConfirmKind;
+use reprisefs::bincap::Plan;
 
 /// What a question box asks, with what its answers act on.
 pub(crate) enum Asks {
-    /// Yes erases each path marked and sends the others to their Recycle Bin.
-    Delete { paths: Vec<PathBuf>, erase: Vec<bool> },
+    /// Yes does with each path what its plan says.
+    Delete { paths: Vec<PathBuf>, plans: Vec<Plan> },
     /// Yes erases what the Recycle Bin's Empty task counted.
     EmptyBin(reprisefs::trash::Counted),
     /// Yes erases these items of the Recycle Bin, as they were when the box went up.
@@ -126,7 +127,7 @@ impl Asks {
     /// Whether Yes erases anything rather than sending it to the Recycle Bin.
     pub(crate) fn erases(&self) -> bool {
         match self {
-            Asks::Delete { erase, .. } => erase.contains(&true),
+            Asks::Delete { plans, .. } => plans.iter().any(Plan::erases),
             Asks::Undo { erase, .. } => *erase,
             Asks::EmptyBin(_) | Asks::EraseFromBin(_) | Asks::InZip { .. } | Asks::TooBig(_) => {
                 true
@@ -1074,7 +1075,7 @@ impl Explorer {
                 });
                 self.too_big_step(asker, ctx)
             }
-            (Asks::Delete { paths, erase }, 0) => self.delete_answered(&paths, &erase, ctx),
+            (Asks::Delete { paths, plans }, 0) => self.delete_answered(&paths, &plans, ctx),
             (Asks::EmptyBin(counted), 0) => self.empty_bin_now(&counted, ctx),
             (Asks::EraseFromBin(items), 0) => self.erase_from_bin(items, ctx),
             (Asks::InZip { zip, paths, for_good }, 0) => {
@@ -1100,7 +1101,7 @@ impl Explorer {
         Reply { redraw_all: true, ..reply }
     }
 
-    fn delete_answered(&mut self, paths: &[PathBuf], erase: &[bool], ctx: &mut Ctx) -> Reply {
+    fn delete_answered(&mut self, paths: &[PathBuf], plans: &[Plan], ctx: &mut Ctx) -> Reply {
         // The folder shown goes, from its Folders node: the keyboard leaves the tree for a view
         // with nothing selected, so a held Delete finds nothing more to take.
         let shown = match &self.place {
@@ -1113,7 +1114,7 @@ impl Explorer {
             self.sv.selection.clear();
             self.refresh_chrome(ctx);
         }
-        self.delete_now(paths, erase, ctx)
+        self.delete_now(paths, plans, ctx)
     }
 
     fn box_fields(&self) -> Option<msgbox::Fields> {

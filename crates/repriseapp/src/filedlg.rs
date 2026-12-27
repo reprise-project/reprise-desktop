@@ -630,10 +630,10 @@ impl std::ops::DerefMut for Boxes {
 /// What the box's answer does.
 enum Then {
     Nothing,
-    /// Yes deletes these, each to its Recycle Bin or (`erase`) for good.
+    /// Yes deletes these, each as its plan says.
     Delete {
         paths: Vec<PathBuf>,
-        erase: Vec<bool>,
+        plans: Vec<Plan>,
     },
     /// The answer about the item too big for its bin goes to the asker; the folders are the
     /// batch's.
@@ -1782,7 +1782,7 @@ impl Host {
             Deleting::Mode { paths, .. } if paths.is_empty() => {}
             Deleting::Mode { paths, name, mode, others, is_dir } => {
                 if !mode.ask {
-                    return self.delete_now(paths, mode.erase);
+                    return self.delete_now(paths, mode.plans);
                 }
                 let kind = ConfirmKind::of(paths.len(), is_dir);
                 let erases = mode.erases();
@@ -1803,7 +1803,7 @@ impl Host {
                     true => WARNING_ICON,
                     false => "user-trash-full",
                 };
-                let then = Then::Delete { paths, erase: mode.erase };
+                let then = Then::Delete { paths, plans: mode.plans };
                 let msg = MsgBox::on_template(title, template, fields);
                 self.ask.ask(msg, Pending::new(icon, then));
             }
@@ -1819,16 +1819,16 @@ impl Host {
         }
     }
 
-    /// Deletes each of `paths` for good where `erase` marks it, else to its Recycle Bin once it
-    /// is measured against its bin's cap.
-    fn delete_now(&mut self, paths: Vec<PathBuf>, erase: Vec<bool>) {
-        if erase.iter().all(|e| *e) {
-            let plan = paths.into_iter().map(|p| (p, Plan::Erase)).collect();
+    /// Does with each of `paths` what `plans` says, once what goes to a Recycle Bin is measured
+    /// against that bin's cap.
+    fn delete_now(&mut self, paths: Vec<PathBuf>, plans: Vec<Plan>) {
+        if plans.iter().all(Plan::erases) {
+            let plan = paths.into_iter().zip(plans).collect();
             return self.spawn_delete(move || Deleting::Done(dialogops::delete(plan)));
         }
         self.spawn_delete(move || {
             let dirs = (paths.iter()).filter(|p| p.is_dir() && !p.is_symlink()).cloned().collect();
-            Deleting::Measured(dialogops::measure(paths, &erase), dirs)
+            Deleting::Measured(dialogops::measure(paths, plans), dirs)
         });
     }
 
@@ -1930,9 +1930,9 @@ impl Host {
         use reprisefs::bincap::Answer;
         match then {
             Then::Nothing => {}
-            Then::Delete { paths, erase } => {
+            Then::Delete { paths, plans } => {
                 if button == Some(0) {
-                    self.delete_now(paths, erase);
+                    self.delete_now(paths, plans);
                 }
             }
             Then::TooBig(mut asker, dirs) => {
