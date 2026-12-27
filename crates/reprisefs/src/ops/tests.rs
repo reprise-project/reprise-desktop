@@ -4459,6 +4459,65 @@ fn a_rename_on_a_share_without_noreplace_goes_by_what_the_server_has() {
 }
 
 #[test]
+fn a_file_that_another_program_saves_under_a_name_while_ntfs_3g_renames_it_stays() {
+    // Nobody saves, one program does, and it saves again while its first file is looked at.
+    for (saves, left) in [
+        (0, &[("to.txt", "mine")][..]),
+        (1, &[("a.txt", "theirs 1"), ("kept", "mine"), ("to.txt", "mine")]),
+        (
+            2,
+            &[
+                ("a (2).txt", "theirs 1"),
+                ("a.txt", "theirs 2"),
+                ("kept", "mine"),
+                ("to.txt", "mine"),
+            ],
+        ),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        let (from, to) = (t.file("a.txt", "mine"), t.path().join("to.txt"));
+        let (at, kept) = (from.clone(), t.path().join("kept"));
+        let first = (saves > 0).then(|| {
+            dead::during("linked", &to, move || {
+                fs::rename(&at, kept).unwrap();
+                fs::write(at, "theirs 1").unwrap();
+            })
+        });
+        let at = from.clone();
+        let second = (saves > 1)
+            .then(|| dead::during("aside", &from, move || fs::write(at, "theirs 2").unwrap()));
+        crate::testfs::by_name(libc::ENOENT, || crate::trash::rename_free(&from, &to)).unwrap();
+        first.into_iter().chain(second).for_each(|other| other.join().unwrap());
+        let there = names_in(t.path());
+        let there: Vec<_> = there
+            .iter()
+            .map(|n| (n.as_str(), fs::read_to_string(t.path().join(n)).unwrap()))
+            .collect();
+        let there: Vec<_> = there.iter().map(|(name, text)| (*name, text.as_str())).collect();
+        assert_eq!(there, left, "{saves}");
+    }
+
+    // The folder takes no name any more, so the file saved there stays hidden, and the error names it.
+    let t = tempfile::tempdir().unwrap();
+    let (from, to) = (t.file("a.txt", "mine"), t.path().join("to.txt"));
+    let (at, folder) = (from.clone(), t.path().to_path_buf());
+    let saves = dead::during("linked", &to, move || {
+        fs::remove_file(&at).unwrap();
+        fs::write(at, "theirs").unwrap();
+    });
+    let mode = |dir: &Path, mode| fs::set_permissions(dir, fs::Permissions::from_mode(mode));
+    let shuts = dead::during("aside", &from, move || mode(&folder, 0o500).unwrap());
+    let done = crate::testfs::by_name(libc::ENOENT, || crate::trash::rename_free(&from, &to));
+    saves.join().unwrap();
+    shuts.join().unwrap();
+    mode(t.path(), 0o700).unwrap();
+    let hidden = names_in(t.path()).remove(0);
+    assert_eq!(fs::read_to_string(t.path().join(&hidden)).unwrap(), "theirs");
+    let told = done.unwrap_err().to_string();
+    assert!(told.contains(&hidden), "{told}");
+}
+
+#[test]
 fn a_file_system_without_noreplace_or_links_takes_the_name_before_the_file_does() {
     const REPLACES: &str = "the drive replaces files";
     const REFUSES: &str = "the server replaces no file";

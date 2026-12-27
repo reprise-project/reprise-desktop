@@ -268,6 +268,9 @@ copy-lent-link = Links in a folder a sandboxed program can change cannot be copi
 copy-moved = The copy was moved or replaced before it was finished.
 # It became another item between being found and being read.
 copy-entry-changed = The file or folder changed while it was being copied.
+# After "Cannot rename NAME: " or "Cannot move NAME: ". Another program saved a file under the old
+# $name just then, which could not get that name back: $why, with no full stop.
+move-other-hidden = The file has its new name. But another program saved a file as '{ $name }' in the same moment, and that one is hidden in the folder as '{ $hidden }' now: { $why }.
 # Such as "Makefile" beside "makefile" on a FAT disk.
 copy-twin-name = Its folder already holds a name this drive reads as the same.
 # On a drive that is about full and does not tell what it could not write.

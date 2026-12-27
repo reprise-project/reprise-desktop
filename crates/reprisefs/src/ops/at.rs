@@ -1,6 +1,7 @@
 //! `*at()` calls relative to an open folder, for walks that must not follow a link.
 
 use super::copy::Ident;
+use super::unfit::fuse_block;
 #[cfg(test)]
 use crate::flock::tests::{Share, remembered, remembered_as};
 use std::ffi::{CStr, CString, OsStr};
@@ -84,6 +85,9 @@ pub(crate) fn rename_free_by(
     }
     match rename(libc::RENAME_NOREPLACE) {
         Err(e) if super::unsupported(&e) => {
+            // Elsewhere the look tells nothing: sshfs numbers each name, and NFS remembers. It asks
+            // the drive, so it comes before all that has to follow each other fast.
+            let looks = !own && !super::parts::is_part(from) && fuse_block(&proc_path(from_dir));
             // NFS links the file it remembers here, and unlinks the one that has the name by now.
             let link = !own && !stat_at_now(from_dir, from)?.is_dir();
             // SAFETY: both names are NUL-terminated and both folders are open.
@@ -103,8 +107,14 @@ pub(crate) fn rename_free_by(
                     "linked",
                     &proc_path(to_dir).join(OsStr::from_bytes(to.to_bytes())),
                 );
-                let Err(e) = super::unlink_at(from_dir, from, 0) else {
-                    return Ok(());
+                let gone = match looks {
+                    true => let_go((from_dir, from), (to_dir, to)),
+                    false => super::unlink_at(from_dir, from, 0).map(|()| None),
+                };
+                let e = match gone {
+                    Ok(None) => return Ok(()),
+                    Ok(Some(other)) => return give_back(&other, from_dir, from),
+                    Err(e) => e,
                 };
                 // The server may have done it, and only its answer got lost: the new name is all then.
                 return match stat_at_now(from_dir, from) {
@@ -127,6 +137,42 @@ pub(crate) fn rename_free_by(
         }
         r => r,
     }
+}
+
+/// Takes the name `from` off the file that was linked to `to`. Another program can have saved one
+/// there since, so what has the name goes to a hidden one first: returned if it is another file.
+fn let_go(
+    (dir, from): (BorrowedFd, &CStr),
+    (to_dir, to): (BorrowedFd, &CStr),
+) -> io::Result<Option<super::Part>> {
+    let linked = open_at(to_dir, to, libc::O_PATH | libc::O_NOFOLLOW)?;
+    let st = stat_fd(linked.as_fd())?;
+    let id = (st.st_dev, st.st_ino);
+    let aside = super::put::make_part(&proc_path(dir), |aside| {
+        // First, so that no sweep takes another file for the one of this record.
+        aside.made_as(linked.as_fd(), id);
+        rename_into((dir, from), (dir, &c_name(aside.file_name().unwrap_or_default())?), true)
+    })?;
+    #[cfg(test)]
+    crate::testfs::dead::at("aside", &path_in(dir, from));
+    if id_now(cwd(), &c_path(&aside)?).is_ok_and(|now| now == id) {
+        aside.give_up();
+        return Ok(None);
+    }
+    Ok(Some(aside))
+}
+
+/// Gives another program's file its name `from` back, or the next free number of it.
+fn give_back(hidden: &Path, dir: BorrowedFd, from: &CStr) -> io::Result<()> {
+    super::rename_numbered(hidden, &path_in(dir, from)).map(drop).map_err(|e| {
+        let why = reprisekit::ioerr::why(&e);
+        io::Error::other(reprisekit::tr!(
+            "move-other-hidden",
+            name = from.to_string_lossy().as_ref(),
+            hidden = hidden.file_name().unwrap_or_default().to_string_lossy().as_ref(),
+            why = why.trim_end_matches('.'),
+        ))
+    })
 }
 
 /// `rename` of a file to `to`, with the flags `free` while nothing has the name: an empty file of
