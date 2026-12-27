@@ -183,9 +183,9 @@ impl Paint {
             return Some(reprisekit::kit_tr!("picture-saving"));
         }
         if self.unsaved_now() {
-            let folder = self.path.as_ref().and_then(|p| p.parent()?.file_name());
-            return Some(match folder {
-                Some(f) => tr!("logout-unsaved-in", folder = f.to_string_lossy()),
+            let folder = self.path.as_deref().map(reprisefs::launcher::folder_name);
+            return Some(match folder.filter(|f| !f.is_empty()) {
+                Some(f) => tr!("logout-unsaved-in", folder = f),
                 None => tr!("logout-unsaved"),
             });
         }

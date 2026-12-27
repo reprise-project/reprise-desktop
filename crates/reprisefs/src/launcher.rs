@@ -1,5 +1,5 @@
 use crate::apps::{desktop_entry_kv, document_file, escape_value, exec_argv, label_value};
-use crate::netshare::shown_path;
+use crate::netshare::{folder_label, shown_path};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -241,14 +241,9 @@ fn program(exec: &str) -> Option<PathBuf> {
     crate::search::which(&first)
 }
 
+/// Of the folder that holds `path`.
 pub fn folder_name(path: &Path) -> String {
-    match path.parent() {
-        Some(dir) => match dir.file_name() {
-            Some(n) => n.to_string_lossy().into_owned(),
-            None => dir.to_string_lossy().into_owned(),
-        },
-        None => String::new(),
-    }
+    path.parent().map_or(String::new(), folder_label)
 }
 
 /// Edits `text`'s `[Desktop Entry]` group; every other line stays as it is. An empty `Exec` or
@@ -571,6 +566,8 @@ Exec=firefox --new-window %u
         assert_eq!(l.opens(), Some(PathBuf::from("/usr/lib/firefox/firefox")));
         assert_eq!(folder_name(&l.opens().unwrap()), "firefox");
         assert_eq!(folder_name(Path::new("/etc")), "/");
+        let on_share = "/run/user/1000/gvfs/smb-share:server=nas,share=public/a.txt";
+        assert_eq!(folder_name(Path::new(on_share)), "public on nas");
         assert_eq!(program(""), None);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sh.desktop");

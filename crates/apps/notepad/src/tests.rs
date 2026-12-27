@@ -1854,8 +1854,8 @@ fn a_log_off_is_told_which_text_is_unsaved_and_whether_notepad_keeps_it() {
     np.edit.select_all();
     np.edit.paste("\n");
     assert_eq!(np.holds_log_off().unwrap(), "The text has unsaved changes");
-    np.path = Some("/home/u/Letters/todo.txt".into());
-    assert_eq!(np.holds_log_off().unwrap(), "Not saved: changes in Letters");
+    np.path = Some("/run/user/1000/gvfs/smb-share:server=nas,share=public/todo.txt".into());
+    assert_eq!(np.holds_log_off().unwrap(), "Not saved: changes in public on nas");
     let saved = Notepad::new(None);
     assert_eq!(saved.holds_log_off(), None);
 }

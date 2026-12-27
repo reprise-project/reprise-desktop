@@ -655,8 +655,8 @@ impl Undoable {
         let binned = matches!(self, Undoable::Trash(..) | Undoable::Binned { .. })
             && e.kind() == io::ErrorKind::AlreadyExists;
         let path = was.unwrap_or(self.path());
-        let folder = path.parent().and_then(Path::file_name).unwrap_or_default();
-        let shown = Path::new(folder).join(path.file_name().unwrap_or_default());
+        let folder = crate::launcher::folder_name(path);
+        let shown = Path::new(&folder).join(path.file_name().unwrap_or_default());
         let shown = shown.to_string_lossy();
         let why = reprisekit::ioerr::why(&e);
         let why = why.trim_end_matches('.');

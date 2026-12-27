@@ -234,9 +234,8 @@ impl Notepad {
             true => "yes",
             false => "no",
         };
-        if let Some(folder) = self.path.as_ref().and_then(|p| p.parent()) {
-            let name = folder.file_name().unwrap_or(folder.as_os_str());
-            let folder = name.to_string_lossy();
+        if let Some(path) = &self.path {
+            let folder = reprisefs::launcher::folder_name(path);
             return Some(tr!("logout-in-folder", kept = kept, folder = folder));
         }
         let lines = self.edit.lines().iter().take(LINES);
