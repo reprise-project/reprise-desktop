@@ -5,8 +5,8 @@ use super::{
 };
 use crate::dialog::{Dialog, DialogHit, DialogLayout, FormDialog, Kind, Placement, Style};
 use crate::dialogview::DialogKey;
-use crate::harness::Harness;
 use crate::harness::keys::*;
+use crate::harness::{Harness, LEFT};
 use crate::raster::Rect;
 use reprisekit::controls::form::{Control, Form, Item, Key};
 use reprisekit::cues::Cues;
@@ -529,12 +529,74 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
 }
 
 pub(crate) fn calc_launcher() -> reprisefs::program::LauncherAsk {
+    launcher_ask("[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n")
+}
+
+pub(crate) fn launcher_ask(text: &str) -> reprisefs::program::LauncherAsk {
     let id = reprisefs::apps::DesktopId::from_file_name("calc.desktop").unwrap();
-    let text = "[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n";
     let entry = reprisefs::apps::parse_desktop(text, &id).unwrap();
     let found =
         reprisefs::apps::Unlaunched { entry, digest: [0; 32], changed: false, builtin: false };
     reprisefs::program::LauncherAsk::new(std::path::Path::new("calc.desktop"), &found, "xterm")
+}
+
+/// The launcher question with a command that fills some 30 rows at 200 % text.
+pub(crate) fn long_launcher() -> Dialog {
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Long\nExec=true {}\n",
+        "--with=something ".repeat(30)
+    );
+    let ask = launcher_ask(&text);
+    assert!(ask.allows());
+    Dialog::ask_launcher("long.desktop".into(), &ask)
+}
+
+#[test]
+fn a_launcher_box_taller_than_the_screen_answers_from_a_button_only_once_it_shows() {
+    let mut h = Harness::with_toml("[accessibility]\ntext_size = 200\n");
+    let out = h.output("TEST-1", 1024, 600);
+    h.state.open_dialog(long_launcher());
+    crate::harness::clock::advance(reprisekit::controls::form::CONSENT_ARM);
+    let v = &h.state.dialogs.views[0];
+    let (id, at) = (v.id, (v.x, v.y));
+    let area = h.state.usable_area(Some(&out));
+    assert_eq!(area.intersect(&v.rect()), v.rect(), "the box lies in the work area");
+    let scrolled = |h: &Harness| {
+        let i = h.state.dialog_index(id).expect("the box stays up");
+        let f = &h.state.dialogs.views[i].dialog.form().unwrap().form;
+        (f.fit.as_ref().unwrap().offset().1, f.rect("btn0").unwrap())
+    };
+    let bar = {
+        let f = &v.dialog.form().unwrap().form;
+        f.fit.as_ref().unwrap().bar(f).expect("a bar down the box")
+    };
+    // Over the bar's lower arrow: its track while the box is at its top, its thumb at the end.
+    let low = (at.0 + bar.x + bar.width / 2, at.1 + bar.bottom() - bar.width - 6);
+    let low = (f64::from(low.0), f64::from(low.1));
+
+    h.key(KEY_LEFTALT, true);
+    h.key(KEY_L, true);
+    let (shown, _) = scrolled(&h);
+    assert!(shown > 0, "Alt+L shows Allow Launching first");
+    assert!(h.state.key_input.field_repeat.is_none(), "held, it does no more");
+    h.key(KEY_L, false);
+    h.key(KEY_LEFTALT, false);
+    h.tap_key(KEY_PAGEUP);
+    assert_eq!(scrolled(&h).0, 0);
+
+    h.click(low.0, low.1);
+    assert!(scrolled(&h).0 >= shown, "the bar's track");
+    h.button(LEFT, true);
+    h.pointer_to(low.0, f64::from(at.1));
+    assert_eq!(scrolled(&h).0, 0, "its thumb");
+    h.button(LEFT, false);
+    h.pointer_to(low.0, low.1);
+    assert_eq!(scrolled(&h).0, 0, "let go");
+    assert!(h.state.dialog_wheel(0, None, 0, 1000.0));
+    let (_, allow) = scrolled(&h);
+    let (x, y) = (at.0 + allow.x + allow.width / 2, at.1 + allow.y + allow.height / 2);
+    h.click(f64::from(x), f64::from(y));
+    assert_eq!(h.state.dialog_index(id), None, "the click on it answers");
 }
 
 #[test]

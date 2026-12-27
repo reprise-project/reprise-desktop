@@ -212,20 +212,18 @@ impl Dialog {
         }
     }
 
-    /// [`Dialog::fit`] on an output whose usable area is `area` big: the tray's Customize page
-    /// lays itself out in the client a frame that size leaves, the session end's list gives up
-    /// rows to fit its height, and a template box narrows to fit its width.
+    /// [`Dialog::fit`] on an output whose usable area is `area` big: the tray's page and the
+    /// session end's list give up rows, a box narrows, and a message box still too tall scrolls.
     pub fn fit_in(&mut self, theme: &Theme, text: &TextRenderer, area: (i32, i32), scale: i32) {
         let pad = DialogLayout::compute_client((0, 0)).framed(theme, self.help).size;
         match &mut self.style {
             Style::TrayCustomize(t) => t.room = Some((area.0 - pad.0, area.1 - pad.1)),
-            Style::Form(f) => match &mut f.measured {
-                Some(Measured::EndSession(fields)) => {
+            Style::Form(f) => {
+                f.room = Some((area.0 - pad.0, area.1 - pad.1));
+                if let Some(Measured::EndSession(fields)) = &mut f.measured {
                     fields.room = Some(theme.text.within(area.1 - pad.1));
                 }
-                Some(Measured::Template(t)) => t.max_w = area.0 - pad.0,
-                _ => {}
-            },
+            }
             _ => {}
         }
         self.fit(theme, text, scale);
@@ -235,12 +233,7 @@ impl Dialog {
     /// text is built again, and a larger frame grows it.
     pub fn fit(&mut self, theme: &Theme, text: &TextRenderer, scale: i32) {
         match &mut self.style {
-            Style::Form(f) => {
-                f.remeasure(text, theme.fonts.size_px, theme.text, scale);
-                let p = theme.paint();
-                f.form.drawn_with(&p);
-                f.fit_frame(client_shift(theme));
-            }
+            Style::Form(f) => f.fit(theme, text, scale),
             Style::TrayCustomize(t) => {
                 t.metrics = theme.controls();
                 t.set_wording(traycustomize::Wording::of(theme));

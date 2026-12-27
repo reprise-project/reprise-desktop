@@ -2,6 +2,7 @@ use super::*;
 use crate::textedit::EditKey;
 use crate::theme::TextUnits;
 use reprisekit::controls::form::{Form, Key};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::pathcomplete::PathComplete;
 
 /// Which dialog a `FormDialog` is, so its events reach the right code.
@@ -34,6 +35,9 @@ pub struct FormDialog {
     /// What a plain form laid out around measured text is built from; [`Dialog::fit`] builds
     /// it again for the text size and font it is laid out in.
     pub measured: Option<Measured>,
+    /// The client as drawn that the output leaves; None until the dialog is fitted to one
+    /// ([`Dialog::fit_in`]).
+    pub room: Option<(i32, i32)>,
 }
 
 /// A plain form whose rows and size come from its text as measured and wrapped.
@@ -67,9 +71,6 @@ pub struct TemplateBox {
     pub badge: bool,
     /// The labelled field under the text (Run, Rename Desktop).
     pub field: Option<Box<TemplateField>>,
-    /// The client width as drawn that the output leaves, 0 until the box is fitted to one
-    /// ([`super::Dialog::fit_in`]).
-    pub max_w: i32,
 }
 
 /// A box's field and the completion of a path typed into it, if it takes one.
@@ -84,13 +85,14 @@ pub(crate) const FIELD: &str = reprisekit::controls::dlgtemplate::FIELD_IDS[1];
 
 impl Measured {
     /// The client size at 100% and the form, for text set at `px` that grows by `u`, measured as
-    /// an output at `scale` draws it.
+    /// an output at `scale` draws it. `max_w` is the widest a box may draw, 0 for no limit.
     fn build(
         &self,
         text: &TextRenderer,
         px: u32,
         u: TextUnits,
         scale: i32,
+        max_w: i32,
     ) -> ((i32, i32), reprisekit::controls::form::Form) {
         use reprisekit::controls::{dlgtemplate, endsession, locationprompt, msgbox};
         match self {
@@ -101,7 +103,7 @@ impl Measured {
                     field: t.field.is_some(),
                     buttons: &t.buttons,
                     text_h: t.text_h,
-                    max_w: t.max_w,
+                    max_w,
                     max_h: 0,
                 };
                 let lay =
@@ -136,6 +138,7 @@ impl Measured {
                 (size, form)
             }
             Measured::Consent(f) => {
+                let f = &msgbox::Fields { max_w, ..f.clone() };
                 let mut form = msgbox::form(f, text, px, u);
                 form.set_consent();
                 // It opens on the user's own act, so the click that gives it the keyboard counts.
@@ -152,13 +155,37 @@ impl FormDialog {
         FormDialog { measured: Some(m), ..FormDialog::plain((0, 0), Form::new(Vec::new()), kind) }
     }
 
+    /// Lays the form out for `theme` in its room. A message box that is taller scrolls, its buttons
+    /// too, beside a bar that its text leaves room for.
+    pub(super) fn fit(&mut self, theme: &Theme, text: &TextRenderer, scale: i32) {
+        let (max_w, max_h) = self.room.unwrap_or_default();
+        self.lay(theme, text, scale, max_w);
+        let (_, h) = self.client(theme.text);
+        if max_h == 0 || h <= max_h || !matches!(self.kind, FormKind::Message(_)) {
+            return;
+        }
+        let bar = theme.controls().scroll;
+        self.lay(theme, text, scale, max_w - bar);
+        let (w, _) = self.client(theme.text);
+        let mut fit = FormScroll::whole_box();
+        let client = ((w + bar).min(max_w), max_h);
+        fit.fit(&mut self.form, client, text, theme.fonts.size_px);
+        self.form.fit = Some(Box::new(fit));
+    }
+
+    fn lay(&mut self, theme: &Theme, text: &TextRenderer, scale: i32, max_w: i32) {
+        self.remeasure(text, theme.fonts.size_px, theme.text, scale, max_w);
+        self.form.drawn_with(&theme.paint());
+        self.fit_frame(client_shift(theme));
+    }
+
     /// Builds a measured form again, keeping what its controls hold; the frame is fitted again
     /// after.
-    pub(super) fn remeasure(&mut self, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) {
+    fn remeasure(&mut self, text: &TextRenderer, px: u32, u: TextUnits, scale: i32, max_w: i32) {
         let Some(m) = &self.measured else {
             return;
         };
-        let ((w, h), mut form) = m.build(text, px, u, scale);
+        let ((w, h), mut form) = m.build(text, px, u, scale, max_w);
         // An unbuilt form (`FormDialog::unbuilt`) has nothing to carry, its focus least of all.
         if !self.form.items.is_empty() {
             form.carry(&self.form);
@@ -189,14 +216,28 @@ impl FormDialog {
         form: reprisekit::controls::form::Form,
         kind: FormKind,
     ) -> FormDialog {
-        FormDialog { size, form: Box::new(form), kind, frame_d: (0, 0), measured: None }
+        let form = Box::new(form);
+        FormDialog { size, form, kind, frame_d: (0, 0), measured: None, room: None }
     }
 
-    /// The outer size at the text size `u`: the client grows, the frame and caption keep theirs.
+    /// The outer size at the text size `u`: the client grows, or is what a box that scrolls was cut
+    /// to, and the frame and caption keep theirs.
     pub fn grown_size(&self, u: TextUnits) -> (i32, i32) {
         let pad = self.pad();
-        let (w, h) = u.size((self.size.0 - pad.0, self.size.1 - pad.1));
+        let (w, h) = (self.form.fit.as_ref()).map_or_else(|| self.client(u), |fit| fit.client());
         (w + pad.0, h + pad.1)
+    }
+
+    /// The whole client as drawn at the text size `u`.
+    fn client(&self, u: TextUnits) -> (i32, i32) {
+        let pad = self.pad();
+        u.size((self.size.0 - pad.0, self.size.1 - pad.1))
+    }
+
+    /// Where the dialog's icon draws now. None for the session end, whose form draws a sign of its
+    /// own there.
+    pub(super) fn icon_rect(&self) -> Option<Rect> {
+        (self.kind != FormKind::EndSession).then(|| self.form.rect("icon")).flatten()
     }
 
     /// The frame and caption around the client, at every text size.

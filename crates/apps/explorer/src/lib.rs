@@ -2629,6 +2629,7 @@ impl repriseapp::Extended for Lazy {
             bin_props::BIN_PROPS => self.inner.as_mut()?.bin_props.as_mut()?.sheet.sheet.open_mut(),
             w if is_dialog(w) => match self.inner.as_mut()?.dialogs.up_mut()? {
                 Dialog::NewShortcut(w) if w.browse.is_none() => &mut w.wizard.wizard.form,
+                Dialog::Confirm(c) => &mut *c.form.as_mut()?.1,
                 Dialog::SortPhotos(b) => &mut b.form,
                 Dialog::ChooseDetails(p) => &mut p.form,
                 Dialog::Organize(o) => &mut o.form,

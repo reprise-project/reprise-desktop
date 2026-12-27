@@ -41,6 +41,7 @@ pub const KEY_PRINT: u32 = 99;
 pub const KEY_RIGHTALT: u32 = 100;
 pub const KEY_HOME: u32 = 102;
 pub const KEY_UP: u32 = 103;
+pub const KEY_PAGEUP: u32 = 104;
 pub const KEY_LEFT: u32 = 105;
 pub const KEY_RIGHT: u32 = 106;
 pub const KEY_END: u32 = 107;

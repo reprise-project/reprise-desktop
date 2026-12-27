@@ -247,7 +247,7 @@ fn the_question_about_a_long_path_keeps_its_buttons_in_the_room_its_window_hears
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the question");
     };
-    let lay = c.layout(&ctx.text, ex.forms.fonts.size_px, ex.forms.text);
+    let lay = c.layout(&ctx.text, ex.forms.fonts.size_px, ex.forms.text, 0);
     assert_eq!(lay.buttons.len(), 4);
     assert!(lay.buttons.iter().all(|b| b.bottom() <= ROOM), "{lay:?}");
     repriseapp::set_dialog_room(None);

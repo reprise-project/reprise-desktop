@@ -25,6 +25,14 @@ impl Form {
         self
     }
 
+    /// `f` on the form and its own scroll; None on a form without one.
+    pub fn with_fit<T>(&mut self, f: impl FnOnce(&mut FormScroll, &mut Form) -> T) -> Option<T> {
+        let mut fit = self.fit.take()?;
+        let out = f(&mut fit, self);
+        self.fit = Some(fit);
+        Some(out)
+    }
+
     /// For a [`Lay`](crate::controls::formscroll::Lay): item `id`, built `full` tall in a form
     /// `size` large, gives up height down to `least`. Returns the size left.
     pub fn give_height(

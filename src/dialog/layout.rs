@@ -181,13 +181,7 @@ impl DialogLayout {
         let chrome = dialog_chrome(d.help);
         let (w, h) = FrameGeometry::client_size_for_total(&theme.metrics, tw, th, false, chrome);
         let g = FrameGeometry::layout(&theme.metrics, w, h, false, chrome);
-        // A form without an "icon" picture shows none. The session end's form draws its own warning
-        // sign there; its dialog icon goes to the caption and task button only.
-        DialogLayout {
-            icon: (f.kind != FormKind::EndSession).then(|| f.form.rect("icon")).flatten(),
-            ..Default::default()
-        }
-        .with_frame(g, d.help)
+        DialogLayout { icon: f.icon_rect(), ..Default::default() }.with_frame(g, d.help)
     }
 
     /// The renderer and font size resolve a hit in an edit field to a byte index in its value.

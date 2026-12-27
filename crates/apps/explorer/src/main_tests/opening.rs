@@ -88,7 +88,7 @@ fn the_script_question_fits_its_button_labels() {
     };
     let over = reprisekit::interfaces::overflows(|_, theme, text| {
         let px = theme.fonts.size_px;
-        let lay = c.layout(text, px, theme.text);
+        let lay = c.layout(text, px, theme.text, 0);
         let form = dlgtemplate::form(&lay, None, None, &c.buttons(), 0);
         form.drawn_with(&theme.paint());
         c.buttons()
@@ -362,6 +362,55 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
         "Open as Text"
     );
     assert!(reprisefs::apps::read_trusted(&path).is_none(), "not marked");
+}
+
+#[test]
+fn a_launcher_box_taller_than_the_screen_scrolls_whole_and_allows_only_once_its_button_shows() {
+    use repriseapp::{App as _, Extended as _, KeyInput, Mods};
+    use reprisekit::access::{ROOT, Tree, accesskit::Role};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("long.desktop");
+    let exec = format!("true{}", " --with=something".repeat(30));
+    let text = format!("[Desktop Entry]\nType=Application\nName=Long\nExec={exec}\n");
+    std::fs::write(&path, text).expect("write");
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ctx.text_size = 200;
+    ex.follow_forms(&ctx);
+    ex.sv.selection.set_only(Some(0));
+    ex.open_selected(&mut ctx);
+    assert_eq!(question(&ex).expect("the launcher box is up").len(), 3);
+    let win = ex.dialog_win();
+    let up = std::time::Instant::now().checked_sub(reprisekit::controls::form::CONSENT_ARM);
+    ex.box_holds_back(win, &repriseapp::Event::Focus(true), up.expect("half a second of uptime"));
+    let mut app = window(ex);
+    let bar = ctx.forms().controls().scroll;
+    // The narrow one leaves the text less than its template's width.
+    for room in [(700, 420), (1018, 400)] {
+        repriseapp::set_dialog_room(Some(room));
+        let asked = app.children(&ctx).into_iter().find(|c| c.id == win).expect("the box").size;
+        assert!(asked.0 + bar <= room.0 && asked.1 > room.1, "{asked:?} in {room:?}");
+        ctx.size = (asked.0 + bar, room.1);
+        app.event(win, repriseapp::Event::Resized, &mut ctx);
+        let form = app.drop_form(win).expect("the box keeps its form").form;
+        let fit = form.fit.as_ref().expect("its scroll");
+        assert_eq!((fit.offset(), fit.hbar(form)), ((0, 0), None), "{room:?}");
+    }
+    let mut tree = Tree::window("", ctx.size);
+    repriseapp::access_window(&mut app, win, &mut tree, &ctx);
+    assert_eq!(tree.get(ROOT).unwrap().role(), Role::AlertDialog);
+    assert!(tree.nodes().any(|(_, n)| n.role() == Role::ScrollView));
+
+    let allow = KeyInput::pressed(u32::from(b'l'), Some("l"), Mods::ALT);
+    let reply = app.event(win, repriseapp::Event::Key(allow.clone()), &mut ctx);
+    assert!(reply.redraw && reply.spawn.is_empty(), "Alt+L shows Allow Launching first");
+    let form = app.drop_form(win).expect("the box stays up").form;
+    assert!(form.fit.as_ref().unwrap().offset().1 > 0);
+    let reply = app.event(win, repriseapp::Event::Key(allow.clone()), &mut ctx);
+    assert!(reply.spawn.is_empty() && app.drop_form(win).is_some(), "held, it does no more");
+    app.event(win, repriseapp::Event::KeyUp(allow.clone()), &mut ctx);
+    let reply = app.event(win, repriseapp::Event::Key(allow), &mut ctx);
+    assert_eq!(reply.spawn.len(), 1, "and presses it once it shows");
+    repriseapp::set_dialog_room(None);
 }
 
 fn question(ex: &crate::Explorer) -> Option<Vec<String>> {
