@@ -515,6 +515,11 @@ pub fn shown_path(path: &Path) -> String {
     }
 }
 
+/// The name of folder `dir` for a text: a share's or phone's own, else its last part or `/`.
+pub fn folder_label(dir: &Path) -> String {
+    name_at(dir).unwrap_or_else(|| crate::bincap::label(dir))
+}
+
 /// The folder holding `path` as Properties names it: Computer for a share or phone, else
 /// [`shown_path`]. The user's folders are not named, as a read of them could hold Properties on a
 /// dead home.

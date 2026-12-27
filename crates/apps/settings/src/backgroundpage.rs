@@ -10,6 +10,7 @@ use repriseapp::decode::{Budget, Decoders};
 use repriseconf::config::PLAIN_WALLPAPER;
 use repriseconf::displays::Plug;
 use repriseconf::outputs::{entry_for, monitor_key};
+use reprisefs::netshare::folder_label;
 use reprisekit::classic::assets::MONITOR_SCREEN;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_W};
 use reprisekit::controls::colorbutton::ColorButton;
@@ -160,16 +161,11 @@ fn row_labels(paths: &[PathBuf]) -> Vec<(String, String)> {
         .collect();
     let (by_label, by_name) =
         (counts(labels.iter().map(String::as_str)), counts(names.iter().map(String::as_str)));
-    let folder = |p: &Path| {
-        (p.parent().and_then(Path::file_name))
-            .map(|f| f.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
     (labels.iter().zip(&names).zip(paths))
         .map(|((l, n), p)| match (by_label[l.as_str()] > 1, by_name[n.as_str()] > 1) {
             (false, _) => (l.clone(), String::new()),
             (true, false) => (n.clone(), String::new()),
-            (true, true) => (n.clone(), folder(p)),
+            (true, true) => (n.clone(), reprisefs::launcher::folder_name(p)),
         })
         .collect()
 }
@@ -504,22 +500,16 @@ pub fn set_for_all(s: &mut Settings, connected: &[Plug], picked: String) {
 pub fn folders(pictures: &[PathBuf], extra: Option<PathBuf>) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> =
         pictures.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).chain(extra).collect();
-    out.sort_by_cached_key(|p| (reprisekit::names::natural_key(&label_folder(p)), p.clone()));
+    out.sort_by_cached_key(|p| (reprisekit::names::natural_key(&folder_label(p)), p.clone()));
     out.dedup();
     out
-}
-
-pub fn label_folder(path: &Path) -> String {
-    path.file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
 /// `picked` is in the config's spelling.
 pub fn fill_folders(form: &mut Form, folders: &[PathBuf], picked: &str, icon: Option<&Canvas>) {
     let at = expand(picked).and_then(|p| folders.iter().position(|q| *q == p));
     if let Some(Control::ListBox { list, icons }) = form.control_mut(WALLPAPER) {
-        *list = ListBox::new(folders.iter().map(|p| label_folder(p)).collect(), None);
+        *list = ListBox::new(folders.iter().map(|p| folder_label(p)).collect(), None);
         if let Some(at) = at {
             list.select(at, LIST_ROWS);
         }
@@ -1408,9 +1398,14 @@ mod tests {
     #[test]
     fn pictures_sharing_a_name_show_their_extensions_or_folders_and_every_picture_tips_its_path() {
         let mut f = page(Area::MIN);
-        let paths =
-            ["/p/conv.jxl", "/p/conv.png", "/w/a/default.png", "/x/b/default.png", "/w/dunes.jpg"]
-                .map(PathBuf::from);
+        let paths = [
+            "/p/conv.jxl",
+            "/p/conv.png",
+            "/w/a/default.png",
+            "/run/user/1000/gvfs/smb-share:server=nas,share=public/default.png",
+            "/w/dunes.jpg",
+        ]
+        .map(PathBuf::from);
         fill(&mut f, &Target::All, &paths, "", None, &[]);
         let n = builtins().len();
         let list = f.list(WALLPAPER).unwrap();
@@ -1418,10 +1413,11 @@ mod tests {
             list.items[n + 3..],
             ["conv.jxl", "conv.png", "default.png", "default.png", "dunes"]
         );
-        assert_eq!(list.detail[n + 3..], ["", "", "a", "b", ""]);
+        assert_eq!(list.detail[n + 3..], ["", "", "a", "public on nas", ""]);
         assert_eq!(list.tips.len(), n + 8);
         assert!(list.tips[..n + 3].iter().all(String::is_empty));
-        assert_eq!(list.tips[n + 3..], paths.map(|p| p.display().to_string()));
+        assert_eq!(list.tips[n + 6], "public on nas/default.png");
+        assert_eq!(list.tips[n + 7], "/w/dunes.jpg");
     }
 
     #[test]
@@ -1509,16 +1505,17 @@ mod tests {
             PathBuf::from("/w/a/hills.jpg"),
             PathBuf::from("/w/a/lake.jpg"),
         ];
-        let found = folders(&pics, Some(PathBuf::from("/x/Mine")));
+        let share = "/run/user/1000/gvfs/smb-share:server=nas,share=public";
+        let found = folders(&pics, Some(PathBuf::from(share)));
         assert_eq!(
             found,
-            ["/w/a", "/w/b", "/x/Mine"].map(PathBuf::from).to_vec(),
+            ["/w/a", "/w/b", share].map(PathBuf::from).to_vec(),
             "each folder once, by name"
         );
         let mut f = page(Area::MIN);
         fill_folders(&mut f, &found, "/w/b", None);
         let list = f.list(WALLPAPER).unwrap();
-        assert_eq!(list.items, ["a", "b", "Mine"]);
+        assert_eq!(list.items, ["a", "b", "public on nas"]);
         assert_eq!(list.selected, Some(1));
         let s = Settings {
             wallpaper: "/w/b/dunes.jpg".into(),

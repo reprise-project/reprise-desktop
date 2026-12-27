@@ -1281,8 +1281,8 @@ fn a_saved_picture_reads_back_and_clears_the_changes_and_the_log_off_hold() {
     assert!(p.unsaved.lock().unwrap().is_none());
     drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
     assert!(p.unsaved.lock().unwrap().is_some(), "a stroke holds off a log off");
-    p.path = Some("/home/u/Letters/logo.png".into());
-    assert_eq!(p.holds_log_off().unwrap(), "The picture in Letters has unsaved changes");
+    p.path = Some("/run/user/1000/gvfs/smb-share:server=nas,share=public/logo.png".into());
+    assert_eq!(p.holds_log_off().unwrap(), "The picture in public on nas has unsaved changes");
     let path = dir.path().join("drawing.png");
     p.path = Some(path.clone());
     assert_eq!(p.title(), "*drawing.png - Paint");
