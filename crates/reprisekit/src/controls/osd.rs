@@ -662,7 +662,6 @@ mod tests {
 
     #[test]
     fn under_high_contrast_glass_every_notice_writes_in_the_schemes_text() {
-        // A grey icon takes Onyx's own ink.
         crate::pins::fonts();
         let layout_name = Osd { title: "Hungarian".into(), meter: None, device: None };
         let volume = Osd {
