@@ -40,17 +40,15 @@ pub fn dim_after_ms(cfg: &IdleConfig) -> u64 {
     (cfg.lock_after as u64 * 1000).saturating_sub(cfg.lock_fade as u64 * 1000).max(1)
 }
 
-/// Indices into `outputs` the idle timer should act on. Each entry is `(on, recorded)`: whether
-/// that output is on right now, and whether the timer is the one that switched it off. Switching
-/// off takes every output that is currently on; waking takes only the recorded ones that are still
-/// off, so an output a client switched off (`wlopm --off`) stays dark.
-pub fn power_targets(outputs: &[(bool, bool)], on: bool) -> Vec<usize> {
-    outputs
-        .iter()
-        .enumerate()
-        .filter(|&(_, &(enabled, rec))| if on { rec && !enabled } else { enabled })
-        .map(|(i, _)| i)
-        .collect()
+/// Which of `outputs`, each `(on, or None: unknown; the timer switched it off)`, the timer turns on
+/// or off. Of those off it wakes only its own, or all when a client switched off every one.
+pub fn power_targets(outputs: &[(Option<bool>, bool)], on: bool) -> Vec<usize> {
+    let by_client = outputs.iter().all(|o| *o == (Some(false), false));
+    let acts = |&(lit, recorded): &(Option<bool>, bool)| match on {
+        true => (recorded || by_client) && lit != Some(true),
+        false => lit == Some(true),
+    };
+    (0..outputs.len()).filter(|&i| acts(&outputs[i])).collect()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -151,8 +149,6 @@ pub struct IdleState {
     dim: Vec<RectId>,
     dim_since: Instant,
     powered_off: Vec<Output>,
-    /// The key whose press turned the screens off, until its next event.
-    off_key: Option<Keycode>,
     /// Set while the last key event is a press that lifted the dark.
     pub(crate) lit_by: Option<Keycode>,
     /// The Console side's own clock in lock mode, which only the computer's input restarts.
@@ -205,7 +201,6 @@ impl IdleState {
             dim: Vec::new(),
             dim_since: Instant::now(),
             powered_off: Vec::new(),
-            off_key: None,
             lit_by: None,
             console: ConsoleIdle::default(),
         }
@@ -336,11 +331,29 @@ pub fn inhibitors_settle(state: &mut State) {
     }
 }
 
-/// Whether the idle steps hide the desktop: the saver, the dim or screen-off.
+/// Whether every one of `outputs` is off. One of unknown power (a virtual output) counts as on:
+/// somebody may be working there.
+fn all_off<'a>(state: &State, outputs: impl IntoIterator<Item = &'a Output>) -> bool {
+    let mut outputs = outputs.into_iter().peekable();
+    outputs.peek().is_some()
+        && outputs.all(|o| crate::backend::output_power(state, o) == Some(false))
+}
+
+/// Whether the next input lights the desktop's outputs: after the screen-off step, or once a
+/// client switched off the last that was lit.
+fn screens_off(state: &State) -> bool {
+    state.idle.steps.screen_off || all_off(state, crate::console::desk_outputs(state))
+}
+
+/// [`screens_off`] for the Console outputs in lock mode.
+fn console_screens_off(state: &State) -> bool {
+    state.idle.console.off || all_off(state, &console_outputs(state))
+}
+
+/// Whether the saver, the dim or dark outputs hide the desktop.
 fn dark(state: &State) -> bool {
-    let steps = &state.idle.steps;
     let covered = !state.idle.dim.is_empty() || crate::saverview::running(state);
-    steps.blanked || steps.screen_off || covered
+    state.idle.steps.blanked || covered || screens_off(state)
 }
 
 /// Called from every input path before the input is handled: lifts the blank and the dim, powers
@@ -358,25 +371,17 @@ pub fn notify_activity(state: &mut State) {
     restart(state);
 }
 
-/// [`notify_activity`] for the key `code`, before it is handled. The release of the key that turned
-/// the screens off is no activity; every press is.
+/// [`notify_activity`] for the key `code`, before it is handled. A release with the screens off is
+/// no activity: its press may have turned them off, or run a command that did.
 pub fn key_activity(state: &mut State, code: Keycode, pressed: bool) {
-    let turned_off = state.idle.off_key.take_if(|k| *k == code).is_some();
-    if turned_off && !pressed {
+    let console = crate::console::physical(state);
+    let off = if console { console_screens_off(state) } else { screens_off(state) };
+    if off && !pressed {
         return;
     }
-    let off = match crate::console::physical(state) {
-        true => state.idle.console.off,
-        false => dark(state),
-    };
-    state.idle.lit_by = (pressed && off).then_some(code);
+    let lifts = off || !console && dark(state);
+    state.idle.lit_by = (pressed && lifts).then_some(code);
     notify_activity(state);
-}
-
-pub fn key_screen_off(state: &mut State, origin: crate::lockview::Origin, code: Keycode) {
-    log::info!("power: screens off by key");
-    state.idle.off_key = Some(code);
-    screen_off_by(state, origin);
 }
 
 /// The desktop's lock came down with no input (a fingerprint, logind, a locker's own check): the
@@ -404,7 +409,7 @@ fn restart(state: &mut State) {
     }
     // A saver Preview started is no idle step.
     crate::saverview::activity(state);
-    if state.idle.steps.screen_off {
+    if screens_off(state) {
         state.idle.steps.screen_off = false;
         changed = true;
         set_outputs_powered(state, true);
@@ -426,7 +431,8 @@ fn restart(state: &mut State) {
 /// The computer's own input in lock mode: its outputs come back on and its clock restarts.
 fn console_activity(state: &mut State) {
     state.idle.console.since = Some(Instant::now());
-    if std::mem::take(&mut state.idle.console.off) {
+    if console_screens_off(state) {
+        state.idle.console.off = false;
         power_outputs(state, console_outputs(state), true);
     }
     arm_console(state);
@@ -825,6 +831,7 @@ fn set_output_powered(state: &mut State, output: &Output, on: bool) {
         return;
     }
     if on {
+        crate::wake::output_on(state, output);
         crate::netspeed::sync(state);
         crate::nightlight::output_on(state, output);
         if state.dialogs.views.last().is_some_and(|v| &v.output == output) {
@@ -834,9 +841,8 @@ fn set_output_powered(state: &mut State, output: &Output, on: bool) {
     state.widgets_cover_changed();
 }
 
-/// Switch the desktop's outputs (`console::on_desk`) off (or back on) for the idle timer. Only
-/// the outputs the timer itself switched off come back on: an output a client switched off
-/// must not light up on the next keystroke.
+/// Switch the desktop's outputs (`console::on_desk`) off, or back on ([`power_targets`]), for the
+/// idle timer.
 pub fn set_outputs_powered(state: &mut State, on: bool) {
     let outputs: Vec<Output> = (state.scene.outputs().iter())
         .filter(|o| crate::console::on_desk(state, o))
@@ -846,14 +852,9 @@ pub fn set_outputs_powered(state: &mut State, on: bool) {
 }
 
 fn power_outputs(state: &mut State, outputs: Vec<Output>, on: bool) {
-    let pairs: Vec<(bool, bool)> = outputs
+    let pairs: Vec<(Option<bool>, bool)> = outputs
         .iter()
-        .map(|o| {
-            (
-                crate::backend::output_power(state, o).unwrap_or(false),
-                state.idle.powered_off.contains(o),
-            )
-        })
+        .map(|o| (crate::backend::output_power(state, o), state.idle.powered_off.contains(o)))
         .collect();
     let targets: Vec<Output> =
         power_targets(&pairs, on).into_iter().map(|i| outputs[i].clone()).collect();
@@ -920,7 +921,7 @@ impl State {
             crate::wake::show_prompts(self);
         }
         if on && was == Some(false) {
-            crate::wake::client_on(self, output);
+            crate::wake::wait_for(self, vec![output.clone()]);
         }
     }
 }
@@ -1047,15 +1048,18 @@ mod tests {
     }
 
     #[test]
-    fn waking_only_touches_what_the_timer_switched_off() {
-        let live = [(true, false), (false, false), (true, false)];
+    fn waking_only_touches_what_the_timer_switched_off_or_all_that_clients_did() {
+        let (on, off) = (Some(true), Some(false));
+        let live = [(on, false), (off, false), (on, false), (None, false)];
         assert_eq!(power_targets(&live, false), vec![0, 2]);
-        let asleep = [(false, true), (false, false), (false, true)];
+        let asleep = [(off, true), (off, false), (off, true)];
         assert_eq!(power_targets(&asleep, true), vec![0, 2]);
-        let partly_awake = [(true, true), (false, false), (false, true)];
+        let partly_awake = [(on, true), (off, false), (off, true)];
         assert_eq!(power_targets(&partly_awake, true), vec![2]);
-        let never_slept = [(false, false), (false, false)];
-        assert!(power_targets(&never_slept, true).is_empty());
+        assert_eq!(power_targets(&[(off, false), (off, false)], true), vec![0, 1]);
+        for lit in [on, None] {
+            assert!(power_targets(&[(off, false), (lit, false)], true).is_empty(), "{lit:?}");
+        }
     }
 
     #[test]
@@ -1653,6 +1657,31 @@ mod tests {
             assert_eq!(out.name(), "eDP-1");
             h.state.test_power.push((out.clone(), true));
             key_toggles(&mut h, POWER, &out);
+        }
+
+        #[test]
+        fn the_key_that_had_a_client_switch_the_screens_off_lights_them_with_its_next_press() {
+            const ENTER: u32 = 28 + 8;
+            let desktop = || {
+                let mut h = Harness::new();
+                h.output("eDP-1", 800, 600);
+                (h, None)
+            };
+            let lock_mode = || {
+                let (h, portal, lock) = crate::console::tests::in_lock_mode();
+                (h, Some((portal, lock)))
+            };
+            for (mut h, _held) in [desktop(), lock_mode()] {
+                let out = h.state.scene.outputs()[0].clone();
+                h.state.test_power.push((out.clone(), true));
+                key(&mut h, ENTER, true);
+                h.state.set_output_power(&out, false);
+                for (pressed, lit) in [(false, false), (true, true), (false, true)] {
+                    key(&mut h, ENTER, pressed);
+                    let on = crate::backend::output_power(&h.state, &out);
+                    assert_eq!(on, Some(lit), "pressed: {pressed}");
+                }
+            }
         }
 
         #[test]

@@ -6,8 +6,8 @@
 //! - A lift, a client powering an output on and a return to the seat each start an episode:
 //!   prompts take no input until every output on has presented a frame, or [`PICTURE_CAP`] after it
 //!   started, then start their arm delay again ([`State::rearm_consent`]).
-//! - An output a client keeps off is no part of the dark, since input leaves it off. A prompt on it
-//!   takes no input ([`unseen`]) and moves to an output that is on ([`show_prompts`]).
+//! - An output a client keeps off while another is on is no part of the dark, since input leaves it
+//!   off. A prompt on it takes no input ([`unseen`]) and moves to one that is on ([`show_prompts`]).
 
 use std::time::Duration;
 
@@ -172,10 +172,9 @@ pub fn client_off(state: &mut State, output: &Output) {
     }
 }
 
-/// A client switched `output` back on: an episode starts.
-pub fn client_on(state: &mut State, output: &Output) {
+/// `output` came back on, whoever lit it.
+pub fn output_on(state: &mut State, output: &Output) {
     state.wake.client_off.retain(|o| o != output);
-    wait_for(state, vec![output.clone()]);
 }
 
 /// The scene node of window `w`'s surface.
@@ -580,20 +579,27 @@ mod tests {
     }
 
     #[test]
-    fn outputs_a_client_switched_off_are_no_dark_to_swallow() {
+    fn a_press_only_lights_outputs_a_client_switched_off_once_none_is_lit() {
         let mut h = Harness::new();
-        let o = monitor(&mut h);
+        let (o, p) = two_monitors(&mut h);
         let (mut c, _) = window(&mut h, None, "org.example.Editor");
+        let mut click_in = |h: &mut Harness| {
+            click(h);
+            h.roundtrip(&mut c);
+            let power = |o| crate::backend::output_power(&h.state, o).unwrap();
+            (std::mem::take(&mut c.side.buttons).len(), power(&o), power(&p))
+        };
         h.state.set_output_power(&o, false);
-        click(&mut h);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.buttons, [(LEFT, true), (LEFT, false)]);
+        assert_eq!(click_in(&mut h), (2, false, true), "somebody works on the other one");
+        h.state.set_output_power(&p, false);
+        assert_eq!(click_in(&mut h), (0, true, true));
+        assert_eq!(click_in(&mut h), (2, true, true));
     }
 
     #[test]
-    fn outputs_a_client_switched_off_are_no_dark_to_rearm_for() {
+    fn an_output_a_client_switched_off_beside_a_lit_one_is_no_dark_to_rearm_for() {
         let mut h = Harness::new();
-        let o = monitor(&mut h);
+        let (o, _) = two_monitors(&mut h);
         let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
         let enters = c.side.enters;
         h.state.set_output_power(&o, false);
@@ -614,6 +620,7 @@ mod tests {
         let o = monitor(&mut h);
         let other = h.add_output("p", 800, 600, Some((800, 0)));
         h.state.test_power.push((other.clone(), true));
+        h.add_output("virtual", 800, 600, Some((1600, 0)));
         h.state.set_output_power(&o, false);
         h.state.set_output_power(&other, false);
         h.pointer_to(1200.0, 300.0);
