@@ -793,7 +793,7 @@ impl Chooser {
                         tag = tag
                     ),
                 };
-                (r.ap.ssid.to_string(), about)
+                (r.ap.ssid.shown(), about)
             },
             tree,
             ROOT,
@@ -876,7 +876,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
     }
     let name_x = r.x + TEXT_X;
     let name_w = (name_end - name_x).max(0);
-    let name = row.ap.ssid.to_string();
+    let name = row.ap.ssid.shown();
     let name = ctx.text.ellipsize(&name, name_w, true, px);
     let name_r = ctx.text.line_box(Rect::new(name_x, name_y, name_w, line_h), true, px);
     (ctx.text).draw_tall(c, name_r, r, &name, true, ink, Align::Left, px);
@@ -2040,7 +2040,9 @@ mod tests {
     #[test]
     fn a_reader_hears_the_security_the_signal_and_the_tag_of_a_network() {
         let mut tree = Tree::window("chooser", CLIENT);
-        chooser().access(&mut tree, &ctx());
+        let mut d = device();
+        d.wifi.as_mut().unwrap().aps[0].ssid = "Ca\u{202e}fe".into();
+        Chooser::new(&d, TextUnits::ONE).access(&mut tree, &ctx());
         let about = |name: &str| {
             let row = tree.find(Role::ListBoxOption, name).and_then(|id| tree.get(id));
             row.and_then(|n| n.description()).map(str::to_owned)

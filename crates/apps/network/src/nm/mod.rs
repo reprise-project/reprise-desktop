@@ -110,7 +110,7 @@ impl Security {
 }
 
 /// Raw bytes, which need not be UTF-8: two SSIDs are the same network only when their bytes are.
-/// `Display` is lossy, for the windows; `Debug` escapes, for the log.
+/// `Display` is lossy, for a profile's name; `Debug` escapes, for the log.
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ssid(pub Vec<u8>);
 
@@ -123,6 +123,11 @@ impl std::fmt::Debug for Ssid {
 impl Ssid {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// For the windows: whoever runs the network chose it.
+    pub fn shown(&self) -> String {
+        reprisefs::names::said_name(&self.to_string())
     }
 }
 
@@ -664,7 +669,7 @@ fn fold_wifi(props: &DeviceProps) -> Wifi {
     sort_aps(&mut aps);
     let active = aps.iter().find(|a| a.active);
     Wifi {
-        active_ssid: active.map(|a| a.ssid.to_string()),
+        active_ssid: active.map(|a| a.ssid.shown()),
         strength: active.map(|a| a.strength).unwrap_or(0),
         aps,
         off: None,
@@ -1811,7 +1816,7 @@ mod tests {
             link: props(vec![("Bitrate", Variant::from(130000u32))]),
             aps: vec![
                 ("/ap/1".to_string(), ap("weak", 30, 0x100)),
-                ("/ap/2".to_string(), ap("strong", 80, 0x200)),
+                ("/ap/2".to_string(), ap("str\u{202e}ong", 80, 0x200)),
             ],
             known_ssids: HashMap::from([(
                 "weak".into(),
@@ -1833,7 +1838,7 @@ mod tests {
             vec![
                 AccessPoint {
                     path: "/ap/2".into(),
-                    ssid: "strong".into(),
+                    ssid: "str\u{202e}ong".into(),
                     strength: 80,
                     security: Security::Enterprise,
                     known: false,

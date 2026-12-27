@@ -247,7 +247,7 @@ impl Devices {
         let keep = self.selected_path();
         self.rows = bz::by_group(s.devices.iter().filter(|d| d.paired));
         self.list.entries = entries(&self.rows);
-        self.list.labels = self.rows.iter().map(|d| d.alias.clone()).collect();
+        self.list.labels = self.rows.iter().map(Device::said).collect();
         self.list.select_row(keep.and_then(|p| self.rows.iter().position(|d| d.path == p)));
         self.list.clamp(self.list_rect(), self.sheet.open().units());
         self.adapter = s.adapter.is_some();
@@ -468,7 +468,7 @@ impl Devices {
         let row = tilelist::access(
             &self.list,
             &lay,
-            |i| (self.rows[i].alias.clone(), bz::status_line(&self.rows[i])),
+            |i| (self.rows[i].said(), bz::status_line(&self.rows[i])),
             tree,
             panel,
             "devices",
@@ -507,7 +507,7 @@ impl Devices {
             let icon = icons.tile(d.kind, lay.text);
             let tile = Tile {
                 icon: Some(&icon),
-                title: &d.alias,
+                title: &d.said(),
                 tag: "",
                 detail: "",
                 caption: &caption,
@@ -619,7 +619,9 @@ mod tests {
     #[test]
     fn paired_devices_are_listed_under_group_headers() {
         let mut d = Devices::new(15, true);
-        d.refresh(&four());
+        let mut s = four();
+        s.devices[0].alias = "Ca\u{202e}ns".into();
+        d.refresh(&s);
         assert_eq!(
             d.list.entries,
             vec![
@@ -632,8 +634,11 @@ mod tests {
                 Entry::Row(3),
             ]
         );
-        let names: Vec<&str> = d.rows.iter().map(|r| r.alias.as_str()).collect();
-        assert_eq!(names, ["Cans", "Mouse", "Pad", "Phone"], "the unpaired one is left out");
+        assert_eq!(
+            d.list.labels,
+            ["Cans", "Mouse", "Pad", "Phone"],
+            "the unpaired one is left out"
+        );
     }
 
     #[test]
