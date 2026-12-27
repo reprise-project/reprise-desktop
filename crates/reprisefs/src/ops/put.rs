@@ -2386,7 +2386,7 @@ fn settled(src: &Path, read: Option<Ident>) -> io::Result<()> {
 /// that will not go; one already gone counts as moved. Returns what stayed.
 pub(crate) fn remove_moved(src: &Path, read: Option<Ident>) -> LeftOut {
     if let Some(read) = read {
-        match std::fs::symlink_metadata(src) {
+        match super::stat_now(src) {
             Ok(now) if !read.still(&Ident::of(&now), src) => {
                 log::warn!("reprisefs: moved {}, but it changed since and stays", src.display());
                 return LeftOut::whole(Why::Changed);
