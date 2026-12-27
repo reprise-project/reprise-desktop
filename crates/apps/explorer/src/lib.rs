@@ -605,6 +605,8 @@ pub struct Explorer {
     pub(crate) config_file: Option<PathBuf>,
     /// A single-click press on this item opens it once the button comes up without a drag.
     pub(crate) click_open: Option<PathBuf>,
+    /// The `Node::id` of the tree row under a finger, whose folder opens once it lifts.
+    finger_row: Option<u64>,
     /// The `ScrollAcross` and `Scroll` still due from a Ctrl+wheel turn over the view, which
     /// are dropped.
     wheel_eats: (bool, bool),
@@ -1114,6 +1116,7 @@ impl Explorer {
             folders: settings::folders(&repriseconf::current()),
             config_watch: (!cfg!(test)).then(|| repriseconf::watch(ctx.wake.waking())).flatten(),
             click_open: None,
+            finger_row: None,
             wheel_eats: (false, false),
             wheel_size: Default::default(),
             config_file: (!cfg!(test)).then(repriseconf::config_path),

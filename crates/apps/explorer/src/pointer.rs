@@ -109,7 +109,7 @@ impl Explorer {
     /// A modal child covers the window, which will not see the release: an armed item drag ends
     /// with no drop, and every other hold lets go where it is.
     pub(crate) fn cancel_pointer(&mut self) {
-        self.click_open = None;
+        (self.click_open, self.finger_row) = (None, None);
         self.cancel_item_drag();
         self.tab_strip_let_go();
         self.let_go();
@@ -162,6 +162,7 @@ impl Explorer {
                 }
                 // A drag owns the release: it drops, or acts on what the press meant.
                 let opens = self.click_open.take();
+                let row = self.finger_row.take().and_then(|id| self.tree.path_to(id));
                 let dropped = self.drag.is_some().then(|| self.drag_release(x, y, ctx));
                 // A press and a release on one column title is the click that sorts by it; a title
                 // dragged away moves its column instead.
@@ -180,11 +181,13 @@ impl Explorer {
                     Some(i) => reply.and(self.run(Command::Sort(i), ctx)),
                     None => reply,
                 };
-                match opens.and_then(|p| self.index_of(&p)) {
-                    Some(i) => {
-                        self.sv.selection.set_only(Some(i));
-                        reply.and(self.open_selected(ctx))
-                    }
+                if let Some(i) = opens.and_then(|p| self.index_of(&p)) {
+                    self.sv.selection.set_only(Some(i));
+                    return reply.and(self.open_selected(ctx));
+                }
+                let rows = self.tree.visible();
+                match row.and_then(|p| rows.iter().position(|r| r.path == p)) {
+                    Some(i) => reply.and(self.open_row(i, ctx)),
                     None => reply,
                 }
             }
@@ -204,7 +207,7 @@ impl Explorer {
             PointerInput::Leave => {
                 // The pointer off the window disarms a drag that never started; a started one
                 // is the compositor's.
-                self.click_open = None;
+                (self.click_open, self.finger_row) = (None, None);
                 self.cancel_item_drag();
                 shellview::cancel_move(&mut self.sv);
                 let waits = self.drop_menu_left();
@@ -389,17 +392,12 @@ impl Explorer {
                                 self.fill_node(p, ctx);
                             }
                         }
-                        treeview::Hit::Row(i) => {
-                            if let Some(p) = self.tree.click_row(i, &tl) {
-                                self.fill_node(p, ctx);
-                            }
-                            if let Some(p) =
-                                self.tree.selected.clone().and_then(|p| self.place_of(&p))
-                                && p != self.place
-                            {
-                                return self.go(p, ctx);
-                            }
+                        // Held there, the finger opens the row's menu instead.
+                        treeview::Hit::Row(i) if ctx.finger => {
+                            self.finger_row =
+                                self.tree.node(&self.tree.visible()[i].path).map(|n| n.id);
                         }
+                        treeview::Hit::Row(i) => return self.open_row(i, ctx),
                         treeview::Hit::VBar(bar) => {
                             match self.tree_thumb.press(Axis::Vertical, bar) {
                                 Press::Grab => return Reply::none(),
@@ -616,6 +614,18 @@ impl Explorer {
         };
         let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
         bl.body.contains(x, y) && matches!(self.tree.hit(&tl, x, y), treeview::Hit::Row(_))
+    }
+
+    /// Picks row `i` of the Folders tree and goes to its folder.
+    fn open_row(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
+        let filled = self.tree_layout(ctx).and_then(|tl| self.tree.click_row(i, &tl));
+        if let Some(p) = filled {
+            self.fill_node(p, ctx);
+        }
+        match self.tree.selected.clone().and_then(|p| self.place_of(&p)) {
+            Some(p) if p != self.place => self.go(p, ctx),
+            _ => Reply::redraw(),
+        }
     }
 
     fn right_press(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {

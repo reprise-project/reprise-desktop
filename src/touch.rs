@@ -420,6 +420,11 @@ impl State {
 
     fn touch_button(&mut self, pressed: bool, time: InputTime) {
         let state = if pressed { ButtonState::Pressed } else { ButtonState::Released };
+        if pressed
+            && let Hit::Surface { window: Some(w), .. } = self.scene_hit(self.pointer_location())
+        {
+            self.tell_finger_presses(w);
+        }
         self.handle_button(BTN_LEFT, state, time);
         crate::access::touch(self);
     }

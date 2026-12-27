@@ -20,7 +20,7 @@ crate::protocol::server_protocol!(
     wayland_protocols::xdg::shell::server
 );
 
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 pub fn advertise(dh: &DisplayHandle) {
     dh.create_global::<State, RepriseWindowV1, _>(VERSION, WindowGlobal);
@@ -156,6 +156,14 @@ impl State {
         self.tell_client(w, |m, t| {
             if m.version() >= reprise_window_v1::EVT_KEYBOARD_KEPT_SINCE {
                 m.keyboard_kept(t);
+            }
+        });
+    }
+
+    pub(crate) fn tell_finger_presses(&self, w: WindowId) {
+        self.tell_client(w, |m, t| {
+            if m.version() >= reprise_window_v1::EVT_FINGER_PRESSES_SINCE {
+                m.finger_presses(t);
             }
         });
     }

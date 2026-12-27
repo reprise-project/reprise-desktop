@@ -317,6 +317,7 @@ mod tests {
     #[test]
     fn a_finger_presses_at_once_and_opens_nothing_where_the_hold_is_not_ours() {
         let (mut h, mut c) = touchscreen();
+        c.bind_window();
         let w = h.map_titled(&mut c, "test.app", "Notes", (300, 200));
         let inside = h.centre(w.id);
         h.finger_down(0, inside.0, inside.1);
@@ -324,6 +325,10 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(c.side.buttons.len(), 1, "the program hears the left press alone");
         h.finger_up(0);
+        h.click(inside.0, inside.1);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buttons.len(), 4);
+        assert_eq!(c.side.finger_presses, [0], "told before the finger's press, not the mouse's");
 
         let frame = h.state.win(w.id).unwrap().frame_rect();
         let title = (f64::from(frame.x + frame.width / 2), f64::from(frame.y + 10));
