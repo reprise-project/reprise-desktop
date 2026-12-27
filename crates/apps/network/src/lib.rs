@@ -236,6 +236,8 @@ enum Notice {
     Tell(Over),
     /// Yes deletes this saved connection.
     Delete(String),
+    /// Yes turns IPv6 on in the tunnel of this uuid.
+    KeepIp6(String),
     /// Yes deletes every profile radio `device` joins `ssid` with.
     Forget {
         device: String,
@@ -254,8 +256,9 @@ struct NetApp {
     snapshot: nm::Snapshot,
     edges: tray::Edges,
     folder: folder::Folder,
-    /// VPNs to connect once their click's token is here ([`Event::Handoff`]), in the order clicked.
-    starting: VecDeque<String>,
+    /// What connects a VPN, sent once its click's token is here ([`Event::Handoff`]), in the order
+    /// clicked.
+    starting: VecDeque<nm::Cmd>,
     held_key: HeldKey,
     chooser: Option<chooser::Chooser>,
     /// Saved networks whose last join failed on the key, which the chooser asks for again.
@@ -500,6 +503,9 @@ impl NetApp {
             Notice::Tell(over) => self.window_of(over).is_none(),
             Notice::Forget { .. } => self.chooser.is_none(),
             Notice::RemoveKeys(_) => self.keys.is_none(),
+            Notice::KeepIp6(uuid) => {
+                !self.snapshot.vpns.iter().any(|v| v.uuid == *uuid && v.ip6_outside)
+            }
             Notice::Delete(_) => false,
         });
         self.notices = notices;
@@ -539,6 +545,20 @@ impl NetApp {
         .yes_no(1);
         self.notices.ask(b, Notice::Delete(v.uuid.clone()));
         Reply::redraw_all()
+    }
+
+    fn ask_ip6(&mut self, conn_path: &str) {
+        let Some(v) = self.snapshot.vpns.iter().find(|v| v.conn_path == conn_path) else {
+            return;
+        };
+        let live = if v.live() { "yes" } else { "no" };
+        let b = MsgBox::warn(
+            tr!("network-ip6-title"),
+            tr!("network-ip6-text", name = v.name.as_str(), live = live),
+            Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
+        )
+        .yes_no(0);
+        self.notices.ask(b, Notice::KeepIp6(v.uuid.clone()));
     }
 
     /// No is the default.
@@ -930,6 +950,14 @@ impl NetApp {
                 tray::TrayMsg::SignIn => {
                     self.sign_in(handoff.clone().unwrap_or_default());
                 }
+                tray::TrayMsg::KeepIp6 => {
+                    self.hidden = false;
+                    shown = Some(repriseapp::MAIN);
+                    let outside = self.snapshot.vpns.iter().find(|v| v.up() && v.ip6_outside);
+                    if let Some(path) = outside.map(|v| v.conn_path.clone()) {
+                        self.ask_ip6(&path);
+                    }
+                }
             }
             activate = shown.zip(handoff).or(activate);
         }
@@ -1035,8 +1063,12 @@ impl NetApp {
                 self.send(nm::Cmd::Repair(p));
                 Reply::redraw()
             }
-            folder::Outcome::VpnUp(p) => {
-                self.starting.push_back(p);
+            folder::Outcome::KeepIp6(p) => {
+                self.ask_ip6(&p);
+                Reply::redraw_all()
+            }
+            folder::Outcome::VpnUp(connection) => {
+                self.starting.push_back(nm::Cmd::VpnUp { connection, token: None });
                 Reply { handoffs: 1, ..Reply::redraw() }
             }
             folder::Outcome::VpnDown(p) => {
@@ -1397,6 +1429,11 @@ impl NetApp {
             Answer::Closed(Notice::Delete(uuid), Some(0)) => {
                 self.send(nm::Cmd::DeleteVpn(uuid));
                 Reply::redraw_all()
+            }
+            Answer::Closed(Notice::KeepIp6(uuid), Some(0)) => {
+                let live = self.snapshot.vpns.iter().any(|v| v.uuid == uuid && v.live());
+                self.starting.push_back(nm::Cmd::KeepIp6 { uuid, live, token: None });
+                Reply { handoffs: 1, ..Reply::redraw_all() }
             }
             Answer::Closed(Notice::Forget { device, ssid }, Some(0)) => {
                 self.send(nm::Cmd::Forget { device, ssid });
@@ -1788,8 +1825,11 @@ impl App for NetApp {
             return reply;
         }
         if let Event::Handoff(handoff) = ev {
-            if let Some(connection) = self.starting.pop_front() {
-                self.send(nm::Cmd::VpnUp { connection, token: handoff.token });
+            if let Some(mut cmd) = self.starting.pop_front() {
+                if let nm::Cmd::VpnUp { token, .. } | nm::Cmd::KeepIp6 { token, .. } = &mut cmd {
+                    *token = handoff.token;
+                }
+                self.send(cmd);
             }
             return Reply::none();
         }
@@ -2228,6 +2268,31 @@ mod tests {
         app.event(repriseapp::MAIN, Event::KeyUp(k), &mut ctx);
         app.event(repriseapp::MAIN, enter(), &mut ctx);
         assert_eq!(next_cmd(&sent), Ok(nm::Cmd::VpnDown("/conn/a".into())));
+    }
+
+    #[test]
+    fn only_a_yes_keeps_ipv6_in_the_tunnel_and_a_question_no_longer_true_goes() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (mut app, sent) = with_vpns(&["/conn/a"]);
+        app.snapshot.vpns[0].ip6_outside = true;
+        for live in [false, true] {
+            app.snapshot.vpns[0].state = if live { nm::VpnState::Up } else { nm::VpnState::Down };
+            app.folder_outcome(folder::Outcome::KeepIp6("/conn/a".into()), &ctx);
+            let (_, win) = shown(&app).expect("the question");
+            assert_eq!(app.event(win, Event::CloseRequest, &mut ctx).handoffs, 0);
+            assert!(next_cmd(&sent).is_err(), "closed is no yes");
+            app.folder_outcome(folder::Outcome::KeepIp6("/conn/a".into()), &ctx);
+            let (_, win) = shown(&app).expect("the question");
+            assert_eq!(app.event(win, enter(), &mut ctx).handoffs, 1);
+            let handoff = Handoff { token: Some("t".into()), by_key: true };
+            app.event(repriseapp::MAIN, Event::Handoff(handoff), &mut ctx);
+            let keep = nm::Cmd::KeepIp6 { uuid: "uuid-a".into(), live, token: Some("t".into()) };
+            assert_eq!(next_cmd(&sent), Ok(keep));
+        }
+        app.folder_outcome(folder::Outcome::KeepIp6("/conn/a".into()), &ctx);
+        app.snapshot.vpns[0].ip6_outside = false;
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        assert!(app.notices.is_empty());
     }
 
     #[test]

@@ -585,16 +585,39 @@ fn ip_groups(
         }
         g
     };
-    let routed_v6 = (cfg.peers.iter().flat_map(|p| &p.allowed_ips))
-        .any(|a| parse_cidr(a).is_some_and(|(ip, _)| ip.is_ipv6()));
     let mut ipv4 = group(v4, "disabled");
-    // With IPv6 disabled on the interface the kernel refuses the peers' IPv6 routes, and that
-    // traffic leaves outside the tunnel. An IPv4 route needs no address there.
-    let mut ipv6 = group(v6, if routed_v6 { "link-local" } else { "disabled" });
+    let mut ipv6 = group(
+        v6,
+        if cfg.peers.iter().any(|p| routes_ip6(&p.allowed_ips)) { IP6_ON } else { "disabled" },
+    );
     ipv4.extend([servers(Variant::from(dns4), named4)]);
     ipv4.insert("dns-search".into(), Variant::from(search));
     ipv6.extend([servers(Variant::from(dns6), named6)]);
     (ipv4, ipv6)
+}
+
+/// The `ipv6.method` of a tunnel without an IPv6 address whose peers take IPv6 traffic. With
+/// "disabled" the kernel refuses their routes, and that traffic leaves outside the tunnel.
+const IP6_ON: &str = "link-local";
+
+fn routes_ip6(allowed_ips: &[String]) -> bool {
+    allowed_ips.iter().any(|a| parse_cidr(a).is_some_and(|(ip, _)| ip.is_ipv6()))
+}
+
+/// Whether a saved WireGuard connection has the fault that [`IP6_ON`] tells of.
+pub fn ip6_outside(settings: &HashMap<String, Props>) -> bool {
+    let (Some(wg), Some(ip6)) = (settings.get("wireguard"), settings.get("ipv6")) else {
+        return false;
+    };
+    text(ip6, "method") == "disabled"
+        && prop(wg, "peer-routes").unwrap_or(true)
+        && dicts(wg, "peers").iter().any(|p| routes_ip6(&strings(p, "allowed-ips")))
+}
+
+pub fn with_ip6(current: HashMap<String, Props>) -> Settings {
+    let mut out = crate::nm::owned_to_values(current);
+    out.entry("ipv6".into()).or_default().insert("method".into(), Variant::from(IP6_ON));
+    out
 }
 
 /// The keys [`settings`] owns: an edit replaces these, and everything else in the profile stays.
@@ -962,6 +985,40 @@ AllowedIPs = 0.0.0.0/0
             Vec::<HashMap<String, Variant>>::try_from(s["wireguard"]["peers"].clone()).unwrap();
         assert_eq!(peers[0]["preshared-key-flags"], Variant::from(4u32));
         assert!(!peers[0].contains_key("preshared-key"));
+    }
+
+    #[test]
+    fn a_saved_tunnel_is_told_apart_whose_peers_ipv6_goes_outside_until_ipv6_is_on() {
+        let saved = |method: &str, allowed: &[&str], routes: Option<bool>| {
+            let v = |x: Variant<'static>| x.try_to_owned().unwrap();
+            let allowed: Vec<String> = allowed.iter().map(|a| a.to_string()).collect();
+            let peer = HashMap::from([("allowed-ips".to_string(), Variant::from(allowed))]);
+            let mut wg = Props::from([("peers".to_string(), v(Variant::from(vec![peer])))]);
+            wg.extend(routes.map(|on| ("peer-routes".to_string(), v(Variant::from(on)))));
+            let ip6 = Props::from([
+                ("method".to_string(), v(Variant::from(method.to_string()))),
+                ("dns-search".to_string(), v(Variant::from(vec!["corp".to_string()]))),
+            ]);
+            HashMap::from([("wireguard".to_string(), wg), ("ipv6".to_string(), ip6)])
+        };
+        let all = ["0.0.0.0/0", "::/0"];
+        for (method, allowed, routes, outside) in [
+            ("disabled", &all[..], None, true),
+            ("disabled", &all, Some(true), true),
+            ("disabled", &["2001:db8::/32"], None, true),
+            ("disabled", &all, Some(false), false),
+            ("disabled", &["0.0.0.0/0"], None, false),
+            ("link-local", &all, None, false),
+            ("manual", &all, None, false),
+        ] {
+            let s = saved(method, allowed, routes);
+            assert_eq!(ip6_outside(&s), outside, "{method} {allowed:?} {routes:?}");
+        }
+        assert!(!ip6_outside(&HashMap::new()), "no tunnel");
+        let on = with_ip6(saved("disabled", &all, None));
+        assert_eq!(on["ipv6"]["method"], Variant::from("link-local"));
+        assert_eq!(on["ipv6"]["dns-search"], Variant::from(vec!["corp".to_string()]));
+        assert!(on["wireguard"].contains_key("peers"));
     }
 
     #[test]

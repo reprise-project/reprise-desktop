@@ -56,7 +56,10 @@ fn cmd(label: String, out: Option<Outcome>) -> (String, bool, Option<Outcome>) {
     (label, out.is_some(), out)
 }
 
-fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Outcome>)> {
+pub(super) fn commands(
+    row: Option<&Row>,
+    s: &nm::Snapshot,
+) -> Vec<(String, bool, Option<Outcome>)> {
     let on = |live: bool, o: Outcome| live.then_some(o);
     match row {
         None => vec![
@@ -92,11 +95,15 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
             c
         }
         Some(Row::Vpn(conn)) => {
-            let active = (s.vpns.iter()).any(|v| &v.conn_path == conn && v.live());
-            vec![match active {
+            let vpn = s.vpns.iter().find(|v| &v.conn_path == conn);
+            let mut c = vec![match vpn.is_some_and(nm::Vpn::live) {
                 true => cmd(tr!("folder-cmd-disconnect"), Some(Outcome::VpnDown(conn.clone()))),
                 false => cmd(tr!("folder-cmd-connect"), Some(Outcome::VpnUp(conn.clone()))),
-            }]
+            }];
+            if vpn.is_some_and(|v| v.ip6_outside) {
+                c.push(cmd(tr!("folder-cmd-keep-ip6"), Some(Outcome::KeepIp6(conn.clone()))));
+            }
+            c
         }
     }
 }

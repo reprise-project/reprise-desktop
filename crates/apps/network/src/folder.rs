@@ -123,6 +123,8 @@ pub enum Outcome {
     ViewWireless(String),
     VpnUp(String),
     VpnDown(String),
+    /// Ask to turn IPv6 on in the tunnel.
+    KeepIp6(String),
     VpnProperties(String),
     VpnDelete(String),
     NewWireGuard,
@@ -182,10 +184,14 @@ fn device_status(d: &nm::Device) -> String {
 }
 
 fn vpn_status(v: &nm::Vpn) -> String {
-    match v.state {
+    let state = match v.state {
         nm::VpnState::Up => tr!("folder-connected"),
         nm::VpnState::Connecting => tr!("folder-connecting"),
         nm::VpnState::Down => tr!("folder-disconnected"),
+    };
+    match v.ip6_outside {
+        true => tr!("folder-ip6-outside", state = state),
+        false => state,
     }
 }
 
@@ -233,26 +239,28 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
             (items, actions)
         }
         Row::Vpn(conn) => {
-            let active = s.vpns.iter().find(|v| &v.conn_path == conn).is_some_and(nm::Vpn::live);
-            let (label, out) = if active {
+            let vpn = s.vpns.iter().find(|v| &v.conn_path == conn);
+            let (label, out) = if vpn.is_some_and(nm::Vpn::live) {
                 (tr!("folder-disconnect"), Outcome::VpnDown(conn.clone()))
             } else {
                 (tr!("folder-connect"), Outcome::VpnUp(conn.clone()))
             };
-            (
-                vec![
-                    item(&label, true),
-                    MenuItem::Separator,
-                    item(&tr!("folder-delete"), true),
-                    item(&tr!("folder-properties"), true),
-                ],
-                vec![
-                    Some(out),
-                    None,
-                    Some(Outcome::VpnDelete(conn.clone())),
-                    Some(Outcome::VpnProperties(conn.clone())),
-                ],
-            )
+            let (mut items, mut actions) = (vec![item(&label, true)], vec![Some(out)]);
+            if vpn.is_some_and(|v| v.ip6_outside) {
+                items.push(item(&tr!("folder-keep-ip6"), true));
+                actions.push(Some(Outcome::KeepIp6(conn.clone())));
+            }
+            items.extend([
+                MenuItem::Separator,
+                item(&tr!("folder-delete"), true),
+                item(&tr!("folder-properties"), true),
+            ]);
+            actions.extend([
+                None,
+                Some(Outcome::VpnDelete(conn.clone())),
+                Some(Outcome::VpnProperties(conn.clone())),
+            ]);
+            (items, actions)
         }
     }
 }
@@ -301,11 +309,14 @@ fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> 
             t.push((tr!("folder-task-properties"), on(live, Outcome::DeviceProperties(p()))));
         }
         Some(Row::Vpn(conn)) => {
-            let active = (s.vpns.iter()).any(|v| &v.conn_path == conn && v.live());
-            t.push(match active {
+            let vpn = s.vpns.iter().find(|v| &v.conn_path == conn);
+            t.push(match vpn.is_some_and(nm::Vpn::live) {
                 true => (tr!("folder-task-disconnect"), Some(Outcome::VpnDown(conn.clone()))),
                 false => (tr!("folder-task-connect"), Some(Outcome::VpnUp(conn.clone()))),
             });
+            if vpn.is_some_and(|v| v.ip6_outside) {
+                t.push((tr!("folder-task-keep-ip6"), Some(Outcome::KeepIp6(conn.clone()))));
+            }
             t.push((tr!("folder-task-delete"), Some(Outcome::VpnDelete(conn.clone()))));
             t.push((tr!("folder-task-properties"), Some(Outcome::VpnProperties(conn.clone()))));
         }
@@ -1511,6 +1522,18 @@ mod tests {
         );
         let (_, actions) = context_menu(&row, &s);
         assert_eq!(actions[0], Some(Outcome::VpnDown("/settings/7".into())));
+    }
+
+    #[test]
+    fn a_tunnel_with_ipv6_outside_says_so_and_each_menu_offers_to_keep_it_in() {
+        let mut s = snapshot();
+        s.vpns[0].ip6_outside = true;
+        let (rows, cells) = rows_for(&s);
+        assert_eq!(cells[2].cells[2], "Disconnected, IPv6 not in the tunnel");
+        let keep = Some(Outcome::KeepIp6("/settings/7".into()));
+        assert_eq!(context_menu(&rows[2], &s).1[1], keep);
+        assert_eq!(tasks(Some(&rows[2]), &s)[OWN + 1].1, keep);
+        assert_eq!(shell::commands(Some(&rows[2]), &s)[1].2, keep);
     }
 
     #[test]

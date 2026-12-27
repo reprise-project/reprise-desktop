@@ -11,6 +11,7 @@ use reprisekit::trayart::{NetIcon, TrayArt};
 pub const BUS_NAME: &str = "reprise.network";
 
 pub const TAG_PORTAL: u32 = 1;
+pub const TAG_IP6: u32 = 2;
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
@@ -18,6 +19,7 @@ pub enum TrayMsg {
     Vpn(u64),
     Hotspot,
     SignIn,
+    KeepIp6,
     /// The primary device, by its path, as the menu showed it.
     Disable(String),
     Enable(String),
@@ -32,6 +34,7 @@ pub fn translate(msg: Msg, shape: &MenuShape) -> Option<TrayMsg> {
     match msg {
         Msg::Activate(..) | Msg::SecondaryActivate => Some(TrayMsg::Status),
         Msg::BalloonClicked(TAG_PORTAL) => Some(TrayMsg::SignIn),
+        Msg::BalloonClicked(TAG_IP6) => Some(TrayMsg::KeepIp6),
         msg => menu(shape).translate(msg),
     }
 }
@@ -279,17 +282,19 @@ struct Seen {
     carrier: bool,
 }
 
-/// The link changes worth a balloon. Nothing fires on the first snapshot, nor on the one after the
-/// daemon comes back.
+/// The changes worth a balloon. No link change fires on the first snapshot, nor on the one after
+/// the daemon comes back.
 #[derive(Default)]
 pub struct Edges {
     prev: Option<(bool, Vec<Seen>)>,
     connectivity: nm::Connectivity,
+    /// The uuids of the tunnels that are up with IPv6 outside.
+    ip6_outside: Vec<String>,
 }
 
 impl Edges {
-    /// "Sign in to the network" fires on the first snapshot too: a page in the way is news whenever
-    /// it is found.
+    /// A sign-in page and IPv6 outside a tunnel are told on the first snapshot too: they are news
+    /// whenever they are found.
     pub fn feed(&mut self, s: &nm::Snapshot) -> Vec<Balloon> {
         let was = std::mem::replace(&mut self.connectivity, s.connectivity);
         let mut out = self.links(s);
@@ -300,6 +305,18 @@ impl Edges {
                 body: tr!("tray-sign-in-body"),
                 tag: Some(TAG_PORTAL),
                 art: TrayArt::Net { icon, vpn, limited: true },
+            });
+        }
+        let outside = || s.vpns.iter().filter(|v| v.up() && v.ip6_outside);
+        let known = outside().map(|v| v.uuid.clone()).collect();
+        let known = std::mem::replace(&mut self.ip6_outside, known);
+        for v in outside().filter(|v| !known.contains(&v.uuid)) {
+            let (icon, vpn) = icon_for(s);
+            out.push(Balloon {
+                summary: tr!("tray-ip6-outside"),
+                body: tr!("tray-ip6-outside-body", name = v.name.as_str()),
+                tag: Some(TAG_IP6),
+                art: TrayArt::Net { icon, vpn, limited: false },
             });
         }
         out
@@ -683,6 +700,30 @@ mod tests {
     }
 
     #[test]
+    fn ipv6_outside_a_tunnel_is_told_each_time_it_comes_up() {
+        let mut s = snap(vec![]);
+        s.vpns = vec![nm::Vpn {
+            uuid: "uuid-3".into(),
+            name: "Work".into(),
+            state: nm::VpnState::Up,
+            ip6_outside: true,
+            ..nm::Vpn::default()
+        }];
+        let mut edges = Edges::default();
+        let told = edges.feed(&s);
+        assert_eq!(told.iter().map(|b| b.tag).collect::<Vec<_>>(), [Some(TAG_IP6)]);
+        assert!(told[0].body.starts_with("Work is connected"), "{}", told[0].body);
+        assert_eq!(edges.feed(&s), []);
+        s.vpns[0].state = nm::VpnState::Connecting;
+        assert_eq!(edges.feed(&s), []);
+        s.vpns[0].state = nm::VpnState::Up;
+        assert_eq!(edges.feed(&s).len(), 1);
+        s.vpns[0].ip6_outside = false;
+        assert_eq!(edges.feed(&s), []);
+        assert_eq!(translate_full(Msg::BalloonClicked(TAG_IP6)), Some(TrayMsg::KeepIp6));
+    }
+
+    #[test]
     fn a_sign_in_page_badges_the_icon_and_says_so_once() {
         let mut s = snap(vec![wired(nm::State::Connected, true, 100)]);
         s.connectivity = nm::Connectivity::Full;
@@ -770,8 +811,8 @@ mod tests {
             uuid: "uuid-3".into(),
             name: "Work".into(),
             kind: "wireguard".into(),
-            iface: String::new(),
             state: nm::VpnState::Up,
+            ..nm::Vpn::default()
         }];
         assert_eq!(
             icon_for(&vpn_only),
@@ -784,8 +825,8 @@ mod tests {
             uuid: "uuid-3".into(),
             name: "Work".into(),
             kind: "openvpn".into(),
-            iface: String::new(),
             state: nm::VpnState::Up,
+            ..nm::Vpn::default()
         }];
         assert_eq!(icon_for(&vpn), (NetIcon::Wired, true));
     }

@@ -25,6 +25,15 @@ network-status-title = Status
 network-delete-title = Confirm Connection Delete
 network-rename-refused = Could not rename { $name }
 network-delete-text = Are you sure you want to delete the connection '{ $name }'? Any password or key stored in it is deleted too.
+network-ip6-title = IPv6 Outside the Tunnel
+# $name is the connection; $live is "yes" while it is connected.
+network-ip6-text =
+    IPv6 is turned off in the connection '{ $name }'. IPv6 traffic that belongs in the tunnel goes over your normal connection instead, and the tunnel does not protect it.
+
+    { $live ->
+        [yes] Turn IPv6 on, so that this traffic stays in the tunnel? The connection ends and starts again.
+       *[no] Turn IPv6 on, so that this traffic stays in the tunnel?
+    } The tunnel has no IPv6 address of its own, so sites that have only IPv6 may not open while it is connected.
 network-import-title = Import
 network-choose-file-title = Choose File
 network-filter-vpn = VPN Files (*.conf;*.ovpn;*.pcf)
@@ -91,6 +100,8 @@ folder-starting-hotspot = Starting hotspot
 folder-connected = Connected
 folder-connecting = Connecting
 folder-disconnected = Disconnected
+# $state is "Connected", "Connecting" or "Disconnected". The connection sends IPv6 traffic past its tunnel.
+folder-ip6-outside = { $state }, IPv6 not in the tunnel
 folder-disable = &Disable
 folder-enable = &Enable
 folder-status = Stat&us
@@ -100,6 +111,7 @@ folder-stop-hotspot = Stop &Hotspot
 folder-create-hotspot = Create &Hotspot...
 folder-disconnect = &Disconnect
 folder-connect = &Connect
+folder-keep-ip6 = Keep &IPv6 in the Tunnel...
 folder-delete = &Delete
 folder-rename = Rena&me
 folder-properties = &Properties
@@ -118,6 +130,7 @@ folder-task-status = View status of this connection
 folder-task-properties = Change settings of this connection
 folder-task-connect = Connect this VPN
 folder-task-disconnect = Disconnect this VPN
+folder-task-keep-ip6 = Keep IPv6 in the tunnel
 folder-task-delete = Delete this connection
 folder-tasks = Network Tasks
 folder-other-places = Other Places
@@ -138,6 +151,7 @@ folder-cmd-disable = Disa&ble this network device
 folder-cmd-enable = &Enable this network device
 folder-cmd-connect = &Connect this VPN
 folder-cmd-disconnect = Dis&connect this VPN
+folder-cmd-keep-ip6 = &Keep IPv6 in the tunnel
 folder-cmd-status = View &status of this connection
 folder-cmd-repair = &Repair this connection
 folder-cmd-wireless = View available &wireless networks
@@ -254,6 +268,8 @@ tray-status-connected = Status: Connected
 tray-wifi-name = { $name } ({ $ssid })
 tray-signal-line = Signal Strength: { $word }
 tray-sign-in-body = This network asks you to sign in before it lets you on the internet. Click here to open its sign-in page.
+tray-ip6-outside = IPv6 is not in the tunnel
+tray-ip6-outside-body = { $name } is connected, but IPv6 traffic goes past it, over your normal connection. Click here to keep it in the tunnel.
 tray-balloon-connected-to =
     Connected to: { $ssid }
     Signal Strength: { $word }
