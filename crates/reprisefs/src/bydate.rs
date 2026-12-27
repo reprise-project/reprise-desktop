@@ -509,7 +509,7 @@ pub fn in_way(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok() && !path.is_dir()
 }
 
-/// When the photo `path` was taken, by the Exif of a JPEG, PNG, JPEG XL, HEIC or TIFF.
+/// When the photo `path` was taken, by the Exif of a JPEG, PNG, JPEG XL, HEIC, AVIF or TIFF.
 pub fn taken(path: &Path) -> Option<Taken> {
     let (_, exif) = crate::exif::opening(path)?;
     orient::exif_taken_at(&exif?)
@@ -970,6 +970,7 @@ mod tests {
         let heic = crate::heif::tests::heic(&item, b"", far);
         assert_eq!(taken("a.HEIC", &heic), want);
         assert_eq!(taken("a.hif", &heic), want);
+        assert_eq!(taken("a.avif", &heic), want);
         let photo = crate::tifftext::tests::photo(false, far, vec![]);
         assert_eq!(taken("a.tif", &photo).map(|t| t.year()), Some(2018));
         assert_eq!(taken("a.nef", &photo), None);
