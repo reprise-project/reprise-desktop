@@ -286,9 +286,8 @@ pub(super) fn settings(dump: &str) -> Vec<Setting> {
         out.push(Setting::LayoutPerWindow(b));
     }
     if get(KEYBOARD, "repeat").and_then(Variant::get::<bool>) == Some(false) {
-        out.push(other(&tr!("import-key-repeat"), &tr!("displaypage-off"), super::no_setting()));
-    }
-    if let Some(ms) = get(KEYBOARD, "repeat-interval").and_then(num)
+        out.push(Setting::RepeatRate(0));
+    } else if let Some(ms) = get(KEYBOARD, "repeat-interval").and_then(num)
         && ms > 0.0
     {
         out.push(Setting::RepeatRate((1000.0 / ms).round() as i64));

@@ -122,9 +122,15 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         y,
         80,
         &tr!("label-keyboard-repeat_rate"),
-        (1, repriseconf::config::REPEAT_RATE_MAX),
+        (0, repriseconf::config::REPEAT_RATE_MAX),
     ));
-    items.push(Item::label_at("rate_units", GX + 140, y, 50, &tr!("pages-input-a-second")));
+    items.push(Item::label_at(
+        "rate_units",
+        GX + 140,
+        y,
+        50,
+        &tr!("pages-input-per-second-0-is-off"),
+    ));
     items.extend(spin(
         "delay_label",
         "repeat_delay",
