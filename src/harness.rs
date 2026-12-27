@@ -1765,7 +1765,7 @@ impl TestClient {
     /// Bind `reprise_window_v1`; its events land in [`ClientSide::on_top`],
     /// [`ClientSide::keyboard_kept`] and [`ClientSide::tool_frames`].
     pub fn bind_window(&self) -> window_client::reprise_window_v1::RepriseWindowV1 {
-        self.bind("reprise_window_v1", 3)
+        self.bind("reprise_window_v1", 4)
     }
 
     pub fn bind_tabs(&self) -> tabs_client::reprise_tabs_v1::RepriseTabsV1 {
@@ -2527,6 +2527,8 @@ pub struct ClientSide {
     pub focus_follow: Vec<u32>,
     /// How often `reprise_window_v1.keyboard_kept` came.
     pub keyboard_kept: u32,
+    /// How many buttons were heard as each `reprise_window_v1.finger_presses` came.
+    pub finger_presses: Vec<usize>,
     /// Each `reprise_window_v1.on_top_changed` heard: whether its toplevel is on top.
     pub on_top: Vec<bool>,
     /// Each `reprise_window_v1.tool_frame` heard.
@@ -2876,6 +2878,7 @@ heard!(ClientSide, window_client::reprise_window_v1::RepriseWindowV1, |st, _, ev
             st.tool_frames.push(reprisekit::raster::Rect::new(x, y, width, height));
         }
         Event::KeyboardKept { .. } => st.keyboard_kept += 1,
+        Event::FingerPresses { .. } => st.finger_presses.push(st.buttons.len()),
     }
 });
 

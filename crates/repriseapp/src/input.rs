@@ -575,6 +575,9 @@ impl PointerHandler for Host {
                 PointerInput::Press { x, y, button: BTN_LEFT, .. } if own => Some((x, y)),
                 _ => None,
             };
+            if landed.is_some() {
+                self.ctx.finger = std::mem::take(&mut self.finger_presses);
+            }
             self.pointer(id, input);
             if let Some(at) = landed {
                 self.offer_hold(id, at);

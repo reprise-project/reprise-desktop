@@ -4,7 +4,7 @@
     reprise private protocol: what a program asks for and hears about its own windows.
   </copyright>
 
-  <interface name="reprise_window_v1" version="3">
+  <interface name="reprise_window_v1" version="4">
     <description summary="what a program's own toplevels ask for beyond xdg-shell">
       One global. Each request and event names one toplevel of the client
       that bound it. What is asked before a toplevel maps holds from the
@@ -108,6 +108,16 @@
         it. Nothing else had the keyboard in between, so a box that ignores
         input when it gets the keyboard may go on where it was. Not sent
         after a wake or an unlock, nor for a permission prompt.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+    </event>
+
+    <event name="finger_presses" since="4">
+      <description summary="a finger makes the next left press on toplevel">
+        Sent right before the wl_pointer.button of a left press that a finger
+        makes on toplevel. A program that answers the press with
+        hold_opens_menu, and that a press moves on to something else, waits
+        with that until the finger lifts.
       </description>
       <arg name="toplevel" type="object" interface="xdg_toplevel"/>
     </event>

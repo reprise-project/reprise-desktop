@@ -68,6 +68,8 @@ pub struct Ctx {
     pub stands_for: Option<u32>,
     /// Through ext-background-effect-v1.
     pub blur_offered: bool,
+    /// A finger made the last left press. Known only under Reprise.
+    pub finger: bool,
 }
 
 impl Ctx {
@@ -103,6 +105,7 @@ impl Ctx {
             ctrl_held: false,
             before_sign: None,
             stands_for: None,
+            finger: false,
             blur_offered: false,
         }
     }

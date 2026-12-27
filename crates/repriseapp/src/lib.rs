@@ -464,6 +464,8 @@ struct Host {
     drop_checks: usize,
     /// The last pointer press's; a drag must name it.
     press_serial: u32,
+    /// `finger_presses` came: the next left press is a finger's.
+    finger_presses: bool,
     /// Pressed on this program's surfaces and not yet released.
     buttons_held: u32,
     /// The last key or pointer press's; a menu's grab names it.

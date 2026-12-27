@@ -362,6 +362,18 @@ fn a_click_in_the_folders_pane_opens_the_folder() {
     assert!(!open(&ex, &a_path));
     ex.pointer(PointerInput::Leave, &mut ctx);
     assert_eq!(ex.tree.hot, None);
+
+    ctx.finger = true;
+    let (x, y, ..) = aim(&mut ex, &a, &ctx);
+    for (held, lands) in [(true, &b), (false, &a)] {
+        ex.pointer(press(x, y), &mut ctx);
+        assert_eq!(ex.place, b, "the finger opens nothing yet");
+        if held {
+            ex.pointer(PointerInput::Leave, &mut ctx);
+        }
+        ex.pointer(release_input(x, y), &mut ctx);
+        assert_eq!(ex.place, *lands, "held: {held}");
+    }
 }
 
 #[test]
