@@ -11,7 +11,7 @@ use crate::theme::Color;
 
 const BAR_W: i32 = 21;
 const BAR_H: i32 = 18;
-const BAR_RADIUS: f64 = 2.5;
+pub(super) const BAR_RADIUS: f64 = 2.5;
 const BAR_FRAME: [(f64, u8); 6] =
     [(0.0, 0xB0), (2.0, 0xAC), (6.5, 0x9C), (11.5, 0x9C), (15.0, 0x8E), (17.0, 0x89)];
 const TROUGH_TOP: u8 = 0xF3;

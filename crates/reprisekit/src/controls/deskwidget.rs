@@ -383,7 +383,12 @@ fn near(pts: &[(f64, f64)], step: f64, x: f64, width: f64) -> &[(f64, f64)] {
 /// `r` is at scale 1. The samples run right to left from the newest.
 fn draw_graph(c: &mut Canvas, p: &Paint, r: Rect, values: &[u8], glass: bool) {
     let (cs, s) = (p.cs, p.s);
-    let line = if glass { panel::ink(p) } else { cs.hilight };
+    let line = match glass {
+        true => panel::ink(p),
+        // A highlight dark on the black window would hide the line.
+        false if crate::schemes::is_high_contrast(cs) => cs.window_text,
+        false => cs.hilight,
+    };
     let dev = r.scaled(s);
     let well = if glass {
         shape::draw(r.width, r.height, s, |x, y| {
