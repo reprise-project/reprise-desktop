@@ -111,6 +111,8 @@ fn kind(bytes: &[u8]) -> Option<&'static str> {
         [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => "gif",
         [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
         [_, _, _, _, b'f', b't', b'y', b'p', b'a', b'v', b'i', b'f' | b's', ..] => "avif",
+        // Four reserved bytes after the size, which no text holds.
+        [b'B', b'M', _, _, _, _, 0, 0, 0, 0, ..] => "bmp",
         _ => return None,
     })
 }
@@ -185,11 +187,14 @@ mod tests {
         assert_eq!(name(&named("run.desktop"), &[], GIF), "run.desktop.gif");
         assert_eq!(name(&named("cat.png"), &[], WEBP), "cat.webp");
         assert_eq!(name(&named("cat.png"), &[], AVIF), "cat.avif");
+        let bmp = encoded(image::ImageFormat::Bmp);
+        assert_eq!(name(&named("cat.bmp"), &[], &bmp), "cat.bmp");
         for bytes in [
             &b"#!/bin/sh\nrm -r ~\n"[..],
             b"[Desktop Entry]\nExec=x\n",
             b"<svg onload='x()'/>",
             b"\x7fELF",
+            b"BM=1\nrm -r ~\n",
             b"",
         ] {
             assert_eq!(dropped(&named("cat.png"), bytes.into(), &[]), None);
