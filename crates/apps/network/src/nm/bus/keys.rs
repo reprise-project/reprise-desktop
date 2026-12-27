@@ -130,7 +130,7 @@ pub(super) fn listed(
                 let id = c.map(|c| text(c, "id")).unwrap_or_default();
                 let kind = NetType::of(&c.map(|c| text(c, "type")).unwrap_or_default());
                 let name = match s.get("802-11-wireless") {
-                    Some(w) => crate::rules::network_name(&ssid_of(w, "ssid").to_string(), &id),
+                    Some(w) => crate::rules::network_name(&ssid_of(w, "ssid").shown(), &id),
                     None => id,
                 };
                 (Some(name), kind, !me.is_some_and(|me| crate::nm::owned(s, me)))

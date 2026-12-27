@@ -56,8 +56,9 @@ pub fn owned_by(permissions: &[String], user: &str) -> bool {
 
 pub use crate::wg::decode_key as wireguard_key;
 
-/// The SSID, with the profile `id` when the two differ.
+/// The SSID as shown, with the profile `id` when the two differ.
 pub fn network_name(ssid: &str, id: &str) -> String {
+    let id = reprisefs::names::said_name(id);
     if id.is_empty() || id == ssid {
         ssid.to_owned()
     } else {
@@ -96,6 +97,7 @@ mod tests {
     fn a_network_is_named_by_its_ssid_and_a_profile_name_that_differs() {
         assert_eq!(network_name("Home", "Home"), "Home");
         assert_eq!(network_name("Home", ""), "Home");
+        assert_eq!(network_name("Home", "Ho\u{200b}me"), "Home");
         assert_eq!(network_name("i20ap", "i20-ask"), "i20ap (i20-ask)");
     }
 

@@ -87,7 +87,7 @@ pub struct KeyDialog {
 
 impl KeyDialog {
     pub fn new(device: &str, ssid: &Ssid, ap: &str, security: Security) -> KeyDialog {
-        let intro = intro_lines(&ssid.to_string());
+        let intro = intro_lines(&ssid.shown());
         let refs: Vec<&str> = intro.iter().map(|s| s.as_str()).collect();
         let items = vec![
             Item::lines_at("intro", MARGIN, INTRO_Y, INTRO_W, &refs),
@@ -556,7 +556,8 @@ mod tests {
     fn the_key_field_is_secret_and_the_intro_names_the_network() {
         let d = dialog();
         assert!(d.form.edit("key").unwrap().is_secret());
-        let intro = intro_lines("Neighbour");
+        let d = KeyDialog::new("/dev/1", &"Neigh\u{202e}bour".into(), "/ap/7", Security::Psk);
+        let intro = d.form.lines("intro").unwrap();
         assert!(intro[0].starts_with("The network 'Neighbour' requires"));
         assert_eq!(intro[intro.len() - 1], "Type the key, and then click Connect.");
     }

@@ -75,6 +75,13 @@ pub struct Device {
     pub battery: Option<u8>,
 }
 
+impl Device {
+    /// [`said`], for a row or a sentence.
+    pub fn said(&self) -> String {
+        said(&self.alias, &self.address)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     Headphones,
@@ -311,12 +318,14 @@ pub fn device_at(objects: &Objects, adapter: &str, address: &str) -> Option<Devi
 
 /// The alias on one short line, since the device chose it, with the address when they differ.
 pub fn label(alias: &str, address: &str) -> String {
+    let alias = said(alias, address);
+    if alias == address { alias } else { format!("{alias} ({address})") }
+}
+
+/// The alias on one short line, or `address` when nothing of it shows.
+pub fn said(alias: &str, address: &str) -> String {
     let alias = reprisefs::names::said_name(&one_line(alias));
-    if alias.is_empty() || alias == address {
-        address.to_string()
-    } else {
-        format!("{alias} ({address})")
-    }
+    if alias.is_empty() { address.to_string() } else { alias }
 }
 
 /// Control characters become spaces.
@@ -343,8 +352,8 @@ pub fn status_line(d: &Device) -> String {
 
 pub fn battery_row(d: &Device) -> String {
     match d.battery {
-        Some(b) => tr!("battery-row", alias = d.alias.as_str(), percent = b.to_string()),
-        None => d.alias.clone(),
+        Some(b) => tr!("battery-row", alias = d.said(), percent = b.to_string()),
+        None => d.said(),
     }
 }
 
@@ -750,7 +759,7 @@ mod tests {
 
     #[test]
     fn battery_row_adds_the_percent_when_known() {
-        let mut d = Device { alias: "Cans".into(), ..Device::default() };
+        let mut d = Device { alias: "Ca\u{202e}ns".into(), ..Device::default() };
         assert_eq!(battery_row(&d), "Cans");
         d.battery = Some(80);
         assert_eq!(battery_row(&d), "Cans \u{2014} 80%");

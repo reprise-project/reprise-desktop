@@ -584,8 +584,8 @@ impl NetApp {
             return Reply::redraw_all();
         };
         let name = match row.ap.profiles.as_slice() {
-            [one] => rules::network_name(&ssid.to_string(), &one.id),
-            _ => ssid.to_string(),
+            [one] => rules::network_name(&ssid.shown(), &one.id),
+            _ => ssid.shown(),
         };
         let shared = if row.ap.profiles.iter().any(|p| p.shared) { "yes" } else { "no" };
         let text = tr!(
@@ -3300,10 +3300,11 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         let (nm, sent) = nm::NmHandle::channel();
         let mut snapshot = radios(&["/dev/1"]);
+        let ssid = "k6\u{202e}ap";
         snapshot.devices[0].wifi = Some(nm::Wifi {
             aps: vec![nm::AccessPoint {
                 path: "/ap/1".into(),
-                ssid: "k6ap".into(),
+                ssid: ssid.into(),
                 security: nm::Security::Psk,
                 known: true,
                 profiles: vec![nm::SavedProfile {
@@ -3318,7 +3319,7 @@ mod tests {
         let mut app = NetApp { nm: Some(nm), snapshot, ..NetApp::default() };
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
-        let forget = || chooser::Outcome::Forget("k6ap".into());
+        let forget = || chooser::Outcome::Forget(ssid.into());
         app.chooser_outcome(forget());
         let (text, win) = shown(&app).expect("Forget asks first");
         assert_eq!(
@@ -3344,7 +3345,7 @@ mod tests {
         app.event(win, yes, &mut ctx);
         assert_eq!(
             next_cmd(&sent),
-            Ok(nm::Cmd::Forget { device: "/dev/1".into(), ssid: "k6ap".into() })
+            Ok(nm::Cmd::Forget { device: "/dev/1".into(), ssid: ssid.into() })
         );
     }
 

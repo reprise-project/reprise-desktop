@@ -92,7 +92,7 @@ pub struct EapDialog {
 
 impl EapDialog {
     pub fn new(device: &str, ssid: &Ssid, ap: &str) -> EapDialog {
-        let intro = intro_lines(&ssid.to_string(), None);
+        let intro = intro_lines(&ssid.shown(), None);
         let intro: Vec<&str> = intro.iter().map(String::as_str).collect();
         let methods: Vec<&str> = Eap::ALL.iter().map(|m| m.label()).collect();
         let label = |id, y, text: &str| Item::label_at(id, MARGIN, y + LABEL_DY, LABEL_W, text);
@@ -377,7 +377,7 @@ impl EapDialog {
         for id in ["pkey_pw_l", "pkey_pw"] {
             self.form.set_enabled(id, tls && !asked);
         }
-        let intro = intro_lines(&self.ssid.to_string(), asked.then_some(tls));
+        let intro = intro_lines(&self.ssid.shown(), asked.then_some(tls));
         self.form.set_lines("intro", &intro);
         for id in ["ca_l", "ca", "ca_browse"] {
             self.form.set_enabled(id, !no_ca && !system_ca);
@@ -833,7 +833,10 @@ mod tests {
     fn a_secret_the_agent_asks_for_greys_its_row_and_the_intro_says_so() {
         let intro = |d: &EapDialog| d.form.lines("intro").unwrap().join(" ");
         let password = AgentLogin { password: true, key_password: false };
-        let mut d = dialog().asked_by_agent(password);
+        let named = EapDialog::new("/dev/1", &"edu\u{202e}roam".into(), "/ap/8");
+        assert!(intro(&named).starts_with("The network 'eduroam' asks"), "{}", intro(&named));
+        let mut d = named.asked_by_agent(password);
+        assert!(intro(&d).starts_with("The network 'eduroam' asks"), "{}", intro(&d));
         assert!(!live(&d, "password") && !live(&d, "password_l"));
         assert!(intro(&d).ends_with("The password is asked for as it connects."), "{}", intro(&d));
         tick_no_ca(&mut d);

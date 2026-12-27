@@ -226,9 +226,9 @@ pub fn follow(form: &mut Form, s: &Settings) {
 /// The configured device joins, by its address or path, when BlueZ does not list it.
 pub fn away_rows(devices: &[Device], s: &Settings) -> Vec<String> {
     let mut rows = vec![none_row().to_string()];
-    rows.extend(devices.iter().map(|d| match d.name.as_str() {
-        "" => d.address.clone(),
-        n => n.to_string(),
+    rows.extend(devices.iter().map(|d| match reprisefs::names::said_name(&d.name) {
+        n if n.is_empty() => d.address.clone(),
+        n => n,
     }));
     if !s.away_device.is_empty() && !devices.iter().any(|d| d.is(&s.away_device)) {
         rows.push(s.away_device.clone());

@@ -31,7 +31,7 @@ impl Warner {
             if b > level.saturating_add(BT_BATTERY_REARM) {
                 self.warned.remove(&d.path);
             } else if level > 0 && d.connected && b <= level && self.warned.insert(d.path.clone()) {
-                out.push(warning(&d.alias, d.kind, b));
+                out.push(warning(&d.said(), d.kind, b));
             }
         }
         out
@@ -56,7 +56,7 @@ mod tests {
             adapter: None,
             devices: vec![Device {
                 path: "/org/bluez/hci0/dev_AA".into(),
-                alias: "Cans".into(),
+                alias: "Ca\u{202e}ns".into(),
                 kind: Kind::Headphones,
                 connected,
                 battery,

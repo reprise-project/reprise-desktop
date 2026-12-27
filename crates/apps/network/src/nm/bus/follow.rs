@@ -154,7 +154,7 @@ pub(super) fn follow(
             return;
         };
         let name = match &joining {
-            Joining::Wifi { ssid, .. } => crate::rules::network_name(&ssid.to_string(), &id),
+            Joining::Wifi { ssid, .. } => crate::rules::network_name(&ssid.shown(), &id),
             Joining::Vpn { .. } => id,
             Joining::Hotspot { ssid } => ssid.clone(),
         };

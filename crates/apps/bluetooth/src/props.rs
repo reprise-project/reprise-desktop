@@ -102,11 +102,11 @@ impl PropsSheet {
     }
 
     pub fn window_title(&self) -> String {
-        tr!("props-title", name = self.alias())
+        tr!("props-title", name = self.name())
     }
 
-    pub fn alias(&self) -> &str {
-        &self.device.alias
+    pub fn name(&self) -> String {
+        bz::said(&self.device.alias, "")
     }
 
     /// The name an unedited field holds: the one sent, else the device's.
