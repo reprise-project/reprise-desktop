@@ -246,6 +246,7 @@ impl Paint {
         self.locked_zip = None;
         self.scroll.across.top = 0;
         self.scroll.down.top = 0;
+        self.fit = true;
     }
 
     fn run(&mut self, then: Then) -> Reply {
@@ -743,7 +744,6 @@ impl Paint {
             self.forget_rescued();
         }
         self.open = None;
-        self.zoom = view::ACTUAL;
         if let Some(rescued) = rescued {
             return self.show_rescued(read.doc, rescued);
         }

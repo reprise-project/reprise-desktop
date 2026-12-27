@@ -157,6 +157,8 @@ struct Paint {
     /// JPEG quality, from Save As.
     quality: u8,
     zoom: mapping::Zoom,
+    /// The picture came since the last draw, which alone knows the view: it shows at Fit to Window.
+    fit: bool,
     /// Ctrl+wheel rows not yet a whole notch.
     zoom_rows: RowCarry,
     /// Device px per logical px of the main window's canvas.
@@ -290,6 +292,7 @@ impl Paint {
             beside: None,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             zoom: view::ACTUAL,
+            fit: false,
             zoom_rows: RowCarry::default(),
             scale: 1,
             fraction: None,
@@ -541,6 +544,9 @@ impl App for Paint {
                 let preedit = c.preedit().filter(|_| self.doc.text_box.is_some());
                 if self.text.compose(preedit) {
                     self.touched += 1;
+                }
+                if std::mem::take(&mut self.fit) {
+                    self.zoom_to_fit(ctx);
                 }
                 self.layer_at = self.fraction.map(|_| self.lay(ctx).view);
                 self.draw_main(c, ctx)

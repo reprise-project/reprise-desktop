@@ -5555,6 +5555,49 @@ fn the_colours_and_the_line_width_stay_through_open_new_a_scan_and_a_recovered_p
     }
 }
 
+#[test]
+fn a_picture_larger_than_the_view_comes_at_fit_to_window_and_a_smaller_one_at_100_percent() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = test_ctx();
+    let draw = |p: &mut Paint| {
+        let (w, h) = ctx.size;
+        p.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
+    };
+    type Show = fn(&mut Paint, &Path);
+    let shows: [(&str, Show); 5] = [
+        ("New", |p, _| {
+            p.confirm(Then::New);
+        }),
+        ("command line", |p, path| *p = Paint::new(Some(path.into()))),
+        ("Open", |p, path| {
+            let dialog = test_ctx().with_size((90, 90));
+            p.open_driven(Driven::Picked(path.into()), &dialog);
+        }),
+        ("scan", |p, path| p.scanned(file::load(path).unwrap())),
+        ("recovered", |p, path| {
+            p.recovered_answered(path.into(), Some(0));
+        }),
+    ];
+    for (size, zoom) in [((1500, 300), Zoom::over(3)), ((90, 90), view::ACTUAL)] {
+        let path = dir.path().join(format!("{}.png", size.0));
+        file::save(&Bitmap::new(size.0, size.1, BLACK), &path, &PNG).unwrap();
+        for (how, show) in shows {
+            let mut p = Paint::new(None);
+            p.zoom_to(Zoom::times(8), None, &ctx);
+            show(&mut p, &path);
+            draw(&mut p);
+            let want = match how {
+                "New" => (NEW_SIZE.0, view::ACTUAL),
+                _ => (size.0, zoom),
+            };
+            assert_eq!((p.doc.img.w, p.zoom), want, "{how}");
+            p.zoom_to(Zoom::times(2), None, &ctx);
+            draw(&mut p);
+            assert_eq!(p.zoom, Zoom::times(2), "{how}: a zoom picked later stays");
+        }
+    }
+}
+
 /// Room for a picture of `w` by `h` and no larger.
 fn cap_for(w: u64, h: u64) -> u64 {
     w * h * 16

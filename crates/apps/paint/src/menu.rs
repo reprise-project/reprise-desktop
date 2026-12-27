@@ -389,7 +389,7 @@ impl Paint {
     }
 
     /// The largest zoom up to 100% without scrollbars.
-    fn zoom_to_fit(&mut self, ctx: &Ctx) {
+    pub(crate) fn zoom_to_fit(&mut self, ctx: &Ctx) {
         for q in 1..=view::MOST_OVER {
             self.zoom = Zoom::over(q);
             let l = self.lay(ctx);
