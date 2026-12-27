@@ -1,7 +1,7 @@
 use super::*;
 use crate::columns::spec;
 use crate::tests::{ctx, key, loaded, open, services_mgr};
-use crate::{columns, pages};
+use crate::{columns, pages, userpage};
 use repriseapp::{App, BTN_LEFT, BTN_RIGHT, Event, MAIN, Mods, PointerInput};
 use reprisekit::controls::listview;
 use reprisekit::controls::menu::MenuItem;
@@ -314,17 +314,47 @@ fn services_widths_and_show_system_services_are_kept_across_a_restart() {
 }
 
 #[test]
+fn a_dragged_width_on_every_list_comes_back_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let (mut ctx, mut t) = services_mgr(ctx());
+    t.restore(path.clone());
+    let dragged = [
+        (Page::Applications, 1),
+        (Page::Processes, 1),
+        (Page::Services, 2),
+        (Page::Networking, 1),
+        (Page::Users, userpage::SESSION),
+    ];
+    for (page, i) in dragged {
+        open(&mut t, &mut ctx, page);
+        pages::follow_form(&mut t, &ctx);
+        on_list!(t, |l| l.view.resize_column(i, 143));
+        t.let_go_lists(false);
+    }
+    let (mut ctx, mut again) = services_mgr(ctx);
+    again.restore(path);
+    for (page, i) in dragged {
+        open(&mut again, &mut ctx, page);
+        pages::follow_form(&mut again, &ctx);
+        assert_eq!(on_list!(again, |l| l.view.columns[i].width), Some(143), "{page:?}");
+    }
+}
+
+#[test]
 fn a_damaged_kept_width_is_held_to_what_a_list_can_show() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
     let kept = "[widths]\npid = 2000000000\ncpu = -5\n\
-                [svc_widths]\nstatus = 2000000000\nstartup = 2000000000\n";
+                [svc_widths]\nstatus = 2000000000\nstartup = 2000000000\n\
+                [user_widths]\nid = 2000000000\n";
     std::fs::write(&path, kept).unwrap();
     let (mut ctx, mut t) = services_mgr(ctx());
     t.restore(path);
     assert_eq!(t.columns.widths[&columns::Column::Pid], 10_000);
     assert_eq!(t.columns.widths[&columns::Column::Cpu], listview::MIN_COL_W);
     assert_eq!(t.svc.cols.widths[&SvcCol::Status], 10_000);
+    assert_eq!(t.users.list.view.columns[2].own, Some(10_000));
     for page in [Page::Processes, Page::Services] {
         open(&mut t, &mut ctx, page);
         pages::follow_form(&mut t, &ctx);

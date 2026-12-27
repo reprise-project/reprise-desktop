@@ -452,11 +452,6 @@ pub struct TaskMgr {
     next_call: u64,
 }
 
-/// A column width from the state file, held to what a list can lay out and sum.
-fn kept_width(w: i32) -> i32 {
-    w.clamp(listview::MIN_COL_W, 10_000)
-}
-
 impl TaskMgr {
     pub fn new(sampler: Option<sample::Sampler>, entries: Vec<AppEntry>, uid: u32) -> TaskMgr {
         let mut t = TaskMgr {
@@ -802,27 +797,27 @@ impl TaskMgr {
         self.speed = s.speed;
         self.per_core = s.per_core;
         self.tabs.open = Page::ALL.iter().position(|&p| p == s.page).unwrap_or(0);
-        self.columns.restore(&s.columns, &s.proc_sort);
-        self.app_cols.restore(&s.app_columns, &s.app_sort);
+        self.columns.restore(&s.columns, &s.proc_sort, &s.widths);
+        self.columns.widths.remove(&ProcColumn::Name);
+        self.app_cols.restore(&s.app_columns, &s.app_sort, &s.app_widths);
         self.show_app_columns();
-        self.svc.cols.restore(&s.svc_columns, &s.svc_sort);
-        self.svc.cols.widths = (s.svc_widths.iter())
-            .filter_map(|(k, &w)| Some((columns::by_key(k)?, kept_width(w))))
-            .collect();
+        self.svc.cols.restore(&s.svc_columns, &s.svc_sort, &s.svc_widths);
         self.svc.system = s.system_services;
         self.show_svc_columns();
-        self.net.cols.restore(&s.net_columns, &s.net_sort);
+        self.net.cols.restore(&s.net_columns, &s.net_sort, &s.net_widths);
         self.net.cols.show(&mut self.net.list.view);
         let user_col = |k: &str| userpage::COL_KEYS.iter().position(|&u| u == k);
         if let Some(sort) = Sort::find(&s.user_sort, user_col) {
             self.users.sort = sort;
             self.users.list.view.sort = Some(sort);
         }
+        for (k, &w) in &s.user_widths {
+            if let Some(i) = user_col(k) {
+                let (col, w) = (&mut self.users.list.view.columns[i], columns::kept_width(w));
+                (col.width, col.own) = (w, Some(w));
+            }
+        }
         self.net.options = s.net_options;
-        self.columns.widths = (s.widths.iter())
-            .filter_map(|(k, &w)| Some((columns::by_key(k)?, kept_width(w))))
-            .filter(|&(c, _)| c != ProcColumn::Name)
-            .collect();
         self.all_users_kept = s.all_users;
         self.all_users = s.all_users;
         self.show_columns();
@@ -831,27 +826,27 @@ impl TaskMgr {
     }
 
     fn kept(&self) -> State {
-        let (columns, proc_sort) = self.columns.kept();
-        let (app_columns, app_sort) = self.app_cols.kept();
-        let (svc_columns, svc_sort) = self.svc.cols.kept();
-        let (net_columns, net_sort) = self.net.cols.kept();
+        let (columns, proc_sort, widths) = self.columns.kept();
+        let (app_columns, app_sort, app_widths) = self.app_cols.kept();
+        let (svc_columns, svc_sort, svc_widths) = self.svc.cols.kept();
+        let (net_columns, net_sort, net_widths) = self.net.cols.kept();
         let (user_col, ascending) = self.users.sort;
+        let user_widths = (userpage::COL_KEYS.iter().zip(&self.users.list.view.columns))
+            .filter_map(|(k, col)| Some((k.to_string(), col.own?)));
         State {
             on_top: self.on_top,
             speed: self.speed,
             per_core: self.per_core,
             page: self.page(),
             columns,
-            widths: (self.columns.widths.iter())
-                .map(|(&c, &w)| (columns::spec(c).key.to_string(), w))
-                .collect(),
+            widths,
             app_columns,
+            app_widths,
             svc_columns,
-            svc_widths: (self.svc.cols.widths.iter())
-                .map(|(&c, &w)| (columns::spec(c).key.to_string(), w))
-                .collect(),
+            svc_widths,
             system_services: self.svc.system,
             net_columns,
+            net_widths,
             net_options: self.net.options,
             all_users: self.all_users_kept,
             app_sort,
@@ -859,6 +854,7 @@ impl TaskMgr {
             net_sort,
             svc_sort,
             user_sort: Some(Sort::new(userpage::COL_KEYS[user_col], ascending)),
+            user_widths: user_widths.collect(),
         }
     }
 

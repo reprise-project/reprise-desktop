@@ -2,7 +2,7 @@
 //! page's columns: one is a row in its [`Cols::SPECS`], an arm in [`text`] and one in [`order`].
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
 
 use repriseapp::Ctx;
@@ -160,20 +160,33 @@ impl<C: Cols> Shown<C> {
         v.sort = Some((i, self.sort.1));
     }
 
-    /// `order` by the keys, None for the defaults.
-    pub fn restore(&mut self, order: &Option<Vec<String>>, sort: &Option<Sort>) {
+    /// `order` and `widths` by the keys, None for the default order.
+    pub fn restore(
+        &mut self,
+        order: &Option<Vec<String>>,
+        sort: &Option<Sort>,
+        widths: &BTreeMap<String, i32>,
+    ) {
         self.sort = Sort::find(sort, by_key).unwrap_or(self.sort);
         let kept = order.as_ref().map(|o| o.iter().filter_map(|k| by_key(k)).collect());
         self.set(kept.unwrap_or_else(|| self.order.clone()));
+        self.widths =
+            widths.iter().filter_map(|(k, &w)| Some((by_key(k)?, kept_width(w)))).collect();
     }
 
     /// What [`Shown::restore`] takes.
-    pub fn kept(&self) -> (Option<Vec<String>>, Option<Sort>) {
+    pub fn kept(&self) -> (Option<Vec<String>>, Option<Sort>, BTreeMap<String, i32>) {
         let keys = |s: &Shown<C>| s.order.iter().map(|&c| spec(c).key.to_string()).collect();
         let order: Vec<String> = keys(self);
         let sort = Sort::new(spec(self.sort.0).key, self.sort.1);
-        ((order != keys(&Shown::new())).then_some(order), Some(sort))
+        let widths = self.widths.iter().map(|(&c, &w)| (spec(c).key.to_string(), w)).collect();
+        ((order != keys(&Shown::new())).then_some(order), Some(sort), widths)
     }
+}
+
+/// A column width from the state file, held to what a list can lay out and sum.
+pub fn kept_width(w: i32) -> i32 {
+    w.clamp(listview::MIN_COL_W, 10_000)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
