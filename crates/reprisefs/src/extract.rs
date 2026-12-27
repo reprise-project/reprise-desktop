@@ -2094,8 +2094,9 @@ pub(crate) mod tests {
                 while m.snapshot().current != "big.bin" && Instant::now() < until {
                     std::thread::sleep(Duration::from_millis(5));
                 }
+                let at = m.snapshot();
                 drop(go);
-                m.snapshot()
+                at
             })
         };
         let bar = Written { from: 0, total: Totals { bytes: 0, items: 9 }, packed: false };
