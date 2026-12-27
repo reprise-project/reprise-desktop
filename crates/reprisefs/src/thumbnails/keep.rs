@@ -9,8 +9,14 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::Path;
 
 /// The file systems that show the files of an encrypted folder.
-const ENCRYPTED_FS: [&str; 5] =
-    ["fuse.gocryptfs", "fuse.cryfs", "fuse.encfs", "fuse.securefs", "ecryptfs"];
+const ENCRYPTED_FS: [&str; 6] = [
+    "fuse.gocryptfs",
+    "fuse.cryfs",
+    "fuse.encfs",
+    "fuse.securefs",
+    "fuse.fuse-nio-adapter", // Cryptomator
+    "ecryptfs",
+];
 
 /// How many devices a device may be stacked on, each on the next, for the search of an encrypted
 /// one among them.
@@ -183,7 +189,8 @@ mod tests {
 39 22 7:5 / /run/media/u/gone ro - iso9660 /dev/loop5 ro\n\
 40 22 7:6 / /run/media/u/fscrypt ro - iso9660 /dev/loop6 ro\n\
 41 22 7:7 / /run/media/u/inimage ro - iso9660 /dev/loop7 ro\n\
-42 22 7:8 / /run/media/u/inplain ro - iso9660 /dev/loop8 ro\n";
+42 22 7:8 / /run/media/u/inplain ro - iso9660 /dev/loop8 ro\n\
+43 22 0:64 / /home/u/Safe rw - fuse.fuse-nio-adapter fuse-nio-adapter rw\n";
 
     /// Whether each mount of [`INFO`] is encrypted. Devices are given with their dm name and uuid.
     fn told(id: u64) -> Option<bool> {
@@ -265,6 +272,7 @@ mod tests {
         assert_eq!(told(25), Some(true), "LVM on LUKS");
         assert_eq!(told(26), Some(false), "LVM on a plain disk");
         assert_eq!(told(27), Some(true), "gocryptfs");
+        assert_eq!(told(43), Some(true), "Cryptomator");
         assert_eq!(told(28), Some(false), "tmpfs");
         assert_eq!(told(29), Some(true), "a device file that is gone");
         assert_eq!(told(30), None, "a mount the table does not list");
