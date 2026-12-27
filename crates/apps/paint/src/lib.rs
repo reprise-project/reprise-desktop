@@ -41,6 +41,7 @@ use repriseapp::{
     App, Caption, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, ReaderForm, Reply, Start,
     Waker, WinId,
 };
+use reprisefs::archivecopy::{Sum, ZipEntry};
 use reprisekit::access::Tree;
 use reprisekit::controls::colordlg;
 use reprisekit::controls::filedlg::FileDlg;
@@ -80,6 +81,9 @@ enum Prompt {
     Loses(reprisefs::stillfile::Still, files::Dest),
     /// Another program wrote the picture's own file, now as seen here; Yes saves over it.
     Changed(reprisefs::stillfile::Still, files::Dest, Seen),
+    /// The zip holds this in place of the file the picture came out of, None for no file there;
+    /// Yes saves over it.
+    EntryChanged(Option<Sum>, Option<Then>),
     /// The file takes no writes; OK opens Save As on its name.
     ReadOnly(Option<Then>),
     /// The file came out of a zip; Yes writes the picture into it, No opens Save As on its name.
@@ -122,14 +126,16 @@ struct Paint {
     stamp: Option<Stamp>,
     /// Where the recovery file of the picture goes ([`reprisefs::recovery::beside`]).
     beside: Option<PathBuf>,
-    /// The zip the picture was copied out of, the path inside it, and whether a Yes to updating the
-    /// zip was given, after which saves update it without asking.
-    zip_entry: Option<(PathBuf, PathBuf, bool)>,
+    /// The file of a zip that the picture was copied out of, and whether a Yes to updating the zip
+    /// was given, after which saves update it without asking.
+    zip_entry: Option<(ZipEntry, bool)>,
     /// The password-protected zip it was copied out of instead, which no save can update.
     locked_zip: Option<PathBuf>,
     /// The save into `zip_entry`'s zip, with its progress box and what runs once it lands.
     zip_save: JobBox,
     zip_then: Option<Then>,
+    /// What `zip_save` writes: `zip_entry` as seen once it landed.
+    zip_writes: Option<Sum>,
     /// The encoder refused the picture's color profile ([`Paint::saved`]).
     profile_refused: bool,
     /// What the save left out and did not ask about first ([`Paint::saved`]): the `$why` of the
@@ -268,6 +274,7 @@ impl Paint {
             locked_zip: None,
             zip_save: JobBox::default(),
             zip_then: None,
+            zip_writes: None,
             profile_refused: false,
             left_out: Default::default(),
             saving: None,

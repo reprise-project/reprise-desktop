@@ -598,6 +598,8 @@ impl Explorer {
                 }
                 ArchiveEvent::Unread { text } => unread = Some(text),
                 ArchiveEvent::Unkept { no_undo } => ex.unkept = Some(no_undo),
+                // Explorer saves into no zip.
+                ArchiveEvent::Changed { .. } => {}
                 ArchiveEvent::Locked { index, ask } => locked = Some((index, ask)),
                 ArchiveEvent::Finished => finished = true,
             }

@@ -4,6 +4,7 @@
 
 use crate::keys::{dialog_key, form_input};
 use crate::{BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
+use reprisefs::archivecopy::Sum;
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::Snapshot;
 use reprisekit::access::Tree;
@@ -19,6 +20,8 @@ pub enum Ended {
     Done,
     /// Its error box's text.
     Failed(String),
+    /// [`ArchiveEvent::Changed`].
+    Changed(Option<Sum>),
     Cancelled,
 }
 
@@ -52,6 +55,7 @@ struct Running {
     started: Instant,
     shown: Option<CopyProgress>,
     failed: Option<String>,
+    changed: Option<Option<Sum>>,
     landed: bool,
 }
 
@@ -126,6 +130,7 @@ impl JobBox {
             started: Instant::now(),
             shown: None,
             failed: None,
+            changed: None,
             landed: false,
         });
         crate::waker().wake_after(SHOW_AFTER);
@@ -157,6 +162,7 @@ impl JobBox {
                 ArchiveEvent::Failed { text, .. } | ArchiveEvent::Unflushed { text } => {
                     r.failed = Some(text);
                 }
+                ArchiveEvent::Changed { now } => r.changed = Some(now),
                 ArchiveEvent::Left { .. }
                 | ArchiveEvent::Unread { .. }
                 | ArchiveEvent::Locked { .. }
@@ -175,10 +181,11 @@ impl JobBox {
         let Some(r) = self.0.take() else {
             return Woke::Nothing;
         };
-        Woke::Ended(match (r.failed, r.landed) {
+        Woke::Ended(match (r.failed, r.changed) {
             (Some(text), _) => Ended::Failed(text),
-            (None, true) => Ended::Done,
-            (None, false) => Ended::Cancelled,
+            (None, Some(now)) => Ended::Changed(now),
+            (None, None) if r.landed => Ended::Done,
+            (None, None) => Ended::Cancelled,
         })
     }
 

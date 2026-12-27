@@ -267,6 +267,11 @@ pub enum ArchiveEvent {
     Unkept {
         no_undo: crate::zipwrite::NoUndo,
     },
+    /// A save into a zip wrote nothing, as the zip holds this, or no file, in place of what
+    /// [`crate::archivecopy::ZipEntry::seen`] says.
+    Changed {
+        now: Option<crate::archivecopy::Sum>,
+    },
     Finished,
 }
 

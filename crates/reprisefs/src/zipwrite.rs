@@ -11,6 +11,7 @@
 //! in the old one ([`spelled`]). docs/security.md "Writing into zips" has the rules.
 
 use crate::archive::{self, Entry, Key, Kind, Scratch, Store, io};
+use crate::archivecopy::{Sum, ZipEntry};
 use crate::compress::{Surveyed, tell_left};
 use crate::dropdata;
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, Written};
@@ -132,6 +133,8 @@ pub enum Unwritten {
     Failed(String),
     /// A Delete Undo was to take back that could not keep its copy, so it deleted nothing.
     Unkept(NoUndo),
+    /// A save whose file in the zip is not the one the person saw, but this.
+    Changed(Option<Sum>),
 }
 
 impl Unwritten {
@@ -143,6 +146,7 @@ impl Unwritten {
             Unwritten::Failed(why) => why.clone(),
             // A Delete's window asks again with its own count.
             Unwritten::Unkept(no) => no.why(1),
+            Unwritten::Changed(_) => tr!("archive-update-changed"),
         }
     }
 }
@@ -270,22 +274,17 @@ impl ArchiveJob {
         })
     }
 
-    /// Writes `bytes` over the file `inner` of the zip `zip` on a thread, keeping the entry's
-    /// mode: the save of a file opened out of a compressed folder, refused past [`UPDATE_MOST`].
-    /// Once the zip holds it, the read-only archive `copy` the file was opened from is written
-    /// again ([`crate::archivecopy::rewrite_copy`]), and the Deletes in the file it read that
-    /// `undo` holds may put their entries back into the new one
-    /// ([`crate::undo::SharedUndo::explain`]). Its events are [`ArchiveJob::add_to_zip`]'s.
+    /// The save of a file opened out of a zip as the read-only `copy`, which takes `bytes` too.
+    /// The Deletes that `undo` holds may still put their entries back into the new zip.
     pub fn update_entry(
-        zip: PathBuf,
-        inner: PathBuf,
+        entry: ZipEntry,
         bytes: Vec<u8>,
         copy: Option<PathBuf>,
         undo: crate::undo::SharedUndo,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
-        ArchiveJob::rewriting("reprisefs-update-zip", zip, wake, move |zip, m| {
-            let rewrote = update(zip, &inner, &bytes, m)?;
+        ArchiveJob::rewriting("reprisefs-update-zip", entry.zip.clone(), wake, move |zip, m| {
+            let rewrote = update(&entry, &bytes, m)?;
             undo.explain(&[(zip.to_path_buf(), rewrote)]);
             if let Some(copy) = &copy
                 && let Err(e) = crate::archivecopy::rewrite_copy(copy, &bytes)
@@ -426,6 +425,7 @@ impl ArchiveJob {
                 ),
                 Err(Unwritten::Cancelled) => (None, None),
                 Err(Unwritten::Unkept(no_undo)) => (Some(ArchiveEvent::Unkept { no_undo }), None),
+                Err(Unwritten::Changed(now)) => (Some(ArchiveEvent::Changed { now }), None),
                 Err(e) => (
                     Some(ArchiveEvent::Failed { index: 0, text: fail(&zip, &e.why()), why: None }),
                     None,
@@ -498,10 +498,11 @@ fn make(
     rewrite_keeping(zip, m, writes)
 }
 
-/// [`ArchiveJob::update_entry`]'s rewrite: `bytes` staged in a private folder as `inner`, given
-/// the mode of the entry it replaces.
-fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewrote, Unwritten> {
+/// [`ArchiveJob::update_entry`]'s rewrite: `bytes` staged in a private folder, given the mode of
+/// the entry it replaces.
+fn update(entry: &ZipEntry, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewrote, Unwritten> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let ZipEntry { zip, inner, seen } = entry;
     let failed = |why: String| Unwritten::Failed(why);
     let io = |e: std::io::Error| failed(io(e));
     if !plain(inner) {
@@ -540,14 +541,29 @@ fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewr
         under: PathBuf::new(),
         over: Over::Replaces,
     };
+    let at = archive::joined(inner);
+    let changed = std::cell::Cell::new(None);
+    let pick = |old: &[Entry], _: &HashSet<PathBuf>| {
+        let held = old.iter().rfind(|e| e.kind == Kind::File && e.path == at);
+        let now = held.map(|e| Sum { size: e.size, crc: e.crc });
+        if now != *seen {
+            changed.set(Some(now));
+            return Err(tr!("archive-update-changed"));
+        }
+        Ok(vec![adding.clone()])
+    };
     let writes = Writes::Adds {
-        pick: &|_, _| Ok(vec![adding.clone()]),
+        pick: &pick,
         most: Some(UPDATE_MOST),
         keep_modes: true,
         shown: None,
         asks: None,
     };
-    rewrite_keeping(zip, m, writes).map(|(_, r)| r)
+    let wrote = rewrite_keeping(zip, m, writes);
+    wrote.map(|(_, r)| r).map_err(|e| match (e, changed.get()) {
+        (Unwritten::Failed(_), Some(now)) => Unwritten::Changed(now),
+        (e, _) => e,
+    })
 }
 
 /// What a Delete inside a zip does for Undo.
@@ -1057,6 +1073,7 @@ fn rewrite_watched(
         Some(_) => {}
         None => outside = true,
     })?;
+    archive::sum_as_listed(zip, &mut old);
     let listed_as = held_kinds(&old, &left_out).into_keys();
     let by_name = spelled(listed_as.chain(left_out.iter().map(PathBuf::as_path)))
         .map_err(|name| tr!("archive-names-join", name = name))?;
@@ -1175,11 +1192,10 @@ fn rewrite_watched(
     if let Writes::Adds { shown: Some(shown), .. } | Writes::Delete { shown: Some(shown), .. } =
         writes
     {
-        let mut over: Vec<Entry> = (old.iter())
+        let over: Vec<Entry> = (old.iter())
             .filter(|e| e.kind == Kind::File && !stays(e))
             .map(|e| Entry { path: in_zip(&e.path), ..e.clone() })
             .collect();
-        archive::sum_as_listed(zip, &mut over);
         let (over, shown) = (by_path(&over), by_path(shown));
         // A rewrite can give an entry it keeps another time or mode, never other bytes.
         let held = |e: &&Entry| (e.kind, e.size, e.crc);
@@ -2369,6 +2385,12 @@ mod tests {
         }
     }
 
+    /// The file `inner` of `zip`, opened when it held `text`.
+    fn opened(zip: &Path, inner: &str, text: &str) -> ZipEntry {
+        let seen = Some(Sum::of(text.as_bytes()));
+        ZipEntry { zip: zip.into(), inner: inner.into(), seen }
+    }
+
     fn undo(zip: &Path, added: &Entries) -> Result<(), String> {
         take_out(zip, added, &meter()).map(|_| ()).map_err(|e| e.why())
     }
@@ -2477,7 +2499,7 @@ mod tests {
     fn undo_refuses_an_entry_saved_over_since_at_the_same_size() {
         let (_t, zip) = zip_of(&[("kept.txt", "kept")], &[("n.txt", "abc")]);
         let added = pasted(&zip, &["n.txt"]);
-        update(&zip, Path::new("n.txt"), b"xyz", &meter()).expect("saved over");
+        update(&opened(&zip, "n.txt", "abc"), b"xyz", &meter()).expect("saved over");
         let before = std::fs::read(&zip).expect("read");
         assert_eq!(undo(&zip, &added), Err(CHANGED.to_string()));
         assert_eq!(std::fs::read(&zip).expect("read"), before);
@@ -3373,14 +3395,14 @@ mod tests {
             let m = meter();
             let save = std::thread::spawn({
                 let (zip, m) = (if here { zip.clone() } else { from_afar(&zip) }, m.clone());
-                move || update(&zip, Path::new("a.txt"), b"saved", &m).map_err(|e| e.why())
+                move || update(&opened(&zip, "a.txt", "a"), b"saved", &m)
             });
             let waited = waiting.recv_timeout(Duration::from_secs(20));
             assert_eq!(m.phase(), Phase::Waiting);
             go.send(()).unwrap();
             let (first, save) = (first.join().unwrap(), save.join().unwrap());
             assert!(waited.is_ok() && first.is_ok(), "{first:?}");
-            assert_eq!(save, Err(tr!("archive-update-changed")));
+            assert_eq!(save, Err(Unwritten::Failed(tr!("archive-update-changed"))));
             assert_eq!(held(&zip), ["a.txt", "b.txt"]);
         }
 
@@ -3393,8 +3415,8 @@ mod tests {
             let zip = zip.clone();
             move |_| std::fs::rename(&theirs, &zip).unwrap()
         });
-        let save = update(&zip, Path::new("a.txt"), b"saved", &meter()).map_err(|e| e.why());
-        assert_eq!(save, Err(tr!("archive-update-changed")));
+        let save = update(&opened(&zip, "a.txt", "a"), b"saved", &meter());
+        assert_eq!(save, Err(Unwritten::Failed(tr!("archive-update-changed"))));
         assert_eq!(std::fs::read(&zip).unwrap(), EMPTY_ZIP);
     }
 
@@ -4005,14 +4027,8 @@ mod tests {
         let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
         let undo = crate::undo::SharedUndo::at(t.path().join("reprise-undo"));
         delete_kept(&zip, "a.txt", &undo);
-        let save = ArchiveJob::update_entry(
-            zip.clone(),
-            "b.txt".into(),
-            b"bb".to_vec(),
-            None,
-            undo.clone(),
-            || {},
-        );
+        let entry = opened(&zip, "b.txt", "b");
+        let save = ArchiveJob::update_entry(entry, b"bb".to_vec(), None, undo.clone(), || {});
         let got = events(save);
         assert!(
             matches!(&got[..], [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]),
@@ -4030,14 +4046,8 @@ mod tests {
         let copy = top_copy(&undo);
         let (_other_dir, other) = zip_of(&[("c.txt", "c")], &[]);
         std::fs::rename(&other, &zip).expect("another zip takes its place");
-        let save = ArchiveJob::update_entry(
-            zip.clone(),
-            "c.txt".into(),
-            b"cc".to_vec(),
-            None,
-            undo.clone(),
-            || {},
-        );
+        let entry = opened(&zip, "c.txt", "c");
+        let save = ArchiveJob::update_entry(entry, b"cc".to_vec(), None, undo.clone(), || {});
         let got = events(save);
         assert!(
             matches!(&got[..], [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]),

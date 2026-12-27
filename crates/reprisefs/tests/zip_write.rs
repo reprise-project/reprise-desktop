@@ -5,6 +5,7 @@
 use reprisebus::testbus::until;
 use reprisebus::testsession::TestDir as _;
 use reprisefs::archive::{self, Entry, Kind};
+use reprisefs::archivecopy::{Sum, ZipEntry};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::Meter;
 use reprisefs::zipwrite::{self, Adding, Over, Password};
@@ -58,7 +59,8 @@ fn sorted(mut v: Vec<(String, Kind, u64)>) -> Vec<(String, Kind, u64)> {
 
 fn read_entry(zip: &Path, inner: &str) -> Vec<u8> {
     let argv = archive::open_argv(zip, Path::new(inner));
-    let out = Command::new(&argv[0]).args(&argv[1..]).output().expect("bsdtar");
+    let mut bsdtar = Command::new(&argv[0]);
+    let out = bsdtar.args(&argv[1..]).env("LC_ALL", "C.UTF-8").output().expect("bsdtar");
     assert!(out.status.success(), "{inner} is in the zip");
     out.stdout
 }
@@ -111,10 +113,22 @@ fn wait(job: &mut ArchiveJob) -> Vec<ArchiveEvent> {
     events
 }
 
+/// The file `inner` of `zip` as a program that opened it by now knows it.
+fn opened(zip: &Path, inner: &str) -> ZipEntry {
+    let listed = archive::list(zip, &Meter::default()).unwrap_or_default();
+    let seen = (listed.iter().find(|e| e.path == Path::new(inner) && e.kind == Kind::File))
+        .map(|e| Sum { size: e.size, crc: e.crc });
+    ZipEntry { zip: zip.into(), inner: inner.into(), seen }
+}
+
+fn saving(entry: &ZipEntry, bytes: &[u8]) -> ArchiveJob {
+    let undo = reprisefs::undo::SharedUndo::default();
+    ArchiveJob::update_entry(entry.clone(), bytes.to_vec(), None, undo, || {})
+}
+
 /// A save of `bytes` over `inner` of `zip` on its job: the error box's text when it failed.
 fn update(zip: &Path, inner: &str, bytes: &[u8]) -> Result<(), String> {
-    let undo = reprisefs::undo::SharedUndo::default();
-    landed(ArchiveJob::update_entry(zip.into(), inner.into(), bytes.to_vec(), None, undo, || {}))
+    landed(saving(&opened(zip, inner), bytes))
 }
 
 fn landed(mut job: ArchiveJob) -> Result<(), String> {
@@ -149,6 +163,48 @@ fn a_saved_file_replaces_its_entry_and_keeps_the_rest_and_the_mode() {
     let mode = std::fs::metadata(&zip).expect("stat").permissions().mode();
     assert_eq!(mode & 0o777, 0o640);
     assert!(temps(&zip).is_empty());
+}
+
+#[test]
+fn a_save_replaces_only_the_file_that_was_opened_saved_last_or_agreed_to() {
+    let notes = "cafe\u{301}.txt";
+    let dir = fresh(&[(notes, b"mine"), ("other.txt", b"other")]);
+    let zip = zip_of(&dir, &[notes, "other.txt"]);
+    let mut entry = opened(&zip, notes);
+    entry.seen = Some(Sum::of(b"mine"));
+    let theirs = |files: &[(&str, &[u8])]| {
+        let dir = fresh(files);
+        let names: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
+        std::fs::rename(zip_of(&dir, &names), &zip).expect("their zip takes the name");
+    };
+    let refused = |entry: &ZipEntry| {
+        let before = std::fs::read(&zip).expect("read");
+        let events = wait(&mut saving(entry, b"saved"));
+        let [ArchiveEvent::Changed { now }, ArchiveEvent::Finished] = events[..] else {
+            panic!("{events:?}");
+        };
+        assert_eq!(std::fs::read(&zip).expect("read"), before);
+        now
+    };
+
+    theirs(&[(notes, b"mine"), ("new.txt", b"new")]);
+    landed(saving(&entry, b"first")).expect("the same bytes in another zip");
+    assert_eq!(read_entry(&zip, "new.txt"), b"new");
+    entry.seen = Some(Sum::of(b"first"));
+    landed(saving(&entry, b"saved")).expect("the file as saved last");
+
+    entry.seen = Some(Sum::of(b"saved"));
+    theirs(&[(notes, b"their")]);
+    entry.seen = refused(&entry);
+    assert_eq!(entry.seen, Some(Sum::of(b"their")));
+    theirs(&[(notes, b"again")]);
+    entry.seen = refused(&entry);
+    theirs(&[("other.txt", b"other")]);
+    entry.seen = refused(&entry);
+    assert_eq!(entry.seen, None, "no file of the name");
+    landed(saving(&entry, b"saved")).expect("put back");
+    assert_eq!(read_entry(&zip, "other.txt"), b"other");
+    refused(&entry);
 }
 
 #[test]

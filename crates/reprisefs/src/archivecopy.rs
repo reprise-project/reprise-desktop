@@ -98,24 +98,65 @@ fn entry(path: &Path, name: &CStr) -> Option<PathBuf> {
     (plain && entry.file_name().is_some() && entry.file_name() == path.file_name()).then_some(entry)
 }
 
+/// The bytes of a file in a zip, as its central directory tells them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sum {
+    pub size: u64,
+    /// None where the directory writes the name otherwise than bsdtar lists it.
+    pub crc: Option<u32>,
+}
+
+impl Sum {
+    pub fn of(bytes: &[u8]) -> Sum {
+        Sum { size: bytes.len() as u64, crc: Some(crc32fast::hash(bytes)) }
+    }
+
+    fn of_file(path: &Path) -> io::Result<Sum> {
+        let mut file = crate::ops::open_regular(path)?;
+        let (mut hash, mut size) = (crc32fast::Hasher::new(), 0);
+        let mut block = vec![0u8; 64 * 1024];
+        loop {
+            match file.read(&mut block)? {
+                0 => return Ok(Sum { size, crc: Some(hash.finalize()) }),
+                n => {
+                    hash.update(&block[..n]);
+                    size += n as u64;
+                }
+            }
+        }
+    }
+}
+
+/// The file of a zip that a save of its copy replaces
+/// ([`crate::extract::ArchiveJob::update_entry`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZipEntry {
+    pub zip: PathBuf,
+    pub inner: PathBuf,
+    /// What the person opened, saved last or agreed to write over: only that is replaced. None
+    /// when they agreed to put back a file that the zip no longer has.
+    pub seen: Option<Sum>,
+}
+
 /// What a save of an archive copy may do with the zip it came out of ([`zip_origin`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ZipOrigin {
-    /// The zip and the path inside it a save can write into
-    /// ([`crate::extract::ArchiveJob::update_entry`]).
-    Updatable(PathBuf, PathBuf),
+    Updatable(ZipEntry),
     /// A password-protected zip, which a save cannot write into.
     Locked(PathBuf),
 }
 
-/// The zip the archive copy `path` came out of, its central directory read once; None for any
-/// other file, and for a copy out of a tar or 7z archive, which keep Save As.
+/// The zip the archive copy `path` came out of, its central directory and the copy read once;
+/// None for any other file, and for a copy out of a tar or 7z archive, which keep Save As.
 pub fn zip_origin(path: &Path) -> Option<ZipOrigin> {
     let zip = origin(path).filter(|zip| crate::zipwrite::is_zip(zip))?;
     if crate::archive::zip_encrypted(&zip) {
         return Some(ZipOrigin::Locked(zip));
     }
-    origin_entry(path).map(|(zip, entry)| ZipOrigin::Updatable(zip, entry))
+    let (zip, inner) = origin_entry(path)?;
+    // The zip may hold another file by now: the copy tells what the person saw.
+    let seen = Some(Sum::of_file(path).ok()?);
+    Some(ZipOrigin::Updatable(ZipEntry { zip, inner, seen }))
 }
 
 /// Writes `bytes` over the read-only archive copy `copy`: a new read-only file renamed over it in

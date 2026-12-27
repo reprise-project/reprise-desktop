@@ -10,6 +10,8 @@ pub(crate) enum Ask {
     SaveChanges(u64),
     /// The file changed on disk. Holds it as the box is about it, None when removed.
     Changed(Option<Seen>),
+    /// The same of the file in the zip that the document came out of.
+    EntryChanged(Option<Sum>),
     /// The file did not decode; Yes shows this lossy copy ([`PendingAction::Lossy`]) and asks
     /// nothing more while the No answered before the open stands.
     Lossy(PendingAction, Option<u64>),
@@ -149,6 +151,7 @@ impl Notepad {
         match ask {
             Ask::SaveChanges(asked) => self.savechanges_answered(asked, button),
             Ask::Changed(seen) => self.changed_answered(seen, button),
+            Ask::EntryChanged(now) => self.entry_changed_answered(now, button),
             Ask::Lossy(lossy, no) if button == Some(0) => {
                 if no == Some(self.edit.edits()) {
                     self.forget_rescued();

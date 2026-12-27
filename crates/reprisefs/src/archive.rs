@@ -4352,6 +4352,7 @@ pub(crate) mod tests {
                 | ArchiveEvent::Unflushed { .. }
                 | ArchiveEvent::Locked { .. }
                 | ArchiveEvent::Unkept { .. }
+                | ArchiveEvent::Changed { .. }
                 | ArchiveEvent::Finished => None,
             })
             .collect();

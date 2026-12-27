@@ -3654,7 +3654,7 @@ fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
     let (dir, pic) = read_only_picture();
     let bytes = std::fs::read(&pic).unwrap();
     let mut p = Paint::new(Some(pic.clone()));
-    p.zip_entry = Some((dir.path().join("Photos.zip"), "dunes.bmp".into(), false));
+    p.zip_entry = Some((out_of(&dir.path().join("Photos.zip"), &pic), false));
     p.doc.dirty = true;
     p.save();
     let (what, _) = prompt_up(&p).expect("the update box");
@@ -3670,6 +3670,12 @@ fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
     let (dlg, _) = p.saveas.as_ref().expect("No opens Save As");
     assert_eq!(dlg.file_name(), "dunes.bmp");
     assert_eq!(std::fs::read(&pic).unwrap(), bytes);
+}
+
+/// The file in `zip` that the picture `copy` came out of.
+fn out_of(zip: &Path, copy: &Path) -> ZipEntry {
+    let seen = Some(Sum::of(&std::fs::read(copy).unwrap()));
+    ZipEntry { zip: zip.into(), inner: copy.file_name().unwrap().into(), seen }
 }
 
 /// A zip holding `dunes.bmp`, the read-only picture beside it.
@@ -3713,8 +3719,8 @@ fn finish_zip_save(p: &mut Paint) -> Reply {
 fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_updates_the_zip_then_quits() {
     let (dir, pic) = read_only_picture();
     let zip = zip_of(dir.path(), "dunes.bmp");
-    let mut p = Paint::new(Some(pic));
-    p.zip_entry = Some((zip.clone(), "dunes.bmp".into(), false));
+    let mut p = Paint::new(Some(pic.clone()));
+    p.zip_entry = Some((out_of(&zip, &pic), false));
     p.doc.img.set(1, 1, BLACK);
     p.doc.dirty = true;
     p.confirm(Then::Quit);
@@ -3744,7 +3750,7 @@ fn a_jxl_copy_out_of_a_zip_encodes_on_the_worker_then_updates_the_zip() {
     p.encoder = |_, _, _| Ok(b"new".to_vec().into());
     p.wait = std::time::Duration::ZERO;
     p.path = Some(pic.clone());
-    p.zip_entry = Some((zip.clone(), "dunes.jxl".into(), true));
+    p.zip_entry = Some((out_of(&zip, &pic), true));
     p.doc.dirty = true;
     p.save();
     assert!(p.saving.is_some() && !p.zip_save.running());
@@ -3764,7 +3770,7 @@ fn a_close_pressed_during_a_jxl_save_into_a_zip_quits_once_the_zip_holds_it() {
     p.encoder = |_, _, _| Ok(b"new".to_vec().into());
     p.wait = std::time::Duration::ZERO;
     p.path = Some(pic.clone());
-    p.zip_entry = Some((zip, "dunes.jxl".into(), true));
+    p.zip_entry = Some((out_of(&zip, &pic), true));
     p.doc.dirty = true;
     p.save();
     p.event(MAIN, Event::CloseRequest, &mut ctx);
@@ -3791,7 +3797,7 @@ fn a_save_whose_encoder_refused_the_color_profile_says_so_and_a_close_waits_for_
         p.stamp = Stamp::of(&pic);
         if zipped {
             let zip = zip_of(dir.path(), "dunes.jxl");
-            p.zip_entry = Some((zip, "dunes.jxl".into(), true));
+            p.zip_entry = Some((out_of(&zip, &pic), true));
         }
         p.doc.dirty = true;
         p.save();
@@ -3842,9 +3848,10 @@ fn save_as_keeps_its_jpeg_quality_only_once_the_file_is_written() {
 #[test]
 fn closing_a_changed_gif_out_of_a_zip_asks_the_plain_question_as_yes_opens_save_as() {
     let dir = tempfile::tempdir().unwrap();
+    let gif = dir.file("anim.gif", b"old");
     let mut p = Paint::new(None);
-    p.path = Some(dir.path().join("anim.gif"));
-    p.zip_entry = Some((dir.path().join("Photos.zip"), "anim.gif".into(), false));
+    p.path = Some(gif.clone());
+    p.zip_entry = Some((out_of(&dir.path().join("Photos.zip"), &gif), false));
     p.doc.dirty = true;
     p.confirm(Then::Quit);
     assert_eq!(
@@ -3857,8 +3864,8 @@ fn closing_a_changed_gif_out_of_a_zip_asks_the_plain_question_as_yes_opens_save_
 fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
     let (dir, pic) = read_only_picture();
     let zip = zip_of(dir.path(), "dunes.bmp");
-    let mut p = Paint::new(Some(pic));
-    p.zip_entry = Some((zip.clone(), "dunes.bmp".into(), false));
+    let mut p = Paint::new(Some(pic.clone()));
+    p.zip_entry = Some((out_of(&zip, &pic), false));
     p.doc.img.set(1, 1, BLACK);
     p.doc.dirty = true;
     p.save();
@@ -3878,11 +3885,50 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
 }
 
 #[test]
+fn a_save_over_a_picture_that_changed_in_its_zip_asks_first_and_again_when_it_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let pic = dir.file("dunes.jxl", b"old");
+    let zip = zip_of(dir.path(), "dunes.jxl");
+    let mut p = Paint::new(None);
+    p.encoder = |_, _, _| Ok(b"new".to_vec().into());
+    p.path = Some(pic.clone());
+    p.zip_entry = Some((out_of(&zip, &pic), true));
+    p.doc.dirty = true;
+    p.save();
+    finish_zip_save(&mut p);
+    assert_eq!(held(&zip, "dunes.jxl"), b"new");
+
+    std::fs::write(&pic, b"their").unwrap();
+    std::fs::rename(zip_of(dir.path(), "dunes.jxl"), &zip).unwrap();
+    p.doc.dirty = true;
+    p.save();
+    finish_zip_save(&mut p);
+    let said = prompt_text(&p).unwrap();
+    assert!(said.starts_with("dunes.jxl has changed on disk"), "{said}");
+    assert_eq!(p.prompt.up().unwrap().0.fields.default, 1);
+    answer(&mut p, Some(1));
+    assert!(p.doc.dirty && !p.zip_save.running());
+    assert_eq!(held(&zip, "dunes.jxl"), b"their");
+
+    p.confirm(Then::Quit);
+    answer(&mut p, Some(0));
+    finish_zip_save(&mut p);
+    std::fs::write(&zip, reprisefs::zipwrite::EMPTY_ZIP).unwrap();
+    answer(&mut p, Some(0));
+    assert!(!finish_zip_save(&mut p).quit);
+    let said = prompt_text(&p).unwrap();
+    assert!(said.starts_with("dunes.jxl was deleted"), "{said}");
+    answer(&mut p, Some(0));
+    assert!(finish_zip_save(&mut p).quit);
+    assert_eq!(held(&zip, "dunes.jxl"), b"new");
+}
+
+#[test]
 fn yes_on_the_update_box_says_why_a_zip_cannot_be_written() {
     let (dir, pic) = read_only_picture();
     let zip = dir.file("Photos.zip", "not a zip");
-    let mut p = Paint::new(Some(pic));
-    p.zip_entry = Some((zip.clone(), "dunes.bmp".into(), false));
+    let mut p = Paint::new(Some(pic.clone()));
+    p.zip_entry = Some((out_of(&zip, &pic), false));
     p.doc.dirty = true;
     p.save();
     assert_eq!(prompt_up(&p).unwrap().0, Prompt::Update(None));

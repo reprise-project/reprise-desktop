@@ -382,8 +382,8 @@ impl Paint {
                 }
             }
             Found::Failed(why) => match (&to, &self.zip_entry) {
-                (Dest::Zip(_), Some((zip, _, _))) => {
-                    let text = reprisefs::zipwrite::failure(zip, &why);
+                (Dest::Zip(_), Some((entry, _))) => {
+                    let text = reprisefs::zipwrite::failure(&entry.zip, &why);
                     log::warn!("save into a zip: {why}");
                     self.save_refused(text);
                 }
