@@ -448,7 +448,9 @@ impl Bins {
         // Taken before the walk, so the item that moves is the one measured, and before the bin is
         // looked for, so that one that is gone is told as gone.
         let id = std::fs::symlink_metadata(path).map(|m| (m.dev(), m.ino()))?;
-        let (root, path) = self.record_of(path, true)?;
+        let folder = path.parent().unwrap_or(path);
+        let (root, path) =
+            self.record_of(path, true).map_err(|e| crate::ops::full_in(e, folder))?;
         self.refuse_immediate(&root)?;
         // An item on another drive is refused before any walk or move.
         if !recyclable_in(&root, &path) {
@@ -470,7 +472,7 @@ impl Bins {
         // Moved before any purge, so a refused move leaves every item in the trash. A move
         // within the drive takes no space: the trash is over its cap only until the purge.
         let before = bincap::used(&root);
-        let t = trash_at(&root, &path, id)?;
+        let t = trash_at(&root, &path, id).map_err(|e| crate::ops::full_in(e, folder))?;
         bincap::took(&root, &t, size, before);
         Ok(t)
     }
@@ -4908,6 +4910,19 @@ mod tests {
         assert!(failed.went.contains(&files("z")));
         assert!(!failed.went.contains(&files("stuck")));
         told(&counted, &failed.went);
+    }
+
+    #[test]
+    fn an_item_whose_record_a_full_drive_hides_as_lost_is_not_binned() {
+        let t = tempfile::tempdir().unwrap();
+        let bins = Bins::new(t.path().join("Trash"), Vec::new());
+        let file = t.file("a.txt", "a");
+        let binned = crate::testfs::hiding(crate::progress::Hidden::Error, 0, || {
+            bins.trash_only(&file, None).map(drop)
+        });
+        assert_eq!(binned.unwrap_err().kind(), io::ErrorKind::StorageFull);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "a");
+        assert_eq!(std::fs::read_dir(t.path().join("Trash/info")).unwrap().count(), 0);
     }
 
     #[test]
