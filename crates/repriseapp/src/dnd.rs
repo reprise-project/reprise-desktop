@@ -160,7 +160,7 @@ pub enum DropKind {
 pub struct Offered {
     /// Set for a URI list even when it holds web addresses.
     pub files: bool,
-    /// A browser's link ([`reprisefs::dropdata::pick_mime`]).
+    /// A browser's link, or files that a web page may have named: no drop opens them.
     pub link: bool,
     pub text: bool,
 }
@@ -169,7 +169,7 @@ impl Offered {
     pub fn from_mimes(mimes: &[String]) -> Offered {
         Offered {
             files: mime_for(mimes, DropKind::Files).is_some() || has(mimes, FILE_TRANSFER),
-            link: is_link(mimes),
+            link: is_link(mimes) || dropdata::from_browser(mimes) == Some(Browser::Page),
             text: mime_for(mimes, DropKind::Text).is_some(),
         }
     }
@@ -497,15 +497,16 @@ mod tests {
         let copies = Accept { preferred: Some(DragAction::Copy), ..any };
         // Firefox 162, its list of downloads.
         let list = ["application/x-moz-file", URI_LIST, "application/x-moz-custom-clipdata"];
-        let download = mimes(&list);
-        assert_eq!(any.answering(&download, false), Some(copies), "Shift still moves");
-        assert_eq!(there.answering(&download, false), Some(there), "a move leaves it");
-        assert_eq!(bin.answering(&download, false), Some(bin), "the Recycle Bin only moves");
+        for list in [&list[..], &["chromium/x-drag-id", URI_LIST]] {
+            let download = mimes(list);
+            assert_eq!(any.answering(&download, false), Some(copies), "Shift still moves");
+            assert_eq!(there.answering(&download, false), Some(there), "a move leaves it");
+            assert_eq!(bin.answering(&download, false), Some(bin), "the Recycle Bin only moves");
+        }
         let copy_only = Accept { actions: Actions { move_: false, ..Actions::ALL }, ..copies };
         for page in [
             &["application/x-moz-internal-item-list", URI_LIST][..],
             &[MOZ_URL, "application/x-moz-file-promise-url", URI_LIST],
-            &["chromium/x-drag-id", URI_LIST],
         ] {
             let of = mimes(page);
             assert_eq!(any.answering(&of, false), Some(copy_only), "{page:?}");
@@ -547,6 +548,14 @@ mod tests {
         let bare = mimes(&[MOZ_URL, "application/x-moz-file-promise-url", URI_LIST, "text/plain"]);
         let link = Offered { link: true, ..files };
         assert_eq!(Offered::from_mimes(&bare), link, "a page that took its HTML out");
+        for (list, link) in [
+            (["application/x-moz-internal-item-list", URI_LIST], true),
+            (["application/x-moz-file", URI_LIST], false),
+            (["chromium/x-drag-id", URI_LIST], false),
+        ] {
+            let offered = Offered { files: true, link, text: false };
+            assert_eq!(Offered::from_mimes(&mimes(&list)), offered, "{list:?}");
+        }
         assert_eq!(Offered::from_mimes(&mimes(&["image/png"])), Offered::default());
     }
 

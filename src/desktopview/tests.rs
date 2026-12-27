@@ -3218,7 +3218,7 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
 }
 
 #[test]
-fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
+fn a_launcher_takes_a_drag_of_files_but_no_web_addresses_and_none_that_a_page_names() {
     use reprisefs::dropdata::{MOZ_URL, URI_LIST};
     crate::spawn::record();
     // A program that is there, so the drop launches it and no box covers the next case.
@@ -3245,13 +3245,16 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
     c.bind_touch();
     h.roundtrip(&mut c);
     h.state.move_to(from.id, 500, 300);
-    let cases: [(&[&str], &str, Option<bool>); 3] = [
-        (&[URI_LIST, MOZ_URL], "https://a.test/", Some(false)),
-        (&[URI_LIST, MOZ_URL], "file:///d/a.txt", Some(true)),
-        (&[URI_LIST], "https://a.test/", None),
+    // With what the list says once it is read, and whether the launcher takes the drag.
+    let cases: [(&[&str], &str, Option<bool>, bool); 5] = [
+        (&[URI_LIST, MOZ_URL], "https://a.test/", Some(false), false),
+        (&[URI_LIST, MOZ_URL], "file:///d/a.txt", Some(true), true),
+        (&[URI_LIST], "https://a.test/", None, true),
+        (&["application/x-moz-internal-item-list", URI_LIST], "file:///d/a.txt", None, false),
+        (&["application/x-moz-file", URI_LIST], "file:///d/a.txt", None, true),
     ];
     let fingers = [false, true].into_iter().flat_map(|finger| cases.map(|case| (finger, case)));
-    for (finger, (mimes, list, files)) in fingers {
+    for (finger, (mimes, list, files, takes)) in fingers {
         let bytes = format!("{list}\r\n");
         if finger {
             h.pointer_to(5.0, 5.0);
@@ -3278,7 +3281,6 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
             h.roundtrip(&mut c);
         }
         assert_eq!(h.state.peeked_files(), files, "{mimes:?} {list}");
-        let takes = files != Some(false);
         assert_eq!(lit(&h), takes.then_some(0), "{mimes:?} {list}");
         assert_eq!(
             c.side.source_targets.last().cloned().flatten().is_some(),
@@ -3292,7 +3294,7 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
         }
         h.roundtrip(&mut c);
         h.until("the drag ends", |s| !s.drag_running());
-        if files == Some(true) {
+        if takes && list.starts_with("file") {
             h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
             assert_eq!(c.side.source_ends, [true], "the launcher took the drop");
             assert_eq!(c.side.source_sends, [URI_LIST], "the list is read once");
