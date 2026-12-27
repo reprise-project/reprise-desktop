@@ -470,9 +470,9 @@ fn heading_icon(n: &mut Node, places: &mut Places, icons: &mut IconCache) -> boo
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Held {
     Read,
-    /// It shows a + unread.
-    Plus,
-    /// It shows no +: it held no folder when last asked or read.
+    /// Whether it holds a folder is asked again.
+    Unread,
+    /// A mount point without a +: it held no folder when it was opened.
     Bare,
 }
 
@@ -480,15 +480,17 @@ pub enum Held {
 /// passes to [`read_kids`].
 pub fn held_children<'a>(
     node: &'a Node,
-    places: &'a [Place],
+    places: &'a Places,
 ) -> impl Iterator<Item = (&'a Place, Held)> {
-    (node.children.iter()).map(|c| {
-        let held = match (c.children.is_empty(), c.has_children) {
-            (false, _) => Held::Read,
-            (true, true) => Held::Plus,
-            (true, false) => Held::Bare,
+    let drives = places.get(node.id as usize) == Some(&Place::Computer);
+    (node.children.iter()).map(move |c| {
+        let place = &places[c.id as usize];
+        let held = match c.children.is_empty() {
+            false => Held::Read,
+            true if !c.has_children && (drives || places.is_mount(place)) => Held::Bare,
+            true => Held::Unread,
         };
-        (&places[c.id as usize], held)
+        (place, held)
     })
 }
 
@@ -500,8 +502,8 @@ pub type Chain = Vec<(Place, Kids)>;
 /// and its own icon.
 pub type Kids = Vec<(String, Place, Option<bool>, Own)>;
 
-/// For a host's thread. A mount point that shows no + in `held` ([`held_children`]) keeps none and
-/// is not read. `art` is in logical px, with the scale.
+/// For a host's thread. A mount point that is [`Held::Bare`] in `held` ([`held_children`]) keeps no
+/// + and is not read. `art` is in logical px, with the scale.
 pub fn read_kids(
     place: &Place,
     inp: &Inputs,
