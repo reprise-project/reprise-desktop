@@ -123,8 +123,8 @@ serde = "1"
 serde_json = "1"
 # Our fork's `patches` branch: upstream master (far ahead of the last release)
 # plus the fixes and APIs listed in `git log upstream/master..patches` there.
-smithay = { git = "https://github.com/reprise-project/smithay.git", rev = "b8a8147cea20c4eb0a1988e2d51f24a8c409cb02", default-features = false }
-smithay-drm-extras = { git = "https://github.com/reprise-project/smithay.git", rev = "b8a8147cea20c4eb0a1988e2d51f24a8c409cb02" }
+smithay = { git = "https://github.com/reprise-project/smithay.git", rev = "3e94cd1d030c5ed52875e661373078e60898f761", default-features = false }
+smithay-drm-extras = { git = "https://github.com/reprise-project/smithay.git", rev = "3e94cd1d030c5ed52875e661373078e60898f761" }
 tempfile = "3"
 tokio = "1"
 tokio-rustls = "0.26.6"
@@ -135,13 +135,6 @@ zbus = "6.9"
 # The runtime zbus runs its connections on, for tasks spawned beside them.
 zruntime = { version = "0.2", default-features = false, features = ["helper"] }
 zeroize = "1.9.1"
-
-# libdisplay-info 0.3.0 on crates.io takes only the C library below 0.4.
-# Our fork's `patches` branch adds 0.4 bindings and still builds against 0.3.
-[patch.crates-io]
-libdisplay-info = { git = "https://github.com/reprise-project/libdisplay-info-rs.git", rev = "a2890463af474e4ec3f0037d54d53caba2b9f38b" }
-libdisplay-info-derive = { git = "https://github.com/reprise-project/libdisplay-info-rs.git", rev = "a2890463af474e4ec3f0037d54d53caba2b9f38b" }
-libdisplay-info-sys = { git = "https://github.com/reprise-project/libdisplay-info-rs.git", rev = "a2890463af474e4ec3f0037d54d53caba2b9f38b" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
