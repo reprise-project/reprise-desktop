@@ -615,16 +615,18 @@ mod tests {
     }
 
     #[test]
-    fn work_on_a_drive_that_would_have_to_be_asked_for_it_closed_is_refused_at_once() {
+    fn work_is_kept_open_so_its_drive_is_not_asked_for_it_closed() {
+        use crate::progress::Hidden;
         let t = tempfile::tempdir().unwrap();
-        let keep = |left| {
-            crate::testfs::hiding(crate::progress::Hidden::Open, left, || {
+        let keep = |hidden, left| {
+            crate::testfs::hiding(hidden, left, || {
                 super::keep(t.path(), None, "a", "txt", b"work", None, None)
             })
         };
-        assert!(keep(40 << 10).is_err());
+        assert!(keep(Hidden::Nothing, 40 << 10).is_err(), "not sure on a drive about full");
         assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0);
-        let kept = keep(5 << 30).unwrap();
+        // The look at a closed file is what would find the cut.
+        let kept = keep(Hidden::Cut, 5 << 30).unwrap();
         assert_eq!(std::fs::read(kept.path()).unwrap(), b"work");
     }
 
