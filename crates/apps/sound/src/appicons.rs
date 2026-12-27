@@ -552,7 +552,7 @@ mod tests {
     fn the_small_and_large_icons_follow_the_sizes_asked_for() {
         let d = dirs("small");
         install(&d, "late-app");
-        let like = IconCache::new(IconTheme::load("hicolor", &[]));
+        let mut like = IconCache::new(IconTheme::load("hicolor", &[]));
         let calls = Arc::new(AtomicUsize::new(0));
         let blue = WindowIcon::Pixels { width: 1, height: 1, pixels: vec![BLUE] };
         let mut r = resolver(&d, counting(&calls, Some(blue)));
@@ -584,6 +584,11 @@ mod tests {
             "a window's icon at 200% text"
         );
         assert_eq!(calls.load(Ordering::SeqCst), 2, "the window asked for again");
+        like.set_scale(2);
+        r.icons(&list, &like, (16, 32));
+        land(&mut r);
+        let sharp = &r.icons(&list, &like, (16, 32))["w"].small;
+        assert_eq!(sharp.as_ref().map(|c| (c.width, c.scale())), Some((16, 2)));
     }
 
     #[test]
