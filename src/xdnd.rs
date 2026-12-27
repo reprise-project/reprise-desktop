@@ -890,8 +890,8 @@ mod tests {
                 "hidden" => _ = h.hide_x11(&x, target),
                 "closed" => {
                     x.conn().destroy_window(xid).expect("destroy_window");
-                    x.conn().flush().expect("X flush");
-                    h.until("the X11 window goes", |s| s.win(target).is_none());
+                    // The window goes from the list as it unmaps; the drag ends as it is destroyed.
+                    h.x11_handled(&x, next, "closed");
                 }
                 _ => {}
             }
