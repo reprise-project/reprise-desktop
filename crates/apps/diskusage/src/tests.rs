@@ -1372,3 +1372,18 @@ fn a_held_arrow_scrolls_the_list_on_until_the_release() {
     let down = (sb.x + 3, sb.bottom() - 3);
     repriseapp::hold_arrow_for_tests(&mut d, MAIN, down, &mut ctx, |d| d.list.view.top);
 }
+
+#[test]
+fn the_wheel_moves_the_folders_and_draws_the_rest_as_a_whole_frame_does() {
+    let t = tempfile::tempdir().unwrap();
+    for i in 0..90 {
+        fs::create_dir(t.path().join(format!("d{i}"))).unwrap();
+    }
+    let mut d = counted(t.path());
+    d.sync();
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    let r = d.list_rect(&ctx);
+    let at = (r.x + 60, r.y + 100);
+    let moved = repriseapp::check_wheel_for_tests(&mut d, MAIN, at, &mut ctx);
+    assert!(moved >= 12, "{moved} turns");
+}
