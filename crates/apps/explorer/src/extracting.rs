@@ -75,11 +75,9 @@ impl Drop for ClipCopies {
     }
 }
 
-/// Entries picked in a compressed folder: the archive, its listing when picked, and the entries'
-/// paths in it.
+/// Entries picked in a compressed folder: the archive, and the entries' paths in it.
 pub(crate) struct Picks {
     pub archive: PathBuf,
-    pub entries: Arc<Vec<reprisefs::archive::Entry>>,
     pub picked: Vec<PathBuf>,
     /// How many links below them stay out.
     pub links: usize,
@@ -274,7 +272,6 @@ impl Explorer {
         let picked: Vec<PathBuf> =
             (items.iter()).filter_map(|p| Some(self.place.archive_entry(p)?.1)).collect();
         (!picked.is_empty()).then(|| Picks {
-            entries: self.archives.kept(archive).unwrap_or_default(),
             archive: archive.clone(),
             links: self.archives.links_below(archive, &picked),
             picked,
@@ -470,10 +467,10 @@ impl Explorer {
                     Then::Clipboard(_) => (tr!("extracting-to-clipboard"), None),
                     Then::Into(dest) => (name(Some(&dest)), Some(dest)),
                 };
-                let Picks { archive, entries, picked, links: _ } = picks;
+                let Picks { archive, picked, links: _ } = picks;
                 let archive = (archive, self.archives.clone());
                 let into = (scratch, dest);
-                let job = archive::copy_job(archive, entries, picked, into, None, wake);
+                let job = archive::copy_job(archive, picked, into, None, wake);
                 (job, Kind::Extract, from, to)
             }
             Batch::AddToZip { zip, adds, shown, .. } => {

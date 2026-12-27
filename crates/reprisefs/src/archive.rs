@@ -2029,11 +2029,10 @@ pub fn links_left(archive: &Path, links: usize) -> Option<(String, String)> {
     (links > 0).then(|| (tr!("left-out-copy-title"), text()))
 }
 
-/// [`copy_tree_within`] into the empty folder of `scratch` on a job, the copies going on to `dest`.
-/// A cancelled one lands nothing, and a drag's is refused past `drag_most` bytes.
+/// [`copy_tree_within`] on a job, of the archive as it is now. A cancelled one lands nothing, and a
+/// drag's is refused past `drag_most` bytes.
 pub fn copy_job(
     (archive, archives): (PathBuf, Listings),
-    entries: Arc<Vec<Entry>>,
     picked: Vec<PathBuf>,
     (scratch, dest): (Scratch, Option<PathBuf>),
     drag_most: Option<u64>,
@@ -2043,11 +2042,12 @@ pub fn copy_job(
     ArchiveJob::on_thread("reprisefs-copy-out", meter, wake, move |m, send| {
         let into = scratch.path();
         let to = (into, dest.as_deref());
-        let key = archives.key(&archive);
-        let from = (archive.as_path(), key.as_ref());
-        let held = (&entries[..], &archives.links(&archive)[..]);
-        let copied = copy_tree_within(from, held, &picked, to, drag_most, m);
-        drop(key);
+        let copied = archives.entries_beside(&archive).and_then(|entries| {
+            let key = archives.key(&archive);
+            let from = (archive.as_path(), key.as_ref());
+            let held = (&entries[..], &archives.links(&archive)[..]);
+            copy_tree_within(from, held, &picked, to, drag_most, m)
+        });
         // A folder that could not be told finished would be erased whole, edits and all.
         let copied = match copied {
             Ok(copies) if !m.cancelled() => {
@@ -4266,19 +4266,19 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let base = t.path().join("archives");
         let archive = pack(t.path());
-        let entries = Arc::new(listed(&archive));
+        let archives = Listings::default();
+        archives.entries(&archive).unwrap();
+        let work = t.folder("saved");
+        work.file("top.txt", "longer than it was listed");
+        work.file("docs/a.txt", "a");
+        work.file("docs/new.txt", "new");
+        bsdtar(&work, &["-czf", &archive.to_string_lossy(), "top.txt", "docs"]);
         let picked = ["top.txt", "docs"].map(PathBuf::from).to_vec();
         let scratch = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = scratch.path().to_path_buf();
         let (wake, woke) = crate::testfs::waker();
-        let job = copy_job(
-            (archive.clone(), Listings::default()),
-            entries.clone(),
-            picked,
-            (scratch.clone(), None),
-            None,
-            wake,
-        );
+        let from = (archive.clone(), archives);
+        let job = copy_job(from, picked, (scratch.clone(), None), None, wake);
         let landed: Vec<PathBuf> = (job_events(job, woke).into_iter())
             .filter_map(|ev| match ev {
                 ArchiveEvent::Landed { into, .. } => Some(into),
@@ -4296,12 +4296,16 @@ pub(crate) mod tests {
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!((mode(&dir), mode(&base)), (0o700, 0o700));
         assert_eq!(std::fs::read_to_string(docs.join("a.txt")).unwrap(), "a");
+        assert_eq!(std::fs::read_to_string(top).unwrap(), "longer than it was listed");
+        assert!(
+            docs.join("new.txt").exists(),
+            "what the archive holds now, not when it was listed"
+        );
 
         let failed = Scratch::new_in(&base, &Store::Cache).unwrap();
         let (wake, woke) = crate::testfs::waker();
         let gone = vec![PathBuf::from("gone")];
-        let job =
-            copy_job((archive, Listings::default()), entries, gone, (failed, None), None, wake);
+        let job = copy_job((archive, Listings::default()), gone, (failed, None), None, wake);
         let events = job_events(job, woke);
         assert!(
             matches!(&events[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
@@ -4350,13 +4354,11 @@ pub(crate) mod tests {
     fn a_copy_job_cancelled_during_its_last_file_lands_nothing() {
         let t = tempfile::tempdir().unwrap();
         let archive = big_pack(t.path(), 64 << 20);
-        let entries = Arc::new(listed(&archive));
         let scratch = Scratch::new_in(&t.path().join("archives"), &Store::Cache).unwrap();
         let dir = scratch.path().to_path_buf();
         let picked = vec![PathBuf::from("big")];
         let (wake, woke) = crate::testfs::waker();
-        let job =
-            copy_job((archive, Listings::default()), entries, picked, (scratch, None), None, wake);
+        let job = copy_job((archive, Listings::default()), picked, (scratch, None), None, wake);
         job.meter().set_paused(true);
         until("the file is being written", || dir.join("big").exists());
         job.meter().cancel();
@@ -4423,7 +4425,7 @@ pub(crate) mod tests {
         let _bin = crate::trash::TempBin::at(t.path());
         let base = t.path().join("archives");
         let archive = pack(t.path());
-        let entries = Arc::new(listed(&archive));
+        let entries = listed(&archive);
         let top = (entries.iter()).find(|e| e.path == Path::new("top.txt")).unwrap();
         let opened = scratch_in(&base, 3600, &Store::Cache).unwrap();
         copy_out((&archive, None), top, &opened, &Meter::default()).unwrap();
@@ -4432,7 +4434,7 @@ pub(crate) mod tests {
         let picked = ["top.txt", "docs"].map(PathBuf::from).to_vec();
         let (wake, woke) = crate::testfs::waker();
         let to = (dragged.clone(), None);
-        job_events(copy_job((archive, Listings::default()), entries, picked, to, None, wake), woke);
+        job_events(copy_job((archive, Listings::default()), picked, to, None, wake), woke);
         dragged.hand_over();
         assert!(dir.join("docs/a.txt").exists());
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
