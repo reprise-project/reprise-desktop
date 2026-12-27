@@ -1727,6 +1727,41 @@ fn a_menu_closed_mid_unroll_fades_from_how_far_it_unrolled() {
 }
 
 #[test]
+fn menus_and_dialogs_keep_their_place_on_an_output_that_moves() {
+    type Open = fn(&mut crate::compositor::State, (i32, i32));
+    let opens: [(&str, Open); 3] = [
+        ("the Start menu and a submenu", |s, _| {
+            let bar = s.bars[1].tree;
+            s.open_start_menu(bar);
+            let opens = |i: &MenuItem| matches!(i, MenuItem::Entry { submenu: true, .. });
+            let row = s.menus[0].items.iter().position(opens).expect("Programs");
+            s.open_submenu(0, row);
+        }),
+        ("a right click menu", |s, (x, y)| s.open_desktop_menu((x + 300, y + 200))),
+        ("Run", |s, _| s.open_dialog(crate::dialog::Dialog::run(&[]))),
+    ];
+    for (what, open) in opens {
+        let mut h = crate::harness::Harness::new();
+        let [one, two] = ["TEST-1", "TEST-2"].map(|name| h.output(name, 1024, 768));
+        h.pointer_to(1700.0, 400.0);
+        open(&mut h.state, (1024, 0));
+        h.dispatch();
+        let places = |h: &crate::harness::Harness| -> Vec<(i32, i32)> {
+            let b = h.state.layout_box(Some(&two));
+            (h.state.menus.iter().map(|m| (m.x, m.y)))
+                .chain(h.state.dialogs.views.iter().map(|v| (v.x, v.y)))
+                .map(|(x, y)| (x - b.x, y - b.y))
+                .collect()
+        };
+        let was = places(&h);
+        assert!(!was.is_empty() && was.iter().all(|at| at.0 >= 0), "{what} is on TEST-2");
+        h.unplug(&one);
+        assert_eq!(h.state.layout_box(Some(&two)).x, 0, "TEST-2 takes TEST-1's place");
+        assert_eq!(places(&h), was, "{what}");
+    }
+}
+
+#[test]
 fn a_menu_fading_on_an_output_that_goes_goes_with_it() {
     let mut h = fading("fade", false);
     h.state.open_desktop_menu((300, 300));
