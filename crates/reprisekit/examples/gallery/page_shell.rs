@@ -915,9 +915,9 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
             pixels: under.pixels.clone(),
         };
         let at = (22.0, 36.0);
-        let mut loupe = Canvas::new(colorpick::W as u32, colorpick::H as u32);
+        let r = colorpick::layout(at, (w, h), colorpick::cell(text, px)).loupe;
+        let mut loupe = Canvas::new(r.width as u32, r.height as u32);
         colorpick::draw(&mut loupe, text, px, &still, at);
-        let r = colorpick::layout(at, (w, h)).loupe;
         under.blit_canvas(r.x, r.y, &loupe);
         c.blit_canvas(745, 8596, &under);
     }

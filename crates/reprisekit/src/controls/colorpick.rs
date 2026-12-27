@@ -17,14 +17,13 @@ use crate::textedit::keysym;
 use crate::theme::{Color, Theme, packed};
 use accesskit::{NodeId, Role};
 
-/// The loupe's cells a side (odd, so one sits under the point) and each cell's logical size.
-pub const CELLS: i32 = 9;
-pub const CELL: i32 = 12;
+/// The loupe's cells a side (odd, so one sits under the point) and the least logical size of each
+/// ([`cell`]).
+const CELLS: i32 = 9;
+const CELL: i32 = 12;
 /// The loupe's gap from the point, and the readout strip under the grid.
-pub const GAP: i32 = 20;
-pub const READOUT_H: i32 = 22;
-pub const W: i32 = CELLS * CELL + 2;
-pub const H: i32 = W + READOUT_H;
+const GAP: i32 = 20;
+const READOUT_H: i32 = 22;
 
 const BLACK: Color = Color::rgb(0, 0, 0);
 const WHITE: Color = Color::rgb(255, 255, 255);
@@ -124,27 +123,37 @@ impl ColorPick {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub loupe: Rect,
-    /// The grid's first cell; cell (i, j) is `CELL` px on from it.
+    /// The grid's first cell; cell (i, j) is that many cells on from it.
     pub grid: Rect,
     pub center: Rect,
     pub swatch: Rect,
     pub label: Rect,
 }
 
+/// The logical size of a loupe's cell at text size `px`: the readout holds every code.
+pub fn cell(text: &TextRenderer, px: u32) -> i32 {
+    let wide = |c| text.advance(c, false, px);
+    let digit = "0123456789ABCDEF".chars().map(wide).max().unwrap_or(0);
+    let missing = wide('#') + 6 * digit - layout((0.0, 0.0), (0, 0), CELL).label.width;
+    CELL + (missing.max(0) + CELLS - 1) / CELLS
+}
+
 /// Beside `point` on an output of logical `size`.
-pub fn layout(point: (f64, f64), size: (i32, i32)) -> Layout {
+pub fn layout(point: (f64, f64), size: (i32, i32), cell: i32) -> Layout {
     let place = |p: f64, len: i32, room: i32| {
         let p = p as i32;
         if p + GAP + len <= room { p + GAP } else { (p - GAP - len).max(0) }
     };
-    parts(Rect::new(place(point.0, W, size.0), place(point.1, H, size.1), W, H))
+    let w = CELLS * cell + 2;
+    let h = w + READOUT_H;
+    parts(Rect::new(place(point.0, w, size.0), place(point.1, h, size.1), w, h), cell)
 }
 
-fn parts(loupe: Rect) -> Layout {
-    let grid = Rect::new(loupe.x + 1, loupe.y + 1, CELL, CELL);
+fn parts(loupe: Rect, cell: i32) -> Layout {
+    let grid = Rect::new(loupe.x + 1, loupe.y + 1, cell, cell);
     let half = CELLS / 2;
-    let center = Rect::new(grid.x + half * CELL, grid.y + half * CELL, CELL, CELL);
-    let strip = Rect::new(loupe.x + 1, loupe.bottom() - READOUT_H, W - 2, READOUT_H - 1);
+    let center = Rect::new(grid.x + half * cell, grid.y + half * cell, cell, cell);
+    let strip = Rect::new(loupe.x + 1, loupe.bottom() - READOUT_H, loupe.width - 2, READOUT_H - 1);
     let swatch = Rect::new(strip.x + 3, strip.y + 3, strip.height - 6, strip.height - 6);
     let label =
         Rect::new(swatch.right() + 6, strip.y, strip.right() - swatch.right() - 6, strip.height);
@@ -156,16 +165,17 @@ pub fn hex(argb: u32) -> String {
     format!("#{r:02X}{g:02X}{b:02X}")
 }
 
-/// Fills `c` ([`W`] x [`H`] logical, at any scale): a cell is one device pixel of the still at
-/// every scale.
+/// Fills `c`, of the size of [`layout`]'s loupe at the [`cell`] of `px` and at any scale: a cell is
+/// one device pixel of the still at every scale.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, px: u32, still: &Still, p: (f64, f64)) {
-    let lay = parts(Rect::new(0, 0, W, H));
+    let size = cell(text, px);
+    let lay = parts(Rect::new(0, 0, c.width as i32, c.height as i32), size);
     let (cx, cy) = still.device_point(p);
     let half = CELLS / 2;
     c.fill_rect(lay.loupe, BLACK);
     for j in 0..CELLS {
         for i in 0..CELLS {
-            let cell = Rect::new(lay.grid.x + i * CELL, lay.grid.y + j * CELL, CELL, CELL);
+            let cell = Rect::new(lay.grid.x + i * size, lay.grid.y + j * size, size, size);
             c.fill_rect(cell, packed(still.pixel(cx + i - half, cy + j - half)));
         }
     }
@@ -203,10 +213,10 @@ pub fn draw_tip(tip: &ModeTip, theme: &Theme, text: &TextRenderer) -> Canvas {
     draw_noted_tip(theme, text, &tip.label, tip.id)
 }
 
-/// At the top of an output of `size`, or at its bottom while the point or the loupe is at the top.
-pub fn tip_rect(tip: &ModeTip, p: (f64, f64), size: (i32, i32)) -> Rect {
-    let point = Rect::new(p.0 as i32, p.1 as i32, 1, 1);
-    let taken = layout(p, size).loupe.union(&point);
+/// At the top of an output of `size`, or at its bottom while the point or its `loupe` is at the
+/// top.
+pub fn tip_rect(tip: &ModeTip, p: (f64, f64), loupe: Rect, size: (i32, i32)) -> Rect {
+    let taken = loupe.union(&Rect::new(p.0 as i32, p.1 as i32, 1, 1));
     place_mode(tip.size, Rect::new(0, 0, size.0, size.1), Some(taken), None, false).0
 }
 
@@ -223,11 +233,12 @@ pub fn access(
     m: &ColorPick,
     still: &Still,
     size: (i32, i32),
+    cell: i32,
     tree: &mut Tree,
     parent: NodeId,
 ) -> Option<NodeId> {
     let p = m.point?;
-    let mut n = access::node(Role::ColorWell, layout(p, size).loupe);
+    let mut n = access::node(Role::ColorWell, layout(p, size, cell).loupe);
     let value = hex(still.sample(p)).to_lowercase();
     n.set_label(value.as_str());
     n.set_value(value);
@@ -273,11 +284,24 @@ mod tests {
 
     #[test]
     fn the_loupe_sits_below_right_and_flips_off_the_edges() {
-        let loupe = |(x, y): (i32, i32), screen| layout((x.into(), y.into()), screen).loupe;
+        let loupe = |(x, y): (i32, i32), screen| layout((x.into(), y.into()), screen, CELL).loupe;
         assert_eq!(loupe((10, 10), (1920, 1080)), Rect::new(30, 30, 110, 132));
         assert_eq!(loupe((1915, 1075), (1920, 1080)), Rect::new(1785, 923, 110, 132));
         // No room either side: pinned to the top-left.
         assert_eq!(loupe((50, 50), (120, 140)), Rect::new(0, 0, 110, 132));
+    }
+
+    #[test]
+    fn the_readout_holds_every_code_at_each_text_size() {
+        let text = TextRenderer::load(&FontConfig::default());
+        assert_eq!(cell(&text, 11), CELL);
+        for px in [11, 14, 17, 22] {
+            let label = layout((10.0, 10.0), (1920, 1080), cell(&text, px)).label;
+            for digit in "0123456789ABCDEF".chars() {
+                let code = format!("#{}", digit.to_string().repeat(6));
+                assert!(text.measure(&code, false, px) <= label.width, "{code} at {px} px");
+            }
+        }
     }
 
     #[test]
@@ -286,7 +310,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let size = (1280, 720);
         let tip = tip(&app, &text, &Theme::default(), size.0, 1);
-        let at = |p| tip_rect(&tip, p, size);
+        let at = |p| tip_rect(&tip, p, layout(p, size, CELL).loupe, size);
         let (top, low) = (at((640.0, 400.0)), at((640.0, 60.0)));
         assert!(top.y < 100 && low.bottom() > 620, "{top:?} {low:?}");
         for (x, y) in [(top.x - 40, 30), (top.right() - 1, top.bottom() - 1), (640, 0)] {
@@ -307,7 +331,7 @@ mod tests {
     fn the_loupe_shows_the_pixels_round_the_point_with_a_readout() {
         let text = TextRenderer::load(&FontConfig::default());
         let still = ramp((200, 190), 200, 190);
-        let mut c = Canvas::new(W as u32, H as u32);
+        let mut c = Canvas::new(110, 132);
         draw(&mut c, &text, 11, &still, (40.0, 30.0));
         // Cell (0, 0) is the pixel 4 up and 4 left.
         assert_eq!(c.get(0, 0), 0xff00_0000);
@@ -330,9 +354,9 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         // A 100x95 output captured at scale 2.
         let still = ramp((100, 95), 200, 190);
-        let mut c = Canvas::with_scale(W as u32, H as u32, 2);
+        let mut c = Canvas::with_scale(110, 132, 2);
         draw(&mut c, &text, 11, &still, (20.0, 15.0));
-        let at = |x: i32, y: i32| c.pixels[(y * 2 * W + x) as usize];
+        let at = |x: i32, y: i32| c.pixels[(y * 220 + x) as usize];
         assert_eq!(c.device_size(), (220, 264));
         assert_eq!(at(1, 1), 0xff00_0000, "the frame is 2 device px");
         // Logical (20, 15) is device (40, 30), so cell (0, 0) is device (36, 26).
@@ -369,9 +393,9 @@ mod tests {
         let still = ramp((100, 50), 100, 50);
         let mut tree = Tree::window("Pick a colour", (100, 50));
         let mut m = ColorPick::default();
-        assert_eq!(access(&m, &still, (100, 50), &mut tree, access::ROOT), None);
+        assert_eq!(access(&m, &still, (100, 50), CELL, &mut tree, access::ROOT), None);
         m.motion((10.0, 20.0));
-        let id = access(&m, &still, (100, 50), &mut tree, access::ROOT).unwrap();
+        let id = access(&m, &still, (100, 50), CELL, &mut tree, access::ROOT).unwrap();
         let n = tree.get(id).unwrap();
         assert_eq!(n.role(), Role::ColorWell);
         assert_eq!(n.value(), Some("#00140a"));

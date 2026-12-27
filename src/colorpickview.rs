@@ -127,20 +127,21 @@ impl Pick {
 /// A colour well on the output under the point, valued by the pixel there.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     let v = state.panels.colorpick.as_ref()?;
-    let mut tree = pick_access(&v.pick)?;
+    let cell = colorpick::cell(&state.text, state.config.theme.fonts.size_px);
+    let mut tree = pick_access(&v.pick, cell)?;
     if let Some(tip) = &v.tip {
         colorpick::access_tip(&tip.app, tip.at, &mut tree, reprisekit::access::ROOT);
     }
     Some(tree)
 }
 
-fn pick_access(pick: &Pick) -> Option<reprisekit::access::Tree> {
+fn pick_access(pick: &Pick, cell: i32) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let (r, still, p) = still_at(&pick.stills, pick.model.point()?)?;
     let mut local = ColorPick::default();
     local.motion(p);
     let mut tree = crate::access::root(Role::Window, &tr!("dlg-colour-title"), r);
-    colorpick::access(&local, still, (r.width, r.height), &mut tree, ROOT)?;
+    colorpick::access(&local, still, (r.width, r.height), cell, &mut tree, ROOT)?;
     Some(tree)
 }
 
@@ -336,22 +337,22 @@ impl State {
         let Some((r, still, local)) = still_at(&v.pick.stills, p) else {
             return;
         };
-        let place = colorpick::layout(local, (r.width, r.height)).loupe;
+        let (size, px) = ((r.width, r.height), self.config.theme.fonts.size_px);
+        let place = colorpick::layout(local, size, colorpick::cell(&self.text, px)).loupe;
         let out = self.output_at(p.0, p.1);
         let target = self.target_at(out.as_ref());
         let scale = target.scale();
-        let mut c = Canvas::with_scale(colorpick::W as u32, colorpick::H as u32, scale);
-        colorpick::draw(&mut c, &self.text, self.config.theme.fonts.size_px, still, local);
+        let mut c = Canvas::with_scale(place.width as u32, place.height as u32, scale);
+        colorpick::draw(&mut c, &self.text, px, still, local);
         let (dw, dh) = c.device_size();
         let mut flat = Canvas::new(dw, dh);
         flat.pixels = c.pixels;
         upload_scaled(&mut self.scene, v.loupe, &flat, scale);
         self.scene.set_position(v.loupe, r.x + place.x, r.y + place.y);
-        let size = (r.width, r.height);
         let State { panels, config, scene, text, .. } = self;
         if let Some(tip) = panels.colorpick.as_mut().and_then(|v| v.tip.as_mut()) {
             let shown = colorpick::tip(&tip.app, text, &config.theme, r.width, scale);
-            tip.at = colorpick::tip_rect(&shown, local, size);
+            tip.at = colorpick::tip_rect(&shown, local, place, size);
             let (theme, text) = (config.theme.scaled(scale), text.for_target(target));
             upload_scaled(scene, tip.buffer, &colorpick::draw_tip(&shown, &theme, text), scale);
             scene.set_position(tip.buffer, r.x + tip.at.x, r.y + tip.at.y);
@@ -568,10 +569,10 @@ mod tests {
     #[test]
     fn the_loupe_reads_as_a_colour_well_valued_by_the_pixel_on_the_output_under_the_point() {
         use reprisekit::access::accesskit::Role;
-        let t = pick_access(&view((120.0, 100.0))).expect("a tree");
+        let t = pick_access(&view((120.0, 100.0)), 12).expect("a tree");
         let (_, well) = (t.nodes()).find(|(_, n)| n.role() == Role::ColorWell).expect("the loupe");
         assert_eq!(well.value(), Some("#aabbcc"));
-        assert!(pick_access(&view((5.0, 5.0))).is_none(), "no output under the point");
+        assert!(pick_access(&view((5.0, 5.0)), 12).is_none(), "no output under the point");
     }
 
     #[test]
