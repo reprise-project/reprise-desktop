@@ -301,7 +301,7 @@ impl Host {
         let focus = built.as_ref().map(crate::focusreport::focus_rect);
         let focused = self.focus == Some(id);
         let s = &mut self.slots[i];
-        let waits = s.mapped && s.activation.waits(s.suspended);
+        let waits = s.mapped && s.activation.waits(s.suspended.is_some());
         s.access.publish(focused, waits, || built.take().unwrap_or_else(build));
         if let Some(rect) = focus {
             self.report_focus(i, rect);

@@ -226,8 +226,7 @@ impl Host {
         // Read once: the clear, the motion frame and the copy must agree on it.
         let keeps = self.app.keeps_canvas(id);
         let mut canvas = std::mem::replace(&mut self.slots[i].canvas, Canvas::new(0, 0));
-        let mut fresh =
-            (canvas.width, canvas.height, canvas.target()) == (w as u32, h as u32, target);
+        let mut fresh = draws_over(&canvas, (w, h), target);
         let last = self.slots[i].last_drawn();
         let only = match motion_only {
             true => Some(Only::Motion),
@@ -559,6 +558,12 @@ fn set_opaque(
         }
         Err(e) => log::warn!("opaque region: {e}"),
     }
+}
+
+/// `canvas` holds the last frame, and at this size and target.
+fn draws_over(canvas: &Canvas, (w, h): (i32, i32), target: Target) -> bool {
+    !canvas.pixels.is_empty()
+        && (canvas.width, canvas.height, canvas.target()) == (w as u32, h as u32, target)
 }
 
 /// To another field, into the first one or out of the last.
@@ -1038,6 +1043,21 @@ mod tests {
             ("A is turned", &[turned], a, turned),
         ] {
             assert_eq!(screen_size(outputs.iter().copied(), told), want, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_frame_starts_anew_at_another_size_or_target_or_once_the_last_one_was_given_back() {
+        let last = Canvas::with_target(40, 30, Target::plain(2));
+        let mut given_back = last.clone();
+        given_back.pixels = Vec::new();
+        for (what, canvas, size, scale, over) in [
+            ("the same", &last, (40, 30), 2, true),
+            ("resized", &last, (40, 31), 2, false),
+            ("rescaled", &last, (40, 30), 1, false),
+            ("given back", &given_back, (40, 30), 2, false),
+        ] {
+            assert_eq!(draws_over(canvas, size, Target::plain(scale)), over, "{what}");
         }
     }
 

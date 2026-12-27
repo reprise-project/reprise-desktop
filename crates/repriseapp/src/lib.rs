@@ -236,6 +236,7 @@ struct Slot {
     attached: usize,
     /// What each buffer lags `canvas` by.
     stale: [draw::Stale; 2],
+    /// Without its pixels once the window gave them back ([`Slot::give_back_pictures`]).
     canvas: Canvas,
     /// Per slot, sized for one buffer and replaced on resize: a shared pool doubles on every
     /// busy-buffer miss during a resize until `wl_shm_pool.resize` overflows.
@@ -252,8 +253,8 @@ struct Slot {
     declared: Option<windows::Limits>,
     /// A toplevel's; a flyout goes by the keyboard.
     activation: Activation,
-    /// Nothing of the toplevel is shown.
-    suspended: bool,
+    /// Since when nothing of the toplevel is shown.
+    suspended: Option<std::time::Instant>,
     fullscreen: bool,
     configured: bool,
     /// The whole window; `changed` holds the parts.

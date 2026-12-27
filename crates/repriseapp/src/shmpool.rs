@@ -41,6 +41,25 @@ pub(crate) fn create_buffer(
     Ok((buffer, &mut pool.raw_data_mut(&slot)[..len]))
 }
 
+/// Drops the released ones of `buffers` and frees their pages: the compositor keeps the pool of a
+/// window's last buffer mapped, so the drop alone frees nothing.
+pub(crate) fn give_back(pool: &mut Option<SlotPool>, buffers: &mut [Option<Buffer>; 2]) {
+    let Some(mapped) = pool else {
+        return;
+    };
+    for b in buffers.iter_mut() {
+        if let Some(pixels) = b.as_ref().and_then(|b| b.canvas(mapped)) {
+            // SAFETY: the slot has these whole pages of the shared mapping to itself, and the
+            // buffer goes, so nothing reads the zeros they hold from here on.
+            unsafe { libc::madvise(pixels.as_mut_ptr().cast(), pixels.len(), libc::MADV_REMOVE) };
+            *b = None;
+        }
+    }
+    if buffers.iter().all(Option::is_none) {
+        *pool = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,15 +80,41 @@ mod tests {
         assert_eq!(whole_pages(page + 1), 2 * page);
     }
 
-    #[test]
-    fn the_pool_stays_whole_pages_as_it_grows() {
-        // Nothing answers: the pool only sends.
-        let (ours, _peer) = UnixStream::pair().unwrap();
+    /// Nothing answers: the pool only sends. The connection lives as long as the second value.
+    fn pool(bytes: usize) -> (SlotPool, impl Sized) {
+        let (ours, peer) = UnixStream::pair().unwrap();
         let conn = Connection::from_socket(ours).unwrap();
         let queue = conn.new_event_queue::<State>();
         let registry = conn.display().get_registry(&queue.handle(), ());
         let shm = registry.bind::<wl_shm::WlShm, _, _>(1, 1, &queue.handle(), ());
-        let mut pool = new_pool(100 * 30 * 4, &SimpleGlobal::<_, 1>::from_bound(shm)).unwrap();
+        (new_pool(bytes, &SimpleGlobal::<_, 1>::from_bound(shm)).unwrap(), (conn, queue, peer))
+    }
+
+    #[test]
+    fn a_released_buffer_frees_its_pages_and_one_the_compositor_holds_keeps_its_picture() {
+        let (mut mapped, _conn) = pool(100 * 30 * 4);
+        let mut buffers = [(); 2].map(|()| {
+            let (buffer, pixels) = create_buffer(&mut mapped, 100, 30).unwrap();
+            pixels.fill(7);
+            Some(buffer)
+        });
+        let [released, held] = buffers.each_ref().map(|b| b.as_ref().unwrap().slot());
+        buffers[1].as_ref().unwrap().activate().unwrap();
+        let mut pool = Some(mapped);
+        give_back(&mut pool, &mut buffers);
+        assert_eq!(buffers.each_ref().map(Option::is_some), [false, true]);
+        let mapped = pool.as_mut().unwrap();
+        let bytes = 100 * 30 * 4;
+        assert!(mapped.raw_data_mut(&released)[..bytes].iter().all(|&b| b == 0));
+        assert!(mapped.raw_data_mut(&held)[..bytes].iter().all(|&b| b == 7));
+        buffers[1].as_ref().unwrap().deactivate().unwrap();
+        give_back(&mut pool, &mut buffers);
+        assert!(pool.is_none() && buffers[1].is_none());
+    }
+
+    #[test]
+    fn the_pool_stays_whole_pages_as_it_grows() {
+        let (mut pool, _conn) = pool(100 * 30 * 4);
         let mut buffers = Vec::new();
         for (w, h) in [(100, 30), (100, 30), (333, 77), (7, 3)] {
             let (buffer, pixels) = create_buffer(&mut pool, w, h).unwrap();

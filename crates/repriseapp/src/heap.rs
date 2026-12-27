@@ -1,8 +1,8 @@
-//! The heap of a program that stays up for the whole session.
+//! What a program gives back while it stays up: free heap, and the pictures of hidden windows.
 
-use crate::Host;
+use crate::{Host, Slot, shmpool};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 static RESIDENT: AtomicBool = AtomicBool::new(false);
 
@@ -55,6 +55,30 @@ impl Host {
                 reprisefs::malloc::trim();
             }
         });
+    }
+}
+
+/// A look at another desktop and back finds the window's pictures still there.
+pub(crate) const HIDDEN: Duration = Duration::from_secs(10);
+
+impl Slot {
+    /// The compositor shows the window, its previews and its captures from a copy of its own. The
+    /// canvas keeps its size and target: a new size or screen is compared with them.
+    fn give_back_pictures(&mut self) {
+        self.canvas.pixels = Vec::new();
+        shmpool::give_back(&mut self.pool, &mut self.buffers);
+        if let Some(layer) = &mut self.layer {
+            layer.give_back();
+        }
+    }
+}
+
+impl Host {
+    /// In each turn: a buffer may be released late, and a hidden window may draw.
+    pub(crate) fn settle_pictures(&mut self) {
+        let now = Instant::now();
+        let hidden = |s: &&mut Slot| s.suspended.is_some_and(|since| now >= since + HIDDEN);
+        self.slots.iter_mut().filter(hidden).for_each(Slot::give_back_pictures);
     }
 }
 

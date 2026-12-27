@@ -272,7 +272,7 @@ impl Host {
             wanted: size,
             declared: None,
             activation: crate::Activation::NEW,
-            suspended: false,
+            suspended: None,
             fullscreen: false,
             configured: false,
             dirty: true,
@@ -919,10 +919,17 @@ impl WindowHandler for Host {
             s.access.state.dirty = true;
         }
         let suspended = configure.state.contains(WindowState::SUSPENDED);
-        let suspend_changed = std::mem::replace(&mut s.suspended, suspended) != suspended;
+        let suspend_changed = s.suspended.is_some() != suspended;
+        if suspend_changed {
+            s.suspended = suspended.then(Instant::now);
+        }
         let full = configure.is_fullscreen();
         let full_changed = std::mem::replace(&mut s.fullscreen, full) != full;
         if suspend_changed {
+            if suspended {
+                // For the turn in which `settle_pictures` finds the wait over.
+                crate::timers::once(&self.loop_handle, crate::heap::HIDDEN, |_| {});
+            }
             self.send(id, Event::Suspended(suspended));
         }
         if full_changed && id == MAIN {
