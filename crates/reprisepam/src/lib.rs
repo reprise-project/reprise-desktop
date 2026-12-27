@@ -16,6 +16,7 @@ pub mod ffi {
     pub const PAM_MAXTRIES: c_int = 11;
     pub const PAM_NEW_AUTHTOK_REQD: c_int = 12;
     pub const PAM_CONV_ERR: c_int = 19;
+    pub const PAM_AUTHTOK_ERR: c_int = 20;
     pub const PAM_TRY_AGAIN: c_int = 24;
 
     pub const PAM_PROMPT_ECHO_OFF: c_int = 1;
