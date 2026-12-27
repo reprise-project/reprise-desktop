@@ -702,13 +702,13 @@ fn each_helper_exit_tells_its_own_message() {
         told(127, "No authentication agent found.\n\nThis incident has been reported.\n"),
         Err("The change was not authorized.\n\nNo authentication agent found.".into())
     );
-    let missing = loginhost::apply(&cfg, None, "none", &|_: &[u8]| {
-        Err(io::Error::from(io::ErrorKind::NotFound))
+    let refused = loginhost::apply(&cfg, None, "none", &|_: &[u8]| {
+        Err(io::Error::from(io::ErrorKind::PermissionDenied))
     });
     assert_eq!(
-        missing,
+        refused,
         Err(Unsaved::Failed(
-            "The login manager's settings could not be saved.\n\nentity not found".into()
+            "The login manager's settings could not be saved.\n\nAccess is denied.".into()
         ))
     );
 }

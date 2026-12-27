@@ -34,7 +34,7 @@ fn switch(on: bool) -> Reading {
         let argv = [screenreader::PROGRAM.into()];
         let started = repriseapp::spawn_in(&argv, None, Some(&screenreader::APP));
         std::thread::sleep(POLL);
-        started.err().map(|e| tr!("readerhost-not-started", why = ioerr::why(&e)))
+        started.err().map(|e| tr!("readerhost-not-started", why = ioerr::start_why(&e)))
     } else {
         (screenreader::stop(POLL) == Stopped::StillRuns).then(|| tr!("readerhost-not-stopped"))
     };

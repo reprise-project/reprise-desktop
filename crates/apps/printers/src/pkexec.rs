@@ -230,10 +230,11 @@ fn exec(verbs: &[Verb], stdin: Option<File>) -> std::result::Result<String, Fail
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| before(format!("{PKEXEC}: {e}")))?;
+        .map_err(|e| before(format!("{PKEXEC}: {}", reprisekit::ioerr::why_ended(&e))))?;
     let stdout = reader(child.stdout.take());
     let stderr = reader(child.stderr.take());
-    let status = waited(child, LIMIT).map_err(|e| before(format!("{PKEXEC}: {e}")))?;
+    let status = waited(child, LIMIT)
+        .map_err(|e| before(format!("{PKEXEC}: {}", reprisekit::ioerr::why_ended(&e))))?;
     let Some(status) = status else {
         log::warn!("{what}: stopped waiting after {LIMIT:?}");
         return Err(before(kit_tr!("polkit-gave-up")));

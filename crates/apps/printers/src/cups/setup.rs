@@ -279,7 +279,7 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
                 Error::Refused(tr!(
                     "cups-file-unreadable",
                     path = path.display().to_string(),
-                    why = e.to_string()
+                    why = reprisekit::ioerr::why(&e)
                 ))
             })?;
             req = req.with_data(data.clone());

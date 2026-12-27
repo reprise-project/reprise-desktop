@@ -156,8 +156,9 @@ pub(crate) fn apply(
     tag: &str,
     run: &dyn Fn(&[u8]) -> io::Result<Output>,
 ) -> Result<(), Unsaved> {
-    let out = run(&save_request(tag, &cfg.to_toml(), picture))
-        .map_err(|e| Unsaved::Failed(format!("{}\n\n{e}", not_saved())))?;
+    let out = run(&save_request(tag, &cfg.to_toml(), picture)).map_err(|e| {
+        Unsaved::Failed(format!("{}\n\n{}", not_saved(), reprisekit::ioerr::why_ended(&e)))
+    })?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     let why = pkexec::said(&stderr);
     let with_why = |head: &str| match why.is_empty() {
@@ -278,7 +279,8 @@ fn read_picture(path: &Path) -> Result<Vec<u8>, String> {
     let read = std::fs::File::open(path)
         .and_then(|f| f.take(MAX_PICTURE as u64 + 1).read_to_end(&mut bytes));
     if let Err(e) = read {
-        return Err(format!("{}\n\n{}: {e}", not_saved(), path.display()));
+        let why = reprisekit::ioerr::why_ended(&e);
+        return Err(format!("{}\n\n{}: {why}", not_saved(), path.display()));
     }
     match check_picture(&bytes) {
         Ok(()) => Ok(bytes),

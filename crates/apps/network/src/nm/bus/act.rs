@@ -591,7 +591,7 @@ async fn nmcli_import(path: &std::path::Path, kind: &str) -> Result<Option<Strin
             let _ = tx.send_blocking(match out {
                 Ok(o) if o.status.success() => Ok(added_uuid(&String::from_utf8_lossy(&o.stdout))),
                 Ok(o) => Err(import_error(&String::from_utf8_lossy(&o.stderr))),
-                Err(e) => Err(tr!("nm-nmcli-failed", why = reprisekit::ioerr::why(&e))),
+                Err(e) => Err(tr!("nm-nmcli-failed", why = reprisekit::ioerr::start_why(&e))),
             });
         })
         .map_err(|e| e.to_string())?;
