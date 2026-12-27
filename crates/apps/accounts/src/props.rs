@@ -616,13 +616,14 @@ impl Props {
         page.set_check(OFF, self.user.off);
         page.set_text(OFF, &off_label(&self.user));
         page.set_enabled(OFF, may_switch(&self.user, last_admin));
+        self.sheet.pages[TAB_PASSWORD].set_check(AT_LOGIN, false);
         self.wipe_passwords();
         self.sync();
     }
 
     /// What `user`, as read back, has by now is no edit any more, and a field nobody edited follows
-    /// it. The password mode and Off are left to their setters. `picture`: the picked one is set.
-    pub fn partly_applied(&mut self, user: User, picture: bool) {
+    /// it. The password mode and Off have setters; `picture` and `expired` tell what else was set.
+    pub fn partly_applied(&mut self, user: User, picture: bool, expired: bool) {
         let name = self.pending_name() != self.user.real_name.trim();
         let admin = self.pending_admin() != self.user.admin;
         let remote = self.pending_remote() != self.user.remote;
@@ -634,6 +635,9 @@ impl Props {
         };
         if picture {
             self.picture = None;
+        }
+        if expired {
+            self.sheet.pages[TAB_PASSWORD].set_check(AT_LOGIN, false);
         }
         let page = &mut self.sheet.pages[TAB_GENERAL];
         page.set_text("login", &self.user.login);
@@ -662,7 +666,6 @@ impl Props {
         for id in [CURRENT, NEW, CONFIRM] {
             wipe(page, id);
         }
-        page.set_check(AT_LOGIN, false);
     }
 
     /// Standard greys, and a pick of it goes back to Administrator.
@@ -897,12 +900,21 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_remote_log_on_change_stays_pending() {
+    fn a_failed_change_stays_pending_without_its_password() {
         let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
         p.show_log_on(&LogOn::Ready);
         click_remote(&mut p);
+        tick_at_login(&mut p);
+        type_into(&mut p, TAB_PASSWORD, NEW, "temp-pw1");
+        type_into(&mut p, TAB_PASSWORD, CONFIRM, "temp-pw1");
         p.unapplied();
-        assert_eq!((remote_box(&p).0, p.dirty()), (true, true));
+        let left = vec![
+            Op::Expire { path: "/u/1000".into() },
+            Op::RemoteLogOn { login: "jo".into(), on: true },
+        ];
+        assert_eq!(p.event(propsheet::Event::Apply, no_file), Outcome::Apply(left));
+        p.applied(User { remote: Some(true), ..user(false, false) });
+        assert!(!p.dirty());
     }
 
     #[test]

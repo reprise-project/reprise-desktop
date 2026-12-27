@@ -426,10 +426,12 @@ pub enum Failure {
     Text(String),
     /// As [`Failure::Text`], and the change that failed was certainly not made.
     Refused(String),
-    /// The changes before the one that failed were made. `picture`: a new picture is one of them.
+    /// The changes before the one that failed were made. `picture`: a new picture is one of them,
+    /// `expired`: a new password at the next log on is.
     Partly {
         text: String,
         picture: bool,
+        expired: bool,
     },
     /// The account is gone, and its files could not be handed over.
     Open {
@@ -573,6 +575,7 @@ fn told(ops: &[Op], i: usize, why: Failure) -> Failure {
     Failure::Partly {
         text: format!("{beside}{}", and_why(why)),
         picture: made.iter().any(|op| matches!(op, Op::Picture { .. })),
+        expired: made.iter().any(|op| matches!(op, Op::Expire { .. })),
     }
 }
 
@@ -1952,23 +1955,24 @@ mod tests {
                                  account were not made.";
         let with_pw = on(Some(pw()));
         // What is told of a dismissed prompt, and of a failure with a reason.
-        for (ops, failed, dismissed, refused, has_picture) in [
-            (vec![&set, &expire], 1, KEPT, KEPT, false),
-            (vec![&with_pw, &expire], 1, KEPT, KEPT, false),
-            (vec![&set, &expire, &remote], 1, KEPT_SOME, KEPT_SOME, false),
-            (vec![&with_pw, &picture, &expire], 1, KEPT_SOME, KEPT_SOME, false),
-            (vec![&on(None), &expire], 1, NOT_ASKED, NOT_ASKED, false),
-            (vec![&name, &admin, &expire], 1, NOT_ASKED, NOT_ASKED, false),
-            (vec![&admin, &remote], 1, REST, REST, false),
-            (vec![&set, &remote, &off], 1, SOME, SOME, false),
-            (vec![&picture, &set, &remote], 2, REST, REST, true),
-            (vec![&admin, &picture, &own], 1, NO_PASSWORD, NO_PASSWORD, false),
-            (vec![&name, &with_pw, &expire], 1, NO_PASSWORD, UNSURE, false),
-            (vec![&name, &set, &expire], 1, NO_PASSWORD, UNSURE, false),
-            (vec![&name, &own], 1, NO_PASSWORD, UNSURE, false),
+        for (ops, failed, dismissed, refused, (picture, expired)) in [
+            (vec![&set, &expire], 1, KEPT, KEPT, (false, false)),
+            (vec![&with_pw, &expire], 1, KEPT, KEPT, (false, false)),
+            (vec![&set, &expire, &remote], 1, KEPT_SOME, KEPT_SOME, (false, false)),
+            (vec![&with_pw, &picture, &expire], 1, KEPT_SOME, KEPT_SOME, (false, false)),
+            (vec![&on(None), &expire], 1, NOT_ASKED, NOT_ASKED, (false, false)),
+            (vec![&name, &admin, &expire], 1, NOT_ASKED, NOT_ASKED, (false, false)),
+            (vec![&admin, &remote], 1, REST, REST, (false, false)),
+            (vec![&expire, &remote], 1, REST, REST, (false, true)),
+            (vec![&set, &remote, &off], 1, SOME, SOME, (false, false)),
+            (vec![&picture, &set, &remote], 2, REST, REST, (true, false)),
+            (vec![&admin, &picture, &own], 1, NO_PASSWORD, NO_PASSWORD, (false, false)),
+            (vec![&name, &with_pw, &expire], 1, NO_PASSWORD, UNSURE, (false, false)),
+            (vec![&name, &set, &expire], 1, NO_PASSWORD, UNSURE, (false, false)),
+            (vec![&name, &own], 1, NO_PASSWORD, UNSURE, (false, false)),
         ] {
             let ops: Vec<Op> = ops.into_iter().cloned().collect();
-            let partly = |text: String| Failure::Partly { text, picture: has_picture };
+            let partly = |text: String| Failure::Partly { text, picture, expired };
             let what = format!("step {failed} of {}", ops.len());
             let said = told(&ops, failed, Failure::Dismissed);
             assert_eq!(said, partly(dismissed.into()), "{what}");
