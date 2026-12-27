@@ -8,6 +8,7 @@ hotspot-title = Create Hotspot
 hotspot-intro = Share this computer's connection with other devices over Wi-Fi.
 hotspot-ssid = Network &name:
 hotspot-password = &Password:
+hotspot-show = Sho&w characters
 hotspot-security = Se&curity:
 hotspot-security-wpa2 = WPA2 Personal
 hotspot-security-wpa3 = WPA3 Personal
