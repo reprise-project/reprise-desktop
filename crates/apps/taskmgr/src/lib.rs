@@ -2210,6 +2210,11 @@ impl TaskMgr {
             }
             Event::Pointer(PointerInput::ScrollAcross { x, y, cols }) => {
                 let lay = pages::layout(self, ctx);
+                if let Some(r) = lay.perf.as_ref().and_then(|p| p.sensors) {
+                    return redraw(
+                        r.contains(x, y) && self.perf.sensors.wheel_across(cols, r, ctx),
+                    );
+                }
                 match lay.list {
                     Some(r) if r.contains(x, y) => {
                         redraw(on_list!(self, |l| l.wheel_across(cols, r, ctx)) == Some(true))

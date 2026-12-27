@@ -1985,6 +1985,7 @@ pub fn draw<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>
             axis_lit(bars, Axis::Vertical),
         );
     }
+    c.report_across(lay.hscroll);
     if let Some(hb) = lay.hscroll {
         draw_hscrollbar(
             c,

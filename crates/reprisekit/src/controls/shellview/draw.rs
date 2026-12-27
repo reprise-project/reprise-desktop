@@ -149,6 +149,7 @@ pub fn draw(
             draw_rename(c, text, p, sv, i, label.scaled(s), px);
         }
     }
+    c.report_across(lay.hscroll);
     if let Some(hb) = lay.hscroll {
         draw_hscrollbar(
             c,

@@ -308,7 +308,12 @@ impl Explorer {
             }
             Event::Pointer(PointerInput::Leave) => b.bf.leave(),
             Event::Tick => b.bf.tick(Instant::now(), &lay),
-            Event::Pointer(PointerInput::Scroll { x, y, rows }) => b.bf.wheel(&lay, x, y, rows),
+            Event::Pointer(PointerInput::Scroll { x, y, rows }) => {
+                b.bf.wheel(&lay, x, y, (0, rows))
+            }
+            Event::Pointer(PointerInput::ScrollAcross { x, y, cols }) => {
+                b.bf.wheel(&lay, x, y, (cols, 0))
+            }
             Event::Blink if b.bf.tree.edit.is_some() => browsefolder::Event::Redraw,
             Event::Resized => {
                 b.bf.set_size(

@@ -4,7 +4,7 @@
 use super::{Hit, Layout, ListView, Rows};
 use crate::controls::form;
 use crate::controls::scrollbar::{Press, ThumbDrag};
-use crate::pointer::{Axis, Shape};
+use crate::pointer::{Axis, COLUMN_PX, Shape};
 use crate::raster::Rect;
 use crate::selection::Mods;
 use std::time::Instant;
@@ -16,6 +16,8 @@ pub enum Input {
     Release(i32, i32),
     /// The wheel at (`x`, `y`), turned `rows` rows (positive is down).
     Scroll(i32, i32, i32),
+    /// The wheel tilted at (`x`, `y`), or turned with Shift, by columns (positive is right).
+    ScrollAcross(i32, i32, i32),
     /// Sent while `thumb` says that an arrow is held.
     Tick(Instant),
 }
@@ -104,6 +106,9 @@ impl<R: Rows> ListView<R> {
             Input::Release(..) if self.resizing.take().is_some() => Some(Took::Same),
             Input::Scroll(x, y, rows) if rect.contains(x, y) => {
                 Some(moved(self.scroll(rows as i64, lay)))
+            }
+            Input::ScrollAcross(x, y, cols) if rect.contains(x, y) => {
+                Some(moved(self.hscroll(cols.saturating_mul(COLUMN_PX), lay)))
             }
             Input::Tick(now) => {
                 let (axis, hit) = self.thumb.tick(now, self.bars.lit())?;

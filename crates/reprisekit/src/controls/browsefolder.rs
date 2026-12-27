@@ -11,7 +11,7 @@ use crate::controls::{fit, form};
 use crate::cues::Cues;
 use crate::look::Paint;
 use crate::look::widgets::{draw_button, draw_dialog_band, draw_size_grip, item};
-use crate::pointer::{Axis, Click, Pointer};
+use crate::pointer::{Axis, COLUMN_PX, Click, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::text::{self, Align, TextRenderer, access_key};
 use crate::textedit::{EditKey, FieldPress, TextEdit};
@@ -446,12 +446,12 @@ impl BrowseFolder {
         if self.buttons.leave() | self.tree.unhover() { Event::Redraw } else { Event::None }
     }
 
-    pub fn wheel(&mut self, lay: &Layout, x: i32, y: i32, rows: i32) -> Event {
-        if lay.tree.frame.contains(x, y) && self.tree.scroll(rows as i64, &lay.tree) {
-            Event::Redraw
-        } else {
-            Event::None
+    pub fn wheel(&mut self, lay: &Layout, x: i32, y: i32, (cols, rows): (i32, i32)) -> Event {
+        if !lay.tree.frame.contains(x, y) {
+            return Event::None;
         }
+        let across = self.tree.hscroll(cols.saturating_mul(COLUMN_PX), &lay.tree);
+        if self.tree.scroll(rows as i64, &lay.tree) | across { Event::Redraw } else { Event::None }
     }
 
     pub fn key(&mut self, lay: &Layout, key: form::Key) -> Event {
@@ -1284,15 +1284,17 @@ mod tests {
 
     #[test]
     fn the_wheel_over_the_tree_scrolls_it() {
-        let mut d = tall(40, "Last");
+        let mut d = tall(40, &"A very long folder name ".repeat(4));
         let lay = d.layout(&text(), 11, &ControlMetrics::CLASSIC);
         let body = lay.tree.body;
-        assert_eq!(d.wheel(&lay, body.x + 5, body.y + 5, 3), Event::Redraw);
+        assert_eq!(d.wheel(&lay, body.x + 5, body.y + 5, (0, 3)), Event::Redraw);
         assert_eq!(d.tree.top, 3, "three rows down");
-        assert_eq!(d.wheel(&lay, 5, 5, 3), Event::None, "off the tree");
-        assert_eq!(d.tree.top, 3);
-        d.wheel(&lay, body.x + 5, body.y + 5, -10);
+        assert_eq!(d.wheel(&lay, 5, 5, (2, 3)), Event::None, "off the tree");
+        assert_eq!((d.tree.left, d.tree.top), (0, 3));
+        d.wheel(&lay, body.x + 5, body.y + 5, (0, -10));
         assert_eq!(d.tree.top, 0, "clamped at the first row");
+        assert_eq!(d.wheel(&lay, body.x + 5, body.y + 5, (2, 0)), Event::Redraw);
+        assert_eq!(d.tree.left, 2 * COLUMN_PX);
     }
 
     #[test]

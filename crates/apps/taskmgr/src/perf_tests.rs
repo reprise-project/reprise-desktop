@@ -341,6 +341,11 @@ fn tab_leaves_the_sidebar_for_the_pane_and_the_tab_strip_and_shift_tab_comes_bac
             false => t.perf.list.top,
         });
     }
+    let pane = lay.sensors.unwrap();
+    t.perf.sensors.view.resize_column(0, pane.width);
+    let (x, y) = centre(pane);
+    t.event(MAIN, Event::Pointer(PointerInput::ScrollAcross { x, y, cols: 2 }), &mut ctx);
+    assert_eq!(t.perf.sensors.view.left, 2 * reprisekit::pointer::COLUMN_PX);
     t.perf.list.top = 0;
     let row = t.perf.devices.len() - 1;
     let at = centre(lay.list);

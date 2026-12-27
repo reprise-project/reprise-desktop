@@ -1230,6 +1230,7 @@ pub fn draw_focused(
         let lit = axis_lit(bars, Axis::Vertical);
         draw_scrollbar(c, p, sb.scaled(s), tv.top, lay.rows, rows.len(), lit);
     }
+    c.report_across(lay.hscroll);
     if let Some(hb) = lay.hscroll {
         draw_hscrollbar(
             c,

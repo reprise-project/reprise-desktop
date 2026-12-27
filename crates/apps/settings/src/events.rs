@@ -551,11 +551,14 @@ impl SettingsApp {
                 let r = self.fed(&ev, ctx);
                 Reply { redraw: r.redraw || lit, ..r }
             }
-            Event::Pointer(PointerInput::Scroll { x, y, rows }) => {
+            Event::Pointer(PointerInput::Scroll { x, y, .. }) => {
                 match sheet_fed(&mut self.sheet, &ev, ctx) {
                     Some(ev) if ev != propsheet::Event::None => self.sheet_event(ev),
-                    _ => self.list_wheel(x, y, rows, ctx),
+                    _ => self.list_wheel(x, y, &ev, ctx),
                 }
+            }
+            Event::Pointer(PointerInput::ScrollAcross { x, y, .. }) => {
+                self.list_wheel(x, y, &ev, ctx)
             }
             Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, .. }) => {
                 let lit = self.list_unhover(true, ctx);
