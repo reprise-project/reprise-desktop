@@ -1660,6 +1660,10 @@ impl XwmHandler for State {
     /// recorded of it, as a Wayland one does (`clip_keep_orphaned`); one the owner cleared empties.
     fn selection_gone(&mut self, xwm: XwmId, selection: SelectionTarget, reason: SelectionGone) {
         if self.bridge_verdict(xwm, bridge::Event::Cleared, selection) != bridge::Verdict::Clear {
+            // Any X11 program may clear it, also one whose copy a Wayland one has replaced.
+            if let Some(mimes) = self.xwayland.selections[slot(selection)].clone() {
+                self.own_x11_selection(selection, Some(mimes));
+            }
             return;
         }
         self.xwayland.claims.gone(slot(selection));
@@ -1680,6 +1684,7 @@ impl XwmHandler for State {
     /// display waits for the next program from the loop's next turn (`restart`).
     fn disconnected(&mut self, xwm: XwmId) {
         log::info!("the X11 window manager lost Xwayland");
+        self.xwayland.wm = None;
         self.selection_gone(xwm, SelectionTarget::Clipboard, SelectionGone::OwnerGone);
         self.cleared_selection(xwm, SelectionTarget::Primary);
         self.xwayland.claims.reset();
@@ -1688,7 +1693,6 @@ impl XwmHandler for State {
         self.xwayland.asked.clear();
         self.xwayland.called.clear();
         self.xwayland.startups.clear();
-        self.xwayland.wm = None;
         // Dropping the source closes Xwayland's Wayland connection now, so no later request of
         // it runs a commit hook that asks for the window manager.
         if let Some(token) = self.xwayland.source.take() {
@@ -2133,6 +2137,33 @@ mod tests {
             }
             let read = gtk.asks(&mut h, &x, "text/uri-list");
             assert_eq!(read, (true, Some(b"file:///tmp/a.png\r\n".to_vec())), "after {back}");
+        }
+    }
+
+    #[test]
+    fn x11_programs_have_a_wayland_copy_again_once_one_of_them_lets_go_of_the_clipboard() {
+        let (mut h, x, (_files, wayland)) = typing_beside_x11();
+        let app = h.map_x11(&x, "app", 300, 200);
+        let xid = h.x11_id(app);
+        let gtk = AsksOnOwner::new(&mut h, &x, xid);
+        let owns = |h: &mut crate::harness::Harness, window: u32| {
+            crate::harness::x11::x_once(h, &x, |c| {
+                let set = c.set_selection_owner(window, gtk.clipboard, x11rb::CURRENT_TIME);
+                set.unwrap().check().unwrap();
+            });
+        };
+        for took in [false, true] {
+            h.state.focus_window(wayland);
+            offer_files_and_picture(&mut h);
+            h.x11_handled(&x, app, "copied");
+            if took {
+                owns(&mut h, xid);
+            }
+            owns(&mut h, x11rb::NONE);
+            h.until("the copy is back", |_| owner_now(x.conn(), gtk.clipboard) != x11rb::NONE);
+            h.state.focus_window(app);
+            let read = gtk.asks(&mut h, &x, "text/uri-list").1;
+            assert_eq!(read, Some(b"file:///tmp/a.png\r\n".to_vec()), "took it before: {took}");
         }
     }
 
