@@ -481,11 +481,11 @@ impl Explorer {
             .filter_map(|p| Some(scratch.path().join(p.file_name()?)))
             .collect();
         let staged = Staged::new(ctx.wake.waking());
-        let crate::extracting::Picks { archive, entries, picked, links } = picks;
+        let crate::extracting::Picks { archive, picked, links } = picks;
         let to = (scratch.clone(), None);
         let most = Some(self.drag_most);
         let from = (archive.clone(), self.archives.clone());
-        let job = reprisefs::archive::copy_job(from, entries, picked, to, most, ctx.wake.waking());
+        let job = reprisefs::archive::copy_job(from, picked, to, most, ctx.wake.waking());
         self.drag_copies.push(DragCopy {
             job,
             staged: staged.clone(),
