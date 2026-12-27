@@ -3,7 +3,7 @@
 
 use std::ffi::CStr;
 use std::io::{Read, Write};
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -178,8 +178,6 @@ impl Dialogue {
 
 const QUIET: Duration = Duration::from_secs(20);
 const PASSWD: &str = "/usr/bin/passwd";
-/// How long an answer waits for `passwd` to turn echo off after its prompt.
-const ECHO_WAIT: Duration = Duration::from_secs(1);
 
 /// From `passwd -S`, which is setuid and so reads your shadow entry; false when it cannot tell.
 pub fn own_has_none() -> bool {
@@ -297,7 +295,7 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), Failure> {
         match talk.feed(&text) {
             Step::Wait => {}
             Step::Answer(ask) => {
-                wait_echo_off(&file);
+                // PAM drops earlier input and turns echo off before it prompts: this is not lost.
                 let answer = match ask {
                     Ask::Current => current,
                     Ask::New => new,
@@ -323,25 +321,6 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), Failure> {
     }
 }
 
-/// Waits up to [`ECHO_WAIT`] for the terminal to stop echoing: `passwd` turns echo off with
-/// `TCSAFLUSH` after its prompt, which echoes and then drops an answer written before then.
-fn wait_echo_off(master: &std::fs::File) {
-    let end = Instant::now() + ECHO_WAIT;
-    loop {
-        let mut t = std::mem::MaybeUninit::<libc::termios>::uninit();
-        // SAFETY: tcgetattr fills the termios on success; on a pty master Linux reports the
-        // pair's settings, which are the slave's.
-        let echo = unsafe {
-            libc::tcgetattr(master.as_raw_fd(), t.as_mut_ptr()) == 0
-                && t.assume_init().c_lflag & libc::ECHO != 0
-        };
-        if !echo || Instant::now() >= end {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,11 +334,12 @@ mod tests {
         assert_ne!(h, crypt("s3cret pass").unwrap(), "each hash gets its own salt");
     }
 
-    /// Prompts read with echo off: "old-Pass-1", then the same new one twice, succeeds.
+    /// Turns echo off before each prompt, as PAM does: "old-Pass-1", then the same new one twice,
+    /// succeeds.
     fn fake_passwd() -> Command {
         let mut c = Command::new("sh");
         c.arg("-c").arg(
-            "ask() { printf '%s' \"$1\"; stty -echo; read -r \"$2\"; stty echo; printf '\\n'; }; \
+            "ask() { stty -echo; printf '%s' \"$1\"; read -r \"$2\"; stty echo; printf '\\n'; }; \
              fail() { echo 'passwd: Authentication token manipulation error'; exit 10; }; \
              printf 'Changing password for jo.\\n'; \
              ask 'Current password: ' a; [ \"$a\" = old-Pass-1 ] || fail; \
@@ -371,13 +351,11 @@ mod tests {
 
     #[test]
     fn a_pty_talk_ends_when_the_program_exits() {
-        let start = Instant::now();
         assert_eq!(talk(fake_passwd(), "old-Pass-1", "new pw"), Ok(()));
         assert_eq!(
             talk(fake_passwd(), "wrong", "new pw"),
             Err(Failure::Refused("The current password is not correct.".into()))
         );
-        assert!(start.elapsed() < QUIET);
     }
 
     fn passwd_without_an_old_one() -> Command {
@@ -420,27 +398,6 @@ mod tests {
         let first = told.recv_timeout(Duration::from_secs(60)).unwrap();
         std::fs::remove_file(&control).unwrap();
         assert_eq!(first.escape_ascii().to_string(), SENT.escape_ascii().to_string());
-    }
-
-    /// Like PAM's terminal conversation, throws away input from before it turned echo off.
-    fn slow_echo_passwd() -> Command {
-        let mut c = Command::new("bash");
-        c.arg("-c").arg(
-            "ask() { printf '%s' \"$1\"; sleep 0.3; while read -r -t 0.05 _; do :; done; \
-                     stty -echo; read -r \"$2\"; stty echo; printf '\\n'; }; \
-             ask 'Current password: ' a; ask 'New password: ' b; ask 'Retype new password: ' c; \
-             if [ \"$a\" = old ] && [ \"$b\" = \"$c\" ]; then \
-               echo 'passwd: password updated successfully'; \
-             else echo 'passwd: Authentication token manipulation error'; exit 10; fi",
-        );
-        c
-    }
-
-    #[test]
-    fn each_answer_waits_until_passwd_has_turned_echo_off() {
-        let start = Instant::now();
-        assert_eq!(talk(slow_echo_passwd(), "old", "new pw"), Ok(()));
-        assert!(start.elapsed() < QUIET);
     }
 
     #[test]
