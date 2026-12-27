@@ -5,6 +5,7 @@ use reprisefs::udisks::{Error, ErrorKind};
 use reprisekit::access::Tree;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -36,6 +37,9 @@ const CONFIRM_DY: i32 = 28;
 pub const CONFIRM_CLIENT: (i32, i32) = (CLIENT.0, CLIENT.1 + CONFIRM_DY);
 const CANCEL_X: i32 = CLIENT.0 - 12 - BUTTON_W;
 const OK_X: i32 = CANCEL_X - 6 - BUTTON_W;
+/// What stays while the message scrolls in a client cut short.
+const BELOW_MESSAGE: [&str; 8] =
+    ["passphrase_l", "passphrase", "confirm_l", "confirm", "caps_lock", "status", OK, CANCEL];
 
 pub fn title() -> String {
     reprisekit::tr!("unlock-title")
@@ -219,7 +223,10 @@ impl Unlock {
                 .default(),
             Item::push_button(CANCEL, CANCEL_X, BTN_Y + dy, &reprisekit::kit_tr!("cancel")),
         ]);
-        let mut form = Form::new(items);
+        let fit = FormScroll::new(&BELOW_MESSAGE, |form, _| {
+            form.band.map_or(CLIENT, |b| (b.right(), b.bottom()))
+        });
+        let mut form = Form::new(items).fits(fit.inset(0, 0));
         form.focus_id("passphrase");
         let band_y = BTN_Y + dy - form::BAND_ABOVE;
         form.band = Some(Rect::new(0, band_y, CLIENT.0, CLIENT.1 + dy - band_y));

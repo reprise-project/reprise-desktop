@@ -13,8 +13,8 @@ use crate::text::TextRenderer;
 use crate::theme::TextUnits;
 
 use super::{
-    BUTTON_IDS, Buttons, Layout, MARGIN, Nav, OK, PAGE_BOTTOM, PAGE_EDGE, PAGE_TOP, PropSheet,
-    RESTORE, RESTORE_PAD, RESTORE_W, SEARCH_GAP, SEARCH_H, STRIP, buttons, is_button, shift,
+    BUTTON_IDS, Layout, MARGIN, Nav, PAGE_BOTTOM, PAGE_EDGE, PAGE_TOP, PropSheet, RESTORE,
+    RESTORE_PAD, RESTORE_W, SEARCH_GAP, SEARCH_H, STRIP, is_button, shift,
 };
 
 /// The row's search field at 100% text: "Search Control Panel" whole.
@@ -114,7 +114,7 @@ impl PropSheet {
         if (dx, dy) != (0, 0) {
             self.scroll.across.short = short.0;
             self.scroll.down.short = short.1;
-            self.move_buttons(-dx, -dy);
+            self.place_buttons();
         }
         let (left, top) = self.scroll.offset();
         let moved = self.scroll_to(top) | self.scroll_across(left);
@@ -142,12 +142,7 @@ impl PropSheet {
             return;
         }
         self.restore_w = w;
-        let at = self.restore_rect();
-        for page in &mut self.pages {
-            if let Some(it) = page.items.iter_mut().find(|it| it.id == RESTORE) {
-                it.rect = at;
-            }
-        }
+        self.place_buttons();
     }
 
     pub fn bar_room(&self) -> i32 {
@@ -183,6 +178,7 @@ impl PropSheet {
         for page in &mut self.pages {
             shift(page, dx, 0);
         }
+        self.place_buttons();
         self.sync_view();
         true
     }
@@ -347,22 +343,6 @@ impl PropSheet {
         self.bars() != (false, false)
     }
 
-    /// Restore Defaults keeps under the page's left edge ([`PropSheet::restore_x`]).
-    fn move_buttons(&mut self, dx: i32, dy: i32) {
-        for k in 0..self.pages.len() {
-            let row = self.pages[k].items.iter_mut();
-            for it in row.filter(|it| is_button(it) && it.id != RESTORE) {
-                it.rect.x += dx;
-                it.rect.y += dy;
-            }
-            let x = self.pages[k].item(OK).map(|ok| self.restore_x(ok.rect.x));
-            if let (Some(x), Some(it)) = (x, self.pages[k].item_mut(RESTORE)) {
-                it.rect.x = x;
-                it.rect.y += dy;
-            }
-        }
-    }
-
     fn tab_rows(&self, text: &TextRenderer, px: u32) -> i32 {
         if self.is_list() {
             return 1;
@@ -403,12 +383,11 @@ impl PropSheet {
     /// Makes the client `size`, as a resizable window does. The pages' own controls stay; a host
     /// lays them out ([`Form::take_layout`]).
     pub fn resize(&mut self, size: (i32, i32)) {
-        let (dx, dy) = (size.0 - self.size.0, size.1 - self.size.1);
-        if (dx, dy) == (0, 0) {
+        if size == self.size {
             return;
         }
         self.size = size;
-        self.move_buttons(dx, dy);
+        self.place_buttons();
         self.sync_view();
     }
 
@@ -441,14 +420,7 @@ impl PropSheet {
             let r = u.rect(r);
             Rect::new(r.x + ox, r.y + oy, r.width, r.height)
         };
-        let (ok, cancel, apply) = buttons(self.shown());
-        // A shorter set fills the rightmost slots; `draw` and `hit` never reach the empty rects.
-        let none = Rect::new(0, 0, 0, 0);
-        let (ok, cancel, apply) = match self.buttons {
-            Buttons::OkCancelApply => (at(ok), at(cancel), at(apply)),
-            Buttons::OkCancel => (at(cancel), at(apply), none),
-            Buttons::Close => (at(apply), none, none),
-        };
+        let (ok, cancel, apply) = self.button_rects();
         let strip = self.strip();
         let (tabs, search, list, title) = match &self.nav {
             Nav::Tabs => (
@@ -463,7 +435,7 @@ impl PropSheet {
                 ),
                 None,
                 None,
-                none,
+                Rect::new(0, 0, 0, 0),
             ),
             Nav::List(_) => {
                 let (top, bottom) = (u.len(STRIP.1 + 2), u.len(STRIP.1 + 2 + pagelist::ROW_H));
@@ -482,9 +454,9 @@ impl PropSheet {
             row: self.row_layout(),
             list,
             title,
-            ok,
-            cancel,
-            apply,
+            ok: at(ok),
+            cancel: at(cancel),
+            apply: at(apply),
             bar,
             hbar,
         }

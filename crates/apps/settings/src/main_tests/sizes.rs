@@ -315,17 +315,19 @@ fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
 
 #[test]
 fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_of_ok() {
-    // On a 960x540 work area, a 1920x1080 screen at scale 2.
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+    // A 1920x1080 screen at scale 2, and the narrowest one.
+    let screens = [(960, 540), (640, 480)];
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    for ((sw, sh), i) in screens.into_iter().flat_map(|s| looks.map(|i| (s, i))) {
         let m = reprisekit::interfaces::theme_for(i).with_text_size(200).metrics;
         let (w, h) = FrameGeometry::client_size_for_total(
             &m,
-            960,
-            540 - m.taskbar_height,
+            sw,
+            sh - m.taskbar_height,
             false,
             Chrome::WINDOW,
         );
-        let dir = tmp(&format!("narrow-200-{}", i.name()));
+        let dir = tmp(&format!("narrow-200-{}-{sw}", i.name()));
         let path = dir.file("config.toml", format!("[appearance]\ninterface = \"{}\"\n", i.name()));
         let mut app = SettingsApp::open(path, "us".into());
         let mut ctx = test_ctx();
