@@ -13,6 +13,11 @@ pub const MAX_BYTES: usize = 128 << 20;
 /// Chromium's: the file as the page sent it, named by the type's `name` parameter.
 const NAMED: &str = "application/octet-stream;name=\"";
 
+/// Chromium's on X11, which keeps the name on its own window. Read only beside [`DIRECT_SAVE`], as
+/// any program may offer it.
+const UNNAMED: &str = "application/octet-stream";
+const DIRECT_SAVE: &str = "XdndDirectSave0";
+
 /// Firefox's: the picture it shows, written again in the type asked for, so the lossless one leads.
 const WRITTEN: [&str; 3] = ["image/png", "image/jpeg", "image/gif"];
 
@@ -26,7 +31,8 @@ pub fn mime<S: AsRef<str>>(offered: &[S]) -> Option<&str> {
     if !types.clone().any(|m| m == MOZ_URL) {
         return None;
     }
-    (types.clone().find(|m| m.starts_with(NAMED)))
+    let saves = types.clone().any(|m| m == DIRECT_SAVE);
+    (types.clone().find(|m| m.starts_with(NAMED) || saves && *m == UNNAMED))
         .or_else(|| (WRITTEN.iter()).find_map(|w| types.clone().find(|m| m == w)))
 }
 
@@ -156,6 +162,11 @@ mod tests {
             ),
             (&["image/gif", MOZ_URL, "image/jpeg"], Some("image/jpeg"), "JPEG before GIF"),
             (&[MOZ_URL, "application/octet-stream"], None, "a file without a name"),
+            (
+                &[MOZ_URL, "XdndDirectSave0", "application/octet-stream", "text/html"],
+                Some("application/octet-stream"),
+                "Chromium 159 on X11",
+            ),
             (&[MOZ_URL, "text/html"], None, "a link"),
             (&["image/png"], None, "no browser's drag"),
         ] {
