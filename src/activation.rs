@@ -11,7 +11,7 @@ use smithay::{
     reexports::wayland_server::{
         Client, DisplayHandle, Resource, backend::ClientId, protocol::wl_surface::WlSurface,
     },
-    utils::Serial,
+    utils::{Logical, Point, Serial},
     wayland::xdg_activation::{
         XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
     },
@@ -26,6 +26,9 @@ const TOKEN_LIFETIME: Duration = Duration::from_secs(30);
 
 /// The most live tokens one client holds; Smithay drops a token `token_created` refuses.
 const TOKENS_PER_CLIENT: usize = 32;
+
+/// Logical px on either axis that the second tap of a finger may miss the first by.
+const SAME_SPOT: f64 = 30.0;
 
 /// Why a token is trusted, stamped at mint with [`Turns::count`] then.
 #[derive(Debug)]
@@ -218,8 +221,8 @@ pub struct Turns {
     client_input: Option<Instant>,
     /// When the last press or key went anywhere.
     input: Option<Instant>,
-    /// When the last two presses, touches or taps came, the older first.
-    presses: [Option<Instant>; 2],
+    /// When and where the last two presses, touches or taps came, the older first.
+    presses: [Option<(Instant, Point<f64, Logical>)>; 2],
     /// The count when the act whose job answer runs now queued it ([`State::as_of`]).
     act: Option<u64>,
     /// Every input but a key into a client, turn or not: presses, touches, taps and input to
@@ -282,13 +285,17 @@ impl Turns {
     }
 
     /// A press, touch or tap comes, once for each and before anything acts on it.
-    pub fn pressed(&mut self) {
-        self.presses = [self.presses[1], Some(Instant::now())];
+    pub fn pressed(&mut self, at: Point<f64, Logical>) {
+        self.presses = [self.presses[1], Some((Instant::now(), at))];
     }
 
-    /// Whether another press came within `within` before `now`, not counting the newest.
+    /// Whether another press came within `within` before `now` and [`SAME_SPOT`] of the newest.
     pub fn press_follows(&self, within: Duration, now: Instant) -> bool {
-        self.presses[0].is_some_and(|at| now.saturating_duration_since(at) < within)
+        let [Some((at, first)), Some((_, last))] = self.presses else {
+            return false;
+        };
+        let near = |a: f64, b: f64| (a - b).abs() <= SAME_SPOT;
+        now.saturating_duration_since(at) < within && near(first.x, last.x) && near(first.y, last.y)
     }
 
     /// The user's key goes to `client`, or to Reprise for None.
@@ -426,7 +433,7 @@ impl Turns {
     pub fn age_client_input(&mut self, by: Duration) {
         self.client_input = self.client_input.map(|at| at - by);
         self.input = self.input.map(|at| at - by);
-        self.presses = self.presses.map(|p| p.map(|at| at - by));
+        self.presses = self.presses.map(|p| p.map(|(at, spot)| (at - by, spot)));
     }
 
     /// Whether the user pressed or typed into a client within `within` before `now`.

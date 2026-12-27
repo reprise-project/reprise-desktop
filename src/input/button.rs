@@ -62,7 +62,7 @@ impl State {
             self.last_press.end();
             let under =
                 self.pointer().current_focus().and_then(|f| f.surface().and_then(|s| s.client()));
-            self.pressed_into(under.as_ref());
+            self.pressed_into(under.as_ref(), self.pointer_location());
         }
         if self.capture_button(button, state) || self.mouse_bind_button(button, state) {
             return;

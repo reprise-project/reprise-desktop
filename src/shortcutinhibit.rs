@@ -460,7 +460,7 @@ mod tests {
     #[test]
     fn a_suspended_inhibitor_stays_suspended_after_input_to_the_desktop() {
         let mut r = released();
-        r.h.state.pressed_into(None);
+        r.h.state.pressed_into(None, Default::default());
         r.inhibitor.destroy();
         let _inhibitor = r.a.inhibit_shortcuts(r.game);
         r.h.roundtrip(&mut r.a);
@@ -470,7 +470,7 @@ mod tests {
     #[test]
     fn a_suspended_inhibitor_stays_suspended_after_a_prompt_comes_and_goes() {
         let mut r = released();
-        r.h.state.pressed_into(None);
+        r.h.state.pressed_into(None, Default::default());
         let mut agent = r.h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = r.h.map_toplevel(&mut agent, "reprise.polkit", 300, 150);
         assert_eq!(r.h.state.focused, Some(prompt.id));

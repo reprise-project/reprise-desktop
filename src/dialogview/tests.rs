@@ -551,7 +551,10 @@ fn the_first_click_on_a_box_counts_while_a_window_has_the_keyboard() {
         if form.is_some_and(|f| f.open_page().is_consent()) {
             crate::harness::clock::advance(reprisekit::controls::form::CONSENT_ARM);
             h.state.focus_window(app.id);
-            h.state.pressed_into(None);
+            let v = &h.state.dialogs.views[0];
+            let close = v.layout.close.expect("a close box");
+            let at = (f64::from(v.x + close.x), f64::from(v.y + close.y));
+            h.state.pressed_into(None, at.into());
             h.click_dialog_close(0);
             assert!(h.state.dialog_has_keyboard(), "{name}: a double click");
             let ms = h.state.config.theme.metrics.double_click_ms as u64;

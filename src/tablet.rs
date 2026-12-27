@@ -503,7 +503,7 @@ impl State {
     fn tool_pressed(&mut self, desc: &TabletToolDescriptor) {
         let client = self.tool_client(desc);
         self.last_press.input_to(client.as_ref().map(|c| c.id()).as_ref());
-        self.pressed_into(client.as_ref());
+        self.pressed_into(client.as_ref(), self.pointer_location());
     }
 
     /// The surface the tool is on heard its press on `serial`, as a pointer press is heard.

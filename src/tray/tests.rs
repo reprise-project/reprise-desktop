@@ -1348,7 +1348,8 @@ fn a_late_tray_menu_stays_shut_once_the_user_typed_or_pressed_on() {
     for button in [BTN_LEFT, BTN_RIGHT] {
         assert!(opens_late(button, |_, _| {}), "{button:#x}: left alone");
         assert!(!opens_late(button, at(1, type_a)), "{button:#x}: typed on");
-        let press = |h: &mut crate::harness::Harness| h.state.pressed_into(None);
+        let press =
+            |h: &mut crate::harness::Harness| h.state.pressed_into(None, Default::default());
         assert!(!opens_late(button, at(1, press)), "{button:#x}: pressed");
     }
     assert!(!opens_late(BTN_LEFT, at(0, type_a)), "typed before the item said it has no Activate");
