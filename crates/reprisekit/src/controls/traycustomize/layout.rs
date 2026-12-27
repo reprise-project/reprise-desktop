@@ -244,7 +244,7 @@ impl TrayCustomize {
             }
         };
         let button = |label: &str, r: Rect| width(label, false, px) - (r.width - u.len(6));
-        put("ok", button("OK", lay.ok));
+        put("ok", button(&tr!("ok"), lay.ok));
         put("cancel", button(&tr!("cancel"), lay.cancel));
         if self.is_page() {
             let heading_px = px * HEADING_SCALE.0 / HEADING_SCALE.1;

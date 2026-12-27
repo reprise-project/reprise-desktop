@@ -60,7 +60,7 @@ impl Rows {
     pub fn ok_cancel(self) -> [Item; 2] {
         let y = self.button_y();
         [
-            Item::push_button(OK, self.ok_x(), y, "OK").default(),
+            Item::push_button(OK, self.ok_x(), y, &tr!("ok")).default(),
             Item::push_button(CANCEL, self.cancel_x(), y, &tr!("cancel")),
         ]
     }

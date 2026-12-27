@@ -115,11 +115,11 @@ pub fn shortcut_page(facts: &ShortcutFacts, icon: Option<Canvas>) -> Form {
             .enabled(false),
         label("sc_run_l", 3, &tr!("filesheet-links-run")).enabled(false),
         run,
-        label("sc_comment_l", 4, "C&omment:").enabled(own),
+        label("sc_comment_l", 4, &tr!("filesheet-links-comment")).enabled(own),
         edit(SHORTCUT_IDS[2], 4, comment, false, own),
         sc_button(FIND_TARGET, 0, &tr!("filesheet-links-find-target"), true),
         sc_button(CHANGE_ICON, 1, &tr!("filesheet-links-change-icon"), own),
-        sc_button("sc_advanced", 2, "A&dvanced...", false),
+        sc_button("sc_advanced", 2, &tr!("filesheet-links-advanced"), false),
     ]);
     form.focus_id(SHORTCUT_IDS[0]);
     form
@@ -171,7 +171,7 @@ pub fn web_page(facts: &WebFacts, icon: Option<Canvas>) -> Form {
             &escape_mnemonic(&facts.name),
         ),
         sep("wd_sep0", WD_SEPS[0], SEP_RIGHT),
-        label("wd_url_l", 0, "&URL:"),
+        label("wd_url_l", 0, &tr!("filesheet-links-url")),
         Item::new(
             SHORTCUT_IDS[0],
             field(0),

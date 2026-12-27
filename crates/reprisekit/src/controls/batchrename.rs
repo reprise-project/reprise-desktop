@@ -101,7 +101,7 @@ pub fn form(f: &Fields) -> Form {
         Item::radio(REPLACE, MARGIN, 11, &tr!("batchrename-replace-text"), "scheme")
             .checked(f.scheme == Scheme::Replace),
     ];
-    items.extend(field("findlabel", "Fi&nd:", FIND, 29, &f.find));
+    items.extend(field("findlabel", &tr!("batchrename-find"), FIND, 29, &f.find));
     items.extend(field("withlabel", &tr!("batchrename-replace-with"), WITH, 54, &f.with));
     items.push(
         Item::check(IGNORE_CASE, FIELD_X, 80, &tr!("batchrename-ignore-case"))
@@ -149,7 +149,7 @@ pub fn form(f: &Fields) -> Form {
     }
     let cancel_x = right - BUTTON_W;
     let ok_x = cancel_x - BUTTON_GAP - BUTTON_W;
-    items.push(Item::push_button(OK, ok_x, BUTTONS_Y, "OK").enabled(false).default());
+    items.push(Item::push_button(OK, ok_x, BUTTONS_Y, &tr!("ok")).enabled(false).default());
     items.push(Item::push_button(CANCEL, cancel_x, BUTTONS_Y, &tr!("cancel")));
     let mut form = Form::new(items);
     follow(&mut form);

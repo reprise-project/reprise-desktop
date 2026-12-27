@@ -787,7 +787,7 @@ impl OpenWith {
         };
         for (r, label, enabled, f) in [
             (lay.browse, &*cues.label(&browse()), self.browse_enabled, Focus::Browse),
-            (lay.ok, "OK", self.ok_enabled(), Focus::Ok),
+            (lay.ok, &tr!("ok"), self.ok_enabled(), Focus::Ok),
             (lay.cancel, &tr!("cancel"), true, Focus::Cancel),
         ] {
             draw_button(
@@ -845,7 +845,7 @@ impl OpenWith {
             "browse",
             access::button(lay.browse, &browse(), self.browse_enabled, false),
         );
-        let ok = tree.push(root, "ok", access::button(lay.ok, "OK", self.ok_enabled(), true));
+        let ok = tree.push(root, "ok", access::button(lay.ok, &tr!("ok"), self.ok_enabled(), true));
         let cancel =
             tree.push(root, "cancel", access::button(lay.cancel, &tr!("cancel"), true, false));
         let focus = match self.focus {

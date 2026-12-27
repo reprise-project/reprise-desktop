@@ -192,7 +192,7 @@ pub fn change_icon_form(
             &tr!("filesheet-customize-restore-defaults"),
             true,
         ),
-        Item::push_button(CHANGE_ICON_OK, 122, 292, "OK").default(),
+        Item::push_button(CHANGE_ICON_OK, 122, 292, &tr!("ok")).default(),
         button(CHANGE_ICON_CANCEL, Rect::new(203, 292, BUTTON_W, BUTTON_H), &tr!("cancel"), true),
     ];
     if !restore {
