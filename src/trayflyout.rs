@@ -337,6 +337,12 @@ pub fn release(state: &mut State, id: &str) {
     }
 }
 
+/// The Customize... link is no item.
+pub fn is_item(state: &State, cell: Option<usize>) -> bool {
+    let v = state.tray.as_ref().and_then(|t| t.flyout.as_ref());
+    v.zip(cell).is_some_and(|(v, i)| i < v.ids.len())
+}
+
 /// On an icon it closes the flyout and goes to the item as a click on its bar icon would.
 fn activate(state: &mut State, cell: Option<usize>, button: u32) {
     let Some(v) = view(state) else { return };

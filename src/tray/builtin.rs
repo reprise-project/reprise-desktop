@@ -188,6 +188,12 @@ fn bell_tip(unseen: usize, quiet: Suppress, until: Option<&str>) -> String {
     format!("{count}\n{}", tr!("bar-bell-dnd", why = why))
 }
 
+/// Whether a right [`click`] opens one.
+pub fn has_menu(b: Builtin) -> bool {
+    use Builtin::*;
+    matches!(b, Layout | Displays | Notifications | Sharing)
+}
+
 /// `cell` is in layout coordinates.
 pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button: u32) {
     match b {

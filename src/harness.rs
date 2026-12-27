@@ -169,7 +169,7 @@ mod lockscreen;
 pub mod outputs;
 pub mod screenshot;
 mod touchpad;
-mod touchscreen;
+pub mod touchscreen;
 pub mod x11;
 
 pub use capture::{CaptureClient, ExtSession};
@@ -709,6 +709,12 @@ impl Harness {
         self.pointer_to(x, y);
         self.button(LEFT, true);
         self.button(LEFT, false);
+    }
+
+    /// The middle of part `r` of `bars[bar]`'s layout.
+    pub fn bar_centre(&self, bar: usize, r: crate::raster::Rect) -> (f64, f64) {
+        let shown = self.state.bar_drawn(&self.state.bars[bar].output).shown;
+        (f64::from(shown.x + r.x + r.width / 2), f64::from(shown.y + r.y + r.height / 2))
     }
 
     /// The middle of window `w`'s content on the desktop.

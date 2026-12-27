@@ -328,39 +328,50 @@ impl State {
         self.arm_drag(sources, button, None);
     }
 
+    /// Whether a right press on `row` opens a menu, as [`Self::menu_row_press`] does it.
+    pub(crate) fn row_has_menu(&self, depth: usize, row: usize) -> bool {
+        self.quick_row(depth, row).is_some()
+            || self.recent_row(depth, row).is_some()
+            || self.row_menu(depth, row).is_some()
+    }
+
+    /// The Quick Launch item of a row in its overflow menu.
+    fn quick_row(&self, depth: usize, row: usize) -> Option<usize> {
+        let MenuKind::QuickOverflow { files, .. } = &self.menus.get(depth)?.kind else {
+            return None;
+        };
+        let file = files.get(row)?;
+        self.quicklaunch.iter().position(|q| &q.file == file)
+    }
+
+    /// The program's id and the file of a jump list's row.
+    fn recent_row(&self, depth: usize, row: usize) -> Option<(String, PathBuf)> {
+        let MenuKind::JumpList { rows, target, .. } = &self.menus.get(depth)?.kind else {
+            return None;
+        };
+        let Some(crate::taskbar::JumpRow::Recent(path)) = rows.get(row)? else {
+            return None;
+        };
+        Some((target.entry.as_ref()?.id.as_str().to_string(), path.clone()))
+    }
+
     /// A program row or a Start menu row of the user's file arms a drag, picked on a release where
     /// it was pressed; any other row acts now, left button only. An open rename box is saved.
     pub fn menu_row_press(&mut self, depth: usize, row: Option<usize>, button: u32) {
         self.commit_start_rename();
         if button == BTN_RIGHT
             && let Some(row) = row
-            && let Some(MenuKind::QuickOverflow { files, .. }) =
-                self.menus.get(depth).map(|m| &m.kind)
-            && let Some(index) =
-                files.get(row).and_then(|f| self.quicklaunch.iter().position(|q| &q.file == f))
         {
             let p = self.pointer_location();
-            self.open_quick_menu(index, (p.x as i32, p.y as i32));
-            return;
-        }
-        if button == BTN_RIGHT
-            && let Some(row) = row
-            && let Some(MenuKind::JumpList { rows, target, .. }) =
-                self.menus.get(depth).map(|m| &m.kind)
-            && let Some(Some(crate::taskbar::JumpRow::Recent(path))) = rows.get(row)
-            && let Some(e) = &target.entry
-        {
-            let (app, path) = (e.id.as_str().to_string(), path.clone());
-            self.open_jump_file_menu(depth, &app, &path);
-            return;
-        }
-        if button == BTN_RIGHT
-            && let Some(row) = row
-        {
-            let p = self.pointer_location();
-            if self.open_row_menu(depth, row, (p.x as i32, p.y as i32)) {
-                return;
+            let at = (p.x as i32, p.y as i32);
+            if let Some(index) = self.quick_row(depth, row) {
+                self.open_quick_menu(index, at);
+            } else if let Some((app, path)) = self.recent_row(depth, row) {
+                self.open_jump_file_menu(depth, &app, &path);
+            } else {
+                self.open_row_menu(depth, row, at);
             }
+            return;
         }
         let Some(row) = row.filter(|_| button == BTN_LEFT) else {
             return;

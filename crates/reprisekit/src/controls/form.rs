@@ -631,6 +631,14 @@ pub struct Hit {
     pub item: usize,
     pub part: Part,
 }
+
+impl Hit {
+    /// In a field's text, where [`Form::right_press`] readies an edit menu.
+    pub fn is_text(self) -> bool {
+        matches!(self.part, Part::Edit(_) | Part::Memo(_) | Part::UpDown(updown::Hit::Edit(_)))
+    }
+}
+
 impl Form {
     pub fn set_in(mut self, font: DialogFont) -> Form {
         self.font = font;

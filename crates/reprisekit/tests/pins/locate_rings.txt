@@ -1,9 +1,15 @@
 Classic 0.1 f10d9a1884200784 5c4ba23c36c7a1ac
 Classic 0.4 1604e48a7d90a97c 4774bf6bfe67d594
 Classic 0.8 4adcac475035279c edadac84bc417484
+Classic hold 0.4 bc6cba915c03028e 2496ae0363402cc9
+Classic hold 1 dd4274ea296d669c 992d1a748f46fcf4
 Blue 0.1 df7ea572d2ff71d4 5ce176b5f8a91364
 Blue 0.4 42faf2aa8043645c e67040dc63052a74
 Blue 0.8 a4029b60f932bacc 82ebdcc0dd6cbc44
+Blue hold 0.4 299c3ba06684bbd3 3f52bb2ac0329351
+Blue hold 1 e5bf387f1f87c1cc b7d4a2dc2a16809c
 Glass 0.1 154b2d9c46dfbbf4 b035d12b88321344
 Glass 0.4 131ee246e674f8e4 ce6ac33af5fc000c
 Glass 0.8 fc0e710785d8274c 5d1ff0274872726c
+Glass hold 0.4 1da142ec14b7f44b 5af479a8c1be7ad7
+Glass hold 1 353900d7ec1ecabc fc6caa9b01f04994

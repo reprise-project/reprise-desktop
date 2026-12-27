@@ -171,6 +171,7 @@ mod tooltip;
 mod toplevels;
 mod toplevelsdrag;
 mod touch;
+mod touchhold;
 mod virtualout;
 mod virtualpointer;
 mod vrr;

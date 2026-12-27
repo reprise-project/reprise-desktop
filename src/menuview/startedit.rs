@@ -22,9 +22,6 @@ use crate::{
 
 use super::*;
 
-/// For a finger; a mouse goes `desktop::DRAG_PX`.
-const TOUCH_DRAG_PX: i32 = 12;
-
 /// Held by the left button.
 pub struct StartDrag {
     depth: usize,
@@ -336,18 +333,14 @@ impl State {
         true
     }
 
-    /// Past `desktop::DRAG_PX` (`TOUCH_DRAG_PX` for a finger) the drag starts: the row under the
-    /// pointer lights, a folder opens as on a hover, a long menu scrolls, and the mark shows where
-    /// a drop would put the row.
+    /// Past `desktop::DRAG_PX` the drag starts: the row under the pointer lights, a folder opens as
+    /// on a hover, a long menu scrolls, and the mark shows where a drop would put the row.
     pub(crate) fn start_row_drag_motion(&mut self, pos: Point<f64, Logical>) {
         let Interaction::StartRowDrag { x0, y0, started } = self.interaction else {
             return;
         };
         if !started {
-            let slop = f64::from(match self.devices.touch.drives_pointer() {
-                true => TOUCH_DRAG_PX,
-                false => crate::desktop::DRAG_PX,
-            });
+            let slop = f64::from(crate::desktop::DRAG_PX);
             if (pos.x - x0).abs() < slop && (pos.y - y0).abs() < slop {
                 return;
             }

@@ -327,7 +327,7 @@ impl State {
         (self.turns).press_follows(self.double_click(), Instant::now())
     }
 
-    fn double_click(&self) -> std::time::Duration {
+    pub(crate) fn double_click(&self) -> std::time::Duration {
         std::time::Duration::from_millis(self.config.theme.metrics.double_click_ms.max(0) as u64)
     }
 
