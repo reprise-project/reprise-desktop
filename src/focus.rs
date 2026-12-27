@@ -1184,10 +1184,12 @@ impl State {
         };
         self.stack_behind_focus(w);
         self.queue_focus(w, Some(f));
-        // One that opens on another desktop is what the user finds there.
-        let shown = self.shown_here(w);
+        // One that opens on another desktop is what the user finds there. The program that an
+        // installer starts before its own window goes is next after it.
+        let start = self.wine_scope(w);
+        let behind = self.shown_here(w) && (start.is_none() || start != self.wine_scope(f));
         if let Some(x) = self.win_mut(w) {
-            x.behind = shown;
+            x.behind = behind;
         }
     }
 
@@ -1962,6 +1964,15 @@ pub(crate) mod tests {
             click_x11_box_away(&mut h, &x, heir, Some(JOB));
             let next = h.map_x11(&x, "notepad++.exe", 500, 360);
             assert_eq!(h.state.focused, Some(if comes { next } else { heir }), "{what}");
+            h.state.focus_window(heir);
+            let setup = h.map_x11(&x, "setup.exe", 200, 100);
+            h.state.win_mut(setup).expect("the installer").x11_pid = Some(JOB);
+            h.state.focus_window(setup);
+            let early = h.map_x11(&x, "notepad++.exe", 500, 360);
+            assert_eq!(h.state.focused, Some(setup), "{what}: it takes nothing by itself");
+            h.hide_x11(&x, setup);
+            let after = if comes { early } else { heir };
+            assert_eq!(h.state.focused, Some(after), "{what}, open before the installer goes");
         }
     }
 
