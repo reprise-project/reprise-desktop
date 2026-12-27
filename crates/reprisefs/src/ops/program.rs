@@ -6,13 +6,18 @@ use super::fileio::mount_id;
 use super::mounts::mountinfo;
 use crate::places::Mount;
 #[cfg(test)]
-use crate::progress::{FLUSH_FAULT, FlushFault};
+use crate::progress::{FLUSH_FAULT, FlushFault, Hidden};
 use std::fs::File;
-use std::io;
+use std::io::{self, Read};
 use std::os::fd::{AsFd, IntoRawFd};
+use std::path::Path;
+use std::time::Duration;
 
 /// These tell at the write or the close what they could not write, as gvfs does.
 const TELL: [&[u8]; 2] = [b"fuse.sshfs", b"fuse.gocryptfs"];
+
+/// How often [`let_go`] looks, at least a millisecond apart.
+const LOOKS: u32 = if cfg!(test) { 10 } else { 5000 };
 
 /// Whether a FUSE program `such` keeps the drive of the open `file`, asking it nothing. One that no
 /// mount table places counts.
@@ -40,17 +45,20 @@ fn silent(m: &Mount) -> bool {
 /// The bytes free on the drive of `file`; None where it does not tell its size.
 fn room(file: impl AsFd) -> Option<u64> {
     #[cfg(test)]
-    if let Some(FlushFault::ByHandle { left, .. }) = FLUSH_FAULT.get() {
+    if let Some(FlushFault::ByHandle { hidden, left }) = FLUSH_FAULT.get() {
+        if hidden == Hidden::Middle {
+            FLUSH_FAULT.set(Some(FlushFault::ByHandle { hidden, left: 5 << 30 }));
+        }
         return Some(left);
     }
     let (total, free) = crate::places::statvfs_totals(&proc_path(file.as_fd()))?;
     (total > 0).then_some(free)
 }
 
-/// Whether a FUSE program keeps the drive of `file` and that is full, so that what another process
-/// wrote there and closed may be cut.
+/// Whether a FUSE program keeps the drive of `file` and that is about full: a reason to look for
+/// what was cut there, no proof.
 pub(crate) fn is_full(file: impl AsFd) -> bool {
-    // A full drive can have some blocks left that no write gets.
+    // A write that does not fit gives the blocks back that it got: some can be left.
     kept_by(|m| m.is_program(), &file) && room(file).is_some_and(|left| left < 1 << 20)
 }
 
@@ -62,23 +70,111 @@ pub(crate) fn full_or(e: io::Error, file: impl AsFd) -> io::Error {
     }
 }
 
-/// An fsync by the handle that wrote `file`: Cryptomator tells no other what it could not write,
-/// and nobody when a full drive cut the last 32 KiB.
+/// [`full_or`] for the folder `dir`.
+pub(crate) fn full_in(e: io::Error, dir: &Path) -> io::Error {
+    if e.raw_os_error() != Some(libc::EIO) {
+        return e;
+    }
+    match File::open(dir) {
+        Ok(dir) => full_or(e, dir),
+        Err(_) => e,
+    }
+}
+
+/// An fsync by the handle that wrote `file`: Cryptomator tells no other what it could not write.
 pub(crate) fn sync_written(file: &File) -> io::Result<()> {
     let synced = crate::progress::flushing(|| file.sync_all());
     #[cfg(test)]
     let synced = match FLUSH_FAULT.get() {
-        Some(FlushFault::ByHandle { told: true, .. }) => {
+        Some(FlushFault::ByHandle { hidden: Hidden::Error, .. }) => {
             Err(io::Error::from_raw_os_error(libc::EIO))
         }
         _ => synced,
     };
-    match synced {
-        Ok(()) if hides(file) && room(file) == Some(0) => {
-            Err(io::Error::from_raw_os_error(libc::ENOSPC))
+    synced.map_err(|e| full_or(e, file))
+}
+
+/// Closes the new `file` at `path`, after its [`sync_written`], where the drive [`hides`]. `tight`:
+/// that was about full as the file was made.
+pub(crate) fn close_written<F: AsFd>(file: F, path: &Path, tight: bool) -> io::Result<Option<F>> {
+    if !hides(&file) {
+        return Ok(Some(file));
+    }
+    // Cryptomator tells nobody that its disk took only a part of 32 KiB. The size shows most cuts.
+    let suspect = tight || is_full(&file);
+    let size = super::at::stat_fd(file.as_fd())?.st_size as u64;
+    drop(file);
+    if !suspect && let_go(path)?.is_none_or(|told| told == size) {
+        return Ok(None);
+    }
+    match read_back(path) {
+        Ok(read) if read == size => Ok(None),
+        Err(e) if e.raw_os_error() != Some(libc::EIO) => Err(e),
+        _ => Err(io::Error::from_raw_os_error(libc::ENOSPC)),
+    }
+}
+
+/// Fails where the new `file`, which stays open, would have to be closed and read back.
+pub(super) fn stays_open(file: &File) -> io::Result<()> {
+    match hides(file) && is_full(file) {
+        true => Err(not_sure()),
+        false => Ok(()),
+    }
+}
+
+fn not_sure() -> io::Error {
+    super::of_entry(io::ErrorKind::Other, reprisekit::tr!("copy-not-sure"))
+}
+
+/// The size of the closed file at `path`; None while another program has it open. Until it lets go
+/// Cryptomator answers from memory, with now as the time of the last access.
+fn let_go(path: &Path) -> io::Result<Option<u64>> {
+    #[cfg(test)]
+    let hidden = match FLUSH_FAULT.get() {
+        Some(FlushFault::ByHandle { hidden, .. }) => hidden,
+        _ => Hidden::Nothing,
+    };
+    #[cfg(test)]
+    if hidden == Hidden::Cut {
+        let file = File::options().write(true).open(path)?;
+        file.set_len(file.metadata()?.len() / 2)?;
+    }
+    let name = super::at::c_path(path)?;
+    let mut last = None;
+    for look in 0..LOOKS {
+        let now = super::at::statx_now(super::at::cwd(), &name)?;
+        let accessed = Some((now.stx_atime.tv_sec, now.stx_atime.tv_nsec));
+        #[cfg(test)]
+        let accessed = if hidden == Hidden::Open { Some((0, look)) } else { accessed };
+        if std::mem::replace(&mut last, accessed) == accessed {
+            return Ok(Some(now.stx_size));
         }
-        Ok(()) => Ok(()),
-        Err(e) => Err(full_or(e, file)),
+        if look > 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    Ok(None)
+}
+
+/// The bytes that the closed file at `path` gives, read to its end once its drive has [`let_go`].
+pub(crate) fn read_back(path: &Path) -> io::Result<u64> {
+    if let_go(path)?.is_none() {
+        return Err(not_sure());
+    }
+    #[cfg(test)]
+    if let Some(FlushFault::ByHandle { hidden: Hidden::Middle, .. }) = FLUSH_FAULT.get() {
+        return Err(io::Error::from_raw_os_error(libc::EIO));
+    }
+    let mut file = super::open_regular_nofollow(path)?;
+    let (mut bytes, mut buf) = (0, vec![0; 1 << 18]);
+    loop {
+        match file.read(&mut buf).map_err(|e| full_or(e, &file))? {
+            0 => return Ok(bytes),
+            read => bytes += read as u64,
+        }
+        if !crate::progress::go_on() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
     }
 }
 

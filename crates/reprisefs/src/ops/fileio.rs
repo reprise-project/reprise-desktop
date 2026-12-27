@@ -501,16 +501,37 @@ fn replace(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     write_beside(&path, mode, |f| f.write_all(bytes))
 }
 
-/// The synced file that `fill` writes, renamed over `path` itself, so a link there goes.
+/// The synced file that `fill` writes and keeps no handle of, renamed over `path` itself, so a link
+/// there goes.
 pub fn write_beside(
     path: &Path,
     mode: Option<std::fs::Permissions>,
     fill: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
+    write_beside_then(path, mode, fill, |f, tmp| super::close_written(f, tmp, false).map(drop))
+}
+
+/// [`write_beside`] of a file that `fill` keeps open, which fails on a drive that would have to be
+/// asked for it closed.
+pub(crate) fn write_beside_open(
+    path: &Path,
+    mode: Option<std::fs::Permissions>,
+    fill: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    write_beside_then(path, mode, fill, |f, _| super::program::stays_open(&f))
+}
+
+fn write_beside_then(
+    path: &Path,
+    mode: Option<std::fs::Permissions>,
+    fill: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+    then: impl FnOnce(std::fs::File, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     let (mut f, tmp) = create_temp_beside(path, mode)?;
     let _old = super::at::keep_open(path);
     fill(&mut f)
         .and_then(|()| super::sync_written(&f))
+        .and_then(|()| then(f, &tmp))
         .and_then(|()| std::fs::rename(&tmp, path))
         .inspect_err(|_| drop(std::fs::remove_file(&tmp)))?;
     // The new file has its name, so an error here would tell the caller that the old one stands.
@@ -666,7 +687,7 @@ fn save(
     mut spot: Spot,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<Option<std::fs::Metadata>> {
-    use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+    use std::os::unix::fs::MetadataExt;
     let meta = spot.meta.as_ref();
     if spot.linked && meta.is_none() {
         #[cfg(test)]
@@ -677,7 +698,9 @@ fn save(
         let f = File::from(f);
         fill(&f)?;
         super::sync_written(&f)?;
-        return Ok(f.metadata().ok());
+        let stat = f.metadata().ok();
+        super::close_written(f, &super::at::path_in(spot.dir.as_fd(), &spot.name), false)?;
+        return Ok(stat);
     }
     let file = meta.is_some_and(|m| m.is_file());
     if file {
@@ -722,7 +745,10 @@ fn save(
         };
         Ok((named, f.metadata().ok()))
     })();
-    drop(f);
+    let written = written.and_then(|(named, stat)| {
+        super::close_written(f, &super::at::path_in(spot.dir.as_fd(), &named), false)?;
+        Ok((named, stat))
+    });
     let (named, mut stat) = match written {
         Ok(written) => written,
         Err(e) => {
@@ -755,8 +781,7 @@ fn save(
             Replaced::InPlace(rewritten) => stat = rewritten,
         }
     }
-    let name = std::ffi::OsStr::from_bytes(spot.name.as_bytes());
-    let saved = super::at::proc_path(spot.dir.as_fd()).join(name);
+    let saved = super::at::path_in(spot.dir.as_fd(), &spot.name);
     super::sync_renamed(&saved, &saved)?;
     // The directory sync makes the rename durable; a file system that refuses it does not fail the save.
     if let Ok(d) = open_dir(spot.dir.as_fd(), c".", false) {

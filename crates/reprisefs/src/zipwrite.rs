@@ -1418,6 +1418,7 @@ fn rewrite_watched(
         return Err(Failure::Cancelled.why());
     }
     let ours = out.metadata().map_err(io)?;
+    let _out = crate::ops::close_written(out, &tmp.0, false).map_err(io)?;
     // While the zip is open to read, an SMB share tells what its name holds from memory.
     drop(file);
     swapping.set(true);
@@ -3010,7 +3011,8 @@ mod tests {
         drop(refused);
         assert!(out.is_err(), "another error fails the rewrite");
         assert_eq!(held(&zip), ["a.txt"]);
-        let out = crate::testfs::hiding(false, 0, || paste(&zip, &["b.txt"]));
+        let out =
+            crate::testfs::hiding(crate::progress::Hidden::Cut, 0, || paste(&zip, &["b.txt"]));
         assert!(out.is_err(), "a full drive that cut the new zip without a word");
         assert_eq!(held(&zip), ["a.txt"]);
     }

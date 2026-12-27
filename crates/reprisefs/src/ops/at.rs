@@ -282,6 +282,11 @@ pub(crate) fn proc_path(fd: BorrowedFd) -> PathBuf {
     format!("/proc/self/fd/{}", fd.as_raw_fd()).into()
 }
 
+/// The path that leads to `name` in the folder open as `dir`.
+pub(crate) fn path_in(dir: BorrowedFd, name: &CStr) -> PathBuf {
+    proc_path(dir).join(OsStr::from_bytes(name.to_bytes()))
+}
+
 /// An `O_PATH` descriptor on the entry open as `fd`: it keeps the inode and asks the drive nothing.
 pub(crate) fn hold(fd: BorrowedFd) -> io::Result<OwnedFd> {
     open_at(cwd(), &c_path(&proc_path(fd))?, libc::O_PATH)
@@ -327,9 +332,15 @@ pub(crate) fn stat_fd(fd: BorrowedFd) -> io::Result<libc::stat> {
     }
 }
 
-/// The device and inode of `name` in `dir` (of `dir` when empty), no link followed, asked of the
-/// drive anew: a FUSE drive's entries answer from the kernel's cache for a second after they went.
+/// The device and inode of [`statx_now`].
 pub(crate) fn id_now(dir: BorrowedFd, name: &CStr) -> io::Result<crate::undo::FileId> {
+    let st = statx_now(dir, name)?;
+    Ok((libc::makedev(st.stx_dev_major, st.stx_dev_minor), st.stx_ino))
+}
+
+/// The `statx` of `name` in `dir` (of `dir` when empty), no link followed, asked of the drive anew:
+/// a FUSE drive's entries answer from the kernel's cache for a second after they went.
+pub(super) fn statx_now(dir: BorrowedFd, name: &CStr) -> io::Result<libc::statx> {
     // SAFETY: an all-zero statx is a valid value for the call to fill.
     let mut st: libc::statx = unsafe { std::mem::zeroed() };
     let flags = libc::AT_EMPTY_PATH | libc::AT_SYMLINK_NOFOLLOW | libc::AT_STATX_FORCE_SYNC;
@@ -338,7 +349,7 @@ pub(crate) fn id_now(dir: BorrowedFd, name: &CStr) -> io::Result<crate::undo::Fi
         libc::statx(dir.as_raw_fd(), name.as_ptr(), flags, libc::STATX_BASIC_STATS, &mut st)
     };
     match r {
-        0 => Ok((libc::makedev(st.stx_dev_major, st.stx_dev_minor), st.stx_ino)),
+        0 => Ok(st),
         _ => Err(io::Error::last_os_error()),
     }
 }
@@ -346,7 +357,7 @@ pub(crate) fn id_now(dir: BorrowedFd, name: &CStr) -> io::Result<crate::undo::Fi
 /// As [`super::stat_now`], the folder first: NFS looks the name up again once that changed.
 pub(crate) fn stat_at_now(dir: BorrowedFd, name: &CStr) -> io::Result<libc::stat> {
     #[cfg(test)]
-    crate::testfs::dead::at("ask", &proc_path(dir).join(OsStr::from_bytes(name.to_bytes())));
+    crate::testfs::dead::at("ask", &path_in(dir, name));
     super::fileio::ask_sshfs(dir, name)?;
     id_now(dir, c"")?;
     id_now(dir, name)?;

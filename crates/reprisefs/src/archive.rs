@@ -722,12 +722,10 @@ pub(crate) fn unflag_bad_names(zip: &std::fs::File) -> std::io::Result<()> {
     const UTF8: u8 = 0x08;
     let zip = (std::fs::OpenOptions::new().read(true).write(true))
         .open(format!("/proc/self/fd/{}", zip.as_raw_fd()))?;
-    let Some((start, size)) = directory_place(&zip)? else {
-        return Ok(());
-    };
+    let odd = || std::io::Error::from(std::io::ErrorKind::InvalidData);
+    let (start, size) = directory_place(&zip)?.ok_or_else(odd)?;
     let dir = read_at(&zip, start, size)?;
     for r in zip_records(&dir) {
-        let odd = || std::io::Error::from(std::io::ErrorKind::InvalidData);
         let r = r.ok_or_else(odd)?;
         if r.flags & 0x800 == 0 || std::str::from_utf8(r.name).is_ok() {
             continue;
@@ -2320,8 +2318,10 @@ impl Landing<'_> {
                 return Ok(());
             }
             if let Some(file) = self.file.take() {
+                let (entry, to) = &self.files[self.made - 1];
                 crate::ops::written(&file).map_err(io)?;
-                set_listed_time(&file, self.files[self.made - 1].0);
+                set_listed_time(&file, entry);
+                crate::ops::close_written(file, to, false).map_err(io)?;
                 landed(Put::Landed(self.made - 1));
             }
             let Some((entry, to)) = self.files.get(self.made) else {
@@ -3832,7 +3832,9 @@ pub(crate) mod tests {
         }
         let zip = std::fs::read(t.path().join("plain.zip")).unwrap();
         for cut in [4, 30, zip.len() - 10] {
-            t.file("cut.zip", &zip[..cut]);
+            let path = t.file("cut.zip", &zip[..cut]);
+            let file = std::fs::File::options().write(true).open(path).unwrap();
+            assert!(unflag_bad_names(&file).is_err(), "cut at {cut}");
             assert!(!zip_encrypted(&t.path().join("cut.zip")), "cut at {cut}");
         }
         reprisebus::testbus::mkfifo(&t.path().join("fifo.zip"));
@@ -4298,9 +4300,11 @@ pub(crate) mod tests {
         let short = [entry("top.txt", Kind::File, 2)];
         assert_eq!(copy(&short, "top.txt"), Err("it holds more than its listing says.".into()));
         assert!(!into.join("top.txt").exists());
-        let full = crate::testfs::hiding(true, 0, || copy(&entries, "top.txt"));
-        assert_eq!(full, Err("The drive is full.".into()));
-        assert!(!into.join("top.txt").exists());
+        for hidden in [crate::progress::Hidden::Error, crate::progress::Hidden::Cut] {
+            let full = crate::testfs::hiding(hidden, 0, || copy(&entries, "top.txt"));
+            assert_eq!(full, Err("The drive is full.".into()), "{hidden:?}");
+            assert!(!into.join("top.txt").exists(), "{hidden:?}");
+        }
         m.cancel();
         assert!(copy(&entries, "docs").is_err());
         assert!(!into.join("docs/a.txt").exists());

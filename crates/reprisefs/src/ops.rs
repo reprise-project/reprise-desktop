@@ -32,7 +32,6 @@ pub(crate) use erase::{
 pub use erase::{Marked, erase};
 #[cfg(test)]
 pub(crate) use fileio::AFTER_STAT;
-pub(crate) use fileio::mount_of;
 #[cfg(test)]
 pub(crate) use fileio::{
     EUID, MODE_FAILS, OnAGadget, REFILL_FAILS, RENAME_FAILS, SSHFS, TIMES_FAIL,
@@ -48,6 +47,7 @@ pub use fileio::{
     real_path, save_why, stat_there, umask, write_atomic, write_beside, write_document,
     write_document_making_folders, write_document_with, write_private, write_refused,
 };
+pub(crate) use fileio::{mount_of, write_beside_open};
 pub(crate) use left::ByReason;
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};
 pub use mounts::{
@@ -56,7 +56,7 @@ pub use mounts::{
 };
 pub(crate) use mounts::{crosses_mounts, mount_root_error, mounted_at};
 pub(crate) use parts::{Part, collect_left, settle_left};
-pub(crate) use program::{full_or, is_full, sync_written, written};
+pub(crate) use program::{close_written, full_in, is_full, read_back, sync_written, written};
 pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;
 #[cfg(test)]
@@ -282,7 +282,8 @@ pub fn write_numbered(
     let (mut file, tmp) = create_temp_beside(path, None)?;
     write(&mut file)
         .and_then(|()| sync_written(&file))
-        .and_then(|()| rename_numbered(&tmp, path))
+        .and_then(|()| close_written(file, &tmp, false))
+        .and_then(|_| rename_numbered(&tmp, path))
         .inspect_err(|_| drop(std::fs::remove_file(&tmp)))
         .and_then(|landed| {
             sync_renamed(&tmp, &landed).inspect_err(|_| drop(std::fs::remove_file(&landed)))?;

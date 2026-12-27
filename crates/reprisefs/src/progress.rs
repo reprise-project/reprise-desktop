@@ -929,11 +929,26 @@ pub(crate) enum FlushFault {
     Denied,
     /// A write that failed shows only as the file is closed, as on sshfs.
     AtClose,
-    /// On a FUSE program's drive with `left` bytes free only an fsync of the handle that wrote
-    /// fails, and none unless `told`.
-    ByHandle { told: bool, left: u64 },
+    /// A FUSE program's drive with `left` bytes free, which tells no write and no close what it
+    /// could not write.
+    ByHandle { hidden: Hidden, left: u64 },
     /// Waits at this barrier before flushing, as on a drive that stops answering.
     Hang(&'static std::sync::Barrier),
+}
+
+/// Tests: what the drive of [`FlushFault::ByHandle`] hides.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hidden {
+    Nothing,
+    /// An error, told to an fsync of the handle that wrote.
+    Error,
+    /// A cut end, which shows once the file is closed.
+    Cut,
+    /// A part cut out of the middle, room for the rest coming free after the first look.
+    Middle,
+    /// Whether anything was cut, as another program has the file open.
+    Open,
 }
 
 #[cfg(test)]
