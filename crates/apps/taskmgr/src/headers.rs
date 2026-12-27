@@ -96,8 +96,10 @@ impl TaskMgr {
         let page = self.page();
         let shown = self.shown_cols(page)?;
         let col = on_list!(self, |l| l.header_at(x, y, r, ctx)).flatten()?;
+        let filler = if page == Page::Services { self.svc.filler() } else { 0 };
+        let sized = (col != filler).then_some(col);
         let rows = selectcols::header_rows(page, &shown);
-        let menu = (headermenu::header_menu(&rows, col, true).into_iter())
+        let menu = (headermenu::header_menu(&rows, sized, true).into_iter())
             .map(|(item, act)| (item, act.map(Act::Header)))
             .collect();
         self.popup = repriseapp::ctxmenu::Popup::open(menu, x, y, ctx, false);

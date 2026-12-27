@@ -878,7 +878,7 @@ fn bin_item_menu(sheet: bool) -> Menu {
 /// More... is live with `choose` (a folder's columns).
 pub fn header_menu(rows: &[HeaderRow<Field>], col: usize, choose: bool) -> Menu {
     let mut m = Menu::default();
-    for (item, act) in headermenu::header_menu(rows, col, choose) {
+    for (item, act) in headermenu::header_menu(rows, Some(col), choose) {
         let cmd = match act {
             Some(HeaderAct::Toggle(f)) => Command::ToggleColumn(f),
             Some(HeaderAct::Fit(c)) => Command::FitColumn(c),

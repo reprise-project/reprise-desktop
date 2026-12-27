@@ -22,15 +22,15 @@ pub enum HeaderAct<C> {
     More,
 }
 
-/// For a right click on shown column `col`; More... is live with `more`. A row's act is None where
-/// it greys or is a separator.
+/// For a right click on shown column `col`, None on one that fills what the others leave and keeps
+/// no width; More... is live with `more`. A row's act is None where it greys or is a separator.
 pub fn header_menu<C: Copy>(
     rows: &[HeaderRow<C>],
-    col: usize,
+    col: Option<usize>,
     more: bool,
 ) -> Vec<(MenuItem, Option<HeaderAct<C>>)> {
-    let row = |label: String, act: HeaderAct<C>, live: bool| {
-        (MenuItem::item(&label).enabled(live), live.then_some(act))
+    let row = |label: String, act: Option<HeaderAct<C>>| {
+        (MenuItem::item(&label).enabled(act.is_some()), act)
     };
     let mut m: Vec<_> = (rows.iter())
         .map(|r| {
@@ -40,10 +40,10 @@ pub fn header_menu<C: Copy>(
         })
         .collect();
     m.push((MenuItem::Separator, None));
-    m.push(row(tr!("menu-header-size-column-to-fit"), HeaderAct::Fit(col), true));
-    m.push(row(tr!("menu-header-size-all-columns-to-fit"), HeaderAct::FitAll, true));
+    m.push(row(tr!("menu-header-size-column-to-fit"), col.map(HeaderAct::Fit)));
+    m.push(row(tr!("menu-header-size-all-columns-to-fit"), Some(HeaderAct::FitAll)));
     m.push((MenuItem::Separator, None));
-    m.push(row(tr!("menu-header-more"), HeaderAct::More, more));
+    m.push(row(tr!("menu-header-more"), more.then_some(HeaderAct::More)));
     m
 }
 
@@ -65,7 +65,7 @@ mod tests {
             HeaderRow { title: "Name".into(), shown: true, toggles: None },
             HeaderRow { title: "Size".into(), shown: false, toggles: Some(7) },
         ];
-        let m = header_menu(&rows, 1, true);
+        let m = header_menu(&rows, Some(1), true);
         let shown: Vec<_> = m.iter().map(|(i, _)| label(i)).collect();
         assert_eq!(
             shown,
@@ -92,7 +92,9 @@ mod tests {
                 Some(HeaderAct::More),
             ]
         );
-        let (more, act) = header_menu(&rows, 0, false).pop().unwrap();
-        assert_eq!((label(&more).1, act), (false, None), "More... greys");
+        let greyed = header_menu(&rows, None, false);
+        for (i, name) in [(3, "Size Column to Fit"), (6, "More...")] {
+            assert_eq!((label(&greyed[i].0), greyed[i].1), ((name.into(), false, false), None));
+        }
     }
 }
