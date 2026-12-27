@@ -31,11 +31,18 @@ impl Devices {
         }
     }
 
-    /// libinput adds every keyboard again when the session comes back from another VT.
-    pub fn keyboard_added(&mut self, device: &mut input::Device) {
+    /// The kernel puts the console's own lights on every keyboard as one with lights comes, before
+    /// libinput tells of it.
+    pub fn keyboard_added(&mut self, device: &input::Device) {
         if device.has_capability(input::DeviceCapability::Keyboard) {
-            device.led_update(self.lights.into());
             self.keyboards.push(device.clone());
+            self.light_keyboards();
+        }
+    }
+
+    fn light_keyboards(&mut self) {
+        for k in &mut self.keyboards {
+            k.led_update(self.lights.into());
         }
     }
 
@@ -54,9 +61,7 @@ impl State {
             None => self.keyboard().led_state(),
         };
         if std::mem::replace(&mut self.devices.lights, lights) != lights {
-            for k in &mut self.devices.keyboards {
-                k.led_update(lights.into());
-            }
+            self.devices.light_keyboards();
         }
     }
 
