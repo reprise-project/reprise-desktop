@@ -4,7 +4,6 @@
 //! strings go in on stdin as TOML, and the answer comes back on stdout the same way.
 
 use crate::dialog::{self, Prompt, TEXT_X};
-use reprisebus::asker::Asker;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::askingapp::AskingApp;
 use reprisekit::controls::form::{Control, Form, Item};
@@ -102,8 +101,6 @@ pub struct Input {
     pub opens: bool,
     /// It asks for nothing: Deny is its one button.
     pub tells: bool,
-    /// The program that handed over the file the box is about.
-    pub asked_by: Option<Asker>,
 }
 
 /// An account the prompt shows under the subtitle: its picture file, when it has one, beside the
@@ -338,7 +335,6 @@ impl Input {
             launcher: None,
             opens: false,
             tells: false,
-            asked_by: None,
         }
     }
 }
@@ -497,7 +493,6 @@ fn prompt(
         job: None,
         fit: None,
         on_token: input.opens.then_some(on_token),
-        asked_by: input.asked_by.clone(),
         answered: false,
     }
 }

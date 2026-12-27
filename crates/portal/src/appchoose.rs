@@ -270,7 +270,7 @@ impl repriseapp::Extended for Choose {
     }
 
     fn asked_by(&self, _win: WinId) -> Option<Asker> {
-        Some(self.input.asked_by.clone())
+        dialog::asked_by()
     }
 
     fn modal(&self) -> bool {

@@ -232,6 +232,8 @@ pub struct Turns {
     keys: u64,
     /// The turns that went into a prompt's window ([`crate::mapfocus::is_prompt`]).
     prompts: u64,
+    /// The newest input was a press, touch or tap.
+    pressed: bool,
     /// The last input was for a program that joins networks, or since then for prompts alone.
     joining: bool,
 }
@@ -308,6 +310,7 @@ impl Turns {
         if client.is_some() {
             self.client_input = self.input;
         }
+        self.pressed = !key;
         self.joining &= client.is_some();
         let portal = || client.is_some_and(crate::sandbox::is_portal_client);
         if self.moved(client.map(|c| c.id()), key, portal) {
@@ -389,6 +392,12 @@ impl Turns {
     pub fn only_keys_into(&self, m: Mark, client: Option<&ClientId>) -> bool {
         let into = || client.is_some() && self.last.as_ref().map(Option::as_ref) == Some(client);
         self.others == m.others && (self.count == m.count || self.count == m.count + 1 && into())
+    }
+
+    /// Whether the user's newest input was a press, touch or tap, within [`PICK_GRACE`] before
+    /// `now`. No key counts: an Enter ends any line of text.
+    pub fn just_pressed(&self, now: Instant) -> bool {
+        self.pressed && self.input_within(PICK_GRACE, now)
     }
 
     /// The process the user's last press or key went to, when it went to a program: no turn has
@@ -2271,8 +2280,9 @@ pub(crate) mod tests {
     }
 
     impl Minted {
-        /// A polkit box maps and takes the keyboard from `a` with no input from the user.
+        /// A polkit box maps and takes the keyboard from `a`, a while after the user's last input.
         fn prompt_maps(&mut self) -> (TestClient, Toplevel) {
+            self.h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
             let mut p = self.h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
             let prompt = self.h.map_toplevel(&mut p, "reprise.polkit", 300, 200);
             assert_eq!(self.h.state.focused, Some(prompt.id), "the box takes the keyboard");
@@ -3493,7 +3503,8 @@ pub(crate) mod tests {
                 as crate::fsjobs::OnLoop
         });
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
-        let prompt = h.map_toplevel(&mut p, "reprise.polkit", 300, 200);
+        let tag = reprisebus::asker::Asker::process(std::process::id()).onto("");
+        let prompt = h.map_dialog(&mut p, "reprise.polkit", None, &tag, (300, 200));
         assert_eq!(h.state.focused, Some(prompt.id), "the box takes the keyboard");
         tap(h, KEY_ENTER);
         p.destroy(prompt);

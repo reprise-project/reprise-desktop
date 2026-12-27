@@ -705,6 +705,7 @@ pub(crate) mod tests {
         h.state.run_action(&crate::config::Action::Run, 0);
         assert!(super_period(&mut h));
         h.state.close_emoji();
+        h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
         let _rx = ask_about(&mut h, "maps-app");
         assert!(!super_period(&mut h), "over the question");
     }
@@ -788,6 +789,21 @@ pub(crate) mod tests {
         assert_eq!(rx.try_recv(), Ok(false), "refused before the wait runs out");
         assert!(prompts(&h.state).is_empty());
         assert_eq!(repriseconf::location::load().get("org.example.Maps"), None);
+    }
+
+    #[test]
+    fn the_prompt_takes_no_key_of_another_program_the_person_types_into() {
+        for (app, takes) in [("org.example.Maps", true), ("org.example.Other", false)] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect_in_flatpak(app);
+            let w = h.map_toplevel(&mut c, app, 300, 200);
+            h.tap_key(30);
+            let _rx = ask_about(&mut h, "maps-app");
+            assert_eq!(prompts(&h.state).len(), 1, "{app}");
+            assert_eq!(h.state.dialog_has_keyboard(), takes, "{app}");
+            assert_eq!(h.state.focused, (!takes).then_some(w.id), "{app}");
+        }
     }
 
     #[test]

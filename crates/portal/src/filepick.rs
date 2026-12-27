@@ -9,6 +9,7 @@ use repriseapp::filedlg::{Driven, Host, Resolved, Routed, save_file, taken};
 use repriseapp::keys::armed;
 use repriseapp::oneshot::{MsgBox, Outcome};
 use repriseapp::{App, Ctx, Event, FileDrop, MAIN, Reply, WinId};
+use reprisebus::asker::Asker;
 use reprisefs::dialogops;
 use reprisefs::listing::Item;
 use reprisefs::mimetree::MimeTree;
@@ -244,6 +245,10 @@ impl repriseapp::Extended for Pick {
 
     fn foreign_parent(&self) -> Option<String> {
         self.input.parent.clone()
+    }
+
+    fn asked_by(&self, _win: WinId) -> Option<Asker> {
+        dialog::asked_by()
     }
 
     fn modal(&self) -> bool {

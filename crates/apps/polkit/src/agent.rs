@@ -175,6 +175,8 @@ pub struct Request {
     pub users: Vec<User>,
     pub selected: usize,
     pub asked: Option<Asked>,
+    /// The process the box is for.
+    pub asker: Option<u32>,
     pub done: async_channel::Sender<Outcome>,
 }
 
@@ -405,12 +407,17 @@ impl Agent {
         };
         // NSS can block on the network (LDAP, SSSD); off the executor, so
         // the connection keeps serving CancelAuthentication meanwhile.
-        let (users, names, me, shown) = blocking::unblock(move || {
+        let (users, names, me, shown, asker) = blocking::unblock(move || {
+            // What a launcher starts can become pkexec itself: the subject, its parent, is then the
+            // launcher.
+            let pkexec = caller.filter(|&c| {
+                pid.is_some() && crate::taskmgr::root_parent(Path::new("/proc"), c) == pid
+            });
             let shown = crate::taskmgr::message(&action, &policy_message, caller, pid)
                 .or_else(|| crate::accounts::message(&action, &policy_message, caller));
             let users = users_of(&identities);
             let names: Vec<_> = users.iter().map(|u| crate::accounts::named(u)).collect();
-            (users, names, current_user(), shown)
+            (users, names, current_user(), shown, pkexec.or(pid))
         })
         .await;
         log::info!("authentication for {action_id} as one of {users:?}");
@@ -431,6 +438,7 @@ impl Agent {
             users,
             selected,
             asked,
+            asker,
             done,
         };
         let begin = || self.poster.post(Msg::Begin(request));

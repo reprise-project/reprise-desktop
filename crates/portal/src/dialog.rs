@@ -22,6 +22,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{access_key, escape_mnemonic, split_mnemonic};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use std::cell::RefCell;
 use std::io::{BufRead, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
@@ -49,12 +50,35 @@ pub fn run_live<I: Serialize, O: DeserializeOwned>(
     run_typed(own_exe(), args, input, Some(updates), None, cancel)
 }
 
+thread_local! {
+    static ASKER: RefCell<Option<Asker>> = const { RefCell::new(None) };
+}
+
+/// Where a dialog finds the program it is for, as in its window's tag.
+const ASKED_BY: &str = "REPRISE_ASKED_BY";
+
+/// Runs `dialog`, telling each dialog it starts on this thread that `asker` asked for it.
+pub fn asked_for<T>(asker: Asker, dialog: impl FnOnce() -> T) -> T {
+    ASKER.set(Some(asker));
+    let out = dialog();
+    ASKER.set(None);
+    out
+}
+
+/// In a dialog: the program it is for ([`repriseapp::Extended::asked_by`]).
+pub fn asked_by() -> Option<Asker> {
+    Asker::split(&std::env::var(ASKED_BY).ok()?).1
+}
+
 /// Our running image through /proc/self/exe, which still execs after an
 /// upgrade replaced the file, where the path would be " (deleted)".
 fn own_exe() -> Command {
     let mut cmd = Command::new("/proc/self/exe");
     cmd.arg0("reprise-portal");
     reprisebus::instance::Handoff::default().apply(&mut cmd);
+    if let Some(asker) = ASKER.with_borrow(Clone::clone) {
+        cmd.env(ASKED_BY, asker.onto(""));
+    }
     cmd
 }
 
@@ -415,8 +439,6 @@ pub struct Prompt {
     /// For a prompt whose accept and `others` open another window: a token is asked for on them,
     /// and the prompt goes once this has it.
     pub on_token: Option<OnToken>,
-    /// The program whose file the box is about ([`repriseapp::Extended::asked_by`]).
-    pub asked_by: Option<Asker>,
     /// Set by the first answer or close; a builder starts it false.
     pub answered: bool,
 }
@@ -583,7 +605,7 @@ impl repriseapp::Extended for Prompt {
     }
 
     fn asked_by(&self, _win: WinId) -> Option<Asker> {
-        self.asked_by.clone()
+        asked_by()
     }
 
     fn modal(&self) -> bool {
@@ -657,6 +679,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_dialog_is_told_who_asked_for_it() {
+        let told = || {
+            let cmd = own_exe();
+            let (_, value) = cmd.get_envs().find(|(name, _)| *name == ASKED_BY)?;
+            Asker::split(value?.to_str()?).1
+        };
+        let asker = Asker { app_id: Some("org.example.App".into()), ..Asker::process(41) };
+        assert_eq!(asked_for(asker.clone(), told), Some(asker));
+        assert_eq!(told(), None);
+    }
+
+    #[test]
     fn a_prompts_job_runs_off_its_ui_thread_and_lands_on_the_next_wake() {
         let ui = std::thread::current().id();
         let mut p = Prompt {
@@ -679,7 +713,6 @@ pub(crate) mod tests {
             })),
             fit: None,
             on_token: None,
-            asked_by: None,
             answered: false,
         };
         let large = test_ctx(175);

@@ -832,7 +832,7 @@ impl State {
     /// Whether box `w`, coming up over `front`, gets no keyboard: the user types into `front`
     /// (docs/security.md).
     pub(crate) fn keys_meant_elsewhere(&self, w: WindowId, front: Option<WindowId>) -> bool {
-        self.handed_over_elsewhere(w, front) || self.turned_from_join(w, front)
+        self.prompts_elsewhere(w, front) || self.turned_from_join(w, front)
     }
 
     /// Whether `w`, which its program put up by itself, comes up while a box of Reprise's or a
@@ -855,20 +855,42 @@ impl State {
                 .is_some_and(|h| !h.pid.is_some_and(mapfocus::joins_networks))
     }
 
-    /// Whether `w`, coming up over `front`, is reprise-portal's box about a file that another
-    /// program handed over, right after input.
-    fn handed_over_elsewhere(&self, w: WindowId, front: Option<WindowId>) -> bool {
-        let asker = (self.win(w).filter(|x| x.consent)).and_then(|x| x.asked_by.as_ref());
-        let Some(asker) = asker else {
+    /// Whether `w`, coming up over `front` right after input, is a prompt for a program that the
+    /// user is not using. A network key's box goes by [`State::turned_from_join`].
+    fn prompts_elsewhere(&self, w: WindowId, front: Option<WindowId>) -> bool {
+        let Some((own, x)) = self.prompt_pid(w).zip(self.win(w)) else {
             return false;
         };
         let now = std::time::Instant::now();
-        if !self.turns.input_within(mapfocus::JUST_TYPED, now) {
+        if !mapfocus::is_prompt_window(own, x.device_prompt)
+            || mapfocus::joins_networks(own)
+            || !self.turns.input_within(mapfocus::JUST_TYPED, now)
+        {
             return false;
         }
-        let pid = asker.pid.and_then(|p| i32::try_from(p).ok());
-        !(self.process_takes_focus(pid, self.holder_in(front, w))
-            || (asker.app_id.as_deref()).is_some_and(|app| self.shows_app(front, app)))
+        let holder = self.holder_in(front, w);
+        // Reprise itself asks for the password of a restart, say.
+        let reprise = i32::try_from(std::process::id()).ok();
+        let used = |pid: i32| {
+            self.process_takes_focus(Some(pid), holder)
+                || match self.turns.last_to() {
+                    Some(None) => Some(pid) == reprise,
+                    _ => self.turns.last_pid() == Some(pid),
+                }
+                || mapfocus::mounts_for_others(pid) && self.turns.just_pressed(now)
+        };
+        let asker = x.asked_by.as_ref();
+        let pid = asker.and_then(|a| a.pid).and_then(|p| i32::try_from(p).ok());
+        let app = asker.and_then(|a| a.app_id.as_deref());
+        !([Some(own), pid].into_iter().flatten().any(used)
+            || app.is_some_and(|app| self.shows_app(front, app)))
+    }
+
+    /// Whether the location prompt for `app` gets no keyboard: the user types into another program.
+    pub(crate) fn locates_elsewhere(&self, app: &str) -> bool {
+        let held = self.focused.is_some() || self.reprise_types() || self.desktop_holds();
+        held && self.turns.input_within(mapfocus::JUST_TYPED, std::time::Instant::now())
+            && !self.shows_app(self.focused, app)
     }
 
     /// Whether `front`, no dialog over it, is of the program xdg-desktop-portal calls `app`: its

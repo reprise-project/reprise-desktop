@@ -203,8 +203,8 @@ pub fn give_back(launch: Launch, turns: u64) {
 /// place: the box a program puts up once the one before it is answered.
 pub const HANDOVER: Duration = Duration::from_secs(1);
 
-/// How long after the user's last press or key a box about a file handed over from elsewhere opens
-/// without the keyboard.
+/// How long after the user's last press or key a prompt for a program elsewhere opens without the
+/// keyboard.
 pub const JUST_TYPED: Duration = Duration::from_secs(10);
 
 /// How long after a close asked from outside a window (`State::note_close_asked`) a window of
@@ -734,15 +734,33 @@ impl KeyringGrant {
 
 /// Whether process `pid` runs one of [`KEYRING_PROMPTERS`].
 pub fn runs_prompter(pid: i32) -> bool {
-    use std::os::unix::ffi::OsStrExt;
     #[cfg(test)]
     if pid == TEST_PROMPTER_PID {
         return true;
     }
+    runs_one_of(pid, KEYRING_PROMPTERS)
+}
+
+/// gvfs's volume monitor on Arch and on Debian. It mounts a drive for the file manager or `gio`
+/// that was just used, and polkit names it in their place.
+const VOLUME_MONITORS: &[&str] =
+    &["/usr/lib/gvfs-udisks2-volume-monitor", "/usr/libexec/gvfs-udisks2-volume-monitor"];
+
+/// Whether process `pid` runs one of [`VOLUME_MONITORS`].
+pub fn mounts_for_others(pid: i32) -> bool {
+    #[cfg(test)]
+    if pid == TEST_MONITOR_PID {
+        return true;
+    }
+    runs_one_of(pid, VOLUME_MONITORS)
+}
+
+fn runs_one_of(pid: i32, paths: &[&str]) -> bool {
+    use std::os::unix::ffi::OsStrExt;
     std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| {
         let exe = exe.as_os_str().as_bytes();
         let exe = exe.strip_suffix(b" (deleted)").unwrap_or(exe);
-        KEYRING_PROMPTERS.iter().any(|p| exe == p.as_bytes())
+        paths.iter().any(|p| exe == p.as_bytes())
     })
 }
 
@@ -776,6 +794,9 @@ pub const TEST_DRIVES_PID: i32 = i32::MAX - 9;
 pub const TEST_NETAGENT_PID: i32 = i32::MAX - 6;
 #[cfg(test)]
 pub const TEST_PROMPTER_PID: i32 = i32::MAX - 5;
+/// In tests, the pid taken for gvfs's volume monitor.
+#[cfg(test)]
+pub const TEST_MONITOR_PID: i32 = i32::MAX - 44;
 
 /// How soon after the user's press or key into a program a `[focus] prompts` program's modal box
 /// may take the keyboard ([`runs_listed_prompt`]).
