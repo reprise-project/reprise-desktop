@@ -27,6 +27,8 @@ pub enum Failure {
     Incorrect,
     /// Its notes from this login, or else its refusal of the account.
     Pam(String),
+    /// The one typed to change an expired password.
+    CurrentPassword,
     Expired,
     /// The login could not run; the daemon's reason is for the journal.
     Failed,
@@ -271,16 +273,19 @@ impl Conversation {
     }
 
     /// PAM's notes when it sent any, as the lock screen shows them. Those since the last answer say
-    /// why it failed; earlier ones only led up to it.
+    /// why it failed; earlier ones only led up to it, but may say why no password is right.
     fn failure(&self, kind: ErrorKind, text: &str) -> Failure {
-        let said = [&self.recent, &self.notes].into_iter().find(|n| !n.is_empty());
-        let notes = said.map(|n| n.join("\n"));
+        let said = |notes: &[String]| (!notes.is_empty()).then(|| notes.join("\n"));
+        let since = said(&self.recent);
         match kind {
             ErrorKind::Refused | ErrorKind::Failed if self.admin.is_some() => Failure::PowerFailed,
-            ErrorKind::Auth => notes.map_or(Failure::Incorrect, Failure::Pam),
-            ErrorKind::Account => {
-                Failure::Pam(notes.unwrap_or_else(|| repriselogin::clean_prompt(text).join("\n")))
+            ErrorKind::Auth => {
+                since.or_else(|| said(&self.notes)).map_or(Failure::Incorrect, Failure::Pam)
             }
+            ErrorKind::Account => {
+                Failure::Pam(since.unwrap_or_else(|| repriselogin::clean_prompt(text).join("\n")))
+            }
+            ErrorKind::CurrentPassword => since.map_or(Failure::CurrentPassword, Failure::Pam),
             ErrorKind::Expired => Failure::Expired,
             ErrorKind::Refused | ErrorKind::Failed => Failure::Failed,
             ErrorKind::Backoff => Failure::Backoff,
@@ -299,6 +304,7 @@ pub fn show(m: &mut Logon, step: Step) -> Option<LogonAction> {
             return m.fail(match f {
                 Failure::Incorrect => kit_tr!("logon-incorrect"),
                 Failure::Pam(text) => text,
+                Failure::CurrentPassword => kit_tr!("logon-current-incorrect"),
                 Failure::Expired => kit_tr!("logon-expired"),
                 Failure::Failed => kit_tr!("logon-failed"),
                 Failure::PowerFailed => return m.power_failed(kit_tr!("logon-power-failed")),
@@ -409,11 +415,23 @@ mod tests {
             c.answer(Zeroizing::new("typo".into())).unwrap();
         }
         let sorry = "Sorry, passwords do not match.";
+        let unchanged = "Authentication token manipulation error";
         assert_eq!(c.on_reply(prompt(AuthKind::Error, sorry)), note(sorry));
         assert_eq!(
-            c.on_reply(error(ErrorKind::Account, "Authentication token manipulation error")),
+            c.on_reply(error(ErrorKind::Account, unchanged)),
             vec![Step::Fail(Failure::Pam(sorry.into()))]
         );
+        for (kind, told) in [
+            (ErrorKind::CurrentPassword, Failure::CurrentPassword),
+            (ErrorKind::Account, Failure::Pam(unchanged.into())),
+        ] {
+            let mut c = submitted();
+            c.on_reply(prompt(AuthKind::Secret, "Password:"));
+            c.on_reply(prompt(AuthKind::Error, WHY));
+            c.on_reply(prompt(AuthKind::Secret, "Current password: "));
+            c.answer(Zeroizing::new("typo".into())).unwrap();
+            assert_eq!(c.on_reply(error(kind, unchanged)), vec![Step::Fail(told)]);
+        }
     }
 
     #[test]

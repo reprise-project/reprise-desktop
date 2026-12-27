@@ -408,6 +408,7 @@ logon-later-users = More users
 logon-logged-on = Logged on
 logon-password-cue = Password
 logon-incorrect = The user name or password is incorrect.
+logon-current-incorrect = The current password was incorrect. Log on again to change your password.
 logon-expired = This password has expired. Log on with it and change it, then try again.
 logon-now-playing = Now playing
 logon-power-failed = The computer could not be shut down or restarted.

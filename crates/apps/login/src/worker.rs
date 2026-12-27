@@ -534,7 +534,7 @@ fn check(
     let authenticated = pam.authenticate();
     may_leave.set(false);
     let account = || match pam.account(change) {
-        Err(e) if !change_expired && e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
+        Err((e, _)) if !change_expired && e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
             expired = true;
             Ok(())
         }
@@ -552,13 +552,13 @@ fn check(
 /// A failed password gets the fixed text, an account refused after a correct one PAM's.
 fn refusal(
     authenticated: Result<(), PamError>,
-    account: impl FnOnce() -> Result<(), PamError>,
+    account: impl FnOnce() -> Result<(), (PamError, ErrorKind)>,
 ) -> Option<(PamError, ErrorKind, String)> {
     match authenticated {
         Err(e) => Some((e, ErrorKind::Auth, AUTH_FAILED.to_owned())),
-        Ok(()) => account().err().map(|e| {
+        Ok(()) => account().err().map(|(e, kind)| {
             let text = e.text.clone();
-            (e, ErrorKind::Account, text)
+            (e, kind, text)
         }),
     }
 }
@@ -767,7 +767,7 @@ trait LoginPam {
     fn close_session(&mut self) -> Result<(), PamError>;
 
     /// Without `change` an expired password is the error.
-    fn account(&mut self, change: Option<Change>) -> Result<(), PamError> {
+    fn account(&mut self, change: Option<Change>) -> Result<(), (PamError, ErrorKind)> {
         match (self.acct_mgmt(), change) {
             (Err(e), Some(change)) if e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
                 // pam_gnome_keyring starts a daemon to change the keyring's password only when it
@@ -776,12 +776,15 @@ trait LoginPam {
                     let control = format!("/run/user/{uid}/keyring");
                     let _ = self.putenv(KEYRING_CONTROL, Some(&control));
                 }
-                self.chauthtok(ffi::PAM_CHANGE_EXPIRED_AUTHTOK)?;
+                self.chauthtok(ffi::PAM_CHANGE_EXPIRED_AUTHTOK).map_err(|e| match e.code {
+                    ffi::PAM_AUTH_ERR => (e, ErrorKind::CurrentPassword),
+                    _ => (e, ErrorKind::Account),
+                })?;
                 // The module left the folder of the daemon that it started and stopped again.
                 let _ = self.putenv(KEYRING_CONTROL, None);
                 Ok(())
             }
-            (r, _) => r,
+            (r, _) => r.map_err(|e| (e, ErrorKind::Account)),
         }
     }
 }
