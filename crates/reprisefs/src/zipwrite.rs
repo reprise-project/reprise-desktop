@@ -1546,10 +1546,10 @@ fn kept_apart(tmp: Temp, zip: &Path) -> String {
 /// Swaps what the names `a` and `b` of one folder name, in one step (`RENAME_EXCHANGE`).
 fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
     #[cfg(test)]
-    if tests::NO_SWAP.get() || crate::flock::tests::share_of(a).is_some() {
+    if crate::flock::tests::share_of(a).is_some() {
         return Err(std::io::Error::from_raw_os_error(libc::EINVAL));
     }
-    crate::ops::rename2(a, b, libc::RENAME_EXCHANGE)
+    crate::ops::exchange(a, b)
 }
 
 /// The zip a rewrite reads, opened once ([`open_zip`]), with its metadata and the descriptor
@@ -2229,7 +2229,6 @@ mod tests {
     static DEADLINES: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
 
     thread_local! {
-        pub(super) static NO_SWAP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// The patterns each child of this thread's last chain left entries out by.
         static RAN: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
     }
@@ -3018,12 +3017,13 @@ mod tests {
         let share = |fails: &'static [(i32, bool)], gone_in_place: bool| {
             let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
             crate::ops::MODE_FAILS.set(Some(libc::EOPNOTSUPP));
-            NO_SWAP.set(true);
+            // A FUSE drive, whose program takes a swap for a rename.
+            crate::ops::FS_TYPE.set(Some(crate::props::FUSE as u64));
             crate::ops::RENAME_FAILS.set(fails);
             crate::ops::REFILL_FAILS.set(gone_in_place);
             let out = paste(&zip, &["b.txt"]);
             crate::ops::MODE_FAILS.set(None);
-            NO_SWAP.set(false);
+            crate::ops::FS_TYPE.set(None);
             crate::ops::RENAME_FAILS.set(&[]);
             crate::ops::REFILL_FAILS.set(false);
             let temps = (std::fs::read_dir(zip.parent().unwrap()).unwrap())

@@ -66,9 +66,9 @@ pub use put::{
     same_device, same_file, same_folder, sync_renamed,
 };
 pub(crate) use put::{
-    Landing, Unlanded, go_on, land_part, make_room, merge_back, merge_clashes, merge_restoring,
-    put_in_until, put_restored, refuse_stuck_move, remove_moved, rename2, sync_each, sync_landed,
-    unsupported,
+    Landing, Unlanded, exchange, go_on, land_part, make_room, merge_back, merge_clashes,
+    merge_restoring, put_in_until, put_restored, refuse_stuck_move, remove_moved, sync_each,
+    sync_landed, unsupported,
 };
 
 use reprisekit::tr;

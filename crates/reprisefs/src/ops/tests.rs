@@ -5662,6 +5662,18 @@ fn a_replaced_file_goes_to_the_bin_with_its_place_and_undo_and_redo_swap_them() 
 }
 
 #[test]
+fn a_drive_of_no_known_type_swaps_nothing_and_a_move_to_a_fuse_drive_copies() {
+    let (near, far) = crate::testfs::two_drives();
+    let (new, old) = (near.file("a.txt", "new"), far.file("a.txt", "old"));
+    let swap = |over: &Path| super::exchange(&new, over).unwrap_err().raw_os_error();
+    assert_eq!(swap(&near.path().join("gone/a.txt")), Some(libc::EINVAL));
+    FS_TYPE.set(Some(crate::props::FUSE as u64));
+    let across = swap(&old);
+    FS_TYPE.set(None);
+    assert_eq!(across, Some(libc::EXDEV));
+}
+
+#[test]
 fn a_drive_that_gives_each_link_a_number_of_its_own_takes_the_old_file_into_its_bin() {
     for op in [DropOp::Copy, DropOp::Move] {
         let b = Binned::new();
@@ -5925,16 +5937,17 @@ fn a_merge_within_a_drive_flushes_each_entry_before_the_next_and_so_does_its_und
     }
 }
 
-/// Runs with swaps, with hard links only, and with neither.
+/// Runs with swaps, with hard links only, and with neither, on a FUSE drive whose program takes a
+/// swap for a rename.
 fn each_way(run: impl Fn(&str)) {
-    for (way, swaps, links) in [("swap", true, true), ("link", false, true), ("bare", false, false)]
-    {
-        NO_EXCHANGE.set(!swaps);
-        NO_LINK.set(!links);
+    for way in ["swap", "link", "bare"] {
+        NO_EXCHANGE.set(way == "link");
+        NO_LINK.set(way == "bare");
+        FS_TYPE.set((way == "bare").then_some(crate::props::FUSE as u64));
         run(way);
     }
-    NO_EXCHANGE.set(false);
     NO_LINK.set(false);
+    FS_TYPE.set(None);
 }
 
 #[test]
