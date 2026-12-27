@@ -1476,16 +1476,16 @@ fn with_no_session_bus_a_task_sent_is_refused() {
 #[test]
 fn a_closed_window_waits_for_the_commands_it_sent() {
     let (cmds, rx) = channel();
-    let (_updates, updates) = channel();
-    let (done, ran) = channel();
+    let (post, updates) = channel();
     let worker = spawn("test", move || {
         let sent: Vec<Cmd> = rx.iter().take_while(|c| *c != Cmd::End).collect();
         std::thread::sleep(Duration::from_millis(50));
-        done.send(sent).unwrap();
+        for cmd in sent {
+            post.send(Update::Refused(cmd, "Access denied".into())).unwrap();
+        }
     });
-    let bus = Bus { cmds, updates, worker };
+    let mut bus = Bus { cmds, updates, worker };
     let run = Cmd::Run("backup.service".into());
     bus.cmds.send(run.clone()).unwrap();
-    drop(bus);
-    assert_eq!(ran.try_recv(), Ok(vec![run]));
+    assert_eq!(bus.end(), [Update::Refused(run, "Access denied".into())]);
 }

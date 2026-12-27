@@ -78,20 +78,22 @@ pub enum Update {
     Returns(String),
 }
 
-/// Dropped, it waits for the commands sent, so a window closed right after OK leaves no edit half
-/// done.
 pub struct Bus {
     pub cmds: Sender<Cmd>,
     pub updates: Receiver<Update>,
     pub worker: Option<JoinHandle<()>>,
 }
 
-impl Drop for Bus {
-    fn drop(&mut self) {
-        if let Some(worker) = self.worker.take() {
-            let _ = self.cmds.send(Cmd::End);
-            let _ = worker.join();
-        }
+impl Bus {
+    /// Waits for the commands sent, so a window closed right after OK leaves no edit half done,
+    /// and gives the updates that no window took.
+    pub fn end(&mut self) -> Vec<Update> {
+        let Some(worker) = self.worker.take() else {
+            return Vec::new();
+        };
+        let _ = self.cmds.send(Cmd::End);
+        let _ = worker.join();
+        self.updates.try_iter().collect()
     }
 }
 
