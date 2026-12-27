@@ -61,6 +61,8 @@ pub struct AddWizard {
     pub target: Option<Device>,
     pub ask: Option<AgentRequest>,
     discovering: bool,
+    /// The host was asked for a search that no snapshot has shown running.
+    starting: bool,
     /// Finish: Ok(why the connect failed, if it did) when the device was
     /// added, Err(reason) when it was not.
     result: Option<Result<Option<String>, String>>,
@@ -96,6 +98,7 @@ impl AddWizard {
             target: None,
             ask: None,
             discovering: false,
+            starting: false,
             result: None,
             ready: false,
             interface: interfaces::interface_of(forms),
@@ -137,7 +140,7 @@ impl AddWizard {
     }
 
     pub fn status(&self) -> String {
-        if self.discovering {
+        if self.discovering || self.starting {
             tr!("wizard-searching")
         } else if self.found.is_empty() {
             tr!("wizard-none-found")
@@ -269,6 +272,14 @@ impl AddWizard {
             }
         };
         if step == Step::Search {
+            self.starting = true;
+            self.sync_search();
+        }
+    }
+
+    pub fn search_refused(&mut self) {
+        self.starting = false;
+        if self.step == Step::Search {
             self.sync_search();
         }
     }
@@ -297,6 +308,7 @@ impl AddWizard {
             }
         }
         self.discovering = s.adapter.as_ref().is_some_and(|a| a.discovering);
+        self.starting &= !self.discovering;
         match self.step {
             Step::Search => {
                 let keep = self
@@ -430,7 +442,7 @@ impl AddWizard {
             wizard::Event::Page(form::Event::Pressed(AGAIN)) => {
                 self.found.clear();
                 self.list = TileList::new(TILE_H);
-                self.discovering = true;
+                self.starting = true;
                 self.sync_search();
                 Outcome::SearchAgain
             }
@@ -650,6 +662,25 @@ mod tests {
         );
         w.refresh(&snap(true, true), &t.text, &t.forms);
         w
+    }
+
+    #[test]
+    fn a_search_is_told_from_the_ask_on_and_its_end_once_a_snapshot_showed_it() {
+        let t = t();
+        let said = |w: &AddWizard| w.page.form.label(STATUS).unwrap_or_default().to_string();
+        let still = Snapshot { devices: Vec::new(), ..snap(true, false) };
+        let running = Snapshot { devices: Vec::new(), ..snap(true, true) };
+        let mut w = AddWizard::new(&t.text, &t.forms);
+        w.go(Step::Search, &t.text, &t.forms);
+        for ask in ["Next", "Search Again"] {
+            assert_eq!(said(&w), "Searching for Bluetooth devices...", "{ask}");
+            w.refresh(&still, &t.text, &t.forms);
+            assert_eq!(said(&w), "Searching for Bluetooth devices...", "{ask}: not begun yet");
+            w.refresh(&running, &t.text, &t.forms);
+            w.refresh(&still, &t.text, &t.forms);
+            assert_eq!(said(&w), "No devices were found.", "{ask}");
+            w.event(form::Event::Pressed(AGAIN), &t.text, &t.forms);
+        }
     }
 
     /// The Search page listing `n` devices, fitted at 150% text to a client 464 px tall.
