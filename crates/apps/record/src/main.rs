@@ -794,7 +794,7 @@ impl<'a> File<'a> {
             return Ok(());
         }
         let movie = self.movie.as_ref().expect("opened before the header");
-        let failed = |e: ffmpeg::Error| tr!("write-failed", error = e.to_string());
+        let failed = |e: ffmpeg::Error| tr!("write-failed", error = why_ended(e));
         let mut output = ffmpeg::format::output_as(self.path, "mp4").map_err(failed)?;
         let mut video = output.add_stream(movie.encoder().codec()).map_err(failed)?;
         let mut parameters = ffmpeg::codec::Parameters::from(movie.encoder());
@@ -866,7 +866,7 @@ impl<'a> File<'a> {
             };
             if written < 0 {
                 let e = ffmpeg::Error::from(written);
-                return Err(tr!("write-failed", error = e.to_string()));
+                return Err(tr!("write-failed", error = why_ended(e)));
             }
             self.begun[stream] = true;
         }
@@ -903,7 +903,7 @@ impl<'a> File<'a> {
         if let Some(output) = self.output.as_mut() {
             let _ = writeln!(std::io::stderr(), "{CLOSING}");
             close(output, self.path, &self.header)
-                .map_err(|e| tr!("finish-failed", error = e.to_string()))?;
+                .map_err(|e| tr!("finish-failed", error = why_ended(e)))?;
         }
         if let Err(e) = drained {
             log::warn!("finishing the recording: {e}");
@@ -949,6 +949,14 @@ fn unclose(file: &std::fs::File, header: &[u8], end: u64) -> std::io::Result<()>
     file.set_len(end)?;
     file.write_all_at(header, 0)?;
     file.sync_data()
+}
+
+/// FFmpeg hands on the errno of a file that it could not write.
+fn why_ended(e: ffmpeg::Error) -> String {
+    reprisekit::ioerr::why_ended(&match e {
+        ffmpeg::Error::Other { errno } => std::io::Error::from_raw_os_error(errno),
+        e => e.into(),
+    })
 }
 
 fn errno(e: std::io::Error) -> ffmpeg::Error {
@@ -1973,7 +1981,8 @@ mod tests {
         let closed = file.finish();
         assert!(closed.is_err(), "no room for the index either");
         let ended = outcome(true, file.started_writing(), Err(why), (None, None), closed);
-        assert!(matches!(ended, Ok(Outcome::EndedEarly(_))), "{ended:?}");
+        let full = "Cannot finish the recording: The file is too large for the drive.";
+        assert_eq!(ended, Ok(Outcome::EndedEarly(full.into())));
         let (pictures, sound) = played(&path);
         let from = end as i64 - 5_000;
         assert!(pictures.last() >= Some(&from), "{pictures:?} of {end} ms");

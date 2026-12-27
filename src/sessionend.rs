@@ -2090,7 +2090,7 @@ fn run(cmd: &str, env: &crate::spawn::SessionEnv, after_exit: Duration) -> Optio
 }
 
 fn not_started(program: &str, e: &std::io::Error) -> String {
-    tr!("pow-command-not-started", cmd = program, error = e.to_string())
+    tr!("pow-command-not-started", cmd = program, error = reprisekit::ioerr::start_why(e))
 }
 
 /// How long a command's last stderr lines may trail its exit.

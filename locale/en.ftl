@@ -34,7 +34,7 @@ pow-stays-on-plugged-in = The battery was almost empty, but the charger was plug
 pow-late = It had not happened after { $minutes } minutes.
 pow-internal = An error in Reprise stopped it.
 pow-updates-stay = Updates will install the next time the computer starts.
-pow-command-not-started = "{ $cmd }" did not start: { $error }
+pow-command-not-started = "{ $cmd }" did not start: { $error }.
 pow-command-failed = "{ $cmd }" failed ({ $status }).
 pow-app-unnamed = A program
 pow-unchecked = May have unsaved work
@@ -496,7 +496,7 @@ dlg-job-undo = Undo
 dlg-job-redo = Redo
 dlg-job-rotate-failed = Error Rotating Pictures
 dlg-job-new-shortcut = New Shortcut
-dlg-job-explorer-failed = Cannot start Explorer: { $error }
+dlg-job-explorer-failed = Cannot start Explorer: { $error }.
 
 ## The keyboard shortcut sheet
 dlg-keys-run = Run { $command }

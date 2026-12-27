@@ -391,7 +391,8 @@ impl State {
             }
             Err(e) => {
                 remove_later(self, made);
-                let why = tr!("recording-not-started", program = PROGRAM, error = e.to_string());
+                let why = reprisekit::ioerr::start_why(&e);
+                let why = tr!("recording-not-started", program = PROGRAM, error = why);
                 return self.recording_ended(None, Ended::NotStarted(why));
             }
         };
@@ -680,7 +681,7 @@ fn wait(
         Err(e) => Ended::NotStarted(tr!(
             "recording-wait-failed",
             program = PROGRAM,
-            error = e.to_string()
+            error = reprisekit::ioerr::why(&e)
         )),
     }
 }
