@@ -423,13 +423,15 @@ pub(crate) fn rename_in_place(path: &Path, to: &Path) -> Option<std::io::Result<
     })
 }
 
-/// The FUSE folder gvfs gives `uri` once it is mounted; None for one that climbs out of it.
+/// The FUSE folder gvfs gives `uri` once it is mounted; None also when nothing is there.
 pub fn local_path(uri: &str) -> Option<PathBuf> {
     let out = run_gio(&["info", "-a", "standard::name", "--", uri], GIO_WAIT).ok()?;
-    out.lines()
-        .find_map(|l| l.strip_prefix("local path: "))
-        .map(PathBuf::from)
-        .filter(|p| !p.components().any(|c| c == Component::ParentDir))
+    out.lines().find_map(|l| l.strip_prefix("local path: ")).map(PathBuf::from).and_then(inside)
+}
+
+/// `path` in gvfs's folder; None for one that climbs out of it.
+fn inside(path: PathBuf) -> Option<PathBuf> {
+    (!path.components().any(|c| c == Component::ParentDir)).then_some(path)
 }
 
 /// `gvfs` in the session's runtime folder, else `~/.gvfs`: where gvfs mounts shares and phones.

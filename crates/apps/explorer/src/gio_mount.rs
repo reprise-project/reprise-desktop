@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use gio::glib;
 use gio::prelude::*;
 use reprisefs::netshare::Problem;
-use reprisefs::netshare::mount::{Ask, Event, Failure, Operation, Reply};
+use reprisefs::netshare::mount::{Ask, Event, Failure, Mounted, Operation, Reply};
 
 struct Mounting {
     replies: async_channel::Sender<Reply>,
@@ -89,13 +89,14 @@ fn begin(
     let op = gio::MountOperation::new();
     let open = wire(&op, post.clone(), cancellable.clone());
     let finished = answers.clone();
-    gio::File::for_uri(uri).mount_enclosing_volume(
+    let file = gio::File::for_uri(uri);
+    file.clone().mount_enclosing_volume(
         gio::MountMountFlags::NONE,
         Some(&op),
         Some(&cancellable),
         move |r| {
             finished.close();
-            post(Event::Done(r.map_err(|e| failure(&e))));
+            post(Event::Done(ended(r, &file)));
         },
     );
     glib::MainContext::ref_thread_default().spawn_local(serve(op, open, answers));
@@ -200,12 +201,20 @@ fn answer(op: &gio::MountOperation, open: Open, r: Reply) {
     op.reply(result);
 }
 
+/// `r` is how a mount of what `file` is on went; one that was there before counts as mounted.
+fn ended(r: Result<(), glib::Error>, file: &gio::File) -> Result<Mounted, Failure> {
+    let new = r.is_ok();
+    match r {
+        Err(e) if !e.matches(gio::IOErrorEnum::AlreadyMounted) => Err(failure(&e)),
+        _ => Ok(Mounted { path: file.path(), new }),
+    }
+}
+
 fn failure(e: &glib::Error) -> Failure {
     use gio::IOErrorEnum as E;
     use gio::ResolverError as R;
     let problem = match (e.kind::<E>(), e.kind::<R>()) {
         (Some(E::Cancelled | E::FailedHandled), _) => return Failure::Cancelled,
-        (Some(E::AlreadyMounted), _) => return Failure::Mounted,
         (Some(E::HostNotFound), _) | (_, Some(R::NotFound)) => Problem::UnknownHost,
         (Some(E::ConnectionRefused), _) => Problem::Refused,
         (Some(E::TimedOut | E::NetworkUnreachable | E::HostUnreachable), _)
@@ -243,7 +252,9 @@ mod tests {
         }
         assert_eq!(of(E::FailedHandled), Failure::Cancelled);
         assert_eq!(of(E::Cancelled), Failure::Cancelled);
-        assert_eq!(of(E::AlreadyMounted), Failure::Mounted);
+        let there =
+            ended(Err(glib::Error::new(E::AlreadyMounted, "")), &gio::File::for_path("/gone.txt"));
+        assert_eq!(there, Ok(Mounted { path: Some("/gone.txt".into()), new: false }));
         for e in [E::Busy, E::Failed, E::InvalidArgument] {
             assert_eq!(of(e), Failure::Unsaid("Fehlgeschlagen".into()));
         }
