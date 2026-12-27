@@ -122,6 +122,35 @@ impl Canvas {
         }
     }
 
+    /// `src`'s device px, its (0, 0) at device px `(ox, oy)`, on those of `to` in the clip, over
+    /// the opaque `under(x, y)`. An opaque row is copied, so `under` costs nothing there.
+    pub fn compose_canvas(
+        &mut self,
+        to: Rect,
+        src: &Canvas,
+        (ox, oy): (i32, i32),
+        under: impl Fn(i32, i32) -> u32,
+    ) {
+        let to = to.intersect(&self.area().scaled(self.scale));
+        if to.is_empty() {
+            return;
+        }
+        let (dw, sw) = (self.device_size().0 as usize, src.device_size().0 as usize);
+        let n = to.width as usize;
+        for y in to.y..to.bottom() {
+            let d0 = y as usize * dw + to.x as usize;
+            let s0 = (y - oy) as usize * sw + (to.x - ox) as usize;
+            let (out, row) = (&mut self.pixels[d0..d0 + n], &src.pixels[s0..s0 + n]);
+            if row.iter().fold(!0, |all, px| all & px) >> 24 == 0xFF {
+                out.copy_from_slice(row);
+                continue;
+            }
+            for ((d, &s), x) in out.iter_mut().zip(row).zip(to.x..) {
+                *d = opaque_over(s, under(x, y));
+            }
+        }
+    }
+
     /// [`Canvas::compose_device`] for colours that change only down `to`.
     pub fn compose_rows(&mut self, to: Rect, px: impl Fn(i32) -> u32) {
         let to = to.intersect(&self.area().scaled(self.scale));

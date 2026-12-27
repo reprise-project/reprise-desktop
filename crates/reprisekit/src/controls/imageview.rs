@@ -445,16 +445,13 @@ fn compose(c: &mut Canvas, v: &ImageView, src: Source, lay: &Layout, at: (i32, i
     let shown = v.shown_size();
     if !pic.is_empty() && size.0 > 0 && size.1 > 0 {
         let side = device(CHECKER, lay.d).max(1);
-        c.compose_device(pic, |x, y| checker_at(x - ox, y - oy, side));
-        let rendered = src
-            .rendered
-            .filter(|r| (r.width as i32, r.height as i32) == lay.content && r.scale() == 1);
-        match rendered {
-            Some(r) => {
-                let w = r.width as usize;
-                c.compose_device(pic, |x, y| r.pixels[(y - oy) as usize * w + (x - ox) as usize]);
-            }
+        let checker = |x: i32, y: i32| checker_at(x - ox, y - oy, side);
+        let fits = |p: &&Canvas| (p.width as i32, p.height as i32) == lay.content && p.scale() == 1;
+        let unturned = (v.turns == 0).then_some(picture);
+        match src.rendered.filter(fits).or(unturned.filter(fits)) {
+            Some(p) => c.compose_canvas(pic, p, (ox, oy), checker),
             None => {
+                c.compose_device(pic, checker);
                 let sw = picture.width as usize;
                 let scale = lay.scale;
                 let at = |d: i32, n: u32| (((d as f64 + 0.5) / scale) as u32).min(n - 1);
