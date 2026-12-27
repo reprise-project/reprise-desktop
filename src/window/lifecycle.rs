@@ -110,7 +110,7 @@ impl State {
             mapped_at: None,
             maximized: false,
             minimized: false,
-            minimized_seq: 0,
+            minimized_at: None,
             shaded: false,
             fullscreen: false,
             saved: None,

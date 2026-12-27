@@ -3,7 +3,7 @@
 //! unmapped or restored a window in that time, nor once the user typed, pressed or moved the focus
 //! elsewhere or another program's prompt holds the keyboard.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reprisefs::apps::DesktopId;
 use smithay::reexports::calloop::RegistrationToken;
@@ -40,7 +40,7 @@ impl Owner {
 pub struct Shown {
     pub id: WindowId,
     pub minimized: bool,
-    pub minimized_seq: u64,
+    pub minimized_at: Option<Instant>,
     pub listed: bool,
 }
 
@@ -58,7 +58,7 @@ pub fn to_restore(before: &Seen, after: &Seen, asked: bool) -> Option<WindowId> 
     }
     (after.windows.iter())
         .filter(|s| s.minimized && s.listed)
-        .max_by_key(|s| s.minimized_seq)
+        .max_by_key(|s| s.minimized_at)
         .map(|s| s.id)
 }
 
@@ -145,7 +145,7 @@ fn seen(state: &State, owner: &Owner) -> Seen {
         .map(|w| Shown {
             id: w.id,
             minimized: w.minimized && !w.tab_hidden,
-            minimized_seq: w.minimized_seq,
+            minimized_at: w.minimized_at,
             listed: state.has_task_button(w) && state.on_current_desktop(w.id),
         })
         .collect();
@@ -157,8 +157,10 @@ fn seen(state: &State, owner: &Owner) -> Seen {
 mod tests {
     use super::*;
 
-    fn shown(minimized: bool, minimized_seq: u64) -> Shown {
-        Shown { id: WindowId::next(), minimized, minimized_seq, listed: true }
+    /// Minimized last so many minutes from now.
+    fn shown(minimized: bool, minutes: u64) -> Shown {
+        let minimized_at = Some(Instant::now() + Duration::from_secs(60 * minutes));
+        Shown { id: WindowId::next(), minimized, minimized_at, listed: true }
     }
 
     fn seen(windows: &[Shown]) -> Seen {

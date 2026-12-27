@@ -2178,6 +2178,46 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_x11_program_that_asks_for_its_minimized_window_gets_it_back() {
+        type Before = fn(&mut crate::harness::Harness);
+        let pid = std::process::id() as i32;
+        let picked: Before = |h| _ = h.state.grant_raise(None, Some(std::process::id() as i32));
+        let snapped: Before = |h| {
+            let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
+            h.state.xwayland.proc = crate::sandbox::test_proc(snap, None);
+            _ = h.state.grant_raise(None, Some(std::process::id() as i32));
+        };
+        let locked: Before = |h| crate::lockview::lock(&mut h.state);
+        let stands = crate::xwayland::MINIMIZE_STANDS;
+        for (what, own_front, before, after, back, focused) in [
+            ("its program is in front", true, (|_| {}) as Before, stands, true, true),
+            ("another one is in front", false, |_| {}, stands, true, false),
+            ("picked in the tray", false, picked, stands, true, true),
+            ("a sandboxed one picked in the tray", false, snapped, stands, true, false),
+            ("the desktop is locked", true, locked, stands, true, false),
+            ("just minimized", true, |_| {}, stands / 2, false, false),
+        ] {
+            let (mut h, x, _term, terminal) = beside_x11(false);
+            h.state.xwayland.proc = crate::sandbox::test_proc("app-reprise-tool-1.scope", None);
+            let [editor, other] = [(); 2].map(|()| h.map_x11(&x, "editor", 400, 300));
+            assert_eq!(h.state.client_pid(editor), Some(pid));
+            h.state.focus_window(editor);
+            h.state.set_minimized(editor, true);
+            let front = if own_front { other } else { terminal };
+            h.state.focus_window(front);
+            before(&mut h);
+            crate::harness::clock::advance(after);
+            let xid = h.x11_id(editor);
+            ask_active(&mut h, &x, xid);
+            assert_eq!(h.state.win(editor).unwrap().minimized, !back, "{what}");
+            let holder = if focused { editor } else { front };
+            assert_eq!(h.state.focused, Some(holder), "{what}");
+            assert_eq!(asks_attention(&h, editor), back && !focused, "{what}");
+            assert!(focused || !back || stacks_over(&h, front, editor), "{what}");
+        }
+    }
+
+    #[test]
     fn an_ask_to_be_active_counts_once_as_it_arrives() {
         let (mut h, x, _term, [terminal, editor, dialog]) = shown_unfocused();
         let xid = h.x11_id(dialog);
@@ -2230,18 +2270,28 @@ pub(crate) mod tests {
     fn an_ask_to_be_active_under_a_prompt_gets_the_keyboard_once_that_closes() {
         // A pid no other test grants: the recorded launches are shared.
         const STARTED: i32 = i32::MAX - 709;
-        let (mut h, x, _term, [_, _, dialog]) = shown_unfocused();
-        let mut asker = h.connect_as(mapfocus::TEST_PROMPT_PID);
-        let prompt = h.map_toplevel(&mut asker, "reprise.polkit", 300, 200);
-        assert_eq!(h.state.focused, Some(prompt.id));
-        h.state.win_mut(dialog).expect("the dialog").x11_pid = Some(STARTED);
-        mapfocus::grant(STARTED, h.state.turns.count());
-        let xid = h.x11_id(dialog);
-        ask_active(&mut h, &x, xid);
-        assert_eq!(h.state.focused, Some(prompt.id));
-        asker.destroy(prompt);
-        h.roundtrip(&mut asker);
-        assert_eq!(h.state.focused, Some(dialog));
+        for restores_itself in [false, true] {
+            let (mut h, x, _term, [_, editor, dialog]) = shown_unfocused();
+            let mut asker = h.connect_as(mapfocus::TEST_PROMPT_PID);
+            let prompt = h.map_toplevel(&mut asker, "reprise.polkit", 300, 200);
+            assert_eq!(h.state.focused, Some(prompt.id));
+            h.state.win_mut(dialog).expect("the dialog").x11_pid = Some(STARTED);
+            mapfocus::grant(STARTED, h.state.turns.count());
+            let xid = h.x11_id(dialog);
+            ask_active(&mut h, &x, xid);
+            assert_eq!(h.state.focused, Some(prompt.id));
+            if restores_itself {
+                h.state.set_minimized(dialog, true);
+                crate::harness::clock::advance(crate::xwayland::MINIMIZE_STANDS);
+                ask_active(&mut h, &x, xid);
+                assert!(!h.state.win(dialog).unwrap().minimized);
+                assert_eq!(h.state.focused, Some(prompt.id), "back under it");
+            }
+            asker.destroy(prompt);
+            h.roundtrip(&mut asker);
+            let next = if restores_itself { editor } else { dialog };
+            assert_eq!(h.state.focused, Some(next), "restores itself: {restores_itself}");
+        }
     }
 
     #[test]

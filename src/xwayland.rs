@@ -147,6 +147,9 @@ const STARTUPS_MAX: usize = 16;
 /// How long after it maps an X11 window may still be placed by its program: one that centres it,
 /// or a game that goes to another screen before it goes full screen.
 const OWN_PLACE: Duration = Duration::from_secs(1);
+/// How long a program's asks to be active do not undo a minimize: it may answer the loss of the
+/// keyboard with one.
+pub(crate) const MINIMIZE_STANDS: Duration = Duration::from_millis(500);
 
 /// Whether the display waits for the next X11 program after a server that ran `ran` (None:
 /// unknown) died at `now`; `early` holds the failed starts before, and gains this one.
@@ -625,6 +628,20 @@ impl State {
         (self.win(w).and_then(Window::x11)).is_some_and(|x| {
             x.user_time() == Some(0) && !self.xwayland.called.contains(&x.window_id())
         })
+    }
+
+    /// Minimized X11 window `w`'s program asks for it to be active, as on a second start: it comes
+    /// up where the person asked the program to act, else as one that restores itself.
+    fn x11_comes_back(&mut self, w: WindowId) {
+        let at = self.win(w).and_then(|x| x.minimized_at);
+        if at.is_some_and(|at| at.elapsed() < MINIMIZE_STANDS) {
+            return;
+        }
+        let sandboxed = !self.x11_from_host(w);
+        let ask = self.take_raise(w, sandboxed);
+        if !self.raise_by(w, ask) {
+            self.restore_on_request(w);
+        }
     }
 
     /// An X11 program rang the bell from X11 window `top` (a toplevel or its frame), else from
@@ -1461,9 +1478,8 @@ impl XwmHandler for State {
         self.x11_demands_attention(&window, false);
     }
 
-    /// A program that shows a window without the keyboard and then asks for it to be active, as
-    /// Wine does, has it weighed as a map without that wish, once per map. Asks for other windows
-    /// are ignored.
+    /// Wine shows a window without the keyboard and then asks for it to be active: it is weighed as
+    /// a map without that wish, once per map. Else only an ask for a minimized window counts.
     fn active_window_request(
         &mut self,
         _xwm: XwmId,
@@ -1473,6 +1489,9 @@ impl XwmHandler for State {
     ) {
         if let Some(w) = self.mapped_x11(&window) {
             crate::tray::restore::asked(self, w);
+            if self.win(w).is_some_and(|x| x.minimized) {
+                return self.x11_comes_back(w);
+            }
         }
         if window.user_time() != Some(0) || !self.xwayland.called.insert(window.window_id()) {
             return;

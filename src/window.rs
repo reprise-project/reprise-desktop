@@ -285,8 +285,8 @@ pub struct Window {
     pub mapped_at: Option<std::time::Instant>,
     pub maximized: bool,
     pub minimized: bool,
-    /// Rises with each minimize, so of two minimized windows the one minimized later has the higher.
-    pub minimized_seq: u64,
+    /// The last time it was minimized.
+    pub minimized_at: Option<std::time::Instant>,
     /// Rolled up to its caption: the frame keeps its width, the client keeps its size and is
     /// neither drawn nor given input (`State::set_shaded`).
     pub shaded: bool,

@@ -838,9 +838,6 @@ impl State {
             .filter(|_| data.user_data.get::<Revoked>().is_none())
             .filter(|_| drop.is_none_or(|nth| self.last_press.drop_live(nth)));
         crate::tray::restore::asked(self, w);
-        let app = (self.win(w)).and_then(|win| {
-            (self.desktop_id_of(&win.app_id())).filter(|id| crate::sandbox::may_claim(win, id))
-        });
         let mapped = self.win(w).is_some_and(|win| win.mapped);
         let turns = self.turns.count();
         let program = self.program_of_surface(&root);
@@ -849,35 +846,56 @@ impl State {
             hold,
             drop,
         });
-        let pid = self.client_pid(w);
         let sandboxed = crate::sandbox::resource_sandboxed(&root);
-        let window = Asking { app: app.as_ref(), pid, sandboxed, mapped };
-        let ask = by_token
-            .or_else(|| live.then(|| (self.raises).take(&window, turns, Instant::now())).flatten());
-        let prompt = self.keyboard_prompt(w);
-        let trusted =
-            ask.is_some_and(|a| a.hold.holds(turns, prompt)) && !(mapped && self.queues_behind(w));
-        let over_prompt = ask.is_some_and(|a| a.hold.over(self.focused));
-        let Some(win) = self.win_mut(w) else {
-            return;
-        };
+        let ask = by_token.or_else(|| live.then(|| self.take_raise(w, sandboxed)).flatten());
         if !mapped {
-            win.activate_on_map = ask.or(win.activate_on_map);
-            return;
-        }
-        log::info!("activation of {w:?} ({:?}): trusted {trusted}", win.app_id());
-        let focused = self.focused == Some(w);
-        if trusted && !focused && !over_prompt && self.held_under_prompt(w) {
-            self.wait_under_prompt(w);
-        } else if trusted && !self.desktop_locked() {
-            let minimized = self.win(w).is_some_and(|x| x.minimized);
-            if minimized || !self.raise_unfocused(w, true) {
-                self.bring_up_named(w);
+            if let Some(win) = self.win_mut(w) {
+                win.activate_on_map = ask.or(win.activate_on_map);
             }
-        } else if !focused {
+        } else if !self.raise_by(w, ask) && self.focused != Some(w) {
             self.ask_attention(w);
             self.redraw_taskbars();
         }
+    }
+
+    /// Uses up the grant ([`State::grant_raise`]) that window `w` asks to be raised by.
+    pub(crate) fn take_raise(
+        &mut self,
+        w: crate::window::WindowId,
+        sandboxed: bool,
+    ) -> Option<Ask> {
+        let win = self.win(w)?;
+        let app =
+            (self.desktop_id_of(&win.app_id())).filter(|id| crate::sandbox::may_claim(win, id));
+        let (mapped, pid) = (win.mapped, self.client_pid(w));
+        let window = Asking { app: app.as_ref(), pid, sandboxed, mapped };
+        self.raises.take(&window, self.turns.count(), Instant::now())
+    }
+
+    /// Brings up mapped `w` as `ask` says, to wait under a prompt of another program. False where
+    /// `ask` does not hold or the desktop is locked.
+    pub(crate) fn raise_by(&mut self, w: crate::window::WindowId, ask: Option<Ask>) -> bool {
+        let prompt = self.keyboard_prompt(w);
+        let trusted =
+            ask.is_some_and(|a| a.hold.holds(self.turns.count(), prompt)) && !self.queues_behind(w);
+        let app_id = self.win(w).map(|x| x.app_id()).unwrap_or_default();
+        log::info!("activation of {w:?} ({app_id:?}): trusted {trusted}");
+        if !trusted {
+            return false;
+        }
+        let over_prompt = ask.is_some_and(|a| a.hold.over(self.focused));
+        if self.focused != Some(w) && !over_prompt && self.held_under_prompt(w) {
+            self.wait_under_prompt(w);
+            return true;
+        }
+        if self.desktop_locked() {
+            return false;
+        }
+        let minimized = self.win(w).is_some_and(|x| x.minimized);
+        if minimized || !self.raise_unfocused(w, true) {
+            self.bring_up_named(w);
+        }
+        true
     }
 }
 

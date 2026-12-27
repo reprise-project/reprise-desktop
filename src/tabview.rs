@@ -421,7 +421,7 @@ impl State {
         let restore_ways =
             [&l.restore_ways[0], &l.restore_ways[2]].map(|k| k.clone().filter(|_| shown));
         let (desktop, sticky) = (l.desktop, l.sticky);
-        let (minimized, minimized_seq) = (l.minimized, l.minimized_seq);
+        let (minimized, minimized_at) = (l.minimized, l.minimized_at);
         if lead_hidden && let Some(l) = self.win_mut(lead) {
             l.minimized = false;
         }
@@ -437,7 +437,7 @@ impl State {
         win.resize_anchor = None;
         if lead_hidden {
             win.minimized = minimized;
-            win.minimized_seq = minimized_seq;
+            win.minimized_at = minimized_at;
         }
         if win.maximized != maximized {
             win.maximized = maximized;
