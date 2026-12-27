@@ -67,7 +67,9 @@ pub(super) fn commands(
             cmd(tr!("folder-cmd-import"), on(s.nm_running, Outcome::Import)),
             cmd(
                 tr!("folder-cmd-create-hotspot"),
-                hotspot_radio(s).map(|d| Outcome::CreateHotspot(d.path.clone())),
+                crate::tray::wifi_device(s)
+                    .filter(|d| d.managed && d.hotspot.is_none())
+                    .map(|d| Outcome::CreateHotspot(d.path.clone())),
             ),
         ],
         Some(Row::Device(path)) => {
