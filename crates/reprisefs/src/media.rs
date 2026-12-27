@@ -271,6 +271,8 @@ mod tests {
         }
         std::fs::write(&text, "not a song").unwrap();
         reprisebus::testbus::mkfifo(&hang);
+        // The jails would read its libraries at idle disk priority, over a minute on a busy disk.
+        let _ = std::process::Command::new("ffprobe").arg("-version").output();
         let files = [&a, &text, &b, &hang, &c, &d].map(|p| (p.as_path(), true));
         let got = probe_in(&runner, &files, &AtomicBool::new(false));
         if got[0] == Probe::Nothing {
@@ -279,7 +281,7 @@ mod tests {
         }
         let secs =
             |s| Probe::Read(Media { length: Some(Duration::from_secs(s)), ..Media::default() });
-        assert_eq!((&got[1], &got[3]), (&Probe::Nothing, &Probe::Alone));
+        assert_eq!((&got[1], &got[3]), (&Probe::Nothing, &Probe::Alone), "{got:?}");
         assert_eq!(got[5], Probe::Skipped);
         // How far the other lane came before the hang ran out depends on the machine.
         for (i, s) in [(0, 1), (2, 2), (4, 3)] {
