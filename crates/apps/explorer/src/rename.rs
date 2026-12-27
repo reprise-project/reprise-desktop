@@ -1052,7 +1052,7 @@ impl Explorer {
             Ok(folders) => Folders::Read(folders),
             Err((dir, e)) => Folders::Failed(tr!(
                 "rename-replan-folder-unread",
-                name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy(),
+                name = reprisefs::netshare::folder_label(&dir),
                 why = reprisekit::ioerr::why(&e)
             )),
         };
@@ -1181,6 +1181,7 @@ pub(crate) mod tests {
     use crate::commands::Command;
     use crate::sortphotos::tests::{listed, opened};
     use crate::tests::{folder_window, test_ctx, wake_until};
+    use reprisebus::testsession::TestDir as _;
     use reprisekit::controls::form::Control;
     use std::sync::atomic::Ordering;
 
@@ -1709,10 +1710,9 @@ pub(crate) mod tests {
     #[test]
     fn a_folder_that_cannot_be_read_says_so_and_stops_only_names_with_extensions() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let at = dir.path().join("Photos");
-        std::fs::create_dir(&at).expect("mkdir");
+        let at = dir.folder("gvfs/smb-share:server=nas,share=photos");
         for n in ["a.txt", "b.txt"] {
-            std::fs::write(at.join(n), n).expect("write");
+            at.file(n, n);
         }
         let mut ctx = test_ctx();
         let mut ex = crate::sortphotos::tests::opened(&at, &mut ctx);
@@ -1724,7 +1724,7 @@ pub(crate) mod tests {
             _ => false,
         });
         for text in [
-            "Cannot read the folder Photos: The file or folder no longer exists",
+            "Cannot read the folder photos on nas: The file or folder no longer exists",
             "With Keep extensions off, each file is renamed by itself.",
         ] {
             assert!(says(&mut ex, text), "{text}");

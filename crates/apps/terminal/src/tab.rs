@@ -144,7 +144,7 @@ fn runs_command(args: &[String]) -> bool {
 
 /// `/` for the root.
 fn folder_label(dir: &Path) -> String {
-    dir.file_name().map_or_else(|| "/".to_owned(), |n| shown_title(&n.to_string_lossy()))
+    shown_title(&reprisefs::netshare::folder_label(dir))
 }
 
 /// How many host ticks after the PTY's last news a tab rereads its foreground, so a program
@@ -658,6 +658,8 @@ mod tests {
     fn an_idle_tab_is_labelled_by_its_folder_s_name() {
         assert_eq!(folder_label(Path::new("/srv/projects")), "projects");
         assert_eq!(folder_label(Path::new("/")), "/");
+        let share = "/run/user/1000/gvfs/smb-share:server=nas,share=public";
+        assert_eq!(folder_label(Path::new(share)), "public on nas");
     }
 
     #[test]
