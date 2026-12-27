@@ -171,8 +171,11 @@ impl Nav {
                 let row = &mut self.row;
                 let (search, address) = (&mut row.search, &mut row.crumbs.edit);
                 if let Some(moved) = navrow::sweep(search, address, x, l, text, px, &cm) {
+                    crate::keys::note_pointer(Shape::Text);
                     return (Some(if moved { Out::Redraw } else { Out::None }), false);
                 }
+                let shape = navrow::shape(&self.row, l, self.field(), text, px, &cm, x, y);
+                crate::keys::note_pointer(shape.unwrap_or_default());
                 let editing = self.row.crumbs.editing();
                 (None, self.row.hover(l, editing, text, px, &cm, x, y))
             }
@@ -452,11 +455,6 @@ impl Nav {
             true => out,
             false => Out::None,
         })
-    }
-
-    pub fn shape(&self, x: i32, y: i32, l: &Layout, ctx: &Ctx) -> Option<Shape> {
-        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-        navrow::shape(&self.row, l, self.field(), &ctx.text, px, &cm, x, y)
     }
 
     /// The row; the address's open lists are [`Nav::draw_lists`], drawn last.
