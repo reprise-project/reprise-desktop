@@ -783,11 +783,11 @@ pub fn tip(aids: &KeyAids) -> String {
         MODIFIERS
             .iter()
             .filter(|(b, _)| bits & b != 0)
-            .map(|(_, n)| *n)
+            .map(|(_, n)| shown_chord(n))
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let mut tip = "StickyKeys".to_string();
+    let mut tip = tr!("misc-sticky-tip");
     if f.latched() != 0 {
         tip += "\n";
         tip += &tr!("misc-sticky-tip-held", keys = names(f.latched()));
