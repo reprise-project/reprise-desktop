@@ -350,7 +350,7 @@ impl ProgramList {
 
 impl App for ProgramList {
     fn title(&self) -> String {
-        kit_tr!("installsheet-title-uninstall")
+        tr!("programs-title")
     }
 
     fn app_id(&self) -> String {
