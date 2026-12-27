@@ -344,11 +344,6 @@ fn size_text(bytes: Option<u64>) -> String {
     bytes.map(reprisefs::props::short_size).unwrap_or_default()
 }
 
-fn os_name() -> String {
-    use reprisefs::sysinfo::{os_release, os_release_text};
-    os_release(&os_release_text()).name
-}
-
 /// With apt's `:arch` on a foreign architecture.
 fn names(ids: &[String], native: &str) -> Vec<String> {
     ids.iter().map(|id| guard::package_name(id, native)).collect()
@@ -760,7 +755,7 @@ async fn package_plan(c: &Connection, id: String, found: &mut Found) -> Plan {
         fact(&tr!("installer-fact-package"), &name),
         fact(&tr!("installer-fact-version"), version),
         fact(&tr!("installer-fact-size"), size_text(size)),
-        fact(&tr!("installer-fact-source"), tr!("installer-source-packages", os = os_name())),
+        fact(&tr!("installer-fact-source"), tr!("installer-source-package")),
     ];
     match packagekit::remove(c, &id, true, &mut |_, _| {}, &mut |_| {}).await {
         Ok(others) => {
