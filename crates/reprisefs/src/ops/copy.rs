@@ -3,6 +3,7 @@ use super::at;
 use super::cut::Cut;
 use super::left::{LeftOut, Why};
 use super::parts::Dest;
+use super::program;
 use crate::dropdata;
 use crate::progress::Decision;
 use crate::undo::FileId;
@@ -11,7 +12,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -286,13 +287,13 @@ pub(crate) fn build_dir(
     let here = (st.st_dev, st.st_ino);
     to.made_as(made_here.as_fd(), here);
     let mut made = Made::new(id);
-    let gadget = super::fileio::gadget_umask(src);
+    let asked = Asked::of(src, &made_here);
     let (held_from, held_to) =
         (Held { dir: &from, path: src }, Held { dir: &made_here, path: dest });
-    copy_entries(held_from, held_to, entries, 0, stop, gadget, &mut made)
+    copy_entries(held_from, held_to, entries, 0, stop, asked, &mut made)
         .and_then(|()| still_at(parent.as_fd(), &name, here))
         .and_then(|()| made.settle(dest, Ok(made_here.as_fd()), stop))
-        .and_then(|()| super::fileio::copy_meta(&from, &from_meta, &made_here, false, gadget))
+        .and_then(|()| super::fileio::copy_meta(&from, &from_meta, &made_here, false, asked.gadget))
         .map(|()| made)
         .inspect_err(|_| {
             super::cut::clear(parent.as_fd(), &name, Some(here));
@@ -345,15 +346,29 @@ struct Held<'a> {
     path: &'a Path,
 }
 
-/// `to` sits `depth` folders below the top. `gadget` is the umask of a copy off a drive without
-/// modes ([`super::fileio::gadget_umask`]). Each entry copied whole is entered in `made`.
+/// What the two drives of a copy are asked once for all of it.
+#[derive(Clone, Copy)]
+struct Asked {
+    /// The umask of a copy off a drive without modes ([`super::fileio::gadget_umask`]).
+    gadget: Option<u32>,
+    /// The drive it goes to [`program::hides`] what it could not write.
+    hides: bool,
+}
+
+impl Asked {
+    fn of(from: &Path, to: impl AsFd) -> Asked {
+        Asked { gadget: super::fileio::gadget_umask(from), hides: program::hides(to) }
+    }
+}
+
+/// `to` sits `depth` folders below the top. Each entry copied whole is entered in `made`.
 fn copy_entries(
     from: Held,
     to: Held,
     entries: Vec<CString>,
     depth: usize,
     stop: &AtomicBool,
-    gadget: Option<u32>,
+    asked: Asked,
     made: &mut Made,
 ) -> io::Result<()> {
     for name in entries {
@@ -374,7 +389,7 @@ fn copy_entries(
             let cleared = (cut.as_ref()).map_or(Ok(()), |c| c.remove(to.dir.as_fd()));
             let copied = cleared.and_then(|()| {
                 cut = None;
-                copy_entry(entry_from, entry_to, &name, depth, stop, gadget, &mut cut)
+                copy_entry(entry_from, entry_to, &name, depth, stop, asked, &mut cut)
             });
             let e = match copied {
                 Ok(Some(entry)) => {
@@ -438,7 +453,7 @@ fn copy_entry(
     name: &CStr,
     depth: usize,
     stop: &AtomicBool,
-    gadget: Option<u32>,
+    asked: Asked,
     cut: &mut Option<Cut>,
 ) -> io::Result<Option<Entry>> {
     let st = at::stat_at(from.dir.as_fd(), name)?;
@@ -470,17 +485,17 @@ fn copy_entry(
             let mut made = Made::new(id);
             let (from, to) =
                 (Held { dir: &src, path: from.path }, Held { dir: &dst, path: to.path });
-            copy_entries(from, to, entries, depth + 1, stop, gadget, &mut made)?;
+            copy_entries(from, to, entries, depth + 1, stop, asked, &mut made)?;
             made.clear_cut(dst.as_fd(), stop);
             // Once its entries have landed: each one landing moves the folder's mtime.
-            super::fileio::copy_meta(&src, &src_meta, &dst, false, gadget)?;
+            super::fileio::copy_meta(&src, &src_meta, &dst, false, asked.gadget)?;
             Ok(Some(Entry::Folder(Box::new(made))))
         }
         libc::S_IFREG => {
             #[cfg(test)]
             before_read(from.path);
             let src = open(libc::O_NONBLOCK)?;
-            let made = copy_file(src, from.path, to.dir.as_fd(), name, gadget, |_, _| {}, cut);
+            let made = copy_file(src, from.path, to.dir.as_fd(), name, asked, |_, _| {}, cut);
             Ok(Some(Entry::Leaf(made.map_err(twin_name)?)))
         }
         _ => Ok(None),
@@ -641,23 +656,22 @@ pub(crate) fn copy_read(from: &Path, top: Top, dest: &(impl Dest + ?Sized)) -> i
         return Ok(Ident::of(&src.metadata()?));
     }
     let (dir, name) = super::erase::parent_and_name(dest.path())?;
-    let gadget = super::fileio::gadget_umask(from);
+    let asked = Asked::of(from, &dir);
     let made = |held: BorrowedFd, id| dest.made_as(held, id);
-    copy_file(src, from, dir.as_fd(), &name, gadget, made, &mut None)
+    copy_file(src, from, dir.as_fd(), &name, asked, made, &mut None)
 }
 
 fn special() -> io::Error {
     of_entry(io::ErrorKind::InvalidInput, tr!("special-copy"))
 }
 
-/// `made` runs with the new file, held open, and its device and inode. `gadget` is as
-/// [`copy_entries`]', `cut` as [`copy_entry`]'s.
+/// `made` runs with the new file, held open, and its device and inode. `cut` is as [`copy_entry`]'s.
 fn copy_file(
     mut src: File,
     from: &Path,
     dir: BorrowedFd,
     name: &CStr,
-    gadget: Option<u32>,
+    asked: Asked,
     made: impl FnOnce(BorrowedFd, FileId),
     cut: &mut Option<Cut>,
 ) -> io::Result<Ident> {
@@ -681,8 +695,8 @@ fn copy_file(
             }
             None => io::copy(&mut src, &mut dst)?,
         };
-        written(&dst)?;
-        super::fileio::copy_meta(&src, &src.metadata()?, &dst, true, gadget)?;
+        program::written_on(asked.hides, &dst)?;
+        super::fileio::copy_meta(&src, &src.metadata()?, &dst, true, asked.gadget)?;
         Ok(Ident { size, ..Ident::of(&opened) })
     })();
     if copied.is_err() {
@@ -695,22 +709,6 @@ fn copy_file(
         *cut = Cut::of(dir, name, id, held);
     }
     copied
-}
-
-/// An error of the writes to `file`: sshfs and NFS tell one that failed on the server only as the
-/// file is closed. An fsync of the file opened anew, as before a move removes its source, is told
-/// nothing.
-fn written(file: &File) -> io::Result<()> {
-    #[cfg(test)]
-    if let Some(crate::progress::FlushFault::AtClose) = crate::progress::FLUSH_FAULT.get() {
-        return Err(io::Error::from_raw_os_error(libc::EIO));
-    }
-    let second = file.try_clone()?.into_raw_fd();
-    // SAFETY: `second` is owned here and closed once.
-    match unsafe { libc::close(second) } {
-        0 => Ok(()),
-        _ => Err(io::Error::last_os_error()),
-    }
 }
 
 /// What a `copy_file_range` call left to do.

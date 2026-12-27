@@ -344,6 +344,18 @@ pub(crate) mod testfs {
         done
     }
 
+    /// Runs `f` on a drive with `left` bytes free whose FUSE program hides what it could not write
+    /// ([`crate::progress::FlushFault::ByHandle`]).
+    pub(crate) fn hiding<T>(told: bool, left: u64, f: impl FnOnce() -> T) -> T {
+        crate::ops::FS_TYPE.set(Some(crate::props::FUSE as u64));
+        let fault = crate::progress::FlushFault::ByHandle { told, left };
+        crate::progress::FLUSH_FAULT.set(Some(fault));
+        let done = f();
+        crate::progress::FLUSH_FAULT.set(None);
+        crate::ops::FS_TYPE.set(None);
+        done
+    }
+
     /// `top` and the paths below it that [`crate::ops::sync_renamed`] flushes, in their order,
     /// while `f` runs on a drive of the `statfs` type `fs`.
     pub(crate) fn synced(fs: u64, top: &std::path::Path, f: impl FnOnce()) -> Vec<String> {

@@ -424,7 +424,8 @@ impl PutJob {
                             stop,
                         )
                     })
-                });
+                })
+                .map_err(|r| ops::Unlanded { error: full_or(r.error, &into), ..r });
                 let did = match &r {
                     Ok(landing) => &landing.over,
                     Err(unlanded) => &unlanded.over,
@@ -701,7 +702,7 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
     let (src, m, failures, wake) = (it.src.clone(), m.clone(), failures.clone(), wake.clone());
     let (declined, dir) = (declined.clone(), dir.to_path_buf());
     Some(Box::new(move |from: &Path, e| {
-        let error = ops::PutError::Io(e);
+        let error = full_or(ops::PutError::Io(e), &dir);
         let cause = cause(&error, &src, &dir, drive);
         let error = met(error, &dir, &src, from);
         let why = error.to_string();
@@ -759,6 +760,19 @@ fn full(e: std::io::Error, dir: &Path, bins: impl FnOnce() -> Option<Bins>) -> s
             let size = crate::props::short_size(held);
             std::io::Error::new(e.kind(), reprisekit::tr!("drive-full-bin", size = size))
         }
+    }
+}
+
+/// [`ops::full_or`] for the folder `dir`.
+fn full_or(e: ops::PutError, dir: &Path) -> ops::PutError {
+    match e {
+        ops::PutError::Io(e) if e.raw_os_error() == Some(libc::EIO) => {
+            ops::PutError::Io(match std::fs::File::open(dir) {
+                Ok(dir) => ops::full_or(e, dir),
+                Err(_) => e,
+            })
+        }
+        e => e,
     }
 }
 
@@ -1250,6 +1264,26 @@ mod tests {
     }
 
     #[test]
+    fn an_input_error_of_a_program_whose_drive_is_full_is_told_as_a_full_drive() {
+        for (left, want) in
+            [(0, "The drive is full"), (5 << 30, "The drive cannot be read or written")]
+        {
+            let t = tempfile::tempdir().unwrap();
+            // Its first read fails with EIO.
+            let it = item("/proc/self/mem".into(), DropOp::Copy);
+            let (wake, woke) = waker();
+            let job = crate::testfs::hiding(false, left, || {
+                PutJob::start(vec![it], t.path().into(), wake)
+            });
+            let got = run(job, woke);
+            let [PutEvent::Failed { error, .. }, PutEvent::Finished] = got.as_slice() else {
+                panic!("{got:?}");
+            };
+            assert_eq!(error.to_string(), want);
+        }
+    }
+
+    #[test]
     fn a_job_steps_through_the_bin_it_counts_for_a_full_drive() {
         let t = tempfile::tempdir().unwrap();
         let _bin = crate::trash::TempBin::at(t.path());
@@ -1719,6 +1753,9 @@ mod tests {
         ops::FS_TYPE.set(None);
         let why = "This drive cannot hold a name with the characters ':'\u{a0}'?'.";
         assert_eq!(answer, (Decision::Abort, ops::Why::Failed(why.into())));
+        let e = std::io::Error::from_raw_os_error(libc::EIO);
+        let answer = crate::testfs::hiding(false, 0, || ask(Path::new("/src/sub"), e));
+        assert_eq!(answer, (Decision::Abort, ops::Why::Failed("The drive is full".into())));
         assert!(declined.get());
     }
 
