@@ -634,7 +634,7 @@ fn measure(a: &Archive, l: &Listed) -> Totals {
     let lone = unpacker(a.src.file_name().unwrap_or_default()).is_some();
     Totals {
         bytes: match lone {
-            true => crate::archive::archive_bytes(&a.src),
+            true => std::fs::metadata(&a.src).map_or(0, |m| m.len()),
             false => l.bytes,
         },
         items: l.entries,
@@ -934,20 +934,22 @@ fn extract(
         remove();
         return Ok(Extracted::made(landed));
     }
-    let runs = runs(&extract_argv(&a.src, &into), keys, apart);
+    let io = |e: std::io::Error| Failure::of(&e);
+    let into_fd = crate::ops::at::c_path(&into)
+        .and_then(|p| crate::ops::at::open_dir(crate::ops::at::cwd(), &p, false))
+        .map_err(io)
+        .map_err(undo)?;
+    let held = crate::archive::hold(&a.src).map_err(Failure::Tool).map_err(undo)?;
+    let argv = extract_argv(&proc_path(held.as_fd()), &proc_path(into_fd.as_fd()));
+    let runs = runs(&argv, keys, apart);
     let encrypted = match keys.is_empty() {
         true => Vec::new(),
         false => crate::archive::zip_locked_names(&a.src).unwrap_or_default(),
     };
-    let budget = crate::archive::archive_bytes(&a.src).saturating_add(listed.bytes);
+    let budget = crate::archive::held_bytes(&held).saturating_add(listed.bytes);
     // The runs share one CPU limit.
     let cpu = crate::archive::cpu_secs(budget);
     let mut cpu_spent = 0u64;
-    let io = |e: std::io::Error| Failure::of(&e);
-    let into_fd = crate::ops::at::c_path(&into)
-        .and_then(|p| crate::ops::at::open_dir(crate::ops::at::cwd(), &p, true))
-        .map_err(io)
-        .map_err(undo)?;
     // What bsdtar may write: the listed bytes, its stderr, and what that pipe still holds; the
     // runs before this one count what they wrote (`spent`).
     let said_bytes = std::cell::Cell::new(0u64);
@@ -971,7 +973,8 @@ fn extract(
     let (hasher, mut seen) = (RandomState::new(), HashSet::new());
     let mut replaced = LeftOut::default();
     for (argv, keys, alone) in &runs {
-        let mut child = spawn_keyed(argv, false, keys, Fence::None, |cmd| {
+        let fence = Fence::Write(held.as_fd(), into_fd.as_fd());
+        let mut child = spawn_keyed(argv, false, keys, fence, |cmd| {
             english_errors(cmd);
             crate::archive::limit(cmd, cpu.saturating_sub(cpu_spent).max(1), Some(listed.bytes));
         })
@@ -1128,8 +1131,15 @@ fn extract(
     if let Some(entry) = reach.out {
         return Err(undo(Failure::Refused(tr!("extract-link-out", entry = entry))));
     }
+    // By what landed too, as a harmful archive can have bsdtar list other names.
+    let tops = crate::ops::entries_at(into_fd.as_fd()).map_err(io).map_err(undo)?;
+    let landed = Listed {
+        hidden: tops.iter().any(|(name, _)| name.to_bytes().starts_with(b".")),
+        bin: tops.iter().any(|(name, _)| name.to_bytes() == b"bin"),
+        ..listed
+    };
     // Merged into `dir`, a link to nothing in the archive could name what `dir` already holds.
-    if !here || reach.dangles {
+    if !here || reach.dangles || kept_apart(landed, dir, home.as_deref()) {
         let into = match here {
             true => set_apart(dir, &into, &name, true).map_err(undo)?,
             false => into.clone(),
@@ -1179,8 +1189,7 @@ fn unpack(
     let folder = to.parent().unwrap_or(to).metadata().map_err(io)?;
     let mut new = std::fs::File::options();
     let out = (new.write(true).create_new(true).mode(0o600).open(to)).map_err(io)?;
-    let cpu =
-        crate::archive::cpu_secs(crate::archive::archive_bytes(src).saturating_add(limits.bytes));
+    let cpu = crate::archive::cpu_secs(meta.len().saturating_add(limits.bytes));
     let stdout = out.try_clone().map_err(io)?;
     let mut argv = vec![tool.into(), "-dc".into()];
     // A hole left at the end would pass the limit unwritten, and read as a failed write.
@@ -1369,7 +1378,8 @@ fn staging(name: &OsStr) -> OsString {
 /// Where the entries under a folder just extracted into lead.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Reach {
-    /// The first link that does not resolve beneath it, or file with a hard link from elsewhere.
+    /// The first link that does not resolve beneath it, or file with a hard link from elsewhere or
+    /// a set-id bit, which bsdtar never leaves.
     pub(crate) out: Option<String>,
     /// A link resolves to nothing in it.
     pub(crate) dangles: bool,
@@ -1396,9 +1406,14 @@ pub(crate) fn leads_out(root: &Path) -> std::io::Result<Reach> {
                         return Ok(reach);
                     }
                 }
-            } else if let Ok(meta) = e.metadata()
-                && meta.nlink() > 1
-            {
+            } else if let Ok(meta) = e.metadata() {
+                if meta.mode() & 0o6000 != 0 {
+                    reach.out = Some(rel.to_string_lossy().into_owned());
+                    return Ok(reach);
+                }
+                if meta.nlink() == 1 {
+                    continue;
+                }
                 let seen = linked.entry((meta.dev(), meta.ino())).or_insert((0, rel));
                 seen.0 += 1;
             }
@@ -1556,9 +1571,6 @@ pub(crate) const DELAYED: &str = "Error exit delayed from previous errors";
 /// How bsdtar says that a file is no archive. It takes a text of one word for a list of files.
 const UNKNOWN: [&str; 2] = ["Unrecognized archive format", "in mtree specification"];
 
-/// How bsdtar says that the archive is gone, or that it may not read it.
-const UNOPENED: &str = "Error opening archive: Failed to open ";
-
 /// How bsdtar names an archive that it cannot open or read when [`proc_path`] gave it the name.
 const HELD: &str = "'/proc/self/fd/";
 
@@ -1589,7 +1601,7 @@ pub(crate) fn said(stderr: &[u8], fallback: &str) -> String {
     match line {
         "" => fallback.into(),
         l if UNKNOWN.iter().any(|u| l.contains(u)) => tr!("archive-unknown"),
-        l if l.starts_with(UNOPENED) || l.contains(HELD) => tr!("archive-missing"),
+        l if l.contains(HELD) => tr!("archive-missing"),
         l => l.to_string(),
     }
 }
@@ -1605,10 +1617,13 @@ fn and_others(why: String, others: usize) -> String {
 /// What a child of [`spawn_io`] may reach by name; the descriptors it is given stay as they are.
 #[derive(Clone, Copy)]
 pub(crate) enum Fence<'a> {
-    /// All that the person can.
+    /// All that the person can, for one that packs files from anywhere.
     None,
     /// Programs and system files, and the archive that its command line names by the descriptor.
     Read(Option<BorrowedFd<'a>>),
+    /// [`Fence::Read`] of the archive, and all but running programs in the folder that the command
+    /// line names by its descriptor too.
+    Write(BorrowedFd<'a>, BorrowedFd<'a>),
 }
 
 /// The calls that set a file's permissions, owner, dates or extended attributes.
@@ -1647,7 +1662,8 @@ const ATTRIBUTE_CALLS: &[libc::c_long] = &[
 /// One in a folder outside `/usr` does not start: the exec goes on along `PATH`.
 fn confine(cmd: &mut Command, fence: Fence) -> std::io::Result<()> {
     use repriseconfine::landlock::{
-        self, ACCESS_FS_EXECUTE, ACCESS_FS_READ_DIR, ACCESS_FS_READ_FILE, Handled, Ruleset,
+        self, ACCESS_FS_EXECUTE, ACCESS_FS_READ_DIR, ACCESS_FS_READ_FILE, ACCESS_FS_WRITE, Handled,
+        Ruleset,
     };
     use std::os::unix::process::CommandExt;
     static ABI: LazyLock<i64> = LazyLock::new(|| {
@@ -1657,28 +1673,36 @@ fn confine(cmd: &mut Command, fence: Fence) -> std::io::Result<()> {
         }
         abi
     });
-    let Fence::Read(archive) = fence else {
-        return Ok(());
+    let (archive, into) = match fence {
+        Fence::None => return Ok(()),
+        Fence::Read(archive) => (archive, None),
+        Fence::Write(archive, into) => (Some(archive), Some(into)),
     };
-    if let Some(archive) = archive {
-        crate::subprocess::keep_open(cmd, archive.as_raw_fd());
+    for named in [archive, into].into_iter().flatten() {
+        crate::subprocess::keep_open(cmd, named.as_raw_fd());
     }
     if *ABI == 0 {
         return Ok(());
     }
     let named = |path| crate::ops::at::open_at(crate::ops::at::cwd(), path, libc::O_PATH);
-    let rules = Ruleset::new(Handled::all(*ABI))?;
+    let all = Handled::all(*ABI);
+    let rules = Ruleset::new(all)?;
     let read = ACCESS_FS_READ_FILE | ACCESS_FS_READ_DIR;
     rules.add_rule(named(c"/usr")?, read | ACCESS_FS_EXECUTE)?;
     rules.add_rule(named(c"/etc")?, read)?;
     if let Some(archive) = archive {
         rules.add_rule(archive, ACCESS_FS_READ_FILE)?;
     }
+    if let Some(into) = into {
+        rules.add_rule(into, all.fs & (read | ACCESS_FS_WRITE))?;
+    }
     // What Landlock has no rule for, or not on every kernel. One that left the group of the job
     // would outlive it.
     let mut calls =
         vec![libc::SYS_socket, libc::SYS_socketpair, libc::SYS_setsid, libc::SYS_setpgid];
-    calls.extend(ATTRIBUTE_CALLS);
+    if into.is_none() {
+        calls.extend(ATTRIBUTE_CALLS);
+    }
     let filter = crate::thumbnailers::refused(&calls);
     // SAFETY: the hook makes three system calls and allocates nothing.
     unsafe {
@@ -2395,7 +2419,7 @@ pub(crate) mod tests {
             assert_eq!(said(format!("bsdtar: {part}\n").as_bytes(), "nothing"), part);
         }
         for gone in [
-            "bsdtar: Error opening archive: Failed to open '/srv/a.zip'\n",
+            "bsdtar: Error opening archive: Failed to open '/proc/self/fd/7'\n",
             "bsdtar: Error opening archive: Error reading '/proc/self/fd/7'\n",
             "x a.txt: Error reading '/proc/self/fd/7'\n",
         ] {
@@ -2717,12 +2741,16 @@ pub(crate) mod tests {
         let heard = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = heard.local_addr().unwrap().port();
         let held = crate::archive::hold(&t.path().join("a.zip")).unwrap();
+        std::fs::create_dir(t.path().join("into")).unwrap();
+        let into = std::fs::File::open(t.path().join("into")).unwrap();
         // UDP, which no rule of Landlock's holds back.
         let script = "exec 2>&1; try() { \"$@\" >&3 && echo reached || echo refused; }; exec 3>&1
             try cat \"$1\"; cd \"$2\"; try cat secret; try ls; try eval 'echo > new'
             try chmod 600 secret; try setsid true
+            try mv into/there into/moved
             try eval \"echo sent > /dev/udp/127.0.0.1/$3\"";
         let ran = |fence| {
+            t.file("into/there", "");
             let (at, dir) = (proc_path(held.as_fd()), t.path().as_os_str());
             let mut argv: Vec<OsString> = ["bash", "-c", script, "bash"].map(Into::into).into();
             argv.extend([at.into(), dir.into(), port.to_string().into()]);
@@ -2737,9 +2765,71 @@ pub(crate) mod tests {
             out.lines().filter(ends).map(str::to_owned).collect::<Vec<_>>()
         };
         let (yes, no) = ("reached", "refused");
-        assert_eq!(ran(Fence::None), ["archivereached", "secretreached", yes, yes, yes, yes, yes]);
+        assert_eq!(
+            ran(Fence::None),
+            ["archivereached", "secretreached", yes, yes, yes, yes, yes, yes]
+        );
         let read = Fence::Read(Some(held.as_fd()));
-        assert_eq!(ran(read), ["archivereached", no, no, no, no, no, no]);
+        assert_eq!(ran(read), ["archivereached", no, no, no, no, no, no, no]);
+        let write = Fence::Write(held.as_fd(), into.as_fd());
+        assert_eq!(ran(write), ["archivereached", no, no, no, yes, no, yes, no]);
+    }
+
+    #[test]
+    fn each_job_reads_an_archive_in_a_confined_child() {
+        if no_landlock() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        t.file("a.txt", "hello");
+        bsdtar(t.path(), &["-cf", "a.tar", "a.txt"]);
+        let (tar, out) = (t.path().join("a.tar"), t.folder("out"));
+        let gz = lone(t.path(), "b.txt.gz", "gzip", b"hello");
+        let entries = crate::archive::list(&tar, &Meter::default()).unwrap();
+        let key = Key::new(zeroize::Zeroizing::new("pw".into())).unwrap();
+        let extracted = |src: &Path, m: &Meter| {
+            let a = Archive { src: src.into(), here: false, to: Some(out.clone()) };
+            let listed = Listed { entries: 1, bytes: 5, ..Listed::default() };
+            let limits = |_: &Path| Limits::from_free(u64::MAX, None);
+            drop(extract((&a, &[], &[]), &mut Vec::new(), m, Totals::default(), listed, limits));
+        };
+        type Job<'a> = (&'a str, &'a (dyn Fn(&Meter) + Sync));
+        let jobs: [Job; 6] = [
+            ("a folder's listing", &|m| drop(crate::archive::list(&tar, m))),
+            ("Extract's listing", &|m| drop(list(&tar, false, m))),
+            ("Extract", &|m| extracted(&tar, m)),
+            ("a lone compressed file", &|m| extracted(&gz, m)),
+            ("a copy", &|m| drop(crate::archive::copy_out((&tar, None), &entries[0], &out, m))),
+            ("a password", &|m| drop(crate::archive::try_key(&tar, &key, m))),
+        ];
+        for (name, job) in jobs {
+            // Its child is stopped, so it is there to be looked at.
+            let m = Meter::default();
+            m.set_paused(true);
+            let (started, thread) = mpsc::channel();
+            let status = std::thread::scope(|s| {
+                let m = &m;
+                s.spawn(move || {
+                    // SAFETY: gettid only reads.
+                    started.send(unsafe { libc::gettid() }).unwrap();
+                    job(m);
+                });
+                let children = format!("/proc/self/task/{}/children", thread.recv().unwrap());
+                let end = Instant::now() + reprisebus::testbus::CEILING;
+                let mut status = String::new();
+                while !["Name:\tbsdtar\n", "Name:\tgzip\n"].iter().any(|n| status.starts_with(n))
+                    && Instant::now() < end
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                    let child = std::fs::read_to_string(&children).unwrap();
+                    let status_of = format!("/proc/{}/status", child.trim());
+                    status = std::fs::read_to_string(status_of).unwrap_or_default();
+                }
+                m.cancel();
+                status
+            });
+            assert!(status.contains("\nNoNewPrivs:\t1\n"), "{name}: {status}");
+        }
     }
 
     #[test]
@@ -3484,7 +3574,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_file_hard_linked_from_outside_the_extraction_leads_out() {
+    fn a_file_hard_linked_from_outside_the_extraction_or_set_id_leads_out() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("pack");
         root.file("sub/a", "a");
@@ -3493,6 +3583,9 @@ pub(crate) mod tests {
         t.file("secret", "s");
         std::fs::hard_link(t.path().join("secret"), root.join("sub/c")).unwrap();
         assert_eq!(leads_out(&root).unwrap().out.as_deref(), Some("sub/c"));
+        root.file("set", "");
+        std::fs::set_permissions(root.join("set"), PermissionsExt::from_mode(0o4755)).unwrap();
+        assert_eq!(leads_out(&root).unwrap().out.as_deref(), Some("set"));
     }
 
     #[test]
@@ -3544,6 +3637,19 @@ pub(crate) mod tests {
         assert_eq!(path_len(b'-', br"\377\\a"), 3);
         let line = b"crw-r--r--  0 0      0         1,3 Jan  1  2020 dev/null";
         assert_eq!(listed_line(line), Some((b'c', 0, &b"dev/null"[..])), "a device node");
+    }
+
+    #[test]
+    fn extract_here_keeps_a_hidden_name_apart_that_the_listing_left_out() {
+        let t = tempfile::tempdir().unwrap();
+        t.file("src/.x", "");
+        bsdtar(&t.path().join("src"), &["-cf", "../pack.tar", ".x"]);
+        let a = Archive { src: t.path().join("pack.tar"), here: true, to: None };
+        let lying = Listed { entries: 1, ..Listed::default() };
+        let room = |_: &Path| Limits::from_free(u64::MAX, None);
+        let m = Meter::default();
+        extract((&a, &[], &[]), &mut Vec::new(), &m, Totals::default(), lying, room).unwrap();
+        assert_eq!(names_in(t.path()), ["pack", "pack.tar", "src"]);
     }
 
     #[test]
