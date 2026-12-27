@@ -49,7 +49,7 @@ fn room(file: impl AsFd) -> Option<u64> {
 
 /// Whether a FUSE program keeps the drive of `file` and that is full, so that what another process
 /// wrote there and closed may be cut.
-fn is_full(file: impl AsFd) -> bool {
+pub(crate) fn is_full(file: impl AsFd) -> bool {
     // A full drive can have some blocks left that no write gets.
     kept_by(|m| m.is_program(), &file) && room(file).is_some_and(|left| left < 1 << 20)
 }
@@ -80,6 +80,11 @@ pub(crate) fn sync_written(file: &File) -> io::Result<()> {
         Ok(()) => Ok(()),
         Err(e) => Err(full_or(e, file)),
     }
+}
+
+/// [`written_on`] the drive of `file`.
+pub(crate) fn written(file: &File) -> io::Result<()> {
+    written_on(hides(file), file)
 }
 
 /// An error of the writes to `file`, by the handle that wrote: sshfs and NFS tell one of the server

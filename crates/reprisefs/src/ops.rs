@@ -56,7 +56,7 @@ pub use mounts::{
 };
 pub(crate) use mounts::{crosses_mounts, mount_root_error, mounted_at};
 pub(crate) use parts::{Part, collect_left, settle_left};
-pub(crate) use program::{full_or, sync_written};
+pub(crate) use program::{full_or, is_full, sync_written, written};
 pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;
 #[cfg(test)]

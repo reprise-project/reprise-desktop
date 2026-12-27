@@ -1102,6 +1102,10 @@ fn extract(
         let why = and_others(said(&first.unwrap_or_default(), &tr!("archive-unread")), others);
         return Err(undo(Failure::Tool(why)));
     }
+    // bsdtar closes its files without asking what became of them.
+    if crate::ops::is_full(&into_fd) {
+        return Err(undo(io(std::io::Error::from_raw_os_error(libc::ENOSPC))));
+    }
     let modes = open_up(&into).map_err(io).map_err(undo)?;
     // What landed holds whatever the write count or the reported entries missed.
     if landed_bytes(&into).map_err(io).map_err(undo)? > listed.bytes {
@@ -1200,6 +1204,7 @@ fn unpack(
     });
     let status = finish_status(child, &read)?;
     if status.success() {
+        crate::ops::written(&out).map_err(io)?;
         out.set_modified(date).map_err(io)?;
         // Refused where the file system holds no modes (FAT); the file is no more open than it was.
         let mode = meta.mode() & folder.mode() & 0o666;
@@ -2197,6 +2202,36 @@ pub(crate) mod tests {
                     The drive cannot be read or written";
         let failed = (Phase::Finishing, Some(said.to_string()));
         assert_eq!(finished(true, Some(FlushFault::Eio)), vec![failed; 2]);
+    }
+
+    #[test]
+    fn nothing_stays_of_what_a_full_drive_cut_as_it_came_out_or_was_packed() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        d.file("a.txt", "a");
+        bsdtar(d, &["-cf", "a.tar", "a.txt"]);
+        lone(d, "b.txt.gz", "gzip", b"b");
+        let got = std::cell::RefCell::new(Vec::new());
+        let send = |ev| {
+            if let ArchiveEvent::Failed { text, .. } = ev {
+                got.borrow_mut().push(text);
+            }
+            true
+        };
+        crate::testfs::hiding(false, 0, || {
+            for (name, here) in
+                [("a.tar", false), ("a.tar", true), ("b.txt.gz", false), ("b.txt.gz", true)]
+            {
+                let archive = [Archive { src: d.join(name), here, to: None }];
+                let given = (&Listings::default(), &Given::default());
+                run(&archive, given, Limits::of, &Meter::default(), &send);
+            }
+            crate::compress::tests::compressed(&d.join("a.txt"), &Meter::default(), &send);
+        });
+        let got = got.into_inner();
+        assert_eq!(got.len(), 5);
+        assert!(got.iter().all(|text| text.contains("The drive is full")), "{got:?}");
+        assert_eq!(std::fs::read_dir(d).unwrap().count(), 3);
     }
 
     #[test]

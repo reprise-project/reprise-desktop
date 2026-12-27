@@ -2320,6 +2320,7 @@ impl Landing<'_> {
                 return Ok(());
             }
             if let Some(file) = self.file.take() {
+                crate::ops::written(&file).map_err(io)?;
                 set_listed_time(&file, self.files[self.made - 1].0);
                 landed(Put::Landed(self.made - 1));
             }
@@ -4296,6 +4297,9 @@ pub(crate) mod tests {
         assert!(copy(&huge, "top.txt").unwrap_err().starts_with("it takes "));
         let short = [entry("top.txt", Kind::File, 2)];
         assert_eq!(copy(&short, "top.txt"), Err("it holds more than its listing says.".into()));
+        assert!(!into.join("top.txt").exists());
+        let full = crate::testfs::hiding(true, 0, || copy(&entries, "top.txt"));
+        assert_eq!(full, Err("The drive is full.".into()));
         assert!(!into.join("top.txt").exists());
         m.cancel();
         assert!(copy(&entries, "docs").is_err());
