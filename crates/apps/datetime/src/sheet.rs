@@ -261,18 +261,15 @@ impl Sheet {
         self.sync_apply();
     }
 
-    /// No shield when all that changes is the automatic zone, the user's own setting. OK, which
-    /// only closes the sheet with no change, wears it while Apply is lit with it.
+    /// No shield when all that changes is the automatic zone, the user's own setting.
     fn sync_apply(&mut self) {
         let change = self.change();
         let only_own = change.auto_zone.is_some()
             && change == Change { auto_zone: change.auto_zone, ..Change::default() };
-        let dirty = change != Change::default();
-        self.sheet.set_apply_enabled(dirty);
+        self.sheet.set_apply_enabled(change != Change::default());
         let shield = self.standard && !only_own;
         for page in &mut self.sheet.pages {
-            page.set_shield(propsheet::APPLY, shield);
-            page.set_shield(form::OK, shield && dirty);
+            propsheet::shield_apply(page, shield);
         }
     }
 

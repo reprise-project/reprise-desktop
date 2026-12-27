@@ -350,7 +350,7 @@ impl SettingsApp {
     /// Unless the user is an `admin`: saving asks polkit for an administrator's password.
     pub(crate) fn shield_login_apply(&mut self, admin: bool) {
         let page = &mut self.sheet.pages[Page::LoginManager.index()];
-        page.set_shield(reprisekit::controls::propsheet::APPLY, !admin);
+        reprisekit::controls::propsheet::shield_apply(page, !admin);
     }
 
     /// The first time the page opens; the accounts come off the loop.

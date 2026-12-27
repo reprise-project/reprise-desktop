@@ -156,9 +156,13 @@ fn a_placed_sheet_moves_with_its_origin() {
 fn a_page_set_anew_joins_the_sheet() {
     let mut s = sheet(&["General", "Advanced"], (338, 376));
     s.place((3, 21));
+    let shields = |s: &PropSheet| [OK, APPLY].map(|id| s.pages[1].item(id).unwrap().shield);
+    shield_apply(&mut s.pages[1], true);
+    assert_eq!(shields(&s), [false, true], "OK with nothing to apply only closes");
     s.set_apply_enabled(true);
     let page = Form::new(vec![Item::check("new", 20, 50, "New")]);
     s.set_page(1, page);
+    assert_eq!(shields(&s), [true, true]);
     let p = &s.pages[1];
     assert_eq!(p.rect("new"), Some(Rect::new(23, 71, 13, 13)));
     assert_eq!(p.rect(OK), s.pages[0].rect(OK));

@@ -358,7 +358,7 @@ impl Props {
         let shield = self.standard && (!self.user.you || administers);
         for page in &mut self.sheet.pages {
             page.set_enabled(form::OK, !self.busy);
-            page.set_shield(propsheet::APPLY, shield);
+            propsheet::shield_apply(page, shield);
         }
     }
 
@@ -1289,11 +1289,14 @@ mod tests {
         type_into(&mut own, TAB_GENERAL, NAME, " Jr");
         assert!(own.dirty());
         assert!(shielded(&own).iter().all(|on| !on), "their own name");
+        let ok = |p: &Props| p.sheet.pages[TAB_GENERAL].item(form::OK).expect("OK").shield;
+        assert!(!ok(&own));
         let page = &mut own.sheet.pages[TAB_GENERAL];
         page.set_check(STANDARD, false);
         page.set_check(ADMIN, true);
         own.event(propsheet::Event::Page(TAB_GENERAL, form::Event::Changed(ADMIN)), no_file);
         assert!(shielded(&own).iter().all(|on| *on), "their own account type");
+        assert!(ok(&own), "OK applies it too");
     }
 
     #[test]

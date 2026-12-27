@@ -293,7 +293,7 @@ impl PropsSheet {
 
     pub fn shield_apply(&mut self, on: bool) {
         for page in &mut self.sheet.pages {
-            page.set_shield(propsheet::APPLY, on);
+            propsheet::shield_apply(page, on);
         }
     }
 
