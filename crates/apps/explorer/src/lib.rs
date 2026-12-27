@@ -2344,6 +2344,7 @@ impl Explorer {
             Some(Alone::OpenWith(path)) => self.choose_program_for(path, None, ctx),
             Some(Alone::NewShortcut(dir)) => self.new_shortcut_in(dir.clone(), ctx),
             Some(Alone::BinProperties) => self.open_bin_props(ctx),
+            Some(Alone::FolderOptions) => self.open_folder_opts(ctx),
             Some(Alone::Put { op, target, sources }) => self.put_paths(*op, sources, target, ctx),
             Some(Alone::AddToZip { zip, sources }) => {
                 self.put_in_zip(sources, (zip, Path::new("")), ctx)

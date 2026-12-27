@@ -11,7 +11,7 @@ use repriseconf::config::PLAIN_WALLPAPER;
 use repriseconf::displays::Plug;
 use repriseconf::outputs::{entry_for, monitor_key};
 use reprisekit::classic::assets::MONITOR_SCREEN;
-use reprisekit::classic::widgets::BUTTON_W;
+use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_W};
 use reprisekit::controls::colorbutton::ColorButton;
 use reprisekit::controls::combo::ListItem;
 use reprisekit::controls::form::{Control, Form, Item, Screen};
@@ -26,7 +26,9 @@ use reprisekit::wallpapers::{self, Builtin, Design, Variant};
 use crate::model::{
     EXTENSION_CHOICES, POSITIONS, SLIDE_INTERVALS, Settings, WALLPAPER_MODES, WATER_STYLES,
 };
-use crate::pages::{Area, GX, WATER, WATER_STYLE, X, button, choice};
+use crate::pages::{
+    Area, BIN_PROPERTIES, FOLDER_OPTIONS, GX, WATER, WATER_STYLE, X, button, choice,
+};
 use crate::wallpapers::expand;
 use reprisekit::tr;
 
@@ -46,6 +48,8 @@ pub const EXTENSIONS: &str = "extensions";
 const EXTENSIONS_LABEL: &str = "extensions_label";
 /// The slideshow row's top at [`Area::MIN`], 10 px under the Desktop icons group.
 const SLIDE_Y: i32 = 392;
+/// The Explorer buttons' top at [`Area::MIN`], in the page's [`FOOT`](crate::pages::FOOT).
+const FILES_Y: i32 = SLIDE_Y + 60;
 pub const INTERVAL: &str = "slideshow_interval";
 const SLIDE_CONTROLS: [&str; 2] = [INTERVAL, "slideshow_shuffle"];
 const WATER_NOTE: &str = "water_note";
@@ -258,6 +262,22 @@ pub fn page(a: Area) -> Form {
             SLIDE_Y + 32 + dh,
             a.w - 198,
             &tr!("backgroundpage-drag-on-the-desktop-to-stir"),
+        ),
+        Item::button_at(
+            FOLDER_OPTIONS,
+            X,
+            FILES_Y + dh,
+            110,
+            &tr!("label-background-folder_options"),
+            true,
+        ),
+        Item::button_at(
+            BIN_PROPERTIES,
+            X + 110 + BUTTON_GAP,
+            FILES_Y + dh,
+            150,
+            &tr!("label-background-bin_properties"),
+            true,
         ),
     ])
     .opening_on(MODE)

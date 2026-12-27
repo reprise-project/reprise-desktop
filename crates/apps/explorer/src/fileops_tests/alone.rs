@@ -446,3 +446,21 @@ fn print_on_pictures_opens_print_and_ends_once_it_closes() {
     app.event(print, key_event_escape(), &mut ctx);
     run_out(&mut app, &mut ctx);
 }
+
+#[test]
+fn folder_options_alone_ends_once_ok_has_written() {
+    use crate::folder_opts::FOLDER_OPTS;
+    let home = tempfile::tempdir().expect("a temp dir");
+    let config = home.path().join("config.toml");
+    let mut ctx = test_ctx();
+    let mut app = started(&["--folder-options".as_ref()]);
+    assert!(!app.event(MAIN, repriseapp::Event::Wake, &mut ctx).quit, "the sheet is up");
+    let ids: Vec<_> = app.children(&ctx).iter().map(|c| c.id).collect();
+    assert_eq!(ids, [FOLDER_OPTS]);
+    let ex = app.inner.as_mut().expect("the program");
+    ex.config_file = Some(config.clone());
+    ex.folder_opts.as_mut().expect("the sheet").sheet.pending.show_hidden = true;
+    app.event(FOLDER_OPTS, enter(), &mut ctx);
+    run_out(&mut app, &mut ctx);
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "[folders]\nshow_hidden = true\n");
+}
