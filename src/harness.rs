@@ -2552,6 +2552,7 @@ pub struct ClientSide {
     pub source_targets: Vec<Option<String>>,
     /// How each drag a source started ended: true for `dnd_finished`, false for `cancelled`.
     pub source_ends: Vec<bool>,
+    pub source_drops: usize,
     /// The type of each `send` a data device or data control source heard.
     pub source_sends: Vec<String>,
     data_device: Option<wl_data_device::WlDataDevice>,
@@ -3091,6 +3092,7 @@ impl Answers {
 heard!(ClientSide, wl_data_source::WlDataSource, Answers, |st, _, ev, answers| {
     match ev {
         wl_data_source::Event::Target { mime_type } => st.source_targets.push(mime_type),
+        wl_data_source::Event::DndDropPerformed => st.source_drops += 1,
         wl_data_source::Event::DndFinished => st.source_ends.push(true),
         wl_data_source::Event::Cancelled => st.source_ends.push(false),
         wl_data_source::Event::Send { mime_type, fd } => {

@@ -239,6 +239,7 @@ struct Learnt {
     /// and the action the source asks for, which is a copy unless the user holds Shift.
     listed: Vec<DndAction>,
     x11_mark: X11Mark,
+    dropped: bool,
 }
 
 /// An X11 drag's sandbox mark (docs/security.md, "X11").
@@ -505,8 +506,11 @@ impl Source for DragSource {
         }
     }
 
+    /// Smithay tells a drop on an X11 window twice. Mousepad (GTK 3) crashes minutes after a second.
     fn drop_performed(&self) {
-        self.inner().drop_performed();
+        if !std::mem::replace(&mut lock(&self.learnt).dropped, true) {
+            self.inner().drop_performed();
+        }
     }
 
     /// Kept from the source while Reprise is the target or the drag carries a window: Smithay

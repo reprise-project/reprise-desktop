@@ -876,6 +876,7 @@ mod tests {
             h.button(LEFT, true);
             h.roundtrip(&mut c);
             c.side.source_ends.clear();
+            c.side.source_drops = 0;
             c.start_text_drag(source.shell);
             h.roundtrip(&mut c);
             h.pointer_to(tx, ty);
@@ -896,6 +897,7 @@ mod tests {
             }
             h.roundtrip(&mut c);
             assert_eq!(h.state.drag_running(), !dropped, "{row}: a running drag goes on");
+            assert_eq!(c.side.source_drops, usize::from(dropped), "{row}: drops heard");
             assert_eq!(c.side.source_ends, vec![false; usize::from(then == "closed" && dropped)]);
             if !dropped {
                 h.pointer_to(sx, sy);
