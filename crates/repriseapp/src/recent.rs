@@ -221,10 +221,9 @@ impl MenuFiles {
     }
 }
 
-/// The last part of `p` as a menu shows it, without control characters.
+/// The name of `p` as a menu shows it, without control characters.
 fn shown(p: &Path) -> String {
-    let last = p.file_name().unwrap_or(p.as_os_str());
-    last.to_string_lossy().chars().filter(|c| !c.is_control()).collect()
+    reprisefs::netshare::folder_label(p).chars().filter(|c| !c.is_control()).collect()
 }
 
 impl Drop for Recent {
@@ -394,10 +393,12 @@ mod tests {
     #[test]
     fn two_files_of_one_name_show_their_folders_and_no_control_characters() {
         let mut menu = MenuTree::flat(vec![MenuItem::item("E&xit")]);
-        let files = ["/home/u/a/notes.txt", "/home/u/b/notes.txt", "/tmp/x\ty.txt"];
+        let on_share = "/run/user/1000/gvfs/smb-share:server=nas,share=public/notes.txt";
+        let files = ["/home/u/a/notes.txt", on_share, "/tmp/x\ty.txt"];
         let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
         MenuFiles::new(0).show(&mut menu, &files);
-        assert_eq!(labels(&menu), ["1 notes.txt (a)", "2 notes.txt (b)", "3 xy.txt", "-", "Exit"]);
+        let rows = ["1 notes.txt (a)", "2 notes.txt (public on nas)", "3 xy.txt", "-", "Exit"];
+        assert_eq!(labels(&menu), rows);
     }
 
     #[test]
