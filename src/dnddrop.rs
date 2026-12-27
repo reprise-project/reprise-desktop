@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use reprisefs::{
     dragpicture,
-    dropdata::{self, Dropped},
+    dropdata::{self, Browser, Dropped},
 };
 use reprisekit::tr;
 use smithay::{
@@ -209,10 +209,10 @@ pub fn source_actions(actions: &[DndAction]) -> WlDndAction {
     if mask.is_empty() { WlDndAction::Copy } else { mask }
 }
 
-/// Files through the portal, or named by a `sandboxed` program, are never moved, since the
-/// portal lent them read-only.
-pub fn read_as(actions: WlDndAction, mime: Option<&str>, sandboxed: bool) -> WlDndAction {
-    if sandboxed || mime == Some(dropdata::FILE_TRANSFER) {
+/// Files through the portal, which lent them read-only, and `copy_only` ones, of a sandboxed
+/// program or a web page, are never moved.
+pub fn read_as(actions: WlDndAction, mime: Option<&str>, copy_only: bool) -> WlDndAction {
+    if copy_only || mime == Some(dropdata::FILE_TRANSFER) {
         actions - WlDndAction::Move
     } else {
         actions
@@ -495,7 +495,8 @@ impl State {
         let web_links = (meta.mime_types.iter()).any(|m| WEB_LINK_TYPES.contains(&m.as_str()));
         let browser = dropdata::from_browser(&meta.mime_types);
         let mime = dropdata::pick_mime(&readable(source, meta.mime_types));
-        let allowed = read_as(source_actions(&meta.dnd_actions), mime, source.sandboxed());
+        let copy_only = source.sandboxed() || browser == Some(Browser::Page);
+        let allowed = read_as(source_actions(&meta.dnd_actions), mime, copy_only);
         let mods = self.drag_mods();
         let left = self.drag_button() == Some(BTN_LEFT);
         let answer = mime.and_then(|mime| {
@@ -512,8 +513,8 @@ impl State {
             )
         });
         let answer = match browser {
-            true => answer.map(|a| to_browser(a, allowed)),
-            false => answer,
+            Some(_) => answer.map(|a| to_browser(a, allowed)),
+            None => answer,
         };
         let answer = answer.filter(|_| !self.holds_no_files(source, mime, web_links, &target));
         let now = heard(mime, answer);
@@ -651,7 +652,7 @@ impl State {
             source: source.clone(),
             mime,
             uris: offered.iter().any(|m| m == dropdata::URI_LIST),
-            browser: dropdata::from_browser(&offered),
+            browser: dropdata::from_browser(&offered).is_some(),
             target: over.target,
             answer,
             allowed: over.allowed,
@@ -802,6 +803,9 @@ impl State {
         let plan = if files.is_empty() { Plan::Link } else { r.answer.plan };
         let settled = if files.is_empty() && links.is_empty() {
             Settle::Refuse
+        } else if r.browser && in_place && plan == Plan::Put(None) {
+            // A page's files allow no move, and a copy would stand beside them.
+            Settle::Put(DropOp::Move)
         } else {
             // A browser's files are moved only where that leaves them as they are.
             settle(plan, same && (in_place || !r.browser), allowed)
@@ -1389,7 +1393,7 @@ mod tests {
     }
 
     #[test]
-    fn a_download_dragged_out_of_a_browser_is_copied_to_the_desktop_unless_shift_is_held() {
+    fn a_browsers_drag_is_copied_to_the_desktop_and_only_a_download_moves_with_shift() {
         let at = |mods, allowed| {
             let answer = answer(URI_LIST, Spot::Place, true, mods, allowed);
             plan(answer.map(|a| to_browser(a, allowed)))
@@ -1407,7 +1411,7 @@ mod tests {
         let root = crate::harness::scratch().join("browser-drop");
         let desk = root.folder("Desktop");
         crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
-        // The put a plain drop of `file` starts, by its first two arguments.
+        // Whether it moves with Shift and to the Recycle Bin, and a plain drop's put by two arguments.
         let mut dropped = |types, file: std::path::PathBuf| {
             std::fs::write(&file, "x").unwrap();
             let list = std::sync::Arc::new(X11List {
@@ -1421,7 +1425,10 @@ mod tests {
             let over = h.state.dnd.drops.over.take().expect("over the desktop");
             // With no button held a drop asks.
             assert_eq!(over.answer.map(|a| a.plan), Some(Plan::Ask(None)));
-            let answer = answer(URI_LIST, Spot::Place, true, NO_MODS, ALL);
+            let held = |spot, mods| answer(URI_LIST, spot, true, mods, over.allowed);
+            let moves = [(Spot::Place, shift), (Spot::Trash, NO_MODS)]
+                .map(|(spot, mods)| held(spot, mods).is_some());
+            let answer = held(Spot::Place, NO_MODS);
             h.state.drop_released(source, Over { answer, ..over }, None);
             h.until("the drop ends", |s| {
                 s.dnd.drops.receiving.is_empty() && !list.heard.lock().unwrap().is_empty()
@@ -1432,13 +1439,19 @@ mod tests {
             let args = |j: &crate::filejobs::Job| -> Vec<String> {
                 (j.args.iter().take(2)).map(|a| a.to_string_lossy().into_owned()).collect()
             };
-            puts.iter().map(args).collect::<Vec<_>>()
+            (moves, puts.iter().map(args).collect::<Vec<_>>())
         };
-        let download = &["application/x-moz-file", URI_LIST];
-        assert_eq!(dropped(download, root.join("a")), [["--put", "copy"]]);
-        assert_eq!(dropped(&[URI_LIST], root.join("b")), [["--put", "move"]]);
-        let none: [[&str; 2]; 0] = [];
-        assert_eq!(dropped(download, desk.join("c")), none, "there already");
+        let put = |op: &str| vec![vec!["--put".to_string(), op.to_string()]];
+        // Firefox 162: its list of downloads, and a page that wrote its list itself.
+        let download = &["application/x-moz-file", URI_LIST][..];
+        let page = &["application/x-moz-internal-item-list", URI_LIST][..];
+        for (types, name, moves) in [(download, "a", true), (page, "b", false)] {
+            let away = dropped(types, root.join(name));
+            assert_eq!(away, ([moves; 2], put("copy")), "{types:?}");
+            let there = dropped(types, desk.join(name));
+            assert_eq!(there, ([moves; 2], Vec::new()), "{types:?}: there already");
+        }
+        assert_eq!(dropped(&[URI_LIST], root.join("c")), ([true; 2], put("move")));
     }
 
     #[test]
