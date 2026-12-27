@@ -5,7 +5,7 @@ Lists every tr!("id") and kit_tr!("id") in the workspace and checks them against
 .ftl files: an id a crate uses must be in its locale/en.ftl, every id there must be
 used with the { $variables } its message has, and a translation
 (data/locale/<lang>/<domain>.ftl) may only hold English ids, each using only the variables its
-English message has.
+English message has. A label or a sentence that a crate shows from a literal is listed too.
 Exit 0 when all hold, 1 otherwise. reprisekit's tests run it."""
 import pathlib
 import re
@@ -25,6 +25,28 @@ MESSAGE = re.compile(r"^([A-Za-z][\w-]*)\s*=", re.M)
 VARIABLE = re.compile(r"\$([A-Za-z][\w-]*)")
 RUST = re.compile(r"""("(?:\\.|[^"\\])*"|'(?:\\[^']+|[^\\'])')|([(\[{])|([)\]}])|[^"'()\[\]{}]+|'""", re.S)
 ARGUMENT = re.compile(r",\s*(\w+)\s*=(?!=)")
+TOKEN = re.compile(r"""//[^\n]*|/\*.*?\*/|b?r(#*)"(.*?)"\1|"((?:\\.|[^"\\])*)"|'(?:\\[^']+|[^\\'\n])'|[()\[\]{};,]""", re.S)
+TEST = re.compile(r"#\[(?:test\]|cfg\((?:(?:all|any)\()?test\b)")
+# What a literal is an argument of, or compared with, when no person reads it.
+QUIET = re.compile(r"(?:\b(?:tr|kit_tr|choices|concat|matches|panic|unreachable|e?println|(?:debug_)?assert\w*"
+                   r"|warn|info|debug|error|trace)!|\.(?:expect|contains|(?:starts|ends)_with|strip_\w+))$")
+COMPARED = re.compile(r"\s*(?:=>|\||[=!]=)")
+# The names of what holds words for a person, and the calls that draw their arguments.
+WORDS = re.compile(r"(?:\w+_)?(?:title|label|caption|heading|tip|button|text|message|question|summary|when)s?", re.I)
+NAMED = re.compile(r"\b(?:let(?: mut)?|const|static) (\w+)|^(?:pub(?:\(\w+\))? )?(\w+)\s*:(?!:)")
+DRAWS = re.compile(r"(?:\b|_)(?:label|title|button|tell|row)s?$|\b(?:Item|Column|access|Dialog|MsgBox)::(?!new_)\w+$")
+ITEM = re.compile(r"\bItem::(?:label|label_at|check|push_button)$")
+FUNCTION = re.compile(r"\bfn (\w+)")
+WRAPS = re.compile(r"(?:^|[^\w:.])(?:Some|Ok|format!|vec!|String::from)$")
+ACCESS_KEY = re.compile(r"(?:^|[\s(\w])&[A-Za-z][^=;<]*$")
+SENTENCE = re.compile(r"[A-Z'{].* .*[\w})'][.?!]+$", re.S)
+LABEL = re.compile(r"[A-Z][a-z]+(?:$|[ .:?!])")
+# The login service stays English.
+ENGLISH = {"repriselogin", "login"}
+# Functions whose words are no text to translate: chords as the config file spells them, names of
+# products and formats, and what PAM asks.
+DATA = {"src/keycap.rs:text", "nm/mod.rs:vpn_kind_label", "src/remote.rs:label",
+        "src/recording.rs:label", "src/helper.rs:password"}
 
 
 def ftl_variables(path):
@@ -52,6 +74,56 @@ def arguments(text, at):
         if depth == 0 and not m.group(1):
             outer += m.group()
     return set(ARGUMENT.findall(outer))
+
+
+def in_use(rs):
+    """Whether the file is more than tests."""
+    return not any(re.search(r"tests$|(?:^|_)test$", part) for part in (*rs.relative_to(TREE).parts, rs.stem))
+
+
+def written(text):
+    """The offset, the words and the function of each literal in `text` that a person reads."""
+    opened, start = [], 0
+    for m in TOKEN.finditer(text):
+        t = m.group()
+        if t[0] == "/":
+            start = start if text[start:m.start()].strip() else m.end()
+        elif t in "([{":
+            opened.append((t, text[start:m.start()].strip(), start))
+            start = m.end()
+        elif t in ")]}":
+            before = opened.pop()[2] if opened else 0
+            goes_on = t != "}" or text[m.end():m.end() + 9].lstrip().startswith("else")
+            start = before if goes_on else m.end()
+        elif t in ";,":
+            start = m.end()
+        elif (words := m.group(2) or m.group(3)) and not COMPARED.match(text, m.end()):
+            around = [("", text[start:m.start()].strip()), *((o[0], o[1]) for o in reversed(opened))]
+            if is_read(words, around, text[m.end():m.end() + 20].lstrip().startswith(")")):
+                within = next((f.group(1) for _, head in around if (f := FUNCTION.search(head))), "")
+                yield m.start(), words, within
+
+
+def is_read(words, around, last):
+    """Whether a person reads the literal `words`. `around` has what stands before it, then each
+    bracket it is in with what stands before that, the innermost first. `last`: it ends its call."""
+    if around[0][1].endswith(("==", "!=")) or any(TEST.search(head) for _, head in around):
+        return False
+    if any(sign != "{" and QUIET.search(head) for sign, head in around[1:]):
+        return False
+    if words == "OK" or SENTENCE.match(words) or ("://" not in words and ACCESS_KEY.search(words)):
+        return True
+    if last and any(ITEM.search(head) for _, head in around[1:2]) and re.search("[a-z]", words):
+        return True
+    if not LABEL.match(words):
+        return False
+    for sign, head in around:
+        if sign == "(" and not WRAPS.search(head):
+            return bool(DRAWS.search(head))
+        name = FUNCTION.search(head) or NAMED.search(head)
+        if name:
+            return bool(WORDS.fullmatch(name.group(name.lastindex)))
+    return False
 
 
 def crate_dirs():
@@ -82,6 +154,11 @@ def main():
         for rs in sources(crate, crates):
             lines = rs.read_text().splitlines()
             text = "\n".join("" if l.lstrip().startswith("//") else l for l in lines)
+            for at, words, within in written(text) if in_use(rs) and crate.name not in ENGLISH else ():
+                if f"{rs.parent.name}/{rs.name}:{within}" not in DATA and "sample" not in within:
+                    n = text.count("\n", 0, at) + 1
+                    problems.append(f"{rs.relative_to(TREE)}:{n}: \"{words}\" is written in the code: "
+                                    "draw it with tr!, or list its function in DATA")
             for m in DOMAIN.finditer(text):
                 if m.group(1):
                     name = m.group(1)

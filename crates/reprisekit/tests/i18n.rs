@@ -25,19 +25,27 @@ fn every_string_id_is_in_english_and_every_english_id_is_used() {
 }
 
 #[test]
-fn a_variable_that_the_other_side_lacks_fails_the_check() {
+fn a_variable_one_side_lacks_and_a_text_in_the_code_fail_the_check() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = Command::new("python3")
         .arg("-I")
         .arg(root.join("scripts/i18n-check"))
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/i18n-variables"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/i18n-faults"))
         .output()
         .expect("python3 runs scripts/i18n-check");
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(1), "{stdout}");
     assert_eq!(
         stdout,
-        "demo/src/lib.rs:12: \"moved\" needs place, which the call does not give\n\
+        "demo/src/lib.rs:21: \"Rename\" is written in the code: draw it with tr!, or list its function in DATA\n\
+         demo/src/lib.rs:21: \"Rename Again\" is written in the code: draw it with tr!, or list its function in DATA\n\
+         demo/src/lib.rs:22: \"days\" is written in the code: draw it with tr!, or list its function in DATA\n\
+         demo/src/lib.rs:22: \"Fi&nd:\" is written in the code: draw it with tr!, or list its function in DATA\n\
+         demo/src/lib.rs:22: \"OK\" is written in the code: draw it with tr!, or list its function in DATA\n\
+         demo/src/lib.rs:23: \"Cannot rename {typed}.\" is written in the code: draw it with tr!, or list its function in DATA\n\
+         demo/src/lib.rs:24: \"{typed} is a folder.\" is written in the code: draw it with tr!, or list its function in DATA\n\
+         demo/src/lib.rs:25: \"Type a new name.\" is written in the code: draw it with tr!, or list its function in DATA\n\
+         demo/src/lib.rs:12: \"moved\" needs place, which the call does not give\n\
          demo/src/lib.rs:16: \"size\" needs kb, which the call does not give\n\
          demo/src/lib.rs:16: \"size\" has no $kib\n\
          data/locale/de/demo.ftl: \"size\" uses $kib, which the English message does not\n\
