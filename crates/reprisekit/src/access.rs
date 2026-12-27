@@ -319,6 +319,7 @@ pub struct Published {
     parents: HashMap<NodeId, NodeId>,
     opening: HashSet<NodeId>,
     starts: HashMap<NodeId, usize>,
+    focus: Option<NodeId>,
     live: bool,
     /// The adapter was told that its window has the keyboard.
     focused: bool,
@@ -334,6 +335,7 @@ impl Published {
         self.anew.store(false, Relaxed);
         self.live = true;
         let focus = tree.focus;
+        self.focus = Some(focus);
         let mut out = Vec::new();
         let mut next = HashMap::with_capacity(tree.nodes.len());
         self.parents.clear();
@@ -484,6 +486,11 @@ impl Published {
             Some(self.starts.get(&p.node)? + before)
         };
         Some((byte(sel.anchor)?, byte(sel.focus)?))
+    }
+
+    /// Whether `id` is the window's focus: a field there takes what is typed.
+    pub fn has_focus(&self, id: NodeId) -> bool {
+        self.focus == Some(id)
     }
 
     /// The list `id` is a row of, when the row lies out of the list's bounds ([`out_of`]).

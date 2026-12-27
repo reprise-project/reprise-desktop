@@ -2,6 +2,7 @@ use super::*;
 use crate::chrome::crumbs_for;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::addressbar;
+use reprisekit::textedit::EditKey;
 
 #[test]
 fn a_rebuilt_address_drop_names_the_place_shown() {
@@ -454,7 +455,6 @@ fn a_key_moving_the_focus_off_the_address_field_closes_its_completion() {
 #[test]
 fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut() {
     use reprisekit::controls::pathcomplete::Entry;
-    use reprisekit::textedit::EditKey;
     let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.sv.selection.set_only(None);
     ex.focus = Focus::Address;
@@ -563,6 +563,21 @@ fn typing_in_the_address(ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer, String)
     ex.run(Command::AddressFocus, &mut ctx);
     ex.address.key(reprisekit::textedit::EditKey::Insert(format!("{here}typed")));
     (ctx, dir, ex, here)
+}
+
+#[test]
+fn a_readers_caret_lands_in_the_address_the_search_field_and_a_rename_box() {
+    for field in [Command::AddressFocus, Command::SearchFocus, Command::Rename] {
+        let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
+        let shown = format!("{field:?}");
+        ex.run(field, &mut ctx);
+        ex.text_field_mut().expect("a field has the keyboard").key(EditKey::Insert("abcd".into()));
+        let mut key = key_in(0);
+        key.edit = Some(EditKey::Select { anchor: 1, caret: 3 });
+        ex.key(key, &mut ctx);
+        let picked = ex.text_field().map(|e| (e.selection(), e.caret()));
+        assert_eq!(picked, Some((1..3, 3)), "{shown}");
+    }
 }
 
 #[test]

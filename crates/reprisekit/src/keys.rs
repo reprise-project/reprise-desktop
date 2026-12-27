@@ -77,6 +77,7 @@ pub fn flat_key(k: &EditKey) -> Option<Key> {
         }
         EditKey::Delete { .. }
         | EditKey::SelectAll
+        | EditKey::Select { .. }
         | EditKey::Copy
         | EditKey::Cut
         | EditKey::Paste
