@@ -8,8 +8,8 @@ use std::ffi::CString;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 #[macro_export]
@@ -291,6 +291,16 @@ impl StoppedMount {
         StoppedMount::try_over(dir).unwrap()
     }
 
+    /// One that answers as a share does: the kernel remembers for an hour what the `stat` of its
+    /// file `a.txt` said, whose length is `len` on the server.
+    #[track_caller]
+    pub fn remembered(dir: &Path, len: Arc<AtomicU64>) -> StoppedMount {
+        let mount = StoppedMount::over(dir);
+        let device = mount.device.as_ref().unwrap().try_clone().unwrap();
+        std::thread::spawn(move || serve(device, &len));
+        mount
+    }
+
     fn try_over(dir: &Path) -> std::io::Result<StoppedMount> {
         use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
         let device = File::options().read(true).write(true).open("/dev/fuse")?;
@@ -307,6 +317,39 @@ impl StoppedMount {
     /// Ends its server and keeps the mount: every call at it fails with `ENOTCONN`.
     pub fn die(&mut self) {
         self.device = None;
+    }
+}
+
+/// The server of [`StoppedMount::remembered`], until the unmount: the FUSE protocol, whose structs
+/// are written as words of 64 bits.
+fn serve(mut device: File, len: &AtomicU64) {
+    use std::io::{Read, Write};
+    const HOUR: u64 = 3600;
+    const FILE: u64 = 2;
+    let mut ask = [0; 1 << 16];
+    while device.read(&mut ask).is_ok() {
+        let word = |i: usize| u64::from_ne_bytes(ask[i * 8..][..8].try_into().unwrap());
+        let (opcode, unique, node) = (word(0) >> 32, word(1), word(2));
+        let attr = |node| {
+            let mode = if node == FILE { libc::S_IFREG | 0o644 } else { libc::S_IFDIR | 0o755 };
+            [node, len.load(Relaxed), 0, 0, 0, 0, 0, u64::from(mode) << 32, 1, 0, 0]
+        };
+        let answer = match opcode {
+            // LOOKUP
+            1 => [&[FILE, 0, HOUR, HOUR, 0], &attr(FILE)[..]].concat(),
+            // FORGET
+            2 => continue,
+            // GETATTR
+            3 => [&[HOUR, 0], &attr(node)[..]].concat(),
+            // INIT, version 7.31
+            26 => vec![7 | 31 << 32, 0, 4096 << 32, 1, 0, 0, 0, 0],
+            _ => Vec::new(),
+        };
+        let error = if answer.is_empty() { -libc::ENOSYS } else { 0 };
+        let size = 16 + 8 * answer.len() as u64;
+        let answer = [&[size | u64::from(error as u32) << 32, unique], &answer[..]].concat();
+        let bytes: Vec<u8> = answer.iter().flat_map(|word| word.to_ne_bytes()).collect();
+        let _ = device.write_all(&bytes);
     }
 }
 
