@@ -93,6 +93,9 @@ fn opening_a_folder_goes_in_and_back_and_up_come_out() {
     d.button("up", &ctx);
     assert_eq!(d.at, r.parent().unwrap(), "past the count's top: counted afresh");
     assert_eq!(d.root, d.at);
+    d.go(r.folder("gvfs/sftp:host=nas/srv"), true);
+    d.sync();
+    assert_eq!(shown_path(&d), Path::new("nas/srv"));
 }
 
 fn shown_path(d: &DiskUsage) -> PathBuf {
