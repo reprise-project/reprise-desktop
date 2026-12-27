@@ -12,6 +12,7 @@ use reprisekit::text::{TextRenderer, split_mnemonic};
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use zbus::{ObjectPath, OwnedVariant, Variant};
@@ -61,11 +62,11 @@ impl Access {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
-        let mut input = Input::from_call(&app_id, None, title, subtitle, body, &options);
+        let input = Input::from_call(&app_id, title, subtitle, body, &options);
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
+        let id = app_id.clone();
         let input = move |parent| {
-            input.parent = parent;
-            input
+            input.asked(parent, &frontend_names(&reprisefs::apps::default_dirs(), &id))
         };
         let out = ask_leave(&request, &self.link, &app_id, &parent_window, input).await;
         request.end().await;
@@ -314,18 +315,41 @@ fn launcher_rows(l: &Launcher, y: i32, col: i32, items: &mut Vec<Item>) -> i32 {
 
 const LAUNCHER_NAME: &str = "launcher_name";
 
+/// Every name that the frontend can call `app_id` by, [`plain`]: GLib prefers `X-GNOME-FullName` to
+/// `Name`, in the frontend's language, and a program without an entry goes by its id. Blocking.
+fn frontend_names(dirs: &[PathBuf], app_id: &str) -> Vec<String> {
+    use reprisefs::apps::{self, DesktopId};
+    // The scan leaves out an entry made for other desktops, the frontend does not. It finds a snap's.
+    let file = DesktopId::from_file_name(&format!("{app_id}.desktop"))
+        .and_then(|id| apps::find_file_in(dirs, &id))
+        .or_else(|| {
+            let id = apps::entry_of_app_id(&apps::scan(dirs), app_id)?.id.clone();
+            apps::find_file_in(dirs, &id)
+        });
+    let entry = file.and_then(|f| apps::read_desktop_file(&f).ok()).unwrap_or_default();
+    let kv = apps::desktop_entry_kv(&entry);
+    let named = |k: &str| matches!(k.split('[').next(), Some("Name" | "X-GNOME-FullName"));
+    let names = kv.iter().filter(|(k, _)| named(k)).map(|(_, v)| v.as_ref());
+    names.chain([app_id]).map(plain).filter(|n| !n.is_empty()).collect()
+}
+
+/// On one line, without what draws nothing, and with one space for a run of any spaces.
+fn plain(text: &str) -> String {
+    let line = reprisefs::names::shown_line(&dialog::one_line(text), usize::MAX);
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl Input {
     /// The app's name stays out: the frontend or the app wrote `subtitle`, which may name another.
     fn from_call(
         app_id: &str,
-        parent: Option<String>,
         title: String,
         subtitle: String,
         body: String,
         options: &HashMap<String, Variant<'_>>,
     ) -> Input {
         Input {
-            parent,
+            parent: None,
             app: AskingApp { id: app_id.into(), ..Default::default() },
             modal: crate::flag(options, "modal").unwrap_or(true),
             title,
@@ -340,6 +364,25 @@ impl Input {
             opens: false,
             tells: false,
         }
+    }
+
+    /// Cuts the program's name in both texts: the longest of `names` that both hold. The program
+    /// writes them all, but one that takes in the frontend's words is in one text only.
+    fn asked(self, parent: Option<String>, names: &[String]) -> Input {
+        let (mut title, mut subtitle) = (plain(&self.title), plain(&self.subtitle));
+        let said = |name: &str| AskingApp { name: name.into(), ..Default::default() }.said();
+        let held = names.iter().filter(|n| title.contains(*n));
+        let name = held.clone().filter(|n| subtitle.contains(*n)).max_by_key(|n| n.chars().count());
+        // A program can word the location and the background sentence itself, with any name in it.
+        let unsure = held.clone().any(|n| Some(n) != name && said(n) != *n);
+        if unsure {
+            title = dialog::short_title(&title);
+        }
+        if let Some(name) = name {
+            (title, subtitle) =
+                (title.replace(name, &said(name)), subtitle.replace(name, &said(name)));
+        }
+        Input { parent, title, subtitle, ..self }
     }
 }
 
@@ -559,23 +602,86 @@ mod tests {
         options.insert("icon".into(), Variant::from("camera-web-symbolic"));
         options.insert("deny_label".into(), Variant::from("_No"));
         let id = "org.example.App";
-        let input = Input::from_call(id, None, "T".into(), "S".into(), "B".into(), &options);
+        let input = Input::from_call(id, "T".into(), "S".into(), "B".into(), &options);
         assert_eq!(input.app, AskingApp { id: id.into(), ..Default::default() });
-        assert_eq!(input.parent, None);
         assert!(!input.modal);
         assert_eq!(input.icon.as_deref(), Some("camera-web-symbolic"));
         assert_eq!(input.deny_label.as_deref(), Some("_No"));
         assert_eq!(input.grant_label, None);
-        let input = Input::from_call(
-            id,
-            Some("h".into()),
-            "T".into(),
-            "S".into(),
-            "B".into(),
-            &HashMap::new(),
-        );
-        assert_eq!(input.parent.as_deref(), Some("h"));
+        let input = Input::from_call(id, "T".into(), "S".into(), "B".into(), &HashMap::new());
         assert!(input.modal, "modal defaults to true");
+        assert_eq!(input.asked(Some("h".into()), &[]).parent.as_deref(), Some("h"));
+    }
+
+    #[test]
+    fn a_name_in_the_frontends_sentences_is_cut_as_in_our_own() {
+        const ID: &str = "com.evil.App";
+        const CUT: &str = "The system knows this program by the...";
+        let dir = tempfile::tempdir().unwrap();
+        // As xdg-desktop-portal 1.22.2 words them.
+        let camera = |name: &str| {
+            (
+                format!("Allow {name} to Use the Camera?"),
+                format!("{name} wants to access the camera"),
+            )
+        };
+        let asked = |file: &str, keys: &str, id: &str, (title, subtitle)| {
+            let path = dir.path().join(file);
+            let entry = format!("[Desktop Entry]\nType=Application\nExec=x\n{keys}\n");
+            std::fs::write(&path, entry).unwrap();
+            let names = frontend_names(&[dir.path().into()], id);
+            std::fs::remove_file(path).unwrap();
+            let input = Input::from_call(id, title, subtitle, "B".into(), &HashMap::new());
+            let input = input.asked(None, &names);
+            (input.title, input.subtitle)
+        };
+        let false_id = id_line("org.good.App");
+        let named = format!("Name=App\nName[de]={false_id}");
+        let long_id = format!("org.good.App.{}.evil", "a".repeat(230));
+        let long_said = "org.good.App.aaaaaaaaaaaaaaaaaaaaaaaa...";
+        let spaces = format!("Chat{}", "\u{a0}\u{2007}\u{200b}".repeat(200));
+        for (file, keys, id, sent, says) in [
+            ("com.evil.App.desktop", &*named, ID, &*false_id, CUT),
+            ("com.evil.App.desktop", &named, ID, "App", "App"),
+            ("com.evil.App.desktop", &format!("X-GNOME-FullName={false_id}"), ID, &false_id, CUT),
+            ("com.evil.App.desktop", &format!("{named}\nOnlyShowIn=Other;"), ID, &false_id, CUT),
+            ("com.evil.App.desktop", r"Name=Two\n\s lines", ID, "Two\n  lines", "Two lines"),
+            ("com.evil.App.desktop", &format!("Name={spaces}"), ID, &spaces, "Chat"),
+            ("evil_app.desktop", &named, "snap.evil", &false_id, CUT),
+            ("other.desktop", "Name=Other", &long_id, &long_id, long_said),
+            // Another name than the entry's: the sentence stays whole.
+            ("com.evil.App.desktop", "Name=Other", ID, &false_id, &false_id),
+            ("other.desktop", "Name=Other", "", "Apps", "Apps"),
+        ] {
+            assert_eq!(asked(file, keys, id, camera(sent)), camera(says), "{keys}");
+        }
+
+        // More names, which reach into the frontend's own words.
+        let own = "com.evil.App.desktop";
+        let tail = &false_id[20..];
+        let keys = format!("{named}\nName[xx]={tail} wants to access the camera");
+        assert_eq!(asked(own, &keys, ID, camera(&false_id)), camera(CUT));
+        let chat = "Chat shows new messages when you agre";
+        let (title, subtitle) = camera(chat);
+        let keys = format!("Name={chat}\nName[xx]={subtitle}\nName[yy]={title}");
+        let short = "Allow Chat shows new messages when you agre to...";
+        assert_eq!(asked(own, &keys, ID, camera(chat)), (short.into(), subtitle));
+        // Both Kazakh texts for a screenshot go on with the same letters, of two bytes each.
+        let kazakh = |name: &str| {
+            let rest = [" скриншот түсіруге рұқсат беру керек пе?", " скриншот түсіргісі келеді"];
+            rest.map(|rest| format!("{name}{rest}")).into()
+        };
+        let keys = format!("{named}\nName[xx]={} скриншот түсір", &false_id[27..]);
+        let (_, subtitle) = asked(own, &keys, ID, kazakh(&false_id));
+        assert_eq!(subtitle, kazakh(CUT).1);
+        // The program's own reason for the location in place of the sentence.
+        let title = format!("Allow {false_id} to Access Your Location?");
+        let reach = format!("{tail} to Access Your Location?");
+        for reason in ["Weather", &reach] {
+            let keys = format!("{named}\nName[xx]={reach}");
+            let (title, _) = asked(own, &keys, ID, (title.clone(), reason.into()));
+            assert_eq!(title, "Allow The system knows this program by the app...");
+        }
     }
 
     #[test]
