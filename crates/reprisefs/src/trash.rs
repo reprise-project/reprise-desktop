@@ -445,6 +445,9 @@ impl Bins {
         if within_bin(path) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("trash-in-bin")));
         }
+        // Taken before the walk, so the item that moves is the one measured, and before the bin is
+        // looked for, so that one that is gone is told as gone.
+        let id = std::fs::symlink_metadata(path).map(|m| (m.dev(), m.ino()))?;
         let (root, path) = self.record_of(path, true)?;
         self.refuse_immediate(&root)?;
         // An item on another drive is refused before any walk or move.
@@ -452,8 +455,6 @@ impl Bins {
             refuse_holding_mount(&path)?;
             return Err(no_bin());
         }
-        // Taken before the walk, so the item that moves is the one measured.
-        let id = std::fs::symlink_metadata(&path).map(|m| (m.dev(), m.ino()))?;
         let cap = self.cap(&root);
         let size = match known.and_then(|m| m.still(&path)) {
             Some(size) => size,
@@ -2726,6 +2727,9 @@ mod tests {
         assert_eq!(e.unwrap_err().kind(), io::ErrorKind::CrossesDevices);
         assert!(src.exists());
         assert_eq!(fs::read_dir(&drive).unwrap().count(), 1, "nothing made");
+        fs::remove_file(&src).unwrap();
+        let e = bins.trash(&src, None).map(drop);
+        assert_eq!(e.unwrap_err().kind(), io::ErrorKind::NotFound, "not for want of a bin");
     }
 
     #[test]
