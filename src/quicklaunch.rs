@@ -197,7 +197,7 @@ fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> io::Result<String> 
         }
         (unique_name(dir, &name), text, launcher)
     } else {
-        let icon = if src.is_dir() { "folder" } else { reprisefs::icons::icon_for_file(src) };
+        let icon = reprisefs::icons::shortcut_icon(src);
         let text = apps::open_command_for(src)
             .and_then(|cmd| apps::launcher_text(&name, Some(icon), apps::Launch::Exec(&cmd)))
             .ok_or_else(|| io::Error::other(tr!("bar-quick-odd-name")))?;
@@ -435,6 +435,12 @@ mod tests {
         );
         std::fs::remove_file(dir.join(&added_dir)).unwrap();
         std::fs::remove_dir(&sub).unwrap();
+        let script = reprisebus::testbus::script(&dir, "lamp.py", "");
+        let lamp = add(&dir, &script).unwrap();
+        let items = scan(&dir, "foot").items;
+        let run = items.iter().find(|i| i.file == lamp).unwrap();
+        assert_eq!(run.entry.icon.as_deref(), Some("application-x-executable"));
+        std::fs::remove_file(dir.join(&lamp)).unwrap();
         let copied = add(&dir, &dir.join("terminal.desktop")).unwrap();
         assert_eq!(copied, "terminal (2).desktop");
         std::fs::remove_file(dir.join(&copied)).unwrap();

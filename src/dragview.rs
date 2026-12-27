@@ -272,11 +272,7 @@ pub(crate) fn shortcut_text(
                 return reprisefs::apps::app_launcher_text(name, entry);
             }
             (DragSource::Icon { path, .. } | DragSource::File { path, .. }, None) => (
-                Some(if path.is_dir() {
-                    "folder".to_string()
-                } else {
-                    reprisefs::icons::icon_for_file(path).to_string()
-                }),
+                Some(reprisefs::icons::shortcut_icon(path).to_string()),
                 reprisefs::apps::open_command_for(path),
             ),
         };
@@ -1643,6 +1639,11 @@ mod tests {
         assert_eq!(name, "Shortcut to Firefox.desktop");
         let text = std::fs::read_to_string(desk.join(&name)).unwrap();
         assert!(text.contains("Exec=firefox"), "{text}");
+        let path = reprisebus::testbus::script(&base, "lamp.py", "");
+        let lamp = DragSource::file(path);
+        let name = put_in(&lamp, None, &desk, DropOp::Shortcut, &[], None).unwrap();
+        let text = std::fs::read_to_string(desk.join(&name)).unwrap();
+        assert!(text.contains("Icon=application-x-executable\n"), "{text}");
     }
 
     #[test]
