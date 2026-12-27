@@ -567,7 +567,9 @@ fn what_is_typed_during_a_check_is_the_next_try_once_it_is_refused() {
         ("the session starts", |m| m.starting()),
         ("going down", |m| m.going_down(PowerAction::PowerOff)),
         ("nobody answered", |m| m.reset()),
-        ("a further prompt", |m| m.ask(Prompt { text: "Code:".into(), echo: true })),
+        ("a further prompt", |m| {
+            m.ask(Prompt { text: "Code:".into(), echo: true });
+        }),
     ];
     let no = || tr!("logon-incorrect");
     for i in ALL {
