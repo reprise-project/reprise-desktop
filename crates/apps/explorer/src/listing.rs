@@ -702,7 +702,7 @@ impl Explorer {
         }
         let relisted = place == self.place;
         self.place = place.clone();
-        let on_drive = (place.path()).and_then(|p| reprisefs::places::drive_root(&p));
+        let on_drive = (place.on_disk()).and_then(|p| reprisefs::places::drive_root(&p));
         // A relist that ran into the unmount keeps the drive for the next look to miss.
         if !relisted || on_drive.is_some() {
             self.on_drive = on_drive;

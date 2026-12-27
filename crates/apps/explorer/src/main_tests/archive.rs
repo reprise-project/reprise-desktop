@@ -856,6 +856,32 @@ fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder(
 }
 
 #[test]
+fn a_compressed_folder_is_left_when_the_share_that_holds_it_goes() {
+    use reprisefs::netshare::{Share, Snapshot};
+    let (dir, zip) = pack();
+    let scratch = reprisefs::archive::scratch(&reprisefs::archive::Store::Cache).expect("scratch");
+    let nested = scratch.join("inner.zip");
+    std::fs::copy(&zip, &nested).expect("copy");
+    reprisefs::archivecopy::set_origin(&nested, &zip, Path::new("inner.zip")).expect("noted");
+    let share = |path: &Path| Share {
+        name: "public on nas".into(),
+        icon: "folder-remote".into(),
+        path: path.to_path_buf(),
+        backend: "smb-share".into(),
+        host: "nas".into(),
+    };
+    let shares = vec![share(dir.path()), share(Path::new("/nowhere"))];
+    for file in [zip, nested] {
+        let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(file, "docs".into()));
+        ex.shares_changed(Snapshot { gio: true, shares: shares.clone() }, &mut ctx);
+        ex.shares_changed(Snapshot { gio: true, shares: shares[..1].to_vec() }, &mut ctx);
+        assert_eq!(names(&ex), ["a.txt"], "another share went");
+        ex.shares_changed(Snapshot::default(), &mut ctx);
+        assert_eq!(ex.place, Place::Computer);
+    }
+}
+
+#[test]
 fn a_window_lets_go_of_the_copies_on_the_clipboard_once_their_drive_went() {
     use reprisefs::archive::{Scratch, Store};
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
