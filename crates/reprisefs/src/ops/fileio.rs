@@ -139,10 +139,14 @@ pub fn stat_target_now(path: &Path) -> io::Result<std::fs::Metadata> {
 pub(crate) fn listed_ino(path: &Path) -> io::Result<Option<u64>> {
     use std::os::unix::fs::DirEntryExt;
     #[cfg(test)]
-    if crate::flock::tests::share_of(path) == Some(crate::flock::tests::Share::Unnumbered)
-        && let Some(Ok(old)) = crate::flock::tests::remembered(path)
-    {
-        return Ok(Some(std::os::unix::fs::MetadataExt::ino(&old.metadata()?)));
+    match crate::flock::tests::share_of(path) {
+        Some(crate::flock::tests::Share::Silent) => return Ok(Some(0xffff_ffff)),
+        Some(crate::flock::tests::Share::Unnumbered) => {
+            if let Some(Ok(old)) = crate::flock::tests::remembered(path) {
+                return Ok(Some(std::os::unix::fs::MetadataExt::ino(&old.metadata()?)));
+            }
+        }
+        _ => {}
     }
     let name = path.file_name().unwrap_or_default();
     let lower = |name: &std::ffi::OsStr| name.to_string_lossy().to_lowercase();

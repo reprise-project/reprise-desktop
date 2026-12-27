@@ -743,7 +743,7 @@ pub(super) fn ranged(went: io::Result<usize>, begun: bool) -> io::Result<Ranged>
 /// Whether `file` is on a file system that says truly where its files have holes and leaves one at
 /// once where a write goes past the end. FAT writes the zeros out first, in one long call.
 fn keeps_holes(file: &File) -> bool {
-    let fs = at::fs_type(file);
+    let fs = at::fs_type(file).ok();
     [
         libc::BTRFS_SUPER_MAGIC,
         libc::EXT4_SUPER_MAGIC,

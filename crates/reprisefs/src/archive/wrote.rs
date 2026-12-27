@@ -412,7 +412,7 @@ impl Closed {
         loop {
             match closed.lease() {
                 Ok(()) => return Ok(closed),
-                Err(e) if no_leases(&e, at::fs_type(&closed.file)) => {
+                Err(e) if no_leases(&e, at::fs_type(&closed.file).ok()) => {
                     closed.leased = false;
                     return Ok(closed);
                 }
@@ -740,7 +740,7 @@ mod tests {
             (Mark::Neither,      Holds::FolderMade, Stays,  Binned),
         ];
         let tmp = File::open(std::env::temp_dir()).unwrap();
-        let overlay = at::fs_type(&tmp) == Some(0x794c_7630);
+        let overlay = at::fs_type(&tmp).ok() == Some(0x794c_7630);
         for (mark, holds, let_go_of, two_days_on) in table {
             if overlay && holds == Holds::Mapped {
                 // Past libtest's capture, so a passing run's log shows it.

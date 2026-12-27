@@ -2769,6 +2769,7 @@ mod tests {
             (Some(Share::Numbered), false),
             (Some(Share::Unnumbered), false),
             (Some(Share::Numbered), true),
+            (Some(Share::Silent), false),
         ] {
             let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b"), ("c.txt", "c")]);
             share.into_iter().for_each(|as_share| on_share(t.path(), as_share));
@@ -2782,7 +2783,8 @@ mod tests {
             for file in std::fs::read_dir(t.path()).unwrap().map(|kid| kid.unwrap().path()) {
                 if file.is_file() {
                     let whole = std::fs::File::open(&file).unwrap().try_lock();
-                    assert_eq!(whole.is_ok(), share.is_some(), "{}", file.display());
+                    let by_byte = share.is_some_and(|share| share != Share::Silent);
+                    assert_eq!(whole.is_ok(), by_byte, "{}", file.display());
                 }
             }
             let away = zip.with_file_name("away");

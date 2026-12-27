@@ -8,7 +8,7 @@ use std::io;
 use std::path::Path;
 
 /// `statfs` types of the shares that take fewer characters in a name than Linux does.
-const SERVED: [u64; 2] = [
+pub(crate) const SERVED: [u64; 2] = [
     0xff53_4d42, // CIFS
     0xfe53_4d42, // SMB2
 ];
@@ -27,15 +27,13 @@ pub(crate) fn renumbers(path: &Path) -> bool {
     path.parent().and_then(super::put::fs_type).is_some_and(|t| FATS.contains(&t))
 }
 
-/// Whether `file` is on an SMB share.
+/// Whether `file` is on an SMB share. Such a share says ENOENT for the type of a file that is open
+/// here while nothing has its name.
 pub(crate) fn on_share(file: &std::fs::File) -> bool {
-    #[cfg(test)]
-    if crate::flock::tests::path_of(file)
-        .is_some_and(|p| crate::flock::tests::share_of(&p).is_some())
-    {
-        return true;
+    match super::at::fs_type(file) {
+        Ok(t) => SERVED.contains(&t),
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
     }
-    super::at::fs_type(file).is_some_and(|t| SERVED.contains(&t))
 }
 
 /// How a drive that ignores case in names takes the characters [`unfit`] finds.
