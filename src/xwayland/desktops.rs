@@ -30,24 +30,26 @@ fn desktop(index: u32, count: usize) -> Option<usize> {
     usize::try_from(index).ok().filter(|&n| n < count)
 }
 
-/// The desktop a program set on its window before map, None on every desktop as `desktop_of`
-/// reads it; no choice for no property or a desktop past the last.
-fn premap(asked: Option<SpaceAssignment>, count: usize) -> Option<Option<usize>> {
-    match asked? {
-        SpaceAssignment::All => Some(None),
-        SpaceAssignment::Single(i) => desktop(i, count).map(Some),
+/// The desktop a program set on its window before map, `Some(None)` for every desktop, also by
+/// `_NET_WM_STATE_STICKY`; no choice for no property or a desktop past the last.
+fn premap(asked: Option<SpaceAssignment>, sticky: bool, count: usize) -> Option<Option<usize>> {
+    match asked {
+        _ if sticky => Some(None),
+        Some(SpaceAssignment::All) => Some(None),
+        Some(SpaceAssignment::Single(i)) => desktop(i, count).map(Some),
+        None => None,
     }
 }
 
 impl State {
-    /// Puts X11 window `w`, mapping without a parent or a rule's desktop, where its program set
-    /// `_NET_WM_DESKTOP` before map.
+    /// Puts X11 window `w`, mapping without a parent or a rule's desktop, where its program asked
+    /// before map.
     pub(crate) fn x11_premap_desktop(&mut self, w: WindowId) {
         let count = self.desktops.count;
         let Some(win) = self.win_mut(w) else {
             return;
         };
-        match win.x11().and_then(|x| premap(x.space_assignment(), count)) {
+        match win.x11().and_then(|x| premap(x.space_assignment(), x.is_sticky(), count)) {
             Some(None) => win.sticky = true,
             Some(Some(n)) => win.desktop = n,
             None => {}
@@ -122,6 +124,7 @@ impl State {
 
 fn write(x: &X11Surface, assignment: SpaceAssignment) {
     super::tell("desktop", x.set_space_assignment(Some(assignment)));
+    super::tell("sticky", x.set_sticky(assignment == SpaceAssignment::All));
 }
 
 #[cfg(test)]
@@ -130,18 +133,20 @@ mod tests {
 
     #[test]
     fn a_desktop_set_before_map_is_no_choice_when_unset_or_past_the_last() {
-        let premap = |a, count| premap(Some(a), count);
+        let premap = |a, count| premap(Some(a), false, count);
         assert_eq!(premap(SpaceAssignment::All, 3), Some(None));
         assert_eq!(premap(SpaceAssignment::Single(2), 3), Some(Some(2)));
         assert_eq!(premap(SpaceAssignment::Single(0), 3), Some(Some(0)));
         assert_eq!(premap(SpaceAssignment::Single(3), 3), None);
         assert_eq!(premap(SpaceAssignment::Single(0xFFFF_FFFE), 3), None);
-        assert_eq!(super::premap(None, 3), None, "no property is no choice");
+        assert_eq!(super::premap(None, false, 3), None, "no property is no choice");
+        let one = Some(SpaceAssignment::Single(1));
+        assert_eq!(super::premap(one, true, 3), Some(None), "sticky");
     }
 
     use x11rb::{
         connection::Connection as _,
-        protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, PropMode},
+        protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode},
         wrapper::ConnectionExt as _,
     };
 
@@ -160,15 +165,6 @@ mod tests {
         h.state.set_desktop_count(3);
         let x = h.connect_x11();
         (h, x)
-    }
-
-    /// The X client sends the root window an EWMH message `name` about `window`.
-    fn ask(x: &X11Client, window: u32, name: &str, data: [u32; 5]) {
-        let conn = x.conn();
-        let event = ClientMessageEvent::new(32, window, x_atom(conn, name), data);
-        let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
-        conn.send_event(false, x.root(), mask, event).unwrap();
-        conn.flush().unwrap();
     }
 
     #[test]
@@ -262,16 +258,16 @@ mod tests {
         let (mut h, x) = three_desktops();
         let w = h.map_x11(&x, "test.desk", 200, 150);
         let id = h.x11_id(w);
-        ask(&x, id, "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
+        x.ask(id, "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
         h.until("the window moves to desktop 3", |s| s.desktop_of(w) == Some(2));
         assert_eq!(h.state.desktops.current, 0, "desktop 1 stays shown");
-        ask(&x, id, "_NET_WM_DESKTOP", [ALL, 2, 0, 0, 0]);
+        x.ask(id, "_NET_WM_DESKTOP", [ALL, 2, 0, 0, 0]);
         h.until("the window is on every desktop", |s| s.desktop_of(w).is_none());
-        ask(&x, id, "_NET_WM_DESKTOP", [1, 2, 0, 0, 0]);
+        x.ask(id, "_NET_WM_DESKTOP", [1, 2, 0, 0, 0]);
         h.until("the window moves to desktop 2", |s| s.desktop_of(w) == Some(1));
-        ask(&x, id, "_NET_WM_DESKTOP", [3, 2, 0, 0, 0]);
-        ask(&x, x.root(), "_NET_CURRENT_DESKTOP", [7, 0, 0, 0, 0]);
-        ask(&x, x.root(), "_NET_CURRENT_DESKTOP", [2, 0, 0, 0, 0]);
+        x.ask(id, "_NET_WM_DESKTOP", [3, 2, 0, 0, 0]);
+        x.ask(x.root(), "_NET_CURRENT_DESKTOP", [7, 0, 0, 0, 0]);
+        x.ask(x.root(), "_NET_CURRENT_DESKTOP", [2, 0, 0, 0, 0]);
         h.until("desktop 3 shows", |s| s.desktops.current == 2);
         assert_eq!(
             h.state.desktop_of(w),
@@ -286,7 +282,7 @@ mod tests {
         let w = h.map_x11(&x, "test.desk", 200, 150);
         h.map_x11(&x, "test.other", 200, 150);
         h.state.ask_attention(w);
-        ask(&x, h.x11_id(w), "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
+        x.ask(h.x11_id(w), "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
         h.until("the window moves to desktop 3", |s| s.desktop_of(w) == Some(2));
         assert!(h.state.pager_buttons()[2].attention, "desktop 3 is marked");
     }

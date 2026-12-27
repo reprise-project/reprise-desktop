@@ -190,7 +190,7 @@ impl State {
             x11_pidfd: None,
             sandbox_app,
             x11_startup: None,
-            x11_startup_refused: false,
+            x11_unplaced: false,
             client_shadow: Default::default(),
             bare_restore: false,
             restored_as: None,
@@ -618,10 +618,13 @@ impl State {
                 None => self.x11_premap_desktop(w),
             }
         }
+        let above = (self.win(w).and_then(Window::x11)).is_some_and(X11Surface::is_above)
+            && self.x11_from_host(w);
         let placed = position.is_some() || kept.is_some() || x11_at.is_some();
         if let Some(win) = self.win_mut(w) {
             win.x = x;
             win.y = y;
+            win.on_top |= above;
             win.places_itself = win.x11().is_some()
                 && position.is_none()
                 && want.as_ref().is_none_or(|x| x.output.is_none());

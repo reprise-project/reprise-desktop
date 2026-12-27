@@ -14,6 +14,7 @@ mod scale;
 mod sockets;
 mod stack;
 mod startup;
+mod states;
 mod xsettings;
 
 pub use claims::Offered;
@@ -668,23 +669,14 @@ impl State {
     /// only a window whose process is known to run outside any sandbox presents one.
     fn x11_startup(&mut self, w: WindowId, id: String) {
         let Some(win) = self.win(w) else { return };
-        let heard = win.x11_startup_refused || win.x11_startup.as_ref() == Some(&id);
-        if win.override_redirect || heard {
+        if win.override_redirect || win.x11_startup.as_ref() == Some(&id) {
             return;
         }
-        // Asked first: placing the process reads `/proc` and the program's own root, which may
-        // stall, and any program may send ids.
-        if !self.startup_id_live(&id) {
+        // Asked first: any program may send ids.
+        if !self.startup_id_live(&id) || !self.x11_from_host(w) {
             return;
         }
-        // Alive after the read too, so the pid named no other process.
-        let host = (win.x11_pid).is_some_and(|p| crate::sandbox::x11_host(p, &self.xwayland.proc))
-            && win.x11_live_pid().is_some();
         let Some(win) = self.win_mut(w) else { return };
-        if !host {
-            win.x11_startup_refused = true;
-            return;
-        }
         win.x11_startup = Some(id.clone());
         let mapped = win.mapped;
         self.present_startup_id(w, &id);
@@ -692,6 +684,19 @@ impl State {
         if mapped {
             self.take_launch_late(w, &id);
         }
+    }
+
+    /// Whether X11 window `w`'s process is known to run outside any sandbox. Asked once for one
+    /// that is not: it reads the program's own root, which may stall.
+    pub(crate) fn x11_from_host(&mut self, w: WindowId) -> bool {
+        let Some(win) = self.win(w).filter(|x| !x.x11_unplaced) else { return false };
+        // Alive after the read too, so the pid named no other process.
+        let host = (win.x11_pid).is_some_and(|p| crate::sandbox::x11_host(p, &self.xwayland.proc))
+            && win.x11_live_pid().is_some();
+        if let Some(win) = self.win_mut(w) {
+            win.x11_unplaced = !host;
+        }
+        host
     }
 
     /// `x` sets or clears `_NET_WM_STATE_DEMANDS_ATTENTION`.
@@ -889,23 +894,6 @@ impl State {
         })
     }
 
-    /// Write the window's maximized and fullscreen state and its desktop back to its X11
-    /// client, so one whose request was refused learns it.
-    pub fn write_x11_state(&self, w: WindowId) {
-        let Some(win) = self.win(w) else {
-            return;
-        };
-        let Some(x) = win.x11() else {
-            return;
-        };
-        let written = x
-            .set_maximized(win.maximized)
-            .and_then(|()| x.set_fullscreen(win.fullscreen))
-            .and_then(|()| x.set_hidden(win.hidden()));
-        tell("state", written);
-        self.write_x11_desktop(w);
-    }
-
     /// The helper read X11 window `window`'s `_NET_WM_ICON`.
     fn x11_icon_arrived(&mut self, window: X11Window, icon: Option<reprisekit::icon::IconSource>) {
         let Some(w) = self.window_for_x11_id(window) else {
@@ -1029,18 +1017,6 @@ impl State {
         }
     }
 
-    /// An X11 client asked for `window`'s state `on` or off: applied when its window is mapped,
-    /// else kept in its `_NET_WM_STATE` for `map_window` to read.
-    fn x11_maximize(&mut self, x: &X11Surface, on: bool) {
-        match self.mapped_x11(x) {
-            Some(w) => {
-                self.set_maximized(w, on);
-                self.write_x11_state(w);
-            }
-            None => tell("maximized", x.set_maximized(on)),
-        }
-    }
-
     /// A maximize request naming one axis (`helper::one_axis`): Reprise maximizes both.
     fn x11_maximize_axis(&mut self, id: X11Window, change: helper::StateChange) {
         let Some(x) =
@@ -1055,18 +1031,6 @@ impl State {
         };
         if on != x.is_maximized() {
             self.x11_maximize(&x, on);
-        }
-    }
-
-    fn x11_fullscreen(&mut self, x: &X11Surface, on: bool) {
-        match self.mapped_x11(x) {
-            Some(w) => {
-                if self.tabs.ask_fullscreen(w, on) {
-                    self.set_fullscreen(w, on);
-                }
-                self.write_x11_state(w);
-            }
-            None => tell("fullscreen", x.set_fullscreen(on)),
         }
     }
 
@@ -1540,6 +1504,38 @@ impl XwmHandler for State {
 
     fn unfullscreen_request(&mut self, _xwm: XwmId, window: X11Surface) {
         self.x11_fullscreen(&window, false);
+    }
+
+    fn above_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.x11_above(&window, true);
+    }
+
+    fn unabove_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.x11_above(&window, false);
+    }
+
+    fn modal_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.x11_modal(&window, true);
+    }
+
+    fn unmodal_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.x11_modal(&window, false);
+    }
+
+    fn stick_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.x11_stick(&window, true);
+    }
+
+    fn unstick_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.x11_stick(&window, false);
+    }
+
+    fn skip_taskbar_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.x11_skip_taskbar(&window, true);
+    }
+
+    fn unskip_taskbar_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.x11_skip_taskbar(&window, false);
     }
 
     fn minimize_request(&mut self, _xwm: XwmId, window: X11Surface) {

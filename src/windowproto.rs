@@ -84,7 +84,7 @@ impl Dispatch2<RepriseWindowV1, State> for WindowData {
                 let on = on_top != 0;
                 match state.win_mut(w) {
                     Some(win) if !win.mapped => win.on_top = on,
-                    Some(_) => state.set_on_top(w, on),
+                    Some(_) => state.ask_on_top(w, on),
                     None => {}
                 }
             }
@@ -141,6 +141,9 @@ impl State {
 
     pub fn on_top_changed(&self, w: WindowId) {
         let on = self.win(w).is_some_and(|x| x.on_top);
+        if let Some(x) = self.win(w).and_then(|x| x.x11()) {
+            crate::xwayland::tell("above", x.set_above(on));
+        }
         self.tell_client(w, |m, t| m.on_top_changed(t, u32::from(on)));
     }
 
@@ -205,7 +208,7 @@ mod tests {
     use crate::harness::window_client::reprise_window_v1::Caption;
     use crate::harness::{Harness, TestClient, Toplevel};
     use crate::raster::Rect;
-    use crate::window::WindowId;
+    use crate::window::{WindowId, tests::above};
     use reprisescene::NodeId;
 
     /// As the compositor holds them.
@@ -251,6 +254,60 @@ mod tests {
         h.roundtrip(&mut c);
         assert!(h.state.win(t.id).is_some_and(|w| w.on_top));
         assert_eq!(c.side.on_top, [true]);
+    }
+
+    #[test]
+    fn a_program_that_keeps_its_window_on_top_covers_nothing_the_person_is_in() {
+        type Front = fn(&mut Harness, &mut TestClient) -> WindowId;
+        let plain: Front = |h, c| h.map_toplevel(c, "front", 300, 200).id;
+        let kept: Front = |h, c| {
+            let w = h.map_toplevel(c, "front", 300, 200).id;
+            h.state.set_on_top(w, true);
+            w
+        };
+        let modal: Front = |h, c| {
+            let owner = h.map_toplevel(c, "front", 300, 200);
+            h.map_modal(c, "front", owner, (200, 100)).id
+        };
+        let full: Front = |h, c| {
+            let w = h.map_toplevel(c, "front", 300, 200).id;
+            h.state.set_fullscreen(w, true);
+            w
+        };
+        // Whether the asking window lies over it, and one that opens over it without the keyboard.
+        for (what, open, over, opens_over) in [
+            ("a plain window", plain, true, true),
+            ("one on top", kept, false, true),
+            ("a modal box", modal, false, false),
+            ("a full-screen window", full, false, false),
+        ] {
+            let mut h = Harness::new();
+            h.output("o", 800, 600);
+            let mut c = h.connect_as(i32::MAX - 300);
+            let m = c.bind_window();
+            let player = h.map_toplevel(&mut c, "player", 300, 200);
+            let list = h.map_dialog(&mut c, "player", Some(player), "", (100, 60));
+            let mut other = h.connect_as(i32::MAX - 301);
+            let front = open(&mut h, &mut other);
+            h.state.focus_window(front);
+            for (on, covered) in [(1, over), (0, false), (1, over)] {
+                m.set_on_top(&c.side.shells[player.shell].toplevel, on);
+                h.roundtrip(&mut c);
+                assert_eq!(h.state.win(player.id).map(|w| w.on_top), Some(on == 1));
+                for w in [player.id, list.id] {
+                    assert_eq!(above(&h, w, front), covered, "{what}, asked {on}");
+                }
+                assert!(above(&h, list.id, player.id), "{what}, asked {on}");
+            }
+            let late = h.map_toplevel_after(&mut c, "player", 200, 100, |h, c, t| {
+                m.set_on_top(&c.side.shells[t.shell].toplevel, 1);
+                h.roundtrip(c);
+            });
+            assert_eq!(h.state.focused, Some(front), "{what}");
+            assert_eq!(above(&h, late.id, front), over, "{what}, asked before the map");
+            h.state.map_on_top_unfocused(late.id);
+            assert_eq!(above(&h, late.id, front), opens_over, "{what}");
+        }
     }
 
     #[test]

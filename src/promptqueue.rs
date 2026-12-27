@@ -7,7 +7,8 @@
 //!   under a box for a key too, in spite of its grant ([`crate::mapfocus::KeyringGrant`]).
 //! - A password box is a prompt only until its password is sent, so one that needs opens over it.
 //! - The location prompt, a dialog of Reprise's own, is held back unopened (`dialogs.held`).
-//! - The prompt with the keyboard lies over every other window ([`State::prompts_layer`]).
+//! - The prompt with the keyboard, and one that has not had it yet, lies over every other window
+//!   ([`State::prompts_layer`]).
 
 use reprisescene::TreeId;
 use smithay::reexports::wayland_server::Client;
@@ -206,9 +207,12 @@ impl State {
         if in_front && !self.dialogs.views.is_empty() && !self.dialog_has_keyboard() {
             return Some(self.layers.menu);
         }
-        let queued = || self.prompt_of(w).is_some() && self.prompts_queue();
-        let unpicked = || win.asks && win.keyboard_seq.is_none() && !self.only_marked(w);
-        (in_front || win.consent || queued() || unpicked()).then_some(self.layers.prompts)
+        let queued = || {
+            let unmet =
+                |p| self.win(p).is_some_and(|x| x.keyboard_seq.is_none()) && !self.only_marked(p);
+            self.prompt_of(w).is_some_and(|p| unmet(p) || self.prompts_queue())
+        };
+        (in_front || win.consent || queued()).then_some(self.layers.prompts)
     }
 
     /// Whether mapped `w` is a prompt that does not wait.
@@ -1462,6 +1466,7 @@ mod tests {
             let mut net = h.connect_as(TEST_NETWORK_PID);
             let list = h.map_toplevel(&mut net, "reprise.network", 300, 200);
             let (_c, w) = h.client("app", 400, 300);
+            h.state.set_on_top(w.id, true);
             h.state.focus_window(if in_front { list.id } else { w.id });
             let tag = format!("{} password-box", crate::window::DEVICE_PROMPT_TAG);
             let mut agent = h.connect_as(TEST_NETAGENT_PID);

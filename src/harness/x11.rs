@@ -63,10 +63,26 @@ impl X11Client {
         x_atom(&self.conn, name)
     }
 
-    fn set_property(&self, xid: u32, name: &str, value: &[u32]) {
+    pub fn set_property(&self, xid: u32, name: &str, value: &[u32]) {
         (self.conn)
             .change_property32(PropMode::REPLACE, xid, self.atom(name), AtomEnum::CARDINAL, value)
             .expect("the property");
+    }
+
+    /// Atoms, as `_NET_WM_STATE` and `_NET_WM_WINDOW_TYPE` hold.
+    pub fn set_atoms(&self, xid: u32, name: &str, value: &[&str]) {
+        let value: Vec<u32> = value.iter().map(|a| self.atom(a)).collect();
+        (self.conn)
+            .change_property32(PropMode::REPLACE, xid, self.atom(name), AtomEnum::ATOM, &value)
+            .expect("the property");
+    }
+
+    /// The EWMH message `name` about X window `xid` to the root window.
+    pub fn ask(&self, xid: u32, name: &str, data: [u32; 5]) {
+        let event = ClientMessageEvent::new(32, xid, self.atom(name), data);
+        let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        (self.conn).send_event(false, self.root, mask, event).expect("the message");
+        self.conn.flush().expect("X flush");
     }
 
     /// An unmapped window at `at`; one with `managed` unset goes past the window manager.
@@ -241,6 +257,21 @@ impl Harness {
         (name, value): (&str, &[u32]),
     ) -> WindowId {
         self.map_x11_with(x, class, (w, h), None, &[(name, value)], None)
+    }
+
+    /// [`Harness::map_x11`] for a window whose properties hold these atoms before it maps.
+    pub fn map_x11_atoms(
+        &mut self,
+        x: &X11Client,
+        class: &str,
+        size: (i32, i32),
+        props: &[(&str, &[&str])],
+    ) -> WindowId {
+        let id = Self::create_x11(x, class, size, None, &[], None);
+        for (name, value) in props {
+            x.set_atoms(id, name, value);
+        }
+        self.show_x11(x, id)
     }
 
     /// [`Harness::map_x11_set`] for a dialog transient for X window `owner`.
@@ -432,10 +463,7 @@ impl Harness {
     ) -> u32 {
         let id = x.create_window(size, at, false);
         if let Some(kind) = kind {
-            let (name, kind) = (x.atom("_NET_WM_WINDOW_TYPE"), x.atom(kind));
-            x.conn
-                .change_property32(PropMode::REPLACE, id, name, AtomEnum::ATOM, &[kind])
-                .expect("_NET_WM_WINDOW_TYPE");
+            x.set_atoms(id, "_NET_WM_WINDOW_TYPE", &[kind]);
         }
         id
     }
