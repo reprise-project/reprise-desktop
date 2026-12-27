@@ -169,7 +169,9 @@ impl State {
         let mut wins: Vec<WindowId> = self
             .task_windows()
             .into_iter()
-            .filter(|&w| self.win(w).is_some_and(|x| !x.hidden() && !x.fullscreen))
+            .filter(|&w| {
+                (self.win(w)).is_some_and(|x| !x.hidden() && !x.fullscreen && !x.skips_taskbar())
+            })
             .filter(|&w| self.fit_output(w) == out)
             .collect();
         wins.sort_by_key(|w| self.focus_order.iter().position(|f| f == w));
@@ -342,9 +344,8 @@ impl State {
         self.sync_tiled();
     }
 
-    /// With any task window shown, minimizes them all; with none, restores the ones this desktop's
-    /// last press minimized (every minimized one when it has no record). The keyboard goes back to
-    /// the window that had it, else to the last focused one on the pointer's output.
+    /// Minimizes the shown task windows that can be. With none, restores those that this desktop's
+    /// last press took down and gives the keyboard back; without a record, every minimized one.
     pub fn toggle_show_desktop(&mut self) {
         self.after_peek(Self::toggle_desktop_shown);
     }
@@ -368,7 +369,7 @@ impl State {
     fn toggle_desktop_shown(&mut self) {
         crate::peek::leave(self);
         let items = self.task_windows();
-        if (items.iter()).any(|&w| self.win(w).is_some_and(|x| !x.hidden())) {
+        if (items.iter()).any(|&w| self.win(w).is_some_and(|x| !x.hidden() && x.can_minimize())) {
             self.show_desktop_now();
             return;
         }
@@ -418,7 +419,7 @@ impl State {
     /// window takes it on the way down and stacking and focus order stay.
     pub(crate) fn show_desktop_now(&mut self) {
         let shown: Vec<WindowId> = (self.task_windows().into_iter())
-            .filter(|&w| self.win(w).is_some_and(|x| !x.hidden()))
+            .filter(|&w| self.win(w).is_some_and(|x| !x.hidden() && x.can_minimize()))
             .collect();
         if shown.is_empty() {
             return;
@@ -706,15 +707,21 @@ mod tests {
     }
 
     #[test]
-    fn a_full_screen_window_stays_as_it_is_when_the_others_are_cascaded() {
+    fn a_full_screen_window_and_a_lone_box_stay_as_they_are_when_the_others_are_cascaded() {
         let (mut h, mut c, video) = Harness::new().screen_and_window("test.video", 300, 200);
         h.state.set_fullscreen(video.id, true);
         h.roundtrip(&mut c);
+        let mut asker = h.connect();
+        let boxed =
+            h.map_dialog(&mut asker, "test.box", None, crate::window::PROMPT_TAG, (200, 100));
+        h.state.move_to(boxed.id, 60, 70);
         let [a, _b] = ["test.a", "test.b"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
         h.state.move_to(a.id, 40, 50);
         h.pointer_to(500.0, 400.0);
+        assert!(h.state.task_windows().contains(&boxed.id));
         command(&mut h, &mut c, TaskbarCommand::Cascade);
         assert_ne!(at(&h, a), Some((40, 50)));
+        assert_eq!(at(&h, boxed), Some((60, 70)));
         assert!(h.state.win(video.id).is_some_and(|x| x.fullscreen));
         assert_eq!(at(&h, video), Some((0, 0)));
         assert_eq!(asked(&h, video), Some((1024, 768)));

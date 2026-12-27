@@ -299,17 +299,26 @@ fn minimize_all_then_restore_brings_back_only_what_it_minimized_stacked_and_focu
 
 #[test]
 fn show_desktop_and_back_leaves_a_window_minimized_before_it_minimized() {
-    let (mut h, mut c) = two_outputs();
-    let [notepad, explorer] =
-        ["notepad", "explorer"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
-    h.state.set_minimized(explorer, true);
-    h.state.focus_window(notepad);
-    h.state.toggle_show_desktop();
-    assert!(minimized(&h, notepad));
-    h.state.toggle_show_desktop();
-    assert!(!minimized(&h, notepad));
-    assert!(minimized(&h, explorer));
-    assert_eq!(h.state.focused, Some(notepad));
+    for box_opened in [false, true] {
+        let (mut h, mut c) = two_outputs();
+        let [notepad, explorer] =
+            ["notepad", "explorer"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+        h.state.set_minimized(explorer, true);
+        h.state.focus_window(notepad);
+        h.state.toggle_show_desktop();
+        assert!(minimized(&h, notepad));
+        let mut asker = h.connect();
+        if box_opened {
+            let tag = crate::window::PROMPT_TAG;
+            let lone = h.map_dialog(&mut asker, "asker", None, tag, (200, 100)).id;
+            h.click(600.0, 600.0);
+            assert!(h.state.desktop_holds() && h.state.task_windows().contains(&lone));
+        }
+        h.state.toggle_show_desktop();
+        assert!(!minimized(&h, notepad), "a box that cannot be minimized: {box_opened}");
+        assert!(minimized(&h, explorer));
+        assert_eq!(h.state.focused, Some(notepad));
+    }
 }
 
 #[test]

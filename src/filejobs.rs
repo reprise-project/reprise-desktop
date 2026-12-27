@@ -483,7 +483,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_desktop_delete_asks_without_a_task_button_and_its_progress_window_has_one() {
+    fn a_desktop_delete_has_a_task_button_only_behind_a_window_and_its_progress_window_always() {
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -498,7 +498,18 @@ mod tests {
 
         let confirm = h.map_modal_of(&mut c, "reprise-explorer", None, (300, 120));
         h.state.set_tag(confirm.id, "prompt");
+        assert_eq!(h.state.focused, Some(confirm.id));
         assert!(!button(&h, confirm.id), "Confirm File Delete asks for the desktop");
+        let (_other, over) = h.client("notepad", 400, 300);
+        h.state.focus_window(over.id);
+        let slot = |h: &crate::harness::Harness| {
+            h.state.bars[0].slots.iter().position(|s| s.windows == [confirm.id])
+        };
+        let tree = h.state.bars[0].tree;
+        let i = slot(&h).expect("a button while it lies behind a window");
+        h.state.task_button_click(tree, i, false);
+        assert_eq!(h.state.focused, Some(confirm.id), "a click brings it to the front");
+        assert_eq!(slot(&h), None);
         c.destroy(confirm);
         h.roundtrip(&mut c);
         let progress = h.map_dialog(&mut c, "reprise-explorer", None, "prompt", (400, 160));

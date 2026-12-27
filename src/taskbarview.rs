@@ -410,13 +410,12 @@ impl State {
             .collect()
     }
 
-    /// A message box or help dialog has one only while minimized or when its program shows no
-    /// other, so a program whose only windows are boxes can still be brought up. The modal prompt
-    /// of a desktop delete job asks for the desktop and gets none.
+    /// A message box or help dialog has one only while minimized or if its program shows no other.
+    /// The modal prompt of a desktop delete job asks for the desktop: none while it is focused.
     pub fn has_task_button(&self, w: &crate::window::Window) -> bool {
         use smithay::reexports::wayland_server::Resource;
         let lone_box = w.dialog_tag == crate::window::DialogTag::Prompt && w.is_modal();
-        if !w.minimized && lone_box && self.delete_job_window(w.id) {
+        if lone_box && self.focused == Some(w.id) && self.delete_job_window(w.id) {
             return false;
         }
         let listed = |x: &crate::window::Window| {
