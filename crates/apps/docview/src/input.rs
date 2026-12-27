@@ -446,6 +446,7 @@ impl Viewer {
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => {
                 let r = self.pointer(p, ctx);
+                let r = repriseapp::cmdbar::settle_menus(&mut self.bar, &p, r);
                 Reply { tick: r.tick || self.arrow_held(), ..r }
             }
             Event::Wake => match self.drain() {

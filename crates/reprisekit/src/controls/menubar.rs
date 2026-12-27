@@ -243,6 +243,8 @@ pub struct Bar {
     /// The last pointer point the bar saw. A host may resend a motion at it (a compositor
     /// restoring pointer focus as a popup grab ends); only a move picks the title under it.
     pointer: Option<(i32, i32)>,
+    /// A press off the bar took its keyboard, and the button is still down.
+    lasting: bool,
 }
 
 impl Bar {
@@ -270,6 +272,7 @@ impl Bar {
             popup: None,
             hosted: false,
             pointer: None,
+            lasting: false,
         }
     }
 
@@ -290,6 +293,17 @@ impl Bar {
 
     pub fn is_active(&self) -> bool {
         self.open.is_some() || self.active.is_some()
+    }
+
+    /// Whether a bar that shows only while active is up: a press that ends that leaves it until
+    /// [`Bar::let_go`], or what was pressed would move away under the pointer.
+    pub fn stands(&self) -> bool {
+        self.is_active() || self.lasting
+    }
+
+    /// The button is up. True when the bar goes.
+    pub fn let_go(&mut self) -> bool {
+        std::mem::take(&mut self.lasting)
     }
 
     /// Whether `key` opens a menu while none is open: a host fills the menus only then.
@@ -327,6 +341,7 @@ impl Bar {
         self.active = None;
         self.underline = false;
         self.popup = None;
+        self.lasting = false;
     }
 
     fn ctx<'a>(lay: &Layout, text: &'a TextRenderer, theme: &'a Theme) -> MenuCtx<'a> {
@@ -467,6 +482,7 @@ impl Bar {
         }
         if self.active.is_some() {
             self.close();
+            self.lasting = true;
             return Action::Passed;
         }
         Action::Ignored
@@ -1029,7 +1045,8 @@ mod bar_tests {
         b.key(key(MenuKey::Escape), &lay, &text, m);
         assert_eq!(b.active, Some(1), "Esc leaves Edit lit");
         assert_eq!(b.press(150, 150, &lay, &text, m), Action::Passed);
-        assert!(!b.is_active());
+        assert!(!b.is_active() && b.stands());
+        assert!(b.let_go() && !b.stands());
         assert_eq!(b.press(150, 150, &lay, &text, m), Action::Ignored);
 
         b.key(letter('f', true), &lay, &text, m);

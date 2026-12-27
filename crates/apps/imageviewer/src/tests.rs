@@ -2086,6 +2086,15 @@ mod glass {
         alt_tap(&mut v, &mut ctx);
         assert!(!v.menu_shown(&ctx));
         assert_eq!(v.box_rect(&ctx), picture);
+        v.command(title::IMAGE, row::CROP, &ctx);
+        alt_tap(&mut v, &mut ctx);
+        v.draw(MAIN, &mut Canvas::new(640, 480), &ctx);
+        let mut tree = Tree::window("", ctx.size);
+        v.access(MAIN, &mut tree, &ctx);
+        let cancel = (tree.nodes()).find(|(_, n)| n.label() == Some("Cancel"));
+        let at = cancel.and_then(|(_, n)| n.bounds()).expect("a Cancel button");
+        left(&mut v, (at.x0 as i32 + 5, at.y1 as i32 - 5), &mut ctx);
+        assert!(v.crop.is_none() && !v.menu_shown(&ctx));
         for i in [Interface::Classic, Interface::Blue] {
             ctx.theme = reprisekit::interfaces::theme_for(i);
             assert!(v.menu_shown(&ctx), "{i:?} always shows its menu bar");

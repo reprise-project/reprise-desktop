@@ -118,7 +118,7 @@ fn blue_and_classic_keep_the_rebar_layout() {
 #[test]
 fn alt_shows_the_menu_bar_and_a_second_alt_hides_it() {
     let mut ctx = glass(false);
-    let (_dir, mut ex) = in_folder(&mut ctx);
+    let (dir, mut ex) = in_folder(&mut ctx);
     let view = shell(&ex, &ctx).common.view;
     alt_tap(&mut ex, &mut ctx);
     let sl = shell(&ex, &ctx);
@@ -129,6 +129,16 @@ fn alt_shows_the_menu_bar_and_a_second_alt_hides_it() {
     alt_tap(&mut ex, &mut ctx);
     assert_eq!(shell(&ex, &ctx).menu, None);
     assert_eq!(shell(&ex, &ctx).common.view, view);
+
+    ex.refresh_chrome(&mut ctx);
+    alt_tap(&mut ex, &mut ctx);
+    let new_folder = ex.cmdbar_layout(shell(&ex, &ctx).command, &ctx).items[1].main;
+    let (x, y) = (new_folder.x + 5, new_folder.y + new_folder.height / 2);
+    route(&mut ex, MAIN, super::press_at(x, y, 0), &mut ctx);
+    route(&mut ex, MAIN, release_at(x, y), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(std::fs::read_dir(dir.path()).expect("the folder").count(), 1, "New folder ran");
+    assert_eq!(shell(&ex, &ctx).menu, None);
 }
 
 #[test]

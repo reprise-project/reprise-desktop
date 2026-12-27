@@ -2469,7 +2469,9 @@ mod glass {
         let row = reprisekit::controls::menubar::bar_h(&ctx.theme.controls());
         assert_eq!(v.cmdbar_layout(&ctx).unwrap().bar.y, row);
         assert_eq!(v.middle(&ctx).y, pages.y + row);
-        alt_tap(&mut v, &mut ctx);
+        let next = command_at(&v, 3, &ctx);
+        click(&mut v, next, 0, &mut ctx);
+        assert_eq!(v.current, 1, "the bar stays for the click");
         assert!(!v.menu_shown(&ctx));
         assert_eq!(v.middle(&ctx), pages);
         let at = command_at(&v, 0, &ctx);
