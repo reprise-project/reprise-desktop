@@ -8,6 +8,7 @@ use repriseapp::picture::Effect;
 use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisebus::testbus::until;
 use reprisebus::testsession::TestDir as _;
+use reprisefs::icc::Embedded;
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::ribbon::{self, Piece, Target};
@@ -1901,6 +1902,10 @@ fn copy_to_is_greyed_until_a_selection_and_writes_only_the_selection() {
     assert!(p.saveas.is_none());
 
     p.doc.img.fill_rect(Rect::new(2, 2, 3, 2), 0xFF12_3456);
+    let code = reprisefs::pngturn::chunk(*b"cICP", &[12, 13, 0, 1]).unwrap();
+    let color = Embedded::Coded { chunks: code.into(), icc: Some(rgb_profile().into()) };
+    p.doc.profile = color.clone();
+    p.doc.exif = Some(reprisebus::testbus::oriented(1));
     pick(&mut p, &mut ctx, Tool::Select);
     drag(&mut p, &mut ctx, (2, 2), (4, 3), BTN_LEFT);
     assert!(enabled(&p));
@@ -1912,6 +1917,9 @@ fn copy_to_is_greyed_until_a_selection_and_writes_only_the_selection() {
     let part = dir.path().join("part.png");
     p.saveas_driven(Driven::Picked(dir.path().join("part")));
     assert!(p.saveas.is_none());
+    let written = std::fs::read(&part).unwrap();
+    assert_eq!(repriseapp::decode::profile(&written), color);
+    assert_eq!(reprisefs::exif::tiff_of(&written), None, "nothing else of the picture's file");
     let copied = file::load(&part).unwrap();
     assert_eq!((copied.w, copied.h), (3, 2));
     assert!(copied.px.iter().all(|&c| c == 0xFF12_3456));
@@ -5189,14 +5197,19 @@ fn a_save_over_a_photo_keeps_its_title_and_asks_once_before_other_text_goes() {
     assert!(holds(&dir.path().join("copy.png"), b"Kapu"));
 }
 
-#[test]
-fn a_picture_keeps_its_color_profile_and_resolution_when_drawn_on_saved_and_recovered() {
-    use reprisefs::stillfile::{Pixels, encode_in};
-    let dir = tempfile::tempdir().unwrap();
+fn rgb_profile() -> Vec<u8> {
     let mut icc: Vec<u8> = (0..600).map(|i| (i % 253) as u8).collect();
     icc[..4].copy_from_slice(&600u32.to_be_bytes());
     icc[16..20].copy_from_slice(b"RGB ");
     icc[36..40].copy_from_slice(b"acsp");
+    icc
+}
+
+#[test]
+fn a_picture_keeps_its_color_profile_and_resolution_when_drawn_on_saved_and_recovered() {
+    use reprisefs::stillfile::{Pixels, encode_in};
+    let dir = tempfile::tempdir().unwrap();
+    let icc = rgb_profile();
     let kept = |path: &Path| {
         let bytes = std::fs::read(path).unwrap();
         let dpi = repriseapp::decode::dpi(&bytes);
