@@ -54,6 +54,10 @@ const TEMP_SUFFIX: &str = "zipwrite";
 /// How often a rewrite waiting for another rewrite of its zip tries the zip's lock.
 const HELD_EVERY: Duration = Duration::from_millis(50);
 
+/// How long a zip's name may be missing before the zip counts as gone. A rename of another computer
+/// over a file on an SMB share takes that away first.
+const GONE_AFTER: Duration = Duration::from_secs(1);
+
 /// How often a rewrite's deadline counts the time it ran.
 const WATCH_EVERY: Duration = Duration::from_millis(250);
 
@@ -501,7 +505,10 @@ fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewr
     if !plain(inner) {
         return Err(failed(tr!("archive-unread")));
     }
-    open_zip(zip).map_err(failed)?;
+    find_zip(zip, m, true).map_err(|e| match m.cancelled() {
+        true => Unwritten::Cancelled,
+        false => io(e),
+    })?;
     if bytes.len() as u64 > UPDATE_MOST {
         return Err(failed(too_large(bytes.len() as u64, UPDATE_MOST)));
     }
@@ -772,7 +779,7 @@ pub fn refused(zip: &Path, rekey: Rekey) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     let why = match open_zip(zip) {
         Ok((_, meta)) => refusal(rekey, archive::zip_locks(zip).as_ref(), meta.nlink()),
-        Err(why) => Some(why),
+        Err(e) => Some(io(e)),
     }?;
     Some(key_failure(rekey, zip, &why))
 }
@@ -1412,7 +1419,7 @@ fn rewrite_watched(
     // While the zip is open to read, an SMB share tells what its name holds from memory.
     drop(file);
     swapping.set(true);
-    let old = replace((tmp, (ours.dev(), ours.ino())), zip, unchanged)?;
+    let old = replace((tmp, (ours.dev(), ours.ino())), (zip, m), unchanged)?;
     if let Err(e) = m.flush_wait(|| crate::ops::sync_renamed(zip, zip)) {
         // The history still takes a Delete's copy: the zip may be without its entries by now.
         if kept.is_none() {
@@ -1484,14 +1491,14 @@ fn keep_copy(
 /// check. Returns the old zip, whose removal writes the new name to a FAT drive.
 fn replace(
     (tmp, ours): (Temp, (u64, u64)),
-    zip: &Path,
+    (zip, m): (&Path, &Meter),
     unchanged: impl Fn(&std::fs::Metadata) -> Result<(), String>,
 ) -> Result<Option<Temp>, String> {
     use std::os::unix::fs::MetadataExt;
     match exchange(&tmp.0, zip) {
         Ok(()) => {}
         Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS)) => {
-            unchanged(&open_zip(zip)?.1)?;
+            unchanged(&find_zip(zip, m, false).map_err(io)?.1)?;
             let put = crate::ops::rename_over(&tmp.0, zip);
             std::mem::forget(tmp);
             return put.map(|()| None).map_err(io);
@@ -1567,7 +1574,7 @@ fn open_held(zip: &Path, m: &Meter, stay: bool) -> Result<Held, String> {
         if m.cancelled() {
             return Err(Failure::Cancelled.why());
         }
-        let opened = ZipFile::of(&open_zip(zip)?.1);
+        let opened = ZipFile::of(&find_zip(zip, m, stay).map_err(io)?.1);
         let same = |m: &std::fs::Metadata| opened.still(&ZipFile::of(m), zip);
         if stay && *first.get_or_insert(opened) != opened {
             return Err(tr!("archive-update-changed"));
@@ -1577,8 +1584,11 @@ fn open_held(zip: &Path, m: &Meter, stay: bool) -> Result<Held, String> {
         let lock = std::fs::OpenOptions::new()
             .write(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(zip)
-            .map_err(io)?;
+            .open(zip);
+        let lock = match lock {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            lock => lock.map_err(io)?,
+        };
         if same(&lock.metadata().map_err(io)?) {
             let lock = take_lock(lock, zip, m)?;
             // Refused by some SMB shares while the lock is on the old file: the loop's first open,
@@ -1690,32 +1700,63 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
     }
 }
 
+/// [`open_zip`], looked for until [`GONE_AFTER`] or a Cancel while nothing has the name. What comes
+/// back then is another zip, refused if the rewrite must `stay` with its own.
+fn find_zip(
+    zip: &Path,
+    m: &Meter,
+    stay: bool,
+) -> std::io::Result<(std::fs::File, std::fs::Metadata)> {
+    let mut since = None;
+    loop {
+        match open_zip(zip) {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::NotFound
+                    && !m.cancelled()
+                    && since.get_or_insert_with(Instant::now).elapsed() < GONE_AFTER =>
+            {
+                #[cfg(test)]
+                tests::reached(zip, tests::Hook::Missing);
+                std::thread::sleep(HELD_EVERY);
+            }
+            Ok(_) if stay && since.is_some() => {
+                return Err(std::io::Error::other(tr!("archive-update-changed")));
+            }
+            opened => return opened,
+        }
+    }
+}
+
 /// What `zip` names on its server now, opened to read: refused unless it is a regular file, no
 /// link, that this user owns and may write and that starts as a zip does.
-fn open_zip(zip: &Path) -> Result<(std::fs::File, std::fs::Metadata), String> {
+fn open_zip(zip: &Path) -> std::io::Result<(std::fs::File, std::fs::Metadata)> {
+    use std::io::{Error, ErrorKind};
     use std::os::unix::fs::{FileExt, MetadataExt};
     let (file, meta) = crate::ops::open_now(zip).map_err(|e| match e.raw_os_error() {
-        Some(libc::ELOOP) => tr!("archive-update-not-own"),
+        Some(libc::ELOOP) => Error::other(tr!("archive-update-not-own")),
         // An SMB share opens no new file at a name while the old one is still open here.
-        Some(libc::EINVAL) => tr!("archive-update-changed"),
-        _ => io(e),
+        Some(libc::EINVAL) => Error::other(tr!("archive-update-changed")),
+        _ => e,
     })?;
     if !meta.is_file() || meta.uid() != rustix::process::geteuid().as_raw() {
-        return Err(tr!("archive-update-not-own"));
+        return Err(Error::other(tr!("archive-update-not-own")));
     }
     if meta.mode() & 0o200 == 0 {
-        return Err(tr!("archive-update-read-only"));
+        return Err(Error::other(tr!("archive-update-read-only")));
     }
     let mut head = [0u8; 4];
     let read = file.read_exact_at(&mut head, 0);
     if read.is_err() || !zip_head(&head) {
-        return Err(tr!("archive-update-not-zip"));
+        return Err(Error::other(tr!("archive-update-not-zip")));
     }
     // The open tells an old file while any program here has that one open to read.
-    if crate::ops::unfit::on_share(&file)
-        && crate::ops::listed_ino(zip).map_err(io)? != Some(meta.ino())
-    {
-        return Err(tr!("archive-update-changed"));
+    if crate::ops::unfit::on_share(&file) {
+        let changed = || tr!("archive-update-changed");
+        match crate::ops::listed_ino(zip)? {
+            Some(ino) if ino == meta.ino() => {}
+            Some(_) => return Err(Error::other(changed())),
+            None => return Err(Error::new(ErrorKind::NotFound, changed())),
+        }
     }
     Ok((file, meta))
 }
@@ -2103,6 +2144,8 @@ mod tests {
     /// Where a rewrite calls the hook a test set for its zip.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(super) enum Hook {
+        /// Nothing has the zip's name.
+        Missing,
         /// Another rewrite holds the zip.
         Waiting,
         /// The temp file is written and not read back yet.
@@ -2157,8 +2200,8 @@ mod tests {
     }
 
     /// Each rewrite of `zip` tells the first receiver that it is about to rename and waits for the
-    /// sender; the second one hears of a rewrite that waits for another.
-    fn stops_before_renames(zip: &Path) -> (impl Drop, Receiver<()>, Receiver<()>, Sender<()>) {
+    /// sender; the second one hears of a rewrite that waits for another or for the name.
+    fn stops_before_renames(zip: &Path) -> (impl Drop, Receiver<()>, Receiver<Hook>, Sender<()>) {
         let (at_rename, renaming) = channel();
         let (go, gate) = channel::<()>();
         let (seen_waiting, waiting) = channel();
@@ -2168,7 +2211,7 @@ mod tests {
                 let _ = at_rename.send(());
                 let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(60));
             }
-            Hook::Waiting => _ = seen_waiting.send(()),
+            Hook::Waiting | Hook::Missing => _ = seen_waiting.send(at),
             Hook::Written => {}
         });
         (unhook, renaming, waiting, go)
@@ -2720,7 +2763,13 @@ mod tests {
 
     #[test]
     fn a_second_rewrite_of_a_zip_waits_for_the_first_and_writes_on_what_it_left() {
-        for share in [None, Some(Share::Numbered), Some(Share::Unnumbered)] {
+        // `missing`: the second comes as nothing has the name, amid another computer's rename.
+        for (share, missing) in [
+            (None, false),
+            (Some(Share::Numbered), false),
+            (Some(Share::Unnumbered), false),
+            (Some(Share::Numbered), true),
+        ] {
             let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b"), ("c.txt", "c")]);
             share.into_iter().for_each(|as_share| on_share(t.path(), as_share));
             let (_hook, renaming, waiting, go) = stops_before_renames(&zip);
@@ -2736,16 +2785,26 @@ mod tests {
                     assert_eq!(whole.is_ok(), share.is_some(), "{}", file.display());
                 }
             }
+            let away = zip.with_file_name("away");
+            if missing {
+                std::fs::rename(&zip, &away).unwrap();
+            }
             let second = std::thread::spawn({
                 let zip = zip.clone();
                 move || paste(&zip, &["c.txt"])
             });
-            let waited = waiting.recv_timeout(Duration::from_secs(20));
+            let mut waits =
+                std::iter::from_fn(|| waiting.recv_timeout(Duration::from_secs(60)).ok());
+            if missing {
+                assert_eq!(waits.next(), Some(Hook::Missing));
+                std::fs::rename(&away, &zip).unwrap();
+            }
+            let waited = waits.any(|at| at == Hook::Waiting);
             go.send(()).unwrap();
             // The second passes its rename too, once the first has put its zip in place.
             go.send(()).unwrap();
             let (first, second) = (first.join().unwrap(), second.join().unwrap());
-            assert!(waited.is_ok(), "the second waits while the first holds the zip");
+            assert!(waited, "the second waits while the first holds the zip");
             assert!(first.is_ok() && second.is_ok(), "{share:?}: {first:?} {second:?}");
             assert_eq!(held(&zip), ["a.txt", "b.txt", "c.txt"]);
         }
@@ -2753,17 +2812,22 @@ mod tests {
 
     #[test]
     fn a_zip_that_another_computer_puts_on_an_smb_share_meanwhile_stays() {
-        for (share, open_here) in [(Share::Numbered, true), (Share::Unnumbered, false)] {
+        // `missing`: the old one goes before the new one has the name.
+        for (share, open_here, missing) in [
+            (Share::Numbered, true, false),
+            (Share::Unnumbered, false, false),
+            (Share::Numbered, false, true),
+        ] {
             let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
             on_share(t.path(), share);
             let reader = open_here.then(|| std::fs::File::open(&zip).unwrap());
             let theirs = t.file("theirs", EMPTY_ZIP);
             let _hook = hook(&zip, {
                 let zip = zip.clone();
-                move |at| {
-                    if at == Hook::Renaming {
-                        std::fs::rename(&theirs, &zip).unwrap();
-                    }
+                move |at| match at {
+                    Hook::Renaming if missing => std::fs::remove_file(&zip).unwrap(),
+                    Hook::Renaming | Hook::Missing => std::fs::rename(&theirs, &zip).unwrap(),
+                    _ => {}
                 }
             });
             let out = paste(&zip, &["b.txt"]);
@@ -2771,6 +2835,27 @@ mod tests {
             assert_eq!(out.err(), Some(tr!("archive-update-changed")), "{share:?}");
             assert_eq!(std::fs::read(&zip).unwrap(), EMPTY_ZIP, "{share:?}");
         }
+    }
+
+    #[test]
+    fn a_zip_that_is_gone_is_told_as_gone_and_a_cancel_ends_the_look_for_it() {
+        let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        std::fs::remove_file(&zip).unwrap();
+        let gone = paste(&zip, &["b.txt"]);
+        assert_eq!(gone.err().as_deref(), Some("The file or folder no longer exists."));
+
+        let m = meter();
+        let looks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let _hook = hook(&zip, {
+            let (m, looks) = (m.clone(), looks.clone());
+            move |at| {
+                assert_eq!(at, Hook::Missing);
+                looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                m.cancel();
+            }
+        });
+        assert!(matches!(adding_on(&zip, &[], &m), Err(Unwritten::Cancelled)));
+        assert_eq!(looks.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]
@@ -3170,7 +3255,7 @@ mod tests {
     #[test]
     fn a_save_that_waited_on_another_rewrite_is_refused_and_the_other_kept() {
         let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
-        let (_hook, renaming, waiting, go) = stops_before_renames(&zip);
+        let (stops, renaming, waiting, go) = stops_before_renames(&zip);
         let first = std::thread::spawn({
             let zip = zip.clone();
             move || paste(&zip, &["b.txt"])
@@ -3188,6 +3273,19 @@ mod tests {
         assert!(waited.is_ok() && first.is_ok(), "{first:?}");
         assert_eq!(save, Err(tr!("archive-update-changed")));
         assert_eq!(held(&zip), ["a.txt", "b.txt"]);
+
+        drop(stops);
+        // Another computer's zip takes the name amid the save's first look.
+        std::fs::remove_file(&zip).unwrap();
+        let theirs = zip.with_file_name("theirs");
+        std::fs::write(&theirs, EMPTY_ZIP).unwrap();
+        let _hook = hook(&zip, {
+            let zip = zip.clone();
+            move |_| std::fs::rename(&theirs, &zip).unwrap()
+        });
+        let save = update(&zip, Path::new("a.txt"), b"saved", &meter()).map_err(|e| e.why());
+        assert_eq!(save, Err(tr!("archive-update-changed")));
+        assert_eq!(std::fs::read(&zip).unwrap(), EMPTY_ZIP);
     }
 
     #[test]
