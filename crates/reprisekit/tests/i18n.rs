@@ -45,6 +45,7 @@ fn a_variable_one_side_lacks_and_a_text_in_the_code_fail_the_check() {
          demo/src/lib.rs:23: \"Cannot rename {typed}.\" is written in the code: draw it with tr!, or list its function in DATA\n\
          demo/src/lib.rs:24: \"{typed} is a folder.\" is written in the code: draw it with tr!, or list its function in DATA\n\
          demo/src/lib.rs:25: \"Type a new name.\" is written in the code: draw it with tr!, or list its function in DATA\n\
+         demo/src/speed_test.rs:1: \"Speed Test\" is written in the code: draw it with tr!, or list its function in DATA\n\
          demo/src/lib.rs:12: \"moved\" needs place, which the call does not give\n\
          demo/src/lib.rs:16: \"size\" needs kb, which the call does not give\n\
          demo/src/lib.rs:16: \"size\" has no $kib\n\

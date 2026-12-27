@@ -33,3 +33,7 @@ pub fn denied(said: &str) -> bool {
 mod tests {
     const TITLE: &str = "Rename";
 }
+
+#[cfg(test)]
+mod harness;
+mod speed_test;
