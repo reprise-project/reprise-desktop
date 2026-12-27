@@ -606,6 +606,35 @@ fn a_launcher_box_taller_than_the_screen_answers_from_a_button_only_once_it_show
 }
 
 #[test]
+fn a_box_is_laid_out_again_from_its_top_for_a_smaller_screen() {
+    let mut h = Harness::with_toml("[accessibility]\ntext_size = 200\n");
+    let one = h.output("TEST-1", 1920, 1080);
+    let two = h.output("TEST-2", 1024, 600);
+    h.pointer_to(500.0, 400.0);
+    h.state.open_dialog(long_launcher());
+    // How far the box is scrolled; None while it needs no scroll.
+    let scrolled = |h: &Harness| {
+        let v = &h.state.dialogs.views[0];
+        let area = h.state.usable_area(Some(&v.output));
+        assert_eq!(area.intersect(&v.rect()), v.rect(), "the box lies in the work area");
+        v.dialog.form().unwrap().form.fit.as_ref().map(|fit| fit.offset().1)
+    };
+    assert_eq!(scrolled(&h), None);
+    let to = |h: &mut Harness, o| {
+        let b = h.state.layout_box(Some(o));
+        h.state.move_dialog(0, b.x + 10, b.y + 10);
+    };
+    to(&mut h, &two);
+    assert_eq!(scrolled(&h), Some(0), "dragged to a small screen");
+    to(&mut h, &one);
+    assert_eq!(scrolled(&h), None, "and back");
+    let mode = smithay::output::Mode { size: (640, 480).into(), refresh: 60_000 };
+    one.change_current_state(Some(mode), None, None, None);
+    h.state.update_layout();
+    assert_eq!(scrolled(&h), Some(0), "its own screen got small");
+}
+
+#[test]
 fn the_first_click_on_a_box_counts_while_a_window_has_the_keyboard() {
     let mut h = Harness::new();
     h.output("TEST-1", 1920, 1080);

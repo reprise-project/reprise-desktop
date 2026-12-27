@@ -117,7 +117,8 @@ impl State {
         hit(v, lx, ly, &self.text, &self.config.theme)
     }
 
-    /// The output under its title bar becomes its own, for its work area, scale and lifetime.
+    /// The output under its title bar becomes its own, for its work area, scale and lifetime. One
+    /// laid out for another work area or scale is laid out again.
     pub fn move_dialog(&mut self, index: usize, x: i32, y: i32) {
         let Some(v) = self.dialogs.views.get(index) else {
             return;
@@ -128,9 +129,10 @@ impl State {
         let m = &self.config.theme.metrics;
         let bar = (x + v.layout.size.0 / 2, y + m.frame_width + m.caption_height / 2);
         let onto = (self.output_at(f64::from(bar.0), f64::from(bar.1))).filter(|o| *o != v.output);
-        let rescale = onto
-            .as_ref()
-            .is_some_and(|o| self.target_at(Some(o)) != self.target_at(Some(&v.output)));
+        let refit = onto.as_ref().is_some_and(|o| {
+            self.target_at(Some(o)) != self.target_at(Some(&v.output))
+                || !v.dialog.fitted_in(&self.config.theme, self.usable_area(Some(o)))
+        });
         let v = &mut self.dialogs.views[index];
         v.x = x;
         v.y = y;
@@ -142,7 +144,7 @@ impl State {
         if index + 1 == self.dialogs.views.len() {
             self.ime_field_moved(crate::caret::Editor::Dialog, (x, y));
         }
-        if rescale {
+        if refit {
             self.refit_dialog(index);
             self.redraw_dialog(index);
         }

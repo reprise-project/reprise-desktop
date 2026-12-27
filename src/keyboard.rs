@@ -715,8 +715,8 @@ impl State {
         }
     }
 
-    /// Start repeating `code`, just pressed, if it went to a field, the lock or the login screen or
-    /// walks a surface ([`steps`]). Enter, Escape and a dialog's Alt letters act once.
+    /// `code` went down: it repeats in a field, on the lock and login screens and where it walks a
+    /// surface ([`steps`]). A key that answers a dialog acts once.
     fn arm_field_repeat(
         &mut self,
         code: Keycode,
