@@ -2,7 +2,6 @@
 //! docs/security.md "Extracting archives" has the rules.
 
 use crate::archive::{Key, Listings};
-use crate::names;
 use crate::ops::{LeftOut, Why};
 use crate::progress::{Asked, Cause, Decision, Meter, Phase, Totals};
 use crate::undo::Undoable;
@@ -920,7 +919,7 @@ fn extract(
         if !here {
             return Ok(Extracted::made(into));
         }
-        let landed = set_apart(dir, &file, &name).map_err(undo)?;
+        let landed = set_apart(dir, &file, &name, false).map_err(undo)?;
         remove();
         return Ok(Extracted::made(landed));
     }
@@ -1115,7 +1114,7 @@ fn extract(
     // Merged into `dir`, a link to nothing in the archive could name what `dir` already holds.
     if !here || reach.dangles {
         let into = match here {
-            true => set_apart(dir, &into, &name).map_err(undo)?,
+            true => set_apart(dir, &into, &name, true).map_err(undo)?,
             false => into.clone(),
         };
         if let Err(e) = set_modes(&into, &modes, |_| true) {
@@ -1326,21 +1325,19 @@ fn discard(folder: &Path, made: crate::undo::FileId) {
 }
 
 /// To the first free `name`, `name (2)`... in `dir`.
-fn set_apart(dir: &Path, from: &Path, name: &OsStr) -> Result<PathBuf, Failure> {
+fn set_apart(dir: &Path, from: &Path, name: &OsStr, folder: bool) -> Result<PathBuf, Failure> {
     use crate::ops::at::{c_name, c_path, cwd, open_dir, rename_free};
     let io = |e: std::io::Error| Failure::of(&e);
     let at = open_dir(cwd(), &c_path(dir).map_err(io)?, true).map_err(io)?;
     let held = c_path(from.parent().unwrap_or(dir)).map_err(io)?;
     let held = open_dir(cwd(), &held, true).map_err(io)?;
     let from = c_name(from.file_name().unwrap_or_default()).map_err(io)?;
-    loop {
-        let free = names::first_free(name, |c| dir.join(c).symlink_metadata().is_ok());
-        match rename_free(held.as_fd(), &from, at.as_fd(), &c_name(&free).map_err(io)?) {
-            Ok(()) => return Ok(dir.join(free)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(io(e)),
-        }
-    }
+    let ((), landed) = crate::ops::try_numbered(dir, name, folder, |to| {
+        let to = c_name(to.file_name().unwrap_or_default())?;
+        rename_free(held.as_fd(), &from, at.as_fd(), &to)
+    })
+    .map_err(io)?;
+    Ok(landed)
 }
 
 /// The hidden folder Extract Here fills before moving its entries into place.
@@ -1501,15 +1498,11 @@ fn merge_at(
 /// The first free folder `name`, `name (2)`... made in `dir`, with its device and inode.
 fn make_folder(dir: &Path, name: &OsStr) -> Result<(PathBuf, crate::undo::FileId), Failure> {
     use std::os::unix::fs::MetadataExt;
-    loop {
-        let free = names::first_free(name, |c| dir.join(c).symlink_metadata().is_ok());
-        let path = dir.join(free);
-        match std::fs::create_dir(&path).and_then(|()| std::fs::symlink_metadata(&path)) {
-            Ok(m) => return Ok((path, (m.dev(), m.ino()))),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(Failure::of(&e)),
-        }
-    }
+    let (m, path) = crate::ops::try_numbered(dir, name, true, |path| {
+        std::fs::create_dir(path).and_then(|()| std::fs::symlink_metadata(path))
+    })
+    .map_err(|e| Failure::of(&e))?;
+    Ok((path, (m.dev(), m.ino())))
 }
 
 pub(crate) fn no_pipe() -> Failure {
@@ -2656,7 +2649,7 @@ pub(crate) mod tests {
             packed.set_modified(date).unwrap();
             only(&src, true);
             only(&src, false);
-            for out in ["notes.txt", "notes (2).txt/notes.txt"] {
+            for out in ["notes.txt", "notes.txt (2)/notes.txt"] {
                 let out = t.path().join(out);
                 assert_eq!(std::fs::read(&out).unwrap(), b"hello", "{}", out.display());
                 let modified = out.metadata().unwrap().modified().unwrap();
@@ -3004,20 +2997,20 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let (d, to) = (t.path().join("d"), t.path().join("to"));
         std::fs::create_dir_all(d.join("src")).unwrap();
-        std::fs::create_dir_all(to.join("pack")).unwrap();
+        std::fs::create_dir_all(to.join("release-1.2")).unwrap();
         d.file("src/a.txt", "a");
-        bsdtar(&d.join("src"), &["-cf", "../pack.tar", "a.txt"]);
+        bsdtar(&d.join("src"), &["-cf", "../release-1.2.tar", "a.txt"]);
         let got = run_job(
-            vec![Archive { src: d.join("pack.tar"), here: false, to: Some(to.clone()) }],
+            vec![Archive { src: d.join("release-1.2.tar"), here: false, to: Some(to.clone()) }],
             Decision::Abort,
         );
         assert!(
             matches!(&got[..], [ArchiveEvent::Landed { into, .. }, ArchiveEvent::Finished]
-                if *into == to.join("pack (2)")),
+                if *into == to.join("release-1.2 (2)")),
             "{got:?}"
         );
-        assert_eq!(names_in(&to.join("pack (2)")), ["a.txt"]);
-        assert_eq!(names_in(&d), ["pack.tar", "src"]);
+        assert_eq!(names_in(&to.join("release-1.2 (2)")), ["a.txt"]);
+        assert_eq!(names_in(&d), ["release-1.2.tar", "src"]);
     }
 
     #[test]
@@ -3092,13 +3085,14 @@ pub(crate) mod tests {
         {
             let _ = std::fs::remove_file(src.join(name));
             std::os::unix::fs::symlink(target, src.join(name)).unwrap();
-            let tar = d.join(format!("pack{i}.tar"));
+            std::fs::create_dir(d.join(format!("pack-1.{i}"))).unwrap();
+            let tar = d.join(format!("pack-1.{i}.tar"));
             let top = name.split('/').next().unwrap();
             let mut args = vec!["-cf", tar.to_str().unwrap(), "a.txt", "pkg"];
             args.extend((top != "pkg").then_some(top));
             bsdtar(&src, &args);
             let got = only(&tar, true);
-            let into = d.join(format!("pack{i}"));
+            let into = d.join(format!("pack-1.{i} (2)"));
             assert!(
                 matches!(&got[..], [ArchiveEvent::Landed { into: at, .. }, ArchiveEvent::Finished]
                     if *at == into),
