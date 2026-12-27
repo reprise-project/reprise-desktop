@@ -3,6 +3,7 @@
 use super::*;
 use reprisebus::mutex::lock;
 use reprisefs::names;
+use std::path::absolute;
 use std::time::Instant;
 
 impl Notepad {
@@ -355,6 +356,13 @@ impl Notepad {
             );
             let lossy = PendingAction::Lossy(bad.lossy.clone(), None, beside);
             self.ask(self.lossy_box(text), Ask::Lossy(lossy, no));
+            return;
+        }
+        // A Yes would empty the document shown, the last there is of a file deleted meanwhile.
+        let shown = self.path.as_ref().is_some_and(|p| absolute(p).ok() == absolute(path).ok());
+        if e.kind() == std::io::ErrorKind::NotFound && !shown {
+            let b = self.warn_box(tr!("open-make-new", name = names::of(path))).yes_no(1);
+            self.ask(b, Ask::MakeNew(path.into(), no));
             return;
         }
         self.keep_discarding(no);
@@ -755,12 +763,8 @@ impl Notepad {
                 Reply::redraw_all()
             }
             PendingAction::Open => self.open_dialog(),
-            PendingAction::OpenFile(path) => {
-                self.open_file(path, None, crate::opening::Missing::New);
-                Reply::redraw_all()
-            }
-            PendingAction::OpenRecent(path) => {
-                self.open_file(path, None, crate::opening::Missing::Fails);
+            PendingAction::OpenFile(path, missing) => {
+                self.open_file(path, None, missing);
                 Reply::redraw_all()
             }
             PendingAction::Pick(path, read_as) => self.open_picked(path, read_as),
@@ -800,10 +804,7 @@ impl Notepad {
                 // An open discards the text once a file opens: a Cancel or a failure keeps it.
                 match &action {
                     Some(
-                        PendingAction::Open
-                        | PendingAction::OpenFile(_)
-                        | PendingAction::OpenRecent(_)
-                        | PendingAction::Pick(..),
+                        PendingAction::Open | PendingAction::OpenFile(..) | PendingAction::Pick(..),
                     ) => {
                         self.discarding = Some(asked);
                     }

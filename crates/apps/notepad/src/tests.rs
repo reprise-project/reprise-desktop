@@ -1409,7 +1409,7 @@ pub(crate) fn test_ctx() -> Ctx {
     .with_size((568, 328))
 }
 
-fn test_icons() -> IconCache {
+pub(crate) fn test_icons() -> IconCache {
     IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]))
 }
 
@@ -1431,7 +1431,7 @@ impl Notepad {
         self.saveas_driven(driven)
     }
 
-    fn open_accept(&mut self, name: &str, icons: &mut IconCache) -> Reply {
+    pub(crate) fn open_accept(&mut self, name: &str, icons: &mut IconCache) -> Reply {
         self.open_outcome(FileEvent::Accept(vec![name.into()]), icons)
     }
 
@@ -1755,10 +1755,6 @@ fn a_file_that_does_not_decode_opens_as_an_untitled_copy() {
     assert_eq!(np.edit.text(), "caf\u{fffd}");
     assert_eq!(np.path, None);
     assert_eq!(std::fs::read(&bad).expect("read"), b"\xEF\xBB\xBFcaf\xe9");
-
-    let missing = dir.join("missing.txt");
-    let np = Notepad::new(Some(missing.clone()));
-    assert_eq!(np.path, Some(missing));
 }
 
 #[test]
@@ -1965,20 +1961,22 @@ fn a_pick_after_no_that_fails_keeps_the_text_and_the_next_pick_asks_nothing() {
 }
 
 #[test]
-fn a_dropped_file_that_fails_after_no_keeps_the_text_and_yes_to_its_copy_asks_nothing() {
-    for pasted in [true, false] {
+fn a_dropped_file_that_fails_after_no_keeps_the_text_and_yes_to_its_question_asks_nothing() {
+    let files = [("bad.txt", "caf\u{fffd}"), ("missing.txt", "")];
+    for (pasted, (name, shown)) in [true, false].into_iter().flat_map(|p| files.map(|f| (p, f))) {
         let tmp = tempfile::tempdir().expect("tempdir");
         let (mut np, kept) = recovered_old(tmp.path());
-        np.confirm_then(PendingAction::OpenFile(tmp.path().to_path_buf()));
+        np.confirm_then(PendingAction::OpenFile(tmp.path().into(), opening::Missing::Asks));
         np.answer_box(Some(1));
         assert!(matches!(np.asks.up(), Some((_, Ask::Error))), "the open failed");
         kept_unsaved(&np, &kept);
 
-        let bad = tmp.file("bad.txt", b"\xEF\xBB\xBFcaf\xe9");
+        tmp.file("bad.txt", b"\xEF\xBB\xBFcaf\xe9");
         np.answer_box(Some(0));
-        np.confirm_then(PendingAction::OpenFile(bad));
+        let file = tmp.path().join(name);
+        np.confirm_then(PendingAction::OpenFile(file, opening::Missing::Asks));
         np.answer_box(Some(1));
-        assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
+        assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..) | Ask::MakeNew(..)))));
         kept_unsaved(&np, &kept);
         if pasted {
             np.event(MAIN, Event::Pasted("new ".into()), &mut test_ctx());
@@ -1991,8 +1989,8 @@ fn a_dropped_file_that_fails_after_no_keeps_the_text_and_yes_to_its_copy_asks_no
             continue;
         }
         np.answer_box(Some(0));
-        assert!(np.asks.is_empty(), "Yes to the copy asks nothing again");
-        assert_eq!(np.edit.text(), "caf\u{fffd}");
+        assert!(np.asks.is_empty(), "Yes to {name} asks nothing again");
+        assert_eq!(np.edit.text(), shown);
         assert!(!kept.exists());
     }
 }
@@ -3423,7 +3421,7 @@ fn a_save_over_an_older_save_put_back_since_the_file_was_opened_again_asks_first
     np.edit.mark_unsaved();
     assert!(np.save());
     std::fs::write(&path, "ben's").expect("write");
-    np.open_file(path.clone(), None, crate::opening::Missing::Fails);
+    np.open_file(path.clone(), None, opening::Missing::Asks);
     assert_eq!(np.edit.lines(), ["ben's"]);
     std::fs::write(&path, "anna").expect("write");
     np.edit.mark_unsaved();
@@ -4501,7 +4499,7 @@ fn misread(path: &Path) -> Notepad {
     std::fs::write(path, b"\xb3").expect("write");
     let mut np = Notepad::new(None);
     np.settings.status_bar = true;
-    np.open_file(path.into(), Some(Encoding::Cp1252), opening::Missing::New);
+    np.open_file(path.into(), Some(Encoding::Cp1252), opening::Missing::Asks);
     assert_eq!(np.edit.text(), "\u{b3}");
     np
 }

@@ -18,7 +18,8 @@ const OPEN_WAIT: Duration = if cfg!(test) { Duration::from_secs(60) } else { SHO
 /// What an open of a file that is not there does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Missing {
-    Fails,
+    /// Its Yes opens again as `New`: the file may be there by then, on a drive unlocked meanwhile.
+    Asks,
     /// Shows an empty document saved as that file, in a folder that is there: on a locked drive the
     /// file may well be. Any other failure must not adopt the name, or a save would write over it.
     New,

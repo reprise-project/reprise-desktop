@@ -718,6 +718,8 @@ pub struct Host {
     pins_at: Option<PathBuf>,
     /// Every file with an execute bit wears the program icon, whatever its type.
     pub exec_icon: bool,
+    /// Open picks a name that is not there too: the program asks whether to make the file.
+    pub picks_missing: bool,
     /// The view the dialog opens in until one is picked from Views and kept; None is List, or
     /// Details in a dialog with chrome.
     pub first_view: Option<Mode>,
@@ -2448,7 +2450,9 @@ impl Host {
                 self.tell(dlg.title(), dialogops::not_a_folder_text(&path, there == Some(true)));
                 Driven::Reply(Box::new(crate::Reply::redraw()))
             }
-            Ok((Resolved::File(path), Some(false))) if dlg.mode() == DlgMode::Open => {
+            Ok((Resolved::File(path), Some(false)))
+                if dlg.mode() == DlgMode::Open && !self.picks_missing =>
+            {
                 self.tell(dlg.title(), reprisefs::dialogops::not_found_text(&path));
                 Driven::Reply(Box::new(crate::Reply::redraw()))
             }

@@ -2,6 +2,7 @@
 //! box is up. The place is picked at the drop, as the view can scroll before the text arrives.
 
 use crate::Notepad;
+use crate::opening::Missing;
 use crate::pending::PendingAction;
 use repriseapp::fielddrop::{accept_as, kind_for};
 use repriseapp::{Actions, App, Ctx, DragAction, DropKind, Dropped, Event, Reply};
@@ -82,7 +83,9 @@ impl Notepad {
                         (Reply::redraw(), took)
                     }
                     Dropped::Files(paths) => match paths.into_iter().next() {
-                        Some(p) => (self.confirm_then(PendingAction::OpenFile(p)), true),
+                        Some(p) => {
+                            (self.confirm_then(PendingAction::OpenFile(p, Missing::Asks)), true)
+                        }
                         None => (Reply::redraw(), true),
                     },
                     Dropped::Uris(_) => (Reply::redraw(), true),

@@ -2,6 +2,7 @@
 //! discarded; any Cancel on the way drops it.
 
 use crate::document::Encoding;
+use crate::opening::Missing;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -9,9 +10,7 @@ pub enum PendingAction {
     Quit,
     New,
     Open,
-    /// A file dropped on the window, opened as `Missing::New` does.
-    OpenFile(PathBuf),
-    OpenRecent(PathBuf),
+    OpenFile(PathBuf, Missing),
     /// From the Open dialog; None detects the encoding.
     Pick(PathBuf, Option<Encoding>),
     /// The lossy copy, the recovery file it came from, and what
