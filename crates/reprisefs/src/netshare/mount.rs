@@ -2,7 +2,7 @@
 //! posted as [`Step`]s. A password kept in the Secret Service is tried before asking. The mount
 //! itself is the caller's [`Start`], so only the program that connects links GIO.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
@@ -197,7 +197,7 @@ fn run(
         stored,
         typed: None,
         request: None,
-        asked: 0,
+        asked: HashSet::new(),
         keyring: secrets.is_some(),
         guest,
         cancelled: false,
@@ -239,8 +239,9 @@ struct Talk<'a> {
     typed: Option<Kept>,
     /// The words of the request the person is answering, while its answer can be kept.
     request: Option<String>,
-    /// Password requests answered so far, a guest login aside.
-    asked: usize,
+    /// The kinds of password requests so far, a guest login aside: `None` is a login, else the
+    /// words of one whose answer is not kept, as for a one-time code.
+    asked: HashSet<Option<String>>,
     /// A Secret Service is there.
     keyring: bool,
     /// A guest login is still to be tried, on the first request that allows one.
@@ -373,9 +374,10 @@ impl Talk<'_> {
         if std::mem::take(&mut self.guest) && ask.guest {
             return Some(Reply::Guest);
         }
+        // gvfs words a login anew after a wrong password for a user name that was typed.
+        let retry = !self.asked.insert((!ask.keeps).then(|| ask.message.clone()));
         let answers = |k: &Kept| ask.keeps && k.request.as_ref().is_none_or(|r| *r == ask.message);
         if let Some(i) = self.stored.iter().position(answers) {
-            self.asked += 1;
             return Some(Reply::Login(self.stored.remove(i).login));
         }
         self.request = ask.keeps.then(|| ask.message.clone());
@@ -392,14 +394,13 @@ impl Talk<'_> {
             },
             asks_user: ask.needs_user,
             domain: (self.addr.scheme == "smb").then(|| typed.map_or(domain, |c| c.domain.clone())),
-            retry: self.asked > 0,
+            retry,
             remember: match (ask.keeps, self.keyring) {
                 (false, _) => Remember::Never,
                 (true, false) => Remember::NeedsKeyring,
                 (true, true) => Remember::Offered,
             },
         };
-        self.asked += 1;
         post(Step::Login(login));
         None
     }
@@ -787,7 +788,7 @@ mod tests {
             stored: stored.map(|login| Kept { login, request: None }).into_iter().collect(),
             typed: None,
             request: None,
-            asked: 0,
+            asked: HashSet::new(),
             keyring: true,
             cancelled: false,
             made: false,
@@ -986,6 +987,29 @@ mod tests {
             let asked = asked.into_iter().chain([cancelled()]).collect();
             let (_, replies, posted) = conversation(&mut talk, asked);
             assert_eq!((&replies[..], posted.len()), (&sent.map(String::from)[..], 1), "{first}");
+        }
+    }
+
+    #[test]
+    fn a_login_or_a_code_asked_for_again_was_turned_down_and_one_after_the_other_was_not() {
+        // gvfs's words for sftp://nas before and after a user name was typed.
+        let (first, named) = ("Enter user and password for nas:", "Enter password for bob on nas:");
+        let (code, proxy) = ("Enter verification code for bob on nas", "Enter proxy password:");
+        let addr = Address::parse("sftp://nas/").unwrap();
+        for asks in [
+            &[(first, true, false), (named, true, true), (code, false, false), (code, false, true)]
+                [..],
+            &[(named, true, false), (code, false, false), (named, true, true)],
+            &[(proxy, false, false), (named, true, false)],
+        ] {
+            let answer = || In::Answer(Answer::Login(creds("bob", "typed")));
+            let asked =
+                asks.iter().flat_map(|&(words, keeps, _)| [sftp_ask(words, keeps), answer()]);
+            let asked = asked.chain([cancelled()]).collect();
+            let (_, _, posted) = conversation(&mut talk(&addr, None), asked);
+            let wrong = posted.iter().map(|s| matches!(s, Step::Login(l) if l.retry));
+            let says: Vec<bool> = asks.iter().map(|ask| ask.2).collect();
+            assert_eq!(wrong.collect::<Vec<_>>(), says, "{asks:?}");
         }
     }
 
