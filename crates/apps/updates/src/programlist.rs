@@ -11,8 +11,9 @@ use repriseapp::detailslist::list_input;
 use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::oneshot;
 use repriseapp::{
-    App, BTN_RIGHT, Caption, Ctx, DropForm, Event, PointerInput, ReaderForm, Reply, WinId,
+    App, BTN_RIGHT, Caption, Ctx, DropForm, Event, MAIN, PointerInput, ReaderForm, Reply, WinId,
 };
+use reprisebus::instance::{self, Claim};
 use reprisefs::apps::AppId;
 use reprisefs::software::Installation;
 use reprisekit::access::{ROOT, Tree};
@@ -27,8 +28,10 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::{kit_tr, tr};
 
 use crate::guard;
+use crate::installer::RAISE_WAIT;
 use crate::programs::{self, Kind, Listed, Program, Source};
 
+const BUS_NAME: &str = "org.reprise.Uninstall";
 const CLIENT: (i32, i32) = (500, 400);
 const MARGIN: i32 = 12;
 const COL_W: i32 = CLIENT.0 - 2 * MARGIN;
@@ -127,6 +130,8 @@ struct ProgramList {
     opened: bool,
     /// Uninstall... for the selected program.
     menu: Option<Popup<()>>,
+    /// Later starts, each of which brings this window forward.
+    again: Option<instance::Requests>,
 }
 
 impl ProgramList {
@@ -152,6 +157,7 @@ impl ProgramList {
             waker: None,
             opened: false,
             menu: None,
+            again: None,
         }
     }
 
@@ -269,13 +275,13 @@ impl ProgramList {
         }
         match ev {
             Event::Wake => {
-                let Some(found) = self.found.as_ref().and_then(|f| f.try_recv().ok()) else {
-                    return Reply::none();
-                };
-                self.found = None;
-                self.unread = found.unread;
-                self.fill(found.programs, ctx);
-                return Reply::redraw();
+                if let Some(found) = self.found.as_ref().and_then(|f| f.try_recv().ok()) {
+                    self.found = None;
+                    self.unread = found.unread;
+                    self.fill(found.programs, ctx);
+                }
+                let raised = self.again.as_ref().and_then(instance::Requests::last);
+                return Reply { activate: raised.map(|h| (MAIN, h)), ..Reply::redraw() };
             }
             Event::Focus(true) if self.opened => {
                 self.read();
@@ -354,7 +360,7 @@ impl App for ProgramList {
     }
 
     fn app_id(&self) -> String {
-        "reprise.install".into()
+        "reprise.uninstall".into()
     }
 
     fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
@@ -362,6 +368,10 @@ impl App for ProgramList {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
+        if let Some(again) = &self.again {
+            again.wake_with(waker.waking());
+            waker.wake();
+        }
         self.waker = Some(waker);
         self.read();
         repriseapp::Start::Continue
@@ -446,9 +456,21 @@ impl repriseapp::Extended for ProgramList {
     }
 }
 
+/// None when an open list came forward in its place.
+fn opened() -> Option<ProgramList> {
+    let again = match instance::claim_live(BUS_NAME, None, RAISE_WAIT) {
+        Claim::First(r) => Some(r),
+        Claim::Handed => return None,
+        Claim::Alone => None,
+    };
+    Some(ProgramList { again, ..ProgramList::new() })
+}
+
 pub fn main() {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    repriseapp::run(Box::new(ProgramList::new())).unwrap_or_else(|e| e.exit());
+    if let Some(list) = opened() {
+        repriseapp::run(Box::new(list)).unwrap_or_else(|e| e.exit());
+    }
 }
 
 #[cfg(test)]
@@ -459,6 +481,29 @@ mod tests {
     use reprisekit::theme::Theme;
 
     use super::*;
+
+    #[test]
+    fn a_second_start_brings_the_open_list_forward() {
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        let bus = reprisebus::testbus::bus_with_no_services();
+        // SAFETY: this process runs this test alone, and no other thread reads the environment.
+        unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", &bus.1) };
+        let mut list = opened().expect("the first start opens it");
+        let second = async {
+            let conn = reprisebus::testbus::connect(&bus.1).await;
+            let token = ("activation-token", zbus::Variant::from("t"));
+            let data = std::collections::HashMap::from([token]);
+            let app = Some("org.freedesktop.Application");
+            conn.call_method(Some(BUS_NAME), "/org/reprise/Uninstall", app, "Activate", &(data,))
+                .await
+        };
+        zbus::block_on(second).unwrap();
+        let reply = list.event(MAIN, Event::Wake, &mut ctx(Theme::default(), 100));
+        let (win, handoff) = reply.activate.expect("the window comes forward");
+        assert_eq!((win, handoff.token.as_deref()), (MAIN, Some("t")));
+    }
 
     /// `theme` at the text size `pct`, as the host hands it to a program.
     fn ctx(theme: Theme, pct: u32) -> Ctx {

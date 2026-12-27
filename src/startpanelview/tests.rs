@@ -874,13 +874,20 @@ fn opening_and_closing_start_asks_only_its_output_for_frames() {
 }
 
 #[test]
-fn the_uninstall_row_opens_the_list_of_programs() {
-    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
+fn a_search_for_uninstall_shows_the_list_of_programs_once_and_enter_opens_it() {
+    let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    config.launcher_files = false;
+    let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
-    h.state.app_index = vec![app("Notepad", "Utility")];
-    let pick = crate::search::Picked::Setting(crate::search::Setting::Uninstall);
+    let entries = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/apps");
+    (h.state.app_index, h.state.app_files) = reprisefs::apps::scan_files(&[entries]);
+    h.state.toggle_start(h.state.bars[0].tree);
+    h.state.start_panel_paste("uninstall");
+    let v = h.state.start_panel.as_ref().expect("Start opened");
+    let rows = v.model.results.iter().flat_map(|g| &g.rows);
+    assert_eq!(rows.map(|r| &*r.name).collect::<Vec<_>>(), ["Uninstall a Program"]);
     crate::spawn::record();
-    h.state.run_search_pick(pick, "uninstall");
+    h.tap_key(KEY_ENTER);
     assert_eq!(crate::spawn::recorded(), ["reprise-updates"]);
 }
 

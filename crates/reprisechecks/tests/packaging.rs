@@ -26,7 +26,7 @@ fn desktop_entries() -> BTreeSet<String> {
 
 #[test]
 fn every_program_has_its_desktop_entry() {
-    let others = ["org.reprise.RemoteDesktop", "reprise-install"];
+    let others = ["org.reprise.RemoteDesktop", "reprise-install", "reprise-uninstall"];
     let programs = reprisefs::multicall::PROGRAMS.into_iter().chain(others);
     assert_eq!(desktop_entries(), programs.map(String::from).collect());
 }

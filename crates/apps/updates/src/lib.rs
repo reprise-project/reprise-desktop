@@ -577,7 +577,7 @@ impl UpdatesApp {
             }
             window::Outcome::Programs => Reply {
                 spawn: vec![PROGRAM_LIST.map(Into::into).to_vec()],
-                spawn_app: reprisefs::apps::AppId::new("reprise-install"),
+                spawn_app: reprisefs::apps::AppId::new("reprise-uninstall"),
                 ..Reply::redraw()
             },
             window::Outcome::Install => {
