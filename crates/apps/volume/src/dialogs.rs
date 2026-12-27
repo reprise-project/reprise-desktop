@@ -158,9 +158,10 @@ pub fn advanced(icon: Option<Canvas>) -> Form {
             .named(split_mnemonic(label).0)
     };
     let greyed = |id, x, y, w, text| Item::label_at(id, x, y, w, text).enabled(false);
+    let intro = tr!("advanced-intro");
     Form::new(vec![
         Item::picture("icon", Rect::new(10, 11, 32, 32), icon),
-        Item::lines_at("intro", 67, 12, 300, &[&tr!("advanced-intro-1"), &tr!("advanced-intro-2")]),
+        Item::lines_at("intro", 67, 12, 300, &intro.lines().collect::<Vec<_>>()),
         Item::group("tone_group", Rect::new(11, 61, 360, 124), &tr!("advanced-tone-group")),
         Item::lines_at("tone_text", 27, 79, 330, &[&tr!("advanced-tone-text")]),
         Item::label_at("bass_label", 27, 102, 40, &tr!("advanced-bass")),

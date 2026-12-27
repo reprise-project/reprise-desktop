@@ -49,21 +49,14 @@ pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
         SHARE_X,
         170,
         SHARE_W,
-        &[
-            &tr!("filesheet-inert-this-computer-shares-no-folders-on"),
-            &tr!("filesheet-inert-a-file-server-such-as-samba"),
-            &tr!("filesheet-inert-reprise-shares-folders"),
-        ],
+        &tr!("filesheet-inert-this-computer-shares-no-folders-on").lines().collect::<Vec<_>>(),
     ));
     items.push(Item::lines_at(
         "sh_d0",
         SHARE_X,
         237,
         SHARE_W,
-        &[
-            &tr!("filesheet-inert-if-you-understand-the-security-risks"),
-            &tr!("filesheet-inert-to-the-file-server-s-shares"),
-        ],
+        &tr!("filesheet-inert-if-you-understand-the-security-risks").lines().collect::<Vec<_>>(),
     ));
     greyed_note(
         &mut items,
@@ -82,11 +75,7 @@ pub fn compat_page() -> Form {
         &mut items,
         "cp_l0",
         (22, 40, 310),
-        &[
-            &tr!("filesheet-inert-if-you-have-problems-with-this"),
-            &tr!("filesheet-inert-on-an-earlier-system-select-the"),
-            &tr!("filesheet-inert-matches-that-earlier-system"),
-        ],
+        &tr!("filesheet-inert-if-you-have-problems-with-this").lines().collect::<Vec<_>>(),
     );
     items.push(Item::group(
         "cp_g0",

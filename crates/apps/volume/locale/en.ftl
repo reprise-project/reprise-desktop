@@ -24,8 +24,9 @@ properties-shown = S&how the following volume controls:
 
 ## Advanced Controls dialog
 advanced-title = Advanced Controls for { $name }
-advanced-intro-1 = Use these settings to make small changes to how your
-advanced-intro-2 = audio sounds.
+advanced-intro =
+    Use these settings to make small changes to how your
+    audio sounds.
 advanced-tone-group = Tone Controls
 advanced-tone-text = These settings control the tone of your audio.
 advanced-bass = &Bass:

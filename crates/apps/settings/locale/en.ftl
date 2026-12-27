@@ -907,8 +907,9 @@ loginhost-picture-too-large = '{ $name }' is larger than { $mb } MB, too large f
 loginhost-picture-not-supported = '{ $name }' is not a PNG, JPEG or BMP picture, which the login screen shows.
 loginhost-cannot-open = Cannot open '{ $name }': { $why }.
 
-monitordlg-your-desktop-has-been-reconfigured-do = Your desktop has been reconfigured.  Do you want to keep
-monitordlg-these-settings = these settings?
+monitordlg-your-desktop-has-been-reconfigured-do =
+    Your desktop has been reconfigured.  Do you want to keep
+    these settings?
 monitordlg-reverting = Reverting in { $left } { $left ->
         [one] second
        *[other] seconds
@@ -1030,12 +1031,14 @@ shortcutdlg-clear = C&lear
 shortcutdlg-action = &Action:
 shortcutdlg-change-shortcut = Change Shortcut
 shortcutdlg-remove-a-shortcut-you-added-instead = Remove a shortcut you added instead.
-shortcutdlg-already-used = { $shown } is already used for
-shortcutdlg-already-used-press = "{ $what }". Press other keys.
-# These two are one sentence on two lines. $shown is a shortcut, as in Super+1, that the key has as
-# long as nothing is on the sign it types.
-shortcutdlg-key-loses = On this key, { $shown } will no longer do
-shortcutdlg-key-loses-action = "{ $what }".
+# The name gets the second line: the longest default chord and name do not fit on one.
+shortcutdlg-already-used =
+    { $shown } is already used for
+    "{ $what }". Press other keys.
+# $shown is a shortcut, as in Super+1, that the key has as long as nothing is on the sign it types.
+shortcutdlg-key-loses =
+    On this key, { $shown } will no longer do
+    "{ $what }".
 shortcutdlg-only-default = Only a default shortcut can be set to "{ $what }".
 
 wallpapers-background-files-bmp-jpg-jpeg-dib = Background Files (*.bmp;*.jpg;*.jpeg;*.dib;*.png;*.jxl;*.avif)

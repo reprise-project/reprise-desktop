@@ -183,19 +183,16 @@ impl ShortcutDialog {
             && (v.action != NONE || default_chord(&v.keys))
     }
 
-    fn note(&self) -> [String; 2] {
+    fn note(&self) -> Vec<String> {
         if let Some(r) = self.hotkey().and_then(|h| h.refused) {
-            return [repriseconf::keybind::refusal(r), String::new()];
+            return vec![repriseconf::keybind::refusal(r)];
         }
         let shown =
             self.hotkey().and_then(|h| h.value.as_ref()).map(Chord::shown).unwrap_or_default();
         if let Some(o) = self.conflict() {
-            // The name gets the second line: the longest default chord and name do not fit on one.
             let what = action_text(&o.action, Some(&o.command));
-            return [
-                tr!("shortcutdlg-already-used", shown = shown.to_string()),
-                tr!("shortcutdlg-already-used-press", what = what.to_string()),
-            ];
+            let note = tr!("shortcutdlg-already-used", shown = shown, what = what);
+            return note.lines().map(String::from).collect();
         }
         let keys = self.value().keys;
         let checked = if self.program {
@@ -204,25 +201,23 @@ impl ShortcutDialog {
             repriseconf::keybind::check(&keys)
         };
         match checked {
-            Err(why) if !keys.is_empty() => [why, String::new()],
-            Ok(()) if !self.program && self.action() == NONE && !default_chord(&keys) => [
+            Err(why) if !keys.is_empty() => vec![why],
+            Ok(()) if !self.program && self.action() == NONE && !default_chord(&keys) => vec![
                 tr!("shortcutdlg-only-default", what = action_text(NONE, None).to_string()),
                 tr!("shortcutdlg-remove-a-shortcut-you-added-instead"),
             ],
-            Ok(()) if let Some(lost) = self.lost() => lost,
-            _ => hint(),
+            Ok(()) if let Some(lost) = self.lost() => lost.lines().map(String::from).collect(),
+            _ => hint().to_vec(),
         }
     }
 
     /// Says which shortcut the pressed key no longer does with this one.
-    fn lost(&self) -> Option<[String; 2]> {
+    fn lost(&self) -> Option<String> {
         let mods = self.hotkey()?.value.as_ref()?.mods;
         let chord = Chord { mods, key: self.stands_for.clone()? };
         let o = self.taken(&chord)?;
-        Some([
-            tr!("shortcutdlg-key-loses", shown = chord.shown()),
-            tr!("shortcutdlg-key-loses-action", what = action_text(&o.action, Some(&o.command))),
-        ])
+        let what = action_text(&o.action, Some(&o.command));
+        Some(tr!("shortcutdlg-key-loses", shown = chord.shown(), what = what))
     }
 
     fn sync(&mut self) {
@@ -563,7 +558,7 @@ mod tests {
     fn a_plain_wheel_or_a_left_or_right_click_says_why_it_does_not_bind() {
         let mut d = ShortcutDialog::new(None, Vec::new());
         mouse(&mut d, MouseInput::Wheel(0, 120), Mods::default());
-        assert_eq!(note(&d), ["Hold a modifier with the wheel or a mouse button.", ""]);
+        assert_eq!(note(&d), ["Hold a modifier with the wheel or a mouse button."]);
         assert_eq!(d.value().keys, "");
         assert_eq!(
             mouse(&mut d, MouseInput::Press(0x110), Mods::default()),
@@ -571,7 +566,7 @@ mod tests {
             "a plain left click is a click on the dialog"
         );
         mouse(&mut d, MouseInput::Press(0x111), SUPER_CTRL);
-        assert_eq!(note(&d), ["The left and right buttons never start a shortcut.", ""]);
+        assert_eq!(note(&d), ["The left and right buttons never start a shortcut."]);
         mouse(&mut d, MouseInput::Press(0x113), SUPER_CTRL);
         assert_eq!(d.value().keys, "Super+Ctrl+Back");
         assert_eq!(note(&d), hint(), "a bound chord drops the refusal");
@@ -583,6 +578,6 @@ mod tests {
         mouse(&mut d, MouseInput::Press(0x113), SUPER_CTRL);
         assert_eq!(d.value().keys, "Super+Ctrl+Back");
         assert!(!d.valid());
-        assert_eq!(note(&d), ["A program shortcut ends in a key, not the mouse.", ""]);
+        assert_eq!(note(&d), ["A program shortcut ends in a key, not the mouse."]);
     }
 }

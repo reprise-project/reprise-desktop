@@ -26,9 +26,10 @@ action-hibernate = Hibernate
 action-turnoff = Shut down
 
 ## Power Schemes tab
-schemes-intro-1 = Select the power-saving settings you want to use.
-schemes-intro-2 = The second column applies while the computer runs
-schemes-intro-3 = on its batteries.
+schemes-intro = Select the power-saving settings you want to use.
+schemes-intro-batteries =
+    The second column applies while the computer runs
+    on its batteries.
 schemes-group = Power schemes
 settings-group = Settings
 column-ac = Plugged in
