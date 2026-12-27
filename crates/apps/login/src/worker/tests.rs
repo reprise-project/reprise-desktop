@@ -316,7 +316,7 @@ fn an_answer_round_trips_in_hex_under_its_tag() {
 #[test]
 fn an_account_refusal_carries_pams_text_and_a_failed_password_the_fixed_one() {
     let err = |code, text: &str| PamError { code, text: text.into() };
-    let expired = || Err(err(13, "User account has expired"));
+    let expired = || Err((err(13, "User account has expired"), ErrorKind::Account));
     let (_, kind, text) = refusal(Ok(()), expired).expect("refused");
     assert_eq!((kind, text.as_str()), (ErrorKind::Account, "User account has expired"));
     let (_, kind, text) =
@@ -532,12 +532,21 @@ fn a_getgroups_failure_after_setcred_deletes_the_credentials() {
 
 #[test]
 fn a_refused_account_changes_no_password_and_a_refused_change_is_the_error() {
-    let refused = status(ffi::PAM_AUTH_ERR);
-    for (account, chauthtok, calls) in [
-        (ffi::PAM_AUTH_ERR, ffi::PAM_SUCCESS, vec!["acct_mgmt"]),
-        (ffi::PAM_NEW_AUTHTOK_REQD, ffi::PAM_AUTH_ERR, vec!["acct_mgmt", "chauthtok"]),
+    use ffi::{PAM_AUTH_ERR, PAM_CONV_ERR, PAM_NEW_AUTHTOK_REQD, PAM_SUCCESS};
+    let changes = vec!["acct_mgmt", "chauthtok"];
+    for (account, chauthtok, calls, code, kind) in [
+        (PAM_AUTH_ERR, PAM_SUCCESS, vec!["acct_mgmt"], PAM_AUTH_ERR, ErrorKind::Account),
+        (
+            PAM_NEW_AUTHTOK_REQD,
+            PAM_AUTH_ERR,
+            changes.clone(),
+            PAM_AUTH_ERR,
+            ErrorKind::CurrentPassword,
+        ),
+        (PAM_NEW_AUTHTOK_REQD, PAM_CONV_ERR, changes, PAM_CONV_ERR, ErrorKind::Account),
     ] {
         let mut pam = FakePam { account, chauthtok, ..FakePam::new() };
+        let refused = status(code).map_err(|e| (e, kind));
         assert_eq!(pam.account(Some(&mut |_| Some(1000))), refused, "{calls:?}");
         assert_eq!(*pam.calls.borrow(), calls);
     }

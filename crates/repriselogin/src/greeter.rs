@@ -146,6 +146,8 @@ pub enum ErrorKind {
     Auth,
     /// The account step refused a correct password; the text is PAM's.
     Account,
+    /// The correct password has expired, and the current one typed to change it was wrong.
+    CurrentPassword,
     /// The correct password of an administrator check has expired.
     Expired,
     Refused,
