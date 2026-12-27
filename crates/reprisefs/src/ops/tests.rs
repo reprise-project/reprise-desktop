@@ -5662,6 +5662,40 @@ fn a_replaced_file_goes_to_the_bin_with_its_place_and_undo_and_redo_swap_them() 
 }
 
 #[test]
+fn a_drive_that_gives_each_link_a_number_of_its_own_takes_the_old_file_into_its_bin() {
+    for op in [DropOp::Copy, DropOp::Move] {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        let at = b.p("dest/a.txt");
+        // A copy with the same times takes the place of the link.
+        let renumber = {
+            let at = at.clone();
+            move || {
+                let mut parts = fs::read_dir(at.parent().unwrap()).unwrap().flatten();
+                let is_link =
+                    |e: &fs::DirEntry| e.path() != at && fs::read(e.path()).unwrap() == b"old";
+                let link = parts.find(is_link).unwrap().path();
+                let copy = at.with_file_name("copy");
+                fs::copy(&at, &copy).unwrap();
+                let times = fs::metadata(&at).unwrap().modified().unwrap();
+                fs::File::open(&copy).unwrap().set_modified(times).unwrap();
+                fs::rename(copy, link).unwrap();
+            }
+        };
+        let drive = dead::during("ask", &at, renumber);
+        NO_EXCHANGE.set(true);
+        let landing = b.put("a.txt", op, &AtomicBool::new(false));
+        NO_EXCHANGE.set(false);
+        drive.join().unwrap();
+        assert!(landing.is_ok_and(|landing| landing.replaced), "{op:?}");
+        assert_eq!(b.read("dest/a.txt"), "new", "{op:?}");
+        assert_eq!(b.binned(), ["dest/a.txt"], "{op:?}");
+        assert_eq!(b.read("Trash/files/a.txt"), "old", "{op:?}");
+    }
+}
+
+#[test]
 fn a_move_over_a_file_on_fat_that_cannot_flush_the_new_name_keeps_the_original() {
     for (fs, far, goes) in [
         (0x4d44, true, false),

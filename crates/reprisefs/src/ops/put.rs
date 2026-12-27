@@ -115,12 +115,12 @@ impl Replace<'_> {
         Undoable::displaced(old, self.shown.to_path_buf())
     }
 
-    /// Sends the file, whose name another has by now, from `now` to its `bin`, or removes it for
-    /// good as its question said, and notes that in `over`. One that will not go for good stays
-    /// there with a warning.
+    /// Sends the file, whose name another has by now, from `now` to its `bin` while it is `id`
+    /// there, or removes it for good as its question said, and notes that in `over`. One that will
+    /// not go for good stays there with a warning.
     fn away(
         &self,
-        now: &Path,
+        (now, id): (&Path, FileId),
         bin: Option<&(PathBuf, PathBuf)>,
         over: &mut Over,
     ) -> io::Result<()> {
@@ -142,7 +142,7 @@ impl Replace<'_> {
             }
             let (bins, (root, from)) = (self.bins.zip(bin)).ok_or_else(crate::trash::no_trash)?;
             let (dir, name) = held_at(now)?;
-            (bins.trash_beneath(root, (dir.as_fd(), &name), from, self.expect))
+            (bins.trash_beneath(root, (dir.as_fd(), &name), from, id))
                 .map_err(crate::trash::off_drive)
         };
         let old = bin_it().inspect_err(|_| over.refused = true)?;
@@ -150,14 +150,17 @@ impl Replace<'_> {
         Ok(())
     }
 
-    /// Whether the server still has the file asked about at the name, not written since. An SMB
-    /// share tells one that is open here from memory, but not the `link` made to the name just now.
-    fn stays(&self, link: Option<&Path>) -> bool {
-        super::stat_now(self.dest).is_ok_and(|now| {
-            let unedited = |seen: Seen| seen.unedited(Some(Seen::of_meta(&now)));
-            let same = |link| std::fs::symlink_metadata(link).is_ok_and(|l| alike(&l, &now));
-            id_of(&now) == self.expect && self.asked.is_none_or(unedited) && link.is_none_or(same)
-        })
+    /// The id of the file, as its `link` has it where there is one, while the server still has the
+    /// file asked about at the name, not written since. An SMB share tells one that is open here
+    /// from memory, but not the link made to the name just now.
+    fn stays(&self, link: Option<&Path>) -> Option<FileId> {
+        let now = super::stat_now(self.dest).ok()?;
+        let link = link.map(std::fs::symlink_metadata).transpose().ok()?;
+        let unedited = |seen: Seen| seen.unedited(Some(Seen::of_meta(&now)));
+        let stays = id_of(&now) == self.expect
+            && self.asked.is_none_or(unedited)
+            && link.as_ref().is_none_or(|link| alike(link, &now));
+        stays.then(|| id_of(link.as_ref().unwrap_or(&now)))
     }
 
     /// Flushes what `swap` renamed from `from` ([`sync_renamed`]), a numbered one having been moved
@@ -205,7 +208,7 @@ impl Replace<'_> {
                     over.kept.push((self.shown.to_path_buf(), keep_beside(&old, self.dest)));
                 }
             })?;
-            self.away(&old, None, over)?;
+            self.away((&old, self.expect), None, over)?;
             return match landed {
                 true => nothing_left(Swap::Replaced),
                 false => beside(),
@@ -749,7 +752,7 @@ fn swap_in(
         Ok(()) if id_at(new) == Some(expect) => {
             // FAT writes a removed name as its file goes, and a new one only in this flush.
             let flushed = go_on(stop).and_then(|()| sync_renamed(new, dest));
-            if let Err(stopped) = flushed.and_then(|()| there.away(new, bin, over)) {
+            if let Err(stopped) = flushed.and_then(|()| there.away((new, expect), bin, over)) {
                 match swap_back(new, dest) {
                     Ok(()) if own.is_some() && id_at(new) == own => return Err(stopped.into()),
                     Ok(()) => {
@@ -801,10 +804,10 @@ fn swap_in(
                 false => born,
             };
             let mut aside = link_aside(dest, dir);
-            if !there.stays(aside.as_deref()) {
+            let Some(id) = there.stays(aside.as_deref()) else {
                 aside.into_iter().for_each(Part::give_up);
                 return nothing_left(Swap::Numbered(move_numbered(new, dir, name, None, stop)?.0));
-            }
+            };
             match (&mut aside, bin) {
                 (None, Some(_)) => return there.binned(new, bin, stop, over),
                 // With two entries of one name exFAT finds the old file, until its last write.
@@ -845,7 +848,7 @@ fn swap_in(
                 return Err(e.into());
             }
             let gone = match &aside {
-                Some(aside) => go_on(stop).and_then(|()| there.away(aside, bin, over)),
+                Some(aside) => go_on(stop).and_then(|()| there.away((aside, id), bin, over)),
                 None => {
                     over.gone = true;
                     go_on(stop)
