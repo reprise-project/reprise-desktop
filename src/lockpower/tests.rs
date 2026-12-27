@@ -147,9 +147,14 @@ fn the_computers_power_button_opens_the_menu_and_closes_it() {
 #[test]
 fn a_press_that_lights_the_locked_computers_screen_runs_no_power_action() {
     use crate::config::PowerAction::*;
-    for (key, action) in
-        [(POWER, Ask), (POWER, Standby), (POWER, Hibernate), (POWER, TurnOff), (SLEEP, Standby)]
-    {
+    for (key, action, by_client) in [
+        (POWER, Ask, false),
+        (POWER, Standby, false),
+        (POWER, Hibernate, false),
+        (POWER, TurnOff, false),
+        (POWER, TurnOff, true),
+        (SLEEP, Standby, false),
+    ] {
         let (mut h, _daemon) = locked(|| true);
         let p = &mut h.state.config.power;
         (p.power_button, p.sleep_button) = (action, action);
@@ -162,7 +167,13 @@ fn a_press_that_lights_the_locked_computers_screen_runs_no_power_action() {
         };
         // A refusal's box is what the commands of this test come to.
         let acts = |s: &State| menu_open(s) || ending(s) || !s.dialogs.views.is_empty();
-        crate::idle::screen_off(&mut h.state);
+        if by_client {
+            let out = h.state.scene.outputs()[0].clone();
+            h.state.test_power.push((out.clone(), true));
+            h.state.set_output_power(&out, false);
+        } else {
+            crate::idle::screen_off(&mut h.state);
+        }
         tap(&mut h);
         h.run_for(20);
         assert!(!acts(&h.state), "{action:?}: the press that lights the screen");
