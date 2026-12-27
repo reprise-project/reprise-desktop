@@ -259,6 +259,8 @@ ipprops-dns1 = &Preferred DNS server:
 ipprops-dns2 = &Alternate DNS server:
 
 ## Tray menu and tooltip
+# The name of the icon.
+tray-title = Network
 tray-enable = Ena&ble
 tray-status = &Status
 tray-repair = Re&pair

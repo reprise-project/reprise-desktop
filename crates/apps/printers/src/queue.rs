@@ -215,7 +215,8 @@ impl Queue {
         let (pm, pa): (Vec<_>, Vec<_>) = printer_rows.into_iter().unzip();
         let (dm, da): (Vec<_>, Vec<_>) = doc_rows.into_iter().unzip();
         let keep = (self.bar.active, self.bar.underline, self.bar.hot);
-        self.bar = Bar::new(vec![("&Printer", pm), ("&Document", dm)]);
+        self.bar =
+            Bar::new(vec![(tr!("queue-menu-printer"), pm), (tr!("queue-menu-document"), dm)]);
         (self.bar.active, self.bar.underline, self.bar.hot) = keep;
         self.acts = [pa, da];
     }

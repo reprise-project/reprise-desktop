@@ -224,6 +224,8 @@ device-label = { $name } ({ $how })
 
 ## Print queue
 queue-untitled = Untitled
+queue-menu-printer = &Printer
+queue-menu-document = &Document
 queue-pause = &Pause
 queue-resume = &Resume
 queue-restart = Res&tart

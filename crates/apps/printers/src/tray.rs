@@ -9,10 +9,8 @@ use reprisekit::trayart::TrayArt;
 use crate::cups::{Job, JobState, Snapshot};
 
 pub const BUS_NAME: &str = "reprise.printers";
-/// The title the tray item is registered under; `reprisetray` takes a static string.
-pub const TITLE: &str = "Printers";
 
-/// The name the menu and tooltip show for the printers folder.
+/// The printers folder's name, as the tray item, its menu and its tooltip show it.
 pub fn title() -> String {
     tr!("folder-printers")
 }
@@ -100,7 +98,7 @@ pub fn start(waker: repriseapp::Waker, first: Shown) -> reprisetray::Started {
         Config {
             bus_name: BUS_NAME,
             id: "reprise-printers",
-            title: TITLE.into(),
+            title: title(),
             notify_icon: "printer",
             raise: Raise::MenuRow(Rows::id(&TrayMsg::Folder)),
         },
@@ -144,7 +142,7 @@ mod tests {
         let sh = shown(&s, "ann");
         assert!(sh.active);
         let labels: Vec<&str> = sh.nodes.iter().map(|n| n.label.as_str()).collect();
-        assert_eq!(labels, ["Inkjet", "Laser", "", TITLE]);
+        assert_eq!(labels, ["Inkjet", "Laser", "", "Printers"]);
         assert!(sh.nodes[0].default);
         assert_eq!(sh.tip, "2 documents pending for ann");
         assert!(!shown(&s, "carol").active, "nothing of carol's waits");
