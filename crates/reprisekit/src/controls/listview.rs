@@ -26,6 +26,7 @@ use crate::look::widgets::{
 };
 use crate::pointer::{Click, DoubleClick, Interaction, Lit, Pointer, Shape};
 use crate::raster::{Canvas, Rect, ReportedTip};
+use crate::schemes::is_high_contrast;
 use crate::selection::{Mods, Selection, TypeAhead, step_index};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::{Caret, TextEdit, TextSpot};
@@ -1833,7 +1834,7 @@ pub(crate) struct GroupRule {
 
 /// A list's group rule: from [`GROUP_LINE`], or under a High Contrast scheme the window text.
 pub(crate) fn list_rule(cs: &ColorScheme) -> GroupRule {
-    let from = if crate::schemes::is_high_contrast(cs) { cs.window_text } else { GROUP_LINE };
+    let from = if is_high_contrast(cs) { cs.window_text } else { GROUP_LINE };
     GroupRule { from, to: cs.window, width: GROUP_LINE_W, y: GROUP_RULE_Y }
 }
 
@@ -1923,9 +1924,8 @@ pub fn rename_box(
     (grow(b, above - inset), grow(inner, above))
 }
 
-/// The in-place rename box in the already-scaled `b`, grown as [`rename_box`] grows it: white
-/// with a 1 px `window_frame` border, its text scrolled so the caret shows, drawn as `caret` says.
-/// `shellview` uses it for every mode but Icons, the menus for a row renamed in place.
+/// The in-place rename box in the already-scaled `b`, grown as [`rename_box`] grows it, its text
+/// scrolled so the caret shows.
 pub(crate) fn draw_rename_box(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1940,7 +1940,9 @@ pub(crate) fn draw_rename_box(
     let home = Rect { width: 0, ..b };
     let (b, inner) = rename_box(text, ed.text(), b, px, s, c.scale());
     c.fill_rect(b, cs.window);
-    c.ring_t(b, cs.window_frame, cs.window_frame, s);
+    // The dark High Contrast schemes' frame colour is their window's.
+    let edge = if is_high_contrast(cs) { cs.window_text } else { cs.window_frame };
+    c.ring_t(b, edge, edge, s);
     let first = edit_first_visible(text, ed, inner.width, px, 0);
     draw_edit(c, text, ed, inner, px, p, caret, first);
     // The field is the whole box: a press on its frame is a press in the field.
