@@ -2222,6 +2222,12 @@ mod tests {
         h.until("X11 hears of the copy", |_| owner_now(x.conn(), clipboard) != x11rb::NONE);
         c.hang_up();
         h.until("X11 hears it is gone", |_| owner_now(x.conn(), clipboard) == x11rb::NONE);
+        // Gone before the server's event about the copy is read.
+        let types = Some(vec![HELD_AS.to_string()]);
+        h.state.wayland_selection_to_x11(SelectionTarget::Clipboard, types);
+        h.state.wayland_selection_to_x11(SelectionTarget::Clipboard, None);
+        assert_ne!(owner_now(x.conn(), clipboard), x11rb::NONE);
+        h.until("it is gone too", |_| owner_now(x.conn(), clipboard) == x11rb::NONE);
     }
 
     #[test]
