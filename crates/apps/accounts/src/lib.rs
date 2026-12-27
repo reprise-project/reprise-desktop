@@ -129,7 +129,7 @@ struct AccountsApp {
     /// The program is your Properties alone: the list stays hidden and Accounts ends with the
     /// sheet. Dropped, showing the list, when the read finds no account of yours.
     sheet_only: bool,
-    /// Ask Delete Account? for this account at the next event, once its Log Off is done.
+    /// Ask Delete Account? for this account at the next event: it has logged off.
     remove_next: Option<u32>,
     /// The look for other people's files in the home of an account to delete, before the question.
     looking: Option<(u32, Receiver<Others>)>,
@@ -621,16 +621,23 @@ impl AccountsApp {
                 let pictures = self.row_pictures(&rows);
                 self.users.refresh(rows, pictures);
                 let rows = &self.users.rows;
-                self.asking.withdraw(|a| match a {
-                    Ask::Remove(uid) | Ask::LogOff(uid) | Ask::Properties(uid) => {
-                        !rows.iter().any(|u| u.uid == *uid)
-                    }
+                let over = self.asking.withdraw(|a| match a {
+                    Ask::LogOff(uid) => !rows.iter().any(|u| u.uid == *uid && u.online),
+                    Ask::Remove(uid) | Ask::Properties(uid) => !rows.iter().any(|u| u.uid == *uid),
                     Ask::ClearFingers => false,
+                });
+                self.remove_next = over.into_iter().find_map(|a| match a {
+                    Ask::LogOff(uid) => Some(uid),
+                    _ => None,
                 });
                 self.keep_files.take_if(|d| !d.lists(rows));
             }
             Err(e) => {
                 log::error!("AccountsService does not answer: {e}");
+                // An open sheet would close with what is typed in it.
+                if after == After::Read && !self.users.rows.is_empty() {
+                    return true;
+                }
                 self.users.fail(match reprisebus::error::not_installed(&e) {
                     true => tr!("accounts-unreadable"),
                     false => tr!("accounts-unread"),
@@ -2282,6 +2289,20 @@ mod tests {
     }
 
     #[test]
+    fn a_later_read_that_fails_keeps_the_list_and_what_is_typed_in_properties() {
+        let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
+        let mut app = stub_accounts(rows, acct::PasswordMode::Regular);
+        app.open_props(1001);
+        type_password(&mut app, "new", "newpass1");
+        app.accounts.read = || Err(zbus::Error::Failure("no answer".into()));
+        app.run(Vec::new(), After::Read);
+        assert!(app.accounts_done());
+        assert!(app.user(1001).is_some());
+        let p = app.props.as_ref().expect("the sheet stays open");
+        assert_eq!(p.sheet.pages[props::TAB_PASSWORD].edit_text("new"), "newpass1");
+    }
+
+    #[test]
     fn a_logged_on_account_is_logged_off_before_the_delete_question() {
         let mut al = user(1001, "al", false, false);
         al.real_name = "Al Bo".into();
@@ -2336,6 +2357,27 @@ mod tests {
             error_text(&app).as_deref(),
             Some("al still has programs running. Delete the account once they have ended.")
         );
+    }
+
+    #[test]
+    fn a_log_off_elsewhere_turns_the_open_question_into_the_delete_question() {
+        let (jo, mut al) = (user(1000, "jo", true, true), user(1001, "al", false, false));
+        let logged_off = al.clone();
+        (al.logged_on, al.online) = (true, true);
+        let mut app = stub_accounts(vec![jo.clone(), al.clone()], Default::default());
+        let (tx, rx) = channel();
+        app.told = Some(rx);
+        app.ask_remove(1001);
+        for (rows, asks) in
+            [(vec![jo.clone(), al], Ask::LogOff(1001)), (vec![jo, logged_off], Ask::Remove(1001))]
+        {
+            ROWS.set(rows);
+            tx.send(acct::Told::Accounts).unwrap();
+            app.event(MAIN, Event::Wake, &mut test_ctx());
+            app.event(MAIN, Event::Wake, &mut test_ctx());
+            assert_eq!(app.asking.iter().map(|(_, a)| a).collect::<Vec<_>>(), [&asks]);
+        }
+        assert!(APPLIED.take().is_empty());
     }
 
     #[test]

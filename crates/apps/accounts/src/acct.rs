@@ -320,12 +320,16 @@ pub fn password_mode(path: &str, you: bool) -> zbus::Result<PasswordMode> {
 pub enum Told {
     /// The `PasswordMode` of the account at this object path changed.
     Mode(String),
-    /// An account was added, deleted, or switched off or on, here or by another program.
+    /// An account was added, deleted, or switched off or on, here or by another program, or a
+    /// session began, ended or changed.
     Accounts,
 }
 
-/// Posts until the receiver is dropped.
 pub fn follow(told: Poster<Told>) {
+    let sessions = told.clone();
+    reprisebus::thread::start("reprise-accounts-sessions", move || {
+        reprisebus::sessions::follow(|| sessions.post(Told::Accounts));
+    });
     reprisebus::thread::start("reprise-accounts-follow", move || zbus::block_on(follow_bus(told)));
 }
 
