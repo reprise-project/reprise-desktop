@@ -1,6 +1,7 @@
 //! How long each balloon stays up. A clock stands still while the pointer is on the stack. One with
 //! buttons whose sender leaves its time to the server counts down only within `INPUT_RUNS` of user
-//! input, so a user away from the computer finds it still there.
+//! input, so a user away from the computer finds it still there, unless a critical one needs its
+//! place.
 
 use smithay::reexports::calloop::timer::TimeoutAction;
 use std::time::{Duration, Instant};
@@ -9,7 +10,7 @@ use crate::compositor::State;
 
 use super::motion::leave;
 use super::reply::collapse_idle;
-use super::stack::{display_next, step_aside, untimed};
+use super::stack::{Item, display_next, step_aside, untimed};
 use super::{
     Balloon, CRITICAL_YIELD_MS, NotifyView, REASON_EXPIRED, REPLY_IDLE_MS, hovered, index_of,
 };
@@ -67,11 +68,12 @@ pub(super) fn restart(v: &mut NotifyView, i: usize, ms: i32) {
     v.stack[i].clock = clock;
 }
 
-/// The pointer is on the stack, or `b` waits for input and none came since it showed in the last
-/// [`INPUT_RUNS`].
+/// The pointer is on the stack, or `b` waits for input, none came since it showed in the last
+/// [`INPUT_RUNS`] and no critical notification waits behind it.
 pub(super) fn held(v: &NotifyView, b: &Balloon, now: Instant) -> bool {
     let active = v.last_input.is_some_and(|t| t >= b.shown_at && now < t + INPUT_RUNS);
-    hovered(v) || (waits_for_input(b) && !active)
+    let critical_waits = || !v.parked.is_empty() || v.queue.iter().any(Item::critical);
+    hovered(v) || (waits_for_input(b) && !active && !critical_waits())
 }
 
 /// Not while a reply is open, whose own idle time runs; a sender that names a time keeps it.
