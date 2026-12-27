@@ -437,7 +437,7 @@ left-out-skipped = { $path }
 # The same in a box that names other items with their reasons.
 left-out-skipped-among = { $path } (skipped)
 left-out-special = { $path } (it is not a file or a folder)
-left-out-changed = { $path } (it changed while it was moved; the copy holds it as it was before)
+left-out-changed = { $path } (it changed while it was moved; the copy may be incomplete)
 left-out-stuck = { $path } (it was copied but cannot be removed: { $why })
 left-out-stopped = { $path } (the operation stopped before it)
 # A file of an archive, which Extract Here does not put over one there, or of a folder merged into
@@ -453,7 +453,7 @@ left-out-unfinished = { $path } (an unfinished copy is left there: { $why })
 # The same for $count items. Their names follow, a line each, where the box has room for them.
 left-out-skipped-many = { $count } items were skipped
 left-out-special-many = { $count } items (they are not files or folders)
-left-out-changed-many = { $count } items (they changed while they were moved; the copies hold them as they were before)
+left-out-changed-many = { $count } items (they changed while they were moved; the copies may be incomplete)
 left-out-stuck-many = { $count } items (they were copied but cannot be removed: { $why })
 left-out-stopped-many = { $count } items (the operation stopped before them)
 left-out-taken-many = { $count } items (items of those names are there already)
@@ -472,7 +472,7 @@ unfinished-copy-many = { $count } unfinished copies could not be removed. They a
 undated-title = Some Dates Were Not Kept
 undated = Some items have today's date, because the drive or server did not let them keep their own.
 # A move of one item whose source stayed whole.
-left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy holds it as it was before the change.
+left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy may be incomplete. Move { $name } again to replace it.
 left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }
 left-out-kept-stopped = The move was stopped after { $name } was copied, so it is in both places.
 left-out-kept-linked = { $name } was moved, but it also stays where it was. Both are the same file, so a change to one shows in the other.
