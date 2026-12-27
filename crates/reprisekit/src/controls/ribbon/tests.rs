@@ -433,6 +433,45 @@ fn a_minimized_tab_s_drawer_lays_every_group_unfolded() {
 }
 
 #[test]
+fn a_drawer_wider_than_the_screen_scrolls_with_the_wheel_and_to_the_focus() {
+    let b = Bench::plain();
+    let screen = Rect::new(0, 0, CRAMPED, 480);
+    let cx = MenuCtx { within: screen, ..b.cx() };
+    let mut rb = sample(1);
+    let l = b.lay(&rb, CRAMPED);
+    let (x, y) = mid(l.tabs[0]);
+    rb.press(&l, x, y, false, click(x, y, 1000), &cx);
+    let d = rb.drawer.clone().expect("the tab's drawer");
+    assert_eq!(d.rect.width, CRAMPED);
+    let (x, y) = mid(d.rect);
+    let ends = |rb: &Ribbon| {
+        let of = |g: usize| rb.drawer.as_ref().unwrap().group_at(g).unwrap().bounds;
+        (of(0).x, of(d.groups.len() - 1).right())
+    };
+    let margin = ends(&rb).0;
+    assert!(ends(&rb).1 > CRAMPED, "the last group starts off the screen");
+    assert!(!rb.wheel(x, y, -3) && !rb.wheel(x, d.rect.bottom(), 3));
+    while rb.wheel(x, y, 3) {}
+    assert_eq!(ends(&rb).1, CRAMPED - margin, "the wheel ends at the last group");
+    let last = mid(rb.target_rect(&l, cmd(3, 3)).unwrap());
+    assert_eq!(rb.hit(&l, last.0, last.1), Some(cmd(3, 3)));
+    while rb.wheel(x, y, -3) {}
+    assert_eq!(ends(&rb).0, margin);
+
+    let whole = |rb: &Ribbon| {
+        let r = rb.target_rect(&l, rb.focus.unwrap()).unwrap();
+        r.x >= d.rect.x && r.right() <= d.rect.right()
+    };
+    let stops = rb.stops(&l);
+    rb.focus = Some(stops[0]);
+    for (k, t) in [(Key::Prev, stops[stops.len() - 1]), (Key::Next, stops[0])] {
+        rb.key(&l, k, &cx);
+        assert_eq!(rb.focus, Some(t));
+        assert!(whole(&rb), "{k:?}");
+    }
+}
+
+#[test]
 fn hit_maps_each_part_back_and_skips_a_greyed_command() {
     let b = Bench::plain();
     let mut rb = sample(1);

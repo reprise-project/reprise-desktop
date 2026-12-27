@@ -163,11 +163,12 @@ impl Ctx {
         TextUnits::new(reprisekit::theme::text_px(base, self.text_size), base)
     }
 
-    /// For a menu on popups, not one drawn in the window: the largest output, no taller than
+    /// For a menu on popups, not one drawn in the window: the largest output, no larger than
     /// [`Ctx::bounds`]. The window before an output is known.
     pub fn menu_within(&self) -> Rect {
         let (w, h) = self.output_size.unwrap_or(self.size);
-        Rect::new(0, 0, w, self.bounds.map_or(h, |b| h.min(b.1)))
+        let (most_w, most_h) = self.bounds.unwrap_or((w, h));
+        Rect::new(0, 0, w.min(most_w), h.min(most_h))
     }
 
     /// For a menu on popups ([`Ctx::menu_within`]).

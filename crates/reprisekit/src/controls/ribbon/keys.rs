@@ -305,6 +305,9 @@ impl Ribbon {
             Key::Char(_) => return Action::Redraw,
         };
         self.focus = to;
+        if let Some(t) = to {
+            self.reveal(l, t);
+        }
         Action::Redraw
     }
 
