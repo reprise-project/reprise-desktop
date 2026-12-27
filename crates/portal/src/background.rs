@@ -73,10 +73,11 @@ impl Background {
                 let app = if name.trim().is_empty() {
                     crate::remotedesktop::asking(&id)
                 } else {
-                    AskingApp { name, id }
+                    AskingApp { name, id: id.clone() }
                 };
                 let input = crate::permit::Input {
                     parent: None,
+                    app_id: id,
                     app,
                     offer_remember: true,
                     ..Default::default()

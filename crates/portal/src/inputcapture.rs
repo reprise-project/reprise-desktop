@@ -34,6 +34,7 @@ fn permit(
     use crate::permit::{Devices, Input, Kind};
     let input = Input {
         parent,
+        app_id: app_id.into(),
         app: crate::remotedesktop::asking(app_id),
         offer_remember,
         ..Default::default()

@@ -769,8 +769,13 @@ pub(crate) fn display_name(app_id: &str) -> String {
     app_entry(app_id).map_or_else(|| app_id.to_string(), |a| a.name)
 }
 
-/// Who asks where the frontend gave `app_id`, scanning the desktop entries for its name. Blocking.
+/// Who asks where the frontend gave `app_id`, scanning the desktop entries for its name. A host
+/// program without one goes by [`crate::window_app`], whose id only stands in the box. Blocking.
 pub(crate) fn asking(app_id: &str) -> AskingApp {
+    if let Some(pid) = crate::dialog::unnamed() {
+        let apps = || reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+        return crate::window_app(&crate::app_windows(), pid, apps).unwrap_or_default();
+    }
     AskingApp { name: display_name(app_id), id: app_id.into() }
 }
 
