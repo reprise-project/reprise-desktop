@@ -3353,6 +3353,8 @@ fn yes_over_a_changed_file_asks_again_when_it_changed_under_the_box() {
         }
         assert!(!np.answer_box(Some(0)).quit);
         assert!(matches!(np.asks.up(), Some((_, Ask::Changed(_)))));
+        let gone = box_text(&np).expect("the box").contains("was deleted");
+        assert_eq!(gone, under_the_box.is_none());
         let now = std::fs::read_to_string(&path).ok();
         assert_eq!(now.as_deref(), under_the_box);
         assert!(np.dirty());
