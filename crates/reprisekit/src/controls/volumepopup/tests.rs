@@ -1383,20 +1383,23 @@ fn the_speaker_button_is_a_toggle_named_mute() {
 }
 
 #[test]
-fn at_200_percent_the_mute_buttons_speaker_grows_with_the_button() {
+fn at_200_percent_a_buttons_glyph_grows_with_the_button() {
     crate::pins::fonts();
+    let vp = VolumePopup::new(&with_track(&[app("mpv", 8)], track(true)));
+    let speaker: fn(&Layout) -> Rect = |l| col(l, 0).mute;
+    let next: fn(&Layout) -> Rect = |l| l.strip.as_ref().expect("a strip").buttons[2];
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let vp = VolumePopup::new(&one_output(&[app("mpv", 8)]));
-        let glyph = |theme: &Theme| {
-            let (c, l) = drawn(theme, &vp);
-            let mute = col(&l, 0).mute;
-            dark_box(&c, mute.inset(4)).expect("the speaker is inked")
-        };
-        let (one, two) = (glyph(&theme_for(i)), glyph(&theme_for(i).with_form_text(200)));
-        assert!(
-            two.width >= 2 * one.width - 2 && two.height >= 2 * one.height - 2,
-            "{i:?}: the speaker at 200% is {two:?}, twice its 100% {one:?}"
-        );
+        for (name, button) in [("speaker", speaker), ("next", next)] {
+            let glyph = |theme: &Theme| {
+                let (c, l) = drawn(theme, &vp);
+                dark_box(&c, button(&l).inset(4)).expect("the glyph is inked")
+            };
+            let (one, two) = (glyph(&theme_for(i)), glyph(&theme_for(i).with_form_text(200)));
+            assert!(
+                two.width >= 2 * one.width - 2 && two.height >= 2 * one.height - 2,
+                "{i:?} {name}: {two:?} at 200%, {one:?} at 100%"
+            );
+        }
     }
 }
 
