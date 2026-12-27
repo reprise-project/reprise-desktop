@@ -111,11 +111,6 @@ impl Form {
                     noted = None;
                     continue;
                 }
-                Control::GroupTitle(t) => {
-                    label = Some(tree.push(up, key, access::label(r, t, true)));
-                    noted = None;
-                    continue;
-                }
                 Control::Group { title, enabled } => {
                     let mut n = access::named(Role::Group, r, title);
                     if !enabled {

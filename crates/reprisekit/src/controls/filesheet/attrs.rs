@@ -6,8 +6,6 @@ use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, CheckState, LINE_H
 use crate::controls::form::{CHECK, Control, Form, Item, RADIO_ROW};
 use crate::controls::formscroll::FormScroll;
 use crate::raster::{Canvas, Rect};
-use crate::text::TextRenderer;
-use crate::theme::TextUnits;
 
 pub const ADV_OK: &str = "adv_ok";
 pub const ADV_CANCEL: &str = "adv_cancel";
@@ -60,8 +58,6 @@ const ADV_ASKED: Rect = Rect::new(ADV_TEXT_X, 34, ADV_TEXT_W, 3 * LINE_H);
 const ADV_GROUP_X: i32 = 11;
 const ADV_GROUP_W: i32 = 357;
 const ADV_GROUP_H: i32 = 70;
-const ADV_TITLE_DX: i32 = 9;
-const ADV_TITLE_DY: i32 = -5;
 const ADV_CHECK_X: i32 = 21;
 const ADV_DETAILS_X: i32 = 285;
 const ADV_OK_X: i32 = 213;
@@ -73,9 +69,6 @@ pub fn advanced_form(
     subject: Subject,
     icon: Option<Canvas>,
     robots: Option<[CheckState; 2]>,
-    text: &TextRenderer,
-    px: u32,
-    u: TextUnits,
 ) -> Form {
     let is_dir = subject.reaches_folders();
     let (grid, what) = if is_dir { (&FOLDER_ADVANCED, "folder") } else { (&FILE_ADVANCED, "file") };
@@ -94,17 +87,11 @@ pub fn advanced_form(
         items.push(Item::lines("adv_asked", ADV_ASKED, &[&asked]));
     }
     let titles = [
-        (("adv_g0", "adv_gap0", "adv_t0"), &tr!("filesheet-attrs-archive-and-index-attributes")),
-        (("adv_g1", "adv_gap1", "adv_t1"), &tr!("filesheet-attrs-compress-or-encrypt-attributes")),
+        ("adv_g0", tr!("filesheet-attrs-archive-and-index-attributes")),
+        ("adv_g1", tr!("filesheet-attrs-compress-or-encrypt-attributes")),
     ];
-    for (((id, gap, title_id), title), y) in titles.into_iter().zip(grid.groups) {
-        // `Control::Group` would put the title a pixel further right, so the frame goes in untitled
-        // and the title over the gap it leaves.
-        let tw = u.design(text.measure(title, false, px));
-        let tx = ADV_GROUP_X + ADV_TITLE_DX;
-        items.push(Item::group(id, Rect::new(ADV_GROUP_X, y, ADV_GROUP_W, ADV_GROUP_H), ""));
-        items.push(Item::new(gap, Rect::new(tx - 2, y, tw + 4, 2), Control::Blank));
-        items.push(Item::group_title(title_id, tx, y + ADV_TITLE_DY, tw, title));
+    for ((id, title), y) in titles.into_iter().zip(grid.groups) {
+        items.push(Item::group(id, Rect::new(ADV_GROUP_X, y, ADV_GROUP_W, ADV_GROUP_H), &title));
     }
     let labels = [
         tr!("filesheet-attrs-ready", kind = what),

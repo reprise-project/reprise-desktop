@@ -472,7 +472,6 @@ fn a_sets_boxes_have_three_states_only_where_its_items_differ() {
 
 #[test]
 fn a_sets_boxes_speak_of_the_selected_items() {
-    let (t, px) = (text(), px());
     let line = |f: &Form, id: &str| match &f.item(id).expect(id).control {
         Control::Label { text, .. } | Control::Radio { label: text, .. } => text.clone(),
         other => panic!("{other:?}"),
@@ -482,7 +481,7 @@ fn a_sets_boxes_speak_of_the_selected_items() {
         (true, "Choose the settings you want for the selected items"),
     ] {
         let set = Subject::Set { has_dir };
-        let adv = advanced_form(set, None, None, &t, px, TextUnits::ONE);
+        let adv = advanced_form(set, None, None);
         assert_eq!(line(&adv, "adv_first"), first);
         assert_eq!(advanced_size(set), advanced_size(Subject::single(has_dir)));
         assert_eq!(adv.item("adv_asked").is_some(), has_dir);
@@ -514,11 +513,9 @@ fn the_attribute_radios_keep_their_whole_labels_at_200() {
 
 #[test]
 fn the_archive_and_index_boxes_are_live_over_what_was_read() {
-    let (t, px) = (text(), px());
     let read = robots_states(Some([Some(true), None])).unwrap();
     assert_eq!(read, [CheckState::On, CheckState::Mixed]);
-    let mut f =
-        advanced_form(Subject::Set { has_dir: true }, None, Some(read), &t, px, TextUnits::ONE);
+    let mut f = advanced_form(Subject::Set { has_dir: true }, None, Some(read));
     let enabled = |f: &Form, id: &str| f.enabled(id) == Some(true);
     assert!(enabled(&f, ADV_ARCHIVE) && enabled(&f, ADV_INDEX));
     assert!(!enabled(&f, "adv_compress") && !enabled(&f, "adv_encrypt"));
@@ -529,7 +526,7 @@ fn the_archive_and_index_boxes_are_live_over_what_was_read() {
     f.focus_id(ADV_INDEX);
     f.key(Key::Space);
     assert_eq!(robots_moves(read, robots_chosen(&f)), [Some(false), Some(false)]);
-    let greyed = advanced_form(Subject::File, None, None, &t, px, TextUnits::ONE);
+    let greyed = advanced_form(Subject::File, None, None);
     assert!(!enabled(&greyed, ADV_ARCHIVE));
     assert_eq!(greyed.check_state(ADV_ARCHIVE), Some(CheckState::Off));
 }
@@ -772,11 +769,10 @@ fn the_sharing_and_compatibility_pages_have_nothing_to_use() {
 #[test]
 fn the_sharing_page_and_the_attribute_boxes_fit_their_text() {
     let set = Subject::Set { has_dir: true };
-    let over = crate::interfaces::form_overflows(|_, forms, text| {
-        let (px, u) = (forms.fonts.size_px, forms.text);
+    let over = crate::interfaces::form_overflows(|_, _, _| {
         vec![
             ("sharing".into(), sharing_page(None, None)),
-            ("attributes".into(), advanced_form(Subject::Folder, None, None, text, px, u)),
+            ("attributes".into(), advanced_form(Subject::Folder, None, None)),
             ("folder question".into(), attr_form("set read-only", Subject::Folder)),
             ("set question".into(), attr_form("set read-only", set)),
         ]
@@ -879,7 +875,7 @@ fn hidden_stands_for_the_leading_dot() {
 #[test]
 fn advanced_attributes_opens_with_greyed_boxes_and_ok_as_the_default() {
     for subject in [Subject::File, Subject::Folder] {
-        let f = advanced_form(subject, None, None, &text(), px(), TextUnits::ONE);
+        let f = advanced_form(subject, None, None);
         for id in ["adv_archive", "adv_index", "adv_compress", "adv_encrypt"] {
             let check = f.control(id);
             assert!(matches!(check, Some(Control::Check { enabled: false, checked: false, .. })));
@@ -1041,14 +1037,13 @@ fn pin_pages(pin: &str, pages: impl Fn(&Theme, i32) -> Vec<(&'static str, Form, 
 #[test]
 fn the_pages_are_drawn_as_pinned() {
     let values = ["Report", "", "Ann", "", "q3", "first\nsecond"].map(String::from);
-    pin_pages("controls/filesheet_pages", |theme, _| {
-        let t = TextRenderer::load(&theme.fonts);
+    pin_pages("controls/filesheet_pages", |_, _| {
         let own = |name, (page, h): (Form, i32)| (name, page, (SHEET_W, h));
         let summary = summary_page(Some(&values), &PhotoFacts::default());
         let symlink = shortcut_page(&symlink_facts(), None);
         let bin = bin_page(&bin_facts(), "New Rich Text Document", None);
         let advanced = |name, subject| {
-            let form = advanced_form(subject, None, None, &t, theme.fonts.size_px, TextUnits::ONE);
+            let form = advanced_form(subject, None, None);
             (name, form, advanced_size(subject))
         };
         vec![
