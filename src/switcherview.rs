@@ -350,6 +350,8 @@ impl State {
         crate::xwayland::menus::dismiss(self);
         // The panel may have come up under a resting pointer, or taken a window's pointer focus.
         self.repoint_here();
+        // The person did not point there: the label names the window that the keys pick.
+        self.switcher_hover(None);
     }
 
     pub fn switcher_step(&mut self, backwards: bool) {
@@ -1358,6 +1360,21 @@ mod tests {
     fn panel_canvas(h: &Harness) -> Vec<u32> {
         let p = h.state.switcher.panel.as_ref().expect("the panel");
         h.state.scene.buffer_canvas(p.buffer).expect("its canvas")
+    }
+
+    #[test]
+    fn the_pointer_picks_the_named_window_once_it_moves() {
+        let (mut h, _c) = glide_panel("classic", false);
+        let r = h.state.switcher.panel.as_ref().expect("the panel").layout.cells[0];
+        let at = h.state.switcher.panel.as_ref().expect("the panel").layout.rect;
+        let (x, y) = (f64::from(at.x + r.x + r.width / 2), f64::from(at.y + r.y + r.height / 2));
+        h.state.switcher_cancel();
+        h.pointer_to(x, y);
+        h.state.open_switcher(crate::keys::MOD_ALT, false);
+        let hot = |h: &Harness| h.state.switcher.panel.as_ref().expect("the panel").hot;
+        assert_eq!(hot(&h), None);
+        h.pointer_to(x + 2.0, y);
+        assert_eq!(hot(&h), Some(0));
     }
 
     #[test]
