@@ -411,6 +411,8 @@ pub struct Vpn {
     /// `connection.interface-name`, which a WireGuard connection always has.
     pub iface: String,
     pub state: VpnState,
+    /// [`crate::wg::ip6_outside`]
+    pub ip6_outside: bool,
 }
 
 /// NM's `NMActiveConnectionState`: 1 is Connecting, 2 Up.
@@ -871,6 +873,13 @@ pub enum Cmd {
         token: Option<String>,
     },
     VpnDown(String),
+    /// Turn IPv6 on in the WireGuard profile `uuid` ([`crate::wg::with_ip6`]), and connect it again
+    /// when it is `live`.
+    KeepIp6 {
+        uuid: String,
+        live: bool,
+        token: Option<String>,
+    },
     LoadVpn(String),
     /// `sheet` numbers the window that asked, and comes back in [`NmMsg::VpnSaved`].
     SaveWireGuard {
@@ -1213,6 +1222,7 @@ pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)]) -> Vec<Vpn> {
             kind,
             iface: text(&meta, "interface-name"),
             state: VpnState::Down,
+            ip6_outside: crate::wg::ip6_outside(s),
         });
     }
     vpns.sort_by_cached_key(|v| reprisekit::names::natural_key(&v.name));
@@ -1898,6 +1908,7 @@ mod tests {
                     kind: "wireguard".into(),
                     iface: "wg0".into(),
                     state: VpnState::Down,
+                    ip6_outside: false,
                 },
                 Vpn {
                     conn_path: "/Settings/3".into(),
@@ -1906,6 +1917,7 @@ mod tests {
                     kind: "openvpn".into(),
                     iface: String::new(),
                     state: VpnState::Down,
+                    ip6_outside: false,
                 },
             ]
         );

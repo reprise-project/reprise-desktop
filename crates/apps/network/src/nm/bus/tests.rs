@@ -1853,7 +1853,7 @@ fn a_join_whose_key_the_agent_asks_waits_for_a_box_this_session_can_open() {
 }
 
 /// Each command that a sheet, a box or an edit held for the profile `uuid` while it was open.
-fn held_for(uuid: &str) -> [Cmd; 6] {
+fn held_for(uuid: &str) -> [Cmd; 7] {
     let (device, name) = (DEV.to_string(), "Office".to_string());
     let cfg = Box::new(crate::wg::Config::default());
     [
@@ -1874,6 +1874,7 @@ fn held_for(uuid: &str) -> [Cmd; 6] {
             secrets: vec![],
         },
         Cmd::RenameProfile { device, uuid: uuid.into(), name },
+        Cmd::KeepIp6 { uuid: uuid.into(), live: false, token: None },
         Cmd::DeleteVpn(uuid.into()),
     ]
 }
@@ -1888,12 +1889,22 @@ fn what_was_held_open_changes_its_own_profile_with_the_prompt_allowed_or_says_it
     let gone = || Failure::Text(reprisekit::tr!("nm-connection-gone"));
     let other = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     for ((own, elsewhere), call) in (held_for(HOME_UUID).into_iter().zip(held_for(other)))
-        .zip(["Update2", "Update2", "Update", "Update", "Update", "Delete"])
+        .zip(["Update2", "Update2", "Update", "Update", "Update", "Update", "Delete"])
     {
         let name = own.name();
         assert_eq!(run(own), (Ok(()), vec![(call, true)]), "{name}");
         assert_eq!(run(elsewhere), (Err(gone()), vec![]), "{name}");
     }
+}
+
+#[test]
+fn a_tunnel_that_is_up_connects_again_once_ipv6_is_on() {
+    let cmd = Cmd::KeepIp6 { uuid: HOME_UUID.into(), live: true, token: None };
+    let (answer, calls) =
+        on_bus(home, async |c, _| command(c, &cmd, &async_channel::unbounded().0).await);
+    assert_eq!(answer, Ok(None));
+    assert_eq!(*calls.lock().unwrap(), [("Update", true), ("ActivateConnection", true)]);
+    assert_eq!(text(&calls.written()[0].settings["ipv6"], "method"), "link-local");
 }
 
 type Answer = Result<Option<NmMsg>, Failure>;

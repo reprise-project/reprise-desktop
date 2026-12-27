@@ -20,6 +20,7 @@ pub(super) fn cmd_device(cmd: &Cmd) -> Option<&str> {
         | Cmd::RenameProfile { device, .. } => Some(device),
         Cmd::VpnUp { .. }
         | Cmd::VpnDown(_)
+        | Cmd::KeepIp6 { .. }
         | Cmd::LoadVpn(_)
         | Cmd::SaveWireGuard { .. }
         | Cmd::SavePluginVpn { .. }

@@ -844,6 +844,37 @@ pub(super) async fn update(
     call_auth(&p, "Update", &(settings,)).await
 }
 
+async fn vpn_up(
+    conn: &Connection,
+    connection: &str,
+    token: Option<&str>,
+    wakes: &async_channel::Sender<Wake>,
+) -> Result<(), Failure> {
+    let mut agent_asks = false;
+    if let Ok(s) = settings_of(conn, connection).await {
+        let wireguard = (s.get("connection")).is_some_and(|c| text(c, "type") == "wireguard");
+        let asked = match wireguard {
+            true if wireguard_agent_key(&s) => {
+                Asked::WireGuard { unsaved: wireguard_unsaved_keys(&s) }
+            }
+            false if vpn_agent_secret(&s) => Asked::Vpn,
+            _ => Asked::Nothing,
+        };
+        let boxes = expect(&uuid_of(&s), asked, token).await?;
+        let dialog = boxes
+            && !wireguard
+            && (s.get("vpn")).is_some_and(|v| {
+                crate::vpnplugin::Plugins::default()
+                    .find(&text(v, "service-type"))
+                    .is_some_and(|p| p.auth_dialog.is_some())
+            });
+        agent_asks = vpn_asked(asked, boxes, dialog);
+    }
+    let active = activate(conn, connection, "/", "/").await?;
+    follow(conn, active, None, Joining::Vpn { asked: agent_asks }, wakes.clone());
+    Ok(())
+}
+
 /// Run `cmd`; a join, VPN or hotspot NetworkManager accepted is followed until it settles, and its
 /// failure comes back on `wakes`.
 pub(super) async fn command(
@@ -861,32 +892,15 @@ pub(super) async fn command(
             follow(conn, active, Some(device.clone()), joining, wakes.clone());
             Ok(())
         }
-        Cmd::VpnUp { connection, token } => {
-            let mut agent_asks = false;
-            if let Ok(s) = settings_of(conn, connection).await {
-                let wireguard =
-                    (s.get("connection")).is_some_and(|c| text(c, "type") == "wireguard");
-                let asked = match wireguard {
-                    true if wireguard_agent_key(&s) => {
-                        Asked::WireGuard { unsaved: wireguard_unsaved_keys(&s) }
-                    }
-                    false if vpn_agent_secret(&s) => Asked::Vpn,
-                    _ => Asked::Nothing,
-                };
-                let boxes = expect(&uuid_of(&s), asked, token.as_deref()).await?;
-                let dialog = boxes
-                    && !wireguard
-                    && (s.get("vpn")).is_some_and(|v| {
-                        crate::vpnplugin::Plugins::default()
-                            .find(&text(v, "service-type"))
-                            .is_some_and(|p| p.auth_dialog.is_some())
-                    });
-                agent_asks = vpn_asked(asked, boxes, dialog);
+        Cmd::VpnUp { connection, token } => vpn_up(conn, connection, token.as_deref(), wakes).await,
+        Cmd::KeepIp6 { uuid, live, token } => {
+            let conn_path = &by_uuid(conn, uuid).await?;
+            let current = settings_of(conn, conn_path).await?;
+            update(conn, conn_path, crate::wg::with_ip6(current)).await?;
+            match live {
+                true => vpn_up(conn, conn_path, token.as_deref(), wakes).await,
+                false => Ok(()),
             }
-            let active = activate(conn, connection, "/", "/").await?;
-            let joining = Joining::Vpn { asked: agent_asks };
-            follow(conn, active, None, joining, wakes.clone());
-            Ok(())
         }
         Cmd::Hotspot { .. } => hotspot(conn, cmd, wakes).await,
         Cmd::SaveWifi { .. } => {
