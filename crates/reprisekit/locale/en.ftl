@@ -1348,6 +1348,10 @@ locationprompt-question = Allow { $program } to use your location?
 # What a screen reader says for the app id under a question for a permission. Keep more than 40
 # letters before { $id }: a program's name shows at most 40, so none can say this sentence.
 askingapp-id = The system knows this program by the app ID { $id }.
+colorpick-for-app = Color for an app: click a point on the screen.
+colorpick-for = Color for { $app }: click a point on the screen.
+# The tip's second line, under one of the two above.
+colorpick-keys = Or press the arrow keys to move to a point, then press { $enter }. { $esc } or a right click cancels.
 regionselect-shot-app = Screenshot for an app: drag an area.
 regionselect-shot-for = Screenshot for { $app }: drag an area.
 regionselect-shot = Screenshot: drag an area or click a window. Press { $v } to record instead.
