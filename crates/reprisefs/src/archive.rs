@@ -4,15 +4,18 @@
 //! run in the C.UTF-8 locale (names and dates read back exactly) under CPU and memory limits, and
 //! die with the thread that started them. docs/security.md "Extracting archives" has the rules.
 
-use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, MAX_ENTRIES, climbs_out};
+use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, Fence, MAX_ENTRIES, climbs_out};
 use crate::flock::Locked;
+use crate::ops::at::proc_path;
 use crate::progress::Meter;
+use crate::subprocess::wait_group;
 use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
+use std::os::fd::AsFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -206,6 +209,10 @@ pub(crate) fn cpu_secs(bytes: u64) -> u64 {
     BASE_CPU_SECS.saturating_add(bytes / CPU_BYTES_PER_SEC)
 }
 
+pub(crate) fn held_bytes(archive: &std::fs::File) -> u64 {
+    archive.metadata().map_or(0, |m| m.len())
+}
+
 pub(crate) fn archive_bytes(archive: &Path) -> u64 {
     std::fs::metadata(archive).map_or(0, |m| m.len())
 }
@@ -254,22 +261,26 @@ fn limit_in_c(cmd: &mut std::process::Command, cpu_secs: u64) {
     limit(cmd, cpu_secs, None);
 }
 
-/// Starts `argv` with its output piped, in the C.UTF-8 locale and under [`limit`]'s `cpu_secs`,
-/// with `keys` for an encrypted entry, and `zip` open when `argv` names it by its descriptor.
+/// `archive` held for a child, which opens it by the descriptor: its [`Fence::Read`] is of this
+/// file, and a share may show another one under the name by then.
+pub(crate) fn hold(archive: &Path) -> Result<std::fs::File, String> {
+    use crate::ops::at::{c_path, cwd, open_at};
+    let held = c_path(archive).and_then(|p| open_at(cwd(), &p, libc::O_PATH));
+    held.map(std::fs::File::from).map_err(|_| tr!("archive-missing"))
+}
+
+/// Starts `argv`, which names `archive` by its [`proc_path`], with its output piped, in the C.UTF-8
+/// locale and under [`limit`]'s `cpu_secs`, with `keys` for an encrypted entry.
 fn spawn(
     argv: &[OsString],
     cpu_secs: u64,
     keys: &[Key],
-    zip: Option<&std::fs::File>,
+    archive: &std::fs::File,
 ) -> Result<std::process::Child, Failure> {
     #[cfg(test)]
     tests::RUNS.with(|r| r.borrow_mut().push(argv.to_vec()));
-    extract::spawn_keyed(argv, true, keys, |cmd| {
-        limit_in_c(cmd, cpu_secs);
-        if let Some(zip) = zip {
-            crate::subprocess::keep_open(cmd, std::os::fd::AsRawFd::as_raw_fd(zip));
-        }
-    })
+    let fence = Fence::Read(Some(archive.as_fd()));
+    extract::spawn_keyed(argv, true, keys, fence, |cmd| limit_in_c(cmd, cpu_secs))
 }
 
 /// Every file and folder `archive` holds, read from its headers in one `bsdtar -tv` pass. An
@@ -393,13 +404,14 @@ fn list_within(
     left_out: &mut dyn FnMut(Option<&Path>, bool),
 ) -> Result<(Vec<Entry>, u64), String> {
     let why = |f: Failure| f.why();
-    let budget = cpu_secs(archive.metadata().map_or(0, |m| m.len()));
+    let budget = cpu_secs(held_bytes(&archive));
     // On stdin: a share opens `/proc/self/fd/N` by its name again.
     let stdio = (archive.into(), std::process::Stdio::piped());
     let argv = extract::list_argv(Path::new("-"));
     #[cfg(test)]
     tests::RUNS.with(|r| r.borrow_mut().push(argv.clone()));
-    let mut child = extract::spawn_io(&argv, stdio, |cmd| limit_in_c(cmd, budget)).map_err(why)?;
+    let limited = |cmd: &mut std::process::Command| limit_in_c(cmd, budget);
+    let mut child = extract::spawn_io(&argv, stdio, Fence::Read(None), limited).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -430,7 +442,7 @@ fn list_within(
         names <= most_names
     });
     let status = match read {
-        Ok(true) => child.wait().map_err(io),
+        Ok(true) => wait_group(&mut child).map_err(io),
         _ => Err(extract::finish(child, &read).err().map_or_else(String::new, why)),
     };
     let stderr = drain.join().unwrap_or_default();
@@ -940,9 +952,11 @@ fn zip_time(r: &ZipRecord) -> Option<i64> {
 /// enough, as Extract asks for another key; if bsdtar finds none by name, the whole zip's start.
 pub fn try_key(archive: &Path, key: &Key, m: &Meter) -> Result<bool, String> {
     let names = zip_locked(archive, KEY_CHECKS).map_or_else(Vec::new, |(_, n)| n);
+    let held = hold(archive)?;
+    let at = proc_path(held.as_fd());
     let mut refused = false;
     for name in names.iter().filter_map(|n| clean(n)) {
-        match opens(archive, &open_argv(archive, &name), key, m)? {
+        match opens(&held, &open_argv(&at, &name), key, m)? {
             Some(true) => return Ok(true),
             Some(false) => refused = true,
             None => {}
@@ -951,16 +965,21 @@ pub fn try_key(archive: &Path, key: &Key, m: &Meter) -> Result<bool, String> {
     if refused {
         return Ok(false);
     }
-    let whole = ["bsdtar", "-xO", "-f"].map(OsString::from).into_iter().chain([archive.into()]);
-    Ok(opens(archive, &whole.collect::<Vec<_>>(), key, m)? == Some(true))
+    let whole = ["bsdtar", "-xO", "-f"].map(OsString::from).into_iter().chain([at.into()]);
+    Ok(opens(&held, &whole.collect::<Vec<_>>(), key, m)? == Some(true))
 }
 
 /// By [`KEY_CHECK_BYTES`] of output with no error after the ask for the key, or a clean end. None
 /// when no entry has the name in `argv`.
-fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<Option<bool>, String> {
-    let budget = cpu_secs(archive_bytes(archive).saturating_add(KEY_CHECK_BYTES));
+fn opens(
+    archive: &std::fs::File,
+    argv: &[OsString],
+    key: &Key,
+    m: &Meter,
+) -> Result<Option<bool>, String> {
+    let budget = cpu_secs(held_bytes(archive).saturating_add(KEY_CHECK_BYTES));
     let why = |f: Failure| f.why();
-    let mut child = spawn(argv, budget, std::slice::from_ref(key), None).map_err(why)?;
+    let mut child = spawn(argv, budget, std::slice::from_ref(key), archive).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -980,7 +999,7 @@ fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<Opti
         let _ = child.kill();
     }
     let status = match far_enough {
-        true => child.wait().map_err(io),
+        true => wait_group(&mut child).map_err(io),
         false => extract::finish_status(child, &read).map_err(why),
     };
     let stderr = drain.join().unwrap_or_default();
@@ -1012,12 +1031,13 @@ pub(crate) fn decrypts_whole(
     (cpu, read): (u64, &mut dyn FnMut(u64)),
     m: &Meter,
 ) -> Result<bool, String> {
-    let fd = std::os::fd::AsRawFd::as_raw_fd(zip);
+    // The rewrite of a zip on a share can have it open to write, which the child is not to get.
+    let zip = hold(&proc_path(zip.as_fd()))?;
     let argv: Vec<OsString> = (["bsdtar", "-xO", "-f"].map(OsString::from).into_iter())
-        .chain([format!("/proc/self/fd/{fd}").into()])
+        .chain([proc_path(zip.as_fd()).into()])
         .collect();
     let why = |f: Failure| f.why();
-    let mut child = spawn(&argv, cpu, std::slice::from_ref(key), Some(zip)).map_err(why)?;
+    let mut child = spawn(&argv, cpu, std::slice::from_ref(key), &zip).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -2132,9 +2152,11 @@ pub fn read_head(
     end: std::time::Instant,
 ) -> Result<Vec<u8>, String> {
     let cap = usize::try_from(cap).unwrap_or(usize::MAX);
-    let budget = cpu_secs(archive_bytes(archive).saturating_add(cap as u64));
+    let held = hold(archive)?;
+    let budget = cpu_secs(held_bytes(&held).saturating_add(cap as u64));
     let keys = key.map_or(&[][..], std::slice::from_ref);
-    let mut child = spawn(&open_argv(archive, entry), budget, keys, None).map_err(|f| f.why())?;
+    let argv = open_argv(&proc_path(held.as_fd()), entry);
+    let mut child = spawn(&argv, budget, keys, &held).map_err(|f| f.why())?;
     let no_pipe = || extract::no_pipe().why();
     let out = child.stdout.take().ok_or_else(no_pipe)?;
     let mut err = child.stderr.take().ok_or_else(no_pipe)?;
@@ -2158,7 +2180,7 @@ pub fn read_head(
     if !matches!(read, Ok(true)) {
         let _ = child.kill();
     }
-    let status = child.wait();
+    let status = wait_group(&mut child);
     let stderr = drain.join().unwrap_or_default();
     match read {
         Err(e) => Err(io(e)),
@@ -2189,9 +2211,10 @@ fn copy_out_within(
     m.set_phase(Phase::Copying);
     m.set_current(name);
     let mut done = Totals::default();
+    let held = hold(archive.0)?;
     write_entries(
-        archive,
-        (&open_argv(archive.0, &entry.path), 1),
+        (&held, archive.1),
+        (&open_argv(&proc_path(held.as_fd()), &entry.path), 1),
         into,
         &[(entry, to.clone())],
         |_| 0o400,
@@ -2216,7 +2239,7 @@ enum Put {
 /// Splits what `argv` makes bsdtar write, out of `among` entries, into `files` in archive order.
 /// None is left when their sizes are not the listed ones or `m` stops it.
 fn write_entries(
-    (archive, key): (&Path, Option<&Key>),
+    (archive, key): (&std::fs::File, Option<&Key>),
     (argv, among): (&[OsString], usize),
     into: &Path,
     files: &[(&Entry, PathBuf)],
@@ -2243,10 +2266,10 @@ fn write_entries(
     let made = to.made;
     let tool = |f: Failure| failed(made, f.why());
     let bytes = (files.iter()).fold(0u64, |n, (e, _)| n.saturating_add(e.size));
-    let budget = cpu_secs(archive_bytes(archive).saturating_add(bytes))
+    let budget = cpu_secs(held_bytes(archive).saturating_add(bytes))
         .saturating_add(among as u64 * argv.len() as u64 / MATCHES_PER_SEC);
     let keys = key.map_or(&[][..], std::slice::from_ref);
-    let mut child = spawn(argv, budget, keys, None).map_err(tool)?;
+    let mut child = spawn(argv, budget, keys, archive).map_err(tool)?;
     let out = child.stdout.take().ok_or_else(|| tool(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| tool(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -2270,7 +2293,7 @@ fn write_entries(
     if copied.is_err() {
         let _ = child.kill();
     }
-    let status = child.wait();
+    let status = wait_group(&mut child);
     let stderr = drain.join().unwrap_or_default();
     let made = to.made;
     // A child killed here for writing too much died of SIGKILL too, not of its CPU limit.
@@ -2604,11 +2627,13 @@ fn copy_tree_within(
             None => single.append(&mut own),
         }
     }
+    let held = hold(archive.0)?;
+    let (from, at) = ((&held, archive.1), proc_path(held.as_fd()));
     let mut run = |argv: Vec<OsString>, batch: &[(&Entry, PathBuf)]| {
         if m.cancelled() {
             return Err(Failure::Cancelled.why());
         }
-        write_entries(archive, (&argv, entries.len()), into, batch, copied_mode, m, |put| {
+        write_entries(from, (&argv, entries.len()), into, batch, copied_mode, m, |put| {
             let k = match put {
                 Put::Wrote(k, n) => {
                     done.bytes = done.bytes.saturating_add(n);
@@ -2631,7 +2656,7 @@ fn copy_tree_within(
     };
     if !whole.is_empty() {
         let argv = ["bsdtar", "-xO", "-f"].map(OsString::from).into_iter();
-        run(argv.chain([archive.0.into()]).chain(args).collect(), &sorted(whole))?;
+        run(argv.chain([at.clone().into()]).chain(args).collect(), &sorted(whole))?;
     }
     let single = sorted(single);
     // With several names bsdtar goes on to the end of its last match, writing a later copy of a
@@ -2654,7 +2679,7 @@ fn copy_tree_within(
             .count()
             .max(1);
         let (batch, after) = rest.split_at(take);
-        run(members_argv(archive.0, batch.iter().map(|(e, _)| e.path.as_path())), batch)?;
+        run(members_argv(&at, batch.iter().map(|(e, _)| e.path.as_path())), batch)?;
         rest = after;
     }
     if m.cancelled() {
@@ -3377,7 +3402,8 @@ pub(crate) mod tests {
     #[test]
     fn a_child_over_its_cpu_limit_reads_as_taking_too_long() {
         let argv = ["sh", "-c", "while :; do :; done"].map(OsString::from);
-        let mut child = spawn(&argv, 1, &[], None).unwrap();
+        let null = std::fs::File::open("/dev/null").unwrap();
+        let mut child = spawn(&argv, 1, &[], &null).unwrap();
         let status = child.wait().unwrap();
         assert!(ran_out(&status), "{status:?}");
         assert_eq!(cpu_secs(0), BASE_CPU_SECS);

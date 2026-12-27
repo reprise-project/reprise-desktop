@@ -14,7 +14,9 @@ use crate::archive::{self, Entry, Key, Kind, Scratch, Store, io};
 use crate::archivecopy::{Sum, ZipEntry};
 use crate::compress::{Surveyed, tell_left};
 use crate::dropdata;
-use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, Written};
+use crate::extract::{
+    self, ArchiveEvent, ArchiveJob, Failure, Fence, ForUndo, MAX_ENTRIES, Written,
+};
 use crate::flock::Locked;
 use crate::ops::{DropOp, LeftOut, on_a_line, put_in_until};
 use crate::progress::{self, Meter, Phase, Totals};
@@ -2148,8 +2150,8 @@ fn run(
             archive::limit(cmd, cpu, fsize);
         };
         let spawned = match keys {
-            [] => extract::spawn_io(argv, (input, output), env),
-            keys => extract::spawn_keyed_io(argv, output, keys, |cmd| {
+            [] => extract::spawn_io(argv, (input, output), Fence::None, env),
+            keys => extract::spawn_keyed_io(argv, output, keys, Fence::None, |cmd| {
                 env(cmd);
                 crate::subprocess::keep_open(cmd, zip_fd);
             }),
