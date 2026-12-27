@@ -367,12 +367,14 @@ impl DiskUsage {
             && let Some(up) = self.at.ancestors().find(|p| folder(p).is_some())
         {
             at = folder(up);
+            // Back leaves the folder shown, and what went with the one that is gone.
+            if let Some(gone) = self.at.ancestors().take_while(|p| *p != up).last() {
+                self.back.retain(|p| !p.starts_with(gone));
+                self.back.dedup();
+            }
             self.at = up.to_path_buf();
             self.list.view.top = 0;
-            // Back leaves the folder shown.
-            while self.back.last() == Some(&self.at) {
-                self.back.pop();
-            }
+            self.back.pop_if(|p| *p == self.at);
         }
         self.list.view.rows.lines =
             at.map_or_else(Vec::new, |at| model::lines(&t, at, self.sort.0, self.sort.1));

@@ -159,13 +159,14 @@ fn a_refreshed_subfolder_shows_no_rows_until_the_count_reaches_it() {
 fn a_subfolder_gone_after_a_count_gives_way_to_the_nearest_folder_left() {
     let t = tempfile::tempdir().unwrap();
     let r = t.path();
-    fs::create_dir_all(r.join("a/b/target")).unwrap();
+    fs::create_dir_all(r.join("a/b/c/target")).unwrap();
     fs::create_dir(r.join("target")).unwrap();
     r.file("a/left", b"l");
     let ctx = test_ctx(reprisekit::theme::Theme::default());
     let mut d = counted(r);
     d.go(r.join("a"), true);
     d.go(r.join("a/b"), true);
+    d.go(r.join("a/b/c"), true);
     d.sync();
     pick(&mut d, "target");
     fs::remove_dir_all(r.join("a/b")).unwrap();
