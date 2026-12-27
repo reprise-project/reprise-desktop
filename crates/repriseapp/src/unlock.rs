@@ -195,7 +195,7 @@ impl Unlock {
         let dy = if words.confirm.is_some() { CONFIRM_DY } else { 0 };
         let mut items = vec![
             Item::picture("icon", ICON, icon),
-            Item::lines("message", message_rect(refs.len()), &refs),
+            Item::lines("message", message_rect(refs.len()), &refs).named(&*words.message),
             Item::label(
                 "passphrase_l",
                 Rect::new(LABEL_X, FIELD_Y + LABEL_DY, 100, LINE_H),
@@ -230,6 +230,7 @@ impl Unlock {
         form.focus_id("passphrase");
         let band_y = BTN_Y + dy - form::BAND_ABOVE;
         form.band = Some(Rect::new(0, band_y, CLIENT.0, CLIENT.1 + dy - band_y));
+        form.set_question(&["message"]);
         Unlock {
             volume,
             words,
@@ -564,6 +565,10 @@ mod tests {
 
         d.input(Event::Resized, &mut ctx);
         assert_eq!(height(&d), Some(3 * LINE_H), "three lines after it");
+        let mut tree = Tree::window(d.title(), CLIENT);
+        d.access(&mut tree, &ctx);
+        let window = tree.get(reprisekit::access::ROOT).unwrap();
+        assert_eq!(window.description(), Some(&*message(LONG_NAME)), "a reader hears all of it");
         let fresh = Unlock::open("sdc".into(), LONG_NAME, &mut ctx);
         assert_eq!(height(&fresh), Some(3 * LINE_H), "three lines when opened");
     }

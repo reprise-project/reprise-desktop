@@ -143,6 +143,12 @@ impl Form {
         self.arm = Some(Arm::default());
     }
 
+    /// `items` are all that the form's window asks: a reader says them as it opens, in this order.
+    /// The app id stands before each text that the asking program may have written whole.
+    pub fn set_question(&mut self, items: &[&'static str]) {
+        self.question = items.to_vec();
+    }
+
     /// See [`Arm::prompt`].
     pub fn set_armed(&mut self) {
         self.arm = Some(Arm::prompt(Instant::now()));

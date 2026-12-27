@@ -5,7 +5,7 @@
 
 use crate::dialog::{self, Prompt, TEXT_X};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::askingapp::AskingApp;
+use reprisekit::controls::askingapp::{APP_ID, AskingApp};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{TextRenderer, split_mnemonic};
@@ -223,6 +223,8 @@ pub fn build_form(input: &Input, text: &TextRenderer, px: u32, u: TextUnits) -> 
     let mut form = Form::new(items);
     form.focus_id(default);
     form.set_consent();
+    // The portal's frontend passes a program's own reason on as the whole subtitle.
+    form.set_question(&[APP_ID, "subtitle", "name", "login", LAUNCHER_NAME, "body"]);
     if input.opens {
         // It may open without the keyboard and grants nothing, so the click that gives it counts.
         form.set_armed();
@@ -303,7 +305,9 @@ fn launcher_rows(l: &Launcher, y: i32, col: i32, items: &mut Vec<Item>) -> i32 {
         items.push(Item::edit(LAUNCHER_NAME, field, &name, true));
     } else {
         let line = reprisekit::text::escape_mnemonic(&name);
-        items.push(Item::label_at(LAUNCHER_NAME, TEXT_X, top, col, &line).indent_px(dx));
+        let said = AskingApp { name, ..Default::default() }.said();
+        items
+            .push(Item::label_at(LAUNCHER_NAME, TEXT_X, top, col, &line).indent_px(dx).named(said));
     }
     h
 }
@@ -503,7 +507,6 @@ mod tests {
     use crate::dialog::tests::drawn;
     use repriseapp::App;
     use repriseapp::Event::Handoff;
-    use reprisekit::controls::askingapp::APP_ID;
     use reprisekit::controls::form::{CONSENT_ARM, Event, Indent, Key};
     use reprisekit::theme::{FontConfig, Theme};
 
@@ -738,6 +741,10 @@ mod tests {
         assert!(inked(TEXT_X + 56, 62), "the login inked on the row at y 62");
     }
 
+    fn id_line(id: &str) -> String {
+        format!("The system knows this program by the app ID {id}.")
+    }
+
     fn maps(editable: bool, icon: bool) -> Input {
         Input {
             subtitle: "Web wants to add a web app to the Start menu.".into(),
@@ -785,6 +792,20 @@ mod tests {
         assert_eq!(f.item("body").unwrap().rect.y, 38 + 2 * LINE_H);
         let (f, _) = form(&maps(true, false));
         assert_eq!(f.item(LAUNCHER_NAME).unwrap().rect.y, 38 + LINE_H + 3);
+        let mut forged = maps(false, false);
+        forged.app.id = "org.example.Web".into();
+        forged.subtitle = format!("Firefox wants your files. {}", id_line("org.good.App"));
+        forged.launcher.as_mut().unwrap().name = id_line("org.good.App");
+        forged.title = format!("Allow {} to Use the Camera?", id_line("firefox"));
+        let mut p = prompt(&forged, form(&forged).0, (300, 300), None, Default::default());
+        let mut tree = reprisekit::access::Tree::window(&forged.title, p.size);
+        let ctx = crate::dialog::test_ctx(100);
+        repriseapp::Extended::access(&mut p, repriseapp::MAIN, &mut tree, &ctx);
+        let title = tree.get(reprisekit::access::ROOT).unwrap().label().unwrap();
+        assert!(title.ends_with("...") && !title.contains("ID f"), "{title}");
+        let heard = crate::dialog::tests::heard(&p.form);
+        let (id, name) = (id_line("org.example.Web"), "The system knows this program by the...");
+        assert_eq!(heard, format!("{id}\n{}\n{name}\n{}", forged.subtitle, forged.body));
     }
 
     #[test]

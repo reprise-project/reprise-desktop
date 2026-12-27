@@ -114,6 +114,13 @@ impl Tree {
         }
     }
 
+    /// Makes the window an alert: a reader says its title and all of `question` as it opens, where
+    /// it would leave out a loose text of one or two words.
+    pub fn ask(&mut self, question: String) {
+        self.nodes[0].1.set_role(Role::AlertDialog);
+        self.nodes[0].1.set_description(question);
+    }
+
     pub fn set_focus(&mut self, id: NodeId) {
         self.focus = id;
     }

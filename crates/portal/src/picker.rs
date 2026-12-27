@@ -358,6 +358,7 @@ fn build_form(
     let mut f = Form::new(items);
     f.focus_id("tree");
     f.set_consent();
+    f.set_question(&["prompt", APP_ID, "note"]);
     f
 }
 
@@ -990,6 +991,11 @@ mod tests {
         assert_eq!(prompt(&rows()), both);
         assert_eq!(prompt(&screens), "Meet wants to see your screen.");
         assert_eq!(prompt(&windows), "Meet wants to see one of your windows.");
+        let meet = AskingApp { id: "org.example.Meet".into(), ..meet };
+        let f = build_form(Purpose::Share, &rows(), None, None, None, None, &meet, |_| None);
+        let end = "The system knows this program by the app ID org.example.Meet.\n\
+                   Choose one to share. It will see everything shown on it.";
+        assert_eq!(crate::dialog::tests::heard(&f), format!("{both}\n{end}"));
     }
 
     #[test]

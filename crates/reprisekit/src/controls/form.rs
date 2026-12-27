@@ -344,6 +344,8 @@ pub struct Form {
     hosted: bool,
     /// See [`Form::set_consent`].
     consent: bool,
+    /// See [`Form::set_question`].
+    question: Vec<&'static str>,
     /// Set on an armed form, a consent one included.
     arm: Option<Arm>,
     /// The edit the last paste key was pressed in, by index and id.
@@ -670,6 +672,7 @@ impl Form {
             rendered: Rendered::default(),
             hosted: false,
             consent: false,
+            question: Vec::new(),
             arm: None,
             paste_to: None,
             clicks: DoubleClick::default(),

@@ -409,6 +409,15 @@ mod tests {
     }
 
     #[test]
+    fn a_reader_hears_which_network_the_key_is_for_as_the_box_opens() {
+        let (ctx, mut app) = focused_box();
+        let mut tree = Tree::window("T", ctx.size);
+        app.access(box_win(1), &mut tree, &ctx);
+        let said = tree.get(reprisekit::access::ROOT).unwrap().description().unwrap_or_default();
+        assert!(said.contains("u-1"), "{said:?}");
+    }
+
+    #[test]
     fn the_close_box_answers_as_cancel_does() {
         let (mut ctx, mut app) = focused_box();
         let (done, answer) = async_channel::bounded(1);

@@ -136,6 +136,7 @@ impl SecretBox {
         form.band = Some(Rect::new(0, top, CLIENT_W, height - top));
         let empty = ids.iter().find(|(id, _)| form.edit_text(id).is_empty());
         form.focus_id(empty.unwrap_or(&ids[0]).0);
+        form.set_question(&["intro", "note"]);
         let asked = if vpn { Asked::Vpn(Default::default()) } else { asked.clone() };
         let size = (CLIENT_W, height);
         let (caps_lock, retyped) = (false, false);

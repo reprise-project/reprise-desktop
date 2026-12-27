@@ -1337,6 +1337,9 @@ batchrename-bad-names =
        *[other] { $count } new names cannot be used.
     }
 locationprompt-question = Allow { $program } to use your location?
+# What a screen reader says for the app id under a question for a permission. Keep more than 40
+# letters before { $id }: a program's name shows at most 40, so none can say this sentence.
+askingapp-id = The system knows this program by the app ID { $id }.
 regionselect-shot-app = Screenshot for an app: drag an area.
 regionselect-shot-for = Screenshot for { $app }: drag an area.
 regionselect-shot = Screenshot: drag an area or click a window. Press { $v } to record instead.
