@@ -12,6 +12,14 @@ use crate::raster::Rect;
 
 use super::WindowId;
 
+/// The popups of `root` as they stack, a menu before the one that it opened: the library lists the
+/// topmost first.
+pub(crate) fn bottom_up(root: &WlSurface) -> Vec<(PopupKind, Point<i32, Logical>)> {
+    let mut open: Vec<_> = PopupManager::popups_for_surface(root).collect();
+    open.reverse();
+    open
+}
+
 impl State {
     pub(super) fn scene_surface_origin(&self, w: WindowId) -> (i32, i32) {
         self.win(w).and_then(|x| self.scene.coords(x.surface)).map_or((0, 0), |(p, _)| (p.x, p.y))
@@ -22,8 +30,7 @@ impl State {
             return;
         };
         let content = win.content;
-        let open: Vec<(PopupKind, Point<i32, Logical>)> =
-            PopupManager::popups_for_surface(win.wl_surface()).collect();
+        let open = bottom_up(win.wl_surface());
         let mut kept = Vec::new();
         let mut old = win.popups.clone();
         for (popup, offset) in open {
