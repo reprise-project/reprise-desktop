@@ -60,6 +60,11 @@ impl State {
         (self.prompt_pid(p)).is_some_and(|p| u32::try_from(p) == Ok(pid) && asks_passphrases(p))
     }
 
+    /// Whether one of Reprise's own programs asks for a password in `x`.
+    pub(crate) fn is_password_box(&self, x: &crate::window::Window) -> bool {
+        x.asks && (x.password || self.prompt_pid(x.id).is_some_and(asks_passphrases))
+    }
+
     /// A press or key goes to `to`. Only the person's own counts: a program's could pick its moment.
     pub(crate) fn note_password_input(&mut self, to: Option<&Client>) {
         let Some(to) = to.filter(|_| self.inputproto.source.is_person()) else {
@@ -67,9 +72,8 @@ impl State {
         };
         let pid = (to.get_data::<ClientState>()).and_then(|d| d.peer_pid());
         let boxes = |pid| {
-            (self.windows.iter()).filter(|x| x.asks && x.mapped).any(|x| {
-                self.prompt_pid(x.id) == Some(pid) && (x.password || asks_passphrases(pid))
-            })
+            (self.windows.iter())
+                .any(|x| x.mapped && self.is_password_box(x) && self.prompt_pid(x.id) == Some(pid))
         };
         if pid.is_some_and(boxes) {
             self.password_typed = Some((to.id(), std::time::Instant::now()));
