@@ -717,6 +717,8 @@ fn each_state_is_pinned_in_every_look_at_scale_1_and_2() {
             }
         }
     }
+    let grown = render(&Theme::default().with_form_text(200), &sample(1), 2 * WIDE, 1);
+    got.push(("classic 200% 1 rest".into(), fnv(&grown)));
     crate::pins::check("controls/ribbon", &got);
 }
 

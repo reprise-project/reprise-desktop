@@ -167,10 +167,11 @@ fn main_width(
 }
 
 fn drop_width(big: bool, item: &Item, m: &ToolbarMetrics, u: TextUnits) -> i32 {
+    let arrow_growth = 5 * (u.small() - 1);
     match (big, is_split(item)) {
         (false, _) => u.len(DROP_W),
-        (true, true) => m.split_drop,
-        (true, false) => BIG_DROP_W,
+        (true, true) => m.split_drop + arrow_growth,
+        (true, false) => BIG_DROP_W + arrow_growth,
     }
 }
 
@@ -414,7 +415,7 @@ pub fn draw(
     px: u32,
     glass_ink: Option<Color>,
 ) {
-    let (s, u) = (p.s, p.text);
+    let (s, u, k) = (p.s, p.text, p.small_k());
     let m = &p.look.controls_at_100().toolbar;
     let icon_px = icon_side(u, r.height, m.height);
     look::draw_background(c, p, r.scaled(s));
@@ -489,12 +490,12 @@ pub fn draw(
             };
             if tb.big {
                 let dy = if split.is_some() { m.split_arrow_dy } else { VIEWS_ARROW_DY };
-                draw_small_arrow(c, s, Rect { y: arrow_r.y + dy * s, ..arrow_r }, color);
+                draw_small_arrow(c, k * s, Rect { y: arrow_r.y + dy * s, ..arrow_r }, color);
             } else {
-                // The 5x3 arrow keeps its px; its centre moves with the grown button.
-                let x0 = sr.right() - (u.len(2 * ARROW_RIGHT - 5) + 5) / 2 * s + off;
-                let y0 = sr.y + (u.len(2 * ARROW_DY + 3) - 3) / 2 * s + off;
-                draw_small_arrow(c, s, Rect::new(x0, y0, 5 * s, 3 * s), color);
+                let (w, h) = (5 * k, 3 * k);
+                let x0 = sr.right() - (u.len(2 * ARROW_RIGHT - 5) + w) / 2 * s + off;
+                let y0 = sr.y + (u.len(2 * ARROW_DY + 3) - h) / 2 * s + off;
+                draw_small_arrow(c, k * s, Rect::new(x0, y0, w * s, h * s), color);
             }
         }
     }
@@ -648,10 +649,10 @@ mod tests {
         assert_eq!(red.last(), Some(&(38, 37)), "the icon's bottom-right");
         let views = rects[2];
         let arrow: Vec<i32> =
-            (views.x..views.right()).filter(|&x| c.get(x, 21) == cs.button_text.argb()).collect();
+            (views.x..views.right()).filter(|&x| c.get(x, 20) == cs.button_text.argb()).collect();
         assert_eq!(
             arrow,
-            (views.right() - 15..views.right() - 10).collect::<Vec<_>>(),
+            (views.right() - 18..views.right() - 8).collect::<Vec<_>>(),
             "the arrow's top row"
         );
     }
@@ -724,16 +725,19 @@ mod tests {
     }
 
     #[test]
-    fn a_big_drop_arrow_is_5_px_wide_at_x_30() {
+    fn a_big_drop_arrow_is_5_px_wide_at_x_30_and_10_at_200_percent() {
         let cs = Theme::default().colors;
         let tb = ToolBar { big: true, ..small(vec![drop_button(VIEWS, None, true)]) };
         let r = Rect::new(0, 0, VIEWS_W, BIG_HEIGHT);
-        let mut c = Canvas::new(VIEWS_W as u32, BIG_HEIGHT as u32).filled(cs.button_face);
-        draw(&mut c, &renderer(), &classic_paint(&cs, 1), &tb, r, &[r], 11, None);
-        let inked: Vec<i32> = (0..VIEWS_W)
-            .filter(|&x| (0..BIG_HEIGHT).any(|y| c.get(x, y) == cs.button_text.argb()))
-            .collect();
-        assert_eq!(inked, [30, 31, 32, 33, 34]);
+        for (px, want) in [(11, 30..35), (22, 25..35)] {
+            let p = Paint { text: TextUnits::new(px, 11), ..classic_paint(&cs, 1) };
+            let mut c = Canvas::new(VIEWS_W as u32, BIG_HEIGHT as u32).filled(cs.button_face);
+            draw(&mut c, &renderer(), &p, &tb, r, &[r], px, None);
+            let inked: Vec<i32> = (0..VIEWS_W)
+                .filter(|&x| (0..BIG_HEIGHT).any(|y| c.get(x, y) == cs.button_text.argb()))
+                .collect();
+            assert_eq!(inked, want.collect::<Vec<_>>(), "{px} px text");
+        }
     }
 
     #[test]
