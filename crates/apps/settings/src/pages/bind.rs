@@ -524,6 +524,7 @@ const GREYED: &[(Page, &[&str], Lit)] = &[
     ),
     (Page::Touchpad, &["two_finger_tap_right_click"], |s| s.touchpad_enabled && s.tap_to_click),
     (Page::Touchpad, &["gesture_fingers"], |s| s.touchpad_enabled && s.gestures_enabled),
+    (Page::Keyboard, &["repeat_delay"], |s| s.repeat_rate > 0),
     (Page::TextKeys, &["sticky_lock", "sticky_two_keys_off"], |s| s.sticky_keys),
     (Page::TextKeys, &["slow_keys_delay"], |s| s.slow_keys),
     (Page::TextKeys, &["bounce_keys_delay"], |s| s.bounce_keys),

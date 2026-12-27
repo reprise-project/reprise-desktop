@@ -233,9 +233,13 @@ fn the_switch_note_follows_the_next_layout_keys() {
 }
 
 #[test]
-fn key_repeat_turned_off_shows_as_a_rate_of_zero() {
-    let s = with(&Settings { repeat_rate: 0, ..Settings::default() });
-    assert_eq!(s.pages[Page::Keyboard.index()].spin("repeat_rate").unwrap().value(), 0);
+fn key_repeat_turned_off_shows_as_a_rate_of_zero_and_greys_its_delay() {
+    for (rate, delays) in [(0, false), (1, true)] {
+        let s = with(&Settings { repeat_rate: rate, ..Settings::default() });
+        let page = &s.pages[Page::Keyboard.index()];
+        assert_eq!(i64::from(page.spin("repeat_rate").unwrap().value()), rate);
+        assert_eq!(page.enabled("repeat_delay"), Some(delays), "{rate}");
+    }
 }
 
 #[test]
