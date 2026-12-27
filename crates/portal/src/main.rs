@@ -145,6 +145,8 @@ pub(crate) fn sender(hdr: &zbus::message::Header<'_>) -> String {
 struct Open {
     /// The unique name that made it.
     name: String,
+    /// The program whose leaving the bus closes the box ([`Frontend::follow`]).
+    follows: Option<String>,
     app_id: String,
     sandboxed: bool,
     cancel: Arc<AtomicBool>,
@@ -267,6 +269,7 @@ impl Caller {
         }
         ledger.open.push(Open {
             name: self.name.clone(),
+            follows: None,
             app_id: app_id.to_owned(),
             sandboxed,
             cancel: cancel.clone(),
@@ -312,10 +315,20 @@ impl Frontend {
         *lock(&self.owner) = owner;
     }
 
-    /// Cancel every request `name` made that still has a dialog up.
+    /// Cancel every request `name` made, or that follows it, that still has a dialog up.
     fn cancel_requests_of(&self, name: &str) {
-        for o in lock(&self.requests).open.iter().filter(|o| o.name == name) {
+        let ours = |o: &&Open| o.name == name || o.follows.as_deref() == Some(name);
+        for o in lock(&self.requests).open.iter().filter(ours) {
             o.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Close the box of `cancel`'s request `handle` once the program that asked leaves the bus: the
+    /// frontend holds its own Close back while a location, screenshot or background box is up.
+    fn follow(&self, cancel: &Arc<AtomicBool>, handle: &str) {
+        let mut ledger = lock(&self.requests);
+        if let Some(o) = (ledger.open.iter_mut()).find(|o| Arc::ptr_eq(&o.cancel, cancel)) {
+            o.follows = trusted::request_sender(handle);
         }
     }
 
@@ -547,10 +560,8 @@ pub(crate) enum OnLeave {
     Stay,
 }
 
-/// The `Request` object at a call's handle. The frontend hands the app the handle before the
-/// call arrives, so a call that awaits anything before its box serves this first: a Close
-/// meanwhile then lands here. The frontend's Close ([`OnLeave`]) or `asker` leaving the bus closes it.
-/// [`Served::end`] takes it down.
+/// The `Request` object at a call's handle, until [`Served::end`]. A call that awaits anything
+/// before its box serves this first: the app has the handle already, and a Close may come.
 pub(crate) struct Served<'a> {
     server: &'a zbus::ObjectServer,
     handle: ObjectPath<'a>,
@@ -621,7 +632,9 @@ impl<'a> Served<'a> {
         };
         // No Close comes for a program that left before this call, and one that came before `hold`
         // had no ledger entry to mark.
-        if on_leave == OnLeave::Stay && asker.frontend.requester_left(handle.as_str()).await {
+        if on_leave == OnLeave::Close {
+            asker.frontend.follow(&cancel, handle.as_str());
+        } else if asker.frontend.requester_left(handle.as_str()).await {
             asker.frontend.leave(&cancel);
         }
         Ok(Served {
@@ -2865,9 +2878,11 @@ mod tests {
     }
 
     #[test]
-    fn a_dialog_whose_frontend_leaves_the_bus_is_cancelled_and_its_request_goes() {
+    fn a_dialog_whose_frontend_or_program_leaves_the_bus_is_cancelled_and_its_request_goes() {
         let bus = crate::lockmode::tests::bus();
-        zbus::block_on(async {
+        let cancelled_as_one_leaves = async |program: bool| {
+            let app = reprisebus::testbus::connect(&bus.1).await;
+            let sender = app.unique_name().unwrap()[1..].replace('.', "_");
             let portal = reprisebus::testbus::connect(&bus.1).await;
             let xdp = reprisebus::testbus::connect(&bus.1).await;
             let name = xdp.unique_name().unwrap().to_string();
@@ -2884,7 +2899,8 @@ mod tests {
             );
             zruntime::spawn(watch).detach();
             let asker = Caller { frontend: frontend.clone(), name };
-            let handle = ObjectPath::try_from(format!("{REQUEST_PREFIX}1_1/t")).unwrap();
+            let handle = ObjectPath::try_from(format!("{REQUEST_PREFIX}{sender}/t")).unwrap();
+            let (gone, _stays) = if program { (app, xdp) } else { (xdp, app) };
             let shown = Arc::new(AtomicBool::new(false));
             let up = shown.clone();
             let dialog = with_request(portal.object_server(), &handle, &asker, None, move |c| {
@@ -2899,14 +2915,16 @@ mod tests {
                 while !shown.load(Ordering::SeqCst) {
                     async_io::Timer::after(std::time::Duration::from_millis(5)).await;
                 }
-                xdp.close().await.unwrap();
+                gone.close().await.unwrap();
             };
             let (cancelled, ()) = futures_lite::future::zip(dialog, leave).await;
-            assert!(cancelled.unwrap());
+            assert!(cancelled.unwrap(), "the program leaves: {program}");
             let served = portal.object_server().interface::<_, Request>(&handle).await;
             assert!(served.is_err());
             assert!(lock(&frontend.requests).open.is_empty());
-        });
+        };
+        zbus::block_on(cancelled_as_one_leaves(false));
+        zbus::block_on(cancelled_as_one_leaves(true));
     }
 
     /// Whether the frontend's Close cancels the request `method` of `iface` made, sent while the
