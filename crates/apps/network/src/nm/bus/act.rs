@@ -523,12 +523,11 @@ fn hotspot_slot(psk: &str) -> Sent<'_> {
     ("802-11-wireless-security", "psk", psk)
 }
 
-/// `flags` is 0 for a passphrase in the profile, AGENT_OWNED for the keyring.
+/// `flags` is 0 for a passphrase in the profile, AGENT_OWNED for the keyring. Without a `psk`
+/// NetworkManager keeps the stored one.
 pub(super) fn hotspot_settings(
-    ssid: &str,
-    psk: &str,
-    wpa3: bool,
-    band: Band,
+    spot: &Hotspot,
+    psk: Option<&str>,
     owner: Option<&str>,
     flags: u32,
 ) -> crate::wg::Settings {
@@ -541,10 +540,10 @@ pub(super) fn hotspot_settings(
         connection.insert("permissions".to_string(), Variant::from(vec![format!("user:{owner}")]));
     }
     let mut wireless: HashMap<String, Variant<'static>> = HashMap::from([
-        ("ssid".to_string(), Variant::from(ssid.as_bytes().to_vec())),
+        ("ssid".to_string(), Variant::from(spot.ssid.as_bytes().to_vec())),
         ("mode".to_string(), Variant::from("ap")),
     ]);
-    match band {
+    match spot.band {
         Band::Auto => {}
         Band::Bg => {
             wireless.insert("band".into(), Variant::from("bg"));
@@ -553,14 +552,16 @@ pub(super) fn hotspot_settings(
             wireless.insert("band".into(), Variant::from("a"));
         }
     }
-    let security: HashMap<String, Variant<'static>> = HashMap::from([
-        ("key-mgmt".to_string(), Variant::from(if wpa3 { "sae" } else { "wpa-psk" })),
+    let mut security: HashMap<String, Variant<'static>> = HashMap::from([
+        ("key-mgmt".to_string(), Variant::from(if spot.wpa3 { "sae" } else { "wpa-psk" })),
         ("proto".to_string(), Variant::from(vec!["rsn".to_string()])),
         ("pairwise".to_string(), Variant::from(vec!["ccmp".to_string()])),
         ("group".to_string(), Variant::from(vec!["ccmp".to_string()])),
-        ("psk".to_string(), Variant::from(psk.to_string())),
         ("psk-flags".to_string(), Variant::from(flags)),
     ]);
+    if let Some(psk) = psk {
+        security.insert("psk".to_string(), Variant::from(psk.to_string()));
+    }
     HashMap::from([
         ("connection".to_string(), connection),
         ("802-11-wireless".to_string(), wireless),
@@ -688,17 +689,16 @@ pub(super) fn import_of(settings: &HashMap<String, Props>, kind: &str) -> bool {
 
 /// The one Create Hotspot rewrites. One shared with other users keeps its settings and flags, and a
 /// new one is made instead, as for one bound to another radio.
-pub(super) fn own_hotspot(
-    saved: &[(String, HashMap<String, Props>)],
+pub(super) fn own_hotspot<'a>(
+    saved: &'a [(String, HashMap<String, Props>)],
     me: Option<&str>,
     radio: &Radio,
-) -> Option<String> {
+) -> Option<&'a (String, HashMap<String, Props>)> {
     let me = me?;
     let hotspots = hotspot_profiles(saved);
     (saved.iter())
         .filter(|(path, s)| hotspots.contains_key(path) && owned(s, me) && bound_here(s, radio))
-        .map(|(path, _)| path.clone())
-        .min()
+        .min_by_key(|(path, _)| path)
 }
 
 async fn hotspot(
@@ -706,32 +706,50 @@ async fn hotspot(
     cmd: &Cmd,
     wakes: &async_channel::Sender<Wake>,
 ) -> Result<(), Failure> {
-    let Cmd::Hotspot { device, ssid, psk, wpa3, band } = cmd else {
+    let Cmd::Hotspot { device, spot, psk } = cmd else {
         unreachable!("`command` starts only a Hotspot");
     };
     let followed = |active: String| {
-        let joining = Joining::Hotspot { ssid: ssid.clone() };
+        let joining = Joining::Hotspot { ssid: spot.ssid.clone() };
         follow(conn, active, Some(device.clone()), joining, wakes.clone());
     };
     let (me, saved, radio) =
         futures_util::join!(login_name(conn), saved(conn), radio_of(conn, device));
-    if let Some(path) = own_hotspot(&saved, me.as_deref(), &radio) {
-        let current = settings_of(conn, &path).await?;
+    if let Some((path, _)) = own_hotspot(&saved, me.as_deref(), &radio) {
+        let current = settings_of(conn, path).await?;
         let mine = me.as_deref().is_some_and(|me| owned(&current, me));
         if !mine {
             return Err(tr!("nm-settings-changed").into());
         }
-        let flags = new_flags(false, agent_keeps().await);
         let uuid = uuid_of(&current);
-        let fresh = hotspot_settings(ssid, psk, *wpa3, *band, None, flags);
-        let update = update(conn, &path, merge_groups(current, fresh));
-        typed_update(&uuid, &[hotspot_slot(psk)], update).await?;
-        followed(activate(conn, &path, device, "/").await?);
+        match psk {
+            Some(psk) => {
+                let flags = new_flags(false, agent_keeps().await);
+                let fresh = hotspot_settings(spot, Some(psk), None, flags);
+                let update = update(conn, path, merge_groups(current, fresh));
+                typed_update(&uuid, &[hotspot_slot(psk)], update).await?;
+            }
+            None => {
+                let asked = match current.get("802-11-wireless-security").is_some_and(agent_key) {
+                    true => Asked::Key,
+                    false => Asked::Nothing,
+                };
+                if Hotspot::read(&current) != *spot {
+                    let fresh = hotspot_settings(spot, None, None, key_flags(&current));
+                    update(conn, path, merge_groups(current, fresh)).await?;
+                }
+                expect(&uuid, asked, None).await?;
+            }
+        }
+        followed(activate(conn, path, device, "/").await?);
         return Ok(());
     }
+    let Some(psk) = psk else {
+        return Err(tr!("nm-connection-gone").into());
+    };
     let owner = new_owner(conn).await?;
     let flags = new_flags(false, agent_keeps().await);
-    let fresh = hotspot_settings(ssid, psk, *wpa3, *band, Some(&owner), flags);
+    let fresh = hotspot_settings(spot, Some(psk), Some(&owner), flags);
     let manager = proxy(conn, MANAGER_PATH, NAME).await?;
     let (_, active) = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
         &manager,

@@ -1,4 +1,7 @@
+use super::act::own_hotspot;
+use super::wifi::key_flags;
 use super::*;
+use crate::rules::NOT_SAVED;
 use futures_util::future::join_all;
 use zbus::OwnedObjectPath;
 
@@ -172,6 +175,9 @@ pub(super) async fn build(
             profile,
         });
         device.active_wifi = active_wifi;
+        device.saved_hotspot = own_hotspot(saved, me, &radio)
+            .filter(|_| wifi)
+            .map(|(_, s)| (Hotspot::read(s), key_flags(s) & NOT_SAVED == 0));
         Some(device)
     }))
     .await

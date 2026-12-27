@@ -518,6 +518,7 @@ nm-remember-shared-kept = Remember was not changed: other users of this computer
 nm-wifi-held = A switch on this computer holds Wi-Fi off. Turn it on there.
 nm-hotspot-not-running = The hotspot is not running.
 nm-hotspot-not-shared = The hotspot { $name } did not start: this computer could not share its connection. Hotspots need dnsmasq, which may not be installed.
+nm-hotspot-no-password = The hotspot { $name } did not start: its saved password was not given. Type a password in Create Hotspot.
 nm-hotspot-failed = The hotspot { $name } did not start. This adapter may not support a hotspot on the chosen band: try another band in Create Hotspot.
 nm-no-vpn-plugin = No VPN plugin for NetworkManager is installed.
 nm-network-profile = { $ssid } ({ $profile })

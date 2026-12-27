@@ -623,12 +623,13 @@ impl NetApp {
         if self.hotspot.as_ref().is_some_and(hotspot::HotspotDialog::edited) {
             return Some(HOTSPOT);
         }
-        let joined = (self.snapshot.devices.iter())
-            .find(|d| d.path == device)
-            .and_then(|d| d.wifi.as_ref()?.active_ssid.clone());
+        let radio = self.snapshot.devices.iter().find(|d| d.path == device);
+        let joined = radio.and_then(|d| d.wifi.as_ref()?.active_ssid.as_deref());
+        let (spot, kept) = radio.and_then(|d| d.saved_hotspot.clone()).unwrap_or_else(|| {
+            (nm::Hotspot { ssid: hotspot::default_ssid(), ..nm::Hotspot::default() }, false)
+        });
         let was_open = self.hotspot.is_some();
-        self.hotspot =
-            Some(hotspot::HotspotDialog::new(device, &hotspot::default_ssid(), joined.as_deref()));
+        self.hotspot = Some(hotspot::HotspotDialog::new(device, spot, kept, joined));
         was_open.then_some(HOTSPOT)
     }
 
@@ -1378,9 +1379,9 @@ impl NetApp {
                 self.hotspot = None;
                 Reply::redraw_all()
             }
-            hotspot::Outcome::Start { ssid, psk, wpa3, band } => {
+            hotspot::Outcome::Start { spot, psk } => {
                 if let Some(d) = self.hotspot.take() {
-                    self.send(nm::Cmd::Hotspot { device: d.device, ssid, psk, wpa3, band });
+                    self.send(nm::Cmd::Hotspot { device: d.device, spot, psk });
                 }
                 Reply::redraw_all()
             }
@@ -2152,7 +2153,12 @@ mod tests {
         }
         let key = keydlg::KeyDialog::new("/dev/1", &"Lab".into(), "/ap/7", nm::Security::Psk);
         let mut app = NetApp {
-            hotspot: Some(hotspot::HotspotDialog::new("/dev/1", "desk", None)),
+            hotspot: Some(hotspot::HotspotDialog::new(
+                "/dev/1",
+                nm::Hotspot::default(),
+                false,
+                None,
+            )),
             key: Some(key),
             eap: Some(keydlg::eap::EapDialog::new("/dev/1", &"Lab".into(), "/ap/8")),
             props: wifiprops::WifiProps::new("/dev/1", &lab_row()),

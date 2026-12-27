@@ -126,6 +126,7 @@ pub(super) fn not_joined(joining: &Joining, name: &str, why: Why) -> String {
     match (why, joining) {
         // NetworkManager reports a dnsmasq that did not start as a missing address.
         (Why::NoAddress, Joining::Hotspot { .. }) => tr!("nm-hotspot-not-shared", name = name),
+        (Why::Secrets, Joining::Hotspot { .. }) => tr!("nm-hotspot-no-password", name = name),
         (_, Joining::Hotspot { .. }) => tr!("nm-hotspot-failed", name = name),
         (Why::Secrets, Joining::Wifi { asked: true, .. }) => tr!("nm-key-not-given", name = name),
         (Why::Secrets, Joining::Vpn { asked: true }) => tr!("nm-secret-not-given", name = name),

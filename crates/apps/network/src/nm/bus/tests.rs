@@ -129,7 +129,12 @@ fn a_hotspot_that_does_not_start_names_dnsmasq_or_the_band() {
         "The hotspot Lab did not start: this computer could not share its connection. Hotspots \
          need dnsmasq, which may not be installed."
     );
-    for why in [Why::Secrets, Why::Login, Why::NotFound, Why::Other] {
+    assert_eq!(
+        not_joined(&hotspot, "Lab", Why::Secrets),
+        "The hotspot Lab did not start: its saved password was not given. Type a password in \
+         Create Hotspot."
+    );
+    for why in [Why::Login, Why::NotFound, Why::Other] {
         assert_eq!(
             not_joined(&hotspot, "Lab", why),
             "The hotspot Lab did not start. This adapter may not support a hotspot on the chosen \
@@ -1047,9 +1052,13 @@ fn a_new_profile_carries_the_ssids_own_bytes() {
     assert_eq!(s["802-11-wireless"].get("ssid"), Some(&Variant::from(b"Caf\xe9".to_vec())));
 }
 
+fn desk(wpa3: bool, band: Band) -> Hotspot {
+    Hotspot { ssid: "Desk".into(), wpa3, band }
+}
+
 #[test]
 fn a_hotspot_profile_is_an_access_point_sharing_its_address() {
-    let s = hotspot_settings("Desk", "hunter222", false, Band::A, Some("alice"), AGENT_OWNED);
+    let s = hotspot_settings(&desk(false, Band::A), Some("hunter222"), Some("alice"), AGENT_OWNED);
     assert_eq!(s["802-11-wireless"]["mode"], Variant::from("ap"));
     assert_eq!(s["802-11-wireless"]["band"], Variant::from("a"));
     assert_eq!(s["802-11-wireless"]["ssid"], Variant::from(b"Desk".to_vec()));
@@ -1059,7 +1068,7 @@ fn a_hotspot_profile_is_an_access_point_sharing_its_address() {
     let security = &s["802-11-wireless-security"];
     assert_eq!(security["psk-flags"], Variant::from(AGENT_OWNED));
     assert_eq!(security["psk"], Variant::from("hunter222"), "for the agent to keep");
-    let wpa3 = hotspot_settings("Desk", "hunter222", true, Band::Auto, None, 0);
+    let wpa3 = hotspot_settings(&desk(true, Band::Auto), Some("hunter222"), None, 0);
     assert_eq!(wpa3["802-11-wireless-security"]["key-mgmt"], Variant::from("sae"));
     assert!(
         !wpa3["802-11-wireless"].contains_key("band"),
@@ -1101,8 +1110,10 @@ fn a_rewritten_hotspot_keeps_its_uuid_and_drops_the_old_band() {
         ("connection.uuid", "u-1".into()),
         ("802-11-wireless.band", "a".into()),
     ]);
-    let m =
-        merge_groups(current, hotspot_settings("Desk", "hunter222", false, Band::Auto, None, 0));
+    let m = merge_groups(
+        current,
+        hotspot_settings(&desk(false, Band::Auto), Some("hunter222"), None, 0),
+    );
     assert_eq!(m["connection"]["uuid"], Variant::from("u-1"));
     assert!(!m["802-11-wireless"].contains_key("band"));
 }
@@ -1188,7 +1199,7 @@ impl Calls {
 }
 
 /// The `version-id` an `Update2` gave, and the settings.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Written {
     version: Option<u64>,
     settings: HashMap<String, Props>,
@@ -1691,7 +1702,7 @@ fn create_hotspot_rewrites_only_the_users_own_hotspot_profile() {
     ];
     let own = |saved: &[_], me, iface: &str| {
         let radio = Radio { iface: iface.into(), mac: None };
-        own_hotspot(saved, me, &radio)
+        own_hotspot(saved, me, &radio).map(|(path, _)| path.clone())
     };
     let own_on = |me, iface| own(&saved, me, iface);
     assert_eq!(own_on(Some("alice"), "wlan0").as_deref(), Some("/s/3"));
@@ -1835,14 +1846,58 @@ fn a_network_saved_as_wpa3_is_not_joined_once_it_offers_only_wpa2() {
     }
 }
 
+/// WPA3 on 5 GHz; its password is in the keyring.
+fn kept_hotspot_of_alice() -> HashMap<String, Props> {
+    let mut s = hotspot_of_alice();
+    let band = Variant::from("a").try_to_owned().unwrap();
+    (s.get_mut("802-11-wireless").unwrap()).insert("band".into(), band);
+    s.extend(profile(vec![
+        ("802-11-wireless-security.key-mgmt", "sae".into()),
+        ("802-11-wireless-security.psk-flags", AGENT_OWNED.into()),
+    ]));
+    s
+}
+
+#[test]
+fn a_hotspot_started_with_its_saved_password_keeps_the_password_and_its_flags() {
+    let start = |profile, spot: &Hotspot| {
+        let cmd = Cmd::Hotspot { device: DEV.into(), spot: spot.clone(), psk: None };
+        let run = async |c: &zbus::Connection, _: &Calls| {
+            command(c, &cmd, &async_channel::unbounded().0).await
+        };
+        let (result, calls) = on_bus(profile, run);
+        let mut made = calls.lock().unwrap().clone();
+        made.retain(|(call, _)| *call != "followed");
+        (result.map(drop), made, calls.written())
+    };
+    let (seen, _) = on_bus(kept_hotspot_of_alice, async |c, _| {
+        build(c, &Snapshot::default(), &saved(c).await, Some("alice")).await
+    });
+    let spot = Hotspot { ssid: "Home".into(), wpa3: true, band: Band::A };
+    assert_eq!(seen.devices[0].saved_hotspot, Some((spot.clone(), true)));
+
+    let up = ("ActivateConnection", true);
+    let (result, made, _) = start(kept_hotspot_of_alice, &spot);
+    assert_eq!((result, made), (Ok(()), vec![up]), "nothing changed");
+
+    let renamed = Hotspot { ssid: "Lab".into(), ..spot };
+    let (result, made, written) = start(kept_hotspot_of_alice, &renamed);
+    assert_eq!((result, made), (Ok(()), vec![("Update", true), up]));
+    assert_eq!(Hotspot::read(&written[0].settings), renamed);
+    let security = &written[0].settings["802-11-wireless-security"];
+    assert!(!security.contains_key("psk"));
+    assert_eq!(uint(security, "psk-flags"), AGENT_OWNED);
+
+    let gone = Failure::Text(reprisekit::tr!("nm-connection-gone"));
+    assert_eq!(start(home, &renamed), (Err(gone), vec![], vec![]));
+}
+
 #[test]
 fn a_started_hotspot_is_followed() {
     let cmd = Cmd::Hotspot {
         device: DEV.into(),
-        ssid: "Lab".into(),
-        psk: Psk::new("hunter22"),
-        wpa3: false,
-        band: Band::Auto,
+        spot: Hotspot { ssid: "Lab".into(), ..Hotspot::default() },
+        psk: Some(Psk::new("hunter22")),
     };
     let add = ("AddAndActivateConnection", true);
     let up = ("ActivateConnection", true);
