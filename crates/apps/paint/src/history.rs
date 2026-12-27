@@ -1,14 +1,12 @@
 //! Undo and redo: a step keeps the pixels its side of the change has and the picture lacks, and
-//! undo and redo swap the two. Past [`DEPTH`] steps or [`BUDGET`] bytes the oldest go; the newest
-//! stays.
+//! undo and redo swap the two. Past [`DEPTH`] steps or the budget the oldest go; the newest stays.
 
 use crate::bitmap::Bitmap;
+use repriseapp::picture::WORK_CAP;
+use reprisefs::sysinfo::mem_total;
 use reprisekit::raster::Rect;
 
 pub const DEPTH: usize = 50;
-
-/// Bytes of pixels the steps may hold together.
-pub const BUDGET: usize = 256 << 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
@@ -41,12 +39,15 @@ impl Step {
 pub struct History {
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// Bytes of pixels the steps may hold together.
     budget: usize,
 }
 
 impl Default for History {
     fn default() -> History {
-        History { undo: Vec::new(), redo: Vec::new(), budget: BUDGET }
+        // Fits beside the largest picture that Paint opens and what an effect may work in.
+        let budget = mem_total().map_or(WORK_CAP, |m| (m / 8).min(WORK_CAP));
+        History { undo: Vec::new(), redo: Vec::new(), budget: budget as usize }
     }
 }
 
