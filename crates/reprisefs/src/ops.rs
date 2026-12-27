@@ -27,7 +27,7 @@ pub(crate) use cut::LOST;
 pub(crate) use erase::{BREAKS_OFF, LISTED};
 pub(crate) use erase::{
     Failures, Mount, OPEN_LEVELS, entries_at, erase_asked, erase_at, erase_made, erase_wholly_at,
-    parent_and_name, remove_built, remove_dir, still_asked, unlink_at,
+    is_dir_at, parent_and_name, remove_built, remove_dir, still_asked, unlink_at,
 };
 pub use erase::{Marked, erase};
 #[cfg(test)]
