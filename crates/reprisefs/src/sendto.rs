@@ -9,6 +9,7 @@ use reprisebus::kdeconnect::{self, Device};
 use reprisebus::mutex::lock;
 
 use crate::apps::AppEntry;
+use crate::names::said_name;
 use crate::places;
 use reprisekit::tr;
 
@@ -192,7 +193,19 @@ static FOLLOWING: Once = Once::new();
 
 /// Keeps the phone rows up to date with kdeconnectd from now on, on a thread of its own.
 pub fn follow_phones() {
-    FOLLOWING.call_once(|| kdeconnect::follow(|d| *lock(&PHONES) = d.unwrap_or_default()));
+    FOLLOWING.call_once(|| follow_devices(|d| *lock(&PHONES) = d.unwrap_or_default()));
+}
+
+/// [`kdeconnect::follow`], each device under the [`said_name`] of what it calls itself.
+pub fn follow_devices(on: impl Fn(Option<Vec<Device>>) + Send + 'static) {
+    kdeconnect::follow(move |found| on(found.map(said)));
+}
+
+fn said(mut devices: Vec<Device>) -> Vec<Device> {
+    for d in &mut devices {
+        d.name = said_name(&d.name);
+    }
+    devices
 }
 
 /// Only devices that take files.
@@ -329,7 +342,8 @@ mod tests {
             share,
             ..Device::default()
         };
-        let rows = rows_for_phones(&[phone("p1", "Pixel", true), phone("w1", "Watch", false)]);
+        let found = vec![phone("p1", "Pi\u{202e}xel\n", true), phone("w1", "Watch", false)];
+        let rows = rows_for_phones(&said(found));
         assert_eq!(
             rows,
             [SendToRow {
