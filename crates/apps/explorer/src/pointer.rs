@@ -600,6 +600,24 @@ impl Explorer {
         }
     }
 
+    /// On an item, the empty view or a folder of the tree, with no menu or name box open.
+    pub(crate) fn hold_opens_menu(&self, (x, y): (i32, i32), ctx: &Ctx) -> bool {
+        if self.popup.is_some() || self.renaming() {
+            return false;
+        }
+        let (lay, px) = (self.layout(ctx), ctx.theme.fonts.size_px);
+        if lay.view.contains(x, y) {
+            let hit =
+                shellview::hit(&self.sv, &self.view_layout(lay.view, ctx), x, y, &ctx.text, px);
+            return matches!(hit, shellview::Hit::Entry(_) | shellview::Hit::Background);
+        }
+        let (Some(bl), Some(frame)) = (&lay.bar, lay.tree) else {
+            return false;
+        };
+        let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
+        bl.body.contains(x, y) && matches!(self.tree.hit(&tl, x, y), treeview::Hit::Row(_))
+    }
+
     fn right_press(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         self.popup = None;
         if let Some(reply) = self.address_press_outside(x, y, ctx) {

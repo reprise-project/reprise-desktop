@@ -261,6 +261,11 @@ pub trait Extended {
             _ => false,
         }
     }
+    /// Whether a right press at `at` in window `win` opens a menu, and the left press that just
+    /// landed there moves, repeats or runs nothing while it is held: a finger held there opens it.
+    fn hold_opens_menu(&mut self, _win: WinId, _at: (i32, i32), _ctx: &Ctx) -> bool {
+        false
+    }
     /// A modal child mapped over window `win`, which will not see the release: whatever it holds
     /// lets go. Its popups closed just before ([`cover`]), and a Leave follows.
     fn cancel_pointer(&mut self, win: WinId) {

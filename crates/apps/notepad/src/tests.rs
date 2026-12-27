@@ -716,6 +716,31 @@ fn context_rows(np: &Notepad) -> Vec<bool> {
 }
 
 #[test]
+fn a_finger_held_in_the_text_opens_the_menu_and_one_on_the_scroll_bar_scrolls() {
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    np.edit = MultiEdit::new(&"alpha beta gamma\n".repeat(200));
+    let left = |(x, y): (i32, i32)| {
+        let mods = repriseapp::Mods::default();
+        Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods })
+    };
+    let bar = np.edit_layout(&ctx).vscroll.expect("a long text scrolls");
+    let arrow = (bar.x + bar.width / 2, bar.bottom() - 3);
+    np.event(MAIN, left(arrow), &mut ctx);
+    assert!(!np.hold_opens_menu(MAIN, arrow, &ctx));
+    let up = PointerInput::Release { x: 0, y: 0, button: BTN_LEFT, mods: Default::default() };
+    np.event(MAIN, Event::Pointer(up), &mut ctx);
+
+    let at = at_col(&np, &ctx, 8);
+    np.event(MAIN, left(at), &mut ctx);
+    assert!(np.hold_opens_menu(MAIN, at, &ctx));
+    np.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
+    np.event(MAIN, Event::Pointer(right_press(at.0, at.1)), &mut ctx);
+    assert!(np.context.is_some());
+    assert!(np.dragging.is_none());
+}
+
+#[test]
 fn a_right_click_keeps_the_selection_under_it_and_moves_the_caret_outside_it() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);

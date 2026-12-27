@@ -572,6 +572,10 @@ impl App for Notepad {
 }
 
 impl Extended for Notepad {
+    fn hold_opens_menu(&mut self, win: WinId, (x, y): (i32, i32), ctx: &Ctx) -> bool {
+        win == MAIN && self.dragging.is_some() && self.edit_layout(ctx).inner.contains(x, y)
+    }
+
     fn fonts_landed(&mut self, ctx: &mut Ctx) {
         self.reload_fonts(ctx);
     }

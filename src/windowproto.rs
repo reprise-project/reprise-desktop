@@ -20,7 +20,7 @@ crate::protocol::server_protocol!(
     wayland_protocols::xdg::shell::server
 );
 
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 pub fn advertise(dh: &DisplayHandle) {
     dh.create_global::<State, RepriseWindowV1, _>(VERSION, WindowGlobal);
@@ -77,6 +77,11 @@ impl Dispatch2<RepriseWindowV1, State> for WindowData {
     ) {
         match request {
             reprise_window_v1::Request::Destroy => {}
+            reprise_window_v1::Request::HoldOpensMenu { toplevel, serial } => {
+                if let Some(w) = state.window_of_toplevel(&toplevel) {
+                    state.hold_offered(w, serial.into());
+                }
+            }
             reprise_window_v1::Request::SetOnTop { toplevel, on_top } => {
                 let Some(w) = state.window_of_toplevel(&toplevel) else {
                     return;

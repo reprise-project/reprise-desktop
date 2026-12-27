@@ -84,6 +84,7 @@ mod tests {
             ("reprise_window_v1", window::REQ_SET_ON_TOP_OPCODE, &[toplevel, 1]),
             ("reprise_window_v1", window::REQ_SET_CAPTION_OPCODE, &[toplevel, 1]),
             ("reprise_window_v1", window::REQ_SET_REOPEN_OPCODE, &[toplevel, 0]),
+            ("reprise_window_v1", window::REQ_HOLD_OPENS_MENU_OPCODE, &[toplevel, 0]),
             ("reprise_focus_v1", focus::REQ_SET_OPCODE, &[surface, 0, 0, 9, 9]),
             ("reprise_focus_v1", focus::REQ_CLEAR_OPCODE, &[surface]),
         ] {
