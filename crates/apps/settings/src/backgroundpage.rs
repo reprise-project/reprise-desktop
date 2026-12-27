@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use repriseapp::decode::Decoders;
+use repriseapp::decode::{Budget, Decoders};
 use repriseconf::config::PLAIN_WALLPAPER;
 use repriseconf::displays::Plug;
 use repriseconf::outputs::{entry_for, monitor_key};
@@ -885,7 +885,7 @@ pub fn decode(want: &str) -> Picture {
         (Some(b), _) => (Some(draw_builtin(b, &Default::default(), w, h)), w),
         (None, Some(file)) => {
             let file = reprisefs::keptpicture::standing(&repriseconf::backgrounds_path(), &file);
-            let d = Decoders::default_set().decode_file(&file, (w, h));
+            let d = Decoders::default_set().decode_file(&file, (w, h), Budget::viewer());
             let source_w = d.as_ref().map_or(0, |d| d.width);
             (d.map(|d| d.canvas), source_w)
         }
@@ -1628,6 +1628,17 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         let got = decode(&file.to_string_lossy());
         assert_eq!((got.canvas.map(|c| c.get(0, 0)), got.source_w), (Some(0xFFFF_0000), 8));
+    }
+
+    #[test]
+    fn a_picture_past_the_thumbnails_limit_shows_on_both_small_monitors() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big.bmp");
+        image::RgbImage::new(30, 20).save(&big).unwrap();
+        let file = std::fs::File::options().write(true).open(&big).unwrap();
+        file.set_len(Budget::THUMBNAIL.file + 1).unwrap();
+        assert!(decode(big.to_str().unwrap()).canvas.is_some(), "Background");
+        assert!(crate::saverhost::photo(&big).is_some(), "the Photos saver");
     }
 
     #[test]
