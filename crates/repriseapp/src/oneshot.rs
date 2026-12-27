@@ -381,8 +381,11 @@ impl MsgBox {
     }
 
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, theme: &Theme) {
-        let f = built(&self.fields, self.template, text, theme).1;
+        let mut f = built(&self.fields, self.template, text, theme).1;
         f.drawn_with(&theme.paint());
+        if self.gate.is_some() {
+            f.set_question(&["text"]);
+        }
         access_box(&f, tree, text, theme.fonts.size_px);
     }
 }
@@ -542,6 +545,10 @@ mod tests {
             n.label() == Some("Replace?") || n.value() == Some("Replace?")
         };
         assert!(tree.nodes().any(|(_, n)| says(n)));
+        assert_eq!(root.description(), None);
+        two_buttons().armed().access(&mut tree, &text, &Theme::default());
+        let root = tree.get(reprisekit::access::ROOT).unwrap();
+        assert_eq!(root.description(), Some("Replace?"), "it may come up without the keyboard");
     }
 
     #[test]

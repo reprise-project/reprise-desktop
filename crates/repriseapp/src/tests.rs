@@ -1790,6 +1790,8 @@ fn a_toplevel_the_keyboard_left_draws_inactive_until_the_keyboard_or_a_new_activ
     let mut a = Activation::NEW;
     assert!(a.left(), "a leave while activated turns it inactive");
     assert!(!a.shows());
+    assert!(a.waits(false));
+    assert!(!a.waits(true), "a reader says nothing of it under the lock");
     assert!(!a.left(), "a second leave changes nothing");
     assert!(a.entered(), "the enter turns it active");
     assert!(a.shows());
@@ -1800,6 +1802,7 @@ fn a_toplevel_the_keyboard_left_draws_inactive_until_the_keyboard_or_a_new_activ
     a.configured(false);
     a.configured(true);
     assert!(a.shows(), "a new activation turns it active");
+    assert!(!a.waits(false));
 
     a.configured(false);
     assert!(!a.left(), "a leave while not activated changes nothing");

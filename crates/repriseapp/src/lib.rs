@@ -216,6 +216,12 @@ impl Activation {
     fn shows(&self) -> bool {
         self.activated && !self.keys_away
     }
+
+    /// Whether the window is in sight without the keyboard. Under the lock every window is
+    /// `suspended`, and a reader says nothing of the session there.
+    fn waits(&self, suspended: bool) -> bool {
+        !self.shows() && !suspended
+    }
 }
 
 /// Field order is drop order: the surface (`window`) goes before the `wl_buffer`s it still has
