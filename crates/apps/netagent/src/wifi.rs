@@ -87,6 +87,8 @@ pub fn intro(network: &str, identity: &str, secret: Secret, again: bool) -> Stri
 
 fn paragraph(network: &str, identity: &str, secret: Secret, again: bool) -> String {
     match (again, secret) {
+        // NetworkManager asks again after any failed login, a server of another domain too.
+        (true, Secret::Password) => tr!("netagent-eap-again", network = network),
         (true, _) => tr!("netagent-again", network = network),
         (false, Secret::Psk | Secret::Sae) => tr!("netagent-wifi-intro", network = network),
         (false, Secret::Leap | Secret::Password) if identity.is_empty() => {
@@ -263,6 +265,13 @@ mod tests {
         );
         for (secret, identity, again, text) in [
             (Secret::Psk, "", true, "'Home' did not accept it. Type it again."),
+            (
+                Secret::Password,
+                "ann",
+                true,
+                "Logging on to 'Home' failed. Type the password again. If it was right, click \
+                 Cancel and check the user name and the domain in the connection's properties.",
+            ),
             (Secret::Password, "", false, "'Home' needs your password to log on."),
             (Secret::Password, "ann", false, "'Home' needs the password for 'ann' to log on."),
             (Secret::Leap, "ann", false, "'Home' needs the password for 'ann' to log on."),
