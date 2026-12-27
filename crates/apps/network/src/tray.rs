@@ -6,6 +6,7 @@ use reprisetray::{Config, Msg, Node, Raise, Rows, Shown};
 use reprisekit::tr;
 
 use crate::nm;
+use crate::wg::Ip6Outside;
 use reprisekit::trayart::{NetIcon, TrayArt};
 
 pub const BUS_NAME: &str = "reprise.network";
@@ -301,8 +302,8 @@ struct Seen {
 pub struct Edges {
     prev: Option<(bool, Vec<Seen>)>,
     connectivity: nm::Connectivity,
-    /// The uuids of the tunnels that are up with IPv6 outside.
-    ip6_outside: Vec<String>,
+    /// The uuids of the tunnels that are up and were told to have IPv6 outside.
+    ip6_told: Vec<String>,
 }
 
 impl Edges {
@@ -320,14 +321,21 @@ impl Edges {
                 art: TrayArt::Net { icon, vpn, limited: true },
             });
         }
-        let outside = || s.vpns.iter().filter(|v| v.up() && v.ip6_outside);
-        let known = outside().map(|v| v.uuid.clone()).collect();
-        let known = std::mem::replace(&mut self.ip6_outside, known);
-        for v in outside().filter(|v| !known.contains(&v.uuid)) {
+        self.ip6_told.retain(|told| s.vpns.iter().any(|v| v.up() && v.uuid == *told));
+        for v in s.vpns.iter().filter(|v| v.up()) {
+            let Some(why) = v.ip6_outside.filter(|_| !self.ip6_told.contains(&v.uuid)) else {
+                continue;
+            };
+            self.ip6_told.push(v.uuid.clone());
             let (icon, vpn) = icon_for(s);
             out.push(Balloon {
                 summary: tr!("tray-ip6-outside"),
-                body: tr!("tray-ip6-outside-body", name = v.name.as_str()),
+                body: match why {
+                    Ip6Outside::Off => tr!("tray-ip6-outside-body", name = v.name.as_str()),
+                    Ip6Outside::NotRouted => {
+                        tr!("tray-ip6-not-routed-body", name = v.name.as_str())
+                    }
+                },
                 tag: Some(TAG_IP6),
                 art: TrayArt::Net { icon, vpn, limited: false },
             });
@@ -740,7 +748,7 @@ mod tests {
             uuid: "uuid-3".into(),
             name: "Work".into(),
             state: nm::VpnState::Up,
-            ip6_outside: true,
+            ip6_outside: Some(Ip6Outside::Off),
             ..nm::Vpn::default()
         }];
         let mut edges = Edges::default();
@@ -752,8 +760,12 @@ mod tests {
         assert_eq!(edges.feed(&s), []);
         s.vpns[0].state = nm::VpnState::Up;
         assert_eq!(edges.feed(&s).len(), 1);
-        s.vpns[0].ip6_outside = false;
+        s.vpns[0].ip6_outside = None;
         assert_eq!(edges.feed(&s), []);
+        s.vpns[0].ip6_outside = Some(Ip6Outside::NotRouted);
+        assert_eq!(edges.feed(&s), [], "another network has IPv6 too: told already");
+        let told = Edges::default().feed(&s);
+        assert!(told[0].body.contains("add ::/0 to Allowed IPs"), "{}", told[0].body);
         assert_eq!(translate_full(Msg::BalloonClicked(TAG_IP6)), Some(TrayMsg::KeepIp6));
     }
 

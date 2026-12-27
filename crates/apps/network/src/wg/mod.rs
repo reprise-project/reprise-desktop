@@ -618,14 +618,45 @@ fn routes_ip6(allowed_ips: &[String]) -> bool {
     allowed_ips.iter().any(|a| parse_cidr(a).is_some_and(|(ip, _)| ip.is_ipv6()))
 }
 
-/// Whether a saved WireGuard connection has the fault that [`IP6_ON`] tells of.
-pub fn ip6_outside(settings: &HashMap<String, Props>) -> bool {
-    let (Some(wg), Some(ip6)) = (settings.get("wireguard"), settings.get("ipv6")) else {
-        return false;
+/// Why IPv6 traffic goes past a WireGuard tunnel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ip6Outside {
+    /// The fault that [`IP6_ON`] tells of.
+    Off,
+    /// Its peers take all IPv4 traffic and no IPv6.
+    NotRouted,
+}
+
+/// `route`: this computer has a default IPv6 route that is no tunnel's.
+pub fn ip6_outside(settings: &HashMap<String, Props>, route: bool) -> Option<Ip6Outside> {
+    let (wg, ip6) = (settings.get("wireguard")?, settings.get("ipv6")?);
+    if !prop(wg, "peer-routes").unwrap_or(true) {
+        return None;
+    }
+    let allowed: Vec<String> =
+        dicts(wg, "peers").iter().flat_map(|p| strings(p, "allowed-ips")).collect();
+    if routes_ip6(&allowed) {
+        return (text(ip6, "method") == "disabled").then_some(Ip6Outside::Off);
+    }
+    // Rules of the person's own pick what goes into a routing table of the tunnel's own, and
+    // NetworkManager adds no route for 0.0.0.0/0 beside `never-default`.
+    let partial = settings.get("ipv4").is_some_and(|ip4| {
+        uint(ip4, "route-table") != 0 || prop(ip4, "never-default").unwrap_or(false)
+    });
+    (route && !partial && routes_all_ip4(&allowed)).then_some(Ip6Outside::NotRouted)
+}
+
+/// By 0.0.0.0/0 or its two halves.
+fn routes_all_ip4(allowed_ips: &[String]) -> bool {
+    let half = |upper: bool| {
+        allowed_ips.iter().any(|a| match parse_cidr(a) {
+            Some((IpAddr::V4(ip), prefix)) => {
+                prefix == 0 || prefix == 1 && (ip.octets()[0] >= 128) == upper
+            }
+            _ => false,
+        })
     };
-    text(ip6, "method") == "disabled"
-        && prop(wg, "peer-routes").unwrap_or(true)
-        && dicts(wg, "peers").iter().any(|p| routes_ip6(&strings(p, "allowed-ips")))
+    half(false) && half(true)
 }
 
 pub fn with_ip6(current: HashMap<String, Props>) -> Settings {
@@ -1020,7 +1051,7 @@ AllowedIPs = 0.0.0.0/0
 
     #[test]
     fn a_saved_tunnel_is_told_apart_whose_peers_ipv6_goes_outside_until_ipv6_is_on() {
-        let saved = |method: &str, allowed: &[&str], routes: Option<bool>| {
+        let saved = |method: &str, allowed: &[&str], routes: Option<bool>, ip4: &str| {
             let v = |x: Variant<'static>| x.try_to_owned().unwrap();
             let allowed: Vec<String> = allowed.iter().map(|a| a.to_string()).collect();
             let peer = HashMap::from([("allowed-ips".to_string(), Variant::from(allowed))]);
@@ -1030,23 +1061,37 @@ AllowedIPs = 0.0.0.0/0
                 ("method".to_string(), v(Variant::from(method.to_string()))),
                 ("dns-search".to_string(), v(Variant::from(vec!["corp".to_string()]))),
             ]);
-            HashMap::from([("wireguard".to_string(), wg), ("ipv6".to_string(), ip6)])
+            let set = [("route-table", Variant::from(1234u32)), ("never-default", true.into())];
+            let ip4 = (set.into_iter().filter(|(key, _)| *key == ip4))
+                .map(|(key, x)| (key.to_string(), v(x)))
+                .collect();
+            let groups = [("wireguard", wg), ("ipv4", ip4), ("ipv6", ip6)];
+            HashMap::from(groups.map(|(name, group)| (name.to_string(), group)))
         };
         let all = ["0.0.0.0/0", "::/0"];
-        for (method, allowed, routes, outside) in [
-            ("disabled", &all[..], None, true),
-            ("disabled", &all, Some(true), true),
-            ("disabled", &["2001:db8::/32"], None, true),
-            ("disabled", &all, Some(false), false),
-            ("disabled", &["0.0.0.0/0"], None, false),
-            ("link-local", &all, None, false),
-            ("manual", &all, None, false),
+        let (off, not_routed) = (Some(Ip6Outside::Off), Some(Ip6Outside::NotRouted));
+        for (method, allowed, routes, ip4, outside) in [
+            ("disabled", &all[..], None, "", off),
+            ("disabled", &all, Some(true), "", off),
+            ("disabled", &["2001:db8::/32"], None, "", off),
+            ("disabled", &all, Some(false), "", None),
+            ("link-local", &all, None, "", None),
+            ("manual", &all, None, "", None),
+            ("disabled", &["10.8.0.0/24", "0.0.0.0/0"], None, "", not_routed),
+            ("manual", &["0.0.0.0/0"], None, "", not_routed),
+            ("disabled", &["0.0.0.0/1", "128.0.0.0/1"], None, "", not_routed),
+            ("disabled", &["0.0.0.0/1", "10.0.0.0/1"], None, "", None),
+            ("disabled", &["0.0.0.0/0"], Some(false), "", None),
+            ("disabled", &["0.0.0.0/0"], None, "route-table", None),
+            ("disabled", &["0.0.0.0/0"], None, "never-default", None),
         ] {
-            let s = saved(method, allowed, routes);
-            assert_eq!(ip6_outside(&s), outside, "{method} {allowed:?} {routes:?}");
+            let s = saved(method, allowed, routes, ip4);
+            let row = format!("{method} {allowed:?} {routes:?} {ip4}");
+            assert_eq!(ip6_outside(&s, true), outside, "{row}");
+            assert_eq!(ip6_outside(&s, false), outside.filter(|o| Some(*o) == off), "{row}");
         }
-        assert!(!ip6_outside(&HashMap::new()), "no tunnel");
-        let on = with_ip6(saved("disabled", &all, None));
+        assert_eq!(ip6_outside(&HashMap::new(), true), None, "no tunnel");
+        let on = with_ip6(saved("disabled", &all, None, ""));
         assert_eq!(on["ipv6"]["method"], Variant::from("link-local"));
         assert_eq!(on["ipv6"]["dns-search"], Variant::from(vec!["corp".to_string()]));
         assert!(on["wireguard"].contains_key("peers"));

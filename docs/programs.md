@@ -229,7 +229,7 @@ The tray icon shows the link, tells you when a network needs a sign-in page, and
 - **Whose connection.** One that you make or join is yours and works only while you are logged in. `nmcli connection modify NAME connection.permissions ""` gives it to every user. A key that is kept in your keyring still needs you logged in.
 - **Hotspot.** `Create Hotspot...` opens with the name, security and band of your last one. An empty password keeps the saved one, so your phone joins again.
 - **802.1X logins.** `Login...` in the network's `Properties` opens the saved login to correct a field.
-- **WireGuard.** Commands in an imported file (`PreUp`, `PostUp`, `PreDown`, `PostDown`) do not run; the import names them. When a saved tunnel sends IPv6 traffic past it, the list and a balloon say so: right-click the tunnel and pick `Keep IPv6 in the Tunnel...`.
+- **WireGuard.** Commands in an imported file (`PreUp`, `PostUp`, `PreDown`, `PostDown`) do not run; the import names them. When a tunnel sends IPv6 traffic past it, the list and a balloon say so: right-click the tunnel and pick `Keep IPv6 in the Tunnel...`. Where that is not offered, add `::/0` to the `Allowed IPs` in its `Properties`.
 - **WEP** can't be set up here. A saved WEP network connects with the key in its profile: `nmcli connection modify NAME wifi-sec.wep-key-flags 0 wifi-sec.wep-key0 KEY`.
 
 ### Network passwords

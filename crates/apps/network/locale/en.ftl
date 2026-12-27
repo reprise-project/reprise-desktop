@@ -282,6 +282,9 @@ tray-signal-line = Signal Strength: { $word }
 tray-sign-in-body = This network asks you to sign in before it lets you on the internet. Click here to open its sign-in page.
 tray-ip6-outside = IPv6 is not in the tunnel
 tray-ip6-outside-body = { $name } is connected, but IPv6 traffic goes past it, over your normal connection. Click here to keep it in the tunnel.
+# In its place for a tunnel whose settings name no IPv6 at all. The click opens its properties, where
+# "Peers" and "Allowed IPs" are.
+tray-ip6-not-routed-body = { $name } is connected, but IPv6 traffic goes past it, over your normal connection. To keep it in the tunnel, click here, add ::/0 to Allowed IPs under Peers, and connect again.
 tray-balloon-connected-to =
     Connected to: { $ssid }
     Signal Strength: { $word }

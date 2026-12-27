@@ -12,6 +12,8 @@ use std::time::Instant;
 use zbus::OwnedVariant;
 use zeroize::Zeroizing;
 
+use crate::wg::Ip6Outside;
+
 pub type Props = HashMap<String, OwnedVariant>;
 
 /// Everything else NM manages (bridges, tunnels, loopback) is left out of the snapshot.
@@ -429,7 +431,7 @@ pub struct Vpn {
     pub iface: String,
     pub state: VpnState,
     /// [`crate::wg::ip6_outside`]
-    pub ip6_outside: bool,
+    pub ip6_outside: Option<Ip6Outside>,
 }
 
 /// NM's `NMActiveConnectionState`: 1 is Connecting, 2 Up.
@@ -448,6 +450,11 @@ impl Vpn {
 
     pub fn live(&self) -> bool {
         self.state != VpnState::Down
+    }
+
+    /// Whether [`Cmd::KeepIp6`] keeps its IPv6 traffic in the tunnel.
+    pub fn ip6_off(&self) -> bool {
+        self.ip6_outside == Some(Ip6Outside::Off)
     }
 }
 
@@ -1316,7 +1323,13 @@ pub fn client_profile(
         .map(|(path, _)| path.clone())
 }
 
-pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)]) -> Vec<Vpn> {
+/// Whether the active connection `active` holds the default IPv6 route and is no tunnel.
+pub fn holds_ip6_route(active: &Props) -> bool {
+    flag(active, "Default6") && !matches!(text(active, "Type").as_str(), "vpn" | "wireguard")
+}
+
+/// `ip6_route`: an active connection [`holds_ip6_route`].
+pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)], ip6_route: bool) -> Vec<Vpn> {
     let mut vpns = vec![];
     for (path, s) in saved {
         let meta = s.get("connection").cloned().unwrap_or_default();
@@ -1340,7 +1353,7 @@ pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)]) -> Vec<Vpn> {
             kind,
             iface: text(&meta, "interface-name"),
             state: VpnState::Down,
-            ip6_outside: crate::wg::ip6_outside(s),
+            ip6_outside: crate::wg::ip6_outside(s, ip6_route),
         });
     }
     vpns.sort_by_cached_key(|v| reprisekit::names::natural_key(&v.name));
@@ -2019,7 +2032,7 @@ mod tests {
             "a profile with autoconnect off joins only when picked"
         );
         assert_eq!(
-            saved_vpns(&saved),
+            saved_vpns(&saved, true),
             vec![
                 Vpn {
                     conn_path: "/Settings/4".into(),
@@ -2028,7 +2041,7 @@ mod tests {
                     kind: "wireguard".into(),
                     iface: "wg0".into(),
                     state: VpnState::Down,
-                    ip6_outside: false,
+                    ip6_outside: None,
                 },
                 Vpn {
                     conn_path: "/Settings/3".into(),
@@ -2037,10 +2050,24 @@ mod tests {
                     kind: "openvpn".into(),
                     iface: String::new(),
                     state: VpnState::Down,
-                    ip6_outside: false,
+                    ip6_outside: None,
                 },
             ]
         );
+    }
+
+    #[test]
+    fn the_default_ipv6_route_of_another_tunnel_is_none_outside() {
+        let holds = |kind: &str, default: bool| {
+            let v = |x: Variant<'static>| x.try_to_owned().unwrap();
+            let kind = v(Variant::from(kind.to_string()));
+            holds_ip6_route(&Props::from([
+                ("Type".to_string(), kind),
+                ("Default6".to_string(), v(Variant::from(default))),
+            ]))
+        };
+        assert!(holds("802-11-wireless", true) && !holds("802-11-wireless", false));
+        assert!(!holds("wireguard", true) && !holds("vpn", true));
     }
 
     #[test]
