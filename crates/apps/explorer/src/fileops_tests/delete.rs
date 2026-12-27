@@ -876,7 +876,10 @@ fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the Delete question is up") };
-    assert_eq!(c.text, "Are you sure you want to send these 3 items to the Recycle Bin?");
+    assert_eq!(
+        c.text,
+        "Undo removes only the copies. Are you sure you want to send these 3 items to the Recycle Bin?"
+    );
     ex.dialog_event(repriseapp::Event::CloseRequest, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none());
@@ -921,7 +924,13 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
-    assert_eq!(c.text, "Are you sure you want to permanently delete 'copy.txt'?");
+    let folder = file_label(&dir);
+    assert_eq!(
+        c.text,
+        format!(
+            "Undo removes only the copy in '{folder}'. Are you sure you want to permanently delete 'copy.txt'?"
+        )
+    );
     assert_eq!(c.buttons(), ["&Yes", "&No"]);
     let no = reprisekit::controls::msgbox::button_id(1);
     ex.dialog_outcome(form::Event::Pressed(no), &mut ctx);
