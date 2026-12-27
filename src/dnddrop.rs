@@ -516,6 +516,9 @@ impl State {
             Some(_) => answer.map(|a| to_browser(a, allowed)),
             None => answer,
         };
+        // No drop opens a file that a page may have named.
+        let opened = matches!(target, DropTarget::Launch { .. }) && browser == Some(Browser::Page);
+        let answer = answer.filter(|_| !opened);
         let answer = answer.filter(|_| !self.holds_no_files(source, mime, web_links, &target));
         let now = heard(mime, answer);
         let before = self.dnd.drops.over.take();
