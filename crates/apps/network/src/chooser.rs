@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use repriseapp::ctxmenu::{self, Popup, Step};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput};
+use reprisebus::airplane::Mode;
 use reprisekit::access::{self, ROOT, Tree};
 use reprisekit::art::signalbars;
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
@@ -92,6 +93,7 @@ pub enum Outcome {
     Properties(nm::Ssid),
     Rescan,
     CreateHotspot,
+    WifiOn,
     /// Show the Network Connections folder.
     Connections,
     Close,
@@ -228,6 +230,10 @@ pub struct Chooser {
     /// The radio's `LastScan` at the last refresh. NetworkManager drops a network it has not
     /// heard from in a while, even with no scan since: its row stays until a scan ends.
     scan: Option<i64>,
+    /// `scan` as the list opened or the radio came on: until it changes, no scan has ended since.
+    scan_before: Option<i64>,
+    /// Why there are no rows, empty while there are.
+    blank: String,
     /// When each row NetworkManager dropped began to be kept ([`Chooser::kept`]).
     kept_since: HashMap<nm::Ssid, Instant>,
 }
@@ -263,6 +269,8 @@ impl Chooser {
             clicks: DoubleClick::default(),
             pointer: None,
             scan: None,
+            scan_before: None,
+            blank: String::new(),
             kept_since: HashMap::new(),
         };
         c.refresh(d);
@@ -300,11 +308,29 @@ impl Chooser {
             sort_rows(&mut rows);
         }
         self.scan = scan;
+        // NetworkManager stamps the very first scan as it starts.
+        if !on || self.scan_before.is_none() {
+            self.scan_before = scan;
+        }
+        self.blank = match rows.is_empty() {
+            true => self.blank_line(d),
+            false => String::new(),
+        };
         if self.held {
             let was = |r: &NetRow| self.rows.iter().position(|o| o.ap.ssid == r.ap.ssid);
             rows.sort_by_key(|r| was(r).unwrap_or(usize::MAX));
         }
         self.set_rows(rows);
+    }
+
+    fn blank_line(&self, d: &nm::Device) -> String {
+        match d.off() {
+            Some(Mode::Off | Mode::On) => tr!("chooser-wifi-off"),
+            Some(Mode::Killed) => tr!("nm-wifi-held"),
+            None if !d.managed => tr!("status-disabled"),
+            None if self.scan == self.scan_before => tr!("chooser-looking"),
+            None => tr!("chooser-none-in-range"),
+        }
     }
 
     /// The rows NetworkManager dropped, but those forgotten since or kept past [`KEEP_MAX`].
@@ -725,6 +751,10 @@ impl Chooser {
                 None => draw_hidden_row(c, ctx, &paint, r, sel),
             }
         });
+        if !self.blank.is_empty() {
+            let under = lay.slots.last().map_or(lay.inner.y, |s| s.rect.bottom());
+            tilelist::draw_message(c, &ctx.text, &paint, &lay, under, &self.blank, px);
+        }
         form::draw(c, &ctx.text, &ctx.theme.paint(), &self.button, false, px);
         if let Some(p) = &self.popup {
             p.draw(c, ctx);
@@ -770,6 +800,9 @@ impl Chooser {
             "networks",
             &tr!("chooser-list"),
         );
+        if !self.blank.is_empty() {
+            tree.push(ROOT, "blank", access::live_text(list_r, &self.blank));
+        }
         self.button.access(tree, ROOT, &ctx.text, px);
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
         tree.set_focus(popup.or(pane).unwrap_or(row));
@@ -896,7 +929,8 @@ fn sprite(c: &mut Canvas, x: i32, y: i32, map: &[&str], ink: Color, k: i32) {
 fn pane_event(ev: taskpane::Event) -> Outcome {
     match ev {
         taskpane::Event::Row(0, 0) => Outcome::Rescan,
-        taskpane::Event::Row(0, _) => Outcome::CreateHotspot,
+        taskpane::Event::Row(0, 1) => Outcome::CreateHotspot,
+        taskpane::Event::Row(0, _) => Outcome::WifiOn,
         taskpane::Event::Row(..) => Outcome::Connections,
         taskpane::Event::None => Outcome::None,
         _ => Outcome::Redraw,
@@ -908,7 +942,11 @@ fn task_links(d: &nm::Device) -> Vec<taskpane::Row> {
         enabled: d.managed && d.hotspot.is_none(),
         ..taskpane::Row::new(tr!("folder-task-hotspot"), None)
     };
-    vec![taskpane::Row::new(tr!("chooser-refresh"), None), hotspot]
+    let mut links = vec![taskpane::Row::new(tr!("chooser-refresh"), None), hotspot];
+    if matches!(d.off(), Some(Mode::Off | Mode::On)) {
+        links.push(taskpane::Row::new(tr!("chooser-turn-on"), None));
+    }
+    links
 }
 
 fn pane_sections(d: &nm::Device) -> Vec<Section> {
@@ -979,6 +1017,7 @@ mod tests {
                 ap("/ap/5", "Neighbour", 50, nm::Security::Psk),
             ],
             last_scan: 1000,
+            off: None,
             saved: [
                 ("Home".into(), nm::Saved::default()),
                 ("Work".into(), nm::Saved { profiles: vec![wep_profile()], ..Default::default() }),
@@ -1117,6 +1156,44 @@ mod tests {
         d.wifi.as_mut().unwrap().last_scan = 2000;
         c.refresh(&d);
         assert_eq!(ssids(&c), ["Work", "Neighbour"], "a scan ended without them");
+    }
+
+    /// A radio that hears nothing.
+    fn deaf(state: nm::State, last_scan: i64, off: Option<Mode>) -> nm::Device {
+        let wifi = Some(nm::Wifi { last_scan, off, ..nm::Wifi::default() });
+        nm::Device { state, wifi, ..device() }
+    }
+
+    #[test]
+    fn an_empty_list_says_why() {
+        use nm::State::{Disconnected, Unavailable};
+        let looking = "Looking for networks...";
+        let none = "No networks in range";
+        let off = "Wi-Fi is off. Turn it on under Network Tasks.";
+        let held = "A switch on this computer holds Wi-Fi off. Turn it on there.";
+        let mut c = Chooser::new(&deaf(Disconnected, -1, None), TextUnits::ONE);
+        assert_eq!(c.blank, looking);
+        for (state, scan, why, says, tasks) in [
+            (Disconnected, 1000, None, looking, 2), // the first scan began
+            (Disconnected, 2000, None, none, 2),
+            (Unavailable, 2000, Some(Mode::Off), off, 3),
+            (Unavailable, 2000, Some(Mode::Killed), held, 2),
+            (Disconnected, 2000, None, looking, 2),
+            (Disconnected, 3000, None, none, 2),
+        ] {
+            let d = deaf(state, scan, why);
+            c.refresh(&d);
+            assert_eq!(c.blank, says, "{state:?} {scan} {why:?}");
+            assert_eq!(task_links(&d).len(), tasks, "{why:?}");
+        }
+        assert_eq!(pane_event(taskpane::Event::Row(0, 2)), Outcome::WifiOn);
+        let mut tree = Tree::window("chooser", CLIENT);
+        c.access(&mut tree, &ctx());
+        assert!(tree.find(Role::Label, none).is_some());
+        c.refresh(&nm::Device { managed: false, ..deaf(nm::State::Unmanaged, 3000, None) });
+        assert_eq!(c.blank, "Disabled");
+        c.refresh(&device());
+        assert_eq!(c.blank, "");
     }
 
     /// The device after Disconnect with Home and Cafe dropped and no scan since.
@@ -1541,6 +1618,22 @@ mod tests {
             }
         }
         reprisekit::check_pins!("chooser", &got);
+    }
+
+    #[test]
+    fn the_reason_of_an_empty_list_is_pinned_in_every_interface_at_1_and_2() {
+        reprisekit::pins::fonts();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let (mut ctx, mut c) = themed(i, 100, "Tahoma");
+            c.refresh(&deaf(nm::State::Unavailable, 1000, Some(Mode::Off)));
+            for d in [1, 2] {
+                let mut canvas = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, d);
+                ctx.at_scale(d, |ctx| c.draw(&mut canvas, ctx));
+                got.push((format!("{} @{d}", i.name()), reprisekit::pins::fnv(&canvas)));
+            }
+        }
+        reprisekit::check_pins!("chooser_blank", &got);
     }
 
     #[test]

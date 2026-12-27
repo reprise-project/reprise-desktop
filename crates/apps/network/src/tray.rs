@@ -26,6 +26,8 @@ pub enum TrayMsg {
     Status,
     Repair,
     Wireless,
+    /// Turn Wi-Fi on or off, as the menu offered it.
+    Wifi(bool),
     Airplane,
     Folder,
 }
@@ -43,7 +45,8 @@ pub fn translate(msg: Msg, shape: &MenuShape) -> Option<TrayMsg> {
 pub struct MenuShape {
     /// The primary device's path, and whether NetworkManager manages it.
     pub device: Option<(String, bool)>,
-    pub has_wifi: bool,
+    /// Whether Wi-Fi is on; None without a radio.
+    pub wifi: Option<bool>,
     pub hotspot_on: bool,
     /// [`vpn_key`], name, whether it is up.
     pub vpns: Vec<(u64, String, bool)>,
@@ -64,7 +67,7 @@ pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
             .add(TrayMsg::Repair, row(tr!("tray-repair")))
             .separator();
     }
-    if shape.has_wifi {
+    if shape.wifi.is_some() {
         let hotspot = if shape.hotspot_on {
             tr!("folder-stop-hotspot")
         } else {
@@ -80,14 +83,23 @@ pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
         }
         rows.separator();
     }
+    if let Some(on) = shape.wifi {
+        let enabled = shape.airplane != Some(Mode::Killed);
+        rows.add(TrayMsg::Wifi(!on), |id| Node {
+            enabled,
+            ..Node::toggle(id, tr!("tray-wifi"), on).marked()
+        });
+    }
     if let Some(mode) = shape.airplane {
         rows.airplane(
             TrayMsg::Airplane,
             mode,
             &reprisekit::kit_tr!("airplane-mode"),
             &reprisekit::kit_tr!("airplane-killed"),
-        )
-        .separator();
+        );
+    }
+    if shape.wifi.is_some() || shape.airplane.is_some() {
+        rows.separator();
     }
     rows.add(TrayMsg::Folder, row(tr!("tray-open-folder")));
     rows
@@ -108,10 +120,11 @@ pub fn menu_nodes(shape: &MenuShape) -> Vec<Node> {
 
 /// The per-device rows go with the primary device, the wireless row with any radio.
 pub fn menu_shape(s: &nm::Snapshot) -> MenuShape {
+    let radio = wifi_device(s);
     MenuShape {
         device: primary(s).map(|d| (d.path.clone(), d.managed)),
-        has_wifi: wifi_device(s).is_some(),
-        hotspot_on: wifi_device(s).is_some_and(|d| d.hotspot.is_some()),
+        wifi: radio.map(|d| d.off().is_none()),
+        hotspot_on: radio.is_some_and(|d| d.hotspot.is_some()),
         vpns: (s.vpns.iter()).map(|v| (vpn_key(&v.conn_path), v.name.clone(), v.live())).collect(),
         airplane: s.airplane,
     }
@@ -235,7 +248,7 @@ fn link_tip(s: &nm::Snapshot) -> String {
             lines.push(tr!("tray-signal-line", word = signal_word(strength)));
             lines.join("\n")
         }
-        _ => format!("{}\n{}", d.name(), tr!("status-not-connected")),
+        _ => format!("{}\n{}", d.name(), crate::status::idle_word(d)),
     }
 }
 
@@ -461,7 +474,7 @@ mod tests {
             wired(nm::State::Connected, true, 1000),
             wifi(nm::State::Disconnected, None, 0),
         ]);
-        assert!(menu_shape(&both).has_wifi);
+        assert_eq!(menu_shape(&both).wifi, Some(true));
         assert_eq!(
             wifi_device(&both).map(|d| d.path.as_str()),
             Some("/dev/2"),
@@ -476,7 +489,7 @@ mod tests {
         // An unmanaged radio still puts the row up: the list is how the radio gets turned back on.
         let mut off_radio = wifi(nm::State::Unmanaged, None, 0);
         off_radio.managed = false;
-        assert!(menu_shape(&snap(vec![off_radio.clone()])).has_wifi);
+        assert!(menu_shape(&snap(vec![off_radio.clone()])).wifi.is_some());
         assert_eq!(
             wifi_device(&snap(vec![off_radio.clone()])).map(|d| d.path.as_str()),
             Some("/dev/2")
@@ -562,7 +575,7 @@ mod tests {
     fn full() -> MenuShape {
         MenuShape {
             device: device(true),
-            has_wifi: true,
+            wifi: Some(true),
             vpns: vec![(1, "Away".into(), true), (2, "Work".into(), false)],
             ..MenuShape::default()
         }
@@ -589,7 +602,7 @@ mod tests {
         let row = |row, label: &str| (Some(row), label.to_string(), false);
         let sep = || (None, String::new(), true);
         assert_eq!(
-            rows(MenuShape { device: device(true), has_wifi: true, ..MenuShape::default() }),
+            rows(MenuShape { device: device(true), wifi: Some(true), ..MenuShape::default() }),
             vec![
                 row(TrayMsg::Disable("/dev/1".into()), "Disable"),
                 row(TrayMsg::Status, "Status"),
@@ -597,6 +610,8 @@ mod tests {
                 sep(),
                 row(TrayMsg::Wireless, "View Available Wireless Networks"),
                 row(TrayMsg::Hotspot, "Create Hotspot..."),
+                sep(),
+                row(TrayMsg::Wifi(false), "Wi-Fi"),
                 sep(),
                 row(TrayMsg::Folder, "Open Network Connections"),
             ]
@@ -623,7 +638,7 @@ mod tests {
         let row = |row, label: &str| (Some(row), label.to_string(), false);
         let sep = || (None, String::new(), true);
         let shape = MenuShape {
-            has_wifi: true,
+            wifi: Some(true),
             hotspot_on: true,
             vpns: vec![(1, "Away".into(), true), (2, "Work".into(), false)],
             ..MenuShape::default()
@@ -636,6 +651,8 @@ mod tests {
                 sep(),
                 row(TrayMsg::Vpn(1), "Away"),
                 row(TrayMsg::Vpn(2), "Work"),
+                sep(),
+                row(TrayMsg::Wifi(false), "Wi-Fi"),
                 sep(),
                 row(TrayMsg::Folder, "Open Network Connections"),
             ]
@@ -685,6 +702,23 @@ mod tests {
         );
         s.airplane = Some(Mode::Off);
         assert_eq!(tooltip(&s), "Wireless Network Connection\nNot connected");
+    }
+
+    #[test]
+    fn wifi_switched_off_alone_is_told_and_has_a_row_that_turns_it_on() {
+        let mut s = snap(vec![wifi(nm::State::Unavailable, None, 0)]);
+        s.airplane = Some(Mode::Off);
+        let node = |s: &nm::Snapshot, turn| {
+            let nodes = menu_nodes(&menu_shape(s));
+            nodes.into_iter().find(|n| n.id == Rows::id(&TrayMsg::Wifi(turn))).unwrap()
+        };
+        assert_eq!(node(&s, false).toggle, Some(true));
+        s.devices[0].wifi.as_mut().unwrap().off = Some(Mode::Off);
+        let on = node(&s, true);
+        assert_eq!((on.toggle, on.enabled), (Some(false), true));
+        assert_eq!(tooltip(&s), "Wireless Network Connection\nWi-Fi is off");
+        s.airplane = Some(Mode::Killed);
+        assert!(!node(&s, true).enabled);
     }
 
     #[test]

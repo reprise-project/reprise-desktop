@@ -194,12 +194,20 @@ pub(super) async fn build(
     for (device, name) in out.iter_mut().zip(names) {
         device.shell_name = name;
     }
+    let switches = reprisebus::rfkill::switches();
+    let held = switches.iter().any(|s| s.kind == reprisebus::rfkill::Kind::Wlan && s.hard);
+    let wifi_on = flag(&manager_props, reprisebus::airplane::WIFI_KEY);
     let airplane = reprisebus::airplane::mode(
-        flag(&manager_props, reprisebus::airplane::WIFI_KEY),
+        wifi_on,
         flag(&manager_props, reprisebus::airplane::WWAN_KEY),
         prop(&manager_props, reprisebus::airplane::RADIO_FLAGS_KEY),
-        reprisebus::rfkill::switches(),
+        switches,
     );
+    if !wifi_on {
+        for wifi in out.iter_mut().filter_map(|d| d.wifi.as_mut()) {
+            wifi.off = Some(if held { Mode::Killed } else { airplane.unwrap_or(Mode::Off) });
+        }
+    }
     Snapshot {
         devices: out,
         vpns,

@@ -1136,11 +1136,25 @@ struct Written {
     settings: HashMap<String, Props>,
 }
 
-/// One saved Wi-Fi profile, "Home"; records which calls may prompt.
-struct FakeNm(Calls);
+/// One saved Wi-Fi profile, "Home"; records which calls may prompt. Holds the Wi-Fi switch.
+struct FakeNm(Calls, bool);
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager")]
 impl FakeNm {
+    #[zbus(property)]
+    fn wireless_enabled(&self) -> bool {
+        self.1
+    }
+
+    #[zbus(property)]
+    fn set_wireless_enabled(&mut self, on: bool) {
+        self.1 = on;
+    }
+
+    fn get_devices(&self) -> Vec<zbus::OwnedObjectPath> {
+        vec![zbus::OwnedObjectPath::try_from(DEV).unwrap()]
+    }
+
     fn activate_connection(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
@@ -1339,7 +1353,7 @@ fn joins_as(
         let mut server = zbus::connection::Builder::unix_stream(a)
             .server(zbus::Guid::generate())
             .p2p()
-            .serve_at(MANAGER_PATH, FakeNm(recorded.clone()))
+            .serve_at(MANAGER_PATH, FakeNm(recorded.clone(), true))
             .serve_at(SETTINGS_PATH, FakeSettings)
             .serve_at(
                 HOME,
@@ -1461,7 +1475,8 @@ fn on_bus<T>(
             .server(zbus::Guid::generate())
             .p2p()
             .serve_at(SETTINGS_PATH, FakeSettings)
-            .serve_at(MANAGER_PATH, FakeNm(recorded.clone()))
+            .serve_at(MANAGER_PATH, FakeNm(recorded.clone(), true))
+            .serve_at(DEV, FakeRadio)
             .serve_at("/ap/wpa2", FakeAp(0x100))
             .serve_at("/ap/both", FakeAp(0x500))
             .serve_at("/a/1", FakeActive(recorded.clone()))
@@ -1665,6 +1680,16 @@ impl FakeActive {
     }
 }
 
+struct FakeRadio;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
+impl FakeRadio {
+    #[zbus(property)]
+    fn device_type(&self) -> u32 {
+        2
+    }
+}
+
 /// An access point's `RsnFlags`; its `WpaFlags` are 0.
 struct FakeAp(u32);
 
@@ -1754,6 +1779,20 @@ fn a_started_hotspot_is_followed() {
         assert!(calls.contains(&started), "{active}: {calls:?}");
         assert!(calls.contains(&("followed", false)), "{active}: {calls:?}");
     }
+}
+
+#[test]
+fn the_wifi_row_turns_networkmanagers_switch_and_the_radio_reads_as_off() {
+    let (seen, _) = on_bus(home, async |c, _| {
+        let mut seen = Vec::new();
+        for on in [false, true] {
+            let turned = command(c, &Cmd::WifiRadio(on), &async_channel::unbounded().0).await;
+            let s = build(c, &Snapshot::default(), &[], None).await;
+            seen.push((turned.map(drop), s.devices[0].off().is_none()));
+        }
+        seen
+    });
+    assert_eq!(seen, [(Ok(()), false), (Ok(()), true)]);
 }
 
 #[test]

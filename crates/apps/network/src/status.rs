@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use reprisebus::airplane::Mode;
 use reprisefs::netspeed::{self, Counters, Meter};
 
 use reprisefs::props::thousands;
@@ -237,7 +238,15 @@ pub fn status_word(d: &nm::Device) -> String {
         nm::State::Connected => tr!("folder-connected"),
         nm::State::Connecting => tr!("status-acquiring"),
         nm::State::Failed => tr!("status-limited"),
-        _ => tr!("status-not-connected"),
+        _ => idle_word(d),
+    }
+}
+
+/// Of a device that is not connected.
+pub fn idle_word(d: &nm::Device) -> String {
+    match d.off() {
+        Some(_) => tr!("status-wifi-off"),
+        None => tr!("status-not-connected"),
     }
 }
 
@@ -259,10 +268,14 @@ pub fn address_type(ip4: &Option<nm::Ip4>) -> String {
 
 fn note(d: &nm::Device) -> Vec<String> {
     if d.state == nm::State::Connected {
-        tr!("status-note-ok").lines().map(str::to_string).collect()
-    } else {
-        vec![status_word(d), tr!("status-note-repair")]
+        return tr!("status-note-ok").lines().map(str::to_string).collect();
     }
+    let next = match d.off() {
+        None => tr!("status-note-repair"),
+        Some(Mode::Killed) => reprisekit::kit_tr!("airplane-killed"),
+        Some(_) => tr!("status-note-wifi-off"),
+    };
+    std::iter::once(status_word(d)).chain(next.lines().map(str::to_string)).collect()
 }
 
 /// As large as its item at `u`, the bars at the right end, where the values end.
@@ -485,6 +498,10 @@ mod tests {
         w.carrier = false;
         w.state = nm::State::Disconnected;
         assert_eq!(status_word(&w), "Not connected");
+        w.wifi.as_mut().unwrap().off = Some(Mode::Off);
+        assert_eq!(status_word(&w), "Wi-Fi is off");
+        let to_do = ["Wi-Fi is off", "To turn it on, right-click the network icon"];
+        assert_eq!(note(&w)[..2], to_do);
         d.managed = false;
         assert_eq!(status_word(&d), "Disabled");
     }

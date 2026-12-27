@@ -4,6 +4,7 @@ mod bus;
 
 pub use bus::{NmHandle, watch};
 
+use reprisebus::airplane::Mode;
 use reprisebus::prop;
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -203,6 +204,9 @@ pub struct Wifi {
     /// `LastScan`: when the radio's last scan ended, in ms of `CLOCK_BOOTTIME`; -1 before one.
     pub last_scan: i64,
     pub saved: HashMap<Ssid, Saved>,
+    /// None while Wi-Fi is switched on, Killed while a switch on the computer holds it off, else
+    /// airplane mode.
+    pub off: Option<Mode>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -385,6 +389,11 @@ impl Device {
         }
     }
 
+    /// [`Wifi::off`]; None for a wired device.
+    pub fn off(&self) -> Option<Mode> {
+        self.wifi.as_ref()?.off
+    }
+
     /// "Hotspot: Desk (2 devices)".
     pub fn hotspot_line(&self) -> Option<String> {
         self.hotspot_summary().map(|h| tr!("hotspot-line", summary = h))
@@ -487,7 +496,7 @@ pub struct Snapshot {
     /// network's sign-in page. Empty when there is none.
     pub check_uri: String,
     /// None on a machine with no radio switch.
-    pub airplane: Option<reprisebus::airplane::Mode>,
+    pub airplane: Option<Mode>,
 }
 
 /// Numbered per kind, the first one unnumbered.
@@ -654,6 +663,7 @@ fn fold_wifi(props: &DeviceProps) -> Wifi {
         active_ssid: active.map(|a| a.ssid.to_string()),
         strength: active.map(|a| a.strength).unwrap_or(0),
         aps,
+        off: None,
         last_scan: reprisebus::prop(&props.link, "LastScan").unwrap_or(-1),
         saved: props.known_ssids.clone(),
     }
@@ -926,6 +936,7 @@ pub enum Cmd {
     /// A scan the chooser starts as it opens; a refusal is only logged.
     Scan(String),
     Airplane(bool),
+    WifiRadio(bool),
     Refresh,
     /// Answered by [`NmMsg::Keys`]; unlocks the keyring first.
     LoadKeys,

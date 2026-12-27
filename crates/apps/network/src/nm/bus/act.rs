@@ -1007,6 +1007,10 @@ pub(super) async fn command(
                 .map_err(clean)
         }
         Cmd::Airplane(on) => reprisebus::airplane::set(conn, *on).await.map_err(Failure::from),
+        Cmd::WifiRadio(on) => match reprisebus::airplane::turn_wifi(conn, Some(*on)).await? {
+            turn if turn.on && turn.held => Err(tr!("nm-wifi-held").into()),
+            _ => Ok(()),
+        },
         Cmd::Refresh => unreachable!("`commands` turns Refresh into a wake"),
     };
     done.map(|()| None)

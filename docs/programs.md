@@ -223,7 +223,7 @@ Press `Super+I` to open Reprise Settings. Names that end in `...` open a program
 
 ## Network Connections
 
-The tray icon shows the link, tells you when a network needs a sign-in page, and has `Airplane Mode` for Wi-Fi, mobile broadband and Bluetooth. Network Connections manages adapters, Wi-Fi with hidden networks and hotspots, WireGuard, OpenVPN imports and 802.1X Enterprise (`PEAP`, `TTLS`, `TLS`; it asks for a `Domain` and a CA certificate).
+The tray icon shows the link, tells you when a network needs a sign-in page, and has `Wi-Fi`, which turns that alone on or off, and `Airplane Mode` for Wi-Fi, mobile broadband and Bluetooth. Network Connections manages adapters, Wi-Fi with hidden networks and hotspots, WireGuard, OpenVPN imports and 802.1X Enterprise (`PEAP`, `TTLS`, `TLS`; it asks for a `Domain` and a CA certificate).
 
 - **Addresses.** `Details...` on an adapter's Status sheet shows them. `Properties...` sets the address, gateway and name servers, from DHCP or typed.
 - **Whose connection.** One that you make or join is yours and works only while you are logged in. `nmcli connection modify NAME connection.permissions ""` gives it to every user. A key that is kept in your keyring still needs you logged in.
