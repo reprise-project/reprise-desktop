@@ -3579,6 +3579,16 @@ fn the_ribbon_app_menu_follows_a_reorder_of_the_recent_pictures() {
     let picked = row(&p, "2 b.png").expect("b.png second");
     p.ribbon_act(ribbon::Action::App(picked), &ctx);
     assert_eq!(p.path.as_deref(), Some(b.as_path()));
+
+    let keys = (p.ribbon.app_menu.iter()).filter_map(|m| match m {
+        MenuItem::Entry { label, mnemonic: Some(at), .. } => label[*at..].chars().next(),
+        _ => None,
+    });
+    let mut keys: Vec<char> = keys.map(|k| k.to_ascii_lowercase()).collect();
+    let all = keys.len();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), all, "one row for each access key of {keys:?}");
 }
 
 #[test]

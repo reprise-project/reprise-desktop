@@ -187,7 +187,11 @@ impl Paint {
             Some((title::FILE, self.menu_files.exit_row())),
         ]);
         let items = (rows.iter())
-            .map(|at| at.map_or(MenuItem::Separator, |(t, r)| self.bar.menus[t][r].clone()))
+            .map(|at| match *at {
+                None => MenuItem::Separator,
+                Some((title::HELP, row::ABOUT)) => MenuItem::item(&tr!("ribbon-about")),
+                Some((t, r)) => self.bar.menus[t][r].clone(),
+            })
             .collect();
         (items, rows)
     }
