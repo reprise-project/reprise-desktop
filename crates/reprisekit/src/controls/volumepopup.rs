@@ -1,7 +1,6 @@
 //! The speaker's volume popup: a raised flyout ([`crate::flyout`]) with the Output and Input device
 //! combos, master's column, a column per program playing sound, a strip for the media player and a
-//! link to the Sound page. Lengths are at 100% text and grow with it; the player's glyphs and the
-//! scrollbar keep their size.
+//! link to the Sound page. Lengths are at 100% text and grow with it; the scrollbar keeps its size.
 //!
 //! With two outputs or more a program's column ends in a combo picking its output. Past
 //! [`MAX_SHOWN`] programs a scrollbar scrolls them a column at a time while master stays.

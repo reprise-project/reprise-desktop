@@ -1323,7 +1323,11 @@ pub fn draw_spin_buttons(
     classic::widgets::draw_spin_buttons(c, p, up, down, enabled)
 }
 
-/// A push button with a transport glyph, 7 rows tall, instead of a label.
+/// The height of a button whose transport glyph is 7 rows tall; the glyph grows with it by whole
+/// steps.
+const MEDIA_BUTTON_H: i32 = 28;
+
+/// A push button with a transport glyph instead of a label.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_media_button(
     c: &mut Canvas,
@@ -1337,10 +1341,10 @@ pub fn draw_media_button(
     px: u32,
 ) {
     draw_button(c, text, p, r, "", false, ptr, enabled, focus, px);
-    let s = p.s;
-    let (w, h) = (if glyph == MediaGlyph::Play { 4 } else { 6 }, 7);
-    let (x, y) = glyph_at(p, r, ptr, (w * s, h * s));
-    ink_button_glyph(p, enabled, ptr, |d, ink| draw_media_glyph(c, x + d, y + d, s, glyph, ink));
+    let g = p.s * (r.height / (MEDIA_BUTTON_H * p.s)).max(1);
+    let w = if glyph == MediaGlyph::Play { 4 } else { 6 };
+    let (x, y) = glyph_at(p, r, ptr, (w * g, 7 * g));
+    ink_button_glyph(p, enabled, ptr, |d, ink| draw_media_glyph(c, x + d, y + d, g, glyph, ink));
 }
 
 /// A push button with `glyph` in a `size` px box instead of a label.
