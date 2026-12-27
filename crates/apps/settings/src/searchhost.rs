@@ -288,6 +288,10 @@ mod tests {
             ("set the clock", DATETIME),
             ("set the time", DATETIME),
             ("personalize", page(Page::Appearance)),
+            ("hidden files", page(Page::Background)),
+            ("single click", page(Page::Background)),
+            ("folder options", page(Page::Background)),
+            ("recycle bin", page(Page::Background)),
         ] {
             let found = best_row(q, &find(q, &[]).unwrap().1, |_| true).map(|pick| match pick {
                 Pick::Page(i) => Entry::Page(Page::at(i).unwrap()),

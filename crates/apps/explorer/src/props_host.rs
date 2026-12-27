@@ -780,6 +780,7 @@ impl Explorer {
     pub(crate) fn sheet_closed(&self) -> bool {
         self.props.is_none()
             && self.bin_props.is_none()
+            && self.folder_opts.is_none()
             && self.props_due.is_none()
             && self.dialogs.is_empty()
             && !self.busy()

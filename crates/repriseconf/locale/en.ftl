@@ -183,7 +183,7 @@ page-backup = Backup
 # The words a search finds each Settings page by besides its name, in lower case and separated
 # by commas. A keyword may hold spaces ("back up"); a translation keeps the commas between them.
 page-appearance-keywords = theme, interface, classic, blue, glass, colors, colours, scheme, dark mode, transparency, blur, high contrast, onyx, accent color, accent colour, light mode, night mode
-page-background-keywords = wallpaper, picture, slide show, slideshow, extensions, widgets, water, desktop icons
+page-background-keywords = wallpaper, picture, slide show, slideshow, extensions, widgets, water, desktop icons, hidden files, single click, folder options
 page-screen-saver-and-lock-keywords = screensaver, starfield, mystify, photos, idle, away, auto lock, automatic lock, timeout, screen timeout
 page-display-keywords = monitor, screen, projector, second screen, second monitor, external display, hdmi, mirror, duplicate, extend, night light, text size, make text bigger, larger text, resolution, refresh rate, scale, scaling, dpi, vrr, variable refresh rate, adaptive sync, freesync, icc, color profile, colour profile, calibration, hidpi, high dpi, external monitor, two monitors, rotation, blurry
 page-night-light-keywords = display, screen, blue light, colour temperature, color temperature, schedule

@@ -469,6 +469,8 @@ fn background_tabs_down_the_left_column_then_the_right() {
             "widget_calendar",
             "widget_meter",
             WATER,
+            FOLDER_OPTIONS,
+            BIN_PROPERTIES,
         ]
     );
 }

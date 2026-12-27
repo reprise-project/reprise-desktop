@@ -262,13 +262,17 @@ pub const EDIT_FILE: &str = "edit_file";
 /// Greyed while config.example.toml is not installed.
 pub const OPTION_LIST: &str = "option_list";
 pub const AUDIO_DEVICES: &str = "audio_devices";
+pub const FOLDER_OPTIONS: &str = "folder_options";
+pub const BIN_PROPERTIES: &str = "bin_properties";
 
 /// A button's or link's id, desktop entry id, arguments.
-pub const PROGRAM_BUTTONS: [(&str, &str, &[&str]); 4] = [
+pub const PROGRAM_BUTTONS: [(&str, &str, &[&str]); 6] = [
     (crate::saverpage::POWER_NOTE, "reprise-power.desktop", &[]),
     (AUDIO_DEVICES, "reprise-sound.desktop", &[]),
     (BACKUP_FROM_DESKTOP, "reprise-import.desktop", &[]),
     (RD_PASSWORD_ACCOUNTS, "reprise-accounts.desktop", &["--remote-password"]),
+    (FOLDER_OPTIONS, "reprise-explorer.desktop", &["--folder-options"]),
+    (BIN_PROPERTIES, "reprise-explorer.desktop", &["--bin-properties"]),
 ];
 
 pub fn program_for(id: &str) -> Option<(&'static str, &'static [&'static str])> {

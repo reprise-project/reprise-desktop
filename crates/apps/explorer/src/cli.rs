@@ -50,6 +50,8 @@ pub(crate) enum Alone {
     NewShortcut(PathBuf),
     /// `--bin-properties`: Recycle Bin Properties.
     BinProperties,
+    /// `--folder-options`.
+    FolderOptions,
     /// `--put copy|move|link TARGET -- SOURCES...`: the SOURCES pasted into folder TARGET.
     Put { op: DropOp, target: PathBuf, sources: Vec<PathBuf> },
     /// `--add-to-zip ZIP -- SOURCES...`: copies of the SOURCES dropped onto the zip ZIP.
@@ -116,16 +118,8 @@ fn add_to_zip_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option
     zip.is_absolute().then_some(Alone::AddToZip { zip, sources })
 }
 
-/// `reprise-explorer [--search [--for TEXT]] [PLACE]`, `--select PATH...`, `--properties PATH...`,
-/// `--open-with PATH`, `--new-shortcut DIR`, `--bin-properties` or one of [`Alone`]'s file jobs. PLACE is a
-/// folder's path, a place name or URI ([`Place::read_address`]), or a server address, which opens
-/// Computer and connects to it; a missing or unknown one is Home. `--search` puts the keyboard in
-/// the Search field and titles the window Search in PLACE; `--for TEXT` searches PLACE for TEXT. `--select` opens the folder the first absolute PATH sits in with it and the
-/// others there selected, the first scrolled into view (Find Target's window). `--properties`
-/// shows the Properties sheet of the absolute PATHs alone, combined for two or more;
-/// `--open-with` shows the Open With chooser for PATH alone, `--new-shortcut` New > Shortcut's
-/// wizard writing into the absolute DIR, and `--bin-properties` Recycle Bin Properties. A file job runs with its questions, progress and error boxes, and the process
-/// ends with it.
+/// The flags of a start without a folder window are at [`Alone`]. PLACE is what
+/// [`Place::read_address`] reads or a server's address; a missing or unknown one is Home.
 pub(crate) fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
     let mut args = args.into_iter();
     let first = args.next();
@@ -163,6 +157,7 @@ pub(crate) fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> 
             args.next().map(PathBuf::from).filter(|p| p.is_absolute()).map(Alone::NewShortcut)
         }
         Some("--bin-properties") => Some(Alone::BinProperties),
+        Some("--folder-options") => Some(Alone::FolderOptions),
         Some("--put") => put_args(args.by_ref()),
         Some("--add-to-zip") => add_to_zip_args(args.by_ref()),
         Some("--delete") => {
@@ -214,7 +209,7 @@ pub(crate) fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> 
             }
             Alone::NewShortcut(dir) => Place::from_path(dir),
             Alone::BinProperties | Alone::EmptyBin => Place::RecycleBin,
-            Alone::Undo { .. } => Place::Home,
+            Alone::FolderOptions | Alone::Undo { .. } => Place::Home,
             Alone::Put { target, .. } => Place::from_path(target),
             Alone::AddToZip { zip, .. } | Alone::ZipPassword(_, zip) => {
                 zip.parent().map_or(Place::Home, Place::from_path)
