@@ -196,6 +196,7 @@ impl State {
         }
         if other {
             crate::tooltip::hide(self);
+            crate::snappickerview::leave(self);
             self.light(&hit);
         }
         let focus = hit.client();
