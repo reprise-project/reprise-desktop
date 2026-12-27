@@ -223,14 +223,29 @@ pub fn set_placement(output: &Output, pos: Option<Point<i32, Logical>>) {
 
 /// Where each connector was placed when it left the layout, for the session.
 #[derive(Default)]
-pub struct Places(std::collections::HashMap<String, Rectangle<i32, Logical>>);
+pub struct Places {
+    left: std::collections::HashMap<String, Rectangle<i32, Logical>>,
+    /// The connectors in the order they first joined.
+    joined: Vec<String>,
+}
 
 impl Places {
+    /// Sorts `outputs` as they first joined: one placed automatically that was unplugged comes
+    /// back between the same neighbours.
+    fn sort(&mut self, outputs: &mut [Output]) {
+        for o in outputs.iter() {
+            if !self.joined.contains(&o.name()) {
+                self.joined.push(o.name());
+            }
+        }
+        outputs.sort_by_key(|o| self.joined.iter().position(|n| *n == o.name()));
+    }
+
     /// `name` left the layout placed at `at`, its box then (None: automatic).
     pub fn left(&mut self, name: &str, at: Option<Rectangle<i32, Logical>>) {
         match at {
-            Some(r) => self.0.insert(name.to_string(), r),
-            None => self.0.remove(name),
+            Some(r) => self.left.insert(name.to_string(), r),
+            None => self.left.remove(name),
         };
     }
 
@@ -242,7 +257,7 @@ impl Places {
         others: &[Rectangle<i32, Logical>],
     ) -> Option<(i32, i32)> {
         configured.or_else(|| {
-            let r = self.0.get(name).filter(|r| !others.iter().any(|o| o.overlaps(**r)))?;
+            let r = self.left.get(name).filter(|r| !others.iter().any(|o| o.overlaps(**r)))?;
             Some((r.loc.x, r.loc.y))
         })
     }
@@ -900,8 +915,9 @@ impl State {
         let outputs = self.scene.outputs().to_vec();
         let before: Vec<(Output, Rect)> =
             outputs.iter().filter_map(|o| Some((o.clone(), spot(o).laid_out.get()?))).collect();
-        let (remote, physical): (Vec<Output>, Vec<Output>) =
+        let (remote, mut physical): (Vec<Output>, Vec<Output>) =
             outputs.iter().cloned().partition(crate::virtualout::is_remote);
+        self.output_places.sort(&mut physical);
         let asked: Vec<Slot> = physical
             .iter()
             .map(|o| {
