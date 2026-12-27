@@ -1,5 +1,5 @@
 //! The words of a picture file for a copy coded again: the title, creator, rights, caption,
-//! keywords, rating, label and place of its XMP and IPTC, and a PNG's own texts.
+//! keywords, rating, label and place of its XMP and IPTC, a PNG's own texts and a JPEG's comment.
 //!
 //! All can hold previews of the whole picture, so no byte goes along: the properties of [`XMP`],
 //! the datasets of [`IPTC`] and the texts of [`PNG`] are read out as text and written anew. The file is
@@ -233,19 +233,31 @@ pub enum Loss {
     All,
 }
 
+impl Loss {
+    /// The `$text` selector of a message that words it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Loss::None => "none",
+            Loss::Comment => "comment",
+            Loss::Part => "part",
+            Loss::All => "all",
+        }
+    }
+}
+
 /// The words of a picture file ([`PhotoText::of`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PhotoText {
     xmp: Vec<Property>,
     /// The number of each IPTC dataset and its text, in the file's order.
     iptc: Vec<(u8, String)>,
-    /// A PNG's texts, in the file's order.
+    /// A PNG's texts or, under [`COMMENT`], a JPEG's comments, in the file's order.
     png: Vec<PngText>,
     /// The file says something no copy carries: a property neither in [`XMP`] nor technical, a
     /// packet that is unreadable or split over segments, or a PNG's text that is not in [`PNG`].
     partly_lost: bool,
-    /// The file holds a JPEG's comment, which no copy carries.
-    comment: bool,
+    /// `png` holds a JPEG's comments.
+    jpeg_comment: bool,
 }
 
 impl PhotoText {
@@ -316,10 +328,13 @@ impl PhotoText {
             }
         };
         let said = Said::of(&kept.xmp);
-        let (png, gone): (Vec<_>, Vec<_>) = (self.png.iter().cloned())
-            .partition(|t| matches!(how, Still::Png(_)) || said.has_png(t));
+        let (png, gone): (Vec<_>, Vec<_>) = (self.png.iter().cloned()).partition(|t| match how {
+            Still::Png(_) => true,
+            Still::Jpg(_) if jpeg_comment(t).is_some() => true,
+            _ => said.has_png(t),
+        });
         kept.png = png;
-        let comment = self.comment || gone.iter().any(|t| t.keyword == COMMENT);
+        let comment = gone.iter().any(|t| t.keyword == COMMENT);
         let whole = kept.xmp == self.xmp
             && kept.iptc == self.iptc
             && gone.iter().all(|t| t.keyword == COMMENT)
@@ -332,12 +347,23 @@ impl PhotoText {
         }
     }
 
+    /// [`PhotoText::lost_in`] for the box after a save under a new name. A JPEG's comment does not
+    /// count: most are a program's, and the types that can hold one keep it.
+    pub fn lost_beside(&self, how: &Still) -> Loss {
+        match self.jpeg_comment {
+            true => PhotoText { png: vec![], ..self.clone() }.lost_in(how),
+            false => self.lost_in(how),
+        }
+    }
+
     /// `bytes`, a picture coded `how` that says nothing about itself yet, with these words: in a
-    /// JPEG's XMP and IPTC segments, a PNG's iTXt chunks or a JPEG XL's `xml ` box.
+    /// JPEG's XMP, IPTC and comment segments, a PNG's iTXt chunks or a JPEG XL's `xml ` box.
     pub fn carried(&self, bytes: Vec<u8>, how: &Still) -> Vec<u8> {
         let with = match how {
             Still::Jpg(_) => {
-                let segments = [self.iptc_segment(), self.xmp_segment()];
+                // In one piece: each piece copies the picture, and a file can hold any number.
+                let comments = self.png.iter().filter_map(jpeg_comment).flatten().collect();
+                let segments = [Some(comments), self.iptc_segment(), self.xmp_segment()];
                 return segments
                     .into_iter()
                     .flatten()
@@ -401,6 +427,7 @@ impl PhotoText {
     fn read_jpeg(&mut self, file: &[u8]) {
         let mut xmp = None;
         let mut photoshop = Vec::new();
+        let mut room = PACKET_MAX;
         for (marker, body) in orient::segment_bodies(file) {
             match marker {
                 0xe1 => {
@@ -416,8 +443,19 @@ impl PhotoText {
                         false => self.partly_lost = true,
                     }
                 }
-                // A comment.
-                0xfe => self.comment |= body.iter().any(|&b| b > b' '),
+                // A comment. One that is no text can hold a preview, and one that is no UTF-8 does
+                // not name its code page: a guess would change its letters.
+                0xfe if body.iter().any(|&b| b > b' ') => {
+                    let words = std::str::from_utf8(body).ok().map(|w| w.replace('\0', ""));
+                    let is_text = |w: &str| w.chars().all(|c| !c.is_control() || c.is_whitespace());
+                    let Some(words) = words.filter(|w| is_text(w) && w.len() <= room) else {
+                        self.partly_lost = true;
+                        continue;
+                    };
+                    room -= words.len();
+                    self.jpeg_comment = true;
+                    self.png.push(PngText { keyword: COMMENT, lang: None, words });
+                }
                 _ => {}
             }
         }
@@ -667,6 +705,11 @@ fn packet(properties: &[Property]) -> Option<String> {
     }
     out.push_str("</rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end=\"w\"?>");
     Some(out)
+}
+
+/// `t` as a JPEG's comment segment. None for another keyword's text and one past 64 KB.
+fn jpeg_comment(t: &PngText) -> Option<Vec<u8>> {
+    orient::segment(0xfe, b"", t.words.as_bytes()).filter(|_| t.keyword == COMMENT)
 }
 
 fn is_lang(lang: &str) -> bool {

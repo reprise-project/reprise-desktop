@@ -3013,16 +3013,41 @@ mod saving {
     }
 
     #[test]
-    fn a_copy_of_a_picture_whose_exif_is_broken_or_gone_says_so_and_a_close_waits_for_it() {
+    fn a_copy_that_lacks_the_exif_or_text_of_its_file_says_so_and_a_close_waits_for_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
         let (good, broken) = (exif_png(&orientation_tiff(1)), png_with(false, "eXIf"));
+        let described = b"MM\0*\0\0\0\x08\0\x01\x01\x0e\0\x02";
+        let count = 70_000u32.to_be_bytes();
+        let words = [b'x'; 70_000];
+        let large = [&described[..], &count, b"\0\0\0\x1a\0\0\0\0", &words].concat();
+        let large = exif_png(&large);
+        let warning = reprisefs::pngturn::chunk(*b"tEXt", b"Warning\0Loud").unwrap();
+        let warned = reprisefs::pngturn::with_chunks(&good, &[warning]).unwrap();
+        let text = png_with(false, "tEXt");
+        let comment = b"\xff\xfe\0\x0dby the gate";
+        let web = reprisefs::orient::with_segment(&jpeg(None), comment).unwrap();
+        let exif = "its Exif, such as the date taken and the camera, which";
+        let unread = Some(format!("{exif} cannot be read."));
         for (name, bytes, gone, filter, lost) in [
-            ("good.png", &good, false, 0, false),
-            ("gone.png", &good, true, 0, true),
-            ("broken.png", &broken, false, 0, true),
-            ("broken.jpg", &broken, false, 1, true),
-            ("broken.bmp", &broken, false, 3, false),
+            ("good.png", &good, false, 0, None),
+            ("gone.png", &good, true, 0, unread.clone()),
+            ("broken.png", &broken, false, 0, unread.clone()),
+            ("broken.jpg", &broken, false, 1, unread),
+            ("broken.bmp", &broken, false, 3, None),
+            ("large.png", &large, false, 0, None),
+            ("large.jpg", &large, false, 1, Some(format!("{exif} is too large for a JPEG."))),
+            ("warned.png", &warned, false, 0, None),
+            (
+                "warned.jpg",
+                &warned,
+                false,
+                1,
+                Some("its text, such as a title or keywords.".into()),
+            ),
+            ("text.jpg", &text, false, 1, None),
+            ("text.jxl", &text, false, 2, Some("its comment.".into())),
+            ("web.jxl", &web, false, 2, None),
         ] {
             let path = dir.file("shown.png", bytes);
             let mut v = opened(path.clone());
@@ -3033,12 +3058,8 @@ mod saving {
             v.saveas.as_mut().unwrap().dlg.set_filter(filter);
             v.saveas_picked(dir.path().join(name));
             v.event(MAIN, Event::CloseRequest, &mut ctx);
-            assert_eq!(land(&mut v, &mut ctx).quit, !lost, "{name}");
-            let said = format!(
-                "{name} was saved without its Exif, such as the date taken and the camera, which \
-                 cannot be read."
-            );
-            assert_eq!(error(&v), lost.then_some(said));
+            assert_eq!(land(&mut v, &mut ctx).quit, lost.is_none(), "{name}");
+            assert_eq!(error(&v), lost.map(|lost| format!("{name} was saved without {lost}")));
         }
     }
 
@@ -4546,7 +4567,7 @@ mod cropping {
     }
 
     #[test]
-    fn a_crop_over_a_photo_with_only_a_comment_names_the_comment() {
+    fn a_crop_over_a_photo_keeps_its_comment() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("photo.jpg");
         photo(&path);
@@ -4558,9 +4579,13 @@ mod cropping {
         v.command(title::IMAGE, row::CROP, &ctx);
         drag(&mut v, (10, 10), (39, 29), &mut ctx);
         press(&mut v, keysym::RETURN, &mut ctx);
-        v.saveas_picked(path);
+        v.saveas_picked(path.clone());
         let asked = question(&v).unwrap();
-        assert!(asked.contains("quality. Its comment is dropped.\n"), "{asked}");
+        assert!(asked.contains("lowers its quality.\n"), "{asked}");
+        answer(&mut v, &mut ctx, true);
+        land(&mut v, &mut ctx);
+        let saved = std::fs::read(&path).unwrap();
+        assert!(saved.windows(comment.len()).any(|w| w == comment));
     }
 
     #[test]

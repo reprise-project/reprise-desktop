@@ -359,8 +359,19 @@ saving = Saving { $name }...
 opening = Opening { $name }...
 # After a save as a JPEG XL whose encoder refused the picture's color profile.
 saved-without-profile = Paint saved the picture without its color profile, which the JPEG XL encoder cannot read. Its colors may look different.
-# After a save under a new name of a picture whose Exif is broken.
-saved-without-exif = Paint saved the picture without its Exif, such as the date taken and the camera, which cannot be read.
+# After a save under a new name of a picture whose Exif is broken, or "large" for a JPEG to hold.
+saved-without-exif =
+    { $why ->
+        [large] Paint saved the picture without its Exif, such as the date taken and the camera, which is too large for a JPEG.
+       *[unreadable] Paint saved the picture without its Exif, such as the date taken and the camera, which cannot be read.
+    }
+# After a save under a new name of a picture with text that the new file has no place for.
+saved-without-text =
+    { $text ->
+        [comment] Paint saved the picture without its comment.
+        [part] Paint saved the picture without some of its text.
+       *[all] Paint saved the picture without its text, such as a title or keywords.
+    }
 # Set as Desktop Background on an Untitled picture, or on one that Paint has to save but whose type it
 # does not write. OK opens Save As.
 background-save-first =

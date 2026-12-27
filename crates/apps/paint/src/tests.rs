@@ -5176,7 +5176,7 @@ fn a_recovered_photo_still_has_its_date_taken() {
 }
 
 #[test]
-fn a_photo_whose_exif_is_broken_says_so_before_a_save_over_it_and_after_one_beside_it() {
+fn a_photo_whose_exif_is_lost_says_so_before_a_save_over_it_and_after_one_beside_it() {
     use image::ImageEncoder as _;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("photo.jpg");
@@ -5219,10 +5219,32 @@ fn a_photo_whose_exif_is_broken_says_so_before_a_save_over_it_and_after_one_besi
         assert_eq!(stated(&path), None);
         assert_eq!(file::load(&path).unwrap().w, 2);
     }
+
+    let how = Still::Png(reprisefs::stillfile::PngLevel::Fast);
+    let png = file::encode(&Bitmap::new(8, 4, WHITE), &how, None).unwrap().bytes;
+    let mut large = dated_tiff(Some(&[b'x'; 70_000]));
+    // UserComment, as no copy takes a MakerNote.
+    large[52..54].copy_from_slice(&0x9286u16.to_be_bytes());
+    dir.file("large.png", reprisefs::exif::with_exif(&png, &how, &large).unwrap());
+    let comment = b"\xff\xfe\0\x0dby the gate";
+    dir.file("web.jpg", reprisefs::orient::with_segment(&dated_jpeg(), comment).unwrap());
+    let too_large = "Paint saved the picture without its Exif, such as the date taken and the \
+                     camera, which is too large for a JPEG.";
+    for (from, name, said) in [
+        ("large.png", "large.jpg", Some(too_large)),
+        ("large.png", "again.png", None),
+        ("web.jpg", "web.jxl", None),
+    ] {
+        let mut p = Paint::new(Some(dir.path().join(from)));
+        p.saveas_dialog();
+        p.saveas_driven(Driven::Picked(dir.path().join(name)));
+        assert_eq!(prompt_text(&p).as_deref(), said, "{name}");
+        assert_eq!(stated(&dir.path().join(name)).is_none(), said.is_some(), "{name}");
+    }
 }
 
 #[test]
-fn a_save_over_a_photo_keeps_its_title_and_asks_once_before_other_text_goes() {
+fn a_saved_photo_keeps_its_title_and_other_text_goes_only_with_a_word() {
     let packet = "http://ns.adobe.com/xap/1.0/\0<rdf:RDF xmlns:rdf=\
          'http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:dc=\
          'http://purl.org/dc/elements/1.1/' xmlns:my='http://example.org/' dc:title='Kapu' \
@@ -5258,6 +5280,16 @@ fn a_save_over_a_photo_keeps_its_title_and_asks_once_before_other_text_goes() {
     p.saveas_dialog();
     p.saveas_driven(Driven::Picked(dir.path().join("copy.png")));
     assert!(holds(&dir.path().join("copy.png"), b"Kapu"));
+    assert_eq!(prompt_text(&p), None);
+
+    std::fs::write(&path, &photo).unwrap();
+    let some = Some("Paint saved the picture without some of its text.");
+    for (name, said) in [("beside.jpg", some), ("beside.png", some), ("beside.bmp", None)] {
+        let mut p = Paint::new(Some(path.clone()));
+        p.saveas_dialog();
+        p.saveas_driven(Driven::Picked(dir.path().join(name)));
+        assert_eq!(prompt_text(&p).as_deref(), said, "{name}");
+    }
 }
 
 fn rgb_profile() -> Vec<u8> {

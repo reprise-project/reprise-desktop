@@ -15,7 +15,7 @@ pub use reprisefs::exif::Fate as ExifFate;
 use reprisefs::exif::Lost;
 use reprisefs::icc::Embedded;
 use reprisefs::orient::{self, Orient};
-use reprisefs::phototext::PhotoText;
+use reprisefs::phototext::{Loss, PhotoText};
 pub use reprisefs::pngturn::Over;
 use reprisefs::pngturn::{self, Encoder, Stuck, encode_rgba};
 use reprisefs::stillfile::{self, Coded, Pixels, Still};
@@ -168,9 +168,9 @@ pub(crate) struct Saving {
 }
 
 pub(crate) enum Saved {
-    /// Save As's copy, without the picture's color profile when the encoder refused it, and under
-    /// another name without its Exif when that cannot be read.
-    As { profile_refused: bool, exif_lost: bool },
+    /// Save As's copy, without the picture's color profile when the encoder refused it. Under
+    /// another name `exif` is [`ExifFate::missing_in`], and `text` what else it lacks.
+    As { profile_refused: bool, exif: Option<&'static str>, text: Loss },
     /// The picture's file turned: the picture as it now shows, and the file's size and fingerprint.
     Turned { canvas: Canvas, bytes: u64, fingerprint: u64 },
     /// The file changed after it opened, so the turn wrote nothing.
@@ -256,14 +256,16 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     if renamed && file.is_some() {
         reprisefs::meta::carry_summary(&from.path, to);
     }
-    let unread = match &file {
-        Some(bytes) => ExifFate::of(bytes) == ExifFate::Lost,
-        None => from.exif != ExifFate::None,
+    let fate = match &file {
+        Some(bytes) => ExifFate::of(bytes),
+        None if from.exif == ExifFate::None => ExifFate::None,
+        None => ExifFate::Lost,
     };
-    Ok(Saved::As {
-        profile_refused: coded.profile_refused,
-        exif_lost: renamed && unread && *how != Still::Bmp,
-    })
+    let (exif, lost) = match renamed && *how != Still::Bmp {
+        true => (fate.missing_in(ExifFate::of(&bytes)), text.lost_beside(how)),
+        false => Default::default(),
+    };
+    Ok(Saved::As { profile_refused: coded.profile_refused, exif, text: lost })
 }
 
 /// Writes nothing when the file changed after it opened.
@@ -511,11 +513,14 @@ impl Viewer {
         let done = self.saving.as_ref()?.job.ended()?;
         let Saving { path, .. } = self.saving.take()?;
         let missing = match done {
-            Ok(Saved::As { profile_refused, exif_lost }) => {
+            Ok(Saved::As { profile_refused, exif, text }) => {
                 let name = reprisefs::bincap::label(&path);
+                let name = name.as_str();
                 let said = [
-                    profile_refused.then(|| tr!("saved-without-profile", name = name.as_str())),
-                    exif_lost.then(|| tr!("saved-without-exif", name = name.as_str())),
+                    profile_refused.then(|| tr!("saved-without-profile", name = name)),
+                    exif.map(|why| tr!("saved-without-exif", name = name, why = why)),
+                    (text != Loss::None)
+                        .then(|| tr!("saved-without-text", name = name, text = text.key())),
                 ];
                 let said: Vec<String> = said.into_iter().flatten().collect();
                 (!said.is_empty()).then(|| said.join("\n\n"))
