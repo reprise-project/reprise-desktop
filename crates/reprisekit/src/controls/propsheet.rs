@@ -343,7 +343,7 @@ impl PropSheet {
         let (apply, restore) = (lit(APPLY), old.item(RESTORE).map(|_| lit(RESTORE)));
         let shield = old.item(APPLY).is_some_and(|it| it.shield);
         let mut page = self.dress(page, apply);
-        page.set_shield(APPLY, shield);
+        shield_apply(&mut page, shield);
         page.carry_paste(old);
         let old = std::mem::replace(&mut self.pages[i], page);
         if let Some(on) = restore {
@@ -430,16 +430,24 @@ impl PropSheet {
     /// On every page, as they share one button row. The focus moves from a greyed Apply to OK.
     pub fn set_apply_enabled(&mut self, on: bool) {
         for page in &mut self.pages {
-            if let Some(Item { control: Control::Button { enabled, .. }, .. }) =
+            if let Some(Item { control: Control::Button { enabled, .. }, shield, .. }) =
                 page.item_mut(APPLY)
             {
                 *enabled = on;
+                let shield = *shield;
+                shield_apply(page, shield);
             }
             if !on && page.focus().is_some_and(|f| page.items[f].id == APPLY) {
                 page.focus_id(OK);
             }
         }
     }
+}
+
+/// The administrator shield on Apply, and on OK while Apply is lit: else OK only closes.
+pub fn shield_apply(page: &mut Form, on: bool) {
+    page.set_shield(APPLY, on);
+    page.set_shield(OK, on && page.enabled(APPLY) == Some(true));
 }
 
 /// Keyed while no control on `page`, nor the nav row's Alt+D, holds its letter.
