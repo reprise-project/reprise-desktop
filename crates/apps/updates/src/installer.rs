@@ -681,7 +681,7 @@ fn command_note(commands: &[String], unread: &[String], kept: &str) -> String {
 /// Only the entry goes where the file is not there.
 fn appimage_plan(image: PathBuf, found: &mut Found) -> Plan {
     let size = image.metadata().ok().map(|m| m.len());
-    let path = reprisefs::names::shown_line(&image.to_string_lossy(), usize::MAX);
+    let path = reprisefs::names::shown_line(&reprisefs::netshare::shown_path(&image), usize::MAX);
     found.facts = vec![
         fact(&tr!("installer-fact-size"), size_text(size)),
         fact(&tr!("installer-fact-source"), tr!("installer-source-appimage")),

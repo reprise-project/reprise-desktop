@@ -69,11 +69,14 @@ fn contains_text(files: u64, folders: u64, partial: bool, denied: bool) -> Strin
     }
 }
 
-/// The Name field at first: a `Name=`, else the file's name less what the icon and Hidden stand for.
+/// The Name field at first: a `Name=` or a share's name, else the file's name less what the icon
+/// and Hidden stand for.
 pub(crate) fn shown_name(info: &FileInfo, hidden: bool) -> String {
     match info.labelled {
         true => info.name.clone(),
-        false => file_shown(info, hidden),
+        false => {
+            reprisefs::netshare::name_at(&info.path).unwrap_or_else(|| file_shown(info, hidden))
+        }
     }
 }
 
@@ -401,7 +404,8 @@ impl Props {
     /// The name OK gives the item ([`reprisefs::props::rename_for`]); the refusal text when the
     /// rename rules refuse the typed one.
     pub fn new_name(&self) -> Result<Option<std::ffi::OsString>, String> {
-        if self.set.is_some() || self.drive.is_some() || self.volume.is_some() {
+        let share = || reprisefs::netshare::name_at(&self.info.path).is_some();
+        if self.set.is_some() || self.drive.is_some() || self.volume.is_some() || share() {
             return Ok(None);
         }
         let kept = file_shown(&self.info, self.info.hidden);

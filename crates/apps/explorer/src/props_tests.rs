@@ -290,6 +290,20 @@ fn a_sheet_goes_up_with_numbers_and_the_names_take_their_places() {
 }
 
 #[test]
+fn a_shares_own_sheet_holds_its_name_and_takes_no_other() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let share = dir.folder("gvfs/sftp:host=nas,port=2222,user=ann");
+    let (mut ctx, mut ex) = folder_window(&share);
+    ex.properties(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    let p = ex.props.as_ref().expect("the sheet");
+    assert_eq!(filesheet::typed_name(p.general()), "ann on nas");
+    let name = p.general().item(NAME).map(|i| &i.control);
+    assert!(matches!(name, Some(Control::Edit { enabled: false, .. })), "{name:?}");
+    assert_eq!(p.new_name(), Ok(None));
+}
+
+#[test]
 fn a_folders_totals_arrive_after_the_sheet_opens() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("sub");

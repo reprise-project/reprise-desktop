@@ -271,7 +271,7 @@ fn shown_path(path: &Path) -> String {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     match home.and_then(|h| path.strip_prefix(h).ok().map(Path::to_path_buf)) {
         Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
+        None => reprisefs::netshare::shown_path(path),
     }
 }
 

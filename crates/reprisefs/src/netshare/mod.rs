@@ -520,12 +520,15 @@ pub fn shown_path(path: &Path) -> String {
 /// dead home.
 pub fn shown_location(path: &Path) -> String {
     match path.parent() {
-        Some(_) if gvfs_mount(path) == Some(path) && mount_name(path).is_some() => {
-            tr!("places-computer")
-        }
+        Some(_) if name_at(path).is_some() => tr!("places-computer"),
         Some(dir) => shown_path(dir),
         None => String::new(),
     }
+}
+
+/// The name of the share or phone that `path` is the top folder of.
+pub fn name_at(path: &Path) -> Option<String> {
+    gvfs_mount(path).filter(|&m| m == path).and_then(mount_name)
 }
 
 fn mount_name(mount: &Path) -> Option<String> {

@@ -585,7 +585,8 @@ impl Explorer {
         // The Hidden box stands for the leading dot, so the field leaves it out.
         let shown = crate::props_dialog::shown_name(&info, info.hidden);
         let facts = crate::props_dialog::facts(&info, reprisefs::locale::is_12h());
-        let (page, height) = general_page(&facts, &shown, icon.clone(), app);
+        let (mut page, height) = general_page(&facts, &shown, icon.clone(), app);
+        page.set_enabled(filesheet::NAME, reprisefs::netshare::name_at(&info.path).is_none());
         let over = crate::props_dialog::over(&info);
         let mut sheet =
             self.tabbed_sheet(page, height, over, waits, ctx, |tab| match (tab, &info.launcher) {
