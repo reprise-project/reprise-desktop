@@ -18,7 +18,7 @@ use reprisefs::search::Query;
 use reprisefs::search::terms::{Calendar, Terms};
 use reprisekit::controls::filedlg::DlgMode;
 use reprisekit::controls::form;
-use reprisekit::raster::Rect;
+use reprisekit::raster::{Rect, Scrolled};
 use reprisekit::selection::Mods;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
@@ -521,6 +521,8 @@ pub fn type_keep(dlg: &FileDlg) -> impl Fn(&Item) -> bool + Clone + Send + 'stat
 pub enum Step {
     Closed,
     Redraw,
+    /// The wheel scrolled the list ([`FileDlg::scrolled`]).
+    Scrolled(Scrolled, Vec<Rect>),
     None,
     /// A press on the dialog's size grip: the window resizes from its lower-right corner.
     Resize,
@@ -1467,17 +1469,25 @@ impl Host {
             let out = dlg.blink();
             return self.outcome(dlg, out);
         }
+        let scroll = matches!(
+            ev,
+            Event::Pointer(PointerInput::Scroll { .. } | PointerInput::ScrollAcross { .. })
+        );
+        let was = scroll.then(|| dlg.place());
         let mut step = self.event_inner(dlg, ev, text, forms.fonts.size_px, size, metrics);
-        if dlg.hold_list_keys() && matches!(step, Step::None) {
-            step = Step::Redraw;
-        }
+        let mut more = dlg.hold_list_keys();
         match step {
             Step::Closed => self.end_search(dlg),
             _ => self.follow_search(dlg),
         }
-        if self.complete(dlg) && matches!(step, Step::None) {
-            step = Step::Redraw;
-        }
+        more |= self.complete(dlg);
+        step = match (step, was) {
+            (Step::None, _) if more => Step::Redraw,
+            (Step::Redraw, Some(was)) if !more => {
+                dlg.scrolled(&was).map_or(Step::Redraw, |(by, rects)| Step::Scrolled(by, rects))
+            }
+            (step, _) => step,
+        };
         self.remember(dlg);
         self.ask_thumbs(dlg);
         step
@@ -2272,6 +2282,9 @@ impl Host {
         Routed::Done(match step {
             Step::Closed => Driven::Cancelled,
             Step::Redraw => Driven::Reply(Box::new(crate::Reply::redraw())),
+            Step::Scrolled(by, rects) => {
+                Driven::Reply(Box::new(crate::Reply::scrolled(Some((by, rects)))))
+            }
             Step::Resize => Driven::Reply(Box::new(crate::Reply::resize())),
             Step::None => Driven::Reply(Box::new(crate::Reply::none())),
             Step::Out(reprisekit::controls::filedlg::Event::Accept(names)) => {

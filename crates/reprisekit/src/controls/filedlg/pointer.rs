@@ -15,7 +15,7 @@ use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::controls::shellview;
 use crate::controls::toolbar;
 use crate::pointer::{Axis, Nav, Shape};
-use crate::raster::Rect;
+use crate::raster::{Rect, Scrolled};
 use crate::selection::Mods;
 use crate::text::TextRenderer;
 use crate::textedit::sweep_to;
@@ -553,6 +553,18 @@ impl FileDlg {
         self.shell_scrolled(at);
         self.marquee_follow(text, px, r);
         self.filter_event(before, ev)
+    }
+
+    /// For [`FileDlg::scrolled`] after an event.
+    pub fn place(&self) -> shellview::Place {
+        let r = Rect::new(0, 0, self.size.0, self.size.1);
+        self.shell.place(&self.shell_layout(r, &self.drawn.controls.get()))
+    }
+
+    /// [`ShellView::scrolled`](shellview::ShellView::scrolled) of the list.
+    pub fn scrolled(&self, was: &shellview::Place) -> Option<(Scrolled, Vec<Rect>)> {
+        let (r, cm) = (Rect::new(0, 0, self.size.0, self.size.1), self.drawn.controls.get());
+        self.shell.scrolled(&self.shell_layout(r, &cm), was)
     }
 
     pub(super) fn shell_offset(&self) -> (usize, i32) {
