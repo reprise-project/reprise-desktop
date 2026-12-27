@@ -953,8 +953,8 @@ impl State {
         }
     }
 
-    /// GTK 4 asks for a selection's types only when its owner changes. A copy with a password
-    /// manager's hint is not announced again: clipboard managers would read it unasked.
+    /// A clipboard manager reads a copy only when its owner changes. One with a password manager's
+    /// hint is not announced again: it would be read unasked.
     fn renew_refused_selections(&mut self) {
         if self.bridge_focus() != bridge::Focus::X11 {
             return;
@@ -2022,28 +2022,34 @@ mod tests {
             AsksOnOwner { window, clipboard }
         }
 
-        /// The names of the types it hears at the next owner change, None when refused them.
+        /// The names of the types it hears at the next owner change.
         fn next_types(
             &self,
             h: &mut crate::harness::Harness,
             x: &crate::harness::x11::X11Client,
-        ) -> Option<Vec<String>> {
+        ) -> Vec<String> {
             crate::harness::x11::x_once(h, x, |c| {
                 crate::harness::x11::await_x(c, |e| match e {
                     x11rb::protocol::Event::XfixesSelectionNotify(n) => Some(n.owner),
                     _ => None,
                 });
-                let atoms = self.read(c, "TARGETS")?;
+                let atoms = self.read_hearing(c, "TARGETS").1.expect("the types");
                 let named = |a: &[u8; 4]| {
                     let asked = c.get_atom_name(u32::from_ne_bytes(*a)).unwrap();
                     String::from_utf8(asked.reply().unwrap().name).unwrap()
                 };
-                Some(atoms.as_chunks().0.iter().map(named).collect())
+                atoms.as_chunks().0.iter().map(named).collect()
             })
         }
 
-        fn read(&self, c: &x11rb::rust_connection::RustConnection, kind: &str) -> Option<Vec<u8>> {
-            self.read_hearing(c, kind).1
+        /// [`AsksOnOwner::read_hearing`] while the loop turns.
+        fn asks(
+            &self,
+            h: &mut crate::harness::Harness,
+            x: &crate::harness::x11::X11Client,
+            kind: &str,
+        ) -> (bool, Option<Vec<u8>>) {
+            crate::harness::x11::x_once(h, x, |c| self.read_hearing(c, kind))
         }
 
         /// What `kind` reads, and whether an owner change was heard before the answer.
@@ -2082,30 +2088,28 @@ mod tests {
     }
 
     #[test]
-    fn an_x11_program_refused_the_types_of_a_copy_hears_of_it_again_once_it_has_the_focus() {
+    fn an_x11_program_hears_a_copys_types_at_once_and_of_the_copy_again_once_it_may_read_it() {
         let (mut h, x, (_files, wayland)) = typing_beside_x11();
         let app = h.map_x11(&x, "app", 300, 200);
         h.state.focus_window(wayland);
         let xid = h.x11_id(app);
         let gtk = AsksOnOwner::new(&mut h, &x, xid);
-        offer_files_and_picture(&mut h);
-        assert_eq!(gtk.next_types(&mut h, &x), None, "a Wayland window has it");
         for back in ["the focus", "the unlock"] {
-            match back {
-                "the focus" => h.state.focus_window(app),
-                _ => {
-                    crate::lockview::lock(&mut h.state);
-                    offer_files_and_picture(&mut h);
-                    assert_eq!(gtk.next_types(&mut h, &x), None, "the desktop is locked");
-                    crate::lockview::unlock(&mut h.state);
-                }
+            if back == "the unlock" {
+                crate::lockview::lock(&mut h.state);
             }
-            let types = gtk.next_types(&mut h, &x).expect("the types");
+            offer_files_and_picture(&mut h);
+            let types = gtk.next_types(&mut h, &x);
             for kind in ["text/uri-list", "image/png"] {
                 assert!(types.iter().any(|t| t == kind), "{back}: {types:?}");
             }
-            let read = crate::harness::x11::x_once(&mut h, &x, |c| gtk.read(c, "text/uri-list"));
-            assert_eq!(read.as_deref(), Some(&b"file:///tmp/a.png\r\n"[..]));
+            assert_eq!(gtk.asks(&mut h, &x, "text/uri-list"), (false, None), "before {back}");
+            match back {
+                "the focus" => h.state.focus_window(app),
+                _ => crate::lockview::unlock(&mut h.state),
+            }
+            let read = gtk.asks(&mut h, &x, "text/uri-list");
+            assert_eq!(read, (true, Some(b"file:///tmp/a.png\r\n".to_vec())), "after {back}");
         }
     }
 
@@ -2137,10 +2141,10 @@ mod tests {
             let offers = (text.chain(hint.map(|m| (m, b"secret".as_slice()))))
                 .map(|(m, bytes)| (m.to_string(), bytes.into()));
             (h.state).clip_offer_each(offers.collect(), reprisefs::dropdata::Mark::Host);
-            assert_eq!(gtk.next_types(&mut h, &x), None, "a Wayland window has it");
+            gtk.next_types(&mut h, &x);
+            assert_eq!(gtk.asks(&mut h, &x, "UTF8_STRING"), (false, None), "{hint:?}");
             h.state.focus_window(app);
-            let heard =
-                crate::harness::x11::x_once(&mut h, &x, |c| gtk.read_hearing(c, "UTF8_STRING"));
+            let heard = gtk.asks(&mut h, &x, "UTF8_STRING");
             assert_eq!(heard, (announced, Some(b"hunter2".to_vec())), "{hint:?}");
         }
     }
@@ -2153,7 +2157,8 @@ mod tests {
         let xid = h.x11_id(app);
         let gtk = AsksOnOwner::new(&mut h, &x, xid);
         offer_files_and_picture(&mut h);
-        assert_eq!(gtk.next_types(&mut h, &x), None);
+        gtk.next_types(&mut h, &x);
+        assert_eq!(gtk.asks(&mut h, &x, "image/png").1, None);
         crate::harness::x11::x_once(&mut h, &x, |c| {
             c.set_selection_owner(xid, gtk.clipboard, x11rb::CURRENT_TIME)
                 .unwrap()

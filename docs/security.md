@@ -78,7 +78,7 @@ All X11 programs, Flatpaks with X11 access too, share one Xwayland server, and n
 - **A busy server.** Any X11 program can keep the X server from answering Reprise. Once Reprise has waited 10 seconds, in one wait or in several of at least a second close together, it ends the server and shows a notice. That closes every X11 program. Wayland programs go on, and the next X11 program starts a new server.
 - **Processes.** Reprise takes a window's process from Xwayland's own connection data, never from `_NET_WM_PID`. Ending an `ssh -X` window disconnects it and leaves the local `ssh` alone.
 
-**The clipboard.** X11 programs can read and set the clipboard and the primary selection of Wayland programs only while an X11 window has the focus and the desktop is unlocked. Then:
+**The clipboard.** X11 programs can read and set the clipboard and the primary selection of Wayland programs only while an X11 window has the focus and the desktop is unlocked. They always hear the types of a copy, since a clipboard manager puts an older copy into a clipboard that it takes for empty. While an X11 window has the focus:
 
 - Every X11 program can read them, not only the focused one, and also what was copied before.
 - One that asked too early hears of the copy again, so a clipboard manager may read it then. A copy marked with `x-kde-passwordManagerHint` is not announced again, but a program that asks for it gets it.
@@ -838,7 +838,7 @@ Each session runs `reprise-netagent`, a secret agent for NetworkManager. When a 
 - **Same-user code.** Unsandboxed code that runs as your user can ptrace, preload or claim D-Bus names. Defending against it is out of scope.
 - **No allow-list for privileged globals.** Unsandboxed programs are fully trusted ([The Wayland socket](#the-wayland-socket)).
 - **Shared Xwayland.** All X11 programs, and Flatpaks with X11 access, share one server ([X11 programs](#x11-programs)).
-- **X11 clipboard.** X11 programs can read X11 copies, read Wayland copies while any X11 window has the focus, and replace the clipboard ([flatpak-clipboard.md](flatpak-clipboard.md#copy-buttons)).
+- **X11 clipboard.** X11 programs can read X11 copies, hear the types of Wayland copies, read them while any X11 window has the focus, and replace the clipboard ([flatpak-clipboard.md](flatpak-clipboard.md#copy-buttons)).
 - **Microphone indicator.** A level meter lights it, because its stream looks like a recorder's.
 - **Names in the tray.** The tips of the microphone, camera and sharing icons name a program outside a sandbox as it names itself, so it can go by another program's name.
 - **Camera indicator.** The tray shows no camera for a program that opens `/dev/video*` itself and whose open files Reprise cannot read: another user's program, or one that made itself non-dumpable.
