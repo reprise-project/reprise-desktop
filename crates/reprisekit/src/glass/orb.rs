@@ -19,8 +19,8 @@ const SMALL_CY: f64 = 13.0;
 
 const SATURATION_GAIN: f64 = 1.7;
 
-const LIP_ALPHA: u8 = 130;
-const RIM: (f64, u8) = (0.14, 225);
+const LIP_ALPHA: u8 = 50;
+const RIM: (f64, u8) = (0.14, 160);
 const BODY_SATURATION: f64 = 0.9;
 const BODY_STOPS: [(f64, f64, f64); 3] = [(0.0, 0.6, 25.0), (0.7, 0.45, 50.0), (1.0, 0.2, 150.0)];
 const BOWL_DROP: f64 = 9.0;

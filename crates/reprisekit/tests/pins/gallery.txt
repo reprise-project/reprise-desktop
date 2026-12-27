@@ -2,10 +2,10 @@ reprisekit-gallery@1 b92beb81d78194ca
 file-dialog-glass 74244c90dbb8ff56 2549224dd22a502f
 file-dialog-onyx 21997ba783c7a824 85fad59f03a31507
 tray-arrow-blue-schemes 7b6d06c39dd06bdb 89e8eacf7af520ac
-tray-drag 717399cf67a8e6eb d49a3733492dba75
-taskbar-rows bbf112f8b041100f d498c5401f42395b
-orb-glow-glass de0621d4f8eddf8f 48a0926c65916ac2
-glass-tray 0c341f160fcd3dd3 9566c4608fc5156e
+tray-drag 15f0fd28024583d4 ed0a20ecd9f26203
+taskbar-rows 1ed47cafc7feff8d 2f7b982f5db38c15
+orb-glow-glass 1e78733ce4c99cf7 38db82891acb9a17
+glass-tray a0249a35a77468e6 22a5c79e48408b11
 blue-tray b4f94486044412af 0ff1129ea4e2bea8
 classic-tray 2360937a4ad42d17 ca02b293b7cc1ab8
 onyx-orb 28196b52ad3eafc7 7bb490fa6f957375
@@ -66,9 +66,9 @@ colordlg 90b580b59766a05c 037d90697f69d95b
 perf f9a1692c0dd2f8ec 596310c3b992e989
 usage-list e61e1db6deb9b208 5873cb200d8bfd47
 copy-progress 7a3936e5ba48e99a 9fc7d055b3a4b16f
-task-progress c14c45456a119dc2 b0e7df828bab249d
-task-attention 71518deb116a798e 401b2d26679dee35
-task-fade 43b54f1ca7f87181 abce175ead75e114
+task-progress 956f7016bd3c56aa 00e8d15dc7cb2c2d
+task-attention b5c73ca4a91cffae 9823fc2379f353dd
+task-fade 6c40820c2c7cfe49 01f0a91461448d1c
 glass-contrast 827ebc219a615482 6f48b70dd9a78d8a
 glass-contrast-lit 0e19be6b62a122fe 04f0f0fd6bfeb9fb
 onyx-taskbar 6e4565524caa5b5a 4934da69615b5b15
@@ -123,18 +123,18 @@ bin-sheet@1 37043e6deec9681e
 folder-sheet@1 6bff104c69b693e3
 import-sheet@1 59950a2e504b371a
 stats-panel@1 0caf45387f740c06
-glass@1 362fc0a74115b99c
-glass-dark@1 23aaf33fd189505b
-glass-scale2@1 59a0993ee5b292bf
+glass@1 dd5cfd54ebaf4f65
+glass-dark@1 51d25bae1020efc5
+glass-scale2@1 32389279dbe86cad
 glass-contrast-controls@1 0c4649839221c600
-show-desktop@1 487a25fa7ce0385b
-taskbar-top@1 2aa7c306126d95f8
-taskbar-edges@1 aa70ee852e9fc842
-taskbar-clock-off@1 ee2591f8e7179b24
+show-desktop@1 2fe1c110447010ba
+taskbar-top@1 328ba86f1d1cd5af
+taskbar-edges@1 f912661d2c69c00f
+taskbar-clock-off@1 039452f1c4048121
 taskbar-drag@1 ffdf34c7a8a3595d
-taskbar-cells@1 1f38de01a05ad403
-taskbar-keys@1 2de97f8fdcadf0ae
-quick-more@1 2ee9f3c50b6514f7
+taskbar-cells@1 704e8a55d1d69235
+taskbar-keys@1 b37222b388c8ade7
+quick-more@1 b7c927159e778ed5
 tray-arrow@1 71d1fd6090843750
 glass-preview@1 1f9ced76a90e0acf
 glass-switcher@1 b3a5f529fb6861d9
