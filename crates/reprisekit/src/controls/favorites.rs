@@ -3,7 +3,8 @@
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{CLOSE, Control, Form, Item};
-use crate::controls::listbox::ListBox;
+use crate::controls::formscroll::FormScroll;
+use crate::controls::listbox::{self, ListBox};
 use crate::raster::Rect;
 
 pub use crate::controls::namebox::NameBox;
@@ -29,6 +30,8 @@ pub const CLIENT: (i32, i32) = (360, 290);
 const MARGIN: i32 = 11;
 const LIST_Y: i32 = 30;
 const LIST_H: i32 = 150;
+/// Down past Move Down beside it.
+const LIST_LEAST: i32 = 5 * listbox::ROW_H + 4;
 const BUTTON_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const LIST_W: i32 = BUTTON_X - 8 - MARGIN;
 const BUTTON_STEP: i32 = BUTTON_H + 4;
@@ -104,7 +107,9 @@ pub fn organize(rows: &[Row], selected: Option<usize>) -> Form {
         ),
         Item::push_button(CLOSE, BUTTON_X, CLIENT.1 - MARGIN - BUTTON_H, &tr!("close")).default(),
     ];
-    let mut form = Form::new(items);
+    let mut form = Form::new(items).fits(FormScroll::new(&[CLOSE], |form, room| {
+        form.give_height((LIST, LIST_H, LIST_LEAST), CLIENT, room)
+    }));
     set_rows(&mut form, rows, selected);
     form.focus_id(LIST);
     form

@@ -6,6 +6,7 @@ use std::cell::Cell;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item, OK};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
@@ -129,7 +130,9 @@ impl WifiProps {
             Item::push_button(OK, OK_X, btn_y, &kit_tr!("ok")).default(),
             Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
         ]);
-        let mut form = Form::new(items);
+        let mut form = Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |form, _| {
+            form.band.map_or((0, 0), |b| (b.right(), b.bottom()))
+        }));
         let top = btn_y - form::BAND_ABOVE;
         form.band = Some(Rect::new(0, top, W, btn_y + BUTTON_H + MARGIN - top));
         let mut p = WifiProps {
@@ -306,6 +309,17 @@ mod tests {
         p.form.focus_id(id);
         let ev = p.form.key(form::Key::Space);
         p.event(ev);
+    }
+
+    #[test]
+    fn the_sheet_fits_its_text() {
+        let over = reprisekit::interfaces::form_overflows(|_, _, _| {
+            let sheet = |id: &str| {
+                WifiProps::new("/dev/2", &row(vec![profile("Home", id, true)])).unwrap().form
+            };
+            vec![("keyed".into(), sheet("wpa-psk")), ("login".into(), sheet("wpa-eap"))]
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
     #[test]

@@ -80,8 +80,8 @@ const SCIENTIFIC: &[Key] = &[
     ("pow", "x^y", Input::Op('^'), (1, 4, 1, 1)),
     ("pi", "\u{3c0}", Input::Pi, (2, 4, 1, 1)),
     ("e", "e", Input::E, (0, 5, 1, 1)),
-    ("open", "(", Input::Open, (1, 5, 1, 1)),
-    ("close", ")", Input::Close, (2, 5, 1, 1)),
+    ("lparen", "(", Input::Open, (1, 5, 1, 1)),
+    ("rparen", ")", Input::Close, (2, 5, 1, 1)),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

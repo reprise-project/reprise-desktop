@@ -3,6 +3,7 @@
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CLOSE, Control, Form, Item};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
@@ -15,6 +16,7 @@ const INTRO_H: i32 = 3 * LINE_H;
 const LIST_Y: i32 = MARGIN + INTRO_H + 9;
 const ROWS: usize = 8;
 const LIST_H: i32 = ROWS as i32 * listbox::ROW_H + 4;
+const LIST_LEAST: i32 = 3 * listbox::ROW_H + 4;
 const BELOW_Y: i32 = LIST_Y + LIST_H + 8;
 const NOTE_W: i32 = W - 2 * MARGIN - BUTTON_W - 8;
 const NOTE_H: i32 = 3 * LINE_H;
@@ -95,7 +97,9 @@ impl SavedKeys {
                 .enabled(false),
             Item::push_button(CLOSE, W - MARGIN - BUTTON_W, CLOSE_Y, &kit_tr!("close")).default(),
         ];
-        let mut form = Form::new(items);
+        let mut form = Form::new(items).fits(FormScroll::new(&[CLOSE], |form, room| {
+            form.give_height((LIST, LIST_H, LIST_LEAST), CLIENT, room)
+        }));
         let top = CLOSE_Y - form::BAND_ABOVE;
         form.band = Some(Rect::new(0, top, W, CLIENT.1 - top));
         let mut d = SavedKeys { form, client: CLIENT, keys: Vec::new(), busy: true };

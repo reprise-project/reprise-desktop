@@ -2615,7 +2615,11 @@ impl repriseapp::Extended for Lazy {
             w if is_dialog(w) => match self.inner.as_mut()?.dialogs.up_mut()? {
                 Dialog::NewShortcut(w) if w.browse.is_none() => &mut w.wizard.wizard.form,
                 Dialog::SortPhotos(b) => &mut b.form,
-                Dialog::ChangeIcon { form, .. } | Dialog::About(form, _) => form,
+                Dialog::ChooseDetails(p) => &mut p.form,
+                Dialog::Organize(o) => &mut o.form,
+                Dialog::ChangeIcon { form, .. }
+                | Dialog::Advanced { form, .. }
+                | Dialog::About(form, _) => form,
                 _ => return None,
             },
             _ => return self.inner.as_mut()?.printing.drop_form(win),

@@ -3,6 +3,7 @@
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{CANCEL, Control, Form, Item};
+use crate::controls::formscroll::FormScroll;
 use crate::controls::printprefs::Options;
 use crate::controls::updown::{self, UpDown};
 use crate::raster::Rect;
@@ -208,7 +209,8 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
         Item::push_button(CANCEL, CLIENT.0 - PAD - BUTTON_W, BUTTONS_Y, &tr!("cancel")),
     ])
     .set_in(DialogFont::ShellDlg)
-    .labels_at_ink();
+    .labels_at_ink()
+    .fits(FormScroll::new(&[PRINTERS, PRINT, CANCEL], |_, _| CLIENT));
     // While it looks, the focus stays on All, so Enter asks greyed Print, which the host holds.
     if let Some(d) = dests {
         follow(&mut f, d);

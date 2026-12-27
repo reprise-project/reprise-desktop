@@ -38,17 +38,17 @@ impl Form {
         (size.0, size.1 - cut)
     }
 
-    /// Cuts item `id`, built `full` tall, by `cut` px at 100% and moves what is under it up; a
-    /// smaller cut gives them back.
+    /// Cuts item `id`, built `full` tall, by `cut` px at 100% and moves what is under it up, not
+    /// what is beside it; a smaller cut gives them back.
     pub(crate) fn cut_height(&mut self, id: &str, full: i32, cut: i32) {
-        let Some((top, by)) = (self.item(id)).map(|it| (it.rect.y, cut - (full - it.rect.height)))
-        else {
+        let Some(r) = self.item(id).map(|it| it.rect) else {
             return;
         };
+        let by = cut - (full - r.height);
         for it in &mut self.items {
             if it.id == id {
                 it.rect.height -= by;
-            } else if it.rect.y > top {
+            } else if it.rect.y >= r.bottom() {
                 it.rect.y -= by;
             }
         }
@@ -58,7 +58,7 @@ impl Form {
     }
 
     /// The [`View`](super::View)'s rect on the surface, unless the item is kept in place.
-    pub(super) fn clip_of(&self, it: &Item) -> Option<Rect> {
+    pub(crate) fn clip_of(&self, it: &Item) -> Option<Rect> {
         let v = self.view.filter(|v| !v.keep.contains(&it.id))?;
         let r = self.units().rect(v.rect);
         Some(Rect::new(r.x + self.origin.0, r.y + self.origin.1, r.width, r.height))

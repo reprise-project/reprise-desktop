@@ -2,6 +2,7 @@
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Form, Item};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
 
@@ -121,7 +122,10 @@ impl HotspotDialog {
         }
         let mut d = HotspotDialog {
             device: device.to_string(),
-            form: Form::new(items),
+            form: Form::new(items).fits(FormScroll::new(&["start", CANCEL], |form, _| {
+                let end = form.item(CANCEL).map_or(0, |it| it.rect.bottom());
+                (CLIENT.0, end + MARGIN)
+            })),
             client: (CLIENT.0, CLIENT.1 + grow),
             opened: Values::default(),
         };

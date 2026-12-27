@@ -95,6 +95,32 @@ mod tests {
     }
 
     #[test]
+    fn in_a_short_window_the_boxes_with_a_scroll_keep_their_buttons() {
+        use repriseapp::Extended;
+        use reprisekit::controls::filesheet::{ADV_OK, Subject};
+        use reprisekit::raster::Canvas;
+        type Open = fn(&mut Explorer, &mut Ctx);
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let boxes: [(Open, _); 3] = [
+            (|ex, ctx| _ = ex.run(Command::ChooseDetails, ctx), OK),
+            (|ex, ctx| _ = ex.run(Command::OrganizeFavorites, ctx), form::CLOSE),
+            (|ex, ctx| _ = ex.advanced_attributes(Subject::Folder, None, ctx), ADV_OK),
+        ];
+        for (open, last) in boxes {
+            let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
+            ex.sv.set_mode(shellview::Mode::Details);
+            open(&mut ex, &mut ctx);
+            let win = ex.dialog_win();
+            let mut app = crate::tests::window(ex);
+            ctx.size = (360, 240);
+            let mut c = Canvas::new(360, 240);
+            repriseapp::draw_window(&mut app, win, &mut c, &ctx);
+            let form = app.drop_form(win).expect("its form").form;
+            assert!(form.rect(last).expect("its button").bottom() <= 240, "{last}");
+        }
+    }
+
+    #[test]
     fn ok_shows_orders_and_sizes_the_columns_as_picked() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());

@@ -4,6 +4,7 @@ use super::general::moved;
 use super::{ICON_PX, Subject, button, check, shared_state};
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, CheckState, LINE_H};
 use crate::controls::form::{CHECK, Control, Form, Item, RADIO_ROW};
+use crate::controls::formscroll::FormScroll;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::TextUnits;
@@ -131,7 +132,12 @@ pub fn advanced_form(
         &tr!("cancel"),
         true,
     ));
-    Form::new(items)
+    Form::new(items).fits(FormScroll::new(&[ADV_OK, ADV_CANCEL], |form, _| {
+        advanced_size(match form.item("adv_asked") {
+            Some(_) => Subject::Folder,
+            None => Subject::File,
+        })
+    }))
 }
 
 pub const ATTR_OK: &str = "attr_ok";

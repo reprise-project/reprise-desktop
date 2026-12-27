@@ -3,6 +3,7 @@
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, CLOSE, Form, Item};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
 
@@ -59,7 +60,9 @@ impl Details {
         items.push(
             Item::push_button(CLOSE, W - MARGIN - BUTTON_W, btn_y, &kit_tr!("close")).default(),
         );
-        let mut form = Form::new(items);
+        let mut form = Form::new(items).fits(FormScroll::new(&[CLOSE], |form, _| {
+            form.band.map_or((0, 0), |b| (b.right(), b.bottom()))
+        }));
         let top = btn_y - form::BAND_ABOVE;
         form.band = Some(Rect::new(0, top, W, btn_y + BUTTON_H + MARGIN - top));
         form.focus_id(CLOSE);

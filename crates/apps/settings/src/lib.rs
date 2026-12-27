@@ -1472,6 +1472,10 @@ impl repriseapp::Extended for SettingsApp {
         if win == repriseapp::MAIN {
             return Some(repriseapp::ReaderForm::Sheet(&mut self.sheet));
         }
+        if win == COLOR_WIN {
+            let form = &mut self.color_dlg.as_mut()?.0.form;
+            return Some(repriseapp::ReaderForm::Form(DropForm { form, px: None }));
+        }
         self.drop_form(win).map(repriseapp::ReaderForm::Form)
     }
 

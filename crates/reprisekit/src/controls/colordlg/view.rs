@@ -5,6 +5,7 @@ use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{self, CANCEL, Control, Form, Item, OK};
+use crate::controls::formscroll::FormScroll;
 use crate::controls::updown::{self, UpDown};
 use crate::look::Paint;
 use crate::look::widgets::{draw_field_frame, draw_focus_ring};
@@ -142,7 +143,11 @@ pub fn form(dlg: &ColorDlg) -> Form {
             false,
         ));
     }
-    let mut f = Form::new(items);
+    let mut f = Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |form, room| {
+        let (w, h) = if form.item(FIELD).is_some() { CLIENT_WIDE } else { CLIENT_NARROW };
+        // OK stands at the left, where a client too narrow would push it out.
+        (w.min(room.0), h)
+    }));
     f.focus_id(OK);
     if dlg.grid.is_some() {
         f.set_focus(None);
@@ -277,6 +282,22 @@ pub enum Hit {
     Lum(i32),
 }
 
+/// Where the parts drawn over the form show while it scrolls.
+fn clip(f: &Form) -> Option<Rect> {
+    f.clip_of(f.item(BASIC_WELLS)?)
+}
+
+/// Scrolls the well the keyboard is on into view.
+pub fn show_cursor(f: &mut Form, dlg: &ColorDlg) {
+    if let Some(grid) = dlg.grid
+        && let Some(mut fit) = f.fit.take()
+    {
+        let cell = layout(f).cell(grid, dlg.cursor[grid.index()]);
+        fit.show(f, cell);
+        f.fit = Some(fit);
+    }
+}
+
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     for grid in [Grid::Basic, Grid::Custom] {
         if lay.grid(grid).contains(x, y) {
@@ -300,7 +321,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Hit> {
 impl ColorDlg {
     /// `None` when the press misses the wells, field and bar, for the form to take.
     pub fn press(&mut self, f: &mut Form, x: i32, y: i32) -> Option<Outcome> {
-        if f.popup_open() {
+        if f.popup_open() || clip(f).is_some_and(|c| !c.contains(x, y)) {
             return None;
         }
         match hit(&layout(f), x, y)? {
@@ -344,7 +365,10 @@ pub fn draw_window(
 ) {
     form::draw(c, text, p, f, true, px);
     let dev = Paint { s: p.s * c.scale(), ..*p };
-    c.in_device_px(|d| draw_parts(d, &dev, &layout(f), dlg));
+    c.in_device_px(|d| {
+        let shown = clip(f).map_or(d.bounds(), |r| r.scaled(dev.s));
+        d.with_clip(shown, |d| draw_parts(d, &dev, &layout(f), dlg));
+    });
 }
 
 fn draw_parts(c: &mut Canvas, p: &Paint, lay: &Layout, dlg: &ColorDlg) {
@@ -465,6 +489,7 @@ pub fn access_window(
     px: u32,
 ) -> Option<NodeId> {
     let mut focus = f.access(tree, parent, text, px);
+    let from = tree.pushed();
     let lay = layout(f);
     for (grid, label, key) in
         [(Grid::Basic, BASIC_LABEL, "basicwells"), (Grid::Custom, CUSTOM_LABEL, "customwells")]
@@ -494,6 +519,9 @@ pub fn access_window(
         n.set_min_numeric_value(0.0);
         n.set_max_numeric_value(f64::from(HLS_MAX));
         tree.push(parent, "lumbar", n);
+    }
+    if let Some(r) = clip(f) {
+        tree.clip(from, r);
     }
     focus
 }

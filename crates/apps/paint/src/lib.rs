@@ -38,7 +38,8 @@ use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
 use repriseapp::stamp::{Seen, Stamp};
 use repriseapp::{
-    App, Caption, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reply, Start, Waker, WinId,
+    App, Caption, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, ReaderForm, Reply, Start,
+    Waker, WinId,
 };
 use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::FileDlg;
@@ -636,6 +637,14 @@ impl Extended for Paint {
             _ => return self.printing.drop_form(win),
         };
         Some(DropForm { form, px: None })
+    }
+
+    fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
+        if win == COLORS {
+            let form = &mut self.edit_colors.as_mut()?.0.form;
+            return Some(ReaderForm::Form(DropForm { form, px: None }));
+        }
+        self.drop_form(win).map(ReaderForm::Form)
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
