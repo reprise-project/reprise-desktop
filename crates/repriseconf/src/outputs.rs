@@ -70,15 +70,17 @@ pub fn entries_mut(doc: &mut DocumentMut) -> Vec<&mut dyn TableLike> {
     doc.get_mut(OUTPUTS.name).map(startmenu::tables_mut).unwrap_or_default()
 }
 
-/// The entry that counts for the monitor `id` on `connector` ([`entry_for`]), added at the end,
-/// with the monitor named, when there is none. [`check_outputs`] must have passed.
+/// The entry that counts for the monitor `id` on `connector` ([`entry_for`]), added at the end when
+/// there is none. It names that monitor from here on. [`check_outputs`] must have passed.
 pub fn entry_mut<'a>(doc: &'a mut DocumentMut, connector: &str, id: &str) -> &'a mut dyn TableLike {
     let at = entries(doc).into_iter().map(keys);
     let at = entry_for(at, connector, id).unwrap_or_else(|| {
-        let monitor = monitor_key(id, connector).map(|m| ("monitor", value(m)));
-        let keys = [("name", value(connector))].into_iter().chain(monitor);
-        startmenu::push(doc, &OUTPUTS, Table::from_iter(keys));
+        startmenu::push(doc, &OUTPUTS, Table::from_iter([("name", value(connector))]));
         entries(doc).len() - 1
     });
-    entries_mut(doc).swap_remove(at)
+    let table = entries_mut(doc).swap_remove(at);
+    if let Some(m) = monitor_key(id, connector).filter(|_| !table.contains_key("monitor")) {
+        table.insert("monitor", value(m));
+    }
+    table
 }
