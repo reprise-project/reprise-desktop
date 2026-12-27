@@ -265,10 +265,6 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
     }
 }
 
-fn hotspot_radio(s: &nm::Snapshot) -> Option<&nm::Device> {
-    crate::tray::wifi_device(s).filter(|d| d.managed && d.hotspot.is_none())
-}
-
 fn item(label: &str, enabled: bool) -> MenuItem {
     MenuItem::item(label).enabled(enabled)
 }
@@ -276,16 +272,22 @@ fn item(label: &str, enabled: bool) -> MenuItem {
 /// The folder's own tasks, then the selected row's. One without an outcome greys.
 fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> {
     let on = |live: bool, o: Outcome| live.then_some(o);
+    let selected = |d: &&nm::Device| {
+        d.kind == nm::Kind::Wifi && matches!(row, Some(Row::Device(path)) if *path == d.path)
+    };
+    let radio = (s.devices.iter().find(selected))
+        .or_else(|| s.devices.iter().find(|d| d.hotspot.is_some()))
+        .or_else(|| crate::tray::wifi_device(s));
     let mut t = vec![
         (tr!("folder-task-wireguard"), on(s.nm_running, Outcome::NewWireGuard)),
         (tr!("folder-task-import"), on(s.nm_running, Outcome::Import)),
-        match s.devices.iter().find(|d| d.hotspot.is_some()) {
-            Some(d) => {
+        match radio {
+            Some(d) if d.hotspot.is_some() => {
                 (tr!("folder-task-stop-hotspot"), Some(Outcome::StopHotspot(d.path.clone())))
             }
-            None => (
+            _ => (
                 tr!("folder-task-hotspot"),
-                hotspot_radio(s).map(|d| Outcome::CreateHotspot(d.path.clone())),
+                radio.filter(|d| d.managed).map(|d| Outcome::CreateHotspot(d.path.clone())),
             ),
         },
         (tr!("folder-task-keys"), Some(Outcome::SavedKeys)),
@@ -1436,6 +1438,16 @@ mod tests {
             f.press(one(row.x + 2, row.y + 2), BTN_LEFT, &on, &ctx),
             Outcome::StopHotspot("/dev/2".into())
         );
+        on.devices.push(nm::Device {
+            path: "/dev/9".into(),
+            hotspot: None,
+            ..on.devices[1].clone()
+        });
+        let hotspot =
+            |row: &str| tasks(Some(&Row::Device(row.into())), &on)[TASK_HOTSPOT].1.clone();
+        assert_eq!(hotspot("/dev/9"), Some(Outcome::CreateHotspot("/dev/9".into())));
+        assert_eq!(hotspot("/dev/1"), Some(Outcome::StopHotspot("/dev/2".into())), "a wired one");
+        on.devices.pop();
         assert_eq!(f.list.view.rows[1].cells[2], "Hotspot: Desk", "the radio's Status cell");
         on.devices[1].hotspot_clients = Some(2);
         f.refresh(&on, None);
