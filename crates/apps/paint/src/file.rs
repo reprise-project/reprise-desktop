@@ -107,6 +107,11 @@ impl Said {
         let Doc { exif, text, profile, dpi, .. } = doc;
         Said { exif: exif.clone(), text: text.clone(), profile: profile.clone(), dpi: *dpi }
     }
+
+    /// For a file of a part of the picture, which tells nothing else about the whole.
+    pub fn color_of(doc: &Doc) -> Said {
+        Said { profile: doc.profile.clone(), ..Said::default() }
+    }
 }
 
 /// Carries what was `said` where the type can hold it, the Exif set to upright at `img`'s size.

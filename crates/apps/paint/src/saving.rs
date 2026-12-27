@@ -203,7 +203,7 @@ impl Paint {
         }
         self.reap();
         let (img, said) = match &to {
-            Dest::Copy(_, pic) => (pic.clone(), Said::default()),
+            Dest::Copy(_, pic) => (pic.clone(), Said::color_of(&self.doc)),
             _ => {
                 // A paste may have landed under the box that asked.
                 self.doc.finish();
