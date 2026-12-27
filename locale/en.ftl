@@ -771,6 +771,7 @@ misc-aid-slow-on-title = SlowKeys is on
 misc-aid-slow-off-title = SlowKeys is off
 misc-aid-mouse-on-title = MouseKeys is on
 misc-aid-mouse-off-title = MouseKeys is off
+misc-sticky-tip = StickyKeys
 # $keys is a comma-separated list of modifier names
 misc-sticky-tip-held = Held for the next key: { $keys }
 misc-sticky-tip-locked = Locked: { $keys }
