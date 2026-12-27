@@ -74,6 +74,7 @@ pub fn key(state: &State, code: Keycode, k: &KeyPress, mods: u32, time: u32) -> 
 /// Taken by the console's lock in lock mode: private, so its release is never reported either, even
 /// once unlock hands the keyboard back.
 pub fn console_key(state: &State) {
+    state.access.key_withheld();
     if let Some(monitor) = &state.access.monitor {
         monitor.withheld();
     }
