@@ -70,7 +70,8 @@ pub fn output_change(old: &Config, new: &Config, output: &Output) -> OutputChang
     OutputChange {
         mode: old.mode != new.mode,
         transform: old.transform != new.transform,
-        scale: old.set_scale() != new.set_scale(),
+        // A scale counts with its mode.
+        scale: old.set_scale() != new.set_scale() || new.scale.is_some() && old.mode != new.mode,
         adaptive_sync: old.adaptive_sync.unwrap_or_default()
             != new.adaptive_sync.unwrap_or_default(),
         position: old.position != new.position,

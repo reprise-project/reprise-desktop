@@ -88,8 +88,10 @@ fn plug(
     assert_settled(h, c);
 }
 
+const V1_AT_2: &str = "[[outputs]]\nname = \"V-1\"\nmode = \"1920x1080\"\nscale = 2\n";
+
 fn v2_scale(scale: &str) -> String {
-    format!("[[outputs]]\nname = \"V-2\"\nscale = {scale}\n")
+    format!("[[outputs]]\nname = \"V-2\"\nmode = \"1440x900\"\nscale = {scale}\n")
 }
 
 fn text(size: u32) -> String {
@@ -415,7 +417,7 @@ fn a_maximized_window_restores_inside_its_screen_after_the_screen_left_of_it_sca
     let t = open(&mut h, &mut c, 400, 300, (2100, 200));
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
-    reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
+    reload(&mut h, &mut c, V1_AT_2);
     h.state.set_maximized(t.id, false);
     h.roundtrip(&mut c);
     let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
@@ -990,7 +992,7 @@ fn a_window_on_a_screen_stacked_above_keeps_its_place_through_its_scale_and_an_u
     let t = open(&mut h, &mut c, 600, 400, (1000, 200));
     let user = frame(&h, t);
     h.pointer_to(500.0, 1400.0);
-    reload(&mut h, &mut c, &STACKED.replace("-900]\n", "-900]\nscale = 2\n"));
+    reload(&mut h, &mut c, &STACKED.replace("-900]\n", "-900]\nmode = \"1440x900\"\nscale = 2\n"));
     let b = h.state.layout_box(Some(&v2));
     let (x, y) = buttons(&h, t);
     assert!(
@@ -1056,7 +1058,7 @@ fn a_lone_snapped_window_moves_with_its_screen_when_the_screen_left_of_it_scales
     h.state.snap_to_zone(t.id, left_half(&h, "V-2"));
     h.roundtrip(&mut c);
     assert_eq!(h.state.wm.snap.group_of(t.id), None);
-    reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
+    reload(&mut h, &mut c, V1_AT_2);
     assert_eq!(h.state.layout_box(Some(&output(&h, "V-2"))).x, 960);
     assert_eq!(frame(&h, t), left_half(&h, "V-2"));
     assert!(h.state.win(t.id).unwrap().snapped.is_some());
@@ -1153,7 +1155,7 @@ fn a_snapped_window_off_its_zone_moves_with_its_screen_when_the_screen_left_of_i
     let t = carried_off_its_zone(&mut h, &mut c);
     let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
     let before = frame(&h, t);
-    reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
+    reload(&mut h, &mut c, V1_AT_2);
     let moved = h.state.layout_box(Some(&output(&h, "V-2")));
     assert_eq!(moved.x, 960);
     let r = frame(&h, t);
@@ -1179,7 +1181,7 @@ fn a_snapped_window_restored_off_its_zone_moves_with_its_screen_when_the_screen_
     assert!(h.state.win(t.id).unwrap().snapped.is_some());
     let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
     let before = frame(&h, t);
-    reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
+    reload(&mut h, &mut c, V1_AT_2);
     let moved = h.state.layout_box(Some(&output(&h, "V-2")));
     let r = frame(&h, t);
     assert_eq!(
@@ -1209,7 +1211,8 @@ fn a_window_snapped_by_keys_carried_maximized_and_restored_stays_when_the_screen
     assert_eq!(h.state.wm.snap.group_of(t.id), None);
     let before = frame(&h, t);
     assert!(centred_on(&h, t, "V-2"), "on V-2: {before:?}");
-    let scaled = pin.replace("position = [0, 0]\n", "position = [0, 0]\nscale = 2\n");
+    let scaled =
+        pin.replace("position = [0, 0]\n", "position = [0, 0]\nmode = \"1920x1080\"\nscale = 2\n");
     reload(&mut h, &mut c, &scaled);
     assert_eq!(h.state.layout_box(Some(&output(&h, "V-2"))).x, 1920);
     assert_eq!(frame(&h, t), before, "V-2 did not move, nor did the window");
@@ -1236,7 +1239,8 @@ fn a_window_snapped_by_keys_carried_full_screen_and_restored_stays_when_the_scre
     assert_eq!(h.state.wm.snap.group_of(t.id), None);
     let before = frame(&h, t);
     assert!(centred_on(&h, t, "V-2"), "on V-2: {before:?}");
-    let scaled = pin.replace("position = [0, 0]\n", "position = [0, 0]\nscale = 2\n");
+    let scaled =
+        pin.replace("position = [0, 0]\n", "position = [0, 0]\nmode = \"1920x1080\"\nscale = 2\n");
     reload(&mut h, &mut c, &scaled);
     assert_eq!(h.state.layout_box(Some(&output(&h, "V-2"))).x, 1920);
     assert_eq!(frame(&h, t), before, "V-2 did not move, nor did the window");

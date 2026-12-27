@@ -1275,6 +1275,24 @@ mod tests {
             let o = plugged_panel(&mut h, "DP-1", "A", mode, (0, 0));
             h.state.set_in_layout(&o, true);
             assert_eq!(o.current_scale().fractional_scale(), starts_at, "{keys} on {mode:?}");
+
+            for (what, before, scale) in [
+                ("an edit", String::new(), 1.0),
+                ("its mode is added", text.replace("mode = ", "# "), 1.0),
+                ("as Settings applied it", String::new(), 2.0),
+            ] {
+                if before == text {
+                    continue;
+                }
+                let mut h = crate::harness::Harness::with_toml(&before);
+                let o = plugged_panel(&mut h, "DP-1", "A", mode, (0, 0));
+                h.state.set_in_layout(&o, true);
+                let ran = crate::harness::head_at((0, 0), scale);
+                assert!(h.state.apply_head(&o, &ran));
+                reload_outputs(&mut h, &text);
+                let now = o.current_scale().fractional_scale();
+                assert_eq!(now, starts_at.max(scale), "{keys} on {mode:?}, {what}");
+            }
         }
     }
 
