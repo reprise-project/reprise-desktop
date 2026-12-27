@@ -254,16 +254,17 @@ fn a_start_in_a_gone_folder_reports_the_folder_and_one_that_cannot_run_why() {
 }
 
 #[test]
-fn explorer_runs_as_itself_whatever_starts_it_and_no_other_file_of_its_name_does() {
+fn a_program_looked_up_by_name_runs_as_itself_and_a_file_of_that_name_does_not() {
     let viewer = reprisefs::apps::AppId::new("viewer");
     let shown = reprisefs::props::shown_in_folder("/home/u/a.pdf".as_ref()).argv;
     for (argv, named, want) in [
         (shown.clone(), None, Some("reprise-explorer")),
         (shown, viewer.as_ref(), Some("viewer")),
         (vec!["/home/u/reprise-explorer".into()], None, None),
-        (vec!["xdg-open".into(), "reprise-explorer".into()], None, None),
+        (vec!["xdg-open".into(), "https://a/reprise-explorer".into()], None, Some("xdg-open")),
     ] {
-        assert_eq!(scope_of(&argv, named).map(|a| a.as_str()), want, "{argv:?} {named:?}");
+        let scope = scope_of(&argv, named);
+        assert_eq!(scope.as_ref().map(|a| a.as_str()), want, "{argv:?} {named:?}");
     }
 }
 
