@@ -150,8 +150,9 @@ pub enum DropKind {
 /// Read from the drag's mime types.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Offered {
+    /// Set for a URI list even when it holds web addresses.
     pub files: bool,
-    /// A browser's link (`text/x-moz-url`). A URI list is `files` even when it holds web addresses.
+    /// A browser's link ([`reprisefs::dropdata::pick_mime`]).
     pub link: bool,
     pub text: bool,
 }
@@ -160,16 +161,24 @@ impl Offered {
     pub fn from_mimes(mimes: &[String]) -> Offered {
         Offered {
             files: mime_for(mimes, DropKind::Files).is_some() || has(mimes, FILE_TRANSFER),
-            link: mimes.iter().any(|m| m == MOZ_URL),
+            link: is_link(mimes),
             text: mime_for(mimes, DropKind::Text).is_some(),
         }
     }
 }
 
+/// Not by [`MOZ_URL`] alone: Qt on X11 offers it beside every file list, with the first file in it.
+/// Out of a browser it is always one, as a page can name a local file there and leave out the HTML.
+fn is_link(mimes: &[String]) -> bool {
+    use reprisefs::dropdata::{from_browser, pick_mime};
+    pick_mime(mimes) == Some(MOZ_URL) || has(mimes, MOZ_URL) && from_browser(mimes)
+}
+
 pub fn mime_for(mimes: &[String], kind: DropKind) -> Option<&'static str> {
     let want: &[&'static str] = match kind {
         DropKind::Files => &[URI_LIST, BIN_FILES],
-        DropKind::Uris | DropKind::Web => &[MOZ_URL, URI_LIST, BIN_FILES],
+        DropKind::Uris | DropKind::Web if is_link(mimes) => &[MOZ_URL],
+        DropKind::Uris | DropKind::Web => &[URI_LIST, BIN_FILES],
         DropKind::Text => &TEXT_MIMES,
     };
     want.iter().copied().find(|w| mimes.iter().any(|m| m == w))
@@ -496,10 +505,15 @@ mod tests {
 
     #[test]
     fn offered_names_what_a_drag_carries() {
-        assert_eq!(
-            Offered::from_mimes(&mimes(&FILE_MIMES)),
-            Offered { files: true, link: false, text: true }
-        );
+        let files = Offered { files: true, link: false, text: true };
+        assert_eq!(Offered::from_mimes(&mimes(&FILE_MIMES)), files);
+        let qt = mimes(&[URI_LIST, MOZ_URL, "text/plain"]);
+        assert_eq!(Offered::from_mimes(&qt), files, "Qt 6.12.1 on X11");
+        let page = mimes(&[MOZ_URL, "_NETSCAPE_URL", "text/html", "text/plain", URI_LIST]);
+        assert_eq!(Offered::from_mimes(&page), Offered { link: true, ..files }, "Firefox 162");
+        let bare = mimes(&[MOZ_URL, "application/x-moz-file-promise-url", URI_LIST, "text/plain"]);
+        let link = Offered { link: true, ..files };
+        assert_eq!(Offered::from_mimes(&bare), link, "a page that took its HTML out");
         assert_eq!(Offered::from_mimes(&mimes(&["image/png"])), Offered::default());
     }
 
@@ -533,15 +547,15 @@ mod tests {
 
     #[test]
     fn a_uri_drop_keeps_files_and_web_links_and_skips_the_rest() {
-        let m = mimes(&[URI_LIST, MOZ_URL, TEXT_UTF8]);
+        let qt = mimes(&[URI_LIST, MOZ_URL, "text/plain"]);
+        assert_eq!(mime_for(&qt, DropKind::Uris), Some(URI_LIST), "all files, not the first");
+        let m = mimes(&[URI_LIST, MOZ_URL, "text/html", TEXT_UTF8]);
         assert_eq!(mime_for(&m, DropKind::Uris), Some(MOZ_URL));
-        assert!(Offered::from_mimes(&m).link);
         assert_eq!(drop_mime(&m, DropKind::Uris, false, false), Some(MOZ_URL));
         assert_eq!(drop_mime(&m, DropKind::Uris, true, false), Some(URI_LIST));
         assert_eq!(drop_mime(&mimes(&[MOZ_URL]), DropKind::Uris, true, false), Some(MOZ_URL));
         let list = mimes(&[URI_LIST]);
         assert_eq!(mime_for(&list, DropKind::Uris), Some(URI_LIST));
-        assert!(!Offered::from_mimes(&list).link);
         assert_eq!(
             decode_drop(
                 b"# c\r\nhttps://a.org/\r\nfile:///tmp/x\r\njavascript:alert(1)\r\n",
@@ -607,7 +621,7 @@ mod tests {
         assert!(Offered::from_mimes(&key).files);
         assert_eq!(drop_mime(&key, DropKind::Files, true, true), Some(FILE_TRANSFER));
         // A browser's link still names its page.
-        let link = mimes(&[MOZ_URL, FILE_TRANSFER, URI_LIST]);
+        let link = mimes(&[MOZ_URL, FILE_TRANSFER, URI_LIST, "text/html"]);
         assert_eq!(drop_mime(&link, DropKind::Uris, false, true), Some(MOZ_URL));
         assert_eq!(drop_mime(&link, DropKind::Uris, true, true), Some(FILE_TRANSFER));
     }
