@@ -101,10 +101,17 @@ mod tests {
         use reprisekit::raster::Canvas;
         type Open = fn(&mut Explorer, &mut Ctx);
         let dir = tempfile::tempdir().expect("a temp dir");
-        let boxes: [(Open, _); 3] = [
+        let boxes: [(Open, _); 4] = [
             (|ex, ctx| _ = ex.run(Command::ChooseDetails, ctx), OK),
             (|ex, ctx| _ = ex.run(Command::OrganizeFavorites, ctx), form::CLOSE),
             (|ex, ctx| _ = ex.advanced_attributes(Subject::Folder, None, ctx), ADV_OK),
+            (
+                |ex, ctx| {
+                    let u = repriseapp::unlock::Unlock::open("/dev/sdz1".into(), "Stick", ctx);
+                    ex.raise(Dialog::Unlock(Box::new(u), crate::zipkey::Unlocks::Drive(None)));
+                },
+                form::CANCEL,
+            ),
         ];
         for (open, last) in boxes {
             let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
@@ -116,7 +123,8 @@ mod tests {
             let mut c = Canvas::new(360, 240);
             repriseapp::draw_window(&mut app, win, &mut c, &ctx);
             let form = app.drop_form(win).expect("its form").form;
-            assert!(form.rect(last).expect("its button").bottom() <= 240, "{last}");
+            let r = form.rect(last).expect("its button");
+            assert!(r.right() <= 360 && r.bottom() <= 240, "{last}: {r:?}");
         }
     }
 

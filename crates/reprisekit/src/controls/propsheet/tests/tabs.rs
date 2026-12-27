@@ -95,7 +95,7 @@ fn a_sheet_takes_its_first_pages_font() {
 #[test]
 fn every_page_gets_the_buttons_and_apply_greys_together() {
     let mut s = sheet(&["Volume", "Sounds"], (361, 292));
-    let (ok, _, apply) = buttons(s.size);
+    let (ok, _, apply) = s.button_rects();
     for page in &s.pages {
         assert_eq!(page.item(OK).map(|i| i.rect), Some(ok));
         assert_eq!(page.item(APPLY).map(|i| i.rect), Some(apply));
