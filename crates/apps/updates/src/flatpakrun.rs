@@ -215,7 +215,6 @@ fn converse(
     watch: Watch<'_>,
     follow: &mut Follow,
 ) -> Result<(), Stop> {
-    let mut told = false;
     let mut ended = Ok(());
     let mut asks = Asks::default();
     let mut line = Vec::new();
@@ -245,25 +244,24 @@ fn converse(
             if let Some((id, fraction)) = follow.line(&text) {
                 (watch.step)(id, fraction);
             }
-            if !told && follow.last.is_some() {
-                told = true;
-                if let Some(bytes) = follow.download() {
-                    (watch.sized)(bytes);
-                }
-            }
         }
         let tail = String::from_utf8_lossy(&line);
         if !Asks::is_question(&tail) || !waits(&tty, &asleep) {
             continue;
         }
         let answer = match (asks.question(&tail), job) {
-            (Ask::Go, _) => match (watch.go)(follow) {
-                Ok(()) => "y\n",
-                Err(stop) => {
-                    ended = Err(stop);
-                    "n\n"
+            (Ask::Go, _) => {
+                if let Some(bytes) = follow.download() {
+                    (watch.sized)(bytes);
                 }
-            },
+                match (watch.go)(follow) {
+                    Ok(()) => "y\n",
+                    Err(stop) => {
+                        ended = Err(stop);
+                        "n\n"
+                    }
+                }
+            }
             (Ask::Take, _) | (Ask::Replace, Job::Update) => "y\n",
             (Ask::First, _) => "1\n",
             (Ask::Source(url), Job::Sheet { source: Some(s) }) if s == url => "y\n",
@@ -614,6 +612,24 @@ mod tests {
         });
         assert_eq!(run.ended, Ok(()));
         assert_eq!(asked, [1], "once, with the table before it");
+    }
+
+    #[test]
+    fn a_bundle_stopped_at_the_last_question_has_told_what_its_runtime_downloads() {
+        // As Flatpak 1.16.6 prints them.
+        let rows = "printf ' 1.\\t   \\ta.b.P\\t1\\ti\\thub\\t< 3.0 MB\\n \
+            2.\\t   \\ta.b.C\\tstable\\ti\\tc-origin\\t0 bytes\\n\\n'; ";
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", &format!("{rows}{GO}[ \"$b\" = n ]")]);
+        let mut told = None;
+        let watch = Watch {
+            step: &mut |_, _| {},
+            started: &mut |_| {},
+            sized: &mut |bytes| told = Some(bytes),
+            go: &mut |_| Err(Stop::Declined),
+        };
+        run_command(cmd, Job::Sheet { source: None }, ASK_IDLE, watch, |_| Verdict::Prompts);
+        assert_eq!(told, Some(3_000_000));
     }
 
     #[test]
