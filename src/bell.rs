@@ -41,7 +41,7 @@ impl State {
     /// The toplevel of `surface`, when mapped.
     fn ringing_window(&self, surface: &WlSurface) -> Option<WindowId> {
         let root = crate::constraint::root_of(surface);
-        let w = self.window_for_surface(&root).or_else(|| self.window_for_popup(&root))?;
+        let w = self.window_for_surface_or_popup(&root)?;
         self.win(w).is_some_and(|win| win.mapped).then_some(w)
     }
 
