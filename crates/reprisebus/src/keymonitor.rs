@@ -58,7 +58,7 @@ pub struct Key {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Heard {
     ByAll,
-    /// Typed into a password field: only one that grabs it.
+    /// Typed into a password field or a box for one: only one that grabs it.
     ByGrab,
     /// Typed into the administrator's password box: only one whose own key it is, or whose own key
     /// was pressed there and is held. No other grab counts, and the box gets no key that is told.

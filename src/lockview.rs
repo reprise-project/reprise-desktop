@@ -915,7 +915,7 @@ fn remote_focus(state: &State) -> Option<RemoteFocus> {
     }
     // A layer surface, or a menu of one, is no window: `focused` is what it took the keyboard from.
     let window = (state.keyboard().current_focus())
-        .and_then(|s| state.window_for_surface(&s).or_else(|| state.window_for_popup(&s)))
+        .and_then(|s| state.window_for_surface_or_popup(&s))
         .or(state.focused);
     Some(window.map_or(RemoteFocus::Desktop, RemoteFocus::Window))
 }
