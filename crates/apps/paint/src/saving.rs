@@ -341,7 +341,6 @@ impl Paint {
     }
 
     fn save_found(&mut self, how: Still, to: Dest, found: Found) -> Reply {
-        let yes_no = || vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
         let path = self.file_of(&to);
         match found {
             Found::Cancelled => {}
@@ -352,12 +351,10 @@ impl Paint {
             Found::Recovery => {
                 self.save_refused(tr!("saveas-recovery-file", path = path.display().to_string()))
             }
-            Found::Taken => self.ask(
-                reprisefs::dialogops::taken_text(&path),
-                yes_no(),
-                1,
-                Prompt::Overwrite(path, how),
-            ),
+            Found::Taken => {
+                let text = reprisefs::dialogops::taken_text(&path);
+                self.ask_to_lose(text, Prompt::Overwrite(path, how));
+            }
             Found::Loses(loss) => {
                 let (said, text) = loss.said.selectors();
                 let gone = |gone: bool| if gone { "lost" } else { "none" };
@@ -369,11 +366,11 @@ impl Paint {
                     frames = gone(loss.frames),
                     depth = gone(loss.depth)
                 );
-                self.ask(text, yes_no(), 1, Prompt::Loses(how, to));
+                self.ask_to_lose(text, Prompt::Loses(how, to));
             }
             Found::Changed(seen) => {
                 let text = reprisekit::kit_tr!("changed-on-disk", name = names::of(&path));
-                self.ask(text, yes_no(), 1, Prompt::Changed(how, to, seen));
+                self.ask_to_lose(text, Prompt::Changed(how, to, seen));
             }
             Found::Encoded(coded) => {
                 self.profile_refused = coded.profile_refused;

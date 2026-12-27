@@ -1745,7 +1745,7 @@ fn a_file_that_does_not_decode_opens_as_an_untitled_copy() {
     let mut np = Notepad::new(Some(bad.clone()));
     assert_eq!(np.path, None);
     assert_eq!(np.edit.text(), "");
-    let win = box_win(&np);
+    let win = ready_box(&mut np);
     assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
     let enter =
         KeyInput { sym: keysym::RETURN, utf8: None, mods: repriseapp::Mods::default(), edit: None };
@@ -2075,7 +2075,7 @@ fn a_paste_landing_under_the_untitled_copy_question_asks_to_save_before_yes_repl
     np.open_dialog();
     np.host.folder = Some(np.host.folders.id(dir));
     np.open_accept("bad.txt", &mut test_icons());
-    let win = box_win(&np);
+    let win = ready_box(&mut np);
     assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
     let mut ctx = test_ctx();
     np.event(MAIN, Event::Pasted("pasted".into()), &mut ctx);
@@ -2168,7 +2168,7 @@ fn a_failed_save_from_save_as_raises_the_box_over_it() {
     accept_typed(&mut np, SAVEAS, &taken.display().to_string(), &mut ctx);
     assert_eq!(overwriting(&np), Some(taken.as_path()));
     std::fs::remove_dir_all(&sub).expect("the folder goes, so Yes cannot write");
-    let win = box_win(&np);
+    let win = ready_box(&mut np);
     np.event(win, key(keysym::TAB), &mut ctx);
     np.event(win, key(keysym::RETURN), &mut ctx);
     assert!(matches!(np.asks.up(), Some((_, Ask::Error))), "Tab, Enter: Yes failed");
@@ -3309,7 +3309,8 @@ fn a_save_over_a_file_changed_on_disk_asks_first() {
 
     let mut ctx = test_ctx();
     np.asks.up_mut().expect("the prompt").fields.default = 0;
-    np.event(np.asks.win().unwrap(), typed(keysym::RETURN, None, false), &mut ctx);
+    let win = ready_box(&mut np);
+    np.event(win, typed(keysym::RETURN, None, false), &mut ctx);
     assert!(np.asks.is_empty(), "Yes closed the prompt");
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "edited");
     assert!(!np.dirty());
@@ -3372,7 +3373,7 @@ fn show_other_text_opens_the_changed_file_in_a_second_window_and_saves_nothing()
     np.answer_box(Some(0));
     assert!(matches!(np.asks.up(), Some((_, Ask::Changed(_)))));
 
-    let win = box_win(&np);
+    let win = ready_box(&mut np);
     let reply = np.event(win, insert('s'), &mut test_ctx());
     assert_eq!(reply.spawn, [vec!["reprise-notepad".into(), path.clone().into_os_string()]]);
     assert!(!reply.quit && !np.pending.is_waiting());
@@ -3594,6 +3595,13 @@ fn box_win(np: &Notepad) -> WinId {
     let win = np.asks.win().expect("a box is up");
     assert_eq!(np.children(&ctx).last().map(|c| c.id), Some(win));
     win
+}
+
+/// [`box_win`] once the box's wait for keys and clicks is over.
+pub(crate) fn ready_box(np: &mut Notepad) -> WinId {
+    let past = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
+    np.asks.up_mut().expect("a box is up").consent_focused(past);
+    box_win(np)
 }
 
 fn focus(np: &Notepad) -> usize {
