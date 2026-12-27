@@ -532,23 +532,22 @@ fn a_getgroups_failure_after_setcred_deletes_the_credentials() {
 
 #[test]
 fn a_refused_account_changes_no_password_and_a_refused_change_is_the_error() {
-    use ffi::{PAM_AUTH_ERR, PAM_CONV_ERR, PAM_NEW_AUTHTOK_REQD, PAM_SUCCESS};
-    let changes = vec!["acct_mgmt", "chauthtok"];
-    for (account, chauthtok, calls, code, kind) in [
-        (PAM_AUTH_ERR, PAM_SUCCESS, vec!["acct_mgmt"], PAM_AUTH_ERR, ErrorKind::Account),
-        (
-            PAM_NEW_AUTHTOK_REQD,
-            PAM_AUTH_ERR,
-            changes.clone(),
-            PAM_AUTH_ERR,
-            ErrorKind::CurrentPassword,
-        ),
-        (PAM_NEW_AUTHTOK_REQD, PAM_CONV_ERR, changes, PAM_CONV_ERR, ErrorKind::Account),
+    use ffi::{PAM_AUTH_ERR, PAM_CONV_ERR, PAM_NEW_AUTHTOK_REQD, PAM_SUCCESS, PAM_TRY_AGAIN};
+    let mismatches = vec![PAM_TRY_AGAIN; 3];
+    for (account, chauthtok, tries, code, kind) in [
+        (PAM_AUTH_ERR, vec![], 0, PAM_AUTH_ERR, ErrorKind::Account),
+        (PAM_NEW_AUTHTOK_REQD, vec![PAM_AUTH_ERR], 1, PAM_AUTH_ERR, ErrorKind::CurrentPassword),
+        (PAM_NEW_AUTHTOK_REQD, vec![PAM_CONV_ERR], 1, PAM_CONV_ERR, ErrorKind::Account),
+        (PAM_NEW_AUTHTOK_REQD, vec![PAM_TRY_AGAIN], 2, PAM_SUCCESS, ErrorKind::Account),
+        (PAM_NEW_AUTHTOK_REQD, mismatches, 3, PAM_TRY_AGAIN, ErrorKind::Account),
     ] {
-        let mut pam = FakePam { account, chauthtok, ..FakePam::new() };
+        let row = format!("{account} {chauthtok:?}");
+        let mut pam = FakePam { account, chauthtok: chauthtok.into_iter(), ..FakePam::new() };
         let refused = status(code).map_err(|e| (e, kind));
-        assert_eq!(pam.account(Some(&mut |_| Some(1000))), refused, "{calls:?}");
-        assert_eq!(*pam.calls.borrow(), calls);
+        assert_eq!(pam.account(Some(&mut |_| Some(1000))), refused, "{row}");
+        let calls = pam.calls.borrow();
+        assert_eq!(calls[0], "acct_mgmt");
+        assert_eq!(calls[1..], vec!["chauthtok"; tries], "{row}");
     }
 }
 
@@ -612,9 +611,10 @@ struct FakePam {
     conv: Box<dyn Converse>,
     prompt: Option<(AuthKind, &'static str)>,
     session_prompt: Option<(AuthKind, &'static str)>,
-    /// The codes `acct_mgmt` and `chauthtok` answer.
+    /// The code `acct_mgmt` answers.
     account: c_int,
-    chauthtok: c_int,
+    /// Those of the first calls of `chauthtok`; the next one passes.
+    chauthtok: std::vec::IntoIter<c_int>,
     env: Vec<(String, String)>,
     groups: Vec<libc::gid_t>,
     /// The group `setcred` adds.
@@ -638,7 +638,7 @@ impl FakePam {
             prompt: None,
             session_prompt: None,
             account: ffi::PAM_SUCCESS,
-            chauthtok: ffi::PAM_SUCCESS,
+            chauthtok: Vec::new().into_iter(),
             env: Vec::new(),
             groups: Vec::new(),
             added: None,
@@ -678,12 +678,16 @@ impl LoginPam for FakePam {
 
     fn chauthtok(&mut self, flags: c_int) -> Result<(), PamError> {
         assert_eq!(flags, ffi::PAM_CHANGE_EXPIRED_AUTHTOK);
-        // What pam_gnome_keyring does: it needs the folder and leaves that of its own daemon.
+        // What pam_gnome_keyring does: it needs the folder and, once the password is changed,
+        // leaves that of its own daemon.
         let control = self.env.iter_mut().find(|(k, _)| k == KEYRING_CONTROL).unwrap();
-        let named = std::mem::replace(&mut control.1, "/home/ann/.cache/keyring-AB12CD".into());
-        assert_eq!(named, "/run/user/1000/keyring");
+        assert_eq!(control.1, "/run/user/1000/keyring");
+        let code = self.chauthtok.next().unwrap_or(ffi::PAM_SUCCESS);
+        if code == ffi::PAM_SUCCESS {
+            control.1 = "/home/ann/.cache/keyring-AB12CD".into();
+        }
         self.call("chauthtok")?;
-        status(self.chauthtok)
+        status(code)
     }
 
     fn user(&self) -> Option<String> {
