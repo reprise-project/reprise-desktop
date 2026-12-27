@@ -76,7 +76,7 @@ impl State {
         };
         let was = self.bar_shared.keys.map(|k| k.bar);
         crate::autohideview::keys(self, &output, true);
-        // Set before the focus drops, so its restack keeps `back`'s fullscreen window lifted.
+        // Set before the focus drops, whose restack brings the bar over a fullscreen window.
         self.bar_shared.keys = Some(BarKeys { bar: tree, at, back });
         self.deactivate_dialogs();
         self.drop_window_focus();
