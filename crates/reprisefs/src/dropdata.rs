@@ -497,7 +497,8 @@ fn utf16_or_utf8(bytes: &[u8]) -> String {
     text.trim_end_matches('\0').to_string()
 }
 
-/// The name of the link file for `url`: its page's `title`, else its host ([`clean_name`]).
+/// The name of the link file for `url`: its page's `title`, else its host ([`clean_name`]). Firefox
+/// gives a link without words its address as the title.
 pub fn link_name(url: &str, title: Option<&str>) -> String {
     let host = || {
         let rest = url.split_once("://")?.1;
@@ -507,7 +508,7 @@ pub fn link_name(url: &str, title: Option<&str>) -> String {
     };
     let raw = title
         .map(str::to_string)
-        .filter(|t| !t.trim().is_empty())
+        .filter(|t| !t.trim().is_empty() && t.trim() != url)
         .or_else(host)
         .unwrap_or_else(|| "Link".into());
     let clean = clean_name(&raw);
@@ -918,6 +919,8 @@ pub(crate) mod tests {
             "www.example.org:8080"
         );
         assert_eq!(link_name("https://example.org", Some("  ")), "example.org");
+        let wordless = "https://example.org/linked";
+        assert_eq!(link_name(wordless, Some(wordless)), "example.org");
         assert_eq!(link_name("https://x.test/", Some("a/b\nc")), "abc");
         assert_eq!(link_name("https://x.test/", Some("..")), "Link");
         assert_eq!(link_name("https:///", None), "Link");
