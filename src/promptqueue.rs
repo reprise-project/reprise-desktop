@@ -446,6 +446,7 @@ mod tests {
     };
     use crate::window::WindowId;
     use crate::window::tests::above;
+    use std::sync::atomic::{AtomicI32, Ordering};
 
     const POLKIT: &str = "reprise.polkit";
     const DRIVES: &str = "reprise.drives";
@@ -685,8 +686,13 @@ mod tests {
         ("a token", |h| arrive_as(h, |_, _, _| {})),
         ("a start", |h| {
             let turns = h.state.turns.count();
-            crate::mapfocus::grant(std::process::id() as i32, turns);
-            app(h)
+            // Every test shares the launches, so no other arrival names this process.
+            static NEXT: AtomicI32 = AtomicI32::new(i32::MAX - 5000);
+            let pid = NEXT.fetch_sub(1, Ordering::Relaxed);
+            crate::mapfocus::grant(pid, turns);
+            let mut c = h.connect_as(pid);
+            let t = h.map_toplevel(&mut c, "app", 400, 300);
+            (c, t)
         }),
     ];
 
