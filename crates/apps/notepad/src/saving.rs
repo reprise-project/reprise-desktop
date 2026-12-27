@@ -40,6 +40,8 @@ pub(crate) struct Look {
     pub(crate) path: PathBuf,
     /// The stamp the file had when it was opened or saved; None does not look.
     pub(crate) unchanged: Option<Option<Stamp>>,
+    /// What [`reprisefs::recovery::beside`] said of the document's own file.
+    pub(crate) beside: Option<PathBuf>,
     /// The recovery file the text came from, whose name Save As refuses.
     pub(crate) rescued: Option<PathBuf>,
     pub(crate) read_only: bool,
@@ -97,6 +99,18 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
             Ok(now) => now,
             Err(e) => return Found::Failed(unsaved(p, &e)),
         };
+        // No program changed it: the drive went, which may leave its folder on plain storage.
+        let away = || match (&l.beside, p.parent()) {
+            (Some(beside), _) => !reprisefs::recovery::private(beside),
+            (None, Some(folder)) => {
+                stamp.is_some() && !folder.as_os_str().is_empty() && !folder.exists()
+            }
+            (None, None) => false,
+        };
+        if now.is_none() && away() {
+            let why = reprisekit::kit_tr!("folder-away");
+            return Found::Failed(tr!("save-failed-why", name = names::of(p), why = why));
+        }
         let ours = || {
             let wrote = lock(wrote);
             (wrote.as_ref()).and_then(|(w, s)| (w == p).then_some(*s))

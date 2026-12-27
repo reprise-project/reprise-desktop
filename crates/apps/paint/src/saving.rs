@@ -81,6 +81,8 @@ struct Look {
     loses: Option<Loss>,
     /// That file as Paint last read or wrote it.
     stamp: Option<Stamp>,
+    /// What [`reprisefs::recovery::beside`] said of it.
+    beside: Option<PathBuf>,
     /// The file whose comment the new one takes.
     comment_of: Option<PathBuf>,
 }
@@ -143,7 +145,10 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
         return Found::Loses(loss);
     }
     // One that is gone is no change: the save replaces nothing.
+    let away = || l.beside.as_deref().is_some_and(|folder| !reprisefs::recovery::private(folder));
     let changed = || match Seen::now(path) {
+        // Its encrypted drive went and may have left a folder on plain storage.
+        Ok(None) if away() => Some(Found::Failed(reprisekit::kit_tr!("folder-away"))),
         Ok(now) => {
             now.filter(|now| !l.stamp.is_some_and(|s| s.holds(path, *now))).map(Found::Changed)
         }
@@ -228,6 +233,7 @@ impl Paint {
                 copy,
                 loses,
                 stamp: self.stamp,
+                beside: self.beside.clone(),
                 comment_of: (self.path.clone())
                     .filter(|_| elsewhere && matches!(to, Dest::File(_, After::SaveAs))),
             }
@@ -560,6 +566,21 @@ mod tests {
     }
 
     #[test]
+    fn a_save_writes_nothing_into_the_folder_that_an_encrypted_drive_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.png");
+        file::save(&Bitmap::new(3, 2, WHITE), &path, &PNG).unwrap();
+        let mut p = Paint::new(Some(path.clone()));
+        p.beside = Some(dir.path().to_path_buf());
+        std::fs::remove_file(&path).unwrap();
+        p.doc.dirty = true;
+        p.save();
+        let text = prompt_text(&p).unwrap();
+        assert!(text.ends_with("not there. Its drive may be locked or unplugged."), "{text}");
+        assert!(!path.exists() && p.doc.dirty);
+    }
+
+    #[test]
     fn a_cancelled_job_leaves_the_file_alone_and_a_save_keeps_its_link_and_mode() {
         use std::os::unix::fs::{PermissionsExt, symlink};
         let dir = tempfile::tempdir().unwrap();
@@ -577,6 +598,7 @@ mod tests {
                 copy: false,
                 loses: None,
                 stamp: None,
+                beside: None,
                 comment_of: None,
             };
             let encode = || Ok(b"new".to_vec().into());

@@ -3447,6 +3447,37 @@ fn a_save_over_a_removed_file_asks_first() {
 }
 
 #[test]
+fn a_save_while_the_drive_is_gone_asks_nothing_now_or_once_it_is_back() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (drive, away) = (tmp.path().join("drive"), tmp.path().join("away"));
+    // An encrypted drive may leave the folder it was mounted on.
+    for leaves_folder in [false, true] {
+        let path = drive.file("notes.txt", "mine");
+        let mut np = Notepad::new(Some(path.clone()));
+        np.beside = leaves_folder.then(|| drive.clone());
+        np.event(MAIN, Event::Pasted("now ".into()), &mut test_ctx());
+        std::fs::rename(&drive, &away).expect("rename");
+        if leaves_folder {
+            std::fs::create_dir(&drive).expect("mkdir");
+        }
+        assert!(!np.save());
+        let said = np.asks.up().map(|(b, _)| b.fields.text.clone());
+        let gone = "notes.txt was not saved: its folder is not there. Its drive may be locked or \
+                    unplugged.";
+        assert_eq!(said.as_deref(), Some(gone));
+        np.answer_box(Some(0));
+        assert!(np.asks.is_empty() && !path.exists());
+
+        if leaves_folder {
+            std::fs::remove_dir(&drive).expect("rmdir");
+        }
+        std::fs::rename(&away, &drive).expect("rename");
+        assert!(np.save(), "leaves its folder: {leaves_folder}");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "now mine");
+    }
+}
+
+#[test]
 fn word_wrap_folds_long_lines_into_the_box_and_off_draws_as_before() {
     let ctx = test_ctx();
     let mut np = Notepad::new(None);
