@@ -5,8 +5,12 @@ use std::process::{Command, Stdio};
 
 use crate::why;
 
-/// The error is what the program says on stderr.
 pub fn run(program: &str, args: &[&str], stdin: Option<&str>) -> Result<(), String> {
+    output(program, args, stdin).map(drop)
+}
+
+/// What the program says on stdout; the error is what it says on stderr.
+pub(crate) fn output(program: &str, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
     let told = |e: std::io::Error| format!("{program}: {}", why(&e));
     let mut child = Command::new(program)
         .args(args)
@@ -18,7 +22,7 @@ pub fn run(program: &str, args: &[&str], stdin: Option<&str>) -> Result<(), Stri
             Some(_) => Stdio::piped(),
             None => Stdio::null(),
         })
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(told)?;
@@ -29,7 +33,8 @@ pub fn run(program: &str, args: &[&str], stdin: Option<&str>) -> Result<(), Stri
     };
     let out = child.wait_with_output().map_err(told)?;
     if out.status.success() {
-        return written.map_err(told);
+        written.map_err(told)?;
+        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
     let said = String::from_utf8_lossy(&out.stderr);
     match said.trim() {
@@ -50,5 +55,7 @@ mod tests {
         assert!(sh("exit 3", None).unwrap_err().starts_with("/bin/sh: "));
         assert!(run("/no/such/program", &[], None).is_err());
         assert_eq!(sh("test -z \"$HOME$USER\"", None), Ok(()));
+        let said = output("/bin/sh", &["-c", "echo b false; echo no >&2"], None);
+        assert_eq!(said, Ok("b false\n".into()));
     }
 }

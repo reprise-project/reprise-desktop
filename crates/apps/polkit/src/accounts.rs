@@ -2,34 +2,34 @@
 //! pkexec's command line (trusted as `taskmgr` says) with the helper's own parser. A line the
 //! helper would refuse, or pkexec's options, leaves polkit's message.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use reprise_accounts_helper::add::Add;
+use reprise_accounts_helper::delete::{Delete, Files, Refused};
 use reprise_accounts_helper::expire::Expire;
 use reprise_accounts_helper::remote::LogOn;
 use reprise_accounts_helper::switch::{Switch, Turn};
-use reprise_accounts_helper::{Give, Order, PATH, Task};
+use reprise_accounts_helper::{PATH, Task};
 
 use reprisekit::person::{self, Named, printable};
 
 use crate::taskmgr::{MESSAGE_MAX, helper_args, root_cmdline};
 
-const HAND_OVER_ACTION: &str = "org.reprise.accounts.hand-over";
+const DELETE_ACTION: &str = "org.reprise.accounts.delete";
 const LOG_ON_ACTION: &str = "org.reprise.accounts.remote-log-on";
 const ADD_ACTION: &str = "org.reprise.accounts.add";
-const GIVE_ACTION: &str = "org.reprise.accounts.give-files";
 const SWITCH_ACTION: &str = "org.reprise.accounts.switch";
 const EXPIRE_ACTION: &str = "org.reprise.accounts.expire";
 /// The most characters of a full name and of a home the box shows.
 const NAME_MAX: usize = 60;
 const HOME_MAX: usize = 100;
-const ACTIONS: [&str; 6] =
-    [HAND_OVER_ACTION, LOG_ON_ACTION, ADD_ACTION, GIVE_ACTION, SWITCH_ACTION, EXPIRE_ACTION];
+const ACTIONS: [&str; 5] = [DELETE_ACTION, LOG_ON_ACTION, ADD_ACTION, SWITCH_ACTION, EXPIRE_ACTION];
 
 /// Replaces polkit's `message`, whose command line the caller wrote, for an `action_id` in
 /// [`ACTIONS`]; None for any other. `caller` is the pid polkitd names.
 pub fn message(action_id: &str, message: &str, caller: Option<u32>) -> Option<String> {
-    message_in(Path::new("/proc"), action_id, message, caller, &|login| named(login).text)
+    let named = |login: &str| named(login).text;
+    message_in(Path::new("/proc"), action_id, message, caller, &named, &Delete::home)
 }
 
 /// May ask a server.
@@ -44,6 +44,7 @@ fn message_in(
     message: &str,
     caller: Option<u32>,
     named: &dyn Fn(&str) -> String,
+    home: &dyn Fn(&Delete) -> Result<Option<PathBuf>, Refused>,
 ) -> Option<String> {
     if !ACTIONS.contains(&action_id) {
         return None;
@@ -67,31 +68,28 @@ fn message_in(
         (EXPIRE_ACTION, Some(Task::Expire(Expire { login }))) => {
             crate::tr!("polkit-expire", account = named(&login))
         }
-        (
-            GIVE_ACTION,
-            Some(Task::Give(Give {
-                order: Order { uid, home: Some(home), login: Some(login), .. },
-                to,
-            })),
-        ) => crate::tr!(
-            "polkit-give-files",
-            account = login,
-            uid = uid,
-            home = printable(&home.to_string_lossy(), HOME_MAX),
-            to = named(&to)
-        ),
-        (HAND_OVER_ACTION, Some(Task::HandOver(Order { uid, login, home, .. }))) => crate::tr!(
-            "polkit-hand-over",
-            known = match (&login, &home) {
-                (Some(_), Some(_)) => "account-home",
-                (Some(_), None) => "account",
-                (None, Some(_)) => "home",
-                (None, None) => "none",
-            },
-            account = login.unwrap_or_default(),
-            uid = uid,
-            home = home.map_or_else(String::new, |h| printable(&h.to_string_lossy(), HOME_MAX))
-        ),
+        (DELETE_ACTION, Some(Task::Delete(delete))) => {
+            let (files, home) = match (&delete.files, home(&delete)) {
+                (Files::Remove, Ok(Some(home))) => ("remove", home),
+                (Files::Give(_), Ok(Some(home))) => ("give", home),
+                (Files::Keep, Ok(Some(home))) => ("keep", home),
+                (Files::Keep, Err(Refused::Unsafe(home))) => ("left", home),
+                (Files::Remove, Ok(None)) => ("mail", PathBuf::new()),
+                (Files::Give(_) | Files::Keep, Ok(None)) => ("none", PathBuf::new()),
+                (_, Err(_)) => return Some(printable(message, MESSAGE_MAX)),
+            };
+            let to = match &delete.files {
+                Files::Give(to) => named(to),
+                Files::Remove | Files::Keep => String::new(),
+            };
+            crate::tr!(
+                "polkit-delete",
+                account = named(&delete.login),
+                files = files,
+                home = printable(&home.to_string_lossy(), HOME_MAX),
+                to = to
+            )
+        }
         (ADD_ACTION, Some(Task::Add(Add { login, admin, full_name, .. }))) => crate::tr!(
             "polkit-add",
             account = login,
@@ -127,7 +125,12 @@ mod tests {
             "mia" => person::named("Mia Long", login).text,
             _ => person::named("", login).text,
         };
-        let shown = message_in(&proc, action, "Polkit's\nown.", Some(900), &named);
+        let home = |d: &Delete| match d.login.as_str() {
+            "kid" => Ok(None),
+            "web" => Err(Refused::Unsafe("/data/web".into())),
+            login => Ok(Some(format!("/srv/{login}\u{202e}").into())),
+        };
+        let shown = message_in(&proc, action, "Polkit's\nown.", Some(900), &named, &home);
         std::fs::remove_dir_all(proc).unwrap();
         shown.expect("one of the helper's actions")
     }
@@ -162,36 +165,46 @@ mod tests {
                 "Ask Mia Long (mia) for a new password at the next log on?",
             ),
             (
-                GIVE_ACTION,
-                &["--give-files", "1001", "1001", "/home/sam", "sam", "mia"],
-                "Give the files the deleted account sam (user ID 1001) left in /home/sam to Mia \
-                 Long (mia), remove its scheduled jobs and fingerprints, and end its background programs?",
+                DELETE_ACTION,
+                &["--delete", "mia", "remove"],
+                "Delete the account Mia Long (mia), all files in /srv/mia? and its mail? Its \
+                 scheduled jobs and fingerprints go too, and its background programs end. Files it \
+                 left in shared folders like /tmp get root as their owner.",
             ),
             (
-                HAND_OVER_ACTION,
-                &["--hand-over", "1001", "1001", "/srv/mia", "mia"],
-                "Make root the owner of /srv/mia and the other files the deleted account mia (user \
-                 ID 1001) left on this computer, remove its scheduled jobs and fingerprints, and \
-                 end its background programs?",
+                DELETE_ACTION,
+                &["--delete", "mia", "keep"],
+                "Delete the account Mia Long (mia) and make root the owner of its files in \
+                 /srv/mia?? Its scheduled jobs and fingerprints go too, and its background \
+                 programs end. Files it left in shared folders like /tmp get root as their owner.",
             ),
             (
-                HAND_OVER_ACTION,
-                &["--hand-over", "1001", "-", "-", "mia"],
-                "Make root the owner of the files the deleted account mia (user ID 1001) left on \
-                 this computer, remove its scheduled jobs and fingerprints, and end its \
-                 background programs?",
+                DELETE_ACTION,
+                &["--delete", "web", "keep"],
+                "Delete the account web and leave its files in /data/web as they are? Its \
+                 scheduled jobs and fingerprints go too, and its background programs end. Files it \
+                 left in shared folders like /tmp get root as their owner.",
             ),
             (
-                HAND_OVER_ACTION,
-                &["--hand-over", "1001", "-", "/srv/a\u{202e}b", "-"],
-                "Make root the owner of /srv/a?b and the other files the deleted account with \
-                 user ID 1001 left on this computer, and remove its scheduled jobs?",
+                DELETE_ACTION,
+                &["--delete", "kid", "keep"],
+                "Delete the account kid, which has no folder of its own? Its scheduled jobs and \
+                 fingerprints go too, and its background programs end. Files it left in shared \
+                 folders like /tmp get root as their owner.",
             ),
             (
-                HAND_OVER_ACTION,
-                &["--hand-over", "1001", "-", "-", "-"],
-                "Make root the owner of the files the deleted account with user ID 1001 left on \
-                 this computer, and remove its scheduled jobs?",
+                DELETE_ACTION,
+                &["--delete", "kid", "remove"],
+                "Delete the account kid, which has no folder of its own, and its mail? Its \
+                 scheduled jobs and fingerprints go too, and its background programs end. Files it \
+                 left in shared folders like /tmp get root as their owner.",
+            ),
+            (
+                DELETE_ACTION,
+                &["--delete", "leo", "give", "mia"],
+                "Delete the account leo and give its files in /srv/leo? to Mia Long (mia)? Its \
+                 scheduled jobs and fingerprints go too, and its background programs end. Files it \
+                 left in shared folders like /tmp get root as their owner.",
             ),
         ] {
             assert_eq!(shown_for(action, &[&[PATH], args].concat(), 0), text, "{args:?}");
@@ -212,10 +225,12 @@ mod tests {
     #[test]
     fn a_request_the_helper_would_refuse_or_of_the_other_task_shows_polkits_message() {
         let on = [PATH, "--remote-log-on", "mia", "on"];
-        let hand = [PATH, "--hand-over", "1001", "-", "-", "mia"];
+        let delete = [PATH, "--delete", "mia", "keep"];
         for (action, args, euid) in [
-            (LOG_ON_ACTION, &hand[..], 0),
-            (HAND_OVER_ACTION, &on[..], 0),
+            (LOG_ON_ACTION, &delete[..], 0),
+            (DELETE_ACTION, &on[..], 0),
+            (DELETE_ACTION, &[PATH, "--delete", "mia", "give"], 0),
+            (DELETE_ACTION, &[PATH, "--delete", "web", "remove"], 0),
             (LOG_ON_ACTION, &on[..], 1000),
             (LOG_ON_ACTION, &["--keep-cwd", PATH, on[1], "mia", "on"], 0),
             (LOG_ON_ACTION, &["/tmp/helper", on[1], "mia", "on"], 0),

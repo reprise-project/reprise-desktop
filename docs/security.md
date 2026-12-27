@@ -748,29 +748,35 @@ An AppImage's icon, name and categories are read by `unsquashfs` in the jail des
 
 ### Accounts
 
-User Accounts always requires a password, and enrolls fingerprints only for yourself. For the steps below it runs the root helper `reprise-accounts-helper`, with an administrator's password each time. Each step has a polkit action of its own, `org.reprise.accounts.` and its name:
+User Accounts always requires a password, and enrolls fingerprints only for yourself. For these steps it runs the root helper `reprise-accounts-helper`, with an administrator's password each time. Each step has a polkit action of its own, `org.reprise.accounts.` and its name:
 
 - **`add`** makes an account, after a box that names it and its type, and gets the password as a hash on standard input. It gets a user and group ID above every earlier one, so files of a deleted account never become its own. None is made when that number (`/var/lib/reprise-accounts/last-id`) cannot be trusted, when something is at the path of the new home, or when old fingerprints under the name cannot be removed.
 - **`expire`** asks for a new password at the next log on.
 - **`switch`** turns an account off, on, or on with a new password. Off locks the password and expires the account, which also stops keys, fingerprints, automatic log on, `sshd`, `cron` and `su`. What already runs goes on, and the login screen no longer lists the account. It never turns off the account that asks or the last administrator who can log on, and User Accounts refuses one that is logged on.
-- **`hand-over`** follows a delete, which needs logind to list no session of the account. It cleans up what the account left (below). The box names the account and its user ID, or the ID alone, and the home it kept.
-- **`give-files`** gives the deleted account's home to another person. The box names the folder and who gets it. It must still belong to the deleted user and lie below folders that are root's alone, never `/root`. Other people's files, mounts and nested subvolumes in it stay as they are. Its files lose group and other write and set-id bits. If it is stopped halfway, root gets the folder.
+- **`delete`** deletes an account and sees to its files, after a box that names it, its home and what becomes of the files.
 - **`remote-log-on`** is under [Remote Desktop password](#remote-desktop-password).
 
-What `hand-over` does in `/tmp`, `/var/tmp`, `/dev/shm` and the mail, cron and at spools:
+For `delete` the helper gets only the login and the choice. It refuses, before any change:
 
-- The account's files go to root without group and other write or set-id bits, but a sticky folder keeps its bits. A mail file gets `0600`. Its links, FIFOs, sockets, crontabs and at jobs are removed, and so is any crontab named after its login.
-- Its fingerprints and lingering are removed and its user manager is stopped.
-- With Keep Files, the home becomes root's with mode `0700`, so the next account with that ID cannot open it. A home that is not the deleted user's, or lies in a folder others can write, is left and named.
+- An ID outside 1000 to 59999, and an account that AccountsService counts as the system's.
+- The account that asks, the last administrator who can log on, and an account with a session open.
+- A home in which another account has its own, unless that one gets it.
+- To delete or give away a home that is a link, not the account's, or below a folder others can write. Keep Files goes on: it locks the folder a link leads to, leaves somebody else's alone, and names one that others could swap.
 
-Both take only an ID from 1000 to 59999 that no account or group has, and stop once it is given out again. They follow no link and cross no mount or btrfs subvolume, so a name swapped meanwhile gives nobody another file. A folder that takes over 120 s, or is more than 256 deep, is named as left open.
+AccountsService then deletes the account without its files, and the helper goes on:
+
+- **Kept or deleted home:** it becomes root's with mode `0700`. Delete Files then deletes everything in it, other people's files too. What stays is root's and is named.
+- **Home given to a person:** other people's files in it stay as they are. Its files lose group and other write and set-id bits. If it is stopped halfway, root gets the folder.
+- **In `/tmp`, `/var/tmp`, `/dev/shm` and the mail, cron and at spools:** its files go to root without group and other write or set-id bits, but a sticky folder keeps its bits. A mail file gets `0600`, or goes with Delete Files. Its links, FIFOs, sockets, crontabs and at jobs are removed, and so is any crontab named after its login.
+- Its fingerprints and lingering are removed, and what still runs in its sessions and its user manager is stopped.
+
+It stops handing files over once the ID is given out again. It follows no link and enters no mount or btrfs subvolume below the home, so a swapped name costs nobody else a file. A folder that takes over 120 s, or is more than 256 deep, is named as left.
 
 Accepted:
 
 - A new account can get the same subordinate user IDs, under which rootless containers write files. An account added and removed with other tools between two runs may be missed.
 - A name swapped for a link, FIFO, socket or crontab may be removed in its place, which only somebody who could remove it anyway can cause.
 - The account's group goes to root only when no group has its ID any more. That does not prove it was the account's alone.
-- If you dismiss the box after a delete, the clean-up does not run. Lingering then ends when User Accounts makes the next account of that name.
 
 `/usr/share/polkit-1/rules.d/50-reprise-timezone.rules` lets a local, active administrator (`wheel`, `sudo`, `admin`) change the time zone without a password.
 

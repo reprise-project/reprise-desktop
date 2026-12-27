@@ -21,6 +21,8 @@ use repriselogin::machine::MACHINE_CONFIG;
 use repriselogin::stock::Stock;
 
 use crate::{passwd, picture};
+pub use reprise_accounts_helper::delete::Files;
+use reprise_accounts_helper::delete::{Delete, Ended, Refused};
 use reprise_accounts_helper::remote::{Account, Group};
 use reprise_accounts_helper::switch::Turn;
 use reprise_accounts_helper::{self as helper, SHARED};
@@ -32,8 +34,6 @@ const USER_IFACE: &str = "org.freedesktop.Accounts.User";
 
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const APPLY_TIMEOUT: Duration = reprisebus::polkit::PROMPT_TIMEOUT;
-/// DeleteUser with its files returns once `userdel -r` has removed the home.
-const DELETE_TIMEOUT: Duration = Duration::from_secs(3600);
 
 const TYPE_STANDARD: i32 = 0;
 const TYPE_ADMIN: i32 = 1;
@@ -143,25 +143,13 @@ pub enum Op {
         /// Ask for a new password at the first login.
         expire: bool,
     },
-    /// Kept files change owner, as the next account made may be given the same uid.
     Delete {
         uid: u32,
         files: Files,
     },
-    /// Another try for what a [`Op::Delete`] left ([`Failure::Open`]).
-    HandOver(Gone),
     LogOff {
         uid: u32,
     },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Files {
-    Remove,
-    /// It stays, for an administrator to open as root.
-    Keep,
-    /// It stays, and the account of this user name owns it.
-    Give(String),
 }
 
 async fn connect(timeout: Duration) -> zbus::Result<zbus::Connection> {
@@ -435,11 +423,6 @@ pub enum Failure {
         picture: bool,
         expired: bool,
     },
-    /// The account is gone, and its files could not be handed over.
-    Open {
-        text: String,
-        left: Box<Gone>,
-    },
 }
 
 impl Failure {
@@ -448,10 +431,9 @@ impl Failure {
         match self {
             Failure::Dismissed => None,
             Failure::TimedOut => Some(reprisekit::kit_tr!("polkit-timed-out")),
-            Failure::Text(text)
-            | Failure::Refused(text)
-            | Failure::Partly { text, .. }
-            | Failure::Open { text, .. } => Some(text),
+            Failure::Text(text) | Failure::Refused(text) | Failure::Partly { text, .. } => {
+                Some(text)
+            }
         }
     }
 }
@@ -599,20 +581,15 @@ fn check_fresh(ops: &[Op]) -> Result<(), Failure> {
     }
 }
 
-/// An expired administrator does not count, which [`read`] cannot tell. Only the administrators
-/// left are asked about, as that may take a password. A switch-off is not looked at here: the
-/// helper checks for itself.
+/// An expired administrator does not count, which [`read`] cannot tell and asking may take a
+/// password for. The helper checks this itself for a delete and a switch-off.
 fn one_stays(
     ops: &[Op],
     rows: &[User],
     expired: impl Fn(&User) -> Result<bool, Failure>,
 ) -> Result<(), Failure> {
     let lost = |u: &User| {
-        ops.iter().any(|op| match op {
-            Op::Delete { uid, .. } => *uid == u.uid,
-            Op::Admin { path, admin: false } => *path == u.path,
-            _ => false,
-        })
+        ops.iter().any(|op| matches!(op, Op::Admin { path, admin: false } if *path == u.path))
     };
     let admins = || rows.iter().filter(|u| u.admin && !u.off);
     if !admins().any(lost) {
@@ -734,49 +711,81 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
                 }
             })
         }
-        Op::HandOver(gone) => hand_over(gone.clone()),
-        Op::Delete { uid, files } => {
-            let remove_files = *files == Files::Remove;
-            let (login, gid, home) = match repriselogin::users::by_uid(*uid) {
-                Ok(entry) => entry.map(|e| (e.name, e.gid, e.home)).unwrap_or_default(),
-                Err(e) => {
-                    let why = ioerr::why(&e);
-                    return Err(Failure::Text(tr!("account-name-unreadable", why = why)));
-                }
-            };
-            let kept = kept_for(files, &home, *uid, &login)?;
-            let answer = ask::<_, ()>(
-                conn,
-                PATH,
-                IFACE,
-                "DeleteUser",
-                &(i64::from(*uid), remove_files),
-                if remove_files { DELETE_TIMEOUT } else { APPLY_TIMEOUT },
-            )
-            .await;
-            let hand = || {
-                let to = match files {
-                    Files::Give(to) => Some(to.clone()),
-                    Files::Remove | Files::Keep => None,
-                };
-                let gone = Gone {
-                    uid: *uid,
-                    gid: Some(gid),
-                    login: login.clone(),
-                    home: kept.map(Path::to_path_buf),
-                    to,
-                };
-                hand_over(gone)
-            };
-            let Err(why) = answer.map_err(|e| describe("DeleteUser", e, dismissed)) else {
-                return hand();
-            };
-            // A timeout or a lost connection after userdel ran still leaves its files to hand over.
-            let there = repriselogin::users::by_uid(*uid);
-            if there.is_ok_and(|e| e.is_none_or(|e| e.name != login)) {
-                hand()?;
-            }
-            Err(why)
+        Op::Delete { uid, files } => delete(*uid, files.clone()),
+    }
+}
+
+fn delete(uid: u32, files: Files) -> Result<(), Failure> {
+    let entry = repriselogin::users::by_uid(uid)
+        .and_then(|entry| entry.ok_or_else(|| std::io::ErrorKind::NotFound.into()))
+        .map_err(|e| Failure::Text(tr!("account-name-unreadable", why = ioerr::why(&e))))?;
+    let account = Delete { login: entry.name, files };
+    // Before the password box; the helper asks again.
+    let home = match account.home() {
+        Ok(home) => home,
+        Err(refused) => match refusal_text(&account, &entry.home, &refused) {
+            Some(text) => return Err(Failure::Text(text)),
+            None => Some(entry.home),
+        },
+    };
+    pkexec_with(helper_command(&account.args()), None, APPLY_TIMEOUT)?.map_err(|(code, why)| {
+        let ended = match code.and_then(Ended::of_code) {
+            Some(ended) => ended,
+            None if matches!(helper::remote::account(&account.login), Ok(None)) => Ended::HomeOpen,
+            None => Ended::NotDeleted,
+        };
+        Failure::Text(not_all_deleted(&account, uid, home.as_deref(), ended, why))
+    })
+}
+
+/// None when Keep Files goes on: the helper leaves the folder as it is, and as root it may see one
+/// that this program cannot.
+fn refusal_text(account: &Delete, home: &Path, refused: &Refused) -> Option<String> {
+    let (login, home) = (account.login.as_str(), home.display().to_string());
+    match (refused, &account.files) {
+        (Refused::Shared(other), _) => {
+            Some(tr!("account-home-shared", login = login, home = home, other = other))
+        }
+        (Refused::Odd(_) | Refused::Unsafe(_), Files::Give(to)) => {
+            Some(tr!("account-home-not-its-own", login = login, to = to, home = home))
+        }
+        (Refused::Odd(_) | Refused::Unsafe(_), Files::Remove) => {
+            Some(tr!("account-files-not-its-own", login = login, home = home))
+        }
+        (Refused::Odd(_) | Refused::Unsafe(_), Files::Keep) => None,
+    }
+}
+
+/// `home`: None when there is no folder of the account's own, so that no text names somebody
+/// else's. `why`: what the helper told, a line for each thing left.
+fn not_all_deleted(
+    account: &Delete,
+    uid: u32,
+    home: Option<&Path>,
+    ended: Ended,
+    why: String,
+) -> String {
+    let login = account.login.as_str();
+    let (uid, why) = (uid.to_string(), and_why(Failure::Text(why)));
+    let ended = match ended {
+        Ended::HomeOpen if home.is_none() => Ended::OutsideLeft,
+        ended => ended,
+    };
+    let home = home.unwrap_or(Path::new("")).display().to_string();
+    match (ended, &account.files) {
+        (Ended::PartlyGiven, Files::Give(to)) => {
+            tr!("account-partly-given", login = login, uid = uid, home = home, to = to, why = why)
+        }
+        (Ended::HomeRoots, _) => tr!("account-home-roots", login = login, home = home, why = why),
+        (Ended::OutsideLeft, _) => {
+            let places = (SHARED.iter().map(|(p, _)| *p)).collect::<Vec<_>>().join(", ");
+            tr!("account-outside-left", login = login, uid = uid, places = places, why = why)
+        }
+        (Ended::HomeOpen, _) => {
+            tr!("account-home-open", login = login, uid = uid, home = home, why = why)
+        }
+        (Ended::NotDeleted | Ended::Done | Ended::PartlyGiven, _) => {
+            tr!("account-not-deleted", login = login, why = why)
         }
     }
 }
@@ -853,301 +862,6 @@ fn helper_command(args: &[OsString]) -> Command {
     c
 }
 
-/// One pkexec prompt for all that the accounts helper does after a delete. `gid`: the account's
-/// primary group, when no group has it any more. `home`: the kept one, if any.
-fn hand_command(uid: u32, gid: Option<u32>, home: Option<&Path>, login: &str) -> Command {
-    let order = helper::Order {
-        uid,
-        gid,
-        home: home.map(Path::to_path_buf),
-        login: helper::plain_login(login).then(|| login.to_string()),
-    };
-    helper_command(&order.args())
-}
-
-fn give_command(uid: u32, gid: Option<u32>, home: &Path, login: &str, to: &str) -> Command {
-    let give = helper::Give {
-        order: helper::Order {
-            uid,
-            gid,
-            home: Some(home.to_path_buf()),
-            login: helper::plain_login(login).then(|| login.to_string()),
-        },
-        to: to.to_string(),
-    };
-    helper_command(&give.args())
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum HomeNow {
-    Root,
-    /// The account's that was to have it.
-    Given,
-    /// Neither's alone.
-    Open,
-}
-
-fn home_now(home: &Path, to: Option<&str>) -> HomeNow {
-    match to {
-        _ if home_locked(home) => HomeNow::Root,
-        Some(to) if home_given(home, to) => HomeNow::Given,
-        _ => HomeNow::Open,
-    }
-}
-
-fn home_given(home: &Path, to: &str) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(Some(to)) = helper::remote::account(to) else {
-        return false;
-    };
-    std::fs::symlink_metadata(home).is_ok_and(|m| m.uid() == to.uid && m.mode() & 0o077 == 0)
-}
-
-/// Keep Files locks only a folder, not a link, that the deleted account owned.
-fn kept_home(home: &Path, uid: u32) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::symlink_metadata(home).is_ok_and(|m| m.is_dir() && m.uid() == uid)
-}
-
-/// A folder of the account's own or nothing at all: `userdel` deletes whatever is there.
-fn removable_home(home: &Path, uid: u32) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match std::fs::symlink_metadata(home) {
-        Ok(m) => m.is_dir() && m.uid() == uid,
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    }
-}
-
-/// None for root where the home is no folder of the account's. Giving such a home would hand over
-/// nothing, and Delete Files would take somebody else's, so both are refused.
-fn kept_for<'a>(
-    files: &Files,
-    home: &'a Path,
-    uid: u32,
-    login: &str,
-) -> Result<Option<&'a Path>, Failure> {
-    let kept = kept_home(home, uid).then_some(home);
-    match files {
-        Files::Remove if removable_home(home, uid) => Ok(None),
-        Files::Remove => Err(Failure::Text(tr!(
-            "account-files-not-its-own",
-            login = login,
-            home = home.display().to_string()
-        ))),
-        Files::Keep => Ok(kept),
-        Files::Give(_) if kept.is_some() => Ok(kept),
-        Files::Give(to) => Err(Failure::Text(tr!(
-            "account-home-not-its-own",
-            login = login,
-            to = to,
-            home = home.display().to_string()
-        ))),
-    }
-}
-
-/// The helper follows no link and refuses a home under a folder others can write.
-fn real_home(home: &Path, owner: impl Fn(&Path) -> Option<(u32, u32)>) -> Option<PathBuf> {
-    let real = std::fs::canonicalize(home).ok()?;
-    let held = |dir| owner(dir).is_some_and(|(uid, mode)| root_held(uid, mode));
-    real.ancestors().skip(1).all(held).then_some(real)
-}
-
-fn owner(dir: &Path) -> Option<(u32, u32)> {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::symlink_metadata(dir).ok().map(|m| (m.uid(), m.mode()))
-}
-
-fn root_held(uid: u32, mode: u32) -> bool {
-    uid == 0 && mode & 0o022 == 0
-}
-
-/// A setgid bit on a folder still leaves it root's alone.
-fn locked(uid: u32, gid: u32, mode: u32) -> bool {
-    uid == 0 && gid == 0 && mode & 0o077 == 0
-}
-
-fn home_locked(home: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::symlink_metadata(home).is_ok_and(|m| locked(m.uid(), m.gid(), m.mode()))
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Handable {
-    /// Yes, with the real path of its kept home, if any.
-    Yes(Option<PathBuf>),
-    /// Yes for the shared folders, but a folder above its home others can write.
-    HomeUnsafe,
-    /// A uid outside the accounts' range, or passwd unread.
-    Unsafe,
-    /// passwd gave its uid to this account while the prompts were up.
-    Taken(String),
-}
-
-fn may_hand(home: Option<&Path>, uid: u32) -> Handable {
-    if !helper::IDS.contains(&uid) {
-        return Handable::Unsafe;
-    }
-    match repriselogin::users::by_uid(uid) {
-        Ok(None) => match home {
-            None => Handable::Yes(None),
-            Some(h) => real_home(h, owner).map_or(Handable::HomeUnsafe, |r| Handable::Yes(Some(r))),
-        },
-        Ok(Some(e)) => Handable::Taken(e.name),
-        Err(_) => Handable::Unsafe,
-    }
-}
-
-/// `free`: no group has the gid any more.
-fn own_group(gid: u32, free: impl Fn(u32) -> bool) -> Option<u32> {
-    (helper::IDS.contains(&gid) && free(gid)).then_some(gid)
-}
-
-/// A deleted account whose files still are its old user ID's.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Gone {
-    pub uid: u32,
-    /// Its primary group as [`own_group`] gives it.
-    pub gid: Option<u32>,
-    pub login: String,
-    /// The folder Keep Files left.
-    pub home: Option<PathBuf>,
-    /// The account that gets `home`; None for root.
-    pub to: Option<String>,
-}
-
-/// Each try looks at passwd, group and the folder anew: much can have changed since the last one.
-fn hand_over(mut gone: Gone) -> Result<(), Failure> {
-    let free = |g| helper::free(helper::Db::Group, g).is_ok_and(|free| free);
-    gone.gid = gone.gid.and_then(|g| own_group(g, free));
-    let missing = |e: std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
-    (gone.home).take_if(|h| h.symlink_metadata().is_err_and(missing));
-    hand_to_root(&gone, may_hand, home_now, |c| pkexec_with(c, None, APPLY_TIMEOUT))
-}
-
-/// `may`: whether the files may be handed over, and after a failure whether the uid was taken
-/// since. `now`: whose the home is after the run.
-fn hand_to_root(
-    gone: &Gone,
-    may: impl Fn(Option<&Path>, u32) -> Handable,
-    now: impl Fn(&Path, Option<&str>) -> HomeNow,
-    run: impl FnOnce(Command) -> Ran,
-) -> Result<(), Failure> {
-    let (uid, gid, login) = (gone.uid, gone.gid, gone.login.as_str());
-    let (home, to) = (gone.home.as_deref(), gone.to.as_deref());
-    let verdict = may(home, uid);
-    let home_unsafe = verdict == Handable::HomeUnsafe;
-    let real = match &verdict {
-        Handable::Yes(real) => real.clone(),
-        _ => None,
-    };
-    let order = || match (&real, to) {
-        (Some(home), Some(to)) => give_command(uid, gid, home, login, to),
-        _ => hand_command(uid, gid, real.as_deref(), login),
-    };
-    let told = |why: String, taken: Option<&str>, home_open: bool, shared_open: bool| {
-        let case = match (taken.is_some(), gid.is_some()) {
-            (true, true) => "taken-group",
-            (true, false) => "taken",
-            (false, true) => "free-group",
-            (false, false) => "free",
-        };
-        let account = taken.unwrap_or_default();
-        let (uid, gid) = (uid.to_string(), gid.map(|g| g.to_string()).unwrap_or_default());
-        let places = (SHARED.iter().map(|(p, _)| *p)).collect::<Vec<_>>().join(", ");
-        let home = home.filter(|_| home_open);
-        let mut text = match (home, shared_open) {
-            (Some(h), true) => tr!(
-                "account-kept-files-open",
-                login = login,
-                uid = uid,
-                gid = gid,
-                home = h.display().to_string(),
-                places = places,
-                case = case,
-                taken = account
-            ),
-            (Some(h), false) if home_unsafe => {
-                tr!("account-home-unsafe", login = login, uid = uid, home = h.display().to_string())
-            }
-            (Some(h), false) => {
-                tr!("account-home-open", login = login, uid = uid, home = h.display().to_string())
-            }
-            (None, _) => tr!(
-                "account-left-files-open",
-                login = login,
-                uid = uid,
-                gid = gid,
-                places = places,
-                case = case,
-                taken = account
-            ),
-        };
-        text.push_str(&and_why(Failure::Text(why)));
-        // The helper itself, as it looks at everything again when the command is run.
-        if let (Some(home), Some(_), None) = (home, &real, taken) {
-            let words = order();
-            let words = words.get_args().map(Path::new);
-            text.push_str("\n\n");
-            text.push_str(&tr!(
-                "account-by-hand",
-                home = home.display().to_string(),
-                command = format!("sudo {}", reprisefs::ops::shell_paths(words))
-            ));
-        }
-        // The helper hands over nothing that has an owner again, nor a home others can swap.
-        if taken.is_some() || (home_unsafe && !shared_open) {
-            return Failure::Text(text);
-        }
-        Failure::Open { text, left: Box::new(gone.clone()) }
-    };
-    match &verdict {
-        Handable::Yes(_) | Handable::HomeUnsafe => {}
-        Handable::Unsafe => return Err(told(String::new(), None, true, true)),
-        Handable::Taken(name) => return Err(told(String::new(), Some(name), true, true)),
-    }
-    let ran = run(order());
-    let now = real.as_deref().map(|h| now(h, to));
-    let home_open = home_unsafe || now == Some(HomeNow::Open);
-    match ran {
-        Ok(Ok(())) if !home_open => Ok(()),
-        Ok(Ok(())) => Err(told(String::new(), None, true, false)),
-        Err(Failure::Dismissed) => Err(told(String::new(), None, home_open, true)),
-        Ok(Err(_)) | Err(_) => {
-            let (code, why) = match ran {
-                Ok(done) => done.err().unwrap_or_default(),
-                Err(why) => (None, why.text().unwrap_or_default()),
-            };
-            let taken = match may(None, uid) {
-                Handable::Taken(name) => Some(name),
-                _ => None,
-            };
-            let (Some(to), Some(home), Some(now @ (HomeNow::Given | HomeNow::Root))) =
-                (to, &real, now)
-            else {
-                return Err(told(why, taken.as_deref(), home_open, true));
-            };
-            // The shared folders were not all searched once the uid was taken.
-            let why = and_why(match taken {
-                Some(name) => told(why, Some(&name), false, true),
-                None => Failure::Text(why),
-            });
-            let now = match now {
-                HomeNow::Given if code == Some(i32::from(helper::HOME_WHOLE)) => "whole",
-                HomeNow::Given => "given",
-                _ => "root",
-            };
-            Err(Failure::Text(tr!(
-                "account-not-all-given",
-                login = login,
-                to = to,
-                home = home.display().to_string(),
-                now = now,
-                why = why
-            )))
-        }
-    }
-}
-
 /// The outer error is [`pkexec`]'s; the inner one the program's exit code and stderr.
 type Ran = Result<Result<(), (Option<i32>, String)>, Failure>;
 
@@ -1164,7 +878,6 @@ fn pkexec_with(mut c: Command, stdin: Option<&str>, limit: Duration) -> Ran {
         .map(|a| a.to_string_lossy())
         .collect::<Vec<_>>()
         .join(" ");
-    let hands_over = (c.get_args()).any(|a| a == helper::HAND_OVER || a == helper::GIVE);
     if stdin.is_some() {
         c.stdin(Stdio::piped());
     }
@@ -1190,11 +903,6 @@ fn pkexec_with(mut c: Command, stdin: Option<&str>, limit: Duration) -> Ran {
         Some(126) => Err(Failure::Dismissed),
         Some(127) if why.is_empty() || why.contains("Not authorized") => {
             Err(Failure::Refused(reprisekit::kit_tr!("polkit-not-allowed")))
-        }
-        // The helper's 2: it refused its command line, in words meant for the log.
-        Some(2) if hands_over => {
-            log::error!("{what}: {}: {why}", out.status);
-            Ok(Err((Some(2), tr!("account-hand-refused"))))
         }
         code => {
             log::error!("{what}: {}: {why}", out.status);
@@ -1337,7 +1045,6 @@ fn update_faces_in(home: &Path, file: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::MetadataExt;
     use zbus::Variant;
 
     #[test]
@@ -1467,11 +1174,11 @@ mod tests {
         };
         let only = || Err(Failure::Text(only_admin()));
         assert_eq!(left(&[demote(1)], &[2, 3]), (only(), vec![2, 3]));
-        assert_eq!(left(&[delete(1)], &[2, 3]), (only(), vec![2, 3]));
-        assert_eq!(left(&[delete(1)], &[2]), (Ok(()), vec![2, 3]));
-        assert_eq!(left(&[delete(2)], &[]), (Ok(()), vec![1]), "one is enough");
-        assert_eq!(left(&[delete(4)], &[1, 2, 3]), (Ok(()), vec![]));
-        let refused = one_stays(&[delete(1)], &rows, |_| Err(Failure::Dismissed));
+        assert_eq!(left(&[demote(1)], &[2]), (Ok(()), vec![2, 3]));
+        assert_eq!(left(&[demote(2)], &[]), (Ok(()), vec![1]), "one is enough");
+        assert_eq!(left(&[demote(4)], &[1, 2, 3]), (Ok(()), vec![]));
+        assert_eq!(left(&[delete(1)], &[2, 3]), (Ok(()), vec![]), "no second password box");
+        let refused = one_stays(&[demote(1)], &rows, |_| Err(Failure::Dismissed));
         assert_eq!(refused, Err(Failure::Dismissed), "nothing is changed");
     }
 
@@ -1550,9 +1257,8 @@ mod tests {
     #[test]
     fn what_pkexec_and_the_helper_end_with_is_told_in_words() {
         let not_allowed = || Err(Failure::Refused(reprisekit::kit_tr!("polkit-not-allowed")));
-        let refused = || tr!("account-hand-refused");
         for (script, ended) in [
-            ("echo 'uid 5 is outside' >&2; exit 2", Ok(Err((Some(2), refused())))),
+            ("echo 'uid 5 is outside' >&2; exit 2", Ok(Err((Some(2), "uid 5 is outside".into())))),
             ("echo dismissed >&2; exit 126", Err(Failure::Dismissed)),
             ("exit 127", not_allowed()),
             ("echo 'Error: Not authorized' >&2; exit 127", not_allowed()),
@@ -1562,371 +1268,57 @@ mod tests {
             ),
         ] {
             let mut c = Command::new("/bin/sh");
-            c.args(["-c", script, helper::HAND_OVER]).stdout(Stdio::null()).stderr(Stdio::piped());
+            c.args(["-c", script]).stdout(Stdio::null()).stderr(Stdio::piped());
             let limit = Duration::from_secs(60);
             assert_eq!(pkexec_with(c, None, limit), ended, "{script}");
         }
     }
 
-    fn sam(uid: u32, gid: Option<u32>) -> Gone {
-        Gone { uid, gid, login: "sam".into(), home: None, to: None }
-    }
-
     #[test]
-    fn files_are_handed_to_root_through_one_pkexec_of_the_helper() {
-        let c = hand_command(1001, Some(1002), Some(Path::new("/srv/-sam")), "sam");
-        assert_eq!(c.get_program(), reprisefs::pkexec::PATH);
-        assert!(c.get_envs().any(|e| e == ("SHELL".as_ref(), None)), "pkexec refuses an odd shell");
-        let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert_eq!(args, [helper::PATH, "--hand-over", "1001", "1002", "/srv/-sam", "sam"]);
-        let c = hand_command(1001, None, None, "s/m");
-        let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert_eq!(
-            args[1..],
-            ["--hand-over", "1001", "-", "-", "-"],
-            "no own group, no home to lock, no login a crontab can be named after"
-        );
-    }
-
-    #[test]
-    fn a_kept_home_is_given_through_the_same_one_pkexec() {
-        let home = scratch("give");
-        let yes = |h: Option<&Path>, _| Handable::Yes(h.map(Path::to_path_buf));
-        let ran = std::cell::RefCell::new(Vec::new());
-        let me = helper::remote::account("root").unwrap().unwrap().name;
-        let gone = Gone { home: Some(home.clone()), to: Some(me), ..sam(1001, Some(1001)) };
-        let done = hand_to_root(&gone, yes, home_now, |c| {
-            ran.borrow_mut().extend(c.get_args().map(|a| a.to_string_lossy().into_owned()));
-            Ok(Ok(()))
-        });
-        let home_text = home.to_str().unwrap();
-        assert_eq!(
-            ran.into_inner(),
-            [helper::PATH, "--give-files", "1001", "1001", home_text, "sam", "root"]
-        );
-        let Err(Failure::Open { text, left }) = done else {
-            panic!("a home that is still open is told")
-        };
-        let by_hand = format!("sudo {} --give-files 1001 1001 {home_text} sam root", helper::PATH);
-        assert_eq!(text.lines().last(), Some(&*by_hand));
-        assert_eq!(*left, gone, "another try gives it to the same account");
-        std::fs::remove_dir_all(home).unwrap();
-    }
-
-    #[test]
-    fn a_home_that_was_not_all_given_says_whose_it_is_and_why() {
-        let gone =
-            Gone { home: Some("/home/sam".into()), to: Some("mia".into()), ..sam(1001, None) };
-        let yes = |h: Option<&Path>, _| Handable::Yes(h.map(Path::to_path_buf));
-        let ended = |code, now, may: &dyn Fn(Option<&Path>, u32) -> Handable| {
-            let run = |_| Ok(Err((Some(code), "uid 1001 is in use".to_string())));
-            let failed = hand_to_root(&gone, may, |_, _| now, run).unwrap_err();
-            failed.text().unwrap()
-        };
-        let told = |now, may: &dyn Fn(Option<&Path>, u32) -> Handable| ended(1, now, may);
-        let whole = i32::from(helper::HOME_WHOLE);
-        assert_eq!(
-            ended(whole, HomeNow::Given, &yes),
-            "The account sam was deleted, and its folder /home/sam is mia's now with all the files \
-             in it. Something outside that folder could not be done.\n\nuid 1001 is in use"
-        );
-        assert_eq!(
-            ended(whole, HomeNow::Root, &yes),
-            told(HomeNow::Root, &yes),
-            "a folder that is root's was not given"
-        );
-        assert_eq!(
-            told(HomeNow::Root, &yes),
-            "The account sam was deleted, but giving its files to mia stopped before the end. They \
-             are in /home/sam, which only an administrator can open now, as root.\n\nuid 1001 is \
-             in use"
-        );
-        assert_eq!(
-            told(HomeNow::Given, &yes),
-            "The account sam was deleted and its folder /home/sam is mia's now, but not all of the \
-             files in it.\n\nuid 1001 is in use"
-        );
-        assert!(told(HomeNow::Open, &yes).contains("still belong to its old user ID 1001"));
-        let then_taken = |h: Option<&Path>, _| match h {
-            Some(h) => Handable::Yes(Some(h.into())),
-            None => Handable::Taken("al".into()),
-        };
-        let taken = told(HomeNow::Root, &then_taken);
-        assert!(taken.contains("only an administrator can open now"), "{taken}");
-        assert!(taken.contains("the account al, which has been given"), "{taken}");
-        assert!(taken.ends_with("\n\nuid 1001 is in use"), "{taken}");
-        let taken = told(HomeNow::Open, &then_taken);
-        assert!(
-            taken.contains("now belong to the account al") && !taken.contains("sudo"),
-            "no command for files that have an owner again: {taken}"
-        );
-    }
-
-    #[test]
-    fn a_home_that_cannot_go_to_the_account_picked_for_it_refuses_the_delete() {
-        let d = scratch("give-refused");
-        let home = d.join("sam");
-        std::fs::create_dir(&home).unwrap();
-        let uid = std::fs::metadata(&home).unwrap().uid();
-        let link = d.join("link");
-        std::os::unix::fs::symlink(&home, &link).unwrap();
-        let give = Files::Give("mia".into());
-        assert_eq!(kept_for(&give, &home, uid, "sam"), Ok(Some(home.as_path())));
-        for (odd, uid) in [(&link, uid), (&home, uid + 1), (&d.join("gone"), uid)] {
-            assert_eq!(
-                kept_for(&give, odd, uid, "sam"),
-                Err(Failure::Text(format!(
-                    "The account sam was not deleted, because its files cannot go to mia: {} is a \
-                     link, or no folder of that account. Pick who can open them again, or delete \
-                     them.",
-                    odd.display()
-                )))
-            );
-            assert_eq!(kept_for(&Files::Keep, odd, uid, "sam"), Ok(None));
+    fn only_keep_files_goes_on_with_a_home_that_cannot_be_touched() {
+        let (odd, unsafe_) = (Refused::Odd("a link".into()), Refused::Unsafe("/srv/sam".into()));
+        let shared = Refused::Shared("mia".into());
+        for (files, goes_on) in
+            [(Files::Keep, true), (Files::Remove, false), (Files::Give("mia".into()), false)]
+        {
+            let sam = Delete { login: "sam".into(), files };
+            let text = |refused| refusal_text(&sam, Path::new("/home/sam"), refused);
+            assert_eq!(text(&odd).is_none(), goes_on);
+            assert_eq!(text(&unsafe_).is_none(), goes_on);
+            assert!(text(&shared).unwrap().contains("the account mia uses the files in /home/sam"));
         }
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
-    fn delete_files_refuses_a_home_that_is_a_link_or_somebody_elses() {
-        let d = scratch("remove-refused");
-        let home = d.join("ann");
-        std::fs::create_dir(&home).unwrap();
-        let uid = std::fs::metadata(&home).unwrap().uid();
-        let link = d.join("link");
-        std::os::unix::fs::symlink(&home, &link).unwrap();
-        for (home, uid) in [(&home, uid), (&d.join("gone"), uid)] {
-            assert_eq!(kept_for(&Files::Remove, home, uid, "sam"), Ok(None));
-        }
-        let root = PathBuf::from("/");
-        for (odd, uid) in [(&home, uid + 1), (&link, uid), (&root, uid + 1)] {
-            assert_eq!(
-                kept_for(&Files::Remove, odd, uid, "sam"),
-                Err(Failure::Text(format!(
-                    "The account sam was not deleted: {} is a link, or belongs to somebody else, \
-                     and Delete Files would delete what is in it. Choose Keep Files to delete the \
-                     account alone.",
-                    odd.display()
-                )))
-            );
-            assert_eq!(kept_for(&Files::Keep, odd, uid, "sam"), Ok(None));
-        }
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn the_group_is_handed_over_only_when_it_was_a_person_s_and_no_group_has_its_gid() {
-        assert_eq!(own_group(1001, |_| true), Some(1001));
-        assert_eq!(own_group(1001, |_| false), None, "a group still there");
-        assert_eq!(own_group(100, |_| true), None, "a system group");
-        assert_eq!(own_group(60000, |_| true), None);
-    }
-
-    #[test]
-    fn only_a_folder_the_deleted_account_owned_is_locked() {
-        let d = scratch("kept");
-        let home = d.join("sam");
-        std::fs::create_dir(&home).unwrap();
-        let uid = std::fs::metadata(&home).unwrap().uid();
-        let link = d.join("link");
-        std::os::unix::fs::symlink(&home, &link).unwrap();
-        assert!(kept_home(&home, uid));
-        assert!(!kept_home(&home, uid + 1), "another account's folder");
-        assert!(!kept_home(&link, uid), "a link is not followed");
-        assert!(!kept_home(&d.join("gone"), uid));
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn what_a_hand_over_leaves_open_is_told() {
-        use std::os::unix::fs::PermissionsExt;
-        let d = scratch("open");
-        let home = d.join("sam");
-        std::fs::create_dir(&home).unwrap();
-        let uid = std::fs::metadata(&home).unwrap().uid();
-        let places = "/tmp, /var/tmp, /dev/shm, /var/spool/mail, /var/mail, /var/spool/cron, \
-                      /var/spool/atd, /var/spool/at";
-        let at_home = Gone { home: Some(home.clone()), ..sam(uid, None) };
-        let yes = |_: Option<&Path>, _| Handable::Yes(Some(home.clone()));
-        let open = |text: String, left: &Gone| {
-            let left = Box::new(left.clone());
-            Err(Failure::Open { text, left })
+    fn a_delete_cut_short_says_whose_the_files_are() {
+        let told = |files: Files, home, ended| {
+            let sam = Delete { login: "sam".into(), files };
+            let text = not_all_deleted(&sam, 1001, home, ended, "busy".into());
+            let (first, why) = text.split_once("\n\n").unwrap();
+            assert_eq!(why, "busy");
+            first.to_string()
         };
-        let h = home.display();
-        let command = format!(
-            "\n\nAn administrator can change the owner of {h} in a terminal with this command:\nsudo {} \
-             --hand-over {uid} - {h} sam",
-            helper::PATH
-        );
-        let kept = |why: &str, command: &str| {
-            let text = format!(
-                "The account sam was deleted, but its files in {h}, and any it left in {places}, \
-                 still belong to its old user ID {uid}, which the next account added may be given. \
-                 Try again before you add an account.{why}{command}"
-            );
-            open(text, &at_home)
-        };
-        let home_only = || {
-            let text = format!(
-                "The account sam was deleted, but its files in {h} still belong to its old user ID \
-                 {uid}, which the next account added may be given. Try again before you add an \
-                 account.{command}"
-            );
-            open(text, &at_home)
-        };
-        assert_eq!(
-            hand_to_root(&at_home, yes, home_now, |_| Err(Failure::Dismissed)),
-            kept("", &command),
-            "a dismissed prompt is told once the account is gone"
-        );
-        let on_home = |c: Command| {
-            let args: Vec<_> = c.get_args().map(|a| a.to_owned()).collect();
-            assert_eq!(args[2], *uid.to_string());
-            assert_eq!(args[4], *home);
-            Ok(Err((Some(1), "/home/sam: denied".into())))
-        };
-        assert_eq!(
-            hand_to_root(&at_home, yes, home_now, on_home),
-            kept("\n\n/home/sam: denied", &command)
-        );
-        let chmod_only = |_| {
-            std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
-            Ok(Ok(()))
-        };
-        assert_eq!(
-            hand_to_root(&at_home, yes, home_now, chmod_only),
-            home_only(),
-            "mode 0700 alone leaves the old owner"
-        );
-        let unsafe_home = |_: Option<&Path>, _| Handable::HomeUnsafe;
-        let walk_only = |c: Command| {
-            let home_arg = c.get_args().nth(4).map(|a| a.to_owned());
-            assert_eq!(home_arg.as_deref(), Some(std::ffi::OsStr::new("-")));
-            Ok(Ok(()))
-        };
-        assert_eq!(
-            hand_to_root(&at_home, unsafe_home, home_now, walk_only),
-            Err(Failure::Text(format!(
-                "The account sam was deleted, but its files in {h} still belong to its old user ID \
-                 {uid}, which the next account added may be given. They were left as they are, \
-                 because it is not certain that only root can change the folders above them. Before \
-                 you add an account, have an administrator delete them or move them to a folder \
-                 that only root can open."
-            ))),
-            "the shared folders are walked without a home others could swap, which no try can help"
-        );
-        assert_eq!(
-            hand_to_root(&at_home, unsafe_home, home_now, |_| Err(Failure::Dismissed)),
-            kept("", ""),
-            "another try is left for the shared folders"
-        );
-        let refused = |may: Handable| {
-            let may = std::cell::RefCell::new(Some(may));
-            let may = |_: Option<&Path>, _| may.borrow_mut().take().unwrap();
-            hand_to_root(&at_home, may, home_now, |_| panic!("nothing to run"))
-        };
-        assert_eq!(refused(Handable::Unsafe), kept("", ""));
-        assert_eq!(
-            refused(Handable::Taken("al".into())),
-            Err(Failure::Text(format!(
-                "The account sam was deleted, but its files in {h}, and any it left in {places}, \
-                 now belong to the account al, which has been given the old user ID {uid}."
-            ))),
-            "a uid passwd gave away while the prompts were up is named, and no try can help"
-        );
-        std::fs::remove_dir_all(&d).unwrap();
-
-        let none = |_: Option<&Path>, _| Handable::Yes(None);
-        let left_only = sam(uid, None);
-        assert_eq!(hand_to_root(&left_only, none, home_now, |_| Ok(Ok(()))), Ok(()));
-        assert_eq!(
-            hand_to_root(&left_only, none, home_now, |_| Ok(Err((Some(1), "chown: busy".into())))),
-            open(
-                format!(
-                    "The account sam was deleted, but files it left in {places} may still belong \
-                     to its old user ID {uid}, which the next account added may be given. Try again \
-                     before you add an account.\n\nchown: busy"
-                ),
-                &left_only
-            )
-        );
-        let with_group = sam(uid, Some(1001));
-        assert_eq!(
-            hand_to_root(&with_group, none, home_now, |_| Ok(Err((Some(3), String::new())))),
-            open(
-                format!(
-                    "The account sam was deleted, but files it left in {places} may still belong \
-                     to its old user ID {uid} or group ID 1001, which the next account or group \
-                     added may be given. Try again before you add an account."
-                ),
-                &with_group
+        let home = Some(Path::new("/home/sam"));
+        let left = told(Files::Keep, None, Ended::HomeOpen);
+        assert_eq!(left, told(Files::Keep, home, Ended::OutsideLeft), "no folder of its own");
+        let give = || Files::Give("mia".into());
+        for (files, ended, says) in [
+            (Files::Keep, Ended::NotDeleted, "sam was not deleted, and its files are as they were"),
+            (
+                Files::Keep,
+                Ended::HomeOpen,
+                "files in /home/sam still belong to its old user ID 1001,",
             ),
-            "the account's own group is named with its user ID"
-        );
-        let gid_arg = |gid: Option<u32>| {
-            let seen = std::cell::RefCell::new(String::new());
-            let _ = hand_to_root(&sam(uid, gid), none, home_now, |c| {
-                *seen.borrow_mut() = c.get_args().nth(3).unwrap().to_string_lossy().into();
-                Ok(Ok(()))
-            });
-            seen.into_inner()
-        };
-        assert_eq!(gid_arg(Some(1001)), "1001");
-        assert_eq!(gid_arg(None), "-");
-        let asked = std::cell::Cell::new(0);
-        let then_taken = |_: Option<&Path>, _| {
-            asked.set(asked.get() + 1);
-            match asked.get() {
-                1 => Handable::Yes(None),
-                _ => Handable::Taken("al".into()),
-            }
-        };
-        assert_eq!(
-            hand_to_root(&left_only, then_taken, home_now, |_| Ok(Err((Some(3), String::new())))),
-            Err(Failure::Text(format!(
-                "The account sam was deleted, but files it left in {places} may now belong to the \
-                 account al, which has been given the old user ID {uid}."
-            ))),
-            "the helper stopped on a uid an account was given since"
-        );
-    }
-
-    #[test]
-    fn a_home_is_handed_over_by_its_real_path_when_each_folder_above_it_is_root_s() {
-        let d = scratch("real");
-        std::fs::create_dir_all(d.join("data/sam")).unwrap();
-        std::fs::create_dir(d.join("links")).unwrap();
-        std::os::unix::fs::symlink(d.join("data"), d.join("links/home")).unwrap();
-        let real = std::fs::canonicalize(d.join("data/sam")).unwrap();
-        let linked = d.join("links/home/sam");
-        let root_s = |_: &Path| Some((0, 0o40755));
-        assert_eq!(
-            real_home(&linked, root_s),
-            Some(real.clone()),
-            "a linked folder above the home resolves to the real one"
-        );
-        let data = real.parent().unwrap().to_path_buf();
-        let user_s = |dir: &Path| Some(if dir == data { (1000, 0o40755) } else { (0, 0o40755) });
-        assert_eq!(real_home(&linked, user_s), None, "a parent a user owns");
-        let open = |dir: &Path| Some(if dir == data { (0, 0o41777) } else { (0, 0o40755) });
-        assert_eq!(real_home(&linked, open), None, "a parent anyone can write");
-        let unread = |dir: &Path| (dir != data).then_some((0, 0o40755));
-        assert_eq!(real_home(&linked, unread), None, "a parent that cannot be read");
-        assert_eq!(real_home(&d.join("gone"), root_s), None);
-        assert!(root_held(0, 0o40755));
-        assert!(!root_held(0, 0o41777), "world-writable, sticky or not");
-        assert!(!root_held(0, 0o40775), "group-writable");
-        assert!(!root_held(1000, 0o40755));
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn a_home_counts_as_handed_over_once_root_s_with_no_group_or_other_bits() {
-        assert!(locked(0, 0, 0o40700));
-        assert!(locked(0, 0, 0o42700), "a setgid bit");
-        assert!(!locked(0, 0, 0o40750));
-        assert!(!locked(1002, 0, 0o40700));
-        assert!(!locked(0, 1002, 0o40700));
+            (Files::Remove, Ended::HomeRoots, "is in /home/sam, which belongs to root now"),
+            (give(), Ended::HomeRoots, "is in /home/sam, which belongs to root now"),
+            (give(), Ended::PartlyGiven, "/home/sam is mia's now, but not all of the files in it"),
+            (Files::Remove, Ended::OutsideLeft, "left in /tmp, /var/tmp, /dev/shm, "),
+        ] {
+            let first = told(files, home, ended);
+            assert!(first.contains(says), "{first}");
+            let gone = first.starts_with("The account sam was deleted");
+            assert_eq!(gone, ended != Ended::NotDeleted, "{first}");
+        }
     }
 
     #[test]

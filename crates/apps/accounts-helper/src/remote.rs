@@ -32,6 +32,9 @@ impl Group {
     }
 }
 
+/// Looks an account up by its login.
+pub type Find<'a> = dyn Fn(&str) -> io::Result<Option<Account>> + 'a;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogOn {
     pub login: String,
@@ -56,10 +59,7 @@ pub fn takes(uid: u32, login: &str) -> bool {
 }
 
 /// The account `login`, refused unless it is a person's.
-pub(crate) fn person(
-    account: &dyn Fn(&str) -> io::Result<Option<Account>>,
-    login: &str,
-) -> Result<Account, String> {
+pub(crate) fn person(account: &Find, login: &str) -> Result<Account, String> {
     let who = account(login)
         .map_err(|e| format!("login {login}: {}", why(&e)))?
         .ok_or_else(|| format!("there is no account {login}"))?;
