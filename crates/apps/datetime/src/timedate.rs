@@ -23,8 +23,6 @@ const TIMEZONE: &str = "Timezone";
 
 const ZONEINFO: &str = "/usr/share/zoneinfo";
 
-const READ_TIMEOUT: Duration = Duration::from_secs(2);
-
 const SET_TIMEZONE: &str = "org.freedesktop.timedate1.set-timezone";
 const SET_TIME: &str = "org.freedesktop.timedate1.set-time";
 const GEOCLUE: &str = "org.freedesktop.GeoClue2";
@@ -51,11 +49,11 @@ async fn read_system(conn: &zbus::Connection) -> zbus::Result<System> {
     })
 }
 
-/// The zone list is empty when the call is missing (an old systemd): the sheet then offers only the
-/// current zone.
-pub fn read() -> zbus::Result<(System, Vec<String>)> {
+/// `timeout` is each call's; without one a timedated slow to start is waited for. The zone list is
+/// empty when the call is missing (an old systemd): the sheet then offers only the current zone.
+pub fn read(timeout: Option<Duration>) -> zbus::Result<(System, Vec<String>)> {
     zbus::block_on(async {
-        let conn = connect(Some(READ_TIMEOUT)).await?;
+        let conn = connect(timeout).await?;
         let system = read_system(&conn).await?;
         let zones =
             match conn.call_method(Some(DEST), PATH, Some(IFACE), "ListTimezones", &()).await {
@@ -101,7 +99,7 @@ pub fn follow_zone(zones: Sender<String>, waker: repriseapp::Waker) {
 }
 
 async fn follow(zones: Sender<String>, waker: repriseapp::Waker) {
-    let conn = match connect(Some(READ_TIMEOUT)).await {
+    let conn = match connect(None).await {
         Ok(c) => c,
         Err(e) => {
             log::info!("the time zone is not followed: {e}");

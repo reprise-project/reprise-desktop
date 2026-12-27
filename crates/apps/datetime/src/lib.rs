@@ -30,6 +30,9 @@ type Applied = Result<System, (Option<Told>, Option<System>)>;
 /// timedated's settings and zones; None when it does not answer.
 type Settings = Option<(System, Vec<String>)>;
 
+/// For each call of the read back after a failed Apply, which a close of the window waits for.
+const REREAD_TIMEOUT: Duration = Duration::from_secs(2);
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Then {
     /// Stays up: Apply started it.
@@ -201,7 +204,7 @@ impl DateTimeApp {
         }
         self.then = then;
         self.applying = Some(thread("datetime-apply", self.waker.as_ref(), move || {
-            let left = || timedate::read().ok().map(|(system, _)| system);
+            let left = || timedate::read(Some(REREAD_TIMEOUT)).ok().map(|(system, _)| system);
             timedate::apply(&change).map_err(|e| (e, left()))
         }));
         Reply::redraw()
@@ -296,7 +299,7 @@ impl App for DateTimeApp {
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.read(thread("datetime-read", Some(&waker), || {
-            timedate::read().inspect_err(|e| log::error!("timedated does not answer: {e}")).ok()
+            timedate::read(None).inspect_err(|e| log::error!("timedated does not answer: {e}")).ok()
         }));
         self.ticker = Some(start_ticker(waker.clone()));
         let (tx, rx) = channel();
