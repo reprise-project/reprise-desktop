@@ -1599,6 +1599,8 @@ fn scrolling_moves_by_a_cell_and_ensure_visible_follows() {
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert!(lay.cells[last].bottom() <= lay.body.bottom());
     assert!(lay.cells[last].y >= lay.body.y);
+    ensure_visible(&mut sv, 1, &lay);
+    assert_eq!(sv.top, 0, "the first row brings the margin above it");
 }
 
 #[test]
