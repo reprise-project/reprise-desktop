@@ -8,7 +8,7 @@
 //! through the screens. Enter takes what is marked. An app's screenshot takes no window by keys.
 
 use crate::access::{self, Tree, accesskit};
-use crate::controls::askingapp::{AskingApp, kept_end};
+use crate::controls::askingapp::{AskingApp, id_said, kept_end};
 use crate::controls::tooltip::{draw_noted_tip, draw_tip, noted_tip_size, tip_size};
 use crate::keycap::shown_chord;
 use crate::raster::{Canvas, Rect};
@@ -341,8 +341,10 @@ pub fn layout(
     Layout { dim, border, readout, mode, mode_low, mode_label, mode_id, scale }
 }
 
+/// The mode tip as a reader hears it.
 pub fn mode_text(m: &RegionSelect) -> String {
     let (mode, id, keys) = mode_parts(m);
+    let id = id.map(|id| id_said(&id));
     [Some(mode), id, Some(keys)].into_iter().flatten().collect::<Vec<_>>().join("\n")
 }
 
@@ -441,7 +443,11 @@ pub fn draw_mode(theme: &Theme, text: &TextRenderer, lay: &Layout) -> Canvas {
 }
 
 pub fn access(m: &RegionSelect, lay: &Layout, tree: &mut Tree, parent: NodeId) {
-    tree.push(parent, "mode", access::static_text(lay.mode, &mode_text(m), true));
+    let mode = mode_text(m);
+    tree.push(parent, "mode", access::static_text(lay.mode, &mode, true));
+    if m.app.is_some() {
+        tree.ask(mode);
+    }
     if let (Some(r), Some(sel)) = (lay.readout, m.selection()) {
         let size = label(sel);
         let said = match m.marked() {
@@ -582,7 +588,8 @@ mod tests {
         assert!(!m.records());
         assert_eq!(
             mode_text(&m),
-            "Screenshot for Paint: drag an area.\norg.example.Paint\n\
+            "Screenshot for Paint: drag an area.\n\
+             The system knows this program by the app ID org.example.Paint.\n\
              Or press S to pick a screen, or hold Shift and press the arrow keys to mark an area, \
              then press Enter. Esc or a right click cancels."
         );
@@ -880,10 +887,13 @@ mod tests {
             let mut tree = Tree::window("Screenshot", (800, 600));
             access(m, &lay, &mut tree, access::ROOT);
             assert!(tree.find(Role::Label, &mode_text(m)).is_some());
+            let asks = tree.get(access::ROOT).unwrap().description().map(str::to_owned);
+            assert_eq!(asks, m.app().map(|_| mode_text(m)), "said at once for a program");
             let live = tree.nodes().filter(|(_, n)| n.live().is_some());
             live.filter_map(|(_, n)| n.value().map(str::to_owned)).collect::<String>()
         };
         assert_eq!(said(&dragged((100, 100), (300, 200))), "200 x 100");
+        assert_eq!(said(&RegionSelect::for_app((0, 0), paint())), "");
         let mut windows = named(&WINDOWS);
         windows[1].1.clear();
         let mut m = RegionSelect::new((0, 0), false)

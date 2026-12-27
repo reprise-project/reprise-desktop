@@ -188,6 +188,7 @@ impl RunAs {
         });
         let mut form = Form::new(items).fits(fit.inset(0, 0));
         form.focus_id("password");
+        form.set_question(&["message"]);
         // Any program can start a request while the user types; a queued one opens in the
         // window the last one had, which gets no new focus, so its wait starts here.
         form.set_armed();

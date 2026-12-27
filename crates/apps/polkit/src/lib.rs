@@ -699,6 +699,18 @@ mod tests {
     }
 
     #[test]
+    fn a_reader_hears_what_the_password_is_for_as_the_box_opens() {
+        let mut app = PolkitApp::default();
+        app.handle(Msg::Begin(request("a").0));
+        open(&mut app);
+        let mut tree = Tree::window("T", dialog::CLIENT);
+        let win = app.runas();
+        app.access(win, &mut tree, &test_ctx());
+        let window = tree.get(reprisekit::access::ROOT).unwrap();
+        assert_eq!(window.description(), Some("Authentication is required."));
+    }
+
+    #[test]
     fn a_pam_message_replaces_the_generic_failure_text() {
         for (reports, status) in [
             (vec![Report::Error("Account locked.".into())], "Account locked."),

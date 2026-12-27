@@ -63,6 +63,9 @@ impl Form {
         px: u32,
         keep: &dyn Fn(&super::Item) -> bool,
     ) -> Option<NodeId> {
+        if let Some(question) = self.question() {
+            tree.ask(question);
+        }
         let mut groups: Vec<(Rect, NodeId)> = Vec::new();
         let mut clip: Option<(usize, Rect)> = None;
         let mut label: Option<NodeId> = None;
@@ -94,19 +97,15 @@ impl Form {
             let key = it.id;
             let (target, bare) = match &it.control {
                 Control::Label { text: t, enabled, .. } => {
-                    let n = match &it.tip {
-                        Some(whole) => access::static_text(r, whole, *enabled),
-                        None => access::label(r, t, *enabled),
-                    };
+                    let n = access::static_text(r, &spoken(it).unwrap_or_default(), *enabled);
                     let id = tree.push(up, key, said(it, n));
                     label = (!t.is_empty()).then_some(id);
                     noted = (it.indent == Indent::UnderCheck).then_some(r);
                     continue;
                 }
-                Control::Lines(lines) | Control::GreyedLines(lines) => {
+                Control::Lines(_) | Control::GreyedLines(_) => {
                     let enabled = matches!(it.control, Control::Lines(_));
-                    // An `&` in a note is no access key.
-                    let n = access::static_text(r, &lines.join(" "), enabled);
+                    let n = access::static_text(r, &spoken(it).unwrap_or_default(), enabled);
                     label = Some(tree.push(up, key, said(it, n)));
                     noted = None;
                     continue;
@@ -323,6 +322,12 @@ impl Form {
         }
         focus
     }
+
+    /// See [`Form::set_question`].
+    fn question(&self) -> Option<String> {
+        let texts = self.question.iter().filter_map(|id| spoken(self.item(id)?));
+        (!self.question.is_empty()).then(|| texts.collect::<Vec<_>>().join("\n"))
+    }
 }
 
 /// An [`Item::named`](super::Item::named) name replaces the control's own, and its tip describes it.
@@ -334,6 +339,21 @@ fn renamed(it: &super::Item, mut n: accesskit::Node) -> accesskit::Node {
         n.set_description(why.as_str());
     }
     n
+}
+
+/// A text item as a reader hears it: by its [`Item::named`](super::Item::named) name, or the whole
+/// of a label that its host cut short.
+fn spoken(it: &super::Item) -> Option<String> {
+    let own = match &it.control {
+        Control::Label { text, .. } => {
+            it.tip.clone().unwrap_or_else(|| crate::text::split_mnemonic(text).0)
+        }
+        // An `&` in a note is no access key.
+        Control::Lines(lines) | Control::GreyedLines(lines) => lines.join(" "),
+        Control::ListBox { list, .. } => list.items.join("\n"),
+        _ => return None,
+    };
+    Some(it.name.clone().unwrap_or(own))
 }
 
 fn said(it: &super::Item, mut n: accesskit::Node) -> accesskit::Node {

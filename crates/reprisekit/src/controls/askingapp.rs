@@ -39,8 +39,14 @@ impl AskingApp {
     pub fn line(&self, sentence: &str, (x, y): (i32, i32), w: i32) -> Option<Item> {
         let id = self.id_under(sentence)?;
         let line = Item::label_at(APP_ID, x, y, w, &escape_mnemonic(&id));
-        Some(line.keeps(kept_end(&id)).small_print())
+        Some(line.keeps(kept_end(&id)).small_print().named(id_said(&id)))
     }
+}
+
+/// The sentence a reader hears for the line of `id`: small print has no sound. Its words before the
+/// id are longer than [`NAME_CHARS`], so no name holds them.
+pub(crate) fn id_said(id: &str) -> String {
+    tr!("askingapp-id", id = id)
 }
 
 /// The bytes at the end of `id` that a cut keeps.
@@ -73,6 +79,7 @@ mod tests {
             (app(&format!("not {EVIL}"), EVIL), "not com.evil.App", Some(EVIL)),
             (app("\u{200b}\n", EVIL), "", Some(EVIL)),
             (app(EVIL, EVIL), EVIL, None),
+            (app(&id_said(EVIL), EVIL), "The system knows this program by the...", Some(EVIL)),
             (app(&long, &long), "org.good.App.aaaaaaaaaaaaaaaaaaaaaaaa...", Some(&long)),
             (app("", ""), "", None),
         ];
@@ -91,13 +98,20 @@ mod tests {
     }
 
     #[test]
-    fn a_reader_hears_the_whole_id_that_the_line_cuts_in_its_middle() {
+    fn a_reader_hears_the_question_and_then_the_whole_id_that_the_line_cuts_in_its_middle() {
         use crate::access::{ROOT, Tree, accesskit::Role};
         let id = format!("org.good.App.{}.evil", "a".repeat(230));
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut tree = Tree::window("T", (212, 34));
-        form(&app("Good", &id)).access(&mut tree, ROOT, &text, 11);
-        assert!(tree.find(Role::Label, &id).is_some());
+        let mut f = form(&app("Good", &id));
+        f.set_question(&["sentence", APP_ID]);
+        f.access(&mut tree, ROOT, &text, 11);
+        let window = tree.get(ROOT).unwrap();
+        let line = format!("The system knows this program by the app ID {id}.");
+        assert!(tree.find(Role::Label, &line).is_some());
+        assert_eq!(window.role(), Role::AlertDialog);
+        let whole = format!("Good wants your screen.\n{line}");
+        assert_eq!(window.description(), Some(whole.as_str()));
     }
 
     #[test]
