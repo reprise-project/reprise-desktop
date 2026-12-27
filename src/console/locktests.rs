@@ -226,8 +226,7 @@ fn a_session_off_the_seat_is_seen_while_a_remote_client_drives_it() {
     let peer = h.ei_remote_session();
     assert!(h.state.remote_controlled());
     assert_eq!(views_sent(&mut h, &heard), [SEEN], "its client sees it");
-    drop(peer);
-    h.run_for(20);
+    h.ei_close(peer);
     assert!(!h.state.remote_controlled());
     assert_eq!(views_sent(&mut h, &heard), [unseen]);
 }
