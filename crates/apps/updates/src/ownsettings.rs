@@ -75,7 +75,7 @@ fn is_folder(path: &Path) -> bool {
 }
 
 /// Each architecture and branch counts; None where an installation cannot be read.
-fn held(app: &str, installs: &[PathBuf]) -> Option<usize> {
+pub fn held(app: &str, installs: &[PathBuf]) -> Option<usize> {
     let folders = |dir: &Path| -> Option<Vec<PathBuf>> {
         match std::fs::read_dir(dir) {
             Ok(all) => (all.map(|e| e.map(|e| e.path()).ok()).collect::<Option<Vec<_>>>())
