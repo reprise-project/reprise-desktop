@@ -9,6 +9,7 @@ use reprisebus::avahi::{self, IPV4, Service};
 use zbus::Connection;
 
 use super::{Address, GIO_WAIT, Problem, run_gio};
+use crate::names::said_name;
 
 pub const ROOT: &str = "network:///";
 /// How long Avahi gets to browse and resolve what it has seen, and the system then to resolve the
@@ -133,7 +134,7 @@ fn parse_list(out: &str) -> Vec<Entry> {
     out.lines()
         .filter_map(|line| {
             let mut cols = line.splitn(4, '\t');
-            let name = cols.next()?.to_string();
+            let name = said_name(cols.next()?);
             let attrs = cols.nth(2)?;
             let at = attrs.find("standard::target-uri=")? + "standard::target-uri=".len();
             let uri = attrs[at..].split(" standard::").next()?.trim().to_string();
@@ -206,7 +207,7 @@ fn entries(found: &[Service], named: &HashSet<(String, String)>) -> Vec<Entry> {
         };
         let uri = format!("{scheme}://{host}{port}/");
         if !out.iter().any(|e| e.uri == uri) {
-            out.push(Entry { name: s.name.clone(), kind: Kind::of(&uri), uri });
+            out.push(Entry { name: said_name(&s.name), kind: Kind::of(&uri), uri });
         }
     }
     out
@@ -263,8 +264,11 @@ mod tests {
                 _ => vec!["10.0.0.7".parse().unwrap()],
             }
         };
-        let other =
-            Announced { kind: "_smb._tcp", name: "Other".into(), at: Some(("10.0.0.8", 445)) };
+        let other = Announced {
+            kind: "_smb._tcp",
+            name: "Ot\u{202e}her\n".into(),
+            at: Some(("10.0.0.8", 445)),
+        };
         let budget = NAMES_WAIT + Duration::from_millis(1500);
         let (got, took) = zbus::block_on(async {
             let avahi = testbus::connect(&bus.1).await;
@@ -282,6 +286,7 @@ mod tests {
             ["sftp://10.0.0.6:2222/", "smb://10.0.0.7/", "smb://10.0.0.8/", "smb://nas.local/"],
             "by number: a name that never resolves, one no host has, another machine's"
         );
+        assert!(got.iter().any(|e| e.name == "Other"), "{got:?}");
         assert!(
             took < budget + Duration::from_millis(400),
             "100 names that never resolve end with the budget: {took:?}"
@@ -292,7 +297,7 @@ mod tests {
     fn gio_list_lines_give_each_entry_its_name_target_and_kind() {
         let out = "public\t0\t(mountable)\tstandard::name=public standard::target-uri=smb://nas/public\n\
                    my files\t0\t(mountable)\tstandard::target-uri=smb://nas/my%20files standard::name=my files\n\
-                   Local Network\t0\t(shortcut)\tstandard::name=smb-root standard::target-uri=smb:///\n\
+                   Local\u{202e} Network\t0\t(shortcut)\tstandard::name=smb-root standard::target-uri=smb:///\n\
                    files on box\t0\t(shortcut)\tstandard::target-uri=sftp://box/\n\
                    no target\t0\t(directory)\tstandard::name=x\n";
         let got = parse_list(out);

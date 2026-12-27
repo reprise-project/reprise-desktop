@@ -158,7 +158,7 @@ impl App for PhoneApp {
         }
         self.sends = Some(Poster::channel(waker.clone()));
         let (poster, rx) = Poster::channel(waker);
-        kdeconnect::follow(move |list| poster.post(list));
+        reprisefs::sendto::follow_devices(move |list| poster.post(list));
         self.lists = Some(rx);
         repriseapp::Start::Continue
     }
