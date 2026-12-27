@@ -2239,7 +2239,7 @@ mod tests {
         let types = Some(vec![HELD_AS.to_string()]);
         h.state.wayland_selection_to_x11(SelectionTarget::Clipboard, types);
         h.state.wayland_selection_to_x11(SelectionTarget::Clipboard, None);
-        assert_ne!(owner_now(x.conn(), clipboard), x11rb::NONE);
+        owner_of(x.conn(), clipboard);
         h.until("it is gone too", |_| owner_now(x.conn(), clipboard) == x11rb::NONE);
     }
 
