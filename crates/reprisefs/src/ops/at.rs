@@ -1,5 +1,8 @@
 //! `*at()` calls relative to an open folder, for walks that must not follow a link.
 
+use super::copy::Ident;
+#[cfg(test)]
+use crate::flock::tests::{Share, remembered, remembered_as};
 use std::ffi::{CStr, CString, OsStr};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
@@ -379,10 +382,79 @@ pub(super) fn statx_now(dir: BorrowedFd, name: &CStr) -> io::Result<libc::statx>
 pub(crate) fn stat_at_now(dir: BorrowedFd, name: &CStr) -> io::Result<libc::stat> {
     #[cfg(test)]
     crate::testfs::dead::at("ask", &path_in(dir, name));
+    #[cfg(test)]
+    if let Some(Ok(old)) = remembered(&path_in(dir, name)) {
+        return stat_fd(old.as_fd());
+    }
     super::fileio::ask_sshfs(dir, name)?;
     id_now(dir, c"")?;
     id_now(dir, name)?;
     stat_at(dir, name)
+}
+
+/// Whether `name` in `dir` is still the file that a move `read`. An SMB `share` answers for a name
+/// from a file that a program here has open under it, also once another one is there.
+pub(super) fn still_as_read(
+    dir: BorrowedFd,
+    name: &CStr,
+    read: &Ident,
+    share: bool,
+) -> io::Result<bool> {
+    // No program here has the file open by its name in another case, which most servers ignore.
+    let there = share.then(|| in_another_case(dir, name)).flatten();
+    if let Some(now) = there.map(|st| Ident::of_stat(&st)) {
+        // With `noserverino` every name gets its own number.
+        if read.matches(&now) || !read.alike(&now) {
+            return Ok(read.matches(&now));
+        }
+    }
+    let now = stat_at_now(dir, name)?;
+    let nameless = share && now.st_nlink == 0;
+    if nameless || !read.still(&Ident::of_stat(&now), &path_in(dir, name)) {
+        return Ok(false);
+    }
+    Ok(!share || there.is_some() || linked_as_read(dir, name, read))
+}
+
+/// [`still_as_read`] by a new hard link, which the server makes to the file that has the name now;
+/// true where [`refuses_links`].
+fn linked_as_read(dir: BorrowedFd, name: &CStr, read: &Ident) -> bool {
+    match super::put::link_part(&path_in(dir, name), &proc_path(dir)) {
+        Ok(link) => {
+            let there = c_path(&link).and_then(|link| stat_at(cwd(), &link));
+            link.give_up();
+            there.is_ok_and(|st| read.alike(&Ident::of_stat(&st)))
+        }
+        Err(e) => refuses_links(&e),
+    }
+}
+
+/// Whether a hard link that failed with `e` tells nothing about a change of the file: the drive has
+/// none or no room, or the file is another user's.
+pub(super) fn refuses_links(e: &io::Error) -> bool {
+    use libc::{EACCES, EDQUOT, ENOSPC, EOPNOTSUPP, EPERM};
+    matches!(e.raw_os_error(), Some(EPERM | EACCES | EOPNOTSUPP | ENOSPC | EDQUOT))
+}
+
+/// None also for a file without any name left, which an earlier look can have left in memory.
+fn in_another_case(dir: BorrowedFd, name: &CStr) -> Option<libc::stat> {
+    let mut other = name.to_bytes().to_vec();
+    // The last letter: "readme" and "Readme" stand in one folder more often than "a.txt" and "a.txT".
+    *other.iter_mut().rfind(|c| c.is_ascii_alphabetic())? ^= 0x20;
+    let other = CString::new(other).ok()?;
+    let held = open_at(dir, &other, libc::O_PATH | libc::O_NOFOLLOW);
+    #[cfg(test)]
+    let held = remembered_as(Share::Nocase, &path_in(dir, name)).map_or(held, |old| Ok(old.into()));
+    let held = held.ok()?;
+    // On a mount with `nocase` both names are one to the kernel, which then tells the open file.
+    let named = std::fs::read_link(proc_path(held.as_fd())).ok()?;
+    if named.file_name()?.as_bytes() != other.to_bytes() {
+        return None;
+    }
+    #[cfg(test)]
+    let held = remembered_as(Share::Looked, &path_in(dir, name)).map_or(held, OwnedFd::from);
+    statx_now(held.as_fd(), c"").ok()?;
+    stat_fd(held.as_fd()).ok().filter(|st| st.st_nlink != 0)
 }
 
 pub(crate) fn stat_at(dir: BorrowedFd, name: &CStr) -> io::Result<libc::stat> {

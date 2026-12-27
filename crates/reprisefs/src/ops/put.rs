@@ -923,13 +923,18 @@ fn link_aside(dest: &Path, dir: &Path) -> Option<Part> {
     if unjournalled(dir) {
         return None;
     }
-    #[cfg(test)]
-    if NO_LINK.with(|f| f.get()) {
-        return None;
-    }
-    make_part(dir, |p| std::fs::hard_link(dest, p))
+    link_part(dest, dir)
         .inspect_err(|e| log::info!("reprisefs: {} cannot be linked: {e}", dest.display()))
         .ok()
+}
+
+/// A hard link to `file` under a part name in `dir`.
+pub(super) fn link_part(file: &Path, dir: &Path) -> io::Result<Part> {
+    #[cfg(test)]
+    if NO_LINK.with(|f| f.get()) {
+        return Err(io::Error::from_raw_os_error(libc::EPERM));
+    }
+    make_part(dir, |p| std::fs::hard_link(file, p))
 }
 
 /// Undo a plain rename of `new` (`placed`, as it was before) over `dest` that returned with the job
@@ -2404,12 +2409,16 @@ fn settled(src: &Path, read: Option<Ident>) -> io::Result<()> {
 /// that will not go; one already gone counts as moved. Returns what stayed.
 pub(crate) fn remove_moved(src: &Path, read: Option<Ident>) -> LeftOut {
     if let Some(read) = read {
-        match super::stat_now(src) {
-            Ok(now) if !read.still(&Ident::of(&now), src) => {
+        let still = super::erase::parent_and_name(src).and_then(|(dir, name)| {
+            let share = super::unfit::on_share(&dir);
+            super::at::still_as_read(dir.as_fd(), &name, &read, share)
+        });
+        match still {
+            Ok(false) => {
                 log::warn!("reprisefs: moved {}, but it changed since and stays", src.display());
                 return LeftOut::whole(Why::Changed);
             }
-            Ok(_) => {}
+            Ok(true) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => return LeftOut::default(),
             Err(e) => return kept_whole(src, e),
         }

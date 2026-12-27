@@ -254,11 +254,15 @@ impl Ident {
         same && (self.kind == libc::S_IFDIR || (self.size, self.mtime) == (now.size, now.mtime))
     }
 
+    /// [`Ident::matches`] but for the inode number.
+    pub(super) fn alike(&self, now: &Ident) -> bool {
+        (Ident { ino: now.ino, ..*self }).matches(now)
+    }
+
     /// [`Ident::matches`] of the item at `path`, which may have another inode number by `now`
     /// ([`super::unfit::renumbers`]).
     pub(super) fn still(&self, now: &Ident, path: &Path) -> bool {
-        self.matches(now)
-            || (Ident { ino: now.ino, ..*self }).matches(now) && super::unfit::renumbers(path)
+        self.matches(now) || self.alike(now) && super::unfit::renumbers(path)
     }
 }
 

@@ -4569,6 +4569,50 @@ fn a_rename_on_an_smb_share_replaces_no_file_though_the_share_would() {
     assert_eq!(flags.get(), libc::RENAME_NOREPLACE);
 }
 
+#[test]
+fn a_hard_link_that_a_share_refuses_or_keeps_loses_no_file() {
+    use libc::{EACCES, EDQUOT, EIO, ENOENT, ENOSPC, EOPNOTSUPP, EPERM};
+    for (errno, refuses) in [
+        (EPERM, true),
+        (EACCES, true),
+        (EOPNOTSUPP, true),
+        (ENOSPC, true),
+        (EDQUOT, true),
+        (ENOENT, false),
+        (EIO, false),
+    ] {
+        let e = io::Error::from_raw_os_error(errno);
+        assert_eq!(super::at::refuses_links(&e), refuses, "{e}");
+    }
+
+    let t = tempfile::tempdir().unwrap();
+    on_share(t.path(), Share::Numbered);
+    let file = t.file("a.txt", "old");
+    let read = super::copy::Ident::of(&fs::metadata(&file).unwrap());
+    let _viewer = fs::File::open(&file).unwrap();
+    // Another computer moves it to a backup, and the share still tells it for the name.
+    fs::hard_link(&file, t.path().join("backup")).unwrap();
+    fs::remove_file(&file).unwrap();
+    let dir = fs::File::open(t.path()).unwrap();
+    let still = || super::at::still_as_read(dir.as_fd(), c"a.txt", &read, true).unwrap();
+    assert!(!still(), "no file to link to");
+    NO_LINK.set(true);
+    let takes_none = still();
+    NO_LINK.set(false);
+    assert!(takes_none);
+
+    // A link that does not go again at once is the job's to remove, and the file goes.
+    let read = super::copy::Ident::of(&fs::metadata(t.file("b.txt", "old")).unwrap());
+    collect_left();
+    LOST.set(true);
+    let still = super::at::still_as_read(dir.as_fd(), c"b.txt", &read, true);
+    LOST.set(false);
+    assert!(still.unwrap());
+    assert_eq!(names_in(t.path()).len(), 3, "the link is still there");
+    assert!(settle_left(&AtomicBool::new(false)).is_empty());
+    assert_eq!(names_in(t.path()), ["b.txt", "backup"]);
+}
+
 /// `src` holding `a.txt`, `sub/c.txt` and a link `ln` to `outside/kept.txt`, copied to `copy`.
 fn copied_tree(t: &Path) -> (PathBuf, super::copy::Made) {
     let src = t.join("src");
