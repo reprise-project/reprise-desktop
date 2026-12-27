@@ -265,6 +265,7 @@ impl Paint {
                     self.doc.lay(job.rect, &out);
                     self.fx.shown = Some(e);
                     if job.want.keep {
+                        self.doc.commit_effect(job.rect, e);
                         reply = self.effect_kept();
                     }
                 }
@@ -286,7 +287,6 @@ impl Paint {
     }
 
     fn effect_kept(&mut self) -> Reply {
-        self.doc.commit();
         self.fx.shown = None;
         self.fx.applying = false;
         if let Some((dialogs::Kind::Effect(_) | dialogs::Kind::Stretch, _)) = &self.dialog {

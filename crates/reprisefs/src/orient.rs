@@ -24,7 +24,7 @@ impl Orient {
         Orient { mirror, turns }
     }
 
-    pub fn turns(n: u8) -> Orient {
+    pub const fn turns(n: u8) -> Orient {
         Orient::new(false, n % 4)
     }
 
@@ -63,6 +63,12 @@ impl Orient {
             false => self.turns,
         };
         Orient::new(self.mirror ^ next.mirror, (turns + next.turns) % 4)
+    }
+
+    /// What takes this facing back.
+    pub fn back(self) -> Orient {
+        // A mirrored one is its own inverse, whatever its turns.
+        if self.mirror { self } else { Orient::turns(4 - self.turns) }
     }
 
     pub fn size(self, (w, h): (u32, u32)) -> (u32, u32) {
@@ -930,6 +936,7 @@ mod tests {
         for v in 1..=8 {
             let o = Orient::from_exif(v).unwrap();
             assert_eq!(o.exif(), v);
+            assert_eq!(o.then(o.back()), Orient::UPRIGHT, "{v}");
             for by in ALL {
                 let twice = by.apply(&o.apply(&px, (5, 3)), o.size((5, 3)));
                 assert_eq!(o.then(by).apply(&px, (5, 3)), twice, "{v} then {by:?}");

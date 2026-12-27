@@ -2,10 +2,12 @@
 //! is one undo step, from [`Doc::begin`] to [`Doc::commit`].
 
 use crate::bitmap::{Bitmap, TRANSPARENT, over};
-use crate::history::History;
+use crate::history::{History, Reversible};
 use crate::shapes::{self, BoxShape, Brush, Pts, Spray, Tip};
+use repriseapp::picture;
 use reprisefs::exif::{Fate, Lost};
 use reprisefs::icc::Embedded;
+use reprisefs::orient::Orient;
 use reprisefs::phototext::PhotoText;
 use reprisefs::stillfile::Still;
 use reprisekit::raster::Rect;
@@ -303,9 +305,14 @@ impl Doc {
 
     /// Ends the running step, recording it when it changed anything.
     pub fn commit(&mut self) {
+        self.commit_by(None);
+    }
+
+    /// As [`Doc::commit`], with [`History::record`]'s `by`.
+    fn commit_by(&mut self, by: Option<Reversible>) {
         self.preview = None;
         if let Some(b) = self.base.take()
-            && self.hist.record(b, &self.img)
+            && self.hist.record(b, &self.img, by)
         {
             self.changed(true);
         }
@@ -366,6 +373,15 @@ impl Doc {
         self.begin();
         self.img = img;
         self.commit();
+    }
+
+    /// One step; the selection is dropped first.
+    pub fn turn(&mut self, by: Orient) {
+        self.finish();
+        self.begin();
+        let by = Reversible::Turn(by);
+        self.img = by.of(&self.img);
+        self.commit_by(Some(by));
     }
 
     /// `double`: it pairs with the press before it.
@@ -861,6 +877,12 @@ impl Doc {
                 }
             }
         }
+    }
+
+    /// Ends the step that laid `e` on `r`.
+    pub fn commit_effect(&mut self, r: Rect, e: picture::Effect) {
+        let whole = r == self.img.bounds() && self.sel.as_ref().is_none_or(|s| s.mask.is_none());
+        self.commit_by((whole && e == picture::Effect::Invert).then_some(Reversible::Invert));
     }
 
     /// Ends the open step with the picture as it began.

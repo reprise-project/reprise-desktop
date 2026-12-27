@@ -537,3 +537,85 @@ fn finish_records_a_stroke_a_spray_and_a_shape_cut_short_as_one_step() {
         assert!(!d.undo(), "{tool:?} is one step");
     }
 }
+
+/// One undo step or none, on a picture that stays small.
+fn any_step(d: &mut Doc, below: &mut impl FnMut(i32) -> i32) {
+    let (w, h) = (d.img.w, d.img.h);
+    let mut spot = || (below(w), below(h));
+    let (a, b) = (spot(), spot());
+    match below(9) {
+        0..3 => match below(4) {
+            0 => {}
+            1 => d.select_all(),
+            2 => drag(d, Tool::Select, &[a, b], Ink::Primary, NO),
+            _ => {
+                let corners = [(0, 0), (w, 0), (0, h)];
+                drag(d, Tool::FreeSelect, &corners, Ink::Primary, NO);
+            }
+        },
+        3 => {
+            let tools = [Tool::Pencil, Tool::Fill, Tool::Airbrush, Tool::Ellipse, Tool::Eraser];
+            d.primary = 0xFF00_0000 | below(1 << 24) as u32;
+            return drag(d, tools[below(5) as usize], &[a, b], Ink::Primary, NO);
+        }
+        4 => {
+            drag(d, Tool::Select, &[a, b], Ink::Primary, NO);
+            return drag(d, Tool::Select, &[a, b], Ink::Primary, NO);
+        }
+        5 => return d.paste(mixed_float(), b),
+        6 => return d.replace(d.img.with_size(1 + below(24), 1 + below(24), d.secondary)),
+        _ => {
+            let by = Orient::from_exif(2 + below(7) as u16).unwrap();
+            return d.turn(by);
+        }
+    }
+    let effects = [picture::Effect::Invert, picture::Effect::Invert, picture::Effect::Grayscale];
+    let e = effects[below(3) as usize];
+    let (r, src) = d.effect_source();
+    d.lay(r, &src.with_effect(e));
+    d.commit_effect(r, e);
+}
+
+#[test]
+fn any_mix_of_steps_undo_and_redo_brings_each_picture_back_bit_by_bit() {
+    for run in 1..=40 {
+        let mut seed = 0x2545_F491 ^ run;
+        let mut below = |n: i32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed % n as u32) as i32
+        };
+        let mut d = sprite();
+        d.finish();
+        if run % 2 == 0 {
+            d.hist = History::with_budget(below(20_000) as usize);
+        }
+        let mut kept = vec![d.img.clone()];
+        let mut at = 0;
+        for step in 0..400 {
+            match below(9) {
+                0..3 => {
+                    let steps = d.hist.depth();
+                    assert_eq!(d.undo(), steps > 0);
+                    at -= usize::from(steps > 0);
+                }
+                3 | 4 => {
+                    let more = at + 1 < kept.len();
+                    assert_eq!(d.redo(), more);
+                    at += usize::from(more);
+                }
+                _ => {
+                    any_step(&mut d, &mut below);
+                    d.finish();
+                    if d.img != kept[at] {
+                        at += 1;
+                        kept.truncate(at);
+                        kept.push(d.img.clone());
+                    }
+                }
+            }
+            assert!(d.img == kept[at], "run {run}, step {step}");
+        }
+    }
+}

@@ -6,6 +6,7 @@ use repriseapp::asks::Answer;
 use repriseapp::picture::{Effect, resize_bytes};
 use repriseapp::resizeform::{self, number};
 use repriseapp::{BTN_LEFT, KeyInput, PointerInput};
+use reprisefs::orient::Orient;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::{self, Combo};
 use reprisekit::controls::form::{CANCEL, CHECK, Control, Item, OK, Part};
@@ -25,7 +26,13 @@ const CONTRAST: &str = "contrast";
 const RADIUS: &str = "radius";
 const AMOUNT: &str = "amount";
 const HUE: &str = "hue";
-const FLIPS: [&str; 5] = ["flip-h", "flip-v", "rot-90", "rot-180", "rot-270"];
+const FLIPS: [(&str, Orient); 5] = [
+    ("flip-h", Orient::FLIP_H),
+    ("flip-v", Orient::FLIP_V),
+    ("rot-90", Orient::CW),
+    ("rot-180", Orient::turns(2)),
+    ("rot-270", Orient::CCW),
+];
 const FAMILY: &str = "family";
 const SIZE: &str = "size";
 const BOLD: &str = "bold";
@@ -150,7 +157,7 @@ pub fn flip_form() -> Form {
         tr!("rotate-270"),
     ];
     let mut items = vec![Item::group("flips", Rect::new(8, 6, 254, 124), &tr!("flip-group"))];
-    for (i, (id, label)) in FLIPS.iter().zip(labels).enumerate() {
+    for (i, ((id, _), label)) in FLIPS.iter().zip(labels).enumerate() {
         items.push(Item::radio(id, 22, 26 + 20 * i as i32, &label, "flip").checked(i == 0));
     }
     items.extend(buttons(Kind::Flip.client(), false));
@@ -199,6 +206,7 @@ pub fn effect_form(fx: Fx) -> Form {
 /// What a dialog's OK does to the picture.
 enum Change {
     Picture(Bitmap),
+    Turn(Orient),
     Effect(Effect),
     /// Runs on the effects worker.
     Stretch(effects::Work),
@@ -474,14 +482,8 @@ impl Paint {
                 }
             }
             Kind::Flip => {
-                let pick = FLIPS.iter().position(|id| f.checked(id) == Some(true));
-                Ok(Change::Picture(match pick {
-                    Some(1) => img.flipped_v(),
-                    Some(2) => img.rotated(1),
-                    Some(3) => img.rotated(2),
-                    Some(4) => img.rotated(3),
-                    _ => img.flipped_h(),
-                }))
+                let pick = FLIPS.iter().find(|(id, _)| f.checked(id) == Some(true));
+                Ok(Change::Turn(pick.unwrap_or(&FLIPS[0]).1))
             }
             Kind::Effect(fx) => effect(fx, f).map(Change::Effect),
             Kind::Scan => return false,
@@ -489,6 +491,10 @@ impl Paint {
         match out {
             Ok(Change::Picture(img)) => {
                 self.doc.replace(img);
+                true
+            }
+            Ok(Change::Turn(by)) => {
+                self.doc.turn(by);
                 true
             }
             Ok(Change::Effect(e)) => {
