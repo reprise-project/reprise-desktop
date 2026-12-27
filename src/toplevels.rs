@@ -417,6 +417,7 @@ impl State {
 
     pub(crate) fn wlr_toplevel_request(
         &mut self,
+        client: &ClientId,
         w: WindowId,
         request: zwlr_foreign_toplevel_handle_v1::Request,
     ) {
@@ -428,7 +429,7 @@ impl State {
             R::SetMaximized => self.set_maximized(w, true),
             R::UnsetMaximized => self.set_maximized(w, false),
             R::SetMinimized => self.set_minimized(w, true),
-            R::UnsetMinimized if !self.tabs.groups.is_hidden(w) => self.set_minimized(w, false),
+            R::UnsetMinimized if self.win(w).is_some_and(|x| !x.hidden()) => {}
             R::SetFullscreen { output } if self.tabs.ask_fullscreen(w, true) => {
                 let output = output.as_ref().and_then(Output::from_resource);
                 self.set_fullscreen_on(w, true, output);
@@ -437,7 +438,12 @@ impl State {
                 self.set_fullscreen(w, false);
             }
             R::SetFullscreen { .. } | R::UnsetFullscreen => {}
-            R::Activate { .. } | R::UnsetMinimized => self.activate_listed(w),
+            R::Activate { .. } | R::UnsetMinimized => {
+                match self.turns.just_used(client, std::time::Instant::now()) {
+                    true => self.activate_listed(w),
+                    false => self.activate_unasked(w),
+                }
+            }
             R::Close => {
                 self.turns.acted_outside();
                 self.close_from_outside(&[w]);
@@ -506,13 +512,13 @@ impl Dispatch2<ZwlrForeignToplevelHandleV1, State> for WindowId {
     fn request(
         &self,
         state: &mut State,
-        _client: &Client,
+        client: &Client,
         _resource: &ZwlrForeignToplevelHandleV1,
         request: zwlr_foreign_toplevel_handle_v1::Request,
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
-        state.wlr_toplevel_request(*self, request);
+        state.wlr_toplevel_request(&client.id(), *self, request);
     }
 
     fn destroyed(
@@ -691,7 +697,7 @@ mod tests {
         let activate = |h: &mut crate::harness::Harness, w: WindowId| {
             take_scene_outputs();
             let seat = seat.clone();
-            h.state.wlr_toplevel_request(w, R::Activate { seat });
+            h.state.wlr_toplevel_request(&client.id(), w, R::Activate { seat });
             assert_eq!(h.state.focused, Some(w));
             take_scene_outputs()
         };

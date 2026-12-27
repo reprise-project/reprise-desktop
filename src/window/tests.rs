@@ -1204,7 +1204,7 @@ fn a_fullscreen_window_sent_to_another_output_moves_there_and_keeps_its_first_fr
         if from_dock {
             let client = h.state.win(t.id).unwrap().wl_surface().client().unwrap();
             let output = h.state.scene.outputs()[1].client_outputs(&client).next();
-            h.state.wlr_toplevel_request(t.id, Request::SetFullscreen { output });
+            h.state.wlr_toplevel_request(&c.server.id(), t.id, Request::SetFullscreen { output });
         } else {
             let second = c.outputs()[1].clone();
             c.side.shells[t.shell].toplevel.set_fullscreen(Some(&second));
@@ -4135,7 +4135,10 @@ fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab() {
     let ways: [Way; 3] = [
         ("Close", |s, w| assert!(s.task_window(w.raw(), WindowAct::Close, None))),
         ("End Task", |s, w| assert!(s.task_window(w.raw(), WindowAct::EndTask, None))),
-        ("a taskbar's Close", |s, w| s.wlr_toplevel_request(w, Request::Close)),
+        ("a taskbar's Close", |s, w| {
+            let client = s.win(w).unwrap().wl_surface().client().unwrap().id();
+            s.wlr_toplevel_request(&client, w, Request::Close);
+        }),
     ];
     for (way, close) in ways {
         let (mut h, mut c, a) =

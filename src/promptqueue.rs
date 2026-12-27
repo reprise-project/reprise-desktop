@@ -862,6 +862,36 @@ mod tests {
     }
 
     #[test]
+    fn a_taskbar_program_brings_a_window_up_over_a_prompt_only_right_after_input_to_it() {
+        for used in [false, true] {
+            for (what, minimized) in [("app", false), ("app", true), (DRIVES, false)] {
+                let mut h = desk();
+                let (_c, w) = app(&mut h);
+                h.state.set_minimized(w.id, minimized);
+                let (_a, one) = prompt(&mut h, POLKIT);
+                let (_b, two) = prompt(&mut h, DRIVES);
+                let mut dock = h.connect();
+                let _manager = dock.watch_toplevels();
+                h.roundtrip(&mut dock);
+                if used {
+                    h.state.pressed_into(Some(&dock.server), Default::default());
+                }
+                let picked = if what == DRIVES { two } else { w };
+                match minimized {
+                    true => dock.listed(what).unset_minimized(),
+                    false => dock.listed(what).activate(dock.seat()),
+                }
+                h.roundtrip(&mut dock);
+                let what = format!("{what}, minimized {minimized}, used {used}");
+                assert_eq!(h.state.focused, Some(if used { picked.id } else { one.id }), "{what}");
+                let win = h.state.win(picked.id).unwrap();
+                assert_eq!(win.attention.is_some(), !used, "{what}");
+                assert_eq!(win.minimized, minimized && !used, "{what}");
+            }
+        }
+    }
+
+    #[test]
     fn a_window_asked_to_come_up_stays_under_a_prompt_and_a_pick_brings_it_up() {
         use reprisebus::tray::WindowAct;
         type Ask = fn(&mut Harness, &mut TestClient, Toplevel);
