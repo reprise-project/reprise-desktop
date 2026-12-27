@@ -960,20 +960,24 @@ fn glass_far_apart_leaves_the_backdrop_between_undrawn() {
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
-    scene.rect_create(desktop, (320, 200), [1.0; 4]);
+    let fill = scene.rect_create(desktop, (320, 200), [1.0; 4]);
     let windows = scene.tree_create(root);
     let (window, _glass) = glass_window(&mut scene, &ctx, windows, (0, 0), (320, 20), None);
     let _bar = glass_window(&mut scene, &ctx, windows, (0, 180), (320, 20), None);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
-    assert!(backdrop_red(&mut renderer, &ctx, (160, 10)) > 230, "under the top glass");
-    assert!(backdrop_red(&mut renderer, &ctx, (160, 190)) > 230, "under the bottom glass");
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (160, 100)) < 20,
-        "between them the backdrop is left clear"
-    );
+    let (top, between, bottom) = ((160, 10), (160, 100), (160, 190));
+    // A new texture holds anything until it is drawn.
+    for at in [top, between, bottom] {
+        mark_backdrop(&mut renderer, &ctx, at);
+    }
+    scene.rect_set_color(fill, [0.95, 0.95, 0.95, 1.0]);
+    red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
+    assert!(backdrop_red(&mut renderer, &ctx, top) > 230, "under the top glass");
+    assert!(backdrop_red(&mut renderer, &ctx, bottom) > 230, "under the bottom glass");
+    assert!(backdrop_red(&mut renderer, &ctx, between) < 20, "between them nothing is drawn");
     scene.set_position(window, 0, 90);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
-    assert!(backdrop_red(&mut renderer, &ctx, (160, 100)) > 230, "glass moved there draws it");
+    assert!(backdrop_red(&mut renderer, &ctx, between) > 230, "glass moved there draws it");
 }
 
 /// Paints the texel at output pixel `at` black, which no draw of a white scene would: it stays
@@ -1776,7 +1780,7 @@ fn a_new_size_scale_or_look_updates_the_picture_before_the_frame() {
 fn a_coarse_pass_draws_the_backdrop_a_lead_past_what_its_glass_reads() {
     let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();
-    let (scene, _spot, _window, _glass) = spot_under_glass(&ctx);
+    let (mut scene, spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
     let pass = Pass {
         settings: trail_settings(),
@@ -1789,7 +1793,12 @@ fn a_coarse_pass_draws_the_backdrop_a_lead_past_what_its_glass_reads() {
         .unwrap();
     let past = (feed.loc.x + feed.size.w + LATE_LEAD / 2, 60);
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &[]);
-    assert!(backdrop_red(&mut renderer, &ctx, past) < 20, "a full pass leaves {past:?} clear");
+    // A new texture holds anything until it is drawn.
+    mark_backdrop(&mut renderer, &ctx, past);
+    let desktop = scene.parent(spot).unwrap();
+    scene.set_position(desktop, 1, 0);
+    screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &[]);
+    assert!(backdrop_red(&mut renderer, &ctx, past) < 20, "a full pass does not draw {past:?}");
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
     assert!(backdrop_red(&mut renderer, &ctx, past) > 230);
 }
@@ -2163,10 +2172,7 @@ fn glass_that_appears_draws_its_backdrop_in_a_frame_only_a_commit_asked_for() {
     let windows = scene.tree_create(root);
     let _glass = glass_window(&mut scene, &ctx, windows, (10, 10), (80, 50), None);
     asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (270, 160)) < 20,
-        "far from the glass the backdrop is left clear"
-    );
+    mark_backdrop(&mut renderer, &ctx, (270, 160));
     let _new = glass_window(&mut scene, &ctx, windows, (230, 130), (80, 60), None);
     asked_frame(&mut renderer, &ctx, &scene, drew(150, 100, 4, 4, None));
     assert!(
