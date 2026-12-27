@@ -32,7 +32,7 @@ Open Start with `Super`, `Ctrl+Esc` or its button. Settings > Start Menu picks t
 - **Control Panel** lists settings programs and the everyday Settings pages. `Delete` hides a page, and Settings > Start Menu shows it again.
 - **Recent Items** are shared with GTK programs. A right click takes one file off, and Clear Recent Items at the foot empties the list for every program, and the lines typed in Run. `[privacy] recent_files = false` turns it off.
 
-**Run...** (`Super+R`) starts a program by its command or its name in Start, and opens a path, a folder of your home folder (`documents`) or a web address (`www.wikipedia.org`, `localhost:8000`). `notepad`, `calc`, `mspaint`, `charmap`, `taskmgr`, `explorer`, `control` and `cmd` start Reprise's programs. The arrow lists the last lines typed; `Delete` on one takes it off. When a program fails at once, a box shows its last line.
+**Run...** (`Super+R`) starts a program by its command or its name in Start, and opens a path, a folder of your home folder (`documents`), a web address (`www.wikipedia.org`, `localhost:8000`) or one of another program (`mailto:bob@example.com`, `steam://run/1`). `notepad`, `calc`, `mspaint`, `charmap`, `taskmgr`, `explorer`, `control` and `cmd` start Reprise's programs. The arrow lists the last lines typed; `Delete` on one takes it off. When a program fails at once, a box shows its last line.
 
 **Search** with `Super+Space`, or by typing in Start:
 

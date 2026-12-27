@@ -520,6 +520,7 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ("run_not_found", Dialog::run_not_found("nothing")),
         ("run_waits", Dialog::run_waits()),
         ("run_other_computer", Dialog::run_other_computer("file://nas/share", "smb://nas/share")),
+        ("run_no_opener", Dialog::run_no_opener("steam://run/1")),
         ("not_utf8_program", Dialog::not_utf8_program("Run", &tool)),
         ("log_off", Dialog::log_off(Leave::SwitchUser { live: false })),
         ("turn_off", Dialog::turn_off(&h.state.config.power, false)),
@@ -974,6 +975,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "run_not_found",
         "run_waits",
         "run_other_computer",
+        "run_no_opener",
         "not_utf8_program",
     ];
     let mut h = Harness::new();
