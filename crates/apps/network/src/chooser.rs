@@ -864,11 +864,15 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
     );
     // The bars take their own column: the lines left of them end a tag gap short.
     let text_end = bars_x - k * TAG_GAP;
-    let mut name_end = text_end;
-    if !row.tag.is_empty() {
-        let w = ctx.text.measure(&row.tag, false, px);
-        let tag_x = text_end - w;
-        name_end = tag_x - k * (STAR_W + TAG_GAP);
+    let name_x = r.x + TEXT_X;
+    let name = row.ap.ssid.shown();
+    let w = ctx.text.measure(&row.tag, false, px);
+    let tag_x = text_end - w;
+    let beside_tag = tag_x - k * (STAR_W + TAG_GAP) - name_x;
+    // A tag that would cut the name to less than half the row is left out.
+    let tagged =
+        !row.tag.is_empty() && beside_tag >= ctx.text.measure(&name, true, px).min(r.width / 2);
+    if tagged {
         ctx.text.draw_tall(
             c,
             ctx.text.line_box(Rect::new(tag_x, name_y, w, line_h), false, px),
@@ -881,9 +885,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
         );
         sprite(c, tag_x - k * STAR_W, name_y + lift + k * 3, &STAR, ink, k);
     }
-    let name_x = r.x + TEXT_X;
-    let name_w = (name_end - name_x).max(0);
-    let name = row.ap.ssid.shown();
+    let name_w = if tagged { beside_tag } else { (text_end - name_x).max(0) };
     let name = ctx.text.ellipsize(&name, name_w, true, px);
     let name_r = ctx.text.line_box(Rect::new(name_x, name_y, name_w, line_h), true, px);
     (ctx.text).draw_tall(c, name_r, r, &name, true, ink, Align::Left, px);
@@ -1530,6 +1532,13 @@ mod tests {
         }
     }
 
+    fn drawn_row(ctx: &Ctx, row: &NetRow, width: i32) -> Canvas {
+        let r = Rect::new(0, 0, width, ctx.theme.text.len(ROW_H));
+        let mut canvas = Canvas::new(r.width as u32, r.height as u32);
+        draw_row(&mut canvas, ctx, &ctx.theme.paint(), r, row, false);
+        canvas
+    }
+
     #[test]
     fn the_security_line_ends_short_of_the_signal_bars() {
         reprisekit::pins::fonts();
@@ -1540,25 +1549,40 @@ mod tests {
             NetRow { ap, tag: String::new() }
         };
         let u = ctx.theme.text;
-        let k = u.small();
-        let r = Rect::new(0, 0, u.len(240), u.len(ROW_H));
-        let column = r.right() - k * (BARS_RIGHT + signalbars::WIDTH + TAG_GAP);
-        let paint = ctx.theme.paint();
-        let draw = |row: &NetRow| {
-            let mut canvas = Canvas::new(r.width as u32, r.height as u32);
-            draw_row(&mut canvas, &ctx, &paint, r, row, false);
-            canvas
-        };
-        let secured = draw(&row(nm::Security::Psk));
-        let open = draw(&row(nm::Security::Open));
+        let width = u.len(240);
+        let column = width - u.small() * (BARS_RIGHT + signalbars::WIDTH + TAG_GAP);
+        let secured = drawn_row(&ctx, &row(nm::Security::Psk), width);
+        let open = drawn_row(&ctx, &row(nm::Security::Open), width);
         for y in u.len(CAPTION_Y)..u.len(CAPTION_Y + LINE_H) {
-            for x in column..r.right() {
+            for x in column..width {
                 assert_eq!(
                     secured.get(x, y),
                     open.get(x, y),
                     "the bars' column at ({x}, {y}) holds no caption"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_tag_that_leaves_the_name_less_than_half_the_row_is_not_drawn() {
+        reprisekit::pins::fonts();
+        let (ctx, _) = themed(reprisekit::interface::Interface::Glass, 200, "Tahoma");
+        let base = chooser().rows[0].ap.clone();
+        let row = |name: &str, tag: &str| {
+            let ap = nm::AccessPoint { ssid: name.into(), ..base.clone() };
+            NetRow { ap, tag: tag.into() }
+        };
+        // 190 px is the row of a window on a 640x480 screen.
+        for (name, width, shown) in [
+            ("Coffee House Guests", 480, true),
+            ("Coffee House Guests", 300, false),
+            ("ab", 300, true),
+            ("Coffee House Guests", 190, false),
+        ] {
+            let [with, without] =
+                ["Connected", ""].map(|tag| drawn_row(&ctx, &row(name, tag), width));
+            assert_eq!(with != without, shown, "{name} in {width} px");
         }
     }
 
