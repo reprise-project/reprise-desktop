@@ -1278,21 +1278,20 @@ fn a_press_in_the_rename_box_finds_the_byte_under_it_in_every_mode() {
 #[test]
 fn the_rename_field_is_the_whole_box_in_every_mode() {
     let (text, px) = rend();
-    let theme = Theme::default();
-    for mode in [Mode::List, Mode::Details, Mode::Thumbnails, Mode::Tiles, Mode::Icons] {
-        let mut sv = view(3);
-        sv.mode = mode;
-        sv.edit = Some((1, TextEdit::new("item1", true)));
-        let lay = layout(&sv, Rect::new(0, 0, 400, 300), &ControlMetrics::CLASSIC);
-        let mut c = shot(&sv, &lay, &classic_paint(&theme.colors, 1), &text, px);
-        let spot = c.take_spot().expect("the rename box reports its field");
-        let b = rename_rect(&sv, &lay, 1, &text, px).expect("entry 1 renames");
-        assert_eq!(spot.field, b, "{mode:?}");
-        assert_eq!(
-            c.get(b.x, b.y + b.height / 2),
-            theme.colors.window_frame.argb(),
-            "{mode:?}: the box's left border"
-        );
+    let dark = crate::schemes::scheme("High Contrast Black").unwrap();
+    for cs in [ColorScheme::DEFAULT, dark] {
+        for mode in [Mode::List, Mode::Details, Mode::Thumbnails, Mode::Tiles, Mode::Icons] {
+            let mut sv = view(3);
+            sv.mode = mode;
+            sv.edit = Some((1, TextEdit::new("item1", true)));
+            let lay = layout(&sv, Rect::new(0, 0, 400, 300), &ControlMetrics::CLASSIC);
+            let mut c = shot(&sv, &lay, &classic_paint(&cs, 1), &text, px);
+            let spot = c.take_spot().expect("the rename box reports its field");
+            let b = rename_rect(&sv, &lay, 1, &text, px).expect("entry 1 renames");
+            assert_eq!(spot.field, b, "{mode:?}");
+            let edge = c.get(b.x, b.y + b.height / 2);
+            assert_eq!(edge, cs.window_text.argb(), "{mode:?} on {:?}: the left border", cs.window);
+        }
     }
 }
 
