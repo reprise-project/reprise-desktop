@@ -7,6 +7,7 @@ use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 const CREATE_RULESET_VERSION: libc::c_uint = 1;
 const RULE_PATH_BENEATH: libc::c_int = 1;
 
+pub const ACCESS_FS_EXECUTE: u64 = 1;
 pub const ACCESS_FS_READ_FILE: u64 = 1 << 2;
 pub const ACCESS_FS_READ_DIR: u64 = 1 << 3;
 pub const ACCESS_NET_BIND_TCP: u64 = 1;
@@ -115,8 +116,8 @@ impl Ruleset {
         Ok(())
     }
 
-    /// Restricts the calling thread to the ruleset.
-    pub fn restrict_self(self) -> io::Result<()> {
+    /// Restricts the calling thread to the ruleset. Async-signal-safe, for a child before its exec.
+    pub fn restrict_self(&self) -> io::Result<()> {
         // SAFETY: self.0 is an open Landlock ruleset fd; no flags.
         if unsafe { libc::syscall(libc::SYS_landlock_restrict_self, self.0.as_raw_fd(), 0) } != 0 {
             return Err(io::Error::last_os_error());

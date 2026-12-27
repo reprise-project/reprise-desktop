@@ -386,12 +386,12 @@ impl Jail {
     }
 }
 
-/// EPERM for calls that reach kernel code or keys no thumbnail needs, and for every call of another
-/// arch; the program goes on.
-fn refused() -> Vec<libc::sock_filter> {
+/// EPERM for calls that reach kernel code or keys no thumbnail or archive needs, for `more`, for
+/// the limits of another process and for every call of another arch; the program goes on.
+pub(crate) fn refused(more: &[libc::c_long]) -> Vec<libc::sock_filter> {
     let refuse = seccomp::refuse(libc::EPERM);
     let mut f = seccomp::native(refuse);
-    for call in [
+    for &call in [
         libc::SYS_bpf,
         libc::SYS_perf_event_open,
         libc::SYS_userfaultfd,
@@ -412,9 +412,19 @@ fn refused() -> Vec<libc::sock_filter> {
         libc::SYS_fsmount,
         libc::SYS_fspick,
         libc::SYS_mount_setattr,
-    ] {
+    ]
+    .iter()
+    .chain(more)
+    {
         f.extend(seccomp::refuse_call(seccomp::nr(call), libc::EPERM));
     }
+    f.extend([
+        seccomp::jump(libc::BPF_JEQ, seccomp::nr(libc::SYS_prlimit64), 0, 4),
+        seccomp::load(seccomp::arg(0)),
+        seccomp::jump(libc::BPF_JEQ, 0, 0, 1),
+        seccomp::ret_allow(),
+        refuse,
+    ]);
     // A network namespace does not hold back vsock, and AF_ALG is the kernel's crypto code.
     f.extend([
         seccomp::jump(libc::BPF_JEQ, seccomp::nr(libc::SYS_socket), 0, 4),
@@ -433,7 +443,7 @@ fn filter_bytes() -> Vec<u8> {
         let (code, k) = (i.code.to_ne_bytes(), i.k.to_ne_bytes());
         [code[0], code[1], i.jt, i.jf, k[0], k[1], k[2], k[3]]
     };
-    refused().iter().flat_map(bytes).collect()
+    refused(&[]).iter().flat_map(bytes).collect()
 }
 
 /// For a scope's description.
