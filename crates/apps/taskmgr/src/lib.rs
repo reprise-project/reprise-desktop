@@ -124,6 +124,9 @@ pub(crate) const END_WAIT: Duration = Duration::from_secs(5);
 /// That time starts once the close is with the desktop: only a window list asked this long past
 /// [`END_WAIT`] says whether a program answered.
 const CLOSE_LATE: Duration = Duration::from_secs(1);
+/// What runs as another user under the user's own, as `sudo` does, may end with them: the password
+/// is asked for only what still runs this long after their signal.
+const ENDS_ALONG: Duration = Duration::from_millis(300);
 
 const SIGTERM: i32 = 15;
 const SIGKILL: i32 = 9;
@@ -351,7 +354,7 @@ pub(crate) enum Reach {
 type Started = Result<elevated::Helper, elevated::Failure>;
 
 /// Signals other users' processes through the helper ([`elevated::end_all`]).
-type EndElevated = fn(u64, Vec<(i32, u64)>, i32, Poster<elevated::Signalled>);
+type EndElevated = fn(u64, Vec<(i32, u64)>, i32, Duration, Poster<elevated::Signalled>);
 
 /// One End Process's processes the helper was asked to end, until it answers.
 struct EndingElevated {
@@ -1615,7 +1618,7 @@ impl TaskMgr {
                 }
                 if !others.is_empty() {
                     let keys = others.iter().map(|h| (h.pid, h.start)).collect();
-                    let call = self.signal_elevated(keys, SIGTERM);
+                    let call = self.signal_elevated(keys, SIGTERM, !own.is_empty());
                     self.ending_elevated.push(EndingElevated { call, name, own, others });
                 }
             }
@@ -1631,9 +1634,10 @@ impl TaskMgr {
                 worker::kill_scope(unit, SIGKILL);
             }
             Ask::EndNow(Target::Processes(procs)) => {
-                let mut others = Vec::new();
+                let (mut own, mut others) = (false, Vec::new());
                 for h in &procs {
                     match reprisebus::pidfd::signal(&h.fd, SIGKILL) {
+                        Ok(()) => own = true,
                         Err(e) if self.denied(&e) => others.push((h.pid, h.start)),
                         Err(e) if e.raw_os_error() != Some(libc::ESRCH) => {
                             log::warn!("end process {} now: {e}", h.pid);
@@ -1642,7 +1646,7 @@ impl TaskMgr {
                     }
                 }
                 if !others.is_empty() {
-                    self.signal_elevated(others, SIGKILL);
+                    self.signal_elevated(others, SIGKILL, own);
                 }
             }
             Ask::StopService(job) => self.run_service_job(job),
@@ -1651,12 +1655,14 @@ impl TaskMgr {
         Reply::redraw_all()
     }
 
-    /// Returns the call's number, which the helper's report carries.
-    fn signal_elevated(&mut self, procs: Vec<(i32, u64)>, sig: i32) -> u64 {
+    /// `own`: some of the user's own were signalled with them. Returns the call's number, which the
+    /// helper's report carries.
+    fn signal_elevated(&mut self, procs: Vec<(i32, u64)>, sig: i32, own: bool) -> u64 {
         let call = self.next_call;
         self.next_call += 1;
         let told = self.signalled.0.clone();
-        (self.end_elevated)(call, procs, sig, told);
+        let after = if own { ENDS_ALONG } else { Duration::ZERO };
+        (self.end_elevated)(call, procs, sig, after, told);
         call
     }
 
