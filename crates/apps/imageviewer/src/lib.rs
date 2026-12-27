@@ -110,6 +110,8 @@ struct Viewer {
     blank: Blank,
     /// None for a compressed folder's picture.
     watch: Option<reprisefs::folderwatch::Watch>,
+    /// The folder did not list last time. One that was gone has no watch.
+    unlisted: bool,
     /// The shown picture's file may have changed since it was read.
     stale: bool,
     /// The shown picture's file as it was when it was last read, also when it was no picture then.
@@ -233,6 +235,7 @@ impl Viewer {
             whole: false,
             blank: Blank::Nothing,
             watch: None,
+            unlisted: false,
             stale: false,
             read: None,
             generation: load::Generation::default(),
@@ -573,6 +576,10 @@ impl Viewer {
                 self.blank = Blank::Failed(file.why);
             }
             Msg::Unchanged => return false,
+            Msg::Unlisted => {
+                self.unlisted = true;
+                return false;
+            }
             Msg::Listed { dir, order, early, pictures } => {
                 // A folder listed already keeps its order until the new listing is in it too.
                 let listed = self.folder.pictures.len() > 1;
@@ -583,6 +590,7 @@ impl Viewer {
                 {
                     return false;
                 }
+                self.unlisted = false;
                 self.folder.listed(pictures);
             }
             Msg::ListedArchive { zip, inner_dir, pictures } => {

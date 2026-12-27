@@ -3771,8 +3771,25 @@ fn next_follows_the_pictures_that_come_into_and_leave_the_folder() {
     std::fs::write(&b, bmp(2, 2)).unwrap();
     until(&mut v, &|v| v.folder.pictures == both);
 
-    v.watch = None;
+    std::fs::write(&a, bmp(2, 2)).unwrap();
+    until(&mut v, &|v| !v.folder.gone);
     let away = dir.path().with_extension("away");
+    std::fs::rename(dir.path(), &away).unwrap();
+    until(&mut v, &|v| v.unlisted);
+    assert!(!v.folder.gone);
+    std::fs::create_dir(dir.path()).unwrap();
+    std::fs::write(&c, bmp(3, 3)).unwrap();
+    v.event(MAIN, Event::Focus(true), &mut test_ctx());
+    assert_eq!(v.folder.pictures, [a.clone(), c.clone()], "made anew after the last wake");
+    reprisebus::testbus::until("the folder made anew is watched", || {
+        v.watch.as_ref().is_some_and(|w| w.added())
+    });
+    std::fs::remove_file(&c).unwrap();
+    std::fs::write(&b, bmp(2, 2)).unwrap();
+    until(&mut v, &|v| v.folder.pictures == both);
+
+    v.watch = None;
+    std::fs::remove_dir_all(&away).unwrap();
     std::fs::rename(dir.path(), &away).unwrap();
     std::fs::create_dir(dir.path()).unwrap();
     v.relist();
