@@ -168,7 +168,7 @@ To switch back (for example, to SDDM), run this and reboot:
 On Ubuntu and Debian, switch back this way instead, and reboot:
 
 - **GDM:** `echo /usr/sbin/gdm3 | sudo tee /etc/X11/default-display-manager`, then `sudo dpkg-reconfigure gdm3`.
-- **SDDM or LightDM:** `sudo apt-mark unhold sddm`, then `sudo apt install --reinstall sddm`.
+- **SDDM or LightDM:** `echo /usr/bin/sddm | sudo tee /etc/X11/default-display-manager` (LightDM: `/usr/sbin/lightdm`), then `sudo apt-mark unhold sddm` and `sudo apt install --reinstall sddm`.
 
 Before you switch back, turn off remote logins or run `sudo systemctl disable --now reprise-login-rdp.socket` to free the Remote Desktop port.
 
