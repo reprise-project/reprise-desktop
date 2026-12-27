@@ -1,3 +1,4 @@
+use super::at::{c_path, cwd, rename_free_by};
 use super::fileio::{LinkRefused, create_temp_named, save_error, write_in_place};
 use super::mounts::mount_under;
 use super::put::{
@@ -173,21 +174,6 @@ fn a_temp_file_never_opens_what_a_planted_link_at_its_name_leads_to() {
     io::Write::write_all(&mut f, b"new").unwrap();
     assert_eq!(made, names[1]);
     assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
-}
-
-#[test]
-fn a_link_landing_refuses_a_taken_name_and_moves_onto_a_free_one() {
-    let t = tempfile::tempdir().unwrap();
-    let (tmp, taken, free) =
-        (t.path().join(".Shot.tmp"), t.path().join("Shot.png"), t.path().join("Shot (2).png"));
-    fs::write(&tmp, "new").unwrap();
-    fs::write(&taken, "older").unwrap();
-    let refused = link_over(&tmp, &taken).unwrap_err();
-    assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(fs::read_to_string(&taken).unwrap(), "older");
-    link_over(&tmp, &free).unwrap();
-    assert_eq!(fs::read_to_string(&free).unwrap(), "new");
-    assert!(!tmp.exists());
 }
 
 #[test]
@@ -4237,7 +4223,6 @@ fn removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_that_the_mount_ch
 
 #[test]
 fn a_file_system_without_noreplace_links_a_free_name_and_never_renames_over() {
-    use super::at::{c_path, cwd, rename_free_by};
     let t = tempfile::tempdir().unwrap();
     let (from, taken, free) = (t.path().join("tmp"), t.path().join("a"), t.path().join("b"));
     let folder = t.path().join("folder");
@@ -4265,6 +4250,68 @@ fn a_file_system_without_noreplace_links_a_free_name_and_never_renames_over() {
     rename_free_by(rename, (cwd(), &from_c), (cwd(), &to)).unwrap();
     assert_eq!(fs::read(&free).unwrap(), b"ours");
     assert!(!from.exists());
+}
+
+#[test]
+fn a_file_system_without_noreplace_or_links_takes_the_name_before_the_file_does() {
+    const REPLACES: &str = "the drive replaces files";
+    const REFUSES: &str = "the server replaces no file";
+    const SAVED: &str = "another program saved over ours";
+    const LOST: &str = "the answer of the rename got lost";
+    const OTHER: &str = "the drives differ";
+    const DENIED: &str = "the file may not leave its folder";
+    const FULL: &str = "a full drive takes no new file";
+    for case in [REPLACES, REFUSES, SAVED, LOST, OTHER, DENIED, FULL] {
+        // No link reaches from one drive to another.
+        let (near, far) = crate::testfs::two_drives();
+        let (from, to) = (near.file("part", "ours"), far.path().join("photo.jpg"));
+        let may_write = |mode| fs::set_permissions(far.path(), fs::Permissions::from_mode(mode));
+        if case == FULL {
+            may_write(0o500).unwrap();
+        }
+        let rename = |flags| {
+            let refuse = |errno| Err(io::Error::from_raw_os_error(errno));
+            if flags == libc::RENAME_NOREPLACE {
+                return refuse(libc::EINVAL);
+            }
+            let held = fs::read(&to).ok();
+            match case {
+                REFUSES if held.is_some() => return refuse(libc::EPERM),
+                REFUSES => {}
+                FULL => may_write(0o700)?,
+                OTHER => return refuse(libc::EXDEV),
+                DENIED => return refuse(libc::EACCES),
+                _ => assert_eq!(held.as_deref(), Some(&b""[..]), "{case}: the name is ours"),
+            }
+            fs::copy(&from, &to)?;
+            fs::remove_file(&from)?;
+            if case == LOST { refuse(libc::EPERM) } else { Ok(()) }
+        };
+        let put = || {
+            let (from, to) = (c_path(&from).unwrap(), c_path(&to).unwrap());
+            rename_free_by(rename, (cwd(), &from), (cwd(), &to)).map_err(|e| e.raw_os_error())
+        };
+        let done = std::thread::scope(|s| {
+            if case != SAVED {
+                return put();
+            }
+            dead::hold("name held", &to);
+            let put = s.spawn(put);
+            dead::reached_soon("name held", &to);
+            fs::write(&to, "theirs").unwrap();
+            dead::let_go("name held", &to);
+            put.join().unwrap()
+        });
+        let (answer, there, left) = match case {
+            REPLACES | REFUSES | FULL => (Ok(()), Some("ours"), false),
+            SAVED => (Err(Some(libc::EEXIST)), Some("theirs"), true),
+            LOST => (Err(Some(libc::EPERM)), Some("ours"), false),
+            DENIED => (Err(Some(libc::EACCES)), None, true),
+            _ => (Err(Some(libc::EXDEV)), None, true),
+        };
+        let now = fs::read_to_string(&to).ok();
+        assert_eq!((done, now.as_deref(), from.exists()), (answer, there, left), "{case}");
+    }
 }
 
 /// `src` holding `a.txt`, `sub/c.txt` and a link `ln` to `outside/kept.txt`, copied to `copy`.

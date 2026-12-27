@@ -978,13 +978,7 @@ impl Spot {
         };
         match super::at::id_now(self.dir.as_fd(), &self.name) {
             Ok(now) if now == (old.dev(), old.ino()) => {
-                let cannot_replace = matches!(
-                    e.raw_os_error(),
-                    Some(
-                        libc::EEXIST | libc::EPERM | libc::EXDEV | libc::ENOSYS | libc::EOPNOTSUPP
-                    )
-                );
-                let done = match cannot_replace && old.is_file() {
+                let done = match super::at::cannot_replace(&e) && old.is_file() {
                     true => {
                         let flags = libc::O_RDONLY | libc::O_NOFOLLOW;
                         let new = open_at(self.dir.as_fd(), tmp, flags).map(File::from);
