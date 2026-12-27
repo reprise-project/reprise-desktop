@@ -45,7 +45,7 @@ use repriseapp::{
     App, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Child, Ctx, DropForm, Event, Extended, FileDrop,
     KeyInput, MAIN, PointerInput, Reply, Start, Waker, WinId,
 };
-use reprisefs::archivecopy::ZipOrigin;
+use reprisefs::archivecopy::{Sum, ZipEntry, ZipOrigin};
 use reprisefs::recovery::Claim;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{self, Axis, ScrollHit};
@@ -101,9 +101,9 @@ struct Notepad {
     settings_path: Option<PathBuf>,
     bar: Bar,
     path: Option<std::path::PathBuf>,
-    /// The zip the document was copied out of, the path inside it, and whether a Yes to updating
-    /// the zip was given, after which saves update it without asking.
-    zip_entry: Option<(PathBuf, PathBuf, bool)>,
+    /// The file of a zip that the document was copied out of, and whether a Yes to updating the zip
+    /// was given, after which saves update it without asking.
+    zip_entry: Option<(ZipEntry, bool)>,
     /// The password-protected zip the document came out of: saves cannot update it and offer Save
     /// As.
     locked_zip: Option<PathBuf>,
@@ -111,6 +111,8 @@ struct Notepad {
     origin_read: Option<OriginRead>,
     /// The save into `zip_entry`'s zip while it runs, with its progress box.
     zip_save: JobBox,
+    /// What `zip_save` writes: `zip_entry` as seen once it landed.
+    zip_writes: Option<Sum>,
     /// `path` as it was opened or last saved; a save asks first when the file no longer matches.
     stamp: Option<Stamp>,
     /// Where the recovery file of the document goes ([`reprisefs::recovery::beside`]).
@@ -268,6 +270,7 @@ impl Notepad {
             locked_zip: None,
             origin_read: None,
             zip_save: JobBox::default(),
+            zip_writes: None,
             path: None,
             dragging: None,
             thumb: ThumbDrag::default(),
@@ -703,7 +706,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 }
 
 /// What the zip that `path` was copied out of lets its saves do. Read on a thread: its central
-/// directory may be large or on a slow mount.
+/// directory and the copy may be large or on a slow mount.
 fn read_origin(path: Option<&Path>) -> Option<OriginRead> {
     let path = path?;
     let zip = reprisefs::archivecopy::origin(path)?;
@@ -726,9 +729,7 @@ impl Notepad {
             return;
         };
         match rx.recv_timeout(ORIGIN_WAIT) {
-            Ok(Some(ZipOrigin::Updatable(zip, inner))) => {
-                self.zip_entry = Some((zip, inner, false));
-            }
+            Ok(Some(ZipOrigin::Updatable(entry))) => self.zip_entry = Some((entry, false)),
             Ok(Some(ZipOrigin::Locked(zip))) => self.locked_zip = Some(zip),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => self.origin_read = Some((zip, rx)),
             Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}

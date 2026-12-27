@@ -286,6 +286,7 @@ fn zips_in_a_zip_open_in_tabs_beside_it_and_the_files_after_them_still_open() {
 
 #[test]
 fn a_file_saved_back_into_a_compressed_folder_opens_again_as_it_was_saved() {
+    use reprisefs::archivecopy::{Sum, ZipEntry};
     use reprisefs::extract::ArchiveJob;
     let (_dir, zip) = pack();
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), "docs".into()));
@@ -294,8 +295,9 @@ fn a_file_saved_back_into_a_compressed_folder_opens_again_as_it_was_saved() {
     let text = "inside, and a good deal longer".to_string();
     let undo = reprisefs::undo::SharedUndo::default();
     let bytes = text.clone().into_bytes();
-    let mut save =
-        ArchiveJob::update_entry(zip.clone(), "docs/a.txt".into(), bytes, None, undo, || {});
+    let seen = Some(Sum::of(b"inside"));
+    let entry = ZipEntry { zip: zip.clone(), inner: "docs/a.txt".into(), seen };
+    let mut save = ArchiveJob::update_entry(entry, bytes, None, undo, || {});
     until("the save ends", || {
         save.poll();
         save.is_finished()

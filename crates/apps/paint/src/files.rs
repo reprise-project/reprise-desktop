@@ -211,7 +211,7 @@ impl Paint {
         // For a copy out of a zip that Paint saves, the Yes also updates the zip, so the save asks
         // nothing more.
         let into_zip = self.zip_entry.as_ref().filter(|_| self.writable().is_some());
-        let text = match into_zip.and_then(|(zip, _, _)| name(zip)) {
+        let text = match into_zip.and_then(|(entry, _)| name(&entry.zip)) {
             Some(zip) => reprisekit::kit_tr!(
                 "save-changes-archive",
                 kind = "picture",
@@ -302,6 +302,12 @@ impl Paint {
                 self.after_save = None;
                 Reply::redraw_all()
             }
+            (Prompt::EntryChanged(now, then), Some(0)) => {
+                if let Some((entry, _)) = &mut self.zip_entry {
+                    entry.seen = now;
+                }
+                self.answered(Prompt::Update(then), Some(0))
+            }
             (Prompt::ReadOnly(then), Some(0)) | (Prompt::Update(then), Some(1)) => {
                 self.after_save = then;
                 self.saveas_dialog()
@@ -344,8 +350,8 @@ impl Paint {
     fn save_own(&mut self, path: PathBuf, how: Still, then: Option<Then>) -> Reply {
         let zip = match &self.zip_entry {
             None => return self.start_save(how, Dest::File(path, After::Then(then)), false),
-            Some((_, _, true)) => return self.start_save(how, Dest::Zip(then), false),
-            Some((zip, _, false)) => zip,
+            Some((_, true)) => return self.start_save(how, Dest::Zip(then), false),
+            Some((entry, false)) => &entry.zip,
         };
         let text = tr!("update-archive", name = names::of(&path), archive = names::of(zip));
         let buttons = vec![
@@ -364,26 +370,25 @@ impl Paint {
     }
 
     fn agree_to_zip(&mut self) {
-        if let Some(z) = &mut self.zip_entry {
-            z.2 = true;
+        if let Some((_, agreed)) = &mut self.zip_entry {
+            *agreed = true;
         }
     }
 
     /// Writes `bytes` into the picture's zip, then over its copy. The windows take no input until
     /// the job ends ([`Paint::zip_saved`]), and `then` runs once it did.
     pub(crate) fn update_zip(&mut self, bytes: Vec<u8>, then: Option<Then>) {
-        let (Some((path, _)), Some((zip, inner, _))) = (self.writable(), self.zip_entry.clone())
-        else {
+        let (Some((path, _)), Some((entry, _))) = (self.writable(), self.zip_entry.clone()) else {
             return;
         };
-        let names = (names::of(&path), names::of(&zip));
+        let names = (names::of(&path), names::of(&entry.zip));
         let undo = match cfg!(test) {
             true => reprisefs::undo::SharedUndo::default(),
             false => reprisefs::undo::SharedUndo::session(),
         };
+        self.zip_writes = Some(Sum::of(&bytes));
         let job = reprisefs::extract::ArchiveJob::update_entry(
-            zip,
-            inner,
+            entry,
             bytes,
             Some(path),
             undo,
@@ -401,6 +406,9 @@ impl Paint {
         let then = self.zip_then.take();
         match ended {
             Ended::Done => {
+                if let Some((entry, _)) = &mut self.zip_entry {
+                    entry.seen = self.zip_writes.take();
+                }
                 self.doc.dirty = false;
                 self.doc.untold = None;
                 self.stamp = self.path.as_deref().and_then(Stamp::of);
@@ -410,6 +418,16 @@ impl Paint {
             Ended::Failed(text) => {
                 log::warn!("update a zip: {text}");
                 self.save_refused(text);
+                Reply::redraw_all()
+            }
+            Ended::Changed(now) => {
+                let name = self.path.as_deref().map(names::of).unwrap_or_default();
+                let text = match now {
+                    Some(_) => reprisekit::kit_tr!("changed-on-disk", name = name),
+                    None => reprisekit::kit_tr!("gone-from-disk", name = name),
+                };
+                let buttons = vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
+                self.ask(text, buttons, 1, Prompt::EntryChanged(now, then));
                 Reply::redraw_all()
             }
             Ended::Cancelled => Reply::redraw_all(),
@@ -735,7 +753,7 @@ impl Paint {
         self.stamp = read.stamp;
         self.beside = read.beside;
         match read.zip {
-            Some(ZipOrigin::Updatable(zip, inner)) => self.zip_entry = Some((zip, inner, false)),
+            Some(ZipOrigin::Updatable(entry)) => self.zip_entry = Some((entry, false)),
             Some(ZipOrigin::Locked(zip)) => self.locked_zip = Some(zip),
             None => {}
         }

@@ -666,7 +666,7 @@ Reprise writes only into a zip, never into a tar or 7z. It must be a regular fil
 - A zip made from files that a crash cut short stays as a hidden file. The next zip made in that folder deletes it for good once nothing has written to it for a day.
 - Hard links to the zip, extra fields and the comments of its entries do not carry over.
 
-**Adding and saving.** Added files are walked without following links, at most 1,000,000 entries and 90% of the free space. Pipes, sockets and devices stay out. A file never replaces a folder, nor a folder a file, and nothing goes in below a file or link the zip holds. If a file from a sandboxed program cannot be copied first, nothing goes in. A save is at most 256 MiB.
+**Adding and saving.** Added files are walked without following links, at most 1,000,000 entries and 90% of the free space. Pipes, sockets and devices stay out. A file never replaces a folder, nor a folder a file, and nothing goes in below a file or link the zip holds. If a file from a sandboxed program cannot be copied first, nothing goes in. A save is at most 256 MiB, and replaces a file only while the zip holds what was opened or saved last; for anything else the program asks first.
 
 **Delete and Rename.** Delete is refused for a zip with other hard links, which would keep the contents, and for one with a name that leads out of its folder. Both are refused for an item that holds a link, and Delete also for one that holds a special file. A new name must hold no slash, not be `.` or `..`, and be free.
 

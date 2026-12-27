@@ -514,7 +514,8 @@ impl Explorer {
                     | ArchiveEvent::Unread { .. }
                     | ArchiveEvent::Unflushed { .. }
                     | ArchiveEvent::Locked { .. }
-                    | ArchiveEvent::Unkept { .. } => {}
+                    | ArchiveEvent::Unkept { .. }
+                    | ArchiveEvent::Changed { .. } => {}
                     ArchiveEvent::Finished => {
                         let out = d.landed && d.failed.is_none() && !d.job.meter().cancelled();
                         d.out = Some(out);

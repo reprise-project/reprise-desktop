@@ -13,18 +13,13 @@ impl Notepad {
         self.save_in(self.format, Some(self.stamp))
     }
 
-    /// [`SHOW_OTHER`] is offered unless the file is `gone`.
-    fn changed_box(&self, path: &Path, gone: bool) -> MsgBox {
-        let name = names::of(path);
-        let mut buttons = vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
+    fn changed_box(&self, gone: bool) -> MsgBox {
+        let name = self.doc_name();
         let text = match gone {
-            true => tr!("gone-from-disk", name = name),
-            false => {
-                buttons.push(tr!("show-other-text"));
-                reprisekit::kit_tr!("changed-on-disk", name = name)
-            }
+            true => reprisekit::kit_tr!("gone-from-disk", name = name),
+            false => reprisekit::kit_tr!("changed-on-disk", name = name),
         };
-        self.warn_box(text).buttons(buttons, 1)
+        self.warn_box(text).yes_no(1)
     }
 
     /// Yes writes over the file as `seen` when the box came up; one that changed again asks again.
@@ -92,7 +87,10 @@ impl Notepad {
         use saving::Found;
         match found {
             Found::Changed(seen) => {
-                let b = self.changed_box(&p, seen.is_none());
+                let mut b = self.changed_box(seen.is_none());
+                if seen.is_some() {
+                    b.fields.buttons.push(tr!("show-other-text"));
+                }
                 self.ask(b, Ask::Changed(seen));
                 false
             }
@@ -137,7 +135,7 @@ impl Notepad {
         }
         if self.zip_entry.is_some() {
             self.format = format;
-            if self.zip_entry.as_ref().is_some_and(|z| z.2) {
+            if self.zip_entry.as_ref().is_some_and(|(_, agreed)| *agreed) {
                 self.update_zip();
             } else {
                 let b = self.update_box(p);
@@ -154,12 +152,19 @@ impl Notepad {
         self.saving()
             || self.zip_save.running()
             || (self.asks.iter()).any(|(_, ask)| {
-                matches!(ask, Ask::Changed(_) | Ask::ReadOnly | Ask::Update | Ask::Unheld(None))
+                matches!(
+                    ask,
+                    Ask::Changed(_)
+                        | Ask::EntryChanged(_)
+                        | Ask::ReadOnly
+                        | Ask::Update
+                        | Ask::Unheld(None)
+                )
             })
     }
 
     fn update_box(&self, path: &Path) -> MsgBox {
-        let zip = self.zip_entry.as_ref().map_or_else(String::new, |(z, _, _)| names::of(z));
+        let zip = self.zip_entry.as_ref().map_or_else(String::new, |(e, _)| names::of(&e.zip));
         self.warn_box(tr!("update-archive", name = names::of(path), archive = zip)).yes_no_cancel()
     }
 
@@ -182,15 +187,29 @@ impl Notepad {
     }
 
     fn agree_to_zip(&mut self) {
-        if let Some(z) = &mut self.zip_entry {
-            z.2 = true;
+        if let Some((_, agreed)) = &mut self.zip_entry {
+            *agreed = true;
         }
+    }
+
+    /// Yes writes over what the zip held `now`, as the box came up; a file that changed again asks
+    /// again. No drops the action waiting.
+    pub(crate) fn entry_changed_answered(
+        &mut self,
+        now: Option<Sum>,
+        answer: Option<usize>,
+    ) -> Reply {
+        let yes = answer.filter(|button| *button == 0);
+        if let Some((entry, _)) = self.zip_entry.as_mut().filter(|_| yes.is_some()) {
+            entry.seen = now;
+        }
+        self.update_answered(yes)
     }
 
     /// Writes the document into its zip, then over its copy. The windows take no input until the
     /// job ends ([`Notepad::zip_saved`]); refused while one runs.
     pub(crate) fn update_zip(&mut self) -> bool {
-        let (Some(p), Some((zip, inner, _))) = (self.path.clone(), self.zip_entry.clone()) else {
+        let (Some(p), Some((entry, _))) = (self.path.clone(), self.zip_entry.clone()) else {
             return false;
         };
         if self.zip_save.running() {
@@ -199,14 +218,14 @@ impl Notepad {
         let Some(bytes) = encode(self.edit.lines(), self.format) else {
             return false;
         };
-        let names = (names::of(&p), names::of(&zip));
+        let names = (names::of(&p), names::of(&entry.zip));
         let undo = match cfg!(test) {
             true => reprisefs::undo::SharedUndo::default(),
             false => reprisefs::undo::SharedUndo::session(),
         };
+        self.zip_writes = Some(Sum::of(&bytes));
         let job = reprisefs::extract::ArchiveJob::update_entry(
-            zip,
-            inner,
+            entry,
             bytes,
             Some(p),
             undo,
@@ -221,6 +240,9 @@ impl Notepad {
         use repriseapp::jobbox::Ended;
         match ended {
             Ended::Done => {
+                if let Some((entry, _)) = &mut self.zip_entry {
+                    entry.seen = self.zip_writes.take();
+                }
                 self.stamped_anew(self.path.as_deref().and_then(Stamp::of));
                 self.edit.mark_saved();
                 self.forget_rescued();
@@ -233,6 +255,11 @@ impl Notepad {
                 log::warn!("update a zip: {text}");
                 self.fail(&text);
                 self.pending.cancelled();
+                Reply::redraw_all()
+            }
+            Ended::Changed(now) => {
+                let b = self.changed_box(now.is_none());
+                self.ask(b, Ask::EntryChanged(now));
                 Reply::redraw_all()
             }
             Ended::Cancelled => {
@@ -672,7 +699,7 @@ impl Notepad {
     /// asks nothing more. A zip read only after the box went up gets its own question.
     fn savechanges_box(&self) -> MsgBox {
         let doc = self.doc_name();
-        let text = match self.zip_entry.as_ref().and_then(|(zip, _, _)| zip.file_name()) {
+        let text = match self.zip_entry.as_ref().and_then(|(e, _)| e.zip.file_name()) {
             Some(zip) => reprisekit::kit_tr!(
                 "save-changes-archive",
                 kind = "text",

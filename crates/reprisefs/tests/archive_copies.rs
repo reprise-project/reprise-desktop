@@ -135,11 +135,15 @@ fn a_copy_out_of_a_password_protected_zip_is_locked_not_updatable() {
     let lock = ["--options", "zip:encryption=zipcrypt", "--passphrase", "pw"];
     let locked = zip("locked.zip", &lock);
     for (from, updatable) in [(&open, true), (&locked, false)] {
-        let copy = copy("notes.txt", b"inside");
+        let copy = copy("notes.txt", b"the copy");
         archivecopy::set_origin(&copy, from, Path::new("notes.txt"))
             .expect("mark the scratch folder");
         let want = match updatable {
-            true => archivecopy::ZipOrigin::Updatable(from.clone(), "notes.txt".into()),
+            true => archivecopy::ZipOrigin::Updatable(archivecopy::ZipEntry {
+                zip: from.clone(),
+                inner: "notes.txt".into(),
+                seen: Some(archivecopy::Sum::of(b"the copy")),
+            }),
             false => archivecopy::ZipOrigin::Locked(from.clone()),
         };
         assert_eq!(archivecopy::zip_origin(&copy), Some(want), "{from:?}");

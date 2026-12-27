@@ -3994,7 +3994,7 @@ fn save_as_onto_a_read_only_file_says_so_before_asking_to_replace_it() {
 fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
     let (tmp, path) = read_only_notes();
     let mut np = Notepad::new(Some(path.clone()));
-    np.zip_entry = Some((tmp.path().join("Docs.zip"), "2026/notes.txt".into(), false));
+    np.zip_entry = Some((out_of(&tmp.path().join("Docs.zip")), false));
     np.edit = MultiEdit::new("new");
     np.edit.mark_unsaved();
     assert!(!np.save());
@@ -4032,10 +4032,9 @@ fn a_save_while_the_zip_is_read_says_so_and_a_later_one_takes_it_in() {
          in another folder."
     );
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "old", "a writable copy too");
-    let entry = ZipOrigin::Updatable(zip.clone(), "notes.txt".into());
-    read.send(Some(entry)).unwrap();
+    read.send(Some(ZipOrigin::Updatable(out_of(&zip)))).unwrap();
     np.origin_known();
-    assert_eq!(np.zip_entry, Some((zip, "notes.txt".into(), false)));
+    assert_eq!(np.zip_entry, Some((out_of(&zip), false)));
 }
 
 #[test]
@@ -4055,7 +4054,7 @@ fn a_zip_read_after_save_changes_went_up_asks_to_update_it_after_yes() {
         b.fields.text,
         "The text in the notes.txt file has changed.\nDo you want to save the changes?"
     );
-    read.send(Some(ZipOrigin::Updatable(zip, "notes.txt".into()))).unwrap();
+    read.send(Some(ZipOrigin::Updatable(out_of(&zip)))).unwrap();
     np.answer_box(Some(0));
     let (_, ask) = np.asks.up().expect("a box naming the zip");
     assert!(matches!(ask, Ask::Update));
@@ -4097,7 +4096,7 @@ fn yes_to_updating_a_zip_says_why_it_cannot_be_written_and_drops_the_quit() {
     let (tmp, path) = read_only_notes();
     let zip = tmp.file("Docs.zip", "not a zip");
     let mut np = Notepad::new(Some(path.clone()));
-    np.zip_entry = Some((zip.clone(), "notes.txt".into(), false));
+    np.zip_entry = Some((out_of(&zip), false));
     np.edit = MultiEdit::new("new");
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
@@ -4120,7 +4119,7 @@ fn yes_to_updating_a_zip_says_why_it_cannot_be_written_and_drops_the_quit() {
 fn cancel_on_saving_a_copy_out_of_a_zip_drops_the_quit_and_writes_nothing() {
     let (tmp, path) = read_only_notes();
     let mut np = Notepad::new(Some(path.clone()));
-    np.zip_entry = Some((tmp.path().join("Docs.zip"), "notes.txt".into(), false));
+    np.zip_entry = Some((out_of(&tmp.path().join("Docs.zip")), false));
     np.edit = MultiEdit::new("new");
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
@@ -4140,6 +4139,11 @@ fn finish_zip_save(np: &mut Notepad) -> Reply {
         woke.is_some()
     });
     np.zip_saved(woke.unwrap())
+}
+
+/// The `notes.txt` of [`read_only_notes`] in `zip`.
+fn out_of(zip: &Path) -> ZipEntry {
+    ZipEntry { zip: zip.into(), inner: "notes.txt".into(), seen: Some(Sum::of(b"old")) }
 }
 
 /// A zip holding `notes.txt`, the file beside it.
@@ -4168,7 +4172,7 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_saves_into_the_zip_then
     let (tmp, path) = read_only_notes();
     let zip = zip_of(tmp.path());
     let mut np = Notepad::new(Some(path.clone()));
-    np.zip_entry = Some((zip.clone(), "notes.txt".into(), false));
+    np.zip_entry = Some((out_of(&zip), false));
     np.edit = MultiEdit::new("new");
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
@@ -4200,7 +4204,7 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
     let (tmp, path) = read_only_notes();
     let zip = zip_of(tmp.path());
     let mut np = Notepad::new(Some(path.clone()));
-    np.zip_entry = Some((zip.clone(), "notes.txt".into(), false));
+    np.zip_entry = Some((out_of(&zip), false));
     np.edit = MultiEdit::new("one");
     np.edit.mark_unsaved();
     assert!(!np.save());
@@ -4217,10 +4221,56 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
     assert_eq!(held(&zip), b"two");
     let stamp = Stamp::of(&path);
     np.show_document("other", Format::default(), Some(path), stamp);
-    np.zip_entry = Some((zip, "notes.txt".into(), false));
+    np.zip_entry = Some((out_of(&zip), false));
     np.edit.mark_unsaved();
     np.save();
     assert!(matches!(np.asks.up(), Some((_, Ask::Update))), "another document asks again");
+}
+
+#[test]
+fn a_save_over_a_file_that_changed_in_its_zip_asks_first_and_again_when_it_changed_under_the_box() {
+    let (tmp, path) = read_only_notes();
+    let zip = zip_of(tmp.path());
+    let mut np = Notepad::new(Some(path.clone()));
+    np.zip_entry = Some((out_of(&zip), true));
+    let theirs = |text: Option<&str>| {
+        let dir = tempfile::tempdir().expect("tempdir");
+        match text {
+            Some(text) => {
+                dir.file("notes.txt", text);
+                std::fs::rename(zip_of(dir.path()), &zip).expect("rename");
+            }
+            None => std::fs::write(&zip, reprisefs::zipwrite::EMPTY_ZIP).expect("write"),
+        }
+    };
+    np.edit = MultiEdit::new("mine");
+    np.edit.mark_unsaved();
+    np.save();
+    finish_zip_save(&mut np);
+    assert_eq!(held(&zip), b"mine");
+
+    np.edit.mark_unsaved();
+    theirs(Some("theirs"));
+    np.save();
+    assert!(np.zip_save.running());
+    finish_zip_save(&mut np);
+    let (b, ask) = np.asks.up().expect("a box");
+    assert!(matches!(ask, Ask::EntryChanged(Some(_))));
+    assert_eq!((b.fields.buttons.len(), b.fields.default), (2, 1));
+    assert!(box_text(&np).unwrap().starts_with("notes.txt has changed on disk"));
+    np.answer_box(Some(1));
+    assert!(np.asks.is_empty() && !np.zip_save.running() && np.edit.modified());
+
+    np.confirm_then(PendingAction::Quit);
+    np.answer_box(Some(0));
+    finish_zip_save(&mut np);
+    theirs(None);
+    np.answer_box(Some(0));
+    assert!(!finish_zip_save(&mut np).quit);
+    assert!(box_text(&np).unwrap().starts_with("notes.txt was deleted"));
+    np.answer_box(Some(0));
+    assert!(finish_zip_save(&mut np).quit);
+    assert_eq!(held(&zip), b"mine");
 }
 
 #[test]
