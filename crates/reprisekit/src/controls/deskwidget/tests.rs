@@ -151,7 +151,7 @@ fn under_high_contrast_glass_a_widget_writes_and_graphs_in_the_schemes_colors() 
             if *what == "graphs" {
                 let gw = (w - 3 * PAD) / 2;
                 let top = PAD + LABEL_H + 2;
-                assert_eq!(at(PAD + gw / 2, top + 2), cs.hilight.argb(), "{name}: line");
+                assert_eq!(at(PAD + gw / 2, top + 2), cs.window_text.argb(), "{name}: line");
                 let idle = at(2 * PAD + gw + gw / 2, top + GRAPH_H / 2);
                 assert_eq!(idle, cs.window.argb(), "{name}: well");
             }

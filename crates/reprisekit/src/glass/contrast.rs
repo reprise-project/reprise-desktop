@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use super::dark::SHADOW_LIGHTNESS;
 use crate::oklab::{channels as rgb, lab as oklab, premultiply, smoothstep, srgb, unpremultiply};
-use crate::raster::Canvas;
+use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, opaque, over, pack, premul, ring, shares, unpack};
 use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
@@ -377,6 +377,7 @@ const SHUTDOWN_ARROW_OUTLINE: Outline =
     Outline { inset: [-1.0, 0.0, 0.0, 0.0], ..SHUTDOWN_OUTLINE };
 const TODAY_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::flyouts::TODAY.radius };
 const COMBO_LIST_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::fields::LIST_RADIUS };
+const PROGRESS_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::bars::BAR_RADIUS };
 /// 1 px inside its frame, rounded as a lit left-column row is.
 const RIGHT_ROW_OUTLINE: Outline = Outline { inset: [1.0; 4], radius: 3.0 };
 
@@ -453,7 +454,8 @@ fn flat(part: Part, state: State, cs: &ColorScheme, w: f64) -> Option<Vec<(Outli
         StartHotRight => RIGHT_ROW_OUTLINE,
         StartHotLeft | StartHotAll | StartHotJump | StartLitResult => LEFT_ROW_OUTLINE,
         CommandButton => COMMAND_OUTLINE,
-        MenuItem | MenuBarItem | HeaderItem => WHOLE,
+        MenuItem | MenuBarItem | HeaderItem | ProgressChunk | ShareChunk => WHOLE,
+        ProgressBar => PROGRESS_OUTLINE,
         // The line shows the track's extent on a ground of the face's colour.
         ScrollTrackV => Outline { inset: [0.0, -1.0, 0.0, -1.0], radius: 0.0 },
         ScrollTrackH => Outline { inset: [-1.0, 0.0, -1.0, 0.0], radius: 0.0 },
@@ -464,6 +466,7 @@ fn flat(part: Part, state: State, cs: &ColorScheme, w: f64) -> Option<Vec<(Outli
         (SwitcherSelect, _) => {
             vec![(0.0, 1.0, rest.ink), (1.0, 4.0, cs.hilight), (4.0, f64::INFINITY, rest.ground)]
         }
+        (ProgressChunk | ShareChunk, _) => filled(rest.ink),
         (MenuItem | MenuBarItem, Hot | Pressed) => filled(cs.hilight),
         (MenuItem | MenuBarItem, _) => return None,
         (CommandButton | HeaderItem, Pressed) => filled(cs.hilight),
@@ -500,6 +503,11 @@ fn flattened(mut img: PartImage, part: Part, cs: &ColorScheme) -> PartImage {
         let edge = FLAT_HOT_RING.ceil() as i32;
         img.sizing.top = img.sizing.top.max(edge);
         img.sizing.bottom = img.sizing.bottom.max(edge);
+    }
+    if part == Part::ProgressBar {
+        // The corners alone, so a bar 10 px tall keeps its foot.
+        let edge = super::bars::BAR_RADIUS.ceil() as i32;
+        img.sizing = Insets::new(edge, edge, edge, edge);
     }
     img
 }
@@ -698,7 +706,7 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     st.start_text.inactive = cs.button_text;
     if let Some(g) = st.glass.as_mut() {
         g.accent = cs.hilight;
-        g.panel.glyph_ink = g.panel.glyph_ink.map(|_| cs.button_text);
+        g.panel.glyph_ink = None;
     }
     let text = cs.window_text;
     st.pane_inks = st.pane_inks.map(|_| text);
