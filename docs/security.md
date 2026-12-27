@@ -321,6 +321,8 @@ Accepted: a letter that you type there while you hold the reader's key is a comm
 
 In a password field of any other program the monitor does not report what you type, if the program marks the field as one over Wayland's text input protocol. A key that the reader has grabbed as a command goes to the reader there too, and never into the field. The mark comes from the program a moment after the field or its window gets the keyboard, so a letter typed at once is still reported. Accepted: where nothing marks the field, the monitor reports a password like any other text. Among these are X11 programs, terminals, programs that type through `GTK_IM_MODULE`, and GTK and Qt Quick fields that only hide their letters.
 
+Nor does it report a letter typed into a box in which one of Reprise's own programs asks for a password ([Focus](#focus)), from the moment the box has the keyboard. This includes a plain field in it, such as a user name. Where the password field opens only later, as on another page of a sheet, it begins a moment after that.
+
 A reader can hold back only Insert, keypad Insert or Caps Lock as its own key, never Shift, Control, Alt or Super. It cannot take the power and sleep keys, a VT switch, or the shortcuts that lock, log off, turn off, exit, open Task Manager or stop the screen reader. So a reader that hangs cannot hold the keyboard.
 
 Typing never waits for the bus. Reprise drops presses when 256 are waiting, or when the accessibility registry leaves one unanswered for 5 seconds. A reader that hangs behind a working registry gets all the keys once it goes on.

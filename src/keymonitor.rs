@@ -9,6 +9,7 @@ use smithay::input::keyboard::Keycode;
 use crate::compositor::State;
 use crate::keyroute::KeyPress;
 use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO};
+use crate::window::Window;
 
 const ADMIN_PROMPT: &str = "reprise.polkit";
 const NETWORK_PROMPT: &str = "reprise.netagent";
@@ -54,7 +55,7 @@ pub fn key(state: &State, code: Keycode, k: &KeyPress, mods: u32, time: u32) -> 
         person: state.inputproto.source.is_person(),
         heard: match prompt {
             Some(_) => Heard::AsCommand,
-            None if types_text(keysym, mods) && state.client_takes_password() => Heard::ByGrab,
+            None if types_text(keysym, mods) && types_password(state) => Heard::ByGrab,
             None => Heard::ByAll,
         },
     };
@@ -84,6 +85,18 @@ fn types_text(keysym: u32, mods: u32) -> bool {
     mods & (MOD_CTRL | MOD_ALT | MOD_LOGO) == 0 && reprisekit::compose::makes_text(keysym)
 }
 
+/// A box of Reprise's own counts whole, as the mark of its field comes only with a picture.
+fn types_password(state: &State) -> bool {
+    state.client_takes_password()
+        || window_with_keys(state).is_some_and(|w| state.is_password_box(w))
+}
+
+/// The window with the keyboard, also while a menu of it has it.
+fn window_with_keys(state: &State) -> Option<&Window> {
+    let surface = state.client_hearing_keys()?;
+    state.win(state.window_for_surface_or_popup(&surface)?)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Prompt {
     /// The administrator's password box, where a reader hears its commands ([`Heard::AsCommand`]).
@@ -95,7 +108,7 @@ enum Prompt {
 /// a program passing as a prompt gains nothing.
 fn secret_prompt(state: &State) -> Option<Prompt> {
     let surface = state.client_hearing_keys()?;
-    let window = state.windows.iter().find(|w| w.wl_surface() == &surface);
+    let window = window_with_keys(state);
     match window.map(|w| w.app_id()).as_deref() {
         Some(ADMIN_PROMPT) => return Some(Prompt::Administrator),
         Some(NETWORK_PROMPT) => return Some(Prompt::Other),
@@ -235,8 +248,14 @@ mod tests {
 
     #[test]
     fn in_a_password_prompt_nothing_typed_is_reported_or_grabbed() {
-        for prompt in [ADMIN_PROMPT, NETWORK_PROMPT] {
+        for (prompt, menu) in
+            [ADMIN_PROMPT, NETWORK_PROMPT].into_iter().flat_map(|p| [(p, false), (p, true)])
+        {
             let (mut h, mut c, grabs, reports) = reader_over(prompt);
+            if menu {
+                let t = h.map_toplevel(&mut c, prompt, 400, 300);
+                h.map_popup(&mut c, t, 100, 100);
+            }
             {
                 let mut g = lock(&grabs);
                 let printable =
@@ -256,8 +275,8 @@ mod tests {
             ];
             keys(&mut h, &typed);
             h.roundtrip(&mut c);
-            assert_eq!(c.side.keys, typed, "{prompt} gets every key");
-            assert!(reports.try_recv().is_err(), "the reader hears none in {prompt}");
+            assert_eq!(c.side.keys, typed, "{prompt} gets every key, menu: {menu}");
+            assert!(reports.try_recv().is_err(), "the reader hears none in {prompt}, menu: {menu}");
         }
     }
 
@@ -381,41 +400,54 @@ mod tests {
     }
 
     #[test]
-    fn in_a_programs_password_field_the_reader_hears_its_commands_and_no_letter() {
-        let (mut h, mut c, _grabs, reports) = reader_over("firefox");
-        c.text_input();
-        let mut turn_to = |h: &mut Harness, purpose| {
-            let ti = &c.side.text_inputs[0];
-            ti.enable();
-            ti.set_content_type(ContentHint::None, purpose);
-            ti.commit();
-            h.roundtrip(&mut c);
-            std::mem::take(&mut c.side.keys)
-        };
-        turn_to(&mut h, ContentPurpose::Password);
-        let tap = |k| [(k, true), (k, false)];
-        let held = |by, k| [(by, true), (k, true), (k, false), (by, false)];
-        let capital = held(KEY_LEFTSHIFT, KEY_S);
-        keys(&mut h, &[tap(KEY_SPACE), tap(KEY_ENTER)].concat());
-        keys(&mut h, &capital);
-        assert_eq!(heard(&reports), [tap(KEY_ENTER), tap(KEY_LEFTSHIFT)].concat());
-        let chords = [KEY_INSERT, KEY_LEFTCTRL].map(|by| held(by, KEY_S)).concat();
-        keys(&mut h, &chords);
-        keys(&mut h, &held(KEY_LEFTCTRL, KEY_A));
-        assert_eq!(heard(&reports), [&chords[..], &held(KEY_LEFTCTRL, KEY_A)].concat());
-        keys(&mut h, &[(KEY_S, true)]);
-        let typed = turn_to(&mut h, ContentPurpose::Normal);
-        let taken = [&tap(KEY_SPACE)[..], &tap(KEY_ENTER), &capital, &tap(KEY_LEFTCTRL)];
-        let last = [&held(KEY_LEFTCTRL, KEY_A)[..], &[(KEY_S, true)]].concat();
-        assert_eq!(typed, [taken.concat(), last].concat(), "the field gets what it did before");
-        let mut program = h.connect();
-        let vk = program.virtual_keyboard();
-        program.vk_key(vk, KEY_S, false);
-        h.roundtrip(&mut program);
-        keys(&mut h, &[(KEY_S, false)]);
-        assert_eq!(heard(&reports), [], "no release of a letter of the password");
-        keys(&mut h, &tap(KEY_S));
-        assert_eq!(heard(&reports), tap(KEY_S));
+    fn in_a_password_field_or_box_the_reader_hears_its_commands_and_no_letter() {
+        for marked_window in [false, true] {
+            let (mut h, _c, _grabs, reports) = reader_over("notepad");
+            let mut c = h.connect_as(crate::mapfocus::TEST_NETWORK_PID);
+            let t = h.map_toplevel(&mut c, "reprise.network", 400, 300);
+            h.state.focus_window(t.id);
+            c.text_input();
+            let mut takes_password = |h: &mut Harness, on: bool| {
+                if marked_window {
+                    let tag = if on { reprisebus::tagmark::PASSWORD.onto("") } else { "".into() };
+                    h.state.set_tag(t.id, &tag);
+                } else {
+                    let purpose =
+                        if on { ContentPurpose::Password } else { ContentPurpose::Normal };
+                    let ti = &c.side.text_inputs[0];
+                    ti.enable();
+                    ti.set_content_type(ContentHint::None, purpose);
+                    ti.commit();
+                }
+                h.roundtrip(&mut c);
+                std::mem::take(&mut c.side.keys)
+            };
+            takes_password(&mut h, true);
+            let tap = |k| [(k, true), (k, false)];
+            let held = |by, k| [(by, true), (k, true), (k, false), (by, false)];
+            let capital = held(KEY_LEFTSHIFT, KEY_S);
+            keys(&mut h, &[tap(KEY_SPACE), tap(KEY_ENTER)].concat());
+            keys(&mut h, &capital);
+            let told = [tap(KEY_ENTER), tap(KEY_LEFTSHIFT)].concat();
+            assert_eq!(heard(&reports), told, "marked window: {marked_window}");
+            let chords = [KEY_INSERT, KEY_LEFTCTRL].map(|by| held(by, KEY_S)).concat();
+            keys(&mut h, &chords);
+            keys(&mut h, &held(KEY_LEFTCTRL, KEY_A));
+            assert_eq!(heard(&reports), [&chords[..], &held(KEY_LEFTCTRL, KEY_A)].concat());
+            keys(&mut h, &[(KEY_S, true)]);
+            let typed = takes_password(&mut h, false);
+            let taken = [&tap(KEY_SPACE)[..], &tap(KEY_ENTER), &capital, &tap(KEY_LEFTCTRL)];
+            let last = [&held(KEY_LEFTCTRL, KEY_A)[..], &[(KEY_S, true)]].concat();
+            assert_eq!(typed, [taken.concat(), last].concat(), "it gets what it did before");
+            let mut program = h.connect();
+            let vk = program.virtual_keyboard();
+            program.vk_key(vk, KEY_S, false);
+            h.roundtrip(&mut program);
+            keys(&mut h, &[(KEY_S, false)]);
+            assert_eq!(heard(&reports), [], "no release of a letter of the password");
+            keys(&mut h, &tap(KEY_S));
+            assert_eq!(heard(&reports), tap(KEY_S));
+        }
     }
 
     #[test]

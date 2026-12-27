@@ -77,6 +77,11 @@ impl State {
         self.window_for_surface(&root)
     }
 
+    /// The window whose own surface `surface` is, or a popup of it.
+    pub fn window_for_surface_or_popup(&self, surface: &WlSurface) -> Option<WindowId> {
+        self.window_for_surface(surface).or_else(|| self.window_for_popup(surface))
+    }
+
     /// A window's popups stay inside the area of the output under their anchor point (the taskbar
     /// stacks above them), a panel's inside its output.
     pub fn unconstrain_popup(&self, popup: &PopupSurface) {
