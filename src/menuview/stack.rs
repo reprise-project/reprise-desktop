@@ -355,6 +355,16 @@ impl State {
         crate::access::touch(self);
     }
 
+    /// Along with the outputs that `moved`, by how much; [`State::refit_menus`] keeps them inside.
+    pub(crate) fn carry_menus(&mut self, moved: &[(Output, (i32, i32))]) {
+        for m in &mut self.menus {
+            if let Some((_, (dx, dy))) = moved.iter().find(|(o, _)| *o == m.output) {
+                (m.x, m.y) = (m.x + dx, m.y + dy);
+                self.scene.set_position(m.tree, m.x + m.shift.0, m.y + m.shift.1);
+            }
+        }
+    }
+
     /// To the fonts loaded now, columns never narrower. Rows keep their height:
     /// `configwatch::reload` closes menus on a text size or interface change.
     pub(crate) fn refit_menus(&mut self) {
@@ -377,10 +387,30 @@ impl State {
             m.layout.set_column_width(&m.items, column);
             if submenu {
                 self.place_submenu_again(depth, usable);
-            } else {
-                self.place_resized_menu(depth, old, usable);
+                continue;
+            }
+            let m = &self.menus[depth];
+            let size = (m.layout.width, m.layout.height);
+            let start = (depth == 0 && matches!(m.kind, MenuKind::Entries(_)))
+                .then(|| self.start_menu_place(&m.output, size))
+                .flatten();
+            match start {
+                Some((x, y)) => {
+                    let m = &mut self.menus[depth];
+                    (m.x, m.y) = (x, y);
+                    self.scene.set_position(m.tree, x + m.shift.0, y + m.shift.1);
+                }
+                None => self.place_resized_menu(depth, old, usable),
             }
         }
+    }
+
+    /// Where the Start menu stands on `output`'s bar, a little over its edge in some looks.
+    fn start_menu_place(&self, output: &Output, size: (i32, i32)) -> Option<(i32, i32)> {
+        let start = self.bars.iter().find(|b| b.output == *output)?.layout.start;
+        let p = self.bar_placement(output);
+        let dock = self.config.theme.taskbar_shape().start_menu;
+        Some(start_menu_at(dock, &p, p.cell(start), size, self.usable_area(Some(output))))
     }
 
     /// After a resize from `old`: a grows-left Documents menu keeps its right edge, one standing on
@@ -478,8 +508,7 @@ impl State {
         self.close_menu();
         self.close_launcher();
         self.key_input.start_word.clear();
-        let Some((output, start)) = self.bar(bar).map(|b| (b.output.clone(), b.layout.start))
-        else {
+        let Some(output) = self.bar(bar).map(|b| b.output.clone()) else {
             return;
         };
         let entries = self.config.startmenu.clone();
@@ -509,9 +538,11 @@ impl State {
         } else {
             style.layout_in(&self.config.theme, &self.text, &items, area)
         };
+        let Some(at) = self.start_menu_place(&output, (layout.width, layout.height)) else {
+            return;
+        };
         let dock = self.config.theme.taskbar_shape().start_menu;
         let p = self.bar_placement(&output);
-        let at = start_menu_at(dock, &p, p.cell(start), (layout.width, layout.height), area);
         self.push_menu(0, at, layout, items, output, MenuKind::Entries(entries), MenuFrom::Bar);
         if let Some(m) = self.menus.first_mut() {
             m.shadow_floor = start_menu_shadow_floor(dock, &p);

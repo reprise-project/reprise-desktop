@@ -932,10 +932,15 @@ impl State {
             spot(o).laid_out.set(Some(*r));
         }
         self.carry_windows(&before, &after);
-        (before.into_iter())
-            .filter(|(o, was)| after.iter().any(|(a, now)| a == o && now != was))
-            .map(|(o, _)| o)
-            .collect()
+        let moved: Vec<(Output, (i32, i32))> = (before.into_iter())
+            .filter_map(|(o, was)| {
+                let (_, now) = after.iter().find(|(a, now)| *a == o && *now != was)?;
+                Some((o, (now.x - was.x, now.y - was.y)))
+            })
+            .collect();
+        self.carry_menus(&moved);
+        self.carry_dialogs(&moved);
+        moved.into_iter().map(|(o, _)| o).collect()
     }
 
     /// On Remote outputs windows keep their relative place (`homes::refit_remote`,

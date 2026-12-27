@@ -629,6 +629,17 @@ impl State {
         }
     }
 
+    /// Along with the outputs that `moved`, by how much, before [`State::keep_dialogs_inside`].
+    pub(crate) fn carry_dialogs(&mut self, moved: &[(Output, (i32, i32))]) {
+        for i in 0..self.dialogs.views.len() {
+            let v = &self.dialogs.views[i];
+            if let Some((_, (dx, dy))) = moved.iter().find(|(o, _)| *o == v.output) {
+                let (x, y) = (v.x + dx, v.y + dy);
+                self.move_dialog(i, x, y);
+            }
+        }
+    }
+
     /// Pull every dialog back inside its output's usable area after a layout change
     /// (`update_layout`), laying out again the tray's Customize page and one whose scale changed,
     /// and drawing again one whose output's subpixel order changed.
