@@ -5,6 +5,7 @@
 use reprisekit::taskbar::TaskbarHit;
 use reprisekit::taskbarfocus::{self, BarKey};
 use reprisescene::TreeId;
+use smithay::output::Output;
 
 use crate::compositor::State;
 use crate::keys::{MOD_ALT, MOD_SHIFT};
@@ -94,6 +95,16 @@ impl State {
         let typed_in = (self.bind_window().and_then(|w| self.win(w)))
             .is_some_and(|w| w.fullscreen && !w.frame_rect().intersect(&r).is_empty());
         self.under_fullscreen(bar) && !typed_in
+    }
+
+    /// Where Start or the notification history of `bar` opens: on its screen, or on the one with
+    /// the keyboard while it is [`State::covered_for_keys`].
+    pub(crate) fn popup_output(&self, bar: TreeId) -> Option<Output> {
+        let bar = self.bar(bar)?;
+        match self.covered_for_keys(bar) {
+            true => self.keys_output(),
+            false => Some(bar.output.clone()),
+        }
     }
 
     /// The window a window bind (maximize, snap) acts on: the focused one, or the one the taskbar

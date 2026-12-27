@@ -108,8 +108,8 @@ pub fn toggle_answering(state: &mut State) {
     redraw(state);
 }
 
-/// Over the bell of the bar for the pointer's output ([`State::bar_for`]), or that bar's corner
-/// without one.
+/// Over the bell of the bar for the pointer's output ([`State::bar_for`]), or in the corner of a
+/// screen without one ([`State::popup_output`]).
 fn open_at_bell(state: &mut State) {
     if is_open(state) {
         return;
@@ -117,7 +117,8 @@ fn open_at_bell(state: &mut State) {
     let Some(output) = state.pointer_output() else {
         return;
     };
-    let output = (state.bar_for(&output)).map_or(output, |b| b.output.clone());
+    let bar = state.bar_for(&output).map(|b| b.tree);
+    let output = bar.and_then(|b| state.popup_output(b)).unwrap_or(output);
     let cell = crate::tray::bell_cell(state, &output).unwrap_or_else(|| {
         let shown = state.bar_placement(&output).shown;
         let w = notifyhistory::width(&state.config.theme.controls());
