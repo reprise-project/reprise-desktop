@@ -330,7 +330,7 @@ This page uses two words for that:
 - It has a trusted token ([Tokens and starts](#tokens-and-starts)).
 - Reprise started its program within the last 30 s, also from Explorer, and you have not turned since.
 - It shares a Wayland connection, process, session or owner with the focused window, or comes from a multiplexer pane in the focused terminal.
-- It is a prompt from `reprise-portal`, `reprise-polkit`, `reprise-drives` or `reprise-bluetooth`, or `reprise-netagent`'s box for a connection you just started. [Prompts wait for each other](#prompts-wait-for-each-other).
+- It is a prompt from `reprise-portal`, `reprise-polkit`, `reprise-drives` or `reprise-bluetooth`, or `reprise-netagent`'s box for a connection you just started. It may be [for another program](#prompts-for-another-program), and [prompts wait for each other](#prompts-wait-for-each-other).
 - It is the keyring's prompt or a listed program's password box ([Password prompts of other programs](#password-prompts-of-other-programs)).
 - No window has the keyboard, and you did not press on the desktop last or open a name box there. After that the desktop keeps the keyboard until a window or panel takes it, you press in a window or another program's panel, or you switch desktops. A new window then needs one of the other cases.
 
@@ -366,7 +366,7 @@ Both kinds of box ignore keys, clicks, taps, pastes, drops and text from an inpu
 
 One prompt at a time has the keyboard, so a password typed for one never lands in another. A prompt that opens meanwhile waits under the one in front, whatever token or start it comes with. The same holds behind the keyring's prompt, and behind Reprise's own location, launcher and session-end boxes.
 
-- When the prompt in front is answered, closed, withdrawn, minimized or left on another desktop, the oldest waiting one comes up and takes the keyboard, even if you have turned to another window. Its time limit starts then. Only a password box of Explorer, Document Viewer, Network Connections or User Accounts stays under a window you turned to.
+- When the prompt in front is answered, closed, withdrawn, minimized or left on another desktop, the oldest waiting one comes up, with the keyboard if it is for [the program you use](#prompts-for-another-program). Its time limit starts then. Only a password box of Explorer, Document Viewer, Network Connections or User Accounts stays under a window you turned to.
 - You can pick a waiting prompt at any time with a click, a touch, the taskbar or Alt+Tab. A token cannot.
 - A prompt that waited ignores input for its first half second.
 - Waiting grants nothing. A prompt that is withdrawn or runs out of time closes as with `Esc`. For the background prompt that means the program goes on this once.
@@ -384,9 +384,11 @@ Any program can have polkit ask in another program's name (`pkcheck -p`, its own
 
 The keyring's prompt waits under a network box you type into and gets the keyboard once that box closes.
 
-### Boxes about a file
+### Prompts for another program
 
-When a program hands over a file to be opened, the Open With chooser or the box for a file no program opens takes the keyboard only if that program is in front, if you just started it, or if you pressed and typed nothing for 10 s. Otherwise it opens in front without the keyboard and flashes its task button, or under a full-screen window until that ends. The same rule holds for one that waited behind a prompt. A click, the taskbar or Alt+Tab gives it the keyboard, or the window in front closing. If `reprise-portal` can tell neither the process nor the app ID, the program counts as another one.
+Within 10 s of your last key or press, a prompt gets the keyboard only if it is for the program you use: the one in front, one you just started or picked in the tray, or the one that heard that input. Otherwise it opens in front without the keyboard and flashes its task button, or under a full-screen window until that ends. The same holds for one that waited. A click, the taskbar or Alt+Tab gives it the keyboard, or the window in front closing. A program that Reprise cannot tell counts as another one, but a drive that gvfs mounts counts as yours for 3 s after a click or tap, unless a key follows. After Enter its password box waits for a click, as an Enter ends any line you type.
+
+The location prompt of another program opens on top without the keyboard in these 10 s, and a click or Alt+Tab gives it.
 
 ### Tokens and starts
 

@@ -471,6 +471,7 @@ mod tests {
     fn a_suspended_inhibitor_stays_suspended_after_a_prompt_comes_and_goes() {
         let mut r = released();
         r.h.state.pressed_into(None, Default::default());
+        r.h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
         let mut agent = r.h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = r.h.map_toplevel(&mut agent, "reprise.polkit", 300, 150);
         assert_eq!(r.h.state.focused, Some(prompt.id));
@@ -505,6 +506,7 @@ mod tests {
     #[test]
     fn a_suspended_inhibitor_stays_suspended_after_typing_into_a_prompt_until_the_user_uses_it() {
         let mut r = released();
+        r.h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
         let mut agent = r.h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = r.h.map_toplevel(&mut agent, "reprise.polkit", 300, 150);
         assert_eq!(r.h.state.focused, Some(prompt.id));

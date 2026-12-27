@@ -661,7 +661,6 @@ fn prompt(
         job: None,
         fit: Some(fit()),
         on_token: None,
-        asked_by: None,
         answered: false,
     }
 }

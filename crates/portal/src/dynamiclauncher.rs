@@ -167,7 +167,6 @@ fn input(app: AskingApp, parent: Option<String>, ask: &Ask) -> access::Input {
         }),
         opens: false,
         tells: false,
-        asked_by: None,
     }
 }
 

@@ -3,7 +3,6 @@
 //! that is already up (`dialog::run_live`).
 
 use crate::dialog;
-use reprisebus::asker::Asker;
 use reprisefs::dropdata::uri_host;
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -25,7 +24,6 @@ pub struct Input {
     /// Desktop-file ids, without `.desktop` or with it, as the caller sent them.
     pub choices: Vec<String>,
     pub last_choice: Option<String>,
-    pub asked_by: Asker,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
@@ -81,8 +79,8 @@ impl AppChooser {
                 &app_id,
                 owner,
                 crate::OnLeave::Stay,
-                move |parent, from, cancel| {
-                    let mut input = crate::access::Input { parent, asked_by: Some(from), ..input };
+                move |parent, cancel| {
+                    let mut input = crate::access::Input { parent, ..input };
                     if let Some(file) = appimage {
                         input = offering(&file, input);
                     }
@@ -109,9 +107,8 @@ impl AppChooser {
             &app_id,
             owner,
             crate::OnLeave::Stay,
-            move |parent, from, cancel| {
+            move |parent, cancel| {
                 input.parent = parent;
-                input.asked_by = from;
                 ask(&input, rx, cancel)
             },
         )
@@ -166,7 +163,6 @@ impl Input {
             content_type: string("content_type"),
             choices,
             last_choice: string("last_choice"),
-            asked_by: Asker::default(),
         }
     }
 }

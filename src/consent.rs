@@ -768,6 +768,7 @@ pub(crate) mod tests {
     /// The location prompt opens, as it does on its own when a program asks for the location.
     pub(crate) fn open_location_prompt(h: &mut Harness) {
         let d = crate::dialog::Dialog::location_prompt(&crate::location::tests::maps());
+        h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
         h.state.open_dialog(d);
         h.dispatch();
     }
@@ -920,10 +921,7 @@ pub(crate) mod tests {
         drag_from(&mut h, &mut c, &app);
         let menu = h.map_popup(&mut c, app, 80, 40);
         assert!(h.state.dnd.holds_popup());
-        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
-        let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
-        let window = p.side.shells[prompt.shell].surface.clone();
-        assert_eq!(p.side.keyboard_focus, Some(window.clone()));
+        let (mut p, window) = map_prompt(&mut h);
         p.side.focus_log.clear();
         h.state.rearm_consent();
         h.roundtrip(&mut p);
@@ -943,8 +941,9 @@ pub(crate) mod tests {
 
     type Surface = wayland_client::protocol::wl_surface::WlSurface;
 
-    /// A consent prompt of its own client mapped with the keyboard.
+    /// A consent prompt of its own client mapped with the keyboard, a while after the last input.
     fn map_prompt(h: &mut Harness) -> (TestClient, Surface) {
+        h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
         let window = p.side.shells[prompt.shell].surface.clone();

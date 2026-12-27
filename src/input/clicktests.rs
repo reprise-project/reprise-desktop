@@ -386,6 +386,7 @@ fn a_program_gets_no_window_menu_on_an_old_press_or_under_a_prompt() {
     ask_window_menu(&mut h, &mut c, t.shell, serial, (10, 10));
     assert_eq!(window_menu(&h), None, "another program was clicked since");
 
+    h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
     let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
     let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
     assert_eq!(h.state.focused, Some(prompt.id));

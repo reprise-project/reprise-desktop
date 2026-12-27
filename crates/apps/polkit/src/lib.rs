@@ -499,9 +499,8 @@ impl repriseapp::Extended for PolkitApp {
     }
 
     fn asked_by(&self, win: WinId) -> Option<Asker> {
-        let a = self.active.as_ref().filter(|_| win == self.runas())?;
-        let asked = a.request.asked.filter(|a| a.unlock)?;
-        Some(Asker::process(asked.pid))
+        let r = &self.active.as_ref().filter(|_| win == self.runas())?.request;
+        Some(Asker { pid: r.asker, app_id: None, unlocks: r.asked.is_some_and(|a| a.unlock) })
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
@@ -598,6 +597,7 @@ mod tests {
                 users: vec!["root".into()],
                 selected: 0,
                 asked: None,
+                asker: None,
                 done,
             },
             rx,
@@ -1410,19 +1410,24 @@ mod tests {
         app.handle(Msg::Begin(following("mount", 41)));
         open(&mut app);
         let first = app.children(&ctx)[0].id;
-        assert_eq!(app.asked_by(first), Some(Asker::process(41)));
+        assert_eq!(app.asked_by(first), Some(Asker { unlocks: true, ..Asker::process(41) }));
         app.finish(Outcome::Cancelled);
         open(&mut app);
         let second = app.children(&ctx)[0].id;
         assert_ne!(first, second);
         let askers = (app.asked_by(first), app.asked_by(second));
-        assert_eq!(askers, (None, None), "a mount opens over no passphrase box");
+        assert_eq!(
+            askers,
+            (None, Some(Asker::process(41))),
+            "a mount opens over no passphrase box"
+        );
     }
 
     /// Request `cookie`, which goes on from a password box of process `pid`.
     fn following(cookie: &str, pid: u32) -> Request {
         let mut r = request(cookie).0;
         r.asked = Some(agent::Asked { pid, typed: true, unlock: false });
+        r.asker = Some(pid);
         r
     }
 

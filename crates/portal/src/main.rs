@@ -568,6 +568,8 @@ pub(crate) struct Served<'a> {
     cancel: Arc<AtomicBool>,
     frontend: Frontend,
     sandboxed: bool,
+    /// The program that asked, for the compositor.
+    asker: Asker,
     held: Held,
 }
 
@@ -637,9 +639,12 @@ impl<'a> Served<'a> {
         } else if asker.frontend.requester_left(handle.as_str()).await {
             asker.frontend.leave(&cancel);
         }
+        let pid = asker.frontend.requester_pid(handle.as_str()).await;
+        let app_id = (!app_id.is_empty()).then(|| app_id.to_owned());
         Ok(Served {
             server,
             handle: handle.clone(),
+            asker: Asker { pid, app_id, unlocks: false },
             held,
             cancel,
             frontend: asker.frontend.clone(),
@@ -659,14 +664,6 @@ impl<'a> Served<'a> {
             return None;
         }
         self.frontend.requester_pid(self.handle()).await
-    }
-
-    /// The program that asked, for the compositor.
-    async fn asker(&self, app_id: &str) -> Asker {
-        Asker {
-            pid: self.frontend.requester_pid(self.handle()).await,
-            app_id: (!app_id.is_empty()).then(|| app_id.to_owned()),
-        }
     }
 
     pub(crate) fn closed(&self) -> bool {
@@ -705,8 +702,8 @@ impl<'a> Served<'a> {
             }
         };
         picking(&|p| p.push(self.cancel.clone()));
-        let cancel = self.cancel.clone();
-        let out = blocking::unblock(move || dialog(cancel)).await;
+        let (cancel, asker) = (self.cancel.clone(), self.asker.clone());
+        let out = blocking::unblock(move || dialog::asked_for(asker, || dialog(cancel))).await;
         picking(&|p| p.retain(|c| !Arc::ptr_eq(c, &self.cancel)));
         out
     }
@@ -725,7 +722,7 @@ pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
     app_id: &str,
     (link, parent_window): (&inputlink::Link, &str),
     on_leave: OnLeave,
-    dialog: impl FnOnce(Option<String>, Asker, Arc<AtomicBool>) -> T + Send + 'static,
+    dialog: impl FnOnce(Option<String>, Arc<AtomicBool>) -> T + Send + 'static,
 ) -> zbus::fdo::Result<T> {
     let endings = &[Ending::Closed];
     let request =
@@ -733,8 +730,7 @@ pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
     let owner =
         dialog::Parent::resolve(&asker.frontend, link, request.handle(), parent_window).await;
     let parent = owner.handle.clone();
-    let from = request.asker(app_id).await;
-    let out = request.ask(None, move |cancel| dialog(parent, from, cancel)).await;
+    let out = request.ask(None, move |cancel| dialog(parent, cancel)).await;
     request.end().await;
     Ok(out.unwrap_or_default())
 }
@@ -3028,11 +3024,12 @@ mod tests {
                 let handle = format!("{REQUEST_PREFIX}{}/{token}", name[1..].replace('.', "_"));
                 let handle = ObjectPath::try_from(handle).unwrap();
                 let (server, stay) = (portal.object_server(), OnLeave::Stay);
-                let served = Served::serve(REQUEST_PREFIX, server, &handle, &asker, "", stay, &[]);
+                let app = "org.example.App";
+                let served = Served::serve(REQUEST_PREFIX, server, &handle, &asker, app, stay, &[]);
                 let served = served.await.unwrap();
                 assert!(!served.closed());
                 let left = lock(&asker.frontend.requests).open[0].left;
-                let from = served.asker("org.example.App").await;
+                let from = served.asker.clone();
                 served.end().await;
                 assert_eq!(from.app_id.as_deref(), Some("org.example.App"));
                 assert_eq!(from.pid, (!left).then(std::process::id));

@@ -98,7 +98,6 @@ fn input(app: AskingApp, parent: Option<String>, reason: &str, me: &Me) -> acces
         launcher: None,
         opens: false,
         tells: false,
-        asked_by: None,
     }
 }
 

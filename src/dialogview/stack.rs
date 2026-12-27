@@ -47,9 +47,8 @@ impl State {
             self.close_all_dialogs();
             return self.open_view(d, None);
         }
-        let behind = matches!(d.form().map(|f| &f.kind), Some(FormKind::Location(_)))
-            && self.front_prompt().is_some();
-        if behind || self.dialog_is_modal() {
+        let locates = crate::location::asker(&d);
+        if locates.is_some() && self.front_prompt().is_some() || self.dialog_is_modal() {
             let held = &mut self.dialogs.held;
             match held.iter().position(|h| h.identity() == d.identity()) {
                 Some(i) => held[i] = d,
@@ -69,7 +68,10 @@ impl State {
                 }
                 Some(id)
             }
-            None => self.open_view(d, None),
+            None => {
+                let elsewhere = locates.is_some_and(|app| self.locates_elsewhere(app));
+                self.open_view_as(d, None, !elsewhere)
+            }
         }
     }
 

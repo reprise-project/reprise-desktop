@@ -50,7 +50,7 @@ impl State {
 
     /// Whether `w` is the password box the unlock of passphrase box `p` waits for.
     fn answers_unlock(&self, w: WindowId, p: WindowId) -> bool {
-        let asker = (self.win(w).and_then(|x| x.asked_by.as_ref()?.pid))
+        let asker = (self.win(w).and_then(|x| x.asked_by.as_ref().filter(|a| a.unlocks)?.pid))
             .filter(|_| (self.prompt_pid(w)).is_some_and(crate::mapfocus::names_unlocker));
         asker.is_some_and(|pid| self.unlocks(p, pid))
     }
@@ -196,8 +196,8 @@ impl State {
         (self.windows.iter()).any(|x| x.waits && self.shown_here(x.id))
     }
 
-    /// The layer `w` goes into as a prompt. The one with the keyboard lies over every window, and
-    /// over the boxes of Reprise's own that are open without the keyboard.
+    /// The layer `w` goes into as a prompt. The one with the keyboard lies over Reprise's own boxes
+    /// without it too, and one that came up without it over the windows until it is picked.
     pub(crate) fn prompts_layer(&self, w: WindowId) -> Option<TreeId> {
         let win = self.win(w)?;
         let front = self.front_prompt();
@@ -206,7 +206,8 @@ impl State {
             return Some(self.layers.menu);
         }
         let queued = || self.prompt_of(w).is_some() && self.prompts_queue();
-        (in_front || win.consent || queued()).then_some(self.layers.prompts)
+        let unpicked = || win.asks && win.keyboard_seq.is_none() && !self.only_marked(w);
+        (in_front || win.consent || queued() || unpicked()).then_some(self.layers.prompts)
     }
 
     /// Whether mapped `w` is a prompt that does not wait.
@@ -437,8 +438,8 @@ mod tests {
     use crate::inputproto::InputSource;
     use crate::mapfocus::{
         CONSENT_APP_ID, TEST_ASKED_NETWORK_PID, TEST_BLUETOOTH_PID, TEST_DRIVES_PID,
-        TEST_LISTED_PROMPT_PID, TEST_NETAGENT_PID, TEST_NETWORK_PID, TEST_PROMPT_PID,
-        TEST_PROMPTER_PID,
+        TEST_LISTED_PROMPT_PID, TEST_MONITOR_PID, TEST_NETAGENT_PID, TEST_NETWORK_PID,
+        TEST_PROMPT_PID, TEST_PROMPTER_PID,
     };
     use crate::window::WindowId;
     use crate::window::tests::above;
@@ -912,29 +913,34 @@ mod tests {
         assert!(above(&h, one.id, launcher));
     }
 
-    /// A password box that says it is for a request of process `by`.
-    fn password_box(h: &mut Harness, by: i32) -> (TestClient, Toplevel) {
+    /// A password box that says it is for a request of `by`.
+    fn password_box(h: &mut Harness, by: &Asker) -> (TestClient, Toplevel) {
         let mut c = h.connect_as(TEST_PROMPT_PID);
-        let tag = Asker::process(by as u32).onto("");
+        let tag = by.onto("");
         let t = h.map_dialog(&mut c, POLKIT, None, &tag, (300, 150));
         (c, t)
     }
 
+    fn unlocker(pid: i32, unlocks: bool) -> Asker {
+        Asker { unlocks, ..Asker::process(pid as u32) }
+    }
+
     #[test]
     fn only_the_password_box_a_passphrase_box_waits_for_takes_the_keyboard_from_it() {
-        for (front, by, takes) in [
-            (TEST_DRIVES_PID, TEST_DRIVES_PID, true),
-            (TEST_DRIVES_PID, 1, false),
+        for (front, by, unlocks, takes) in [
+            (TEST_DRIVES_PID, TEST_DRIVES_PID, true, true),
+            (TEST_DRIVES_PID, TEST_DRIVES_PID, false, false),
+            (TEST_DRIVES_PID, 1, true, false),
             // A permission prompt's or a password box's own process named as the asker.
-            (TEST_PROMPT_PID, TEST_PROMPT_PID, false),
-            (TEST_PROMPT_PID, TEST_DRIVES_PID, false),
+            (TEST_PROMPT_PID, TEST_PROMPT_PID, true, false),
+            (TEST_PROMPT_PID, TEST_DRIVES_PID, true, false),
         ] {
             let mut h = desk();
             let mut a = h.connect_as(front);
             let one = h.map_toplevel(&mut a, DRIVES, 300, 150);
-            let (_b, two) = password_box(&mut h, by);
+            let (_b, two) = password_box(&mut h, &unlocker(by, unlocks));
             let focused = if takes { two.id } else { one.id };
-            assert_eq!(h.state.focused, Some(focused), "{front} {by}");
+            assert_eq!(h.state.focused, Some(focused), "{front} {by} {unlocks}");
         }
     }
 
@@ -1056,6 +1062,7 @@ mod tests {
         let (_other, elsewhere) = app(&mut h);
         let typed = |h: &Harness| h.state.typed_password_into(KEY_BOX.0 as u32);
         assert!(!typed(&h), "opening is no input");
+        h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
         let (mut a, one) = prompt(&mut h, POLKIT);
         h.click_into(&mut c, key_box);
         h.state.set_tag(key_box.id, crate::window::FIXED_DIALOG_TAG);
@@ -1114,7 +1121,7 @@ mod tests {
         let mut h = desk();
         let mut a = h.connect_as(TEST_DRIVES_PID);
         let one = h.map_toplevel(&mut a, DRIVES, 300, 150);
-        let tag = Asker::process(TEST_DRIVES_PID as u32).onto("");
+        let tag = unlocker(TEST_DRIVES_PID, true).onto("");
         let _two = h.map_dialog(&mut a, DRIVES, None, &tag, (300, 150));
         assert_eq!(h.state.focused, Some(one.id));
     }
@@ -1126,7 +1133,7 @@ mod tests {
         let drive = h.map_toplevel(&mut d, DRIVES, 300, 150);
         let (mut a, one) = prompt(&mut h, CONSENT_APP_ID);
         h.state.focus_window(one.id);
-        let (mut b, password) = password_box(&mut h, TEST_DRIVES_PID);
+        let (mut b, password) = password_box(&mut h, &unlocker(TEST_DRIVES_PID, true));
         assert_eq!(h.state.focused, Some(one.id));
         close(&mut h, &mut a, one);
         assert_eq!(h.state.focused, Some(password.id));
@@ -1267,11 +1274,12 @@ mod tests {
     }
 
     #[test]
-    fn a_file_handed_over_while_the_person_types_elsewhere_takes_no_key() {
+    fn a_prompt_for_a_program_elsewhere_takes_no_key_of_the_window_typed_into() {
         type Client = fn(&mut Harness) -> TestClient;
         type Then = fn(&mut Harness);
         let this: Client = |h| h.connect_as(std::process::id() as i32);
         let flatpak: Client = |h| h.connect_in_flatpak("org.example.App");
+        let other: Client = |h| h.connect_as(OTHER_APP);
         let nothing: Then = |_| {};
         let installed: Then = |h| {
             let text = "[Desktop Entry]\nType=Application\nName=App\nExec=app\n";
@@ -1282,9 +1290,20 @@ mod tests {
         const STARTED: i32 = i32::MAX - 41;
         let started: Then = |h| crate::mapfocus::grant(STARTED, h.state.turns.count());
         let paused: Then = |h| h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
+        let to_reprise: Then = |h| h.state.input_to_reprise();
+        let entered: Then = |h| tap(h, KEY_ENTER);
+        fn clicked(h: &mut Harness) {
+            let (x, y) = h.centre(h.state.focused.expect("a window"));
+            h.click(x, y);
+        }
+        let later: Then = |h| {
+            clicked(h);
+            h.state.turns.age_client_input(crate::activation::PICK_GRACE);
+        };
+        let monitor = || Asker::process(TEST_MONITOR_PID as u32);
         let process = Asker::process;
-        let app = |id: &str| Asker { pid: None, app_id: Some(id.into()) };
-        for (what, client, then, asker, takes) in [
+        let app = |id: &str| Asker { app_id: Some(id.into()), ..Asker::default() };
+        for (id, what, client, then, asker, takes) in [
             ("nobody known", this, nothing, Asker::default(), false),
             ("another process", this, nothing, process(1), false),
             ("the front one", this, nothing, process(std::process::id()), true),
@@ -1293,7 +1312,18 @@ mod tests {
             ("the front entry", this, installed, app("app"), true),
             ("just started", this, started, process(STARTED as u32), true),
             ("typed a while ago", this, paused, Asker::default(), true),
-        ] {
+            ("a drive just clicked, through gvfs", this, clicked, monitor(), true),
+            ("gvfs, while typing", this, nothing, monitor(), false),
+            ("gvfs, at the end of a line", this, entered, monitor(), false),
+            ("gvfs, a moment later", this, later, monitor(), false),
+            ("Reprise", other, nothing, process(std::process::id()), false),
+            ("Reprise, just used", other, to_reprise, process(std::process::id()), true),
+        ]
+        .into_iter()
+        .flat_map(|row| [(CONSENT_APP_ID, row.clone()), (POLKIT, row)])
+        .map(|(id, (what, client, then, asker, takes))| {
+            (id, format!("{id}: {what}"), client, then, asker, takes)
+        }) {
             let mut h = desk();
             let mut c = client(&mut h);
             let w = h.map_toplevel(&mut c, "app", 400, 300);
@@ -1303,13 +1333,15 @@ mod tests {
             then(&mut h);
             let mut p = h.connect_as(TEST_PROMPT_PID);
             let tag = asker.onto(crate::window::FIXED_DIALOG_TAG);
-            let t = h.map_dialog(&mut p, CONSENT_APP_ID, None, &tag, (300, 150));
+            let t = h.map_dialog(&mut p, id, None, &tag, (300, 150));
             let front = if takes { t.id } else { w.id };
             assert_eq!(h.state.focused, Some(front), "{what}");
             if takes {
                 continue;
             }
             assert!(h.state.win(t.id).unwrap().attention.is_some(), "{what}");
+            h.state.focus_window(w.id);
+            assert!(above(&h, t.id, w.id), "{what}");
             key(&mut h, KEY_ENTER, true);
             key(&mut h, KEY_ENTER, false);
             h.roundtrip(&mut c);
@@ -1317,6 +1349,26 @@ mod tests {
             assert!(c.side.keys.contains(&(KEY_ENTER, true)), "{what}");
             assert_eq!((p.side.enters, p.side.keys.len()), (0, 0), "{what}");
             h.click_into(&mut p, t);
+        }
+    }
+
+    #[test]
+    fn a_box_that_a_device_brings_takes_the_keyboard_only_where_its_program_was_just_used() {
+        for (pid, tag) in
+            [(TEST_DRIVES_PID, ""), (TEST_BLUETOOTH_PID, crate::window::DEVICE_PROMPT_TAG)]
+        {
+            for used in [false, true] {
+                let mut h = desk();
+                let (_c, w) = app(&mut h);
+                tap(&mut h, KEY_D);
+                let mut p = h.connect_as(pid);
+                if used {
+                    h.state.pressed_into(Some(&p.server), Default::default());
+                }
+                let t = h.map_dialog(&mut p, "device", None, tag, (300, 150));
+                let front = if used { t.id } else { w.id };
+                assert_eq!(h.state.focused, Some(front), "{pid}, used {used}");
+            }
         }
     }
 
@@ -1342,6 +1394,7 @@ mod tests {
             crate::notifyview::invoke(&mut h.state, 8, "default");
         };
         let password: Then = |h, _| {
+            h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
             let (mut a, one) = prompt(h, POLKIT);
             tap(h, KEY_D);
             close(h, &mut a, one);
@@ -1405,7 +1458,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_box_that_waited_behind_a_prompt_takes_no_key_of_another_window_either() {
+    fn a_prompt_that_waited_behind_another_takes_no_key_of_another_window_either() {
         type Leave = fn(&mut Harness, &mut TestClient, Toplevel, WindowId);
         let ways: [(&str, Leave); 3] = [
             ("withdrawn while the person types elsewhere", |h, a, one, w| {
@@ -1424,14 +1477,19 @@ mod tests {
             }),
         ];
         let front = std::process::id();
-        for (way, leave) in ways {
+        let boxes = [CONSENT_APP_ID, POLKIT].map(|id| ways.map(|(way, leave)| (id, way, leave)));
+        for (id, way, leave) in boxes.into_iter().flatten() {
             for (by, another) in [(1, false), (1, true), (front, false)] {
-                let what = format!("{way}, by {by}, another prompt: {another}");
+                let what = format!("{id} {way}, by {by}, another prompt: {another}");
                 let mut h = desk();
                 let (_c, w) = app(&mut h);
-                let (mut a, one) = prompt(&mut h, POLKIT);
-                let (mut p, t) = file_box(&mut h, by);
-                let two = another.then(|| prompt(&mut h, POLKIT));
+                let mut a = h.connect_as(TEST_DRIVES_PID);
+                let one = h.map_toplevel(&mut a, DRIVES, 300, 150);
+                let (mut p, t) = match id {
+                    POLKIT => password_box(&mut h, &Asker::process(by)),
+                    _ => file_box(&mut h, by),
+                };
+                let two = another.then(|| password_box(&mut h, &Asker::process(front)));
                 assert_eq!(h.state.focused, Some(one.id), "{what}");
                 leave(&mut h, &mut a, one, w.id);
                 h.roundtrip(&mut p);
@@ -1441,6 +1499,7 @@ mod tests {
                 assert_eq!(p.side.enters, usize::from(by == front), "{what}");
                 let lit = h.state.win(t.id).unwrap().attention.is_some();
                 assert_eq!(lit, by != front, "{what}");
+                assert!(above(&h, t.id, w.id), "{what}");
             }
         }
     }
@@ -1451,10 +1510,11 @@ mod tests {
         let (_c, w) = app(&mut h);
         tap(&mut h, KEY_D);
         let (_p, t) = file_box(&mut h, 1);
-        let (_a, one) = prompt(&mut h, POLKIT);
+        let front = Asker::process(std::process::id());
+        let (_a, one) = password_box(&mut h, &front);
         assert_eq!(h.state.focused, Some(one.id));
         assert!(above(&h, one.id, t.id), "nobody types into a box out of sight");
-        let (_b, two) = prompt(&mut h, POLKIT);
+        let (_b, two) = password_box(&mut h, &front);
         h.state.focus_window(w.id);
         h.dispatch();
         assert_eq!(h.state.focused, Some(w.id), "the first is still open");
