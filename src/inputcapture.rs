@@ -223,9 +223,13 @@ impl State {
         }
     }
 
-    /// Runs before the motion moves the pointer. True when it went to the receiver or just
-    /// activated a capture.
-    pub fn capture_motion(&mut self, delta: Point<f64, Logical>) -> bool {
+    /// Runs before the motion moves the pointer by `step`; an active capture gets `delta`, which no
+    /// magnifier divided. True when it went to the receiver or just activated a capture.
+    pub fn capture_motion(
+        &mut self,
+        delta: Point<f64, Logical>,
+        step: Point<f64, Logical>,
+    ) -> bool {
         if let Some(a) = self.inputproto.capture.active.as_ref() {
             if let Some(d) = self.capture_devices(a.capture)
                 && let Some(dev) = &d.pointer
@@ -237,11 +241,17 @@ impl State {
             return true;
         }
         // A capture started under the lock would keep every click from the lock screen.
-        if self.console_holds_input() {
+        if self.console_holds_input() || !self.inputproto.capture.captures.iter().any(|c| c.enabled)
+        {
             return false;
         }
+        // Before `from`: it can put the pointer where a lock that ended wants it.
+        self.refresh_constraint();
         let from = self.pointer_location();
-        let (from, to) = ((from.x, from.y), (from.x + delta.x, from.y + delta.y));
+        let Some(to) = self.constrain(&self.pointer(), step) else {
+            return false;
+        };
+        let (from, to) = ((from.x, from.y), (to.x, to.y));
         let st = &self.inputproto.capture;
         let hit = st
             .captures
@@ -520,8 +530,9 @@ mod tests {
     use super::*;
     use crate::consent::answering::Portal;
     use crate::harness::input_client::reprise_input_capture_v1::RepriseInputCaptureV1;
-    use crate::harness::{EiPeer, Harness};
+    use crate::harness::{EiPeer, Harness, TestClient, Toplevel};
     use crate::inputproto::{DEVICE_POINTER, InputSource};
+    use crate::magnifier::ZoomStep;
 
     /// Another computer on the right of an 800 pixel screen, and the portal that asked for it.
     fn neighbour(h: &mut Harness) -> (Portal, RepriseInputCaptureV1, EiPeer) {
@@ -546,7 +557,9 @@ mod tests {
         let on = crate::consent::tests::middle(&h, &prompt);
         let (mut portal, capture, _peer) = neighbour(&mut h);
         h.pointer_to(790.0, 100.0);
-        assert!(h.from(InputSource::Physical, |s| { s.capture_motion((20.0, 0.0).into()) }));
+        assert!(h.from(InputSource::Physical, |s| {
+            s.capture_motion((20.0, 0.0).into(), (20.0, 0.0).into())
+        }));
         advance(CONSENT_ARM);
         capture.release(0, 1, on.x, on.y);
         h.roundtrip(&mut portal.c);
@@ -557,6 +570,33 @@ mod tests {
             h.roundtrip(&mut p);
             assert_eq!(p.side.buttons.len(), heard);
             advance(CONSENT_ARM * 2);
+        }
+    }
+
+    #[test]
+    fn a_push_goes_over_the_border_unless_a_program_holds_the_pointer_or_the_zoom_stops_it_short() {
+        type Hold = fn(&mut Harness, &mut TestClient, Toplevel);
+        let cases: [(&str, f64, Hold, bool); 4] = [
+            ("free", 799.0, |_, _, _| {}, true),
+            ("confined", 799.0, |h, c, t| h.confine_pointer(c, t), false),
+            ("locked", 799.0, |h, c, t| drop(h.lock_pointer(c, t, false, (1.0, 1.0))), false),
+            ("10 at 2x", 792.0, |h, _, _| h.state.zoom(ZoomStep::Toggle), false),
+        ];
+        for (what, x, hold, over) in cases {
+            let mut h = Harness::new();
+            h.output("TEST-1", 800, 600);
+            let (mut c, t) = h.client("test.app", 300, 200);
+            // Its surface ends at the screen's right edge.
+            h.state.move_to(t.id, 0, 100);
+            let frame = h.state.win(t.id).unwrap().surface_origin().0;
+            h.state.move_to(t.id, 500 - frame, 100);
+            let _kept = neighbour(&mut h);
+            h.pointer_to(x, 200.0);
+            hold(&mut h, &mut c, t);
+            h.from(InputSource::Physical, |s| {
+                s.device_moved_by((10.0, 0.0).into(), (10.0, 0.0).into(), InputTime::now())
+            });
+            assert_eq!(h.state.inputproto.captured(), over, "{what}");
         }
     }
 

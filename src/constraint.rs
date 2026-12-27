@@ -78,7 +78,8 @@ impl State {
         held && self.client_hearing_keys().is_some_and(|focus| root_of(&focus) == root_of(surface))
     }
 
-    fn constrain(
+    /// Where `delta` takes the pointer, past the screens' edge too; `None` while it is locked.
+    pub(crate) fn constrain(
         &self,
         pointer: &PointerHandle<State>,
         delta: Point<f64, Logical>,

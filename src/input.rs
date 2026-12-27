@@ -538,11 +538,11 @@ impl State {
         unaccel: Point<f64, Logical>,
         time: InputTime,
     ) {
-        if self.capture_motion(delta) {
+        let step = self.zoom_motion(delta);
+        if self.capture_motion(delta, step) {
             return;
         }
-        let delta = self.zoom_motion(delta);
-        self.pointer_moved(delta, (delta, unaccel), time);
+        self.pointer_moved(step, (step, unaccel), time);
     }
 
     /// As a relative move, so a locked or confined pointer holds for absolute devices (a VM's
