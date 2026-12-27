@@ -940,16 +940,29 @@ fn a_delete_in_a_zip_on_an_encrypted_drive_asks_once_and_leaves_no_copy_for_undo
     std::fs::copy(&packed, &zip).expect("copy");
     let mut ex = zip_view(&zip, "", &mut ctx);
     ex.undos = reprisefs::undo::SharedUndo::at(t.path().join("reprise-undo"));
-    select_in(&mut ex, &zip.join("a.txt"), &mut ctx);
-    ex.run(Command::Delete { erase: false }, &mut ctx);
-    match ex.dialog() {
-        Some(Dialog::Confirm(c)) => assert_eq!(
-            c.text,
-            "This cannot be undone: Undo could not keep a copy of it, as the copy would not be \
-             encrypted. Are you sure you want to delete 'a.txt'?"
+    let asked = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
+        ex.run(Command::Delete { erase: false }, ctx);
+        match ex.dialog() {
+            Some(Dialog::Confirm(c)) => c.text.clone(),
+            _ => panic!("the Confirm box"),
+        }
+    };
+    ex.run(Command::SelectAll, &mut ctx);
+    let both = asked(&mut ex, &mut ctx);
+    assert!(
+        both.starts_with(
+            "This cannot be undone: Undo could not keep a copy of them, as the copy would not be \
+             encrypted. "
         ),
-        _ => panic!("the Confirm box"),
-    }
+        "{both}"
+    );
+    ex.event(ex.dialog_win(), alt('n'), &mut ctx);
+    select_in(&mut ex, &zip.join("a.txt"), &mut ctx);
+    assert_eq!(
+        asked(&mut ex, &mut ctx),
+        "This cannot be undone: Undo could not keep a copy of it, as the copy would not be \
+         encrypted. Are you sure you want to delete 'a.txt'?"
+    );
     answer_yes(&mut ex, &mut ctx);
     assert!(ex.dialog().is_none());
     assert_eq!(zip_holds(&zip), [("b.txt".into(), "b".into())]);

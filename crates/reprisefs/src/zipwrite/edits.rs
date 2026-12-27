@@ -46,8 +46,8 @@ pub enum NoUndo {
 }
 
 impl NoUndo {
-    /// The sentence leading a Delete's Confirm box.
-    pub fn why(&self) -> String {
+    /// The sentence leading the Confirm box of a Delete of `count` items.
+    pub fn why(&self, count: usize) -> String {
         let (why, reason) = match self {
             NoUndo::Many => ("many", ""),
             NoUndo::Large => ("large", ""),
@@ -57,6 +57,7 @@ impl NoUndo {
             "delete-zip-no-undo",
             why = why,
             reason = reason,
+            count = count,
             most = MOST_ROOTS,
             size = crate::props::short_size_floor(KEPT_MOST)
         )
