@@ -67,6 +67,8 @@ pub struct Canvas {
     told: Option<Box<Told>>,
     /// [`Canvas::report_reread`].
     reread: bool,
+    /// [`Canvas::take_blank`].
+    blank: bool,
     /// Boxed: only an active window's canvas has a clock ([`Canvas::set_clock`]).
     motion: Option<Box<Motion>>,
     /// [`Canvas::set_reduce_motion`].
@@ -206,6 +208,7 @@ impl Canvas {
             glass_top: 0,
             told: None,
             reread: false,
+            blank: true,
             motion: None,
             reduce_motion: false,
             caret_off: false,
@@ -444,6 +447,12 @@ impl Canvas {
 
     pub fn take_reread(&mut self) -> bool {
         std::mem::take(&mut self.reread)
+    }
+
+    /// True the first time it is asked: an app that draws over its last frame has none here and
+    /// draws the whole window.
+    pub fn take_blank(&mut self) -> bool {
+        std::mem::take(&mut self.blank)
     }
 
     /// Whether this frame only answers a part's ask, on the app's kept canvas: the app may redraw

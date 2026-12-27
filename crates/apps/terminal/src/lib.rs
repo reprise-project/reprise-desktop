@@ -112,8 +112,6 @@ struct Pane {
     fitted: Option<((usize, usize), (i32, i32))>,
     snap: Snapshot,
     transcript: Transcript,
-    /// The canvas size and scale last drawn into; another one comes cleared.
-    drawn: (u32, u32, i32),
     /// The cursor as last drawn.
     shown: (usize, usize, CursorShape),
     focused: bool,
@@ -144,7 +142,6 @@ impl Pane {
             fitted: None,
             snap: Snapshot::new(0, 0, black, black),
             transcript: Transcript::default(),
-            drawn: (0, 0, 0),
             shown: (0, 0, CursorShape::Hidden),
             focused: false,
             chrome: Chrome::new(),
@@ -1119,11 +1116,6 @@ impl Terminal {
         self.fit(ctx);
         let m = self.metrics(scale);
         let lay = self.chrome_layout(ctx);
-        let canvas = (c.width, c.height, scale);
-        if self.w.drawn != canvas {
-            self.w.drawn = canvas;
-            self.w.full = true;
-        }
         let theme = &ctx.theme;
         if !self
             .w
@@ -1135,7 +1127,7 @@ impl Terminal {
             self.w.chrome.drawn = Some((theme.clone(), theme.active, theme.maximized));
             self.w.full = true;
         }
-        let full = std::mem::take(&mut self.w.full);
+        let full = std::mem::take(&mut self.w.full) | c.take_blank();
         // The deeper report wins: the chrome's band, or the whole client when see-through.
         if chrome::on_glass(ctx) {
             c.report_glass_top(lay.band);

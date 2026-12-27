@@ -2025,6 +2025,9 @@ fn partial_damage_is_exact() {
             c.take_damage();
         }
     }
+    let mut blank = Canvas::new(w as u32, h as u32);
+    t.draw(MAIN, &mut blank, &ctx);
+    assert!(blank.pixels == c.pixels, "a blank canvas is drawn whole");
 }
 
 /// [`terminal`] with its tabs in the caption.
