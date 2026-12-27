@@ -47,11 +47,12 @@ impl Notes {
                 Reply::redraw()
             }
             Event::Resized => {
+                // A new text size comes first as a Resized at the old size.
                 if let Some(n) = self.note_mut(win)
                     && !ctx.maximized
-                    && n.size != ctx.size
+                    && n.size.client != ctx.size
                 {
-                    n.size = ctx.size;
+                    n.size = Size { client: ctx.size, text_size: ctx.text_size };
                     self.changed(win);
                 }
                 Reply::redraw()

@@ -28,13 +28,14 @@ use reprisexdg::worker::Worker;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use store::{Autosave, Saved};
+use store::{Autosave, Saved, Size};
 
 const BUS_NAME: &str = "org.reprise.Notes";
 /// What an autostart's start hands a copy already running: nothing to do.
 const RESTORE_ACTION: &str = "restore";
 /// A new note's client size at 100% text, logical px.
 const NOTE_SIZE: (i32, i32) = (200, 180);
+const NEW_NOTE: Size = Size { client: NOTE_SIZE, text_size: 100 };
 const MIN_NOTE: (i32, i32) = (120, 80);
 /// How long the loop waits on the notes folder, which may lie on a mount that stopped answering.
 /// Tests wait as long as it takes.
@@ -51,7 +52,7 @@ struct Note {
     edit: MultiEdit,
     view: View,
     colour: Colour,
-    size: (i32, i32),
+    size: Size,
     strip: Strip,
     /// Where the held selection drag's pointer last was; ticks scroll from there.
     dragging: Option<(i32, i32)>,
@@ -235,7 +236,7 @@ impl Notes {
             edit: MultiEdit::new(&s.text),
             view: View::default(),
             colour: s.colour,
-            size: s.size.unwrap_or(self.units.size(NOTE_SIZE)),
+            size: s.size.unwrap_or(NEW_NOTE),
             strip: Strip::default(),
             dragging: None,
             thumb: ThumbDrag::default(),
@@ -601,7 +602,7 @@ impl App for Notes {
             .map(|n| Child {
                 id: n.win,
                 title: n.title(),
-                size: n.size,
+                size: n.size.at(ctx.text_size),
                 fixed: false,
                 modal: false,
             })

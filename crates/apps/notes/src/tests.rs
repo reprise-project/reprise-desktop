@@ -286,7 +286,12 @@ fn kept_notes_come_back_with_their_text_colour_size_and_own_place() {
     for (id, text, colour) in [("1", "one", Colour::Green), ("2", "two\nlines", Colour::Blue)] {
         store::write(
             dir.path(),
-            &Saved { id: id.into(), text: text.into(), colour, size: Some((300, 220)) },
+            &Saved {
+                id: id.into(),
+                text: text.into(),
+                colour,
+                size: Some(Size { client: (300, 220), text_size: 0 }),
+            },
         )
         .unwrap();
     }
@@ -303,7 +308,7 @@ fn kept_notes_come_back_with_their_text_colour_size_and_own_place() {
 }
 
 #[test]
-fn a_resize_is_kept_as_the_notes_size() {
+fn a_resize_is_kept_as_the_notes_size_and_grows_with_the_text() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut n = started(dir.path());
@@ -311,7 +316,15 @@ fn a_resize_is_kept_as_the_notes_size() {
     ctx.size = (260, 240);
     n.event(win, Event::Resized, &mut ctx);
     n.save_due(later());
-    assert_eq!(kept(dir.path())[0].size, Some((260, 240)));
+    let kept_size = || kept(dir.path())[0].size.unwrap();
+    assert_eq!(kept_size(), Size { client: (260, 240), text_size: 100 });
+    let mut large = ctx.with_text_size(200);
+    n.event(win, Event::Resized, &mut large);
+    assert_eq!(n.children(&large)[0].size, (520, 480));
+    large.size = (520, 480);
+    n.event(win, Event::Resized, &mut large);
+    n.save_due(later());
+    assert_eq!(kept_size().at(100), (260, 240), "back at 100%");
 }
 
 #[test]
