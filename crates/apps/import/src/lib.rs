@@ -10,7 +10,10 @@ use reprise_settings::import::{self, Plan};
 use repriseapp::detailslist;
 use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::listjob::{OPEN_WAIT, landed, thread};
-use repriseapp::{App, Caption, Ctx, DropForm, Event, PointerInput, ReaderForm, Reply, WinId};
+use repriseapp::oneshot::NoticeBox;
+use repriseapp::{
+    App, Caption, Child, Ctx, DropForm, Event, PointerInput, ReaderForm, Reply, WinId,
+};
 use reprisekit::access::Tree;
 use reprisekit::controls::importsheet::{self, Outcome, Sheet};
 use reprisekit::raster::Canvas;
@@ -32,11 +35,21 @@ struct ImportApp {
     looking: Option<Receiver<Found>>,
     /// Built at the first event, with the window's text renderer.
     sheet: Option<Sheet>,
+    /// A refused import, over the sheet.
+    error: NoticeBox,
 }
 
 impl ImportApp {
     fn new(config: PathBuf, quick: Option<PathBuf>, plans: Vec<Plan>) -> Self {
-        ImportApp { config, quick, plans, dconf_missing: None, looking: None, sheet: None }
+        ImportApp {
+            config,
+            quick,
+            plans,
+            dconf_missing: None,
+            looking: None,
+            sheet: None,
+            error: NoticeBox::default(),
+        }
     }
 
     /// Past [`OPEN_WAIT`] the window says that the search goes on, and a wake takes its answer.
@@ -56,9 +69,9 @@ impl ImportApp {
             let mut s = Sheet::new(plans.iter().map(Plan::source).collect(), &ctx.text, &forms);
             if looking {
                 s.list.note = None;
-                s.done(tr!("looking"), false, &ctx.text, &forms);
+                s.done(tr!("looking"), &ctx.text, &forms);
             } else if let (true, Some(package)) = (plans.is_empty(), dconf_missing) {
-                s.done(tr!("no-dconf", package = package), false, &ctx.text, &forms);
+                s.done(tr!("no-dconf", package = package), &ctx.text, &forms);
             }
             s
         });
@@ -118,15 +131,15 @@ impl ImportApp {
             return Reply::redraw();
         };
         let picked: Vec<_> = checked.iter().filter_map(|&i| plan.writes.get(i)).collect();
-        let (line, wrote) = match import::write(&self.config, self.quick.as_deref(), &picked) {
-            Ok(()) => (tr!("imported", count = picked.len(), desktop = plan.name), true),
-            Err(e) => {
-                log::warn!("import from {}: {e}", plan.name);
-                (tr!("import-failed", error = e), false)
-            }
-        };
+        if let Err(e) = import::write(&self.config, self.quick.as_deref(), &picked) {
+            log::warn!("import from {}: {e}", plan.name);
+            let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+            self.error.show(&tr!("title"), tr!("import-failed", error = e), icon);
+            return Reply::redraw();
+        }
+        let line = tr!("imported", count = picked.len(), desktop = plan.name);
         let forms = ctx.forms();
-        self.sheet(ctx).done(line, wrote, &ctx.text, &forms);
+        self.sheet(ctx).done(line, &ctx.text, &forms);
         Reply::redraw()
     }
 }
@@ -144,13 +157,20 @@ impl App for ImportApp {
         Sheet::size(ctx.form_units())
     }
 
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
+        self.error.child(ctx).into_iter().collect()
+    }
+
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         let config = self.config.clone();
         self.look(thread("import-find", Some(&waker), move || find(&config)));
         repriseapp::Start::Continue
     }
 
-    fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+    fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        if self.error.owns(win) {
+            return self.error.event(win, &ev, &ctx.text, &ctx.forms());
+        }
         let motion = match ev {
             Event::Pointer(PointerInput::Motion { x, y }) => Some((x, y)),
             _ => None,
@@ -168,8 +188,11 @@ impl App for ImportApp {
         reply
     }
 
-    fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
+    fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
+        if self.error.owns(win) {
+            return self.error.draw(c, &forms, &ctx.text);
+        }
         let p = forms.paint();
         let s = self.sheet(ctx);
         importsheet::draw(c, &ctx.text, &p, s, forms.fonts.size_px);
@@ -181,23 +204,29 @@ impl repriseapp::Extended for ImportApp {
         true
     }
 
-    fn caption(&self, _win: WinId) -> Caption {
-        Caption::Fixed
+    fn caption(&self, win: WinId) -> Caption {
+        if self.error.owns(win) { Caption::Prompt } else { Caption::Fixed }
     }
 
-    fn reader_form(&mut self, _win: WinId) -> Option<ReaderForm<'_>> {
-        let form = &mut self.sheet.as_mut()?.form;
+    fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
+        let form = &mut self.sheet.as_mut().filter(|_| !self.error.owns(win))?.form;
         Some(ReaderForm::Form(DropForm { form, px: None }))
     }
 
-    fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
+    fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
         let forms = ctx.forms();
+        if self.error.owns(win) {
+            return self.error.access(tree, &ctx.text, &forms);
+        }
         if let Some(f) = self.sheet(ctx).access(tree, &ctx.text, &forms) {
             tree.set_focus(f);
         }
     }
 
-    fn reader(&mut self, _win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+    fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        if self.error.owns(win) {
+            return repriseapp::reader_forms(self, win, act, ctx);
+        }
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
         let s = self.sheet(ctx);
@@ -230,6 +259,7 @@ pub fn main(_args: Vec<OsString>) {
 mod tests {
     use super::*;
     use reprise_settings::import::{Setting, Write};
+    use reprisebus::testsession::TestDir as _;
     use reprisekit::controls::importsheet::Line;
 
     fn test_ctx(text_size: u32) -> Ctx {
@@ -283,6 +313,24 @@ mod tests {
         assert!(!text.contains("text_size"), "an unchecked row writes nothing: {text}");
         let s = app.sheet(&ctx);
         assert_eq!(s.stage, importsheet::Stage::Done("Imported 1 GNOME setting.".into()));
+    }
+
+    #[test]
+    fn a_refused_import_says_why_over_the_sheet_and_can_be_tried_again() {
+        let config = scratch("refused").file("config.toml", "terminal = \n");
+        let mut app = ImportApp::new(config.clone(), None, vec![plan()]);
+        let mut ctx = test_ctx(100);
+        app.sheet(&ctx).list.checks = Some(vec![false, true]);
+        app.import(&ctx);
+        let error = app.children(&ctx).pop().expect("the box").id;
+        let said = app.error.shown().map(|b| b.fields.text.clone()).unwrap();
+        assert!(said.contains("line 1"), "{said}");
+        let close = app.event(error, Event::CloseRequest, &mut ctx);
+        assert!(!close.quit && !app.error.is_shown());
+        std::fs::write(&config, "").unwrap();
+        assert_eq!(app.sheet(&ctx).checked(), [1], "the picks stay");
+        app.import(&ctx);
+        assert!(matches!(app.sheet(&ctx).stage, importsheet::Stage::Done(_)));
     }
 
     #[test]
