@@ -8,6 +8,7 @@ reprisekit::strings!("repriseapp");
 
 pub mod about;
 mod access;
+pub mod airplane;
 mod app;
 pub mod asks;
 mod changed;

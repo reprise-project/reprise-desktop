@@ -622,7 +622,7 @@ async fn perform_radio(conn: &Connection, job: &Job) -> Option<Report> {
         Job::Airplane => reprisebus::airplane::toggle(conn).await.map(Report::Airplane),
         _ => return None,
     };
-    r.inspect_err(|e| log::warn!("media: {job:?}: {e}")).ok()
+    r.inspect_err(|e| log::warn!("{job:?}: {e:?}")).ok()
 }
 
 async fn player(
