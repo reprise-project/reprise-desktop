@@ -544,7 +544,7 @@ A click that gives such a box the keyboard counts at once when the box has been 
 - The box shows fixed text, then the program (and where a root-owned link leads), command line, terminal, folder, actions, name and file. Invisible characters are escaped, so a long value can only forge a line after the program's.
 - Allow Launching is missing when these are over 600 characters, or when Reprise refuses the launcher (below).
 - The box ignores input for 500 ms after it gets the keyboard. A letter needs `Alt`, and `Enter` presses Cancel. Each launcher gets a box of its own.
-- A box taller than the screen scrolls whole, its buttons below its text. `Alt` with a button's letter then scrolls towards it, at most a view at a time, and presses it once it shows.
+- A box taller than the screen scrolls whole, its buttons below its text. `Alt` with a button's letter then scrolls towards it, at most a view at a time, and presses it once it has shown for 500 ms.
 - Allow Launching marks and starts exactly what the box showed. If the file has changed since, a new box says so.
 
 **What a launcher runs.** The desktop, Explorer, Quick Launch and a pinned jump list start the program by its absolute path, with the arguments and in the folder that the launcher names. `Exec` never goes through a shell. For a terminal, the program and its arguments are passed as arguments, never as shell text. A launcher or menu entry whose folder is gone fails with a box.

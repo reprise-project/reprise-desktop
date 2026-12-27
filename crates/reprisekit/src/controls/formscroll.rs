@@ -3,14 +3,14 @@
 //! [`ScrollView`] above them. A kept round Back button stays where it was laid. Its `head` items (a
 //! prompt saying who asks) show whenever it is fitted, with the focused control under them as far
 //! as the view holds both. A [`FormScroll::whole_box`] keeps nothing: its buttons scroll in below
-//! its text, by a view at most for each key, and a key presses none that does not show but the
-//! default.
+//! its text, by a view at most for each key, and a key presses none but the default before it has
+//! shown for a while.
 
 use std::time::Instant;
 
 use crate::access::{Tree, accesskit::NodeId};
 use crate::classic::widgets::LINE_H;
-use crate::controls::form::{Control, Form, Item, View};
+use crate::controls::form::{CONSENT_ARM, Control, Form, Item, View};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::navbuttons;
 use crate::controls::scrollview::{self, Frame, HANG, Moved, ScrollView};
@@ -46,6 +46,8 @@ pub struct FormScroll {
     fitted: Option<(TextUnits, ControlMetrics, bool)>,
     /// A press moved the focus: its release scrolls it into view.
     reveal_on_release: bool,
+    /// When a [`FormScroll::whole_box`] last scrolled.
+    moved_at: Option<Instant>,
     scroll: ScrollView,
 }
 
@@ -70,6 +72,7 @@ impl FormScroll {
             client: (0, 0),
             fitted: None,
             reveal_on_release: false,
+            moved_at: None,
             scroll: ScrollView::default(),
         }
     }
@@ -472,9 +475,11 @@ impl FormScroll {
         self.scroll_to(form, (left, if back { top - page } else { top + page }))
     }
 
-    /// Whether the focused control does not show whole.
-    pub(crate) fn hides_focus(&self, form: &Form) -> bool {
-        self.scrolls(form) && !self.part_shows(form)
+    /// Whether a key may press the focused button: one that scrolls shows whole, in a view that
+    /// stood still for [`CONSENT_ARM`].
+    pub(crate) fn lets_press(&self, form: &Form) -> bool {
+        let rested = self.moved_at.is_none_or(|t| t.elapsed() >= CONSENT_ARM);
+        !(self.scrolls_buttons() && self.scrolls(form)) || (rested && self.part_shows(form))
     }
 
     /// A left press that `moved` the focus shows it on the release, so a held button never moves
@@ -501,7 +506,10 @@ impl FormScroll {
     }
 
     /// Moves the scrolled controls by what the view's offsets moved.
-    fn moved(&self, form: &mut Form, (dx, dy): Moved) -> bool {
+    fn moved(&mut self, form: &mut Form, (dx, dy): Moved) -> bool {
+        if (dx, dy) != (0, 0) && self.scrolls_buttons() {
+            self.moved_at = Some(Instant::now());
+        }
         for it in (form.items.iter_mut()).filter(|it| !self.keep.contains(&it.id)) {
             it.rect.x -= dx;
             it.rect.y -= dy;
