@@ -412,8 +412,8 @@ fn create_with(
     });
 }
 
-/// A drive mounted later has its trash watched. `/proc/self/mounts` wakes its pollers on every
-/// mount change and is always readable, so only edge mode tells the changes apart.
+/// For the trash and the background of a drive mounted later. `/proc/self/mounts` wakes its pollers
+/// on every mount change and is always readable, so only edge mode tells the changes apart.
 fn mounts_on_loop(state: &mut State) {
     let file = match std::fs::File::open("/proc/self/mounts") {
         Ok(f) => f,
@@ -423,6 +423,7 @@ fn mounts_on_loop(state: &mut State) {
     let added = state.handle.insert_source(source, |_, _, state| {
         state.scan_drives();
         state.settle_rescan();
+        state.wallpaper_mounts_changed();
         Ok(PostAction::Continue)
     });
     if let Err(e) = added {

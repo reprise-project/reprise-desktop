@@ -1585,6 +1585,16 @@ impl State {
         self.refit_wallpaper();
     }
 
+    /// The drive of a picture may be there now: its copy may have to go, and a file that failed or
+    /// went missing is tried again. One whose decode hangs gets no second.
+    pub(crate) fn wallpaper_mounts_changed(&mut self) {
+        self.keep_wallpaper_files(false);
+        let gone = |p: &Picture| p.failed || p.missing.is_some();
+        if self.wallpaper.as_ref().is_some_and(|w| w.pictures.iter().any(gone)) {
+            self.retry_wallpaper();
+        }
+    }
+
     /// An empty wallpaper buffer under the desktop icons; over `fading`, unseen until the fade.
     fn wallpaper_node(&mut self, fading: &[(Output, BufferId)]) -> WallpaperNode {
         let n = self.scene.buffer_create(self.layers.background);
@@ -1912,6 +1922,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::StoppedMount;
 
     #[test]
     fn every_output_of_a_staged_pictures_size_takes_it() {
@@ -3204,7 +3215,6 @@ mod tests {
     #[test]
     fn a_background_on_a_drive_that_stopped_answering_holds_up_neither_the_next_nor_file_jobs() {
         use crate::harness::{Harness, scratch};
-        use reprisebus::testsession::StoppedMount;
         if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
@@ -3240,6 +3250,31 @@ mod tests {
         assert!(!copies.exists(), "no second copy job beside the one that hangs");
         drop(stopped);
         h.until("the picture's copy", |_| std::fs::read_dir(&copies).is_ok_and(|d| d.count() == 1));
+    }
+
+    #[test]
+    fn a_background_on_a_drive_mounted_later_shows_as_soon_as_it_is_there() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let (drive, p) = slides(&crate::harness::scratch(), "late-drive", &["a.png"]);
+        let mut locked = StoppedMount::over(&drive);
+        locked.die();
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        crate::desktopview::setup(&mut h.state);
+        h.state.config.wallpaper.image = Some(p[0].clone());
+        h.state.apply_wallpaper_config();
+        h.add_output("A-1", 320, 200, None);
+        h.until("the desktop without its background", |s| s.desktop.is_some() && all_failed(s));
+        drop(locked);
+        h.until("the background", |s| {
+            settled(s) && s.wallpaper.as_ref().is_some_and(|w| w.nodes.len() == 1)
+        });
+        let copies = crate::wallpaper::kept_dir();
+        h.until("its copy is seen to", |_| {
+            std::fs::read_dir(&copies).is_ok_and(|d| d.count() == 1)
+        });
     }
 
     #[test]
