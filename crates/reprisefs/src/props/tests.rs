@@ -1085,6 +1085,14 @@ fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
     assert_eq!((shut.read_only, shut.hidden), (false, true));
     let theirs = fixed(Path::new("/etc/passwd"));
     assert_eq!((theirs.read_only, theirs.hidden), (true, true));
+    DRIVER_ASKED.set(Some(0));
+    let on_fuse = fixed(&file).read_only;
+    let gadget = crate::ops::OnAGadget::new();
+    let info = glance_among(&file, "a", &[], &MimeDb::empty(), None).unwrap();
+    drop(gadget);
+    DRIVER_ASKED.set(None);
+    assert!(!on_fuse && info.fixed.read_only, "a share that takes no mode");
+    assert!(!info.can_set_executable);
     let on = |remote, read_only| Mount { remote, read_only, ..Mount::default() };
     assert!(!can_set_mode(me + 1, on(false, false)));
     assert!(can_set_mode(me + 1, on(true, false)), "a server's owner numbers do not say who may");
