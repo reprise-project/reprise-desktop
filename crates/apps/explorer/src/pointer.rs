@@ -28,6 +28,13 @@ use std::time::Instant;
 
 type BarPart = (Axis, ScrollHit);
 
+fn tree_scrolled(moved: bool, pane: Rect) -> Reply {
+    match moved {
+        true => Reply::changed(vec![pane]),
+        false => Reply::none(),
+    }
+}
+
 /// What a press landed on, by what a rename leaves alone.
 #[derive(PartialEq)]
 enum Pressed {
@@ -1014,8 +1021,7 @@ impl Explorer {
             && let Some((axis, hit)) = self.tree_thumb.tick(now, self.tree.bars.lit())
         {
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &cm);
-            self.tree.bar_by(axis, Press::of(hit), &tl);
-            return Reply::redraw();
+            return tree_scrolled(self.tree.bar_by(axis, Press::of(hit), &tl), frame);
         }
         Reply::redraw_if(self.pane_tick(now, ctx))
     }
@@ -1077,7 +1083,7 @@ impl Explorer {
             };
             let px = ctx.theme.fonts.size_px;
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
-            return Reply::redraw_if(self.tree.drag_bar(&self.tree_thumb, (x, y), &tl));
+            return tree_scrolled(self.tree.drag_bar(&self.tree_thumb, (x, y), &tl), frame);
         }
         if self.taskpane.bar.holding() {
             let lay = self.layout(ctx);
@@ -1288,7 +1294,7 @@ impl Explorer {
             && lay.bar.as_ref().is_some_and(|b| b.body.contains(x, y))
         {
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
-            return Reply::redraw_if(self.tree.scroll(rows as i64, &tl));
+            return tree_scrolled(self.tree.scroll(rows as i64, &tl), frame);
         }
         if let Some(r) = lay.tasks
             && r.contains(x, y)
@@ -1337,7 +1343,7 @@ impl Explorer {
             && lay.bar.as_ref().is_some_and(|b| b.body.contains(x, y))
         {
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
-            return Reply::redraw_if(self.tree.hscroll(cols.saturating_mul(COLUMN_PX), &tl));
+            return tree_scrolled(self.tree.hscroll(cols.saturating_mul(COLUMN_PX), &tl), frame);
         }
         if lay.view.contains(x, y) {
             let sl = self.view_layout(lay.view, ctx);
