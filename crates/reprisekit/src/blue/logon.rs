@@ -282,7 +282,8 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
     let media = m.media.as_ref().map(|_| {
         let u = theme.text;
         let (w, h) = media::size(u);
-        let pad = u.len(media::PAD);
+        // Ungrown, as the band is: grown to 200% the frame would leave the output.
+        let pad = media::PAD;
         let (w, h) = (w + 2 * pad, h + 2 * pad);
         let b = f.bottom;
         let frame = Rect::new(b.x + (b.width - w) / 2, b.y + (b.height - h) / 2, w, h);
@@ -604,7 +605,7 @@ fn draw_titled(
                 let rim = ringed_box(CLEAR, rim, (frame.width, frame.height), FIELD_R, s);
                 c.blit_over(at.x, at.y, &rim);
             }
-            let strip = frame.inset(theme.text.len(media::PAD));
+            let strip = frame.inset(media::PAD);
             for (r, words) in media::lines(np, theme.text, strip) {
                 pen.line(c, r, words, false, px, Align::Left);
             }

@@ -273,8 +273,10 @@ pub(crate) mod tests {
                     );
                 }
             }
-            let shown = fitted(&mut lock(i, Some(playing())), OUTPUT, 100);
-            assert!(shown.media.is_some(), "{i:?}: 1024x768 at 100% shows the strip");
+            for (output, pct) in [(OUTPUT, 100), (Rect::new(0, 0, 1920, 1080), 200)] {
+                let shown = fitted(&mut lock(i, Some(playing())), output, pct);
+                assert!(shown.media.is_some(), "{i:?}: {output:?} at {pct}% shows the strip");
+            }
         }
         let small = Rect::new(0, 0, 800, 600);
         for i in [Interface::Classic, Interface::Blue] {
