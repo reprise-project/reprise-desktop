@@ -651,7 +651,7 @@ fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
 fn write_record(mut record: std::fs::File, body: &str) -> io::Result<()> {
     use std::io::Write;
     record.write_all(body.as_bytes())?;
-    if crate::ops::at::fs_type(&record).is_some_and(|fs| !crate::ops::unfit::FATS.contains(&fs)) {
+    if crate::ops::at::fs_type(&record).is_ok_and(|fs| !crate::ops::unfit::FATS.contains(&fs)) {
         #[cfg(test)]
         RECORDS_HANDED.set(RECORDS_HANDED.get() + 1);
         // SAFETY: `record` is open; the call takes no memory. A file system without it writes the
