@@ -734,6 +734,19 @@ saverpage-lock = Lock
 saverpage-seconds-0-is-off = seconds (0 is off)
 saverpage-minutes-0-is-off = minutes (0 is off)
 saverpage-none = (None)
+# A link to Power Options.
+saverpage-power-note = Monitor off and stand by times are in Power Options.
+# $n is in minutes, as [idle.battery] in config.toml sets it.
+saverpage-battery-saver = { $n ->
+        [0] On battery no screen saver starts (config.toml).
+        [one] On battery the screen saver waits { $n } minute (config.toml).
+       *[other] On battery the screen saver waits { $n } minutes (config.toml).
+    }
+saverpage-battery-lock = { $n ->
+        [0] On battery the computer does not lock by itself (config.toml).
+        [one] On battery the lock waits { $n } minute (config.toml).
+       *[other] On battery the lock waits { $n } minutes (config.toml).
+    }
 
 providerpage-needs-find-files-by-their-contents = (needs Find files by their contents)
 providerpage-no-installed-program-offers-search-results = No installed program offers search results.

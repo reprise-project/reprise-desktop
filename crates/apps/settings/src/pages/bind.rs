@@ -393,8 +393,7 @@ fn write_bound(b: &Bind, c: &mut Control, s: &Settings) {
             show_text(edit, first, at.get(s).join(", "))
         }
         (Bind::Minutes(at), Control::UpDown(u)) => {
-            let (minutes, over) = (*at.get(s) / 60, *at.get(s) % 60);
-            u.set((minutes + i64::from(over > 0)).min(i32::MAX.into()) as i32);
+            u.set(minutes(*at.get(s)).min(i32::MAX.into()) as i32);
         }
         (Bind::Choice(at), Control::Combo(c)) if c.enabled => {
             // A value the list lacks (a theme that went away) joins it rather than being
@@ -462,6 +461,11 @@ fn write_bound(b: &Bind, c: &mut Control, s: &Settings) {
         }
         _ => {}
     }
+}
+
+/// `seconds` in minutes, a part of one as a whole one.
+pub fn minutes(seconds: i64) -> i64 {
+    seconds / 60 + i64::from(seconds % 60 > 0)
 }
 
 fn glass(s: &Settings) -> bool {

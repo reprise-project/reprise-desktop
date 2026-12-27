@@ -32,7 +32,7 @@ mod thunderbolt;
 
 pub use appearance::{effects, fonts_and_icons, night_light, text_size_note};
 pub use bind::{
-    fill_layouts, follow, key_labels, keys_of, layout_selection, read_one, show_keys,
+    fill_layouts, follow, key_labels, keys_of, layout_selection, minutes, read_one, show_keys,
     system_layout, write, write_form, write_forms,
 };
 #[cfg(test)]
@@ -261,8 +261,9 @@ impl Area {
 pub const EDIT_FILE: &str = "edit_file";
 pub const AUDIO_DEVICES: &str = "audio_devices";
 
-/// Button id, desktop entry id, arguments.
-pub const PROGRAM_BUTTONS: [(&str, &str, &[&str]); 3] = [
+/// A button's or link's id, desktop entry id, arguments.
+pub const PROGRAM_BUTTONS: [(&str, &str, &[&str]); 4] = [
+    (crate::saverpage::POWER_NOTE, "reprise-power.desktop", &[]),
     (AUDIO_DEVICES, "reprise-sound.desktop", &[]),
     (BACKUP_FROM_DESKTOP, "reprise-import.desktop", &[]),
     (RD_PASSWORD_ACCOUNTS, "reprise-accounts.desktop", &["--remote-password"]),
