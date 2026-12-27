@@ -125,24 +125,24 @@ pub(crate) fn blank(c: char) -> bool {
         )
 }
 
-/// Writes every character a reader could miss as a `\u{...}` escape, so the result reads back to
-/// `text` exactly: controls, odd or trailing spaces, marks and letters that draw nothing, and a
-/// mark after two in a row (a stack that could draw over the next line).
+/// Writes what a reader could miss as `\u{...}`, so the result reads back to `text` exactly: what
+/// draws nothing, odd spaces, a third mark in a row, and a `\` at the end or before `u{`.
 pub fn shown_exact(text: &str) -> String {
     use unicode_properties::{GeneralCategoryGroup as G, UnicodeGeneralCategory};
     const MARKS_MAX: usize = 2;
     let mut out = String::with_capacity(text.len());
     let (mut after_space, mut marks) = (false, 0);
-    let mut chars = text.chars().peekable();
+    let mut chars = text.chars();
     while let Some(c) = chars.next() {
+        let rest = chars.as_str();
         let group = c.general_category_group();
         marks = match group {
             G::Mark => marks + 1,
             _ => 0,
         };
         let plain = match c {
-            ' ' => !after_space && chars.peek().is_some(),
-            '\\' => false,
+            ' ' => !after_space && !rest.is_empty(),
+            '\\' => !rest.is_empty() && !rest.starts_with("u{"),
             c => {
                 !blank(c)
                     && match group {
