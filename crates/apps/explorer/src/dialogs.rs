@@ -31,6 +31,7 @@ use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::controls::openwith::{self, OpenWith};
 use reprisekit::controls::replacebox;
 use reprisekit::raster::Canvas;
+use reprisekit::textedit;
 use reprisekit::tr;
 use std::path::PathBuf;
 
@@ -1540,9 +1541,12 @@ impl Explorer {
 
     /// Escape and the frame's close box go through [`Explorer::dismiss`].
     pub fn dialog_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        // Held, an access key that scrolled to its button would press it unread.
+        // Held, a key that scrolled to its button would press it unread.
+        let presses = |k: &KeyInput| {
+            k.mods.alt || k.is_enter() || matches!(k.edit, Some(textedit::EditKey::Insert(_)))
+        };
         if let Some(Dialog::Confirm(c)) = self.dialogs.up_mut()
-            && c.held.repeated(&ev).is_some_and(|k| k.mods.alt)
+            && c.held.repeated(&ev).is_some_and(presses)
         {
             return Reply::none();
         }
@@ -1603,7 +1607,7 @@ impl Explorer {
         }
         if let (
             Some(Dialog::Message { text, .. }),
-            Event::Key(KeyInput { edit: Some(reprisekit::textedit::EditKey::Copy), .. }),
+            Event::Key(KeyInput { edit: Some(textedit::EditKey::Copy), .. }),
         ) = (self.dialogs.up(), &ev)
         {
             return Reply { copy: Some(text.whole.clone()), ..Reply::none() };

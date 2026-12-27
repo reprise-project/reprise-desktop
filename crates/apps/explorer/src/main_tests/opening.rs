@@ -424,6 +424,27 @@ fn a_launcher_box_taller_than_the_screen_scrolls_whole_and_allows_only_once_its_
     repriseapp::set_dialog_room(None);
 }
 
+#[test]
+fn a_held_letter_on_a_run_question_taller_than_the_screen_acts_once() {
+    use repriseapp::{App as _, KeyInput};
+    let (mut ctx, mut ex) = folder_window(std::env::temp_dir());
+    ctx.text_size = 200;
+    ex.follow_forms(&ctx);
+    let path = std::path::PathBuf::from(format!("/tmp/{}.sh", "long name ".repeat(24)));
+    let asked = reprisefs::program::Question::new(&path, reprisefs::program::Asked::Script);
+    ex.ask_run(&path, Vec::new(), ScriptOpen::Run, asked, &mut ctx);
+    let win = ex.dialog_win();
+    let mut app = window(ex);
+    repriseapp::set_dialog_room(Some((700, 260)));
+    ctx.size = (700, 260);
+    app.event(win, repriseapp::Event::Resized, &mut ctx);
+    let run = KeyInput::pressed(u32::from(b'r'), Some("r"), Default::default());
+    assert!(app.event(win, repriseapp::Event::Key(run.clone()), &mut ctx).redraw, "it scrolls");
+    let again = app.event(win, repriseapp::Event::Key(run), &mut ctx);
+    assert_eq!(again, repriseapp::Reply::none(), "held, it does no more");
+    repriseapp::set_dialog_room(None);
+}
+
 fn question(ex: &crate::Explorer) -> Option<Vec<String>> {
     match ex.dialog() {
         Some(crate::dialogs::Dialog::Confirm(c))
