@@ -213,8 +213,8 @@ pub trait Extended {
     fn drag_image(&mut self, _win: WinId, _scale: i32, _ctx: &mut Ctx) -> Option<Canvas> {
         None
     }
-    /// Whether `draw` gets `win`'s last frame back (until a resize or scale change) and reports
-    /// what it redrew with [`Canvas::report_damage`].
+    /// Whether `draw` gets `win`'s last frame back and reports what it redrew with
+    /// [`Canvas::report_damage`]. [`Canvas::take_blank`] tells when there is none.
     fn keeps_canvas(&self, _win: WinId) -> bool {
         false
     }
