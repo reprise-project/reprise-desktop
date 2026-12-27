@@ -3656,6 +3656,16 @@ fn write_document_fills_a_file_with_no_name_so_a_kill_leaves_none() {
     .expect("save");
     assert_eq!(std::fs::read_to_string(&doc).expect("read"), "new");
     assert_eq!(names(), ["doc.txt"]);
+
+    on_share(tmp.path(), Share::Numbered);
+    let other = tmp.path().join("other.txt");
+    write_document_with(&other, |mut f| {
+        assert_eq!(names().len(), 2, "on an SMB share it has one");
+        f.write_all(b"new")
+    })
+    .expect("save");
+    assert_eq!(std::fs::read_to_string(&other).expect("read"), "new");
+    assert_eq!(names(), ["doc.txt", "other.txt"]);
 }
 
 #[test]

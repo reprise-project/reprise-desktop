@@ -985,7 +985,12 @@ impl Spot {
         mode: Option<std::fs::Permissions>,
     ) -> io::Result<(std::fs::File, Option<std::ffi::CString>)> {
         let first = if mode.is_some() { 0o600 } else { 0o666 };
-        match open_mode_at(self.dir.as_fd(), c".", libc::O_WRONLY | libc::O_TMPFILE, first) {
+        // An SMB share makes a hidden file of it, which the server's recycle bin keeps as a link.
+        let unnamed = match super::unfit::on_share(&self.dir) {
+            true => Err(io::Error::from_raw_os_error(libc::EOPNOTSUPP)),
+            false => open_mode_at(self.dir.as_fd(), c".", libc::O_WRONLY | libc::O_TMPFILE, first),
+        };
+        match unnamed {
             Ok(f) => {
                 let f = File::from(f);
                 if let Some(m) = mode {
