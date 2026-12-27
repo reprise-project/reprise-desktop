@@ -491,6 +491,11 @@ pub enum Outcome {
     },
     /// The Mount Disk Image question's Mount for the disk image at this path.
     MountImage(std::path::PathBuf),
+    /// Center or Fill for a small picture that is to be the desktop background.
+    SetBackground {
+        path: std::path::PathBuf,
+        centered: bool,
+    },
     /// Remove, for the Start menu entry of the AppImage at this path, which is gone.
     RemoveFromStart(std::path::PathBuf),
     /// Remove, for a pin whose program is gone.

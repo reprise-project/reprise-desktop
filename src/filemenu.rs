@@ -144,7 +144,7 @@ impl State {
             Item(verb @ (Verb::Print | Verb::Edit)) => {
                 self.print_or_edit(vec![path], verb == Verb::Print)
             }
-            Item(Verb::Background) => self.set_background(path),
+            Item(Verb::Background) => self.set_background(path, None),
             Dc::OpenWithApp(app) => self.open_files_with(vec![path], &app),
             Dc::ChooseProgram => self.choose_program(&path),
             Dc::SendToDest(dest) => {

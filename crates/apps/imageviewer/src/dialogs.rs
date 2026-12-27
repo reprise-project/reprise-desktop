@@ -44,19 +44,32 @@ impl Viewer {
 
     /// Enter keeps every screen.
     pub(crate) fn ask_screens(&mut self, path: PathBuf) -> Reply {
-        let fields = msgbox::Fields {
-            text: tr!("background-which-screens"),
-            icon: Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
-            buttons: vec![
-                tr!("background-all-screens"),
-                tr!("background-this-screen"),
-                reprisekit::kit_tr!("cancel"),
-            ],
-            default: 0,
-            ..Default::default()
-        };
+        let buttons = vec![
+            tr!("background-all-screens"),
+            tr!("background-this-screen"),
+            reprisekit::kit_tr!("cancel"),
+        ];
+        let text = tr!("background-which-screens");
+        self.ask_background(text, buttons, save::Question::Background(path))
+    }
+
+    /// Enter centers it.
+    pub(crate) fn ask_small_background(&mut self, path: PathBuf, on: Screens) -> Reply {
+        use repriseconf::wallpaper::{small_buttons, small_text};
+        let question = save::Question::SmallBackground(path, on);
+        self.ask_background(small_text(), small_buttons().to_vec(), question)
+    }
+
+    fn ask_background(
+        &mut self,
+        text: String,
+        buttons: Vec<String>,
+        question: save::Question,
+    ) -> Reply {
+        let icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
+        let fields = msgbox::Fields { text, icon, buttons, default: 0, ..Default::default() };
         let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
-        self.questions.ask(b, save::Question::Background(path));
+        self.questions.ask(b, question);
         Reply::redraw_all()
     }
 

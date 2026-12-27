@@ -377,13 +377,6 @@ saved-without-text =
 background-save-first =
     To be the desktop background, the picture has to be saved as a PNG, JPEG, JPEG XL or BMP file.
     Click OK to choose a name and a folder for this picture.
-# Center, Fill and Position are named as on the Background page of Settings.
-background-small =
-    To cover the screen, this picture has to grow to at least twice its size, and it will not look sharp.
-    Center shows it at its own size. Fill enlarges it to cover the screen, which can cut off its edges.
-    Center also applies to your other backgrounds, now and later, until you change Position in Settings, under Background.
-background-center = &Center
-background-fill = &Fill
 background-failed = Paint cannot set the desktop background.
     { $error }
 paste-failed = The clipboard holds no picture Paint can read.

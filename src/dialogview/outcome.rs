@@ -99,6 +99,7 @@ impl State {
             Outcome::RetypeName { path, typed } => self.retype_name(&path, &typed),
             Outcome::OpenIcons { icons, open, run } => self.open_icons(&icons, open, run.as_ref()),
             Outcome::MountImage(path) => self.mount_image(&path),
+            Outcome::SetBackground { path, centered } => self.set_background(path, Some(centered)),
             Outcome::RemoveFromStart(path) => self.remove_from_start(path),
             Outcome::RemovePin(pin) => match pin {
                 crate::dialog::Pin::Button(file) => self.quick_remove(&file),

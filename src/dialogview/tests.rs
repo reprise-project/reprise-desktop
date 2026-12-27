@@ -496,6 +496,7 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             Dialog::ask_open_many(icons, ScriptOpen::Run, None)
         }),
         ("ask_mount", Dialog::ask_mount(tool.clone())),
+        ("ask_small_background", Dialog::ask_small_background(tool.clone())),
         ("ask_remove_from_start", Dialog::ask_remove_from_start(tool.clone())),
         (
             "ask_remove_pin",
@@ -962,6 +963,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "ask_new_ending",
         "ask_open_many",
         "ask_mount",
+        "ask_small_background",
         "ask_remove_from_start",
         "ask_remove_pin",
         "ask_remove_uninstalled",

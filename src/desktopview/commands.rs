@@ -860,14 +860,29 @@ impl State {
     }
 
     /// Off the loop as a by-hand action: the config's file changes and the watch shows it.
-    pub(crate) fn set_background(&mut self, path: PathBuf) {
+    /// `centered` answers the question about a picture that would be enlarged a lot; None asks it.
+    pub(crate) fn set_background(&mut self, path: PathBuf, centered: Option<bool>) {
+        use repriseconf::wallpaper::{center_background, enlarges, set_background};
         let config = self.config_path.clone();
         let seen = self.background_seen();
+        let screens: Vec<(i32, i32)> =
+            self.own_outputs().iter().map(|o| reprisescene::output_rect(o).size.into()).collect();
         let title = tr!("desk-background-failed-title");
         let action = crate::fsjobs::Action::changes(title.clone(), |_| {});
         let spawned = self.spawn_fs_action(action, move |gate| -> crate::fsjobs::OnLoop {
+            let size = || reprisefs::media::picture(&path)?.dimensions;
+            let small = |size| screens.iter().any(|&screen| enlarges(&config, size, screen));
+            if centered.is_none() && size().is_some_and(small) {
+                return Box::new(|state: &mut crate::compositor::State| {
+                    state.open_dialog(crate::dialog::Dialog::ask_small_background(path));
+                });
+            }
             let desktop = &repriseconf::wallpaper::Screens::Desktop;
-            match repriseconf::wallpaper::set_background(&config, &path, desktop, &seen, gate) {
+            let set = match centered {
+                Some(true) => center_background(&config, &path, desktop, &seen, gate),
+                _ => set_background(&config, &path, desktop, &seen, gate),
+            };
+            match set {
                 Ok(()) => Box::new(|_| {}),
                 Err(e) => {
                     log::warn!("set {} as the background: {e}", path.display());
@@ -1044,7 +1059,7 @@ impl State {
             Item(verb @ (Verb::Print | Verb::Edit)) => {
                 self.print_or_edit(self.aimed_files(i), verb == Verb::Print)
             }
-            Item(Verb::Background) => self.set_background(path),
+            Item(Verb::Background) => self.set_background(path, None),
             Dc::SendToDest(dest) => self.send_to(i, dest),
             Item(Verb::Extract(at)) => self.extract_files(at, self.aimed_files(i)),
             Item(Verb::ZipPassword(rekey)) => self.zip_password(rekey, path),

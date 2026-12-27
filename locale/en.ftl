@@ -111,6 +111,7 @@ desk-paste-brought-nothing =
 desk-paste-picture-failed = Cannot save the pasted picture: { $error }
 desk-new-folder = New Folder
 desk-new-text-document = New Text Document
+desk-background-small-title = Desktop Background
 desk-background-failed-title = Error Setting Desktop Background
 desk-background-failed =
     The picture could not be set as the desktop background.

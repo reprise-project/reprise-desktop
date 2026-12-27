@@ -1352,6 +1352,36 @@ fn the_screens_set_as_background_gives_the_picture_are_read_when_the_box_is_answ
 }
 
 #[test]
+fn a_picture_half_as_large_as_the_screen_asks_to_be_centered_on_the_screens_picked() {
+    let dir = folder(&[("dunes.bmp", 4, 4)]);
+    let mut v = opened(dir.path().join("dunes.bmp"));
+    v.config = dir.path().join("config.toml");
+    let mut ctx = test_ctx();
+    ctx.output_size = Some((8, 7));
+    ctx.screens = vec!["DP-1".into(), "Virtual-2".into()];
+    ctx.screen = Some("Virtual-2".into());
+    for (tabs, centered) in [(0, true), (1, false)] {
+        std::fs::write(&v.config, "").unwrap();
+        v.command(menu::title::FILE, menu::row::BACKGROUND, &ctx);
+        let screens = v.questions.win().expect("which screens");
+        v.event(screens, key(keysym::TAB, Mods::default()), &mut ctx);
+        v.event(screens, key(keysym::RETURN, Mods::default()), &mut ctx);
+        let (b, _) = v.questions.up().expect("Center or Fill");
+        assert_eq!(b.fields.text, repriseconf::wallpaper::small_text());
+        assert_eq!(std::fs::read_to_string(&v.config).unwrap(), "");
+        let size = v.questions.win().expect("its window");
+        for _ in 0..tabs {
+            v.event(size, key(keysym::TAB, Mods::default()), &mut ctx);
+        }
+        v.event(size, key(keysym::RETURN, Mods::default()), &mut ctx);
+        assert!(v.questions.is_empty());
+        let text = std::fs::read_to_string(&v.config).unwrap();
+        assert!(text.contains("name = \"Virtual-2\"") && !text.contains("image ="), "{text}");
+        assert_eq!(text.contains("position = \"center\""), centered, "{text}");
+    }
+}
+
+#[test]
 fn edit_opens_the_picture_in_paint_and_show_in_folder_selects_it_in_explorer() {
     let dir = folder(&[("dunes.bmp", 4, 4)]);
     let path = dir.path().join("dunes.bmp");
