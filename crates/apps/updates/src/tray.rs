@@ -8,8 +8,6 @@ use reprisekit::trayart::TrayArt;
 use crate::model::TrayLook;
 
 pub const BUS_NAME: &str = "reprise.updates";
-/// The title the tray item is registered under; `reprisetray` takes a static string.
-pub const TITLE: &str = "Software Updates";
 
 pub fn title() -> String {
     tr!("updates-title")
@@ -58,7 +56,7 @@ pub fn start(waker: repriseapp::Waker, first: &TrayLook) -> reprisetray::Started
         Config {
             bus_name: BUS_NAME,
             id: "reprise-updates",
-            title: TITLE.into(),
+            title: title(),
             notify_icon: "software-update-available",
             // A second instance opens the window.
             raise: Raise::Activate,

@@ -409,7 +409,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
     let config = Config {
         bus_name: BUS_NAME,
         id: "reprise-network",
-        title: "Network".into(),
+        title: tr!("tray-title"),
         notify_icon: "network-wired",
         raise: Raise::MenuRow(Rows::id(&TrayMsg::Folder)),
     };
