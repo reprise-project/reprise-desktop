@@ -247,6 +247,8 @@ pub struct Logon {
     starting: bool,
     /// Enter was pressed on what the field took during the check.
     again: bool,
+    /// Escape was pressed during the check, with nothing typed for the next try.
+    leaves: bool,
     /// Where [`Screen::Message`]'s OK goes back to.
     back: Screen,
     going_down: Option<PowerAction>,
@@ -304,6 +306,7 @@ impl Logon {
             motion: None,
             starting: false,
             again: false,
+            leaves: false,
             back: Screen::Typed,
             going_down: None,
             admin_from: Part::Tile(0),
@@ -619,7 +622,10 @@ impl Logon {
             LogonKey::Edit(k) => {
                 self.password.key(k);
             }
-            LogonKey::Escape => self.password.wipe(),
+            LogonKey::Escape => {
+                self.leaves = self.password.text().is_empty();
+                self.password.wipe();
+            }
             LogonKey::Enter => self.again = !self.password.text().is_empty(),
             _ => {}
         }
@@ -981,6 +987,7 @@ impl Logon {
 
     fn wipe_password(&mut self) {
         self.again = false;
+        self.leaves = false;
         self.password.wipe();
         if !self.password.is_secret() {
             self.password = self.fresh_password(false);
@@ -1046,12 +1053,14 @@ impl Logon {
         scroll_into_view(&mut self.first_tile, i, self.column);
     }
 
-    /// The password field takes the answer; the name stays fixed until the conversation ends.
-    pub fn ask(&mut self, prompt: Prompt) {
+    /// The password field takes the answer; the name stays fixed until the conversation ends. An
+    /// Escape from during the check then leaves, as one pressed now would, but not on a lock.
+    pub fn ask(&mut self, prompt: Prompt) -> Option<LogonAction> {
         self.note(Change::Ask);
         self.starting = false;
+        let leaves = self.leaves && self.password.text().is_empty();
+        self.wipe_password();
         self.password = self.fresh_password(prompt.echo);
-        self.again = false;
         self.name.set_read_only(true);
         self.prompt = Some(prompt);
         self.busy = false;
@@ -1059,6 +1068,7 @@ impl Logon {
             self.screen = self.back;
         }
         self.focus = Part::Password;
+        (leaves && !self.unlocking()).then(|| self.escape()).flatten()
     }
 
     /// The name stays, and of the password what was typed during the check; Enter after it submits

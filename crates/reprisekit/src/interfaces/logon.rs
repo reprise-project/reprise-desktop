@@ -517,7 +517,9 @@ mod tests {
         ("tab", |m| {
             m.key(LogonKey::Tab { back: false });
         }),
-        ("asked", |m| m.ask(crate::logon::Prompt { text: "Token:".into(), echo: true })),
+        ("asked", |m| {
+            m.ask(crate::logon::Prompt { text: "Token:".into(), echo: true });
+        }),
         ("answered", |m| {
             m.key(LogonKey::Text("42"));
         }),

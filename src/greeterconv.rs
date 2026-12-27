@@ -294,11 +294,11 @@ impl Conversation {
     }
 }
 
-/// `Send` and `Started` are the host's. Returns the next try when it was typed during the check.
+/// `Send` and `Started` are the host's. Returns what a key pressed during the check asked for.
 pub fn show(m: &mut Logon, step: Step) -> Option<LogonAction> {
     match step {
         Step::Send(_) | Step::Started => {}
-        Step::Ask(prompt) => m.ask(prompt),
+        Step::Ask(prompt) => return m.ask(prompt),
         Step::Note(text) => m.info(text),
         Step::Fail(f) => {
             return m.fail(match f {
@@ -657,8 +657,8 @@ mod tests {
                 match step {
                     Step::Send(req) => out.push(req),
                     step => {
-                        let again = show(&mut self.m, step);
-                        assert_eq!(again, None, "nothing is typed during a check");
+                        let asked = show(&mut self.m, step);
+                        out.extend(asked.and_then(|action| self.act(action)));
                     }
                 }
             }
@@ -666,7 +666,12 @@ mod tests {
         }
 
         fn key(&mut self, key: LogonKey) -> Option<GreeterRequest> {
-            match self.m.key(key)? {
+            let action = self.m.key(key)?;
+            self.act(action)
+        }
+
+        fn act(&mut self, action: LogonAction) -> Option<GreeterRequest> {
+            match action {
                 LogonAction::Submit { user } => self.c.on_submit(&mut self.m, user),
                 LogonAction::Cancel => self.c.cancel(),
                 _ => None,
@@ -887,6 +892,24 @@ mod tests {
         s.key(LogonKey::Enter);
         s.reply(prompt(AuthKind::Secret, "New password: "));
         assert_eq!(s.m.message.as_deref(), Some(WHY));
+    }
+
+    #[test]
+    fn escape_during_a_check_leaves_at_the_next_question_unless_typing_went_on() {
+        for (typed, leaves) in [("", true), ("x", false)] {
+            let mut s = Screen::new();
+            s.typed("hunter2");
+            s.key(LogonKey::Enter);
+            s.reply(prompt(AuthKind::Secret, "Password:"));
+            s.reply(prompt(AuthKind::Secret, "New password: "));
+            s.typed("mistyped");
+            s.key(LogonKey::Enter);
+            assert_eq!(s.key(LogonKey::Escape), None, "the check still runs");
+            s.typed(typed);
+            let sent = s.reply(prompt(AuthKind::Secret, "New password: "));
+            assert_eq!(sent, Vec::from_iter(leaves.then_some(GreeterRequest::CancelSession)));
+            assert_eq!(s.m.prompt.is_none(), leaves);
+        }
     }
 
     #[test]
