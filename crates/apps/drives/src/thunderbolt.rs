@@ -50,7 +50,7 @@ fn start(
     }));
     if let Err(e) = started {
         log::warn!("could not authorize a Thunderbolt device: {e}");
-        let result = Err(Some(tr!("change-not-started", error = e.to_string())));
+        let result = Err(Some(tr!("change-not-started", error = reprisekit::ioerr::why_ended(&e))));
         poster.post(Msg::Done { uid, label, result });
     }
 }
@@ -154,7 +154,7 @@ mod tests {
                 assert_eq!((uid.as_str(), label.as_str()), ("dock", "Acme Dock"));
                 assert_eq!(
                     result,
-                    Err(Some("Reprise could not start the change: no threads left".into()))
+                    Err(Some("Reprise could not start the change: no threads left.".into()))
                 );
             }
             _ => panic!("a Done for the dock"),

@@ -612,7 +612,7 @@ fn run(
         Err(e) => {
             report(Report::Error(match e.kind() {
                 std::io::ErrorKind::NotFound => reprisekit::tr!("polkit-helper-no-socket"),
-                _ => format!("{}: {e}", unreachable()),
+                _ => format!("{}: {}", unreachable(), reprisekit::ioerr::why(&e)),
             }));
             report(Report::Done(Verdict::Unreachable));
         }
