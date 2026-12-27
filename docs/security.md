@@ -636,7 +636,9 @@ Extract Here never overwrites a file. An archive with a hidden top-level entry, 
 
 **The reader.** `bsdtar` reads every archive with at most 2 GiB of memory, no core file, no terminal, and 60 s of CPU time plus 1 s for each 2 MB of archive and output. A box says when the time is over. An archive packed with a larger dictionary than that memory lists but does not extract. `gzip`, `xz`, `zstd` and `bzip2` unpack a lone compressed file under the same limits. Only you can read the result until it is whole, and it never gets the execute permission.
 
-**What the reader can reach.** To list an archive, to show, open or copy a file in it, to check a password and to unpack a lone compressed file, these programs and what they start run with `no_new_privs`, Landlock and a seccomp filter. They can read the archive, `/usr` and `/etc`, change no file, open no socket and signal no other program of yours. A `bsdtar` outside `/usr` is not used for this. On a kernel without Landlock they run with your rights, and the log says so.
+**What the reader can reach.** To list, open, copy out of or extract an archive and to check a password, these programs and what they start run with `no_new_privs`, Landlock and a seccomp filter. They can read the archive, `/usr` and `/etc`, open no socket and signal no other program of yours. Extract can also read and write in the fresh folder, and nothing else can write a file. A `bsdtar` outside `/usr` is not used for this. On a kernel without Landlock they run with your rights, and the log says so.
+
+- Accepted: Extract sets the permissions, dates and extended attributes of what it writes, and Landlock has no rule for these. So a harmful archive can change them on any file of yours whose path it guesses, its access list too.
 
 **Looking inside.** A compressed folder's listing leaves out links, devices and names from the root or with `..`, and stops past 1,000,000 entries or 128 MiB of names.
 
@@ -868,7 +870,7 @@ Each session runs `reprise-netagent`, a secret agent for NetworkManager. When a 
 - **Names in the tray.** The tips of the microphone, camera and sharing icons name a program outside a sandbox as it names itself, so it can go by another program's name.
 - **Camera indicator.** The tray shows no camera for a program that opens `/dev/video*` itself and whose open files Reprise cannot read: another user's program, or one that made itself non-dumpable.
 - **Fonts.** The Fonts viewer reads a font file with FreeType and your full rights when you open or install it.
-- **Archives.** Extract, and every job that makes or changes a zip, runs `bsdtar` with your full rights, under limits on memory and time alone ([Extracting archives](#extracting-archives)). `pacman` or `dpkg-deb` reads a package file with your full rights before the box that asks to install it.
+- **Archives.** Every job that makes or changes a zip runs `bsdtar` with your full rights, under limits on memory and time alone ([Extracting archives](#extracting-archives)). `pacman` or `dpkg-deb` reads a package file with your full rights before the box that asks to install it.
 - **Idle lock.** Any app, sandboxed too, can hold off `[idle] lock_after` while the session is unlocked. Through `org.freedesktop.ScreenSaver` a program holds at most 8 inhibitors and all programs together 64. All connections of a sandboxed app share its 8, and so do all connections whose program Reprise cannot identify. A screen recording holds the lock off for at most two hours after the last input.
 - **Background sessions.** They get polkit's `allow_inactive` grants ([Accepted risks](#accepted-risks)).
 - **Network secrets.** What another user or a program of yours can still reach is listed under [Network secrets](#network-secrets).

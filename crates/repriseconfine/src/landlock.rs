@@ -10,6 +10,9 @@ const RULE_PATH_BENEATH: libc::c_int = 1;
 pub const ACCESS_FS_EXECUTE: u64 = 1;
 pub const ACCESS_FS_READ_FILE: u64 = 1 << 2;
 pub const ACCESS_FS_READ_DIR: u64 = 1 << 3;
+/// All that makes, changes and removes files and folders: WRITE_FILE, and REMOVE_DIR through
+/// TRUNCATE. An older ABI does not know each: grant what of it the ruleset handles.
+pub const ACCESS_FS_WRITE: u64 = 1 << 1 | ((1 << 15) - (1 << 4));
 pub const ACCESS_NET_BIND_TCP: u64 = 1;
 pub const ACCESS_NET_CONNECT_TCP: u64 = 2;
 pub const SCOPE_SIGNAL: u64 = 1 << 1;

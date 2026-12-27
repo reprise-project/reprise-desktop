@@ -213,10 +213,6 @@ pub(crate) fn held_bytes(archive: &std::fs::File) -> u64 {
     archive.metadata().map_or(0, |m| m.len())
 }
 
-pub(crate) fn archive_bytes(archive: &Path) -> u64 {
-    std::fs::metadata(archive).map_or(0, |m| m.len())
-}
-
 /// Whether bsdtar was stopped for running over its CPU limit (SIGXCPU, then SIGKILL at the hard
 /// limit), which a box words as taking too long.
 pub(crate) fn ran_out(status: &std::process::ExitStatus) -> bool {
