@@ -452,7 +452,6 @@ fn lost(state: &mut State) {
 mod tests {
     use std::io::Read;
     use std::os::unix::net::UnixListener;
-    use std::time::Duration;
 
     use repriselogin::Interface;
     use repriselogin::frame::{FrameError, read_msg};
@@ -471,11 +470,8 @@ mod tests {
         dir.join("session.sock")
     }
 
-    /// The longest a test waits for the link's side of a socket.
-    const CEILING: Duration = Duration::from_secs(10);
-
     fn heard(theirs: &mut UnixStream) -> SessionRequest {
-        theirs.set_read_timeout(Some(CEILING)).unwrap();
+        theirs.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
         read_msg(theirs).expect("a request")
     }
 
@@ -522,7 +518,7 @@ mod tests {
         assert!(h.state.login_link.is_some(), "the session runs under reprise-login");
         assert!(!connected(&h.state));
         let (mut theirs, _) = listener.accept().unwrap();
-        theirs.set_read_timeout(Some(CEILING)).unwrap();
+        theirs.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
         assert_eq!(
             read_msg::<SessionRequest>(&mut theirs),
             Err(FrameError::Closed),

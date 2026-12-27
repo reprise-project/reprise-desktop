@@ -807,7 +807,7 @@ mod tests {
         assert_eq!(crate::testfs::within(move || icon(&asked)), None);
         assert!(due.take().is_empty(), "nothing landed yet");
         drop(stopped);
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + reprisebus::testbus::CEILING;
         while !due.take().contains(&above) {
             let left = until.saturating_duration_since(Instant::now());
             assert!(wakes.recv_timeout(left).is_ok(), "the folder is handed back");

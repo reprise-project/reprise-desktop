@@ -2289,7 +2289,7 @@ mod tests {
     /// owns the copy.
     async fn owner_changed(stream: &mut zbus::MessageStream) -> (String, Vec<String>, bool) {
         use futures_lite::StreamExt;
-        let next = reprisebus::or_late(Duration::from_secs(5), stream.next()).await;
+        let next = reprisebus::or_late(reprisebus::testbus::CEILING, stream.next()).await;
         let msg = next.flatten().expect("a SelectionOwnerChanged").unwrap();
         let (session, options): (zbus::OwnedObjectPath, HashMap<String, OwnedVariant>) =
             msg.body().deserialize().unwrap();

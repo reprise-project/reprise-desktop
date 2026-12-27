@@ -1126,7 +1126,7 @@ mod tests {
                     .is_none(),
             );
         });
-        let answer = rx.recv_timeout(std::time::Duration::from_secs(5));
+        let answer = rx.recv_timeout(reprisebus::testbus::CEILING);
         assert_eq!(answer, Ok(true), "no thumbnail, without waiting for a writer");
     }
 
@@ -1336,7 +1336,7 @@ mod tests {
             };
             tx.send(req).unwrap();
         }
-        let (_, made) = done.recv_timeout(Duration::from_secs(10)).expect("b answers");
+        let (_, made) = done.recv_timeout(reprisebus::testbus::CEILING).expect("b answers");
         drop(tx);
         worker.join().unwrap();
         assert_eq!(made.path, kept);
@@ -1692,7 +1692,7 @@ mod tests {
         let ask = |make: &mut Make, cache: &mut Thumbnails| {
             // The runs file is written once the script starts, which idle priority can delay.
             let before = runs(dir.path());
-            let end = Instant::now() + Duration::from_secs(20);
+            let end = Instant::now() + reprisebus::testbus::CEILING;
             while runs(dir.path()) == before && Instant::now() < end {
                 assert!(thumbnail(make, 128, Some(cache), &doc, &fs()).is_none());
             }

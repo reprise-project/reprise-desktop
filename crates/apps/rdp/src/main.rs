@@ -735,7 +735,7 @@ mod tests {
         let wait = Duration::from_millis(200);
         assert!(tokio::time::timeout(wait, &mut stop).await.is_err());
         drop(compositor);
-        let code = (tokio::time::timeout(Duration::from_secs(5), stop).await)
+        let code = (tokio::time::timeout(reprisebus::testbus::CEILING, stop).await)
             .expect("a closed display stops it")
             .unwrap();
         assert_eq!(code, ExitCode::SUCCESS);

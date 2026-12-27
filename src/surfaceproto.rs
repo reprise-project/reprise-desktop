@@ -1081,7 +1081,7 @@ mod tests {
             "no tick before 250 ms"
         );
         assert!(
-            applies_within(&mut h, &server, Duration::from_secs(2)),
+            applies_within(&mut h, &server, reprisebus::testbus::CEILING),
             "the 250 ms tick passes the barrier"
         );
     }

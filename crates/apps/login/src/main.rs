@@ -1945,7 +1945,8 @@ mod tests {
         };
         let started = Instant::now().checked_sub(wait).unwrap();
         users.reading = Some((started, tokio::task::spawn_blocking(hung)));
-        let read = tokio::time::timeout(Duration::from_secs(5), users.read_with(Vec::new)).await;
+        let read =
+            tokio::time::timeout(reprisebus::testbus::CEILING, users.read_with(Vec::new)).await;
         assert_eq!(read.ok(), Some(Vec::new()), "no second wait of {wait:?}");
         drop(release);
     }

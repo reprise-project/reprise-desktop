@@ -193,7 +193,7 @@ pub(crate) mod testfs {
         std::thread::spawn(move || {
             let _ = tx.send(f());
         });
-        rx.recv_timeout(std::time::Duration::from_secs(5)).expect("returns without blocking")
+        rx.recv_timeout(reprisebus::testbus::CEILING).expect("returns without blocking")
     }
 
     /// The wake a job sends, and where it lands.
@@ -282,7 +282,7 @@ pub(crate) mod testfs {
 
         /// [`reached`], panicking after 10 s: a call that never comes there fails the test.
         pub fn reached_soon(step: &'static str, path: &Path) {
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let until = std::time::Instant::now() + reprisebus::testbus::CEILING;
             let mut reached = REACHED.lock().unwrap();
             while !reached.iter().any(|(s, p)| (*s, p.as_path()) == (step, path)) {
                 let left = until.saturating_duration_since(std::time::Instant::now());

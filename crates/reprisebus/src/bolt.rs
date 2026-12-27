@@ -239,7 +239,6 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use crate::testbus::{bus, may_ask_mark};
 
@@ -496,7 +495,7 @@ mod tests {
                 follow(&conn, |f| tx.send(f).unwrap()).await;
             })
         });
-        let next = || rx.recv_timeout(Duration::from_secs(5)).expect("a report");
+        let next = || rx.recv_timeout(crate::testbus::CEILING).expect("a report");
         assert_eq!(next(), None, "no boltd yet");
 
         let calls = Calls::default();

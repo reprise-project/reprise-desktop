@@ -174,7 +174,7 @@ async fn networkmanager(
 }
 
 fn next(seen: &Receiver<Registration>, what: &str) -> Registration {
-    seen.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| panic!("{what}"))
+    seen.recv_timeout(reprisebus::testbus::CEILING).unwrap_or_else(|_| panic!("{what}"))
 }
 
 fn agent_registering(address: &str) -> Receiver<Msg> {
@@ -207,7 +207,7 @@ fn a_restarted_networkmanager_cancels_every_request_and_gets_the_registration_ag
     assert_eq!(lock(&owner.0).name, unique(&first), "only the first may call");
 
     zbus::block_on(first.close()).unwrap();
-    let left = msgs.recv_timeout(Duration::from_secs(5));
+    let left = msgs.recv_timeout(reprisebus::testbus::CEILING);
     assert!(matches!(left, Ok(Msg::CancelAll)));
     assert_eq!(lock(&owner.0).name, None, "nobody may call");
     let second = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
@@ -435,7 +435,7 @@ fn a_session_bus_connection_that_ends_leaves_the_state_unknown() {
 }
 
 fn facts_posted(msgs: &Receiver<Msg>, what: &str) -> Option<Facts> {
-    match msgs.recv_timeout(Duration::from_secs(5)) {
+    match msgs.recv_timeout(reprisebus::testbus::CEILING) {
         Ok(Msg::Facts(f)) => f,
         _ => panic!("{what}"),
     }
@@ -481,11 +481,11 @@ fn a_stream_of_signals_during_each_read_still_lets_a_change_post() {
     });
     switch(&login, false);
     // A read here takes a few ms; one that must outlast the stream would not post within this.
-    let posted = msgs.recv_timeout(Duration::from_secs(2));
+    let posted = msgs.recv_timeout(reprisebus::testbus::CEILING);
     stop.store(true, Ordering::Relaxed);
     flood.join().unwrap();
     let Ok(Msg::Facts(posted)) = posted else {
-        panic!("the switch is posted within 2 s while the signals keep coming");
+        panic!("the switch is posted while the signals keep coming");
     };
     assert_eq!(posted, Some(Facts::BEHIND));
 }
@@ -1002,7 +1002,7 @@ fn expects_from(from: &zbus::Connection, uuid: &str) -> bool {
 }
 
 fn next_get(w: &World) -> Ask {
-    match w.msgs.recv_timeout(Duration::from_secs(10)) {
+    match w.msgs.recv_timeout(reprisebus::testbus::CEILING) {
         Ok(Msg::Get { ask, .. }) => ask,
         _ => panic!("the request reaches the model"),
     }

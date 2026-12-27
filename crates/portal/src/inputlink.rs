@@ -1988,7 +1988,7 @@ pub(crate) mod tests {
         let compositor = std::thread::spawn(move || {
             fake_compositor(&mut theirs, 2, 15);
             drain_rx.recv().unwrap();
-            theirs.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            theirs.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
             let mut received = 0;
             while received < REQUESTS && request(&mut theirs).is_ok() {
                 received += 1;

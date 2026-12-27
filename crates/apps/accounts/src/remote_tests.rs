@@ -17,8 +17,6 @@ use crate::props::{TAB_GENERAL, TAB_PASSWORD};
 use crate::rdpassword::{self, CONFIRM, LOGIN, NEW};
 use crate::users::tests::user;
 
-const ANSWERED: Duration = Duration::from_secs(5);
-
 fn tmp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("reprise-accounts-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -130,7 +128,7 @@ fn create_sends_the_login_and_remote_passwords_and_shows_done() {
     let dir = tmp("rd-create");
     let (socket, seen) = account_daemon(&dir, vec![status_is(false), AccountReply::Done]);
     let mut a = app_with(running(socket), true);
-    assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
+    assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
     assert_eq!(status(&a), [remotepassword::has_none()]);
     assert!(lit(&a, remotepassword::CREATE));
     assert!(page(&a).item(remotepassword::REMOVE).is_none(), "nothing to remove");
@@ -142,7 +140,7 @@ fn create_sends_the_login_and_remote_passwords_and_shows_done() {
     );
     send(&mut a, &SET_NEW);
     assert_eq!(
-        seen.recv_timeout(ANSWERED),
+        seen.recv_timeout(reprisebus::testbus::CEILING),
         Ok(AccountRequest::SetRemotePassword {
             login_password: Zeroizing::new("hunter2".into()),
             remote_password: Zeroizing::new("swordfish-12".into()),
@@ -161,12 +159,12 @@ fn a_wrong_login_password_is_said_in_the_dialog() {
         vec![status_is(true), AccountReply::Refused { reason: AccountRefusal::WrongPassword }],
     );
     let mut a = app_with(running(socket), true);
-    assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
+    assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
 
     press(&mut a, remotepassword::REMOVE);
     send(&mut a, &[(LOGIN, "hunter3")]);
     assert_eq!(
-        seen.recv_timeout(ANSWERED),
+        seen.recv_timeout(reprisebus::testbus::CEILING),
         Ok(AccountRequest::ClearRemotePassword {
             login_password: Zeroizing::new("hunter3".into()),
         })
@@ -187,11 +185,14 @@ fn a_change_that_failed_reads_the_password_again() {
     ];
     let (socket, seen) = account_daemon(&dir, replies);
     let mut a = app_with(running(socket), true);
-    assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
+    assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
     press(&mut a, remotepassword::CREATE);
     send(&mut a, &SET_NEW);
-    assert!(matches!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::SetRemotePassword { .. })));
-    assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
+    assert!(matches!(
+        seen.recv_timeout(reprisebus::testbus::CEILING),
+        Ok(AccountRequest::SetRemotePassword { .. })
+    ));
+    assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
     a.wake();
     assert_eq!(status(&a), [remotepassword::has_one()], "the password the daemon stored after all");
 }
@@ -256,7 +257,7 @@ fn a_silent_login_manager_is_asked_again_while_the_sheet_is_open() {
     a.remote.reading = None;
     a.read_remote(Duration::ZERO);
     a.wake();
-    assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
+    assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
     assert!(lit(&a, remotepassword::CREATE));
 }
 
@@ -266,13 +267,13 @@ fn a_failed_status_says_the_login_manager_is_not_answering_and_asks_again() {
     let failed = AccountReply::Refused { reason: AccountRefusal::Failed };
     let (socket, seen) = account_daemon(&dir, vec![failed, status_is(false)]);
     let mut a = app_with(running(socket), true);
-    assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
+    assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
     assert!(!lit(&a, remotepassword::CREATE));
     let note = page(&a).control(remotepassword::NOTE).cloned();
     assert_eq!(note, Some(Control::Lines(vec![remotepassword::silent()])));
     assert!(a.remote.reading.is_some());
     a.wake();
-    assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
+    assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
     assert!(lit(&a, remotepassword::CREATE));
 }
 
@@ -315,7 +316,7 @@ fn the_actions_grey_while_a_request_is_out_and_its_done_still_shows() {
     let dir = tmp("rd-late-done");
     let (socket, seen) = account_daemon(&dir, vec![status_is(false), AccountReply::Done]);
     let mut a = app_with(running(socket), true);
-    assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
+    assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
     press(&mut a, remotepassword::CREATE);
     ok(&mut a, &SET_NEW);
     cancel(&mut a);
@@ -332,7 +333,7 @@ fn a_late_done_leaves_a_dialog_that_never_sent_it_open() {
     let dir = tmp("rd-late-close");
     let (socket, seen) = account_daemon(&dir, vec![status_is(false), AccountReply::Done]);
     let mut a = app_with(running(socket), true);
-    assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
+    assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
     press(&mut a, remotepassword::CREATE);
     ok(&mut a, &SET_NEW);
     cancel(&mut a);
@@ -354,7 +355,7 @@ fn a_late_refusal_is_not_said_in_a_dialog_that_never_sent_it() {
         vec![status_is(true), AccountReply::Refused { reason: AccountRefusal::WrongPassword }],
     );
     let mut a = app_with(running(socket), true);
-    assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
+    assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
     press(&mut a, remotepassword::CHANGE);
     ok(&mut a, &SET_NEW);
     cancel(&mut a);

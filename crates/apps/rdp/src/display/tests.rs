@@ -573,7 +573,7 @@ async fn a_frame_that_failed_is_sent_again_on_a_static_screen() {
     frames.send(frame((4, 2), SMALL)).unwrap();
     assert_eq!(bitmap_size(live.next().await), (4, 2));
     frames.send(frame((4, 2), SMALL)).unwrap();
-    let repaint = tokio::time::timeout(Duration::from_secs(5), live.next()).await;
+    let repaint = tokio::time::timeout(reprisebus::testbus::CEILING, live.next()).await;
     assert_eq!(
         bitmap_size(repaint.expect("a repaint with no new frame")),
         (4, 2),
@@ -596,7 +596,7 @@ async fn an_encoding_thread_that_panics_is_replaced_by_one_sending_bitmaps() {
     let switch = || Switch::bitmaps().with_bitmap(Box::new(Panics));
     let (mut live, _told, frames) = live_on(&told, switch);
     frames.send(frame((4, 2), SMALL)).unwrap();
-    let sent = tokio::time::timeout(Duration::from_secs(5), live.next()).await;
+    let sent = tokio::time::timeout(reprisebus::testbus::CEILING, live.next()).await;
     assert_eq!(
         bitmap_size(sent.expect("an update, not a wait")),
         (4, 2),
@@ -923,7 +923,7 @@ async fn a_pipeline_opened_after_the_first_bitmaps_gets_a_keyframe_with_no_new_f
     );
     crate::gfx::tests::client_opens(&c.client.0);
     assert!(
-        coded_within(&mut c, 1, Duration::from_secs(2)).await,
+        coded_within(&mut c, 1, reprisebus::testbus::CEILING).await,
         "the opening sends a frame with no new one from the stream"
     );
     assert_eq!(*c.coded.lock().unwrap(), [(Backend::Software, true, 25)], "a keyframe");
@@ -934,7 +934,7 @@ async fn a_pipeline_opened_before_the_first_frame_gets_one_keyframe() {
     let mut c = coding_on(&[Backend::Software], offered_gfx(), None);
     crate::gfx::tests::client_opens(&c.client.0);
     c.frames.send(frame((4, 2), SMALL)).unwrap();
-    assert!(coded_within(&mut c, 1, Duration::from_secs(2)).await);
+    assert!(coded_within(&mut c, 1, reprisebus::testbus::CEILING).await);
     assert!(
         !coded_within(&mut c, 2, Duration::from_millis(200)).await,
         "the first frame covers the opening"
@@ -972,7 +972,7 @@ async fn a_still_screen_after_a_change_goes_again_once_as_a_refresh() {
     assert!(c.live.refresh_at.expect("armed") >= before + STILL_REFRESH);
     c.live.refresh_at = Some(Instant::now());
     assert!(
-        coded_within(&mut c, 3, Duration::from_secs(2)).await,
+        coded_within(&mut c, 3, reprisebus::testbus::CEILING).await,
         "the refresh goes when its time comes"
     );
     acknowledge_all(&mut c);

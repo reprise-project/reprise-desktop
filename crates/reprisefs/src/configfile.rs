@@ -165,7 +165,7 @@ mod tests {
         assert!(rx.try_recv().is_err(), "no wake while the folder is out");
         assert!(!w.take_changed());
         drop(stopped);
-        let woke = rx.recv_timeout(std::time::Duration::from_secs(10));
+        let woke = rx.recv_timeout(reprisebus::testbus::CEILING);
         assert!(woke.is_ok());
         assert!(w.take_changed(), "the owner reads the file again");
     }

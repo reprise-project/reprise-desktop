@@ -318,7 +318,7 @@ pub(super) mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         let server = std::thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
-            s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            s.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
             let mut got = Vec::new();
             let mut buf = [0u8; 4096];
             let whole = |got: &[u8]| {
@@ -487,7 +487,7 @@ pub(super) mod tests {
                 b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 2\r\n\r\nno",
             )
             .unwrap();
-        ours.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        ours.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
         assert_eq!(read_reply(&mut ours).err(), Some(Error::Denied));
         drop(cupsd);
     }

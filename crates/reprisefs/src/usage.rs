@@ -563,7 +563,7 @@ mod tests {
                 let _ = lock(&tx).send(());
             }),
         );
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + reprisebus::testbus::CEILING;
         while !s.done() {
             assert!(Instant::now() < until, "the scan ends");
             let _ = rx.recv_timeout(Duration::from_millis(50));

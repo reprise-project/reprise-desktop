@@ -452,7 +452,7 @@ mod tests {
     }
 
     fn land(r: &mut Resolver) {
-        let (key, icon) = r.landed.1.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (key, icon) = r.landed.1.recv_timeout(reprisebus::testbus::CEILING).unwrap();
         r.land(key, icon);
     }
 

@@ -1048,13 +1048,13 @@ fn a_withdrawn_save_stops_its_helper_at_once() {
     let start = std::time::Instant::now();
     let run =
         std::thread::spawn(move || loginhost::run_helper(Path::new("/bin/sh"), &helper, b"", &w));
-    while !ran.exists() && start.elapsed() < Duration::from_secs(10) {
+    while !ran.exists() && start.elapsed() < reprisebus::testbus::CEILING {
         std::thread::sleep(Duration::from_millis(20));
     }
     withdraw.stop();
     let out = run.join().unwrap().unwrap();
     assert_eq!(out.status.signal(), Some(9), "killed: {out:?}");
-    assert!(start.elapsed() < Duration::from_secs(10));
+    assert!(start.elapsed() < reprisebus::testbus::CEILING);
 }
 
 #[test]

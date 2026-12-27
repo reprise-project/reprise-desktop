@@ -431,7 +431,7 @@ mod tests {
     }
 
     fn wait_dead(pid: &str) -> bool {
-        let end = Instant::now() + Duration::from_secs(5);
+        let end = Instant::now() + reprisebus::testbus::CEILING;
         while Instant::now() < end {
             if dead(pid) {
                 return true;

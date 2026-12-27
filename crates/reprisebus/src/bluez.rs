@@ -292,7 +292,7 @@ mod tests {
             })
         });
         let bluez = bluez_rx.recv().unwrap();
-        let next = || rx.recv_timeout(Duration::from_secs(5)).expect("a report");
+        let next = || rx.recv_timeout(crate::testbus::CEILING).expect("a report");
         assert!(next(), "connected at the start");
         zbus::block_on(set_connected(&bluez, false));
         assert!(!next(), "dropped");
@@ -362,7 +362,7 @@ mod tests {
                 follow(&conn, "aa:bb:cc:dd:ee:01", |c| tx.send(c).unwrap()).await;
             })
         });
-        let first = rx.recv_timeout(Duration::from_secs(5)).expect("a report");
+        let first = rx.recv_timeout(crate::testbus::CEILING).expect("a report");
         assert!(first, "connected at the start");
 
         burst.store(200, Ordering::SeqCst);

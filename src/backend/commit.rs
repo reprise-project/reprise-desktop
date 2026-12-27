@@ -1012,7 +1012,7 @@ mod tests {
         let mut data = Loop { resend: Some(to_quick), ..Loop::default() };
         assert!(stuck.send(Job::Run(MODESET, ())));
         assert!(quick.send(Job::Run(FLIP, ())));
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + reprisebus::testbus::CEILING;
         while data.quick_dones <= 50 || data.ticks <= 50 {
             assert!(
                 Instant::now() < end,

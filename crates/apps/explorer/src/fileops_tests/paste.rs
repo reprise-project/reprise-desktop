@@ -733,7 +733,7 @@ fn a_panicking_undo_history_edit_frees_the_window_and_the_edits_behind_it_run() 
 
     let start = std::time::Instant::now();
     while ex.busy() {
-        assert!(start.elapsed() < std::time::Duration::from_secs(10), "the window is left busy");
+        assert!(start.elapsed() < reprisebus::testbus::CEILING, "the window is left busy");
         std::thread::sleep(std::time::Duration::from_millis(2));
         ex.poll_jobs(&mut ctx);
     }

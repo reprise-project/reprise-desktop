@@ -255,7 +255,7 @@ mod tests {
         answer.extend(row(&[("file:///home/u/b%20c.pdf", None)]));
         let (_server, client, seen) = endpoint(answer, false);
         let got =
-            search(&client, "quarterly tax", 5, Duration::from_secs(5), &AtomicBool::new(false));
+            search(&client, "quarterly tax", 5, crate::testbus::CEILING, &AtomicBool::new(false));
         assert_eq!(
             got,
             Ok(vec!["file:///home/u/b%20c.pdf".to_string(), "file:///home/u/a.txt".to_string()])

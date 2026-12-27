@@ -193,7 +193,7 @@ mod tests {
     }
 
     fn answered(h: &mut Hosts, now: Instant) {
-        let got = h.answers.1.recv_timeout(Duration::from_secs(5)).unwrap();
+        let got = h.answers.1.recv_timeout(reprisebus::testbus::CEILING).unwrap();
         h.answers.0.send(got).unwrap();
         assert!(h.take(now));
     }

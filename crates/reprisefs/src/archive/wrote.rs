@@ -956,7 +956,7 @@ mod tests {
         let ours = open();
         // As a child forked meanwhile has it.
         let _child = ours.try_clone().unwrap();
-        let closed = Closed::of(ours, Instant::now() + Duration::from_secs(10)).unwrap();
+        let closed = Closed::of(ours, Instant::now() + reprisebus::testbus::CEILING).unwrap();
         closing.join().unwrap();
         let write = || {
             let mut how = File::options();

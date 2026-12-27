@@ -83,13 +83,13 @@ fn a_start_folder_answering_late_opens_the_window_at_once() {
     let mut ex = Explorer::open(
         start,
         move |d| {
-            gate.recv_timeout(std::time::Duration::from_secs(20)).ok();
+            gate.recv_timeout(reprisebus::testbus::CEILING).ok();
             d.is_dir()
         },
         test_explorer,
         &mut ctx,
     );
-    assert!(opened.elapsed() < std::time::Duration::from_secs(10));
+    assert!(opened.elapsed() < reprisebus::testbus::CEILING / 2);
     assert_eq!(ex.place, Place::Folder(gone.clone()));
 
     wake_until(&mut ex, &mut ctx, |ex| ex.watch.as_ref().is_some_and(|w| w.added()));

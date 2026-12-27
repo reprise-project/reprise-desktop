@@ -100,13 +100,13 @@ fn a_typed_folder_answering_late_opens_on_a_later_wake() {
     let reply = ex.navigate(
         &sub.display().to_string(),
         move |d| {
-            gate.recv_timeout(std::time::Duration::from_secs(20)).ok();
+            gate.recv_timeout(reprisebus::testbus::CEILING).ok();
             d.is_dir()
         },
         &mut ctx,
     );
     assert!(
-        entered.elapsed() < std::time::Duration::from_secs(10),
+        entered.elapsed() < reprisebus::testbus::CEILING / 2,
         "Enter returns before the folder answers"
     );
     assert_eq!(reply, Reply::none());

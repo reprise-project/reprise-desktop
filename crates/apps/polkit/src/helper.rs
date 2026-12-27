@@ -922,9 +922,12 @@ mod tests {
             let _ = std::io::Read::read_to_end(&mut r, &mut rest);
         });
         let (session, rx) = start(&sock, |_| true, failures());
-        accepted.recv_timeout(Duration::from_secs(5)).expect("the thread connects");
+        accepted.recv_timeout(reprisebus::testbus::CEILING).expect("the thread connects");
         drop(session);
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Unreachable)));
+        assert_eq!(
+            rx.recv_timeout(reprisebus::testbus::CEILING),
+            Ok(Report::Done(Verdict::Unreachable))
+        );
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -967,7 +970,7 @@ mod tests {
         );
         drop(session);
         assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
+            rx.recv_timeout(reprisebus::testbus::CEILING),
             Err(RecvTimeoutError::Disconnected),
             "the thread ends with no report"
         );
@@ -996,7 +999,7 @@ mod tests {
         w.write_all(b"SUCCESS\n").unwrap();
         assert_eq!(got, ["alice", "c-1", "hunter2"]);
         let reports: Vec<Report> =
-            (0..2).map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap()).collect();
+            (0..2).map(|_| rx.recv_timeout(reprisebus::testbus::CEILING).unwrap()).collect();
         assert_eq!(
             reports,
             [
@@ -1028,7 +1031,7 @@ mod tests {
             .expect("the thread starts");
             drop(session);
             assert_eq!(
-                rx.recv_timeout(Duration::from_secs(5)),
+                rx.recv_timeout(reprisebus::testbus::CEILING),
                 Err(RecvTimeoutError::Disconnected)
             );
         }
@@ -1066,7 +1069,7 @@ mod tests {
         };
         let (untouched, rx) = start(sock, never, failures);
         drop(untouched);
-        let end = rx.recv_timeout(Duration::from_secs(5));
+        let end = rx.recv_timeout(reprisebus::testbus::CEILING);
         assert_eq!(end, Err(RecvTimeoutError::Disconnected), "{when}");
     }
 
@@ -1149,7 +1152,7 @@ mod tests {
             );
             assert!(session.answer(own_field(), Zeroizing::new("hunter2".into())));
             go.send(()).unwrap();
-            let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let next = || rx.recv_timeout(reprisebus::testbus::CEILING).unwrap();
             let case = format!("echo {echo}, finger {finger}");
             assert_eq!(
                 next(),
@@ -1190,7 +1193,7 @@ mod tests {
             session.answer(tag(1, "Verification code:", echo), Zeroizing::new("424242".into()))
         );
         go.send(()).unwrap();
-        let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let next = || rx.recv_timeout(reprisebus::testbus::CEILING).unwrap();
         assert!(matches!(next(), Report::Prompt { .. }));
         assert_eq!(next(), Report::Done(Verdict::Success));
         assert_eq!(helper.join().unwrap(), ["alice", "c-1", "424242"]);
@@ -1210,7 +1213,7 @@ mod tests {
         let pw = |s: &str| Zeroizing::new(s.to_string());
         assert!(session.answer(own_field(), pw("first")));
         go.send(()).unwrap();
-        let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let next = || rx.recv_timeout(reprisebus::testbus::CEILING).unwrap();
         assert!(matches!(next(), Report::Prompt { .. }));
         assert!(matches!(next(), Report::Prompt { .. }));
         assert!(session.answer(own_field(), pw("stale place")));
@@ -1393,11 +1396,17 @@ mod tests {
         let (session, rx) = start(&sock, |_| true, failures());
         let mut helper = accept(&listener);
         helper.write_all(b"PAM_TEXT_INFO Place your finger on the reader\n").unwrap();
-        assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Info(_))));
+        assert!(matches!(rx.recv_timeout(reprisebus::testbus::CEILING), Ok(Report::Info(_))));
         drop(session);
         assert!(helper.write_all(b"SUCCESS\n").is_err());
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Unreachable)));
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Err(RecvTimeoutError::Disconnected));
+        assert_eq!(
+            rx.recv_timeout(reprisebus::testbus::CEILING),
+            Ok(Report::Done(Verdict::Unreachable))
+        );
+        assert_eq!(
+            rx.recv_timeout(reprisebus::testbus::CEILING),
+            Err(RecvTimeoutError::Disconnected)
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1413,7 +1422,7 @@ mod tests {
         assert_held(&sock, failures, "beside one under way");
         drop(cancelled);
         assert_eq!(
-            cancelled_rx.recv_timeout(Duration::from_secs(5)),
+            cancelled_rx.recv_timeout(reprisebus::testbus::CEILING),
             Ok(Report::Done(Verdict::Unreachable))
         );
         assert_held(&sock, failures, "after its hang-up");
@@ -1421,8 +1430,11 @@ mod tests {
         assert!(session.answer(own_field(), Zeroizing::new("hunter2".into())));
         let mut helper = accept(&listener);
         helper.write_all(b"PAM_PROMPT_ECHO_OFF Password: \nSUCCESS\n").unwrap();
-        assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Prompt { .. })));
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Success)));
+        assert!(matches!(rx.recv_timeout(reprisebus::testbus::CEILING), Ok(Report::Prompt { .. })));
+        assert_eq!(
+            rx.recv_timeout(reprisebus::testbus::CEILING),
+            Ok(Report::Done(Verdict::Success))
+        );
         let (_session, _rx) = start();
         accept(&listener);
         let _ = std::fs::remove_dir_all(dir);
@@ -1461,13 +1473,16 @@ mod tests {
         let (cancelled, rx) = start();
         let _helper = accept(&listener);
         drop(cancelled);
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Unreachable)));
+        assert_eq!(
+            rx.recv_timeout(reprisebus::testbus::CEILING),
+            Ok(Report::Done(Verdict::Unreachable))
+        );
 
         let (session, rx) = start();
         assert!(session.answer(own_field(), Zeroizing::new("typed".into())));
         accept(&listener).write_all(b"SUCCESS\n").unwrap();
         assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
+            rx.recv_timeout(reprisebus::testbus::CEILING),
             Ok(Report::Done(Verdict::Success)),
             "the finger, before any prompt"
         );
@@ -1486,8 +1501,11 @@ mod tests {
         assert!(session.answer(own_field(), Zeroizing::new("wrong".into())));
         let mut helper = accept(&listener);
         helper.write_all(b"PAM_PROMPT_ECHO_OFF Password: \nFAILURE\n").unwrap();
-        assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Prompt { .. })));
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Failed)));
+        assert!(matches!(rx.recv_timeout(reprisebus::testbus::CEILING), Ok(Report::Prompt { .. })));
+        assert_eq!(
+            rx.recv_timeout(reprisebus::testbus::CEILING),
+            Ok(Report::Done(Verdict::Failed))
+        );
         let (_retry, _rx) = start();
         accept(&listener);
         let _ = std::fs::remove_dir_all(dir);

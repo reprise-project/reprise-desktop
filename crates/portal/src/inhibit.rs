@@ -1365,9 +1365,9 @@ mod tests {
         (portal, states, shared)
     }
 
-    /// Whether the frontend hears (screensaver-active, session-state) `want` within 5 s.
+    /// Whether the frontend hears (screensaver-active, session-state) `want` in time.
     async fn hears(states: &mut zbus::MessageStream, want: (bool, u32)) -> bool {
-        let until = async_io::Timer::after(std::time::Duration::from_secs(5));
+        let until = async_io::Timer::after(reprisebus::testbus::CEILING);
         let heard = async {
             while let Some(Ok(m)) = states.next().await {
                 type Body = (OwnedObjectPath, HashMap<String, zbus::OwnedVariant>);
@@ -1388,11 +1388,10 @@ mod tests {
         .await
     }
 
-    /// Every (screensaver-active, session-state) the frontend hears up to the first query-end,
-    /// within 5 s.
+    /// Every (screensaver-active, session-state) the frontend hears up to the first query-end.
     async fn heard_until_query_end(states: &mut zbus::MessageStream) -> Vec<(bool, u32)> {
         let mut heard = Vec::new();
-        let until = async_io::Timer::after(std::time::Duration::from_secs(5));
+        let until = async_io::Timer::after(reprisebus::testbus::CEILING);
         let listen = async {
             while let Some(Ok(m)) = states.next().await {
                 type Body = (OwnedObjectPath, HashMap<String, zbus::OwnedVariant>);

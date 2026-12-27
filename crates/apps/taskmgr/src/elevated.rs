@@ -1146,7 +1146,7 @@ pub(crate) mod tests {
         (&conn).read_exact(&mut back).unwrap();
         assert_eq!(&back, b"ping");
         conn.shutdown(std::net::Shutdown::Write).unwrap();
-        assert!(exits_within(&child, Duration::from_secs(10)));
+        assert!(exits_within(&child, reprisebus::testbus::CEILING));
         assert!(child.wait().unwrap().success());
     }
 

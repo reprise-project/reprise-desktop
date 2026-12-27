@@ -540,7 +540,7 @@ mod tests {
         let pins = reprisefs::pins::Pins::start_at(file, move || {
             let _ = read.send(());
         });
-        first.recv_timeout(std::time::Duration::from_secs(10)).expect("the pins are read");
+        first.recv_timeout(reprisebus::testbus::CEILING).expect("the pins are read");
         ex.pins = Some(pins);
         ex.refill_favorites(&mut ctx);
         let node = ex.tree.selected.clone().expect("i16's node");

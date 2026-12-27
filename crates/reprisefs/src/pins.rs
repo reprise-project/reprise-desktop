@@ -1236,7 +1236,7 @@ smb://nas/My%20Files\n";
     }
 
     fn wait_until(pins: &Pins, woke: &mpsc::Receiver<()>, done: impl Fn(&Pins) -> bool) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let end = std::time::Instant::now() + reprisebus::testbus::CEILING;
         while !done(pins) {
             assert!(std::time::Instant::now() < end, "timed out");
             let _ = woke.recv_timeout(std::time::Duration::from_millis(200));

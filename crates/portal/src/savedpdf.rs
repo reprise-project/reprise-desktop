@@ -39,7 +39,6 @@ impl SavedPdf {
 mod tests {
     use super::*;
     use std::sync::{Mutex, mpsc};
-    use std::time::Duration;
 
     type Shown = (String, String, PathBuf);
 
@@ -75,7 +74,7 @@ mod tests {
                 assert!(followed.try_recv().is_err(), "the caller shows it itself");
             } else {
                 let path = PathBuf::from(OsString::from_vec(path.to_vec()));
-                let got = followed.recv_timeout(Duration::from_secs(5));
+                let got = followed.recv_timeout(reprisebus::testbus::CEILING);
                 assert_eq!(got.unwrap(), ("Notepad".into(), "List".into(), path));
             }
         }

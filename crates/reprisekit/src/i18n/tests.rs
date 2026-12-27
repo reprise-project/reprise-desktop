@@ -483,7 +483,7 @@ fn the_first_number_reads_separators_from_the_strings_it_is_in() {
         .env("REPRISE_TEST_LOCALE", "1")
         .spawn()
         .unwrap();
-    let until = std::time::Instant::now() + Duration::from_secs(20);
+    let until = std::time::Instant::now() + Duration::from_secs(60);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
             break status;

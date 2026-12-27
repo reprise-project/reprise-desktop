@@ -858,7 +858,7 @@ mod tests {
         assert_eq!(kept.server_guid(), first.server_guid());
         let peer = server.take().unwrap();
         wait(peer.close()).unwrap();
-        let until = std::time::Instant::now() + Duration::from_secs(5);
+        let until = std::time::Instant::now() + crate::testbus::CEILING;
         while !first.is_closed() && std::time::Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }

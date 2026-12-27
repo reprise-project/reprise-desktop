@@ -1501,8 +1501,8 @@ mod tests {
         );
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let w = watch_program(path, Duration::from_millis(300), || {});
-        let streamed = w.rx.recv_timeout(Duration::from_secs(5));
-        let resynced = w.rx.recv_timeout(Duration::from_secs(5));
+        let streamed = w.rx.recv_timeout(reprisebus::testbus::CEILING);
+        let resynced = w.rx.recv_timeout(reprisebus::testbus::CEILING);
         drop(w);
         let _ = std::fs::remove_file(&script);
         let _ = std::fs::remove_file(&partial_path);
@@ -1721,7 +1721,7 @@ mod tests {
             assert!(w.send_checked(Key::Volume(n), ("true", Vec::new()), check, done));
         }
         let heard: Vec<_> = (0..2)
-            .map(|_| rx.recv_timeout(Duration::from_secs(5)).expect("a write ended"))
+            .map(|_| rx.recv_timeout(reprisebus::testbus::CEILING).expect("a write ended"))
             .collect();
         assert_eq!(heard, [(1, true), (2, false)], "a write that never shows counts as refused");
         assert_eq!(polls.load(Ordering::SeqCst), 3, "asked until it showed");

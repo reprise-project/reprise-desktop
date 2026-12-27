@@ -2828,7 +2828,7 @@ pub(crate) mod tests {
             let _ = tx.send(listing(&argv, 60, &Meter::default()));
         });
         let res = rx
-            .recv_timeout(std::time::Duration::from_secs(20))
+            .recv_timeout(reprisebus::testbus::CEILING)
             .expect("the listing ends while stderr holds more than a pipe buffer");
         match res {
             Err(Failure::Tool(said)) => {

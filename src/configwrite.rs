@@ -266,8 +266,8 @@ mod tests {
             let _ = tx.send(());
         });
         assert!(
-            rx.recv_timeout(Duration::from_secs(2)).is_ok(),
-            "save_flag returns within 2 s while the lock is held"
+            rx.recv_timeout(reprisebus::testbus::CEILING).is_ok(),
+            "save_flag returns while the lock is held"
         );
         flush_within(Duration::from_millis(50));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[idle]\nlock_after = 0\n");

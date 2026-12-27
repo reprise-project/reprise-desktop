@@ -461,7 +461,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(!watch.is_finished());
         drop(compositor);
-        tokio::time::timeout(Duration::from_secs(5), watch)
+        tokio::time::timeout(reprisebus::testbus::CEILING, watch)
             .await
             .expect("the watch ends with the display")
             .unwrap();

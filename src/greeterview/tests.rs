@@ -105,7 +105,7 @@ fn login_with(
     crate::animclock::hold_clock();
     h.output("TEST-1", 1024, 768);
     let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-    theirs.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+    theirs.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
     let link = crate::greeterlink::GreeterLink::from_stream(ours);
     h.state.greeter_link = Some(link.tx().unwrap());
     link.register(&h.state.handle).unwrap();

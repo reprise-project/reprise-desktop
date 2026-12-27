@@ -569,7 +569,7 @@ mod tests {
     }
 
     fn until_reaped(m: &mut Meters, t: Target, now: Instant) -> (Instant, u32) {
-        let give_up = Instant::now() + Duration::from_secs(10);
+        let give_up = Instant::now() + reprisebus::testbus::CEILING;
         loop {
             m.keep(&[t], now);
             match m.slots.get(&t) {
@@ -595,7 +595,7 @@ mod tests {
             m.keep(&[t], until);
             assert!(matches!(m.slots[&t], Slot::Running { .. }), "restarted");
         }
-        let give_up = Instant::now() + Duration::from_secs(10);
+        let give_up = Instant::now() + reprisebus::testbus::CEILING;
         while !matches!(m.slots[&t], Slot::GaveUp) {
             assert!(Instant::now() < give_up, "never gave up");
             m.keep(&[t], now);

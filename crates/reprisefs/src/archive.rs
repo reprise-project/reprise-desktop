@@ -2862,7 +2862,7 @@ pub(crate) mod tests {
         t.file("d/notes.txt", "0123456789");
         bsdtar(t.path(), &["-cf", "t.tar", "d"]);
         let tar = t.path().join("t.tar");
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let end = std::time::Instant::now() + reprisebus::testbus::CEILING;
         let read = |cap| read_head((&tar, None), Path::new("d/notes.txt"), cap, end);
         assert_eq!(read(64).as_deref(), Ok(&b"0123456789"[..]), "the whole file");
         assert_eq!(read(4).as_deref(), Ok(&b"0123"[..]), "cut at the cap");
@@ -3092,8 +3092,6 @@ pub(crate) mod tests {
         rx
     }
 
-    const ANSWER: std::time::Duration = std::time::Duration::from_secs(10);
-
     /// Two tars of one file `a`: `t.tar` and `u.tar`.
     fn two_tars() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let t = tempfile::tempdir().unwrap();
@@ -3111,10 +3109,10 @@ pub(crate) mod tests {
         let (l, started) = holding(&tar, &go);
         let slow = read_beside(&l, &tar);
         reprisebus::testbus::until("one read starts", || started.load(SeqCst) == 1);
-        let quick = read_beside(&l, &other).recv_timeout(ANSWER);
+        let quick = read_beside(&l, &other).recv_timeout(reprisebus::testbus::CEILING);
         assert_eq!(quick.expect("answered").unwrap().len(), 1);
         go.store(true, SeqCst);
-        assert_eq!(slow.recv_timeout(ANSWER).unwrap().unwrap().len(), 1);
+        assert_eq!(slow.recv_timeout(reprisebus::testbus::CEILING).unwrap().unwrap().len(), 1);
     }
 
     #[test]
@@ -3129,8 +3127,8 @@ pub(crate) mod tests {
         reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
         l.close_beside();
         let cancelled = Err(Failure::Cancelled.why());
-        assert_eq!(first.recv_timeout(ANSWER).unwrap(), cancelled);
-        assert_eq!(second.recv_timeout(ANSWER).unwrap(), cancelled);
+        assert_eq!(first.recv_timeout(reprisebus::testbus::CEILING).unwrap(), cancelled);
+        assert_eq!(second.recv_timeout(reprisebus::testbus::CEILING).unwrap(), cancelled);
         assert_eq!(l.entries_beside(&other), cancelled, "no later one lists");
         assert_eq!(started.load(SeqCst), 1);
         assert!(l.0.lock().unwrap().beside.is_empty());
@@ -3178,7 +3176,10 @@ pub(crate) mod tests {
                 Arc::strong_count(&flight) == 4
             });
             go.store(true, SeqCst);
-            let (one, two) = (one.recv_timeout(ANSWER).unwrap(), two.recv_timeout(ANSWER).unwrap());
+            let (one, two) = (
+                one.recv_timeout(reprisebus::testbus::CEILING).unwrap(),
+                two.recv_timeout(reprisebus::testbus::CEILING).unwrap(),
+            );
             assert!(Arc::ptr_eq(&one.unwrap(), &two.unwrap()), "{what}");
             assert_eq!(started.load(SeqCst), 1, "{what}");
             assert_eq!(kept_where(&l, &tar), kept, "{what}");
@@ -3210,8 +3211,8 @@ pub(crate) mod tests {
         l.0.lock().unwrap().before_list = None;
         l.cancel();
         let cancelled = Err(Failure::Cancelled.why());
-        assert_eq!(view.recv_timeout(ANSWER).unwrap(), cancelled);
-        assert_eq!(beside.recv_timeout(ANSWER).unwrap().unwrap().len(), 1);
+        assert_eq!(view.recv_timeout(reprisebus::testbus::CEILING).unwrap(), cancelled);
+        assert_eq!(beside.recv_timeout(reprisebus::testbus::CEILING).unwrap().unwrap().len(), 1);
         assert_eq!(kept_where(&l, &tar), (false, true));
     }
 
@@ -3227,10 +3228,10 @@ pub(crate) mod tests {
         reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
         l.cancel();
         let cancelled = Err(Failure::Cancelled.why());
-        assert_eq!(view.recv_timeout(ANSWER).unwrap(), cancelled);
+        assert_eq!(view.recv_timeout(reprisebus::testbus::CEILING).unwrap(), cancelled);
         assert!(!flight.meter.cancelled());
         go.store(true, SeqCst);
-        assert_eq!(beside.recv_timeout(ANSWER).unwrap().unwrap().len(), 1);
+        assert_eq!(beside.recv_timeout(reprisebus::testbus::CEILING).unwrap().unwrap().len(), 1);
     }
 
     #[test]
@@ -3245,10 +3246,10 @@ pub(crate) mod tests {
         reprisebus::testbus::until("both wait for the flight", || Arc::strong_count(&flight) == 4);
         l.close_beside();
         let cancelled = Err(Failure::Cancelled.why());
-        assert_eq!(beside.recv_timeout(ANSWER).unwrap(), cancelled);
+        assert_eq!(beside.recv_timeout(reprisebus::testbus::CEILING).unwrap(), cancelled);
         assert!(!flight.meter.cancelled());
         go.store(true, SeqCst);
-        assert_eq!(view.recv_timeout(ANSWER).unwrap().unwrap().len(), 1);
+        assert_eq!(view.recv_timeout(reprisebus::testbus::CEILING).unwrap().unwrap().len(), 1);
     }
 
     #[test]
@@ -3270,7 +3271,7 @@ pub(crate) mod tests {
             entries.iter().map(|e| e.path.clone()).collect::<Vec<_>>()
         };
         let a = vec![PathBuf::from("a.txt")];
-        assert_eq!(names(beside.recv_timeout(ANSWER).unwrap()), a);
+        assert_eq!(names(beside.recv_timeout(reprisebus::testbus::CEILING).unwrap()), a);
         assert_eq!(names(l.entries(&zip)), a);
         assert_eq!(started.load(SeqCst), 2);
     }

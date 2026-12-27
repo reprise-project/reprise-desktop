@@ -449,7 +449,7 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
     );
     drop(stopped);
     assert_eq!(
-        ended.recv_timeout(Duration::from_secs(10)),
+        ended.recv_timeout(reprisebus::testbus::CEILING),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
         "the host is told once the read ends"
     );

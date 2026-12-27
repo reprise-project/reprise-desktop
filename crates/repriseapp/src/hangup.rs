@@ -161,7 +161,7 @@ mod tests {
     use std::time::Duration;
 
     fn ends(mut peer: UnixStream) -> bool {
-        peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        peer.set_read_timeout(Some(reprisebus::testbus::CEILING)).unwrap();
         matches!(peer.read(&mut [0; 8]), Ok(0))
     }
 
