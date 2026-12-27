@@ -17,10 +17,14 @@ impl Notepad {
     fn changed_box(&self, path: &Path, gone: bool) -> MsgBox {
         let name = names::of(path);
         let mut buttons = vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
-        if !gone {
-            buttons.push(tr!("show-other-text"));
-        }
-        self.warn_box(reprisekit::kit_tr!("changed-on-disk", name = name)).buttons(buttons, 1)
+        let text = match gone {
+            true => tr!("gone-from-disk", name = name),
+            false => {
+                buttons.push(tr!("show-other-text"));
+                reprisekit::kit_tr!("changed-on-disk", name = name)
+            }
+        };
+        self.warn_box(text).buttons(buttons, 1)
     }
 
     /// Yes writes over the file as `seen` when the box came up; one that changed again asks again.

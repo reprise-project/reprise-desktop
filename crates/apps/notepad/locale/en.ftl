@@ -107,6 +107,10 @@ logout-words = { $kept ->
 # A button beside Yes and No of changed-on-disk: saves nothing and opens the file as it is now in a
 # second window.
 show-other-text = &Show Other Text
+# In place of changed-on-disk when nothing has the file's name any more. Yes writes it again.
+gone-from-disk =
+    { $name } was deleted, moved or renamed since you opened it.
+    Save it again under this name?
 save-failed =
     Cannot create the { $path } file.
     Make sure that the path and file name are correct.
