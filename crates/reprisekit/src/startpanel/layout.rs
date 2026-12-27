@@ -392,7 +392,7 @@ fn results_placed(p: &StartPanel) -> (Vec<(usize, Rect)>, Placed) {
         if grp.rows.is_empty() {
             continue;
         }
-        if y + HEADER_H > bottom {
+        if y + HEADER_H + RESULT_H > bottom {
             break;
         }
         headers.push((gi, Rect::new(HEADER_X, y, at.header_w - result_narrow - shift, HEADER_H)));
@@ -899,11 +899,13 @@ mod tests {
     fn results_stop_above_the_rule_over_see_more_results() {
         let mut p = StartPanel::new();
         p.key(Key::Edit(EditKey::Insert("a".into())));
-        let full = || ResultGroup {
+        let of = |n| ResultGroup {
             title: "G".into(),
-            rows: (0..8).map(|k| row(&format!("r{k}"))).collect(),
+            rows: (0..n).map(|k| row(&format!("r{k}"))).collect(),
         };
-        p.set_results(vec![full(), full()]);
+        p.set_results(vec![of(8), of(5), of(3)]);
+        assert_eq!(layout(&p).headers.len(), 2, "no heading without a row under it");
+        p.set_results(vec![of(8), of(8)]);
         let l = layout(&p);
         let shown: Vec<Rect> = (0..8).filter_map(|k| l.rect(Spot::Result(1, k))).collect();
         assert_eq!(shown.len(), 6, "the second group shows six rows");
