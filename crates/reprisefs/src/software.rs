@@ -3,7 +3,7 @@
 use crate::ops::lexical;
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Installation {
     System,
     User,

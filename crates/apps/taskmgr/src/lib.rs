@@ -720,8 +720,7 @@ impl TaskMgr {
     }
 
     fn raise_asked(&mut self) -> Option<(WinId, instance::Handoff)> {
-        let requests = self.requests.as_ref()?;
-        std::iter::from_fn(|| requests.next()).last().map(|r| (repriseapp::MAIN, r.handoff))
+        Some((repriseapp::MAIN, self.requests.as_ref()?.last()?))
     }
 
     fn menu_act(&self, title: usize, path: &[usize]) -> Option<Act> {
