@@ -637,7 +637,8 @@ impl State {
                 let position = if h.enabled {
                     (places.iter()).find(|(n, _)| *n == name).map_or((at.x, at.y), |(_, p)| *p)
                 } else if lid_held {
-                    (self.output_places.back(&name, None, &shown)).unwrap_or(right)
+                    let size = reprisescene::output_rect(o).size;
+                    (self.output_places.back(&name, size, None, &shown)).unwrap_or(right)
                 } else {
                     self.saved_layouts.get(&name).map_or((0, 0), |m| m.position)
                 };
@@ -1108,11 +1109,16 @@ mod tests {
 
     fn plug_scan(h: &mut crate::harness::Harness, name: &str, serial: &str) -> Output {
         let o = plugged(h, name, serial);
+        join_scan(h, &o);
+        o
+    }
+
+    /// The layout pass of a scan that found `o` plugged in.
+    fn join_scan(h: &mut crate::harness::Harness, o: &Output) {
         let mut changes = ConnectorChanges::default();
         changes.plugged(o.clone());
         h.state.connectors_changed(changes);
         h.dispatch();
-        o
     }
 
     const LEFT: &str = "[[outputs]]\nname = \"DP-2\"\nposition = [-1920, 0]\n";
@@ -1429,6 +1435,23 @@ mod tests {
             assert_eq!(h.state.own_outputs().len(), 2);
             plug_scan(&mut h, name, serial);
             assert_eq!(places(&h), was, "{name}");
+        }
+    }
+
+    #[test]
+    fn another_monitor_takes_the_place_of_the_one_before_only_where_it_fits() {
+        let mut h = crate::harness::Harness::new();
+        let mut left = driven(&mut h, "DP-1", "A");
+        let right = driven(&mut h, "DP-2", "B");
+        crate::output::set_placement(&left, Some((0, 0).into()));
+        crate::output::set_placement(&right, Some((1920, 0).into()));
+        h.state.update_layout();
+        for (serial, width, x) in [("C", 1280, 0), ("D", 2560, 3840)] {
+            unplug_scan(&mut h, &left);
+            left = plugged_panel(&mut h, "DP-1", serial, (width, 1080), (0, 0));
+            join_scan(&mut h, &left);
+            assert_eq!(left.current_location().x, x, "{width} wide");
+            assert_eq!(right.current_location().x, 1920);
         }
     }
 
