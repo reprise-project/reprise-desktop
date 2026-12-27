@@ -199,6 +199,9 @@ pub enum Event {
     /// A menu bar activates on Alt's release, not on the key after it.
     KeyUp(KeyInput),
     Pointer(PointerInput),
+    /// A screen reader's focus for the control at this point, where
+    /// [`Extended::reader`](crate::Extended::reader) moved none: a box has no form that it could.
+    ReaderFocus(i32, i32),
     Resized,
     /// The logical size of the output the main window is on, the last it entered; sent when that
     /// changes.

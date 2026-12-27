@@ -361,6 +361,7 @@ impl Notepad {
             | Event::ShortcutsInactive
             | Event::FocusClick
             | Event::FocusKept
+            | Event::ReaderFocus(..)
             | Event::OnTop(_)
             | Event::Suspended(_)
             | Event::Fullscreen(_)
