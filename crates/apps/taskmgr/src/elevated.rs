@@ -500,10 +500,10 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
 /// An [`end_all`] call's number, the processes the helper signalled, and why it left the rest.
 pub type Signalled = (u64, Vec<Key>, Option<Failure>);
 
-/// Signals `procs` off the event loop, with one helper and password prompt per [`MAX_TARGETS`], and
-/// reports to `told` once, at the end. A dismissed or refused prompt leaves the rest unsignalled.
-pub fn end_all(call: u64, procs: Vec<Key>, sig: i32, told: Poster<Signalled>) {
-    end_all_with(PathBuf::from("/proc"), call, procs, sig, told, end_set);
+/// Signals off the event loop what of `procs` runs on past `after`, one password prompt for each
+/// [`MAX_TARGETS`], and reports to `told` once. After a dismissed or refused one the rest are left.
+pub fn end_all(call: u64, procs: Vec<Key>, sig: i32, after: Duration, told: Poster<Signalled>) {
+    end_all_with(PathBuf::from("/proc"), call, procs, sig, after, told, end_set);
 }
 
 /// `end_set` answers whether each was signalled. A pid the helper would refuse, or one [`gone`]
@@ -513,11 +513,13 @@ fn end_all_with(
     call: u64,
     procs: Vec<Key>,
     sig: i32,
+    after: Duration,
     told: Poster<Signalled>,
     end_set: fn(&Ends) -> Result<Vec<bool>, Failure>,
 ) -> Option<std::thread::JoinHandle<()>> {
     let signal = Signal::of(sig)?;
     Some(std::thread::spawn(move || {
+        std::thread::sleep(after);
         let mut seen = HashSet::new();
         let mut left = (procs.into_iter())
             .filter(|&(pid, _)| u32::try_from(pid).is_ok_and(|p| p > 1) && seen.insert(pid));
@@ -978,8 +980,8 @@ pub(crate) mod tests {
                 false => Ok(pids.iter().map(|p| p % 2 == 0).collect()),
             }
         };
-        let thread =
-            end_all_with(root.path().to_owned(), 3, procs.clone(), libc::SIGTERM, told, end_set);
+        let (at, now) = (root.path().to_owned(), Duration::ZERO);
+        let thread = end_all_with(at, 3, procs.clone(), libc::SIGTERM, now, told, end_set);
         thread.unwrap().join().unwrap();
         let sets = ENDED.lock().unwrap().clone();
         let lens: Vec<usize> = sets.iter().map(Vec::len).collect();
@@ -999,6 +1001,26 @@ pub(crate) mod tests {
             (sets[0].iter().filter(|p| *p % 2 == 0)).map(|&p| (p as i32, 7)).collect();
         let left = Some(Failure::Dismissed);
         assert_eq!(reports, [(3, even, left)], "nothing of the dismissed prompt's set or after it");
+    }
+
+    #[test]
+    fn a_process_that_ends_within_the_wait_is_not_asked_about() {
+        let (told, reports) = Poster::channel(repriseapp::waker());
+        let root = proc_dirs(&[(1, 1), (300, 400)]);
+        let stat = root.path().join("300/stat");
+        std::fs::remove_file(&stat).unwrap();
+        reprisebus::testbus::mkfifo(&stat);
+        let (at, after) = (root.path().to_owned(), Duration::from_millis(50));
+        let begun = Instant::now();
+        let thread = end_all_with(at, 0, vec![(300, 400)], libc::SIGTERM, after, told, |e| {
+            panic!("a password is asked for {e:?}")
+        });
+        let other = std::fs::read(proc_dirs(&[(300, 401)]).path().join("300/stat")).unwrap();
+        // Waits until the thread reads it.
+        std::fs::write(&stat, other).unwrap();
+        assert!(begun.elapsed() >= after, "looked at only after the wait");
+        thread.unwrap().join().unwrap();
+        assert_eq!(reports.try_iter().collect::<Vec<_>>(), [(0, Vec::new(), None)]);
     }
 
     #[test]
