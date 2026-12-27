@@ -3,7 +3,7 @@
 use crate::interfaces;
 use crate::layout::{form_box, named_rows};
 use reprisekit::controls::form;
-use reprisekit::controls::netconnect::{self, Login};
+use reprisekit::controls::netconnect::{self, Login, Remember};
 use reprisekit::raster::Canvas;
 use reprisekit::theme::Theme;
 
@@ -41,14 +41,20 @@ fn forms() -> Vec<(form::Form, (i32, i32))> {
             user: "alice",
             asks_user: true,
             domain: Some(""),
-            can_remember: true,
+            remember: Remember::Offered,
         },
         None,
     );
     retry.set_text(netconnect::STATUS, &netconnect::wrong());
     let ssh = lines("Enter password for \u{201c}bob\u{201d} on \u{201c}box\u{201d}:");
     let sftp = netconnect::login_form(
-        &Login { lines: &ssh, user: "bob", asks_user: false, domain: None, can_remember: false },
+        &Login {
+            lines: &ssh,
+            user: "bob",
+            asks_user: false,
+            domain: None,
+            remember: Remember::NeedsKeyring,
+        },
         None,
     );
     vec![

@@ -135,8 +135,16 @@ pub struct Login<'a> {
     pub asks_user: bool,
     /// Asks for a domain, offering this one.
     pub domain: Option<&'a str>,
-    /// A keyring is there.
-    pub can_remember: bool,
+    pub remember: Remember,
+}
+
+/// Whether the box can keep its password.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Remember {
+    Offered,
+    NeedsKeyring,
+    /// The request takes its answer once.
+    Never,
 }
 
 /// The password box for `l`, focus on the first field to fill.
@@ -163,11 +171,12 @@ pub fn login_form(l: &Login, icon: Option<Canvas>) -> Form {
     let secret = Item::secret(PASSWORD, Rect::default());
     items.extend(field("password_l", &tr!("netconnect-password"), secret, y));
     let (check_y, status_y) = login_rows(l.domain.is_some());
-    let remember = match l.can_remember {
-        true => tr!("netconnect-remember"),
-        false => tr!("netconnect-remember-keyring"),
+    let remember = match l.remember {
+        Remember::Offered | Remember::Never => tr!("netconnect-remember"),
+        Remember::NeedsKeyring => tr!("netconnect-remember-keyring"),
     };
-    items.push(Item::check(REMEMBER, LABEL_X, check_y, &remember).enabled(l.can_remember));
+    let offered = l.remember == Remember::Offered;
+    items.push(Item::check(REMEMBER, LABEL_X, check_y, &remember).enabled(offered));
     items.push(
         Item::label(STATUS, Rect::new(LABEL_X, status_y, WIDTH - LABEL_X - 16, LINE_H), "").live(),
     );
@@ -235,7 +244,7 @@ mod tests {
                 user: "alice",
                 asks_user: true,
                 domain: Some(""),
-                can_remember: true,
+                remember: Remember::Offered,
             },
             None,
         )
@@ -249,7 +258,7 @@ mod tests {
                 user: "bob",
                 asks_user: false,
                 domain: None,
-                can_remember: false,
+                remember: Remember::NeedsKeyring,
             },
             None,
         )

@@ -32,6 +32,10 @@ const GIO_WAIT: Duration = Duration::from_secs(30);
 /// The schemes Connect to Server takes. `ssh` is read as `sftp`.
 pub const SCHEMES: &[&str] = &["smb", "sftp", "ftp", "ftps", "dav", "davs", "nfs", "afp"];
 
+/// The attribute of a kept SFTP login that holds the words of the one request it answers: gvfs asks
+/// for a key's passphrase as for a login, and only the words differ.
+const REQUEST: &str = "request";
+
 /// A server address: `scheme://[user[:password]@]host[:port][/path]`, or `\\host\share\path`
 /// for SMB.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,27 +209,29 @@ impl Address {
         }
     }
 
-    /// Whether the login with the attributes `kept` is for its port, no port being the scheme's
-    /// own, and is no passphrase of an SSH key, which gvfs keeps under the server's name too.
+    /// Whether the login with the attributes `kept`, which name its server, is for its port too.
+    /// An SFTP login that names no [`REQUEST`] can be the passphrase of a key.
     fn takes_login(&self, kept: &HashMap<String, String>) -> bool {
         let own = self.usual_ports().first().copied();
-        let port = kept.get("port").map_or(own, |p| p.parse().ok());
-        let password = kept.get("authtype").is_none_or(|t| t == "password");
-        password && port.is_some() && port == self.port.or(own)
+        let port = kept.get("port").is_none_or(|p| p.parse().ok() == own);
+        port && (self.scheme != "sftp" || kept.contains_key(REQUEST))
     }
 
     /// The attributes its password is kept under, in the schema other desktops use, the server's
     /// name in small letters as gvfs writes it in the address of a mounted share.
     fn secret_attributes(&self) -> HashMap<&'static str, String> {
+        let host = self.host.to_ascii_lowercase();
+        let own = self.usual_ports().first();
+        // Not as `port`: for an address without one gvfs takes a login of any.
+        let server = match self.port.filter(|p| own != Some(p)) {
+            Some(port) => format!("{host}:{port}"),
+            None => host,
+        };
         let mut a = HashMap::from([
             ("xdg:schema", "org.gnome.keyring.NetworkPassword".to_string()),
             ("protocol", self.scheme.clone()),
-            ("server", self.host.to_ascii_lowercase()),
+            ("server", server),
         ]);
-        let own = self.usual_ports().first();
-        if let Some(port) = self.port.filter(|p| own != Some(p)) {
-            a.insert("port", port.to_string());
-        }
         let (domain, user) = self.login().unwrap_or_default();
         let named = [("domain", domain), ("user", user)];
         a.extend(named.into_iter().filter(|(_, v)| !v.is_empty()));
@@ -959,12 +965,11 @@ mod tests {
         let attrs = a.secret_attributes();
         assert_eq!(attrs["xdg:schema"], "org.gnome.keyring.NetworkPassword");
         assert_eq!(attrs["protocol"], "sftp");
-        assert_eq!(attrs["server"], "host.local");
-        assert_eq!(attrs["port"], "2222");
+        assert_eq!(attrs["server"], "host.local:2222");
         assert_eq!(attrs["user"], "bob");
         for own_port in ["smb://nas/public", "smb://nas:445/public"] {
             let attrs = at(own_port).secret_attributes();
-            assert!(!attrs.contains_key("user") && !attrs.contains_key("port"));
+            assert!(!attrs.contains_key("user") && attrs["server"] == "nas");
         }
         let login = |text| {
             let mut a = at(text).secret_attributes();
@@ -977,16 +982,15 @@ mod tests {
     }
 
     #[test]
-    fn a_login_kept_for_another_port_or_for_a_key_is_not_taken() {
+    fn a_login_kept_for_another_port_or_perhaps_for_a_key_is_not_taken() {
         for (address, kept, taken) in [
-            ("sftp://nas/", ("port", "2222"), false),
-            ("sftp://nas/", ("port", "22"), true),
-            ("sftp://nas/", ("port", "many"), false),
-            ("sftp://nas:2222/", ("port", "2222"), true),
-            ("sftp://nas:2222/", ("user", "ann"), false),
-            ("sftp://nas:22/", ("user", "ann"), true),
-            ("sftp://nas/", ("authtype", "password"), true),
+            ("smb://nas/", ("port", "1445"), false),
+            ("smb://nas/", ("port", "445"), true),
+            ("smb://nas/", ("port", "many"), false),
+            ("smb://nas/", ("user", "ann"), true),
+            ("sftp://nas/", (REQUEST, "Password:"), true),
             ("sftp://nas/", ("authtype", "publickey"), false),
+            ("sftp://nas/", ("user", "ann"), false),
         ] {
             let attributes = HashMap::from([(kept.0.to_string(), kept.1.to_string())]);
             assert_eq!(at(address).takes_login(&attributes), taken, "{address} {kept:?}");
