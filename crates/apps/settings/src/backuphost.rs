@@ -84,7 +84,7 @@ pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Me
 impl SettingsApp {
     /// The box comes up once the questions before it are answered.
     pub(crate) fn ask(&mut self, said: Message, then: Then) {
-        self.question(said, reprisekit::kit_tr!("ok"), 0, then);
+        self.question(said, [reprisekit::kit_tr!("ok"), reprisekit::kit_tr!("cancel")], 0, then);
     }
 
     /// Asks whether to remove the Startup entry `id`, called `name`: Remove and Cancel, which is
@@ -97,14 +97,14 @@ impl SettingsApp {
     /// [`SettingsApp::ask`] for what Cancel on the sheet does not bring back: `yes` and Cancel,
     /// which is the default.
     pub(crate) fn ask_cancel(&mut self, said: String, yes: String, then: Then) {
-        self.question(said.into(), yes, 1, then);
+        self.question(said.into(), [yes, reprisekit::kit_tr!("cancel")], 1, then);
     }
 
-    /// `yes` and Cancel under `said`, with the button at `default` as the default.
-    fn question(&mut self, said: Message, yes: String, default: usize, then: Then) {
+    /// The first of `buttons` goes on to `then`.
+    fn question(&mut self, said: Message, buttons: [String; 2], default: usize, then: Then) {
         let icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
-        let msg = MsgBox::ask(tr!("lib-reprise-settings"), said, icon)
-            .buttons(vec![yes, reprisekit::kit_tr!("cancel")], default);
+        let msg =
+            MsgBox::ask(tr!("lib-reprise-settings"), said, icon).buttons(buttons.into(), default);
         let over = if self.add.is_some() { ADD_WIN } else { MAIN };
         self.asking.ask_over(over, msg, then);
     }
@@ -207,7 +207,8 @@ impl SettingsApp {
             Picked::Exists(_) | Picked::Read(..) if self.closing => {}
             Picked::Exists(path) => {
                 let text = reprisefs::dialogops::taken_text(&path);
-                self.ask_cancel(text, reprisekit::kit_tr!("ok"), Then::Export(path));
+                let buttons = [reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
+                self.question(text.into(), buttons, 1, Then::Export(path));
             }
             Picked::Exported(path) => {
                 self.close_export();
