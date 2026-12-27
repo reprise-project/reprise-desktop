@@ -42,12 +42,12 @@ pub fn open_regular(path: &Path) -> io::Result<std::fs::File> {
 /// [`open_regular`] and the file's `stat`, or that of what had the name before when it does not
 /// open. The server is asked for both: a network drive remembers a `stat`, sshfs for 20 s.
 pub fn open_regular_stat(path: &Path) -> (io::Result<std::fs::File>, Option<std::fs::Metadata>) {
-    sync_name(path, 0);
+    let _ = sync_name(path, 0);
     let named = std::fs::metadata(path).or_else(|_| std::fs::symlink_metadata(path));
     match open_regular(path) {
         // sshfs asks its server for a file's stat when it opens it.
         Ok(file) => {
-            sync_stat(file.as_raw_fd(), Path::new(""), 0);
+            let _ = sync_stat(file.as_raw_fd(), Path::new(""), 0);
             let stat = file.metadata().ok();
             (Ok(file), stat)
         }
@@ -55,10 +55,16 @@ pub fn open_regular_stat(path: &Path) -> (io::Result<std::fs::File>, Option<std:
     }
 }
 
-/// `path`'s own `stat` as its server tells it now. While this computer has a file of a share open,
-/// its name answers from memory, also once another computer gave the name to another file.
+/// `path`'s own `stat` as its server tells it now; no answer is an error. An SMB share tells the
+/// old file while a program here has that open to read.
 pub(crate) fn stat_now(path: &Path) -> io::Result<std::fs::Metadata> {
-    sync_name(path, libc::AT_SYMLINK_NOFOLLOW);
+    #[cfg(test)]
+    crate::testfs::dead::at("ask", path);
+    sync_name(path, libc::AT_SYMLINK_NOFOLLOW)?;
+    #[cfg(test)]
+    if let Some(Ok(old)) = crate::flock::tests::remembered(path) {
+        return old.metadata();
+    }
     std::fs::symlink_metadata(path)
 }
 
@@ -72,13 +78,13 @@ pub(crate) fn open_now(path: &Path) -> io::Result<(std::fs::File, std::fs::Metad
         let stat = old.metadata()?;
         return Ok((old, stat));
     }
-    sync_name(path, libc::AT_SYMLINK_NOFOLLOW);
+    let _ = sync_name(path, libc::AT_SYMLINK_NOFOLLOW);
     let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(path)?;
     // sshfs asks its server for a file's stat when it opens it.
-    sync_stat(file.as_raw_fd(), Path::new(""), 0);
+    let _ = sync_stat(file.as_raw_fd(), Path::new(""), 0);
     let stat = file.metadata()?;
     Ok((file, stat))
 }
@@ -110,24 +116,24 @@ pub(crate) fn listed_ino(path: &Path) -> io::Result<Option<u64>> {
 
 /// [`sync_stat`] of `path` and of its folder, as NFS looks a name up again once it knows that the
 /// folder changed.
-fn sync_name(path: &Path, flags: libc::c_int) {
+fn sync_name(path: &Path, flags: libc::c_int) -> io::Result<()> {
     if let Some(dir) = path.parent() {
-        sync_stat(libc::AT_FDCWD, dir, 0);
+        sync_stat(libc::AT_FDCWD, dir, 0)?;
     }
-    sync_stat(libc::AT_FDCWD, path, flags);
+    sync_stat(libc::AT_FDCWD, path, flags)
 }
 
 /// Has the kernel ask the server for the `stat` of `path` below `dir`, which the next `stat` tells.
-fn sync_stat(dir: std::os::fd::RawFd, path: &Path, flags: libc::c_int) {
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
-        return;
-    };
+fn sync_stat(dir: std::os::fd::RawFd, path: &Path, flags: libc::c_int) -> io::Result<()> {
+    let path = super::at::c_path(path)?;
     let flags = flags | libc::AT_EMPTY_PATH | libc::AT_STATX_FORCE_SYNC;
     let mut st = std::mem::MaybeUninit::<libc::statx>::uninit();
     // SAFETY: `path` is NUL-terminated and `st` has room for the answer, which nothing reads.
-    unsafe {
-        libc::statx(dir, path.as_ptr(), flags, libc::STATX_BASIC_STATS, st.as_mut_ptr());
+    let done =
+        unsafe { libc::statx(dir, path.as_ptr(), flags, libc::STATX_BASIC_STATS, st.as_mut_ptr()) };
+    match done {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
     }
 }
 
