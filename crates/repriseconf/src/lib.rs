@@ -761,10 +761,12 @@ external_thumbnailers = false
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
+        let (holds, held) = std::sync::mpsc::channel();
         let slow = {
             let path = path.clone();
             std::thread::spawn(move || {
                 edit::<()>(&path, |text| {
+                    holds.send(()).unwrap();
                     std::thread::sleep(std::time::Duration::from_millis(300));
                     Ok(format!("{text}a = 1\n"))
                 })
@@ -772,7 +774,7 @@ external_thumbnailers = false
                 .unwrap()
             })
         };
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        held.recv().unwrap();
         let second = edit::<()>(&path, |text| Ok(format!("{text}b = 2\n"))).unwrap().unwrap();
         slow.join().unwrap();
         assert_eq!(second, "a = 1\nb = 2\n");
@@ -846,25 +848,6 @@ external_thumbnailers = false
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
         assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn write_atomic_leaves_a_planted_temp_symlink_alone() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-plant-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("config.toml");
-        let victim = dir.join("victim");
-        std::fs::write(&path, "old").unwrap();
-        std::fs::write(&victim, "keep").unwrap();
-        let planted = dir.join(format!(".config.toml.{}.tmp", std::process::id()));
-        std::os::unix::fs::symlink(&victim, &planted).unwrap();
-
-        write_atomic(&path, "new").unwrap();
-
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
-        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -233,10 +233,16 @@ pub(crate) fn create_temp_ending(
     mode: Option<std::fs::Permissions>,
     suffix: &str,
 ) -> io::Result<(std::fs::File, PathBuf)> {
+    create_temp_named(std::iter::repeat_with(|| temp_name(path, suffix)).take(17), mode)
+}
+
+/// At the first of `names` that nothing has, as [`create_temp_beside`] does.
+pub(super) fn create_temp_named(
+    names: impl Iterator<Item = PathBuf>,
+    mode: Option<std::fs::Permissions>,
+) -> io::Result<(std::fs::File, PathBuf)> {
     use std::os::unix::fs::OpenOptionsExt;
-    let mut tries = 0;
-    loop {
-        let tmp = temp_name(path, suffix);
+    for tmp in names {
         let opened = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -252,10 +258,11 @@ pub(crate) fn create_temp_ending(
                 }
                 return Ok((f, tmp));
             }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 16 => tries += 1,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
         }
     }
+    Err(io::ErrorKind::AlreadyExists.into())
 }
 
 /// Write `bytes` to `path` through a temp file beside it and a rename over the target, so neither a

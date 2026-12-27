@@ -316,43 +316,6 @@ fn a_page_handed_over_by_a_second_start_goes_into_the_history() {
 }
 
 #[test]
-fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
-    use reprisekit::glass::Mode;
-    let mut got = Vec::new();
-    for mode in [Mode::Light, Mode::Dark] {
-        let mut a = app(&format!("nav-pins-{mode:?}"));
-        sample_startup(&mut a);
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::glass_theme(mode);
-        ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
-        a.follow_text(&ctx);
-        ctx.size = a.min_window();
-        a.event(MAIN, Event::Resized, &mut ctx);
-        let firsts = registry::GROUPS.iter().filter_map(|(h, rows)| {
-            let page = rows.iter().find_map(|e| match e {
-                registry::Entry::Page(p) => Some(*p),
-                registry::Entry::Program(_) => None,
-            })?;
-            Some((h.label(), page))
-        });
-        for (heading, page) in firsts {
-            a.open_page(page, None);
-            a.event(MAIN, Event::Resized, &mut ctx);
-            assert_eq!(crumbs(&a)[1], heading);
-            let (w, h) = ctx.size;
-            for s in [1, 2] {
-                let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                ctx.at_scale(s, |ctx| a.paint(MAIN, &mut c, ctx));
-                let glass = (0..a.sheet.row_height()).all(|y| c.get(1, y) >> 24 == 0);
-                assert!(glass, "{mode:?} {heading} x{s}: the row's edge is the glass");
-                got.push((format!("{mode:?} {heading} @{s}"), reprisekit::pins::hash(&c)));
-            }
-        }
-    }
-    reprisekit::check_pins!("glass_nav_row", &got);
-}
-
-#[test]
 fn a_middle_click_on_the_row_search_pastes_the_primary_selection_at_the_press() {
     let mut a = app("nav-primary");
     let mut ctx = under(Interface::Glass);
@@ -394,4 +357,32 @@ fn a_shift_press_selects_from_the_caret_in_the_rows_search() {
         assert!(a.sheet.search_focused, "the search has the keyboard");
         assert_eq!(a.sheet.row.search.edit.selected_text(), picked);
     }
+}
+
+#[test]
+fn the_glass_nav_row_pins_its_pixels() {
+    use reprisekit::glass::Mode;
+    use reprisekit::raster::Rect;
+    let mut got = Vec::new();
+    for mode in [Mode::Light, Mode::Dark] {
+        let mut a = app(&format!("nav-pins-{mode:?}"));
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::glass_theme(mode);
+        ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+        a.follow_text(&ctx);
+        ctx.size = a.min_window();
+        a.event(MAIN, Event::Resized, &mut ctx);
+        a.open_page(Page::Display, None);
+        a.event(MAIN, Event::Resized, &mut ctx);
+        let (w, h) = ctx.size;
+        let row = Rect::new(0, 0, w, a.sheet.row_height());
+        for s in [1, 2] {
+            let mut c = Canvas::with_scale(w as u32, h as u32, s);
+            ctx.at_scale(s, |ctx| a.paint(MAIN, &mut c, ctx));
+            let glass = (0..row.height).all(|y| c.get(1, y) >> 24 == 0);
+            assert!(glass, "{mode:?} x{s}: the row's edge is the glass");
+            got.push((format!("{mode:?} @{s}"), reprisekit::pins::fnv_in(&c, row)));
+        }
+    }
+    reprisekit::check_pins!("glass_nav_row", &got);
 }

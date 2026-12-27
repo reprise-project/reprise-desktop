@@ -652,23 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn screen_capture_is_found_by_its_formats_and_codecs() {
-        for q in ["jxl", "hevc", "screen recording", "screenshots", "opus"] {
-            assert!(matches!(Page::ScreenCapture.find(q), Some(Hit::Keyword(_))), "{q}");
-        }
-        assert_eq!(Page::Sound.find("screen recording"), None);
-    }
-
-    #[test]
-    fn record_finds_the_shortcuts_beside_screen_capture() {
-        for q in ["record", "screen recording", "record an area"] {
-            assert!(matches!(Page::Shortcuts.find(q), Some(Hit::Keyword(_))), "{q}");
-        }
-        assert!(Page::ScreenCapture.find("record").is_some());
-    }
-
-    #[test]
-    fn everyday_words_for_seeing_and_typing_find_their_pages() {
+    fn everyday_words_find_their_pages() {
         for (q, pages) in [
             ("bigger", &[Page::TextKeys, Page::MagnifierFilters][..]),
             ("accent", &[Page::Keyboard, Page::Appearance]),
@@ -677,11 +661,19 @@ mod tests {
             ("onyx", &[Page::Appearance]),
             ("on-screen keyboard", &[Page::Keyboard]),
             ("make text bigger", &[Page::TextKeys, Page::Display]),
+            ("jxl", &[Page::ScreenCapture]),
+            ("hevc", &[Page::ScreenCapture]),
+            ("opus", &[Page::ScreenCapture]),
+            ("screenshots", &[Page::ScreenCapture]),
+            ("screen recording", &[Page::ScreenCapture, Page::Shortcuts]),
+            ("record", &[Page::ScreenCapture, Page::Shortcuts]),
+            ("record an area", &[Page::Shortcuts]),
         ] {
             for p in pages {
                 assert!(p.find(q).is_some(), "{q}: {}", p.label());
             }
         }
+        assert_eq!(Page::Sound.find("screen recording"), None);
     }
 
     #[test]

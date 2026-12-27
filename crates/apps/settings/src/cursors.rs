@@ -264,18 +264,24 @@ mod tests {
         assert_eq!(at(&[24, 48], 48, 2), (24, 24, 2), "48 as it is");
     }
 
-    #[test]
-    fn the_preview_at_scale_2_pins() {
-        let theme = file(&[24, 32]);
-        let pointers = ROLES.map(|_| shown(&theme, 48, 2));
-        let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
-        let c = cells(&pointers, 24, (240, 120), ground, 2);
-        let got = [("Black on white 2".to_string(), reprisekit::pins::fnv(&c))];
-        reprisekit::check_pins!("cursor_preview_2x", &got);
-    }
-
     /// The preview's inside at 100% and 150% text.
     const BOXES: [(u32, u32); 2] = [(330, 204), (495, 306)];
+
+    #[test]
+    fn the_preview_pins() {
+        let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
+        let large = shown_size(96, BOXES[1]);
+        let rows = [
+            ("24 at scale 2", [24, 32], 24, (240, 120), 2),
+            ("96 at 150%", [24, 96], large, BOXES[1], 1),
+        ];
+        let got = rows.map(|(row, images, size, inside, scale)| {
+            let pointers = ROLES.map(|_| shown(&file(&images), size * scale as u32, scale));
+            let c = cells(&pointers, size, inside, ground, scale);
+            (row.to_string(), reprisekit::pins::fnv(&c))
+        });
+        reprisekit::check_pins!("cursor_preview", &got);
+    }
 
     #[test]
     fn every_role_shows_whole_at_every_size() {
@@ -300,16 +306,5 @@ mod tests {
         assert_eq!(shown_size(48, large), 48);
         assert_eq!(shown_size(64, large), 64);
         assert!(shown_size(96, large) > 64, "96 px larger than 64 px at 150%");
-    }
-
-    #[test]
-    fn the_preview_of_large_pointers_pins() {
-        let theme = file(&[24, 96]);
-        let size = shown_size(96, BOXES[1]);
-        let pointers = ROLES.map(|_| shown(&theme, size, 1));
-        let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
-        let c = cells(&pointers, size, BOXES[1], ground, 1);
-        let got = [("Black on white 96 at 150%".to_string(), reprisekit::pins::fnv(&c))];
-        reprisekit::check_pins!("cursor_preview_large", &got);
     }
 }
