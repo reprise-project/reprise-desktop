@@ -475,7 +475,9 @@ mod tests {
             TMPFS.set(Some((base.clone(), half)));
             let files = [(&entries[0], to.clone())];
             let m = Default::default();
-            let argv = crate::archive::open_argv(&zip, &entries[0].path);
+            let zip = crate::archive::hold(&zip).unwrap();
+            let at = crate::ops::at::proc_path(std::os::fd::AsFd::as_fd(&zip));
+            let argv = crate::archive::open_argv(&at, &entries[0].path);
             let run = (&argv[..], 1);
             crate::archive::write_entries((&zip, None), run, &into, &files, |_| 0o600, &m, |_| {})
         };
