@@ -43,11 +43,14 @@ pub struct Compress {
 }
 
 /// The zip's name for `paths`, items of one folder: one item's name (a file's less its
-/// extension), or for several the folder's name.
+/// extension), or for several the folder's or share's name.
 pub fn zip_name(paths: &[PathBuf], one_folder: bool) -> OsString {
-    let base = match paths {
-        [p] if one_folder => p.file_name(),
-        [p] => p.file_stem(),
+    let share = paths.first().and_then(|p| crate::netshare::name_at(p.parent()?));
+    let share = share.map(|name| name.replace('/', "-"));
+    let base = match (paths, &share) {
+        ([p], _) if one_folder => p.file_name(),
+        ([p], _) => p.file_stem(),
+        (_, Some(name)) => Some(OsStr::new(name)),
         _ => paths.first().and_then(|p| p.parent()?.file_name()),
     };
     let mut name = base.filter(|n| !n.is_empty()).unwrap_or(OsStr::new("Archive")).to_os_string();
@@ -517,6 +520,17 @@ pub(crate) mod tests {
             "Archive.zip",
             "the root has no name"
         );
+        let share = Path::new("/run/user/1000/gvfs/smb-share:server=nas,share=zipped");
+        let on_share = [share.join("a.jpg"), share.join("b.jpg")];
+        assert_eq!(zip_name(&on_share, false), "zipped on nas.zip");
+        crate::netshare::note_names(&[crate::netshare::Share {
+            name: "2025/26 on nas".into(),
+            icon: String::new(),
+            path: share.to_path_buf(),
+            backend: "smb-share".into(),
+            host: "nas".into(),
+        }]);
+        assert_eq!(zip_name(&on_share, false), "2025-26 on nas.zip");
     }
 
     #[test]
