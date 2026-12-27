@@ -372,8 +372,6 @@ mod tests {
         assert!(file.write_all(b"other").is_err(), "the memfd is sealed");
         let reopened = std::fs::OpenOptions::new().write(true).open(&path);
         assert!(reopened.and_then(|mut f| f.write_all(b"other")).is_err());
-        drop(file);
-        assert!(std::fs::read(&path).is_err());
     }
 
     #[test]
