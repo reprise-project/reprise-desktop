@@ -137,9 +137,8 @@ fn coefficients((w, h): (u32, u32), parts: &[[u8; 3]]) -> u64 {
     across * down * sampling().map(|(h, v)| u64::from(h * v)).sum::<u64>() * 64
 }
 
-/// The bytes a decoder holds of the whole picture beside its pixels, at whatever size it decodes: the
-/// coefficients of a JPEG whose first scan does not finish the picture, 0 for any other file. None
-/// for a JPEG without a frame or a scan.
+/// Bytes held beside the pixels at any scale: the coefficients of a JPEG whose first scan does not
+/// finish it, else 0. None without a frame or scan. zune-jpeg holds 1/16 more of a progressive one.
 pub fn jpeg_coefficients(file: &mut impl Read) -> Option<u64> {
     let mut start = [0; 2];
     if file.read_exact(&mut start).is_err() || start != [0xff, 0xd8] {
