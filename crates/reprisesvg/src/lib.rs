@@ -35,13 +35,26 @@ impl Svg {
     }
 
     /// `px` square, row-major premultiplied ARGB, clear beside an SVG that is not square. A costly
-    /// one is drawn smaller and scaled up.
+    /// one is drawn smaller and scaled up, a small one with a large picture is averaged down.
     pub fn draw(&self, px: u32) -> Result<Vec<u32>, String> {
         if px == 0 || px > MAX_SIDE {
             return Err(format!("refusing to draw an svg at {px} px"));
         }
-        let side = svg_side(&self.tree, px, SVG_MAX_WORK - self.built)
+        let budget = SVG_MAX_WORK - self.built;
+        let side = svg_side(&self.tree, px, budget)
             .map_err(|why| format!("svg refused at {px} px: {why}"))?;
+        if px <= SMOOTH_MAX_SIDE && !self.left_out {
+            let large = px * SMOOTH;
+            let cost = price(&self.tree, large, budget);
+            if cost.over.is_none() && cost.pixels > (px * px) as usize {
+                return Ok(averaged(&self.drawn(large, large)?, large as usize));
+            }
+        }
+        self.drawn(px, side)
+    }
+
+    /// Drawn `side` square and scaled up to `px`.
+    fn drawn(&self, px: u32, side: u32) -> Result<Vec<u32>, String> {
         let no_pixmap = || format!("no {px} px pixmap");
         let ((w, h), ts) = fitted(self.tree.size(), side);
         let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or_else(no_pixmap)?;
@@ -71,6 +84,25 @@ impl Svg {
         });
         Ok(pixels.collect())
     }
+}
+
+/// resvg takes single pixels of a picture that it shrinks, so thin lines vanish. Up to this side
+/// an SVG that holds one is drawn [`SMOOTH`] times larger, where the budget allows it.
+const SMOOTH_MAX_SIDE: u32 = 48;
+const SMOOTH: u32 = 4;
+
+/// The mean of each [`SMOOTH`] x [`SMOOTH`] block of `pixels`, a picture `side` square.
+fn averaged(pixels: &[u32], side: usize) -> Vec<u32> {
+    let (n, blocks) = (SMOOTH as usize, side / SMOOTH as usize);
+    let mut sums = vec![[0; 4]; blocks * blocks];
+    for (i, px) in pixels.iter().enumerate() {
+        let sum = &mut sums[i / side / n * blocks + i % side / n];
+        for (s, channel) in sum.iter_mut().zip(px.to_be_bytes()) {
+            *s += u32::from(channel);
+        }
+    }
+    let mean = |s: u32| ((s + SMOOTH * SMOOTH / 2) / (SMOOTH * SMOOTH)) as u8;
+    sums.into_iter().map(|s| u32::from_be_bytes(s.map(mean))).collect()
 }
 
 /// usvg and resvg have no cost limits: a few hundred bytes can ask for seconds of work.
@@ -244,14 +276,19 @@ fn fitted(size: Size, side: u32) -> ((u32, u32), Transform) {
     ((w, h), Transform::from_scale(w as f32 / size.width(), h as f32 / size.height()))
 }
 
-/// Why `tree` is refused at `px` square, or `None` within the limits; the walk stops once over.
+/// Why `tree` is refused at `px` square, or `None` within the limits.
 pub(crate) fn svg_over_budget(tree: &usvg::Tree, px: u32, budget: f64) -> Option<&'static str> {
+    price(tree, px, budget).over
+}
+
+/// What drawing `tree` at `px` square takes; the walk stops once over.
+fn price(tree: &usvg::Tree, px: u32, budget: f64) -> Cost {
     let ((w, h), ts) = fitted(tree.size(), px);
     let mut cost = Cost { budget, ..Cost::default() };
     let canvas = (w as f32, h as f32);
     cost.pixmap(canvas, BYTES_PIXMAP);
     cost.children(tree.root(), ts, canvas, layer_bound(canvas));
-    cost.over
+    cost
 }
 
 /// Refused before usvg builds it.

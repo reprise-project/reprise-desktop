@@ -209,6 +209,28 @@ fn an_svg_that_only_wraps_a_picture_draws_it_or_says_why_not() {
 }
 
 #[test]
+fn a_small_svg_averages_a_larger_picture_it_holds_within_the_budget() {
+    // A black line on white. Of 512 px, a 16 px drawing takes none that lie on it.
+    let lined = |side: u32| {
+        let line = side * 6 / 16..side * 6 / 16 + (side / 40).max(1);
+        let row =
+            (0..side).flat_map(|x| [[255; 4], [0, 0, 0, 255]][usize::from(line.contains(&x))]);
+        png_bytes(side, side, &row.collect::<Vec<u8>>().repeat(side as usize))
+    };
+    for (what, picture, layers, line) in [
+        ("averaged", 512, 0, 128..=192),
+        ("too costly at 64 px", 512, 1000, 255..=255),
+        ("the picture's own size", 16, 0, 0..=0),
+    ] {
+        let layers = format!(r##"<g opacity=".5">{SHAPE}</g>"##).repeat(layers);
+        let svg = embedding("image/png", &lined(picture), &(layers + USE));
+        let image = drawn(svg.as_bytes(), 16).unwrap();
+        let darkest = (0..16).map(|x| image.get(x, 8) & 0xFF).min().unwrap();
+        assert!(line.contains(&darkest), "{what}: {darkest}");
+    }
+}
+
+#[test]
 fn an_svg_decodes_only_the_pictures_it_draws() {
     let nested = |i: usize| {
         let svg = format!(
