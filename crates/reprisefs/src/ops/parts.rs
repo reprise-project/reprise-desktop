@@ -427,6 +427,10 @@ fn owner(name: &OsStr) -> Option<(u32, u64)> {
     Some((pid.parse().ok()?, start.parse().ok()?))
 }
 
+pub(super) fn is_part(name: &CStr) -> bool {
+    owner(OsStr::from_bytes(name.to_bytes())).is_some()
+}
+
 /// Whether the program that made a part may still be building it. A process `/proc` will not
 /// show for another reason than being gone counts as alive.
 fn alive(pid: u32, start: u64) -> bool {

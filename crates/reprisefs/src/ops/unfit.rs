@@ -50,10 +50,18 @@ pub fn picky(dir: &Path) -> Option<Picky> {
     if FATS.contains(&t) {
         return Some(Picky::Strict);
     }
-    let lenient = SERVED.contains(&t)
-        || FIXED_MODES.iter().any(|&f| f as u64 == t)
-        || t == FUSE as u64 && fuseblk(dir).is_some();
+    let lenient =
+        SERVED.contains(&t) || FIXED_MODES.iter().any(|&f| f as u64 == t) || fuse_block(dir);
     lenient.then_some(Picky::Lenient)
+}
+
+/// Whether a FUSE program mounts the drive of `dir` from a device, as ntfs-3g does.
+pub(super) fn fuse_block(dir: &Path) -> bool {
+    #[cfg(test)]
+    if super::at::NAMELESS.get() == Some(libc::ENOENT) {
+        return true;
+    }
+    super::put::fs_type(dir) == Some(FUSE as u64) && fuseblk(dir).is_some()
 }
 
 /// What a drive refuses in a name.
