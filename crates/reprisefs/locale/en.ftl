@@ -257,6 +257,9 @@ put-occupied = { $kind ->
     [folder] There is already a folder with the same name in this location.
    *[file] There is already a file with the same name in this location.
 }
+put-subfolder = The destination folder is a subfolder of the source folder.
+put-same-folder = The source and destination file names are the same.
+put-same-file = The source and destination are the same file.
 # A link on its way to a FAT disk, a phone or a camera.
 copy-no-links = The destination drive or device cannot hold links.
 # A link where a sandboxed program put or can change it.
@@ -1084,6 +1087,10 @@ item-menu-delete = &Delete
 item-menu-rename = Rena&me
 item-menu-properties = P&roperties
 
+## The Send To menu's own rows, beside compressed-folder and places-documents
+send-to-desktop = Desktop (create shortcut)
+send-to-mail = Mail Recipient
+
 ## Files sent to a phone
 # Who the balloon is from.
 send-phone-app = Phone
@@ -1095,6 +1102,12 @@ send-phone-files = { $count ->
         [one] { $file }
        *[other] { $count } files
     }
+
+## What Properties say of a hash pasted beside a file's own
+# $algorithm is SHA-256 or MD5.
+checksum-matches = Matches { $algorithm }
+checksum-no-match = No match
+checksum-not-a-hash = Not a SHA-256 or MD5 hash
 
 ## The Type a file view and Properties give an item
 type-folder = File Folder

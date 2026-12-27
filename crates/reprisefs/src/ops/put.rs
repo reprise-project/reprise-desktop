@@ -367,18 +367,14 @@ pub enum PutError {
 impl std::fmt::Display for PutError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            PutError::Subfolder => {
-                f.write_str("The destination folder is a subfolder of the source folder.")
-            }
+            PutError::Subfolder => f.write_str(&reprisekit::tr!("put-subfolder")),
             PutError::Occupied { folder } => {
                 let kind = if *folder { "folder" } else { "file" };
                 f.write_str(&reprisekit::tr!("put-occupied", kind = kind))
             }
-            PutError::SameFolder => {
-                f.write_str("The source and destination file names are the same.")
-            }
-            PutError::SameFile => f.write_str("The source and destination are the same file."),
-            PutError::NotResponding => f.write_str("The location is not responding."),
+            PutError::SameFolder => f.write_str(&reprisekit::tr!("put-same-folder")),
+            PutError::SameFile => f.write_str(&reprisekit::tr!("put-same-file")),
+            PutError::NotResponding => f.write_str(&reprisekit::tr!("not-responding")),
             PutError::Inside(at, why) => write!(f, "{}: {why}", at.display()),
             PutError::Io(e) => f.write_str(&reprisekit::ioerr::why(e)),
         }
