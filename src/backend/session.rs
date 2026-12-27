@@ -22,11 +22,13 @@ pub fn on_input(state: &mut State, mut event: InputEvent<LibinputInputBackend>) 
     match &mut event {
         InputEvent::DeviceAdded { device } => {
             state.pointers.added(device, &state.config);
+            state.devices.keyboard_added(device);
             crate::tabletpad::added(state, device);
         }
         InputEvent::DeviceRemoved { device } => {
             crate::wake::forget_held(state, Some(crate::inputproto::InputSource::Physical));
             state.pointers.removed(device);
+            state.devices.keyboard_removed(device);
             crate::tabletpad::removed(state, device);
         }
         _ => {}

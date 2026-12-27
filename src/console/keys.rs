@@ -2,7 +2,9 @@
 //! lock, so no key, modifier or lock key of theirs reaches the seat the remote side types on.
 
 use smithay::backend::input::InputTime;
-use smithay::input::keyboard::{KeyboardSource, Keycode, ModifiersState, xkb};
+use smithay::input::keyboard::{
+    KeyboardSource, Keycode, LedMapping, LedState, ModifiersState, xkb,
+};
 
 use crate::compositor::State;
 use crate::config::Action;
@@ -18,6 +20,14 @@ pub struct Keys {
     held: Vec<Keycode>,
     /// Caps Lock in `xkb`, for the screen's notice.
     pub caps_lock: bool,
+}
+
+impl Keys {
+    /// None outside lock mode.
+    pub fn lights(&self) -> Option<LedState> {
+        let own = self.xkb.as_ref()?;
+        Some(LedState::from_state(own, &LedMapping::from_keymap(&own.get_keymap())))
+    }
 }
 
 /// Lock mode begins: the private state takes over the keys the seat holds and its lock keys,
