@@ -143,7 +143,7 @@ fn rebuild(state: &mut State, id: u64) {
     let Some(m) = state.mini_views.get(id) else {
         return;
     };
-    let (w, tree, rect) = (m.window, m.tree, m.rect);
+    let (w, tree, rect, margin) = (m.window, m.tree, m.rect, m.look.margin);
     let out =
         state.output_at(f64::from(rect.x + rect.width / 2), f64::from(rect.y + rect.height / 2));
     let scale = state.draw_scale_at(out.as_ref());
@@ -159,7 +159,8 @@ fn rebuild(state: &mut State, id: u64) {
     scene.set_position(tree, rect.x, rect.y);
     let frame = scene.buffer_create(tree);
     let (fw, fh) = layout.size;
-    scene.set_input(frame, Input::Rect(Rectangle::new((0, 0).into(), (fw, fh).into())));
+    let corner = (margin.left, margin.top).into();
+    scene.set_input(frame, Input::Rect(Rectangle::new(corner, (fw, fh).into())));
     let thumb = state.thumb_create(w, tree, layout.picture, scale, Framing::Client);
     // Dropped after the new one is made, so a minimized window is never suspended in between.
     if let Some(t) = old_thumb {
@@ -435,7 +436,11 @@ mod tests {
     use crate::raster::Rect;
 
     fn desk() -> (Harness, TestClient, Toplevel) {
-        let mut h = Harness::new();
+        desk_in("classic")
+    }
+
+    fn desk_in(interface: &str) -> (Harness, TestClient, Toplevel) {
+        let mut h = Harness::with_toml(&format!("[appearance]\ninterface = \"{interface}\"\n"));
         h.output("DP-1", 1920, 1080);
         let mut c = h.connect();
         let t = h.map_titled(&mut c, "foot", "top", (800, 600));
@@ -668,24 +673,26 @@ mod tests {
 
     #[test]
     fn a_drag_moves_it_and_its_corner_sizes_it_at_the_windows_aspect() {
-        let (mut h, _c, t) = desk();
-        let id = open(&mut h, t);
-        let r = h.state.mini_views.rect(id).unwrap();
-        let (x, y) = centre(r);
-        h.pointer_to(x, y);
-        h.button(LEFT, true);
-        h.pointer_to(x - 300.0, y - 200.0);
-        h.button(LEFT, false);
-        let moved = h.state.mini_views.rect(id).unwrap();
-        assert_eq!((moved.x, moved.y), (r.x - 300, r.y - 200));
-        let corner = (f64::from(moved.right() - 4), f64::from(moved.bottom() - 4));
-        h.pointer_to(corner.0, corner.1);
-        h.button(LEFT, true);
-        h.pointer_to(corner.0 + 80.0, corner.1);
-        h.button(LEFT, false);
-        let sized = h.state.mini_views.rect(id).unwrap();
-        assert_eq!((sized.x, sized.y, sized.width), (moved.x, moved.y, 400));
-        assert_eq!(sized.height, 6 + 296, "still 4:3");
-        assert_eq!(h.state.focused, Some(t.id), "neither gesture is a click");
+        for (interface, height) in [("classic", 6 + 296), ("glass", 12 + 291)] {
+            let (mut h, _c, t) = desk_in(interface);
+            let id = open(&mut h, t);
+            let r = h.state.mini_views.rect(id).unwrap();
+            let (x, y) = centre(r);
+            h.pointer_to(x, y);
+            h.button(LEFT, true);
+            h.pointer_to(x - 300.0, y - 200.0);
+            h.button(LEFT, false);
+            let moved = h.state.mini_views.rect(id).unwrap();
+            assert_eq!((moved.x, moved.y), (r.x - 300, r.y - 200));
+            let corner = (f64::from(moved.right() - 1), f64::from(moved.bottom() - 1));
+            h.pointer_to(corner.0, corner.1);
+            h.button(LEFT, true);
+            h.pointer_to(corner.0 + 80.0, corner.1);
+            h.button(LEFT, false);
+            let sized = h.state.mini_views.rect(id).unwrap();
+            assert_eq!((sized.x, sized.y, sized.width), (moved.x, moved.y, 400));
+            assert_eq!(sized.height, height, "{interface}: still 4:3");
+            assert_eq!(h.state.focused, Some(t.id), "neither gesture is a click");
+        }
     }
 }
