@@ -77,6 +77,8 @@ pub(crate) enum Asks {
     },
     /// Mount mounts this disk image.
     Mount(PathBuf),
+    /// Center or Fill makes `picture` the background in `config`.
+    SmallBackground { picture: PathBuf, config: PathBuf },
     /// An item of a job failed and the job holds for the answer: Skip, Skip All, Retry or
     /// Cancel ([`reprisefs::progress::Decision`]).
     Failed(reprisefs::progress::Asked),
@@ -137,6 +139,7 @@ impl Asks {
             }
             Asks::Run { .. }
             | Asks::Mount(_)
+            | Asks::SmallBackground { .. }
             | Asks::Failed(_)
             | Asks::Launcher { .. }
             | Asks::NoUndo(_) => false,
@@ -174,6 +177,7 @@ impl Confirm {
             Asks::Launcher { ask, .. } => ask.buttons().iter().map(|b| b.label()).collect(),
             Asks::Run { open, question, .. } => RunButton::labels(&question.asked.buttons(*open)),
             Asks::Mount(_) => reprisefs::udisks::mount_buttons().to_vec(),
+            Asks::SmallBackground { .. } => repriseconf::wallpaper::small_buttons().to_vec(),
             Asks::Failed(_) => failed_buttons().to_vec(),
             Asks::TooBig(q) if q.many() => vec![
                 dlgtemplate::yes(),
@@ -196,7 +200,7 @@ impl Confirm {
     pub(crate) fn default_button(&self) -> usize {
         let buttons = self.buttons();
         match &self.asks {
-            Asks::Failed(_) => 0,
+            Asks::Failed(_) | Asks::SmallBackground { .. } => 0,
             Asks::Run { .. } | Asks::Mount(_) | Asks::Launcher { .. } | Asks::NoUndo(_) => {
                 buttons.len() - 1
             }
@@ -982,6 +986,21 @@ impl Explorer {
         )))
     }
 
+    /// `picture` would be enlarged a lot. Enter centers it.
+    pub(crate) fn ask_small_background(
+        &mut self,
+        picture: PathBuf,
+        config: PathBuf,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        self.raise(Dialog::Confirm(Confirm::asking(
+            tr!("background-small-title"),
+            repriseconf::wallpaper::small_text(),
+            IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
+            Asks::SmallBackground { picture, config },
+        )))
+    }
+
     /// `pick` is the button's place in [`reprisefs::program::launcher_buttons`].
     fn launcher_answered(
         &mut self,
@@ -1076,6 +1095,9 @@ impl Explorer {
             (Asks::InZip { zip, paths, shown }, 0) => self.delete_in_zip(zip, paths, shown, ctx),
             (Asks::Undo { entry, erase }, 0) => self.reverse_entry(entry, erase, false, ctx),
             (Asks::Mount(image), 0) => self.mount_image_at(image, ctx),
+            (Asks::SmallBackground { picture, config }, 0 | 1) => {
+                self.background_on(picture, config, Some(pick == 0), ctx)
+            }
             (Asks::NoUndo(job), 0) => {
                 self.remove(*job, ctx);
                 Reply::none()
@@ -1087,6 +1109,7 @@ impl Explorer {
                 | Asks::InZip { .. }
                 | Asks::Undo { .. }
                 | Asks::Mount(_)
+                | Asks::SmallBackground { .. }
                 | Asks::NoUndo(_),
                 _,
             ) => Reply::none(),
@@ -1749,6 +1772,7 @@ impl Explorer {
                 | Asks::Undo { .. }
                 | Asks::Run { .. }
                 | Asks::Mount(_)
+                | Asks::SmallBackground { .. }
                 | Asks::Launcher { .. }
                 | Asks::NoUndo(_) => Reply::none(),
             },
