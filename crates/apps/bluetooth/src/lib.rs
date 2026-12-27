@@ -340,6 +340,9 @@ impl BtApp {
         if let bz::Cmd::SetPowered { .. } | bz::Cmd::SetDiscoverable { .. } = cmd {
             self.devices.refresh(&self.snapshot);
         }
+        if let (bz::Cmd::StartDiscovery(_), Some(w)) = (cmd, self.wizard.as_mut()) {
+            w.search_refused();
+        }
         let sheet_of = |d: &String| self.props.as_ref().is_some_and(|p| &p.path == d);
         let over = match cmd {
             bz::Cmd::Connect(d)
@@ -1699,6 +1702,11 @@ mod tests {
         a.snapshot_in(snap(true));
         a.open_props("/a/cans");
         a.open_wizard();
+        let (text, forms) = a.text_forms();
+        let w = a.wizard.as_mut().unwrap();
+        w.page.form.set_check("ready", true);
+        w.event(form::Event::Changed("ready"), &text, &forms);
+        w.event(form::Event::Default, &text, &forms);
         let failed = |cmd| bz::BzMsg::Failed { cmd, body: "Not ready".into() };
         let alias = bz::Cmd::SetAlias { device: "/a/cans".into(), alias: "Mine".into() };
         let power = bz::Cmd::SetPowered { adapter: "/a".into(), on: true };
@@ -1709,6 +1717,8 @@ mod tests {
         assert_eq!(over(&a), Some(PROPS), "a change from the sheet covers it");
         a.error.close();
         assert_eq!(over(&a), Some(WIZARD), "the search covers the wizard");
+        let status = a.wizard.as_ref().map(|w| w.status());
+        assert_eq!(status.as_deref(), Some("No devices were found."), "no search runs");
         a.error.close();
         assert_eq!(over(&a), Some(MAIN), "the adapter's covers the folder");
         a.error.close();
