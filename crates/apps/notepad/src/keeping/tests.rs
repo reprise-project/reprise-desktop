@@ -118,7 +118,7 @@ fn the_recovery_file_goes_once_the_text_is_saved_undone_emptied_or_discarded() {
     for (how, end) in ends {
         for out in [false, true] {
             let mut np = keeper(&dir);
-            np.open_file(file.clone(), None, opening::Missing::New);
+            np.open_file(file.clone(), None, opening::Missing::Asks);
             let start = Instant::now();
             paste(&mut np, "new ");
             at(&mut np, start + REST * 2);
@@ -243,7 +243,7 @@ fn a_recovered_text_is_saved_to_its_file_as_the_file_was_written() {
     let (dir, file) = (tmp.path().join("recovery"), tmp.path().join("caf\u{e9}.txt"));
     std::fs::write(&file, b"caf\xe9\r\ntea").expect("write");
     let mut np = Notepad::new(None);
-    np.open_file(file.clone(), Some(document::Encoding::Cp1252), opening::Missing::Fails);
+    np.open_file(file.clone(), Some(document::Encoding::Cp1252), opening::Missing::Asks);
     np.rescue_dir = Some(dir.clone());
     let start = Instant::now();
     paste(&mut np, "my ");
@@ -278,6 +278,9 @@ fn saving_a_recovered_text_over_a_file_written_since_asks_first() {
             std::fs::write(&file, text).expect("write");
         }
         let mut np = Notepad::new(Some(file.clone()));
+        if before.is_none() {
+            np.answer_box(Some(0));
+        }
         np.rescue_dir = Some(dir.clone());
         paste(&mut np, "bread, ");
         np.rescue();

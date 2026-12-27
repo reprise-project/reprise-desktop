@@ -1,6 +1,7 @@
 //! The menu bar's rows, what each does, and the edit box's context menu.
 
 use super::*;
+use crate::opening::Missing;
 use reprisekit::controls::accel::{self, Accel};
 
 fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
@@ -149,7 +150,7 @@ impl Notepad {
             && let Some(path) = self.menu_files.file_at(row)
         {
             let path = path.to_path_buf();
-            return self.confirm_then(PendingAction::OpenRecent(path));
+            return self.confirm_then(PendingAction::OpenFile(path, Missing::Asks));
         }
         let mut reply = Reply::redraw();
         match (title, row) {

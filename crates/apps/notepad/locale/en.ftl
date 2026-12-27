@@ -167,6 +167,9 @@ locked-archive =
 archive-still-reading =
     { $name } came out of the compressed folder { $archive }, which Reprise is still reading.
     Try saving again in a moment, or click OK to save your changes under another name or in another folder.
+# Yes shows an empty document under the name; the file is made by its first save.
+open-make-new = { $name } is not there. Make a new file?
+# The file of the document shown, deleted meanwhile and opened again.
 open-not-found =
     { $path }
     File not found.

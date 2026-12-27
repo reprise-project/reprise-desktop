@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::file::MeantFor;
+use crate::opening::Missing;
 
 /// What a box in `Notepad::asks` asks, and what its answer acts on.
 pub(crate) enum Ask {
@@ -15,6 +16,9 @@ pub(crate) enum Ask {
     /// The file did not decode; Yes shows this lossy copy ([`PendingAction::Lossy`]) and asks
     /// nothing more while the No answered before the open stands.
     Lossy(PendingAction, Option<u64>),
+    /// The file is not there; Yes opens it as `Missing::New`, unless the text changed since the No
+    /// answered before the open.
+    MakeNew(PathBuf, Option<u64>),
     /// The claim on a recovery file and the name its prompt gave it.
     Recovered(reprisefs::recovery::Claim, String),
     /// The encoding picked cannot hold the text; Yes saves in UTF-8 to Save As's pick, while the
@@ -159,7 +163,15 @@ impl Notepad {
                 }
                 self.confirm_then(lossy)
             }
-            Ask::Lossy(_, no) => {
+            Ask::MakeNew(path, no) if button == Some(0) => {
+                let open = PendingAction::OpenFile(path, Missing::New);
+                if no == Some(self.edit.edits()) {
+                    self.discarding = no;
+                    return self.run_pending(open);
+                }
+                self.confirm_then(open)
+            }
+            Ask::Lossy(_, no) | Ask::MakeNew(_, no) => {
                 self.keep_discarding(no);
                 Reply::redraw_all()
             }

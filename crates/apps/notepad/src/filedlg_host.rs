@@ -138,7 +138,7 @@ impl Notepad {
     }
 
     pub(crate) fn open_picked(&mut self, path: PathBuf, read_as: Option<Encoding>) -> Reply {
-        self.open_file(path, read_as, Missing::Fails);
+        self.open_file(path, read_as, Missing::Asks);
         Reply::redraw_all()
     }
 
