@@ -428,6 +428,8 @@ wg-check-keepalive = Peer { $number }'s keepalive must be a number of seconds fr
 wg-check-private-key = The private key must be a 44-character WireGuard key. Click Generate for a new one.
 wg-check-address = { $address } is not an address such as 10.0.0.2/24.
 wg-check-dns = { $dns } is not a name server.
+# $family is IPv4 or IPv6.
+wg-check-dns-family = The name server { $dns } needs an { $family } address on this connection. Add one, or remove the name server.
 wg-check-kept-key = A saved key is kept only while every key is left as it is. Type this key again too, or clear the keys you changed.
 wg-check-peer-public-key = Peer { $number }'s public key must be a 44-character WireGuard key.
 wg-check-peer-preshared = Peer { $number }'s preshared key must be a 44-character WireGuard key, or empty.

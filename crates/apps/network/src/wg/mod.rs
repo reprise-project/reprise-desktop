@@ -358,6 +358,18 @@ pub fn check(cfg: &Config) -> Option<Problem> {
     if let Some(d) = cfg.dns.iter().find(|d| d.contains(char::is_whitespace)) {
         return bad(("dns", None), &tr!("wg-check-dns", dns = d.as_str()));
     }
+    // NetworkManager refuses a name server in a family without an address.
+    let has =
+        |v6| cfg.addresses.iter().any(|a| parse_cidr(a).is_some_and(|(ip, _)| ip.is_ipv6() == v6));
+    for d in &cfg.dns {
+        if let Some(v6) = server_ip(d).map(|ip| ip.is_ipv6()).filter(|&v6| !has(v6)) {
+            let family = if v6 { "IPv6" } else { "IPv4" };
+            return bad(
+                ("dns", None),
+                &tr!("wg-check-dns-family", dns = d.as_str(), family = family),
+            );
+        }
+    }
     // NetworkManager carries the stored secrets over only into an update
     // that holds none, so keeping one key while changing another loses it.
     let secrets: Vec<_> = std::iter::once((("key", None), cfg.private_secret()))
@@ -533,7 +545,7 @@ fn server_ip(entry: &str) -> Option<IpAddr> {
     s.split('%').next()?.parse().ok()
 }
 
-/// The search domains go on ipv4.
+/// The search domains go on ipv4, or on ipv6 when only that has an address.
 fn ip_groups(
     cfg: &Config,
 ) -> (HashMap<String, Variant<'static>>, HashMap<String, Variant<'static>>) {
@@ -585,14 +597,16 @@ fn ip_groups(
         }
         g
     };
+    let only6 = v4.is_empty() && !v6.is_empty();
     let mut ipv4 = group(v4, "disabled");
     let mut ipv6 = group(
         v6,
         if cfg.peers.iter().any(|p| routes_ip6(&p.allowed_ips)) { IP6_ON } else { "disabled" },
     );
     ipv4.extend([servers(Variant::from(dns4), named4)]);
-    ipv4.insert("dns-search".into(), Variant::from(search));
     ipv6.extend([servers(Variant::from(dns6), named6)]);
+    let searching = if only6 { &mut ipv6 } else { &mut ipv4 };
+    searching.insert("dns-search".into(), Variant::from(search));
     (ipv4, ipv6)
 }
 
@@ -626,7 +640,7 @@ const OWNED: &[(&str, &[&str])] = &[
     ("connection", &["id", "interface-name", "autoconnect", "permissions"]),
     ("wireguard", &["private-key", "private-key-flags", "peers", "listen-port", "mtu"]),
     ("ipv4", &["method", "addresses", "address-data", "dns", "dns-data", "dns-search"]),
-    ("ipv6", &["method", "addresses", "address-data", "dns", "dns-data"]),
+    ("ipv6", &["method", "addresses", "address-data", "dns", "dns-data", "dns-search"]),
 ];
 
 /// `connection.autoconnect` and `permissions` stay: the editor shows neither. The name servers keep
@@ -714,7 +728,11 @@ pub fn from_settings(
         }
         dns.extend(name_servers(g));
     }
-    dns.extend(strings(group("ipv4"), "dns-search"));
+    for d in ["ipv4", "ipv6"].iter().flat_map(|fam| strings(group(fam), "dns-search")) {
+        if !dns.contains(&d) {
+            dns.push(d);
+        }
+    }
     let private_key = Psk::new(&secret.map(|s| text(s, "private-key")).unwrap_or_default());
     Config {
         name: text(conn, "id"),
@@ -927,6 +945,12 @@ AllowedIPs = 0.0.0.0/0
         assert_eq!(field(|c| c.private_key = Psk::new("")), Some(("key", None)));
         assert_eq!(field(|c| c.addresses = vec!["10.0.0.300/24".into()]), Some(("addr", None)));
         assert_eq!(field(|c| c.addresses = vec!["10.0.0.1/33".into()]), Some(("addr", None)));
+        assert_eq!(field(|c| c.dns = vec!["10.0.0.1".into(), "corp".into()]), None);
+        assert_eq!(
+            field(|c| c.dns = vec!["fd00::1".into()]),
+            Some(("dns", None)),
+            "no IPv6 address"
+        );
         assert_eq!(field(|c| c.peers[0].public_key = "nope".into()), Some(("pk", Some(0))));
         assert_eq!(
             field(|c| c.peers[0].endpoint = "vpn.example.org".into()),
@@ -972,6 +996,13 @@ AllowedIPs = 0.0.0.0/0
         let back = from_settings(&all, Some(&all));
         c.peers[0].saved_key = KEY_B.into();
         assert_eq!(back, c);
+        let mut only6 = c.clone();
+        only6.addresses.remove(0);
+        only6.dns.remove(0);
+        let s = settings(&only6, None);
+        assert!(!s["ipv4"].contains_key("dns-search"), "refused beside a disabled method");
+        let s = owned(&s);
+        assert_eq!(from_settings(&s, Some(&s)), only6);
         let keyless = from_settings(&all, None);
         assert_eq!(&*keyless.private_key, "");
         assert_eq!(keyless.peers[0].public_key, KEY_B);
