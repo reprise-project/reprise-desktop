@@ -209,6 +209,8 @@ impl Host {
         let paste = self.clipboard_text();
         let out = self.edit_menu.event(win, ev, self.slots[i].spot.as_ref(), paste, &cx);
         self.slots[i].dirty |= self.edit_menu.is_pending(win);
+        self.slots[i].access.state.dirty |=
+            matches!(out, editmenu::Outcome::Redraw | editmenu::Outcome::Run(_));
         match out {
             editmenu::Outcome::Pass => false,
             editmenu::Outcome::Taken => true,
