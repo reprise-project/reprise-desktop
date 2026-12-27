@@ -78,11 +78,11 @@ pub(crate) fn start_through(
     by_reprise(&start).unwrap_or_else(|| own(argv, dir, scope, handoff))
 }
 
-/// The app whose scope a start of `argv` runs in. Explorer has its own even when `named` is none: in
-/// its starter's it would ask for permissions, and end, as that program.
-pub(crate) fn scope_of<'a>(argv: &[OsString], named: Option<&'a AppId>) -> Option<&'a AppId> {
-    static EXPLORER: AppId = AppId::from_static("reprise-explorer");
-    named.or_else(|| (*argv.first()? == *EXPLORER.as_str()).then_some(&EXPLORER))
+/// The app whose scope `argv` starts in: `named`, else a program looked up by its bare name as
+/// itself. In its starter's scope it would ask for permissions, and end, as that program.
+pub(crate) fn scope_of(argv: &[OsString], named: Option<&AppId>) -> Option<AppId> {
+    let bare = || argv.first()?.to_str().filter(|program| !program.contains('/'));
+    named.cloned().or_else(|| AppId::new(bare()?))
 }
 
 /// How `path` opens in its type's program, without one in its folder. Reads the lists and the file.
@@ -239,7 +239,7 @@ pub(crate) fn spawn_then(
         c.current_dir(dir);
     }
     if let Some(app) = scope_of(argv, scope) {
-        reprisefs::scope::hold(&mut c, app)?;
+        reprisefs::scope::hold(&mut c, &app)?;
     }
     reprisebus::coredump::restore_in(&mut c);
     let mut child = c.spawn()?;
