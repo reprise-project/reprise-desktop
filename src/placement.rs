@@ -76,9 +76,13 @@ impl Window {
         !self.places_itself() && !self.app().is_empty()
     }
 
-    /// A dialog or an X11 menu or tooltip: rules never place it.
+    /// A dialog or an X11 menu, splash screen, dock or the like: rules never place it.
     fn places_itself(&self) -> bool {
-        self.override_redirect || self.is_owned() || self.is_modal() || self.file_dialog
+        self.override_redirect
+            || self.x11_kind() != crate::xwayland::Managed::Normal
+            || self.is_owned()
+            || self.is_modal()
+            || self.file_dialog
     }
 
     /// The last app id seen once the client is gone: a disconnecting client can

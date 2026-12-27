@@ -41,6 +41,7 @@ use crate::glass::Backdrop;
 use crate::raster::{Canvas, Rect};
 use crate::theme::Metrics;
 use crate::windowrules::Want;
+use crate::xwayland::Managed;
 
 use draw::ShadowKey;
 pub use draw::{FrameBatch, ShadowCache};
@@ -863,7 +864,9 @@ impl Window {
     pub fn skips_taskbar(&self) -> bool {
         match &self.kind {
             Kind::Xdg(_) => matches!(self.dialog_tag, DialogTag::Prompt | DialogTag::Help),
-            Kind::X11(x) => self.override_redirect || x.is_skip_taskbar(),
+            Kind::X11(x) => {
+                self.override_redirect || x.is_skip_taskbar() || self.x11_kind() != Managed::Normal
+            }
         }
     }
 
@@ -926,6 +929,16 @@ impl Window {
     pub fn refuses_input(&self) -> bool {
         use smithay::xwayland::xwm::WmInputModel;
         (self.x11()).is_some_and(|x| x.input_model() == WmInputModel::None)
+    }
+
+    /// `Normal` for a Wayland window.
+    pub fn x11_kind(&self) -> Managed {
+        self.x11().map_or(Managed::Normal, crate::xwayland::managed_kind)
+    }
+
+    /// It opens without the keyboard whatever started it, and gets it from the person alone.
+    pub fn opens_keyless(&self) -> bool {
+        matches!(self.x11_kind(), Managed::Passive | Managed::Dock | Managed::Desktop)
     }
 
     pub fn wants_focus(&self) -> bool {

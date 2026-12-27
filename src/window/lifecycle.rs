@@ -19,6 +19,7 @@ use crate::mapfocus::{Departure, OnMap};
 use crate::raster::Rect;
 use crate::session::RestoredFocus;
 use crate::windowrules::{Position, Want, WindowState};
+use crate::xwayland::Managed;
 
 use super::{
     CSD_HEADER, DialogTag, Kind, LastFrame, SheetNodes, Window, WindowId, anchored_position,
@@ -455,14 +456,15 @@ impl State {
         // A client drawing its own shadow shows its frame inside the work area.
         let area = self.win(w).map_or(area, |x| x.with_shadow(area));
         let resizable = self.win(w).is_some_and(Window::is_resizable);
+        let kind = self.win(w).map_or(Managed::Normal, Window::x11_kind);
         let position = want.as_ref().and_then(|x| x.position);
         let rescaled = want.as_ref().and_then(|x| x.rescaled);
-        // X11 position read before `relayout` configures it.
-        let x11_at = self
-            .win(w)
-            .and_then(Window::x11)
-            .map(|x| x.last_configure().loc)
-            .filter(|at| (at.x, at.y) != (0, 0));
+        // X11 position read before `relayout` configures it. The origin is where a window lies that
+        // was never placed, but for a panel along that edge.
+        let x11_at =
+            self.win(w).and_then(Window::x11).map(|x| x.last_configure().loc).filter(|at| {
+                (at.x, at.y) != (0, 0) || matches!(kind, Managed::Dock | Managed::Desktop)
+            });
         self.relayout(w);
         let Some(total) = self.win(w).map(|x| x.geom.total) else {
             return;
@@ -565,7 +567,9 @@ impl State {
                 }
             }
             // A fixed-size ownerless window (polkit prompt, About box) centres on the screen.
-            (None, None, None) if !resizable => centre_on(area, total, area),
+            (None, None, None) if !resizable || kind == Managed::Splash => {
+                centre_on(area, total, area)
+            }
             (None, None, None) if self.win(w).is_some_and(|x| x.place_tag.is_some()) => {
                 let app_id = self.win(w).map(Window::app).unwrap_or_default();
                 let prev =
@@ -618,7 +622,9 @@ impl State {
                 None => self.x11_premap_desktop(w),
             }
         }
-        let above = (self.win(w).and_then(Window::x11)).is_some_and(X11Surface::is_above)
+        // Without a button of its own, a dock under a window could not be brought up again.
+        let above = (self.win(w).and_then(Window::x11))
+            .is_some_and(|x| x.is_above() || kind == Managed::Dock && !x.is_below())
             && self.x11_from_host(w);
         let placed = position.is_some() || kept.is_some() || x11_at.is_some();
         if let Some(win) = self.win_mut(w) {
