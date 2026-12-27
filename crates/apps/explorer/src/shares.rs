@@ -842,6 +842,13 @@ pub(crate) mod tests {
         ex.poll_connection(&mut ctx);
         let here = Place::Folder(letters);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.place == here && ex.filling.is_empty());
+        for (dir, title) in [
+            (share.clone(), "public on nas"),
+            (gvfs.join("sftp:host=nas,port=2242,user=ann"), "ann on nas"),
+            (dir.path().join("sftp:host=nas"), "sftp:host=nas"),
+        ] {
+            assert_eq!(ex.title_of(&Place::Folder(dir)), title);
+        }
         let picked = |ex: &Explorer| (ex.tree.selected.as_ref()).and_then(|p| ex.place_of(p));
         assert_eq!(picked(&ex), Some(Place::Computer));
         assert_eq!(ex.tree_path_of(&Place::Folder(gvfs)), None);

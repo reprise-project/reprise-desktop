@@ -7,7 +7,7 @@ use reprisebus::mutex::lock;
 use reprisefs::listing::Item;
 use reprisefs::names::renamed_path;
 use reprisefs::netshare::browse::{self, ROOT};
-use reprisefs::netshare::{Address, Problem, Share};
+use reprisefs::netshare::{self, Address, Problem, Share};
 use reprisefs::opened::Opened;
 use reprisefs::places::{Drive, DriveKind, home_label};
 use reprisefs::portable::{self, Device};
@@ -218,6 +218,12 @@ fn named_address(p: &Path, shares: &[Share]) -> String {
     }
 }
 
+/// The name of the share or phone whose own folder `p` is.
+fn share_name(p: &Path) -> Option<String> {
+    let shown = (netshare::mount_of(p) == p).then(|| netshare::shown_path(p))?;
+    (shown != p.display().to_string()).then_some(shown)
+}
+
 /// The inverse of [`named_address`].
 fn named_path(text: &str, shares: &[Share]) -> Option<PathBuf> {
     (shares.iter()).find_map(|s| match text.strip_prefix(s.name.as_str())? {
@@ -297,9 +303,11 @@ impl Place {
         }
     }
 
-    /// A mounted share's folder keeps gvfs's folder name ([`Place::title_in`]).
+    /// A share's folder by the name in its address: gvfs lists the share, with its own name for it
+    /// ([`Place::title_in`]), only after it opens.
     pub fn title(&self) -> String {
         match self {
+            Place::Folder(p) if let Some(name) = share_name(p) => name,
             Place::Folder(p) => match p.file_name() {
                 Some(name) => name.to_string_lossy().into_owned(),
                 None => "/".to_string(),
