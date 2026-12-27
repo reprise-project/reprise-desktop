@@ -224,6 +224,7 @@ interface = "classic"        # classic | blue | glass
 # repeat_rate = 25           # keys per second, 0 (no repeat) to 255
 # repeat_delay = 600         # milliseconds before repeat starts
 # layout_per_window = false  # true: each window keeps the layout it last had, and a new one starts on the first
+# num_lock = false           # true: Num Lock is on when you log on, and on the login screen that follows
 
 # [shortcut_overlay]         # hold Super alone: a sheet of every shortcut in force
 # enabled = true

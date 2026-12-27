@@ -18,6 +18,8 @@ pub struct SessionEntry {
     pub background: bool,
     /// Its last `Hello`; `None` for a session found in logind until it says hello.
     pub interface: Option<Interface>,
+    /// From its last `Hello` too.
+    pub num_lock: bool,
     /// Its last `Outputs`; empty until it sends one.
     pub outputs: Vec<ShownOutput>,
 }
@@ -33,6 +35,7 @@ impl SessionEntry {
             started,
             background: false,
             interface: None,
+            num_lock: false,
             outputs: Vec::new(),
         }
     }
@@ -101,9 +104,10 @@ impl Sessions {
         }
     }
 
-    pub fn set_interface(&mut self, id: &str, interface: Interface) {
+    pub fn set_hello(&mut self, id: &str, interface: Interface, num_lock: bool) {
         if let Some(e) = self.entries.iter_mut().find(|e| e.id == id) {
             e.interface = Some(interface);
+            e.num_lock = num_lock;
         }
     }
 

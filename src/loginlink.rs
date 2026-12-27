@@ -297,8 +297,7 @@ fn on_linked(state: &mut State) {
             return;
         }
     }
-    let interface = crate::greeter::wire_interface(state.config.interface);
-    if send(state, &SessionRequest::Hello { interface }) {
+    if say_hello(state) {
         log::info!("reprise-login: linked");
         // An earlier daemon may have unlocked the session for a resume and died. Like `born`,
         // this locks the console only: a connected client keeps its desktop.
@@ -310,12 +309,12 @@ fn on_linked(state: &mut State) {
     }
 }
 
-/// The daemon's login screen follows the session's `[appearance] interface`.
-pub fn interface_changed(state: &mut State) {
-    if connected(state) {
-        let interface = crate::greeter::wire_interface(state.config.interface);
-        send(state, &SessionRequest::Hello { interface });
-    }
+/// The daemon's login screen follows the session's `[appearance] interface` and `[keyboard]
+/// num_lock`. Whether it went.
+pub fn say_hello(state: &mut State) -> bool {
+    let interface = crate::greeter::wire_interface(state.config.interface);
+    let num_lock = state.config.keyboard.num_lock;
+    send(state, &SessionRequest::Hello { interface, num_lock })
 }
 
 /// Tells the daemon what each connector runs now, for its login screen.
@@ -487,7 +486,7 @@ mod tests {
     }
 
     fn hello(interface: Interface) -> SessionRequest {
-        SessionRequest::Hello { interface }
+        SessionRequest::Hello { interface, num_lock: false }
     }
 
     /// Over a socket pair, the Hello read.
@@ -607,7 +606,7 @@ mod tests {
     }
 
     #[test]
-    fn the_link_says_hello_with_the_interface_and_again_with_a_reloaded_one() {
+    fn the_link_says_hello_with_the_interface_and_num_lock_and_again_with_reloaded_ones() {
         let config = |interface| {
             Config::parse(&format!("[appearance]\ninterface = \"{interface}\"\n")).unwrap()
         };
@@ -618,6 +617,11 @@ mod tests {
         assert_eq!(heard(&mut theirs), hello(Interface::Glass));
         crate::configwatch::reload(&mut h.state, config("classic"));
         assert_eq!(heard(&mut theirs), hello(Interface::Classic));
+        let mut on = config("classic");
+        on.keyboard.num_lock = true;
+        crate::configwatch::reload(&mut h.state, on);
+        let interface = Interface::Classic;
+        assert_eq!(heard(&mut theirs), SessionRequest::Hello { interface, num_lock: true });
     }
 
     #[test]

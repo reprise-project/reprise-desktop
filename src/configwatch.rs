@@ -284,10 +284,11 @@ fn loads_wallpaper(old: &Config, new: &Config) -> bool {
         || !old.own_pictures().eq(new.own_pictures())
 }
 
-/// `layout_per_window` needs no new keymap, which would reset the layout.
+/// `layout_per_window` needs no new keymap, which would reset the layout, nor does `num_lock`.
 fn keyboard_changed(old: &Config, new: &Config) -> bool {
-    let layout_per_window = new.keyboard.layout_per_window;
-    crate::config::KeyboardConfig { layout_per_window, ..old.keyboard.clone() } != new.keyboard
+    let crate::config::KeyboardConfig { layout_per_window, num_lock, .. } = new.keyboard;
+    crate::config::KeyboardConfig { layout_per_window, num_lock, ..old.keyboard.clone() }
+        != new.keyboard
 }
 
 fn load_fonts(state: &mut State) {
@@ -420,8 +421,12 @@ pub fn reload(state: &mut State, cfg: Config) {
     crate::tabsproto::follow_config(state);
     crate::nightlight::recheck_profiles(state);
     crate::nightlight::update(state);
+    if (old.interface, old.keyboard.num_lock)
+        != (state.config.interface, state.config.keyboard.num_lock)
+    {
+        crate::loginlink::say_hello(state);
+    }
     if old.interface != state.config.interface {
-        crate::loginlink::interface_changed(state);
         // Reprise's own items draw in the interface's style.
         crate::tray::invalidate_icons(state);
         crate::trayflyout::redraw(state);
@@ -1004,11 +1009,12 @@ mod tests {
     }
 
     #[test]
-    fn every_keyboard_key_but_layout_per_window_needs_a_new_keymap() {
+    fn every_keyboard_key_but_these_needs_a_new_keymap() {
         for (key, needs) in [
             ("layout = \"de\"", true),
             ("repeat_rate = 26", true),
             ("layout_per_window = true", false),
+            ("num_lock = true", false),
         ] {
             let new = Config::parse(&format!("[keyboard]\n{key}")).unwrap();
             assert_eq!(keyboard_changed(&Config::default(), &new), needs, "{key}");

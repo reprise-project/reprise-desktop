@@ -20,13 +20,18 @@ fn anna_and_bert() -> Run {
 fn hello(run: &mut Run, id: &str, interface: Interface, seat_active: &str) -> Vec<Effect> {
     run.on(Input::Session {
         id: id.into(),
-        request: SessionRequest::Hello { interface },
+        // Blue's session has it on.
+        request: SessionRequest::Hello { interface, num_lock: interface == Interface::Blue },
         seat_active: Some(seat_active.into()),
     })
 }
 
 fn remember(interface: Interface) -> Vec<Effect> {
-    vec![Effect::Remember(Remembered { last_interface: Some(interface), ..Remembered::default() })]
+    vec![Effect::Remember(Remembered {
+        last_interface: Some(interface),
+        num_lock: interface == Interface::Blue,
+        ..Remembered::default()
+    })]
 }
 
 fn with_end_after(min: u32) -> MachineRemote {
@@ -68,7 +73,8 @@ fn a_hello_from_a_session_off_the_seat_leaves_the_remembered_interface() {
     let mut run = anna_and_bert();
     assert_eq!(hello(&mut run, "c1", Interface::Classic, "c1"), remember(Interface::Classic));
     assert_eq!(hello(&mut run, "c3", Interface::Blue, "c1"), []);
-    assert_eq!(run.d.remembered.last_interface, Some(Interface::Classic));
+    let r = &run.d.remembered;
+    assert_eq!((r.last_interface, r.num_lock), (Some(Interface::Classic), false));
 }
 
 #[test]

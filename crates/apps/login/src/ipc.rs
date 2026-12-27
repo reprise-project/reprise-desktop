@@ -813,7 +813,7 @@ mod tests {
     }
 
     fn hello() -> SessionRequest {
-        SessionRequest::Hello { interface: repriselogin::Interface::Blue }
+        SessionRequest::Hello { interface: repriselogin::Interface::Blue, num_lock: false }
     }
 
     async fn eof_within(stream: &mut UnixStream, wait: Duration) -> Option<bool> {
@@ -1156,9 +1156,12 @@ mod tests {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
                 let mut c = UnixStream::connect(dir.path().join("session.sock")).await.unwrap();
-                let hellos = [Interface::Classic, Interface::Blue]
-                    .map(|interface| encode(&SessionRequest::Hello { interface }).unwrap());
-                let last = encode(&SessionRequest::Hello { interface: Interface::Glass }).unwrap();
+                let hellos = [Interface::Classic, Interface::Blue].map(|interface| {
+                    encode(&SessionRequest::Hello { interface, num_lock: false }).unwrap()
+                });
+                let last =
+                    encode(&SessionRequest::Hello { interface: Interface::Glass, num_lock: false })
+                        .unwrap();
                 let flood = tokio::task::spawn_local(async move {
                     for i in 0..FLOOD {
                         c.write_all(&hellos[i % 2]).await.unwrap();
@@ -1174,7 +1177,7 @@ mod tests {
                 assert!(rx.len() <= QUEUE, "{} queued", rx.len());
                 let glass = Input::Session {
                     id: "3".into(),
-                    request: SessionRequest::Hello { interface: Interface::Glass },
+                    request: SessionRequest::Hello { interface: Interface::Glass, num_lock: false },
                     seat_active: Some("3".into()),
                 };
                 let mut heard = vec![next(&mut rx).await];
