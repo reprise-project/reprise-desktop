@@ -1221,7 +1221,7 @@ mod tests {
     fn an_edited_place_puts_a_screen_that_a_tool_moved_at_its_own_again() {
         let first = "[[outputs]]\nname = \"DP-1\"\nposition = [0, 0]\n";
         let (mut h, _) = left_by_the_file(&format!("{first}{LEFT}"));
-        // Settings has them swap sides, and writes both places as they are shown then.
+        // A tool has them swap sides before the file is edited.
         let swap = [("DP-1", (-1920, 0)), ("DP-2", (0, 0))]
             .map(|(name, at)| (name.to_string(), crate::harness::head_at(at, 1.0)));
         assert!(crate::outputmgmt::apply(&mut h.state, swap.to_vec()));
