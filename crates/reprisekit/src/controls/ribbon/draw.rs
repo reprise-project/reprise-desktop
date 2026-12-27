@@ -1,7 +1,7 @@
 //! The style's ribbon parts where it has them, else Classic's face, toolbar buttons and etched
 //! lines. Rects are logical and scale by `p.s`; labels draw at `px`.
 
-use super::layout::{ICON, LABEL_H, LARGE_ICON, LARGE_MAIN_H};
+use super::layout::{ARROW_W, ICON, LABEL_H, LARGE_ICON, LARGE_MAIN_H};
 use super::{
     Command, Drawer, GroupLayout, Icon, Kind, Layout, Piece, Ribbon, Size, Slot, Target, Tips,
 };
@@ -54,7 +54,7 @@ fn state_of(rb: &Ribbon, t: Target, latched: bool, twin: Option<Target>) -> Stat
 }
 
 fn draw_arrow(c: &mut Canvas, p: &Paint, r: Rect, ink: Color) {
-    draw_small_arrow(c, p.s, r, ink);
+    draw_small_arrow(c, p.s * p.small_k(), r, ink);
 }
 
 /// `r` is in `c`'s units, `side` in design px; a picture or mask is at `c`'s device scale.
@@ -214,7 +214,7 @@ fn draw_group(
         draw_icon(c, p, &group.icon, icon_r, LARGE_ICON, ink, true);
         let label = Rect::new(b.x, icon_r.bottom() + s, b.width, p.text.len(LABEL_H) * s);
         text.draw(c, label, &group.label, false, ink, Align::Center, px);
-        let arrow = Rect::new(b.x, label.bottom(), b.width, 6 * s);
+        let arrow = Rect::new(b.x, label.bottom(), b.width, 6 * s * p.small_k());
         draw_arrow(c, p, arrow, ink);
         return;
     }
@@ -312,7 +312,7 @@ fn draw_command(
             );
             text.draw(c, below, &cmd.label, false, ink, Align::Center, px);
             if matches!(cmd.kind, Kind::Menu(_) | Kind::Split(_)) {
-                let arrow = Rect::new(main.x, below.bottom(), main.width, 6 * s);
+                let arrow = Rect::new(main.x, below.bottom(), main.width, 6 * s * p.small_k());
                 draw_arrow(c, p, arrow, arrow_ink);
             }
         }
@@ -323,7 +323,7 @@ fn draw_command(
                 draw_icon(c, p, &cmd.icon, icon_r, ICON, ink, live);
                 x = icon_r.right() + ICON_GAP * s;
             }
-            let arrow_w = super::layout::ARROW_W * s;
+            let arrow_w = ARROW_W * s * p.small_k();
             if size == Size::Small {
                 let end = match cmd.kind {
                     Kind::Menu(_) => main.right() - arrow_w,
