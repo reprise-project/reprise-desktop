@@ -8,14 +8,15 @@ use reprisekit::{kit_tr, tr};
 
 use crate::nm::{Band, Psk};
 
-pub const CLIENT: (i32, i32) = (360, 227);
+pub const CLIENT: (i32, i32) = (360, 247);
 
 const MARGIN: i32 = 12;
 const LABEL_W: i32 = 96;
 const FIELD_X: i32 = 110;
 const FIELD_W: i32 = CLIENT.0 - MARGIN - FIELD_X;
 const FIELD_H: i32 = 20;
-const ROW_Y: [i32; 4] = [40, 70, 100, 130];
+const ROW_Y: [i32; 4] = [40, 70, 120, 150];
+const SHOW_Y: i32 = ROW_Y[1] + FIELD_H + 7;
 const LABEL_DY: i32 = 4;
 const HINT_Y: i32 = ROW_Y[3] + 30;
 const CAPS_Y: i32 = HINT_Y + LINE_H;
@@ -90,6 +91,7 @@ impl HotspotDialog {
             ssid_field,
             label("password_l", 1, &tr!("hotspot-password")),
             password_field,
+            Item::check("show", FIELD_X, SHOW_Y, &tr!("hotspot-show")),
             label("security_l", 2, &tr!("hotspot-security")),
             Item::combo(
                 "security",
@@ -164,6 +166,11 @@ impl HotspotDialog {
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
+            form::Event::Changed("show") => {
+                let shown = self.form.checked("show") == Some(true);
+                self.form.set_shown("password", shown);
+                Outcome::Redraw
+            }
             form::Event::Changed(_) => {
                 self.sync_button();
                 Outcome::Redraw
@@ -276,11 +283,18 @@ mod tests {
     }
 
     #[test]
-    fn the_password_is_a_secret_field() {
+    fn the_password_is_a_secret_field_until_show_characters() {
         let mut d = HotspotDialog::new("/dev/3", "desk", None);
         type_into(&mut d, "password", "correct horse");
-        assert!(d.form.edit("password").unwrap().is_secret());
+        let shown = |d: &HotspotDialog| d.form.edit("password").unwrap().is_shown();
+        assert!(d.form.edit("password").unwrap().is_secret() && !shown(&d));
         assert_eq!(d.password(), "correct horse");
+        for want in [true, false] {
+            d.form.focus_id("show");
+            let ev = d.form.key(form::Key::Space);
+            d.event(ev);
+            assert_eq!(shown(&d), want);
+        }
     }
 
     #[test]

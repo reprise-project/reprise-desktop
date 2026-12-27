@@ -3802,7 +3802,7 @@ mod tests {
         let child = app.children(&ctx).into_iter().find(|c| c.id == HOTSPOT).unwrap();
         let u = reprisekit::theme::TextUnits::new(17, 11);
         assert_eq!(child.size, u.size(hotspot::CLIENT));
-        assert_eq!(child.size, (556, 351));
+        assert_eq!(child.size, (556, 382));
     }
 
     #[test]
