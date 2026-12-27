@@ -313,7 +313,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget, stop: Stop) -> Result<Pictur
         over: Over::of(bytes),
         exif: crate::save::ExifFate::of(bytes),
         text: PhotoText::of(bytes).into(),
-        profile_lost: profile_lost(bytes, &profile),
+        profile_lost: profile_lost(bytes),
         profile,
         fingerprint: fingerprint(bytes),
         stamp: None,

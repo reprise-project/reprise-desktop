@@ -1,6 +1,7 @@
 //! ICC display profiles: the header, the description and the `vcgt` calibration curves. Only the
 //! tags asked for are read, each under a size cap, so a broken file costs a few small reads.
 
+use crate::stillfile::Still;
 use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt;
@@ -24,6 +25,12 @@ pub enum Embedded {
     #[default]
     None,
     Rgb(Arc<[u8]>),
+    /// Stated by a PNG's `chunks` ([`crate::pngturn::CODED`]), which only a PNG copy carries, and
+    /// for programs that do not read those by the RGB profile `icc` too.
+    Coded {
+        chunks: Arc<[u8]>,
+        icc: Option<Arc<[u8]>>,
+    },
     /// One no copy carries: grey or CMYK, as the pixels are RGB by now, past [`PROFILE_MAX`],
     /// broken or unreadable.
     Unfit,
@@ -49,7 +56,28 @@ impl Embedded {
     pub fn rgb(&self) -> Option<&[u8]> {
         match self {
             Embedded::Rgb(icc) => Some(icc),
+            Embedded::Coded { icc, .. } => icc.as_deref(),
             Embedded::None | Embedded::Unfit => None,
+        }
+    }
+
+    pub fn lost_in(&self, how: &Still) -> bool {
+        match self {
+            Embedded::None => false,
+            Embedded::Rgb(_) => *how == Still::Bmp,
+            Embedded::Coded { .. } => !matches!(how, Still::Png(_)),
+            Embedded::Unfit => true,
+        }
+    }
+
+    /// `coded`, the copy of a picture in this color, with what its encoder did not write.
+    pub fn carried(&self, coded: Vec<u8>) -> Vec<u8> {
+        match self {
+            Embedded::Coded { chunks, .. } if crate::pngturn::is_png(&coded) => {
+                let chunks = [chunks.to_vec()];
+                crate::pngturn::with_chunks(&coded, &chunks).unwrap_or(coded)
+            }
+            _ => coded,
         }
     }
 }

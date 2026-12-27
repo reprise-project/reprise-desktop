@@ -170,7 +170,7 @@ struct Curve {
 #[derive(Clone, Copy, Debug)]
 pub struct Untold {
     pub exif: Fate,
-    /// It states a color profile no save carries.
+    /// It states a color that [`Doc::profile`] leaves out.
     pub profile: bool,
     /// It holds more frames than the one shown.
     pub animated: bool,
@@ -232,7 +232,7 @@ impl Doc {
         let untold = self.untold?;
         let loss = Loss {
             said: Lost {
-                profile: untold.profile || *how == Still::Bmp && self.profile.rgb().is_some(),
+                profile: untold.profile || self.profile.lost_in(how),
                 exif: untold.exif.lost_in(how),
                 text: self.text.lost_in(how),
             },

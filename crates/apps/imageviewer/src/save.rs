@@ -248,7 +248,8 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     let text = file.as_deref().map(PhotoText::of);
     let text = text.as_ref().unwrap_or(&from.text);
     let dpi = file.as_deref().map_or(from.dpi, decode::dpi);
-    let bytes = text.carried(decode::with_dpi(coded.bytes, dpi), how);
+    let bytes = decode::with_dpi(profile.carried(coded.bytes), dpi);
+    let bytes = text.carried(bytes, how);
     let bytes = exif::carried(bytes, how, tiff, img.dimensions());
     write(to, &bytes)?;
     let renamed = *to != from.path;
@@ -373,9 +374,8 @@ impl Viewer {
         let text = match path == s.from.path {
             true => {
                 let alpha = s.from.frame.pixels.iter().any(|p| p >> 24 != 0xff);
-                let bmp = how == Still::Bmp;
                 let lost = Lost {
-                    profile: s.from.profile_lost || (bmp && s.from.profile.rgb().is_some()),
+                    profile: s.from.profile_lost || s.from.profile.lost_in(&how),
                     exif: s.from.exif.lost_in(&how),
                     text: s.from.text.lost_in(&how),
                 };
@@ -792,6 +792,14 @@ mod tests {
             Over::Loses(Losses { profile: true, ..Losses::default() })
         );
         assert_eq!(lost(&[b"sRGB", b"gAMA", b"cHRM", b"pHYs"]), Over::Whole);
+        let coded = |chunks: &[(&[u8; 4], &[u8])]| {
+            let chunks: Vec<_> = chunks.iter().map(|(k, data)| chunk(**k, data).unwrap()).collect();
+            Over::of(&with_chunks(&png, &chunks).unwrap())
+        };
+        let p3 = (b"cICP", &[12, 13, 0, 1][..]);
+        assert_eq!(coded(&[p3, (b"mDCV", &[0; 24]), (b"cLLI", &[0; 8])]), Over::Whole);
+        let color = Over::Loses(Losses { profile: true, ..Losses::default() });
+        assert_eq!(coded(&[p3, p3]), color, "twice");
         let tiff = reprisebus::testbus::oriented(6);
         let exif = chunk(*b"eXIf", &tiff).unwrap();
         assert_eq!(Over::of(&with_chunks(&png, std::slice::from_ref(&exif)).unwrap()), Over::Whole);

@@ -52,7 +52,7 @@ pub fn open_with(decoders: &Decoders, path: &Path) -> Result<(Doc, Option<Stamp>
     doc.dpi = decode::dpi(&bytes);
     doc.untold = Some(Untold {
         exif: exif::Fate::of(&bytes),
-        profile: decode::profile_lost(&bytes, &doc.profile),
+        profile: decode::profile_lost(&bytes),
         animated: decode::animated(&bytes),
         deep: deep(&bytes),
     });
@@ -118,7 +118,8 @@ pub fn encode_with(
 ) -> Result<Coded, String> {
     let size = (img.w as u32, img.h as u32);
     encode(img, how, said.profile.rgb()).map(|coded| {
-        let bytes = said.text.carried(decode::with_dpi(coded.bytes, said.dpi), how);
+        let bytes = decode::with_dpi(said.profile.carried(coded.bytes), said.dpi);
+        let bytes = said.text.carried(bytes, how);
         Coded { bytes: exif::carried(bytes, how, said.exif.as_deref(), size), ..coded }
     })
 }
