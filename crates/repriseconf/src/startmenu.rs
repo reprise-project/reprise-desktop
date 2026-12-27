@@ -1793,6 +1793,14 @@ items = []
         None
     }
 
+    /// The same numbers for the same `seed`, each under the `n` it is asked with.
+    fn rolls(mut seed: u32) -> impl FnMut(usize) -> usize {
+        move |n| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % n.max(1)
+        }
+    }
+
     fn edit(m: &mut Vec<Entry>, roll: &mut impl FnMut(usize) -> usize) {
         if roll(20) == 0
             && let Some(mut copy) = with_pages(m).cloned()
@@ -1934,11 +1942,7 @@ items = []
 
     #[test]
     fn any_run_of_edits_reads_back_as_it_was_saved() {
-        let mut seed = 7u32;
-        let mut roll = |n: usize| {
-            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            (seed >> 16) as usize % n.max(1)
-        };
+        let mut roll = rolls(7);
         for run in 0..300 {
             let mut m = default_menu();
             if run % 10 == 0 {
@@ -2039,11 +2043,7 @@ items = []
 
     #[test]
     fn two_runs_of_edits_on_rows_of_their_own_are_both_in_the_merge() {
-        let mut seed = 3u32;
-        let mut roll = |n: usize| {
-            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            (seed >> 16) as usize % n.max(1)
-        };
+        let mut roll = rolls(3);
         let row = |n: usize| Entry::program(&format!("p{n}"), "", format!("run {n}"));
         let mut base: Vec<Entry> = (12..15).map(row).collect();
         for f in 0..3 {
@@ -2121,11 +2121,7 @@ items = []
 
     #[test]
     fn any_run_of_edits_on_a_whole_list_reads_back_as_it_was_saved() {
-        let mut seed = 11u32;
-        let mut roll = |n: usize| {
-            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            (seed >> 16) as usize % n.max(1)
-        };
+        let mut roll = rolls(11);
         let mut n = 0;
         for _ in 0..100 {
             let mut text = commented(&whole(&plain(&default_menu())[1..]), &mut n);
@@ -2151,11 +2147,7 @@ items = []
 
     #[test]
     fn any_run_of_edits_on_changes_keeps_their_comments_and_reads_back() {
-        let mut seed = 5u32;
-        let mut roll = |n: usize| {
-            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            (seed >> 16) as usize % n.max(1)
-        };
+        let mut roll = rolls(5);
         let mut n = 0;
         for _ in 0..100 {
             let mut m = default_menu();

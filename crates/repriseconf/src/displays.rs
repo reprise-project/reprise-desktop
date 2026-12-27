@@ -632,7 +632,7 @@ mod tests {
         let mut l = Layouts::default();
         let rotated = MonitorLayout {
             scale: 1.5,
-            transform: Transform::Rotate90,
+            transform: Transform::Rotate180,
             position: (-1080, 200),
             ..on(0, false)
         };
@@ -676,12 +676,24 @@ transform = "normal"
     fn the_outputs_fingerprint_changes_with_any_key() {
         let base = OutputConfig { name: "DP-1".into(), scale: Some(1.0), ..Default::default() };
         let f = outputs_fingerprint(std::slice::from_ref(&base));
-        assert_eq!(f, outputs_fingerprint(std::slice::from_ref(&base.clone())));
-        let moved = OutputConfig { position: Some((1920, 0)), ..base.clone() };
-        assert_ne!(f, outputs_fingerprint(&[moved]));
-        let named = OutputConfig { monitor: Some("Dell||".into()), ..base.clone() };
-        assert_ne!(f, outputs_fingerprint(&[named]));
         assert_ne!(f, outputs_fingerprint(&[]));
+        type Edit = fn(&mut OutputConfig);
+        let edits: [(&str, Edit); 7] = [
+            ("name", |o| o.name = "DP-2".into()),
+            ("scale", |o| o.scale = Some(1.5)),
+            ("mode", |o| {
+                o.mode = Some(OutputMode { width: 1920, height: 1080, refresh_mhz: None })
+            }),
+            ("transform", |o| o.transform = Some(Transform::Rotate180)),
+            ("position", |o| o.position = Some((1920, 0))),
+            ("primary", |o| o.primary = true),
+            ("monitor", |o| o.monitor = Some("Dell||".into())),
+        ];
+        for (key, edit) in edits {
+            let mut changed = base.clone();
+            edit(&mut changed);
+            assert_ne!(f, outputs_fingerprint(&[changed]), "{key}");
+        }
     }
 
     #[test]

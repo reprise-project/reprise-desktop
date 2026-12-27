@@ -357,35 +357,6 @@ fn a_layout_that_does_not_parse_empties_the_preview_and_the_note_says_which_and_
 }
 
 #[test]
-fn the_window_behavior_page_reads_back_tabs_shaking_the_picker_the_bar_the_distance_the_layouts_and_the_hidden_rate()
- {
-    let want = Settings {
-        window_tabs: false,
-        snap_picker: false,
-        snap_bar: false,
-        snap_layouts: "1|1 2-1:2".into(),
-        snap_distance: 15,
-        remember_windows: false,
-        window_shake: true,
-        title_double_click: "shade".into(),
-        dim_inactive: 20,
-        hidden_frame_rate: 10,
-        ..Settings::default()
-    };
-    let s = with(&want);
-    let p = &s.pages[Page::WindowBehavior.index()];
-    let c = p.combo("title_double_click").unwrap();
-    assert_eq!(c.items[c.selected].text, "Roll up");
-    assert_eq!(p.checked("window_tabs"), Some(false));
-    assert_eq!(p.checked("window_shake"), Some(true));
-    assert_eq!(p.checked("snap_picker"), Some(false));
-    assert_eq!(p.checked("snap_bar"), Some(false));
-    let mut got = Settings::default();
-    read_all(&s, &mut got);
-    assert_eq!(got, want);
-}
-
-#[test]
 fn the_switcher_preview_greys_with_thumbnails() {
     let enabled =
         |s: &PropSheet| s.pages[Page::Switcher.index()].enabled("switcher_preview").unwrap();

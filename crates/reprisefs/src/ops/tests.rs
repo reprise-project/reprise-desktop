@@ -1,4 +1,4 @@
-use super::fileio::{LinkRefused, save_error, write_in_place};
+use super::fileio::{LinkRefused, create_temp_named, save_error, write_in_place};
 use super::mounts::mount_under;
 use super::put::{
     FAIL_KEEP_ASIDE, FAIL_LOOK, FAIL_PUT_BACK, FAIL_SWAP_BACK, PLAIN_RENAME, PlainRename, REBORN,
@@ -148,6 +148,18 @@ fn create_new_numbered_skips_a_planted_symlink_and_a_taken_name() {
     assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
     assert_eq!(fs::read_to_string(t.path().join("Shot (2).png")).unwrap(), "older");
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+}
+
+#[test]
+fn a_temp_file_never_opens_what_a_planted_link_at_its_name_leads_to() {
+    let t = tempfile::tempdir().unwrap();
+    let victim = t.file("victim", "keep");
+    let names = [".a.1.tmp", ".a.2.tmp"].map(|n| t.path().join(n));
+    std::os::unix::fs::symlink(&victim, &names[0]).unwrap();
+    let (mut f, made) = create_temp_named(names.clone().into_iter(), None).unwrap();
+    io::Write::write_all(&mut f, b"new").unwrap();
+    assert_eq!(made, names[1]);
+    assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
 }
 
 #[test]
