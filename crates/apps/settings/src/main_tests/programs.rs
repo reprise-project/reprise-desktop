@@ -207,7 +207,7 @@ fn a_refused_export_says_why_over_its_dialog_and_keeps_the_name() {
         a.event(question, enter(), &mut ctx);
         assert!(a.asking.win().is_none());
         let wrote = a.backup_job.is_some() || a.error.is_shown();
-        assert_eq!(wrote, replaces, "Enter on the open box is Cancel");
+        assert_eq!(wrote, replaces, "Enter on the open box is No");
     }
     wake_until(&mut a, "it never said why", |a| a.error.win().is_some());
     let error = a.error.win().unwrap();
