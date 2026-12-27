@@ -266,20 +266,7 @@ pub fn create_new_numbered(dir: &Path, name: &str) -> io::Result<(std::fs::File,
 /// that took a name meanwhile.
 pub fn rename_numbered(from: &Path, to: &Path) -> io::Result<PathBuf> {
     let dir = to.parent().unwrap_or(Path::new("."));
-    let rename = |to: &Path| {
-        let linked = match rename2(from, to, libc::RENAME_NOREPLACE) {
-            Err(e) if unsupported(&e) => link_over(from, to),
-            renamed => return renamed,
-        };
-        match linked {
-            // Neither RENAME_NOREPLACE nor hard links: the check and the rename can race.
-            Err(e) if no_links(&e) => match to.symlink_metadata() {
-                Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
-                Err(_) => std::fs::rename(from, to),
-            },
-            linked => linked,
-        }
-    };
+    let rename = |to: &Path| crate::trash::rename_free(from, to);
     try_numbered(dir, to.file_name().unwrap_or_default(), false, rename).map(|(_, path)| path)
 }
 
@@ -298,20 +285,6 @@ pub fn write_numbered(
             sync_renamed(&tmp, &landed).inspect_err(|_| drop(std::fs::remove_file(&landed)))?;
             Ok(landed)
         })
-}
-
-/// `from` linked to `to`, which link(2) refuses with EEXIST when taken, then `from` unlinked.
-fn link_over(from: &Path, to: &Path) -> io::Result<()> {
-    std::fs::hard_link(from, to)?;
-    if let Err(e) = std::fs::remove_file(from) {
-        log::warn!("file ops: {} stays beside {}: {e}", from.display(), to.display());
-    }
-    Ok(())
-}
-
-/// Whether link(2) failed because the file system has no hard links.
-fn no_links(e: &io::Error) -> bool {
-    matches!(e.raw_os_error(), Some(libc::EPERM | libc::EOPNOTSUPP | libc::ENOSYS))
 }
 
 /// The folder of `paths`, items of one folder, and their names as bsdtar takes them after
