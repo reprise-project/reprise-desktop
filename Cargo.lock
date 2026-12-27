@@ -5001,6 +5001,7 @@ dependencies = [
  "pipewire",
  "reis",
  "reprise-decode-protocol",
+ "repriseapp",
  "repriseapp-pins",
  "repriseaudio",
  "reprisebus",
