@@ -6,7 +6,7 @@ use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
 
-use crate::nm::{Band, Psk};
+use crate::nm::{Band, Hotspot, Psk};
 
 pub const CLIENT: (i32, i32) = (360, 247);
 
@@ -32,6 +32,9 @@ fn security() -> [String; 2] {
     [tr!("hotspot-security-wpa2"), tr!("hotspot-security-wpa3")]
 }
 
+/// In [`bands`]' order.
+const BANDS: [Band; 3] = [Band::Auto, Band::Bg, Band::A];
+
 fn bands() -> [String; 3] {
     [tr!("hotspot-band-automatic"), tr!("hotspot-band-24"), tr!("hotspot-band-5")]
 }
@@ -40,13 +43,17 @@ fn bands() -> [String; 3] {
 pub enum Outcome {
     None,
     Redraw,
-    Start { ssid: String, psk: Psk, wpa3: bool, band: Band },
+    /// `psk` is None to keep the saved password.
+    Start {
+        spot: Hotspot,
+        psk: Option<Psk>,
+    },
     Cancel,
 }
 
-/// 8 to 63 characters is what both WPA2 and WPA3 clients take.
-pub fn valid(ssid: &str, password: &str) -> bool {
-    (1..=32).contains(&ssid.len()) && (8..=63).contains(&password.len())
+/// 8 to 63 characters is what both WPA2 and WPA3 clients take. None keeps the saved password.
+fn valid(ssid: &str, password: Option<&str>) -> bool {
+    (1..=32).contains(&ssid.len()) && password.is_none_or(|p| (8..=63).contains(&p.len()))
 }
 
 /// `device` is the radio it was opened for.
@@ -55,19 +62,19 @@ pub struct HotspotDialog {
     pub form: Form,
     /// Taller by the warning a joined radio gets.
     pub client: (i32, i32),
-    opened: Values,
+    opened: Hotspot,
+    /// The profile keeps a password.
+    kept: bool,
 }
-
-/// The name, the password, and the security and band picked.
-type Values = (String, String, Option<usize>, Option<usize>);
 
 fn warning(joined: &str) -> Vec<String> {
     reprisekit::text::wrap_chars(&tr!("hotspot-warning", joined = joined), WARNING_COLS)
 }
 
 impl HotspotDialog {
-    /// `joined` is the network the radio is on, which the hotspot would take it off.
-    pub fn new(device: &str, ssid: &str, joined: Option<&str>) -> HotspotDialog {
+    /// `kept` is whether `spot` has a saved password; `joined` is the network the radio is on,
+    /// which the hotspot would take it off.
+    pub fn new(device: &str, spot: Hotspot, kept: bool, joined: Option<&str>) -> HotspotDialog {
         let warning = joined.map(warning).unwrap_or_default();
         let grow = match warning.len() as i32 {
             0 => 0,
@@ -75,7 +82,7 @@ impl HotspotDialog {
         };
         let btn_y = BTN_Y + grow;
         let ssid_field =
-            Item::edit("ssid", Rect::new(FIELD_X, ROW_Y[0], FIELD_W, FIELD_H), ssid, true);
+            Item::edit("ssid", Rect::new(FIELD_X, ROW_Y[0], FIELD_W, FIELD_H), &spot.ssid, true);
         let password_field =
             Item::secret("password", Rect::new(FIELD_X, ROW_Y[1], FIELD_W, FIELD_H));
         let label = |id, i: usize, text: &str| {
@@ -129,9 +136,15 @@ impl HotspotDialog {
                 (CLIENT.0, end + MARGIN)
             })),
             client: (CLIENT.0, CLIENT.1 + grow),
-            opened: Values::default(),
+            opened: spot,
+            kept,
         };
-        d.opened = d.values();
+        d.form.set_combo("security", usize::from(d.opened.wpa3));
+        let band = BANDS.iter().position(|b| *b == d.opened.band);
+        d.form.set_combo("band", band.unwrap_or_default());
+        if let Some(edit) = d.form.edit_mut("password").filter(|_| kept) {
+            edit.set_cue(tr!("vpn-keep-password-cue"));
+        }
         d.form.focus_id("password");
         d.sync_button();
         d
@@ -141,26 +154,30 @@ impl HotspotDialog {
         tr!("hotspot-title")
     }
 
-    fn values(&self) -> Values {
-        let combo = |id| self.form.combo_selected(id);
-        let (ssid, password) = (self.ssid().into(), self.password().into());
-        (ssid, password, combo("security"), combo("band"))
+    fn spot(&self) -> Hotspot {
+        let band = self.form.combo_selected("band").and_then(|i| BANDS.get(i));
+        Hotspot {
+            ssid: self.form.edit_text("ssid").into(),
+            wpa3: self.form.combo_selected("security") == Some(1),
+            band: band.copied().unwrap_or_default(),
+        }
     }
 
     pub fn edited(&self) -> bool {
-        self.values() != self.opened
+        !self.form.edit_text("password").is_empty() || self.spot() != self.opened
     }
 
-    fn ssid(&self) -> &str {
-        self.form.edit_text("ssid")
+    /// None for an empty field that keeps the saved password.
+    fn password(&self) -> Option<&str> {
+        Some(self.form.edit_text("password")).filter(|p| !(self.kept && p.is_empty()))
     }
 
-    fn password(&self) -> &str {
-        self.form.edit_text("password")
+    fn valid(&self) -> bool {
+        valid(self.form.edit_text("ssid"), self.password())
     }
 
     fn sync_button(&mut self) {
-        let ok = valid(self.ssid(), self.password());
+        let ok = self.valid();
         self.form.set_enabled("start", ok);
     }
 
@@ -176,19 +193,10 @@ impl HotspotDialog {
                 Outcome::Redraw
             }
             form::Event::Pressed("start") | form::Event::Default => {
-                if !valid(self.ssid(), self.password()) {
+                if !self.valid() {
                     return Outcome::None;
                 }
-                Outcome::Start {
-                    ssid: self.ssid().to_string(),
-                    psk: Psk::new(self.password()),
-                    wpa3: self.form.combo_selected("security") == Some(1),
-                    band: match self.form.combo_selected("band") {
-                        Some(1) => Band::Bg,
-                        Some(2) => Band::A,
-                        _ => Band::Auto,
-                    },
-                }
+                Outcome::Start { spot: self.spot(), psk: self.password().map(Psk::new) }
             }
             form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
@@ -210,13 +218,39 @@ mod tests {
     use super::*;
     use reprisekit::raster::Canvas;
 
+    fn desk() -> Hotspot {
+        Hotspot { ssid: "desk".into(), ..Hotspot::default() }
+    }
+
+    fn dialog(joined: Option<&str>) -> HotspotDialog {
+        HotspotDialog::new("/dev/3", desk(), false, joined)
+    }
+
+    #[test]
+    fn a_saved_hotspot_starts_as_it_was_with_its_password_left_empty() {
+        let saved = Hotspot { wpa3: true, band: Band::Bg, ..desk() };
+        let open = |kept| HotspotDialog::new("/dev/3", saved.clone(), kept, None);
+        let mut d = open(true);
+        assert!(!d.edited());
+        assert_eq!(d.form.enabled("start"), Some(true));
+        let start = Outcome::Start { spot: saved.clone(), psk: None };
+        assert_eq!(d.event(form::Event::Default), start);
+        type_into(&mut d, "password", "1234567");
+        assert!(d.edited());
+        assert_eq!(d.form.enabled("start"), Some(false), "a new one needs eight characters");
+        assert_eq!(open(false).form.enabled("start"), Some(false), "no password is kept");
+        d.form.edit_mut("password").unwrap().wipe();
+        d.form.set_combo("band", 0);
+        assert!(d.edited());
+    }
+
     #[test]
     fn the_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             let joined = "Library Guest Wireless Long Name";
             vec![
-                ("hotspot".into(), HotspotDialog::new("/dev/3", "desk", None).form),
-                ("joined".into(), HotspotDialog::new("/dev/3", "desk", Some(joined)).form),
+                ("hotspot".into(), dialog(None).form),
+                ("joined".into(), dialog(Some(joined)).form),
             ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -224,10 +258,10 @@ mod tests {
 
     #[test]
     fn a_joined_radio_warns_above_start_that_it_leaves_its_network() {
-        let d = HotspotDialog::new("/dev/3", "desk", None);
+        let d = dialog(None);
         assert!(d.form.item("warning").is_none());
         assert_eq!(d.client, CLIENT);
-        let d = HotspotDialog::new("/dev/3", "desk", Some("Home"));
+        let d = dialog(Some("Home"));
         let lines = d.form.lines("warning").unwrap();
         assert_eq!(
             lines.join(" "),
@@ -251,7 +285,7 @@ mod tests {
 
     #[test]
     fn start_waits_for_a_long_enough_password() {
-        let mut d = HotspotDialog::new("/dev/3", "desk", None);
+        let mut d = dialog(None);
         assert_eq!(d.form.enabled("start"), Some(false));
         assert_eq!(d.event(form::Event::Default), Outcome::None);
         type_into(&mut d, "password", "1234567");
@@ -260,35 +294,30 @@ mod tests {
         assert_eq!(d.form.enabled("start"), Some(true));
         assert_eq!(
             d.event(form::Event::Pressed("start")),
-            Outcome::Start {
-                ssid: "desk".into(),
-                psk: Psk::new("12345678"),
-                wpa3: false,
-                band: Band::Auto,
-            }
+            Outcome::Start { spot: desk(), psk: Some(Psk::new("12345678")) }
         );
     }
 
     #[test]
     fn the_combos_pick_wpa3_and_the_band() {
-        let mut d = HotspotDialog::new("/dev/3", "desk", None);
+        let mut d = dialog(None);
         type_into(&mut d, "password", "correct horse");
         d.form.set_combo("security", 1);
         d.form.set_combo("band", 2);
         assert!(matches!(
             d.event(form::Event::Default),
-            Outcome::Start { wpa3: true, band: Band::A, .. }
+            Outcome::Start { spot: Hotspot { wpa3: true, band: Band::A, .. }, .. }
         ));
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);
     }
 
     #[test]
     fn the_password_is_a_secret_field_until_show_characters() {
-        let mut d = HotspotDialog::new("/dev/3", "desk", None);
+        let mut d = dialog(None);
         type_into(&mut d, "password", "correct horse");
         let shown = |d: &HotspotDialog| d.form.edit("password").unwrap().is_shown();
         assert!(d.form.edit("password").unwrap().is_secret() && !shown(&d));
-        assert_eq!(d.password(), "correct horse");
+        assert_eq!(d.password(), Some("correct horse"));
         for want in [true, false] {
             d.form.focus_id("show");
             let ev = d.form.key(form::Key::Space);
@@ -299,10 +328,10 @@ mod tests {
 
     #[test]
     fn a_name_takes_one_to_32_bytes() {
-        assert!(valid("a", "12345678"));
-        assert!(!valid("", "12345678"));
-        assert!(!valid(&"x".repeat(33), "12345678"));
-        assert!(!valid("a", &"x".repeat(64)));
+        assert!(valid("a", Some("12345678")));
+        assert!(!valid("", Some("12345678")));
+        assert!(!valid(&"x".repeat(33), None));
+        assert!(!valid("a", Some(&"x".repeat(64))));
     }
 
     #[test]
@@ -311,7 +340,7 @@ mod tests {
         let theme =
             reprisekit::theme::Theme { access_keys: true, ..reprisekit::theme::Theme::default() };
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
-        let mut d = HotspotDialog::new("/dev/3", "desk", None);
+        let mut d = dialog(None);
         type_into(&mut d, "password", "correct horse");
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);

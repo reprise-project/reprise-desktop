@@ -235,6 +235,8 @@ pub struct Device {
     pub hotspot: Option<String>,
     /// Devices joined to the hotspot; None when that is not known.
     pub hotspot_clients: Option<usize>,
+    /// The user's own for this radio, and whether its password is kept.
+    pub saved_hotspot: Option<(Hotspot, bool)>,
     /// The saved connection a wired device's row is named by and renames ([`wired_profile`]).
     pub profile: Option<Profile>,
     /// The profile a radio runs, which TCP/IP Properties edits; a radio's row isn't named by it.
@@ -603,6 +605,7 @@ pub fn fold_device(props: &DeviceProps) -> Device {
         wifi: (kind == Kind::Wifi).then(|| fold_wifi(props)),
         hotspot: props.hotspot.clone(),
         hotspot_clients: None,
+        saved_hotspot: None,
         profile: props.profile.clone(),
         active_wifi: None,
     }
@@ -994,12 +997,11 @@ pub enum Cmd {
         path: std::path::PathBuf,
         kinds: Vec<String>,
     },
+    /// `psk` is None to keep the saved one.
     Hotspot {
         device: String,
-        ssid: String,
-        psk: Psk,
-        wpa3: bool,
-        band: Band,
+        spot: Hotspot,
+        psk: Option<Psk>,
     },
     /// Unlike `Disconnect`, this lets the radio's saved networks autoconnect again.
     StopHotspot(String),
@@ -1086,6 +1088,30 @@ pub enum Band {
     Auto,
     Bg,
     A,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hotspot {
+    pub ssid: String,
+    pub wpa3: bool,
+    pub band: Band,
+}
+
+impl Hotspot {
+    pub fn read(settings: &HashMap<String, Props>) -> Hotspot {
+        let empty = Props::new();
+        let group = |g| settings.get(g).unwrap_or(&empty);
+        let wireless = group("802-11-wireless");
+        Hotspot {
+            ssid: ssid_of(wireless, "ssid").to_string(),
+            wpa3: text(group("802-11-wireless-security"), "key-mgmt") == "sae",
+            band: match text(wireless, "band").as_str() {
+                "bg" => Band::Bg,
+                "a" => Band::A,
+                _ => Band::Auto,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
