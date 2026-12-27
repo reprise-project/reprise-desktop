@@ -170,7 +170,9 @@ impl State {
             .task_windows()
             .into_iter()
             .filter(|&w| {
-                (self.win(w)).is_some_and(|x| !x.hidden() && !x.fullscreen && !x.skips_taskbar())
+                self.win(w).is_some_and(|x| {
+                    !x.hidden() && !x.fullscreen && !x.skips_taskbar() && !x.is_note()
+                })
             })
             .filter(|&w| self.fit_output(w) == out)
             .collect();
@@ -707,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_screen_window_and_a_lone_box_stay_as_they_are_when_the_others_are_cascaded() {
+    fn a_full_screen_window_a_lone_box_and_a_sticky_note_stay_when_the_others_are_cascaded() {
         let (mut h, mut c, video) = Harness::new().screen_and_window("test.video", 300, 200);
         h.state.set_fullscreen(video.id, true);
         h.roundtrip(&mut c);
@@ -715,6 +717,9 @@ mod tests {
         let boxed =
             h.map_dialog(&mut asker, "test.box", None, crate::window::PROMPT_TAG, (200, 100));
         h.state.move_to(boxed.id, 60, 70);
+        let mut notes = h.connect();
+        let note = h.map_toplevel(&mut notes, crate::mapfocus::NOTE_APP_ID, 200, 180);
+        h.state.move_to(note.id, 80, 90);
         let [a, _b] = ["test.a", "test.b"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
         h.state.move_to(a.id, 40, 50);
         h.pointer_to(500.0, 400.0);
@@ -722,6 +727,7 @@ mod tests {
         command(&mut h, &mut c, TaskbarCommand::Cascade);
         assert_ne!(at(&h, a), Some((40, 50)));
         assert_eq!(at(&h, boxed), Some((60, 70)));
+        assert_eq!(at(&h, note), Some((80, 90)));
         assert!(h.state.win(video.id).is_some_and(|x| x.fullscreen));
         assert_eq!(at(&h, video), Some((0, 0)));
         assert_eq!(asked(&h, video), Some((1024, 768)));
