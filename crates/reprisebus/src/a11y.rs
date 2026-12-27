@@ -9,6 +9,7 @@ use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::keymonitor::READER_KEYS;
 use crate::mutex::lock;
 use crate::presses::Presses;
 
@@ -201,9 +202,12 @@ struct KeyQueue {
 
 impl KeyQueue {
     fn add(&mut self, note: KeyNote) {
-        let repeat = note.pressed && self.presses.went_in(note.keycode);
+        let seen = self.presses.went_in(note.keycode);
+        let repeat = note.pressed && seen;
+        // An unseen press may have gone into a password box that has closed since.
+        let open = note.pressed || seen || READER_KEYS.contains(&note.keysym);
         let room = self.keys.len() < QUEUE;
-        if self.presses.admit(note.keycode, note.pressed, room) {
+        if self.presses.admit(note.keycode, note.pressed, room) && open {
             self.keys.push_back((note, repeat));
         }
     }
@@ -489,6 +493,7 @@ mod tests {
             (&[Down(A), Told, Up(A), Down(A), Up(A), Late], &[(A, false)]),
             // Pressed in another program.
             (&[Down(A), Up(INSERT), Late], &[(INSERT, false)]),
+            (&[Up(A)], &[]),
             (&[Full, Up(INSERT)], &[(INSERT, false)]),
             (&[Down(A), Late, Up(A)], &[]),
             (&[Down(A), Told, Up(A), Full, Down(A), Late, Up(A)], &[(A, false)]),
@@ -498,7 +503,7 @@ mod tests {
             let key = |queue: &mut KeyQueue, keycode, pressed| {
                 queue.add(KeyNote {
                     pressed,
-                    keysym: 0,
+                    keysym: if keycode == INSERT { READER_KEYS[0] } else { u32::from('a') },
                     keycode,
                     mods: 0,
                     time: 0,

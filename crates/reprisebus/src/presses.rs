@@ -1,7 +1,8 @@
 //! Which keys a queue may drop on their way to a screen reader. A reader that follows its own
 //! modifier by press and release takes it for held when the release goes missing, and a key pressed
 //! in one program can come up in another. So a queue drops presses, and a release only with a press
-//! that it dropped itself.
+//! that it dropped itself. The registry's queue also keeps back the unseen release of any key but a
+//! reader's own, as its press may have gone into a password box.
 
 use std::collections::HashMap;
 
