@@ -6,14 +6,8 @@ use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-#[cfg(test)]
-thread_local! {
-    /// Tests: the drive knows no `RENAME_NOREPLACE`, as NTFS through FUSE and NFS do not.
-    pub(crate) static NO_NOREPLACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// `renameat2(RENAME_NOREPLACE)`; without it a file is hard-linked then unlinked, and a folder
-/// (or a file where links fail) is checked then renamed. A taken name is `EEXIST` either way.
+/// `renameat2(RENAME_NOREPLACE)`; without it a file is hard-linked then unlinked, or renamed over
+/// an empty one ([`rename_over_own`]). A taken name is `EEXIST` either way.
 pub(crate) fn rename_free(
     from_dir: BorrowedFd,
     from: &CStr,
@@ -22,10 +16,6 @@ pub(crate) fn rename_free(
 ) -> io::Result<()> {
     super::make_room(&proc_path(to_dir).join(OsStr::from_bytes(to.to_bytes())))?;
     let rename = |flags| {
-        #[cfg(test)]
-        if NO_NOREPLACE.get() && flags == libc::RENAME_NOREPLACE {
-            return Err(io::Error::from_raw_os_error(libc::EINVAL));
-        }
         // SAFETY: both names are NUL-terminated and both folders are open.
         let rc = unsafe {
             libc::renameat2(
@@ -79,10 +69,50 @@ pub(crate) fn rename_free_by(
             if stat_at(to_dir, to).is_ok() {
                 return Err(taken());
             }
-            rename(0)
+            match file {
+                true => rename_over_own(|| rename(0), to_dir, to),
+                // A folder replaces at most an empty one.
+                false => rename(0),
+            }
         }
         r => r,
     }
+}
+
+/// `rename` of a file to `to`, where it replaces what has the name: an empty file of ours takes the
+/// name first. Only what is saved there in the moment right before `rename` can still be lost.
+fn rename_over_own(
+    rename: impl Fn() -> io::Result<()>,
+    dir: BorrowedFd,
+    to: &CStr,
+) -> io::Result<()> {
+    match create_at(dir, to, 0o600) {
+        Err(e) if e.raw_os_error() == Some(libc::EEXIST) => return Err(e),
+        // A full drive takes no new file, but still another name.
+        Err(_) => return rename(),
+        Ok(own) => drop(own),
+    }
+    let path = proc_path(dir).join(OsStr::from_bytes(to.to_bytes()));
+    #[cfg(test)]
+    crate::testfs::dead::at("name held", &path);
+    let empty = || super::stat_now(&path).map(|own| own.len() == 0);
+    if !empty()? {
+        return Err(io::Error::from_raw_os_error(libc::EEXIST));
+    }
+    let done = rename();
+    // After another error, such as a lost connection, the name may hold the file already.
+    let refused = |e: &io::Error| cannot_replace(e) || e.kind() == io::ErrorKind::PermissionDenied;
+    if !done.as_ref().is_err_and(refused) || !matches!(empty(), Ok(true)) {
+        return done;
+    }
+    super::unlink_at(dir, to, 0)?;
+    rename()
+}
+
+/// Whether a rename over a file failed with `e` as the drive replaces none.
+pub(crate) fn cannot_replace(e: &io::Error) -> bool {
+    use libc::{EEXIST, ENOSYS, EOPNOTSUPP, EPERM, EXDEV};
+    matches!(e.raw_os_error(), Some(EEXIST | EPERM | EXDEV | ENOSYS | EOPNOTSUPP))
 }
 
 pub(crate) fn cwd() -> BorrowedFd<'static> {

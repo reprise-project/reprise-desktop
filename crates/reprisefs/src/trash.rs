@@ -1776,28 +1776,8 @@ fn create_dir(dir: &Path) -> io::Result<()> {
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
 }
 
-fn move_path(from: &Path, to: &Path, stop: &AtomicBool, stuck: Stuck) -> io::Result<LeftOut> {
-    let placed = Placed::of(from);
-    match std::fs::rename(from, to) {
-        Ok(()) => unless_stopped(from, to, Some(stop), placed),
-        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
-            copy_then_remove(from, to, None, stop, stuck)
-        }
-        Err(e) => Err(e),
-    }
-}
-
-/// The cross-device half of `move_path`. `symlink_metadata`, not `is_dir`: a link is moved as a
-/// link, not by copying whatever tree it points at and unlinking only the link. A mount point is
-/// refused before the copy, as [`move_to_free`] refuses it before the rename, and so is a folder
-/// holding one: the remove would empty that drive. With [`Stuck::Refuse`], so is an original that
-/// could not be removed after the copy ([`crate::ops::refuse_stuck_move`]). The copy is built and
-/// flushed under a hidden part name, then renamed to `to` ([`crate::ops::land_part`]): `stop` set
-/// by then, or a failed flush, removes only the part and keeps `from`. The original then loses only
-/// what was copied as the copy read it ([`crate::ops::erase_made`]): an entry the host skipped, one
-/// changed since, and one that cannot be removed stay, with the folders holding them. Once the copy
-/// has landed the move no longer fails: what stayed at `from` is in the [`LeftOut`] it returns. A
-/// link says `says` at `to`, or else what it says now.
+/// The copy lands whole or not at all. Then what it read goes from `from`; the [`LeftOut`] has
+/// what stayed. A link says `says` at `to`, or else what it says now.
 fn copy_then_remove(
     from: &Path,
     to: &Path,
@@ -1964,12 +1944,6 @@ fn move_free(
             return renamed.and_then(|()| unless_stopped(from, to, copy, placed));
         }
     }
-    let (Ok(from_c), Ok(to_c)) = (
-        std::ffi::CString::new(from.as_os_str().as_bytes()),
-        std::ffi::CString::new(to.as_os_str().as_bytes()),
-    ) else {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL"));
-    };
     #[cfg(test)]
     if let Some(stop) = copy
         && CROSS_MOUNTS.get()
@@ -1977,58 +1951,25 @@ fn move_free(
     {
         return copy_then_remove(from, to, None, stop, stuck);
     }
-    crate::ops::make_room(to)?;
-    // SAFETY: both are valid NUL-terminated paths; AT_FDCWD resolves them
-    // against the working directory, as `rename` would.
-    let rc = unsafe {
-        libc::renameat2(
-            libc::AT_FDCWD,
-            from_c.as_ptr(),
-            libc::AT_FDCWD,
-            to_c.as_ptr(),
-            libc::RENAME_NOREPLACE,
-        )
-    };
-    if rc == 0 {
-        #[cfg(test)]
-        crate::testfs::dead::at("rename", to);
-        return unless_stopped(from, to, copy, placed);
-    }
-    let e = io::Error::last_os_error();
-    match e.raw_os_error() {
-        Some(libc::EEXIST) => Err(taken()),
-        // The kernel says so before it looks at `to`.
-        Some(libc::EXDEV) if std::fs::symlink_metadata(to).is_ok() => Err(taken()),
-        Some(libc::EXDEV) => match copy {
-            Some(stop) => copy_then_remove(from, to, None, stop, stuck),
-            None => Err(io::Error::new(io::ErrorKind::CrossesDevices, tr!("move-other-drive"))),
-        },
-        Some(libc::EINVAL) | Some(libc::ENOSYS) => {
-            // No RENAME_NOREPLACE here. A file or a link is linked in under the new name first,
-            // which refuses a taken name in the same step, then unlinked from the old one; a
-            // folder, which cannot be linked, is checked and renamed.
-            if !std::fs::symlink_metadata(from)?.is_dir() {
-                match std::fs::hard_link(from, to) {
-                    Ok(()) => {
-                        return std::fs::remove_file(from)
-                            .inspect_err(|_| {
-                                let _ = std::fs::remove_file(to);
-                            })
-                            .and_then(|()| unless_stopped(from, to, copy, placed));
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(taken()),
-                    Err(_) => {}
-                }
-            }
-            if std::fs::symlink_metadata(to).is_ok() {
-                return Err(taken());
-            }
-            match copy {
-                Some(stop) => move_path(from, to, stop, stuck),
-                None => std::fs::rename(from, to).map(|()| LeftOut::default()),
-            }
+    use std::os::fd::AsFd;
+    let (from_dir, from_name) = crate::ops::parent_and_name(from)?;
+    let (to_dir, to_name) = crate::ops::parent_and_name(to)?;
+    match crate::ops::at::rename_free(from_dir.as_fd(), &from_name, to_dir.as_fd(), &to_name) {
+        Ok(()) => {
+            #[cfg(test)]
+            crate::testfs::dead::at("rename", to);
+            unless_stopped(from, to, copy, placed)
         }
-        _ => Err(e),
+        Err(e) => match e.raw_os_error() {
+            Some(libc::EEXIST) => Err(taken()),
+            // The kernel says so before it looks at `to`.
+            Some(libc::EXDEV) if std::fs::symlink_metadata(to).is_ok() => Err(taken()),
+            Some(libc::EXDEV) => match copy {
+                Some(stop) => copy_then_remove(from, to, None, stop, stuck),
+                None => Err(io::Error::new(io::ErrorKind::CrossesDevices, tr!("move-other-drive"))),
+            },
+            _ => Err(e),
+        },
     }
 }
 
@@ -5090,7 +5031,7 @@ mod tests {
     }
 
     #[test]
-    fn move_path_across_devices_keeps_the_mtime() {
+    fn a_move_across_devices_keeps_the_mtime() {
         let shm = tempfile::tempdir_in("/dev/shm").unwrap();
         let t = tempfile::tempdir().unwrap();
         let from = shm.file("photo.jpg", "jpeg");
@@ -5106,7 +5047,7 @@ mod tests {
             eprintln!("/dev/shm and the temp dir share a device: calling copy_then_remove");
             copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
         } else {
-            move_path(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
+            move_to_free(&from, &to).unwrap();
         }
 
         assert!(!from.exists());
