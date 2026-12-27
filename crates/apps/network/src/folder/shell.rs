@@ -103,7 +103,7 @@ pub(super) fn commands(
                 true => cmd(tr!("folder-cmd-disconnect"), Some(Outcome::VpnDown(conn.clone()))),
                 false => cmd(tr!("folder-cmd-connect"), Some(Outcome::VpnUp(conn.clone()))),
             }];
-            if vpn.is_some_and(|v| v.ip6_outside) {
+            if vpn.is_some_and(nm::Vpn::ip6_off) {
                 c.push(cmd(tr!("folder-cmd-keep-ip6"), Some(Outcome::KeepIp6(conn.clone()))));
             }
             c

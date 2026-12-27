@@ -526,7 +526,7 @@ impl NetApp {
             Notice::Forget { .. } => self.chooser.is_none(),
             Notice::RemoveKeys(_) => self.keys.is_none(),
             Notice::KeepIp6(uuid) => {
-                !self.snapshot.vpns.iter().any(|v| v.uuid == *uuid && v.ip6_outside)
+                !self.snapshot.vpns.iter().any(|v| v.uuid == *uuid && v.ip6_off())
             }
             Notice::Delete(_) => false,
         });
@@ -985,9 +985,12 @@ impl NetApp {
                 tray::TrayMsg::KeepIp6 => {
                     self.hidden = false;
                     shown = Some(repriseapp::MAIN);
-                    let outside = self.snapshot.vpns.iter().find(|v| v.up() && v.ip6_outside);
-                    if let Some(path) = outside.map(|v| v.conn_path.clone()) {
-                        self.ask_ip6(&path);
+                    let mut up = self.snapshot.vpns.iter().filter(|v| v.up());
+                    if let Some(v) = up.find(|v| v.ip6_outside.is_some()).cloned() {
+                        match v.ip6_off() {
+                            true => self.ask_ip6(&v.conn_path),
+                            false => self.send(nm::Cmd::LoadVpn(v.conn_path)),
+                        }
                     }
                 }
             }
@@ -2314,7 +2317,7 @@ mod tests {
     fn only_a_yes_keeps_ipv6_in_the_tunnel_and_a_question_no_longer_true_goes() {
         let mut ctx = test_ctx(folder::CLIENT);
         let (mut app, sent) = with_vpns(&["/conn/a"]);
-        app.snapshot.vpns[0].ip6_outside = true;
+        app.snapshot.vpns[0].ip6_outside = Some(wg::Ip6Outside::Off);
         for live in [false, true] {
             app.snapshot.vpns[0].state = if live { nm::VpnState::Up } else { nm::VpnState::Down };
             app.folder_outcome(folder::Outcome::KeepIp6("/conn/a".into()), &ctx);
@@ -2330,9 +2333,27 @@ mod tests {
             assert_eq!(next_cmd(&sent), Ok(keep));
         }
         app.folder_outcome(folder::Outcome::KeepIp6("/conn/a".into()), &ctx);
-        app.snapshot.vpns[0].ip6_outside = false;
+        app.snapshot.vpns[0].ip6_outside = None;
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(app.notices.is_empty());
+    }
+
+    #[test]
+    fn the_ipv6_balloon_opens_the_question_or_the_properties_where_a_yes_would_change_nothing() {
+        for why in [wg::Ip6Outside::Off, wg::Ip6Outside::NotRouted] {
+            let (mut app, sent) = with_vpns(&["/conn/a"]);
+            app.snapshot.vpns[0].state = nm::VpnState::Up;
+            app.snapshot.vpns[0].ip6_outside = Some(why);
+            app.hidden = true;
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.msgs = Some(rx);
+            tx.send((reprisetray::Msg::BalloonClicked(tray::TAG_IP6), None)).unwrap();
+            app.wake();
+            let asks = why == wg::Ip6Outside::Off;
+            assert_eq!((app.hidden, shown(&app).is_some()), (false, asks));
+            let loads = nm::Cmd::LoadVpn("/conn/a".into());
+            assert_eq!(next_cmd(&sent).ok(), (!asks).then_some(loads));
+        }
     }
 
     #[test]

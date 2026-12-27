@@ -1220,6 +1220,11 @@ impl FakeNm {
         self.1 = on;
     }
 
+    #[zbus(property)]
+    fn active_connections(&self) -> Vec<zbus::OwnedObjectPath> {
+        ["/a/lan", "/a/tunnel"].map(|p| zbus::OwnedObjectPath::try_from(p).unwrap()).into()
+    }
+
     fn get_devices(&self) -> Vec<zbus::OwnedObjectPath> {
         vec![zbus::OwnedObjectPath::try_from(DEV).unwrap()]
     }
@@ -1550,6 +1555,9 @@ fn on_bus<T>(
             .serve_at("/ap/both", FakeAp(0x500))
             .serve_at("/a/1", FakeActive(recorded.clone()))
             .serve_at("/a/2", FakeActive(recorded.clone()))
+            .serve_at("/a/lan", FakeLan)
+            .serve_at("/a/tunnel", FakeTunnel)
+            .serve_at("/dev/tunnel", FakeTunnelDevice)
             .serve_at(HOME, FakeProfile::new(recorded.clone(), profile))
             .serve_at("/org/freedesktop/login1/user/self", FakeUser);
         let (server, client) = futures_util::future::join(
@@ -1782,6 +1790,63 @@ impl FakeActive {
     }
 }
 
+/// The cable, which has IPv6.
+struct FakeLan;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
+impl FakeLan {
+    #[zbus(property, name = "Type")]
+    fn kind(&self) -> &str {
+        "802-3-ethernet"
+    }
+
+    #[zbus(property, name = "Default6")]
+    fn default6(&self) -> bool {
+        true
+    }
+}
+
+/// [`HOME`], up on `/dev/tunnel`.
+struct FakeTunnel;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
+impl FakeTunnel {
+    #[zbus(property)]
+    fn connection(&self) -> zbus::OwnedObjectPath {
+        zbus::OwnedObjectPath::try_from(HOME).unwrap()
+    }
+
+    #[zbus(property)]
+    fn devices(&self) -> Vec<zbus::OwnedObjectPath> {
+        vec![zbus::OwnedObjectPath::try_from("/dev/tunnel").unwrap()]
+    }
+
+    #[zbus(property)]
+    fn state(&self) -> u32 {
+        2
+    }
+}
+
+/// It came up with a [`tunnel`] for all IPv4.
+struct FakeTunnelDevice;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
+impl FakeTunnelDevice {
+    fn get_applied_connection(&self, _flags: u32) -> (HashMap<String, Props>, u64) {
+        (tunnel("disabled", &["0.0.0.0/0"]), 1)
+    }
+}
+
+fn tunnel(ip6: &str, allowed: &[&str]) -> HashMap<String, Props> {
+    let allowed: Vec<String> = allowed.iter().map(|a| a.to_string()).collect();
+    let peer = HashMap::from([("allowed-ips".to_string(), Variant::from(allowed))]);
+    profile(vec![
+        ("connection.type", "wireguard".into()),
+        ("wireguard.peers", vec![peer].into()),
+        ("ipv6.method", ip6.to_string().into()),
+    ])
+}
+
 struct FakeRadio;
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
@@ -1925,6 +1990,14 @@ fn a_started_hotspot_is_followed() {
         assert!(calls.contains(&started), "{active}: {calls:?}");
         assert!(calls.contains(&("followed", false)), "{active}: {calls:?}");
     }
+}
+
+#[test]
+fn ipv6_stays_outside_a_tunnel_until_it_connects_again_with_the_saved_change() {
+    let changed = || tunnel("link-local", &["0.0.0.0/0", "::/0"]);
+    let (seen, _) =
+        on_bus(changed, async |c, _| build(c, &Snapshot::default(), &saved(c).await, None).await);
+    assert_eq!(seen.vpns[0].ip6_outside, Some(Ip6Outside::NotRouted));
 }
 
 #[test]

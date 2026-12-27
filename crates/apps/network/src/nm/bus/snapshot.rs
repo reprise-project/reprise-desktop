@@ -25,32 +25,40 @@ fn strings(paths: Vec<zbus::OwnedObjectPath>) -> Vec<String> {
 }
 
 /// None as for [`get_all`].
-async fn read<T>(conn: &Connection, path: &str, iface: &str, method: &str) -> Option<T>
+async fn read<T, B>(conn: &Connection, path: &str, iface: &str, method: &str, body: &B) -> Option<T>
 where
     T: for<'d> zbus::wire::DynamicDeserialize<'d>,
+    B: zbus::export::serde::Serialize + zbus::DynamicType,
 {
     let read = async {
-        let reply = conn.call_method(Some(NAME), path, Some(iface), method, &()).await?;
+        let reply = conn.call_method(Some(NAME), path, Some(iface), method, body).await?;
         reply.body().deserialize()
     };
     read.await.inspect_err(|e: &zbus::Error| log::debug!("{method} on {path} failed: {e}")).ok()
 }
 
 async fn paths(conn: &Connection, path: &str, iface: &str, method: &str) -> Vec<String> {
-    strings(read(conn, path, iface, method).await.unwrap_or_default())
+    strings(read(conn, path, iface, method, &()).await.unwrap_or_default())
 }
 
 /// The `GetSettings` reads go out together, so a rebuild waits one round trip.
 pub(super) async fn saved(conn: &Connection) -> Vec<(String, HashMap<String, Props>)> {
     let list = paths(conn, SETTINGS_PATH, SETTINGS_IFACE, "ListConnections").await;
     join_all(list.into_iter().map(|path| async move {
-        let settings = read(conn, &path, CONNECTION_IFACE, "GetSettings").await?;
+        let settings = read(conn, &path, CONNECTION_IFACE, "GetSettings", &()).await?;
         Some((path, settings))
     }))
     .await
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// The settings that `device` runs with, which need no permission.
+async fn applied(conn: &Connection, device: &str) -> Option<HashMap<String, Props>> {
+    let (settings, _version): (_, u64) =
+        read(conn, device, DEVICE_IFACE, "GetAppliedConnection", &0u32).await?;
+    Some(settings)
 }
 
 async fn get_all_of(conn: &Connection, paths: Vec<String>, iface: &str) -> Vec<(String, Props)> {
@@ -79,7 +87,8 @@ pub(super) async fn build(
         paths(conn, MANAGER_PATH, NAME, "GetDevices"),
         get_all_of(conn, active_paths, ACTIVE_IFACE),
     );
-    let mut vpns = saved_vpns(saved);
+    let ip6_route = actives.iter().any(|(_, props)| holds_ip6_route(props));
+    let mut vpns = saved_vpns(saved, ip6_route);
 
     let mut vpn_states = HashMap::new();
     let primary_active = object(&manager_props, "PrimaryConnection");
@@ -93,6 +102,14 @@ pub(super) async fn build(
                 2 => VpnState::Up,
                 _ => VpnState::Down,
             };
+            // A change to the saved settings counts once the tunnel connects again.
+            if state == VpnState::Up
+                && let Some(vpn) = vpns.iter_mut().find(|v| v.conn_path == conn_path)
+                && let Some(device) = object_paths(&props, "Devices").first()
+                && let Some(applied) = applied(conn, device).await
+            {
+                vpn.ip6_outside = crate::wg::ip6_outside(&applied, ip6_route);
+            }
             // A profile going down while it comes up again has two active connections.
             let seen: &mut VpnState = vpn_states.entry(conn_path).or_default();
             *seen = (*seen).max(state);

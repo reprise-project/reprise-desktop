@@ -190,8 +190,8 @@ fn vpn_status(v: &nm::Vpn) -> String {
         nm::VpnState::Down => tr!("folder-disconnected"),
     };
     match v.ip6_outside {
-        true => tr!("folder-ip6-outside", state = state),
-        false => state,
+        Some(_) => tr!("folder-ip6-outside", state = state),
+        None => state,
     }
 }
 
@@ -246,7 +246,7 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
                 (tr!("folder-connect"), Outcome::VpnUp(conn.clone()))
             };
             let (mut items, mut actions) = (vec![item(&label, true)], vec![Some(out)]);
-            if vpn.is_some_and(|v| v.ip6_outside) {
+            if vpn.is_some_and(nm::Vpn::ip6_off) {
                 items.push(item(&tr!("folder-keep-ip6"), true));
                 actions.push(Some(Outcome::KeepIp6(conn.clone())));
             }
@@ -316,7 +316,7 @@ fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> 
                 true => (tr!("folder-task-disconnect"), Some(Outcome::VpnDown(conn.clone()))),
                 false => (tr!("folder-task-connect"), Some(Outcome::VpnUp(conn.clone()))),
             });
-            if vpn.is_some_and(|v| v.ip6_outside) {
+            if vpn.is_some_and(nm::Vpn::ip6_off) {
                 t.push((tr!("folder-task-keep-ip6"), Some(Outcome::KeepIp6(conn.clone()))));
             }
             t.push((tr!("folder-task-delete"), Some(Outcome::VpnDelete(conn.clone()))));
@@ -1539,13 +1539,20 @@ mod tests {
     #[test]
     fn a_tunnel_with_ipv6_outside_says_so_and_each_menu_offers_to_keep_it_in() {
         let mut s = snapshot();
-        s.vpns[0].ip6_outside = true;
+        s.vpns[0].ip6_outside = Some(crate::wg::Ip6Outside::Off);
         let (rows, cells) = rows_for(&s);
         assert_eq!(cells[2].cells[2], "Disconnected, IPv6 not in the tunnel");
         let keep = Some(Outcome::KeepIp6("/settings/7".into()));
         assert_eq!(context_menu(&rows[2], &s).1[1], keep);
         assert_eq!(tasks(Some(&rows[2]), &s)[OWN + 1].1, keep);
         assert_eq!(shell::commands(Some(&rows[2]), &s)[1].2, keep);
+
+        s.vpns[0].ip6_outside = Some(crate::wg::Ip6Outside::NotRouted);
+        let (rows, cells) = rows_for(&s);
+        assert_eq!(cells[2].cells[2], "Disconnected, IPv6 not in the tunnel");
+        assert!(!context_menu(&rows[2], &s).1.contains(&keep), "it would change nothing");
+        assert!(!tasks(Some(&rows[2]), &s).iter().any(|(_, out)| *out == keep));
+        assert!(!shell::commands(Some(&rows[2]), &s).iter().any(|c| c.2 == keep));
     }
 
     #[test]
