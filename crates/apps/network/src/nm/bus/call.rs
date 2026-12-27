@@ -56,6 +56,12 @@ impl From<String> for Failure {
     }
 }
 
+impl From<reprisebus::airplane::Failed> for Failure {
+    fn from(failed: reprisebus::airplane::Failed) -> Failure {
+        Failure::Text(repriseapp::airplane::why(failed))
+    }
+}
+
 impl From<&str> for Failure {
     fn from(text: &str) -> Failure {
         Failure::Text(text.into())

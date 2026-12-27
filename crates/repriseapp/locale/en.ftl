@@ -247,3 +247,13 @@ font-size-range = Type a whole number of points from 1 to { NUMBER($max, useGrou
 ## The Properties of another item were asked for while an open sheet has changes. name is the open sheet's item.
 discard-changes = Discard the changes for { $name }?
 discard = &Discard
+
+## Why airplane mode, or one radio, could not be turned on or off
+airplane-busy = Another airplane mode change is still running.
+# A line for each radio that did not turn. $why is a sentence.
+airplane-radio =
+    { $radio ->
+        [wlan] Wi-Fi: { $why }
+        [wwan] Mobile broadband: { $why }
+       *[bluetooth] Bluetooth: { $why }
+    }

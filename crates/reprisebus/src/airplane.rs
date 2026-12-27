@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use zbus::{Connection, Proxy};
 
+use crate::polkit::Told;
 use crate::rfkill::{self, Kind, Switch};
 
 pub(crate) const NM: &str = "org.freedesktop.NetworkManager";
@@ -92,6 +93,21 @@ pub fn mode(
     switches: Vec<Switch>,
 ) -> Option<Mode> {
     Now { wifi, wwan, radio_flags, switches }.mode()
+}
+
+/// Why a change was not made, or not whole.
+#[derive(Debug)]
+pub enum Failed {
+    /// Another turn held the lock past [`LOCK_WAIT`].
+    Busy,
+    /// The kinds that did not turn.
+    Radios(Vec<(Kind, Why)>),
+}
+
+#[derive(Debug)]
+pub enum Why {
+    Rfkill(std::io::Error),
+    NetworkManager(Told),
 }
 
 const KINDS: [Kind; 3] = [Kind::Wlan, Kind::Wwan, Kind::Bluetooth];
@@ -210,8 +226,8 @@ async fn observe(memory: &Path, now: impl Future<Output = Now>) -> Option<Mode> 
     mode
 }
 
-/// Err with what failed. Changes nothing under a hardware kill, or when it already is as asked.
-pub async fn set(conn: &Connection, on: bool) -> Result<(), String> {
+/// Changes nothing under a hardware kill, or when it already is as asked.
+pub async fn set(conn: &Connection, on: bool) -> Result<(), Failed> {
     settle(&memory_path(), Now::read(conn), asked(on), |c| exec(conn, c)).await?;
     Ok(())
 }
@@ -223,7 +239,7 @@ fn asked(on: bool) -> impl FnOnce(&Now) -> Option<bool> {
 }
 
 /// The mode afterwards.
-pub async fn toggle(conn: &Connection) -> Result<Mode, String> {
+pub async fn toggle(conn: &Connection) -> Result<Mode, Failed> {
     let pick = |now: &Now| (!now.killed()).then(|| now.soft().any_on());
     Ok(match settle(&memory_path(), Now::read(conn), pick, |c| exec(conn, c)).await? {
         Some(true) => Mode::On,
@@ -263,9 +279,9 @@ async fn settle<F>(
     now: impl Future<Output = Now>,
     pick: impl FnOnce(&Now) -> Option<bool>,
     exec: impl FnMut(Change) -> F,
-) -> Result<Option<bool>, String>
+) -> Result<Option<bool>, Failed>
 where
-    F: Future<Output = Result<(), String>>,
+    F: Future<Output = Result<(), Why>>,
 {
     let _lock = Lock::take(memory, LOCK_WAIT).await?;
     let now = now.await;
@@ -295,7 +311,7 @@ pub struct WifiTurn {
 }
 
 /// None flips it.
-pub async fn turn_wifi(conn: &Connection, on: Option<bool>) -> Result<WifiTurn, String> {
+pub async fn turn_wifi(conn: &Connection, on: Option<bool>) -> Result<WifiTurn, Failed> {
     let now = Now::read(conn).await;
     let on = on.unwrap_or(!now.wifi_on());
     failures(run(radio(&now, Kind::Wlan, on), |c| exec(conn, c)).await)?;
@@ -322,49 +338,39 @@ fn changes(now: Radios, want: Radios, on: bool) -> Vec<(Kind, bool)> {
     .collect()
 }
 
-fn radio_name(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Wlan => "Wi-Fi",
-        Kind::Wwan => "Mobile broadband",
-        Kind::Bluetooth => "Bluetooth",
-    }
-}
-
 /// The kinds that failed, with why. After a failure the kind's later changes are skipped, so its
 /// soft block and NetworkManager's switch never disagree.
-async fn run<F>(changes: Vec<Change>, mut exec: impl FnMut(Change) -> F) -> Vec<(Kind, String)>
+async fn run<F>(changes: Vec<Change>, mut exec: impl FnMut(Change) -> F) -> Vec<(Kind, Why)>
 where
-    F: Future<Output = Result<(), String>>,
+    F: Future<Output = Result<(), Why>>,
 {
-    let mut failed: Vec<(Kind, String)> = Vec::new();
+    let mut failed: Vec<(Kind, Why)> = Vec::new();
     for change in changes {
         if failed.iter().any(|(k, _)| *k == change.kind()) {
             continue;
         }
         if let Err(e) = exec(change).await {
-            log::warn!("airplane mode: {change:?} failed: {e}");
+            log::warn!("airplane mode: {change:?} failed: {e:?}");
             failed.push((change.kind(), e));
         }
     }
     failed
 }
 
-fn failures(failed: Vec<(Kind, String)>) -> Result<(), String> {
-    if failed.is_empty() {
-        return Ok(());
+fn failures(failed: Vec<(Kind, Why)>) -> Result<(), Failed> {
+    match failed.is_empty() {
+        true => Ok(()),
+        false => Err(Failed::Radios(failed)),
     }
-    let lines: Vec<String> =
-        (failed.into_iter()).map(|(kind, e)| format!("{}: {e}", radio_name(kind))).collect();
-    Err(lines.join("\n"))
 }
 
-async fn exec(conn: &Connection, change: Change) -> Result<(), String> {
+async fn exec(conn: &Connection, change: Change) -> Result<(), Why> {
     match change {
         Change::Nm(kind, on) => {
             let key = if kind == Kind::Wlan { WIFI_KEY } else { WWAN_KEY };
-            set_nm(conn, key, on).await
+            set_nm(conn, key, on).await.map_err(Why::NetworkManager)
         }
-        Change::Rfkill(kind, on) => rfkill::set_blocked(kind, !on).map_err(|e| e.to_string()),
+        Change::Rfkill(kind, on) => rfkill::set_blocked(kind, !on).map_err(Why::Rfkill),
     }
 }
 
@@ -385,13 +391,16 @@ impl Change {
     }
 }
 
-async fn set_nm(conn: &Connection, key: &str, on: bool) -> Result<(), String> {
+async fn set_nm(conn: &Connection, key: &str, on: bool) -> Result<(), Told> {
     let set = async {
         let nm = Proxy::new(conn, NM, NM_PATH, NM).await?;
         Ok(nm.set_property(key, on).await?)
     };
     set.await.map_err(|e: zbus::Error| {
-        crate::error::message(&e).map_or_else(|| e.to_string(), str::to_owned)
+        match crate::error::name(&e).is_some_and(|n| n.ends_with(".PermissionDenied")) {
+            true => Told::NotAllowed,
+            false => crate::error::words(&e),
+        }
     })
 }
 
@@ -409,8 +418,6 @@ struct Lock {
 const LOCK_RETRY: Duration = Duration::from_millis(20);
 /// For another program's turn.
 const LOCK_WAIT: Duration = Duration::from_secs(30);
-/// When another turn held the lock past [`LOCK_WAIT`].
-pub const BUSY: &str = "Another airplane mode change is still running.";
 
 impl Lock {
     fn open(memory: &Path) -> std::io::Result<File> {
@@ -425,9 +432,9 @@ impl Lock {
         Some(Lock { _file: file })
     }
 
-    /// None, logged, when the lock cannot be had, and the turn goes ahead without it; Err([`BUSY`])
-    /// when another turn holds it past `wait`.
-    async fn take(memory: &Path, wait: Duration) -> Result<Option<Lock>, String> {
+    /// None, logged, when the lock cannot be had, and the turn goes ahead without it. Err only when
+    /// another turn holds it past `wait`.
+    async fn take(memory: &Path, wait: Duration) -> Result<Option<Lock>, Failed> {
         let until = std::time::Instant::now() + wait;
         let opened = memory
             .parent()
@@ -444,7 +451,7 @@ impl Lock {
             match file.try_lock() {
                 Ok(()) => return Ok(Some(Lock { _file: file })),
                 Err(TryLockError::WouldBlock) if std::time::Instant::now() >= until => {
-                    return Err(BUSY.into());
+                    return Err(Failed::Busy);
                 }
                 Err(TryLockError::WouldBlock) => {
                     async_io::Timer::after(LOCK_RETRY).await;
@@ -717,10 +724,10 @@ mod tests {
     /// Fails the Wi-Fi soft block as a missing `/dev/rfkill` would.
     fn without_wifi_rfkill(
         m: &mut Machine,
-    ) -> impl FnMut(Change) -> std::future::Ready<Result<(), String>> + '_ {
+    ) -> impl FnMut(Change) -> std::future::Ready<Result<(), Why>> + '_ {
         move |c| {
             std::future::ready(if c == Change::Rfkill(Kind::Wlan, c.on()) {
-                Err("No such file or directory".into())
+                Err(Why::Rfkill(std::io::ErrorKind::NotFound.into()))
             } else {
                 m.apply(&[c]);
                 Ok(())
@@ -738,7 +745,8 @@ mod tests {
         let mut m = held();
         let now = m.now();
         let r = zbus::block_on(settle(&path, ready(now), asked(true), without_wifi_rfkill(&mut m)));
-        assert_eq!(r, Err("Wi-Fi: No such file or directory".into()));
+        let Err(Failed::Radios(failed)) = r else { panic!("{r:?}") };
+        assert!(matches!(failed[..], [(Kind::Wlan, Why::Rfkill(_))]), "{failed:?}");
         assert!(m.user_wifi, "NetworkManager's switch stays on");
         assert_eq!(m.now().mode(), Some(Mode::Off), "Wi-Fi is still on");
         brought_back(&path, m.now().soft());
@@ -851,7 +859,7 @@ mod tests {
         m
     }
 
-    fn applied(m: &RefCell<Machine>) -> impl FnMut(Change) -> Ready<Result<(), String>> + '_ {
+    fn applied(m: &RefCell<Machine>) -> impl FnMut(Change) -> Ready<Result<(), Why>> + '_ {
         |c| {
             m.borrow_mut().apply(&[c]);
             ready(Ok(()))
@@ -874,7 +882,7 @@ mod tests {
         store(&path, kept_radios);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "wifi\nbluetooth\n");
         let off = settle(&path, ready(m.borrow().now()), asked(false), applied(&m));
-        assert_eq!(zbus::block_on(off), Ok(Some(false)));
+        assert_eq!(zbus::block_on(off).unwrap(), Some(false));
         assert_eq!(m.borrow().now().soft(), kept_radios);
         assert!(!path.exists(), "read once");
         assert_eq!(recall(&path), Radios::ALL);
@@ -892,7 +900,7 @@ mod tests {
             ready(Ok(()))
         };
         let on = settle(&path, ready(three_radios().now()), asked(true), exec);
-        assert_eq!(zbus::block_on(on), Ok(Some(true)));
+        assert_eq!(zbus::block_on(on).unwrap(), Some(true));
         assert_eq!(seen[0], Some(Mode::Off), "Wi-Fi is off, the rest still on");
         assert_eq!(kept(&path), Some(Radios::ALL));
     }
@@ -904,7 +912,7 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let held = Lock::try_take(&path).expect("free at first");
         let wait = Lock::take(&path, Duration::from_millis(60));
-        assert_eq!(zbus::block_on(wait).err().as_deref(), Some(BUSY));
+        assert!(matches!(zbus::block_on(wait), Err(Failed::Busy)));
         drop(held);
         let free = Lock::take(&path, Duration::from_millis(60));
         assert!(matches!(zbus::block_on(free), Ok(Some(_))));
@@ -962,8 +970,8 @@ mod tests {
             };
             settle(path, async move { m.borrow().now() }, asked(false), exec)
         };
-        let both = zbus::block_on(futures_lite::future::zip(turn_off(), turn_off()));
-        assert_eq!(both, (Ok(Some(false)), Ok(None)), "the second finds Wi-Fi on");
+        let (a, b) = zbus::block_on(futures_lite::future::zip(turn_off(), turn_off()));
+        assert_eq!((a.unwrap(), b.unwrap()), (Some(false), None), "the second finds Wi-Fi on");
         assert_eq!(m.borrow().now().soft(), WIFI, "the modem and Bluetooth stay off");
     }
 

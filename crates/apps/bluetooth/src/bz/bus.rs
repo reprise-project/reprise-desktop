@@ -305,7 +305,8 @@ fn commands(
                     let _ = obex.send(cmd).await;
                 }
                 Cmd::Airplane(on) => {
-                    if let Err(body) = reprisebus::airplane::set(&bus, on).await {
+                    if let Err(failed) = reprisebus::airplane::set(&bus, on).await {
+                        let body = repriseapp::airplane::why(failed);
                         log::warn!("{cmd:?} failed: {body}");
                         poster.post(BzMsg::Failed { cmd, body });
                     }
