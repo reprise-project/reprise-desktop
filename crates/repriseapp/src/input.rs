@@ -23,7 +23,8 @@ thread_local! {
     static CAPS_LOCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// As the compositor last said. A change redraws every window.
+/// As the compositor last said, false while no window of the program has the keyboard. A change
+/// redraws every window.
 pub fn caps_lock() -> bool {
     CAPS_LOCK.with(|c| c.get())
 }
@@ -185,6 +186,7 @@ impl Host {
     }
 
     fn lose_keyboard(&mut self, id: WinId) {
+        self.kb_settle = true;
         if self.focus == Some(id) {
             self.focus = None;
         }
@@ -199,8 +201,8 @@ impl Host {
         self.send(id, Event::Focus(false));
     }
 
-    /// After a turn with a deferred keyboard leave: the focused window lost the keyboard
-    /// unless it went to one of its own surfaces.
+    /// After a turn in which the keyboard left a window: the focused window lost it unless it
+    /// went to one of its own surfaces.
     pub(crate) fn settle_keyboard(&mut self) {
         if !std::mem::take(&mut self.kb_settle) {
             return;
@@ -209,6 +211,10 @@ impl Host {
             && self.kb_on.as_ref().map(|(_, id)| *id) != Some(f)
         {
             self.lose_keyboard(f);
+        }
+        // No one tells a program without the keyboard that Caps Lock went off.
+        if self.focus.is_none() && CAPS_LOCK.take() {
+            self.slots.iter_mut().for_each(crate::Slot::mark_dirty);
         }
     }
 

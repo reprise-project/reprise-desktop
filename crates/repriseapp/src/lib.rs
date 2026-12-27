@@ -473,8 +473,7 @@ struct Host {
     /// The surface the keyboard is on and the window it counts for: a window's menu popups
     /// count for the window.
     kb_on: Option<(wl_surface::WlSurface, WinId)>,
-    /// The keyboard left a window whose menu is open: `settle_keyboard` decides after the turn
-    /// where it went.
+    /// The keyboard left a window: `settle_keyboard` decides after the turn where it went.
     kb_settle: bool,
     /// The last input was a key, not a pointer press, counting a start from the keyboard: a window
     /// opened now underlines its access keys.
