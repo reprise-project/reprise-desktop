@@ -68,8 +68,8 @@ impl SlotAccess {
             then = next;
             now
         });
-        if let Some(then) = then {
-            adapter.update_if_active(|| then);
+        if let Some(tree) = then {
+            adapter.update_if_active(|| state.published.update(tree));
         }
         self.window_focus(focused);
     }

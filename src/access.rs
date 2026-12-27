@@ -444,8 +444,8 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
             then = next;
             now
         });
-        if let Some(u) = then {
-            slot.adapter.update_if_active(|| u);
+        if let Some(t) = then {
+            slot.adapter.update_if_active(|| published.update(t));
         }
     }
     let shown = slots.iter_mut().map(|x| (x.surface, &mut x.published));
@@ -455,23 +455,21 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
     state.access.slots = slots;
 }
 
-/// The update bringing the adapter to `t`, and one to send right after. A reader announces no alert
-/// in an adapter's first tree, so that is a bare root for the balloons, the on-screen panel and the
-/// prompt notice.
+/// [`Published::update_waiting`], where the first tree of a surface of alerts is a bare root: a
+/// reader announces none that stands in it.
 fn staged(
     surface: Surface,
     published: &mut Published,
     t: Tree,
     focused: bool,
-) -> (TreeUpdate, Option<TreeUpdate>) {
+) -> (TreeUpdate, Option<Tree>) {
     let alerts = matches!(surface, Surface::Balloons | Surface::Osd | Surface::PromptNotice);
     let bare = (alerts && !published.is_live()).then(|| t.get(ROOT).cloned()).flatten();
     let Some(mut root) = bare else {
         return published.update_waiting(t, !focused);
     };
     root.clear_children();
-    let bare = published.update(Tree::new(root));
-    (bare, Some(published.update(t)))
+    (published.update(Tree::new(root)), Some(t))
 }
 
 /// The surface losing the focus is told first, so a reader hears the two in order.
@@ -1417,7 +1415,7 @@ mod tests {
         assert!(first.tree.is_some(), "the adapter's first tree");
         assert_eq!(first.nodes.len(), 1, "the root alone");
         assert!(first.nodes[0].1.children().is_empty());
-        let then = then.expect("the full tree right after");
+        let then = published.update(then.expect("the full tree right after"));
         assert!(then.tree.is_none(), "an update of the held tree");
         assert!(then.nodes.iter().any(|(_, n)| n.role() == Role::Alert));
         let (later, none) = staged(Surface::Balloons, &mut published, t, false);

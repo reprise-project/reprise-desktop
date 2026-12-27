@@ -383,22 +383,21 @@ impl Published {
         }
     }
 
-    /// [`Published::update`] where a window that `waits` without the keyboard asks aloud, as no
-    /// reader goes there: by a second update, since an adapter's first tree speaks nothing.
+    /// [`Published::update`] where a window that `waits` without the keyboard asks aloud, which
+    /// takes a second tree: `update` to it only as the adapter, which may start over, takes it.
     pub fn update_waiting(
         &mut self,
         mut tree: Tree,
         waits: bool,
-    ) -> (accesskit::TreeUpdate, Option<accesskit::TreeUpdate>) {
+    ) -> (accesskit::TreeUpdate, Option<Tree>) {
         if !waits || self.heard {
             return (self.update(tree), None);
         }
         let first = (!self.is_live()).then(|| self.update(tree.clone()));
         tree.ask_aloud();
-        let aloud = self.update(tree);
         match first {
-            Some(first) => (first, Some(aloud)),
-            None => (aloud, None),
+            Some(first) => (first, Some(tree)),
+            None => (self.update(tree), None),
         }
     }
 
@@ -1924,7 +1923,8 @@ mod tests {
         assert_eq!(spoken(&first), None, "a first tree speaks nothing");
         let said =
             "Run As\nType it.\nThis window does not have the keyboard. Switch to it to answer.";
-        assert_eq!(aloud.as_ref().and_then(spoken).as_deref(), Some(said));
+        let aloud = p.update(aloud.expect("a second tree"));
+        assert_eq!(spoken(&aloud).as_deref(), Some(said));
         p.window_focus(true);
         assert!(p.update_waiting(asks(), false).1.is_none());
         p.window_focus(false);
@@ -1933,7 +1933,8 @@ mod tests {
         p.update(asks());
         assert_eq!(spoken(&p.update_waiting(asks(), true).0).as_deref(), Some(said));
         let mut p = Published::default();
-        assert_eq!(p.update_waiting(tree(None), true).1.as_ref().and_then(spoken), None);
+        let (_, aloud) = p.update_waiting(tree(None), true);
+        assert_eq!(spoken(&p.update(aloud.expect("a second tree"))), None);
     }
 
     #[test]
