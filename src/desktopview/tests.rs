@@ -3294,9 +3294,10 @@ fn a_launcher_takes_a_drag_of_files_but_no_web_addresses_and_none_that_a_page_na
         }
         h.roundtrip(&mut c);
         h.until("the drag ends", |s| !s.drag_running());
-        if takes && list.starts_with("file") {
-            h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
-            assert_eq!(c.side.source_ends, [true], "the launcher took the drop");
+        let opens = takes && list.starts_with("file");
+        h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
+        assert_eq!(c.side.source_ends, [opens], "{mimes:?} {list}: the launcher took the drop");
+        if opens {
             assert_eq!(c.side.source_sends, [URI_LIST], "the list is read once");
         }
         c.side.source_targets.clear();
