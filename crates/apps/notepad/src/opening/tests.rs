@@ -28,9 +28,15 @@ fn held_open() -> (Notepad, std::sync::mpsc::Sender<()>) {
     (np, go)
 }
 
-fn landed(np: &mut Notepad) {
+/// The reply to the wake that the open landed on.
+fn landed(np: &mut Notepad) -> repriseapp::Reply {
     let until = Instant::now() + Duration::from_secs(30);
-    while np.take_opening().is_none() {
+    let mut ctx = test_ctx();
+    loop {
+        let reply = np.event(MAIN, Event::Wake, &mut ctx);
+        if !np.opening() {
+            return reply;
+        }
         assert!(Instant::now() < until, "the open never landed");
         std::thread::yield_now();
     }
@@ -127,12 +133,10 @@ fn a_recovered_text_landing_while_an_open_is_out_opens_in_a_notepad_of_its_own()
     np.open_gate = Some(gate);
     np.open_within(path, None, Missing::Asks, Duration::ZERO);
     home.send(()).expect("release home");
-    go.send(()).expect("release the open");
-    ended(&go);
     let read = np.home().send(|| ()).wait(Duration::from_secs(30));
     assert!(read.is_some(), "the recovery file was read");
-    let reply = np.event(MAIN, Event::Wake, &mut test_ctx());
-    assert_eq!(reply.spawn, vec![crate::file::recovered_argv(&kept)]);
+    go.send(()).expect("release the open");
+    assert_eq!(landed(&mut np).spawn, vec![crate::file::recovered_argv(&kept)]);
     assert_eq!(np.edit.text(), "new");
     assert_eq!(np.rescued, None, "the opened file's save leaves the recovery file");
 }
