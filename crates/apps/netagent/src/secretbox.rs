@@ -112,11 +112,11 @@ impl SecretBox {
                     .enabled(remember.greyed.is_none()),
             );
             y += CHECK;
-            let note = lines("note", y + NOTE_GAP, note);
-            if note.rect.height > 0 {
+            if !note.is_empty() {
+                let note = lines("note", y + NOTE_GAP, note);
                 y = note.rect.bottom();
+                items.push(note);
             }
-            items.push(note);
             y += STATUS_GAP;
         }
         let status_h = LINE_H * if vpn { 1 } else { 2 };

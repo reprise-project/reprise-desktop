@@ -171,8 +171,8 @@ pub fn sample_theme(
     t
 }
 
-/// A line for each item of `build`'s forms that runs over, in each look, face and text size, each
-/// closing button that [`small_room`] cuts off, and each unnamed control.
+/// A line for each unnamed control of `build`'s forms and, in each look, face and text size, each
+/// item that runs over, form that scrolls at its own size and closing button off [`small_room`].
 pub fn form_overflows(
     mut build: impl FnMut(Interface, &Theme, &TextRenderer) -> Vec<(String, controls::form::Form)>,
 ) -> Vec<String> {
@@ -189,6 +189,9 @@ pub fn form_overflows(
             let px = theme.fonts.size_px;
             for (id, by) in form.overflows(text, px) {
                 over.push((name.clone(), id, by));
+            }
+            if let Some((id, by)) = scrolls_whole(form.clone(), text, px) {
+                over.push((format!("{name}, scrolls at its own size"), id, by));
             }
             if let Some((id, by)) = below_small_room(form, i, text, px) {
                 over.push((format!("{name}, below a small screen's edge"), id, by));
@@ -313,6 +316,27 @@ fn below_small_room(
         })
         .map(|it| (it.id, u.rect(it.rect).bottom() - room.1))
         .filter(|&(_, by)| by > 0)
+        .max_by_key(|&(_, by)| by)
+}
+
+/// The item furthest out of the view of a `form` that scrolls in a window of its own size, and by
+/// how many px.
+fn scrolls_whole(
+    mut form: controls::form::Form,
+    text: &TextRenderer,
+    px: u32,
+) -> Option<(&'static str, i32)> {
+    let mut fit = form.fit.take()?;
+    let whole = fit.whole(&mut form);
+    fit.fit(&mut form, whole, text, px);
+    if !fit.scrolls(&form) {
+        return None;
+    }
+    let (u, clip) = (form.units(), fit.clip(&form));
+    (form.items.iter())
+        .filter(|it| form.clip_of(it).is_some())
+        .map(|it| (it.id, u.rect(form.flowed(it))))
+        .map(|(id, r)| (id, (r.bottom() - clip.bottom()).max(r.right() - clip.right())))
         .max_by_key(|&(_, by)| by)
 }
 
