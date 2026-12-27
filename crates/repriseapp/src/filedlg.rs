@@ -586,7 +586,7 @@ enum Deleting {
     },
     /// Measured against their Recycle Bins, with the folders among them.
     Measured(TooBig, Vec<PathBuf>),
-    /// Deleted, up to the first failure.
+    /// Deleted, up to the first failure, or refused unasked.
     Done(Result<(), (PathBuf, std::io::Error)>),
 }
 
@@ -1764,6 +1764,9 @@ impl Host {
             return;
         }
         self.spawn_delete(move || {
+            if let Err(refused) = dialogops::deletable(&paths) {
+                return Deleting::Done(Err(refused));
+            }
             let others = reprisefs::owners::others(&paths);
             let mut mode = dialogops::delete_mode(&paths, shift);
             mode.ask |= others.ask();

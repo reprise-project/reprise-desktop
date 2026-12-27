@@ -62,6 +62,15 @@ pub fn rename(
     }
 }
 
+/// Err for the first of `paths` that no Delete takes, so nothing is asked about it: a mounted
+/// drive's root or a btrfs subvolume.
+pub fn deletable(paths: &[PathBuf]) -> Result<(), (PathBuf, io::Error)> {
+    for path in paths {
+        crate::ops::refuse_mount_point(path).map_err(|e| (path.clone(), e))?;
+    }
+    Ok(())
+}
+
 /// Stats each item and its mount, so a host runs it off its loop.
 pub fn delete_mode(paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
     mode_in(trash::Bins::system().as_ref(), paths, shift)

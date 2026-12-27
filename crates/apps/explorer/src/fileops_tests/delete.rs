@@ -1038,6 +1038,25 @@ fn delete_on_a_drive_with_no_recycle_bin_says_so() {
 }
 
 #[test]
+fn delete_on_a_mounted_drives_root_is_refused_unasked() {
+    type Ask = fn(&mut Explorer, PathBuf, &mut Ctx) -> Reply;
+    let asks: [Ask; 3] = [
+        |ex, _, ctx| ex.confirm_delete(false, ctx),
+        |ex, path, ctx| ex.confirm_node_delete(path, "proc".into(), false, ctx),
+        |ex, path, ctx| ex.confirm_delete_paths(vec![path], false, ctx),
+    ];
+    for ask in asks {
+        let _home = OwnBin::new();
+        let (mut ctx, mut ex) = folder_window("/");
+        ex.sv.selection.set_only(ex.index_of(Path::new("/proc")));
+        ask(&mut ex, "/proc".into(), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        let Some(Dialog::Message { text, .. }) = ex.dialog() else { panic!("no box says why") };
+        assert_eq!(text, "Cannot delete 'proc': /proc is the root of a mounted drive.");
+    }
+}
+
+#[test]
 fn delete_on_a_network_share_asks_once_to_delete_for_good() {
     let home = OwnBin::new();
     let share = home.path().join("gvfs");
