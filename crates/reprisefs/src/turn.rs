@@ -279,7 +279,8 @@ fn write_over(
 }
 
 fn is_still(path: &Path, read: &Metadata) -> bool {
-    std::fs::metadata(path).is_ok_and(|m| Stamp::of(&m) == Stamp::of(read))
+    let now = std::fs::canonicalize(path).and_then(|at| crate::ops::stat_now(&at));
+    now.is_ok_and(|m| Stamp::of(&m) == Stamp::of(read))
 }
 
 fn fingerprint(bytes: &[u8]) -> u64 {
@@ -686,16 +687,27 @@ mod tests {
 
     #[test]
     fn a_picture_written_while_it_turns_keeps_that_write_and_is_named() {
-        let t = tempfile::tempdir().unwrap();
-        let path = t.file("a.jpg", jpeg());
-        crate::ops::AFTER_STAT.set(Some(|p| std::fs::write(p, "newer").unwrap()));
-        let turned = turn_all(std::slice::from_ref(&path), true);
-        crate::ops::AFTER_STAT.set(None);
-        assert!(turned.undos.is_empty());
-        assert!(matches!(turned.left[..], [(_, NotTurned::Changed)]));
-        assert_eq!(std::fs::read(&path).unwrap(), b"newer");
-        let kept = std::fs::read_dir(t.path()).unwrap().count();
-        assert_eq!(kept, 1, "no half-written copy stays");
+        // A share tells of a save on another computer once it is asked.
+        for shared in [false, true] {
+            let t = tempfile::tempdir().unwrap();
+            let path = t.file("a.jpg", jpeg());
+            let save = |p: &Path| std::fs::write(p, "newer").unwrap();
+            let at = path.clone();
+            let other = shared
+                .then(|| crate::testfs::dead::during("ask", &path, move || save(&at)))
+                .or_else(|| {
+                    crate::ops::AFTER_STAT.set(Some(save));
+                    None
+                });
+            let turned = turn_all(std::slice::from_ref(&path), true);
+            crate::ops::AFTER_STAT.set(None);
+            other.into_iter().for_each(|o| o.join().expect("the server is asked"));
+            assert!(turned.undos.is_empty());
+            assert!(matches!(turned.left[..], [(_, NotTurned::Changed)]));
+            assert_eq!(std::fs::read(&path).unwrap(), b"newer");
+            let kept = std::fs::read_dir(t.path()).unwrap().count();
+            assert_eq!(kept, 1, "no half-written copy stays");
+        }
     }
 
     #[test]
