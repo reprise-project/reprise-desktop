@@ -255,7 +255,11 @@ impl Failure {
             Failure::Refused(e) => (tr!("email-not-opened"), e.to_string()),
             Failure::Start { name, error } => (
                 tr!("email-not-opened"),
-                tr!("email-start-failed", name = name.as_str(), error = error.to_string()),
+                tr!(
+                    "email-start-failed",
+                    name = name.as_str(),
+                    error = reprisekit::ioerr::start_why(error)
+                ),
             ),
         }
     }

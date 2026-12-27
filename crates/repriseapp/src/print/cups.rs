@@ -494,7 +494,7 @@ pub fn options_of(g: &ipp::Group) -> Options {
 /// The job id.
 pub fn print(server: &Server, user: &str, queue: &str, mut job: Job) -> Result<i32, Error> {
     let req = print_request(queue, &job);
-    let len = spooled(&mut job.pdf).map_err(|e| Error::Spool(e.to_string()))?;
+    let len = spooled(&mut job.pdf).map_err(|e| Error::Spool(reprisekit::ioerr::why_ended(&e)))?;
     send_job(server, user, queue, req, &mut job.pdf, len)
 }
 

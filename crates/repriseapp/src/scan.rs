@@ -272,7 +272,7 @@ impl From<subprocess::Error> for Error {
                 Error::Missing
             }
             subprocess::Error::Spawn(e) | subprocess::Error::Wait(e) => {
-                Error::Failed(e.to_string())
+                Error::Failed(reprisekit::ioerr::why_ended(&e))
             }
             subprocess::Error::Timeout => Error::Timeout,
             subprocess::Error::TooMuch => Error::TooLarge,
