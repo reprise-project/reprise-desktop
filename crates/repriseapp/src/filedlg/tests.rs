@@ -270,13 +270,16 @@ fn a_memory_file_that_does_not_answer_keeps_the_last_read() {
     let (opened, ended) = std::sync::mpsc::channel::<()>();
     let fifo = file.clone();
     std::thread::spawn(move || {
-        if ended.recv_timeout(Duration::from_secs(10)).is_err() {
+        if ended.recv_timeout(reprisebus::testbus::CEILING).is_err() {
             std::fs::write(&fifo, "").ok();
         }
     });
     let start = std::time::Instant::now();
     let dlg = h.open_last(at(&own), open_fields(), u);
-    assert!(start.elapsed() < Duration::from_secs(5), "the open waited on the memory file");
+    assert!(
+        start.elapsed() < reprisebus::testbus::CEILING / 2,
+        "the open waited on the memory file"
+    );
     assert_eq!(dlg.remembered(), list, "the last read");
     assert_eq!(shown(&h), own);
     opened.send(()).unwrap();
@@ -2732,7 +2735,7 @@ fn a_chevrons_folders_land_off_the_loop_and_a_held_read_holds_nothing_up() {
     assert!(!h.land_chevron(&mut dlg) && h.chevron.is_some(), "still reading");
     drop(dlg);
     drop(h);
-    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert!(started.elapsed() < testbus::CEILING / 2);
     gate.send(()).ok();
     let _ = std::fs::remove_dir_all(&t);
 }

@@ -1318,7 +1318,7 @@ mod tests {
         std::os::unix::fs::symlink("pipe", t.path().join("b dead.txt")).unwrap();
         let started = std::time::Instant::now();
         let items = listed(t.path(), waits_on_a_pipe, Duration::from_millis(200));
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < CEILING / 2);
         let by = |n: &str| items.iter().find(|i| i.name == n).unwrap();
         let live = by("a live");
         assert!(live.is_link && live.is_dir, "a link that answered opens as a folder");
@@ -1581,9 +1581,9 @@ mod tests {
         let halt = Halt { at: Instant::now() + Duration::from_millis(100), cancel: &cancel };
         let started = Instant::now();
         let links = vec![held.clone(), after];
-        let got = follow_links(links, gate::follow, Duration::from_secs(5), Some(halt));
+        let got = follow_links(links, gate::follow, CEILING, Some(halt));
         assert_eq!(got, [false, false]);
-        assert!(started.elapsed() < Duration::from_secs(2), "well before the wait");
+        assert!(started.elapsed() < CEILING / 2, "well before the wait");
         gate::open(&held, 1);
         gate::open_wake(&held, 1);
     }
@@ -1600,10 +1600,10 @@ mod tests {
                 gate::entered(&held, 1);
                 cancel.store(true, Ordering::Relaxed);
             });
-            follow_links(vec![held.clone()], gate::follow, Duration::from_secs(30), Some(halt))
+            follow_links(vec![held.clone()], gate::follow, CEILING, Some(halt))
         });
         assert_eq!(got, [false]);
-        assert!(started.elapsed() < Duration::from_secs(10), "well before the wait");
+        assert!(started.elapsed() < CEILING / 2, "well before the wait");
         gate::open(&held, 1);
         gate::open_wake(&held, 1);
     }

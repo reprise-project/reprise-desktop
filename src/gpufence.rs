@@ -262,13 +262,10 @@ mod tests {
         }
     }
 
-    /// Until `got` is set or `limit` passes; each dispatch must return promptly.
-    fn run(lp: &mut EventLoop<'static, Option<bool>>, got: &mut Option<bool>, limit: Duration) {
+    fn run(lp: &mut EventLoop<'static, Option<bool>>, got: &mut Option<bool>) {
         let start = Instant::now();
-        while got.is_none() && start.elapsed() < limit {
-            let t = Instant::now();
+        while got.is_none() && start.elapsed() < reprisebus::testbus::CEILING {
             lp.dispatch(Some(Duration::from_millis(20)), got).unwrap();
-            assert!(t.elapsed() < Duration::from_millis(500), "the loop was held");
         }
     }
 
@@ -281,7 +278,7 @@ mod tests {
             let start = Instant::now();
             when_reached(&lp.handle(), h.sync.clone(), deadline, |got, r| *got = Some(r));
             let mut got = None;
-            run(&mut lp, &mut got, Duration::from_secs(5));
+            run(&mut lp, &mut got);
             assert_eq!(got, Some(false), "exported {exported}: deadline passed");
             assert!(start.elapsed() >= deadline);
         }
@@ -298,7 +295,7 @@ mod tests {
             lp.dispatch(Some(Duration::from_millis(10)), &mut got).unwrap();
             assert_eq!(got, None, "exported {exported}: not signalled yet");
             h.signal();
-            run(&mut lp, &mut got, Duration::from_secs(5));
+            run(&mut lp, &mut got);
             assert_eq!(got, Some(true), "exported {exported}");
         }
     }

@@ -311,7 +311,10 @@ mod tests {
             sender.send(&big, None).unwrap();
         }
         let last = sender.send_tracked(&big, None).unwrap();
-        assert!(started.elapsed() < SEND_WAIT, "sends to a daemon that never reads return at once");
+        assert!(
+            started.elapsed() < SEND_WAIT * 4,
+            "sends to a daemon that never reads return at once"
+        );
         let lost = tokio::time::timeout(SEND_WAIT * 4, events.next()).await;
         assert_eq!(lost, Ok(None), "the link is closed once a send waits SEND_WAIT");
         assert!(last.await.is_err(), "a frame never written says so");

@@ -7,7 +7,7 @@ mod fixture;
 
 use std::os::unix::process::ExitStatusExt;
 use std::process::ExitStatus;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use reprise_docview::client::{DEADLINES, OpenError, PageError, Program, Session};
 use reprise_docview::proto::{Ask, Password};
@@ -74,7 +74,7 @@ fn spawned_an_allocation_past_the_address_space_ends_the_renderer_at_once() {
         panic!("the renderer is lost")
     };
     assert!(why.contains("aborted"), "{why}");
-    assert!(started.elapsed() < Duration::from_secs(5), "no wait for the deadline");
+    assert!(started.elapsed() < DEADLINES.page * 3 / 4, "no wait for the deadline");
 }
 
 #[test]

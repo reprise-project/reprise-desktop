@@ -1028,7 +1028,7 @@ mod tests {
         assert!(!data.stuck_done, "A is still in its commit");
         release.send(()).unwrap();
         let start = Instant::now();
-        while !data.stuck_done && start.elapsed() < Duration::from_secs(5) {
+        while !data.stuck_done && start.elapsed() < reprisebus::testbus::CEILING {
             ev.dispatch(Duration::from_millis(5), &mut data).unwrap();
         }
         assert!(data.stuck_done, "A's Done arrives once the kernel lets go");
@@ -1087,7 +1087,10 @@ mod tests {
         let start = Instant::now();
         assert_eq!(join_until(handles, Duration::from_millis(100)), 1);
         let took = start.elapsed();
-        assert!(took >= Duration::from_millis(100) && took < Duration::from_secs(2), "{took:?}");
+        assert!(
+            took >= Duration::from_millis(100) && took < reprisebus::testbus::CEILING / 2,
+            "{took:?}"
+        );
         release.send(()).unwrap();
     }
 }

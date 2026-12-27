@@ -496,13 +496,14 @@ mod tests {
         flush();
         let took = started.elapsed();
         assert!(
-            took >= FLUSH_WAIT && took < FLUSH_WAIT + Duration::from_secs(1),
+            took >= FLUSH_WAIT && took < FLUSH_MOST,
             "the flush gives up after FLUSH_WAIT, took {took:?}"
         );
         assert_eq!(PENDING.load(Ordering::Acquire), 1, "the write still waits");
-        let again = Instant::now();
-        flush();
-        assert!(again.elapsed() < Duration::from_millis(100), "a later flush waits on nothing");
+        assert!(
+            reprisebus::testbus::quickest(flush) < FLUSH_WAIT,
+            "a later flush waits on nothing"
+        );
         drop(stopped);
         reprisebus::testbus::until("the writer goes on once the mount is gone", || !stuck());
     }

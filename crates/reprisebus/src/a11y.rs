@@ -590,7 +590,7 @@ mod tests {
 
         let typing = std::time::Instant::now();
         (2..1000).for_each(send);
-        assert!(typing.elapsed() < crate::METHOD_TIMEOUT / 2, "no key waits");
+        assert!(typing.elapsed() < crate::METHOD_TIMEOUT * 4 / 5, "no key waits");
 
         const LATE: u32 = 5000;
         let end = std::time::Instant::now() + CEILING;

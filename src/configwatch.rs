@@ -661,7 +661,7 @@ mod tests {
         let started = Instant::now();
         let missed = reprisekit::text::TextRenderer::from_file(&font, 0);
         assert!(missed.is_none(), "the font is passed over while home does not answer");
-        assert!(started.elapsed() < Duration::from_secs(5), "within the wait");
+        assert!(started.elapsed() < reprisebus::testbus::CEILING / 2, "within the wait");
         let loaded = h.state.text.face_stamp();
         drop(stopped);
         h.until("the fonts are loaded again", |s| s.text.face_stamp() != loaded);
@@ -717,14 +717,14 @@ mod tests {
         sync_with(
             &mut h.state,
             move || {
-                let _ = stalled.recv_timeout(Duration::from_secs(5));
+                let _ = stalled.recv_timeout(reprisebus::testbus::CEILING);
                 wants(&looked_up)
             },
             None,
         );
         h.run_for(50);
         assert!(
-            started.elapsed() < Duration::from_secs(2),
+            started.elapsed() < reprisebus::testbus::CEILING / 2,
             "the loop turned while the lookups hung"
         );
         assert_ne!(h.state.config.window_snapping.distance, 15, "not reloaded yet");

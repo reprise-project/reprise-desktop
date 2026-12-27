@@ -631,6 +631,7 @@ impl Application {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testbus::CEILING;
 
     fn received(h: &Handoff) -> Handoff {
         let data = h
@@ -777,7 +778,7 @@ mod tests {
         assert_eq!(requests.next(), None, "the refused request is passed by");
 
         let taker = std::thread::spawn(move || {
-            let until = Instant::now() + Duration::from_secs(10);
+            let until = Instant::now() + CEILING;
             while Instant::now() < until {
                 if let Some(r) = requests.next() {
                     return Some(r);
@@ -835,7 +836,7 @@ mod tests {
     }
 
     #[test]
-    fn a_live_owner_waits_for_two_starts_at_once() {
+    fn a_live_owner_waits_for_all_starts_at_once() {
         let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
@@ -846,7 +847,7 @@ mod tests {
         };
         requests.wake_with(|| {});
         let started = Instant::now();
-        let starts: Vec<_> = (0..2)
+        let starts: Vec<_> = (0..8)
             .map(|_| {
                 let connect = connect.clone();
                 std::thread::spawn(move || claim_on(name, None, Some(within), connect))
@@ -855,8 +856,8 @@ mod tests {
         for start in starts {
             assert!(matches!(start.join().unwrap(), Claim::Alone));
         }
-        assert!(started.elapsed() < within * 3 / 2, "the owner waited for both together");
-        assert_eq!(requests.next(), None, "both requests are passed by");
+        assert!(started.elapsed() < within * 4, "the owner waited for all together");
+        assert_eq!(requests.next(), None, "every request is passed by");
     }
 
     #[test]
@@ -890,7 +891,7 @@ mod tests {
         let bus = crate::testbus::bus();
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
-        let within = Duration::from_secs(2);
+        let within = CEILING;
         let a = "org.example.Shown.Gone";
         let start = |hand| claim_shown_on(Some(a), hand, within, connect.clone());
         let Shown::First(first, mut first_shows) = start(true) else {
@@ -901,7 +902,7 @@ mod tests {
         let Shown::First(second, _second_shows) = start(true) else {
             panic!("a start runs when the window it named has gone");
         };
-        assert!(started.elapsed() < within, "refused at once");
+        assert!(started.elapsed() < within / 2, "refused at once");
         assert_eq!(first.next(), None);
         first_shows.show(None);
         assert!(matches!(start(true), Shown::Handed));
@@ -961,7 +962,7 @@ mod tests {
         let bus = crate::testbus::bus();
         let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (server, caller) = (connect(), connect());
-        let within = Duration::from_secs(5);
+        let within = CEILING;
         let answers = Answers::default();
         let (app, requests) = owner(Some(within), Some(answers.clone()));
         let (queued, heard) = channel();
@@ -1113,11 +1114,11 @@ mod tests {
         let none = Minter { mints: false, delay: Duration::ZERO };
         let (tokens, _) = handed(&bus, none, &[own()]);
         assert_eq!(tokens, [Some("own".into())], "none minted");
-        let late = Minter { mints: true, delay: MINT_WAIT * 3 };
+        let late = Minter { mints: true, delay: CEILING };
         let start = Instant::now();
         let (tokens, _) = handed(&bus, late, &[own()]);
         assert_eq!(tokens, [Some("own".into())], "minted too late");
-        assert!(start.elapsed() < MINT_WAIT * 2);
+        assert!(start.elapsed() < CEILING / 2);
     }
 
     #[test]

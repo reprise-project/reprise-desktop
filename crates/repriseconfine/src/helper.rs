@@ -648,7 +648,7 @@ mod tests {
         c
     }
 
-    const LONG: Duration = Duration::from_secs(30);
+    const LONG: Duration = Duration::from_secs(60);
 
     fn cap(max: usize) -> ReplyCap {
         ReplyCap::growing(max)
@@ -682,34 +682,34 @@ mod tests {
     #[test]
     fn a_helper_past_its_deadline_is_killed() {
         let start = Instant::now();
-        let ran = run(sh("exec sleep 30"), io::empty(), cap(16), Duration::from_millis(200));
+        let ran = run(sh("exec sleep 60"), io::empty(), cap(16), Duration::from_millis(200));
         let ran = ran.unwrap();
         assert!(ran.late);
         assert_eq!(ran.status.unwrap().signal(), Some(libc::SIGKILL));
-        assert!(start.elapsed() < Duration::from_secs(10));
+        assert!(start.elapsed() < LONG / 2);
     }
 
     #[test]
     fn a_stopped_helper_is_killed_before_its_deadline() {
         let start = Instant::now();
         let stop = || start.elapsed() > Duration::from_millis(200);
-        let ran = run_until(sh("exec sleep 30"), io::empty(), cap(16), LONG, &stop).unwrap();
+        let ran = run_until(sh("exec sleep 60"), io::empty(), cap(16), LONG, &stop).unwrap();
         assert!(ran.stopped && !ran.late);
         assert_eq!(ran.status.unwrap().signal(), Some(libc::SIGKILL));
-        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(start.elapsed() < LONG / 2);
     }
 
     #[test]
     fn a_helper_that_closes_its_stdout_is_still_killed_at_the_deadline() {
         for script in [
-            "exec >&- 2>&-; sleep 30",
+            "exec >&- 2>&-; sleep 60",
             "cat >/dev/null; exec >&-; kill -STOP $$",
             "cat >/dev/null; printf 'reply'; exec >&-; kill -STOP $$",
         ] {
             let start = Instant::now();
             let ran = run(sh(script), io::empty(), cap(16), Duration::from_millis(200)).unwrap();
             assert!(ran.late, "{script}: the wait is bounded by the deadline");
-            assert!(start.elapsed() < Duration::from_secs(10), "{script}");
+            assert!(start.elapsed() < LONG / 2, "{script}");
         }
     }
 
@@ -817,7 +817,7 @@ mod tests {
     /// Answers each line with the line and its pid; `quit` ends it with SIGTERM, `hang` leaves
     /// it stuck, `spin` uses CPU time before it answers.
     fn echo_with(idle: Duration, cpu: Duration) -> Resident {
-        let script = r#"while read l; do case $l in quit) kill -TERM $$;; hang) exec sleep 30;; nap) sleep 0.5;; spin) i=0; while [ $i -lt 300000 ]; do i=$((i+1)); done;; esac; echo "$l $$"; done"#;
+        let script = r#"while read l; do case $l in quit) kill -TERM $$;; hang) exec sleep 60;; nap) sleep 0.5;; spin) i=0; while [ $i -lt 300000 ]; do i=$((i+1)); done;; esac; echo "$l $$"; done"#;
         Resident::new(move || sh(script), idle, cpu)
     }
 
@@ -914,7 +914,7 @@ mod tests {
         let (_, first) = say(&r, "a", LONG).unwrap();
         let start = Instant::now();
         let hung = ended(say(&r, "hang", Duration::from_millis(200)));
-        assert!(start.elapsed() < Duration::from_secs(10));
+        assert!(start.elapsed() < LONG / 2);
         assert!(hung.late);
         assert_eq!(hung.status.unwrap().signal(), Some(libc::SIGKILL));
         let (line, second) = say(&r, "b", LONG).unwrap();

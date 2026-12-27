@@ -24,6 +24,25 @@ pub fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// The shortest of five runs of `f`: a wait inside it lengthens each, a busy machine hardly all.
+pub fn quickest(mut f: impl FnMut()) -> Duration {
+    let mut timed = || {
+        let start = Instant::now();
+        f();
+        start.elapsed()
+    };
+    (0..5).map(|_| timed()).min().unwrap()
+}
+
+/// The calling thread's CPU time, which a busy host does not stretch the way it does wall time.
+pub fn thread_cpu_time() -> Duration {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `t` is a valid timespec to write to.
+    let r = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+    assert_eq!(r, 0);
+    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+}
+
 /// [`until`] in async code.
 pub async fn until_async(what: &str, mut done: impl FnMut() -> bool) {
     let end = Instant::now() + CEILING;

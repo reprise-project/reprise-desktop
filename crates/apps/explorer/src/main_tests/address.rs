@@ -675,7 +675,7 @@ fn a_chevron_menu_on_a_dead_mount_says_that_it_reads_and_does_not_block() {
     let closed = Held::reads(&mut ex);
     let started = std::time::Instant::now();
     ex.open_crumb_menu(last, (10, 30), &mut ctx);
-    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert!(started.elapsed() < reprisebus::testbus::CEILING / 2);
     let rows = |ex: &Explorer| -> Vec<String> {
         let p = ex.popup.as_ref().expect("the menu is open");
         (p.menu().items().iter())

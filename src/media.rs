@@ -1369,7 +1369,7 @@ esac"#,
 
     #[test]
     fn a_monitor_that_hangs_past_the_timeout_reports_a_failed_set() {
-        let (_d, sysfs, lane) = ddc_fixture("ddc-hang", "sleep 5");
+        let (_d, sysfs, lane) = ddc_fixture("ddc-hang", "sleep 60");
         let (jobs, rx) = std::sync::mpsc::channel();
         let (tx, reports) = std::sync::mpsc::channel();
         jobs.send(read("DP-2", 7)).unwrap();
@@ -1377,7 +1377,7 @@ esac"#,
         drop(jobs);
         let started = std::time::Instant::now();
         run_lane(rx, &sysfs, lane, Duration::from_millis(200), |r| tx.send(r).unwrap());
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(started.elapsed() < reprisebus::testbus::CEILING / 2);
         let report = |seq, outcome| DisplayReport { display: "DP-2".into(), seq, outcome };
         assert_eq!(
             reports.try_iter().collect::<Vec<_>>(),

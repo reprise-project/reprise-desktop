@@ -30,7 +30,7 @@ use crate::sample::Key;
 use crate::sample::watch::Sockets;
 
 /// How long a stopped helper has to exit before pkexec is killed.
-const STOP_WAIT: Duration = Duration::from_secs(2);
+const STOP_WAIT: Duration = Duration::from_secs(if cfg!(test) { 60 } else { 2 });
 
 /// Longer than the helper's own watchdog, so one stalled in the kernel has ended itself by then.
 const REPLY_WAIT: Duration =
@@ -1114,7 +1114,7 @@ pub(crate) mod tests {
         let link = r.link().unwrap();
         let t = Instant::now();
         assert_eq!(r.io(&mut link.hold(false).unwrap(), 9), None);
-        assert!(t.elapsed() < STOP_WAIT, "{:?}", t.elapsed());
+        assert!(t.elapsed() < STOP_WAIT / 2, "{:?}", t.elapsed());
         assert!(r.take_lost(), "a silent helper counts as lost");
         assert!(link.hold(false).unwrap().is_none());
         until("it is killed and reaped", || !proc.exists());
@@ -1157,7 +1157,7 @@ pub(crate) mod tests {
         let mut h = Helper { conn, child: Some(child) };
         let t = Instant::now();
         h.stop(Duration::from_millis(100));
-        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        assert!(t.elapsed() < reprisebus::testbus::CEILING / 2, "{:?}", t.elapsed());
         drop(h);
         until("it is killed and reaped", || !proc.exists());
     }

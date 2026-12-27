@@ -230,9 +230,7 @@ mod tests {
         let started = Instant::now();
         assert_eq!(list(path, true, held), None);
         assert!(started.elapsed() >= WAIT, "the first listing waits {WAIT:?}");
-        let again = Instant::now();
-        assert_eq!(list(path, true, held), None);
-        assert!(again.elapsed() < WAIT);
+        assert!(reprisebus::testbus::quickest(|| assert_eq!(list(path, true, held), None)) < WAIT);
         assert_eq!(CALLS.load(Ordering::SeqCst), 1, "a held folder is listed once");
 
         OPEN.store(true, Ordering::SeqCst);

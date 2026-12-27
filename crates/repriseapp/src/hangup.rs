@@ -342,7 +342,7 @@ mod tests {
             route_to(&event_loop.handle(), |_| println!("RESCUED"));
             // SAFETY: raise on this process.
             unsafe { libc::raise(libc::SIGTERM) };
-            std::thread::sleep(Duration::from_secs(10));
+            std::thread::sleep(reprisebus::testbus::CEILING);
             println!("SURVIVED");
             return;
         }
@@ -360,7 +360,7 @@ mod tests {
         assert!(!stdout.contains("SURVIVED"), "the program ends: {stdout}");
         assert_eq!(out.status.signal(), Some(libc::SIGTERM), "{:?}", out.status);
         assert!(
-            started.elapsed() < Duration::from_secs(5),
+            started.elapsed() < reprisebus::testbus::CEILING / 2,
             "it ends the 2 s grace after the signal: {:?}",
             started.elapsed()
         );

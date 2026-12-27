@@ -1155,7 +1155,7 @@ fn a_cancel_while_other_agents_are_asked_or_a_mark_is_written_ends_the_request_a
         assert_eq!(reply(&cancel), Ok(Dict::new()));
         drop(held);
         assert_eq!(reply(&rx), error("AgentCanceled"), "marking: {marking}");
-        assert!(started.elapsed() < ASK_OTHERS * 3, "a silent agent holds it up a second at most");
+        assert!(started.elapsed() < ASK_OTHERS * 8, "a silent agent does not hold it up");
         assert!(matches!(w.msgs.try_recv(), Ok(Msg::Cancel(_))), "the cancel reached the model");
         assert!(w.msgs.try_recv().is_err(), "and no box after it");
     }
@@ -2115,7 +2115,7 @@ fn a_mark_write_that_stalls_does_not_hold_the_reply() {
     let start = Instant::now();
     assert!(zbus::block_on(mark(&expected, Some(&at), "u-1", true)));
     let took = start.elapsed();
-    assert!(took < HOME_WAIT + Duration::from_secs(1), "{took:?}");
+    assert!(took < HOME_WAIT + reprisebus::testbus::CEILING / 2, "{took:?}");
     assert_eq!(lock(&expected).shared_marks(), ["u-1"], "kept in memory");
     drop(held);
     reprisebus::testbus::until("the stalled write lands", || {

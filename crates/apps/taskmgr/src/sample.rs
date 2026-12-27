@@ -732,7 +732,7 @@ mod tests {
         for _ in 0..3 {
             let at = Instant::now();
             let snap = s.sample();
-            assert!(at.elapsed() < Duration::from_secs(1), "{:?}", at.elapsed());
+            assert!(at.elapsed() < reprisebus::testbus::CEILING / 2, "{:?}", at.elapsed());
             assert_eq!(snap.procs.len(), 2, "the list keeps updating");
             assert!(!snap.details.contains_key(&stuck));
             fine_read += usize::from(snap.details.contains_key(&fine));
@@ -749,8 +749,9 @@ mod tests {
             "a sheet closed and opened again on a stuck process waits for its thread"
         );
         drop(release);
-        let until = Instant::now() + Duration::from_secs(5);
-        (stuck_returned.recv_timeout(Duration::from_secs(5))).expect("the stuck read returns");
+        let until = Instant::now() + reprisebus::testbus::CEILING;
+        (stuck_returned.recv_timeout(reprisebus::testbus::CEILING))
+            .expect("the stuck read returns");
         let mut read = false;
         while !read && Instant::now() < until {
             read = s.sample().details.contains_key(&stuck);

@@ -253,7 +253,7 @@ mod tests {
         let (_server, client, _) = provider(&["a"], true);
         let start = std::time::Instant::now();
         assert!(crate::wait(search(&client, &addr(), &terms("x"), 3)).is_err());
-        assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+        assert!(start.elapsed() < crate::testbus::CEILING / 2, "{:?}", start.elapsed());
     }
 
     #[test]

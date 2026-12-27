@@ -661,7 +661,7 @@ fn a_start_on_a_folder_that_does_not_answer_opens_a_note_and_adds_the_kept_ones_
     let start = Instant::now();
     n.load();
     assert_eq!(n.start(repriseapp::waker()), repriseapp::Start::Continue);
-    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(start.elapsed() < reprisebus::testbus::CEILING / 2);
     assert_eq!(n.notes.len(), 1);
     go.send(()).unwrap();
     let reply = wake_until(&mut n, "the kept note never landed", |n, _| n.notes.len() == 2);
@@ -694,7 +694,7 @@ fn a_note_deleted_while_its_save_waits_on_the_folder_stays_deleted() {
     let start = Instant::now();
     assert!(!n.save_due(later()));
     n.delete(win);
-    assert!(start.elapsed() < Duration::from_secs(5), "the loop waited on the folder");
+    assert!(start.elapsed() < reprisebus::testbus::CEILING / 2, "the loop waited on the folder");
     go.send(()).unwrap();
     let synced = n.home.send(|| ());
     synced.wait(Duration::from_secs(30)).expect("the worker ran");

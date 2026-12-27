@@ -318,14 +318,14 @@ mod tests {
     fn the_answer_is_read_once_the_dialog_exits_though_a_helper_holds_its_stdout() {
         let d = TestDir::new();
         let body = "printf 'password\\nhunter22\\n\\n\\n'\n\
-                    sleep 30 &\n\
+                    sleep 60 &\n\
                     while read -r l; do [ \"$l\" = QUIT ] && exit 0; done\n\
                     exit 3";
         let start = Instant::now();
         let out = run_script(&d, body).unwrap();
         assert_eq!(read(&out).unwrap().get("password"), Some("hunter22"));
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < reprisebus::testbus::CEILING / 2,
             "finished {:?} after the start",
             start.elapsed()
         );

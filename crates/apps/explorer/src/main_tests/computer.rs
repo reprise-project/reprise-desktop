@@ -1057,9 +1057,9 @@ fn a_dead_mount_stays_blank_while_the_other_drives_fill() {
         "a relist joins the read still out"
     );
     let started = std::time::Instant::now();
-    ex.take_space(std::time::Duration::from_secs(2));
+    ex.take_space(reprisebus::testbus::CEILING);
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(1),
+        started.elapsed() < reprisebus::testbus::CEILING / 2,
         "a read an earlier listing started is not waited for"
     );
     *DEAD.lock().unwrap() = true;

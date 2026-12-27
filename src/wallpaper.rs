@@ -919,12 +919,16 @@ mod tests {
     fn a_helper_decode_stops_once_its_picture_is_no_longer_wanted() {
         let dir = folder("stopped");
         let path = dir.file("a.jxl", JXL);
-        let helper = fake_helper(&dir, "exec sleep 30", 1 << 20);
+        let helper = fake_helper(&dir, "exec sleep 60", 1 << 20);
         let start = std::time::Instant::now();
         let stop = || start.elapsed() > Duration::from_millis(200);
         let wanted = Wanted { deadline: DECODE_DEADLINE, stop: &stop };
         assert!(load_with(&path, ROOMY, &helper, wanted).is_none());
-        assert!(start.elapsed() < Duration::from_secs(5), "stopped well before its 60 s deadline");
+        assert!(
+            start.elapsed() < reprisebus::testbus::CEILING / 2,
+            "stopped well before its 60 s deadline"
+        );
+        let helper = fake_helper(&dir, "exec sleep 1", 1 << 20);
         let wanted = Wanted { deadline: DECODE_DEADLINE, stop: &|| panic!("a decoder's bug") };
         assert!(load_with(&path, ROOMY, &helper, wanted).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
