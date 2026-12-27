@@ -146,7 +146,8 @@ impl FileDlg {
         }
     }
 
-    pub(super) fn pick_name(&self, e: &Entry) -> String {
+    /// The name that [`Event::Accept`] gives for `e`: a search result's is its path.
+    pub fn pick_name(&self, e: &Entry) -> String {
         match self.found_shown() {
             true => found_path(&e.folder, &e.name),
             false => e.name.clone(),

@@ -2021,6 +2021,33 @@ fn with_extensions_hidden_the_list_leaves_them_off_and_a_rename_and_a_pick_keep_
 }
 
 #[test]
+fn open_takes_a_name_as_the_list_shows_it_when_one_file_alone_shows_it() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.folder("docs");
+    for name in ["a.pdf", "a.txt", "b.txt", "c", "c.txt"] {
+        dir.file(name, "");
+    }
+    let _config = fake_bins(t.path(), "[folders]\nhide_extensions = true\n");
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let listed = |mode| {
+        let mut h = Host::default();
+        let mut dlg = h.open(&dir, Fields { mode, ..open_fields() }, TextUnits::ONE);
+        h.ensure_listed(&mut dlg, &mut icons, &|i: &Item| i.name != "c");
+        (h, dlg)
+    };
+    let [(mut open, opens), (mut save, saves)] = [DlgMode::Open, DlgMode::Save].map(listed);
+    let led = |name: &str, there| Ok((Resolved::File(dir.join(name)), Some(there)));
+    assert_eq!(open.resolve_accepted(&opens, "b"), led("b.txt", true));
+    assert_eq!(open.resolve_accepted(&opens, "a"), led("a", false), "two show it");
+    assert_eq!(open.resolve_accepted(&opens, "c"), led("c", true), "its own name goes first");
+    assert_eq!(save.resolve_accepted(&saves, "b"), led("b", false));
+
+    open.folder = Some(open.folders.id(Path::new(reprisefs::places::RECENT)));
+    open.alias("b.txt".into(), dir.join("b.txt").into_os_string());
+    assert_eq!(open.resolve_accepted(&opens, "b"), led("b.txt", true), "in Recent Items");
+}
+
+#[test]
 fn a_rename_that_changes_the_type_asks_first() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.folder("docs");
