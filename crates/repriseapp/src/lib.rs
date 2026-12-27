@@ -65,6 +65,7 @@ pub mod picture;
 mod pool;
 mod primary;
 pub mod print;
+pub mod prompted;
 pub mod recent;
 mod reply;
 pub mod resizeform;
