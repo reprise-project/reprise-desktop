@@ -141,6 +141,16 @@ trait Reading {
     /// On the tree last published.
     fn route(&mut self, req: Request) -> Route;
     fn reveal(&mut self, r: Reveal);
+    /// Whether the focus is in a password field, by the tree last published; None while no screen
+    /// reader holds the tree.
+    fn secret(&self) -> Option<bool>;
+}
+
+/// [`Reading::secret`] of the model: the last picture may be from before Tab or a click.
+fn secret_typed(w: &mut impl Reading) -> Option<bool> {
+    w.secret()?;
+    w.publish();
+    w.secret()
 }
 
 /// Routes on a tree rebuilt from the model: the click is hit-tested on that, not on the frame on
@@ -177,6 +187,11 @@ impl Reading for Window<'_> {
 
     fn reveal(&mut self, r: Reveal) {
         self.0.reader_reveal(self.1, r);
+    }
+
+    fn secret(&self) -> Option<bool> {
+        let state = &self.0.slot(self.1)?.access.state;
+        state.active.then_some(state.secret)
     }
 }
 
@@ -364,6 +379,12 @@ impl Host {
         }
     }
 
+    /// Whether a key typed into `win` now goes to a password field; None while no screen reader
+    /// holds its tree.
+    pub(crate) fn secret_typed(&mut self, win: WinId) -> Option<bool> {
+        secret_typed(&mut Window(self, win))
+    }
+
     fn reader_route(&mut self, win: WinId, req: Request) -> Route {
         (self.slot_mut(win))
             .filter(|s| s.access.state.active)
@@ -459,11 +480,13 @@ mod tests {
     }
 
     /// Controls sit at `model`, the published tree still says `tree`; a reveal scrolls the model by
-    /// 10.
+    /// 10. The focus goes to a password field at 2.
+    #[derive(Default)]
     struct Moved {
         model: f64,
         tree: f64,
         hidden: bool,
+        unread: bool,
     }
 
     impl Reading for Moved {
@@ -486,6 +509,10 @@ mod tests {
             self.model += 10.0;
             self.hidden = false;
         }
+
+        fn secret(&self) -> Option<bool> {
+            (!self.unread).then_some(self.tree == 2.0)
+        }
     }
 
     fn click() -> Request {
@@ -494,15 +521,25 @@ mod tests {
 
     #[test]
     fn a_readers_click_routes_on_the_tree_of_the_moved_model() {
-        let mut w = Moved { model: 2.0, tree: 1.0, hidden: false };
+        let mut w = Moved { model: 2.0, tree: 1.0, ..Moved::default() };
         let at = reader_target(&mut w, click()).map(|t| t.at);
         assert_eq!(at, Some((2.0, 0.0)), "the click lands where the control is now");
     }
 
     #[test]
     fn a_readers_click_after_a_reveal_routes_on_the_scrolled_model() {
-        let mut w = Moved { model: 1.0, tree: 1.0, hidden: true };
+        let mut w = Moved { model: 1.0, tree: 1.0, hidden: true, ..Moved::default() };
         let at = reader_target(&mut w, click()).map(|t| t.at);
         assert_eq!(at, Some((11.0, 0.0)));
+    }
+
+    #[test]
+    fn a_key_before_the_next_picture_goes_by_the_field_that_has_the_focus_now() {
+        for (model, tree, unread, secret) in
+            [(2.0, 1.0, false, Some(true)), (1.0, 2.0, false, Some(false)), (2.0, 2.0, true, None)]
+        {
+            let mut w = Moved { model, tree, unread, ..Moved::default() };
+            assert_eq!(secret_typed(&mut w), secret, "model {model}, tree {tree}");
+        }
     }
 }

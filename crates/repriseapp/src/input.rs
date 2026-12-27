@@ -53,8 +53,10 @@ impl DownSyms {
 pub(crate) struct Withheld(Vec<u32>);
 
 impl Withheld {
-    /// Whether key `code` is told to no one; `secret` when it types into a password field.
-    fn key(&mut self, code: u32, pressed: bool, secret: bool) -> bool {
+    /// Whether key `code` is told to no one; `secret` when it types into a password field, `waits`
+    /// when it waits behind a paste, whose Tab or click may still move the focus into one.
+    fn key(&mut self, code: u32, pressed: bool, secret: bool, waits: bool) -> bool {
+        let secret = secret || (pressed && waits);
         let held = self.0.contains(&code);
         self.0.retain(|&c| c != code);
         if pressed && secret {
@@ -83,12 +85,13 @@ impl Host {
     }
 
     pub(crate) fn echo_key(&mut self, event: &KeyEvent, pressed: bool) {
+        let secret = self.focus.and_then(|f| self.secret_typed(f));
         let Some(echo) = &self.key_echo else {
             return;
         };
-        if !self.slots.iter().any(|s| s.access.state.active) {
+        let Some(secret) = secret else {
             return echo.withheld();
-        }
+        };
         let m = &self.mods;
         let mods = u32::from(m.shift)
             | u32::from(m.caps_lock) << 1
@@ -99,9 +102,9 @@ impl Host {
         let typed =
             event.utf8.as_deref().filter(|t| t.chars().all(|c| !c.is_control()) && !t.is_empty());
         // What goes into a password field stays in the program.
-        let secret = self.focus.and_then(|f| self.slot(f)).is_some_and(|s| s.access.state.secret);
         let made = typed.is_some() || reprisekit::compose::makes_text(event.keysym.raw());
-        if (self.withheld).key(event.raw_code, pressed, secret && made) {
+        let waits = made && self.paste_wait.holding();
+        if (self.withheld).key(event.raw_code, pressed, secret && made, waits) {
             return;
         }
         let text = match typed {
@@ -686,13 +689,15 @@ mod tests {
     fn the_release_of_a_password_letter_is_told_to_no_one_after_tab() {
         const N: u32 = 49;
         let mut w = Withheld::default();
-        assert!(w.key(N, true, true));
-        assert!(w.key(N, false, false), "up in a plain field");
-        assert!(!w.key(N, true, false), "typed there");
-        assert!(!w.key(N, false, false));
-        w.key(N, true, true);
-        assert!(!w.key(N, true, false), "still held, it repeats there");
-        assert!(!w.key(N, false, false));
+        assert!(w.key(N, true, true, false));
+        assert!(w.key(N, false, false, false), "up in a plain field");
+        assert!(!w.key(N, true, false, false), "typed there");
+        assert!(!w.key(N, false, false, true), "up behind a paste");
+        w.key(N, true, true, false);
+        assert!(!w.key(N, true, false, false), "still held, it repeats there");
+        assert!(!w.key(N, false, false, false));
+        assert!(w.key(N, true, false, true), "typed behind a paste");
+        assert!(w.key(N, false, false, false));
     }
 
     #[test]
