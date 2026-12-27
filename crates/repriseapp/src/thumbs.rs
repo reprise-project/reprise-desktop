@@ -37,10 +37,6 @@ const MAX_STUCK: usize = 16;
 /// The calls running in this process.
 static STUCK: std::sync::LazyLock<Arc<Stuck>> = std::sync::LazyLock::new(Arc::default);
 
-/// For [`picture_in`], whose file may be on a mount that never answers.
-static NAMED_READS: std::sync::LazyLock<Deadlines> =
-    std::sync::LazyLock::new(|| Deadlines::new(WITHIN));
-
 /// In bytes, for a picture inside a compressed folder.
 pub const HELD_MAX: u64 = 32 << 20;
 
@@ -463,7 +459,7 @@ pub fn named_read<T: Send + 'static>(
     path: &std::path::Path,
     call: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> io::Result<T> {
-    NAMED_READS.run(path, call)
+    Deadlines::new(WITHIN).run(path, call)
 }
 
 /// [`named_read`] with a deadline of its own, which while the window's other reads hold all of the
@@ -504,7 +500,7 @@ pub fn picture_in(
 ) -> Option<Canvas> {
     let budget = crate::decode::Budget::THUMBNAIL;
     let p = path.to_path_buf();
-    let bytes = (NAMED_READS.run(path, move || {
+    let bytes = (named_read(path, move || {
         reprisefs::ops::open_regular(&p)
             .and_then(|f| crate::decode::read_capped_from(f, budget.file))
     }))
@@ -793,7 +789,12 @@ enum GaveUp {
 
 impl Deadlines {
     fn new(within: Duration) -> Deadlines {
-        Deadlines { within, stuck: STUCK.clone(), mount_of, again: None }
+        // The tests of a program run in one process, where they would take each other's places.
+        let stuck = match reprisekit::i18n::is_test_build() {
+            true => Arc::default(),
+            false => STUCK.clone(),
+        };
+        Deadlines { within, stuck, mount_of, again: None }
     }
 
     /// `TimedOut` past `within`, or at once while [`MAX_STUCK_PER_MOUNT`] earlier calls on `path`'s
