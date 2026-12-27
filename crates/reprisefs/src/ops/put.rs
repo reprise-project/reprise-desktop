@@ -11,6 +11,7 @@ use super::{
     refuse_mount_point, resolved, unique_path,
 };
 use crate::progress::{Cause, Decision, shown_as};
+use crate::props::FUSE;
 use crate::replace::{Replacing, Seen};
 use crate::trash::Bins;
 use crate::trash::{Placed, Trashed};
@@ -549,19 +550,23 @@ fn copy_numbered(
     Ok((dir.join(name), left))
 }
 
-/// `renameat2(a, b, flags)`.
-pub(crate) fn rename2(a: &Path, b: &Path, flags: libc::c_uint) -> io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
-    let (Ok(a), Ok(b)) = (
-        std::ffi::CString::new(a.as_os_str().as_bytes()),
-        std::ffi::CString::new(b.as_os_str().as_bytes()),
-    ) else {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL"));
-    };
-    // SAFETY: both are valid NUL-terminated paths; AT_FDCWD resolves them
-    // against the working directory, as `rename` would.
-    let rc =
-        unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), flags) };
+/// Swaps what the names `a` and `b` name, in one step, or fails as [`unsupported`]. No FUSE drive
+/// is asked: many a program, such as Cryptomator's, renames `a` over `b` and says that it swapped.
+pub(crate) fn exchange(a: &Path, b: &Path) -> io::Result<()> {
+    let dir = b.parent().unwrap_or(Path::new("."));
+    // `statfs` fails where the program has no answer to it. Across drives the kernel says `EXDEV`.
+    if fs_type(dir).is_none_or(|t| t == FUSE as u64) && same_device(a, dir) {
+        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+    }
+    // Stands in for such a program.
+    #[cfg(test)]
+    if FS_TYPE.get() == Some(FUSE as u64) {
+        return plain_rename(a, b);
+    }
+    let (a, b) = (super::at::c_path(a)?, super::at::c_path(b)?);
+    let (cwd, swap) = (libc::AT_FDCWD, libc::RENAME_EXCHANGE);
+    // SAFETY: both paths are NUL-terminated and outlive the call.
+    let rc = unsafe { libc::renameat2(cwd, a.as_ptr(), cwd, b.as_ptr(), swap) };
     if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
@@ -667,7 +672,7 @@ fn swap_back(new: &Path, dest: &Path) -> io::Result<()> {
     if FAIL_SWAP_BACK.with(|f| f.get()) {
         return Err(io::Error::other("the swap back was made to fail"));
     }
-    rename2(new, dest, libc::RENAME_EXCHANGE)
+    exchange(new, dest)
 }
 
 /// Rename `new`, a file a swap left in the wrong place, to the first free numbering of `name` in
@@ -742,10 +747,10 @@ fn swap_in(
             Err(io::Error::from_raw_os_error(libc::EXDEV))
         }
         true => Err(io::Error::from_raw_os_error(libc::EINVAL)),
-        false => exchange(new, there, moved),
+        false => swap(new, there, moved),
     };
     #[cfg(not(test))]
-    let swapped = exchange(new, there, moved);
+    let swapped = swap(new, there, moved);
     #[cfg(test)]
     crate::testfs::dead::at("exchange", dest);
     match swapped {
@@ -875,12 +880,12 @@ fn swap_in(
 
 /// Swaps `new` and the file `there`, unless a `moved` file's folder would keep that one, or it goes
 /// to the bin of a drive without a journal: there each of the two waits for the one before it.
-fn exchange(new: &Path, there: &Replace, moved: bool) -> io::Result<()> {
+fn swap(new: &Path, there: &Replace, moved: bool) -> io::Result<()> {
     let dest = there.dest;
     let one_by_one = |dir: &Path| !there.gone && unjournalled(dir) && same_device(new, dir);
     match moved && would_stick(new, dest) || dest.parent().is_some_and(one_by_one) {
         true => Err(io::Error::from_raw_os_error(libc::EINVAL)),
-        false => rename2(new, dest, libc::RENAME_EXCHANGE),
+        false => exchange(new, dest),
     }
 }
 
