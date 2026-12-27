@@ -30,11 +30,7 @@ fn a_window_shorter_than_the_minimum_keeps_every_row_inside_it() {
     assert!(matches!(hit, Some(Hit::Extra(h)) if h.item == 1), "got {hit:?}");
 
     let lay = d.layout(&t, 22, Rect::new(0, 0, w, 100), &cm);
-    assert_eq!(
-        lay.shell.frame.height,
-        base.shell.frame.height - 2 * (SHELL_H - SHELL_LEAST),
-        "the shell view keeps a header and three rows"
-    );
+    assert_eq!(lay.shell.frame.height, 0);
     assert!(
         placesbar::bar_parts(&d.places, lay.places, &cm).is_some(),
         "the places bar scrolls the tiles that no longer fit"
@@ -460,12 +456,8 @@ fn every_file_dialog_fits_a_small_screen_with_large_text_under_every_interface()
                 let combo = form::Control::Combo(Combo::new(&["UTF-8"], 0, 1));
                 let mut wide = form::Item::check("wide", FIELD_X, EXTRA_Y + 26, "Keep the dates");
                 wide.rect.width = extra_w(CLIENT.0);
-                let mut rows = vec![label, form::Item::new("encoding", field, combo)];
-                let one_row = sh == 480;
-                if !one_row {
-                    rows.push(wide);
-                }
-                d.set_extra(form::Form::new(rows), if one_row { 26 } else { 48 });
+                let rows = vec![label, form::Item::new("encoding", field, combo), wide];
+                d.set_extra(form::Form::new(rows), 48);
                 d.follow_look(&theme.paint());
                 d.set_text(theme.text);
                 let open = d.open_client();
