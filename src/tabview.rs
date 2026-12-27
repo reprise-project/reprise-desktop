@@ -1221,11 +1221,18 @@ mod tests {
     fn held_over_a_maximized_caption(
         y: f64,
     ) -> (crate::harness::Harness, crate::harness::TestClient, WindowId, WindowId) {
+        held_over_a_maximized_caption_by(300, y)
+    }
+
+    fn held_over_a_maximized_caption_by(
+        width: i32,
+        y: f64,
+    ) -> (crate::harness::Harness, crate::harness::TestClient, WindowId, WindowId) {
         let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let target = h.map_toplevel(&mut c, "target", 300, 200).id;
         h.state.set_maximized(target, true);
         h.roundtrip(&mut c);
-        let dragged = h.map_toplevel(&mut c, "dragged", 300, 200).id;
+        let dragged = h.map_toplevel(&mut c, "dragged", width, 200).id;
         h.state.move_to(dragged, 400, 300);
         h.roundtrip(&mut c);
         let win = h.state.win(dragged).expect("dragged");
@@ -1246,6 +1253,13 @@ mod tests {
         (h, c, target, dragged)
     }
 
+    /// Of a maximized window.
+    fn middle_of_the_caption() -> f64 {
+        let (h, _, target, _) = held_over_a_maximized_caption(0.0);
+        let win = h.state.win(target).expect("target");
+        f64::from(win.y + win.geom.caption.y + win.geom.caption.height / 2)
+    }
+
     #[test]
     fn a_drag_held_against_the_top_edge_over_a_maximized_caption_maximizes() {
         let (mut h, mut c, target, dragged) = held_over_a_maximized_caption(0.0);
@@ -1258,17 +1272,29 @@ mod tests {
 
     #[test]
     fn a_drag_held_on_a_maximized_caption_below_the_top_row_joins_its_tabs() {
-        let caption = {
-            let (h, _, target, _) = held_over_a_maximized_caption(0.0);
-            let win = h.state.win(target).expect("target");
-            f64::from(win.y + win.geom.caption.y + win.geom.caption.height / 2)
-        };
-        let (mut h, mut c, target, dragged) = held_over_a_maximized_caption(caption);
+        let (mut h, mut c, target, dragged) =
+            held_over_a_maximized_caption(middle_of_the_caption());
         assert!(h.state.tab_drop_armed(dragged));
         h.button(crate::harness::LEFT, false);
         h.roundtrip(&mut c);
         let joined = h.state.tabs.groups.members_of(target);
         assert!(joined.contains(&dragged), "joined {target:?}'s tabs: {joined:?}");
+    }
+
+    #[test]
+    fn a_small_window_dropped_among_tabs_opens_no_snap_layouts_by_itself() {
+        let (mut h, mut c, _, _) = held_over_a_maximized_caption_by(180, middle_of_the_caption());
+        h.button(crate::harness::LEFT, false);
+        // Its own Maximize lies there until its program draws it as large as the group.
+        let pos = h.state.pointer_location();
+        let maximize = FrameHit::Button(reprisekit::frame::CaptionButton::Maximize);
+        let hit = h.state.scene_hit(pos);
+        assert!(matches!(hit, crate::input::Hit::Frame { hit, .. } if hit == maximize));
+        assert!(!h.state.snap_picker.waits());
+        h.pointer_to(pos.x + 1.0, pos.y);
+        assert!(h.state.snap_picker.waits());
+        h.roundtrip(&mut c);
+        assert!(!h.state.snap_picker.waits());
     }
 
     /// `t` of the program `a` shows and holds the focus in a group with `b1` of the sandboxed

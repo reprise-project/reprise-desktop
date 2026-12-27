@@ -55,6 +55,11 @@ impl SnapPickerView {
         self.shown.is_some()
     }
 
+    #[cfg(test)]
+    pub fn waits(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub fn has_keys(&self) -> bool {
         self.shown.as_ref().is_some_and(|p| p.keys)
     }
