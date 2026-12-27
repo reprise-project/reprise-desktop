@@ -156,7 +156,8 @@ impl SettingsApp {
                 self.open_program(program, args)
             }
             propsheet::Event::Page(_, form::Event::Pressed(id)) => match id {
-                pages::EDIT_FILE => self.edit_file(),
+                pages::EDIT_FILE => self.open_text(&self.path),
+                pages::OPTION_LIST => self.open_text(&self.option_list),
                 propsheet::RESTORE => self.ask_restore(),
                 pages::BACKUP_EXPORT | pages::BACKUP_IMPORT => {
                     let pick = match id {

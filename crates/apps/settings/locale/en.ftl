@@ -358,7 +358,7 @@ pages-system-mb = MB
 pages-system-gpu-copy-needs-intel = Needs an Intel integrated graphics card.
 pages-system-gpu-copy-needs-linux = Needs Linux { $version } or later.
 pages-system-gpu-copy-needs-udmabuf = Needs read and write access to /dev/udmabuf.
-pages-system-keys-no-page-sets-are-edited = Keys no page sets are edited in config.toml itself.
+pages-system-more-options = More options: config.toml.
 pages-system-app-permissions = App Permissions
 pages-system-a-ticked-program-can-read-and = A ticked program can read and replace what you copy, even in the background. Changes apply when it restarts.
 pages-system-history = History
@@ -1622,6 +1622,7 @@ label-advanced-debug_overlay_in_captures = Show it in screenshots and screen &sh
 label-advanced-shm_gpu_copy = Copy &windows on the graphics card (Intel)
 label-advanced-xwayland_native_scale = Draw &X11 programs sharp (some may come out small)
 label-advanced-edit_file = &Edit File...
+label-advanced-option_list = List of O&ptions...
 
 label-backup-backup_export = &Export...
 label-backup-backup_import = &Import...

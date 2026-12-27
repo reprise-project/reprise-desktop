@@ -463,6 +463,20 @@ fn open_program_starts_a_shown_entry_and_nothing_for_a_missing_one() {
 }
 
 #[test]
+fn list_of_options_opens_the_installed_list_and_is_greyed_without_it() {
+    let mut a = app("option-list");
+    let list = tmp("option-list-doc").file("config.example.toml", "");
+    let page = Page::Advanced.index();
+    for (file, on) in [(list.with_file_name("gone"), false), (list.clone(), true)] {
+        a.option_list = file;
+        a.show_links();
+        assert_eq!(a.sheet.pages[page].enabled(pages::OPTION_LIST), Some(on));
+    }
+    let r = a.sheet_event(propsheet::Event::Page(page, form::Event::Pressed(pages::OPTION_LIST)));
+    assert_eq!(r.spawn[0].last(), Some(&list.into_os_string()));
+}
+
+#[test]
 fn restore_defaults_names_every_role_combo_by_its_label() {
     for k in &defaultspage::KINDS {
         let shown = reprisekit::text::split_mnemonic(&(k.label)()).0;

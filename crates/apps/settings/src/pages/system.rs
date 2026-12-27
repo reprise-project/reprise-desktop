@@ -2,10 +2,11 @@
 
 use super::{
     ADD, AUDIO_DEVICES, Area, BACKUP_EXPORT, BACKUP_FROM_DESKTOP, BACKUP_IMPORT, BACKUP_STATUS,
-    DEBUG_IN_CAPTURES, DEBUG_OVERLAY, EDIT_FILE, FORGET, GX, PASSWORD_PROMPTS, PERMISSIONS_NOTE,
-    PRIVACY_LOCATION, PROMPTS_ROW, REMOVE, SHM_GPU_COPY, SHM_GPU_COPY_WHY, THUMBNAILERS, THUMBS,
-    THUMBS_CLEAR, THUMBS_CLEARED, THUMBS_MB, X, X11_NATIVE_SCALE, button, choice, combo, combo_of,
-    edit, ends_track, field, grey_choices, group, list, permissions, radio, spin, time,
+    DEBUG_IN_CAPTURES, DEBUG_OVERLAY, EDIT_FILE, FORGET, GX, OPTION_LIST, PASSWORD_PROMPTS,
+    PERMISSIONS_NOTE, PRIVACY_LOCATION, PROMPTS_ROW, REMOVE, SHM_GPU_COPY, SHM_GPU_COPY_WHY,
+    THUMBNAILERS, THUMBS, THUMBS_CLEAR, THUMBS_CLEARED, THUMBS_MB, X, X11_NATIVE_SCALE, button,
+    choice, combo, combo_of, edit, ends_track, field, grey_choices, group, list, permissions,
+    radio, spin, time,
 };
 use crate::model::Label;
 use crate::model::{
@@ -25,6 +26,8 @@ use reprisekit::raster::Rect;
 use reprisekit::trackbar::TrackBar;
 use reprisekit::{ioerr, tr};
 use std::io;
+
+const OPTION_LIST_W: i32 = 106;
 
 pub fn advanced(a: Area) -> Form {
     let gw = a.gw();
@@ -124,11 +127,14 @@ pub fn advanced(a: Area) -> Form {
     items.push(Item::label_at(SHM_GPU_COPY_WHY, X + 18, 435, a.w - 18, ""));
     items.push(Item::check(X11_NATIVE_SCALE, X, 451, &tr!("label-advanced-xwayland_native_scale")));
 
+    let list_x = a.right() - BUTTON_W - BUTTON_GAP - OPTION_LIST_W;
     items.push(Item::new(
         "note",
-        Rect::new(X, 466, a.w - BUTTON_W - 8, 2 * LINE_H),
-        Control::Lines(vec![tr!("pages-system-keys-no-page-sets-are-edited")]),
+        Rect::new(X, 471, list_x - X - 8, LINE_H),
+        Control::Lines(vec![tr!("pages-system-more-options")]),
     ));
+    let list = tr!("label-advanced-option_list");
+    items.push(Item::button_at(OPTION_LIST, list_x, 466, OPTION_LIST_W, &list, true));
     items.push(button(EDIT_FILE, a.right() - BUTTON_W, 466, &tr!("label-advanced-edit_file")));
     Form::new(items)
 }
