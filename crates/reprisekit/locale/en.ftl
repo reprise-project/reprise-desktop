@@ -1296,6 +1296,11 @@ installsheet-save-first = Still open. Save your work first: { $program }
 installsheet-ask-reinstall = { $name } { $version } is already installed. Do you want to reinstall it?
 installsheet-ask-update = Do you want to update { $name } from { $from } to { $to }?
 installsheet-ask-downgrade = Do you want to replace { $name } { $from } with the older version { $to }?
+# $who is me for a copy of this user alone, else all.
+installsheet-there = { $who ->
+    [me] { $name } is already installed, only for you.
+   *[other] { $name } is already installed for every user of this computer.
+}
 installsheet-installing = Installing { $name }...
 installsheet-uninstalling = Uninstalling { $name }...
 installsheet-installed = { $name } was installed.
