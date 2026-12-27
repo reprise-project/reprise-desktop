@@ -675,11 +675,7 @@ impl SettingsApp {
         let compositor = repriseconf::state_path();
         let (saved, slide_now) = app.read_state(state.clone(), compositor.clone());
         app.saved_page = saved.page;
-        match (page, app.saved_page) {
-            (Some((p, focus)), _) => _ = app.open_page(p, focus.as_deref()),
-            (None, Some(p)) => _ = app.open_page(p, None),
-            (None, None) => {}
-        }
+        app.start_on(page);
         app.sheet.forget_history();
         let forms = repriseapp::start_forms();
         app.sheet.set_row(navhost::glass(&forms), &forms.controls());
@@ -694,6 +690,20 @@ impl SettingsApp {
         app.slide_now = slide_now;
         app.compositor_state = Some(compositor);
         app
+    }
+
+    /// With no page asked for, the search field has the keyboard: a letter typed on a page is an
+    /// access key.
+    fn start_on(&mut self, page: Option<(Page, Option<String>)>) {
+        if let Some((p, focus)) = page {
+            self.open_page(p, focus.as_deref());
+            return;
+        }
+        if let Some(p) = self.saved_page {
+            self.open_page(p, None);
+        }
+        self.sheet.focus_search();
+        self.sheet_took_keyboard();
     }
 
     fn saved_display_from_config(&mut self) {
