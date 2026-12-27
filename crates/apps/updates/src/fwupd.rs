@@ -68,13 +68,7 @@ pub type Asks<'a> = &'a mut dyn FnMut(Option<Request>);
 type Dict = HashMap<String, OwnedVariant>;
 
 fn failed(e: zbus::Error) -> Error {
-    if matches!(
-        reprisebus::error::name(&e).as_deref(),
-        Some(
-            "org.freedesktop.DBus.Error.ServiceUnknown"
-                | "org.freedesktop.DBus.Error.NameHasNoOwner"
-        )
-    ) {
+    if reprisebus::error::no_service(&e) {
         return Error::Unavailable;
     }
     Error::Failed(reprisebus::error::message(&e).map_or_else(|| e.to_string(), sentence))

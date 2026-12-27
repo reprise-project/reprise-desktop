@@ -53,7 +53,7 @@ const UNATTENDED_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// No PackageKit on this system: not an error, just nothing to ask.
+    /// It is not installed or did not start: not an error, just nothing to ask.
     Unavailable,
     /// The password prompt was dismissed: nothing to tell.
     Dismissed,
@@ -161,13 +161,7 @@ fn hints(interactive: bool) -> Vec<String> {
 }
 
 fn failed(e: zbus::Error) -> Error {
-    if matches!(
-        reprisebus::error::name(&e).as_deref(),
-        Some(
-            "org.freedesktop.DBus.Error.ServiceUnknown"
-                | "org.freedesktop.DBus.Error.NameHasNoOwner"
-        )
-    ) {
+    if reprisebus::error::no_service(&e) {
         return Error::Unavailable;
     }
     Error::Failed(e.to_string())

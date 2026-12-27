@@ -397,7 +397,7 @@ pub fn headline(phase: &Phase, updates: &[Update], picked: usize) -> String {
 pub struct Skipped {
     /// A scheduled check fetched nothing on a metered connection.
     pub metered: bool,
-    /// PackageKit is not installed, so system packages were not checked.
+    /// PackageKit does not run, so system packages were not checked.
     pub packages: bool,
 }
 
@@ -829,7 +829,8 @@ mod tests {
         let packages = Skipped { metered: false, packages: true };
         let on_metered =
             "Reprise skips scheduled checks on a metered connection. Click Check Now to check.";
-        let no_packagekit = "System packages are not checked because PackageKit is not installed.";
+        let no_packagekit =
+            "System packages are not checked: PackageKit is not installed or did not start.";
         for (skipped, phase, line) in [
             (metered, Phase::Ready, on_metered),
             (metered, Phase::Unchecked, on_metered),

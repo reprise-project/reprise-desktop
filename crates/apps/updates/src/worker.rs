@@ -363,7 +363,7 @@ async fn check(
         match found_packagekit {
             Ok(u) => found.push((Group::Packages, Ok(u))),
             Err(packagekit::Error::Unavailable) => {
-                log::info!("PackageKit is not installed; no package updates");
+                log::info!("PackageKit does not run; no package updates");
             }
             Err(packagekit::Error::Failed(e) | packagekit::Error::SystemPackage(e)) => {
                 found.push((Group::Packages, Err(e)))
@@ -408,7 +408,7 @@ async fn check(
         match fwupd::updates(c).await {
             Ok(u) => found.push((Group::Firmware, Ok(u))),
             Err(fwupd::Error::Unavailable) => {
-                log::info!("fwupd is not installed; no firmware updates");
+                log::info!("fwupd does not run; no firmware updates");
             }
             Err(fwupd::Error::Failed(e)) => found.push((Group::Firmware, Err(e))),
             Err(fwupd::Error::Dismissed) => {}
