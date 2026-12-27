@@ -8,7 +8,6 @@
 //! and the pointer acts on the form drawn last ([`Explorer::box_shown`]).
 
 use crate::icons::{IconSlot, land_picture};
-use crate::place;
 use crate::props_dialog::{ADV_CANCEL, ADV_OK, ATTR_CANCEL, ATTR_OK, ATTR_SIZE, AttrConfirm};
 use crate::zipkey::Unlocks;
 use crate::{BTN_LEFT, Explorer};
@@ -1105,11 +1104,7 @@ impl Explorer {
     fn delete_answered(&mut self, paths: &[PathBuf], plans: &[Plan], ctx: &mut Ctx) -> Reply {
         // The folder shown goes, from its Folders node: the keyboard leaves the tree for a view
         // with nothing selected, so a held Delete finds nothing more to take.
-        let shown = match &self.place {
-            place::Place::Archive(file, _) => Some(file.clone()),
-            place => place.path(),
-        };
-        let goes = shown.is_some_and(|dir| paths.iter().any(|p| dir.starts_with(p)));
+        let goes = self.place.on_disk().is_some_and(|dir| paths.iter().any(|p| dir.starts_with(p)));
         if self.focus == crate::Focus::Tree && goes {
             self.focus = crate::Focus::View;
             self.sv.selection.clear();

@@ -241,7 +241,7 @@ impl Explorer {
         if snap == self.shares {
             return Reply::none();
         }
-        let here = self.place.path();
+        let here = self.place.on_disk();
         let holds = |s: &netshare::Share| here.as_ref().is_some_and(|h| h.starts_with(&s.path));
         let gone: Vec<&netshare::Share> =
             (self.shares.shares.iter()).filter(|s| snap.share_at(&s.path).is_none()).collect();

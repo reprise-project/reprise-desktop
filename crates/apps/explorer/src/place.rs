@@ -287,6 +287,16 @@ impl Place {
         }
     }
 
+    /// [`Place::path`], or the archive a compressed folder lies in, the outer one of a nested one.
+    pub(crate) fn on_disk(&self) -> Option<PathBuf> {
+        match self {
+            Place::Archive(file, _) => {
+                Some(reprisefs::archivecopy::origin(file).unwrap_or_else(|| file.clone()))
+            }
+            place => place.path(),
+        }
+    }
+
     /// A mounted share's folder keeps gvfs's folder name ([`Place::title_in`]).
     pub fn title(&self) -> String {
         match self {
