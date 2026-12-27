@@ -201,8 +201,8 @@ pub(crate) mod tests {
     static SHARES: Mutex<Vec<(PathBuf, Share)>> = Mutex::new(Vec::new());
 
     pub(crate) fn share_of(path: &Path) -> Option<Share> {
-        let dir = path.parent()?;
-        SHARES.lock().unwrap().iter().find(|(d, _)| d == dir).map(|(_, share)| *share)
+        let dir = path.parent()?.canonicalize().ok()?;
+        SHARES.lock().unwrap().iter().find(|(d, _)| *d == dir).map(|(_, share)| *share)
     }
 
     /// Has the folder `dir` act as on `share` from here on.
@@ -232,20 +232,24 @@ pub(crate) mod tests {
         })
     }
 
-    /// An open of `path` on an SMB share after another computer put a new file there: the old one
-    /// while this process has it open to read, else EINVAL while an unnumbered one is open at all.
-    pub(crate) fn remembered(path: &Path) -> Option<io::Result<File>> {
-        let share = share_of(path).filter(|&share| share != Share::Silent)?;
-        let gone = PathBuf::from(format!("{} (deleted)", path.display()));
+    /// The descriptors of this process that have `path` open only to write, and the others.
+    pub(crate) fn opened(path: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
         let fds = std::fs::read_dir("/proc/self/fd").unwrap().flatten().map(|fd| fd.path());
-        let old = fds.filter(|fd| std::fs::read_link(fd).is_ok_and(|to| to == gone));
         let writes_only = |fd: &PathBuf| {
             let info = fd.to_str().unwrap().replace("/fd/", "/fdinfo/");
             let info = std::fs::read_to_string(info).unwrap_or_default();
             let flags = info.lines().find_map(|l| l.strip_prefix("flags:")).unwrap_or("0").trim();
             i32::from_str_radix(flags, 8).unwrap() & libc::O_ACCMODE == libc::O_WRONLY
         };
-        let (writing, reading): (Vec<_>, Vec<_>) = old.partition(writes_only);
+        fds.filter(|fd| std::fs::read_link(fd).is_ok_and(|to| to == path)).partition(writes_only)
+    }
+
+    /// An open of `path` on an SMB share after another computer put a new file there: the old one
+    /// while this process has it open to read, else EINVAL while an unnumbered one is open at all.
+    pub(crate) fn remembered(path: &Path) -> Option<io::Result<File>> {
+        let share = share_of(path).filter(|&share| share != Share::Silent)?;
+        let gone = PathBuf::from(format!("{} (deleted)", path.display()));
+        let (writing, reading) = opened(&gone);
         if let Some(old) = reading.iter().find_map(|fd| File::open(fd).ok()) {
             return Some(Ok(old));
         }
