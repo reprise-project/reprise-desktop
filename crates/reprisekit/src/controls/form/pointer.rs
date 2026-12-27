@@ -1139,23 +1139,36 @@ impl Form {
             return Event::Changed(it.id);
         }
         let before = self.light_shown();
-        let acts = |f: &Form, i: usize| {
-            matches!(
-                f.items.get(i).map(|it| &it.control),
-                Some(
-                    Control::Button { .. }
-                        | Control::Link { .. }
-                        | Control::Check { .. }
-                        | Control::Radio { .. }
-                )
-            )
-        };
-        let held = self.pointer.held().is_some_and(|(i, _)| acts(self, i));
+        let held = self.holds_button();
         match self.pointer.release() {
-            Some((i, Light::Body)) if acts(self, i) => self.act(i),
+            Some((i, Light::Body)) if held => self.act(i),
             _ if held => Event::Redraw,
             _ => self.redraw_if(before),
         }
+    }
+
+    /// [`Form::release`] at (`x`, `y`): what the pointer rests on may have changed since it last
+    /// moved, as the wheel scrolls the form.
+    pub fn release_at(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Event {
+        if self.holds_button() {
+            let over = self.hit(x, y, text, px);
+            self.motion(x, y, over);
+        }
+        self.release()
+    }
+
+    /// Whether the pointer holds a control that acts on the release.
+    pub(crate) fn holds_button(&self) -> bool {
+        let held = self.held_item().and_then(|i| self.items.get(i));
+        matches!(
+            held.map(|it| &it.control),
+            Some(
+                Control::Button { .. }
+                    | Control::Link { .. }
+                    | Control::Check { .. }
+                    | Control::Radio { .. }
+            )
+        )
     }
 
     /// A greyed control does nothing.
