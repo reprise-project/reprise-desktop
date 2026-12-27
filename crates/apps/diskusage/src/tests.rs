@@ -209,6 +209,21 @@ fn a_held_enter_starts_one_program_for_the_picked_file() {
 }
 
 #[test]
+fn enter_opens_the_row_under_the_ring_in_each_folder_it_leads_to() {
+    let t = tempfile::tempdir().unwrap();
+    fs::create_dir_all(t.path().join("a/b")).unwrap();
+    let mut d = counted(t.path());
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    d.event(MAIN, Event::Wake, &mut ctx);
+    for want in ["a", "a/b"] {
+        d.event(MAIN, key(keysym::RETURN), &mut ctx);
+        let Event::Key(k) = key(keysym::RETURN) else { unreachable!() };
+        d.event(MAIN, Event::KeyUp(k), &mut ctx);
+        assert_eq!(d.at, t.path().join(want));
+    }
+}
+
+#[test]
 fn a_click_on_a_row_takes_the_keyboard_from_the_button_pressed_last() {
     let t = tempfile::tempdir().unwrap();
     t.file("a/f", b"f");
