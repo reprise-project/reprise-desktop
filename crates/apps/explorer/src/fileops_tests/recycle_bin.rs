@@ -163,9 +163,10 @@ fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
     repriseapp::fake_clipboard(|c| c.own_files = true);
     ex.pasted(clip, &mut ctx);
     ex.finish_puts(&mut ctx);
-    let (_, text) =
+    let (title, text) =
         (ex.answer_failed(reprisefs::progress::Decision::Abort, &mut ctx)).expect("a failure box");
-    assert!(text.starts_with("Cannot restore 'a.txt': "), "{text:?}");
+    assert_eq!(title, "Error Moving File or Folder");
+    assert!(text.starts_with("Cannot move 'a.txt': "), "{text:?}");
     assert!(!letters.join("a.txt").exists());
     assert_eq!(bin_bodies(home.path()), ["other"]);
 }

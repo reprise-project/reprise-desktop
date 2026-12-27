@@ -32,7 +32,10 @@ pub(crate) enum Purpose {
     Delete,
     /// Delete in the bin: the items' undos go.
     EraseFromBin,
-    Restore,
+    /// `pasted` into a folder after a cut in the bin, which reads as a move.
+    Restore {
+        pasted: bool,
+    },
     Empty,
     /// Rotate: one undo for the pictures it turned, and a box for those left as they were.
     Rotate,
@@ -51,6 +54,13 @@ impl Purpose {
     /// An Undo meanwhile would reverse an older entry, which may be of the same files.
     fn holds_undo(self) -> bool {
         matches!(self, Purpose::Rotate | Purpose::Rename)
+    }
+
+    fn restore_reason(self, why: String) -> Reason {
+        match self {
+            Purpose::Restore { pasted: true } => Reason::Put(DropOp::Move, why),
+            _ => Reason::Restore(why),
+        }
     }
 }
 
@@ -191,7 +201,8 @@ impl Removing {
                 if !back.left.is_empty() {
                     let (name, left) = (&self.names[index], &back.left);
                     let told = DropOp::Move.left_out(name, left);
-                    self.left_out.left_out(told, name, left, Reason::Restore);
+                    let purpose = self.purpose;
+                    self.left_out.left_out(told, name, left, |why| purpose.restore_reason(why));
                 }
             }
             Removed::Emptied(Emptied { went, failed }) => {
@@ -331,6 +342,7 @@ impl PendingRemoval {
         after_close: bool,
     ) -> Self {
         let over = items.iter().any(|(_, over)| over.is_some());
+        let pasted = into.is_some();
         let (paths, items) = items
             .into_iter()
             .map(|(BinItem { path, record }, over)| {
@@ -352,7 +364,7 @@ impl PendingRemoval {
             bins: over.then(Bins::system).flatten(),
             after_close,
             cut: read,
-            ..Self::new(Purpose::Restore, Kind::Restore, from, paths, items)
+            ..Self::new(Purpose::Restore { pasted }, Kind::Restore, from, paths, items)
         }
     }
 
@@ -604,7 +616,10 @@ impl Explorer {
                     let name = &r.names[index];
                     let why = reprisekit::ioerr::why(&error);
                     let failure = match r.purpose {
-                        Purpose::Restore => (
+                        Purpose::Restore { pasted: true } => {
+                            DropOp::Move.failure(name, &error.into())
+                        }
+                        Purpose::Restore { pasted: false } => (
                             tr!("removing-poll-removal-error-restoring-file-or-folder"),
                             tr!(
                                 "removing-poll-removal-cannot-restore-name-error",
@@ -634,7 +649,7 @@ impl Explorer {
                         ),
                     };
                     let why = match r.purpose {
-                        Purpose::Restore => Reason::Restore(why),
+                        Purpose::Restore { .. } => r.purpose.restore_reason(why),
                         Purpose::Rights | Purpose::Attrs => Reason::Allow(why),
                         _ => Reason::Delete(why),
                     };
@@ -781,7 +796,7 @@ impl Explorer {
         let (batch, mut gone, erased) =
             (take(&mut r.batch), take(&mut r.gone), take(&mut r.erased));
         let cleared = take(&mut r.cleared);
-        let restoring = r.purpose == Purpose::Restore;
+        let restoring = matches!(r.purpose, Purpose::Restore { .. });
         let reprisefs::turn::Turned { undos: turns, replaced, left: not_turned } =
             take(&mut r.turned);
         // The list keeps the old names, which come back once the location answers.
