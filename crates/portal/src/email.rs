@@ -1,6 +1,5 @@
 //! `org.freedesktop.impl.portal.Email`: an app's message opened, unsent, in the default mail
-//! program. With none, or one that fails to start, the call fails and a balloon says why, at
-//! most once a minute per app.
+//! program. With none, or one that fails to start, the call fails and a balloon says why.
 
 use reprisefs::apps::{AppEntry, AppId, ExecRefused};
 use reprisekit::tr;
@@ -13,8 +12,11 @@ use zbus::{ObjectPath, Variant};
 
 use reprisefs::sendto::MAILTO;
 
-/// The least time between two of one app's balloons: a sandboxed app may call as often as it likes.
+/// The least time between two balloons of one app with the same text: a sandboxed app may call as
+/// often as it likes.
 const BALLOON_GAP: Duration = Duration::from_secs(60);
+/// The most balloons of one app within the gap, whatever they say.
+pub(crate) const BALLOONS: usize = 3;
 /// The least time between two programs that one app starts here, none of which asks the person.
 const START_GAP: Duration = Duration::from_secs(2);
 
@@ -24,19 +26,21 @@ pub struct Email {
     pub starts: Starts,
 }
 
-/// When each app last did what it may do once in a while.
+/// When each app last did each thing that it may do once in a while.
 #[derive(Default)]
-struct Gaps(Mutex<HashMap<String, Instant>>);
+struct Gaps(Mutex<HashMap<(String, String), Instant>>);
 
 impl Gaps {
-    /// Whether `app`'s last time lies at least `gap` before `now`, which then is its last.
-    fn due(&self, app: &str, gap: Duration, now: Instant) -> bool {
+    /// Whether `app`'s last `what` lies at least `gap` before `now`, which then is its last, and
+    /// fewer than `most` things of the app lie within it.
+    fn due(&self, app: &str, what: &str, most: usize, gap: Duration, now: Instant) -> bool {
         let mut last = self.0.lock().unwrap();
         last.retain(|_, at| now.duration_since(*at) < gap);
-        if last.contains_key(app) {
+        let key = (app.to_string(), what.to_string());
+        if last.contains_key(&key) || last.keys().filter(|(a, _)| a == app).count() >= most {
             return false;
         }
-        last.insert(app.to_string(), now);
+        last.insert(key, now);
         true
     }
 }
@@ -49,7 +53,7 @@ impl Starts {
     /// Err while `app` is held off. Programs outside a sandbox may share the empty id, so nothing
     /// holds it off.
     pub(crate) fn take(&self, app: &str) -> zbus::fdo::Result<()> {
-        match app.is_empty() || self.0.due(app, START_GAP, Instant::now()) {
+        match app.is_empty() || self.0.due(app, "", 1, START_GAP, Instant::now()) {
             true => Ok(()),
             false => Err(zbus::fdo::Error::LimitsExceeded("one start each 2 seconds".into())),
         }
@@ -61,9 +65,9 @@ impl Starts {
 pub struct Balloons(Gaps);
 
 impl Balloons {
-    /// Whether `app` may have a balloon, taking it as shown when so.
-    pub(crate) fn due(&self, app: &str) -> bool {
-        self.0.due(app, BALLOON_GAP, Instant::now())
+    /// Whether `app` may have a balloon that says `text`, taking it as shown when so.
+    pub(crate) fn due(&self, app: &str, text: &str) -> bool {
+        self.0.due(app, text, BALLOONS, BALLOON_GAP, Instant::now())
     }
 
     /// Tells the person in a balloon, its title and text from `words`, what failed for `app`.
@@ -71,9 +75,10 @@ impl Balloons {
         &self,
         app: &str,
         icon: &'static str,
-        words: impl FnOnce(&str) -> (String, String) + Send + 'static,
+        words: impl Fn(&str) -> (String, String) + Send + 'static,
     ) {
-        if !self.due(app) {
+        // With the id for the name, as a held-off call is not worth looking the name up.
+        if !self.due(app, &words(app).1) {
             return;
         }
         let app = app.to_string();
@@ -397,11 +402,17 @@ mod tests {
     fn an_app_is_held_off_for_the_gap_and_holds_off_no_other() {
         let g = Gaps::default();
         let t = Instant::now();
-        let due = |app: &str, at| g.due(app, START_GAP, t + at);
-        assert!(due("org.example.App", Duration::ZERO));
-        assert!(!due("org.example.App", START_GAP - Duration::from_millis(1)));
-        assert!(due("org.example.Other", START_GAP - Duration::from_millis(1)));
-        assert!(due("org.example.App", START_GAP));
+        let late = START_GAP - Duration::from_millis(1);
+        for (app, what, at, want) in [
+            ("org.example.App", "deny", Duration::ZERO, true),
+            ("org.example.App", "deny", late, false),
+            ("org.example.App", "allow", late, true),
+            ("org.example.App", "a third", late, false),
+            ("org.example.Other", "deny", late, true),
+            ("org.example.App", "deny", START_GAP, true),
+        ] {
+            assert_eq!(g.due(app, what, 2, START_GAP, t + at), want, "{app} {what} {at:?}");
+        }
     }
 
     #[test]

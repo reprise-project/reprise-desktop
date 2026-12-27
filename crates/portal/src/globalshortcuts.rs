@@ -235,7 +235,10 @@ impl GlobalShortcuts {
     async fn not_saved(&self, app: &str, why: String) -> (u32, Results) {
         log::warn!("{app:?} gets no shortcuts: {why}");
         let words = move |who: &str| {
-            (tr!("shortcuts-not-saved"), tr!("shortcuts-not-saved-body", who = who, why = why))
+            (
+                tr!("shortcuts-not-saved"),
+                tr!("shortcuts-not-saved-body", who = who, why = why.as_str()),
+            )
         };
         self.balloons.tell(app, "input-keyboard", words).await;
         (RESPONSE_OTHER, Results::new())
@@ -306,7 +309,8 @@ impl GlobalShortcuts {
                 if let Err(why) = update(deny).await {
                     log::warn!("the refusal of {app:?} is not kept: {why}");
                     let words = move |who: &str| {
-                        let body = tr!("shortcuts-refusal-not-saved-body", who = who, why = why);
+                        let body =
+                            tr!("shortcuts-refusal-not-saved-body", who = who, why = why.as_str());
                         (tr!("shortcuts-refusal-not-saved"), body)
                     };
                     self.balloons.tell(&app, "input-keyboard", words).await;
@@ -915,7 +919,9 @@ mod tests {
         zbus::block_on(async {
             let sessions = Sessions::default();
             let balloons = crate::email::Balloons::default();
-            assert!(balloons.due("org.example.App"));
+            for n in 0..crate::email::BALLOONS {
+                assert!(balloons.due("org.example.App", &n.to_string()));
+            }
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| GlobalShortcuts {
                 sessions: sessions.clone(),
                 link: crate::inputlink::tests::idle_link(),
