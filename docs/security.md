@@ -81,7 +81,9 @@ All X11 programs, Flatpaks with X11 access too, share one Xwayland server, and n
 **The clipboard.** X11 programs can read and set the clipboard and the primary selection of Wayland programs only while an X11 window has the focus and the desktop is unlocked. They always hear the types of a copy, since a clipboard manager puts an older copy into a clipboard that it takes for empty. While an X11 window has the focus:
 
 - Every X11 program can read them, not only the focused one, and also what was copied before.
-- One that asked too early hears of the copy again, so a clipboard manager may read it then. A copy marked with `x-kde-passwordManagerHint` is not announced again, but a program that asks for it gets it.
+- One that asked too early hears of the copy again, so a clipboard manager may read it then.
+- A copy marked with `x-kde-passwordManagerHint` is not announced again. A program that asks for it in its own name gets it only as the program of the focused window, while your last press or key went into an X11 window. One that pastes through another process (Wine, `xclip`) gets nothing.
+- Accepted: a hostile X11 program can ask in the name of the focused window, also when you paste nothing.
 
 A copy refused by this rule stays among the X11 programs. If a Wayland program could still paste an earlier X11 copy, that copy is emptied, because the refused one may be a password manager wiping it. A paste of an earlier X11 copy also reads nothing once another X11 program has taken the selection.
 
