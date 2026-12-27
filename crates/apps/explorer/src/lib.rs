@@ -2629,6 +2629,7 @@ impl repriseapp::Extended for Lazy {
                 Dialog::SortPhotos(b) => &mut b.form,
                 Dialog::ChooseDetails(p) => &mut p.form,
                 Dialog::Organize(o) => &mut o.form,
+                Dialog::Unlock(u, _) => &mut u.form,
                 Dialog::ChangeIcon { form, .. }
                 | Dialog::Advanced { form, .. }
                 | Dialog::About(form, _) => form,

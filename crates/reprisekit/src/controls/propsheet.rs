@@ -48,7 +48,7 @@ const MARGIN: i32 = 6;
 const PAGE_TOP: i32 = 28;
 const PAGE_BOTTOM: i32 = 36;
 const BUTTON_BOTTOM: i32 = 7;
-const BUTTON_PITCH: i32 = BUTTON_W + 6;
+const BUTTON_GAP: i32 = 6;
 /// The page's bevel, which the scrollbar and the scrolled controls keep inside.
 const PAGE_EDGE: i32 = 2;
 const SEARCH_H: i32 = 20;
@@ -170,14 +170,6 @@ pub struct Layout {
     /// The page's scrollbar, while the page scrolls ([`PropSheet::fit`]).
     pub bar: Option<Rect>,
     pub hbar: Option<Rect>,
-}
-
-fn buttons(size: (i32, i32)) -> (Rect, Rect, Rect) {
-    let (w, h) = size;
-    let y = h - BUTTON_BOTTOM - BUTTON_H;
-    let x = w - MARGIN - BUTTON_W;
-    let at = |k: i32| Rect::new(x - k * BUTTON_PITCH, y, BUTTON_W, BUTTON_H);
-    (at(2), at(1), at(0))
 }
 
 fn shift(page: &mut Form, dx: i32, dy: i32) {
@@ -304,6 +296,24 @@ impl PropSheet {
         (self.size.0 - self.scroll.across.short, self.size.1 - self.scroll.down.short)
     }
 
+    /// OK's, Cancel's and Apply's at 100%: a shorter set fills the rightmost slots and leaves the
+    /// others empty. All are narrower where they leave Restore Defaults no room.
+    fn button_rects(&self) -> (Rect, Rect, Rect) {
+        let (w, h) = self.shown();
+        let mut bw = BUTTON_W;
+        if self.pages.iter().any(|p| p.item(RESTORE).is_some()) {
+            bw = bw.min((w - 2 * MARGIN - self.restore_w) / 3 - BUTTON_GAP);
+        }
+        let y = h - BUTTON_BOTTOM - BUTTON_H;
+        let at = |k: i32| Rect::new(w - MARGIN - bw - k * (bw + BUTTON_GAP), y, bw, BUTTON_H);
+        let none = Rect::new(0, 0, 0, 0);
+        match self.buttons {
+            Buttons::OkCancelApply => (at(2), at(1), at(0)),
+            Buttons::OkCancel => (at(1), at(0), none),
+            Buttons::Close => (at(0), none, none),
+        }
+    }
+
     fn dress(&self, mut page: Form, apply: bool) -> Form {
         page.font = self.font;
         page.origin = self.origin;
@@ -311,19 +321,18 @@ impl PropSheet {
         page.sections = self.is_list();
         let (dx, dy) = self.page_offset();
         shift(&mut page, dx, dy);
-        let at = |r: Rect| r;
-        let (ok, cancel, apply_r) = buttons(self.shown());
+        let (ok, cancel, apply_r) = self.button_rects();
         let row = match self.buttons {
             Buttons::OkCancelApply => vec![
-                Item::button(OK, at(ok), &tr!("ok"), true, true),
-                Item::button(CANCEL, at(cancel), &tr!("cancel"), true, false),
-                Item::button(APPLY, at(apply_r), &tr!("apply"), apply, false),
+                Item::button(OK, ok, &tr!("ok"), true, true),
+                Item::button(CANCEL, cancel, &tr!("cancel"), true, false),
+                Item::button(APPLY, apply_r, &tr!("apply"), apply, false),
             ],
             Buttons::OkCancel => vec![
-                Item::button(OK, at(cancel), &tr!("ok"), true, true),
-                Item::button(CANCEL, at(apply_r), &tr!("cancel"), true, false),
+                Item::button(OK, ok, &tr!("ok"), true, true),
+                Item::button(CANCEL, cancel, &tr!("cancel"), true, false),
             ],
-            Buttons::Close => vec![Item::button(OK, at(apply_r), &tr!("close"), true, true)],
+            Buttons::Close => vec![Item::button(OK, ok, &tr!("close"), true, true)],
         };
         page.items.extend(row);
         // A page with no controls of its own starts on OK.
@@ -410,17 +419,25 @@ impl PropSheet {
             Some(id) => page.focus_id(id),
             None => {}
         }
+        self.place_buttons();
     }
 
+    /// Under the page's left edge, or further left when OK comes closer than a gap.
     fn restore_rect(&self) -> Rect {
-        let (ok, ..) = buttons(self.shown());
-        Rect::new(self.restore_x(ok.x), ok.y, self.restore_w, BUTTON_H)
+        let (ok, ..) = self.button_rects();
+        let x = (MARGIN + self.list_advance()).min(ok.x - BUTTON_GAP - self.restore_w);
+        Rect::new(x, ok.y, self.restore_w, BUTTON_H)
     }
 
-    /// Under the page's left edge, or further left when OK (at `ok_x`) comes closer than a gap.
-    fn restore_x(&self, ok_x: i32) -> i32 {
-        let gap = BUTTON_PITCH - BUTTON_W;
-        (MARGIN + self.list_advance()).min(ok_x - gap - self.restore_w).max(MARGIN)
+    fn place_buttons(&mut self) {
+        let ((ok, cancel, apply), restore) = (self.button_rects(), self.restore_rect());
+        for page in &mut self.pages {
+            for (id, r) in [(OK, ok), (CANCEL, cancel), (APPLY, apply), (RESTORE, restore)] {
+                if let Some(it) = page.item_mut(id) {
+                    it.rect = r;
+                }
+            }
+        }
     }
 
     pub fn apply_lit(&self) -> bool {
