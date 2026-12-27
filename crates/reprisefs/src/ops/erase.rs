@@ -490,7 +490,7 @@ fn open_built(at: BorrowedFd, name: &CStr, dev: Mount, id: Option<FileId>) -> io
 }
 
 fn changed(dir: BorrowedFd, name: &CStr, id: &Ident) -> bool {
-    differs(stat_at(dir, name), id, &proc_path(dir).join(os(name)))
+    differs(super::at::stat_at_now(dir, name), id, &proc_path(dir).join(os(name)))
 }
 
 /// One whose stat failed counts as changed, so nothing unverified is removed, unless it is gone.
