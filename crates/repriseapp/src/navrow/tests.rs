@@ -286,12 +286,17 @@ fn a_shift_press_and_a_drag_select_in_the_search_and_the_address() {
     let sweep = |n: &mut Nav, x| n.pointer(&PointerInput::Motion { x, y: 300 }, &l, &ctx).0;
     n.blur();
     assert_eq!(press(&mut n, start, false).0, "", "a press that brings the keyboard, too");
+    crate::keys::take_pointer();
     assert_eq!(sweep(&mut n, end.0), Some(Out::Redraw));
+    assert_eq!(crate::keys::take_pointer(), Shape::Text, "a drag that left the field");
     assert_eq!(n.focused_edit().map(TextEdit::selected_text), Some("wire"));
     let (x, y) = start;
     let up = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
     n.pointer(&up, &l, &ctx);
     assert_eq!(sweep(&mut n, start.0), None);
+    assert_eq!(crate::keys::take_pointer(), Shape::Default);
+    n.pointer(&PointerInput::Motion { x, y }, &l, &ctx);
+    assert_eq!(crate::keys::take_pointer(), Shape::Text, "over the search field");
 
     n.key(&alt('d' as u32));
     let al = addressbar::field_layout(&n.row.crumbs.edit, l.address, &ctx.theme.controls());
