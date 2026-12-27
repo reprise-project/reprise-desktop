@@ -124,9 +124,7 @@ impl Decoders {
         })
     }
 
-    /// Under [`Budget::THUMBNAIL`].
-    pub fn decode_file(&self, path: &Path, max: (u32, u32)) -> Option<Decoded> {
-        let budget = Budget::THUMBNAIL;
+    pub fn decode_file(&self, path: &Path, max: (u32, u32), budget: Budget) -> Option<Decoded> {
         let bytes = match reprisefs::ops::read_regular(path, budget.file) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
@@ -948,7 +946,9 @@ mod tests {
             return;
         }
         let path = std::env::var_os(BOMB).unwrap();
-        let seen = Decoders::built_in().decode_file(Path::new(&path), (96, 96)).unwrap();
+        let seen = Decoders::built_in()
+            .decode_file(Path::new(&path), (96, 96), Budget::THUMBNAIL)
+            .unwrap();
         assert_eq!((seen.width, seen.canvas.get(0, 0)), (1, 0xff09_0909));
         assert_eq!(profile(&std::fs::read(path).unwrap()), Embedded::Unfit);
         let status = std::fs::read_to_string("/proc/self/status").unwrap();

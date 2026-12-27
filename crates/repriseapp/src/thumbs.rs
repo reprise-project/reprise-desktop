@@ -1803,7 +1803,7 @@ mod tests {
         let mut make = Make { runner: None, ..Make::new(&decoders, false) };
         let made = thumbnail(&mut make, 96, None, &big, &fs()).expect("made");
         assert_eq!((made.thumb.device_size(), made.dims), ((96, 64), (300, 200)));
-        assert!(decoders.decode_file(&big, (96, 96)).is_some());
+        assert!(decoders.decode_file(&big, (96, 96), crate::decode::Budget::THUMBNAIL).is_some());
     }
 
     #[test]

@@ -1,18 +1,24 @@
 use crate::registry::Page;
 use crate::{SettingsApp, saverdlg, saverpage, take, wallpapers};
-use repriseapp::decode::Decoders;
+use repriseapp::decode::{Budget, Decoders};
 use repriseapp::keys::dialog_input;
 use repriseapp::listjob::landed;
 use repriseapp::{Ctx, Event, Reply};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
-use reprisekit::raster::Rect;
+use reprisekit::raster::{Canvas, Rect};
 use reprisekit::tr;
 
 pub(crate) enum Photos {
     Listing(Receiver<Vec<PathBuf>>),
     Listed(Vec<PathBuf>),
+}
+
+/// For the small monitor.
+pub(crate) fn photo(file: &Path) -> Option<Canvas> {
+    let d = Decoders::viewer_set().decode_file(file, (304, 224), Budget::viewer())?;
+    Some(d.canvas)
 }
 
 impl SettingsApp {
@@ -102,13 +108,10 @@ impl SettingsApp {
         let frame = p.frame(ms);
         if p.wants_photo() {
             let (files, order, current) = (p.files.clone(), p.order.clone(), p.current.clone());
-            let decode = |f: &std::path::Path| {
-                Decoders::viewer_set().decode_file(f, (304, 224)).map(|d| d.canvas)
-            };
             self.saver_photo = Some(self.spawn(move || {
                 let roll = reprisefs::pictures::roll;
                 let pick = |files: &[PathBuf]| {
-                    saverpage::pick_photo(files, &order, current.as_deref(), roll, decode)
+                    saverpage::pick_photo(files, &order, current.as_deref(), roll, photo)
                 };
                 pick(&files).or_else(|| {
                     // Without their decoder a folder of mostly HEICs takes every try.
