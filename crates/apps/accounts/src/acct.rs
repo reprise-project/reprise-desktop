@@ -17,10 +17,11 @@ use zeroize::Zeroizing;
 use repriseapp::Poster;
 use reprisebus::{On, logind, polkit};
 use reprisefs::owners::Others;
+use repriselogin::machine::MACHINE_CONFIG;
 use repriselogin::stock::Stock;
 
 use crate::{passwd, picture};
-use reprise_accounts_helper::remote::{Account, Group, REMOTE_GROUP};
+use reprise_accounts_helper::remote::{Account, Group};
 use reprise_accounts_helper::switch::Turn;
 use reprise_accounts_helper::{self as helper, SHARED};
 
@@ -286,8 +287,9 @@ pub fn read() -> zbus::Result<Vec<User>> {
                 Err(e) => log::warn!("GetAll {}: {e}", p.as_str()),
             }
         }
-        let remote = helper::remote::group(REMOTE_GROUP)
-            .inspect_err(|e| log::warn!("group {REMOTE_GROUP}: {e}"));
+        let asked = crate::remote::settings(Path::new(MACHINE_CONFIG)).group;
+        let remote =
+            helper::remote::group(&asked).inspect_err(|e| log::warn!("group {asked}: {e}"));
         let stock = Stock::now();
         for u in &mut users {
             u.face = picture::file_of(u);
