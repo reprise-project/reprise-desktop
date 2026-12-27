@@ -2,7 +2,7 @@ Blue 0714373537e86533 415ebd89597e8a50
 Olive 69191068a8bfe86b 4ada2018135df80b
 Silver 95512de8e9350caf c5497b62799bc08b
 Slate 321bba1946aade65 7629604dd9b9d307
-Sapphire 20194ca90efc1bbc 6b8e2883e4379788
+Sapphire dee58404267a0cec 19afda330f444398
 Obsidian 55e5fad57fd564b4 d9e6afd8329ea13d
 Ember 528a8b36d282f670 2dcc2f7abf589471
 Cobalt 1d3549f60660be55 21b6963c45a903ad
@@ -12,7 +12,7 @@ Blue dark 7be977ba3aa1a37a aa812a0c3fea1f5a
 Olive dark ebf2cd7802d2f9e8 4f358eec339cb421
 Silver dark 8fb1637f63ceee45 4704359a7f2d948c
 Slate dark 5a58d4a5eb8d28d3 ded5b2fd890dda9e
-Sapphire dark 03f1a33c22990caf f9c53b982aa1c2ba
+Sapphire dark 1a8c14320ad1cb0f 32f28168e91e708a
 Obsidian dark 55e5fad57fd564b4 d9e6afd8329ea13d
 Ember dark 528a8b36d282f670 2dcc2f7abf589471
 Cobalt dark 2bc3d99ccceaa56c 9614d2fd071f4564
