@@ -386,7 +386,6 @@ list-tree.png "4,096 K" x2
 list-tree.png "5,120 K" x2
 list-tree.png "61,404 K" x2
 page-column.png "This page could..." x2
-reprisekit-gallery.png "#0A246A" x1
 reprisekit-gallery.png "00" x1
 reprisekit-gallery.png "1 KB" x1
 reprisekit-gallery.png "10" x1
