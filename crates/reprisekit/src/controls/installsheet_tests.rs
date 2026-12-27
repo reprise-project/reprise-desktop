@@ -48,6 +48,16 @@ fn reinstalling() -> Sheet {
     }
 }
 
+fn there(mine: bool) -> Sheet {
+    Sheet {
+        installed: Installed::There { mine },
+        note: "Foot is in Start under System Tools.".into(),
+        only_me: Some(mine),
+        run: true,
+        ..reinstalling()
+    }
+}
+
 const REFUSAL: &str = "Uninstalling it would remove glibc, pacman (needed by the system) and \
                        reprise (part of Reprise).";
 
@@ -154,6 +164,17 @@ fn installing_a_package_file_says_what_is_installed_of_it() {
     );
     let new = Sheet { installed: Installed::No, ..reinstalling() };
     assert_eq!(lines(&f(&new), HEAD), ["Do you want to install Foot?"]);
+    for (mine, says) in [
+        (true, "Foot is already installed, only for you."),
+        (false, "Foot is already installed for every user of this computer."),
+    ] {
+        let there = there(mine);
+        let form = f(&there);
+        assert_eq!(lines(&form, HEAD).join(" "), says);
+        assert_eq!(buttons(&form), [(RUN, true), (CLOSE, true)]);
+        assert_eq!(form.checked(ONLY_ME), Some(mine));
+        assert_eq!(there.choice(&Event::Default), Some(Choice::Close));
+    }
 }
 
 #[test]
@@ -460,7 +481,14 @@ fn an_open_program_and_what_a_finished_job_offers_pin_their_pixels_in_every_look
         run: true,
         ..sheet(Stage::Done)
     };
-    let states = [("open", &open), ("clean up", &clean_up), ("settings", &settings), ("run", &run)];
+    let there = there(false);
+    let states = [
+        ("open", &open),
+        ("clean up", &clean_up),
+        ("settings", &settings),
+        ("run", &run),
+        ("there", &there),
+    ];
     let mut got = Vec::new();
     for (look, base) in interfaces::pinned_looks() {
         for scale in [1, 2] {

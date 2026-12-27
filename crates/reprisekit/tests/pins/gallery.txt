@@ -118,7 +118,7 @@ favorites@1 5dbae1ceb3a482a3
 column-pick@1 e7829c0e9febe039
 form-scroll@1 2034f6f670bbcdc7
 wizard-cut-short@1 1ab69576b4bd7702
-install-sheet@1 6cb128520e901533
+install-sheet@1 a3cfd9c584172a45
 bin-sheet@1 37043e6deec9681e
 folder-sheet@1 8592a5069d44b48b
 import-sheet@1 59950a2e504b371a

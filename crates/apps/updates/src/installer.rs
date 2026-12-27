@@ -134,6 +134,10 @@ pub struct Found {
     pub gone: String,
     /// The note when it installs only for this user, which the sheet then offers.
     pub mine: Option<String>,
+    /// What Start lists of the copies that are installed already, as [`FOR`] has them.
+    pub there: [Option<InStart>; 2],
+    /// The last of `facts` is what it downloads.
+    pub downloads: bool,
     pub ready: bool,
     /// It may never go ahead: the note says why.
     pub refused: bool,
@@ -856,9 +860,10 @@ fn ref_found(r: &reprisefs::software::FlatpakRef, found: &mut Found) {
     found.facts = vec![
         fact(&tr!("installer-fact-app-id"), &r.id),
         fact(&tr!("installer-fact-branch"), &r.branch),
-        fact(&tr!("installer-fact-size"), size_later()),
         fact(&tr!("installer-fact-source"), tr!("installer-source-flatpak", source = source)),
+        fact(&tr!("installer-fact-size"), size_later()),
     ];
+    found.downloads = true;
     let [all, me] = FOR.map(|who| {
         if runtime.is_empty() {
             tr!("installer-note-ref-runtime-unnamed", who = who)
@@ -870,6 +875,14 @@ fn ref_found(r: &reprisefs::software::FlatpakRef, found: &mut Found) {
     });
     (found.note, found.mine) = (all, Some(me));
     found.ready = true;
+}
+
+/// Whether the installation at `root` has the app of `r` already, so that Flatpak refuses it.
+fn has(root: &Path, r: &reprisefs::software::FlatpakRef) -> bool {
+    // Flatpak's own branch, where the file names none.
+    let branch = if r.branch.is_empty() { "master" } else { &r.branch };
+    let app = root.join("app").join(&r.id).join(std::env::consts::ARCH).join(branch);
+    app.join("active").exists()
 }
 
 fn bad_ref(why: BadRef) -> String {
@@ -919,6 +932,10 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
             match reprisefs::software::flatpak_ref(&text) {
                 Ok(r) => {
                     ref_found(&r, &mut found);
+                    found.there = [Installation::System, Installation::User].map(|at| {
+                        startplace::root(at).filter(|root| has(root, &r))?;
+                        Some(startplace::in_start(&startplace::of_app(at, &r.id)))
+                    });
                     let dir = path.parent().unwrap_or(Path::new("/"));
                     Plan::FlatpakRef { at: Installation::System, job: RefInstall::new(r, dir) }
                 }
@@ -1542,8 +1559,7 @@ fn last_note(plan: &Plan, gone: &str) -> Option<String> {
 
 /// Says where in Start the entries are, and offers to run a lone one.
 fn tell_start(brought: &Entries, poster: &Poster) {
-    let (listed, files) = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
-    let found = InStart::of(brought, &listed, &files);
+    let found = startplace::in_start(brought);
     let Some(place) = found.note() else {
         return;
     };
@@ -1651,6 +1667,12 @@ struct Installer {
     /// The notes for every user and only for this one, and whether the first takes an
     /// administrator.
     scopes: Option<([String; 2], bool)>,
+    /// [`Found::there`].
+    there: [Option<InStart>; 2],
+    /// [`Found::downloads`].
+    downloads: bool,
+    /// The most it downloads, in bytes, once Flatpak said so.
+    download: Option<u64>,
     stop: Arc<Mutex<Stopper>>,
     hosts: Vec<String>,
     added: Vec<String>,
@@ -1703,6 +1725,9 @@ impl Installer {
             worker: None,
             go: None,
             scopes: None,
+            there: [None, None],
+            downloads: false,
+            download: None,
             stop: Arc::default(),
             hosts: Vec::new(),
             added: Vec::new(),
@@ -1802,7 +1827,9 @@ impl Installer {
                 if !f.facts.is_empty() {
                     self.sheet.facts = f.facts;
                 }
-                self.sheet.only_me = f.mine.is_some().then_some(false);
+                // Start runs this user's own copy before the one for every user.
+                self.sheet.only_me = f.mine.is_some().then_some(f.there[1].is_some());
+                (self.there, self.downloads) = (f.there, f.downloads);
                 self.scopes = (f.mine).map(|mine| ([f.note.clone(), mine], f.shield));
                 self.sheet.note = f.note;
                 self.sheet.installed = f.installed;
@@ -1831,12 +1858,8 @@ impl Installer {
                 self.set_stage(Stage::Running { fraction, doing, cancellable });
             }
             Msg::Download(bytes) => {
-                for (label, value) in &mut self.sheet.facts {
-                    if *label == tr!("installer-fact-size") && *value == size_later() {
-                        *value = tr!("installer-size-up-to", size = size_text(Some(bytes)));
-                        self.stale = true;
-                    }
-                }
+                self.download.get_or_insert(bytes);
+                self.show_download();
             }
             Msg::Cancellable(can) => {
                 if let Stage::Running { cancellable, .. } = &mut self.sheet.stage {
@@ -1904,7 +1927,25 @@ impl Installer {
                     }
                 };
                 self.set_stage(stage);
+                self.show_download();
             }
+        }
+    }
+
+    /// Its row is blank once no download is to come, so the sheet keeps its size.
+    fn show_download(&mut self) {
+        if let Some(row) = self.sheet.facts.last_mut().filter(|_| self.downloads) {
+            let over = self.sheet.stage == Stage::Done
+                || matches!(self.sheet.installed, Installed::There { .. });
+            *row = match self.download {
+                _ if over => Default::default(),
+                None => fact(&tr!("installer-fact-size"), size_later()),
+                bytes => {
+                    let size = tr!("installer-size-up-to", size = size_text(bytes));
+                    fact(&tr!("installer-fact-size"), size)
+                }
+            };
+            self.stale = true;
         }
     }
 
@@ -1953,8 +1994,17 @@ impl Installer {
             self.stale = true;
         }
         if let (Some(only_me), Some((notes, shield))) = (self.sheet.only_me, &self.scopes) {
-            self.sheet.note = notes[usize::from(only_me)].clone();
             self.sheet.shield = *shield && !only_me;
+            let there = self.there[usize::from(only_me)].as_ref();
+            (self.sheet.installed, self.sheet.note) = match there {
+                Some(start) => {
+                    (Installed::There { mine: only_me }, start.note().unwrap_or_default())
+                }
+                None => (Installed::No, notes[usize::from(only_me)].clone()),
+            };
+            self.runs = there.and_then(InStart::only).cloned().map(Box::new);
+            self.sheet.run = self.runs.is_some();
+            self.show_download();
             self.stale = true;
         }
     }
@@ -2279,6 +2329,50 @@ mod tests {
     }
 
     #[test]
+    fn a_flatpak_that_is_there_says_so_and_offers_run_until_the_box_picks_the_other_installation() {
+        let text = "[Desktop Entry]\nType=Application\nName=Pinball\nExec=true\n";
+        let id = "org.example.Pinball.desktop".parse().unwrap();
+        let entry = reprisefs::apps::parse_desktop_any(text, &id).unwrap();
+        let mine = InStart { apps: vec![entry], folders: vec!["Games".into()] };
+        let mut app = Installer::new(Target::Install("/d/x.flatpakref".into()));
+        app.worker_msg(Msg::Found(Box::new(Found {
+            note: "For all.".into(),
+            mine: Some("For me.".into()),
+            there: [None, Some(mine)],
+            facts: vec![fact(&tr!("installer-fact-size"), size_later())],
+            downloads: true,
+            ready: true,
+            ..Found::default()
+        })));
+        let shown = |app: &Installer| {
+            let s = &app.sheet;
+            (s.installed.clone(), s.note.clone(), s.run, s.facts[0].1.is_empty())
+        };
+        assert_eq!(app.sheet.only_me, Some(true));
+        let place = "Pinball is in Start under Games.".to_string();
+        assert_eq!(shown(&app), (Installed::There { mine: true }, place, true, true));
+        app.sheet.only_me = Some(false);
+        app.follow_box();
+        assert_eq!(shown(&app), (Installed::No, "For all.".into(), false, false));
+    }
+
+    #[test]
+    fn a_flatpakref_is_there_only_with_the_branch_it_installs() {
+        let arch = std::env::consts::ARCH;
+        let active = format!("app/org.example.Pinball/{arch}/master/active");
+        let dir = root("ref-there", &[(&active, "")]);
+        for (branch, there) in [("", true), ("Branch=master\n", true), ("Branch=beta\n", false)] {
+            let text = format!(
+                "[Flatpak Ref]\nName=org.example.Pinball\nUrl=https://dl.example.org/repo/\n\
+                 GPGKey=a2V5\n{branch}"
+            );
+            let r = reprisefs::software::flatpak_ref(&text).unwrap();
+            assert_eq!(has(&dir, &r), there, "{branch}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn only_plans_on_the_system_wear_the_shield() {
         let flatpak = |at| Plan::Flatpak { at, args: vec![] };
         let file = Plan::InstallFile { file: "/d/x.deb".into(), name: "x".into(), replace: false };
@@ -2476,7 +2570,7 @@ mod tests {
              dl.flathub.org. Both sources stay added."
         );
         assert_eq!(other.hosts, ["dl.example.org", "dl.flathub.org"]);
-        assert_eq!(other.facts[3].1, "dl.example.org (Flatpak)");
+        assert_eq!(other.facts[2].1, "dl.example.org (Flatpak)");
         assert!(other.ready);
         assert_eq!(
             at("https://dl.example.org/repo/example.flatpakrepo").note,
@@ -2869,18 +2963,21 @@ mod tests {
     }
 
     #[test]
-    fn a_flatpakref_size_fills_in_once_flatpak_tells_it() {
+    fn a_flatpakref_size_fills_in_once_flatpak_tells_it_and_goes_with_the_download() {
         let mut app = Installer::new(Target::Install("/d/x.flatpakref".into()));
         let facts = vec![
             fact(&tr!("installer-fact-app-id"), "org.example.X"),
             fact(&tr!("installer-fact-size"), size_later()),
         ];
-        app.worker_msg(Msg::Found(Box::new(Found { facts, ready: true, ..Found::default() })));
+        let found = Found { facts, downloads: true, ready: true, ..Found::default() };
+        app.worker_msg(Msg::Found(Box::new(found)));
         app.choose(Choice::Go);
         app.worker_msg(Msg::Download(30_400_000));
         assert_eq!(app.sheet.facts[1].1, "Up to 29.0 MB to download");
         app.worker_msg(Msg::Download(1_000_000));
         assert_eq!(app.sheet.facts[1].1, "Up to 29.0 MB to download", "the first size stays");
+        app.worker_msg(Msg::Ended(Ok(())));
+        assert_eq!(app.sheet.facts[1], Default::default());
 
         let mut bundle = Installer::new(Target::Install("/d/x.flatpak".into()));
         bundle.worker_msg(Msg::Found(Box::new(Found {

@@ -293,7 +293,7 @@ Software Updates looks for system, Flatpak, snap and firmware updates at login a
 
 ### Install and uninstall programs
 
-- **Install.** Open a `.flatpakref`, `.flatpak`, `.pkg.tar.zst`, `.pkg.tar.xz` or `.deb` file. The sheet says when the program is already there in another version. `Only for me` installs a Flatpak without an administrator. A `.flatpakref` names the hosts it adds as sources, and is refused without a signing key or `https://`.
+- **Install.** Open a `.flatpakref`, `.flatpak`, `.pkg.tar.zst`, `.pkg.tar.xz` or `.deb` file. The sheet says when the program is already there, also in another version, and offers `Run` for a Flatpak. `Only for me` installs a Flatpak without an administrator. A `.flatpakref` names the hosts it adds as sources, and is refused without a signing key or `https://`.
 - **Uninstall** a program with `Uninstall...` in its menu in Start or the launcher, or pick it from the list under `Programs...`. The list has system packages, Flatpaks, snaps, AppImages and Wine programs, but not what the system or another package needs.
 - `Its settings too` moves a Flatpak's folder, `~/.var/app/ID`, to the Recycle Bin, and forgets its permissions and keyboard shortcuts. Other programs' settings stay. snapd removes a snap's folders and keeps a copy for 31 days.
 - Afterwards the sheet names packages that nothing needs any more, and `Clean Up...` removes unused Flatpak runtimes.

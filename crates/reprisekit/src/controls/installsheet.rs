@@ -49,7 +49,7 @@ pub enum Stage {
     Refused,
 }
 
-/// How a package file stands to the installed package of its name.
+/// How what a file holds stands to what is installed of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Installed {
     /// Not installed, or its version cannot be told.
@@ -63,6 +63,10 @@ pub enum Installed {
     Downgrade {
         from: String,
         to: String,
+    },
+    /// There is nothing to install: this user alone has it with `mine`, else every user.
+    There {
+        mine: bool,
     },
 }
 
@@ -95,7 +99,6 @@ pub struct Sheet {
     /// [`NOTE_LINES`], or more after [`Sheet::make_room`].
     pub note_lines: usize,
     pub stage: Stage,
-    /// For a package file.
     pub installed: Installed,
     /// Going ahead asks for an administrator: the act button wears the shield.
     pub shield: bool,
@@ -104,7 +107,7 @@ pub struct Sheet {
     /// For [`Verb::Uninstall`]: "Its settings too" while asking, and whether it is checked; None
     /// where they can't go with it. It greys while the program is open.
     pub settings: Option<bool>,
-    /// Run beside Close once it is installed, for a package that brought one program.
+    /// Run beside Close once it is installed, or was before, for a package of one program.
     pub run: bool,
     /// Clean Up beside Close once it is uninstalled, for shared parts that stay on the disk.
     pub clean_up: bool,
@@ -148,6 +151,11 @@ impl Sheet {
                     from = from.as_str(),
                     to = to.as_str()
                 ),
+                Installed::There { mine } => tr!(
+                    "installsheet-there",
+                    who = if *mine { "me" } else { "all" },
+                    name = n.as_str()
+                ),
             },
             (Stage::Asking { .. }, Verb::Uninstall) => {
                 tr!("installsheet-ask-uninstall", name = n.as_str())
@@ -178,8 +186,7 @@ impl Sheet {
     /// The line under the question to uninstall a program that is open.
     fn still_open(&self) -> Option<String> {
         let open = self.open.as_deref()?;
-        let asks = self.stage == Stage::Asking { ready: true } && self.verb == Verb::Uninstall;
-        asks.then(|| match self.save_first {
+        (self.asks() && self.verb == Verb::Uninstall).then(|| match self.save_first {
             true => tr!("installsheet-save-first", program = open),
             false => tr!("installsheet-still-open", program = open),
         })
@@ -203,12 +210,21 @@ impl Sheet {
 
     /// All that it asks, for a host to see that it asks something else.
     pub fn question(&self) -> Option<(String, Option<String>)> {
-        (self.stage == Stage::Asking { ready: true }).then(|| (self.headline(), self.still_open()))
+        self.asks().then(|| (self.headline(), self.still_open()))
+    }
+
+    fn asks(&self) -> bool {
+        self.stage == Stage::Asking { ready: true }
+    }
+
+    fn there(&self) -> bool {
+        self.asks() && matches!(self.installed, Installed::There { .. })
     }
 
     /// Whether Close is the only way left.
     fn ended(&self) -> bool {
         matches!(self.stage, Stage::Done | Stage::Failed(_) | Stage::Refused)
+            || self.there()
             || self.runs_on && matches!(self.stage, Stage::Running { .. })
     }
 
@@ -317,8 +333,12 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         let ink = u.design(text.measure(&label.replace('&', ""), false, px));
         BUTTON_W.max(ink + 2 * BUTTON_PAD + lead)
     };
+    let only_me = s.only_me.filter(|_| s.asks()).map(|on| {
+        let y = by + (BUTTON_H - LINE_H) / 2;
+        Item::check(ONLY_ME, MARGIN, y, &tr!("installsheet-only-me")).checked(on)
+    });
     let focus = if s.ended() {
-        if s.run && s.stage == Stage::Done {
+        if s.run && (s.stage == Stage::Done || s.there()) {
             let run = tr!("installsheet-run");
             items.push(Item::button(RUN, left(BUTTON_W), &run, true, false));
         }
@@ -333,6 +353,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             let w = left(fitting(&label, 0));
             items.push(Item::button(id, w, &label, true, false));
         }
+        items.extend(only_me);
         items.push(Item::button(CLOSE, right, &tr!("close"), true, true));
         CLOSE
     } else {
@@ -345,7 +366,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             true => fitting(&act, SHIELD_LEAD),
             false => BUTTON_W,
         };
-        let ready = s.stage == Stage::Asking { ready: true };
+        let ready = s.asks();
         let cancellable = match &s.stage {
             Stage::Running { cancellable, .. } => *cancellable,
             _ => true,
@@ -355,10 +376,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             true => button.shielded(),
             false => button,
         });
-        if let (true, Some(on)) = (ready, s.only_me) {
-            let y = by + (BUTTON_H - LINE_H) / 2;
-            items.push(Item::check(ONLY_ME, MARGIN, y, &tr!("installsheet-only-me")).checked(on));
-        }
+        items.extend(only_me);
         if let (true, Some(on)) = (ready, s.settings) {
             let y = by + (BUTTON_H - LINE_H) / 2;
             let check = Item::check(SETTINGS, MARGIN, y, &tr!("installsheet-settings"));

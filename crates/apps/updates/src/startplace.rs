@@ -15,7 +15,7 @@ use crate::pkgfile::output;
 /// The desktop entries an install brought, each with its file.
 pub type Entries = HashMap<DesktopId, PathBuf>;
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct InStart {
     pub apps: Vec<AppEntry>,
     /// Their folders in its Programs menu, in the menu's order.
@@ -62,6 +62,12 @@ impl InStart {
     }
 }
 
+/// Those of the entries `brought` that Start lists.
+pub fn in_start(brought: &Entries) -> InStart {
+    let (listed, files) = apps::scan_files(&apps::default_dirs());
+    InStart::of(brought, &listed, &files)
+}
+
 pub fn of_package(name: &str, family: Family) -> Entries {
     among(&files_of(name, family))
 }
@@ -97,13 +103,17 @@ fn is_file(a: &Path, b: &Path) -> bool {
     a == b || a.file_name() == b.file_name() && folder(a).is_some_and(|f| folder(b) == Some(f))
 }
 
+/// The folder of the Flatpak installation `at`.
+pub fn root(at: Installation) -> Option<PathBuf> {
+    let mut installs = reprisefs::flatpak::installations().into_iter();
+    match at {
+        Installation::System => installs.next(),
+        Installation::User => installs.nth(1),
+    }
+}
+
 pub fn exported(at: Installation) -> Entries {
-    let installs = reprisefs::flatpak::installations();
-    let install = match at {
-        Installation::System => installs.first(),
-        Installation::User => installs.get(1),
-    };
-    let dir = install.map(|i| i.join("exports/share/applications"));
+    let dir = root(at).map(|i| i.join("exports/share/applications"));
     let files = dir.map(|d| apps::scan_files(&[d]).1).unwrap_or_default();
     files.into_iter().map(|(id, f)| (id, f.path)).collect()
 }

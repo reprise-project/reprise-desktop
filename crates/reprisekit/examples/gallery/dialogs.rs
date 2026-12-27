@@ -124,7 +124,14 @@ pub fn render_install_sheet() -> Canvas {
         },
         reinstall.clone(),
         Sheet { shield: true, ..reinstall.clone() },
-        Sheet { only_me: Some(true), installed: installsheet::Installed::No, ..reinstall },
+        Sheet { only_me: Some(true), installed: installsheet::Installed::No, ..reinstall.clone() },
+        Sheet {
+            installed: installsheet::Installed::There { mine: false },
+            note: "Foot is in Start under System Tools.".into(),
+            only_me: Some(false),
+            run: true,
+            ..reinstall
+        },
         Sheet {
             verb: Verb::Install,
             note: "It is in Start under System Tools.".into(),
