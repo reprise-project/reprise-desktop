@@ -27,6 +27,17 @@ pub(crate) fn renumbers(path: &Path) -> bool {
     path.parent().and_then(super::put::fs_type).is_some_and(|t| FATS.contains(&t))
 }
 
+/// Whether `file` is on an SMB share.
+pub(crate) fn on_share(file: &std::fs::File) -> bool {
+    #[cfg(test)]
+    if crate::flock::tests::path_of(file)
+        .is_some_and(|p| crate::flock::tests::share_of(&p).is_some())
+    {
+        return true;
+    }
+    super::at::fs_type(file).is_some_and(|t| SERVED.contains(&t))
+}
+
 /// How a drive that ignores case in names takes the characters [`unfit`] finds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Picky {

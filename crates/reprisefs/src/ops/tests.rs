@@ -126,6 +126,19 @@ fn an_open_with_its_stat_tells_the_file_a_link_leads_to_and_the_link_where_nothi
 }
 
 #[test]
+fn a_folder_lists_a_name_in_another_case_only_where_none_is_equal() {
+    let t = tempfile::tempdir().unwrap();
+    let ino = |path: &Path| fs::metadata(path).unwrap().ino();
+    let listed = |name: &str| super::listed_ino(&t.path().join(name)).unwrap();
+    let old = t.file("Old.zip", "a");
+    assert_eq!((listed("old.zip"), listed("other.zip")), (Some(ino(&old)), None));
+    let equal = t.file("old.zip", "b");
+    // One of the others comes first in the listing, whichever way it goes.
+    t.file("OLD.zip", "c");
+    assert_eq!(listed("old.zip"), Some(ino(&equal)));
+}
+
+#[test]
 fn read_regular_nofollow_refuses_a_link_and_reads_a_file() {
     let t = tempfile::tempdir().unwrap();
     let file = t.file("f", "text");

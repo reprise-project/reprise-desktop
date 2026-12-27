@@ -415,7 +415,7 @@ impl KeptFile {
         let (file, path) = crate::ops::create_temp_ending(&dir.join(KEPT_NAME), Some(mode), "zip")?;
         let file = match Locked::try_or_unheld(file, libc::LOCK_EX) {
             Ok(file) => file,
-            Err(e) => {
+            Err((_, e)) => {
                 let _ = std::fs::remove_file(&path);
                 return Err(e);
             }

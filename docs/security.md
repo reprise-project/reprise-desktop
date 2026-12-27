@@ -658,7 +658,7 @@ Reprise writes only into a zip, never into a tar or 7z. It must be a regular fil
 
 - The new zip takes the old one's place only when it holds exactly the entries it should, and only while the old one is still the file that was read. A failure, Cancel or the time limit leaves the zip as it was.
 - No name from the zip or from a drop reaches `bsdtar` as an option, a pattern or an archive to read. A zip in which two names would become one is refused.
-- Two writes into one zip take turns, but a save is refused once another write has replaced the zip its file came from. On a share without locks, a zip that changed meanwhile is still refused. There a job that was paused on another computer can fail, but it leaves the zip as it was.
+- Two writes into one zip take turns, but a save is refused once another write has replaced the zip its file came from. On a share without locks, a zip that changed meanwhile is still refused. On a network share a job that was paused on another computer can fail, but it leaves the zip as it was.
 - After a crash the next write removes a new zip that was cut short. One that is whole may hold the only copy of its changes, so it gets a free name beside the zip instead.
 - A zip made from files that a crash cut short stays as a hidden file. The next zip made in that folder deletes it for good once nothing has written to it for a day.
 - Hard links to the zip, extra fields and the comments of its entries do not carry over.
