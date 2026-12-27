@@ -630,6 +630,12 @@ impl repriseapp::Extended for Prompt {
     }
 
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
+        // The frontend puts a program's name in whole, which could say the app id's sentence: that
+        // is longer than 50 characters.
+        if let Some(window) = tree.get_mut(reprisekit::access::ROOT) {
+            let title = reprisefs::names::shown_line(&self.title, usize::MAX);
+            window.set_label(reprisekit::elide::shorten(title, 50));
+        }
         let px = self.form.units().px(ctx.base_px());
         let Some(fit) = &self.fit else {
             repriseapp::oneshot::access_form(&self.form, tree, &ctx.text, px);
@@ -688,6 +694,17 @@ pub(crate) mod tests {
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(&mut c, text, &theme.paint(), form, true, theme.fonts.size_px);
         c
+    }
+
+    /// All that a reader says as a window of `form` opens, after its title.
+    pub(crate) fn heard(form: &Form) -> String {
+        use reprisekit::access::{ROOT, accesskit::Role};
+        let mut tree = Tree::window("T", (300, 300));
+        let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
+        repriseapp::oneshot::access_form(form, &mut tree, &text, 11);
+        let window = tree.get(ROOT).unwrap();
+        assert_eq!(window.role(), Role::AlertDialog);
+        window.description().unwrap_or_default().into()
     }
 
     #[test]

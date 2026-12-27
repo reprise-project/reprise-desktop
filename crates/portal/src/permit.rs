@@ -7,7 +7,7 @@ use crate::inputlink::Asks;
 use repriseapp::decode::{Budget, Decoders};
 use reprisekit::classic::assets::MONITOR_SIZE;
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
-use reprisekit::controls::askingapp::AskingApp;
+use reprisekit::controls::askingapp::{APP_ID, AskingApp};
 use reprisekit::controls::form::{Control, Form, Item, Screen};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::listbox::{self, ListBox};
@@ -593,6 +593,7 @@ fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> 
     let mut f = Form::new([Some(prompt), id].into_iter().flatten().chain(items).collect());
     f.focus_id("deny");
     f.set_consent();
+    f.set_question(&[&["prompt", APP_ID][..], &ITEM_IDS, &["items", "note"]].concat());
     if input.preview.is_some() {
         f.set_enabled("allow", false);
     }
@@ -674,7 +675,6 @@ mod tests {
     use super::*;
     use crate::dialog::tests::drawn;
     use repriseapp::{App, MAIN};
-    use reprisekit::controls::askingapp::APP_ID;
     use reprisekit::controls::form::{Event, Key};
     use reprisekit::interface::Interface;
     use reprisekit::theme::FontConfig;
@@ -1001,6 +1001,19 @@ mod tests {
         repriseapp::oneshot::access_form(&f, &mut tree, &text, 11);
         for line in &input.items {
             assert!(tree.find(Role::ListBoxOption, line).is_some(), "{line:?}");
+        }
+        let id_line = |id: &str| format!("The system knows this program by the app ID {id}.");
+        for n in [1, 7] {
+            let mut input = Input { app: deskflow_app(), ..listing(n) };
+            input.items[0] = id_line("org.good.App");
+            let start = "Deskflow wants keyboard shortcuts in every program.";
+            let heard = crate::dialog::tests::heard(&built(Kind::Shortcuts, &input));
+            let whole = [
+                &[start.into(), id_line("org.deskflow.deskflow")],
+                &*input.items,
+                &["Deny is kept. Change it on Settings' Shortcuts page.".into()],
+            ];
+            assert_eq!(heard, whole.concat().join("\n"), "the id before what the program wrote");
         }
     }
 

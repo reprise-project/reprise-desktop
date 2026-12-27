@@ -108,6 +108,7 @@ impl Form {
             paste_to: _,
             clicks: _,
             wheel: _,
+            question: _,
         } = self;
         let px = rendered.px.get();
         let text = text.dialog(*font);

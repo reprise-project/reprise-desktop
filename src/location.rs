@@ -732,6 +732,14 @@ pub(crate) mod tests {
             let question = page.lines("question").expect("the question").join(" ");
             assert_eq!(question, format!("Allow {name} to use your location?"));
             assert_eq!(page.label(reprisekit::controls::askingapp::APP_ID), line);
+            let tree = h.state.dialog_access(h.state.dialogs.views[0].id).expect("its tree");
+            let window = tree.get(reprisekit::access::ROOT).unwrap();
+            let said =
+                line.map(|id| format!("\nThe system knows this program by the app ID {id}."));
+            let more =
+                "A remembered choice can be forgotten on the Privacy page of Reprise Settings.";
+            let whole = format!("{question}{}\n{more}", said.unwrap_or_default());
+            assert_eq!(window.description(), Some(whole.as_str()));
             answer(&mut h.state, id, Answer { allow: false, remember: false });
         }
     }

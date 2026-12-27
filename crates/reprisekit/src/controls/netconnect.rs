@@ -202,6 +202,7 @@ pub fn login_form(l: &Login, icon: Option<Canvas>) -> Form {
     let fit = FormScroll::new(&BELOW_MESSAGE, |f, _| login_client(f.item(DOMAIN).is_some()));
     let mut form = Form::new(items).fits(fit.inset(0, 0));
     form.focus_id(if l.asks_user && l.user.is_empty() { USER } else { PASSWORD });
+    form.set_question(&["message"]);
     follow(&mut form);
     form
 }
@@ -334,6 +335,11 @@ mod tests {
         assert_eq!(f.enabled(USER), Some(false), "the address names the user");
         assert_eq!(f.enabled(OK), Some(true), "no user name to wait for");
         assert_eq!(f.enabled(REMEMBER), Some(false), "no keyring");
+        let mut tree = crate::access::Tree::window("T", login_client(false));
+        f.access(&mut tree, crate::access::ROOT, &TextRenderer::load(&Default::default()), 11);
+        let window = tree.get(crate::access::ROOT).unwrap();
+        let asks = "Enter password for \u{201c}bob\u{201d} on \u{201c}box\u{201d}:";
+        assert_eq!(window.description(), Some(asks), "a reader says it as the box opens");
         assert_eq!(login_client(true).1 - login_client(false).1, ROW);
     }
 

@@ -2,7 +2,7 @@
 //! the answer.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::askingapp::AskingApp;
+use crate::controls::askingapp::{APP_ID, AskingApp};
 use crate::controls::form::{Event, Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -99,13 +99,13 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (Form, (i
     let mut form = Form::new(items);
     form.focus_id(DENY);
     form.set_consent();
+    form.set_question(&[QUESTION, APP_ID, DETAIL]);
     (form, (W, button_y + BUTTON_H + MARGIN))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::askingapp::APP_ID;
     use crate::controls::form;
     use crate::theme::{FontConfig, Theme};
 

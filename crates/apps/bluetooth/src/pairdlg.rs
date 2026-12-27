@@ -66,7 +66,9 @@ fn build(
         refusable,
         cancel_default,
     ));
-    Form::new(items)
+    let mut form = Form::new(items);
+    form.set_question(&["sentence", "shown"]);
+    form
 }
 
 impl PairDialog {
@@ -299,6 +301,11 @@ mod tests {
         let d = showing(Ask::ShowPasskey(123_456), true);
         assert!(d.form.item("shown").is_some());
         assert_eq!(d.close(), Outcome::Done);
+        let mut tree = reprisekit::access::Tree::window("T", CLIENT);
+        let text = TextRenderer::load(&FontConfig::default());
+        repriseapp::oneshot::access_form(&d.form, &mut tree, &text, 11);
+        let said = tree.get(reprisekit::access::ROOT).unwrap().description().unwrap_or_default();
+        assert!(said.ends_with("\n123456"), "a reader says it as the box opens: {said:?}");
     }
 
     #[test]
