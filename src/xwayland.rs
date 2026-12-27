@@ -530,13 +530,40 @@ fn urgent(x: &X11Surface) -> bool {
     x.hints().is_some_and(|h| h.urgent) || x.demands_attention()
 }
 
+/// What a managed X11 window is by its `_NET_WM_WINDOW_TYPE`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Managed {
+    Normal,
+    Splash,
+    /// A notification, a tooltip or a menu.
+    Passive,
+    Dock,
+    Desktop,
+}
+
+pub fn managed_kind(x: &X11Surface) -> Managed {
+    use WmWindowType::*;
+    match x.window_type() {
+        Some(Splash) => Managed::Splash,
+        Some(Combo | Dnd | DropdownMenu | Notification | PopupMenu | Tooltip) => Managed::Passive,
+        Some(Dock) => Managed::Dock,
+        Some(Desktop) => Managed::Desktop,
+        // `Menu` is one torn off its window: its frame moves and closes it.
+        Some(Dialog | Menu | Normal | Toolbar | Utility) | None => Managed::Normal,
+    }
+}
+
 /// Whether an X11 window's Motif hints leave the frame to us: a window
 /// that drops the border or the title draws its own chrome.
-pub fn decorated(hints: &MwmHints) -> bool {
-    hints.decorations.is_none_or(|d| {
+pub fn decorated(hints: &MwmHints, kind: Managed) -> bool {
+    hints.decorations.map_or(kind == Managed::Normal, |d| {
         d.contains(MwmDecorationsHint::ALL)
             || d.contains(MwmDecorationsHint::BORDER | MwmDecorationsHint::TITLE)
     })
+}
+
+fn framed(x: &X11Surface) -> bool {
+    decorated(&x.motif_hints(), managed_kind(x))
 }
 
 /// Whether X11 window `x` drops our frame and gives a position of its own (WM_NORMAL_HINTS'
@@ -565,7 +592,7 @@ fn frameless_at_own_place(motif: &MwmHints, size: Option<&WmSizeHints>) -> bool 
     let user = |h: &WmSizeHints| {
         matches!(h.position, Some((WmSizeHintsSpecification::UserSpecified, _, _)))
     };
-    !decorated(motif) && size.is_some_and(user)
+    !decorated(motif, Managed::Normal) && size.is_some_and(user)
 }
 
 /// Whether an override-redirect window has a use for the keyboard: its `WM_HINTS` don't refuse
@@ -1112,7 +1139,7 @@ impl XWaylandShellHandler for State {
             self.destroy_window(old);
         }
         let or = x.is_override_redirect();
-        let csd = !or && !decorated(&x.motif_hints());
+        let csd = !or && !framed(&x);
         let id = x.window_id();
         let untyped = x.window_type().is_none();
         let property = x.startup_id();
@@ -1170,7 +1197,7 @@ fn shadow(x: &X11Surface) -> crate::raster::Insets {
 
 /// What an X11 window shows placement before it maps.
 struct Premap {
-    override_redirect: bool,
+    places_itself: bool,
     owned: bool,
     modal: bool,
     app: String,
@@ -1189,17 +1216,17 @@ impl Premap {
         let min = x.min_size().unwrap_or_default();
         let max = x.max_size().unwrap_or_default();
         Premap {
-            override_redirect: x.is_override_redirect(),
+            places_itself: x.is_override_redirect() || managed_kind(x) != Managed::Normal,
             owned,
             modal: x.is_modal(),
             app: crate::window::x11_app(x),
             title: x.title(),
             limits: client_limits((min.w, min.h, max.w, max.h)),
-            decorated: decorated(&x.motif_hints()),
+            decorated: framed(x),
             size: (x.geometry().size.w, x.geometry().size.h),
             own_place: own_place(x),
             user_size,
-            shadow: if decorated(&x.motif_hints()) { Default::default() } else { shadow(x) },
+            shadow: if framed(x) { Default::default() } else { shadow(x) },
         }
     }
 
@@ -1209,10 +1236,7 @@ impl Premap {
             app: self.app.clone(),
             key: self.app.clone(),
             title: self.title.clone(),
-            placeable: !self.override_redirect
-                && !self.owned
-                && !self.modal
-                && !self.app.is_empty(),
+            placeable: !self.places_itself && !self.owned && !self.modal && !self.app.is_empty(),
             fixed: !self.limits.resizable(),
             chrome: self.chrome(),
             size: Some(self.size),
@@ -1441,7 +1465,7 @@ impl XwmHandler for State {
         match property {
             WmWindowProperty::Title | WmWindowProperty::Class => self.note_title(w),
             WmWindowProperty::MotifHints if !window.is_override_redirect() => {
-                self.set_csd(w, !decorated(&window.motif_hints()));
+                self.set_csd(w, !framed(&window));
             }
             WmWindowProperty::TransientFor => self.redraw_changed(|s| {
                 s.on_parent_changed(w);
@@ -1498,7 +1522,9 @@ impl XwmHandler for State {
         }
         let waits = (self.mapped_x11(&window))
             .filter(|&w| self.shown_here(w) && !self.desktop_locked())
-            .filter(|&w| self.win(w).is_some_and(|x| x.keyboard_seq.is_none()));
+            .filter(|&w| {
+                self.win(w).is_some_and(|x| x.keyboard_seq.is_none() && !x.opens_keyless())
+            });
         if let Some(w) = waits
             && self.takes_focus_on_map(w, false)
         {
@@ -2524,7 +2550,7 @@ mod tests {
 
     fn xterm() -> Premap {
         Premap {
-            override_redirect: false,
+            places_itself: false,
             owned: false,
             modal: false,
             app: "XTerm".into(),
@@ -2614,7 +2640,7 @@ mod tests {
     fn only_a_named_top_level_x11_window_is_planned_before_it_maps() {
         assert!(xterm().subject().placeable);
         for (p, why) in [
-            (Premap { override_redirect: true, ..xterm() }, "a menu keeps its place"),
+            (Premap { places_itself: true, ..xterm() }, "a menu keeps its place"),
             (Premap { owned: true, ..xterm() }, "a dialog opens over its owner"),
             (Premap { modal: true, ..xterm() }, "a modal dialog opens over its owner"),
             (Premap { app: String::new(), ..xterm() }, "an unnamed window matches no rule"),
@@ -2674,17 +2700,77 @@ mod tests {
 
     #[test]
     fn a_window_without_border_or_title_draws_its_own_chrome() {
-        // Motif hints: without a border or a title the client draws; no hint, or ALL, keeps ours.
-        let hints =
-            |d: Option<MwmDecorationsHint>| MwmHints { decorations: d, ..Default::default() };
-        assert!(decorated(&hints(None)));
-        assert!(decorated(&hints(Some(MwmDecorationsHint::ALL))));
-        assert!(decorated(&hints(Some(
-            MwmDecorationsHint::BORDER | MwmDecorationsHint::TITLE | MwmDecorationsHint::MENU
-        ))));
-        assert!(!decorated(&hints(Some(MwmDecorationsHint::TITLE))));
-        assert!(!decorated(&hints(Some(MwmDecorationsHint::BORDER))));
-        assert!(!decorated(&hints(Some(MwmDecorationsHint::empty()))));
+        // Motif hints: without a border or a title the client draws. ALL keeps ours, no hint only
+        // on a normal window.
+        const TITLE: MwmDecorationsHint = MwmDecorationsHint::TITLE;
+        const BORDER: MwmDecorationsHint = MwmDecorationsHint::BORDER;
+        for (kind, decorations, ours) in [
+            (Managed::Normal, None, true),
+            (Managed::Normal, Some(MwmDecorationsHint::ALL), true),
+            (Managed::Normal, Some(BORDER | TITLE | MwmDecorationsHint::MENU), true),
+            (Managed::Normal, Some(TITLE), false),
+            (Managed::Normal, Some(BORDER), false),
+            (Managed::Normal, Some(MwmDecorationsHint::empty()), false),
+            (Managed::Splash, None, false),
+            (Managed::Dock, None, false),
+            (Managed::Dock, Some(BORDER | TITLE), true),
+        ] {
+            let hints = MwmHints { decorations, ..Default::default() };
+            assert_eq!(decorated(&hints, kind), ours, "{kind:?} {decorations:?}");
+        }
+    }
+
+    #[test]
+    fn an_x11_windows_type_decides_its_frame_task_button_layer_and_keyboard() {
+        type Layer = fn(&crate::compositor::Layers) -> reprisescene::TreeId;
+        let windows: Layer = |l| l.windows;
+        for (kind, state, framed, takes, layer) in [
+            ("NORMAL", None, true, true, windows),
+            ("UTILITY", None, true, true, windows),
+            ("MENU", None, true, true, windows),
+            ("SPLASH", None, false, true, windows),
+            ("NOTIFICATION", None, false, false, windows),
+            ("TOOLTIP", None, false, false, windows),
+            ("DND", None, false, false, windows),
+            ("COMBO", None, false, false, windows),
+            ("DROPDOWN_MENU", None, false, false, windows),
+            ("POPUP_MENU", None, false, false, windows),
+            ("DOCK", None, false, false, |l| l.on_top),
+            ("DOCK", Some("_NET_WM_STATE_BELOW"), false, false, windows),
+            ("DESKTOP", None, false, false, |l| l.bottom),
+        ] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let x = h.connect_x11();
+            h.state.xwayland.proc = crate::sandbox::test_proc("app-reprise-tool-1.scope", None);
+            let front = h.map_x11(&x, "editor", 400, 300);
+            let typed = format!("_NET_WM_WINDOW_TYPE_{kind}");
+            let state: Vec<&str> = state.into_iter().collect();
+            let props = [("_NET_WM_WINDOW_TYPE", &[&*typed][..]), ("_NET_WM_STATE", &state)];
+            let w = h.map_x11_atoms(&x, "editor", (200, 100), &props);
+            let win = h.state.win(w).unwrap();
+            assert_eq!(win.has_frame(), framed, "{kind}");
+            assert_eq!(win.placeable(), framed, "{kind}: by a rule");
+            assert_eq!(h.state.has_task_button(win), framed, "{kind}");
+            assert_eq!(h.state.scene.parent(win.tree), Some(layer(&h.state.layers)), "{kind}");
+            // Centred, or at the origin, where the program left it.
+            let places = [("SPLASH", (1024 - 200) / 2), ("DOCK", 0), ("DESKTOP", 0)];
+            let place = places.iter().find(|p| p.0 == kind).map_or(win.x, |p| p.1);
+            assert_eq!(win.x, place, "{kind}");
+            assert_eq!(h.state.focused, Some(if takes { w } else { front }), "{kind}");
+            assert!(win.attention.is_none(), "{kind}");
+
+            h.hide_x11(&x, front);
+            assert_eq!(h.state.focused, takes.then_some(w), "{kind}: falls back to it");
+            let xid = h.hide_x11(&x, w);
+            x.set_property(xid, "_NET_WM_USER_TIME", &[0]);
+            let alone = h.show_x11(&x, xid);
+            crate::focus::tests::ask_active(&mut h, &x, xid);
+            assert_eq!(h.state.focused, takes.then_some(alone), "{kind}: nothing in front");
+            let (at_x, at_y) = h.state.win(alone).unwrap().client_origin();
+            h.click(f64::from(at_x) + 5.0, f64::from(at_y) + 5.0);
+            assert_eq!(h.state.focused, Some(alone), "{kind}: pressed");
+        }
     }
 
     #[test]

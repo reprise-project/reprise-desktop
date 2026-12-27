@@ -7,7 +7,8 @@ use crate::caret::Editor;
 use crate::compositor::State;
 use crate::keyroute::KeyRoute;
 use crate::mapfocus;
-use crate::window::{Kind, WindowId};
+use crate::window::{Kind, Window, WindowId};
+use crate::xwayland::Managed;
 
 /// Welcome's app id.
 const WELCOME: &str = "reprise.welcome";
@@ -61,10 +62,11 @@ impl State {
         left().find(|&w| !behind(w)).or_else(|| left().next())
     }
 
-    /// Whether the keyboard may fall back to `w`: shown here, and not a sticky note the user never
-    /// gave it to.
+    /// Whether the keyboard may fall back to `w`: shown here, and not a sticky note, X11 dock or
+    /// the like that the user never gave it to.
     fn falls_to(&self, w: WindowId) -> bool {
-        self.shown_here(w) && self.win(w).is_some_and(|x| x.keyboard_seq.is_some() || !x.is_note())
+        let unasked = |x: &Window| x.is_note() || x.opens_keyless();
+        self.shown_here(w) && self.win(w).is_some_and(|x| x.keyboard_seq.is_some() || !unasked(x))
     }
 
     pub(crate) fn shown_here(&self, w: WindowId) -> bool {
@@ -434,6 +436,9 @@ impl State {
                 || (lifts.iter().flatten()).any(|&m| m == w || self.is_owner_of(m, w))
             {
                 self.layers.on_top
+            } else if win.x11_kind() == Managed::Desktop {
+                // Where a press on it brings it over no window.
+                self.layers.bottom
             } else {
                 self.layers.windows
             };
@@ -937,6 +942,9 @@ impl State {
     /// the keyboard (`kept`). What would have given it the keyboard stays for its program's next
     /// window: its launch, a handover, and a launch in place of the token it used up (`activated`).
     pub(crate) fn opens_unfocused(&self, w: WindowId, activated: bool, kept: bool) -> Option<bool> {
+        if self.win(w)?.opens_keyless() {
+            return Some(true);
+        }
         let front = (self.focused.filter(|&f| f != w).and_then(|f| self.win(f)))
             .filter(|f| f.mapped && !f.hidden());
         front.filter(|_| self.x11_shown_unfocused(w))?;
