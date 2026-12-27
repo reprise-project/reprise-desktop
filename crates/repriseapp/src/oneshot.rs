@@ -114,8 +114,8 @@ impl Shown {
     }
 }
 
-/// [`event`] for a message box. A key that moves the focus moves `fields.default` with it, as the
-/// next form is built from `fields`.
+/// [`event`] for a message box. What moves the focus moves `fields.default` with it, as the next
+/// form is built from `fields`.
 pub fn msgbox_event(
     ev: &Event,
     text: &TextRenderer,
@@ -135,14 +135,23 @@ fn box_event(
     shown: &Shown,
     build: impl Fn(&Fields) -> Form,
 ) -> Step {
-    let Event::Key(k) = ev else {
-        return event(ev, text, theme, shown, || build(fields));
+    let (f, out) = match ev {
+        Event::Key(k) => {
+            let Some(key) = dialog_key(k) else {
+                return Step::None;
+            };
+            let mut f = build(fields);
+            let out = f.key(key);
+            (f, out)
+        }
+        Event::ReaderFocus(x, y) => {
+            let mut f = build(fields);
+            f.drawn_with(&theme.paint());
+            let out = f.focus_at(*x, *y, text, theme.fonts.size_px);
+            (f, out)
+        }
+        _ => return event(ev, text, theme, shown, || build(fields)),
     };
-    let Some(key) = dialog_key(k) else {
-        return Step::None;
-    };
-    let mut f = build(fields);
-    let out = f.key(key);
     // On a consent box the default stays the refusing button.
     if !f.is_consent()
         && let Some(i) = f.focus()
@@ -756,23 +765,23 @@ mod tests {
     }
 
     #[test]
-    fn an_arrow_moves_the_focus_and_enter_presses_the_focused_button() {
-        let mut b = two_buttons();
+    fn an_arrow_or_a_screen_reader_moves_the_focus_and_enter_presses_the_focused_button() {
         let text = TextRenderer::load(&FontConfig::default());
         let key = |sym, edit| {
             Event::Key(crate::KeyInput { sym, utf8: None, mods: Default::default(), edit })
         };
         let left = EditKey::Left { select: false, word: false };
-        assert_eq!(
-            b.event(&key(keysym::LEFT, Some(left)), &text, &Theme::default()),
-            Outcome::Redraw
-        );
-        assert_eq!(b.fields.default, 0, "Left moves the focus from No to Yes");
-        assert_eq!(
-            b.event(&key(keysym::RETURN, None), &text, &Theme::default()),
-            Outcome::Closed(Some(0)),
-            "Enter presses Yes"
-        );
+        let (x, y) = middle(&two_buttons(), 0, &text);
+        for to_yes in [key(keysym::LEFT, Some(left)), Event::ReaderFocus(x, y)] {
+            let mut b = two_buttons();
+            assert_eq!(b.event(&to_yes, &text, &Theme::default()), Outcome::Redraw);
+            assert_eq!(b.fields.default, 0, "from No to Yes");
+            assert_eq!(
+                b.event(&key(keysym::RETURN, None), &text, &Theme::default()),
+                Outcome::Closed(Some(0)),
+                "Enter presses Yes"
+            );
+        }
     }
 
     #[test]
@@ -805,8 +814,11 @@ mod tests {
         b.event(&up(&enter), &text, &theme);
         b.consent_focused(Instant::now() - form::CONSENT_ARM);
         assert_eq!(b.event(&y, &text, &theme), Outcome::None, "a bare y");
-        b.event(&tab, &text, &theme);
-        assert_eq!(b.fields.default, 1, "Tab leaves the default on No");
+        let (x, y) = middle(&b, 0, &text);
+        for to_yes in [&tab, &Event::ReaderFocus(x, y)] {
+            b.event(to_yes, &text, &theme);
+            assert_eq!(b.fields.default, 1, "the default stays on No");
+        }
         assert_eq!(b.event(&enter, &text, &theme), Outcome::Closed(Some(1)), "Enter presses No");
         let mut b = boxed();
         b.consent_focused(Instant::now() - form::CONSENT_ARM);
@@ -831,10 +843,14 @@ mod tests {
         assert_eq!(b.event(&release, &text, &Theme::default()), Outcome::Closed(Some(0)));
     }
 
-    fn on_button(b: &MsgBox, i: usize, text: &TextRenderer) -> (Event, Event) {
+    fn middle(b: &MsgBox, i: usize, text: &TextRenderer) -> (i32, i32) {
         let f = msgbox::form(&b.fields, text, 11, TextUnits::ONE);
         let r = f.item(msgbox::button_id(i)).expect("the button").rect;
-        let (x, y) = (r.x + 2, r.y + 2);
+        (r.x + r.width / 2, r.y + r.height / 2)
+    }
+
+    fn on_button(b: &MsgBox, i: usize, text: &TextRenderer) -> (Event, Event) {
+        let (x, y) = middle(b, i, text);
         let press =
             PointerInput::Press { x, y, button: BTN_LEFT, mods: Default::default(), time: 0 };
         let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() };
