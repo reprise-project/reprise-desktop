@@ -711,14 +711,16 @@ impl Explorer {
             label_shortcut(&path, &typed, &undos)
         };
         let label = it.label().to_string();
-        let path = it.path.clone();
+        let (path, since) = (it.path.clone(), Some(self.touches));
         self.act(ctx, Action::changes(tr!("rename-title")), work, move |ex, done, ctx| {
             if let Err(e) = done {
                 log::warn!("explorer: rename {} failed: {e}", path.display());
                 return ex.message_box(&tr!("rename-title"), failed_text(&label, &e), ctx);
             }
             ex.sync_undo();
-            ex.refresh(ctx)
+            let reply = ex.refresh(ctx);
+            ex.select_renamed(vec![path], since, ctx);
+            reply
         })
     }
 }
