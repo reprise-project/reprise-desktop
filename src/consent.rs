@@ -321,8 +321,8 @@ impl State {
         self.consent_refuses_press(pos)
     }
 
-    /// Whether the press being handled is the second of a double click, wherever the first went:
-    /// that one may have closed what covered the prompt.
+    /// The press being handled is the second of a double click. The first, whatever it hit, may
+    /// have closed what covered the prompt.
     fn second_press(&self) -> bool {
         (self.turns).press_follows(self.double_click(), Instant::now())
     }
@@ -562,10 +562,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_click_meant_for_what_was_there_before_a_prompt_only_gives_it_the_keyboard() {
-        for (what, new, double, heard) in [
-            ("a click on a box that is up", false, false, 2),
-            ("a click as it opens", true, false, 0),
-            ("the second of a double click", false, true, 0),
+        for (what, new, earlier, heard) in [
+            ("a click on a box that is up", false, None, 2),
+            ("a click as it opens", true, None, 0),
+            ("the second of a double click", false, Some((5.0, 5.0)), 0),
+            ("a click right after one elsewhere", false, Some((40.0, 0.0)), 2),
         ] {
             let mut h = Harness::new();
             let ((mut p, prompt), (_c, app)) = prompt_and_window(&mut h);
@@ -574,8 +575,8 @@ pub(crate) mod tests {
                 h.state.win_mut(prompt.id).unwrap().mapped_at =
                     Instant::now().checked_sub(CONSENT_ARM);
             }
-            if double {
-                h.click(5.0, 5.0);
+            if let Some(off) = earlier {
+                h.state.pressed_into(None, middle(&h, &prompt) + Point::from(off));
             }
             click(&mut h, InputSource::Physical, &prompt);
             h.roundtrip(&mut p);

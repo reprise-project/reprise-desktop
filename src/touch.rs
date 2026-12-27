@@ -135,7 +135,7 @@ impl TouchGrab<State> for EachFinger {
         event: &DownEvent,
     ) {
         let to = (focus.as_ref()).and_then(|(f, _)| f.surface()?.client());
-        data.pressed_into(to.as_ref());
+        data.pressed_into(to.as_ref(), event.location);
         handle.down(data, focus.clone(), event);
         (data.last_press).heard(to.map(|c| c.id()), event.serial);
         let start = GrabStartData { focus, slot: event.slot, location: event.location };
@@ -202,7 +202,7 @@ impl TouchGrab<State> for FirstFinger {
         event: &DownEvent,
     ) {
         let to = (focus.as_ref()).and_then(|(f, _)| f.surface()?.client());
-        data.pressed_into(to.as_ref());
+        data.pressed_into(to.as_ref(), event.location);
         (data.last_press).heard(to.map(|c| c.id()), event.serial);
         handle.down(data, focus, event);
     }
@@ -436,7 +436,7 @@ impl State {
             {
                 // Counted before the focus, as a click is: a finger on a window under its modal
                 // dialog reaches no grab.
-                self.pressed_into(surface.client().as_ref());
+                self.pressed_into(surface.client().as_ref(), pos);
                 // Every finger focuses as a click does, so a window under a
                 // modal dialog brings the dialog up and gets nothing.
                 if self.consent_refuses_down(pos) || !self.focus_for_press(&surface, window) {

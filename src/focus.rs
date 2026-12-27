@@ -1,7 +1,7 @@
 //! Keyboard focus and window stacking: the active window, the surface that
 //! holds the seat's keyboard, and each window's scene tree.
 
-use smithay::utils::SERIAL_COUNTER;
+use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 use crate::caret::Editor;
 use crate::compositor::State;
@@ -210,11 +210,15 @@ impl State {
 
     /// A press, touch or tap goes to `client` (Reprise for None): a turn when it moves. One into a
     /// client ends the desktop's hold on the keyboard; Reprise's menus, boxes and taskbar keep it.
-    pub fn pressed_into(&mut self, client: Option<&smithay::reexports::wayland_server::Client>) {
+    pub fn pressed_into(
+        &mut self,
+        client: Option<&smithay::reexports::wayland_server::Client>,
+        at: Point<f64, Logical>,
+    ) {
         if client.is_some() {
             self.desktop_pressed = false;
         }
-        self.turns.pressed();
+        self.turns.pressed(at);
         self.turns.input_to(client);
         self.note_password_input(client);
         crate::sessionend::used(self, client);
