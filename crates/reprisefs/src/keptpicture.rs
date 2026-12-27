@@ -58,7 +58,8 @@ pub fn remove_others(dir: &Path, pictures: &[PathBuf]) {
     }
 }
 
-/// Copy `picture` over `copy` unless the copy has its size and change time.
+/// Copy `picture` over `copy` unless the copy has its size and change time. One on an encrypted
+/// drive has no copy, which could be read once the drive is locked.
 fn refresh(picture: &Path, copy: &Path) -> io::Result<()> {
     let now = match std::fs::metadata(picture) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -66,6 +67,10 @@ fn refresh(picture: &Path, copy: &Path) -> io::Result<()> {
     };
     if !now.is_file() || now.len() > MAX_BYTES {
         return Err(io::Error::other("not a file of a background's size"));
+    }
+    if !crate::thumbnails::may_keep(picture, &now, copy) {
+        let _ = std::fs::remove_file(copy);
+        return Err(io::Error::other("its drive is encrypted"));
     }
     let modified = now.modified()?;
     let same =
@@ -86,6 +91,7 @@ fn refresh(picture: &Path, copy: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn read(dir: &Path, picture: &Path) -> Option<Vec<u8>> {
         std::fs::read(standing(dir, picture)).ok()
@@ -139,6 +145,18 @@ mod tests {
         std::fs::remove_file(&b).unwrap();
         assert_eq!(read(&dir, &a).as_deref(), Some(&b"longer"[..]));
         assert_eq!(read(&dir, &b), None);
+    }
+
+    #[test]
+    fn a_background_on_an_encrypted_drive_has_no_copy_and_loses_the_one_it_had() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("backgrounds");
+        // What comes out of an archive on an encrypted drive lies there and counts as on it.
+        let vault = reprisexdg::runtime_dir().unwrap().join("reprise-archives/pictures");
+        let photo = vault.file("beach.jpg", b"beach");
+        dir.file(copy_of(&dir, &photo), b"beach");
+        keep(&dir, std::slice::from_ref(&photo));
+        assert_eq!(copies(&dir), 0);
     }
 
     #[test]
