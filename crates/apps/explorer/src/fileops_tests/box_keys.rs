@@ -160,6 +160,40 @@ fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
 }
 
 #[test]
+fn a_replace_prompt_takes_no_key_or_press_until_the_typing_stopped_for_its_wait() {
+    use reprisekit::controls::form::CONSENT_ARM;
+    let mut ctx = test_ctx();
+    let (_t, _dest, mut ex) = super::replace::paste_onto_taken_names(&mut ctx);
+    let (w, up) = (win(&ex), std::time::Instant::now());
+    let typed = |c: &str| {
+        let sym = c.chars().next().expect("a letter") as u32;
+        repriseapp::Event::Key(repriseapp::KeyInput::pressed(sym, Some(c), Default::default()))
+    };
+    ex.box_holds_back(w, &repriseapp::Event::Focus(true), up);
+    let mut now = up;
+    for ev in [typed("m"), typed("y"), space(), enter()] {
+        now += CONSENT_ARM * 2 / 3;
+        assert!(ex.box_holds_back(w, &ev, now), "{ev:?}");
+        assert!(!ex.box_holds_back(crate::MAIN, &ev, now), "the folder window's keys");
+    }
+    assert!(ex.box_holds_back(w, &pointer_press((5, 5)), now + CONSENT_ARM / 2));
+    assert!(ex.box_holds_back(w, &enter(), now + CONSENT_ARM), "a repeat of the held key");
+    assert!(!ex.box_holds_back(w, &typed("y"), now + CONSENT_ARM * 2));
+
+    ex.event(w, alt('s'), &mut ctx);
+    let next = win(&ex);
+    ex.box_holds_back(next, &repriseapp::Event::Focus(true), now);
+    assert!(ex.box_holds_back(next, &typed("y"), now), "the next clash waits too");
+
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.message_box("Explorer", "a command's", &mut ctx);
+    let w = win(&ex);
+    ex.box_holds_back(w, &repriseapp::Event::Focus(true), up);
+    assert!(!ex.box_holds_back(w, &enter(), up), "a command's box answers at once");
+}
+
+#[test]
 fn a_failed_items_box_keeps_the_focus_its_arrows_move() {
     use reprisekit::controls::dlgtemplate::BUTTON_IDS;
     let dir = tempfile::tempdir().expect("a temp dir");
