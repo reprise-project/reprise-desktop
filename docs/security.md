@@ -334,7 +334,7 @@ This page uses two words for that:
 - It is the keyring's prompt or a listed program's password box ([Password prompts of other programs](#password-prompts-of-other-programs)).
 - No window has the keyboard, and you did not press on the desktop last or open a name box there. After that the desktop keeps the keyboard until a window or panel takes it, you press in a window or another program's panel, or you switch desktops. A new window then needs one of the other cases.
 
-Explorer marks what a file job puts up by itself, such as its progress. A window with this mark opens on top without the keyboard while you type into a field, in all of these cases.
+Explorer marks what a file job puts up by itself, such as its progress. A window with this mark opens on top without the keyboard while you type into a field, in all of these cases. A question with it takes keys and clicks only once it has had the keyboard for 500 ms, and each key pressed in that time starts the wait again.
 
 In four more cases a window follows one of its own program, as long as the keyboard has not moved on since and you have not turned:
 

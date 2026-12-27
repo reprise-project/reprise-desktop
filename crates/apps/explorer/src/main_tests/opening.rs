@@ -203,15 +203,16 @@ fn opening_an_executable_script_asks_before_it_runs() {
 
 /// Whether the consent box that is up takes the click that gives it the keyboard once it has been
 /// up for its wait.
-fn counts_the_click_that_raises_it(ex: &Explorer) -> bool {
-    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
-        return false;
-    };
-    let mut arm = c.consent.clone().expect("a consent box");
-    let up = std::time::Instant::now() + reprisekit::controls::form::CONSENT_ARM;
-    arm.focused(up);
-    arm.clicked_in(up);
-    arm.press(up)
+fn counts_the_click_that_raises_it(ex: &mut Explorer) -> bool {
+    use repriseapp::Event;
+    let (win, shown) = (ex.dialog_win(), std::time::Instant::now());
+    let press = super::press_at(5, 5, 0);
+    assert!(!ex.box_holds_back(win, &Event::Resized, shown));
+    assert!(ex.box_holds_back(win, &press, shown), "a press as it opens");
+    let up = shown + reprisekit::controls::form::CONSENT_ARM;
+    ex.box_holds_back(win, &Event::Focus(true), up);
+    ex.box_holds_back(win, &Event::FocusClick, up);
+    !ex.box_holds_back(win, &press, up)
 }
 
 #[test]
@@ -248,10 +249,10 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
         "{}",
         text(&ex)
     );
-    ex.dialog_event(repriseapp::Event::Focus(true), &mut ctx);
+    let (win, now) = (ex.dialog_win(), std::time::Instant::now());
+    ex.box_holds_back(win, &repriseapp::Event::Focus(true), now);
     let enter = repriseapp::Event::Key(key_in(keysym::RETURN));
-    ex.dialog_event(enter, &mut ctx);
-    assert!(question(&ex).is_some(), "a key as the box opens is held back");
+    assert!(ex.box_holds_back(win, &enter, now), "a key as the box opens is held back");
     let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[1]), &mut ctx);
     assert_eq!(
         reply.spawn,
@@ -653,7 +654,7 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     assert!(c.text.contains("\"tool.AppImage\""), "{}", c.text);
     let form = ex.box_form((400, 200)).expect("a form");
     assert!(form.is_consent(), "the permission lasts");
-    assert!(counts_the_click_that_raises_it(&ex));
+    assert!(counts_the_click_that_raises_it(&mut ex));
     let reply = ex.dialog_outcome(Event::Default, &mut ctx);
     assert!(reply.handoffs == 0 && ex.dialog().is_none(), "Enter cancels");
     assert_eq!(mode(), 0o644, "Cancel leaves the file as it was");

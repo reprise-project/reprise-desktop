@@ -580,6 +580,8 @@ pub struct Explorer {
     pub(crate) browse_errors: browse::Errors,
     /// The form the text box up drew last, and that box's number ([`Explorer::box_shown`]).
     box_shown: std::cell::RefCell<(Option<u64>, repriseapp::oneshot::Shown)>,
+    /// The wait of the box up, and that box's number ([`Explorer::box_holds_back`]).
+    box_arm: (Option<u64>, reprisekit::controls::form::Arm),
     /// The handler running took the box up to answer it, and nothing has taken its place yet
     /// ([`Explorer::take_up`]).
     answered: bool,
@@ -1100,6 +1102,7 @@ impl Explorer {
             dialogs: Default::default(),
             browse_errors: browse::Errors::new(WinId::named("browse error")),
             box_shown: Default::default(),
+            box_arm: Default::default(),
             answered: false,
             answered_in: None,
             flip: false,
@@ -2543,6 +2546,11 @@ impl repriseapp::Extended for Lazy {
 
     fn unasked(&self, win: WinId) -> bool {
         self.inner.as_ref().is_some_and(|ex| ex.by_itself(win))
+    }
+
+    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
+        let now = std::time::Instant::now();
+        self.inner.as_mut().is_some_and(|ex| ex.box_holds_back(win, ev, now))
     }
 
     fn caption(&self, win: WinId) -> repriseapp::Caption {

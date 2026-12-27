@@ -98,9 +98,8 @@ pub struct Confirm {
     /// The button Tab and the arrows moved the focus to, which each
     /// event's new form gets back; `None` ([`Confirm::default_button`]) when the prompt opens.
     pub focus: Option<&'static str>,
-    /// A consent box ([`Form::set_consent`]) holds keys and presses back until this wait passes;
-    /// kept here, as the box's form is built again for each draw and key.
-    pub consent: Option<form::Arm>,
+    /// A consent box ([`Form::set_consent`]), which waits as [`Explorer::box_holds_back`] says.
+    pub consent: bool,
 }
 
 /// The buttons of the box a failed item raises, in [`Explorer::ask_failed`]'s order.
@@ -156,7 +155,7 @@ impl Confirm {
             icon,
             asks,
             focus: None,
-            consent: None,
+            consent: false,
         }
     }
 
@@ -242,7 +241,7 @@ impl Confirm {
                 text_h: self.min_text_h,
                 max_w: repriseapp::dialog_max_w(),
                 // What a run question starts is read whole, however tall that makes the box.
-                max_h: match self.consent.is_some() || matches!(self.asks, Asks::Run { .. }) {
+                max_h: match self.consent || matches!(self.asks, Asks::Run { .. }) {
                     true => 0,
                     false => repriseapp::dialog_max_h(),
                 },
@@ -972,7 +971,7 @@ impl Explorer {
         let icon = IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32);
         let asks = Asks::Launcher { path: path.to_path_buf(), ask: Box::new(ask) };
         self.raise(Dialog::Confirm(Confirm {
-            consent: Some(form::Arm::prompt(std::time::Instant::now())),
+            consent: true,
             ..Confirm::asking(reprisefs::program::ask_title(), text, icon, asks)
         }))
     }
@@ -1023,8 +1022,7 @@ impl Explorer {
         if let Asked::CannotRun { .. } = question.asked {
             return self.message_box(&reprisefs::program::ask_title(), text, ctx);
         }
-        let consent =
-            (question.asked == Asked::Allow).then(|| form::Arm::prompt(std::time::Instant::now()));
+        let consent = question.asked == Asked::Allow;
         let icon = IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32);
         let asks = Asks::Run { path: path.to_path_buf(), docs, open, question };
         self.raise(Dialog::Confirm(Confirm {
@@ -1186,7 +1184,7 @@ impl Explorer {
                 let lay = self.confirm_layout(c);
                 let mut f =
                     dlgtemplate::form(&lay, c.icon.icon(), None, &c.buttons(), c.default_button());
-                if c.consent.is_some() {
+                if c.consent {
                     f.set_consent();
                 }
                 if matches!(c.asks, Asks::Mount(_)) && !self.is_admin() {
@@ -1261,6 +1259,32 @@ impl Explorer {
         crate::copydlg::WINDOWS.contains(&win)
             || self.job_box == Some(win)
             || win == self.dialog_win() && matches!(self.dialog(), Some(Dialog::Replace(_)))
+    }
+
+    /// For a consent box and one that came up by itself. A dropped key starts the [`form::Arm`]'s
+    /// wait again, as a name or a path takes longer to type.
+    pub(crate) fn box_holds_back(
+        &mut self,
+        win: WinId,
+        ev: &Event,
+        now: std::time::Instant,
+    ) -> bool {
+        if !is_dialog(win) || win != self.dialog_win() {
+            return false;
+        }
+        let id = self.dialogs.up_id();
+        if self.box_arm.0 != id {
+            self.box_arm = (id, form::Arm::prompt(now));
+        }
+        let arm = &mut self.box_arm.1;
+        let held = !repriseapp::keys::armed(arm, ev, now);
+        if held && matches!(ev, Event::Key(_)) {
+            arm.focused(now);
+            // Its repeats answer nothing either.
+            repriseapp::keys::armed(arm, ev, now);
+        }
+        let consent = matches!(self.dialog(), Some(Dialog::Confirm(Confirm { consent: true, .. })));
+        held && (consent || self.by_itself(win))
     }
 
     /// The program Browse is a file dialog and keeps the plain caption, which tags it
@@ -1491,12 +1515,6 @@ impl Explorer {
                 }
                 _ => self.dismiss_up(ctx),
             };
-        }
-        if let Some(Dialog::Confirm(Confirm { consent: Some(arm), .. })) = self.dialogs.up_mut()
-            && (!repriseapp::keys::armed(arm, &ev, std::time::Instant::now())
-                || matches!(ev, Event::Focus(true)))
-        {
-            return Reply::none();
         }
         if matches!(self.dialogs.up(), Some(Dialog::Connect(_) | Dialog::Login(_))) {
             return self.connect_event(ev, ctx);

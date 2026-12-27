@@ -334,6 +334,7 @@ fn a_failure_box_with_no_folder_window_has_a_task_button_and_asks_to_come_up() {
     let win = ex.dialog_win();
     assert_eq!(raised.raise, Some(win));
     assert!(repriseapp::Extended::unasked(&app, win), "the job's");
+    assert!(repriseapp::Extended::holds_back(&mut app, win, &enter()), "an Enter meant elsewhere");
     assert_eq!(repriseapp::Extended::caption(&app, win), repriseapp::Caption::Fixed);
     app.event(win, key_event_escape(), &mut ctx);
     run_out(&mut app, &mut ctx);
