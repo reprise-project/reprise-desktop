@@ -13,7 +13,8 @@ use reprisefs::props::Inside;
 use reprisefs::udisks::{Disk, Snapshot, Volume};
 use reprisekit::controls::filesheet::{
     ALLOW_GROUP, ALLOW_INSIDE, ALLOW_OTHERS, ATTR_ONLY, ATTR_TREE, CHANGE_ICON, CHANGE_ICON_OK,
-    CHANGE_ICON_RESTORE, FIND_TARGET, HIDDEN, NAME, SHORTCUT_IDS, SUMMARY_IDS, attr_labels,
+    CHANGE_ICON_RESTORE, FIND_TARGET, HIDDEN, NAME, READ_ONLY, SHORTCUT_IDS, SUMMARY_IDS,
+    attr_labels,
 };
 use reprisekit::controls::form::{Control, Item};
 use reprisekit::controls::propsheet::Event as Sheet;
@@ -361,9 +362,9 @@ fn a_folders_hidden_asks_first_and_lists_its_tree() {
     assert!(full.exists(), "nothing is written before the answer");
     ex.dialog_event(repriseapp::Event::CloseRequest, &mut ctx);
     assert!(ex.dialog().is_none());
-    assert!(!filesheet::hidden(ex.props.as_ref().unwrap().sheet.open()));
+    assert!(filesheet::hidden(ex.props.as_ref().unwrap().sheet.open()));
 
-    tick(&mut ex, true, &mut ctx);
+    ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     let Some(crate::dialogs::Dialog::AttrConfirm(a)) = ex.take_up() else {
         panic!("Confirm Attribute Changes is up");
     };

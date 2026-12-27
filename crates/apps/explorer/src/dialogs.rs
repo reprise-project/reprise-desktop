@@ -1771,9 +1771,6 @@ impl Explorer {
                 let (ask, ..) = *r;
                 self.paste_dismissed(ask.pending, ask.asker, ctx)
             }
-            // Cancelling the attribute question leaves the sheet's box where the file says it
-            // should be.
-            Dialog::AttrConfirm(_) => self.attrs_cancelled(),
             Dialog::Browse(_) => {
                 self.browse_errors.drain();
                 Reply::none()
@@ -1799,6 +1796,7 @@ impl Explorer {
             | Dialog::About(..)
             | Dialog::ChooseProgram(_)
             | Dialog::Advanced { .. }
+            | Dialog::AttrConfirm(_)
             | Dialog::ChangeIcon { .. }
             | Dialog::Unlock(..)
             | Dialog::BatchRename(_)

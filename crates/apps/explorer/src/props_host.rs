@@ -5,8 +5,8 @@ use crate::Explorer;
 use crate::acting::{Action, Entries};
 use crate::dialogs::{Dialog, SheetId};
 use crate::props_dialog::{
-    ADVANCED, AttrConfirm, BIN_SHEET_H, CHANGE, ICON_PX, Moves, PROPS, Props, READ_ONLY, RESTORE,
-    SHEET_W, attr_form, attr_tree_picked, bin_facts, bin_page, folder_has_contents, general_page,
+    ADVANCED, AttrConfirm, BIN_SHEET_H, CHANGE, ICON_PX, Moves, PROPS, Props, RESTORE, SHEET_W,
+    attr_form, attr_tree_picked, bin_facts, bin_page, folder_has_contents, general_page,
     rights_facts, set_facts,
 };
 use repriseapp::iconjobs::IconWaits;
@@ -1384,23 +1384,6 @@ impl Explorer {
         let text = change_failed_text(path, &reprisekit::ioerr::why(&e));
         let shown = self.message_over(Some(sheet), &tr!("props-title"), text, ctx);
         shown.and(self.finish_props(path, false, sheet, ctx))
-    }
-
-    pub(crate) fn attrs_cancelled(&mut self) -> Reply {
-        if let Some(p) = self.props.as_mut() {
-            let was = p.opened_read_only;
-            p.general_mut().set_check_state(READ_ONLY, was);
-            let hidden = match &p.set {
-                Some(set) => filesheet::shared_state(set.hidden),
-                None => filesheet::shared_state(Some(p.info.hidden)),
-            };
-            p.general_mut().set_check_state(filesheet::HIDDEN, hidden);
-            p.adv = None;
-            p.follow_rights();
-            let on = p.dirty();
-            p.sheet.set_apply_enabled(on);
-        }
-        Reply::redraw_all()
     }
 
     pub(crate) fn advanced_chosen(&mut self, form: &form::Form) -> Reply {
