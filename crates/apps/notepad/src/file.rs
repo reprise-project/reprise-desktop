@@ -319,7 +319,7 @@ impl Notepad {
         if let Some(bad) = e.get_ref().and_then(|inner| inner.downcast_ref::<Undecodable>()) {
             let text = tr!(
                 "undecodable",
-                path = path.display().to_string(),
+                path = reprisefs::netshare::shown_path(path),
                 encoding = encoding_name(bad.encoding)
             );
             let lossy = PendingAction::Lossy(bad.lossy.clone(), None, beside);

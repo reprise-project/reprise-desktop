@@ -712,7 +712,7 @@ impl NetApp {
         let bytes = match read {
             Ok(Some(bytes)) => bytes,
             Ok(None) => {
-                let path = path.display().to_string();
+                let path = reprisefs::netshare::shown_path(&path);
                 self.tell(
                     &tr!("network-import-title"),
                     &tr!("network-import-too-big", path = path),
@@ -724,7 +724,7 @@ impl NetApp {
                     &tr!("network-import-title"),
                     &tr!(
                         "network-import-unreadable",
-                        path = path.display().to_string(),
+                        path = reprisefs::netshare::shown_path(&path),
                         why = reprisekit::ioerr::why(&e)
                     ),
                 );

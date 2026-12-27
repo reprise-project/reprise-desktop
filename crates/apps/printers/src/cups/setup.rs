@@ -278,7 +278,7 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
             let data = reprisefs::ops::read_regular(path, PPD_MAX).map_err(|e| {
                 Error::Refused(tr!(
                     "cups-file-unreadable",
-                    path = path.display().to_string(),
+                    path = reprisefs::netshare::shown_path(path),
                     why = reprisekit::ioerr::why(&e)
                 ))
             })?;
@@ -293,7 +293,7 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
             {
                 return Err(Error::Refused(tr!(
                     "cups-file-name-not-utf8",
-                    path = path.display().to_string()
+                    path = reprisefs::netshare::shown_path(path)
                 )));
             }
             let calls = add_calls(p);

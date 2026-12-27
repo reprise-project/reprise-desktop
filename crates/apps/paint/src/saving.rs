@@ -124,7 +124,7 @@ fn ok() -> Vec<String> {
 
 fn save_failed(path: &Path, why: &str) -> String {
     log::warn!("save {}: {why}", path.display());
-    tr!("save-failed", path = path.display().to_string(), error = why)
+    tr!("save-failed", path = reprisefs::netshare::shown_path(path), error = why)
 }
 
 fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &AtomicBool) -> Found {
@@ -353,7 +353,7 @@ impl Paint {
                 self.save_refused(tr!("saveas-recovery-file", path = path.display().to_string()))
             }
             Found::Taken => self.ask(
-                reprisekit::kit_tr!("already-exists", path = path.display().to_string()),
+                reprisefs::dialogops::taken_text(&path),
                 yes_no(),
                 1,
                 Prompt::Overwrite(path, how),

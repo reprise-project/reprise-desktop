@@ -1,6 +1,7 @@
 //! Export and Import: the files in [`ENTRIES`] in one TOML bundle, each file's text under its name.
 
 use reprisefs::names::first_free;
+use reprisefs::netshare::shown_path;
 use reprisefs::ops::{locked_with, read_regular, write_numbered};
 use reprisekit::{ioerr, tr};
 use std::collections::{BTreeMap, BTreeSet};
@@ -440,16 +441,14 @@ pub fn export_to(
 /// Asks the drive.
 pub(crate) fn cannot_write(path: &Path, e: &std::io::Error) -> String {
     let why = reprisefs::ops::save_why(path, e);
-    tr!("backup-cannot-write", path = path.display().to_string(), why = why)
+    tr!("backup-cannot-write", path = shown_path(path), why = why)
 }
 
 /// At most [`KEPT_MAX`], also from a pipe.
 pub fn read(path: &Path) -> Result<Bundle, String> {
     let mut bytes = Vec::new();
     let read = std::fs::File::open(path).and_then(|f| f.take(KEPT_MAX + 1).read_to_end(&mut bytes));
-    read.map_err(|e| {
-        tr!("backup-cannot-read", path = path.display().to_string(), why = ioerr::why(&e))
-    })?;
+    read.map_err(|e| tr!("backup-cannot-read", path = shown_path(path), why = ioerr::why(&e)))?;
     if bytes.len() as u64 > KEPT_MAX {
         return Err(tr!("backup-not-a-settings-file"));
     }

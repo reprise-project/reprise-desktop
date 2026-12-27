@@ -751,7 +751,7 @@ impl Paint {
     }
 
     fn open_failed(&mut self, path: &Path, why: String) {
-        self.error(tr!("open-failed", path = path.display().to_string(), error = why));
+        self.error(tr!("open-failed", path = reprisefs::netshare::shown_path(path), error = why));
     }
 
     pub(crate) fn saveas_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {

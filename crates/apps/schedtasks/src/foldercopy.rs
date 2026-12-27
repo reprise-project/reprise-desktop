@@ -4,6 +4,7 @@
 //! without it INTO may be an empty folder on the computer's own drive. The second two are FROM's own
 //! drive when FROM is where a drive is mounted, which is an empty folder as well without it.
 
+use reprisefs::netshare::shown_path;
 use reprisefs::ops::{CopyNote, Drive, copy_newer};
 use reprisekit::{ioerr, tr};
 use std::ffi::OsStr;
@@ -86,7 +87,6 @@ impl Job {
     }
 
     fn copy(&self, say: &mut dyn FnMut(String)) -> bool {
-        let shown = |p: &Path| p.display().to_string();
         let (from, into) = match self.ready() {
             Ok(ready) => ready,
             Err(why) => {
@@ -94,31 +94,31 @@ impl Job {
                 return true;
             }
         };
-        say(tr!("copy-start", from = shown(&self.from), into = shown(&self.into)));
+        say(tr!("copy-start", from = shown_path(&self.from), into = shown_path(&self.into)));
         let mut left = Left::default();
         let name = self.from.file_name().unwrap_or_default();
         let into = (&into, &*self.into);
         let (copied, done) = copy_newer(&from, into, name, &mut |path, note| {
-            left.note(shown(path), note, say);
+            left.note(shown_path(path), note, say);
         });
         if let Err(e) = done {
-            left.failed(shown(&self.from), ioerr::why(&e));
+            left.failed(shown_path(&self.from), ioerr::why(&e));
         }
         left.end(copied, say)
     }
 
     fn ready(&self) -> Result<(PathBuf, std::fs::File), String> {
-        let missing = |p: &Path| tr!("copy-no-folder", folder = p.display().to_string());
+        let missing = |p: &Path| tr!("copy-no-folder", folder = shown_path(p));
         let from = (self.from.canonicalize().ok())
             .filter(|p| p.is_dir())
             .ok_or_else(|| missing(&self.from))?;
-        let other = |p: &Path| tr!("copy-other-drive", folder = p.display().to_string());
+        let other = |p: &Path| tr!("copy-other-drive", folder = shown_path(p));
         if let Some(source) = &self.source {
             match Drive::of(&from) {
                 Ok(drive) if drive == *source => {}
                 Ok(_) => return Err(other(&self.from)),
                 Err(e) => {
-                    let (path, why) = (self.from.display().to_string(), ioerr::why(&e));
+                    let (path, why) = (shown_path(&self.from), ioerr::why(&e));
                     return Err(tr!("copy-failed", path = path, why = plain(&why)));
                 }
             }
@@ -132,7 +132,7 @@ impl Job {
                     Some(libc::ELOOP | libc::ENOTDIR) => tr!("copy-now-a-link"),
                     _ => ioerr::why(&e),
                 };
-                let folder = self.into.display().to_string();
+                let folder = shown_path(&self.into);
                 return Err(tr!("copy-no-place", folder = folder, why = plain(&why)));
             }
         };

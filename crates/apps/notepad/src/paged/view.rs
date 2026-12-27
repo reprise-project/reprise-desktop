@@ -4,6 +4,7 @@ use super::walk::{Found, Outcome, Task, Walk};
 use super::{Change, Page, Paged};
 use crate::{Ask, Notepad, Stamp};
 use repriseapp::{Reply, WinId};
+use reprisefs::netshare::shown_path;
 use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, MultiKey, Pos, View};
 use reprisekit::tr;
 use reprisexdg::worker::WAIT;
@@ -295,7 +296,7 @@ impl Notepad {
         there: Option<std::fs::Metadata>,
     ) -> Option<Reply> {
         self.paged.as_ref()?;
-        let doing = tr!("paged-copying", name = self.doc_name(), path = path.display().to_string());
+        let doing = tr!("paged-copying", name = self.doc_name(), path = shown_path(&path));
         self.walk(Task::Copy(path.clone(), there), Then::Copy(path), doing);
         Some(Reply::redraw_all())
     }
@@ -325,7 +326,7 @@ impl Notepad {
                 let text = tr!(
                     "paged-follow-failed",
                     name = self.doc_name(),
-                    path = path.display().to_string(),
+                    path = shown_path(path),
                     error = reprisekit::ioerr::why_ended(&e)
                 );
                 self.paged = Some(old);
@@ -473,7 +474,7 @@ impl Notepad {
             (Then::Copy(_), Outcome::NotCopied(why)) => self.fail(&why),
             (Then::Copy(path), Outcome::Failed(e)) if e.kind() == io::ErrorKind::UnexpectedEof => {
                 log::warn!("copy to {}: {e}", path.display());
-                let path = path.display().to_string();
+                let path = shown_path(&path);
                 self.fail(&tr!("paged-copy-shrank", name = self.doc_name(), path = path));
             }
             (_, Outcome::Failed(e)) => self.paged_failed(&e),
