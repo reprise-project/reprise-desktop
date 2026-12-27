@@ -204,8 +204,8 @@ pub fn dominant_colour(icon: &Canvas) -> Option<Color> {
     (weight > 0.0).then(|| Color::rgb(ch(0), ch(1), ch(2)))
 }
 
-/// [`inked`] for the greys of an icon at least half grey, apart from a mark of one hue (a red
-/// slash, say) that keeps its colour; None for a colourful icon.
+/// [`inked`] for the grey of an icon at least half grey, apart from a mark of one hue (a red
+/// slash, say) that keeps its colour; None for a colourful icon and one shaded in several greys.
 pub fn inked_greys(icon: &Canvas, ink: Color) -> Option<Canvas> {
     let grey = |p: u32| {
         let a = p >> 24;
@@ -229,6 +229,9 @@ pub fn inked_greys(icon: &Canvas, ink: Color) -> Option<Canvas> {
     if marks().any(|&p| off(p).min(360.0 - off(p)) > MARK_HUES) {
         return None;
     }
+    let mut unmarked = icon.clone();
+    unmarked.pixels.iter_mut().filter(|p| !grey(**p)).for_each(|p| *p = 0);
+    symbolic_grey(&unmarked)?;
     let mut out = icon.clone();
     for p in &mut out.pixels {
         if grey(*p) {
