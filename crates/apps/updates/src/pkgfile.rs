@@ -299,15 +299,9 @@ fn parse_deb(out: &str) -> Facts {
     f
 }
 
-fn tool(program: &str, args: &[&OsStr]) -> Command {
-    let mut cmd = Command::new(program);
-    cmd.args(args).env("LC_ALL", "C").stdin(Stdio::null());
-    cmd
-}
-
+/// For a tool that asks the package system of this computer.
 pub(crate) fn output(program: &str, args: &[&OsStr]) -> Result<String, String> {
-    let out = tool(program, args).output();
-    printed(&out.map_err(|_| tr!("pkgfile-no-tool", program = program))?)
+    said(program, args, Duration::from_secs(60), u64::MAX)
 }
 
 /// For a tool that opens a package file, which nobody agreed to yet and which can unpack to far
@@ -315,11 +309,15 @@ pub(crate) fn output(program: &str, args: &[&OsStr]) -> Result<String, String> {
 const READ_WAIT: Duration = Duration::from_secs(30);
 const READ_MOST: u64 = 1 << 20;
 
-/// [`output`] that ends at `within`.
 fn opened(program: &str, args: &[&OsStr], within: Duration) -> Result<String, String> {
-    let mut cmd = tool(program, args);
+    said(program, args, within, READ_MOST)
+}
+
+fn said(program: &str, args: &[&OsStr], within: Duration, most: u64) -> Result<String, String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args).env("LC_ALL", "C").stdin(Stdio::null());
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    match subprocess::run_until(&mut cmd, within, READ_MOST, &|| false, Duration::ZERO) {
+    match subprocess::run_until(&mut cmd, within, most, &|| false, Duration::ZERO) {
         Ok(out) => printed(&out),
         Err(subprocess::Error::Spawn(_)) => Err(tr!("pkgfile-no-tool", program = program)),
         Err(e) => {
