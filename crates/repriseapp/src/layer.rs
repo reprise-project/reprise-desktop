@@ -5,6 +5,7 @@
 use crate::draw::{copy_pixels, ready_buffer};
 use crate::motion::redraw_in;
 use crate::runloop::NoEvents;
+use crate::shmpool;
 use reprisekit::raster::{Canvas, Rect};
 use smithay_client_toolkit::compositor::{CompositorState, Region};
 use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{
@@ -160,6 +161,12 @@ impl Layer {
     /// Draw the layer again at its next show, whatever its key: the look changed.
     pub(crate) fn forget(&mut self) {
         self.drawn = None;
+    }
+
+    /// What it shows stays: the next draw is whole.
+    pub(crate) fn give_back(&mut self) {
+        self.canvas = Canvas::new(0, 0);
+        shmpool::give_back(&mut self.pool, &mut self.buffers);
     }
 
     /// From the parent's next commit on. SCTK destroys a `wl_buffer` once the compositor releases

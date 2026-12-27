@@ -423,6 +423,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 host.settle_keyboard();
                 host.sync_menu();
                 host.settle_heap();
+                host.settle_pictures();
                 Ok::<bool, String>(host.exit)
             },
             |host| host.app.emergency(),
