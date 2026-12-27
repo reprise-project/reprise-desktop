@@ -369,6 +369,11 @@ impl ColorDlg {
         self.drag.take().is_some()
     }
 
+    /// None once a control of the form has the keyboard, as after a screen reader's Focus.
+    fn focused_grid(&self, f: &Form) -> Option<Grid> {
+        self.grid.filter(|_| f.focus().is_none())
+    }
+
     /// Takes the keyboard from the form.
     pub fn focus_grid(&mut self, f: &mut Form, grid: Grid) {
         self.grid = Some(grid);
@@ -377,7 +382,7 @@ impl ColorDlg {
 
     /// Basic wells, custom wells, then the form's controls, round again.
     pub fn tab(&mut self, f: &mut Form, back: bool) {
-        match (self.grid, back) {
+        match (self.focused_grid(f), back) {
             (Some(Grid::Basic), false) => self.grid = Some(Grid::Custom),
             (Some(Grid::Custom), true) => self.grid = Some(Grid::Basic),
             (Some(_), _) => {
@@ -412,7 +417,7 @@ impl ColorDlg {
                 self.focus_grid(f, grid);
                 return Some(Outcome::Redraw);
             }
-            _ if self.grid.is_none() => return None,
+            _ if self.focused_grid(f).is_none() => return None,
             form::Key::Left | form::Key::Edit(EditKey::Left { .. }) => Step::Left,
             form::Key::Right | form::Key::Edit(EditKey::Right { .. }) => Step::Right,
             form::Key::Up => Step::Up,

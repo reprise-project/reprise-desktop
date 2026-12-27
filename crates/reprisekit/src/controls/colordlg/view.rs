@@ -289,7 +289,7 @@ fn clip(f: &Form) -> Option<Rect> {
 
 /// Scrolls the well the keyboard is on into view.
 pub fn show_cursor(f: &mut Form, dlg: &ColorDlg) {
-    if let Some(grid) = dlg.grid
+    if let Some(grid) = dlg.focused_grid(f)
         && let Some(mut fit) = f.fit.take()
     {
         let cell = layout(f).cell(grid, dlg.cursor[grid.index()]);
@@ -367,13 +367,13 @@ pub fn draw_window(
     let dev = Paint { s: p.s * c.scale(), ..*p };
     c.in_device_px(|d| {
         let shown = clip(f).map_or(d.bounds(), |r| r.scaled(dev.s));
-        d.with_clip(shown, |d| draw_parts(d, &dev, &layout(f), dlg));
+        d.with_clip(shown, |d| draw_parts(d, &dev, &layout(f), dlg, dlg.focused_grid(f)));
     });
 }
 
-fn draw_parts(c: &mut Canvas, p: &Paint, lay: &Layout, dlg: &ColorDlg) {
+fn draw_parts(c: &mut Canvas, p: &Paint, lay: &Layout, dlg: &ColorDlg, focused: Option<Grid>) {
     for grid in [Grid::Basic, Grid::Custom] {
-        draw_wells(c, p, lay, dlg, grid);
+        draw_wells(c, p, lay, dlg, grid, focused == Some(grid));
     }
     let hsl = dlg.hsl();
     if let Some(r) = lay.inside() {
@@ -403,7 +403,7 @@ fn frame(c: &mut Canvas, p: &Paint, r: Rect) {
     draw_field_frame(c, p, d, p.cs.window);
 }
 
-fn draw_wells(c: &mut Canvas, p: &Paint, lay: &Layout, dlg: &ColorDlg, grid: Grid) {
+fn draw_wells(c: &mut Canvas, p: &Paint, lay: &Layout, dlg: &ColorDlg, grid: Grid, focused: bool) {
     let s = p.s;
     let n = COLS * grid.rows();
     for i in 0..n {
@@ -415,7 +415,7 @@ fn draw_wells(c: &mut Canvas, p: &Paint, lay: &Layout, dlg: &ColorDlg, grid: Gri
             let ring = lay.well(grid, i).inset(-2).scaled(s);
             c.ring_t(ring, p.cs.button_text, p.cs.button_text, s);
         }
-        if dlg.grid == Some(grid) && dlg.cursor[grid.index()] == i {
+        if focused && dlg.cursor[grid.index()] == i {
             draw_focus_ring(c, p, lay.cell(grid, i).scaled(s), p.cs.button_text);
         }
     }
@@ -503,7 +503,7 @@ pub fn access_window(
             let mut n = access::button(lay.well(grid, i), &name, true, false);
             n.set_selected(dlg.picked() == Some(w));
             let id = tree.push(g, i, n);
-            if dlg.grid == Some(grid) && dlg.cursor[grid.index()] == i {
+            if dlg.focused_grid(f) == Some(grid) && dlg.cursor[grid.index()] == i {
                 focus = Some(id);
             }
         }
