@@ -344,7 +344,7 @@ pub(crate) fn recovered_nothing(path: &Path) -> bool {
 
 pub(crate) fn open_failed_text(path: &Path, e: &std::io::Error) -> String {
     use std::io::ErrorKind;
-    let path = path.display().to_string();
+    let path = reprisefs::netshare::shown_path(path);
     match e.kind() {
         ErrorKind::NotFound => tr!("open-not-found", path = path),
         ErrorKind::FileTooLarge => tr!(

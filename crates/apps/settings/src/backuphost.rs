@@ -10,6 +10,7 @@ use repriseapp::asks::Answer;
 use repriseapp::listjob::landed;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{Ctx, Event, MAIN, Reply, WinId};
+use reprisefs::netshare::shown_path;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
@@ -146,7 +147,7 @@ impl SettingsApp {
         match pick {
             Pick::Export => self.export(path, false),
             Pick::Import => {
-                let running = tr!("backuphost-reading", path = path.display().to_string());
+                let running = tr!("backuphost-reading", path = shown_path(&path));
                 self.backup_step(&running, move || match backup::read(&path) {
                     Ok(bundle) => Picked::Read(path, bundle),
                     Err(why) => Picked::Failed(why),
@@ -157,7 +158,7 @@ impl SettingsApp {
     }
 
     fn export(&mut self, path: PathBuf, replace: bool) {
-        let running = tr!("backuphost-exporting", path = path.display().to_string());
+        let running = tr!("backuphost-exporting", path = shown_path(&path));
         self.backup_step(&running, move || export_step(path, replace));
     }
 
@@ -205,12 +206,12 @@ impl SettingsApp {
             // The window closed while the file did not answer.
             Picked::Exists(_) | Picked::Read(..) if self.closing => {}
             Picked::Exists(path) => {
-                let text = reprisekit::kit_tr!("already-exists", path = path.display().to_string());
+                let text = reprisefs::dialogops::taken_text(&path);
                 self.ask_cancel(text, reprisekit::kit_tr!("ok"), Then::Export(path));
             }
             Picked::Exported(path) => {
                 self.close_export();
-                self.backup_status(&tr!("backuphost-exported", path = path.display().to_string()));
+                self.backup_status(&tr!("backuphost-exported", path = shown_path(&path)));
             }
             Picked::Read(path, bundle) => {
                 let text = import_question(&path, &bundle, &Roots::current());
@@ -234,7 +235,7 @@ impl SettingsApp {
     fn import(&mut self, path: &Path, bundle: &Bundle) {
         match backup::import(bundle, &Roots::current()) {
             Ok(_) => {
-                self.backup_status(&tr!("backuphost-imported", path = path.display().to_string()));
+                self.backup_status(&tr!("backuphost-imported", path = shown_path(path)));
                 self.config_changed();
                 self.reread_display_files();
                 self.scan_profiles();

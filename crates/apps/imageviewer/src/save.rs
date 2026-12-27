@@ -433,7 +433,7 @@ impl Viewer {
                     text = text
                 )
             }
-            false => kit_tr!("already-exists", path = path.display().to_string()),
+            false => reprisefs::dialogops::taken_text(&path),
         };
         let text = match path == s.from.path && s.from.crop.is_some() {
             true => format!("{}\n\n{text}", tr!("crop-over")),

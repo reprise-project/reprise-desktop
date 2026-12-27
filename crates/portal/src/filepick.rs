@@ -165,7 +165,7 @@ impl Pick {
                 Reply::redraw()
             }
             Decision::Confirm(p) => {
-                let text = reprisekit::kit_tr!("already-exists", path = p.display().to_string());
+                let text = reprisefs::dialogops::taken_text(&p);
                 self.message(text, "dialog-warning", true, Some(p))
             }
             Decision::Error(text) => self.message(text, "dialog-error", false, None),

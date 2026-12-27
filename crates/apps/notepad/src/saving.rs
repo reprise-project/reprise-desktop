@@ -180,7 +180,7 @@ pub(crate) fn unsaved(p: &Path, e: &io::Error) -> String {
     log::warn!("save {}: {e}", p.display());
     match e.kind() {
         io::ErrorKind::NotFound | io::ErrorKind::InvalidInput => {
-            tr!("save-failed", path = p.display().to_string())
+            tr!("save-failed", path = reprisefs::netshare::shown_path(p))
         }
         _ => tr!("save-failed-why", name = names::of(p), why = reprisefs::ops::save_why(p, e)),
     }

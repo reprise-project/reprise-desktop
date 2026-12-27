@@ -671,7 +671,7 @@ pub fn rows(
             Row::Picture(i) => (
                 names[i].0.clone(),
                 Some(names[i].1.clone()),
-                Some(paths[i].display().to_string()),
+                Some(reprisefs::netshare::shown_path(&paths[i])),
                 picture.clone(),
             ),
         };

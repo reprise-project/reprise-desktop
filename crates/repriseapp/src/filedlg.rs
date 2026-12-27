@@ -423,7 +423,7 @@ fn found_listing(
     let mut aliases = Vec::new();
     let entries = (l.folder.entries.into_iter().zip(paths))
         .map(|(mut e, path)| {
-            e.folder = (path.parent()).map_or_else(String::new, |d| d.display().to_string());
+            e.folder = (path.parent()).map_or_else(String::new, reprisefs::netshare::shown_path);
             if !e.is_dir {
                 e.id = 0;
             }
@@ -2572,7 +2572,7 @@ fn waited<T: Send + 'static>(dir: &Path, job: Job<T>) -> Option<T> {
 
 /// `path` for a field or a file that holds text. Err is the sentence for a box.
 pub fn path_text(path: &Path) -> Result<String, String> {
-    let shown = || path.display().to_string();
+    let shown = || reprisefs::netshare::shown_path(path);
     (path.to_str().map(str::to_string)).ok_or_else(|| tr!("file-dialog-not-utf8", path = shown()))
 }
 

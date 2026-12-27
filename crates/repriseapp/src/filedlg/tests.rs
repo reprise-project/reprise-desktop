@@ -2963,20 +2963,20 @@ fn enter_search(
 #[test]
 fn enter_in_the_search_lists_what_the_search_tool_finds_below_the_folder() {
     let t = tmp("deep-search");
-    t.file("sub/deeper/plan.txt", "");
+    let found = t.file("gvfs/smb-share:server=nas,share=public/Letters/plan.txt", "");
     let asked = Arc::new(std::sync::Mutex::new(None));
-    let seen = asked.clone();
-    let found = t.join("sub/deeper/plan.txt");
+    let (seen, paths) = (asked.clone(), vec![found.clone()]);
     let run: Runner = Arc::new(move |q: &Query, _: &AtomicBool| {
         *seen.lock().unwrap() = Some((q.root.clone(), q.text.clone()));
-        Some(reprisefs::search::Found { paths: vec![found.clone()], cut: true })
+        Some(reprisefs::search::Found { paths: paths.clone(), cut: true })
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
     enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan");
     until(&mut h, &mut dlg, &mut icons, |d| has(d, "plan.txt"));
     assert_eq!(*asked.lock().unwrap(), Some((t.clone(), "plan".to_string())));
     let e = dlg.entries().iter().find(|e| e.name == "plan.txt").unwrap();
-    assert_eq!(e.folder, t.join("sub/deeper").display().to_string());
+    assert_eq!(e.folder, "public on nas/Letters");
+    assert_eq!(h.resolve(&dlg.pick_name(e)), Ok(Resolved::File(found)));
     assert_eq!(dlg.entries().len(), 1, "the folder's own entries give way");
     let mut tree = reprisekit::access::Tree::window("", CLIENT);
     let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
