@@ -546,7 +546,10 @@ impl PutJob {
                 }
                 if failed {
                     match m.decision() {
-                        Decision::Retry => continue,
+                        Decision::Retry => {
+                            m.settle(done);
+                            continue;
+                        }
                         Decision::Skip => {
                             done = done + sizes[index];
                             m.settle(done);
@@ -1554,6 +1557,35 @@ mod tests {
             "{got:?}"
         );
         assert_eq!(std::fs::read_to_string(dest.join("late.txt")).unwrap(), "now");
+    }
+
+    #[test]
+    fn a_retry_takes_back_what_the_lost_attempt_counted() {
+        const LEN: usize = 3000;
+        progress::FLUSH_FAULT.set(Some(progress::FlushFault::AtClose));
+        for (src, clash) in [("one.bin", false), ("src", false), ("src", true)] {
+            let t = tempfile::tempdir().unwrap();
+            let dest = t.folder("dest");
+            t.file("one.bin", vec![1; LEN]);
+            t.folder("src").file("in.bin", vec![1; LEN]);
+            let replace = clash.then(|| crate::replace::Replacing {
+                seen: crate::replace::Seen::of(&dest.folder(src)).unwrap(),
+                ..Default::default()
+            });
+            let it = PutItem { replace, ..item(t.path().join(src), DropOp::Copy) };
+            let (wake, woke) = waker();
+            let job = PutJob::start_asking(vec![it], dest, ACTION_DEADLINE, wake);
+            let mut counts = Vec::new();
+            run_deciding(job, woke, |job| {
+                counts.push(job.meter().snapshot().bytes);
+                job.meter().decide(match counts.len() {
+                    1 => Decision::Retry,
+                    _ => Decision::Abort,
+                });
+            });
+            assert_eq!(counts, [LEN as u64; 2], "{src}, clash {clash}");
+        }
+        progress::FLUSH_FAULT.set(None);
     }
 
     /// A folder holding `a.txt`, `sub/b.txt` (mode 000) and `sub/c.txt`, copied into `dest` on a

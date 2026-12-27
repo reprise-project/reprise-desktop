@@ -369,6 +369,7 @@ fn copy_entries(
         let entry_from = Held { dir: from.dir, path: &from_path };
         let entry_to = Held { dir: to.dir, path: &to_path };
         let mut cut: Option<Cut> = None;
+        let before = crate::progress::counted();
         loop {
             let cleared = (cut.as_ref()).map_or(Ok(()), |c| c.remove(to.dir.as_fd()));
             let copied = cleared.and_then(|()| {
@@ -387,7 +388,7 @@ fn copy_entries(
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
                 Err(e) => e,
             };
-            match crate::progress::entry_failed(&from_path, e) {
+            match crate::progress::entry_failed(&from_path, e, before) {
                 Err(e) => {
                     let e = super::unfit::met(e, os, to.path);
                     return Err(in_tree(os.as_ref(), e));
