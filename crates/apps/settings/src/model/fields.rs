@@ -87,6 +87,9 @@ settings! {
         /// `[power] locker`, read only: the Remote Desktop page greys its Lock radio while it is
         /// set.
         power_locker: String = c.power.locker.clone();
+        /// `[idle.battery] blank_after` and `lock_after`, read only: Screen Saver and Lock shows
+        /// them, in seconds.
+        battery_idle: [Option<i64>; 2] = [None; 2];
         /// The file's `[[keybinds]]` over the defaults, saved as the entries that differ from them.
         shortcuts: Vec<Shortcut> = default_shortcuts();
         /// `[[global_shortcuts]]` and `[portal] shortcuts_denied`, written by reprise-portal; the

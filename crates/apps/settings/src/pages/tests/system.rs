@@ -155,6 +155,7 @@ fn sound_opens_sounds_and_audio_devices() {
         program_for(RD_PASSWORD_ACCOUNTS),
         Some(("reprise-accounts.desktop", &["--remote-password"][..]))
     );
+    assert_eq!(program_for(crate::saverpage::POWER_NOTE), Some(("reprise-power.desktop", &[][..])));
     assert_eq!(program_for(EDIT_FILE), None);
 }
 

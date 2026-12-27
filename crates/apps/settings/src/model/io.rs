@@ -19,6 +19,9 @@ use toml_edit::{Array, DocumentMut, Item, Value};
 /// Read for the Remote Desktop page and never written: no page sets it.
 const LOCKER: Key = k("power", "locker");
 
+/// Read for the Screen Saver and Lock page and never written: no page sets them.
+const BATTERY_IDLE: [Key; 2] = [k("idle.battery", "blank_after"), k("idle.battery", "lock_after")];
+
 /// Read for the check of `shm_gpu_copy` and never written: no page sets it.
 const DISPLAY_GPU: Key = k("display", "gpu");
 
@@ -85,6 +88,7 @@ pub fn load(text: &str) -> Settings {
     if let Some(locker) = get(&doc, &LOCKER).and_then(Item::as_str) {
         s.power_locker = locker.to_string();
     }
+    s.battery_idle = BATTERY_IDLE.map(|key| get(&doc, &key).and_then(Item::as_integer));
     // The desktop takes no other path.
     s.display_gpu = (get(&doc, &DISPLAY_GPU).and_then(Item::as_str).map(PathBuf::from))
         .filter(|p| p.is_absolute());

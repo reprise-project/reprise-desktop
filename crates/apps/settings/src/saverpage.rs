@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use reprisebus::bluez::Device;
 use reprisefs::pictures::Shuffle;
 use reprisekit::classic::assets::MONITOR_SCREEN;
-use reprisekit::classic::widgets::BUTTON_W;
+use reprisekit::classic::widgets::{BUTTON_W, LINE_H};
 use reprisekit::controls::combo::{Combo, ListItem};
 use reprisekit::controls::form::{Control, Form, Item, Screen};
 use reprisekit::raster::{Canvas, Rect};
@@ -13,7 +13,7 @@ use reprisekit::saver::{self, Kind, Options, Saver};
 use reprisekit::text::TextRenderer;
 
 use crate::model::{LOCK_MEDIA, Settings};
-use crate::pages::{Area, GX, X, choice, spin};
+use crate::pages::{Area, GX, X, choice, minutes, spin};
 use reprisekit::tr;
 
 pub const MONITOR: &str = "saver_monitor";
@@ -24,6 +24,10 @@ pub const WAIT: &str = "saver_wait";
 pub const AWAY: &str = "away_device";
 pub const AWAY_AFTER: &str = "away_after_s";
 pub const LOCK_MEDIA_ID: &str = "lock_media";
+/// Opens Power Options.
+pub const POWER_NOTE: &str = "power_note";
+/// What config.toml sets for a computer on battery alone.
+pub const BATTERY_NOTE: &str = "battery_note";
 const AWAY_ROWS: usize = 8;
 const MONITOR_RECT: Rect = Rect::new(X, 44, 191, 168);
 /// The column right of the monitor: 159 px wide at [`Area::MIN`], narrower by what
@@ -137,6 +141,12 @@ pub fn page(a: Area) -> Form {
         &tr!("label-screen-saver-and-lock-lock_media"),
     ));
     items.push(choice(LOCK_MEDIA_ID, GX + 90, 356, 170, LOCK_MEDIA));
+    items.push(Item::link_at(POWER_NOTE, X, 398, a.w, &tr!("saverpage-power-note")));
+    items.push(Item::new(
+        BATTERY_NOTE,
+        Rect::new(X, 416, a.w, 2 * LINE_H),
+        Control::Lines(Vec::new()),
+    ));
     Form::new(items)
 }
 
@@ -205,6 +215,12 @@ pub fn follow(form: &mut Form, s: &Settings) {
     if let Some(u) = form.spin_mut(WAIT) {
         u.set(((s.blank_after.max(60)) / 60).min(i32::MAX as i64) as i32);
     }
+    let [blank, lock] = s.battery_idle.map(|after| after.map(minutes));
+    let notes = [
+        blank.map(|n| tr!("saverpage-battery-saver", n = n)),
+        lock.map(|n| tr!("saverpage-battery-lock", n = n)),
+    ];
+    form.set_lines(BATTERY_NOTE, &notes.into_iter().flatten().collect::<Vec<_>>());
 }
 
 /// The configured device joins, by its address or path, when BlueZ does not list it.
@@ -386,6 +402,30 @@ mod tests {
         follow(&mut f, &s);
         assert!(on(&f, SETTINGS) && on(&f, PREVIEW));
         assert_eq!(f.spin(WAIT).unwrap().value(), 5, "300 s is 5 minutes");
+    }
+
+    #[test]
+    fn the_battery_note_gives_each_time_of_its_own_in_minutes() {
+        let note = |file: &str| {
+            let mut f = page(Area::MIN);
+            follow(&mut f, &crate::model::load(file));
+            match f.control(BATTERY_NOTE) {
+                Some(Control::Lines(lines)) => lines.clone(),
+                c => panic!("a note, not {c:?}"),
+            }
+        };
+        assert_eq!(note("[idle]\nlock_after = 60\n"), [""; 0]);
+        assert_eq!(
+            note("[idle.battery]\nblank_after = 60\nlock_after = 301\n"),
+            [
+                "On battery the screen saver waits 1 minute (config.toml).",
+                "On battery the lock waits 6 minutes (config.toml).",
+            ]
+        );
+        assert_eq!(
+            note("[idle.battery]\nlock_after = 0\n"),
+            ["On battery the computer does not lock by itself (config.toml)."]
+        );
     }
 
     fn paired() -> Vec<Device> {
