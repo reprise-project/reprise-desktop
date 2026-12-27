@@ -292,7 +292,7 @@ mod tests {
         assert_eq!(label(&p, ADDRESS), "AA:BB:CC:DD:EE:01");
         assert_eq!(label(&p, STATUS), "Connected");
         assert_eq!(label(&p, BATTERY), "80%");
-        assert_eq!(label(&p, CONNECT), "&Disconnect");
+        assert_eq!(label(&p, CONNECT), "Disco&nnect");
         assert_eq!(p.sheet.pages[0].checked(AUTO), Some(true));
         assert_eq!(p.window_title(), "Cans Properties");
     }

@@ -6,10 +6,10 @@ wizard-title = Add Bluetooth Device Wizard
 ## The Devices sheet
 devices-tab-devices = Devices
 devices-tab-options = Options
-devices-add = &Add...
+devices-add = A&dd...
 devices-remove = &Remove
 devices-connect = &Connect
-devices-disconnect = &Disconnect
+devices-disconnect = Disco&nnect
 devices-properties = &Properties
 devices-no-adapter = No Bluetooth adapter was found.
 # $package is the system package with the Bluetooth service, such as bluez.

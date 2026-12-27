@@ -63,7 +63,7 @@ critical-check = Activate &critical battery alarm when power level reaches:
 # What a screen reader calls the alarm sliders.
 low-level = Low battery level
 critical-level = Critical battery level
-alarm-action = &Action:
+alarm-action = Act&ion:
 critical-no-standby = This computer cannot stand by, so it shuts down instead.
 critical-no-hibernate = This computer cannot hibernate, so it shuts down instead.
 saver-note = Install power-profiles-daemon to switch to power saver.
@@ -87,7 +87,7 @@ charge-limit-stops = Limit charging to protect the &battery (stops at { $end }%)
 
 ## Advanced tab
 options-group = Options
-show-icon = &Always show icon on the taskbar
+show-icon = Always show &icon on the taskbar
 buttons-group = Power buttons
 lid-label = When I close the lid of my portable computer:
 power-button-label = When I press the power button on my computer:
