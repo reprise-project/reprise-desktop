@@ -208,7 +208,7 @@ pub fn polygon_fill(pts: &[(i32, i32)]) -> Pts {
         let mut xs: Vec<f64> = (0..pts.len())
             .filter_map(|i| {
                 let (a, b) = (c(pts[i]), c(pts[(i + 1) % pts.len()]));
-                ((a.1 <= yc) != (b.1 <= yc)).then(|| a.0 + (yc - a.1) * (b.0 - a.0) / (b.1 - a.1))
+                ((a.1 <= yc) != (b.1 <= yc)).then_some(a.0 + (yc - a.1) * (b.0 - a.0) / (b.1 - a.1))
             })
             .collect();
         xs.sort_by(f64::total_cmp);
