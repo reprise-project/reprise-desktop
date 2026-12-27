@@ -147,6 +147,7 @@ impl Wallpaper {
             let input = crate::permit::Input {
                 parent,
                 app: crate::remotedesktop::asking(&id),
+                app_id: id,
                 items,
                 preview,
                 offer_remember: consent == Some(Consent::Ask { offer_remember: true }),

@@ -183,6 +183,7 @@ pub fn permit(asked: Asked, cancel: &AtomicBool) -> bool {
     let input = Input {
         parent: asked.parent,
         app: crate::remotedesktop::asking(&asked.app_id),
+        app_id: asked.app_id,
         items: asked.devices.iter().map(|d| d.line.clone()).collect(),
         offer_remember: words.is_some(),
         ..Default::default()
