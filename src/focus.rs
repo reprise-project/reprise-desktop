@@ -816,8 +816,14 @@ impl State {
     /// program, which grabs the keyboard or moves the X focus itself: one that has no use for the
     /// keyboard, or whose program is in front, moves nothing.
     pub(crate) fn focuses_on_press(&self, w: WindowId) -> bool {
+        use smithay::xwayland::xwm::WmInputModel::GloballyActive;
         self.win(w).is_some_and(|x| {
-            x.wants_focus() && !(x.override_redirect && self.focused_beside(w).is_some())
+            // Wine activates a window that it hears is active, which closes a completion list
+            // before the press comes to it. One that wants the keyboard asks for it then.
+            let itself = x.x11().is_some_and(|x| x.input_model() == GloballyActive);
+            let waits = itself && x.keyboard_seq.is_none() && self.x11_shown_unfocused(w);
+            let programs = x.override_redirect || waits;
+            x.wants_focus() && !(programs && self.focused_beside(w).is_some())
         })
     }
 
@@ -2017,6 +2023,28 @@ pub(crate) mod tests {
         let active = ("_NET_WM_USER_TIME", &[1][..]);
         let find = h.map_x11_owned_set(&x, "editor", (120, 80), owner, active);
         assert_eq!(h.state.focused, Some(find));
+    }
+
+    #[test]
+    fn a_press_leaves_the_keyboard_to_a_window_shown_unfocused_that_takes_it_by_itself() {
+        let (mut h, x, _term, heir) = beside_x11(false);
+        let editor = h.map_x11(&x, "editor", 400, 300);
+        let owner = h.x11_id(editor);
+        let list = h.map_x11_owned_set(&x, "editor", (120, 80), owner, UNFOCUSED);
+        let xid = h.hide_x11(&x, list);
+        h.x11_only_asks_for_focus(&x, xid);
+        h.state.focus_window(editor);
+        let list = h.show_x11(&x, xid);
+        assert_eq!(press_popup(&mut h, list), Some(editor));
+        x.ask(xid, "_NET_ACTIVE_WINDOW", [2, 0, 0, 0, 0]);
+        h.until("its program takes the keyboard", |s| s.focused == Some(list));
+        h.state.focus_window(editor);
+        assert_eq!(press_popup(&mut h, list), Some(list), "it had the keyboard");
+
+        let list = h.hide_x11(&x, list);
+        h.state.focus_window(heir);
+        let list = h.show_x11(&x, list);
+        assert!(h.state.focuses_on_press(list), "its program is not in front");
     }
 
     #[test]
