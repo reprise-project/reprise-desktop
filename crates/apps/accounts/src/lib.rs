@@ -822,7 +822,9 @@ impl AccountsApp {
         let buttons =
             vec![tr!("accounts-delete-files"), tr!("accounts-keep-files"), kit_tr!("cancel")];
         let icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
-        let mut b = MsgBox::ask(tr!("accounts-delete-title"), text, icon).buttons(buttons, 2);
+        // It comes by itself, maybe where a click for Log Off is on its way.
+        let mut b =
+            MsgBox::ask(tr!("accounts-delete-title"), text, icon).buttons(buttons, 2).armed();
         b.fields.shield = [!self.admin, !self.admin, false];
         self.asking.ask(b, Ask::Remove(uid));
         true
@@ -2377,7 +2379,21 @@ mod tests {
             app.event(MAIN, Event::Wake, &mut test_ctx());
             assert_eq!(app.asking.iter().map(|(_, a)| a).collect::<Vec<_>>(), [&asks]);
         }
-        assert!(APPLIED.take().is_empty());
+        let delete = KeyInput {
+            sym: 0x64,
+            utf8: None,
+            mods: Mods::ALT,
+            edit: Some(reprisekit::textedit::EditKey::Insert("d".into())),
+        };
+        let win = app.asking.win().unwrap();
+        app.event(win, Event::Focus(true), &mut test_ctx());
+        app.event(win, Event::Key(delete.clone()), &mut test_ctx());
+        assert!(APPLIED.take().is_empty(), "meant for the question before");
+        app.event(win, Event::KeyUp(delete.clone()), &mut test_ctx());
+        app.asking.up_mut().unwrap().consent_focused(Instant::now() - form::CONSENT_ARM);
+        app.event(win, Event::Key(delete), &mut test_ctx());
+        let op = Op::Delete { uid: 1001, files: acct::Files::Remove };
+        assert_eq!(APPLIED.take(), [vec![op]]);
     }
 
     #[test]
