@@ -27,6 +27,9 @@ RUST = re.compile(r"""("(?:\\.|[^"\\])*"|'(?:\\[^']+|[^\\'])')|([(\[{])|([)\]}])
 ARGUMENT = re.compile(r",\s*(\w+)\s*=(?!=)")
 TOKEN = re.compile(r"""//[^\n]*|/\*.*?\*/|b?r(#*)"(.*?)"\1|"((?:\\.|[^"\\])*)"|'(?:\\[^']+|[^\\'\n])'|[()\[\]{};,]""", re.S)
 TEST = re.compile(r"#\[(?:test\]|cfg\((?:(?:all|any)\()?test\b)")
+# A module that only the tests compile, with the file it names.
+TEST_MODULE = re.compile(r'#\[cfg\((?:(?:all|any)\()?test\b.*\n(?:\s*#\[(?!path).*\n)*(?:\s*#\[path = "(.+)"\]\n)?'
+                         r"\s*(?:pub(?:\(.+\))? )?mod (\w+);")
 # What a literal is an argument of, or compared with, when no person reads it.
 QUIET = re.compile(r"(?:\b(?:tr|kit_tr|choices|concat|matches|panic|unreachable|e?println|(?:debug_)?assert\w*"
                    r"|warn|info|debug|error|trace)!|\.(?:expect|contains|(?:starts|ends)_with|strip_\w+))$")
@@ -76,9 +79,12 @@ def arguments(text, at):
     return set(ARGUMENT.findall(outer))
 
 
-def in_use(rs):
-    """Whether the file is more than tests."""
-    return not any(re.search(r"tests$|(?:^|_)test$", part) for part in (*rs.relative_to(TREE).parts, rs.stem))
+def test_modules(rs, text):
+    """The file and the folder of each module that `rs` declares for its tests alone."""
+    for path, name in TEST_MODULE.findall(text):
+        beside = path or rs.name in ("lib.rs", "main.rs", "mod.rs")
+        folder = ((rs.parent if beside else rs.with_suffix("")) / (path or name)).with_suffix("")
+        yield from (folder, folder.with_suffix(".rs"))
 
 
 def written(text):
@@ -151,10 +157,12 @@ def main():
         fallback = None
         ids = []
         forms = []
-        for rs in sources(crate, crates):
-            lines = rs.read_text().splitlines()
-            text = "\n".join("" if l.lstrip().startswith("//") else l for l in lines)
-            for at, words, within in written(text) if in_use(rs) and crate.name not in ENGLISH else ():
+        texts = {rs: "\n".join("" if l.lstrip().startswith("//") else l for l in rs.read_text().splitlines())
+                 for rs in sources(crate, crates)}
+        tests = {path for rs, text in texts.items() for path in test_modules(rs, text)}
+        for rs, text in texts.items():
+            in_use = crate.name not in ENGLISH and not tests.intersection([rs, *rs.parents])
+            for at, words, within in written(text) if in_use else ():
                 if f"{rs.parent.name}/{rs.name}:{within}" not in DATA and "sample" not in within:
                     n = text.count("\n", 0, at) + 1
                     problems.append(f"{rs.relative_to(TREE)}:{n}: \"{words}\" is written in the code: "
