@@ -224,7 +224,7 @@ pub fn set_placement(output: &Output, pos: Option<Point<i32, Logical>>) {
 /// Where each connector was placed when it left the layout, for the session.
 #[derive(Default)]
 pub struct Places {
-    left: std::collections::HashMap<String, Rectangle<i32, Logical>>,
+    left: std::collections::HashMap<String, Point<i32, Logical>>,
     /// The connectors in the order they first joined.
     joined: Vec<String>,
 }
@@ -241,24 +241,26 @@ impl Places {
         outputs.sort_by_key(|o| self.joined.iter().position(|n| *n == o.name()));
     }
 
-    /// `name` left the layout placed at `at`, its box then (None: automatic).
-    pub fn left(&mut self, name: &str, at: Option<Rectangle<i32, Logical>>) {
+    /// `name` left the layout placed at `at` (None: automatic).
+    pub fn left(&mut self, name: &str, at: Option<Point<i32, Logical>>) {
         match at {
-            Some(r) => self.left.insert(name.to_string(), r),
+            Some(p) => self.left.insert(name.to_string(), p),
             None => self.left.remove(name),
         };
     }
 
-    /// `configured` if set, else where it left unless one of `others` overlaps that box.
+    /// `configured` if set, else where it left unless one of `others` overlaps it there at `size`:
+    /// the monitor on the connector now, which may be larger than the one that left.
     pub fn back(
         &self,
         name: &str,
+        size: Size<i32, Logical>,
         configured: Option<(i32, i32)>,
         others: &[Rectangle<i32, Logical>],
     ) -> Option<(i32, i32)> {
         configured.or_else(|| {
-            let r = self.left.get(name).filter(|r| !others.iter().any(|o| o.overlaps(**r)))?;
-            Some((r.loc.x, r.loc.y))
+            let there = Rectangle::new(*self.left.get(name)?, size);
+            (!others.iter().any(|o| o.overlaps(there))).then_some(there.loc.into())
         })
     }
 }
@@ -427,8 +429,6 @@ impl State {
             crate::outputmgmt::publish(self);
             return;
         }
-        let at = self.back_place(output);
-        set_placement(output, at.map(Point::from));
         match self.enable_configured(output) {
             Enable::Driven => {}
             Enable::Queued => {
@@ -441,6 +441,8 @@ impl State {
             }
         }
         log::info!("output {name}: in the layout");
+        // Only a monitor that is on has a size.
+        set_placement(output, self.back_place(output).map(Point::from));
         self.output_added(output);
     }
 
@@ -460,11 +462,12 @@ impl State {
             Some(_) => None,
             None => entry_of(&self.config.outputs, output).and_then(|o| o.position),
         };
-        self.output_places.back(&name, configured, &others).or_else(|| {
+        // One that was not lit yet has no size.
+        let size = reprisescene::output_rect(output).size;
+        let size = (size.w.max(1), size.h.max(1)).into();
+        self.output_places.back(&name, size, configured, &others).or_else(|| {
             let at = saved?.position;
-            // One that was not lit yet has no size.
-            let size = reprisescene::output_rect(output).size;
-            let there = Rectangle::new(at.into(), (size.w.max(1), size.h.max(1)).into());
+            let there = Rectangle::new(at.into(), size);
             (!others.iter().any(|o| o.overlaps(there))).then_some(at)
         })
     }
@@ -478,9 +481,7 @@ impl State {
 
     pub fn leave_layout(&mut self, output: &Output) {
         if self.scene.outputs().contains(output) {
-            let size = reprisescene::output_rect(output).size;
-            let at = spot(output).placement.get().map(|p| Rectangle::new(p, size));
-            self.output_places.left(&output.name(), at);
+            self.output_places.left(&output.name(), spot(output).placement.get());
         }
         if crate::backend::disable(self, output) {
             self.output_removed(output);
@@ -1458,38 +1459,40 @@ mod tests {
 
     #[test]
     fn an_output_comes_back_where_it_was_placed_unless_configured() {
+        let size = (1920, 1080).into();
         let mut places = Places::default();
-        assert_eq!(places.back("HDMI-A-1", None, &[]), None, "never placed: automatic");
-        places.left("HDMI-A-1", Some(Rectangle::new((3840, 0).into(), (1920, 1080).into())));
-        assert_eq!(places.back("HDMI-A-1", None, &[]), Some((3840, 0)));
-        assert_eq!(places.back("HDMI-A-2", None, &[]), None, "per connector");
+        assert_eq!(places.back("HDMI-A-1", size, None, &[]), None, "never placed: automatic");
+        places.left("HDMI-A-1", Some((3840, 0).into()));
+        assert_eq!(places.back("HDMI-A-1", size, None, &[]), Some((3840, 0)));
+        assert_eq!(places.back("HDMI-A-2", size, None, &[]), None, "per connector");
         assert_eq!(
-            places.back("HDMI-A-1", Some((0, 1080)), &[]),
+            places.back("HDMI-A-1", size, Some((0, 1080)), &[]),
             Some((0, 1080)),
             "a configured position wins"
         );
         places.left("HDMI-A-1", None);
-        assert_eq!(places.back("HDMI-A-1", None, &[]), None, "left automatic");
+        assert_eq!(places.back("HDMI-A-1", size, None, &[]), None, "left automatic");
     }
 
     #[test]
     fn an_output_whose_spot_another_output_took_comes_back_automatic() {
+        let size = (1920, 1080).into();
         let mut places = Places::default();
-        places.left("HDMI-A-2", Some(Rectangle::new((1920, 0).into(), (1920, 1080).into())));
-        let beside = Rectangle::new((0, 0).into(), (1920, 1080).into());
+        places.left("HDMI-A-2", Some((1920, 0).into()));
+        let beside = Rectangle::new((0, 0).into(), size);
         assert_eq!(
-            places.back("HDMI-A-2", None, &[beside]),
+            places.back("HDMI-A-2", size, None, &[beside]),
             Some((1920, 0)),
             "an output touching the edge leaves the spot free"
         );
-        let moved = Rectangle::new((2560, 0).into(), (1920, 1080).into());
+        let moved = Rectangle::new((2560, 0).into(), size);
         assert_eq!(
-            places.back("HDMI-A-2", None, &[beside, moved]),
+            places.back("HDMI-A-2", size, None, &[beside, moved]),
             None,
             "an output over part of the spot sends it to automatic placement"
         );
         assert_eq!(
-            places.back("HDMI-A-2", Some((0, 1080)), &[moved]),
+            places.back("HDMI-A-2", size, Some((0, 1080)), &[moved]),
             Some((0, 1080)),
             "a configured position is kept even when taken"
         );
