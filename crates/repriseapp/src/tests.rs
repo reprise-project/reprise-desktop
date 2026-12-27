@@ -9,7 +9,7 @@ use crate::draw::{
     next_buffer, ring, stale_copy, surface_damage,
 };
 use crate::filebox::parents_first;
-use crate::reply::{TEST_BY_REPRISE, opening_app, spawn_reported, spawn_then, start_through};
+use crate::reply::{TEST_BY_REPRISE, scope_of, spawn_reported, spawn_then, start_through};
 use crate::runloop::{tool_frame, turn};
 use crate::sizing::{Fit, MAX_SIDE, draw_scale, held_size, opening_size, sane_side, wants_size};
 use crate::windows::{
@@ -254,11 +254,17 @@ fn a_start_in_a_gone_folder_reports_the_folder_and_one_that_cannot_run_why() {
 }
 
 #[test]
-fn an_opening_with_no_program_of_its_own_runs_as_explorer() {
-    let mut open = reprisefs::props::shown_in_folder("/home/u/a.pdf".as_ref());
-    assert_eq!(opening_app(&open).as_str(), "reprise-explorer");
-    open.app = Some("viewer.desktop".parse().unwrap());
-    assert_eq!(opening_app(&open).as_str(), "viewer");
+fn explorer_runs_as_itself_whatever_starts_it_and_no_other_file_of_its_name_does() {
+    let viewer = reprisefs::apps::AppId::new("viewer");
+    let shown = reprisefs::props::shown_in_folder("/home/u/a.pdf".as_ref()).argv;
+    for (argv, named, want) in [
+        (shown.clone(), None, Some("reprise-explorer")),
+        (shown, viewer.as_ref(), Some("viewer")),
+        (vec!["/home/u/reprise-explorer".into()], None, None),
+        (vec!["xdg-open".into(), "reprise-explorer".into()], None, None),
+    ] {
+        assert_eq!(scope_of(&argv, named).map(|a| a.as_str()), want, "{argv:?} {named:?}");
+    }
 }
 
 #[test]
