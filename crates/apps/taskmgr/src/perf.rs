@@ -1714,18 +1714,18 @@ impl TaskMgr {
         y: i32,
         lay: &Layout,
         ctx: &Ctx,
-    ) -> bool {
+    ) -> Reply {
         if lay.list.contains(x, y) {
-            return self.perf.list.scroll(rows, lay.list, ctx.theme.text);
+            return crate::redraw(self.perf.list.scroll(rows, lay.list, ctx.theme.text));
         }
         if let Some(col) = &lay.column
             && col.view.clip.union(&col.view.bar.unwrap_or(col.view.clip)).contains(x, y)
         {
-            return self.perf.figs.wheel(&col.frame, rows) != (0, 0);
+            return crate::redraw(self.perf.figs.wheel(&col.frame, rows) != (0, 0));
         }
         match lay.sensors {
             Some(r) if r.contains(x, y) => self.perf.sensors.wheel(rows, r, ctx),
-            _ => false,
+            _ => Reply::none(),
         }
     }
 

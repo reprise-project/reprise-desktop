@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 use repriseapp::ctxmenu::{self, Menu, Popup, item};
-use repriseapp::detailslist::list_input;
+use repriseapp::detailslist::{list_input, wheel};
 use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::oneshot;
 use repriseapp::{
@@ -309,6 +309,12 @@ impl ProgramList {
             }
             _ => {}
         }
+        let r = self.list_rect();
+        if let Event::Pointer(PointerInput::Scroll { x, y, rows }) = ev
+            && r.contains(x, y)
+        {
+            return wheel(&mut self.list, rows, r, &ctx.theme.controls());
+        }
         if let Some(took) = self.list_input(&ev, ctx) {
             return match took {
                 Took::Same => Reply::none(),
@@ -580,6 +586,18 @@ mod tests {
 
     fn names(all: &[Program]) -> Vec<&str> {
         all.iter().map(|p| p.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_wheel_moves_the_programs_and_draws_the_rest_as_a_whole_frame_does() {
+        let mut ctx = ctx(Theme::default(), 100);
+        let mut app = ProgramList::new();
+        let all = (0..90).map(|i| program(&format!("gjar{i}"), Kind::Program, Some(i << 20)));
+        came(&mut app, all.collect(), &mut ctx);
+        let r = app.list_rect();
+        let at = (r.x + 60, r.y + 100);
+        let moved = repriseapp::check_wheel_for_tests(&mut app, MAIN, at, &mut ctx);
+        assert!(moved >= 12, "{moved} turns");
     }
 
     #[test]

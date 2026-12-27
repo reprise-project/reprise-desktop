@@ -438,7 +438,7 @@ impl Sheet {
             }
             Event::Pointer(PointerInput::Scroll { x, y, rows }) if on_list(*x, *y) => {
                 let moved = self.lists.list_mut(tab).wheel(*rows, r, ctx);
-                Took::Taken { redraw: moved }
+                Took::Taken { redraw: moved.draws() }
             }
             Event::Pointer(PointerInput::ScrollAcross { x, y, cols }) if on_list(*x, *y) => {
                 let moved = self.lists.list_mut(tab).wheel_across(*cols, r, ctx);

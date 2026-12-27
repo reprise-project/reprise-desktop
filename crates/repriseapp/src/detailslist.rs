@@ -5,6 +5,7 @@ use crate::keys::{self, BoxPaste};
 use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply};
 use reprisekit::classic::widgets::{Axis, ScrollHit};
 use reprisekit::controls::listview::{self, Column, ListView, NUDGE, Row, Rows};
+use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::look::widgets::item;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
@@ -35,6 +36,16 @@ pub fn list_input(ev: &Event) -> Option<listview::Input> {
         PointerInput::ScrollAcross { x, y, cols } => listview::Input::ScrollAcross(x, y, cols),
         _ => return None,
     })
+}
+
+/// The wheel turned over `view` in `r`, with nothing drawn over the list.
+pub fn wheel<R: Rows>(view: &mut ListView<R>, rows: i32, r: Rect, cm: &ControlMetrics) -> Reply {
+    let lay = listview::layout(view, r, cm);
+    let (y, lights) = (view.row_rect(&lay, 0).y, view.lights());
+    match view.scroll(rows.into(), &lay) {
+        true => Reply::scrolled(view.scrolled(&listview::layout(view, r, cm), y, lights)),
+        false => Reply::none(),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,9 +333,8 @@ impl<R: Rows + Default> List<R> {
         Released { redraw, column: None, moved: None }
     }
 
-    pub fn wheel(&mut self, rows: i32, r: Rect, ctx: &Ctx) -> bool {
-        let lay = self.layout(r, ctx);
-        self.view.scroll(rows as i64, &lay)
+    pub fn wheel(&mut self, rows: i32, r: Rect, ctx: &Ctx) -> Reply {
+        wheel(&mut self.view, rows, r, &ctx.theme.controls())
     }
 
     pub fn wheel_across(&mut self, cols: i32, r: Rect, ctx: &Ctx) -> bool {
@@ -451,6 +461,88 @@ mod tests {
             crate::waker(),
         )
         .with_size((300, 200))
+    }
+
+    struct Window(List);
+
+    const AT: Rect = Rect::new(20, 10, 300, 480);
+
+    impl crate::App for Window {
+        fn title(&self) -> String {
+            String::new()
+        }
+        fn app_id(&self) -> String {
+            String::new()
+        }
+        fn initial_size(&self, _: &Ctx) -> (i32, i32) {
+            (340, 500)
+        }
+        fn event(&mut self, _: crate::WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+            let List { view, .. } = &mut self.0;
+            let lit = view.lights();
+            match ev {
+                Event::Key(k) => Reply::redraw_if(self.0.key(&k, AT, ctx) == Some(true)),
+                Event::Pointer(PointerInput::Press { x, y, button, time, .. }) => {
+                    self.0.press(ctx.theme.metrics.click(x, y, time), button, AT, ctx);
+                    Reply::redraw()
+                }
+                Event::Pointer(PointerInput::Release { .. }) => {
+                    self.0.release(ctx);
+                    Reply::redraw()
+                }
+                Event::Pointer(PointerInput::Motion { x, y }) => {
+                    self.0.motion(x, y, AT, ctx);
+                    Reply::changed(self.0.view.relit(&self.0.layout(AT, ctx), lit))
+                }
+                Event::Pointer(PointerInput::Scroll { rows, .. }) => self.0.wheel(rows, AT, ctx),
+                _ => Reply::none(),
+            }
+        }
+        fn draw(&mut self, _: crate::WinId, c: &mut Canvas, ctx: &Ctx) {
+            c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
+            self.0.draw(c, AT, ctx);
+        }
+    }
+
+    impl crate::Extended for Window {}
+
+    #[test]
+    fn the_wheel_moves_the_rows_and_draws_the_rest_as_a_whole_frame_does() {
+        use reprisekit::controls::listview::Group;
+        use reprisekit::glass::{Settings, Style};
+        use reprisekit::interface::Interface;
+        for (look, style, pct) in [
+            (Interface::Classic, Style::Glass, 100),
+            (Interface::Classic, Style::Glass, 150),
+            (Interface::Blue, Style::Glass, 100),
+            (Interface::Glass, Style::Glass, 150),
+            (Interface::Glass, Style::Onyx, 100),
+        ] {
+            let glass = Settings { style, ..Default::default() };
+            let dark = style == Style::Onyx;
+            let theme = reprisekit::interfaces::theme_with(look, Default::default(), dark, &glass);
+            let mut ctx = ctx().with_size((340, 500));
+            ctx.theme = theme.with_text_size(pct);
+            ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+            for grouped in [false, true] {
+                let mut l: List =
+                    List::new(vec![Column::new("Name", 150), Column::new("Size", 70)]);
+                l.view.frame = grouped;
+                l.view.sort = Some((1, true));
+                l.view.sort_tint = true;
+                l.view.checks = grouped.then(|| vec![true; 90]);
+                let row = |i| Row::new(None, vec![format!("Row {i} gj"), format!("{} KB", i * 7)]);
+                l.view.rows = (0..90).map(row).collect();
+                if grouped {
+                    let titled = |first| Group { title: format!("From {first} gj"), first };
+                    l.view.groups = (0..90).step_by(5).map(titled).collect();
+                }
+                let mut app = Window(l);
+                let moved =
+                    crate::check_wheel_for_tests(&mut app, crate::MAIN, (90, 150), &mut ctx);
+                assert!(moved >= 12, "{look:?} {style:?} {pct}%, groups {grouped}: {moved}");
+            }
+        }
     }
 
     #[test]

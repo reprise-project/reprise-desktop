@@ -1,7 +1,7 @@
 use crate::registry::Page;
 use crate::{SettingsApp, defaultspage, pages, registry};
-use repriseapp::detailslist::list_input;
-use repriseapp::{Ctx, Event, Reply};
+use repriseapp::detailslist::{list_input, wheel};
+use repriseapp::{Ctx, Event, PointerInput, Reply};
 use reprisekit::controls::form;
 use reprisekit::controls::listview::{self, IconRows, ListView, Took};
 use reprisekit::controls::metrics::ControlMetrics;
@@ -349,6 +349,16 @@ impl SettingsApp {
     pub(crate) fn list_wheel(&mut self, x: i32, y: i32, ev: &Event, ctx: &Ctx) -> Reply {
         if !self.over_side_list(x, y, ctx) {
             return Reply::none();
+        }
+        let px = self.sheet.open().units().px(ctx.theme.fonts.size_px);
+        let clip = self.sheet.page_clip(&ctx.text, px);
+        if let Event::Pointer(PointerInput::Scroll { rows, .. }) = *ev
+            && let Some((list, rect)) = self.side_list_shown()
+        {
+            let reply = wheel(list, rows, rect, &ctx.forms().controls());
+            // The view of a page that scrolls may cut the list.
+            let cut = clip.is_some_and(|c| c.intersect(&rect) != rect);
+            return if cut { Reply::redraw_if(reply.draws()) } else { reply };
         }
         let took = list_input(ev).and_then(|i| self.list_pointer(i, &ctx.forms().controls()));
         took.unwrap_or_else(Reply::none)

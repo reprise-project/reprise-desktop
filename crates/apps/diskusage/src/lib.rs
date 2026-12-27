@@ -856,7 +856,7 @@ impl DiskUsage {
                 Reply::redraw()
             }
             PointerInput::Scroll { x, y, rows } if r.contains(x, y) => {
-                redraw(self.list.wheel(rows, r, ctx))
+                self.list.wheel(rows, r, ctx)
             }
             PointerInput::ScrollAcross { x, y, cols } if r.contains(x, y) => {
                 redraw(self.list.wheel_across(cols, r, ctx))
