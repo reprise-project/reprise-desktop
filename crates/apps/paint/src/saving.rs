@@ -138,48 +138,47 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
     if l.rescued.is_some_and(|rescued| one_file(&rescued, path)) {
         return Found::Recovery;
     }
-    let taken = || match Seen::now(path) {
-        // A link that leads nowhere has the name too.
-        Ok(None) if !repriseapp::filedlg::taken(path) => None,
-        Ok(_) => Some(Found::Taken),
-        Err(e) => Some(Found::Failed(reprisefs::ops::save_why(path, &e))),
+    let unsaved = |e: &std::io::Error| Found::Failed(reprisefs::ops::save_why(path, e));
+    let there = match reprisefs::ops::stat_there(path) {
+        Ok(there) => there,
+        Err(e) => return unsaved(&e),
     };
-    if let Some(stop) = l.taken.then(taken).flatten() {
-        return stop;
+    // A link that leads nowhere has the name too.
+    if l.taken && (there.is_some() || repriseapp::filedlg::taken(path)) {
+        return Found::Taken;
     }
     let own = l.own.is_some_and(|own| one_file(&own, path));
     let over = own && !l.copy;
     if let Some(loss) = l.loses.filter(|_| over) {
         return Found::Loses(loss);
     }
-    // One that is gone is no change: the save replaces nothing.
     let away = || l.beside.as_deref().is_some_and(|folder| !reprisefs::recovery::private(folder));
-    let changed = || match Seen::now(path) {
+    match there.as_ref().map(Seen::of) {
         // Its encrypted drive went and may have left a folder on plain storage.
-        Ok(None) if away() => Some(Found::Failed(reprisekit::kit_tr!("folder-away"))),
-        Ok(now) => {
-            now.filter(|now| !l.stamp.is_some_and(|s| s.holds(path, *now))).map(Found::Changed)
+        None if over && away() => return Found::Failed(reprisekit::kit_tr!("folder-away")),
+        Some(now) if over && !l.stamp.is_some_and(|s| s.holds(path, now)) => {
+            return Found::Changed(now);
         }
-        Err(e) => Some(Found::Failed(reprisekit::ioerr::why_ended(&e))),
-    };
-    if let Some(stop) = over.then(changed).flatten() {
-        return stop;
+        // One that is gone is no change: the save replaces nothing.
+        _ => {}
     }
     let coded = match encode() {
         Ok(coded) => coded,
         Err(why) => return Found::Failed(why),
     };
-    // An encode can take seconds.
-    let stop = l.taken.then(taken).flatten().or_else(|| over.then(changed).flatten());
-    if let Some(stop) = stop {
-        return stop;
-    }
     if settled.swap(true, Ordering::AcqRel) {
         return Found::Cancelled;
     }
-    let stamp = match file::write(path, &coded.bytes) {
+    let stamp = match file::write(path, there.as_ref(), &coded.bytes) {
         Ok(stamp) => stamp,
-        Err(why) => return Found::Failed(why),
+        Err(e) if e.kind() == ErrorKind::WouldBlock => {
+            let now = reprisefs::ops::stat_there(path).ok().flatten().or(there);
+            return match now.filter(|_| over) {
+                Some(now) => Found::Changed(Seen::of(&now)),
+                None => Found::Taken,
+            };
+        }
+        Err(e) => return unsaved(&e),
     };
     if let Some(from) = l.comment_of {
         let to = l.path.clone();

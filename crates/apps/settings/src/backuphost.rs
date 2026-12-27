@@ -30,11 +30,14 @@ pub(crate) enum Picked {
 }
 
 fn export_step(path: PathBuf, replace: bool) -> Picked {
-    if !replace && path.exists() {
-        return Picked::Exists(path);
-    }
-    match backup::export_to(&path, &Roots::current()) {
-        Ok(()) => Picked::Exported(path),
+    let there = match reprisefs::ops::stat_there(&path) {
+        Ok(Some(_)) if !replace => return Picked::Exists(path),
+        Ok(there) => there,
+        Err(e) => return Picked::Failed(backup::cannot_write(&path, &e)),
+    };
+    match backup::export_to(&path, Some(there.as_ref()), &Roots::current()) {
+        Ok(true) => Picked::Exported(path),
+        Ok(false) => Picked::Exists(path),
         Err(why) => Picked::Failed(why),
     }
 }

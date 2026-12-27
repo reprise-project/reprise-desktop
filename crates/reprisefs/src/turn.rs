@@ -234,11 +234,6 @@ fn write_over(
     date: Option<(i64, i64)>,
 ) -> Result<Replaced, NotTurned> {
     hold()?;
-    // After the hold, which lasts as long as a pause: a write in place checks nothing later.
-    if !is_still(path, read) {
-        return Err(NotTurned::Changed);
-    }
-    let mut changed = false;
     let was = Stamp::of(read);
     let mut left = was;
     let fill = |mut f: &File| {
@@ -256,31 +251,20 @@ fn write_over(
         }
         left = Stamp::of(&f.metadata()?);
         f.sync_all()?;
-        // Written in place, the file at `path` is `f` itself.
-        if left.id == was.id {
-            return Ok(());
-        }
-        changed = !is_still(path, read);
         // A job past its deadline is cancelled and told as not responding, so a call that returns
-        // later must replace nothing.
+        // later must replace nothing. Written in place, the file at `path` is `f` itself.
         let gone = progress::current().is_some_and(|job| job.cancelled());
-        match changed || gone {
+        match gone && left.id != was.id {
             true => Err(io::ErrorKind::Interrupted.into()),
             false => Ok(()),
         }
     };
     // A slow drive may hold a write, sync or rename past the deadline of a file. The picture was
     // read outside of this, so a read that hangs still ends the job.
-    let written = progress::flushing(|| crate::ops::write_document_with(path, fill));
-    match changed {
-        true => Err(NotTurned::Changed),
-        false => Ok(written.map(|()| Replaced { path: path.to_path_buf(), read: was, left })?),
+    match progress::flushing(|| crate::ops::write_document_with(path, Some(read), fill)) {
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Err(NotTurned::Changed),
+        written => Ok(written.map(|()| Replaced { path: path.to_path_buf(), read: was, left })?),
     }
-}
-
-fn is_still(path: &Path, read: &Metadata) -> bool {
-    let now = std::fs::canonicalize(path).and_then(|at| crate::ops::stat_now(&at));
-    now.is_ok_and(|m| Stamp::of(&m) == Stamp::of(read))
 }
 
 fn fingerprint(bytes: &[u8]) -> u64 {

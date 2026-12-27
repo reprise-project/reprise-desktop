@@ -253,15 +253,13 @@ impl Notepad {
             }
             // A removed file leaves nothing to write over, unless it is back by now.
             Found::Changed(None) => return self.saveas_look(path, format, None, true),
-            Found::Taken | Found::Changed(Some(_)) => {
-                let b = self.overwrite_box(&path);
-                self.asks.ask_over(SAVEAS, b, Ask::Overwrite(path));
-            }
+            Found::Taken | Found::Changed(Some(_)) => self.ask_overwrite(path),
             Found::Cancelled => {}
-            Found::Clear(_) if self.paged.is_some() => {
-                return self.saveas_paged(path).unwrap_or_else(Reply::redraw_all);
+            Found::Clear(there) if self.paged.is_some() => {
+                return self.saveas_paged(path, there).unwrap_or_else(Reply::redraw_all);
             }
-            Found::Clear(seen) => {
+            Found::Clear(there) => {
+                let seen = there.as_ref().map(Seen::of);
                 let b = self.unheld_box(&path, format);
                 self.asks.ask_over(SAVEAS, b, Ask::Unheld(Some((path, seen))));
             }
@@ -283,6 +281,11 @@ impl Notepad {
             Found::Failed(why) => self.fail(&why),
         }
         Reply::redraw_all()
+    }
+
+    pub(crate) fn ask_overwrite(&mut self, path: PathBuf) {
+        let b = self.overwrite_box(&path);
+        self.asks.ask_over(SAVEAS, b, Ask::Overwrite(path));
     }
 
     /// No is the default; it, Escape and the close box go back to Save As with the file untouched.

@@ -181,7 +181,7 @@ fn a_copy_walk_writes_the_bytes_up_to_the_size_at_open() {
     let p = Paged::open(&path, None, 64).expect("open");
     append(&path, b"grown\n");
     let copy = tmp.path().join("copy.log");
-    let mut walk = Walk::start(&p, Task::Copy(copy.clone()), || {}).expect("start");
+    let mut walk = Walk::start(&p, Task::Copy(copy.clone(), None), || {}).expect("start");
     let Outcome::Copied(opened) = walk.wait().1 else {
         panic!("the copy walk copies");
     };
@@ -533,6 +533,31 @@ fn save_as_copies_the_file_and_the_view_goes_on_from_the_copy() {
     np.saveas_dialog();
     np.saveas_write(own.clone());
     assert_eq!(std::fs::read(&own).expect("read"), numbered(60).as_bytes());
+}
+
+#[test]
+fn a_copy_asks_about_a_file_that_got_its_name_while_it_was_written() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = paged_np(tmp.path());
+    let copy = tmp.path().join("copy.log");
+    np.saveas_dialog();
+    for theirs in ["theirs", "theirs again"] {
+        let (release, gate) = std::sync::mpsc::channel();
+        np.walk_gate = Some(gate);
+        match np.asks.is_empty() {
+            true => drop(np.saveas_write(copy.clone())),
+            false => drop(np.answer_box(Some(0))),
+        }
+        std::fs::write(&copy, theirs).expect("write");
+        release.send(()).expect("the walk waits");
+        np.finish_walk();
+        assert!(matches!(np.asks.up(), Some((_, crate::Ask::Overwrite(p))) if *p == copy));
+        assert_eq!(std::fs::read_to_string(&copy).expect("read"), theirs);
+    }
+    np.answer_box(Some(0));
+    np.finish_walk();
+    assert_eq!(std::fs::read(&copy).expect("read"), numbered(60).as_bytes());
+    assert_eq!(np.title(), "copy.log (Read-only) - Notepad");
 }
 
 #[test]

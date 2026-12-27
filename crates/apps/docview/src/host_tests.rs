@@ -601,9 +601,18 @@ fn save_a_copy_writes_the_files_bytes_and_asks_before_it_replaces_a_file() {
     assert_eq!(v.path.as_deref(), Some(Path::new("/docs/manual.pdf")));
 
     std::fs::write(&copy, "mine").unwrap();
-    for (button, held) in [(1, &b"mine"[..]), (0, &file)] {
+    for (late, button, held) in
+        [(false, 1, &b"mine"[..]), (true, 1, &b"mine"[..]), (false, 0, &file)]
+    {
         v.command(title::FILE, row::SAVE_COPY, &ctx);
-        v.copy_picked(copy.clone());
+        if late {
+            // The name was free when it was picked.
+            v.save_copy(copy.clone(), false);
+            copy_lands(&mut v, &mut ctx);
+            assert!(std::fs::read(&copy).unwrap() == b"mine");
+        } else {
+            v.copy_picked(copy.clone());
+        }
         assert!(v.saving.is_none(), "asked first");
         let (asked, _) = v.replace.up().unwrap();
         assert!(asked.fields.text.contains("already exists"));

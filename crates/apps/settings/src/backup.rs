@@ -421,15 +421,26 @@ fn folder_files(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// `reprise-settings --export FILE`, written as a document save is, so a link on the path is
-/// checked.
-pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
+/// False when something else than `there` has the name by now, which stays. Without `there`, as for
+/// `reprise-settings --export FILE`, it replaces whatever has it.
+pub fn export_to(
+    path: &Path,
+    there: Option<Option<&std::fs::Metadata>>,
+    roots: &Roots,
+) -> Result<bool, String> {
     let bundle = Bundle::gather(roots)
         .map_err(|e| tr!("backup-cannot-read-settings", why = ioerr::why(&e)))?;
-    reprisefs::ops::write_document_making_folders(path, bundle.render().as_bytes()).map_err(|e| {
-        let why = reprisefs::ops::save_why(path, &e);
-        tr!("backup-cannot-write", path = path.display().to_string(), why = why)
-    })
+    let text = bundle.render();
+    match reprisefs::ops::write_document_making_folders(path, there, text.as_bytes()) {
+        Err(e) if there.is_some() && e.kind() == std::io::ErrorKind::WouldBlock => Ok(false),
+        done => done.map(|()| true).map_err(|e| cannot_write(path, &e)),
+    }
+}
+
+/// Asks the drive.
+pub(crate) fn cannot_write(path: &Path, e: &std::io::Error) -> String {
+    let why = reprisefs::ops::save_why(path, e);
+    tr!("backup-cannot-write", path = path.display().to_string(), why = why)
 }
 
 /// At most [`KEPT_MAX`], also from a pipe.
@@ -509,7 +520,9 @@ mod tests {
         let (file, other) = (a.path().join("out.reprise"), a.path().join("other"));
         put(&file, "old");
         std::fs::hard_link(&file, &other).unwrap();
-        export_to(&file, &roots(a.path())).unwrap();
+        assert!(!export_to(&file, Some(None), &roots(a.path())).unwrap(), "it got the name");
+        assert_eq!(read_to(&other), "old");
+        assert!(export_to(&file, None, &roots(a.path())).unwrap());
         assert_eq!(read_to(&other), read_to(&file));
         assert!(read_to(&other).contains("[taskbar]"));
     }
@@ -519,7 +532,7 @@ mod tests {
         let a = tempfile::tempdir().unwrap();
         put(&roots(a.path()).config.join("config.toml"), "[taskbar]\n");
         let file = a.path().join("new/deeper/out.reprise");
-        export_to(&file, &roots(a.path())).unwrap();
+        assert!(export_to(&file, None, &roots(a.path())).unwrap());
         assert!(read_to(&file).contains("[taskbar]"));
         let shut = a.path().join("shut");
         std::fs::create_dir(&shut).unwrap();
@@ -527,7 +540,7 @@ mod tests {
         let file = shut.join("out.reprise");
         let why = format!("you do not have permission to save in {}.", shut.display());
         let said = format!("Cannot write {}: {why}", file.display());
-        assert_eq!(export_to(&file, &roots(a.path())), Err(said));
+        assert_eq!(export_to(&file, None, &roots(a.path())), Err(said));
     }
 
     #[test]

@@ -3380,6 +3380,19 @@ fn a_failed_save_names_the_folder_as_picked_through_a_linked_folder() {
     }
 }
 
+/// [`super::write_document_with`] over what is there now.
+fn write_document_with(
+    path: &Path,
+    fill: impl FnOnce(&fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    let there = stat_there(path)?;
+    super::write_document_with(path, there.as_ref(), fill)
+}
+
+fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_document_with(path, |mut f| f.write_all(bytes))
+}
+
 #[test]
 fn write_document_keeps_the_mode() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -3438,7 +3451,7 @@ fn write_document_below_the_document_root_refuses_a_linked_folder() {
     std::os::unix::fs::symlink(&outside, root.join("id/dir/link")).expect("symlink");
     assert!(write_document(&root.join("id/dir/link/a.txt"), b"new").is_err());
     assert!(write_in_place(&root.join("id/dir/link/a.txt"), |_| Ok(())).is_err());
-    assert!(write_document_making_folders(&root.join("id/dir/link/a.txt"), b"new").is_err());
+    assert!(write_document_making_folders(&root.join("id/dir/link/a.txt"), None, b"new").is_err());
     assert!(is_empty_dir(&outside));
 }
 
@@ -3473,7 +3486,7 @@ fn write_document_below_the_document_root_refuses_a_link_as_the_file() {
 fn write_document_below_the_document_root_makes_no_folder() {
     let (_tmp, root) = document_portal();
     let doc = root.join("id/new/a.txt");
-    assert!(write_document_making_folders(&doc, b"new").is_err());
+    assert!(write_document_making_folders(&doc, None, b"new").is_err());
     assert!(!root.join("id/new").exists());
 }
 
@@ -3768,6 +3781,49 @@ fn a_save_on_fat_that_cannot_flush_the_file_under_its_name_fails() {
 }
 
 #[test]
+fn a_save_replaces_only_what_its_caller_looked_at() {
+    let nothing = |_: &Path| {};
+    let written = |doc: &Path| fs::write(doc, "hers").unwrap();
+    let renamed = |doc: &Path| {
+        fs::write(doc.with_extension("new"), "hers").unwrap();
+        fs::rename(doc.with_extension("new"), doc).unwrap();
+    };
+    let removed = |doc: &Path| fs::remove_file(doc).unwrap();
+    let shared = |doc: &Path| fs::set_permissions(doc, fs::Permissions::from_mode(0o664)).unwrap();
+    let linked = |doc: &Path| fs::hard_link(doc, doc.with_file_name("also")).unwrap();
+    let dangling = |doc: &Path| {
+        fs::rename(doc, doc.with_file_name("kept")).unwrap();
+        std::os::unix::fs::symlink("to.txt", doc).unwrap();
+    };
+    type Row = (&'static str, fn(&Path), fn(&Path), Option<&'static str>);
+    let rows: [Row; 9] = [
+        ("written to", nothing, written, Some("hers")),
+        ("replaced", nothing, renamed, Some("hers")),
+        ("removed", nothing, removed, None),
+        ("given other rights", nothing, shared, Some("new")),
+        ("free", removed, nothing, Some("new")),
+        ("taken", removed, written, Some("hers")),
+        ("taken through a link", dangling, written, Some("hers")),
+        ("linked twice", linked, nothing, Some("new")),
+        ("linked twice and written to", linked, written, Some("hers")),
+    ];
+    for (row, before, meanwhile, left) in rows {
+        let (tmp, doc) = old_doc(0o644);
+        before(&doc);
+        super::fileio::AFTER_STAT.set(Some(meanwhile));
+        let saved = write_document(&doc, b"new");
+        super::fileio::AFTER_STAT.set(None);
+        assert_eq!(fs::read_to_string(&doc).ok().as_deref(), left, "{row}");
+        match left {
+            Some("new") => saved.expect(row),
+            _ => assert_eq!(saved.expect_err(row).kind(), io::ErrorKind::WouldBlock, "{row}"),
+        }
+        let hidden = texts(tmp.path()).into_keys().filter(|name| name.starts_with('.')).count();
+        assert_eq!(hidden, 0, "{row}");
+    }
+}
+
+#[test]
 fn a_save_whose_rename_fails_leaves_the_old_file_whole() {
     let (tmp, doc) = old_doc(0o644);
     super::fileio::RENAME_FAILS.set(&[(libc::EIO, false)]);
@@ -4037,7 +4093,7 @@ fn a_save_making_folders_refuses_a_planted_link_and_makes_no_folder_where_it_lea
     let (tmp, shared, _) = links_folder(0o775);
     let victim = tmp.folder("victim");
     std::os::unix::fs::symlink(&victim, shared.join("drop")).expect("symlink");
-    let e = write_document_making_folders(&shared.join("drop/backups/out.txt"), b"new")
+    let e = write_document_making_folders(&shared.join("drop/backups/out.txt"), None, b"new")
         .expect_err("refused");
     unseam();
     assert!(e.get_ref().is_some_and(|i| i.is::<LinkRefused>()), "{e:?}");
@@ -4050,7 +4106,7 @@ fn a_save_making_folders_makes_them_under_a_trusted_link() {
     let mine = tmp.folder("mine");
     std::os::unix::fs::symlink(&mine, shared.join("drop")).expect("symlink");
     super::fileio::LINK_UID.set(Some(SAVER));
-    let saved = write_document_making_folders(&shared.join("drop/a/b/out.txt"), b"new");
+    let saved = write_document_making_folders(&shared.join("drop/a/b/out.txt"), None, b"new");
     unseam();
     saved.expect("saved");
     assert_eq!(fs::read_to_string(mine.join("a/b/out.txt")).expect("read"), "new");
@@ -4171,7 +4227,7 @@ fn a_save_through_a_dangling_link_creates_its_target_but_not_through_a_link_made
     }));
     let e = write_document(&raced, b"new").expect_err("refused");
     unseam();
-    assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock);
     assert_eq!(fs::read_to_string(&secret).expect("read"), "secret");
 }
 

@@ -1,5 +1,6 @@
 //! What tells a document program that another program changed its file since it was opened or
-//! saved: the file's [`Stamp`] then, held against the file as it is [now](Seen::now).
+//! saved: the file's [`Stamp`] then, held against the file as it is now
+//! ([`reprisefs::ops::stat_there`]).
 
 use std::path::Path;
 
@@ -67,25 +68,6 @@ impl Seen {
         use std::os::unix::fs::MetadataExt;
         Seen { mtime: m.mtime(), mtime_nsec: m.mtime_nsec(), len: m.len(), ino: m.ino() }
     }
-
-    /// The file at `path` as its server tells it now, None when it was removed. No answer, which on
-    /// some shares looks like a removed file, is an error.
-    pub fn now(path: &Path) -> std::io::Result<Option<Seen>> {
-        if let Ok(m) = reprisefs::ops::stat_target_now(path) {
-            return Ok(Some(Seen::of(&m)));
-        }
-        if let Some(silent) = reprisefs::netshare::silent(path) {
-            return Err(silent);
-        }
-        // The share answers, perhaps only again.
-        match reprisefs::ops::stat_target_now(path) {
-            Ok(m) => Ok(Some(Seen::of(&m))),
-            Err(e) => match e.kind() {
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => Ok(None),
-                _ => Err(e),
-            },
-        }
-    }
 }
 
 fn hash(bytes: &[u8]) -> u64 {
@@ -100,8 +82,12 @@ mod tests {
     use super::*;
     use std::time::{Duration, SystemTime};
 
+    fn now(path: &Path) -> Seen {
+        Seen::of(&reprisefs::ops::stat_there(path).unwrap().unwrap())
+    }
+
     fn holds(stamp: Stamp, path: &Path) -> bool {
-        stamp.holds(path, Seen::now(path).unwrap().unwrap())
+        stamp.holds(path, now(path))
     }
 
     /// Rewrites `path` as another program does at `secs`.
@@ -115,7 +101,7 @@ mod tests {
     fn a_file_rewritten_between_its_stat_and_its_bytes_is_told_from_them() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.txt");
-        let written = reprisefs::ops::write_document_stat(&path, b"ours").unwrap();
+        let written = reprisefs::ops::write_document(&path, None, b"ours").unwrap();
         rewrite(&path, b"hers", 1);
         let stamp = Stamp::from(Seen::of(&written.unwrap())).holding(b"ours");
         assert!(!holds(stamp, &path), "her write came right after ours");
@@ -152,7 +138,7 @@ mod tests {
         // procfs says 0 bytes.
         let path = Path::new("/proc/version");
         let bytes = std::fs::read(path).unwrap();
-        let now = Seen::now(path).unwrap().unwrap();
+        let now = now(path);
         assert_eq!(now.len, 0);
         let stamp = Stamp::from(now).holding(&bytes);
         assert!(stamp.holds(path, now));

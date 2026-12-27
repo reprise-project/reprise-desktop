@@ -23,6 +23,8 @@ use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::kit_tr;
+use std::fs::Metadata;
+use std::io::ErrorKind;
 use std::sync::Arc;
 
 pub(crate) const SAVE_AS: WinId = WinId::named("saveas");
@@ -175,6 +177,8 @@ pub(crate) enum Saved {
     Turned { canvas: Canvas, bytes: u64, fingerprint: u64 },
     /// The file changed after it opened, so the turn wrote nothing.
     Changed,
+    /// Another file got Save As's name, so the copy was not written.
+    Taken(Still),
 }
 
 fn faced(c: &Canvas, by: Orient) -> Canvas {
@@ -194,25 +198,41 @@ fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     repriseapp::decode::read_capped_from(file?, Budget::viewer().file)
 }
 
-fn write(to: &Path, bytes: &[u8]) -> Result<(), String> {
-    reprisefs::ops::write_document(to, bytes).map_err(|e| reprisefs::ops::save_why(to, &e))
+/// What a write may replace at `path`, looked at before the picture is read and coded.
+fn there(path: &Path) -> Result<Option<Metadata>, String> {
+    reprisefs::ops::stat_there(path).map_err(|e| reprisefs::ops::save_why(path, &e))
+}
+
+/// False when something else than `there` has the name by now, which stays.
+fn write(to: &Path, there: Option<&Metadata>, bytes: &[u8]) -> Result<bool, String> {
+    match reprisefs::ops::write_document(to, there, bytes) {
+        Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(false),
+        done => done.map(|_| true).map_err(|e| reprisefs::ops::save_why(to, &e)),
+    }
 }
 
 /// A file that changed after it opened goes as it is now, unless it was turned or edited here. What
 /// the file and its Properties say about the picture goes along where `how` holds it.
-fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
+fn save_copy(
+    from: &Shown,
+    (to, replace): (&Path, bool),
+    how: &Still,
+    encode: Encoder,
+) -> Result<Saved, String> {
+    let there = if replace { there(to)? } else { None };
     let over = reprisefs::ops::same_file(to, &from.path);
     let file = match read(&from.path) {
         Ok(bytes) => Some(bytes),
-        Err(e) if over && e.kind() != std::io::ErrorKind::NotFound => {
+        Err(e) if over && e.kind() != ErrorKind::NotFound => {
             log::warn!("imageviewer: {} to save over it: {e}", from.path.display());
             return Err(tr!("over-unreadable", name = reprisefs::bincap::label(&from.path)));
         }
         Err(_) => None,
     };
     let changed = (file.as_ref()).is_some_and(|bytes| fingerprint(bytes) != from.fingerprint);
+    let over_changed = || Err(tr!("over-changed", name = reprisefs::bincap::label(&from.path)));
     if changed && over {
-        return Err(tr!("over-changed", name = reprisefs::bincap::label(&from.path)));
+        return over_changed();
     }
     // Only the screen still holds a picture turned, cropped or resized there.
     let file = file.filter(|_| !changed || (from.by == Orient::UPRIGHT && !from.edited()));
@@ -251,7 +271,9 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     let bytes = decode::with_dpi(profile.carried(coded.bytes), dpi);
     let bytes = text.carried(bytes, how);
     let bytes = exif::carried(bytes, how, tiff, img.dimensions());
-    write(to, &bytes)?;
+    if !write(to, there.as_ref(), &bytes)? {
+        return if over { over_changed() } else { Ok(Saved::Taken(*how)) };
+    }
     let renamed = *to != from.path;
     if renamed && file.is_some() {
         reprisefs::meta::carry_summary(&from.path, to);
@@ -270,13 +292,16 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
 
 /// Writes nothing when the file changed after it opened.
 fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
+    let there = there(&from.path)?;
     let file = read(&from.path).map_err(|e| reprisekit::ioerr::why_ended(&e))?;
     if fingerprint(&file) != from.fingerprint {
         return Ok(Saved::Changed);
     }
     let bytes = orient::turned_jpeg(&file, by)
         .map_err(|stuck| tr!("turned-on-screen", why = Why::Exif(stuck).key()))?;
-    write(&from.path, &bytes)?;
+    if !write(&from.path, there.as_ref(), &bytes)? {
+        return Ok(Saved::Changed);
+    }
     Ok(Saved::Turned {
         canvas: faced(&from.frame, by),
         bytes: bytes.len() as u64,
@@ -287,6 +312,7 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
 /// Decoded again from the file, so no pixel passes through the screen's copy
 /// ([`pngturn::turned_png`]). Writes nothing when the file changed after it opened.
 fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
+    let there = there(&from.path)?;
     let file = read(&from.path).map_err(|e| reprisekit::ioerr::why_ended(&e))?;
     if fingerprint(&file) != from.fingerprint {
         return Ok(Saved::Changed);
@@ -297,7 +323,9 @@ fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
         Stuck::Never | Stuck::Loses(_) | Stuck::NotWhole => tr!("turn-not-whole"),
     })?;
     drop(file);
-    write(&from.path, &bytes)?;
+    if !write(&from.path, there.as_ref(), &bytes)? {
+        return Ok(Saved::Changed);
+    }
     Ok(Saved::Turned {
         canvas: faced(&from.frame, from.by),
         bytes: bytes.len() as u64,
@@ -363,16 +391,23 @@ impl Viewer {
         }
     }
 
-    /// The name Save As took: a file there is replaced only once the user agrees, saying what
-    /// is lost when it is the picture Save As was opened on.
     pub(crate) fn saveas_picked(&mut self, path: PathBuf) -> Reply {
         let Some(s) = self.saveas.as_ref() else {
             return Reply::none();
         };
         let (path, how) = saveas::picked(Some(&s.dlg), path, self.quality);
-        if !taken(&path) {
-            return self.save_as(path, how);
+        match taken(&path) {
+            true => self.saveas_taken(path, how),
+            false => self.save_as(path, how, false),
         }
+    }
+
+    /// A file at Save As's name is replaced only once the user agrees, saying what is lost when it
+    /// is the picture Save As was opened on.
+    fn saveas_taken(&mut self, path: PathBuf, how: Still) -> Reply {
+        let Some(s) = self.saveas.as_ref() else {
+            return Reply::none();
+        };
         let text = match path == s.from.path {
             true => {
                 let alpha = s.from.frame.pixels.iter().any(|p| p >> 24 != 0xff);
@@ -406,7 +441,7 @@ impl Viewer {
         Reply::redraw_all()
     }
 
-    fn save_as(&mut self, path: PathBuf, how: Still) -> Reply {
+    fn save_as(&mut self, path: PathBuf, how: Still, replace: bool) -> Reply {
         let Some(s) = &self.saveas else {
             return Reply::redraw_all();
         };
@@ -414,7 +449,7 @@ impl Viewer {
             self.quality = q;
         }
         let (from, to, encode) = (s.from.clone(), path.clone(), self.encoder);
-        self.start_save(path, move || save_copy(&from, &to, &how, encode));
+        self.start_save(path, move || save_copy(&from, (&to, replace), &how, encode));
         Reply::redraw_all()
     }
 
@@ -579,6 +614,9 @@ impl Viewer {
                     self.load_current();
                 }
             }
+            Ok(Saved::Taken(how)) => {
+                self.saveas_taken(path, how);
+            }
             Err(e) => {
                 if self.saveas.is_none()
                     && self.then.is_some()
@@ -706,7 +744,7 @@ impl Viewer {
 
     pub(crate) fn question_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
         match self.questions.event(win, &ev, &ctx.text, &ctx.forms()) {
-            Answer::Closed(Question::Replace(path, how), Some(0)) => self.save_as(path, how),
+            Answer::Closed(Question::Replace(path, how), Some(0)) => self.save_as(path, how, true),
             Answer::Closed(Question::Leave(to, Over::Whole), Some(0)) => {
                 let Some(from) = self.shown() else {
                     return Reply::redraw_all();

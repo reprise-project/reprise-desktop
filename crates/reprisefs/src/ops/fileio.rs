@@ -1,6 +1,10 @@
-use super::at::{create_at, cwd, mkdir_at, open_at, open_dir, open_mode_at, read_link_at};
+use super::at::{
+    create_at, cwd, mkdir_at, open_at, open_dir, open_mode_at, read_link_at, rename_free,
+    stat_at_now,
+};
 use super::mounts::mountinfo;
 use crate::flock::Locked;
+use crate::replace::Seen;
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
@@ -125,12 +129,28 @@ pub(crate) fn open_now(path: &Path) -> io::Result<(std::fs::File, std::fs::Metad
     Ok((file, stat))
 }
 
-/// [`stat_now`] of the file that `path` names, through links.
-pub fn stat_target_now(path: &Path) -> io::Result<std::fs::Metadata> {
-    let own = stat_now(path)?;
-    match own.is_symlink() {
-        true => stat_now(&std::fs::canonicalize(path)?),
-        false => Ok(own),
+/// What a save to `path` would replace, through links, as its server tells it now; None for
+/// nothing. No answer, which on some shares looks like a removed file, is an error.
+pub fn stat_there(path: &Path) -> io::Result<Option<std::fs::Metadata>> {
+    let ask = || {
+        let own = stat_now(path)?;
+        match own.is_symlink() {
+            true => stat_now(&std::fs::canonicalize(path)?),
+            false => Ok(own),
+        }
+    };
+    if let Ok(there) = ask() {
+        return Ok(Some(there));
+    }
+    if let Some(silent) = crate::netshare::silent(path) {
+        return Err(silent);
+    }
+    // The share answers, perhaps only again.
+    match ask() {
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
+            Ok(None)
+        }
+        there => there.map(Some),
     }
 }
 
@@ -556,39 +576,48 @@ pub fn write_refused(path: &Path) -> Option<io::ErrorKind> {
     }
 }
 
-/// Write `bytes` over a file a user edits by a synced unnamed file renamed over it, keeping mode,
-/// xattrs and group; through a link only as [`Spot::of`] allows. A hard-linked file, another
-/// user's, or one whose group the process cannot give is rewritten in place
-/// ([`write_in_place_at`]), as a rename would cut the link or hand the file over. A failure on a share
-/// whose server went away says so ([`crate::netshare::met`]).
-pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write_document_stat(path, bytes).map(drop)
-}
-
-/// [`write_document`], with the `stat` of the file it wrote, taken from its open file before a new
-/// one has its name: a program that writes there right after leaves other times. None when the
-/// drive gives none.
-pub fn write_document_stat(path: &Path, bytes: &[u8]) -> io::Result<Option<std::fs::Metadata>> {
+/// Writes `bytes` over `there` ([`stat_there`]), whose mode, xattrs, group and links stay;
+/// `WouldBlock` once something else has the name. The new file's `stat`, if the drive gives one.
+pub fn write_document(
+    path: &Path,
+    there: Option<&std::fs::Metadata>,
+    bytes: &[u8],
+) -> io::Result<Option<std::fs::Metadata>> {
     use std::io::Write;
-    let saved = Spot::of(path, false).and_then(|spot| save(spot, |mut f| f.write_all(bytes)));
-    saved.map_err(|e| save_error(path, e))
+    save_to(path, false, Some(there), |mut f| f.write_all(bytes))
 }
 
 /// [`write_document`], making the folders `path` lacks during the same walk, so no folder is made
-/// through a link it refuses.
-pub fn write_document_making_folders(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// through a link it refuses. Without `there` it replaces whatever has the name.
+pub fn write_document_making_folders(
+    path: &Path,
+    there: Option<Option<&std::fs::Metadata>>,
+    bytes: &[u8],
+) -> io::Result<()> {
     use std::io::Write;
-    let saved = Spot::of(path, true).and_then(|spot| save(spot, |mut f| f.write_all(bytes)));
-    saved.map(drop).map_err(|e| save_error(path, e))
+    save_to(path, true, there, |mut f| f.write_all(bytes)).map(drop)
 }
 
 /// [`write_document`] of what `fill` writes into the new file, which starts empty.
 pub fn write_document_with(
     path: &Path,
+    there: Option<&std::fs::Metadata>,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    let saved = Spot::of(path, false).and_then(|spot| save(spot, fill));
-    saved.map(drop).map_err(|e| save_error(path, e))
+    save_to(path, false, Some(there), fill).map(drop)
+}
+
+fn save_to(
+    path: &Path,
+    make_folders: bool,
+    there: Option<Option<&std::fs::Metadata>>,
+    fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
+) -> io::Result<Option<std::fs::Metadata>> {
+    let saved = Spot::of(path, make_folders).and_then(|spot| {
+        let there = there.map(|there| there.map(Seen::of_meta));
+        save(Spot { there, ..spot }, fill)
+    });
+    saved.map_err(|e| save_error(path, e))
 }
 
 /// Why writing `to` failed, to end "Cannot save photo.png: ...", in the folder as picked or where a
@@ -637,7 +666,8 @@ pub(super) fn save_error(path: &Path, e: io::Error) -> io::Error {
     }
 }
 
-/// The new file's `stat`, taken as [`write_document_stat`] says.
+/// The new file's `stat` is of its open file before that has the name: a program that writes there
+/// right after leaves other times.
 fn save(
     spot: Spot,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
@@ -649,7 +679,8 @@ fn save(
         if let Some(swap) = AFTER_STAT.get() {
             swap(&spot.shown);
         }
-        let f = File::from(create_at(spot.dir.as_fd(), &spot.name, 0o666)?);
+        let f = create_at(spot.dir.as_fd(), &spot.name, 0o666).map_err(taken)?;
+        let f = File::from(f);
         fill(&f)?;
         f.sync_all()?;
         return Ok(f.metadata().ok());
@@ -662,6 +693,7 @@ fn save(
     if let Some(swap) = AFTER_STAT.get() {
         swap(&spot.shown);
     }
+    // A rename would cut the link or hand the file over.
     if meta.is_some_and(|m| m.is_file() && (m.nlink() > 1 || m.uid() != euid())) {
         return write_in_place_at(&spot, fill);
     }
@@ -706,7 +738,20 @@ fn save(
             return Err(e);
         }
     };
-    if let Err(e) = spot.rename_over(&named) {
+    let renamed = match spot.there {
+        Some(None) => {
+            let dir = spot.dir.as_fd();
+            rename_free(dir, &named, dir, &spot.name).map_err(taken)
+        }
+        _ => {
+            if let Err(e) = spot.unchanged() {
+                spot.unlink(&named);
+                return Err(e);
+            }
+            spot.rename_over(&named)
+        }
+    };
+    if let Err(e) = renamed {
         match spot.replace_after(&named, e)? {
             Replaced::Renamed => {}
             Replaced::InPlace(rewritten) => stat = rewritten,
@@ -720,6 +765,14 @@ fn save(
         let _ = File::from(d).sync_all();
     }
     Ok(stat)
+}
+
+/// The error of a save whose name another file took.
+fn taken(e: io::Error) -> io::Error {
+    match e.kind() {
+        io::ErrorKind::AlreadyExists => io::Error::from_raw_os_error(libc::EAGAIN),
+        _ => e,
+    }
 }
 
 /// Renames the whole new file `tmp`, beside the file `path`, over it as a save does: a drive that
@@ -755,6 +808,8 @@ struct Spot {
     meta: Option<std::fs::Metadata>,
     /// Whether a link at the end of the path led here.
     linked: bool,
+    /// All that the save may replace, inner None for nothing. None is whatever has the name.
+    there: Option<Option<Seen>>,
 }
 
 /// One name of a path [`Spot::of`] walks.
@@ -844,7 +899,15 @@ impl Spot {
             }
             let at = match open_at(dir.as_fd(), &name, libc::O_PATH | libc::O_NOFOLLOW) {
                 Err(e) if last && e.kind() == io::ErrorKind::NotFound => {
-                    return Ok(Spot { dir, name, shown: here, held: None, meta: None, linked });
+                    return Ok(Spot {
+                        dir,
+                        name,
+                        shown: here,
+                        held: None,
+                        meta: None,
+                        linked,
+                        there: None,
+                    });
                 }
                 opened => File::from(opened?),
             };
@@ -860,6 +923,7 @@ impl Spot {
                     held: Some(at),
                     meta: Some(meta),
                     linked,
+                    there: None,
                 });
             }
             if !may_follow(&dir.metadata()?, &meta) {
@@ -911,7 +975,8 @@ impl Spot {
                 (Some(at), Some(meta))
             }
         };
-        Ok(Spot { dir, name, shown: path.to_path_buf(), held, meta, linked: false })
+        let shown = path.to_path_buf();
+        Ok(Spot { dir, name, shown, held, meta, linked: false, there: None })
     }
 
     /// `name` opened with `flags`, never through a link at it when they hold `O_NOFOLLOW`.
@@ -1001,6 +1066,21 @@ impl Spot {
             }
         }
         Err(io::ErrorKind::AlreadyExists.into())
+    }
+
+    /// Asks the server whether `name` still holds what the save may replace, else `WouldBlock`.
+    fn unchanged(&self) -> io::Result<()> {
+        let Some(there) = self.there else {
+            return Ok(());
+        };
+        let now = match stat_at_now(self.dir.as_fd(), &self.name) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            now => Some(Seen::of_stat(&now?)),
+        };
+        match there.map_or(now.is_none(), |there| there.unedited(now)) {
+            true => Ok(()),
+            false => Err(io::Error::from_raw_os_error(libc::EAGAIN)),
+        }
     }
 
     fn rename_over(&self, tmp: &std::ffi::CStr) -> io::Result<()> {
@@ -1191,6 +1271,10 @@ fn rewrite_at(
         }
         made => made?,
     };
+    if let Err(e) = spot.unchanged() {
+        backup.discard(spot);
+        return Err(e.into());
+    }
     if let Err(why) = refill(&f, fill) {
         let restored = restore(&f, &backup);
         match (&restored, &backup) {
