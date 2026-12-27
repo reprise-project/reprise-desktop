@@ -2096,11 +2096,12 @@ fn a_rename_that_changes_the_type_asks_first() {
 #[test]
 fn delete_takes_the_entry_whose_press_ended_a_rename() {
     let key = || press(keysym::DELETE, false, false, None);
-    let menu_row = || press('d' as u32, false, false, Some("d"));
+    let menu_row = |typed| press('d' as u32, false, false, Some(typed));
     // "0.txt" sorts first, so b.txt moves down.
     for (button, to, delete, left) in [
         (crate::BTN_LEFT, "0.txt", key(), ["0.txt", "c.txt"]),
-        (crate::BTN_RIGHT, "0.txt", menu_row(), ["0.txt", "c.txt"]),
+        (crate::BTN_RIGHT, "0.txt", menu_row("d"), ["0.txt", "c.txt"]),
+        (crate::BTN_RIGHT, "0.txt", menu_row("в"), ["0.txt", "c.txt"]),
         (crate::BTN_LEFT, "a.txt", key(), ["a.txt", "c.txt"]),
     ] {
         let t = tempfile::tempdir().unwrap();

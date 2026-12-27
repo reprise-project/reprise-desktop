@@ -1520,6 +1520,9 @@ impl Host {
                     return Step::None;
                 };
                 let ch = k.utf8.as_deref().and_then(|s| s.chars().next());
+                let latin = ch.filter(|_| dlg.menu_open());
+                let latin = latin.and_then(|c| reprisekit::keycap::latin_twin(k.sym, c));
+                let key = latin.map_or(key, form::Key::Access);
                 dlg.key(r, key, ch, mods(&k.mods))
             }
             Event::Pointer(PointerInput::Press {
