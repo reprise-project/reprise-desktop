@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Uninstall a Program
+Comment=See which programs are installed, and uninstall those you no longer need.
+Exec=reprise-updates --uninstall
+StartupNotify=true
+Icon=system-software-install
+Categories=Settings;
+StartupWMClass=reprise.uninstall

@@ -1025,12 +1025,16 @@ fn entries_of_one_name_all_list_reprise_s_own_first_and_each_with_its_maker() {
 }
 
 #[test]
-fn the_start_menu_files_reprises_picture_programs_under_graphics() {
+fn the_start_menu_files_reprises_programs_by_what_they_are_for() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/apps");
     let (apps, _) = scan_files(&[dir]);
-    for id in ["reprise-paint.desktop", "reprise-imageviewer.desktop"] {
+    for (id, folder) in [
+        ("reprise-paint.desktop", "graphics"),
+        ("reprise-imageviewer.desktop", "graphics"),
+        ("reprise-uninstall.desktop", "settings"),
+    ] {
         let app = apps.iter().find(|a| a.id == id).expect(id);
-        assert_eq!(folder_of(app), "graphics", "{id}");
+        assert_eq!(folder_of(app), folder, "{id}");
     }
 }
 

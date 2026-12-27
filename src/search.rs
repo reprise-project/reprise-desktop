@@ -97,8 +97,11 @@ pub(crate) fn with_terms(
     let by_terms = rank_programs(query, apps, terms)
         .into_iter()
         .filter(|&i| terms(i).any(|n| word_starts(query, n)));
+    // [`rank_settings`] lists it.
+    let elsewhere = uninstall_asked(query, apps);
     let mut seen = vec![false; apps.len()];
     let found = (by_names.chain(by_terms).chain(after))
+        .filter(|&i| Some(i) != elsewhere)
         .filter(|&i| apps[i].shown && !std::mem::replace(&mut seen[i], true))
         .collect();
     // Before the cap, so a pair across it keeps the menus' first.
@@ -191,9 +194,8 @@ pub fn windows_first(best_window: Option<Tier>, best_app: Option<Tier>) -> bool 
     }
 }
 
-/// Settings lead when the first row is found by its own name, or is an [`Act`], the Recycle Bin or
-/// [`Setting::Uninstall`], and `query` starts no word of a program's name. A query that asks only
-/// to uninstall leads regardless.
+/// Settings lead when their first row is found by its name, or is an [`Act`], the Recycle Bin or
+/// [`UNINSTALL`], and `query` starts no word of a program's name; always when it only uninstalls.
 pub fn settings_first(
     query: &str,
     apps: &[AppEntry],
@@ -201,8 +203,8 @@ pub fn settings_first(
     settings: &[Setting],
 ) -> bool {
     let named = match settings.first() {
-        Some(Setting::Uninstall) if is_uninstall(query) => return true,
-        Some(Setting::Uninstall) => true,
+        Some(&Setting::App(i)) if apps[i].id == UNINSTALL && is_uninstall(query) => return true,
+        Some(&Setting::App(i)) if apps[i].id == UNINSTALL => true,
         Some(Setting::Act(_) | Setting::Bin) => true,
         Some(Setting::Page(p)) => p.find(query) == Some(Hit::Label),
         Some(&Setting::App(i)) => repriseconf::pages::program(apps[i].id.as_str())
@@ -253,8 +255,6 @@ pub enum Setting {
     /// By the id `--focus` takes.
     Control(Page, &'static str),
     App(usize),
-    /// The list of what can be uninstalled.
-    Uninstall,
     Act(Act),
     Bin,
 }
@@ -328,7 +328,6 @@ impl Setting {
         match self {
             Setting::Page(p) | Setting::Control(p, _) => p.label().to_string(),
             Setting::App(i) => apps[i].name.clone(),
-            Setting::Uninstall => tr!("start-search-uninstall"),
             Setting::Act(a) => a.label(),
             Setting::Bin => tr!("desk-recycle-bin"),
         }
@@ -338,7 +337,6 @@ impl Setting {
         match self {
             Setting::Page(_) | Setting::Control(..) => Some(PAGE_ICON.to_string()),
             Setting::App(i) => apps[i].icon.clone(),
-            Setting::Uninstall => Some(UNINSTALL_ICON.to_string()),
             Setting::Act(a) => Some(a.icon().to_string()),
             Setting::Bin => Some("user-trash".to_string()),
         }
@@ -349,11 +347,13 @@ impl Setting {
         let found = match self {
             Setting::Page(p) => p.keyword_for(query),
             Setting::Control(p, id) => p.control_label(id),
+            Setting::App(i) if apps[i].id == UNINSTALL => {
+                return Some(tr!("start-search-uninstall-detail"));
+            }
             Setting::App(i) => {
                 repriseconf::pages::program(apps[i].id.as_str())?.keyword_for(query, &apps[i].name)
             }
             Setting::Act(_) | Setting::Bin => None,
-            Setting::Uninstall => return Some(tr!("start-search-uninstall-detail")),
         };
         found.map(String::from)
     }
@@ -361,21 +361,19 @@ impl Setting {
 
 /// For the start of a word: "uni" asks for something else.
 const UNINSTALL_MIN_CHARS: usize = 4;
-const UNINSTALL_ARGV: [&str; 2] = ["reprise-updates", "--uninstall"];
+/// The entry that opens the list of what can be uninstalled.
+const UNINSTALL: &str = "reprise-uninstall.desktop";
 const BIN_MIN_CHARS: usize = 3;
 const UPDATES: &str = "reprise-updates.desktop";
-const UNINSTALL_ICON: &str = "system-software-install";
 
-/// The row's own name and what people type for it, folded.
+/// What people type for [`UNINSTALL`], folded.
 fn uninstall_words() -> Vec<String> {
-    let words = tr!("start-search-words-uninstall");
-    let own = tr!("start-search-uninstall");
-    let words = repriseconf::pages::split_keywords(&words);
-    words.iter().chain([&own]).map(|w| fold(w)).collect()
+    let words = repriseconf::pages::split_keywords(&tr!("start-search-words-uninstall"));
+    words.iter().map(|w| fold(w)).collect()
 }
 
-/// A query starts one of the row's words, or begins with one before more words; a word for the list
-/// counts only whole, as "install" asks for something else.
+/// A query starts one of the entry's words, or begins with one before more words; a word for the
+/// list counts only whole, as "install" asks for something else.
 fn asks_uninstall(query: &str) -> bool {
     let q = plain_words(query);
     let begins = |w: &str| (q.strip_prefix(w)).is_some_and(|r| r.is_empty() || r.starts_with(' '));
@@ -383,6 +381,11 @@ fn asks_uninstall(query: &str) -> bool {
     let long = q.chars().count() >= UNINSTALL_MIN_CHARS;
     uninstall_words().iter().any(|w| begins(w) || long && w.starts_with(&q))
         || (repriseconf::pages::split_keywords(&list).iter()).any(|w| begins(&fold(w)))
+}
+
+/// [`UNINSTALL`]'s place in `apps` when `query` asks for it.
+fn uninstall_asked(query: &str, apps: &[AppEntry]) -> Option<usize> {
+    asks_uninstall(query).then(|| apps.iter().position(|a| a.id == UNINSTALL))?
 }
 
 /// Whether `query` asks to uninstall and nothing more, one program or several.
@@ -425,14 +428,14 @@ pub fn rank_settings(
     if query.trim().chars().count() < SETTINGS_MIN_CHARS {
         return Vec::new();
     }
-    let uninstall = asks_uninstall(query).then_some(Setting::Uninstall);
+    let uninstall = uninstall_asked(query, apps);
     let pages = Page::all().filter(|&p| page_installed(p)).filter_map(|p| {
         let hit = p.find(query)?;
         Some((hit, hit.focus().map_or(Setting::Page(p), |id| Setting::Control(p, id))))
     });
     let installed = PROGRAMS.iter().filter_map(|p| {
         let i = apps.iter().position(|a| a.id == p.id)?;
-        // The Uninstall row opens the same program.
+        // The list of what can be uninstalled is the same program.
         if programs.contains(&i) || (uninstall.is_some() && p.id == UPDATES) {
             return None;
         }
@@ -440,7 +443,10 @@ pub fn rank_settings(
     });
     let mut found: Vec<(Hit, Setting)> = pages.chain(installed).collect();
     found.sort_by_key(|&(hit, _)| hit.rank());
-    (uninstall.into_iter()).chain(found.into_iter().map(|(_, s)| s)).take(max).collect()
+    (uninstall.map(Setting::App).into_iter())
+        .chain(found.into_iter().map(|(_, s)| s))
+        .take(max)
+        .collect()
 }
 
 /// Under test the Login Manager is never installed, whatever the host has.
@@ -909,7 +915,6 @@ impl State {
                     self.launch_app(&entry);
                 }
             }
-            Setting::Uninstall => self.spawn_argv_activated(&UNINSTALL_ARGV.map(String::from)),
             Setting::Act(a) => self.run_act(a),
             Setting::Bin => self.spawn_argv_activated(&["reprise-explorer", "Recycle Bin"]),
         }
@@ -1498,6 +1503,7 @@ mod tests {
             installed("org.gnome.Software.desktop", "Software"),
             installed("putty.desktop", "Uninstall PuTTY"),
             installed("remmina.desktop", "Remmina"),
+            installed(UNINSTALL, "Uninstall a Program"),
         ];
         let first = |q: &str, programs: &[usize]| {
             settings_first(q, &apps, programs, &rank_settings(q, &apps, programs, 8))
@@ -1505,7 +1511,6 @@ mod tests {
         for q in ["uninstall", "Remove program", "remove  programs"] {
             assert!(first(q, &[0, 1]), "{q}");
         }
-        assert!(is_uninstall(&Setting::Uninstall.name(&[])), "the row's own name");
         assert!(first("uninstall gimp", &[0]) && first("unins", &[0]));
         assert!(!first("uninstall putty", &[1]) && !first("remm", &[2]));
     }
@@ -1535,9 +1540,15 @@ mod tests {
 
     #[test]
     fn a_query_asking_how_to_uninstall_finds_the_uninstall_row_first() {
-        let rank = |q: &str| rank_settings(q, &[], &[], 8);
+        let apps = [
+            installed("reprise-updates.desktop", "Software Updates"),
+            installed(UNINSTALL, "Uninstall a Program"),
+        ];
+        let rank = |q: &str| rank_settings(q, &apps, &[], 8);
+        let programs = |q: &str| rank_apps(q, &apps, &HashMap::new(), 8);
         for q in [
             "uninstall",
+            "Uninstall a program",
             "Uninstall firefox",
             "remove",
             "remove  program",
@@ -1547,16 +1558,16 @@ mod tests {
             "Installed",
             "installed programs",
         ] {
-            assert_eq!(rank(q).first(), Some(&Setting::Uninstall), "{q}");
+            assert_eq!(rank(q).first(), Some(&Setting::App(1)), "{q}");
+            assert!(!programs(q).contains(&1), "{q}: listed once");
         }
         for q in ["uni", "removal", "program", "install", "startup programs"] {
-            assert!(!rank(q).contains(&Setting::Uninstall), "{q}");
+            assert!(!rank(q).contains(&Setting::App(1)), "{q}");
         }
-        let updates = [installed("reprise-updates.desktop", "Software Updates")];
-        let rank = |q: &str| rank_settings(q, &updates, &[], 8);
-        assert_eq!(rank("uninstall"), [Setting::Uninstall]);
+        assert_eq!(programs("uni"), [1]);
+        assert_eq!(rank("uninstall"), [Setting::App(1)]);
         assert_eq!(rank("firmware"), [Setting::App(0)]);
-        let detail = Setting::Uninstall.detail("uninstall", &[]);
+        let detail = Setting::App(1).detail("uninstall", &apps);
         assert_eq!(detail.unwrap(), "Lists what is installed");
     }
 

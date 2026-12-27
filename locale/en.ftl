@@ -245,8 +245,7 @@ start-search-calculator = Calculator
 # The counts are plain digits.
 start-search-programs = Programs ({ $count })
 start-search-settings = Settings ({ $count })
-start-search-uninstall = Uninstall a program
-# Under "Uninstall a program": what opens.
+# Under the entry "Uninstall a Program": what opens.
 start-search-uninstall-detail = Lists what is installed
 # A found section's heading and its row count.
 start-search-found = { $heading } ({ $count })
@@ -271,8 +270,7 @@ start-search-words-lock = lock screen, lock the screen, lock computer
 start-search-words-switch-user = switch users, change user, switch account, switch accounts
 start-search-words-sleep = suspend, stand by, standby, go to sleep
 start-search-words-hibernate = hibernation, suspend to disk
-# What people type for "Uninstall a program" besides its name, comma separated, found by the start of
-# one.
+# What people type for the entry "Uninstall a Program", comma separated, found by the start of one.
 start-search-words-uninstall = uninstall, remove program, remove programs, delete program, delete programs, add or remove programs
 # What people type for the list of installed programs, comma separated, found by a whole one.
 start-search-words-installed = programs, installed

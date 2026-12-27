@@ -39,7 +39,7 @@ Open Start with `Super`, `Ctrl+Esc` or its button. Settings > Start Menu picks t
 - Programs by name, by everyday words (`movie`, `email`, `game`) or by maker, settings pages, open windows and files.
 - Sums (`2+3*4`) and units (`5 km in mi`): `Enter` copies the result.
 - `restart`, `shut down`, `log off`, `lock`, `switch user`, `sleep` or `hibernate`, typed whole. The first three ask first.
-- `uninstall` for the list of installed programs.
+- `uninstall` for the list of installed programs. Start has it among the settings programs, as `Uninstall a Program`.
 
 Files need `plocate` or `fd`; hidden ones are left out. Settings > Search adds text inside files (`[launcher] contents`, needs `localsearch`) and the search providers of GNOME programs.
 

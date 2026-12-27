@@ -43,7 +43,7 @@ const CLEAN_UP: [&str; 2] = ["reprise-diskusage", "--cleanup=runtimes"];
 const LOOK_WAIT: Duration = Duration::from_millis(300);
 
 /// How long a start waits for the sheet that asks the same to come forward.
-const RAISE_WAIT: Duration = Duration::from_secs(2);
+pub(crate) const RAISE_WAIT: Duration = Duration::from_secs(2);
 
 /// How often the sheet looks whether the open program it names is still open.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
