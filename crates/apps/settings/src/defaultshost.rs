@@ -2,7 +2,7 @@ use crate::homeread::HOME_WAIT;
 use crate::registry::Page;
 use crate::{Chooser, Choosing, SettingsApp, defaultspage, filepick::Pick, pages, registry};
 use repriseapp::openwith::ChooserInput;
-use repriseapp::{Ctx, Event, Reply};
+use repriseapp::{Ctx, Event, Reader, Reply};
 use reprisekit::controls::openwith::{self, OpenWith, Program};
 use reprisekit::tr;
 use std::sync::mpsc::TryRecvError;
@@ -233,6 +233,15 @@ impl SettingsApp {
         if let Some(c) = self.chooser.as_mut() {
             c.ow.room = Some(ctx.size.1);
         }
+    }
+
+    pub(crate) fn chooser_reader(&mut self, act: Reader, ctx: &Ctx) -> bool {
+        self.fit_chooser(ctx);
+        let dt = ctx.forms();
+        self.chooser.as_mut().is_some_and(|c| {
+            let lay = c.ow.layout(&ctx.text, dt.fonts.size_px, (0, 0), &dt.controls());
+            c.input.reader(&mut c.ow, &lay, act)
+        })
     }
 
     pub(crate) fn chooser_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {

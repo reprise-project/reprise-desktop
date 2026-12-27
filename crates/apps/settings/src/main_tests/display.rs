@@ -24,6 +24,31 @@ fn raise_question(app: &mut SettingsApp, ctx: &mut Ctx, press: displayhost::Pres
 }
 
 #[test]
+fn a_reader_moves_the_focus_in_every_dialog() {
+    let (mut a, ctx) = question_up("reader-dialogs", displayhost::Press::Apply);
+    let mut press = |p: Page, id| {
+        a.sheet_event(propsheet::Event::Page(p.index(), form::Event::Pressed(id)));
+    };
+    press(Page::Background, "background");
+    press(Page::WindowRules, rulespage::ADD);
+    press(Page::Keyboard, pages::KB_ADD);
+    press(Page::Shortcuts, pages::SC_ADD);
+    press(Page::StartMenu, menupage::ADD);
+    press(Page::ScreenSaverLock, saverpage::SETTINGS);
+    press(Page::FontsAndIcons, pages::FONT_BROWSE);
+    press(Page::Privacy, pages::PASSWORD_PROMPTS);
+    press(Page::Backup, pages::BACKUP_IMPORT);
+    a.rename = Some(renamedlg::NameBox::new("Tools"));
+    a.offer_startup(Vec::new());
+    let up: Vec<WinId> = a.dialogs_up().collect();
+    assert_eq!(up.len(), 12, "{up:?}");
+    for win in up {
+        let button = if win == displayhost::MONITOR_WIN { "Yes" } else { "Cancel" };
+        assert!(repriseapp::reader_focus_for_tests(&mut a, win, button, &ctx), "{win:?}");
+    }
+}
+
+#[test]
 fn an_error_stays_over_the_window_it_was_raised_over() {
     let mut app = app("error-parent");
     let mut ctx = test_ctx();

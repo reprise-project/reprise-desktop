@@ -95,7 +95,7 @@ use reprisebus::instance::{self, Claim};
 use repriseconf::startmenu;
 use reprisefs::folderwatch::Watch;
 use reprisekit::access::Tree;
-use reprisekit::controls::filedlg::{self, FileDlg};
+use reprisekit::controls::filedlg::FileDlg;
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview::{IconRows, ListView};
 use reprisekit::controls::metrics::ControlMetrics;
@@ -1184,20 +1184,8 @@ impl App for SettingsApp {
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut kids = Vec::new();
-        if self.add.is_some() {
-            kids.push(Child::resizable(
-                ADD_WIN,
-                match self.add_for {
-                    Pick::Autostart => tr!("filepick-add"),
-                    Pick::SlideFolder | Pick::SaverFolder => tr!("filepick-browse-for-folder"),
-                    Pick::Wallpaper | Pick::LoginBackground | Pick::Program | Pick::Prompt => {
-                        tr!("filepick-browse")
-                    }
-                    Pick::Export => tr!("filepick-export"),
-                    Pick::Import => tr!("filepick-import"),
-                },
-                self.add.as_ref().map_or(filedlg::CLIENT, |d| d.client()),
-            ));
+        if let Some(d) = &self.add {
+            kids.push(Child::resizable(ADD_WIN, d.title().to_string(), d.client()));
         }
         if let Some((d, ..)) = &self.color_dlg {
             kids.push(d.child(COLOR_WIN, self.units));
@@ -1456,6 +1444,10 @@ impl repriseapp::Extended for SettingsApp {
             SAVER_WIN => &mut self.saver_dlg.as_mut()?.form,
             PROMPTS_WIN => &mut self.prompts_dlg.as_mut()?.form,
             RULE_WIN => &mut self.rule_dlg.as_mut()?.0.form,
+            LAYOUT_WIN => &mut self.add_layout.as_mut()?.form,
+            FONT_WIN => &mut self.font_dlg.as_mut()?.form,
+            COLOR_WIN => &mut self.color_dlg.as_mut()?.0.form,
+            displayhost::MONITOR_WIN => &mut self.display.flow.question.as_mut()?.dialog.form,
             _ => return None,
         };
         Some(DropForm { form, px: None })
@@ -1465,9 +1457,6 @@ impl repriseapp::Extended for SettingsApp {
         if win == repriseapp::MAIN && self.nav.menu.is_some() {
             return Some(Box::new(&mut self.nav.menu));
         }
-        if win == LAYOUT_WIN {
-            return Some(Box::new(&mut self.add_layout.as_mut()?.form));
-        }
         repriseapp::reader_popup(self, win, ctx)
     }
 
@@ -1475,15 +1464,14 @@ impl repriseapp::Extended for SettingsApp {
         if win == repriseapp::MAIN {
             return Some(repriseapp::ReaderForm::Sheet(&mut self.sheet));
         }
-        if win == COLOR_WIN {
-            let form = &mut self.color_dlg.as_mut()?.0.form;
-            return Some(repriseapp::ReaderForm::Form(DropForm { form, px: None }));
-        }
         self.drop_form(win).map(repriseapp::ReaderForm::Form)
     }
 
     /// A control a reader focuses on the page takes the keyboard from a side list too.
     fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        if win == CHOOSER_WIN {
+            return self.chooser_reader(act, ctx);
+        }
         let changed = repriseapp::reader_forms(self, win, act, ctx);
         if changed && win == repriseapp::MAIN && self.sheet.open().focus().is_some() {
             self.blur_side_lists();
@@ -1495,17 +1483,12 @@ impl repriseapp::Extended for SettingsApp {
         (win == ADD_WIN).then_some(FileDrop { dlg: self.add.as_mut()?, host: &mut self.add_host })
     }
 
-    /// The side lists let go too, the Add Layout dialog's form and the Color dialog.
+    /// The side lists let go too, and the Color dialog's field.
     fn cancel_pointer(&mut self, win: WinId) {
         match win {
             repriseapp::MAIN => {
                 for list in self.side_lists() {
                     list.cancel_pointer();
-                }
-            }
-            LAYOUT_WIN => {
-                if let Some(d) = self.add_layout.as_mut() {
-                    d.form.cancel_pointer();
                 }
             }
             COLOR_WIN => {

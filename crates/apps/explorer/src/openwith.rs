@@ -82,20 +82,9 @@ impl Explorer {
         let Some(Dialog::ChooseProgram(cp)) = self.dialogs.up_mut() else {
             return false;
         };
-        let ev = match act {
-            repriseapp::Reader::Reveal { row, .. } => cp.ow.reveal(row),
-            repriseapp::Reader::Select { .. } => return false,
-            repriseapp::Reader::Focus((x, y)) => {
-                let lay = cp.ow.layout(
-                    &self.dialog_text,
-                    self.forms.fonts.size_px,
-                    (0, 0),
-                    &self.forms.controls(),
-                );
-                cp.input.reader_focus(&mut cp.ow, &lay, (x, y))
-            }
-        };
-        ev != openwith::Event::None
+        let (px, cm) = (self.forms.fonts.size_px, self.forms.controls());
+        let lay = cp.ow.layout(&self.dialog_text, px, (0, 0), &cm);
+        cp.input.reader(&mut cp.ow, &lay, act)
     }
 
     pub fn program_browse_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {

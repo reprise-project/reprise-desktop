@@ -12,7 +12,7 @@ use reprisekit::theme::Metrics;
 use reprisekit::tr;
 
 use crate::keys::dialog_key;
-use crate::{BTN_LEFT, Event, PointerInput};
+use crate::{BTN_LEFT, Event, PointerInput, Reader};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChooserInput {
@@ -29,17 +29,16 @@ impl ChooserInput {
         self.cues
     }
 
-    /// A reader's Focus at `at`: like a key, it brings the focus rectangles out.
-    pub fn reader_focus(
-        &mut self,
-        ow: &mut OpenWith,
-        lay: &Layout,
-        at: (i32, i32),
-    ) -> openwith::Event {
-        let cued = self.cues.key(false);
-        match ow.focus_on(ow.hit(lay, at.0, at.1)) {
-            openwith::Event::None if cued => openwith::Event::Redraw,
-            e => e,
+    /// Whether a screen reader's `act` changed the chooser. Its Focus, like a key, brings the focus
+    /// rectangles out.
+    pub fn reader(&mut self, ow: &mut OpenWith, lay: &Layout, act: Reader) -> bool {
+        match act {
+            Reader::Reveal { row, .. } => ow.reveal(row) != openwith::Event::None,
+            Reader::Focus((x, y)) => {
+                let cued = self.cues.key(false);
+                ow.focus_on(ow.hit(lay, x, y)) != openwith::Event::None || cued
+            }
+            Reader::Select { .. } => false,
         }
     }
 
@@ -286,13 +285,10 @@ mod tests {
     fn a_readers_focus_shows_the_rectangles_only() {
         let (mut ow, lay) = chooser();
         let mut input = ChooserInput::default();
-        assert_eq!(input.reader_focus(&mut ow, &lay, centre(lay.cancel)), openwith::Event::Redraw);
+        let focus = Reader::Focus(centre(lay.cancel));
+        assert!(input.reader(&mut ow, &lay, focus));
         assert_eq!(input.cues(), Cues { focus: true, keys: false });
-        assert_eq!(
-            input.reader_focus(&mut ow, &lay, centre(lay.cancel)),
-            openwith::Event::None,
-            "nothing changes the second time"
-        );
+        assert!(!input.reader(&mut ow, &lay, focus), "nothing changes the second time");
     }
 
     #[test]

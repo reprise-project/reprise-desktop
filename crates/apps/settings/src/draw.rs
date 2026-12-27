@@ -3,7 +3,6 @@ use crate::{
     ADD_ITEM_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, PROMPTS_WIN, RENAME_WIN, RULE_WIN,
     SAVER_WIN, SHORTCUT_WIN, SettingsApp, displayhost, pages, registry,
 };
-use repriseapp::oneshot;
 use repriseapp::{Ctx, WinId};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::listview;
@@ -55,19 +54,14 @@ impl SettingsApp {
                     d.draw(c, &ctx.text, &forms.paint(), form_px, ctx);
                 }
             }
-            SHORTCUT_WIN | ADD_ITEM_WIN | RENAME_WIN | SAVER_WIN | RULE_WIN | PROMPTS_WIN => {
-                repriseapp::draw_form_of(self, win, c, ctx)
-            }
-            LAYOUT_WIN => {
-                if let Some(d) = &self.add_layout {
-                    oneshot::draw_form(c, &d.form, ctx);
-                }
-            }
-            displayhost::MONITOR_WIN => {
-                if let Some(q) = &self.display.flow.question {
-                    oneshot::draw_form(c, &q.dialog.form, ctx);
-                }
-            }
+            SHORTCUT_WIN
+            | LAYOUT_WIN
+            | ADD_ITEM_WIN
+            | RENAME_WIN
+            | SAVER_WIN
+            | RULE_WIN
+            | PROMPTS_WIN
+            | displayhost::MONITOR_WIN => repriseapp::draw_form_of(self, win, c, ctx),
             CHOOSER_WIN => {
                 self.fit_chooser(ctx);
                 if let Some(ch) = &self.chooser {
@@ -136,22 +130,17 @@ impl SettingsApp {
                     d.access(tree, &ctx.text, px);
                 }
             }
-            SHORTCUT_WIN | ADD_ITEM_WIN | RENAME_WIN | SAVER_WIN | RULE_WIN | PROMPTS_WIN => {
-                repriseapp::access_form_of(self, win, tree, ctx)
-            }
-            LAYOUT_WIN => {
-                if let Some(d) = &self.add_layout {
-                    oneshot::access_form(&d.form, tree, &ctx.text, px);
-                }
-            }
+            SHORTCUT_WIN
+            | LAYOUT_WIN
+            | ADD_ITEM_WIN
+            | RENAME_WIN
+            | SAVER_WIN
+            | RULE_WIN
+            | PROMPTS_WIN
+            | displayhost::MONITOR_WIN => repriseapp::access_form_of(self, win, tree, ctx),
             FONT_WIN => {
                 if let Some(d) = &self.font_dlg {
                     d.access(tree, &ctx.text, px);
-                }
-            }
-            displayhost::MONITOR_WIN => {
-                if let Some(q) = &self.display.flow.question {
-                    oneshot::access_form(&q.dialog.form, tree, &ctx.text, px);
                 }
             }
             CHOOSER_WIN => {

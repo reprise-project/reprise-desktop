@@ -285,12 +285,7 @@ impl repriseapp::Extended for Choose {
 
     fn reader(&mut self, _win: WinId, act: Reader, ctx: &Ctx) -> bool {
         let lay = self.layout(ctx);
-        let ev = match act {
-            Reader::Reveal { row, .. } => self.ow.reveal(row),
-            Reader::Focus(at) => self.input_state.reader_focus(&mut self.ow, &lay, at),
-            Reader::Select { .. } => return false,
-        };
-        ev != openwith::Event::None
+        self.input_state.reader(&mut self.ow, &lay, act)
     }
 
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {

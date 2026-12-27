@@ -1,5 +1,6 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
+use reprisekit::controls::filedlg;
 
 #[test]
 fn a_double_click_on_a_file_type_opens_the_chooser_like_enter() {
