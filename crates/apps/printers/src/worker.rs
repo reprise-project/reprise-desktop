@@ -8,7 +8,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use repriseapp::WinId;
 use repriseapp::print::cups as print;
+use repriseapp::prompted::Prompted;
+use reprisebus::polkit::Told;
 use reprisefs::namewatch::watch;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
@@ -69,10 +72,13 @@ pub enum Cmd {
         old: String,
         new: String,
         device_uri: Option<cups::DeviceUri>,
+        /// Where it was typed.
+        from: WinId,
     },
     Modify {
         printer: String,
         change: Change,
+        sheet: WinId,
     },
     TestPage(String),
     /// Print the files dropped on `printer`, one job each.
@@ -152,32 +158,36 @@ pub enum Msg {
 type Poster = repriseapp::Poster<Msg>;
 
 #[derive(Clone)]
-pub struct Handle(Sender<Cmd>);
+pub struct Handle {
+    cmds: Sender<Cmd>,
+    pub prompted: Prompted,
+}
 
 impl Handle {
     pub fn send(&self, cmd: Cmd) {
-        let _ = self.0.send(cmd);
+        let _ = self.cmds.send(cmd);
     }
 
     /// A handle with no thread behind it, and what it is sent.
     #[cfg(test)]
     pub fn channel() -> (Handle, Receiver<Cmd>) {
-        let (tx, rx) = channel();
-        (Handle(tx), rx)
+        let (cmds, rx) = channel();
+        (Handle { cmds, prompted: Prompted::default() }, rx)
     }
 }
 
 pub fn start(waker: repriseapp::Waker) -> (Receiver<Msg>, Handle) {
     let (cmd_tx, cmd_rx) = channel();
     let (poster, rx) = Poster::channel(waker);
+    let prompted = Prompted::default();
     std::thread::Builder::new()
         .name("cups".into())
         .spawn({
-            let cmd_tx = cmd_tx.clone();
-            move || run(cmd_rx, cmd_tx, poster)
+            let (cmd_tx, prompted) = (cmd_tx.clone(), prompted.clone());
+            move || run(cmd_rx, cmd_tx, poster, prompted)
         })
         .expect("spawn the cups thread");
-    (rx, Handle(cmd_tx))
+    (rx, Handle { cmds: cmd_tx, prompted })
 }
 
 /// How often Cancel All ended each printer's documents. Locked while one runs, so that a drop
@@ -193,6 +203,7 @@ impl Cancels {
 
 struct State {
     client: Client,
+    prompted: Prompted,
     /// No [`Cmd::MoveSeen`] came yet since [`Msg::ServerMoved`].
     moved: bool,
     /// For the threads that ask for a read once they are done.
@@ -228,7 +239,7 @@ struct State {
     drops: HashMap<String, Receiver<()>>,
 }
 
-fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
+fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster, prompted: Prompted) {
     let (lp, bus, cmds) = (tx.clone(), tx.clone(), tx.clone());
     let listening = notifier::listen(
         move |s| {
@@ -253,6 +264,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
     });
     let mut st = State {
         client: Client::new(),
+        prompted,
         moved: false,
         cmds,
         poster,
@@ -608,6 +620,22 @@ impl State {
         read
     }
 
+    /// `change`, asked for in window `from`: polkit refuses one whose prompt a Cancel there took.
+    fn prompting(
+        &self,
+        from: WinId,
+        change: impl FnOnce() -> cups::Result<()>,
+    ) -> cups::Result<()> {
+        self.prompted.begin(from);
+        let done = change();
+        match (self.prompted.end(), done) {
+            (true, Err(cups::Error::NotAuthorized | cups::Error::Prompt(Told::NotAllowed))) => {
+                Err(cups::Error::Dismissed)
+            }
+            (_, done) => done,
+        }
+    }
+
     /// True when it may have changed what a read shows.
     fn handle(&mut self, cmd: Cmd) -> bool {
         let c = &self.client;
@@ -647,11 +675,12 @@ impl State {
                 }
                 r
             }
-            Cmd::Rename { old, new, device_uri } => {
+            Cmd::Rename { old, new, device_uri, from } => {
                 // The old queue is copied and deleted: the last read may be out of date.
                 let now = cups::snapshot(c);
-                let r = (now.as_ref().map_err(Clone::clone))
-                    .and_then(|s| cups::rename(c, old, new, device_uri.as_ref(), s));
+                let r = (now.as_ref().map_err(Clone::clone)).and_then(|s| {
+                    self.prompting(*from, || cups::rename(c, old, new, device_uri.as_ref(), s))
+                });
                 // Another printer may have had the name all along.
                 let was_free = now.is_ok_and(|s| cups::name_clash(old, new, &s).is_none());
                 let made = r.is_ok()
@@ -666,8 +695,8 @@ impl State {
                 }
                 return true;
             }
-            Cmd::Modify { printer, change } => {
-                let r = cups::modify(c, printer, change.clone());
+            Cmd::Modify { printer, change, sheet } => {
+                let r = self.prompting(*sheet, || cups::modify(c, printer, change.clone()));
                 self.poster.post(Msg::Modified {
                     printer: printer.clone(),
                     change: change.clone(),
@@ -1204,7 +1233,8 @@ mod tests {
                 }],
                 ..Snapshot::default()
             });
-            st.handle(Cmd::Rename { old: "Laser".into(), new: "Office".into(), device_uri: None });
+            let (old, new) = ("Laser".into(), "Office".into());
+            st.handle(Cmd::Rename { old, new, device_uri: None, from: repriseapp::MAIN });
             let case = format!("{listed}, 0x{dropped:04x} dropped");
             let posted: Vec<Msg> = rx.try_iter().collect();
             assert!(
@@ -1435,21 +1465,27 @@ mod tests {
 
     #[test]
     fn a_refused_or_dismissed_change_posts_modified_before_any_message_box() {
+        let [sheet, other] = ["sheet", "other"].map(WinId::named);
+        let says = |e| Fake { installed: true, answer: Some(e), ..Fake::default() };
+        // The window that Cancel is pressed in while the change is made.
         let cases = [
-            ("refused", 0x0400, Fake::default(), true),
-            (
-                "dismissed",
-                0x0403,
-                Fake { installed: true, answer: Some(cups::Error::Dismissed), ..Fake::default() },
-                false,
-            ),
+            ("refused", 0x0400, Fake::default(), None, true),
+            ("dismissed", 0x0403, says(cups::Error::Dismissed), None, false),
+            ("cancelled", 0x0403, says(cups::Error::NotAuthorized), Some(sheet), false),
+            ("cancelled elsewhere", 0x0403, says(cups::Error::NotAuthorized), Some(other), true),
         ];
-        for (case, status, helper, boxed) in cases {
-            let cupsd = FakeCupsd::start(move |_| refused(status));
+        for (case, status, helper, cancelled, boxed) in cases {
+            let prompted = Prompted::default();
+            let at = prompted.clone();
+            let cupsd = FakeCupsd::start(move |_| {
+                cancelled.into_iter().for_each(|win| at.cancel(win));
+                refused(status)
+            });
             let (mut st, rx) =
                 state(Client { helper: std::sync::Arc::new(helper), ..cupsd.client() });
+            st.prompted = prompted;
             let change = Change { info: Some("Second floor".into()), ..Change::default() };
-            st.handle(Cmd::Modify { printer: "Office".into(), change: change.clone() });
+            st.handle(Cmd::Modify { printer: "Office".into(), change: change.clone(), sheet });
             let posted: Vec<Msg> = rx.try_iter().collect();
             let Some(Msg::Modified { printer, change: sent, ok }) = posted.first() else {
                 panic!("{case}: Modified is posted first, got {posted:?}");
@@ -1510,6 +1546,7 @@ mod tests {
                     defaults: vec![("print-quality-default".into(), Value::Enum(5))],
                     ..Change::default()
                 },
+                sheet: repriseapp::MAIN,
             });
             let posted: Vec<Msg> = rx.try_iter().collect();
             match posted.as_slice() {
@@ -1627,6 +1664,7 @@ mod tests {
         let (poster, rx) = Poster::channel(repriseapp::waker());
         let st = State {
             client,
+            prompted: Prompted::default(),
             moved: false,
             cmds: channel().0,
             poster,

@@ -1,5 +1,6 @@
 use super::*;
 use futures_util::stream::StreamExt;
+use repriseapp::prompted::Prompted;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use zbus::Connection;
 
@@ -35,6 +36,7 @@ const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 #[derive(Debug)]
 pub struct NmHandle {
     cmds: async_channel::Sender<Cmd>,
+    pub prompted: Prompted,
 }
 
 impl NmHandle {
@@ -45,15 +47,19 @@ impl NmHandle {
     #[cfg(test)]
     pub fn channel() -> (NmHandle, async_channel::Receiver<Cmd>) {
         let (cmds, rx) = async_channel::unbounded();
-        (NmHandle { cmds }, rx)
+        (NmHandle { cmds, prompted: Prompted::default() }, rx)
     }
 }
 
 pub fn watch(waker: repriseapp::Waker) -> (Receiver<NmMsg>, NmHandle) {
     let (tx, rx) = channel();
     let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
-    reprisebus::thread::start("reprise-network-nm", move || zbus::block_on(run(tx, waker, cmd_rx)));
-    (rx, NmHandle { cmds: cmd_tx })
+    let prompted = Prompted::default();
+    let at = prompted.clone();
+    reprisebus::thread::start("reprise-network-nm", move || {
+        zbus::block_on(run(tx, waker, cmd_rx, at))
+    });
+    (rx, NmHandle { cmds: cmd_tx, prompted })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -141,7 +147,12 @@ fn patch_link(snapshot: &mut Snapshot, path: &str, kbit: Option<u32>, scan: Opti
     true
 }
 
-async fn run(tx: Sender<NmMsg>, waker: repriseapp::Waker, cmds: async_channel::Receiver<Cmd>) {
+async fn run(
+    tx: Sender<NmMsg>,
+    waker: repriseapp::Waker,
+    cmds: async_channel::Receiver<Cmd>,
+    prompted: Prompted,
+) {
     let send = |m: NmMsg| {
         if tx.send(m).is_ok() {
             waker.wake();
@@ -168,7 +179,7 @@ async fn run(tx: Sender<NmMsg>, waker: repriseapp::Waker, cmds: async_channel::R
     let (wake_tx, wake_rx) = async_channel::unbounded::<Wake>();
     let _pump = pump(&conn, wake_tx.clone()).await;
     follow_switches(wake_tx.clone());
-    let _commands = commands(&conn, cmds, wake_tx);
+    let _commands = commands(&conn, cmds, wake_tx, prompted);
     let me = wifi::login_name(&conn).await;
     let mut rebuild = true;
     loop {
@@ -240,13 +251,18 @@ fn commands(
     conn: &Connection,
     cmds: async_channel::Receiver<Cmd>,
     wakes: async_channel::Sender<Wake>,
+    prompted: Prompted,
 ) -> zruntime::Task<(), zruntime::Shared> {
     let bus = conn.clone();
     zruntime::spawn(async move {
         while let Ok(cmd) = cmds.recv().await {
             let wake = match cmd {
                 Cmd::Refresh => Wake::Settings,
-                _ => ran(&cmd, command(&bus, &cmd, &wakes).await),
+                _ => {
+                    sheet_of(&cmd).into_iter().for_each(|sheet| prompted.begin(sheet));
+                    let result = command(&bus, &cmd, &wakes).await;
+                    ran(&cmd, result, prompted.end())
+                }
             };
             if wakes.send(wake).await.is_err() {
                 return;
@@ -260,6 +276,16 @@ fn logged(cmd: &Cmd) -> String {
     match cmd_device(cmd) {
         Some(device) => format!("{} on {device}", cmd.name()),
         None => cmd.name(),
+    }
+}
+
+/// The sheet that waits for the answer to `cmd`.
+fn sheet_of(cmd: &Cmd) -> Option<repriseapp::WinId> {
+    match cmd {
+        Cmd::SaveIp4 { .. } => Some(crate::STATUS_BOX),
+        Cmd::SaveWifi { .. } => Some(crate::PROPS),
+        Cmd::SaveWireGuard { .. } | Cmd::SavePluginVpn { .. } => Some(crate::VPN),
+        _ => None,
     }
 }
 
@@ -281,7 +307,9 @@ fn save_answer(cmd: &Cmd, why: Option<String>, note: Option<String>) -> Option<N
 }
 
 /// A save's reason goes to its sheet and not to the log: NetworkManager may quote a typed value.
-fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
+/// One `cancelled` meanwhile lost its password prompt, so that its refusal is no news.
+fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>, cancelled: bool) -> Wake {
+    let result = result.map_err(|e| if cancelled { Failure::Dismissed } else { e });
     if save_answer(cmd, None, None).is_some() {
         let (why, note) = match result {
             Ok(Some(NmMsg::WifiSaved { note, .. } | NmMsg::VpnSaved { note, .. })) => (None, note),
