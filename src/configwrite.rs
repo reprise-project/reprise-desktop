@@ -38,12 +38,16 @@ pub fn setup(state: &State) {
     *lock(&FAILED) = Some(tx);
 }
 
-/// On the writer thread, as the file's lock and the sync block.
+/// On the writer thread, as the file's lock and the sync block. The login screen has no config
+/// file: `path` is empty there, and nothing is saved.
 fn save(
     path: &Path,
     what: String,
     edit: impl FnOnce(&str) -> Result<String, String> + Send + 'static,
 ) {
+    if path.as_os_str().is_empty() {
+        return;
+    }
     let path = path.to_path_buf();
     queue(Box::new(move || match repriseconf::edit_config(&path, edit) {
         Ok(_) => log::info!("config {}: saved {what}", path.display()),
@@ -276,6 +280,13 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(dir.join(".config.toml.lock"));
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn a_save_at_the_login_screen_leaves_no_lock_file() {
+        save_flag(Path::new(""), repriseconf::key("accessibility", "sticky_keys"), true);
+        flush();
+        assert!(!Path::new(".out.lock").exists());
     }
 
     #[test]
