@@ -742,10 +742,10 @@ impl State {
             return false;
         };
         match act {
-            WindowAct::Activate => self.activate_by_bus(w),
+            WindowAct::Activate => self.activate_unasked(w),
             WindowAct::Minimize => self.set_minimized(w, true),
             WindowAct::Maximize => {
-                self.activate_by_bus(w);
+                self.activate_unasked(w);
                 self.set_maximized(w, true);
             }
             WindowAct::Close => {
@@ -763,10 +763,16 @@ impl State {
         true
     }
 
-    fn activate_by_bus(&mut self, w: WindowId) {
-        match self.focused != Some(w) && self.held_under_prompt(w) {
-            true => self.wait_under_prompt(w),
-            false => self.activate_listed(w),
+    /// Brings up `w` for a program, with no input of the user's behind it: a prompt keeps the
+    /// keyboard.
+    pub(crate) fn activate_unasked(&mut self, w: WindowId) {
+        if self.queues_behind(w) {
+            self.ask_attention(w);
+            self.redraw_taskbars();
+        } else if self.focused != Some(w) && self.held_under_prompt(w) {
+            self.wait_under_prompt(w);
+        } else {
+            self.activate_listed(w);
         }
     }
 

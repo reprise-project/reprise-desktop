@@ -1307,6 +1307,7 @@ pub(crate) mod tests {
         };
         let paneled: Open = |h| {
             let mut panel = h.connect();
+            h.state.pressed_into(Some(&panel.server), Default::default());
             h.map_exclusive_layer(&mut panel, Layer::Top);
             h.state.toggle_emoji();
             h.dispatch();

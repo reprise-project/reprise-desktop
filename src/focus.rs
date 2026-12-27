@@ -829,6 +829,11 @@ impl State {
             || (holder.and_then(|h| h.pid)).is_some_and(|f| mapfocus::serves(&lineage, f))
     }
 
+    /// Whether the user started process `pid`, or picked it in the tray, and has not turned since.
+    pub(crate) fn started_by_user(&self, pid: Option<i32>) -> bool {
+        self.process_takes_focus(pid, Some(mapfocus::Holder::default()))
+    }
+
     /// Whether box `w`, coming up over `front`, gets no keyboard: the user types into `front`
     /// (docs/security.md).
     pub(crate) fn keys_meant_elsewhere(&self, w: WindowId, front: Option<WindowId>) -> bool {

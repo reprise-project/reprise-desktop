@@ -232,6 +232,8 @@ pub struct Turns {
     keys: u64,
     /// The turns that went into a prompt's window ([`crate::mapfocus::is_prompt`]).
     prompts: u64,
+    /// The client that heard the newest input, a turn or not.
+    newest: Option<ClientId>,
     /// The newest input was a press, touch or tap.
     pressed: bool,
     /// The last input was for a program that joins networks, or since then for prompts alone.
@@ -310,6 +312,7 @@ impl Turns {
         if client.is_some() {
             self.client_input = self.input;
         }
+        self.newest = client.map(|c| c.id());
         self.pressed = !key;
         self.joining &= client.is_some();
         let portal = || client.is_some_and(crate::sandbox::is_portal_client);
@@ -392,6 +395,12 @@ impl Turns {
     pub fn only_keys_into(&self, m: Mark, client: Option<&ClientId>) -> bool {
         let into = || client.is_some() && self.last.as_ref().map(Option::as_ref) == Some(client);
         self.others == m.others && (self.count == m.count || self.count == m.count + 1 && into())
+    }
+
+    /// Whether `client` heard the user's newest input, within [`PICK_GRACE`] before `now`: what it
+    /// asks for is their pick.
+    pub fn just_used(&self, client: &ClientId, now: Instant) -> bool {
+        self.newest.as_ref() == Some(client) && self.input_within(PICK_GRACE, now)
     }
 
     /// Whether the user's newest input was a press, touch or tap, within [`PICK_GRACE`] before

@@ -372,7 +372,7 @@ One prompt at a time has the keyboard, so a password typed for one never lands i
 - Waiting grants nothing. A prompt that is withdrawn or runs out of time closes as with `Esc`. For the background prompt that means the program goes on this once.
 - The location prompt waits unopened and is refused when it runs out of time. After a withdrawn keyring prompt, a prompt that waited stays in view until you pick it.
 
-Other windows do not take the keyboard from a prompt either, whatever token, start or `ActivateWindow` call brings them up, not even those of the prompt's own program. They open under it, flash their task button and get the keyboard after the last waiting prompt, unless you turned. Two windows do take it: a box that the prompt owns, and the open window of a program whose notification you clicked while the prompt was up.
+Other windows do not take the keyboard from a prompt either, whatever token, start or `ActivateWindow` call brings them up, not even those of the prompt's own program. They open under it, flash their task button and get the keyboard after the last waiting prompt, unless you turned. Two windows do take it: a box that the prompt owns, and the open window of a program whose notification you clicked while the prompt was up. A taskbar program or a panel gets past a prompt only within 3 s of your press or key into it, or a panel that you just started.
 
 These come up over another prompt:
 

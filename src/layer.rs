@@ -2,7 +2,10 @@ use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
     desktop::{PopupKind, PopupManager},
     output::Output,
-    reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    reexports::wayland_server::{
+        Resource,
+        protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    },
     utils::{Logical, Point},
     wayland::{
         compositor::with_states,
@@ -334,10 +337,8 @@ impl State {
     }
 
     fn focus_next_layer_or_top(&mut self) {
-        let next = self
-            .layers_shell
-            .surfaces
-            .iter()
+        let next = (self.layers_shell.surfaces.iter())
+            .filter(|_| self.front_prompt().is_none())
             .find(|l| l.mapped && l.exclusive() && on_desk(self, l))
             .map(|l| l.wl().clone());
         let from_bar = self.layers_shell.from_bar.take();
@@ -406,7 +407,7 @@ fn commit_layer(state: &mut State, surface: &WlSurface) {
             crate::autohideview::popup_mapped(state, &output, &wl, zone);
         }
         if now.keyboard == KeyboardInteractivity::Exclusive {
-            focus_layer(state, &wl);
+            focus_exclusive(state, &wl);
         }
         state.redraw_taskbars();
     } else if !mapped && was_mapped {
@@ -497,7 +498,7 @@ pub fn place_all_glass(state: &mut State) {
 
 fn update_keyboard_interactivity(state: &mut State, wl: &WlSurface, mode: KeyboardInteractivity) {
     if mode == KeyboardInteractivity::Exclusive {
-        focus_layer(state, wl);
+        focus_exclusive(state, wl);
     } else if state.layers_shell.focused.as_ref() == Some(wl) && mode == KeyboardInteractivity::None
     {
         state.layers_shell.focused = None;
@@ -686,6 +687,20 @@ pub fn focus_layer(state: &mut State, wl: &WlSurface) {
     state.enter_keyboard(Some(wl.clone()));
 }
 
+/// `wl` asks for the keyboard outright. A prompt keeps it, unless the user just used or started the
+/// surface's program.
+fn focus_exclusive(state: &mut State, wl: &WlSurface) {
+    let used = || {
+        let now = std::time::Instant::now();
+        wl.client().is_some_and(|c| state.turns.just_used(&c.id(), now))
+            || state.started_by_user(state.surface_pid(wl))
+    };
+    if state.front_prompt().is_none() || used() {
+        return focus_layer(state, wl);
+    }
+    log::info!("a layer surface that opened by itself leaves the keyboard with the prompt");
+}
+
 /// Whether `surface` is a layer surface that asked for no keyboard.
 pub(crate) fn takes_no_keys(state: &State, surface: &WlSurface) -> bool {
     (state.layer_of(surface).and_then(|l| l.seen))
@@ -742,7 +757,9 @@ mod tests {
     use super::*;
     use crate::backend::take_asked_outputs;
     use reprisekit::taskbar::Edge;
-    use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1;
+    use wayland_protocols_wlr::layer_shell::v1::client::{
+        zwlr_layer_shell_v1, zwlr_layer_surface_v1,
+    };
 
     fn bar(anchor: Anchor, zone: i32, size: (i32, i32)) -> Placement {
         Placement { anchor, zone, size, ..Placement::default() }
@@ -852,6 +869,48 @@ mod tests {
             h.dispatch();
             let want = if desktop { None } else { window.clone() };
             assert_eq!(held(&h), want, "desktop {desktop}: the keyboard goes back");
+        }
+    }
+
+    #[test]
+    fn a_prompt_keeps_the_keyboard_from_a_surface_the_user_neither_used_nor_started() {
+        use crate::harness::{Harness, TestClient};
+        use zwlr_layer_surface_v1::KeyboardInteractivity as Keys;
+        const PANEL: i32 = i32::MAX - 871;
+        type Then = fn(&mut Harness, &TestClient);
+        let rows: [(&str, Then, bool); 3] = [
+            ("opened by itself", |_, _| {}, false),
+            ("clicked", |h, c| h.state.pressed_into(Some(&c.server), Default::default()), true),
+            ("started", |h, _| crate::mapfocus::grant(PANEL, h.state.turns.count()), true),
+        ];
+        for (what, then, takes) in rows {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+            let prompt = h.map_toplevel(&mut p, "reprise.polkit", 300, 150);
+            let held = h.state.win(prompt.id).map(|w| w.wl_surface().clone());
+            let mut c = h.connect_as(PANEL);
+            then(&mut h, &c);
+            let overlay = zwlr_layer_shell_v1::Layer::Overlay;
+            let (surface, layer) = h.map_exclusive_layer_on(&mut c, None, overlay);
+            let kept = |h: &Harness| h.state.keyboard().current_focus() == held;
+            assert_eq!(kept(&h), !takes, "{what}, mapping");
+            for keys in [Keys::None, Keys::Exclusive] {
+                layer.set_keyboard_interactivity(keys);
+                surface.commit();
+                h.roundtrip(&mut c);
+            }
+            assert_eq!(kept(&h), !takes, "{what}, asking later");
+            if takes {
+                continue;
+            }
+            let mut menu = h.connect();
+            h.state.pressed_into(Some(&menu.server), Default::default());
+            h.map_flyout(&mut menu);
+            assert!(!kept(&h), "a menu opened by a click");
+            menu.hang_up();
+            h.dispatch();
+            assert!(kept(&h), "that menu closed");
         }
     }
 
