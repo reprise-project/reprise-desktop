@@ -331,6 +331,36 @@ fn in_a_window_cut_short_the_wells_scroll_with_the_form_and_stay_off_the_buttons
 }
 
 #[test]
+fn on_a_small_screen_the_three_buttons_stay_whole_and_apart() {
+    let mut dlg = ColorDlg::new(BASIC[0], custom());
+    dlg.expand();
+    let over = interfaces::overflows(|i, theme, text| {
+        let px = theme.fonts.size_px;
+        let (w, h) = interfaces::small_room(i);
+        let mut over = Vec::new();
+        // The second is what a 640x480 screen leaves.
+        for (name, room) in [("1920x1080 at scale 2", (w, h)), ("640x480", (w - 320, h - 60))] {
+            let mut f = form(&dlg);
+            f.drawn_with(&theme.paint());
+            let whole = theme.text.size(client(&dlg));
+            let mut fit = f.fit.take().unwrap();
+            fit.fit(&mut f, (whole.0.min(room.0), whole.1.min(room.1)), text, px);
+            let mut left = 0;
+            for id in [OK, CANCEL, ADD] {
+                let r = f.rect(id).unwrap();
+                let out = (left - r.x).max(r.right() - room.0).max(r.bottom() - room.1);
+                over.push((name.to_string(), id, out));
+                left = r.right();
+            }
+            over.extend(f.overflows(text, px).into_iter().map(|(id, by)| (name.into(), id, by)));
+        }
+        over.retain(|&(_, id, by)| by > 0 && [OK, CANCEL, ADD].contains(&id));
+        over
+    });
+    assert!(over.is_empty(), "{}", over.join("\n"));
+}
+
+#[test]
 fn a_press_on_a_well_takes_the_keyboard_from_the_form() {
     let (mut dlg, mut f) = wide(BASIC[0]);
     assert!(f.focus().is_some());

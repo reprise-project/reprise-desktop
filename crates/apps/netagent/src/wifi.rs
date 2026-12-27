@@ -459,7 +459,7 @@ mod tests {
             let px = theme.fonts.size_px;
             let w = theme.paint().text.len(INTRO_W);
             let mut out = Vec::new();
-            let greyed = [Greyed::Shared, Greyed::NoKeyring];
+            let greyed = [Some(Greyed::Shared), Some(Greyed::NoKeyring), None];
             let secrets = [
                 Secret::Psk,
                 Secret::Leap,
@@ -475,8 +475,8 @@ mod tests {
                     };
                     let mut lines = wrap(&intro("Home", "", secret, again));
                     lines.extend(wrap(&wps()));
-                    let row = Row { checked: false, greyed: Some(why) };
-                    let note = wrap(&note(why));
+                    let row = Row { checked: false, greyed: why };
+                    let note = why.map_or(Vec::new(), |why| wrap(&note(why)));
                     let mut b = boxed(&lines, &Asked::One(secret), row, &note);
                     type_into(&mut b, "short");
                     b.set_caps_lock(true);

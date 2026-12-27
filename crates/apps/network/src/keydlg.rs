@@ -31,6 +31,8 @@ const STATUS_DY: i32 = CAPS_DY + LINE_H;
 const STATUS_LINES: i32 = 2;
 
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
+/// From the status to the buttons.
+const STATUS_GAP: i32 = BTN_Y - (KEY_Y + STATUS_DY + STATUS_LINES * LINE_H);
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
@@ -310,10 +312,11 @@ fn armed(items: Vec<Item>) -> Form {
 
 /// Scrolls on a small screen; Connect and Cancel stay put.
 fn scrolled(items: Vec<Item>) -> Form {
-    armed(items).fits(FormScroll::new(&["connect", CANCEL], |form, _| {
+    let fit = FormScroll::new(&["connect", CANCEL], |form, _| {
         let end = form.item(CANCEL).map_or(0, |it| it.rect.bottom());
         (CLIENT.0, end + MARGIN)
-    }))
+    });
+    armed(items).fits(fit.inset(0, STATUS_GAP))
 }
 
 /// The first submit after keys an armed form dropped ([`Form::take_retype`]): the status line says
