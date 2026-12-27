@@ -184,6 +184,12 @@ pub fn one_line(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
+/// A title in which a program may have more to say than its name: it is too short for the sentence
+/// with the app id.
+pub fn short_title(title: &str) -> String {
+    reprisekit::elide::shorten(reprisefs::names::shown_line(title, usize::MAX), 50)
+}
+
 /// A GTK mnemonic label as a form label: `&` is doubled, `_x` makes x the
 /// access key, `__` is a literal `_`.
 pub fn mnemonic(label: &str) -> String {
@@ -630,11 +636,8 @@ impl repriseapp::Extended for Prompt {
     }
 
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        // The frontend puts a program's name in whole, which could say the app id's sentence: that
-        // is longer than 50 characters.
         if let Some(window) = tree.get_mut(reprisekit::access::ROOT) {
-            let title = reprisefs::names::shown_line(&self.title, usize::MAX);
-            window.set_label(reprisekit::elide::shorten(title, 50));
+            window.set_label(short_title(&self.title));
         }
         let px = self.form.units().px(ctx.base_px());
         let Some(fit) = &self.fit else {
