@@ -385,6 +385,8 @@ impl Host {
         let changed = self.app.reader(win, act, &self.ctx);
         if changed {
             self.mark_dirty(win);
+        } else if let Reader::Focus((x, y)) = act {
+            self.send(win, Event::ReaderFocus(x, y));
         } else {
             log::debug!("{act:?} changed nothing");
         }
