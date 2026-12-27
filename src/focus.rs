@@ -2290,24 +2290,80 @@ pub(crate) mod tests {
 
     #[test]
     fn an_ask_to_be_active_counts_once_as_it_arrives() {
-        let (mut h, x, _term, [terminal, editor, dialog]) = shown_unfocused();
+        // A pid no other test grants: the recorded launches are shared.
+        const STARTED: i32 = i32::MAX - 710;
+        let (mut h, x, _term, [terminal, _, dialog]) = shown_unfocused();
         let xid = h.x11_id(dialog);
         h.state.focus_window(terminal);
         ask_active(&mut h, &x, xid);
         assert_eq!(h.state.focused, Some(terminal), "another program in front");
-        h.state.focus_window(editor);
+        h.state.win_mut(dialog).expect("the dialog").x11_pid = Some(STARTED);
+        mapfocus::grant(STARTED, h.state.turns.count());
         ask_active(&mut h, &x, xid);
-        assert_eq!(h.state.focused, Some(editor), "a second ask");
+        assert_eq!(h.state.focused, Some(terminal), "a second ask");
     }
 
     #[test]
-    fn an_ask_to_be_active_for_a_window_that_had_the_keyboard_is_ignored() {
-        let (mut h, x, _term, [_, editor, dialog]) = shown_unfocused();
-        click_middle(&mut h, dialog);
-        h.state.focus_window(editor);
-        let xid = h.x11_id(dialog);
+    fn an_x11_program_brings_another_of_its_windows_to_the_front_only_while_it_is_there_itself() {
+        type Before = fn(&mut crate::harness::Harness, [WindowId; 3]);
+        const TYPE: &str = "_NET_WM_WINDOW_TYPE";
+        let normal = "_NET_WM_WINDOW_TYPE_NORMAL";
+        let none: Before = |_, _| {};
+        for (what, kind, before, comes) in [
+            ("its program is in front", normal, none, true),
+            ("a dock", "_NET_WM_WINDOW_TYPE_DOCK", none, false),
+            ("a Wayland program", normal, |h, [t, ..]| h.state.focus_window(t), false),
+            ("another X11 program", normal, |h, [_, f, _]| set_x11_pid(h, f, Some(OTHER)), false),
+            (
+                "nobody knows the processes",
+                normal,
+                |h, [_, f, w]| {
+                    set_x11_pid(h, f, None);
+                    set_x11_pid(h, w, None);
+                },
+                false,
+            ),
+            ("the desktop", normal, |h, _| h.click(1000.0, 700.0), false),
+            (
+                "a panel",
+                normal,
+                |h, [_, f, _]| {
+                    h.state.layers_shell.focused = h.state.win(f).map(|x| x.wl_surface().clone());
+                },
+                false,
+            ),
+            (
+                "the Run box",
+                normal,
+                |h, _| {
+                    h.state.run_action(&crate::config::Action::Run, 0);
+                },
+                false,
+            ),
+        ] as [(&str, &str, Before, bool); 8]
+        {
+            let (mut h, x, _term, terminal) = beside_x11(false);
+            let window = h.map_x11_atoms(&x, "editor", (200, 100), &[(TYPE, &[kind])]);
+            let front = h.map_x11(&x, "editor", 400, 300);
+            h.state.focus_window(front);
+            before(&mut h, [terminal, front, window]);
+            let held = h.state.focused;
+            let xid = h.x11_id(window);
+            ask_active(&mut h, &x, xid);
+            assert_eq!(h.state.focused, if comes { Some(window) } else { held }, "{what}");
+            assert!(!comes || stacks_over(&h, window, front), "{what}");
+        }
+        let (mut h, x, _term, _) = beside_x11(false);
+        let front = h.map_x11(&x, "editor", 400, 300);
+        let deaf = h.map_x11_override_deaf(&x, 120, 80);
+        h.state.focus_window(front);
+        let xid = h.x11_id(deaf);
         ask_active(&mut h, &x, xid);
-        assert_eq!(h.state.focused, Some(editor));
+        assert_eq!(h.state.focused, Some(front), "a window that refuses input");
+    }
+
+    fn set_x11_pid(h: &mut crate::harness::Harness, w: WindowId, pid: Option<i32>) {
+        h.state.win_mut(w).expect("the window").x11_pid = pid;
     }
 
     #[test]
@@ -2363,18 +2419,6 @@ pub(crate) mod tests {
             let next = if restores_itself { editor } else { dialog };
             assert_eq!(h.state.focused, Some(next), "restores itself: {restores_itself}");
         }
-    }
-
-    #[test]
-    fn an_ask_to_be_active_for_a_window_not_shown_unfocused_is_ignored() {
-        let (mut h, x, _term, terminal) = beside_x11(false);
-        let behind = h.map_x11(&x, "editor", 200, 100);
-        assert_eq!(h.state.focused, Some(terminal));
-        let editor = h.map_x11(&x, "editor", 400, 300);
-        h.state.focus_window(editor);
-        let xid = h.x11_id(behind);
-        ask_active(&mut h, &x, xid);
-        assert_eq!(h.state.focused, Some(editor));
     }
 
     #[test]

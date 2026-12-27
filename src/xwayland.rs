@@ -671,6 +671,13 @@ impl State {
         }
     }
 
+    /// Whether the keyboard is in a window of `w`'s process, not in a panel over it.
+    fn x11_program_in_front(&self, w: WindowId) -> bool {
+        let pid = self.client_pid(w);
+        let front = self.focused.filter(|_| self.layers_shell.focused.is_none());
+        pid.is_some() && front.and_then(|f| self.client_pid(f)) == pid
+    }
+
     /// An X11 program rang the bell from X11 window `top` (a toplevel or its frame), else from
     /// no window: rung for that window's surface, or the focused window's when it is an X11 one.
     fn x11_bell(&mut self, top: Option<X11Window>) {
@@ -1502,8 +1509,8 @@ impl XwmHandler for State {
         self.x11_demands_attention(&window, false);
     }
 
-    /// Wine shows a window without the keyboard and then asks for it to be active: it is weighed as
-    /// a map without that wish, once per map. Else only an ask for a minimized window counts.
+    /// X11 does not say who asks. Wine shows a window without the keyboard and asks for it to be
+    /// active then, which is weighed once per map, as a map without that wish.
     fn active_window_request(
         &mut self,
         _xwm: XwmId,
@@ -1517,17 +1524,16 @@ impl XwmHandler for State {
                 return self.x11_comes_back(w);
             }
         }
-        if window.user_time() != Some(0) || !self.xwayland.called.insert(window.window_id()) {
-            return;
-        }
-        let waits = (self.mapped_x11(&window))
+        let first =
+            window.user_time() == Some(0) && self.xwayland.called.insert(window.window_id());
+        let asks = (self.mapped_x11(&window))
             .filter(|&w| self.shown_here(w) && !self.desktop_locked())
-            .filter(|&w| {
-                self.win(w).is_some_and(|x| x.keyboard_seq.is_none() && !x.opens_keyless())
-            });
-        if let Some(w) = waits
-            && self.takes_focus_on_map(w, false)
-        {
+            .filter(|&w| self.win(w).is_some_and(|x| x.wants_focus() && !x.opens_keyless()));
+        let Some(w) = asks else {
+            return;
+        };
+        let waits = first && self.win(w).is_some_and(|x| x.keyboard_seq.is_none());
+        if waits && self.takes_focus_on_map(w, false) || self.x11_program_in_front(w) {
             match self.held_under_prompt(w) {
                 true => self.place_under_prompt(w),
                 false => self.focus_window(w),
