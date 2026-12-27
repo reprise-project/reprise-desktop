@@ -159,8 +159,10 @@ pub enum Msg {
         generation: u64,
         picture: Picture,
     },
-    /// The file is as it was, or gone, or the folder could not be listed.
+    /// The file is as it was, or gone.
     Unchanged,
+    /// The folder could not be listed.
+    Unlisted,
     /// The file is another one that does not read as a picture.
     Unread {
         generation: u64,
@@ -471,7 +473,7 @@ pub fn run(job: Job, newest: &Generation) -> Msg {
             Ok(pictures) => Msg::Listed { dir, order, early: false, pictures },
             Err(e) => {
                 log::warn!("imageviewer: list the folder: {e}");
-                Msg::Unchanged
+                Msg::Unlisted
             }
         },
         Job::ListArchive { zip, inner_dir } => {

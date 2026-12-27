@@ -356,8 +356,8 @@ impl Viewer {
             Event::Focus(true) => {
                 self.recent.reread();
                 self.stale = true;
-                // No watch tells of a share that is mounted again.
-                if self.folder.gone {
+                // No watch tells of a share that is mounted again, or a folder made anew.
+                if self.folder.gone || self.unlisted {
                     self.watch_folder();
                     self.relist();
                 }
