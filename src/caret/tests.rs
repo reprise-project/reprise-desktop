@@ -65,7 +65,7 @@ fn the_switcher_takes_the_keyboard_from_the_window_and_gives_it_back_with_alt_up
 #[test]
 fn a_window_of_another_client_picked_in_the_switcher_alone_hears_an_enter() {
     let (mut h, mut ca, a) = Harness::new().screen_and_window("test.a", 300, 200);
-    let (mut cb, _) = h.client("test.b", 300, 200);
+    let (mut cb, b) = h.client("test.b", 300, 200);
     let picked = ca.side.shells[a.shell].surface.clone();
     settle(&mut h, &mut ca);
     settle(&mut h, &mut cb);
@@ -83,6 +83,11 @@ fn a_window_of_another_client_picked_in_the_switcher_alone_hears_an_enter() {
     assert_eq!((ca.side.enters, ca.side.leaves), (a_heard.0 + 1, a_heard.1));
     assert_eq!(cb.side.leaves, b_leaves + 1, "the window left behind hears no second leave");
     assert_eq!(last_mods(&ca), Some(0), "Alt is up");
+
+    h.state.focus_window(b.id);
+    settle(&mut h, &mut cb);
+    assert_eq!(cb.side.enters, 2);
+    assert!(cb.side.enter_keys.is_empty(), "nor is it among the keys of a later enter");
 }
 
 #[test]
