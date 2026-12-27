@@ -955,10 +955,7 @@ fn pager_centre(h: &crate::harness::Harness, n: usize) -> (f64, f64) {
 }
 
 fn pager_centre_on(h: &crate::harness::Harness, bar: usize, n: usize) -> (f64, f64) {
-    let bar = &h.state.bars[bar];
-    let r = bar.layout.pager[n];
-    let shown = h.state.bar_drawn(&bar.output).shown;
-    (f64::from(shown.x + r.x + r.width / 2), f64::from(shown.y + r.y + r.height / 2))
+    h.bar_centre(bar, h.state.bars[bar].layout.pager[n])
 }
 
 /// Three desktops, windows one and two, their buttons drawn.

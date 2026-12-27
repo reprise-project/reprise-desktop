@@ -1,11 +1,12 @@
 //! `[accessibility] locate_pointer`: a tap of Ctrl alone rings the pointer (`reprisekit::locate`).
 //! The rings let the pointer through and follow it while they grow; under `[effects] reduce_motion`
-//! they hold still for the same time.
+//! they hold still for the same time. The ring of a held finger (`touchhold`) shares them.
 
 use std::time::{Duration, Instant};
 
 use reprisekit::locate::{self, SIZE};
 use reprisescene::{BufferId, Input, NodeId};
+use smithay::utils::{Logical, Point};
 
 use crate::compositor::State;
 use crate::keys::{KEY_Control_L, KEY_Control_R};
@@ -63,6 +64,8 @@ impl CtrlTap {
 pub struct Rings {
     node: Option<BufferId>,
     since: Option<Instant>,
+    /// Where a finger is held and how long its ring takes to close; None round the pointer.
+    held: Option<(Point<f64, Logical>, Duration)>,
     /// The animation's step and the scale the buffer was painted at.
     drawn: Option<(u32, i32)>,
 }
@@ -87,17 +90,27 @@ impl State {
             && !self.key_input.aids.filter.config().sticky_keys
             && !self.console_holds_input()
         {
-            start(self, Instant::now());
+            start(self, None, Instant::now());
         }
     }
 }
 
-fn start(state: &mut State, now: Instant) {
+pub fn start_hold(state: &mut State, at: Point<f64, Logical>, closes_in: Duration) {
+    start(state, Some((at, closes_in)), Instant::now());
+}
+
+pub fn stop_hold(state: &mut State) {
+    if state.locate_rings.held.is_some() {
+        stop(state);
+    }
+}
+
+fn start(state: &mut State, held: Option<(Point<f64, Logical>, Duration)>, now: Instant) {
     stop(state);
     let node = state.scene.buffer_create(state.layers.overlay);
     state.scene.set_input(node, Input::Passthrough);
     state.scene.set_in_pictures(node, false);
-    state.locate_rings = Rings { node: Some(node), since: Some(now), drawn: None };
+    state.locate_rings = Rings { node: Some(node), since: Some(now), held, drawn: None };
     frame_at(state, now);
 }
 
@@ -119,16 +132,20 @@ fn frame_at(state: &mut State, now: Instant) {
     let (Some(node), Some(since)) = (state.locate_rings.node, state.locate_rings.since) else {
         return;
     };
+    let held = state.locate_rings.held;
+    let (at, length, still, draw) = match held {
+        Some((at, closes_in)) => (at, closes_in, 1.0, locate::closing as fn(_, _, _) -> _),
+        None => (state.pointer_location(), LENGTH, STILL_AT, locate::rings as _),
+    };
     let elapsed = now.saturating_duration_since(since);
-    if elapsed >= LENGTH {
+    if elapsed >= length {
         stop(state);
         return;
     }
     let t = match state.config.effects.reduce_motion {
-        true => STILL_AT,
-        false => elapsed.as_secs_f64() / LENGTH.as_secs_f64(),
+        true => still,
+        false => elapsed.as_secs_f64() / length.as_secs_f64(),
     };
-    let at = state.pointer_location();
     let output = state.output_at(at.x, at.y);
     let scale = state.draw_scale_at(output.as_ref());
     let step = (t * 1000.0) as u32;
@@ -136,7 +153,7 @@ fn frame_at(state: &mut State, now: Instant) {
     let half = SIZE / 2;
     state.scene.set_position(node, at.x.floor() as i32 - half, at.y.floor() as i32 - half);
     if state.locate_rings.drawn != Some((step, scale)) {
-        let canvas = locate::rings(t, state.config.theme.colors.hilight, scale);
+        let canvas = draw(t, state.config.theme.colors.hilight, scale);
         upload_scaled(&mut state.scene, node, &canvas, scale);
         state.locate_rings.drawn = Some((step, scale));
     }

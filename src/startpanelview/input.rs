@@ -180,6 +180,12 @@ impl State {
         }
     }
 
+    /// Whether a right press on `spot` opens a menu, the Search box's edit menu too.
+    pub(crate) fn start_spot_has_menu(&self, spot: Option<Spot>) -> bool {
+        let v = self.start_panel.as_ref();
+        spot.zip(v).is_some_and(|(s, v)| s == Spot::Search || v.model.has_context(s))
+    }
+
     pub fn start_panel_hit(&self, x: f64, y: f64) -> Option<Spot> {
         let v = self.start_panel.as_ref()?;
         let (x, y) = v.local(x, y);

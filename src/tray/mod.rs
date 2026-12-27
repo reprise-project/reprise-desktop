@@ -29,7 +29,7 @@ pub use menu::{
 pub use place::{Order, behaviour_of, chevron_shown, mutes, overflow_enabled, place, replace_all};
 #[cfg(test)]
 pub use pointer::recording_cell;
-pub use pointer::{Clicked, bell_cell, click_item, is_displays_cell, press, scroll_item};
+pub use pointer::{Clicked, bell_cell, click_item, has_menu, is_displays_cell, press, scroll_item};
 
 use icons::drawn_sizes;
 use menu::{menu_open_for, open_layout};

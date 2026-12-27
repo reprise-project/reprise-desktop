@@ -720,6 +720,17 @@ pub enum Hit {
     Panel,
 }
 
+impl Hit {
+    /// Whether a right press there opens a menu, the field's edit menu too.
+    pub fn has_menu(self) -> bool {
+        match self {
+            Hit::Row(p) => Launcher::context_of(p) != Event::None,
+            Hit::Field => true,
+            Hit::Bar(_) | Hit::Clear | Hit::Panel => false,
+        }
+    }
+}
+
 pub fn hit(l: &Launcher, x: i32, y: i32, theme: &Theme) -> Hit {
     let lay = layout(l, theme);
     if lay.clear.is_some_and(|r| r.contains(x, y)) {

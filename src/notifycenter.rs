@@ -307,6 +307,34 @@ fn hit(v: &CenterView, x: f64, y: f64, cm: &ControlMetrics) -> Hit {
     notifyhistory::hit(&v.model, lx, ly, cm)
 }
 
+/// What a right press opens the menu of, a row by its number and its notification or program.
+enum Context {
+    Dnd,
+    Note(usize, u32),
+    Program(usize, String),
+}
+
+fn context(m: &History, h: Hit) -> Option<Context> {
+    let i = match h {
+        Hit::Dnd => return Some(Context::Dnd),
+        Hit::List(grouplist::Hit::Row(i)) | Hit::Action(i, _) => i,
+        _ => return None,
+    };
+    let note = m.note_at(i).map(|id| Context::Note(i, id));
+    note.or_else(|| Some(Context::Program(i, m.group_at(i)?.to_string())))
+}
+
+/// Whether a right press at a layout point opens a menu.
+pub fn has_menu(state: &State, x: f64, y: f64) -> bool {
+    let Some(v) = state.notify.center.as_ref() else {
+        return false;
+    };
+    match context(&v.model, hit(v, x, y, &state.config.theme.controls())) {
+        Some(Context::Note(_, id)) => !row_actions(state, id).is_empty(),
+        other => other.is_some(),
+    }
+}
+
 /// At layout point (`x`, `y`). True while the press holds a part that repeats.
 pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
     let cm = state.config.theme.controls();
@@ -319,23 +347,20 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
         _ => None,
     };
     if button == BTN_RIGHT {
-        if h == Hit::Dnd {
-            crate::notifydnd::open_at(state, (x as i32, y as i32));
-            return false;
-        }
-        let row = match h {
-            Hit::Action(i, _) => Some(i),
-            _ => row,
-        };
-        if let Some((i, id)) = row.and_then(|i| Some((i, v.model.note_at(i)?))) {
-            v.model.press(Hit::List(grouplist::Hit::Row(i)));
-            redraw(state);
-            open_row_menu(state, id, (x as i32, y as i32));
-        } else if let Some((i, key)) = row.and_then(|i| Some((i, v.model.group_at(i)?.to_string())))
-        {
-            v.model.select(i);
-            redraw(state);
-            open_program_menu(state, key, (x as i32, y as i32));
+        let at = (x as i32, y as i32);
+        match context(&v.model, h) {
+            Some(Context::Dnd) => crate::notifydnd::open_at(state, at),
+            Some(Context::Note(i, id)) => {
+                v.model.press(Hit::List(grouplist::Hit::Row(i)));
+                redraw(state);
+                open_row_menu(state, id, at);
+            }
+            Some(Context::Program(i, key)) => {
+                v.model.select(i);
+                redraw(state);
+                open_program_menu(state, key, at);
+            }
+            None => {}
         }
         return false;
     }
@@ -533,13 +558,16 @@ pub fn pick_program(state: &mut State, key: &str, row: ProgramRow) {
     crate::configwrite::save_value(&state.config_path, at, toml_edit::Value::Array(saved));
 }
 
+/// The key and label of each one that notification `id` still takes.
+fn row_actions(state: &State, id: u32) -> Vec<(String, String)> {
+    let e = state.notify.log.get(id);
+    (e.into_iter())
+        .flat_map(|e| e.n.actions.iter().filter(|(k, _)| e.can_invoke(k)).cloned())
+        .collect()
+}
+
 fn open_row_menu(state: &mut State, id: u32, at: (i32, i32)) {
-    let Some(e) = state.notify.log.get(id) else {
-        return;
-    };
-    let actions: Vec<(String, String)> =
-        e.n.actions.iter().filter(|(k, _)| e.can_invoke(k)).cloned().collect();
-    open_actions_menu(state, id, actions, at, false);
+    open_actions_menu(state, id, row_actions(state, id), at, false);
 }
 
 pub fn open_actions_menu(

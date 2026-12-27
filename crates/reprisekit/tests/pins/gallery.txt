@@ -79,7 +79,7 @@ grid-drag 763c54f38607b78b d40b2f0c62e1b207
 drives c88464a208df2169 c586069ce813b0fa
 grouped-views 03f79c713c2f4043 6cf9a5cb38e1d8cc
 view-note 9c089edc0b3e3916 c12ce76e7d53dc8f
-locate-pointer 54e4e048544c8fd2 ef81570a9df738d0
+locate-pointer bb609c900cf97b99 50217661768db161
 windowed-dialog a6ba71fb3575aee8 456e0b088928c2c6
 label-ellipsis a843cc3de61050b3 46329ab52edd297f
 desktop-labels 81da69ea075ac7f4 de7ec1e61da384ce

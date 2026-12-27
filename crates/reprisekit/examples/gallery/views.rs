@@ -497,26 +497,31 @@ pub fn render_view_note(scale: i32) -> Canvas {
     })
 }
 
-/// Five steps of the rings' animation, over a light and a dark tile, a row per interface.
+/// Five steps of the pointer's rings and three of a held finger's, over a light and a dark tile, a
+/// row per interface.
 pub fn render_locate_rings(scale: i32) -> Canvas {
-    use reprisekit::locate::{SIZE, rings};
+    use reprisekit::locate::{SIZE, closing, rings};
     let themes = [
         interfaces::theme_for(Interface::Classic),
         interfaces::theme_for(Interface::Blue),
         interfaces::theme_for(Interface::Glass),
     ];
-    let steps = [0.0, 0.2, 0.4, 0.6, 0.8];
+    let steps = [0.0, 0.2, 0.4, 0.6, 0.8]
+        .map(|t| (rings as fn(f64, Color, i32) -> Canvas, t))
+        .into_iter()
+        .chain([0.3, 0.7, 1.0].map(|t| (closing as _, t)))
+        .collect::<Vec<_>>();
     let tiles = [Color::rgb(0xF0, 0xF0, 0xF0), Color::rgb(0x20, 0x28, 0x30)];
     let cell = SIZE * scale;
     let cols = (steps.len() * tiles.len()) as i32;
     let mut c = Canvas::new((cols * cell) as u32, (themes.len() as i32 * cell) as u32);
     for (row, theme) in themes.iter().enumerate() {
-        for (i, &t) in steps.iter().enumerate() {
+        for (i, (draw, t)) in steps.iter().enumerate() {
             for (j, &tile) in tiles.iter().enumerate() {
                 let x = (i * tiles.len() + j) as i32 * cell;
                 let y = row as i32 * cell;
                 c.fill_rect(Rect::new(x, y, cell, cell), tile);
-                c.blit_over(x, y, &rings(t, theme.colors.hilight, scale));
+                c.blit_over(x, y, &draw(*t, theme.colors.hilight, scale));
             }
         }
     }

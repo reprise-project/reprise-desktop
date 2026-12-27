@@ -87,13 +87,10 @@ impl State {
         self.redraw_menu(0);
     }
 
-    /// At `at` over the menu at `depth`, which stays open under it, so a removed file leaves the
-    /// rest listed. False when the row has no menu or none opened.
-    pub(crate) fn open_row_menu(&mut self, depth: usize, row: usize, at: (i32, i32)) -> bool {
-        let Some(m) = self.menus.get(depth) else {
-            return false;
-        };
-        let menu = match (&m.kind, m.kind.pick(row)) {
+    /// None where a right press or the Menu key on the row opens nothing.
+    pub(crate) fn row_menu(&self, depth: usize, row: usize) -> Option<Rows<StartRow>> {
+        let m = self.menus.get(depth)?;
+        match (&m.kind, m.kind.pick(row)) {
             (MenuKind::Documents { .. }, Some(MenuPick::Document(path)))
                 if !self.recent.is_document_dir(&path) =>
             {
@@ -109,8 +106,13 @@ impl State {
             (MenuKind::Entries(_), _) => (self.start_row_path(depth, row))
                 .map(|at| crate::startmenu::start_row_menu(depth, row, at)),
             _ => None,
-        };
-        let Some(rows) = menu else {
+        }
+    }
+
+    /// At `at` over the menu at `depth`, which stays open under it, so a removed file leaves the
+    /// rest listed. False when the row has no menu or none opened.
+    pub(crate) fn open_row_menu(&mut self, depth: usize, row: usize, at: (i32, i32)) -> bool {
+        let (Some(rows), Some(m)) = (self.row_menu(depth, row), self.menus.get(depth)) else {
             return false;
         };
         let (items, rows) = split(rows);

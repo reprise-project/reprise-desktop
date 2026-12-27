@@ -265,7 +265,8 @@ interface = "classic"        # classic | blue | glass
 # commit_at = 30             # 5 to 95: percent of the way past which a lifted swipe goes through
 # flick_speed = 300          # 50 to 5000 swipe units a second: a lift faster than this goes through from any distance
 
-[touchscreen]                # a finger on an app that takes touch is touch; anywhere else it clicks and drags
+[touchscreen]                # a finger on an app that takes touch is touch; anywhere else it clicks and drags, and on the
+                             # desktop, taskbar and Start menu one held still for half a second right-clicks
 # output = "eDP-1"           # the output it covers; default: what udev says, else the laptop's own panel
 
 # [[tablets]]                # a drawing tablet: the first entry whose name matches a tablet maps it

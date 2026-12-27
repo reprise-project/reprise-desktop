@@ -1,21 +1,11 @@
-//! Touchscreens. A finger on a surface whose client bound wl_touch goes to that client as touch.
-//! Everywhere else (taskbar, frame, menu, desktop, a client without wl_touch), and while Reprise
+//! Touchscreens. A finger on a surface whose client bound wl_touch goes to that client as touch, but
+//! not under the lock nor while an input capture holds the input. Everywhere else, and while Reprise
 //! has the pointer, a finger drives the pointer: the cursor jumps to it and the left button is held
-//! until it lifts. Only a finger that lands with no other down does that; the rest are ignored
-//! until every finger is up. Fluid desktop with nothing over it: all stir.
+//! until it lifts. Where a held finger opens a menu it waits first (`touchhold`). Only a finger that
+//! lands with no other down does that. Fluid desktop with nothing over it: all stir.
 //!
-//! Each touchscreen covers one output: the one `[touchscreen] output` names, else the one udev tags
-//! the device with (`WL_OUTPUT`), else the laptop's own panel when there is exactly one, else the
-//! whole layout. No finger reaches a client under the lock or while an input capture holds the
-//! input.
-//!
-//! The first finger down on a client holds the seat's touch grab under its
-//! down's serial, so the client may start a drag (`dnd`) or a move or size
-//! from a title bar it draws itself (`take_for_grab`).
-//!
-//! The client the newest finger down went to may raise a window for a moment
-//! after (`activation`), though the surface took no keyboard. A down the
-//! grab keeps from every client (a drag's), or input anywhere else, ends it.
+//! The client the newest finger down went to may raise a window for a moment after (`activation`),
+//! though the surface took no keyboard. Input anywhere else ends it.
 
 use reprisekit::fluid::Source;
 use smithay::{
@@ -49,6 +39,7 @@ pub struct TouchState {
     stir_moves: Vec<(TouchSlot, Point<f64, Logical>)>,
     /// A client had touch events since the last frame.
     frame_due: bool,
+    pub(crate) hold: Option<crate::touchhold::Hold>,
 }
 
 impl TouchState {
@@ -56,9 +47,17 @@ impl TouchState {
         !self.points.is_empty()
     }
 
-    /// A finger drives the pointer and holds its left button.
-    pub fn drives_pointer(&self) -> bool {
-        self.points.iter().any(|(_, r)| *r == Route::Pointer)
+    fn set_route(&mut self, slot: TouchSlot, route: Route) {
+        if let Some((_, r)) = self.points.iter_mut().find(|(s, _)| *s == slot) {
+            *r = route;
+        }
+    }
+
+    /// The hold is over: its finger goes nowhere until it lifts.
+    pub(crate) fn ignore_waiting(&mut self) {
+        for (_, r) in self.points.iter_mut().filter(|(_, r)| *r == Route::Waits) {
+            *r = Route::Ignored;
+        }
     }
 }
 
@@ -69,6 +68,8 @@ enum Route {
     Client { at: Point<f64, Logical> },
     /// It drives the pointer and holds the left button.
     Pointer,
+    /// It drives the pointer once it lifts, moves or has been held (`touchhold`).
+    Waits,
     /// It stirs the fluid desktop pane it went down on.
     Stir,
     /// Nowhere, until it lifts.
@@ -341,15 +342,15 @@ impl State {
         self.zoom_absolute(place(transform, (norm.x, norm.y), area))
     }
 
-    /// Whether a finger may go to a client now: not under the lock, nor
-    /// while Reprise has the pointer (a move, a size, one of its popups,
-    /// the region overlay, a popup grab, a held button's grab).
+    /// Whether a finger may go to a client now: not under the lock, nor while Reprise has the
+    /// pointer or a finger waits to drive it.
     pub fn clients_may_have_touch(&self) -> bool {
         !self.console_holds_input()
             && self.interaction == Interaction::Idle
             && Popup::open(self).next().is_none()
             && !self.panels.takes_pointer()
             && !self.pointer().is_grabbed()
+            && self.devices.touch.hold.is_none()
     }
 
     /// Focus what a press on `surface` lands on as a click does. False when
@@ -469,6 +470,10 @@ impl State {
                 if route == Route::Stir {
                     self.stir_down(finger(slot), pos);
                 } else if route == Route::Pointer {
+                    if self.hold_begin(pos) {
+                        self.devices.touch.points.push((slot, Route::Waits));
+                        return;
+                    }
                     self.pointer_to(pos, time);
                     self.touch_button(true, time);
                 }
@@ -486,16 +491,27 @@ impl State {
                     return;
                 }
                 let pos = self.touch_point(ev);
-                if let Some((_, r)) = self.devices.touch.points.iter_mut().find(|(s, _)| *s == slot)
-                {
-                    *r = Route::Client { at: pos };
-                }
+                self.devices.touch.set_route(slot, Route::Client { at: pos });
                 let heard = self.client_touch_motion(slot, pos, Event::time(ev));
                 self.devices.touch.frame_due |= heard;
             }
             Some(Route::Pointer) => {
                 let pos = self.touch_point(ev);
                 self.pointer_to(pos, Event::time(ev));
+            }
+            Some(Route::Waits) => {
+                let (pos, time) = (self.touch_point(ev), Event::time(ev));
+                if !self.hold_moved(pos) {
+                    return;
+                }
+                let from = self.hold_end();
+                let route = if from.is_some() { Route::Pointer } else { Route::Ignored };
+                self.devices.touch.set_route(slot, route);
+                if let Some(from) = from {
+                    self.pointer_to(from, time);
+                    self.touch_button(true, time);
+                    self.pointer_to(pos, time);
+                }
             }
             Some(Route::Stir) => {
                 let pos = self.touch_point(ev);
@@ -534,6 +550,13 @@ impl State {
                 }
             }
             Route::Pointer => self.touch_button(false, time),
+            Route::Waits => {
+                if let Some(at) = self.hold_end() {
+                    self.pointer_to(at, time);
+                    self.touch_button(true, time);
+                    self.touch_button(false, time);
+                }
+            }
             Route::Stir => self.stir_up(finger(slot)),
             Route::Ignored => {}
         }
@@ -554,6 +577,11 @@ impl State {
             }
             Some(Route::Stir) => {
                 self.drop_stir(slot);
+                self.devices.touch.points.retain(|(s, _)| *s != slot);
+                return;
+            }
+            Some(Route::Waits) => {
+                self.hold_end();
                 self.devices.touch.points.retain(|(s, _)| *s != slot);
                 return;
             }
@@ -621,10 +649,11 @@ impl State {
         if self.devices.touch.points.iter().any(|(_, r)| matches!(r, Route::Client { .. })) {
             self.cancel_client_touch(time);
         }
+        self.hold_end();
         let points = &mut self.devices.touch.points;
         let stirring: Vec<TouchSlot> =
             (points.iter()).filter(|(_, r)| *r == Route::Stir).map(|(s, _)| *s).collect();
-        points.retain(|(_, r)| *r != Route::Stir);
+        points.retain(|(_, r)| !matches!(r, Route::Stir | Route::Waits));
         for slot in stirring {
             self.drop_stir(slot);
         }
@@ -785,7 +814,7 @@ mod tests {
         assert_eq!(h.state.pointer_location(), from);
         h.finger_up(0);
         h.state.inputproto.capture.active = None;
-        h.finger_down(0, 200.0, 200.0);
+        h.tap(200.0, 200.0);
         assert_eq!(h.state.pointer_location(), Point::from((200.0, 200.0)));
     }
 

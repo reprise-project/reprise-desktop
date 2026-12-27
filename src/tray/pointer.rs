@@ -50,6 +50,14 @@ fn builtin_cell(state: &State, output: &Output, cell: builtin::Builtin) -> Optio
     cell_rect(state, bar.tree, i).map(|(_, r)| r)
 }
 
+/// Whether a right press on tray cell `index` of `bar` opens a menu or goes to its program.
+pub fn has_menu(state: &State, bar: TreeId, index: usize) -> bool {
+    match cell_at(state, bar, index) {
+        Some(Cell::Builtin(b)) => builtin::has_menu(b),
+        cell => cell.is_some(),
+    }
+}
+
 /// A press on tray cell `index` of `bar`: a left press on an item, in the row or the open run,
 /// holds it for [`super::drag`], which activates it on the release; any other press acts at once.
 pub fn press(state: &mut State, bar: TreeId, index: usize, button: u32) {

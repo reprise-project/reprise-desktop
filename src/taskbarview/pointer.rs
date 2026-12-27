@@ -232,6 +232,26 @@ impl State {
         }
     }
 
+    /// Whether a right press on `hit` opens a menu and a left one there sizes nothing.
+    pub(crate) fn taskbar_has_menu(&self, tree: TreeId, hit: TaskbarHit) -> bool {
+        match hit {
+            TaskbarHit::Start
+            | TaskbarHit::Quick(_)
+            | TaskbarHit::Pager(_)
+            | TaskbarHit::Clock
+            | TaskbarHit::Meter
+            | TaskbarHit::Nothing => true,
+            TaskbarHit::Task(i) => self.task_button_dialog(tree, i).is_none(),
+            TaskbarHit::Tray(i) => crate::tray::has_menu(self, tree, i),
+            TaskbarHit::QuickMore
+            | TaskbarHit::Chevron
+            | TaskbarHit::ShowDesktop
+            | TaskbarHit::Grip(_)
+            | TaskbarHit::More
+            | TaskbarHit::Resize => false,
+        }
+    }
+
     fn task_button_dialog(&self, tree: TreeId, i: usize) -> Option<u64> {
         self.bar(tree)?.slots.get(i)?.dialog
     }

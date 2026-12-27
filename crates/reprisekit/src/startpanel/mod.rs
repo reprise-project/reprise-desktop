@@ -655,7 +655,7 @@ impl StartPanel {
         self.results.iter().position(|g| !g.rows.is_empty()).map(|g| Spot::Result(g, 0))
     }
 
-    fn has_context(&self, s: Spot) -> bool {
+    pub fn has_context(&self, s: Spot) -> bool {
         match s {
             Spot::Program(_) | Spot::Result(..) => true,
             Spot::Tree(i) => matches!(self.tree.get(i), Some(TreeRow::App { .. })),

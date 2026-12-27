@@ -44,6 +44,11 @@ fn hit_in(
     })
 }
 
+/// Whether a balloon's reply field is at a layout point.
+pub fn on_field(state: &State, x: f64, y: f64) -> bool {
+    stack_hit(state, x, y).is_some_and(|(_, _, hit, _)| hit == NotifyHit::Field)
+}
+
 /// Logical.
 fn chip_hit(v: &NotifyView, x: f64, y: f64) -> Option<Rect> {
     let c = v.chip.as_ref()?;
