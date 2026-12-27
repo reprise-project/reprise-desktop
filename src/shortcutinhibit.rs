@@ -23,10 +23,10 @@ use std::time::{Duration, Instant};
 
 use crate::compositor::State;
 
-/// From a grab's start to its balloon while the holder has no menu open. A shorter break does not
-/// start the wait over.
+/// To a grab's balloon while the holder has no menu open: a program hides its menu before it ends
+/// the menu's grab. A shorter break of the grab does not start the wait over.
 const X11_GRAB_TOLD_AFTER: Duration = Duration::from_secs(2);
-/// The same with a menu open.
+/// From a grab's start to its balloon, with a menu open too.
 const X11_GRAB_TOLD_CAP: Duration = Duration::from_secs(30);
 
 #[derive(Debug)]
@@ -58,11 +58,13 @@ struct Taker {
     x11: Option<(i32, u64)>,
 }
 
-/// `none_since`: no grab holds the keyboard from then on.
+/// `none_since`: no grab holds the keyboard from then on. `bare_since`: the holder has no menu open
+/// from then on.
 #[derive(Debug)]
 struct X11Holding {
     since: Instant,
     none_since: Option<Instant>,
+    bare_since: Option<Instant>,
 }
 
 /// By Super+Shift+Escape, with the user's input at `at`. `judged` caches [`State::released`], which
@@ -289,33 +291,32 @@ impl State {
         let (surface, taker) = (surface.clone(), taker.clone());
         // No turn may have come during the break to end the holding.
         let ended = |h: &X11Holding| (h.none_since).is_some_and(|t| now - t >= X11_GRAB_TOLD_AFTER);
-        let since = match &mut self.key_input.inhibit.x11_holding {
-            Some(h) if !ended(h) => {
-                h.none_since = None;
-                h.since
-            }
-            _ => {
-                self.x11_holding_started(now);
-                now
+        let menu =
+            (taker.as_ref()).is_some_and(|t| self.windows.iter().any(|w| self.is_menu_of(w, t)));
+        let holding = &mut self.key_input.inhibit.x11_holding;
+        let h = match holding.take().filter(|h| !ended(h)) {
+            Some(h) => holding.insert(h),
+            None => {
+                // The timers only wake the loop, which looks at the holding again.
+                crate::timers::once(&self.handle, X11_GRAB_TOLD_CAP, |_| {});
+                holding.insert(X11Holding { since: now, none_since: None, bare_since: None })
             }
         };
-        let Some(taker) = taker.filter(|t| !self.key_input.inhibit.told.contains(t)) else {
-            return;
-        };
-        let age = now - since;
-        let menu = || (self.windows.iter()).any(|w| self.is_menu_of(w, &taker));
-        if age < X11_GRAB_TOLD_AFTER || (age < X11_GRAB_TOLD_CAP && menu()) {
-            return;
+        h.none_since = None;
+        if menu {
+            h.bare_since = None;
+        } else if h.bare_since.is_none() {
+            h.bare_since = Some(now);
+            crate::timers::once(&self.handle, X11_GRAB_TOLD_AFTER, |_| {});
         }
-        self.key_input.inhibit.told.push(taker);
+        let due = h.bare_since.is_some_and(|t| now - t >= X11_GRAB_TOLD_AFTER)
+            || now - h.since >= X11_GRAB_TOLD_CAP;
+        let told = &mut self.key_input.inhibit.told;
+        let Some(taker) = taker.filter(|t| due && !told.contains(t)) else {
+            return;
+        };
+        told.push(taker);
         self.tell_shortcuts_taken(&surface);
-    }
-
-    fn x11_holding_started(&mut self, now: Instant) {
-        self.key_input.inhibit.x11_holding = Some(X11Holding { since: now, none_since: None });
-        // They only wake the loop, which looks at the holding again.
-        crate::timers::once(&self.handle, X11_GRAB_TOLD_AFTER, |_| {});
-        crate::timers::once(&self.handle, X11_GRAB_TOLD_CAP, |_| {});
     }
 
     fn is_menu_of(&self, w: &crate::window::Window, taker: &Taker) -> bool {
@@ -712,29 +713,22 @@ mod tests {
     }
 
     #[test]
-    fn an_x11_menus_grab_ended_while_the_menu_shows_shows_no_balloon() {
-        let mut h = Harness::new();
-        let (x, xid) = x11_window_with_keyboard(&mut h);
-        let menu = h.map_x11_override(&x, 120, 160, POPUP_MENU);
-        grab_x11_keyboard(&mut h, &x, xid);
-        h.run_for(2 * WAIT_MS);
-        ungrab_x11_keyboard(&mut h, &x);
-        h.hide_x11(&x, menu);
-        h.run_for(2 * WAIT_MS);
-        assert!(!balloon_up(&h));
-    }
-
-    #[test]
-    fn an_x11_grab_shows_its_balloon_once_the_programs_menu_closes() {
-        let mut h = Harness::new();
-        let (x, xid) = x11_window_with_keyboard(&mut h);
-        let menu = h.map_x11_override(&x, 120, 160, POPUP_MENU);
-        grab_x11_keyboard(&mut h, &x, xid);
-        h.run_for(2 * WAIT_MS);
-        assert!(!balloon_up(&h), "no balloon while the menu shows");
-        h.hide_x11(&x, menu);
-        h.run_for(1);
-        assert!(balloon_up(&h));
+    fn an_x11_menu_that_closed_brings_the_balloon_only_if_its_grab_stays() {
+        for stays in [false, true] {
+            let mut h = Harness::new();
+            let (x, xid) = x11_window_with_keyboard(&mut h);
+            let menu = h.map_x11_override(&x, 120, 160, POPUP_MENU);
+            grab_x11_keyboard(&mut h, &x, xid);
+            h.run_for(2 * WAIT_MS);
+            assert!(!balloon_up(&h), "no balloon while the menu shows");
+            h.hide_x11(&x, menu);
+            h.run_for(20);
+            if !stays {
+                ungrab_x11_keyboard(&mut h, &x);
+            }
+            h.run_for(2 * WAIT_MS);
+            assert_eq!(balloon_up(&h), stays);
+        }
     }
 
     #[test]
@@ -747,6 +741,7 @@ mod tests {
         h.state.key_input.inhibit.x11_holding = Some(super::X11Holding {
             since: now - super::X11_GRAB_TOLD_CAP - std::time::Duration::from_secs(30),
             none_since: Some(now - super::X11_GRAB_TOLD_AFTER),
+            bare_since: None,
         });
         h.run_for(1);
         assert!(!balloon_up(&h), "no balloon while the menu shows");

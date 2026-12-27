@@ -293,7 +293,7 @@ A remote login of a user without a session starts a locked one on the first free
 
 ## Keyboard shortcuts
 
-A window can take over the desktop's shortcuts (`zwp_keyboard_shortcuts_inhibit_manager_v1`), and so does an X11 program that grabs the keyboard. A balloon tells you the first time a program does it. For an X11 grab it comes after 2 seconds, or after 30 seconds while the program has a menu open.
+A window can take over the desktop's shortcuts (`zwp_keyboard_shortcuts_inhibit_manager_v1`), and so does an X11 program that grabs the keyboard. A balloon tells you the first time a program does it. For an X11 grab it comes after 2 seconds with no menu of the program open, at the latest after 30 seconds.
 
 Reprise always keeps the keys for power, sleep, media and VT switch, its own open menus, and the shortcuts that leave the focus alone: lock, accessibility, keyboard layout, do not disturb, night light, screenshots, recording, colour picker and hardware switches.
 
