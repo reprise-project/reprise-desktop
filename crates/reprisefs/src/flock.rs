@@ -30,7 +30,7 @@ const SHARE_BYTE: i64 = 1 << 62;
 impl How {
     fn of(file: &File) -> How {
         // A folder there is locked on this computer alone, and takes no lock on bytes.
-        match crate::ops::unfit::on_share(file) && file.metadata().is_ok_and(|m| m.is_file()) {
+        match crate::ops::unfit::on_share(file) && !file.metadata().is_ok_and(|m| m.is_dir()) {
             true => How::Byte,
             false => How::Whole,
         }
@@ -140,7 +140,7 @@ fn lock_now(file: &File, op: libc::c_int, how: How) -> io::Result<()> {
 
 fn try_op(file: &File, op: libc::c_int, how: How) -> io::Result<()> {
     #[cfg(test)]
-    if let Some(errno) = tests::refused(file, op) {
+    if let Some(errno) = tests::refused(file, op, how) {
         return Err(io::Error::from_raw_os_error(errno));
     }
     let done = match how {
@@ -182,15 +182,18 @@ pub(crate) mod tests {
     /// None as the error refuses only what NFS does.
     static REFUSED: Mutex<Vec<(PathBuf, Option<i32>)>> = Mutex::new(Vec::new());
 
-    /// How an SMB share is mounted.
+    /// What a folder acts as: an SMB share, by how it is mounted, or `Silent`.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(crate) enum Share {
         Numbered,
         /// With `noserverino`: a listing numbers an open file as this computer remembers it.
         Unnumbered,
+        /// An SFTP server that does not tell the type of its file system, mounted by sshfs or gvfs,
+        /// which number no file in a listing.
+        Silent,
     }
 
-    /// The folders that act as on an SMB share.
+    /// The folders that act as on a share.
     static SHARES: Mutex<Vec<(PathBuf, Share)>> = Mutex::new(Vec::new());
 
     pub(crate) fn share_of(path: &Path) -> Option<Share> {
@@ -198,7 +201,7 @@ pub(crate) mod tests {
         SHARES.lock().unwrap().iter().find(|(d, _)| d == dir).map(|(_, share)| *share)
     }
 
-    /// Has the folder `dir` act as on an SMB share from here on.
+    /// Has the folder `dir` act as on `share` from here on.
     pub(crate) fn on_share(dir: &Path, share: Share) {
         assert_eq!(dir, dir.canonicalize().unwrap());
         SHARES.lock().unwrap().push((dir.to_path_buf(), share));
@@ -228,7 +231,7 @@ pub(crate) mod tests {
     /// An open of `path` on an SMB share after another computer put a new file there: the old one
     /// while this process has it open to read, else EINVAL while an unnumbered one is open at all.
     pub(crate) fn remembered(path: &Path) -> Option<io::Result<File>> {
-        let share = share_of(path)?;
+        let share = share_of(path).filter(|&share| share != Share::Silent)?;
         let gone = PathBuf::from(format!("{} (deleted)", path.display()));
         let fds = std::fs::read_dir("/proc/self/fd").unwrap().flatten().map(|fd| fd.path());
         let old = fds.filter(|fd| std::fs::read_link(fd).is_ok_and(|to| to == gone));
@@ -246,14 +249,29 @@ pub(crate) mod tests {
         refused.then(|| Err(io::Error::from_raw_os_error(libc::EINVAL)))
     }
 
-    pub(super) fn refused(file: &File, how: libc::c_int) -> Option<i32> {
+    /// The answer of `fstatfs` where `file` is on a share, else None.
+    pub(crate) fn type_on_share(file: &File) -> Option<io::Result<u64>> {
+        let path = path_of(file)?;
+        let errno = match share_of(&path)? {
+            Share::Silent => libc::EOPNOTSUPP,
+            _ if path.exists() => return Some(Ok(crate::ops::unfit::SERVED[0])),
+            _ => libc::ENOENT,
+        };
+        Some(Err(io::Error::from_raw_os_error(errno)))
+    }
+
+    pub(super) fn refused(file: &File, op: libc::c_int, how: How) -> Option<i32> {
+        let answer = type_on_share(file).and_then(Result::err);
+        if how == How::Whole && answer.is_some_and(|e| e.kind() == io::ErrorKind::NotFound) {
+            return Some(libc::EACCES);
+        }
         let refused = REFUSED.lock().unwrap();
         let path = (!refused.is_empty()).then(|| path_of(file))??;
         let (_, errno) = refused.iter().find(|(dir, _)| path.parent() == Some(dir))?;
         // SAFETY: fcntl on a file descriptor `file` keeps open.
         let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
         let reads = flags & libc::O_ACCMODE == libc::O_RDONLY;
-        errno.or_else(|| (how == libc::LOCK_EX && reads).then_some(libc::EBADF))
+        errno.or_else(|| (op == libc::LOCK_EX && reads).then_some(libc::EBADF))
     }
 
     /// Has every lock on a file of the folder `dir` refused with `errno` while the guard lives, or
