@@ -400,19 +400,27 @@ fn the_jail_shares_only_the_system_the_input_and_the_scratch_folder() {
 
 #[test]
 fn the_jails_filter_refuses_the_calls_it_names_and_lets_the_others_through() {
-    let decide =
-        |call, first| seccomp::decide(&refused(), seccomp::nr(call), [first as u64, 0, 0, 0, 0, 0]);
+    let decide = |call, first| {
+        let more = [libc::SYS_socketpair];
+        seccomp::decide(&refused(&more), seccomp::nr(call), [first as u64, 0, 0, 0, 0, 0])
+    };
     for (call, first) in [
         (libc::SYS_bpf, 0),
         (libc::SYS_keyctl, 0),
         (libc::SYS_mount, 0),
+        (libc::SYS_socketpair, libc::AF_UNIX),
+        (libc::SYS_prlimit64, 1),
         (libc::SYS_socket, libc::AF_VSOCK),
         (libc::SYS_socket, libc::AF_ALG),
     ] {
         let refused = libc::SECCOMP_RET_ERRNO | libc::EPERM as u32;
         assert_eq!(decide(call, first), refused, "call {call} {first}");
     }
-    for (call, first) in [(libc::SYS_openat, libc::AF_ALG), (libc::SYS_socket, libc::AF_UNIX)] {
+    for (call, first) in [
+        (libc::SYS_openat, libc::AF_ALG),
+        (libc::SYS_prlimit64, 0),
+        (libc::SYS_socket, libc::AF_UNIX),
+    ] {
         assert_eq!(decide(call, first), libc::SECCOMP_RET_ALLOW, "call {call} {first}");
     }
 }

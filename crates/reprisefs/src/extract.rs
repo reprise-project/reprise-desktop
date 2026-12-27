@@ -2,6 +2,7 @@
 //! docs/security.md "Extracting archives" has the rules.
 
 use crate::archive::{Key, Listings};
+use crate::ops::at::proc_path;
 use crate::ops::{LeftOut, Why};
 use crate::progress::{Asked, Cause, Decision, Meter, Phase, Totals};
 use crate::undo::Undoable;
@@ -12,12 +13,12 @@ use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::hash::{BuildHasher, RandomState};
 use std::io::Read;
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 /// A lone compressed file (`notes.txt.gz`) is none of them, but [`extractable`] all the same.
@@ -747,8 +748,9 @@ fn list(archive: &Path, keyed: bool, m: &Meter) -> Result<Listed, Failure> {
     if !keyed && crate::archive::zip_encrypted(archive) {
         return Err(Failure::Locked);
     }
-    let budget = crate::archive::cpu_secs(crate::archive::archive_bytes(archive));
-    match listing(&list_argv(archive), budget, m) {
+    let held = crate::archive::hold(archive).map_err(Failure::Tool)?;
+    let budget = crate::archive::cpu_secs(crate::archive::held_bytes(&held));
+    match listing((&held, &list_argv(&proc_path(held.as_fd()))), budget, m) {
         Err(Failure::Tool(why)) if crate::archive::locked(why.as_bytes()) => {
             Err(Failure::Refused(tr!("archive-locked")))
         }
@@ -758,8 +760,12 @@ fn list(archive: &Path, keyed: bool, m: &Meter) -> Result<Listed, Failure> {
 
 /// Refuses an entry that lands outside, and drains stderr on a thread so a chatty listing cannot
 /// fill that pipe and stall.
-fn listing(argv: &[OsString], cpu_secs: u64, m: &Meter) -> Result<Listed, Failure> {
-    let mut child = spawn_with(argv, true, |cmd| {
+fn listing(
+    (archive, argv): (&std::fs::File, &[OsString]),
+    cpu_secs: u64,
+    m: &Meter,
+) -> Result<Listed, Failure> {
+    let mut child = spawn_with(argv, true, Fence::Read(Some(archive.as_fd())), |cmd| {
         // The dates in the C locale's three words.
         c_locale(cmd, "LC_TIME", std::env::var_os("LC_ALL"));
         crate::archive::limit(cmd, cpu_secs, None);
@@ -965,7 +971,7 @@ fn extract(
     let (hasher, mut seen) = (RandomState::new(), HashSet::new());
     let mut replaced = LeftOut::default();
     for (argv, keys, alone) in &runs {
-        let mut child = spawn_keyed(argv, false, keys, |cmd| {
+        let mut child = spawn_keyed(argv, false, keys, Fence::None, |cmd| {
             english_errors(cmd);
             crate::archive::limit(cmd, cpu.saturating_sub(cpu_spent).max(1), Some(listed.bytes));
         })
@@ -1185,7 +1191,7 @@ fn unpack(
     if tool == "xz" {
         argv.push("-T1".into());
     }
-    let mut child = spawn_io(&argv, (from.into(), stdout.into()), |cmd| {
+    let mut child = spawn_io(&argv, (from.into(), stdout.into()), Fence::Read(None), |cmd| {
         english_errors(cmd);
         crate::archive::limit(cmd, cpu, Some(limits.bytes))
     })?;
@@ -1553,6 +1559,9 @@ const UNKNOWN: [&str; 2] = ["Unrecognized archive format", "in mtree specificati
 /// How bsdtar says that the archive is gone, or that it may not read it.
 const UNOPENED: &str = "Error opening archive: Failed to open ";
 
+/// How bsdtar names an archive that it cannot open or read when [`proc_path`] gave it the name.
+const HELD: &str = "'/proc/self/fd/";
+
 /// How bsdtar, gzip, xz and zstd say that a file ends too early.
 const CUT_OFF: [&str; 8] = [
     ": Truncated input file",
@@ -1580,7 +1589,7 @@ pub(crate) fn said(stderr: &[u8], fallback: &str) -> String {
     match line {
         "" => fallback.into(),
         l if UNKNOWN.iter().any(|u| l.contains(u)) => tr!("archive-unknown"),
-        l if l.starts_with(UNOPENED) => tr!("archive-missing"),
+        l if l.starts_with(UNOPENED) || l.contains(HELD) => tr!("archive-missing"),
         l => l.to_string(),
     }
 }
@@ -1593,13 +1602,102 @@ fn and_others(why: String, others: usize) -> String {
     }
 }
 
+/// What a child of [`spawn_io`] may reach by name; the descriptors it is given stay as they are.
+#[derive(Clone, Copy)]
+pub(crate) enum Fence<'a> {
+    /// All that the person can.
+    None,
+    /// Programs and system files, and the archive that its command line names by the descriptor.
+    Read(Option<BorrowedFd<'a>>),
+}
+
+/// The calls that set a file's permissions, owner, dates or extended attributes.
+const ATTRIBUTE_CALLS: &[libc::c_long] = &[
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_chmod,
+    libc::SYS_fchmod,
+    libc::SYS_fchmodat,
+    libc::SYS_fchmodat2,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_chown,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_lchown,
+    libc::SYS_fchown,
+    libc::SYS_fchownat,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_utime,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_utimes,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_futimesat,
+    libc::SYS_utimensat,
+    libc::SYS_setxattr,
+    libc::SYS_lsetxattr,
+    libc::SYS_fsetxattr,
+    libc::SYS_removexattr,
+    libc::SYS_lremovexattr,
+    libc::SYS_fremovexattr,
+    // setxattrat, removexattrat and file_setattr, which libc does not name yet.
+    463,
+    466,
+    469,
+];
+
+/// Keeps the program that `cmd` starts, and those it starts itself, to `fence`, with no network.
+/// One in a folder outside `/usr` does not start: the exec goes on along `PATH`.
+fn confine(cmd: &mut Command, fence: Fence) -> std::io::Result<()> {
+    use repriseconfine::landlock::{
+        self, ACCESS_FS_EXECUTE, ACCESS_FS_READ_DIR, ACCESS_FS_READ_FILE, Handled, Ruleset,
+    };
+    use std::os::unix::process::CommandExt;
+    static ABI: LazyLock<i64> = LazyLock::new(|| {
+        let abi = landlock::abi();
+        if abi == 0 {
+            log::warn!("reprisefs: the kernel has no Landlock, so archives are read unconfined");
+        }
+        abi
+    });
+    let Fence::Read(archive) = fence else {
+        return Ok(());
+    };
+    if let Some(archive) = archive {
+        crate::subprocess::keep_open(cmd, archive.as_raw_fd());
+    }
+    if *ABI == 0 {
+        return Ok(());
+    }
+    let named = |path| crate::ops::at::open_at(crate::ops::at::cwd(), path, libc::O_PATH);
+    let rules = Ruleset::new(Handled::all(*ABI))?;
+    let read = ACCESS_FS_READ_FILE | ACCESS_FS_READ_DIR;
+    rules.add_rule(named(c"/usr")?, read | ACCESS_FS_EXECUTE)?;
+    rules.add_rule(named(c"/etc")?, read)?;
+    if let Some(archive) = archive {
+        rules.add_rule(archive, ACCESS_FS_READ_FILE)?;
+    }
+    // What Landlock has no rule for, or not on every kernel. One that left the group of the job
+    // would outlive it.
+    let mut calls =
+        vec![libc::SYS_socket, libc::SYS_socketpair, libc::SYS_setsid, libc::SYS_setpgid];
+    calls.extend(ATTRIBUTE_CALLS);
+    let filter = crate::thumbnailers::refused(&calls);
+    // SAFETY: the hook makes three system calls and allocates nothing.
+    unsafe {
+        cmd.pre_exec(move || {
+            repriseconfine::no_new_privs()?;
+            rules.restrict_self()?;
+            repriseconfine::seccomp::install(&filter)
+        });
+    }
+    Ok(())
+}
+
 /// `path` replaces the `PATH` `argv` is looked up in.
 pub(crate) fn spawn(
     argv: &[OsString],
     stdout: bool,
     path: Option<&OsStr>,
 ) -> Result<Child, Failure> {
-    spawn_with(argv, stdout, |cmd| {
+    spawn_with(argv, stdout, Fence::None, |cmd| {
         if let Some(path) = path {
             cmd.env("PATH", path);
         }
@@ -1610,6 +1708,7 @@ pub(crate) fn spawn(
 pub(crate) fn spawn_with(
     argv: &[OsString],
     stdout: bool,
+    fence: Fence,
     env: impl FnOnce(&mut Command),
 ) -> Result<Child, Failure> {
     // bsdtar asks for an encrypted entry's passphrase on the terminal, else on stdin, and asks
@@ -1623,7 +1722,7 @@ pub(crate) fn spawn_with(
         true => Stdio::piped(),
         false => Stdio::null(),
     };
-    spawn_io(argv, (stdin, stdout), env)
+    spawn_io(argv, (stdin, stdout), fence, env)
 }
 
 /// What bsdtar asks for a password with when it has no terminal: on stderr, with no line break, at
@@ -1648,16 +1747,17 @@ pub(crate) fn spawn_keyed(
     argv: &[OsString],
     stdout: bool,
     keys: &[Key],
+    fence: Fence,
     env: impl FnOnce(&mut Command),
 ) -> Result<Child, Failure> {
     if keys.is_empty() {
-        return spawn_with(argv, stdout, env);
+        return spawn_with(argv, stdout, fence, env);
     }
     let stdout = match stdout {
         true => Stdio::piped(),
         false => Stdio::null(),
     };
-    spawn_keyed_io(argv, stdout, keys, env)
+    spawn_keyed_io(argv, stdout, keys, fence, env)
 }
 
 /// [`spawn_keyed`] writing to `stdout`, with at least one key.
@@ -1665,6 +1765,7 @@ pub(crate) fn spawn_keyed_io(
     argv: &[OsString],
     stdout: Stdio,
     keys: &[Key],
+    fence: Fence,
     env: impl FnOnce(&mut Command),
 ) -> Result<Child, Failure> {
     use std::io::Write;
@@ -1697,7 +1798,7 @@ pub(crate) fn spawn_keyed_io(
     let held = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(held) };
     drop(write);
     let fd = held.as_raw_fd();
-    spawn_io(argv, (Stdio::from(read), stdout), |cmd| {
+    spawn_io(argv, (Stdio::from(read), stdout), fence, |cmd| {
         env(cmd);
         crate::subprocess::keep_open(cmd, fd);
     })
@@ -1707,6 +1808,7 @@ pub(crate) fn spawn_keyed_io(
 pub(crate) fn spawn_io(
     argv: &[OsString],
     (stdin, stdout): (Stdio, Stdio),
+    fence: Fence,
     env: impl FnOnce(&mut Command),
 ) -> Result<Child, Failure> {
     use std::os::unix::process::CommandExt;
@@ -1722,6 +1824,7 @@ pub(crate) fn spawn_io(
             _ => Ok(()),
         });
     }
+    confine(&mut cmd, fence).map_err(|e| Failure::of(&e))?;
     cmd.args(&argv[1..]).stdin(stdin).stdout(stdout);
     cmd.stderr(Stdio::piped());
     cmd.spawn().map_err(|e| {
@@ -1953,13 +2056,13 @@ pub(crate) fn finish_status(
 ) -> Result<std::process::ExitStatus, Failure> {
     if !matches!(read, Ok(true)) {
         let _ = child.kill();
-        let _ = child.wait();
-        return match read {
-            Err(e) => Err(Failure::of(e)),
-            _ => Err(Failure::Cancelled),
-        };
     }
-    child.wait().map_err(|e| Failure::of(&e))
+    let status = crate::subprocess::wait_group(&mut child);
+    match read {
+        Err(e) => Err(Failure::of(e)),
+        Ok(false) => Err(Failure::Cancelled),
+        Ok(true) => status.map_err(|e| Failure::of(&e)),
+    }
 }
 
 /// Each file counts once however many links it has, by what it gives when `read`. No link is
@@ -2104,7 +2207,8 @@ pub(crate) mod tests {
         let script = "printf 'a x\\na big.bin' >&2; read go; \
              printf 'bsdtar: Write error\\nbsdtar: Error exit delayed from previous errors.\\n' >&2";
         let argv = ["sh", "-c", script].map(OsString::from);
-        let mut child = spawn_io(&argv, (Stdio::piped(), Stdio::null()), |_| {}).unwrap();
+        let mut child =
+            spawn_io(&argv, (Stdio::piped(), Stdio::null()), Fence::None, |_| {}).unwrap();
         let (err, go) = (child.stderr.take().unwrap(), child.stdin.take());
         let m = Arc::new(Meter::default());
         let waits = {
@@ -2290,8 +2394,13 @@ pub(crate) mod tests {
         {
             assert_eq!(said(format!("bsdtar: {part}\n").as_bytes(), "nothing"), part);
         }
-        let gone = b"bsdtar: Error opening archive: Failed to open '/srv/a.zip'\n";
-        assert_eq!(said(gone, "nothing"), tr!("archive-missing"));
+        for gone in [
+            "bsdtar: Error opening archive: Failed to open '/srv/a.zip'\n",
+            "bsdtar: Error opening archive: Error reading '/proc/self/fd/7'\n",
+            "x a.txt: Error reading '/proc/self/fd/7'\n",
+        ] {
+            assert_eq!(said(gone.as_bytes(), "nothing"), tr!("archive-missing"));
+        }
         assert_eq!(said(b"bsdtar: a.txt: Not found\n", "nothing"), "a.txt: Not found");
         assert_eq!(said(b"", "nothing"), "nothing");
     }
@@ -2589,11 +2698,76 @@ pub(crate) mod tests {
         );
     }
 
+    fn no_landlock() -> bool {
+        let none = repriseconfine::landlock::abi() == 0;
+        if none {
+            eprintln!("skipped: the kernel has no Landlock");
+        }
+        none
+    }
+
+    #[test]
+    fn a_child_reads_the_archive_and_the_system_and_nothing_else_of_the_person() {
+        if no_landlock() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        t.file("a.zip", "archive");
+        t.file("secret", "secret");
+        let heard = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = heard.local_addr().unwrap().port();
+        let held = crate::archive::hold(&t.path().join("a.zip")).unwrap();
+        // UDP, which no rule of Landlock's holds back.
+        let script = "exec 2>&1; try() { \"$@\" >&3 && echo reached || echo refused; }; exec 3>&1
+            try cat \"$1\"; cd \"$2\"; try cat secret; try ls; try eval 'echo > new'
+            try chmod 600 secret; try setsid true
+            try eval \"echo sent > /dev/udp/127.0.0.1/$3\"";
+        let ran = |fence| {
+            let (at, dir) = (proc_path(held.as_fd()), t.path().as_os_str());
+            let mut argv: Vec<OsString> = ["bash", "-c", script, "bash"].map(Into::into).into();
+            argv.extend([at.into(), dir.into(), port.to_string().into()]);
+            let mut child = spawn_with(&argv, true, fence, |cmd| {
+                crate::subprocess::keep_open(cmd, held.as_raw_fd());
+            })
+            .unwrap();
+            let mut out = String::new();
+            child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+            assert!(child.wait().unwrap().success());
+            let ends = |l: &&str| l.ends_with("reached") || l.ends_with("refused");
+            out.lines().filter(ends).map(str::to_owned).collect::<Vec<_>>()
+        };
+        let (yes, no) = ("reached", "refused");
+        assert_eq!(ran(Fence::None), ["archivereached", "secretreached", yes, yes, yes, yes, yes]);
+        let read = Fence::Read(Some(held.as_fd()));
+        assert_eq!(ran(read), ["archivereached", no, no, no, no, no, no]);
+    }
+
+    #[test]
+    fn a_program_outside_usr_is_passed_over_for_the_systems() {
+        if no_landlock() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        reprisebus::testbus::script(t.path(), "bsdtar", "echo mine");
+        let argv = ["bsdtar", "--version"].map(OsString::from);
+        let path = format!("{}:/usr/bin", t.path().display());
+        let mut child = spawn_with(&argv, true, Fence::Read(None), |cmd| {
+            cmd.env("PATH", path);
+        })
+        .unwrap();
+        let mut out = String::new();
+        child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        child.wait().unwrap();
+        assert!(out.starts_with("bsdtar "), "{out}");
+    }
+
     #[test]
     fn a_key_reaches_the_child_on_stdin_and_a_second_read_finds_it_empty() {
         let key = Key::new(zeroize::Zeroizing::new("pw".into())).unwrap();
         let argv = ["sh", "-c", "head -n 1; cat; echo \"cat $?\""].map(OsString::from);
-        let mut child = spawn_keyed(&argv, true, std::slice::from_ref(&key), |_| {}).unwrap();
+        let mut child =
+            spawn_keyed(&argv, true, std::slice::from_ref(&key), Fence::Read(None), |_| {})
+                .unwrap();
         let mut out = String::new();
         child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
         child.wait().unwrap();
@@ -2873,12 +3047,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_program_left_behind_that_holds_stderr_ends_with_the_listing() {
+        let argv = ["sh", "-c", "sleep 600 >&- & exit 1"].map(OsString::from);
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let null = std::fs::File::open("/dev/null").unwrap();
+            let _ = tx.send(listing((&null, &argv), 60, &Meter::default()));
+        });
+        let ended = rx.recv_timeout(reprisebus::testbus::CEILING).expect("the listing ends");
+        assert_eq!(ended, Err(Failure::Tool(tr!("archive-unread"))));
+    }
+
+    #[test]
     fn a_listing_that_floods_stderr_still_ends_with_its_count() {
-        let script = "head -c 300000 /dev/zero | tr '\\0' w >&2; echo a; echo b; exit 1";
+        let script = "yes w | head -c 300000 | tr '\\n' w >&2; echo a; echo b; exit 1";
         let argv: Vec<OsString> = ["sh", "-c", script].map(OsString::from).to_vec();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(listing(&argv, 60, &Meter::default()));
+            let null = std::fs::File::open("/dev/null").unwrap();
+            let _ = tx.send(listing((&null, &argv), 60, &Meter::default()));
         });
         let res = rx
             .recv_timeout(reprisebus::testbus::CEILING)

@@ -272,12 +272,30 @@ fn read(
     rx
 }
 
+/// Waits for `child`, which leads a process group of its own, and kills what it left running there.
+pub(crate) fn wait_group(child: &mut Child) -> std::io::Result<ExitStatus> {
+    let group = child.id() as libc::pid_t;
+    // Unreaped, so its pid still names its group.
+    while waited(group, 0).is_none() {
+        if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return child.wait();
+        }
+    }
+    kill_group(group);
+    child.wait()
+}
+
 /// Leaves the child unreaped. None when it cannot be waited on, as when reaped elsewhere.
 pub fn ended(pid: libc::pid_t) -> Option<bool> {
+    waited(pid, libc::WNOHANG)
+}
+
+/// [`ended`], which waits for the end without `WNOHANG` in `flags`.
+fn waited(pid: libc::pid_t, flags: libc::c_int) -> Option<bool> {
     // SAFETY: an all-zero siginfo_t is valid, and waitid only writes into it.
     unsafe {
         let mut info: libc::siginfo_t = std::mem::zeroed();
-        let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        let flags = flags | libc::WEXITED | libc::WNOWAIT;
         if libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, flags) != 0 {
             return None;
         }
