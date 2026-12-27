@@ -39,7 +39,11 @@ use smithay_client_toolkit::{
     dispatch2::Dispatch2,
     output::OutputState,
     reexports::{
-        calloop::{EventLoop, channel::channel, timer::TimeoutAction},
+        calloop::{
+            EventLoop,
+            channel::{Sender, channel},
+            timer::TimeoutAction,
+        },
         calloop_wayland_source::WaylandSource,
     },
     registry::{ProvidesRegistryState, RegistryState},
@@ -146,6 +150,31 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let conn =
         Connection::connect_to_env().map_err(failed("cannot connect to a Wayland compositor"))?;
     hangup::on_signals(conn.backend().poll_fd());
+    let ended = run_on(conn, app, |look, a11y| {
+        reprisebus::a11y::when_bus_ready(move || {
+            let _ = a11y.send(true);
+            reprisebus::a11y::on_bus_restart(move || {
+                let _ = a11y.send(false);
+            });
+        });
+        reprisebus::appearance::watch(move |text| {
+            let _ = look.send(text);
+        });
+    })?;
+    match ended {
+        Some(code) => std::process::exit(code),
+        None => Ok(()),
+    }
+}
+
+/// [`run`] on `conn`, where `follow` gets what the session bus tells: each look, and whether the
+/// accessibility bus is there for the first time. `Some` is the code the process ends with.
+#[doc(hidden)]
+pub fn run_on(
+    conn: Connection,
+    app: Box<dyn App>,
+    follow: impl FnOnce(Sender<String>, Sender<bool>),
+) -> Result<Option<i32>, RunError> {
     let (globals, event_queue) = registry_queue_init(&conn).map_err(failed("wayland registry"))?;
     let qh = event_queue.handle();
     let mut event_queue = event_queue;
@@ -355,12 +384,6 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             }
         })
         .expect("access ready source");
-    reprisebus::a11y::when_bus_ready(move || {
-        let _ = a11y_ready.send(true);
-        reprisebus::a11y::on_bus_restart(move || {
-            let _ = a11y_ready.send(false);
-        });
-    });
     loop_handle
         .insert_source(look_source, |msg, _, host: &mut Host| {
             if let reprise_channel::Event::Msg(look) = msg {
@@ -375,16 +398,14 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             }
         })
         .expect("portal source");
-    reprisebus::appearance::watch(move |look| {
-        let _ = look_tx.send(look);
-    });
+    follow(look_tx, a11y_ready);
     if let Some(ping) = crate::look::landing_ping(&loop_handle, Host::fonts_landed) {
         reprisekit::text::wake_on_font_landing(move || ping.ping());
     }
     let waker = host.ctx.wake.clone();
     if let crate::Start::Exit(code) = host.app.start(waker) {
         shut_down(&conn);
-        std::process::exit(code);
+        return ended(host, code);
     }
     if no_outputs {
         host.send(MAIN, Event::Heads(Vec::new()));
@@ -432,15 +453,21 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             Ok(false) => {}
             Ok(true) => {
                 shut_down(&conn);
-                return Ok(());
+                return Ok(None);
             }
             Err(e) => {
                 log::error!("{e}; exiting");
                 host.app.emergency();
-                std::process::exit(1);
+                return ended(host, 1);
             }
         }
     }
+}
+
+/// The process ends with `code`: nothing is dropped, as a program's drop waits for its print jobs.
+fn ended(host: Host, code: i32) -> Result<Option<i32>, RunError> {
+    std::mem::forget(host);
+    Ok(Some(code))
 }
 
 fn offered<I, U>(globals: &GlobalList, qh: &QueueHandle<Host>, data: U) -> Option<I>

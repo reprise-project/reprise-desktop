@@ -226,6 +226,8 @@ wayland-server = { version = "0.31", features = ["libwayland_1_23"] }
 [dev-dependencies]
 # reprisescene's tests turn renderer_test on in `cargo test --workspace`: `-p reprise` shares its units.
 smithay = { workspace = true, features = ["renderer_test"] }
+# The window host of every program, run against the harness.
+repriseapp = { path = "crates/repriseapp" }
 zbus = { workspace = true, features = ["p2p"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 wayland-client.workspace = true
