@@ -419,6 +419,8 @@ pub enum Failure {
     /// The password prompt was withdrawn, and the call it was for changed nothing.
     TimedOut,
     Text(String),
+    /// As [`Failure::Text`], and the change that failed was certainly not made.
+    Refused(String),
     /// The changes before the one that failed were made. `picture`: a new picture is one of them.
     Partly {
         text: String,
@@ -437,9 +439,10 @@ impl Failure {
         match self {
             Failure::Dismissed => None,
             Failure::TimedOut => Some(reprisekit::kit_tr!("polkit-timed-out")),
-            Failure::Text(text) | Failure::Partly { text, .. } | Failure::Open { text, .. } => {
-                Some(text)
-            }
+            Failure::Text(text)
+            | Failure::Refused(text)
+            | Failure::Partly { text, .. }
+            | Failure::Open { text, .. } => Some(text),
         }
     }
 }
@@ -537,7 +540,11 @@ fn told(ops: &[Op], i: usize, why: Failure) -> Failure {
     } else {
         let left = match unmade {
             // The helper may fail after it set the password, and a call given up may still land.
-            [failed, ..] if password(failed) && why != Failure::Dismissed => "password-unsure",
+            [failed, ..]
+                if password(failed) && !matches!(why, Failure::Dismissed | Failure::Refused(_)) =>
+            {
+                "password-unsure"
+            }
             _ if unmade.iter().any(password) => "password",
             _ if expires => "expire",
             [_] => "none",
@@ -665,10 +672,9 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
         Op::OwnPassword { current, new } => {
             let (current, new) = (current.clone(), new.clone());
             // passwd waits on a terminal: a thread of its own keeps it off the bus's executor.
-            let changed = std::thread::spawn(move || passwd::change_own(&current, &new))
+            std::thread::spawn(move || passwd::change_own(&current, &new))
                 .join()
-                .map_err(|_| tr!("account-passwd-stopped"))?;
-            Ok(changed?)
+                .map_err(|_| tr!("account-passwd-stopped"))?
         }
         Op::RemoteLogOn { login, on } => remote_log_on(login, *on),
         Op::SwitchOff { path, login } => {
@@ -1160,7 +1166,7 @@ fn pkexec_with(mut c: Command, stdin: Option<&str>, limit: Duration) -> Ran {
         // pkexec's 126: the prompt dismissed; 127: not authorized, or pkexec failed.
         Some(126) => Err(Failure::Dismissed),
         Some(127) if why.is_empty() || why.contains("Not authorized") => {
-            Err(Failure::Text(reprisekit::kit_tr!("polkit-not-allowed")))
+            Err(Failure::Refused(reprisekit::kit_tr!("polkit-not-allowed")))
         }
         // The helper's 2: it refused its command line, in words meant for the log.
         Some(2) if hands_over => {
@@ -1267,6 +1273,7 @@ fn describe(method: &str, e: zbus::Error, dismissed: impl FnOnce() -> bool) -> F
     match polkit::told(&e, |n| n.ends_with("PermissionDenied"), dismissed) {
         None => Failure::Dismissed,
         Some(polkit::Told::TimedOut) => Failure::TimedOut,
+        Some(told @ polkit::Told::NotAllowed) => Failure::Refused(reprisebus::told_text!(told)),
         Some(told) => Failure::Text(reprisebus::told_text!(told)),
     }
 }
@@ -1519,7 +1526,7 @@ mod tests {
 
     #[test]
     fn what_pkexec_and_the_helper_end_with_is_told_in_words() {
-        let not_allowed = || Err(Failure::Text(reprisekit::kit_tr!("polkit-not-allowed")));
+        let not_allowed = || Err(Failure::Refused(reprisekit::kit_tr!("polkit-not-allowed")));
         let refused = || tr!("account-hand-refused");
         for (script, ended) in [
             ("echo 'uid 5 is outside' >&2; exit 2", Ok(Err((Some(2), refused())))),
@@ -1918,8 +1925,8 @@ mod tests {
             "Some of the changes to the account were made. The password was not changed.";
         const UNSURE: &str =
             "Some of the changes to the account were made. The password may not have been changed.";
-        const NOT_ASKED: &str = "Some of the changes to the account were made. The account will not \
-                                 be asked for a new password at the next log on.";
+        const NOT_ASKED: &str = "Some of the changes to the account were made. The account was not \
+                                 set to ask for a new password at the next log on.";
         const KEPT: &str = "The new password was set, but the account will not be asked for a new \
                             one at the next log on.";
         const KEPT_SOME: &str = "The new password was set, but the account will not be asked for a \
@@ -1949,6 +1956,8 @@ mod tests {
             assert_eq!(said, partly(dismissed.into()), "{what}");
             let said = told(&ops, failed, Failure::Text("denied".into()));
             assert_eq!(said, partly(format!("{refused}\n\ndenied")), "{what}");
+            let said = told(&ops, failed, Failure::Refused("wrong".into()));
+            assert_eq!(said, partly(format!("{dismissed}\n\nwrong")), "{what}");
             let late = told(&ops, failed, Failure::TimedOut);
             let unsure = reprisekit::kit_tr!("polkit-gave-up");
             assert_eq!(late, partly(format!("{refused}\n\n{unsure}")), "{what}");
@@ -1968,7 +1977,7 @@ mod tests {
         let reply = |name, text| reprisebus::error::reply(name, text);
         let denied = || reply("org.freedesktop.Accounts.Error.PermissionDenied", "Not authorized");
         assert_eq!(describe("SetRealName", denied(), || true), Failure::Dismissed);
-        let not_allowed = Failure::Text(reprisekit::kit_tr!("polkit-not-allowed"));
+        let not_allowed = Failure::Refused(reprisekit::kit_tr!("polkit-not-allowed"));
         assert_eq!(describe("SetRealName", denied(), || false), not_allowed);
         let failed = reply("org.freedesktop.Accounts.Error.Failed", "running 'useradd' failed");
         let other = describe("CreateUser", failed, || {

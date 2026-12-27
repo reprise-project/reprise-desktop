@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::acct::Failure;
 use reprisekit::{ioerr, tr};
 use zeroize::Zeroizing;
 
@@ -206,7 +207,7 @@ fn says_none(status: &str) -> bool {
     status.split_whitespace().nth(1) == Some("NP")
 }
 
-pub fn change_own(current: &str, new: &str) -> Result<(), String> {
+pub fn change_own(current: &str, new: &str) -> Result<(), Failure> {
     let keyring = reprisexdg::runtime_dir().map(|dir| dir.join("keyring/control"));
     change(Command::new(PASSWD), keyring, current, new)
 }
@@ -216,7 +217,7 @@ fn change(
     keyring: Option<PathBuf>,
     current: &str,
     new: &str,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     talk(passwd, current, new)?;
     // Without an old password pam_gnome_keyring leaves the keyring alone too.
     if let Some(control) = keyring.filter(|_| !current.is_empty()) {
@@ -250,7 +251,7 @@ fn change_keyring(control: &Path, current: &str, new: &str) -> std::io::Result<u
     Ok(u64::from_be_bytes(answer) as u32)
 }
 
-fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
+fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), Failure> {
     let (master, slave) = reprisefs::pty::open_pty(None).map_err(not_set)?;
     let tty = |fd: &OwnedFd| fd.try_clone().map(Stdio::from);
     cmd.env("LC_ALL", "C")
@@ -283,7 +284,7 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
                 break None;
             }
             if last.elapsed() > QUIET {
-                break Some(tr!("passwd-stopped"));
+                break Some(Failure::Text(tr!("passwd-stopped")));
             }
             continue;
         }
@@ -308,7 +309,7 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
                     break None;
                 }
             }
-            Step::Refused(why) => break Some(why),
+            Step::Refused(why) => break Some(Failure::Refused(why)),
         }
     };
     if refused.is_some() {
@@ -318,7 +319,7 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
     match refused {
         Some(why) => Err(why),
         None if status.success() => Ok(()),
-        None => Err(talk.why()),
+        None => Err(Failure::Refused(talk.why())),
     }
 }
 
@@ -374,7 +375,7 @@ mod tests {
         assert_eq!(talk(fake_passwd(), "old-Pass-1", "new pw"), Ok(()));
         assert_eq!(
             talk(fake_passwd(), "wrong", "new pw"),
-            Err("The current password is not correct.".into())
+            Err(Failure::Refused("The current password is not correct.".into()))
         );
         assert!(start.elapsed() < QUIET);
     }

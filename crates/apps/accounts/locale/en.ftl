@@ -212,7 +212,7 @@ account-partly-changed =
         [none] The other changes to the account were made.
         [password] Some of the changes to the account were made. The password was not changed.
         [password-unsure] Some of the changes to the account were made. The password may not have been changed.
-        [expire] Some of the changes to the account were made. The account will not be asked for a new password at the next log on.
+        [expire] Some of the changes to the account were made. The account was not set to ask for a new password at the next log on.
        *[some] Some of the changes to the account were made, but not all of them.
     }
 # The same when the new password is one of the changes made. $others is "some" when more of the others failed.
