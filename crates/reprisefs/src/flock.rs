@@ -193,6 +193,10 @@ pub(crate) mod tests {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(crate) enum Share {
         Numbered,
+        /// With `nocase`: the kernel takes names that differ only in case for one.
+        Nocase,
+        /// The kernel has the old file in memory under its name in another case too.
+        Looked,
         /// With `noserverino`: a listing numbers an open file as this computer remembers it.
         Unnumbered,
         /// An SFTP server that does not tell the type of its file system, mounted by sshfs or gvfs,
@@ -254,7 +258,8 @@ pub(crate) mod tests {
     /// while this process has it open to read, else EINVAL while an unnumbered one is open at all.
     pub(crate) fn remembered(path: &Path) -> Option<io::Result<File>> {
         let share = share_of(path).filter(|&share| share != Share::Silent)?;
-        let gone = PathBuf::from(format!("{} (deleted)", path.display()));
+        let real = path.parent()?.canonicalize().ok()?.join(path.file_name()?);
+        let gone = PathBuf::from(format!("{} (deleted)", real.display()));
         let (writing, reading) = opened(&gone);
         if let Some(old) = reading.iter().find_map(|fd| File::open(fd).ok()) {
             return Some(Ok(old));
@@ -263,11 +268,16 @@ pub(crate) mod tests {
         refused.then(|| Err(io::Error::from_raw_os_error(libc::EINVAL)))
     }
 
+    /// [`remembered`] where `path` is on that kind of `share`.
+    pub(crate) fn remembered_as(share: Share, path: &Path) -> Option<File> {
+        (share_of(path) == Some(share)).then(|| remembered(path))??.ok()
+    }
+
     /// The number that the folder of `path` lists it with where a share tells another one than its own.
     pub(crate) fn listed(path: &Path) -> Option<u64> {
         use std::os::unix::fs::MetadataExt;
         match share_of(path)? {
-            Share::Numbered => None,
+            Share::Numbered | Share::Nocase | Share::Looked => None,
             Share::Unnumbered => Some(remembered(path)?.ok()?.metadata().ok()?.ino()),
             Share::Silent => Some(0xffff_ffff),
             Share::Stale(old) => (path.parent()?.metadata().ok()?.mtime() == 0).then_some(old),

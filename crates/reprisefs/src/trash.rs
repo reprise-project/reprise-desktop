@@ -5527,6 +5527,63 @@ mod tests {
     }
 
     #[test]
+    fn a_file_replaced_on_an_smb_share_while_it_is_open_here_stays() {
+        use crate::flock::tests::{Share, on_share};
+        // The server ignores case; the old file keeps a name, as a backup; the share takes links.
+        for (share, ignores_case, kept, links) in [
+            (Share::Numbered, true, true, false),
+            (Share::Unnumbered, true, true, false),
+            (Share::Looked, true, false, false),
+            (Share::Numbered, false, false, false),
+            (Share::Numbered, false, true, true),
+            (Share::Nocase, false, true, true),
+        ] {
+            for (folder, replaced) in [(false, true), (true, true), (false, false), (true, false)] {
+                let (t, here) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+                let dir = t.folder("proj");
+                let file = dir.file("notes.txt", "old");
+                on_share(t.path(), share);
+                on_share(&dir, share);
+                let viewer = fs::File::open(&file).unwrap();
+                let (new, at) = (t.file("new", "newer"), file.clone());
+                crate::ops::IN_FLUSH.set(Some(Box::new(move || {
+                    if replaced && kept {
+                        fs::hard_link(&at, at.with_file_name("notes.txt~")).unwrap();
+                    }
+                    if replaced {
+                        fs::rename(&new, &at).unwrap();
+                    }
+                    let other = at.with_file_name("notes.txT");
+                    if ignores_case && share == Share::Unnumbered {
+                        fs::copy(&at, &other).unwrap();
+                        let saved = fs::metadata(&at).unwrap().modified().unwrap();
+                        fs::File::open(&other).unwrap().set_modified(saved).unwrap();
+                    } else if ignores_case {
+                        fs::hard_link(&at, other).unwrap();
+                    }
+                })));
+                crate::ops::NO_LINK.set(!links);
+                let (from, to) = (if folder { &dir } else { &file }, here.path().join("moved"));
+                let left = copy_then_remove(from, &to, None, &AtomicBool::new(false), Stuck::Leave);
+                crate::ops::NO_LINK.set(false);
+                drop(viewer);
+                let case = format!("{share:?} {ignores_case} {kept} {folder} {replaced}");
+                let there = fs::read_to_string(&file).ok();
+                assert_eq!(there.as_deref(), replaced.then_some("newer"), "{case}");
+                let left = left.unwrap();
+                let told = match folder {
+                    true => left.named.iter().any(|l| l.why == Why::Changed),
+                    false => left == LeftOut::whole(Why::Changed),
+                };
+                assert_eq!(told, replaced, "{case}");
+                let parts = |dir| fs::read_dir(dir).into_iter().flatten().flatten();
+                let part = parts(&dir).find(|e| e.file_name().as_bytes().starts_with(b".reprise"));
+                assert!(part.is_none(), "{case}: {part:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_move_off_fat_takes_an_original_the_kernel_read_in_again_meanwhile() {
         for (fs, goes) in [(0x4d44, true), (0xef53, false)] {
             for name in ["a.txt", "dir"] {

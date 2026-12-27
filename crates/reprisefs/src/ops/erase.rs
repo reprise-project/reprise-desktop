@@ -273,6 +273,7 @@ pub(super) fn remove_tree_at(
 ) -> io::Result<bool> {
     let keep_going = failed.is_some();
     let dev = Mount::of(parent)?;
+    let share = made.is_some() && super::unfit::on_share(parent);
     let mut stack = vec![level(parent, name, dev, made, tree)?];
     // The id names the top only.
     let tree = match tree {
@@ -307,7 +308,9 @@ pub(super) fn remove_tree_at(
                         }
                         Err(e) => settle(&mut failed, under(&stack, &child), e)?,
                     }
-                } else if entry.is_some_and(|e| changed(at, &child, e.id())) {
+                } else if entry
+                    .is_some_and(|e| changed(super::at::still_as_read(at, &child, e.id(), share)))
+                {
                     if let Some(f) = failed.as_deref_mut() {
                         f.left.add(under(&stack, &child), Why::Changed);
                     }
@@ -489,16 +492,9 @@ fn open_built(at: BorrowedFd, name: &CStr, dev: Mount, id: Option<FileId>) -> io
     open_at(held.as_fd(), c".", libc::O_RDONLY | libc::O_DIRECTORY)
 }
 
-fn changed(dir: BorrowedFd, name: &CStr, id: &Ident) -> bool {
-    differs(super::at::stat_at_now(dir, name), id, &proc_path(dir).join(os(name)))
-}
-
-/// One whose stat failed counts as changed, so nothing unverified is removed, unless it is gone.
-fn differs(now: io::Result<libc::stat>, id: &Ident, path: &Path) -> bool {
-    match now {
-        Ok(st) => !id.still(&Ident::of_stat(&st), path),
-        Err(e) => e.kind() != io::ErrorKind::NotFound,
-    }
+/// True also after a look that failed, so nothing unverified is removed, unless the entry is gone.
+fn changed(still: io::Result<bool>) -> bool {
+    still.map_or_else(|e| e.kind() != io::ErrorKind::NotFound, |still| !still)
 }
 
 fn os(name: &CStr) -> &std::ffi::OsStr {
@@ -645,18 +641,9 @@ mod tests {
 
     #[test]
     fn an_entry_whose_stat_fails_counts_as_changed_unless_it_is_gone() {
-        let t = tempfile::tempdir().unwrap();
-        let file = t.path().join("a.txt");
-        std::fs::write(&file, "a").unwrap();
-        let id = Ident::of(&std::fs::symlink_metadata(&file).unwrap());
-        let dir = std::fs::File::open(t.path()).unwrap();
-        let st = || stat_at(dir.as_fd(), c"a.txt");
-        assert!(!differs(st(), &id, &file), "unchanged");
-        assert!(differs(Err(io::Error::from_raw_os_error(libc::EIO)), &id, &file));
-        assert!(differs(Err(io::Error::from_raw_os_error(libc::ESTALE)), &id, &file));
-        assert!(!differs(Err(io::Error::from(io::ErrorKind::NotFound)), &id, &file));
-        std::fs::write(&file, "resaved").unwrap();
-        assert!(differs(st(), &id, &file));
+        let failed = |errno| changed(Err(io::Error::from_raw_os_error(errno)));
+        assert!(failed(libc::EIO) && failed(libc::ESTALE));
+        assert!(!failed(libc::ENOENT));
     }
 
     /// `top` in `dir` with folders named `d` nested `depth` deep in it, past what a path can name.
