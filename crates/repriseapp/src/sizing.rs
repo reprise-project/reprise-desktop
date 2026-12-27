@@ -167,11 +167,16 @@ impl Fit {
         text: u32,
     ) -> Fit {
         let pick = natural;
-        // A maximized, snapped or full-screen window keeps the compositor's size.
-        let zoned = self.stated && text == self.text;
-        let natural = natural.filter(|_| self.at_pick() && !zoned);
+        let natural = natural.filter(|_| self.at_pick());
         let (base, base_text) = self.given.unwrap_or((self.size, self.text));
         let grown = |(w, h): (i32, i32)| (w.max(min.0), h.max(min.1));
+        // A maximized, snapped or full-screen window keeps the compositor's size; `text` stays that
+        // of the size it goes back to.
+        if self.stated && max.is_none() {
+            let size = grown(base);
+            let given = (size != base).then_some((base, base_text));
+            return Fit { size, own: self.own || size != self.size, given, ..self };
+        }
         let (size, given) = match (max, natural, pick) {
             (None, None, Some(pick)) if base_text != text => {
                 (grown(rescaled(base, base_text, text, pick)), Some((base, base_text)))

@@ -1315,15 +1315,21 @@ fn a_snapped_window_keeps_its_zone_size_when_the_bounds_change() {
 }
 
 #[test]
-fn a_snapped_window_keeps_its_zone_size_when_its_minimum_changes() {
+fn a_snapped_window_keeps_its_zone_size_when_its_minimum_or_the_text_size_changes() {
     let ask = |w, h| (Some(w), Some(h));
     let held = explorer_opened().configured((None, None), SCALE1, false, false);
-    let snapped = held.configured(ask(944, 1002), SCALE1, false, true);
-    let more = snapped.refitted((240, 280), None, Some((1912, 1016)), 100);
-    assert_eq!(more.size, (944, 1002));
-    let less = more.refitted((120, 60), None, Some((1912, 1016)), 100);
-    assert_eq!(less.size, (944, 1002));
-    let unsnapped = less.configured(ask(1904, 1002), SCALE1, false, false);
+    let mut snapped = held.configured(ask(944, 1002), SCALE1, false, true);
+    for (min, pick, text, size) in [
+        ((240, 280), (1912, 1016), 100, (944, 1002)),
+        ((120, 60), (1912, 1016), 100, (944, 1002)),
+        ((240, 120), (1200, 700), 200, (944, 1002)),
+        ((1000, 120), (1200, 700), 200, (1000, 1002)),
+        ((120, 60), (600, 350), 100, (944, 1002)),
+    ] {
+        snapped = snapped.refitted(min, None, Some(pick), text);
+        assert_eq!(snapped.size, size, "{min:?} at {text}%");
+    }
+    let unsnapped = snapped.configured(ask(1904, 1002), SCALE1, false, false);
     assert_follows_its_pick(unsnapped);
 }
 
