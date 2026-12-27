@@ -13,7 +13,7 @@ use reprisekit::classic::widgets::CheckState;
 use reprisekit::controls::filesheet;
 pub use reprisekit::controls::filesheet::{
     ADV_CANCEL, ADV_OK, ADVANCED, ATTR_CANCEL, ATTR_OK, ATTR_SIZE, BIN_SHEET_H, CHANGE, Facts,
-    ICON_PX, READ_ONLY, RESTORE, SHEET_W, attr_tree_picked, bin_page, calculating, general_page,
+    ICON_PX, RESTORE, SHEET_W, attr_tree_picked, bin_page, calculating, general_page,
 };
 use reprisekit::controls::form::{Form, OK};
 use reprisekit::controls::propsheet::PropSheet;
