@@ -1,5 +1,5 @@
 use super::*;
-use repriseapp::{Frame, FrameCheck, KeyInput, Offered};
+use repriseapp::{Frame, FrameCheck, KeyInput, Offered, check_wheel_for_tests};
 use reprisebus::testsession::TestDir as _;
 use reprisekit::access::accesskit::Role;
 use reprisekit::classic::widgets::FIELD_PAD;
@@ -1209,14 +1209,14 @@ fn typing_with_the_list_on_a_popup_draws_the_field_alone() {
     typing(glass_in(reprisekit::glass::Style::Glass, false), 200, true);
 }
 
-/// The wheel, a hover between two of its turns and a drag of the bar's thumb, each frame compared
-/// with a whole one ([`repriseapp::FrameCheck`]). The frames that moved what they keep.
+/// The wheel and a drag of the bar's thumb, each frame compared with a whole one
+/// ([`repriseapp::FrameCheck`]). The frames that moved what they keep.
 fn scroll_through(
     ctx: &mut Ctx,
     mode: reprisekit::controls::shellview::Mode,
     tasks: bool,
-    target: reprisekit::raster::Target,
-) -> usize {
+) -> [usize; 2] {
+    use reprisekit::raster::{Order, Subpixel, Target, Turn};
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..150 {
         dir.file(format!("Report {i} gj.txt"), "x");
@@ -1233,32 +1233,7 @@ fn scroll_through(
         ex.view_layout(ex.layout(ctx).view, ctx)
     };
     let sl = lay_of(&app, ctx);
-    let (x, y) = (sl.body.x + 60, sl.body.y + 90);
-    let point = |p| Event::Pointer(p);
-    let turn = |notches: i32| {
-        let (v120, rows) = ((0, 120 * notches), 3 * notches);
-        let (lines, mods) = ((0, rows), Default::default());
-        let wheel = PointerInput::Wheel { x, y, v120, lines, mods };
-        (point(wheel), point(PointerInput::Scroll { x, y, rows }))
-    };
-    let mut frames = FrameCheck::new(&mut app, MAIN, target, ctx);
-    let mut moved = 0;
-    let mut show = |app: &mut Lazy, before: &[Event], ev: Event, ctx: &mut Ctx| {
-        for ev in before {
-            frames.hear(app, ev.clone(), ctx);
-        }
-        moved += usize::from(matches!(frames.event(app, ev, ctx), Frame::Scrolled(..)));
-    };
-    show(&mut app, &[], point(PointerInput::Motion { x, y }), ctx);
-    for notches in [1, 1, 2, -1] {
-        let (wheel, scroll) = turn(notches);
-        show(&mut app, &[wheel], scroll, ctx);
-    }
-    let ((wheel, scroll), (again, back)) = (turn(1), turn(-2));
-    let hover = point(PointerInput::Motion { x: x + 9, y: y + 40 });
-    show(&mut app, &[wheel, scroll, hover, again], back, ctx);
-    let (wheel, home) = turn(-2);
-    show(&mut app, &[wheel], home, ctx);
+    let wheel = check_wheel_for_tests(&mut app, MAIN, (sl.body.x + 60, sl.body.y + 90), ctx);
 
     let sl = lay_of(&app, ctx);
     let (bar, along) = match mode {
@@ -1268,27 +1243,26 @@ fn scroll_through(
     let (bx, by) = (bar.x + bar.width.min(bar.height) / 2, bar.y + bar.width.min(bar.height) / 2);
     // Past the arrow, on the thumb's first px.
     let at = |n: i32| (bx + along.0 * n, by + along.1 * n);
-    let (gx, gy) = at(16);
-    let press = PointerInput::Press {
-        x: gx,
-        y: gy,
-        button: repriseapp::BTN_LEFT,
-        time: 0,
-        mods: Default::default(),
-    };
-    show(&mut app, &[], point(PointerInput::Motion { x: gx, y: gy }), ctx);
-    show(&mut app, &[], point(press), ctx);
-    for n in [17, 19, 22, 60, 20] {
-        let (x, y) = at(n);
-        show(&mut app, &[], point(PointerInput::Motion { x, y }), ctx);
+    let motion = |(x, y)| Event::Pointer(PointerInput::Motion { x, y });
+    let (x, y) = at(16);
+    let (button, mods) = (BTN_LEFT, Default::default());
+    let mut drag = 0;
+    for fraction in [1.0, 1.5] {
+        let target = Target::client(Subpixel::Rgb, Order::Rgb, Turn::Normal, fraction);
+        let mut frames = FrameCheck::new(&mut app, MAIN, target, ctx);
+        let press = Event::Pointer(PointerInput::Press { x, y, button, time: 0, mods });
+        let release = Event::Pointer(PointerInput::Release { x, y, button, mods });
+        let moves = [17, 19, 22, 60, 20, 16].map(|n| motion(at(n)));
+        for ev in [motion((x, y)), press].into_iter().chain(moves).chain([release]) {
+            drag += usize::from(matches!(frames.event(&mut app, ev, ctx), Frame::Scrolled(..)));
+        }
     }
-    moved
+    [wheel, drag]
 }
 
 #[test]
 fn a_scrolled_view_moves_its_rows_and_draws_the_rest_as_a_whole_frame_does() {
     use reprisekit::glass::Style;
-    use reprisekit::raster::{Order, Subpixel, Target, Turn};
     // The task pane, or the folders in its place, stands beside the view.
     for (look, mut ctx, tasks) in [
         ("Classic", plain(Interface::Classic), false),
@@ -1298,12 +1272,8 @@ fn a_scrolled_view_moves_its_rows_and_draws_the_rest_as_a_whole_frame_does() {
     ] {
         ctx.size = (620, 430);
         for mode in [Mode::Details, Mode::List, Mode::Icons] {
-            // 1.25 and 2 draw as 1.5 does.
-            for fraction in [1.0, 1.5] {
-                let target = Target::client(Subpixel::Rgb, Order::Rgb, Turn::Normal, fraction);
-                let moved = scroll_through(&mut ctx, mode, tasks, target);
-                assert!(moved >= 6, "{look}, {mode:?} at {fraction}: {moved} frames");
-            }
+            let [wheel, drag] = scroll_through(&mut ctx, mode, tasks);
+            assert!(wheel >= 12 && drag >= 4, "{look}, {mode:?}: {wheel} turns, {drag} drags");
         }
     }
 }

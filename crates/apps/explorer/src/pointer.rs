@@ -1320,14 +1320,11 @@ impl Explorer {
             || self.tip.is_some()
             || self.address.combo.open.is_some()
             || self.address.combo.completing();
-        match self.sv.scrolled(&sl, &was).filter(|_| !covered) {
-            Some((mut by, rects)) => {
-                // The panes and the frame are painted over the view's ring.
-                by.area = by.area.intersect(&lay.view.inset(FIELD_PAD));
-                Reply::scrolled(by, rects)
-            }
-            None => Reply::redraw(),
-        }
+        Reply::scrolled(self.sv.scrolled(&sl, &was).filter(|_| !covered).map(|(mut by, rects)| {
+            // The panes and the frame are painted over the view's ring.
+            by.area = by.area.intersect(&lay.view.inset(FIELD_PAD));
+            (by, rects)
+        }))
     }
 
     fn scroll_across(&mut self, x: i32, y: i32, cols: i32, ctx: &mut Ctx) -> Reply {

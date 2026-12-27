@@ -98,7 +98,7 @@ fn a_reply_names_what_changed_beside_the_answers_joined_to_it() {
 
     let (row, foot) = (Rect::new(0, 40, 80, 9), Rect::new(0, 50, 80, 10));
     let by = Scrolled { area: Rect::new(0, 0, 80, 60), dx: 0, dy: -10 };
-    let turn = || Reply::scrolled(by, vec![foot]);
+    let turn = || Reply::scrolled(Some((by, vec![foot])));
     let both = turn().and(Reply::changed(vec![row]));
     assert_eq!((both.scrolled, &both.changed), (Some(by), &vec![foot, row]));
     assert!(both.names() && both.draws());
