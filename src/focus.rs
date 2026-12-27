@@ -1662,6 +1662,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn start_and_the_history_open_beside_the_keyboard_while_a_fullscreen_window_covers_the_bar() {
+        for style in ["classic", "blue", "glass"] {
+            let mut two = TwoScreens::with(&format!(
+                "startmenu_style = \"{style}\"\n[taskbar]\nall_displays = false\n\
+                 [[outputs]]\nname = \"TEST-1\"\nprimary = true\n"
+            ));
+            for (typed_in, at) in [(two.work.id, 1), (two.show.id, 0)] {
+                two.h.state.focus_window(typed_in);
+                two.h.state.toggle_start_from_keys();
+                let s = &two.h.state;
+                assert_eq!(s.menu_output().as_ref(), Some(&two.outputs[at]), "{style}");
+                let tree = (s.menus.first().map(|m| m.tree))
+                    .or(s.start_panel.as_ref().map(|v| v.tree))
+                    .unwrap();
+                let shown = reprisescene::output_rect(&two.outputs[at]);
+                let corner = s.scene.position(tree).expect("placed");
+                assert!(shown.contains(corner), "{style}: {corner:?} on {shown:?}");
+                two.h.state.close_start();
+                crate::notifycenter::toggle_answering(&mut two.h.state);
+                let history = crate::notifycenter::open_on(&two.h.state);
+                assert_eq!(history.as_ref(), Some(&two.outputs[at]), "the history");
+                crate::notifycenter::close(&mut two.h.state);
+            }
+        }
+    }
+
+    #[test]
     fn the_taskbar_shows_over_a_fullscreen_window_while_it_has_the_keyboard() {
         let mut two = TwoScreens::new();
         for leave in [State::leave_bar_keys, State::end_bar_keys] {

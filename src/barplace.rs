@@ -51,8 +51,12 @@ impl BarPlacement {
         }
     }
 
+    /// With no bar on the output Start stands at its edge.
     pub fn start_dock(&self, dock: StartMenuDock) -> (StartMenuDock, Rect) {
-        if self.is_hidden() { (StartMenuDock::OnTop, self.reserved) } else { (dock, self.shown) }
+        match self.is_hidden() || self.thickness == 0 {
+            true => (StartMenuDock::OnTop, self.reserved),
+            false => (dock, self.shown),
+        }
     }
 }
 
@@ -590,12 +594,14 @@ mod tests {
             "hidden, its two inner columns"
         );
         assert_eq!(on_output(&at(Edge::Right, 1.0), SCREEN), Rect::new(0, 0, 2, 600));
-        let hidden = at(Edge::Left, 1.0);
-        assert_eq!(
-            hidden.start_dock(StartMenuDock::Into(4)),
-            (StartMenuDock::OnTop, hidden.reserved),
-            "a hidden side bar's menu stands on its line"
-        );
+        for (bar, what) in [(at(Edge::Left, 1.0), "hidden"), (place(SCREEN, Edge::Left, 0), "none")]
+        {
+            assert_eq!(
+                bar.start_dock(StartMenuDock::Into(4)),
+                (StartMenuDock::OnTop, bar.reserved),
+                "{what}: Start stands on its line"
+            );
+        }
     }
 
     #[test]
