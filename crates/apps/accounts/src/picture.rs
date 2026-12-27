@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use repriseapp::decode::Decoders;
+use repriseapp::decode::{Budget, Decoders};
 use reprisekit::art::userpic::{self, Picture};
 use reprisekit::controls::userpicture::PREVIEW_PX;
 use reprisekit::interface::Interface;
@@ -52,7 +52,8 @@ fn decode(path: &Path) -> Option<Canvas> {
     if !meta.is_file() || meta.len() > MAX_BYTES || meta.len() == 0 {
         return None;
     }
-    let d = Decoders::default_set().decode_file(path, (DECODE_MAX, DECODE_MAX))?;
+    let d =
+        Decoders::default_set().decode_file(path, (DECODE_MAX, DECODE_MAX), Budget::THUMBNAIL)?;
     Some(d.canvas)
 }
 
