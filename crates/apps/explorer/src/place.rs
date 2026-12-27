@@ -651,6 +651,8 @@ pub struct Listed {
     pub extract_to: Option<PathBuf>,
     /// How many items a folder holds that are left out as they are hidden.
     pub hidden: usize,
+    /// What the reading took.
+    pub took: std::time::Duration,
 }
 
 impl Listed {
@@ -672,6 +674,7 @@ impl Listed {
             zip_writes: self.zip_writes,
             extract_to: self.extract_to.clone(),
             hidden: self.hidden,
+            took: self.took,
         }
     }
 }

@@ -6,13 +6,19 @@
 //! the [`Watch`] drops. Adding a folder walks its path, which blocks on a dead mount, so
 //! [`Watch::watch`] hands the add to the host as an [`Adder`] to run off its loop, and
 //! [`Watch::watch_all_later`] as an [`AllAdder`].
+//!
+//! inotify tells nothing of what another computer does in a share's folder, so there
+//! [`Adder::run_then_ask`] goes on to ask the server.
 
+use crate::listing::statx;
+use crate::places::{Mount, mount_by_id};
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
 use reprisebus::mutex::lock;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -32,6 +38,39 @@ pub fn settle(since_wake: Option<Duration>) -> Duration {
 /// two wakes.
 pub fn settle_with(since_wake: Option<Duration>, first: Duration, gap: Duration) -> Duration {
     since_wake.map_or(first, |t| first.max(gap.saturating_sub(t)))
+}
+
+/// The pause before a server is asked again for the time of the folder shown.
+const ASK_EVERY: Duration = Duration::from_secs(5);
+
+/// sshfs tells and lists what it knew for up to 20 s: asked sooner, it could tell a new time and
+/// then list the folder as it was.
+const ASK_SSHFS: Duration = Duration::from_secs(21);
+
+/// The pause after a question that took `asked` or a listing that took `read`: a server spends
+/// little of its time on them, and one that was slow once is asked again within a minute.
+fn pause(every: Duration, asked: Duration, read: Duration) -> Duration {
+    every.max((asked * 20).max(read * 4).min(Duration::from_secs(60)))
+}
+
+/// The time of `dir` in seconds and nanoseconds. Its server is asked, as the kernel remembers one,
+/// for an NFS share a minute.
+fn folder_time(dir: &Path) -> Option<(i64, u32)> {
+    // The `.` has a link followed and an automount point mounted.
+    let said = statx(&dir.join("."), libc::AT_STATX_FORCE_SYNC, libc::STATX_MTIME)?;
+    Some((said.stx_mtime.tv_sec, said.stx_mtime.tv_nsec))
+}
+
+/// How often the server of `dir`, which is on `mount`, is asked. None on a drive of this computer,
+/// on a phone, which gvfs mounts too, and on a share that the kernel mounts by SMB.
+fn ask_every(mount: &Mount, dir: &Path) -> Option<Duration> {
+    let share = match mount.is_gvfs() {
+        true => crate::netshare::address_of(dir).is_some(),
+        // Kernel SMB lists from memory for as long as somebody asks, F5 included.
+        false => mount.is_network() && !matches!(mount.fs, b"cifs" | b"smb3"),
+    };
+    let sshfs = mount.fs == b"fuse.sshfs";
+    share.then_some(if sshfs { ASK_SSHFS } else { ASK_EVERY })
 }
 
 /// Hands `note` what is queued by now, which makes one change with the event before it: `inotify`
@@ -188,6 +227,9 @@ pub struct Watch {
     shared: Arc<Mutex<Shared>>,
     changed: Arc<AtomicBool>,
     wake: Wake,
+    hidden: bool,
+    /// Tells [`Adder::keep_asking`] each [`Watch::hide`], and by its end that the view moved on.
+    asker: Option<Sender<bool>>,
 }
 
 /// What the watch thread calls once a change has settled: the host wakes its loop.
@@ -243,7 +285,7 @@ impl Watch {
                 last_wake = Some(Instant::now());
             }
         })?;
-        Ok(Watch { watches, shared, changed, wake })
+        Ok(Watch { watches, shared, changed, wake, hidden: false, asker: None })
     }
 
     /// Watch `dir` instead of whatever was being watched, once the returned [`Adder`] runs, and
@@ -252,6 +294,9 @@ impl Watch {
     /// inotify watch.
     pub fn watch(&mut self, dir: &Path) -> Adder {
         self.clear();
+        let (asker, hidden) = channel();
+        _ = asker.send(self.hidden);
+        self.asker = Some(asker);
         let mut shared = lock(&self.shared);
         shared.shown = Some(Shown {
             dir: dir.to_path_buf(),
@@ -266,6 +311,8 @@ impl Watch {
             shared: self.shared.clone(),
             generation: shared.generation,
             dir: dir.to_path_buf(),
+            changed: Arc::downgrade(&self.changed),
+            hidden,
             wake: self.wake.clone(),
             #[cfg(test)]
             after_first_add: None,
@@ -302,12 +349,22 @@ impl Watch {
 
     /// Stop watching anything.
     pub fn clear(&mut self) {
+        self.asker = None;
         let mut shared = lock(&self.shared);
         let generation = shared.generation + 1;
         let old = std::mem::replace(&mut *shared, Shared { generation, ..Shared::default() });
         drop(shared);
         for wd in old.wds.into_iter().chain(old.stale) {
             let _ = self.watches.remove(wd);
+        }
+    }
+
+    /// Whether nobody can see the folder: its server is asked nothing until somebody can again,
+    /// then at once when a question is due.
+    pub fn hide(&mut self, hidden: bool) {
+        self.hidden = hidden;
+        if let Some(asker) = &self.asker {
+            _ = asker.send(hidden);
         }
     }
 
@@ -370,6 +427,8 @@ pub struct Adder {
     shared: Arc<Mutex<Shared>>,
     generation: u64,
     dir: PathBuf,
+    changed: std::sync::Weak<AtomicBool>,
+    hidden: Receiver<bool>,
     wake: Wake,
     /// Runs between the folder's own add and its taking its place among the watches.
     #[cfg(test)]
@@ -380,6 +439,53 @@ impl Adder {
     /// Watches the folder, then every folder above it. A folder gone before its descriptor was kept
     /// (the thread could not claim its events) is gone.
     pub fn run(mut self) {
+        self.add();
+    }
+
+    /// [`Adder::run`], then on a share reports a change at each new time that the server tells, and
+    /// once anyway where `again` is true. The listing took `read`. With no `again` it asks nothing.
+    pub fn run_then_ask(mut self, read: Duration, again: Option<bool>) {
+        let info = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+        let mount = crate::ops::mount_of(&self.dir, true).and_then(|m| mount_by_id(&info, m.id));
+        let every = mount.and_then(|m| ask_every(&m, &self.dir));
+        let known = every.and_then(|_| folder_time(&self.dir));
+        self.add();
+        if let (Some(every), Some(again)) = (every, again) {
+            self.keep_asking(every, read, known, again);
+        }
+    }
+
+    /// Ends with the first change: the listing that this brings starts the next one, after a pause.
+    /// Without a `known` time, as after no answer, any time is a new one.
+    fn keep_asking(self, every: Duration, read: Duration, known: Option<(i64, u32)>, again: bool) {
+        let mut hidden = false;
+        let mut due = Instant::now() + pause(every, Duration::ZERO, read);
+        loop {
+            let left = due.saturating_duration_since(Instant::now());
+            match self.hidden.recv_timeout(if hidden { Duration::MAX } else { left }) {
+                Ok(now) => {
+                    hidden = now;
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            let begun = Instant::now();
+            let time = folder_time(&self.dir);
+            due = Instant::now() + pause(every, begun.elapsed(), Duration::ZERO);
+            if time.is_some() && (time != known || again) {
+                break;
+            }
+        }
+        if self.current(&lock(&self.shared))
+            && let Some(changed) = self.changed.upgrade()
+        {
+            changed.store(true, Ordering::SeqCst);
+            (self.wake)();
+        }
+    }
+
+    fn add(&mut self) {
         let gone = self.add_levels() && !self.dir.is_dir();
         let mut shared = lock(&self.shared);
         if !self.current(&shared) {
@@ -636,6 +742,90 @@ mod tests {
             .expect("fdinfo")
             .flatten()
             .any(|fd| std::fs::read_to_string(fd.path()).is_ok_and(|s| s.contains(&entry)))
+    }
+
+    #[test]
+    fn only_the_server_of_a_share_is_asked() {
+        let info = b"36 1 8:2 / / rw - ext4 /dev/sda2 rw\n\
+            40 36 8:17 / /media rw - fuseblk /dev/sdb1 rw\n\
+            50 36 0:60 / /exports rw - nfs4 nas:/exports rw\n\
+            51 36 0:61 / /nas rw - cifs //nas/public rw\n\
+            52 36 0:62 / /home/ann/nas rw - fuse.sshfs ann@nas:/ rw\n\
+            60 36 0:70 / /run/user/1000/gvfs rw - fuse.gvfsd-fuse gvfsd-fuse rw\n";
+        for (id, dir, every) in [
+            (36, "/home", None),
+            (40, "/media", None),
+            (50, "/exports", Some(ASK_EVERY)),
+            (51, "/nas/Letters", None),
+            (52, "/home/ann/nas", Some(ASK_SSHFS)),
+            (60, "/run/user/1000/gvfs/smb-share:server=nas,share=public/a", Some(ASK_EVERY)),
+            (60, "/run/user/1000/gvfs/mtp:host=Phone/DCIM", None),
+        ] {
+            let mount = mount_by_id(info, id).unwrap();
+            assert_eq!(ask_every(&mount, Path::new(dir)), every, "{dir}");
+        }
+    }
+
+    #[test]
+    fn a_pause_is_as_long_as_the_server_is_slow_and_a_minute_at_most() {
+        for (asked, read, rest) in [(0, 0, 5), (0, 1, 5), (1, 0, 20), (8, 0, 60), (0, 10, 40)] {
+            let [asked, read, rest] = [asked, read, rest].map(Duration::from_secs);
+            assert_eq!(pause(ASK_EVERY, asked, read), rest, "{asked:?} {read:?}");
+        }
+    }
+
+    #[test]
+    fn a_server_is_asked_only_for_a_folder_that_can_be_seen_and_told_of_only_when_it_changed() {
+        use reprisebus::testsession::{StoppedMount, alone_with_mounts};
+        use std::sync::atomic::{AtomicU64, AtomicUsize};
+        const EVERY: Duration = Duration::from_millis(20);
+        if !alone_with_mounts() {
+            return;
+        }
+        let share = tempfile::tempdir().unwrap();
+        let time = Arc::new(AtomicU64::new(1));
+        let _server = StoppedMount::remembered(share.path(), time.clone());
+        let window = || {
+            let wakes = Arc::new(AtomicUsize::new(0));
+            let woken = wakes.clone();
+            (Watch::new(move || _ = woken.fetch_add(1, Ordering::SeqCst)).unwrap(), wakes)
+        };
+        let ((mut seen, wakes), (mut hidden, _), (mut slow, _)) = (window(), window(), window());
+        // The thread gives the number of its questions once the view moved on.
+        let list = |watch: &mut Watch, read: Duration, known: Option<(i64, u32)>| {
+            let add = watch.watch(share.path());
+            std::thread::spawn(move || {
+                add.keep_asking(EVERY, read, known, false);
+                crate::listing::tests::STATX_CALLS.take().len() as u128
+            })
+        };
+        let known = || folder_time(share.path());
+
+        let begun = Instant::now();
+        let quiet = list(&mut seen, Duration::ZERO, known());
+        let read = Duration::from_millis(125);
+        let told = list(&mut slow, read, None);
+        until("the first time is told", || slow.take_changed());
+        assert!(begun.elapsed() >= read * 4);
+        assert_eq!(told.join().unwrap(), 1);
+        hidden.hide(true);
+        list(&mut hidden, Duration::ZERO, known());
+        let next = list(&mut seen, Duration::ZERO, known());
+        let asked = quiet.join().unwrap();
+        let most = begun.elapsed().as_millis() / EVERY.as_millis();
+        assert!((2..=most).contains(&asked), "{asked} questions of {most}");
+        assert_eq!(wakes.load(Ordering::SeqCst), 0);
+
+        time.store(2, Ordering::SeqCst);
+        until("the new time is told", || seen.take_changed());
+        next.join().unwrap();
+        assert!(!hidden.changed());
+        hidden.hide(false);
+        until("the new time is told", || hidden.take_changed());
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        let last = list(&mut seen, Duration::ZERO, known());
+        seen.clear();
+        last.join().unwrap();
     }
 
     #[test]

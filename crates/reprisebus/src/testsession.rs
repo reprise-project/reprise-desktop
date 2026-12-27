@@ -4,7 +4,7 @@
 //! writes the user's session. The system data folder links the machine's [`MIME`].
 
 use crate::testbus::CEILING;
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -200,7 +200,7 @@ pub fn alone_with_mounts() -> bool {
     // Without `--fork`, unshare becomes the test, so killing the child kills the test.
     const UNSHARE: [&str; 4] = ["unshare", "--user", "--map-root-user", "--mount"];
     if std::env::var_os(ALONE).is_some() {
-        let mounted = StoppedMount::try_over(&std::env::temp_dir());
+        let mounted = StoppedMount::try_over(&std::env::temp_dir(), c"stopped");
         return mounted.map_err(|e| no_mounts(&format!("no FUSE mount here: {e}"))).is_ok();
     }
     let probe = Command::new(UNSHARE[0]).args(&UNSHARE[1..]).arg("true").status();
@@ -288,25 +288,25 @@ impl StoppedMount {
     /// Behind [`alone_with_mounts`].
     #[track_caller]
     pub fn over(dir: &Path) -> StoppedMount {
-        StoppedMount::try_over(dir).unwrap()
+        StoppedMount::try_over(dir, c"stopped").unwrap()
     }
 
-    /// One that answers as a share does: the kernel remembers for an hour what the `stat` of its
-    /// file `a.txt` said, whose length is `len` on the server.
+    /// A share whose `stat`s the kernel remembers for an hour while `len` has one digit. On the
+    /// server `len` is the length of every file, its last digit the folder's time and only name.
     #[track_caller]
     pub fn remembered(dir: &Path, len: Arc<AtomicU64>) -> StoppedMount {
-        let mount = StoppedMount::over(dir);
+        let mount = StoppedMount::try_over(dir, c"http://nas/").unwrap();
         let device = mount.device.as_ref().unwrap().try_clone().unwrap();
         std::thread::spawn(move || serve(device, &len));
         mount
     }
 
-    fn try_over(dir: &Path) -> std::io::Result<StoppedMount> {
+    fn try_over(dir: &Path, source: &CStr) -> std::io::Result<StoppedMount> {
         use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
         let device = File::options().read(true).write(true).open("/dev/fuse")?;
         let dir = CString::new(dir.as_os_str().as_bytes())?;
         let options = format!("fd={},rootmode=40000,user_id=0,group_id=0\0", device.as_raw_fd());
-        let (name, kind, options) = (c"stopped".as_ptr(), c"fuse".as_ptr(), options.as_ptr());
+        let (name, kind, options) = (source.as_ptr(), c"fuse".as_ptr(), options.as_ptr());
         // SAFETY: every pointer is a NUL-terminated string that outlives the call.
         match unsafe { libc::mount(name, dir.as_ptr(), kind, 0, options.cast()) } {
             0 => Ok(StoppedMount { dir, device: Some(device) }),
@@ -330,22 +330,31 @@ fn serve(mut device: File, len: &AtomicU64) {
     while device.read(&mut ask).is_ok() {
         let word = |i: usize| u64::from_ne_bytes(ask[i * 8..][..8].try_into().unwrap());
         let (opcode, unique, node) = (word(0) >> 32, word(1), word(2));
+        let len = len.load(Relaxed);
+        let valid = if len < 10 { HOUR } else { 0 };
         let attr = |node| {
             let mode = if node == FILE { libc::S_IFREG | 0o644 } else { libc::S_IFDIR | 0o755 };
-            [node, len.load(Relaxed), 0, 0, 0, 0, 0, u64::from(mode) << 32, 1, 0, 0]
+            [node, len, 0, 0, len % 10, 0, 0, u64::from(mode) << 32, 1, 0, 0]
         };
         let answer = match opcode {
             // LOOKUP
-            1 => [&[FILE, 0, HOUR, HOUR, 0], &attr(FILE)[..]].concat(),
+            1 => [&[FILE, 0, valid, valid, 0], &attr(FILE)[..]].concat(),
             // FORGET
             2 => continue,
             // GETATTR
-            3 => [&[HOUR, 0], &attr(node)[..]].concat(),
+            3 => [&[valid, 0], &attr(node)[..]].concat(),
             // INIT, version 7.31
             26 => vec![7 | 31 << 32, 0, 4096 << 32, 1, 0, 0, 0, 0],
+            // OPENDIR
+            27 => vec![0, 0],
+            // READDIR, from the start
+            28 if word(6) == 0 => {
+                let name = u64::from_ne_bytes([b'0' + (len % 10) as u8, 0, 0, 0, 0, 0, 0, 0]);
+                vec![FILE, 1, 1 | u64::from(libc::DT_REG) << 32, name]
+            }
             _ => Vec::new(),
         };
-        let error = if answer.is_empty() { -libc::ENOSYS } else { 0 };
+        let error = if answer.is_empty() && opcode != 28 { -libc::ENOSYS } else { 0 };
         let size = 16 + 8 * answer.len() as u64;
         let answer = [&[size | u64::from(error as u32) << 32, unique], &answer[..]].concat();
         let bytes: Vec<u8> = answer.iter().flat_map(|word| word.to_ne_bytes()).collect();
