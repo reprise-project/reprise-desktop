@@ -2188,6 +2188,7 @@ const DIALOGS: [(&str, fn()); 5] = [
 ];
 
 fn main() {
+    reprisefs::malloc::pin_mmap_threshold();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let version = env!("CARGO_PKG_VERSION");
     let dialogs = DIALOGS.map(|(word, _)| word);
