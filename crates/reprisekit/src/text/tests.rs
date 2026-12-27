@@ -1461,11 +1461,8 @@ fn shown_exact_escapes_what_draws_nothing_and_keeps_the_rest() {
         shown_exact("\u{34f}\u{fe0f}\u{e0100}\u{180b}\u{17b4}\u{3164}\u{2800}"),
         r"\u{34f}\u{fe0f}\u{e0100}\u{180b}\u{17b4}\u{3164}\u{2800}"
     );
-    assert_eq!(
-        shown_exact(r"\u{41}"),
-        r"\u{5c}u{41}",
-        "a backslash is escaped, so no text reads as an escape"
-    );
+    assert_eq!(shown_exact(r"\u{41}"), r"\u{5c}u{41}", "a backslash that would read as an escape");
+    assert_eq!(shown_exact(r"C:\users\u\"), r"C:\users\u\u{5c}", "one at the end");
     assert_eq!(
         shown_exact("e\u{301}\u{302}\u{303}\u{304}x\u{301}"),
         "e\u{301}\u{302}\\u{303}\\u{304}x\u{301}",
