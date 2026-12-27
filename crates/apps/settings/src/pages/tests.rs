@@ -1000,6 +1000,9 @@ fn controls_grey_with_the_setting_they_need() {
         ),
         (Effects, &["window_open_ms", "window_close_ms"], |s| s.window_animation = false),
         (Effects, &["hover_in_ms", "hover_out_ms"], |s| s.hover_fade = false),
+        (Effects, &["fade_label", "menu_fade_ms", "menu_fade_units"], |s| {
+            s.menu_animation = "none".into()
+        }),
         (Notifications, &notifypage::QUIET_TIMES, |s| s.quiet_hours.clear()),
         (Notifications, &["glass_notification_style"], |s| s.interface = "blue".into()),
         (Taskbar, &REVEAL_CONTROLS, |s| s.taskbar_auto_hide = false),
