@@ -11,9 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use reprisebus::secrets::Secrets;
+use reprisekit::controls::netconnect::Remember;
 use zeroize::Zeroizing;
 
-use super::{Address, Problem};
+use super::{Address, Problem, REQUEST};
 
 /// Posts the requests and then [`Event::Done`]; fails with the system's words when it cannot start.
 pub type Start =
@@ -33,6 +34,8 @@ pub struct Ask {
     pub needs_user: bool,
     /// The server lets a guest in.
     pub guest: bool,
+    /// False for a one-time code and the password of a proxy.
+    pub keeps: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -78,8 +81,7 @@ pub struct Login {
     pub domain: Option<String>,
     /// The last answer was turned down.
     pub retry: bool,
-    /// A Secret Service is there to remember the password.
-    pub can_remember: bool,
+    pub remember: Remember,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,8 +195,9 @@ fn run(
         addr: &addr,
         stored,
         typed: None,
+        request: None,
         asked: 0,
-        can_remember: secrets.is_some(),
+        keyring: secrets.is_some(),
         guest,
         cancelled: false,
         made: false,
@@ -213,22 +216,32 @@ fn run(
     // After the share opens: storing may wait on the keyring's unlock prompt, up to `PROMPT_WAIT`.
     // It ignores `stopped`, which dropping the finished `Connecting` closes.
     if mounted
-        && let (Some(s), Some(c)) = (&secrets, talk.typed.as_ref().filter(|c| c.remember))
-        && let Err(e) = remember(s, &addr, c)
+        && let (Some(s), Some(k)) = (&secrets, talk.typed.as_ref().filter(|k| k.login.remember))
+        && let Err(e) = remember(s, &addr, k)
     {
         log::warn!("could not remember the password for {}: {e}", addr.host);
     }
 }
 
+/// A login that is kept, or can be.
+struct Kept {
+    login: Credentials,
+    /// The words of the request it answers; `None` for any.
+    request: Option<String>,
+}
+
 struct Talk<'a> {
     addr: &'a Address,
     /// The address's password, else the Secret Service's for the server, until it is tried.
-    stored: Option<Credentials>,
-    /// What the person typed last.
-    typed: Option<Credentials>,
+    stored: Option<Kept>,
+    /// What the person typed last for a request whose answer can be kept.
+    typed: Option<Kept>,
+    /// The words of the request the person is answering, while its answer can be kept.
+    request: Option<String>,
     /// Password requests answered so far, a guest login aside.
     asked: usize,
-    can_remember: bool,
+    /// A Secret Service is there.
+    keyring: bool,
     /// A guest login is still to be tried, on the first request that allows one.
     guest: bool,
     /// Cancel came: every later request is turned down unseen.
@@ -334,7 +347,9 @@ impl Talk<'_> {
                 In::Mount(Event::Done(r)) => return r,
                 In::Answer(Answer::Login(c)) if asking == Asking::Login => {
                     asking = Asking::Nothing;
-                    self.typed = Some(c.clone());
+                    if let request @ Some(_) = self.request.take() {
+                        self.typed = Some(Kept { login: c.clone(), request });
+                    }
                     reply(Reply::Login(c));
                 }
                 In::Answer(Answer::Choice(i)) if asking == Asking::Question => {
@@ -356,13 +371,16 @@ impl Talk<'_> {
         if std::mem::take(&mut self.guest) && ask.guest {
             return Some(Reply::Guest);
         }
-        if let Some(s) = self.stored.take() {
+        let answers =
+            |k: &mut Kept| ask.keeps && k.request.as_ref().is_none_or(|r| *r == ask.message);
+        if let Some(s) = self.stored.take_if(answers) {
             self.asked += 1;
-            return Some(Reply::Login(s));
+            return Some(Reply::Login(s.login));
         }
+        self.request = ask.keeps.then(|| ask.message.clone());
         // What the person typed is offered again after a wrong password: gvfs would offer the
         // local account's name each time.
-        let typed = self.typed.as_ref();
+        let typed = self.typed.as_ref().map(|k| &k.login);
         let (domain, user) = self.addr.login().unwrap_or_default();
         let login = Login {
             message: ask.message,
@@ -374,7 +392,11 @@ impl Talk<'_> {
             asks_user: ask.needs_user,
             domain: (self.addr.scheme == "smb").then(|| typed.map_or(domain, |c| c.domain.clone())),
             retry: self.asked > 0,
-            can_remember: self.can_remember,
+            remember: match (ask.keeps, self.keyring) {
+                (false, _) => Remember::Never,
+                (true, false) => Remember::NeedsKeyring,
+                (true, true) => Remember::Offered,
+            },
         };
         self.asked += 1;
         post(Step::Login(login));
@@ -494,9 +516,10 @@ fn answers_within<T: Send + 'static>(
 }
 
 /// The password typed into the address, answered like one typed into the box.
-fn in_address(addr: &Address) -> Option<Credentials> {
+fn in_address(addr: &Address) -> Option<Kept> {
     let (domain, user) = addr.login().unwrap_or_default();
-    Some(Credentials { user, domain, password: addr.password.as_ref()?.0.clone(), remember: false })
+    let password = addr.password.as_ref()?.0.clone();
+    Some(Kept { login: Credentials { user, domain, password, remember: false }, request: None })
 }
 
 /// `stop` ends an unlock prompt.
@@ -504,21 +527,26 @@ fn stored(
     secrets: &Secrets,
     addr: &Address,
     stop: impl Future<Output = ()> + Send,
-) -> Option<Credentials> {
+) -> Option<Kept> {
     let attrs = addr.secret_attributes();
     let query: HashMap<&str, &str> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let found = secrets.lookup(&query, |kept| addr.takes_login(kept), stop)?;
     let get = |k: &str| found.attributes.get(k).cloned().unwrap_or_default();
-    Some(Credentials {
+    let login = Credentials {
         user: get("user"),
         domain: get("domain"),
         password: found.secret,
         remember: false,
-    })
+    };
+    Some(Kept { login, request: found.attributes.get(REQUEST).cloned() })
 }
 
-fn remember(secrets: &Secrets, addr: &Address, c: &Credentials) -> Result<(), String> {
+fn remember(secrets: &Secrets, addr: &Address, kept: &Kept) -> Result<(), String> {
+    let c = &kept.login;
     let mut attrs = addr.secret_attributes();
+    if addr.scheme == "sftp" {
+        attrs.extend(kept.request.clone().map(|r| (REQUEST, r)));
+    }
     if !c.user.is_empty() {
         attrs.insert("user", c.user.clone());
     }
@@ -573,7 +601,7 @@ mod tests {
     #[test]
     fn a_password_in_the_address_answers_the_first_prompt() {
         let addr = Address::parse("smb://WORK;alice:pw@nas/share").unwrap();
-        let c = in_address(&addr).unwrap();
+        let c = in_address(&addr).unwrap().login;
         let told = (c.domain.as_str(), c.user.as_str(), c.password.as_str());
         assert_eq!(told, ("WORK", "alice", "pw"));
         assert!(!c.remember);
@@ -674,15 +702,16 @@ mod tests {
     #[test]
     fn a_login_is_found_whatever_the_case_of_the_servers_name_but_for_its_port_alone() {
         let bus = reprisebus::testbus::bus_with_no_services();
-        let on_port = |server: &str, port: &str| kept("sftp", server, &[("port", port)]);
+        let on_port = |server: &str, port: &str| kept("smb", server, &[("port", port)]);
         let work = &[("domain", "WORK")];
         let logins = vec![
             (kept("smb", "box", &[]), "in small letters", 1),
             (kept("smb", "office", &[]), "saved first", 1),
             (kept("smb", "office", work), "saved last", 2),
-            (on_port("nas", "2222"), "of port 2222", 1),
-            (on_port("pi", "22"), "with its own port", 1),
-            (kept("sftp", "pi", &[]), "without a port", 1),
+            (on_port("nas", "1445"), "gvfs's of port 1445", 1),
+            (kept("smb", "nas:1445", &[]), "of port 1445", 1),
+            (on_port("pi", "445"), "with its own port", 1),
+            (kept("smb", "pi", &[]), "without a port", 1),
         ];
         let (secrets, _fake) = keyring(&bus, logins);
         for (address, password) in [
@@ -690,13 +719,13 @@ mod tests {
             ("smb://box/photos", Some("in small letters")),
             ("smb://other/photos", None),
             ("smb://office/photos", Some("saved last")),
-            ("sftp://nas/", None),
-            ("sftp://nas:2222/", Some("of port 2222")),
-            ("sftp://pi:22/", Some("without a port")),
+            ("smb://nas/photos", None),
+            ("smb://nas:1445/photos", Some("of port 1445")),
+            ("smb://pi:445/photos", Some("without a port")),
         ] {
             let addr = Address::parse(address).unwrap();
             let found = stored(&secrets, &addr, std::future::pending());
-            let found = found.map(|c| c.password.to_string());
+            let found = found.map(|k| k.login.password.to_string());
             assert_eq!(found.as_deref(), password, "{address}");
         }
     }
@@ -708,9 +737,10 @@ mod tests {
         let logins = vec![(of("ann"), "ann's", 1), (of("bob"), "bob's", 2)];
         let (secrets, fake) = keyring(&bus, logins);
         let addr = Address::parse("smb://nas/photos").unwrap();
-        let next = || stored(&secrets, &addr, std::future::pending()).map(|c| c.user);
+        let next = || stored(&secrets, &addr, std::future::pending()).map(|k| k.login.user);
         assert_eq!(next().as_deref(), Some("bob"));
         let ann = Credentials { domain: String::new(), ..creds("ann", "ann's") };
+        let ann = Kept { login: ann, request: Some("Password for nas:".into()) };
         assert_eq!(remember(&secrets, &addr, &ann), Ok(()));
         assert_eq!(next().as_deref(), Some("ann"));
         let state = fake.state.lock();
@@ -718,14 +748,41 @@ mod tests {
         assert_eq!(left, ["bob's", "ann's"]);
     }
 
+    #[test]
+    fn a_login_for_another_port_is_kept_where_gvfs_does_not_look_and_an_sftp_one_with_its_request()
+    {
+        let bus = reprisebus::testbus::bus_with_no_services();
+        let (secrets, _fake) = keyring(&bus, Vec::new());
+        let bob = || Kept { login: creds("bob", "pw"), request: Some("Password:".into()) };
+        // What gvfs asks the keyring for before it asks here, for an address without a port.
+        let gvfs = |protocol: &str| {
+            let query = kept(protocol, "nas", &[]);
+            let query = query.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            secrets.lookup(&query, |_| true, std::future::pending()).is_some()
+        };
+        for (address, seen, request) in [
+            ("smb://nas:1445/s", false, None),
+            ("smb://nas/s", true, None),
+            ("sftp://nas:2222/", false, Some("Password:")),
+        ] {
+            let addr = Address::parse(address).unwrap();
+            assert_eq!(remember(&secrets, &addr, &bob()), Ok(()));
+            assert_eq!(gvfs(&addr.scheme), seen, "{address}");
+            let found = stored(&secrets, &addr, std::future::pending()).unwrap();
+            assert_eq!(found.login.password.as_str(), "pw");
+            assert_eq!(found.request.as_deref(), request, "{address}");
+        }
+    }
+
     fn talk(addr: &Address, stored: Option<Credentials>) -> Talk<'_> {
         Talk {
             addr,
             guest: stored.is_none(),
-            stored,
+            stored: stored.map(|login| Kept { login, request: None }),
             typed: None,
+            request: None,
             asked: 0,
-            can_remember: true,
+            keyring: true,
             cancelled: false,
             made: false,
             undo: false,
@@ -747,6 +804,18 @@ mod tests {
             user: "alice".into(),
             needs_user: true,
             guest,
+            keeps: true,
+        }))
+    }
+
+    /// An SFTP request that shows `message`.
+    fn sftp_ask(message: &str, keeps: bool) -> In {
+        In::Mount(Event::Password(Ask {
+            message: message.into(),
+            user: "bob".into(),
+            needs_user: false,
+            guest: false,
+            keeps,
         }))
     }
 
@@ -805,7 +874,7 @@ mod tests {
             [(false, "alice", Some("")), (true, "bob", Some("WORKGROUP"))],
             "the guest try is no turned-down answer; the names typed are offered again"
         );
-        assert_eq!(talk.typed.as_ref().map(|c| c.user.as_str()), Some("bob"));
+        assert_eq!(talk.typed.as_ref().map(|k| k.login.user.as_str()), Some("bob"));
     }
 
     #[test]
@@ -848,7 +917,43 @@ mod tests {
             matches!(&posted[..], [Step::Login(l)] if l.retry),
             "the stored password was turned down: {posted:?}"
         );
-        assert!(talk.typed.is_some_and(|c| !c.remember));
+        assert!(talk.typed.is_some_and(|k| !k.login.remember));
+    }
+
+    #[test]
+    fn a_kept_login_answers_only_its_own_request_and_a_one_time_code_is_no_login() {
+        let (key, password) = ("Enter passphrase for the key:", "Enter password:");
+        let code = "Enter verification code:";
+        let addr = Address::parse("sftp://bob@nas/").unwrap();
+        for (request, asks, sent) in [
+            (Some(key), sftp_ask(key, true), true),
+            (Some(key), sftp_ask(password, true), false),
+            (Some(password), sftp_ask(password, true), true),
+            (Some(password), sftp_ask(key, true), false),
+            (None, sftp_ask(password, true), true),
+            (None, sftp_ask(code, false), false),
+        ] {
+            let mut talk = talk(&addr, Some(creds("bob", "kept")));
+            talk.stored.as_mut().unwrap().request = request.map(Into::into);
+            let (_, replies, posted) = conversation(&mut talk, vec![asks, cancelled()]);
+            assert_eq!((replies.len(), posted.len()), (sent.into(), (!sent).into()), "{request:?}");
+        }
+        let typed = |password| In::Answer(Answer::Login(creds("bob", password)));
+        let mut talk = talk(&addr, None);
+        let asked = vec![
+            sftp_ask(key, true),
+            typed("of the key"),
+            sftp_ask(password, true),
+            typed("of bob"),
+            sftp_ask(code, false),
+            typed("123456"),
+            cancelled(),
+        ];
+        let (_, _, posted) = conversation(&mut talk, asked);
+        let kept = talk.typed.unwrap();
+        let kept = (kept.login.password.as_str(), kept.request.as_deref());
+        assert_eq!(kept, ("of bob", Some(password)));
+        assert!(matches!(&posted[2], Step::Login(l) if l.remember == Remember::Never));
     }
 
     #[test]

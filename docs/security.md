@@ -689,10 +689,12 @@ A new session removes what an earlier one kept, except what an Undo still uses. 
 - Accepted: the rule looks at a link's owner, not at who put it there. In a folder that others may write and that is not sticky, another user can rename a trusted link over the document's name, and the save follows it. The kernel's rule has the same gap.
 - Accepted: on a share mounted with a fixed `uid=` every link looks like yours, so all are followed.
 
-**Network shares.** Passwords go to gvfs over the session bus, never on a command line or in a log. A remembered one answers only for its protocol, server and port, and for the user in the address. An SSH key's passphrase that another file manager saved is never sent to the server as a password. Accepted:
+**Network shares.** Passwords go to gvfs over the session bus, never on a command line or in a log.
 
-- gvfs asks for a passphrase as it asks for a password. One you type into Reprise's box with Remember on is kept as the server's password, and goes to the server if that asks for one.
-- For an address without a port, gvfs itself can take a password saved for another port of the same server.
+- A remembered one answers only for its protocol, server and port, and for the user in the address. Other file managers do not find one for a port that is not the protocol's own.
+- gvfs asks for an SSH key's passphrase as it asks for a password. So one remembered for `sftp://` answers only a request with the same words, and no remembered passphrase goes to the server.
+- A one-time code or a proxy's password is not remembered, and no remembered password answers such a request.
+- Accepted: for an address without a port, gvfs itself can take a password that the keyring already holds, or another file manager saves, with another port of the same server.
 
 An `.iso` or `.img` file asks before it opens and is mounted read-only.
 

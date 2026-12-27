@@ -123,6 +123,7 @@ fn wire(
             user: user.to_string(),
             needs_user: flags.contains(gio::AskPasswordFlags::NEED_USERNAME),
             guest: flags.contains(gio::AskPasswordFlags::ANONYMOUS_SUPPORTED),
+            keeps: flags.contains(gio::AskPasswordFlags::SAVING_SUPPORTED),
         }));
     });
     let (o, p) = (open.clone(), post.clone());
@@ -284,7 +285,12 @@ mod tests {
     fn ask_password(op: &gio::MountOperation) {
         op.emit_by_name::<()>(
             "ask-password",
-            &[&"Password required", &"alice", &"WORKGROUP", &gio::AskPasswordFlags::NEED_PASSWORD],
+            &[
+                &"Password required",
+                &"alice",
+                &"WORKGROUP",
+                &(gio::AskPasswordFlags::NEED_PASSWORD | gio::AskPasswordFlags::SAVING_SUPPORTED),
+            ],
         );
     }
 
@@ -308,13 +314,13 @@ mod tests {
                     answer.try_send(Reply::Login(creds())).unwrap();
                     drop(answer);
                     serve(op, open, answers).await;
-                    (weak, replies, rx.try_iter().count())
+                    (weak, replies, rx.try_iter().collect::<Vec<_>>())
                 })
             })
             .unwrap();
         assert!(weak.upgrade().is_none());
         assert_eq!(*replies.borrow(), [R::Handled]);
-        assert_eq!(posted, 1);
+        assert!(matches!(&posted[..], [Event::Password(a)] if a.keeps));
     }
 
     #[test]

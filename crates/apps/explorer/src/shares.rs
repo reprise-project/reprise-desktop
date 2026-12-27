@@ -105,7 +105,7 @@ impl LoginBox {
                 user: &l.user,
                 asks_user: l.asks_user,
                 domain: l.domain.as_deref(),
-                can_remember: l.can_remember,
+                remember: l.remember,
             },
             icon.icon(),
         );
@@ -671,7 +671,7 @@ pub(crate) mod tests {
             asks_user: true,
             domain: Some(String::new()),
             retry,
-            can_remember: true,
+            remember: nc::Remember::Offered,
         }
     }
 
