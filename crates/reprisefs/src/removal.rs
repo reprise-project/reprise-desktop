@@ -339,7 +339,8 @@ impl Removal {
                 Ok(Removed::Renamed { stand, failed })
             }
             Removal::Allow { path, picked, room } => match room {
-                Some(room) if !room.is_enough() => Ok(Removed::TooMuchToUndo(picked.clone())),
+                // A link's target that was saved while the question is up is another file.
+                Some(room) if !room.is_enough() => Ok(Removed::TooMuchToUndo(picked.afresh())),
                 room => rights::allow_inside(path, picked, room.is_some(), m)
                     .map(|done| Removed::Allowed(Box::new(done))),
             },

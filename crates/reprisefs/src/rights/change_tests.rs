@@ -1,5 +1,6 @@
 use super::*;
 use crate::props::{AttrMoves, set_read_only, write_item};
+use crate::removal::{Removal, RemoveEvent, RemoveJob, Removed};
 use crate::rights::{Rights, own_list};
 use crate::undo::Since;
 use Access::{Change as Edit, None as No, Open};
@@ -351,6 +352,36 @@ fn what_snaps_keep_and_what_hidden_links_of_the_home_folder_lead_to_stays_too() 
     file(&at("snap/profile"), 0o604);
     assert_eq!(change("", both(Access::None)).kept, []);
     assert_eq!(modes(&stay), [0o600, 0o700, 0o600, 0o600]);
+}
+
+#[test]
+fn a_link_target_saved_while_the_question_about_undo_is_up_stays_closed() {
+    let home = PathBuf::from(std::env::var_os("HOME").expect("the test session's"));
+    let t = tempfile::tempdir().unwrap();
+    let at = |name: &str| t.path().join(name);
+    folder(&at("dot"), 0o700);
+    file(&at("dot/rc"), 0o600);
+    let link = home.join(".saved-meanwhile");
+    symlink(at("dot/rc"), &link).unwrap();
+    let picked = Picked { stays: Arc::default(), ..pick(&at("dot"), others(Access::Open)) };
+    let room = Some(Room::of(0));
+    let mut job =
+        RemoveJob::start(vec![Removal::Allow { path: at("dot"), picked, room }], None, || {});
+    let mut asked = None;
+    reprisebus::testbus::until("the job asks", || {
+        asked = job.poll().into_iter().find_map(|ev| match ev {
+            RemoveEvent::Done { removed: Removed::TooMuchToUndo(picked), .. } => Some(picked),
+            _ => None,
+        });
+        asked.is_some()
+    });
+    let picked = asked.expect("asked");
+    file(&at("new"), 0o600);
+    std::fs::rename(at("new"), at("dot/rc")).unwrap();
+    let done = super::allow_inside(&at("dot"), &picked, false, &Meter::default()).unwrap();
+    std::fs::remove_file(&link).unwrap();
+    assert_eq!(names(&done.kept), [("dot/rc", &Kept::LinkedAtHome)]);
+    assert_eq!(mode(&at("dot/rc")), 0o600);
 }
 
 #[test]
