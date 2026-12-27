@@ -954,7 +954,7 @@ impl State {
     }
 
     /// A clipboard manager reads a copy only when its owner changes. One with a password manager's
-    /// hint is not announced again: it would be read unasked.
+    /// hint is not for it and is not announced again.
     fn renew_refused_selections(&mut self) {
         if self.bridge_focus() != bridge::Focus::X11 {
             return;
@@ -967,6 +967,23 @@ impl State {
                 self.own_x11_selection(target, Some(mimes));
             }
         }
+    }
+
+    /// Whether X11 programs see a copy with a password manager's hint as `selection`.
+    fn x11_sees_secret(&self, selection: SelectionTarget) -> bool {
+        self.xwayland.selections[slot(selection)].as_deref().is_some_and(crate::cliphistory::hinted)
+    }
+
+    /// Whether the person's last press or key went into an X11 window and the focused one is of the
+    /// process that made X window `requestor`.
+    fn x11_pasted_into(&self, requestor: X11Window) -> bool {
+        let x11 = self.xwayland.client.as_ref().map(Client::id);
+        if x11.is_none() || self.turns.last_to() != Some(x11.as_ref()) {
+            return false;
+        }
+        let focused = self.focused.and_then(|w| self.win(w)).and_then(|w| w.x11_pid);
+        let asks = self.xwayland.wm.as_ref().and_then(|wm| wm.client_pid(requestor));
+        focused.is_some() && focused == asks.and_then(|p| p.try_into().ok())
     }
 
     /// A server that just started learns the Wayland selections set before it.
@@ -1566,9 +1583,15 @@ impl XwmHandler for State {
         }
     }
 
-    fn allow_selection_access(&mut self, xwm: XwmId, selection: SelectionTarget) -> bool {
-        let allowed =
-            self.bridge_verdict(xwm, bridge::Event::Read, selection) == bridge::Verdict::Allow;
+    fn allow_selection_access(
+        &mut self,
+        xwm: XwmId,
+        selection: SelectionTarget,
+        requestor: X11Window,
+    ) -> bool {
+        let allowed = self.bridge_verdict(xwm, bridge::Event::Read, selection)
+            == bridge::Verdict::Allow
+            && (!self.x11_sees_secret(selection) || self.x11_pasted_into(requestor));
         self.xwayland.refused[slot(selection)] |= !allowed;
         allowed
     }
@@ -2130,23 +2153,32 @@ mod tests {
     }
 
     #[test]
-    fn a_copied_password_is_not_announced_again_to_x11_programs_but_still_pastes() {
+    fn a_copied_password_reaches_only_the_x11_program_the_person_types_into() {
         let (mut h, x, (_files, wayland)) = typing_beside_x11();
         let app = h.map_x11(&x, "app", 300, 200);
         let xid = h.x11_id(app);
         let gtk = AsksOnOwner::new(&mut h, &x, xid);
-        for (hint, announced) in [(None, true), (Some("x-kde-passwordManagerHint"), false)] {
+        let hunter = || Some(b"hunter2".to_vec());
+        for hint in [None, Some("x-kde-passwordManagerHint")] {
             h.state.focus_window(wayland);
-            let text = std::iter::once(("text/plain;charset=utf-8", b"hunter2".as_slice()));
+            h.tap_key(crate::harness::keys::KEY_LEFTCTRL);
+            let text = std::iter::once((HELD_AS, b"hunter2".as_slice()));
             let offers = (text.chain(hint.map(|m| (m, b"secret".as_slice()))))
                 .map(|(m, bytes)| (m.to_string(), bytes.into()));
             (h.state).clip_offer_each(offers.collect(), reprisefs::dropdata::Mark::Host);
             gtk.next_types(&mut h, &x);
             assert_eq!(gtk.asks(&mut h, &x, "UTF8_STRING"), (false, None), "{hint:?}");
             h.state.focus_window(app);
-            let heard = gtk.asks(&mut h, &x, "UTF8_STRING");
-            assert_eq!(heard, (announced, Some(b"hunter2".to_vec())), "{hint:?}");
+            let before = match hint {
+                None => (true, hunter()),
+                Some(_) => (false, None),
+            };
+            assert_eq!(gtk.asks(&mut h, &x, "UTF8_STRING"), before, "{hint:?}");
+            h.tap_key(crate::harness::keys::KEY_LEFTCTRL);
+            assert_eq!(gtk.asks(&mut h, &x, "UTF8_STRING").1, hunter(), "{hint:?}: a key");
         }
+        h.state.win_mut(app).unwrap().x11_pid = Some(i32::MAX - 861);
+        assert_eq!(gtk.asks(&mut h, &x, "UTF8_STRING").1, None, "another program's window");
     }
 
     #[test]
