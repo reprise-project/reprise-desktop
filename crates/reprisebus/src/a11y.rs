@@ -77,8 +77,7 @@ fn wait_for_bus(session: &zbus::Connection, ready: impl FnOnce()) {
 
 /// Whether nothing owns `org.a11y.Bus` and the session bus has no service file for it.
 fn absent(session: &zbus::Connection, e: &zbus::Error) -> bool {
-    crate::error::name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.ServiceUnknown")
-        && crate::wait(crate::name_owner(session, LAUNCHER)).is_none()
+    crate::error::not_installed(e) && crate::wait(crate::name_owner(session, LAUNCHER)).is_none()
 }
 
 enum Woke {

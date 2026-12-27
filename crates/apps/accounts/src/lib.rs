@@ -637,7 +637,7 @@ impl AccountsApp {
             }
             Err(e) => {
                 log::error!("AccountsService does not answer: {e}");
-                self.users.fail(match reprisebus::error::no_service(&e) {
+                self.users.fail(match reprisebus::error::not_installed(&e) {
                     true => tr!("accounts-unreadable"),
                     false => tr!("accounts-unread"),
                 });
@@ -2343,6 +2343,7 @@ mod tests {
     fn a_list_that_cannot_be_read_asks_for_the_package_only_when_the_service_is_missing() {
         for (reply, says) in [
             (Some("ServiceUnknown"), tr!("accounts-unreadable")),
+            (Some("NameHasNoOwner"), tr!("accounts-unread")),
             (Some("NoReply"), tr!("accounts-unread")),
             // The job panicked.
             (None, tr!("accounts-unread")),

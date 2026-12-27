@@ -5715,6 +5715,7 @@ dependencies = [
  "reprisexdg",
  "tempfile",
  "toml_edit",
+ "zbus 6.8.0",
  "zeroize",
 ]
 
