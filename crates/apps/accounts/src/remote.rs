@@ -13,7 +13,7 @@ use repriselogin::account::{
     ACCOUNT_SOCKET, AccountRefusal, AccountReply, AccountRequest, RemoteAccess, RemotePassword,
 };
 use repriselogin::frame::{read_msg, write_msg};
-use repriselogin::machine::{MACHINE_CONFIG, MachineConfig};
+use repriselogin::machine::{MACHINE_CONFIG, MachineConfig, MachineRemote};
 
 /// Past the login manager's own bound, a 5 s group look-up and a 25 s password check.
 pub const TIMEOUT: Duration = Duration::from_secs(40);
@@ -76,13 +76,7 @@ impl LogOn {
         if manager == login::Manager::Missing || !(src.has_group)() {
             return LogOn::Missing;
         }
-        let text = std::fs::read_to_string(&src.config).unwrap_or_else(|e| {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                log::warn!("{}: {e}", src.config.display());
-            }
-            String::new()
-        });
-        let remote = MachineConfig::parse(&text).0.remote;
+        let remote = settings(&src.config);
         if remote.group != REMOTE_GROUP {
             LogOn::OtherGroup(remote.group)
         } else if manager == login::Manager::Stopped {
@@ -93,6 +87,17 @@ impl LogOn {
             LogOn::Off
         }
     }
+}
+
+/// The login manager's settings for remote logins in the file `config`.
+pub fn settings(config: &Path) -> MachineRemote {
+    let text = std::fs::read_to_string(config).unwrap_or_else(|e| {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            log::warn!("{}: {e}", config.display());
+        }
+        String::new()
+    });
+    MachineConfig::parse(&text).0.remote
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
