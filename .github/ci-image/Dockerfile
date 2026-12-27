@@ -1,4 +1,4 @@
-FROM archlinux@sha256:52dfbd5afb23a220d5ee92dafcb4c788d96c026ed04179890c23adef4c897fa0
+FROM archlinux@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334
 LABEL org.opencontainers.image.source=https://github.com/reprise-project/reprise-desktop
 # The archive date names the repos' state, so a new rustc, clippy or Mesa reaches CI only
 # through a commit that bumps it.
