@@ -6,8 +6,6 @@ use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::{Theme, packed};
 
-const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
-
 fn hsl(h: i32, s: i32, l: i32) -> Hsl {
     Hsl { h, s, l }
 }
@@ -25,7 +23,7 @@ fn colours_read_as_whole_hue_saturation_and_luminosity_steps() {
         (Color::rgb(0xFF, 0x80, 0x80), hsl(0, 240, 180)),
         (Color::rgb(0, 0, 0), hsl(GREY_HUE, 0, 0)),
         (Color::rgb(0x80, 0x80, 0x80), hsl(GREY_HUE, 0, 120)),
-        (WHITE, hsl(GREY_HUE, 0, 240)),
+        (EMPTY, hsl(GREY_HUE, 0, 240)),
     ];
     for (c, want) in cases {
         assert_eq!(hsl_of(c), want, "{c:?}");
@@ -87,7 +85,7 @@ fn the_painted_shades_agree_with_the_steps() {
 }
 
 fn custom() -> [Color; CUSTOM] {
-    [WHITE; CUSTOM]
+    [EMPTY; CUSTOM]
 }
 
 fn drawn_form(dlg: &ColorDlg) -> Form {
@@ -226,13 +224,13 @@ fn ok_answers_the_colour_and_cancel_closes() {
 }
 
 #[test]
-fn add_fills_the_picked_custom_well_else_the_next_in_turn() {
+fn add_fills_the_picked_custom_well_else_the_first_empty_one_else_the_next_in_turn() {
     let (mut dlg, mut f) = wide(BASIC[0]);
     dlg.form_event(&mut f, form::Event::Pressed(ADD));
     dlg.pick(Well { grid: Grid::Basic, i: 1 });
     follow(&mut f, &dlg, None);
     dlg.form_event(&mut f, form::Event::Pressed(ADD));
-    assert_eq!(&dlg.custom[..3], &[BASIC[0], BASIC[1], WHITE]);
+    assert_eq!(&dlg.custom[..3], &[BASIC[0], BASIC[1], EMPTY]);
     let w5 = Well { grid: Grid::Custom, i: 5 };
     dlg.pick(w5);
     follow(&mut f, &dlg, None);
@@ -241,7 +239,18 @@ fn add_fills_the_picked_custom_well_else_the_next_in_turn() {
     assert_eq!(dlg.picked(), Some(w5), "a custom pick stays while editing");
     dlg.form_event(&mut f, form::Event::Pressed(ADD));
     assert_eq!(dlg.custom[5], Color::rgb(7, 0xFF, 0xFF));
-    assert_eq!(dlg.custom[2], WHITE);
+    assert_eq!(dlg.custom[2], EMPTY);
+    for (empty, fills) in [(Some(3), 3), (None, 0)] {
+        let mut custom = [BASIC[1]; CUSTOM];
+        if let Some(i) = empty {
+            custom[i] = EMPTY;
+        }
+        let mut dlg = ColorDlg::new(BASIC[0], custom);
+        dlg.add_custom();
+        dlg.pick(Well { grid: Grid::Basic, i: 2 });
+        dlg.add_custom();
+        assert_eq!((dlg.custom[fills], dlg.custom[fills + 1]), (BASIC[0], BASIC[2]), "{empty:?}");
+    }
 }
 
 #[test]
@@ -328,7 +337,7 @@ fn a_press_on_a_well_takes_the_keyboard_from_the_form() {
     let r = layout(&f).cell(Grid::Custom, 4);
     dlg.press(&mut f, r.x + 1, r.y + 1);
     assert_eq!((dlg.grid, f.focus()), (Some(Grid::Custom), None));
-    assert_eq!(dlg.color(), WHITE);
+    assert_eq!(dlg.color(), EMPTY);
     assert_eq!(spin_value(&f, LUM), Some(240));
     assert_eq!(dlg.press(&mut f, 120, 275), None, "Cancel is the form's");
 }

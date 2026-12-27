@@ -4,12 +4,13 @@
 use crate::Paint;
 use repriseapp::Reply;
 use repriseconf::statefile;
-use reprisekit::controls::colordlg::CUSTOM;
+use reprisekit::controls::colordlg::{CUSTOM, EMPTY};
 use reprisekit::theme::Color;
 use reprisexdg::worker::{WAIT, Worker};
 use serde::{Deserialize, Serialize};
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
-use toml_edit::{Array, DocumentMut, value};
+use toml_edit::{Array, DocumentMut, Item, value};
 
 /// Before Paint goes on without the custom colours or the recovery offers. Tests wait as long as it
 /// takes.
@@ -17,8 +18,6 @@ pub(crate) const HOME_WAIT: std::time::Duration =
     if cfg!(test) { std::time::Duration::from_secs(60) } else { WAIT };
 
 pub(crate) type Custom = [Color; CUSTOM];
-
-const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -38,11 +37,15 @@ pub fn path() -> PathBuf {
 }
 
 /// White where the file keeps none or one does not read.
-pub fn custom_colors(path: &Path) -> [Color; CUSTOM] {
-    let mut out = [WHITE; CUSTOM];
-    let doc = std::fs::read_to_string(path).ok().and_then(|t| t.parse::<DocumentMut>().ok());
-    let kept = doc.as_ref().and_then(|d| d.get("custom_colors")?.as_array().cloned());
-    for (slot, v) in out.iter_mut().zip(kept.iter().flatten()) {
+pub fn custom_colors(path: &Path) -> Custom {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    colors_in(&text.parse().unwrap_or_default())
+}
+
+fn colors_in(doc: &DocumentMut) -> Custom {
+    let mut out = [EMPTY; CUSTOM];
+    let kept = doc.get("custom_colors").and_then(Item::as_array);
+    for (slot, v) in out.iter_mut().zip(kept.into_iter().flatten()) {
         if let Some(c) = v.as_str().and_then(Color::parse) {
             *slot = c;
         }
@@ -50,18 +53,21 @@ pub fn custom_colors(path: &Path) -> [Color; CUSTOM] {
     out
 }
 
-/// Leaves the file's other keys as they are.
-pub fn save_custom_colors(path: &Path, colors: &[Color; CUSTOM]) {
-    let mut doc = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| t.parse::<DocumentMut>().ok())
-        .unwrap_or_default();
-    let mut a = Array::new();
-    for &c in colors {
-        a.push(c.hex());
-    }
-    doc["custom_colors"] = value(a);
-    if let Err(e) = repriseconf::write_atomic(path, &doc.to_string()) {
+/// Writes the slots of `colors` that differ from `base`, what this window last read or wrote, so
+/// two windows keep each other's colours, and the file's other keys.
+pub fn save_custom_colors(path: &Path, base: &Custom, colors: &Custom) {
+    let written = repriseconf::edit_or_reset(path, |text| {
+        let mut doc = text.parse::<DocumentMut>().unwrap_or_default();
+        let mut kept = colors_in(&doc);
+        for (slot, (was, now)) in kept.iter_mut().zip(base.iter().zip(colors)) {
+            if now != was {
+                *slot = *now;
+            }
+        }
+        doc["custom_colors"] = value(kept.iter().map(|c| c.hex()).collect::<Array>());
+        Ok::<_, Infallible>(doc.to_string())
+    });
+    if let Err(e) = written {
         log::warn!("paint state: could not write {}: {e}", path.display());
     }
 }
@@ -99,20 +105,20 @@ impl Paint {
         }
     }
 
-    /// Read as the Color dialog first asks; white without a file.
+    /// Read at each opening of the Color dialog, as another Paint may have added some. This run's
+    /// when no file is read.
     pub(crate) fn custom(&mut self) -> Custom {
-        if let Some(c) = self.custom {
-            return c;
+        if let Some(read) = self.read_state(custom_colors) {
+            self.custom = read;
         }
-        let read = self.read_state(custom_colors);
-        *self.custom.insert(read.unwrap_or([WHITE; CUSTOM]))
+        self.custom
     }
 
     /// Waits [`WAIT`] for the write.
     pub(crate) fn save_custom(&mut self, colors: Custom) {
-        self.custom = Some(colors);
+        let was = std::mem::replace(&mut self.custom, colors);
         if let Some(path) = self.state_path.clone() {
-            self.home().run(WAIT, move || save_custom_colors(&path, &colors));
+            self.home().run(WAIT, move || save_custom_colors(&path, &was, &colors));
         }
     }
 
@@ -142,19 +148,41 @@ pub(crate) mod tests {
     fn custom_colours_round_trip_and_a_bad_entry_stays_white() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise").join("paint.toml");
-        assert_eq!(custom_colors(&path), [WHITE; CUSTOM], "no file yet");
-        let mut colors = [WHITE; CUSTOM];
+        assert_eq!(custom_colors(&path), [EMPTY; CUSTOM], "no file yet");
+        let mut colors = [EMPTY; CUSTOM];
         colors[0] = Color::rgb(0x12, 0x34, 0x56);
         colors[15] = Color::rgb(0, 0, 0);
-        save_custom_colors(&path, &colors);
+        save_custom_colors(&path, &[EMPTY; CUSTOM], &colors);
         assert_eq!(custom_colors(&path), colors);
         std::fs::write(&path, "other = 1\ncustom_colors = [\"#ff0000\", \"red\", \"#00ff00\"]\n")
             .unwrap();
         let read = custom_colors(&path);
-        assert_eq!(&read[..4], &[Color::rgb(0xFF, 0, 0), WHITE, Color::rgb(0, 0xFF, 0), WHITE]);
-        save_custom_colors(&path, &colors);
+        assert_eq!(&read[..4], &[Color::rgb(0xFF, 0, 0), EMPTY, Color::rgb(0, 0xFF, 0), EMPTY]);
+        save_custom_colors(&path, &read, &colors);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("other = 1"), "other keys are kept: {text}");
+    }
+
+    #[test]
+    fn two_windows_keep_the_colours_each_adds_and_the_next_dialog_shows_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = || {
+            let mut p = Paint::new(None);
+            p.state_path = Some(dir.path().join("paint.toml"));
+            p
+        };
+        let (mut one, mut other) = (started(), started());
+        let mut want = one.custom();
+        assert_eq!(other.custom(), want);
+        for (p, i, c) in
+            [(&mut one, 0, Color::rgb(0xFF, 0, 0)), (&mut other, 1, Color::rgb(9, 9, 9))]
+        {
+            let mut own = [EMPTY; CUSTOM];
+            own[i] = c;
+            want[i] = c;
+            p.save_custom(own);
+        }
+        assert_eq!((one.custom(), other.custom()), (want, want));
     }
 
     #[test]
@@ -163,7 +191,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("paint.toml");
         let black = [Color::rgb(0, 0, 0); CUSTOM];
-        save_custom_colors(&path, &black);
+        save_custom_colors(&path, &[EMPTY; CUSTOM], &black);
         let started = || {
             let mut p = Paint::new(None);
             p.state_path = Some(path.clone());

@@ -52,7 +52,7 @@ fn edit_colors_defines_a_custom_colour_that_ok_sets_and_paint_keeps() {
     assert_ne!(picked, Color::rgb(0, 0, 0));
     let at = button(&p, colordlg::ADD);
     click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
-    assert_eq!(p.custom.unwrap()[0], picked);
+    assert_eq!(p.custom[0], picked);
     assert_eq!(state::custom_colors(&path)[0], picked, "kept as it is added");
     let at = button(&p, form::OK);
     click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
@@ -130,7 +130,7 @@ fn a_home_that_does_not_answer_opens_the_dialog_on_white_and_keeps_the_file() {
     let at = button(&p, colordlg::ADD);
     click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
     let black = Color::rgb(0, 0, 0);
-    assert_eq!(p.custom.unwrap()[..2], [black, Color::rgb(0xFF, 0xFF, 0xFF)]);
+    assert_eq!(p.custom[..2], [black, Color::rgb(0xFF, 0xFF, 0xFF)]);
     p.event(COLORS, key(keysym::ESCAPE, false), &mut ctx);
     go.send(()).unwrap();
     assert_eq!(p.home().send(|| ()).recv(), Some(()));
