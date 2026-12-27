@@ -345,10 +345,15 @@ async fn serve(
     Some(obex)
 }
 
+/// obexd has an agent already.
+fn taken(e: &zbus::Error) -> bool {
+    reprisebus::error::name(e).is_some_and(|n| n.ends_with(".AlreadyExists"))
+}
+
 /// Why obexd takes no files, in plain words.
 fn refusal(e: &zbus::Error) -> String {
     match reprisebus::error::name(e) {
-        Some(n) if n.ends_with(".AlreadyExists") => tr!("receive-other-program"),
+        _ if taken(e) => tr!("receive-other-program"),
         Some(n) if n.starts_with("org.bluez.") => error_of(e),
         _ => tr!("receive-no-answer"),
     }
@@ -557,7 +562,13 @@ impl Obex {
         self.shared.registering.store(true, Ordering::Relaxed);
         let r = async {
             self.run().await?;
-            self.agent_manager("RegisterAgent").await
+            let r = self.agent_manager("RegisterAgent").await;
+            // A call that got no answer in time may still have registered the agent. obexd drops
+            // it only for its own connection.
+            if r.as_ref().is_err_and(taken) && self.agent_manager("UnregisterAgent").await.is_ok() {
+                return self.agent_manager("RegisterAgent").await;
+            }
+            r
         };
         let r = r.await;
         match &r {
@@ -1203,40 +1214,62 @@ pub(super) mod tests {
         #[zbus(prefix = "org.bluez.obex.Error")]
         enum Refusal {
             AlreadyExists(String),
+            NotAuthorized(String),
         }
-        struct Taken;
+        struct Taken {
+            taken: bool,
+            /// By the connection that asks, whose first call timed out.
+            ours: bool,
+        }
         #[zbus::interface(name = "org.bluez.obex.AgentManager1")]
         impl Taken {
             fn register_agent(&self, _agent: OwnedObjectPath) -> Result<(), Refusal> {
-                Err(Refusal::AlreadyExists("Already Exists".into()))
+                match self.taken {
+                    true => Err(Refusal::AlreadyExists("Already Exists".into())),
+                    false => Ok(()),
+                }
+            }
+
+            fn unregister_agent(&mut self, _agent: OwnedObjectPath) -> Result<(), Refusal> {
+                self.taken = !self.ours;
+                match self.taken {
+                    true => Err(Refusal::NotAuthorized("Not Authorized".into())),
+                    false => Ok(()),
+                }
             }
         }
-        let bus = bus();
-        let (poster, rx) = Poster::channel(repriseapp::waker());
-        zbus::block_on(async {
-            let obexd = connect(&bus.1).await;
-            reprisebus::testbus::serve(&obexd, MANAGER_PATH, Taken).await;
-            obexd.request_name(NAME).await.unwrap();
-            let conn = connect(&bus.1).await;
-            let bluez = conn.clone();
-            let cmds = start(async { Ok(conn) }, bluez, poster);
-            for asked in [false, true] {
-                let on = Cmd::Receive { on: true, asked };
-                cmds.send(on).await.unwrap();
-            }
-            cmds.send(Cmd::Quit).await.unwrap();
-            cmds.closed().await;
-        });
+        let told = |ours: bool| -> Vec<String> {
+            let bus = bus();
+            let (poster, rx) = Poster::channel(repriseapp::waker());
+            zbus::block_on(async {
+                let obexd = connect(&bus.1).await;
+                let taken = Taken { taken: true, ours };
+                reprisebus::testbus::serve(&obexd, MANAGER_PATH, taken).await;
+                obexd.request_name(NAME).await.unwrap();
+                let conn = connect(&bus.1).await;
+                let bluez = conn.clone();
+                let cmds = start(async { Ok(conn) }, bluez, poster);
+                for asked in [false, true] {
+                    let on = Cmd::Receive { on: true, asked };
+                    cmds.send(on).await.unwrap();
+                }
+                cmds.send(Cmd::Quit).await.unwrap();
+                cmds.closed().await;
+            });
+            (rx.try_iter())
+                .filter_map(|m| match m {
+                    BzMsg::ReceiveRefused(why) => {
+                        Some(format!("note: {}", why.unwrap_or_default()))
+                    }
+                    BzMsg::Failed { body, .. } => Some(format!("box: {body}")),
+                    _ => None,
+                })
+                .collect()
+        };
         let why = "Another program already receives files over Bluetooth.";
-        let told: Vec<String> = (rx.try_iter())
-            .filter_map(|m| match m {
-                BzMsg::ReceiveRefused(why) => Some(format!("note: {}", why.unwrap_or_default())),
-                BzMsg::Failed { body, .. } => Some(format!("box: {body}")),
-                _ => None,
-            })
-            .collect();
         let (note, shown) = (format!("note: {why}"), format!("box: {why}"));
-        assert_eq!(told, [note.clone(), note, shown]);
+        assert_eq!(told(false), [note.clone(), note, shown]);
+        assert_eq!(told(true), ["note: ", "note: "]);
     }
 
     #[test]
