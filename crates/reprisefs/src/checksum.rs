@@ -1,5 +1,6 @@
 //! A file's SHA-256 and MD5, read once for both, and telling a pasted hash apart from them.
 
+use reprisekit::tr;
 use sha2::Digest;
 use std::io::Read;
 use std::path::Path;
@@ -60,9 +61,9 @@ impl Verdict {
     pub fn text(self) -> String {
         match self {
             Verdict::Blank => String::new(),
-            Verdict::Matches(a) => format!("Matches {}", a.label()),
-            Verdict::NoMatch => "No match".into(),
-            Verdict::NotAHash => "Not a SHA-256 or MD5 hash".into(),
+            Verdict::Matches(a) => tr!("checksum-matches", algorithm = a.label()),
+            Verdict::NoMatch => tr!("checksum-no-match"),
+            Verdict::NotAHash => tr!("checksum-not-a-hash"),
         }
     }
 }

@@ -49,12 +49,12 @@ pub fn rows(desktop: bool, documents: Option<PathBuf>, drives: &[PathBuf]) -> Ve
         row(&tr!("compressed-folder"), &["application-zip"], SendTo::Zip),
         SendToRow {
             enabled: desktop,
-            ..row("Desktop (create shortcut)", &["user-desktop"], SendTo::DesktopShortcut)
+            ..row(&tr!("send-to-desktop"), &["user-desktop"], SendTo::DesktopShortcut)
         },
-        row("Mail Recipient", MAIL_ICONS, SendTo::Mail),
+        row(&tr!("send-to-mail"), MAIL_ICONS, SendTo::Mail),
     ];
     if let Some(docs) = documents {
-        rows.push(row("Documents", &["folder-documents"], SendTo::Folder(docs)));
+        rows.push(row(&tr!("places-documents"), &["folder-documents"], SendTo::Folder(docs)));
     }
     for d in drives {
         let label = d

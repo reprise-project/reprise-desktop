@@ -1850,16 +1850,13 @@ impl Host {
             }
             TooBigStep::Cancelled => return,
         };
-        let title = match dirs.contains(&path) {
-            true => "Confirm Folder Delete",
-            false => "Confirm File Delete",
-        };
+        let title = bincap::delete_title(ConfirmKind::of(1, dirs.contains(&path)));
         let buttons: Vec<String> = match asker.many() {
             true => vec![
                 dlgtemplate::yes(),
-                "Yes to &All".to_string(),
+                reprisekit::kit_tr!("yes-to-all"),
                 dlgtemplate::no(),
-                "Cancel".to_string(),
+                reprisekit::kit_tr!("cancel"),
             ],
             false => vec![dlgtemplate::yes(), dlgtemplate::no()],
         };
@@ -1868,7 +1865,7 @@ impl Host {
             default: dlgtemplate::delete_default_index(&buttons, true),
             ..box_fields(text, &buttons)
         };
-        let msg = MsgBox::on_template(title, Template::MessageBox, fields);
+        let msg = MsgBox::on_template(&title, Template::MessageBox, fields);
         (self.ask).ask_held(msg, Pending::new(WARNING_ICON, Then::TooBig(asker, dirs)));
     }
 

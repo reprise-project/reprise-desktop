@@ -770,7 +770,7 @@ enum Wording {
     ForGood,
 }
 
-fn delete_title(kind: ConfirmKind) -> String {
+pub fn delete_title(kind: ConfirmKind) -> String {
     match kind {
         ConfirmKind::File => tr!("delete-file-title"),
         ConfirmKind::Folder => tr!("delete-folder-title"),
