@@ -53,7 +53,7 @@ netconnect 06fd019e2529b970 8ca85aad50278ef1
 welcome a7890e5d7c7d9913 08ffa05e5f6c7b70
 remote-password e49ac1a0571008c9 3550c07f8bdca36c
 fingerprints d8aea385609aff65 f47d5e7dfc09961a
-checksums b127ddbedf5f4002 7598092d382d2279
+checksums 623aaea3a4d85ae6 d44d656d0dc1df69
 mini-view 211d8e06c8512a19 00e3d3d306444480
 page-column 32443458a4f62c8b ae6ad9bac4a4b002
 desk-widgets f38bffc543cf9851 82ebfa2c57892b1e
@@ -120,7 +120,7 @@ form-scroll@1 2034f6f670bbcdc7
 wizard-cut-short@1 1ab69576b4bd7702
 install-sheet@1 a3cfd9c584172a45
 bin-sheet@1 37043e6deec9681e
-folder-sheet@1 8592a5069d44b48b
+folder-sheet@1 6bff104c69b693e3
 import-sheet@1 59950a2e504b371a
 stats-panel@1 0caf45387f740c06
 glass@1 362fc0a74115b99c

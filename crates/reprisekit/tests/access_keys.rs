@@ -1,5 +1,5 @@
-//! No two labels side by side in a form, a menu or a button row share an access key, in any shipped
-//! language.
+//! No two labels side by side in a form, a menu or a button row share an access key, nor does a
+//! label of a sheet that has an Apply button take that one's, in any shipped language.
 //!
 //! A label is a string literal with an `&` access key, or a `tr!`/`kit_tr!` id. Labels side by side
 //! are those in one array or `vec![]`; outside one, those a function adds to one receiver or builds
@@ -87,6 +87,14 @@ fn shared_keys(
         let same = groups.entry(l.group).or_default().entry(key).or_default();
         if same.iter().all(|(t, _)| *t != label) {
             same.push((label, l.line));
+        }
+    }
+    // The sheet adds Apply to each of its pages.
+    let sheet = ["PropSheet::new(", "PropSheet::with_list("].iter().any(|made| text.contains(made));
+    let apply = kit.get("apply").filter(|_| sheet);
+    if let Some((apply, key)) = apply.and_then(|label| Some((label, access_key(label)?))) {
+        for same in groups.values_mut().filter_map(|keys| keys.get_mut(&key)) {
+            same.push((apply.clone(), 0));
         }
     }
     let found = groups

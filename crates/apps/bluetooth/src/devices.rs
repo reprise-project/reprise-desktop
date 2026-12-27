@@ -650,7 +650,7 @@ mod tests {
         let (x, y) = entry_point(&d, 1);
         d.list_press(at(x, y, 0), &ControlMetrics::CLASSIC);
         assert!(enabled(&d, REMOVE) && enabled(&d, CONNECT) && enabled(&d, PROPS));
-        assert_eq!(label(&d, CONNECT), "&Disconnect", "Cans is connected");
+        assert_eq!(label(&d, CONNECT), "Disco&nnect", "Cans is connected");
         d.list_key(&form::Key::Down, &ControlMetrics::CLASSIC);
         assert_eq!(label(&d, CONNECT), "&Connect", "Mouse is not");
     }

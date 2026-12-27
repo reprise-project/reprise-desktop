@@ -916,7 +916,7 @@ fn alarms_page() -> Form {
         .named(tr!("critical-level"))
         .valued_by("crit_pct"),
         Item::label_at("crit_pct", GX + 252, 216, 50, ""),
-        Item::label_at("crit_action_label", GX, 258, 60, "&Action:"),
+        Item::label_at("crit_action_label", GX, 258, 60, &tr!("alarm-action")),
         combo("crit_action", GX + 60, 254, 160, &actions),
         Item::label_at(CRITICAL_NOTE, GX, 280, GW, ""),
         Item::label_at("saver_note", X, 310, W, ""),

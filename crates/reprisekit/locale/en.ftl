@@ -982,7 +982,7 @@ filesheet-checksums-sha256 = SHA-256:
 filesheet-checksums-md5 = MD5:
 # The SHA-256 sum's Copy button is edit-copy; this one takes another access key.
 filesheet-checksums-copy-md5 = Co&py
-filesheet-checksums-calculate = C&alculate
+filesheet-checksums-calculate = Ca&lculate
 filesheet-checksums-compare-with = Co&mpare with:
 
 filesheet-customize-what-kind-of-folder-do-you = What kind of folder do you want?
@@ -1085,7 +1085,7 @@ filesheet-summary-simple = << &Simple
 filesheet-general = General
 
 folderopts-browse-folders = Browse folders
-folderopts-open-each-folder-in-the-same = Open each folder in the s&ame window
+folderopts-open-each-folder-in-the-same = Open each folder in the sa&me window
 folderopts-open-each-folder-in-its-own = Open each folder in its o&wn window
 folderopts-click-items-as-follows = Click items as follows
 folderopts-single-click-to-open-an-item = &Single-click to open an item (point to select)
