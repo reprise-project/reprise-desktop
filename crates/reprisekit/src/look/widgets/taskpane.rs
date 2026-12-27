@@ -17,6 +17,8 @@ const CHEVRON_Y_SHUT: i32 = 8;
 /// The columns of an up arrow, top row first; a down arrow is the same rows in reverse.
 const CHEVRON: [&[i32]; 4] = [&[3], &[2, 3, 4], &[1, 2, 4, 5], &[0, 1, 5, 6]];
 const CHEVRON_W: i32 = 7;
+/// Between Classic's title and its chevron.
+const TITLE_GAP: i32 = 4;
 
 pub fn draw_back(c: &mut Canvas, p: &Paint, r: Rect) {
     if p.part(c, r, Part::TaskPane, State::Normal) {
@@ -25,7 +27,8 @@ pub fn draw_back(c: &mut Canvas, p: &Paint, r: Rect) {
     c.fill_rect(r, p.cs.window);
 }
 
-/// `r` is the title band. Classic's band and chevron look the same whatever the pointer does.
+/// `r` is the title band. The title ends before the arrow, wherever `title_r` does. Classic's band
+/// and chevron look the same whatever the pointer does.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_header(
     c: &mut Canvas,
@@ -45,13 +48,14 @@ pub fn draw_header(
     }
     let Paint { cs, s, .. } = *p;
     c.fill_rect(r, cs.button_face);
-    text.draw(c, title_r, title, true, cs.button_text, Align::Left, px);
     let dy = if open { CHEVRON_Y_OPEN } else { CHEVRON_Y_SHUT };
     // The chevron grows by whole multiples of its width; a band grown further keeps it centred.
     let n = (p.text.len(CHEVRON_W) / CHEVRON_W).max(1);
     let grown = (r.height - TaskMetrics::CLASSIC.header * n * s).max(0) / 2;
     let cy = r.y + dy * n * s + grown;
     let cx = r.right() - CHEVRON_RIGHT * n * s;
+    let title_r = Rect { width: (cx - TITLE_GAP * s - title_r.x).max(0), ..title_r };
+    text.draw(c, title_r, title, true, cs.button_text, Align::Left, px);
     for k in 0..2 {
         draw_chevron(c, cx, cy + k * CHEVRON.len() as i32 * n * s, open, cs.button_text, n * s);
     }
