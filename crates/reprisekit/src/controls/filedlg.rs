@@ -275,7 +275,7 @@ pub fn extra_w(client_w: i32) -> i32 {
 }
 
 const SHELL_H: i32 = FILENAME_Y - GAP_ROW - SHELL_Y;
-/// The shortest the shell view gets in a window held under `min_client`: a header and three rows.
+/// The view's part of the shell chrome's least height: a header and three rows.
 const SHELL_LEAST: i32 = 64;
 /// The narrowest view the places bar stands beside: File name keeps some twelve letters.
 const SHELL_LEAST_W: i32 = 260;
@@ -1173,11 +1173,10 @@ impl FileDlg {
         (r.height - self.min_client().1).max(-self.shrink(cm))
     }
 
-    /// How far the dialog lays out shorter than `min_client`: the shell view down to
-    /// `SHELL_LEAST`. The places bar shrinks with it and scrolls the tiles that no longer fit.
+    /// How far the dialog lays out shorter than `min_client`: until nothing of the shell view is
+    /// left. The places bar shrinks with it and scrolls the tiles that no longer fit.
     fn shrink(&self, cm: &ControlMetrics) -> i32 {
-        let u = |v: i32| cm.text.len(v);
-        (u(SHELL_Y + SHELL_H) - u(SHELL_Y) - u(SHELL_LEAST)).max(0)
+        cm.text.len(SHELL_Y + SHELL_H) - cm.text.len(SHELL_Y)
     }
 
     fn extra_list_open(&self) -> bool {
