@@ -135,6 +135,8 @@ option-zoom = { $n }x
 
 ## The ribbon a look with ribbon art shows in place of the menu bar, the tool box and the colour box: its application button, tabs and groups, and the commands it names itself.
 ribbon-app = File
+# In the menu of that button, beside Save As and the other rows of the File menu.
+ribbon-about = A&bout Paint
 ribbon-home = Home
 ribbon-view = View
 ribbon-clipboard = Clipboard
