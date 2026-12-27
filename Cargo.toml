@@ -70,7 +70,7 @@ members = [
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.101"
 license = "GPL-3.0-or-later"
 publish = false
 
