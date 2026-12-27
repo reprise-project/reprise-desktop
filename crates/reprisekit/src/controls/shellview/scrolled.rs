@@ -57,15 +57,7 @@ impl ShellView {
             return None;
         }
         let across = dx != 0;
-        let along = |r: Rect| match across {
-            true => (r.x, r.right()),
-            false => (r.y, r.bottom()),
-        };
-        let area = now.area;
-        let part = |from: i32, to: i32| match across {
-            true => Rect::new(from, area.y, to - from, area.height),
-            false => Rect::new(area.x, from, area.width, to - from),
-        };
+        let by = Scrolled { area: now.area, dx, dy };
         let u = lay.controls.text;
         // How far ink runs past a cell into the next one.
         let slack = u.len(match self.mode {
@@ -74,24 +66,9 @@ impl ShellView {
         });
         // List keeps a heading at the edge while its columns pass.
         let sticky = lay.headers.first().filter(|_| self.mode == Mode::List);
-        // The px between `low` and `high` show cells that stood whole in the area and still do: one
-        // that is cut draws its box to the edge, and Details leaves out a row that does not fit.
-        let (start, end) = along(area);
-        let (first, last) = (start + (dx + dy).max(0), end + (dx + dy).min(0));
-        let (mut low, mut high) = (first, last);
         let headings = lay.headers.iter().filter(|_| sticky.is_none());
-        for (from, to) in lay.cells.iter().chain(headings).map(|r| along(*r)) {
-            if from < first {
-                low = low.max(to + slack);
-            }
-            if to > last {
-                high = high.min(from - slack);
-            }
-        }
-        if (high - low) * 3 < end - start {
-            return None;
-        }
-        let mut rects = vec![part(start, low), part(high, end)];
+        let mut rects = by.renewed(lay.cells.iter().chain(headings).copied(), slack)?.to_vec();
+        let area = now.area;
         rects.extend(sticky.map(|h| Rect::new(area.x, h.y, area.width, h.height)));
         rects.extend(now.bars[usize::from(across)]);
         // The ring's dots go by their place on the canvas.
@@ -99,6 +76,6 @@ impl ShellView {
         rects.extend(ringed.and_then(|i| Some(lay.cells.get(i)?.intersect(&area))));
         rects.extend(self.relit(lay, was.lights));
         rects.retain(|r| !r.is_empty());
-        Some((Scrolled { area, dx, dy }, rects))
+        Some((by, rects))
     }
 }

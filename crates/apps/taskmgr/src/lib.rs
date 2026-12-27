@@ -2194,11 +2194,11 @@ impl TaskMgr {
             Event::Pointer(PointerInput::Scroll { rows, x, y }) => {
                 let lay = pages::layout(self, ctx);
                 if let Some(pl) = &lay.perf {
-                    return redraw(self.perf_wheel(rows, x, y, pl, ctx));
+                    return self.perf_wheel(rows, x, y, pl, ctx);
                 }
                 match lay.list {
                     Some(r) if r.contains(x, y) => {
-                        redraw(on_list!(self, |l| l.wheel(rows, r, ctx)) == Some(true))
+                        on_list!(self, |l| l.wheel(rows, r, ctx)).unwrap_or_else(Reply::none)
                     }
                     _ => Reply::none(),
                 }

@@ -1177,6 +1177,19 @@ fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_a_but
 }
 
 #[test]
+fn the_wheel_moves_the_tasks_and_draws_the_rest_as_a_whole_frame_does() {
+    let mut w = window();
+    let mut ctx = ctx();
+    let tasks = (0..60).map(|i| Task { timer: format!("task{i}.timer"), ..backup() }).collect();
+    w.updates.send(Update::Tasks(Ok(tasks))).unwrap();
+    w.app.event(MAIN, Event::Wake, &mut ctx);
+    let r = w.app.list_rect(&ctx);
+    let at = (r.x + 60, r.y + 100);
+    let moved = repriseapp::check_wheel_for_tests(&mut w.app, MAIN, at, &mut ctx);
+    assert!(moved >= 12, "{moved} turns");
+}
+
+#[test]
 fn tab_and_shift_tab_past_the_buttons_come_back_to_the_list() {
     let mut w = window();
     let mut ctx = ctx();
