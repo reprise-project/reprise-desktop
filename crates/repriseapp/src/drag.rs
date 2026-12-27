@@ -652,7 +652,8 @@ impl DataDeviceHandler for Host {
             action,
             staged: !inc.mark.sandboxed() && reprisefs::dropdata::staged(&inc.mimes),
             mark: inc.mark,
-            picture: (accept.kind == DropKind::Web && mime == dnd::MOZ_URL)
+            picture: (matches!(accept.kind, DropKind::Web | DropKind::Picture)
+                && mime == dnd::MOZ_URL)
                 .then(|| reprisefs::dragpicture::mime(&inc.mimes).map(str::to_string))
                 .flatten(),
         };

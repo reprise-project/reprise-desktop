@@ -71,10 +71,16 @@ pub(crate) struct Loaded {
     pub(crate) zip: Option<ZipOrigin>,
 }
 
+impl Loaded {
+    /// A picture alone.
+    fn afloat(img: Bitmap) -> Loaded {
+        Loaded { doc: Doc::new(img), stamp: None, beside: None, zip: None }
+    }
+}
+
 fn read(path: &Path, what: Load) -> Result<Loaded, String> {
     if let Load::Paste = what {
-        let doc = Doc::new(file::load(path)?);
-        return Ok(Loaded { doc, stamp: None, beside: None, zip: None });
+        return Ok(Loaded::afloat(file::load(path)?));
     }
     if let Load::Recovered = what {
         let doc = file::recovered(path)?;
@@ -629,6 +635,16 @@ impl Paint {
         Reply::redraw_all()
     }
 
+    /// A web page's picture, called `name` there, afloat as a pasted one. Paint decodes none of it
+    /// itself.
+    pub(crate) fn paste_dropped(&mut self, name: &str, bytes: Arc<[u8]>, ctx: &Ctx) {
+        let (name, confined) = (Path::new(name), Arc::clone(&self.confined));
+        let read = move || Ok(Loaded::afloat(file::decode_with(&confined, &bytes)?));
+        if let Some(read) = self.load_by(name, Load::Paste, read) {
+            self.paste_read(name, read, ctx);
+        }
+    }
+
     fn paste_read(&mut self, path: &Path, read: Result<Loaded, String>, ctx: &Ctx) {
         match read {
             Ok(read) => {
@@ -651,7 +667,16 @@ impl Paint {
     /// on a wake ([`Paint::load_woke`]).
     fn load(&mut self, path: &Path, what: Load) -> Option<Result<Loaded, String>> {
         let from = path.to_path_buf();
-        let (job, done) = self.job(move || read(&from, what));
+        self.load_by(path, what, move || read(&from, what))
+    }
+
+    fn load_by(
+        &mut self,
+        path: &Path,
+        what: Load,
+        read: impl FnOnce() -> Result<Loaded, String> + Send + 'static,
+    ) -> Option<Result<Loaded, String>> {
+        let (job, done) = self.job(read);
         if let Some(read) = done {
             return Some(read.unwrap_or_else(|| Err(tr!("unreadable"))));
         }
