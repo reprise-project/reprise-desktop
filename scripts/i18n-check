@@ -141,7 +141,7 @@ def crate_dirs():
 def sources(crate, crates):
     """The crate's own .rs files: nested crate dirs belong to their own crate."""
     nested = [c for c in crates if c != crate and crate in c.parents]
-    for rs in (crate / "src").rglob("*.rs"):
+    for rs in sorted((crate / "src").rglob("*.rs")):
         if not any(n in rs.parents for n in nested):
             yield rs
 
