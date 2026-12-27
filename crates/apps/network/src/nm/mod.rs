@@ -177,6 +177,7 @@ pub struct SavedProfile {
     /// This user's alone, so whether its key is kept may change.
     pub mine: bool,
     pub agent_login: AgentLogin,
+    pub login: Option<Box<Enterprise>>,
 }
 
 /// The 802.1X secrets a profile leaves to a secret agent.
@@ -743,6 +744,14 @@ impl Inner {
             Inner::Gtc => "GTC",
         }
     }
+
+    /// TTLS names an inner EAP method (GTC) apart from its plain ones.
+    pub fn setting(self, eap: Eap) -> &'static str {
+        match (eap, self) {
+            (Eap::Ttls, Inner::Gtc) => "phase2-autheap",
+            _ => "phase2-auth",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -752,29 +761,91 @@ pub enum CaSource {
     None,
     File(std::path::PathBuf),
     System,
+    /// The one in the profile, which holds it by value or on a smart card and not by path.
+    Kept,
 }
 
-/// `domain` is the suffix the server certificate's name must end in; the paths are absolute.
-/// `Debug` shows the EAP method only, so a logged `Cmd` names no login.
+/// The paths are absolute. `Debug` shows the EAP method only, so a logged `Cmd` names no login.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Enterprise {
     pub eap: Eap,
     pub anonymous_identity: String,
     pub ca: CaSource,
+    /// The suffix the server certificate's name must end in.
     pub domain: String,
     pub inner: Inner,
     pub identity: String,
     pub password: Psk,
+    /// None under TLS keeps the profile's, as [`CaSource::Kept`]; so for `private_key`.
     pub client_cert: Option<std::path::PathBuf>,
     pub private_key: Option<std::path::PathBuf>,
     pub private_key_password: Psk,
 }
 
 impl Enterprise {
+    /// A saved login without its secrets; None for one that the login box can't show.
+    pub fn read(settings: &HashMap<String, Props>) -> Option<Enterprise> {
+        let key_mgmt = text(settings.get("802-11-wireless-security")?, "key-mgmt");
+        if !matches!(key_mgmt.as_str(), "wpa-eap" | "wpa-eap-suite-b-192") {
+            return None;
+        }
+        let d = settings.get("802-1x")?;
+        let method = strings(d, "eap").into_iter().next()?;
+        let eap = Eap::ALL.into_iter().find(|e| e.label().eq_ignore_ascii_case(&method))?;
+        let named = |i: &&Inner| text(d, i.setting(eap)).eq_ignore_ascii_case(i.label());
+        let inner = match eap {
+            Eap::Tls => Inner::default(),
+            Eap::Peap | Eap::Ttls => *eap.inner().iter().find(named)?,
+        };
+        let ca = match cert_file(d, "ca-cert") {
+            _ if flag(d, "system-ca-certs") => CaSource::System,
+            Some(file) => CaSource::File(file),
+            None if d.contains_key("ca-cert") => CaSource::Kept,
+            None => CaSource::None,
+        };
+        Some(Enterprise {
+            eap,
+            inner,
+            ca,
+            anonymous_identity: text(d, "anonymous-identity"),
+            domain: text(d, "domain-suffix-match"),
+            identity: text(d, "identity"),
+            client_cert: cert_file(d, "client-cert"),
+            private_key: cert_file(d, "private-key"),
+            ..Enterprise::default()
+        })
+    }
+
+    /// The `802-1x` keys this login leaves as the profile has them.
+    pub fn keeps(&self) -> impl Iterator<Item = &'static str> {
+        let tls = self.eap == Eap::Tls;
+        [
+            ("ca-cert", self.ca == CaSource::Kept),
+            ("client-cert", tls && self.client_cert.is_none()),
+            ("private-key", tls && self.private_key.is_none()),
+        ]
+        .into_iter()
+        .filter_map(|(key, keeps)| keeps.then_some(key))
+    }
+
     pub fn secret(&self) -> LoginSecret {
         let name = |label: &str| label.to_lowercase();
         LoginSecret::of(&name(self.eap.label()), &name(self.inner.label()))
     }
+}
+
+/// As NetworkManager's D-Bus API takes a certificate or key by path: the bytes of `file://` and the
+/// absolute path, ending in a NUL.
+pub fn cert_path(path: &std::path::Path) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    [b"file://", path.as_os_str().as_bytes(), &[0]].concat()
+}
+
+/// None for one that is not kept as [`cert_path`], or whose path is no text.
+fn cert_file(d: &Props, key: &str) -> Option<std::path::PathBuf> {
+    let path = String::from_utf8(prop(d, key)?).ok()?;
+    let path = path.strip_prefix("file://")?;
+    Some(path.strip_suffix('\0').unwrap_or(path).into())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1041,8 +1112,12 @@ pub enum NmMsg {
         title: String,
         body: String,
     },
-    /// The join failed on its key; a [`NmMsg::Failed`] follows.
-    KeyRefused(Ssid),
+    /// The join failed on its key, which the agent asks for when `asked`; a [`NmMsg::Failed`]
+    /// follows.
+    KeyRefused {
+        ssid: Ssid,
+        asked: bool,
+    },
     /// The answer to a refused [`Cmd::RenameProfile`].
     RenameRefused {
         device: String,
@@ -1166,6 +1241,7 @@ pub fn known_on(
                         .all(|k| uint(d, k.flags_key()) & crate::rules::NOT_SAVED == 0)
                 }),
             agent_login: s.get("802-1x").map(AgentLogin::of).unwrap_or_default(),
+            login: Enterprise::read(s).map(Box::new),
             id: connection.map(|c| text(c, "id")).unwrap_or_default(),
             shared: shared(s),
             mine: me.is_some_and(|me| owned(s, me)),
@@ -1885,6 +1961,7 @@ mod tests {
                             key_mgmt: "wpa-psk".into(),
                             remembered: true,
                             mine: false,
+                            login: None,
                             agent_login: AgentLogin::default(),
                         }]
                     }
@@ -1902,6 +1979,7 @@ mod tests {
                             key_mgmt: "wpa-psk".into(),
                             remembered: true,
                             mine: false,
+                            login: None,
                             agent_login: AgentLogin::default(),
                         }]
                     }

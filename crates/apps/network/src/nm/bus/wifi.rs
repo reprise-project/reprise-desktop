@@ -170,10 +170,18 @@ fn secure<'a>(
             security.insert("key-mgmt".into(), Variant::from(key_mgmt));
             security.remove("psk");
             security.remove("psk-flags");
-            settings.insert("802-1x".into(), dot1x(e, keep));
+            let mut login = dot1x(e, keep);
+            if let Some(mut was) = settings.remove("802-1x") {
+                let keys = e.keeps().chain(SERVER_CHECKS);
+                login.extend(keys.filter_map(|key| was.remove_entry(key)));
+            }
+            settings.insert("802-1x".into(), login);
         }
     }
 }
+
+/// Of the server's certificate, which the login box doesn't show.
+const SERVER_CHECKS: [&str; 3] = ["altsubject-matches", "domain-match", "subject-match"];
 
 /// An empty private-key password is marked not required whatever `keep` says: an unencrypted key
 /// needs none.
@@ -183,7 +191,7 @@ fn dot1x(e: &Enterprise, keep: Keep) -> HashMap<String, Variant<'_>> {
         ("identity".to_string(), Variant::from(e.identity.as_str())),
     ]);
     match &e.ca {
-        CaSource::None => {}
+        CaSource::None | CaSource::Kept => {}
         CaSource::File(ca) => {
             g.insert("ca-cert".into(), Variant::from(cert_path(ca)));
         }
@@ -199,11 +207,7 @@ fn dot1x(e: &Enterprise, keep: Keep) -> HashMap<String, Variant<'_>> {
             if !e.anonymous_identity.is_empty() {
                 g.insert("anonymous-identity".into(), Variant::from(e.anonymous_identity.as_str()));
             }
-            // TTLS names an inner EAP method (GTC) apart from its plain ones.
-            let phase2 = match (e.eap, e.inner) {
-                (Eap::Ttls, Inner::Gtc) => "phase2-autheap",
-                _ => "phase2-auth",
-            };
+            let phase2 = e.inner.setting(e.eap);
             g.insert(phase2.into(), Variant::from(e.inner.label().to_lowercase()));
             let (flags, value) = keep.secret(|h| h.password);
             if value {
@@ -230,16 +234,6 @@ fn dot1x(e: &Enterprise, keep: Keep) -> HashMap<String, Variant<'_>> {
         }
     }
     g
-}
-
-/// A certificate or key by path as NetworkManager's D-Bus API takes it: the bytes of
-/// `file://` and the absolute path, ending in a NUL.
-fn cert_path(path: &std::path::Path) -> Vec<u8> {
-    use std::os::unix::ffi::OsStrExt;
-    let mut out = b"file://".to_vec();
-    out.extend_from_slice(path.as_os_str().as_bytes());
-    out.push(0);
-    out
 }
 
 /// The `key-mgmt` for a passphrase profile: "sae" when the AP offers SAE and no PSK, so that the
@@ -381,6 +375,9 @@ async fn rekey_once(
     if !held && !unsaved && key.has_secret() && key.secret_slot().2.is_empty() {
         return Err(Failure::from(reprisekit::tr!("nm-settings-changed")).into());
     }
+    if !has_kept(&current, key) {
+        return Err(Failure::from(reprisekit::tr!("nm-settings-changed")).into());
+    }
     if held && !unsaved && !matches!(key, Key::Enterprise(_)) {
         return Ok((uuid, true, false));
     }
@@ -391,6 +388,15 @@ async fn rekey_once(
     let update = update_at(conn, conn_path, settings, version);
     super::act::typed_update(&uuid, &told, update).await?;
     Ok((uuid, held || unsaved, moved))
+}
+
+/// Whether `current` holds what `key` leaves as it is ([`Enterprise::keeps`]): without its CA
+/// certificate the password would go to any server.
+pub(super) fn has_kept(current: &HashMap<String, Props>, key: &Key) -> bool {
+    let Key::Enterprise(e) = key else {
+        return true;
+    };
+    e.keeps().all(|key| current.get("802-1x").is_some_and(|d| d.contains_key(key)))
 }
 
 /// None refuses: a profile not this user's alone (`mine`) keeps its flags, so Remember off would

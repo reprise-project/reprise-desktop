@@ -189,6 +189,8 @@ const RULES: &[Rule] = &[
         under: "",
         home: "crates/reprisefs/src/dropdata.rs",
         right: &[
+            // NetworkManager's certificate paths have no escapes.
+            ("crates/apps/network/src/nm/mod.rs", "path.strip_prefix"),
             // The shell may be on another computer of that name.
             ("crates/apps/terminal/src/cwd.rs", "uri.strip_prefix"),
             ("crates/portal/src/wallpaper.rs", "uri.strip_prefix"),

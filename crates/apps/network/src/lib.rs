@@ -401,6 +401,21 @@ impl NetApp {
         }
     }
 
+    /// With the login of the saved profile, if there is one.
+    fn open_eap(&mut self, device: &str, ssid: &nm::Ssid, ap: &str, hidden: bool) {
+        self.eap_agent = self.netagent_runs();
+        let agent = self.asked_by_agent(device, ssid);
+        let (shared, remembered) = self.shared_profile(device, ssid);
+        let mut d = keydlg::eap::EapDialog::new(device, ssid, ap)
+            .shared(shared, remembered)
+            .asked_by_agent(agent);
+        if let Some(login) = self.known_profile(device, ssid).and_then(|p| p.login.as_ref()) {
+            d = d.filled(login);
+        }
+        d.hidden = hidden;
+        self.eap = Some(d);
+    }
+
     fn sync_refused(&mut self) {
         if let Some(c) = &mut self.chooser {
             c.refused = self.refused.clone();
@@ -858,14 +873,22 @@ impl NetApp {
                         .map_or_else(|| tr!("network-title"), |d| d.name().to_string());
                     self.tell(&tr!("network-rename-refused", name = title), &why);
                 }
-                nm::NmMsg::KeyRefused(ssid) => {
+                nm::NmMsg::KeyRefused { ssid, asked } => {
                     if let Some(c) =
                         self.chooser.as_mut().filter(|c| c.connecting == Some(ssid.clone()))
                     {
                         c.connecting = None;
                     }
-                    self.refused.insert(ssid);
-                    self.sync_refused();
+                    // The agent asks for a login's password again, but not for its other fields.
+                    let login = || {
+                        (self.snapshot.devices.iter())
+                            .filter_map(|d| self.known_profile(&d.path, &ssid))
+                            .any(|p| p.login.is_some())
+                    };
+                    if !asked || login() {
+                        self.refused.insert(ssid);
+                        self.sync_refused();
+                    }
                 }
                 nm::NmMsg::Vpn(edit) => {
                     raise = raise.or(self.show_vpn(match edit {
@@ -1203,6 +1226,12 @@ impl NetApp {
                 self.props = None;
                 Reply::redraw_all()
             }
+            wifiprops::Outcome::Login => {
+                let (device, ssid) = (p.device.clone(), p.ssid.clone());
+                let ap = ap_for(&self.snapshot, &device, &ssid, "/");
+                self.open_eap(&device, &ssid, &ap, false);
+                Reply::redraw_all()
+            }
             wifiprops::Outcome::Save { autoconnect, remember, key } => {
                 p.set_saving(true);
                 let cmd = nm::Cmd::SaveWifi {
@@ -1531,11 +1560,7 @@ impl NetApp {
                 security: nm::Security::Enterprise,
                 needs_key: true,
             } => {
-                self.eap_agent = self.netagent_runs();
-                let agent = self.asked_by_agent(&device, &ssid);
-                let (shared, remembered) = self.shared_profile(&device, &ssid);
-                let d = keydlg::eap::EapDialog::new(&device, &ssid, &ap).shared(shared, remembered);
-                self.eap = Some(d.asked_by_agent(agent));
+                self.open_eap(&device, &ssid, &ap, false);
                 Reply::redraw_all()
             }
             chooser::Outcome::Connect { ap, ssid, security, needs_key: true } => {
@@ -1582,14 +1607,7 @@ impl NetApp {
             }
             keydlg::Outcome::Enterprise => {
                 if let Some(k) = self.key.take() {
-                    self.eap_agent = self.netagent_runs();
-                    let agent = self.asked_by_agent(&k.device, &k.ssid());
-                    let (shared, remembered) = self.shared_profile(&k.device, &k.ssid());
-                    let mut d = keydlg::eap::EapDialog::new(&k.device, &k.ssid(), &k.ap)
-                        .shared(shared, remembered)
-                        .asked_by_agent(agent);
-                    d.hidden = k.hidden;
-                    self.eap = Some(d);
+                    self.open_eap(&k.device, &k.ssid(), &k.ap, k.hidden);
                 }
                 Reply::redraw_all()
             }
@@ -1920,6 +1938,7 @@ impl repriseapp::Extended for NetApp {
 
     fn parent(&self, win: WinId) -> Option<WinId> {
         let over = match win {
+            EAP if self.props.is_some() => Some(PROPS),
             KEY | EAP | PROPS => self.chooser.as_ref().map(|_| CHOOSER),
             STATUS_BOX => self.status.as_ref().map(|_| STATUS),
             IMPORT => self.browse_over(),
@@ -2636,6 +2655,47 @@ mod tests {
     /// Whether the login's field `id` takes input.
     fn live(app: &NetApp, id: &str) -> bool {
         app.eap.as_ref().unwrap().form.enabled(id).unwrap()
+    }
+
+    #[test]
+    fn a_failed_login_opens_filled_from_connect_and_from_properties() {
+        let mut ctx = test_ctx(chooser::CLIENT);
+        let login = nm::Enterprise {
+            ca: nm::CaSource::System,
+            domain: "radius.uni.exmaple".into(),
+            identity: "alice".into(),
+            ..nm::Enterprise::default()
+        };
+        let profile = nm::SavedProfile { login: Some(Box::new(login)), ..asked_password() };
+        let mut s = scanning(&[("/ap/1", "Lab")]);
+        let w = s.devices[0].wifi.as_mut().unwrap();
+        (w.aps[0].security, w.aps[0].known) = (nm::Security::Enterprise, true);
+        w.aps[0].profiles = vec![profile.clone()];
+        w.saved = saved_lab(profile);
+        let (mut app, _sent) = with_radios(&["/dev/1"]);
+        app.netagent = Some(true);
+        scanned(&mut app, s);
+        app.open_chooser("/dev/1");
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.nm_rx = Some(rx);
+        tx.send(nm::NmMsg::KeyRefused { ssid: "Lab".into(), asked: true }).unwrap();
+        app.wake();
+        for properties in [false, true] {
+            app.eap = None;
+            if properties {
+                app.chooser_outcome(chooser::Outcome::Properties("Lab".into()));
+                app.props.as_mut().unwrap().form.focus_id("login");
+                app.event(PROPS, enter(), &mut ctx);
+                assert_eq!(app.parent(EAP), Some(PROPS));
+            } else {
+                app.chooser.as_mut().unwrap().list.select_row(Some(0));
+                app.event(CHOOSER, enter(), &mut ctx);
+            }
+            let form = &app.eap.as_ref().expect("the login").form;
+            assert_eq!(form.edit_text("domain"), "radius.uni.exmaple");
+            assert_eq!(form.edit_text("user"), "alice");
+            assert_eq!(form.enabled("connect"), Some(true), "the agent asks for the password");
+        }
     }
 
     #[test]

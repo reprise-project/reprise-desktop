@@ -12,7 +12,7 @@ use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
 
 use crate::chooser::NetRow;
-use crate::nm::{Key, Psk, SavedProfile};
+use crate::nm::{Key, Psk, SavedProfile, Ssid};
 use crate::rules;
 
 const W: i32 = 360;
@@ -29,9 +29,11 @@ const CONFIRM_Y: i32 = 88;
 const SHOW_Y: i32 = CONFIRM_Y + FIELD_H + 7;
 const REMEMBER_Y: i32 = SHOW_Y + CHECK + 6;
 const CAPS_Y: i32 = REMEMBER_Y + CHECK + 6;
+const LOGIN_Y: i32 = SECURITY_Y + 22;
 /// Connect automatically's row below the security row, or below Remember.
 const AUTO_GAP: i32 = 28;
 const AUTO_GAP_KEYED: i32 = 26;
+const AUTO_GAP_LOGIN: i32 = 12;
 const BUTTON_GAP_Y: i32 = 20;
 const CANCEL_X: i32 = W - MARGIN - BUTTON_W;
 const OK_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
@@ -58,12 +60,15 @@ pub enum Outcome {
         remember: bool,
         key: Option<Key>,
     },
+    /// Open the 802.1X login to correct it.
+    Login,
     Cancel,
 }
 
 /// `device` is the radio the chooser listed the network on.
 pub struct WifiProps {
     pub device: String,
+    pub ssid: Ssid,
     pub uuid: String,
     /// The profile as the chooser names it ([`rules::network_name`]).
     pub name: String,
@@ -123,6 +128,10 @@ impl WifiProps {
             ]);
             check_y = REMEMBER_Y + CHECK + AUTO_GAP_KEYED;
         }
+        if profile.login.is_some() {
+            items.push(Item::push_button("login", FIELD_X, LOGIN_Y, &tr!("wifiprops-login")));
+            check_y = LOGIN_Y + BUTTON_H + AUTO_GAP_LOGIN;
+        }
         let btn_y = check_y + BUTTON_GAP_Y + FIELD_H;
         items.extend([
             Item::check("auto", MARGIN, check_y, &tr!("wifiprops-auto"))
@@ -137,6 +146,7 @@ impl WifiProps {
         form.band = Some(Rect::new(0, top, W, btn_y + BUTTON_H + MARGIN - top));
         let mut p = WifiProps {
             device: device.to_string(),
+            ssid: row.ap.ssid.clone(),
             uuid: profile.uuid.clone(),
             name,
             key_mgmt: profile.key_mgmt.clone(),
@@ -241,6 +251,7 @@ impl WifiProps {
                     }),
                 }
             }
+            form::Event::Pressed("login") => Outcome::Login,
             form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
             _ => Outcome::None,
@@ -314,10 +325,11 @@ mod tests {
     #[test]
     fn the_sheet_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            let sheet = |id: &str| {
-                WifiProps::new("/dev/2", &row(vec![profile("Home", id, true)])).unwrap().form
-            };
-            vec![("keyed".into(), sheet("wpa-psk")), ("login".into(), sheet("wpa-eap"))]
+            let sheet = |p| WifiProps::new("/dev/2", &row(vec![p])).unwrap().form;
+            let login = Some(Box::default());
+            let eap = SavedProfile { login, ..profile("Home", "wpa-eap", true) };
+            let psk = profile("Home", "wpa-psk", true);
+            vec![("keyed".into(), sheet(psk)), ("login".into(), sheet(eap))]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
