@@ -1220,6 +1220,93 @@ fn the_wheel_moves_the_scrollback() {
     }
 }
 
+/// Draws over `c`'s last frame and compares it, and what its damage put on `screen`, with a frame
+/// drawn whole. The rects damaged.
+fn redraw(t: &mut Terminal, c: &mut Canvas, screen: &mut Canvas, ctx: &Ctx, what: &str) -> usize {
+    t.draw(MAIN, c, ctx);
+    let damage = c.take_damage().unwrap_or_else(|| vec![c.bounds()]);
+    for r in &damage {
+        screen.with_clip(*r, |s| s.copy_from(c));
+    }
+    let mut whole = Canvas::with_scale(c.width, c.height, c.scale());
+    whole.set_preedit(c.preedit().cloned());
+    t.draw(MAIN, &mut whole, ctx);
+    for (shows, of) in [(&*c, "the window"), (&*screen, "the damage")] {
+        let same = shows.pixels == whole.pixels;
+        assert!(same, "{what}: {of} differs in {:?}", shows.differing_rect(&whole));
+    }
+    damage.len()
+}
+
+#[test]
+fn a_scroll_moves_the_rows_it_keeps_and_draws_the_rest_as_a_whole_frame_does() {
+    let family = "\u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467}".repeat(100);
+    let script = format!(
+        "stty -echo; i=0; while [ $i -lt 90 ]; do \
+         printf '%s \\033[4%dmgj\\033[0m\\n' $i $((i % 8)); \
+         [ $((i % 9)) = 0 ] && echo 'g {family}'; i=$((i + 1)); done; \
+         while read x; do case $x in \
+         place) printf '\\033[13;3H';; \
+         lift) printf '\\0337\\033[999H\\n\\0338';; \
+         *) echo \"$x came\";; esac; done"
+    );
+    for (look, scale) in [(Interface::Classic, 1), (Interface::Blue, 2), (Interface::Glass, 1)] {
+        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(look));
+        let mut t = terminal(&["sh", "-c", &script]);
+        t.follow_scale(MAIN, scale, &mut ctx);
+        let last = t.w.tabs.current().unwrap().size().1 - 2;
+        until("the lines show", || row_text(&t, last).starts_with("89 "));
+        let mut c = Canvas::with_scale(640, 400, scale);
+        let mut screen = c.clone();
+        t.draw(MAIN, &mut screen, &ctx);
+        let (x, y) = cell_point(&mut t, &ctx, 2, 2, false);
+        redraw(&mut t, &mut c, &mut screen, &ctx, "the first frame");
+        let wheel = |rows| Event::Pointer(PointerInput::Scroll { x, y, rows });
+        for (i, rows) in
+            [-1, -1, -3, 2, -4, -6, -1, -1, -1, 1, 1, 1, 1, 1, 1, 1, 60].into_iter().enumerate()
+        {
+            if i == 4 {
+                drag(&mut t, &mut ctx, (1, 3), (4, 5), Mods::default());
+            }
+            t.event(MAIN, wheel(rows), &mut ctx);
+            let what = format!("{look:?}@{scale}, turn {i} by {rows}");
+            let rects = redraw(&mut t, &mut c, &mut screen, &ctx, &what);
+            assert!(rects < last, "{what}: {rects} rects");
+        }
+        let tell = |t: &Terminal, what: &str| {
+            t.w.tabs.current().unwrap().write(format!("{what}\n").into_bytes().into());
+        };
+        c.set_preedit(reprisekit::textedit::Preedit::new("gj".into(), 2, 2));
+        let (x, y) = centre(t.chrome_layout(&ctx).fit.rects[0]);
+        for what in ["with a preedit", "after it", "under a tip", "under a tip again"] {
+            tell(&t, what);
+            until("a line comes", || row_text(&t, last) == format!("{what} came"));
+            t.event(MAIN, Event::Wake, &mut ctx);
+            redraw(&mut t, &mut c, &mut screen, &ctx, &format!("{look:?}@{scale}, {what}"));
+            c.set_preedit(None);
+            if what == "after it" {
+                pointer(&mut t, &mut ctx, PointerInput::Motion { x, y });
+                t.w.mouse.tips.age(std::time::Duration::from_millis(600));
+                t.event(MAIN, Event::Tick, &mut ctx);
+                assert!(t.tip().is_some());
+            }
+        }
+        pointer(&mut t, &mut ctx, PointerInput::Leave);
+        // The cursor keeps its row while the lines around it scroll.
+        let at = |t: &Terminal| {
+            let row = |t: &mut alacritty_terminal::term::Term<_>| t.grid().cursor.point.line.0;
+            let tab = t.w.tabs.current().unwrap();
+            (tab.with_term(row), tab.scrollback().history)
+        };
+        let (_, history) = at(&t);
+        for (what, to) in [("place", (12, history)), ("lift", (12, history + 1))] {
+            tell(&t, what);
+            until("the cursor stands there", || at(&t) == to);
+            redraw(&mut t, &mut c, &mut screen, &ctx, &format!("{look:?}@{scale}, {what}"));
+        }
+    }
+}
+
 #[test]
 fn the_grid_leaves_the_scrollback_bar_its_columns() {
     let mut ctx = test_ctx();
@@ -2649,9 +2736,11 @@ fn a_links_tip_names_its_host_within_the_window_and_goes_when_another_link_comes
     t.event(MAIN, Event::Tick, &mut ctx);
     let (text, _) = t.tip().expect("the tip");
     assert_eq!(text.lines().next(), Some("evil.test"), "where a click leads");
-    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
-    let r = t.draw_tip(&mut c, &ctx).unwrap();
-    assert!(r.x >= 0 && r.right() <= ctx.size.0, "{r:?}");
+    let (w, h) = ctx.size;
+    let mut c = Canvas::new(w as u32 + 200, h as u32);
+    t.draw_tip(&mut c, &ctx);
+    let past = Rect::new(w, 0, 200, h);
+    assert!(c.copy_rect(past).pixels.iter().all(|px| *px == 0));
 
     t.w.tabs.current().unwrap().write(b"\n".as_slice().into());
     until("another link lies there", || on(&t).is_some_and(|l| l.uri() == hidden));

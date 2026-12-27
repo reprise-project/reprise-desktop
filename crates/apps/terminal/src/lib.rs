@@ -50,7 +50,7 @@ use reprisekit::controls::{finddlg, fontdlg, form, propsheet, tabstrip, toolbar}
 use reprisekit::interfaces::interface_of;
 use reprisekit::look::Paint;
 use reprisekit::pointer::{Lit, RowCarry};
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::raster::{Canvas, Rect, Scrolled};
 use reprisekit::text::{MONOSPACE, TextRenderer};
 use reprisekit::textedit::TextSpot;
 use reprisekit::theme::{Color, FontConfig, Theme, text_px};
@@ -1127,7 +1127,8 @@ impl Terminal {
             self.w.chrome.drawn = Some((theme.clone(), theme.active, theme.maximized));
             self.w.full = true;
         }
-        let full = std::mem::take(&mut self.w.full) | c.take_blank();
+        // A tip lies over the rows, may be see-through and stays where it is as they move.
+        let full = std::mem::take(&mut self.w.full) | c.take_blank() | self.tip().is_some();
         // The deeper report wins: the chrome's band, or the whole client when see-through.
         if chrome::on_glass(ctx) {
             c.report_glass_top(lay.band);
@@ -1140,6 +1141,7 @@ impl Terminal {
             self.draw_chrome(c, ctx, &lay);
         }
         let scheme = self.scheme(theme);
+        let moved = !full && self.move_rows(c, &m, lay.grid);
         match self.w.tabs.current() {
             Some(tab) => tab.snapshot(&scheme, self.w.mouse.link.as_ref(), &mut self.w.snap),
             None => self.w.snap = snapshot::blank(self.w.fitted.unwrap_or_default().0, &scheme),
@@ -1161,6 +1163,7 @@ impl Terminal {
         self.w.shown = cursor;
         let px = self.font_px();
         let mut rects = termgrid::draw(c, &self.font, &m, lay.grid, &self.w.snap, px);
+        rects.extend(moved.then_some(lay.grid));
         // The gap is drawn again with the first row, so it follows every alpha or scheme change.
         if full || self.w.snap.dirty.first().copied().unwrap_or(false) {
             rects.push(termgrid::draw_background(c, lay.gap, &self.w.snap));
@@ -1177,9 +1180,7 @@ impl Terminal {
             termgrid::draw_bar(c, &paint, lay.bar, bar.0, bar.1);
             rects.push(lay.bar);
         }
-        if let Some(r) = self.draw_tip(c, ctx) {
-            rects.push(r);
-        }
+        self.draw_tip(c, ctx);
         self.draw_menu(c, ctx);
         // No report damages the whole canvas, so an unchanged frame reports an empty rect.
         if !full {
@@ -1217,10 +1218,45 @@ impl Terminal {
 }
 
 impl Terminal {
-    /// Draw the tip under the pointer, again each frame since the rows under it may have drawn
-    /// over it; its rect, logical px.
-    fn draw_tip(&self, c: &mut Canvas, ctx: &Ctx) -> Option<Rect> {
-        let (text, at) = self.tip()?;
+    /// Moves the rows that a scroll keeps, their px and their cells alike, so the next snapshot
+    /// dirties only the cells that differ. Whether any moved.
+    fn move_rows(&mut self, c: &mut Canvas, m: &termgrid::Metrics, grid: Rect) -> bool {
+        let Some(now) = self.w.tabs.current().map(Tab::scrollback) else {
+            return false;
+        };
+        let snap = &mut self.w.snap;
+        let top = |s: termgrid::Scrollback| s.offset as i32 - s.history as i32;
+        let (n, rows) = (top(now) - top(snap.scrollback), snap.rows as i32);
+        if n == 0 || n.abs() >= rows {
+            return false;
+        }
+        let area = Rect { height: rows * m.cell_h, ..grid.scaled(c.scale()) };
+        c.in_device_px(|c| c.scroll(Scrolled { area, dx: 0, dy: n * m.cell_h }));
+        let (by, last) = (n.unsigned_abs() as usize, snap.rows - 1);
+        // The row at the other edge may have joined a sequence with the one that went.
+        if n > 0 {
+            snap.cells.rotate_right(by * snap.cols);
+            snap.dirty[..by].fill(true);
+            snap.dirty[last] = true;
+        } else {
+            snap.cells.rotate_left(by * snap.cols);
+            snap.dirty[snap.rows - by..].fill(true);
+            snap.dirty[0] = true;
+        }
+        // The cursor's px went along: its row draws without it.
+        let row = usize::try_from(self.w.shown.0 as i32 + n).ok();
+        if let Some(dirty) = row.and_then(|r| snap.dirty.get_mut(r)) {
+            *dirty = true;
+        }
+        self.w.shown.2 = CursorShape::Hidden;
+        true
+    }
+
+    /// Draw the tip under the pointer.
+    fn draw_tip(&self, c: &mut Canvas, ctx: &Ctx) {
+        let Some((text, at)) = self.tip() else {
+            return;
+        };
         let (theme, px) = (&ctx.theme, ctx.theme.fonts.size_px);
         let room = ctx.size.0 - reprisekit::controls::tooltip::tip_size(&ctx.text, theme, "").0;
         let text = match text.split_once('\n') {
@@ -1238,7 +1274,6 @@ impl Terminal {
         let client = Rect::new(0, 0, ctx.size.0, ctx.size.1);
         let (x, y) = reprisekit::controls::tooltip::place(at, size, client, true);
         c.blit_over(x * s, y * s, &tip);
-        Some(Rect::new(x, y, size.0, size.1))
     }
 }
 
