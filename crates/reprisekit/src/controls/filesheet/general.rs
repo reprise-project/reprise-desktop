@@ -270,7 +270,7 @@ impl Page {
         items.push(button(
             ADVANCED,
             Rect::new(right - w, y - ROW_BUTTON_DY, w, BUTTON_H),
-            "A&dvanced...",
+            &tr!("filesheet-general-advanced"),
             true,
         ));
         let height = match subject {

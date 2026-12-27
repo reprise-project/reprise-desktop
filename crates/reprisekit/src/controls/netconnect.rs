@@ -138,7 +138,7 @@ pub fn connect_form(lines: &[String], address: &str, icon: Option<Canvas>) -> Fo
         Item::lines(STATUS, Rect::new(LABEL_X, FIRST_Y + 8 + ROW + 4, STATUS_W, LINE_H), &[""])
             .live(),
     );
-    items.extend(buttons("C&onnect", CONNECT_CLIENT));
+    items.extend(buttons(&tr!("netconnect-connect"), CONNECT_CLIENT));
     let fit = FormScroll::new(&BELOW_MESSAGE, |form, _| connect_client(form));
     let mut form = Form::new(items).fits(fit.inset(0, 0));
     form.focus_id(ADDRESS);
@@ -198,7 +198,7 @@ pub fn login_form(l: &Login, icon: Option<Canvas>) -> Form {
     items.push(
         Item::label(STATUS, Rect::new(LABEL_X, status_y, WIDTH - LABEL_X - 16, LINE_H), "").live(),
     );
-    items.extend(buttons("OK", size));
+    items.extend(buttons(&tr!("ok"), size));
     let fit = FormScroll::new(&BELOW_MESSAGE, |f, _| login_client(f.item(DOMAIN).is_some()));
     let mut form = Form::new(items).fits(fit.inset(0, 0));
     form.focus_id(if l.asks_user && l.user.is_empty() { USER } else { PASSWORD });

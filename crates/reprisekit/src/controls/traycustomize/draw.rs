@@ -125,7 +125,7 @@ impl TrayCustomize {
         let system = lay.system.map(|r| (r, &*system_text, true, Focus::System));
         for (r, label, enabled, f) in system.into_iter().chain([
             (lay.restore, &*w.restore(), live, Focus::Restore),
-            (lay.ok, "OK", true, Focus::Ok),
+            (lay.ok, &tr!("ok"), true, Focus::Ok),
             (lay.cancel, &tr!("cancel"), true, Focus::Cancel),
         ]) {
             draw_button(
@@ -171,7 +171,7 @@ impl TrayCustomize {
         }
         let dots = cues.focus && active;
         for (r, label, f) in
-            [(lay.ok, "OK", Focus::Ok), (lay.cancel, &tr!("cancel"), Focus::Cancel)]
+            [(lay.ok, &tr!("ok"), Focus::Ok), (lay.cancel, &tr!("cancel"), Focus::Cancel)]
         {
             let default = active
                 && match self.focus {

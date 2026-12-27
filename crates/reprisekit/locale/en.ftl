@@ -926,6 +926,7 @@ sortphotos-sort = &Sort
 
 ## The Rename dialog for several items
 batchrename-replace-text = &Replace text
+batchrename-find = Fi&nd:
 batchrename-replace-with = Replace &with:
 batchrename-ignore-case = &Ignore case
 # Before the field that takes the text every new name starts with.
@@ -950,7 +951,9 @@ binsheet-use-one-setting-for-all-drives = &Use one setting for all drives
 binsheet-maximum-size-of-recycle-bin = &Maximum size of Recycle Bin
 binsheet-percent-of-each-drive = (percent of each drive)
 binsheet-display-delete-confirmation-dialog = &Display delete confirmation dialog
+# A number of days follows, then binsheet-days.
 binsheet-delete-items-older-than = Delete items &older than
+binsheet-days = days
 binsheet-size-of-drive = Size of drive:
 binsheet-space-reserved = Space reserved:
 binsheet-maximum-size-of-recycle-bin-percent = &Maximum size of Recycle Bin (percent of drive)
@@ -1022,6 +1025,7 @@ filesheet-general-modified = Modified:
 filesheet-general-accessed = Accessed:
 filesheet-general-opens-with = Opens with:
 filesheet-general-change = &Change...
+filesheet-general-advanced = A&dvanced...
 filesheet-general-owner = Owner:
 # Over lines such as "Owner: open and change" and "Everyone else: no access".
 filesheet-general-permissions = Permissions:
@@ -1069,8 +1073,11 @@ filesheet-links-target = &Target:
 filesheet-links-start-in = &Start in:
 filesheet-links-shortcut-key = Shortcut &key:
 filesheet-links-run = &Run:
+filesheet-links-comment = C&omment:
+filesheet-links-url = &URL:
 filesheet-links-find-target = &Find Target...
 filesheet-links-change-icon = &Change Icon...
+filesheet-links-advanced = A&dvanced...
 filesheet-links-visits = Visits:
 filesheet-links-unknown = Unknown
 
@@ -1222,6 +1229,7 @@ netconnect-address = &Address:
 netconnect-user-name = &User name:
 netconnect-domain = &Domain:
 netconnect-password = &Password:
+netconnect-connect = C&onnect
 
 newshortcut-type-the-location-of-the-item = Type the &location of the item, or a command:
 newshortcut-or-pick-a-program = Or pick a &program:

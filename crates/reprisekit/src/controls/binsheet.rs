@@ -197,7 +197,8 @@ impl BinSheet {
                 Rect::new(190, 262, updown::WIDTH, updown::HEIGHT),
                 Control::UpDown(days),
             ),
-            Item::label("days_l", Rect::new(246, 266, 40, 13), "days").enabled(aging),
+            Item::label("days_l", Rect::new(246, 266, 40, 13), &tr!("binsheet-days"))
+                .enabled(aging),
         ]);
         Form::new(items)
     }

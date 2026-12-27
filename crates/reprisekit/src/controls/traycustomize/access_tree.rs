@@ -99,7 +99,7 @@ impl TrayCustomize {
         });
         let restore =
             tree.push(root, "restore", access::button(lay.restore, &w.restore(), live, false));
-        let ok = tree.push(root, "ok", access::button(lay.ok, "OK", true, true));
+        let ok = tree.push(root, "ok", access::button(lay.ok, &tr!("ok"), true, true));
         let cancel =
             tree.push(root, "cancel", access::button(lay.cancel, &tr!("cancel"), true, false));
         let focus = match self.focus {
