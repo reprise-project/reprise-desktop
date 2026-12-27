@@ -249,6 +249,11 @@ pub(crate) fn limit(cmd: &mut std::process::Command, cpu_secs: u64, file_bytes: 
     }
 }
 
+fn limit_in_c(cmd: &mut std::process::Command, cpu_secs: u64) {
+    cmd.env_remove("LANGUAGE").env("LC_ALL", "C.UTF-8");
+    limit(cmd, cpu_secs, None);
+}
+
 /// Starts `argv` with its output piped, in the C.UTF-8 locale and under [`limit`]'s `cpu_secs`,
 /// with `keys` for an encrypted entry, and `zip` open when `argv` names it by its descriptor.
 fn spawn(
@@ -260,8 +265,7 @@ fn spawn(
     #[cfg(test)]
     tests::RUNS.with(|r| r.borrow_mut().push(argv.to_vec()));
     extract::spawn_keyed(argv, true, keys, |cmd| {
-        cmd.env_remove("LANGUAGE").env("LC_ALL", "C.UTF-8");
-        limit(cmd, cpu_secs, None);
+        limit_in_c(cmd, cpu_secs);
         if let Some(zip) = zip {
             crate::subprocess::keep_open(cmd, std::os::fd::AsRawFd::as_raw_fd(zip));
         }
@@ -291,7 +295,8 @@ fn list_with_links(
     key: Option<&Key>,
     m: &Meter,
 ) -> Result<(Vec<Entry>, Vec<PathBuf>), String> {
-    let dir = zip_directory(archive);
+    let archive = open_listed(archive, m)?;
+    let dir = directory_in(&archive, None).ok().flatten();
     let locked = dir.as_deref().and_then(|d| directory_locked(d, 0));
     if key.is_none() && locked.is_some_and(|(any, _)| any) {
         return Err(tr!("archive-locked"));
@@ -357,23 +362,44 @@ pub(crate) fn list_counting(
     m: &Meter,
     left_out: &mut dyn FnMut(Option<&Path>),
 ) -> Result<(Vec<Entry>, u64), String> {
-    if key.is_none() && zip_encrypted(archive) {
+    let archive = open_listed(archive, m)?;
+    let locked = || directory_locked(&directory_in(&archive, None).ok()??, 0);
+    if key.is_none() && locked().is_some_and(|(any, _)| any) {
         return Err(tr!("archive-locked"));
     }
     list_within(archive, m, MAX_NAME_BYTES, &mut |path, _| left_out(path))
 }
 
+/// Opened once for all that a listing reads: another computer that puts a new archive in its place
+/// takes the name away for a moment.
+fn open_listed(archive: &Path, m: &Meter) -> Result<std::fs::File, String> {
+    let look = || {
+        let file = crate::ops::open_regular(archive);
+        #[cfg(test)]
+        if file.is_err() {
+            crate::testfs::dead::at("missing", archive);
+        }
+        file
+    };
+    crate::zipwrite::once_there(look, || m.cancelled()).map_err(|_| tr!("archive-missing"))
+}
+
 /// [`list_counting`] with at most `most_names` bytes of names; `left_out` is also told whether the
 /// entry is a link.
 fn list_within(
-    archive: &Path,
+    archive: std::fs::File,
     m: &Meter,
     most_names: usize,
     left_out: &mut dyn FnMut(Option<&Path>, bool),
 ) -> Result<(Vec<Entry>, u64), String> {
     let why = |f: Failure| f.why();
-    let budget = cpu_secs(archive_bytes(archive));
-    let mut child = spawn(&extract::list_argv(archive), budget, &[], None).map_err(why)?;
+    let budget = cpu_secs(archive.metadata().map_or(0, |m| m.len()));
+    // On stdin: a share opens `/proc/self/fd/N` by its name again.
+    let stdio = (archive.into(), std::process::Stdio::piped());
+    let argv = extract::list_argv(Path::new("-"));
+    #[cfg(test)]
+    tests::RUNS.with(|r| r.borrow_mut().push(argv.clone()));
+    let mut child = extract::spawn_io(&argv, stdio, |cmd| limit_in_c(cmd, budget)).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -2652,7 +2678,7 @@ pub(crate) mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
     thread_local! {
-        /// The argv of every bsdtar this thread started ([`spawn`]).
+        /// The argv of every bsdtar this thread started.
         pub(super) static RUNS: std::cell::RefCell<Vec<Vec<OsString>>> = Default::default();
     }
 
@@ -3000,12 +3026,12 @@ pub(crate) mod tests {
             .collect();
         bsdtar(&work, &args);
         let archive = t.path().join("many.tar.gz");
-        let m = Meter::default();
-        assert_eq!(list_within(&archive, &m, 5000, &mut |_, _| {}).map(|(e, _)| e.len()), Ok(50));
-        assert_eq!(
-            list_within(&archive, &m, 4000, &mut |_, _| {}).map(|(e, _)| e),
-            Err("its names add up to more than 3.90 KB.".into())
-        );
+        let list = |most| {
+            let archive = std::fs::File::open(&archive).unwrap();
+            list_within(archive, &Meter::default(), most, &mut |_, _| {}).map(|(e, _)| e)
+        };
+        assert_eq!(list(5000).map(|e| e.len()), Ok(50));
+        assert_eq!(list(4000), Err("its names add up to more than 3.90 KB.".into()));
     }
 
     #[test]
@@ -3312,6 +3338,18 @@ pub(crate) mod tests {
             move || std::fs::rename(tar, gone).unwrap()
         });
         l.entries(&gone).expect("it is there again before a second is over");
+        back.join().unwrap();
+
+        let (zip, away) = (t.path().join("1.tar"), t.path().join("away"));
+        l.0.lock().unwrap().before_list = Some(Arc::new({
+            let away = away.clone();
+            move |zip: &Path, _: &Meter| std::fs::rename(zip, &away).unwrap()
+        }));
+        let back = crate::testfs::dead::during("missing", &zip, {
+            let zip = zip.clone();
+            move || std::fs::rename(away, zip).unwrap()
+        });
+        l.entries_beside(&zip).expect("its name goes again right before it is listed");
         back.join().unwrap();
     }
 

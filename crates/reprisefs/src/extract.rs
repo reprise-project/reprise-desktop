@@ -1538,6 +1538,9 @@ pub(crate) const DELAYED: &str = "Error exit delayed from previous errors";
 /// How bsdtar says that a file is no archive. It takes a text of one word for a list of files.
 const UNKNOWN: [&str; 2] = ["Unrecognized archive format", "in mtree specification"];
 
+/// How bsdtar says that the archive is gone, or that it may not read it.
+const UNOPENED: &str = "Error opening archive: Failed to open ";
+
 /// How bsdtar, gzip, xz and zstd say that a file ends too early.
 const CUT_OFF: [&str; 8] = [
     ": Truncated input file",
@@ -1552,8 +1555,8 @@ const CUT_OFF: [&str; 8] = [
     ": premature end",
 ];
 
-/// Without its own name, or `fallback` when it said nothing. An unknown format and a file cut off
-/// are worded here.
+/// Without its own name, or `fallback` when it said nothing. An unknown format, a file cut off and
+/// one that does not open are worded here.
 pub(crate) fn said(stderr: &[u8], fallback: &str) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line =
@@ -1565,6 +1568,7 @@ pub(crate) fn said(stderr: &[u8], fallback: &str) -> String {
     match line {
         "" => fallback.into(),
         l if UNKNOWN.iter().any(|u| l.contains(u)) => tr!("archive-unknown"),
+        l if l.starts_with(UNOPENED) => tr!("archive-missing"),
         l => l.to_string(),
     }
 }
@@ -2240,6 +2244,8 @@ pub(crate) mod tests {
         {
             assert_eq!(said(format!("bsdtar: {part}\n").as_bytes(), "nothing"), part);
         }
+        let gone = b"bsdtar: Error opening archive: Failed to open '/srv/a.zip'\n";
+        assert_eq!(said(gone, "nothing"), tr!("archive-missing"));
         assert_eq!(said(b"bsdtar: a.txt: Not found\n", "nothing"), "a.txt: Not found");
         assert_eq!(said(b"", "nothing"), "nothing");
     }
