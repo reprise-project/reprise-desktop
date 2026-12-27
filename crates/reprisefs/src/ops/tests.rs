@@ -4313,6 +4313,39 @@ fn a_file_system_without_noreplace_links_a_free_name_and_never_renames_over() {
 }
 
 #[test]
+fn a_rename_on_a_share_without_noreplace_goes_by_what_the_server_has() {
+    use super::at::{NO_NOREPLACE, c_name, rename_free};
+    use std::os::fd::AsFd;
+    let renamed = |t: &Path, asked: &str, act: Box<dyn FnOnce() + Send>| {
+        let other = dead::during("ask", &t.join(asked), act);
+        let dir = fs::File::open(t).unwrap();
+        let [from, to] = ["from", "to"].map(|name| c_name(name.as_ref()).unwrap());
+        NO_NOREPLACE.set(true);
+        let done = rename_free(dir.as_fd(), &from, dir.as_fd(), &to);
+        NO_NOREPLACE.set(false);
+        other.join().expect("the server is asked");
+        done
+    };
+    let t = tempfile::tempdir().unwrap();
+    let (from, kept) = (t.file("from", "old"), t.path().join("from~"));
+    let save = move || {
+        fs::rename(&from, &kept).unwrap();
+        fs::write(&from, "theirs").unwrap();
+    };
+    renamed(t.path(), "from", Box::new(save)).unwrap();
+    assert_eq!(names_in(t.path()), ["from~", "to"]);
+    assert_eq!(fs::read_to_string(t.path().join("to")).unwrap(), "theirs");
+
+    // Nothing links a folder to its new name.
+    let t = tempfile::tempdir().unwrap();
+    t.file("from/ours.txt", "ours");
+    let to = t.path().join("to");
+    let made = renamed(t.path(), "to", Box::new(move || fs::create_dir(&to).unwrap()));
+    assert_eq!(made.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(names_in(t.path()), ["from", "to"]);
+}
+
+#[test]
 fn a_file_system_without_noreplace_or_links_takes_the_name_before_the_file_does() {
     const REPLACES: &str = "the drive replaces files";
     const REFUSES: &str = "the server replaces no file";

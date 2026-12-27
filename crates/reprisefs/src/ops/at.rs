@@ -6,6 +6,12 @@ use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: the drive knows no `RENAME_NOREPLACE`, as NFS does not.
+    pub(crate) static NO_NOREPLACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// `renameat2(RENAME_NOREPLACE)`; without it a file is hard-linked then unlinked, or renamed over
 /// an empty one ([`rename_over_own`]). A taken name is `EEXIST` either way.
 pub(crate) fn rename_free(
@@ -16,6 +22,10 @@ pub(crate) fn rename_free(
 ) -> io::Result<()> {
     super::make_room(&proc_path(to_dir).join(OsStr::from_bytes(to.to_bytes())))?;
     let rename = |flags| {
+        #[cfg(test)]
+        if NO_NOREPLACE.get() && flags == libc::RENAME_NOREPLACE {
+            return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        }
         // SAFETY: both names are NUL-terminated and both folders are open.
         let rc = unsafe {
             libc::renameat2(
@@ -43,7 +53,8 @@ pub(crate) fn rename_free_by(
     let taken = || io::Error::from_raw_os_error(libc::EEXIST);
     match rename(libc::RENAME_NOREPLACE) {
         Err(e) if super::unsupported(&e) => {
-            let file = stat_at(from_dir, from)?.st_mode & libc::S_IFMT != libc::S_IFDIR;
+            // NFS links the file it remembers here, and unlinks the one that has the name by now.
+            let file = stat_at_now(from_dir, from)?.st_mode & libc::S_IFMT != libc::S_IFDIR;
             // SAFETY: both names are NUL-terminated and both folders are open.
             let linked = file
                 && unsafe {
@@ -66,13 +77,12 @@ pub(crate) fn rename_free_by(
             if file && e.raw_os_error() == Some(libc::EEXIST) {
                 return Err(taken());
             }
-            if stat_at(to_dir, to).is_ok() {
-                return Err(taken());
-            }
-            match file {
-                true => rename_over_own(|| rename(0), to_dir, to),
+            match stat_at_now(to_dir, to) {
+                Ok(_) => Err(taken()),
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                Err(_) if file => rename_over_own(|| rename(0), to_dir, to),
                 // A folder replaces at most an empty one.
-                false => rename(0),
+                Err(_) => rename(0),
             }
         }
         r => r,
