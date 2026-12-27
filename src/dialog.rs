@@ -215,18 +215,31 @@ impl Dialog {
     /// [`Dialog::fit`] on an output whose usable area is `area` big: the tray's page and the
     /// session end's list give up rows, a box narrows, and a message box still too tall scrolls.
     pub fn fit_in(&mut self, theme: &Theme, text: &TextRenderer, area: (i32, i32), scale: i32) {
-        let pad = DialogLayout::compute_client((0, 0)).framed(theme, self.help).size;
+        let room = self.room_in(theme, area);
         match &mut self.style {
-            Style::TrayCustomize(t) => t.room = Some((area.0 - pad.0, area.1 - pad.1)),
+            Style::TrayCustomize(t) => t.room = Some(room),
             Style::Form(f) => {
-                f.room = Some((area.0 - pad.0, area.1 - pad.1));
+                f.room = Some(room);
                 if let Some(Measured::EndSession(fields)) = &mut f.measured {
-                    fields.room = Some(theme.text.within(area.1 - pad.1));
+                    fields.room = Some(theme.text.within(room.1));
                 }
             }
             _ => {}
         }
         self.fit(theme, text, scale);
+    }
+
+    /// The client as drawn that an output with the usable `area` leaves.
+    fn room_in(&self, theme: &Theme, area: (i32, i32)) -> (i32, i32) {
+        let pad = DialogLayout::compute_client((0, 0)).framed(theme, self.help).size;
+        (area.0 - pad.0, area.1 - pad.1)
+    }
+
+    /// Whether a form was last laid out for an output with the usable `area`; true for a panel and
+    /// the tray's dialog.
+    pub fn fitted_in(&self, theme: &Theme, area: Rect) -> bool {
+        let room = self.room_in(theme, (area.width, area.height));
+        !matches!(&self.style, Style::Form(f) if f.room != Some(room))
     }
 
     /// Fit a form dialog to `theme` on an output at `scale`: a form laid out around measured

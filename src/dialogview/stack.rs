@@ -646,14 +646,15 @@ impl State {
         }
     }
 
-    /// Pull every dialog back inside its output's usable area after a layout change
-    /// (`update_layout`), laying out again the tray's Customize page and one whose scale changed,
-    /// and drawing again one whose output's subpixel order changed.
+    /// After a layout change (`update_layout`), every dialog goes back inside its output's usable
+    /// area. The tray's Customize page and one whose scale or room changed are laid out again.
     pub fn keep_dialogs_inside(&mut self) {
         for i in 0..self.dialogs.views.len() {
             let v = &self.dialogs.views[i];
             let target = self.target_at(Some(&v.output));
-            if v.dialog.tray().is_some() || v.layout.scale != target.scale() {
+            let area = self.usable_area(Some(&v.output));
+            let fits = area.width <= 0 || v.dialog.fitted_in(&self.config.theme, area);
+            if v.dialog.tray().is_some() || v.layout.scale != target.scale() || !fits {
                 self.refit_dialog(i);
                 self.redraw_dialog(i);
             } else if v.drawn_for != Some(target) {
@@ -664,7 +665,6 @@ impl State {
                 self.place_welcome(i);
                 continue;
             }
-            let area = self.usable_area(Some(&v.output));
             if let Some((x, y)) = refit_origin(&v.dialog, (v.x, v.y), v.layout.size, area) {
                 self.move_dialog(i, x, y);
             }
