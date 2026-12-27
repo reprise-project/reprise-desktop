@@ -14,7 +14,10 @@ use smithay::{
         session::Session,
     },
     output::Output,
-    reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
+    reexports::{
+        wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
+        wayland_server::protocol::wl_surface::WlSurface,
+    },
     utils::{Monotonic, Rectangle},
     wayland::presentation::Refresh,
 };
@@ -26,6 +29,7 @@ use crate::{
     glass::{Hold, Under},
     render::{OutputElement, Parts},
     waterview::Stepped,
+    window::Window,
 };
 
 use reprisescene::SurfacePass;
@@ -990,9 +994,15 @@ fn callbacks_done(state: &mut State, head: Head) {
         && let Some(b) = state.backend.as_mut()
         && b.session.is_active()
     {
-        (b.shm_textures).upload_shown(&mut b.renderer, |s| pass.draws(s));
+        (b.shm_textures).upload(&mut b.renderer, |s| takes_buffer(&pass, &state.windows, s));
     }
     send_pass_callbacks(state, &output, &pass);
+}
+
+/// A hidden window's client hears no frame callback and draws no more, but it can free its buffer
+/// only once that is back.
+pub(super) fn takes_buffer(pass: &SurfacePass, windows: &[Window], root: &WlSurface) -> bool {
+    pass.draws(root) || windows.iter().any(|w| w.wl_surface() == root && w.suspended())
 }
 
 pub(crate) fn send_frame_callbacks(state: &mut State, output: &Output) {

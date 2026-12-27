@@ -592,6 +592,12 @@ impl Window {
         }
     }
 
+    /// As its next configure says.
+    pub(crate) fn suspended(&self) -> bool {
+        use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
+        (self.xdg()).is_some_and(|t| t.with_pending_state(|p| p.states.contains(State::Suspended)))
+    }
+
     /// The serial of the last configure the client acked; None for X11.
     pub fn acked_serial(&self) -> Option<Serial> {
         (self.xdg()).and_then(|t| t.with_cached_state(|s| s.last_acked.as_ref().map(|c| c.serial)))

@@ -1,13 +1,14 @@
 use super::gamma::{GammaStep, Lut, gamma_step, lut_from_blob};
 use super::links::{LINK_TRIES, LinkStep, link_mode, link_step};
 use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action, upright};
-use super::render::{Due, capture_drew, due_now, frame_flags, waits_for_frame};
+use super::render::{Due, capture_drew, due_now, frame_flags, takes_buffer, waits_for_frame};
 use super::schedule::{Asked, Pending, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
 use super::{Ask, CrtcNow, name_gpu, pick_gpu};
 use crate::capture::Drew;
 use crate::config::OutputMode;
 use crate::glass::{Drawn, Under};
+use crate::harness::Harness;
 use crate::output::ModeInfo;
 use crate::reblur::holds;
 use crate::waterview::Stepped;
@@ -33,6 +34,20 @@ fn a_held_output_answers_frames_on_the_timer() {
     assert!(!waits_for_frame(true, true, false, true));
     assert!(!waits_for_frame(true, false, false, false));
     assert!(!waits_for_frame(false, false, false, true));
+}
+
+#[test]
+fn a_hidden_windows_buffer_goes_back_and_one_out_of_the_screen_waits() {
+    let (mut h, _c, t) = Harness::new().screen_and_window("one", 300, 200);
+    let taken = |h: &Harness| {
+        let pass = h.state.scene.surface_pass(&h.state.scene.outputs()[0]);
+        takes_buffer(&pass, &h.state.windows, h.state.win(t.id).unwrap().wl_surface())
+    };
+    assert!(taken(&h), "in sight");
+    h.state.move_to(t.id, 5000, 0);
+    assert!(!taken(&h), "its client may draw on, unseen");
+    h.state.set_minimized(t.id, true);
+    assert!(taken(&h));
 }
 
 #[test]

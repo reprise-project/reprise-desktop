@@ -553,9 +553,7 @@ mod tests {
     }
 
     fn suspended(h: &Harness, t: Toplevel) -> bool {
-        use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
-        let win = h.state.win(t.id).unwrap();
-        (win.xdg().unwrap()).with_pending_state(|p| p.states.contains(State::Suspended))
+        h.state.win(t.id).unwrap().suspended()
     }
 
     #[test]
