@@ -266,6 +266,8 @@ copy-moved = The copy was moved or replaced before it was finished.
 copy-entry-changed = The file or folder changed while it was being copied.
 # Such as "Makefile" beside "makefile" on a FAT disk.
 copy-twin-name = Its folder already holds a name this drive reads as the same.
+# On a drive that is about full and does not tell what it could not write.
+copy-not-sure = Another program is using the new file, so Reprise could not make sure that all of it was written.
 # The next three end "Cannot copy ~/Documents/plan.txt: " in a copy that brings a folder up to date.
 # A file, a folder or a link where the copy is to hold another of the three.
 copy-in-the-way = Something else has this name there

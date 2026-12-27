@@ -61,6 +61,7 @@ pub fn make(template: &Path, dir: &Path) -> io::Result<PathBuf> {
         let exec = meta.mode() & ((mode & 0o444) >> 2);
         crate::ops::take_mode(&to, std::fs::Permissions::from_mode(mode | exec))
     });
+    let copied = copied.and_then(|()| crate::ops::close_written(to, &path, false));
     if let Err(e) = copied {
         let _ = std::fs::remove_file(&path);
         return Err(e);
@@ -172,9 +173,11 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let dest = t.folder("dest");
         let template = t.file("Letter.txt", "Dear");
-        let made = crate::testfs::hiding(true, 0, || make(&template, &dest));
-        assert_eq!(made.unwrap_err().kind(), io::ErrorKind::StorageFull);
-        assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
+        for hidden in [crate::progress::Hidden::Error, crate::progress::Hidden::Cut] {
+            let made = crate::testfs::hiding(hidden, 0, || make(&template, &dest));
+            assert_eq!(made.unwrap_err().kind(), io::ErrorKind::StorageFull, "{hidden:?}");
+            assert_eq!(fs::read_dir(&dest).unwrap().count(), 0, "{hidden:?}");
+        }
     }
 
     #[test]

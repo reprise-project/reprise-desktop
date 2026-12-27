@@ -763,15 +763,9 @@ fn full(e: std::io::Error, dir: &Path, bins: impl FnOnce() -> Option<Bins>) -> s
     }
 }
 
-/// [`ops::full_or`] for the folder `dir`.
 fn full_or(e: ops::PutError, dir: &Path) -> ops::PutError {
     match e {
-        ops::PutError::Io(e) if e.raw_os_error() == Some(libc::EIO) => {
-            ops::PutError::Io(match std::fs::File::open(dir) {
-                Ok(dir) => ops::full_or(e, dir),
-                Err(_) => e,
-            })
-        }
+        ops::PutError::Io(e) => ops::PutError::Io(ops::full_in(e, dir)),
         e => e,
     }
 }
@@ -1272,14 +1266,15 @@ mod tests {
             // Its first read fails with EIO.
             let it = item("/proc/self/mem".into(), DropOp::Copy);
             let (wake, woke) = waker();
-            let job = crate::testfs::hiding(false, left, || {
+            let job = crate::testfs::hiding(progress::Hidden::Nothing, left, || {
                 PutJob::start(vec![it], t.path().into(), wake)
             });
             let got = run(job, woke);
             let [PutEvent::Failed { error, .. }, PutEvent::Finished] = got.as_slice() else {
                 panic!("{got:?}");
             };
-            assert_eq!(error.to_string(), want);
+            // Another test may have filled a bin on this drive, which is told behind it.
+            assert!(error.to_string().starts_with(want), "{error}");
         }
     }
 
@@ -1754,8 +1749,12 @@ mod tests {
         let why = "This drive cannot hold a name with the characters ':'\u{a0}'?'.";
         assert_eq!(answer, (Decision::Abort, ops::Why::Failed(why.into())));
         let e = std::io::Error::from_raw_os_error(libc::EIO);
-        let answer = crate::testfs::hiding(false, 0, || ask(Path::new("/src/sub"), e));
-        assert_eq!(answer, (Decision::Abort, ops::Why::Failed("The drive is full".into())));
+        let answer =
+            crate::testfs::hiding(progress::Hidden::Nothing, 0, || ask(Path::new("/src/sub"), e));
+        let (Decision::Abort, ops::Why::Failed(why)) = answer else {
+            panic!("{answer:?}");
+        };
+        assert!(why.starts_with("The drive is full"), "{why}");
         assert!(declined.get());
     }
 

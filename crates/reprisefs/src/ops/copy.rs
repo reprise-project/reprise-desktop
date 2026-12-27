@@ -683,6 +683,8 @@ fn copy_file(
     let mut dst = File::from(
         at::create_at(dir, name, 0o600).inspect_err(|e| *cut = Cut::unmade(dir, name, e))?,
     );
+    // What went before may free its room only while this one is written.
+    let tight = asked.hides && program::is_full(&dst);
     let mut id = None;
     let copied = (|| {
         let st = at::stat_fd(dst.as_fd())?;
@@ -699,13 +701,23 @@ fn copy_file(
         super::fileio::copy_meta(&src, &src.metadata()?, &dst, true, asked.gadget)?;
         Ok(Ident { size, ..Ident::of(&opened) })
     })();
+    let (copied, held) = match copied {
+        Ok(made) if !asked.hides => return Ok(made),
+        Ok(made) => {
+            let held = at::hold(dst.as_fd()).ok();
+            (program::close_written(dst, &at::path_in(dir, name), tight).map(|_| made), held)
+        }
+        Err(e) => {
+            // gvfs's FUSE folder of a phone sends an open file's data to the device before it
+            // unlinks it; emptied first, a cancelled copy goes at once. Closed, as gvfs says a file it
+            // lost is there for as long as it is open.
+            let _ = dst.set_len(0);
+            let held = at::hold(dst.as_fd()).ok();
+            drop(dst);
+            (Err(e), held)
+        }
+    };
     if copied.is_err() {
-        // gvfs's FUSE folder of a phone sends an open file's data to the device before it
-        // unlinks it; emptied first, a cancelled copy goes at once. Closed, as gvfs says a file it
-        // lost is there for as long as it is open.
-        let _ = dst.set_len(0);
-        let held = at::hold(dst.as_fd()).ok();
-        drop(dst);
         *cut = Cut::of(dir, name, id, held);
     }
     copied
