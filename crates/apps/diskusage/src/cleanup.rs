@@ -46,7 +46,7 @@ impl Cleaned {
             Uncleaned::Dismissed => return None,
             Uncleaned::NotAllowed => tr!("cleanup-not-allowed"),
             Uncleaned::Held => tr!("cleanup-held"),
-            Uncleaned::Failed(e) => e.to_string(),
+            Uncleaned::Failed(e) => reprisekit::ioerr::why(e),
         })
     }
 }

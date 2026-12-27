@@ -179,7 +179,7 @@ impl Explorer {
                 let store = reprisefs::archive::Store::of(&file);
                 let dir = match reprisefs::archive::scratch(&store) {
                     Ok(dir) => dir,
-                    Err(e) => return Opened::NotCopied(e.to_string()),
+                    Err(e) => return Opened::NotCopied(reprisekit::ioerr::why_ended(&e)),
                 };
                 let key = archives.key(&file);
                 let copied = reprisefs::archive::copy_out((&file, key.as_ref()), &entry, &dir, &m);

@@ -3153,16 +3153,17 @@ impl Explorer {
                 DEFAULT_WRITES.send(move || reprisefs::props::set_default_app(&mime, &id));
             // A close waits for this job, so for the write, CLOSE_WAIT at most.
             let told = self.spawn_job(ctx, move || {
-                let why = match written.wait(repriseapp::CLOSE_WAIT) {
+                let e = match written.wait(repriseapp::CLOSE_WAIT) {
                     Some(Ok(())) => {
                         return Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                             next.map_or(Reply::none(), |n| ex.start_next(n, ctx))
                         });
                     }
-                    Some(Err(e)) => e.to_string(),
-                    None => std::io::Error::from(std::io::ErrorKind::TimedOut).to_string(),
+                    Some(Err(e)) => e,
+                    None => std::io::ErrorKind::TimedOut.into(),
                 };
-                log::warn!("explorer: cannot make {shown} the default: {why}");
+                log::warn!("explorer: cannot make {shown} the default: {e}");
+                let why = reprisekit::ioerr::why_ended(&e);
                 Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                     let text = tr!("fileops-default-not-kept", program = name, why = why);
                     ex.warning_before(next, &tr!("dialogs-title-open-with"), text, ctx)

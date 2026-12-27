@@ -473,7 +473,8 @@ impl Explorer {
         let scratch = match reprisefs::archive::Scratch::new(&self.archives.store(&picks.archive)) {
             Ok(s) => s,
             Err(e) => {
-                return Err(Box::new(self.copy_out_failed(&picks.archive, e.to_string(), ctx)));
+                let why = reprisekit::ioerr::why_ended(&e);
+                return Err(Box::new(self.copy_out_failed(&picks.archive, why, ctx)));
             }
         };
         let paths = (picks.picked.iter())

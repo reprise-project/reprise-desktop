@@ -309,7 +309,10 @@ impl Explorer {
     ) -> Reply {
         let scratch = match scratch {
             Ok(s) => s,
-            Err(e) => return self.copy_out_failed(&picks.archive, e.to_string(), ctx),
+            Err(e) => {
+                let why = reprisekit::ioerr::why_ended(&e);
+                return self.copy_out_failed(&picks.archive, why, ctx);
+            }
         };
         let copy_later = match &then {
             Then::Clipboard(copy) => Some(copy.clone()),

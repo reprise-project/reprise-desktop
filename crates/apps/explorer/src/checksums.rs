@@ -119,7 +119,7 @@ impl Explorer {
                 p.checksums.started = true;
                 SumsState::Failed(tr!(
                     "checksums-start-checksums-cannot-calculate-the-checksums-e",
-                    e = e.to_string()
+                    e = reprisekit::ioerr::why_ended(&e)
                 ))
             }
         };
