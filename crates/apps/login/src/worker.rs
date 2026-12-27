@@ -183,6 +183,8 @@ pub struct SocketConverse {
     stop: &'static AtomicBool,
     /// Until something was tried or `pam_authenticate` returned: from then on PAM runs to its end.
     may_leave: Rc<Cell<bool>>,
+    /// The questions PAM asked so far.
+    asked: Rc<Cell<usize>>,
     leave: fn(),
 }
 
@@ -193,6 +195,7 @@ impl SocketConverse {
             ended: Rc::default(),
             stop,
             may_leave: Rc::new(Cell::new(true)),
+            asked: Rc::default(),
             leave,
         }
     }
@@ -227,6 +230,7 @@ impl Converse for SocketConverse {
         let answer = self.ask(kind, text);
         match kind {
             AuthKind::Visible | AuthKind::Secret => {
+                self.asked.set(self.asked.get() + 1);
                 // PAM would fail an unanswered question, and pam_faillock count a wrong password.
                 // After an answer it has to: a guess must not be cancelled out of the count.
                 if self.may_leave.replace(false) && answer.is_none() {
@@ -438,6 +442,7 @@ fn login<P: LoginPam, V: Vts>(
     }
     let mut ended = None;
     let mut may_leave = Rc::default();
+    let mut asked = Rc::default();
     let refused = Rc::new(Cell::new(false));
     let conv: Box<dyn Converse> = if mode.relays_prompts() {
         let Ok(clone) = sock.try_clone() else {
@@ -447,6 +452,7 @@ fn login<P: LoginPam, V: Vts>(
         let c = SocketConverse::stoppable(clone, stop, leave_worker);
         ended = Some(c.ended());
         may_leave = c.may_leave.clone();
+        asked = c.asked.clone();
         Box::new(c)
     } else {
         Box::new(Unattended { refused: refused.clone() })
@@ -463,7 +469,7 @@ fn login<P: LoginPam, V: Vts>(
         account_of(user, &lookup).ok().map(|account| account.uid)
     };
     let change = mode.changes_expired().then_some(&mut changing as Change);
-    let checked = check(&mut pam, rhost.as_deref(), change, &may_leave);
+    let checked = check(&mut pam, rhost.as_deref(), change, &may_leave, &asked);
     if cancelled() {
         return Login::Done(1);
     }
@@ -523,6 +529,7 @@ fn check(
     rhost: Option<&str>,
     change: Option<Change>,
     may_leave: &Cell<bool>,
+    asked: &Cell<usize>,
 ) -> Result<bool, (PamError, ErrorKind, String)> {
     let change_expired = change.is_some();
     let failed = |e: PamError| {
@@ -535,7 +542,7 @@ fn check(
     let mut expired = false;
     let authenticated = pam.authenticate();
     may_leave.set(false);
-    let account = || match pam.account(change) {
+    let account = || match pam.account(change, asked) {
         Err((e, _)) if !change_expired && e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
             expired = true;
             Ok(())
@@ -768,8 +775,12 @@ trait LoginPam {
     fn open_session(&mut self) -> Result<(), PamError>;
     fn close_session(&mut self) -> Result<(), PamError>;
 
-    /// Without `change` an expired password is the error.
-    fn account(&mut self, change: Option<Change>) -> Result<(), (PamError, ErrorKind)> {
+    /// Without `change` an expired password is the error. `asked` counts PAM's questions.
+    fn account(
+        &mut self,
+        change: Option<Change>,
+        asked: &Cell<usize>,
+    ) -> Result<(), (PamError, ErrorKind)> {
         match (self.acct_mgmt(), change) {
             (Err(e), Some(change)) if e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
                 // pam_gnome_keyring starts a daemon to change the keyring's password only when it
@@ -782,6 +793,7 @@ trait LoginPam {
                 // password once more, a new login would ask for it twice.
                 let mut again = 1..CHANGE_TRIES;
                 let changed = loop {
+                    asked.set(0);
                     match self.chauthtok(ffi::PAM_CHANGE_EXPIRED_AUTHTOK) {
                         Err(e) if e.code == ffi::PAM_TRY_AGAIN && again.next().is_some() => {}
                         changed => break changed,
@@ -789,6 +801,9 @@ trait LoginPam {
                 };
                 changed.map_err(|e| match e.code {
                     ffi::PAM_AUTH_ERR => (e, ErrorKind::CurrentPassword),
+                    // Debian's stack: pam_deny answers for pam_unix, which asks for no new
+                    // password after a wrong current one.
+                    ffi::PAM_AUTHTOK_ERR if asked.get() == 1 => (e, ErrorKind::CurrentPassword),
                     _ => (e, ErrorKind::Account),
                 })?;
                 // The module left the folder of the daemon that it started and stopped again.
