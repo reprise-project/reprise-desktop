@@ -323,6 +323,7 @@ pub fn glance_among(
     };
     let own = if symlink { &link } else { &meta };
     let (mount, listed) = (Mount::by_statfs(path), crate::hidden::is_listed(path));
+    let modeless = mount.fuse && crate::ops::on_a_gadget(path);
     let (size, on_disk) = if is_dir { (0, 0) } else { (own.len(), own.blocks() * 512) };
     let secs = |t: std::io::Result<std::time::SystemTime>| {
         (t.ok().map(crate::listing::unix_secs)).filter(|&s| s != 0)
@@ -355,9 +356,12 @@ pub fn glance_among(
         accessed: secs(own.accessed()),
         read_only: meta.mode() & 0o200 == 0,
         executable: !is_dir && meta.mode() & 0o100 != 0,
-        can_set_executable: !is_dir && !is_shortcut && can_set_executable(meta.uid(), mount),
+        can_set_executable: !is_dir
+            && !is_shortcut
+            && !modeless
+            && can_set_executable(meta.uid(), mount),
         fixed: Fixed {
-            read_only: !can_set_mode(meta.uid(), mount),
+            read_only: modeless || !can_set_mode(meta.uid(), mount),
             hidden: !can_set_hidden(path, own.uid(), listed),
         },
         hidden: listed || file_name.starts_with('.'),

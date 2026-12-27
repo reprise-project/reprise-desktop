@@ -33,11 +33,13 @@ pub use erase::{Marked, erase};
 pub(crate) use fileio::AFTER_STAT;
 pub(crate) use fileio::mount_of;
 #[cfg(test)]
-pub(crate) use fileio::{EUID, MODE_FAILS, REFILL_FAILS, RENAME_FAILS, SSHFS, TIMES_FAIL};
+pub(crate) use fileio::{
+    EUID, MODE_FAILS, OnAGadget, REFILL_FAILS, RENAME_FAILS, SSHFS, TIMES_FAIL,
+};
 pub(crate) use fileio::{
     clear_stale_temps, create_temp_ending, gadget_folder, gvfs_root, left_temps, listed_ino,
-    on_a_drive, open_now, open_regular_nofollow_as, read_held, rename_over, stat_now, take_mode,
-    take_undated, temp_part,
+    on_a_drive, on_a_gadget, open_now, open_regular_nofollow_as, read_held, rename_over, stat_now,
+    take_mode, take_undated, temp_part,
 };
 pub use fileio::{
     copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with, open_regular,
