@@ -516,11 +516,7 @@ fn read_flatpak(a: flatpak::AppOf, at: Installation, found: &mut Found) -> Plan 
     found.programs.add_app(&a.id);
     found.settings = own_settings(&a.id);
     found.note = tr!("installer-note-kept-files");
-    let source = tr!(
-        "installer-source-flatpak-install",
-        origin = a.origin.as_str(),
-        install = install_of(at).label()
-    );
+    let source = tr!("installer-source-flatpak-install", origin = a.origin.as_str(), who = who(at));
     found.facts = vec![
         fact(&tr!("installer-fact-app-id"), a.id),
         fact(&tr!("installer-fact-version"), a.version),
@@ -847,6 +843,10 @@ fn used_plan(
 
 /// Who a Flatpak is installed for, as the notes' `$who` spells it: every user, then this one.
 const FOR: [&str; 2] = ["all", "me"];
+
+fn who(at: Installation) -> &'static str {
+    FOR[usize::from(at == Installation::User)]
+}
 
 /// Both repositories stay as remotes, so the note says where the runtime comes from.
 fn ref_found(r: &reprisefs::software::FlatpakRef, found: &mut Found) {
@@ -1515,6 +1515,13 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
         if let Some(note) = last_note(&plan, &gone).filter(|_| done) {
             poster.post(Msg::DoneNote(note));
         }
+        if done
+            && verb == Verb::Uninstall
+            && let Some(stays) = copy_stays(&plan, startplace::root)
+        {
+            kept = format!("{stays} {kept}");
+            poster.post(Msg::DoneNote(kept.clone()));
+        }
         if let (true, Some(own)) = (done, &settings) {
             kept = match checked {
                 // A cancel that came too late for the uninstall still spares them.
@@ -1545,6 +1552,21 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
             break;
         }
     }
+}
+
+/// Says that the other installation, whose folder `root` gives, still has the app that `plan`
+/// removed.
+fn copy_stays(plan: &Plan, root: impl Fn(Installation) -> Option<PathBuf>) -> Option<String> {
+    let Plan::Flatpak { at, args } = plan else {
+        return None;
+    };
+    let app = args.last()?.split('/').nth(1)?;
+    let other = match at {
+        Installation::System => Installation::User,
+        Installation::User => Installation::System,
+    };
+    let copies = crate::ownsettings::held(app, &[root(other)?])?;
+    (copies > 0).then(|| tr!("installer-copy-stays", who = who(other)))
 }
 
 /// None keeps the note it asked with; `gone` is [`Found::gone`].
@@ -2357,6 +2379,24 @@ mod tests {
     }
 
     #[test]
+    fn an_uninstalled_flatpak_names_the_copy_that_the_other_installation_keeps() {
+        let dir = root("copy-stays", &[("--system/app/a.b.C/x86_64/beta/active", "")]);
+        for (at, stays) in [
+            (
+                Installation::User,
+                Some("The copy for every user of this computer is still installed."),
+            ),
+            (Installation::System, None),
+        ] {
+            let args = ["uninstall", at.flag(), "app/a.b.C/x86_64/stable"];
+            let plan = Plan::Flatpak { at, args: args.map(String::from).to_vec() };
+            let said = copy_stays(&plan, |other| Some(dir.join(other.flag())));
+            assert_eq!(said.as_deref(), stays);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_flatpakref_is_there_only_with_the_branch_it_installs() {
         let arch = std::env::consts::ARCH;
         let active = format!("app/org.example.Pinball/{arch}/master/active");
@@ -2566,7 +2606,7 @@ mod tests {
         let other = at("https://dl.flathub.org/repo/flathub.flatpakrepo");
         assert_eq!(
             other.note,
-            "It is installed for every user of this computer, with its runtime from \
+            "For every user of this computer, with its runtime from \
              dl.flathub.org. Both sources stay added."
         );
         assert_eq!(other.hosts, ["dl.example.org", "dl.flathub.org"]);
@@ -2574,12 +2614,12 @@ mod tests {
         assert!(other.ready);
         assert_eq!(
             at("https://dl.example.org/repo/example.flatpakrepo").note,
-            "It is installed for every user of this computer, with the runtime it needs from \
+            "For every user of this computer, with the runtime it needs from \
              the same source, which stays added for later installs and updates."
         );
         assert_eq!(
             at("").note,
-            "It is installed for every user of this computer, with the runtime it needs from a \
+            "For every user of this computer, with the runtime it needs from a \
              source that is already added. Its own source stays added for updates."
         );
     }

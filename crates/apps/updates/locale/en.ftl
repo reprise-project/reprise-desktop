@@ -215,7 +215,11 @@ installer-fact-package = Package:
 installer-fact-branch = Branch:
 installer-fact-file = File:
 installer-fact-packager = Packager:
-installer-source-flatpak-install = { $origin } (Flatpak, { $install } installation)
+# $who is me for a copy of this user alone, else all, as in every message here.
+installer-source-flatpak-install = { $origin } (Flatpak, { $who ->
+    [me] only for you
+   *[other] for every user
+})
 installer-source-package = System package
 installer-source-flatpak = { $source } (Flatpak)
 installer-source-bundle = Flatpak bundle file
@@ -223,6 +227,11 @@ installer-source-snap = Snap
 installer-source-snap-by = { $publisher } (Snap)
 installer-note-snap-files = Its settings and files are removed too: snap/{ $name } in every user's home folder, and /var/snap/{ $name }. snapd keeps a copy for 31 days, unless that is turned off.
 installer-note-kept-files = Its settings and files in your home folder are kept.
+# After an uninstall, when the program is installed a second time.
+installer-copy-stays = { $who ->
+    [me] Your own copy is still installed.
+   *[other] The copy for every user of this computer is still installed.
+}
 # $folder is a folder in the home folder, as in ".var/app/org.example.App".
 installer-settings-stay = Its settings and files in your home folder are kept, in { $folder }.
 installer-settings-open = Its settings and files in your home folder are kept, in { $folder }. Close it first to remove them too.
@@ -269,19 +278,19 @@ wine-none = Wine is not installed.
 wine-no-answer = Wine did not say whether it is still installed.
 installer-note-no-owner = No installed package holds this program.
 installer-note-no-remover = This program did not come from a package or a Flatpak, so Reprise cannot uninstall it.
-# In the notes with $who, "me" is an install for this user alone, else it is for every user.
+# These notes stand under the question whether to install it, then under the news that it was.
 installer-note-ref-same-source = { $who ->
-    [me] It is installed only for you, with the runtime it needs from the same source, which stays added for later installs and updates.
-   *[other] It is installed for every user of this computer, with the runtime it needs from the same source, which stays added for later installs and updates.
+    [me] Only for you, with the runtime it needs from the same source, which stays added for later installs and updates.
+   *[other] For every user of this computer, with the runtime it needs from the same source, which stays added for later installs and updates.
 }
 # The file does not say where its runtime comes from, and Flatpak does not look in the file's source.
 installer-note-ref-runtime-unnamed = { $who ->
-    [me] It is installed only for you, with the runtime it needs from a source that is already added. Its own source stays added for updates.
-   *[other] It is installed for every user of this computer, with the runtime it needs from a source that is already added. Its own source stays added for updates.
+    [me] Only for you, with the runtime it needs from a source that is already added. Its own source stays added for updates.
+   *[other] For every user of this computer, with the runtime it needs from a source that is already added. Its own source stays added for updates.
 }
 installer-note-ref-runtime = { $who ->
-    [me] It is installed only for you, with its runtime from { $runtime }. Both sources stay added.
-   *[other] It is installed for every user of this computer, with its runtime from { $runtime }. Both sources stay added.
+    [me] Only for you, with its runtime from { $runtime }. Both sources stay added.
+   *[other] For every user of this computer, with its runtime from { $runtime }. Both sources stay added.
 }
 installer-note-ref-new-source = { $who ->
     [me] Its runtime comes from { $runtime }, a source this file does not name. Choose Install again to add it for you. It stays added.
@@ -315,8 +324,8 @@ installer-packager-unverified = (unverified) { $name }
 installer-note-bad-kind = Reprise cannot install this kind of file.
 installer-note-not-flatpak = This file does not name a Flatpak app.
 installer-note-bundle = { $who ->
-    [me] It is installed only for you.
-   *[other] It is installed for every user of this computer.
+    [me] Only for you.
+   *[other] For every user of this computer.
 }
 installer-note-other-packages = This system's packages are of another kind.
 installer-nothing-to-do = There is nothing to do.
