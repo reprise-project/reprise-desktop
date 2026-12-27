@@ -72,6 +72,14 @@ pub fn why(e: &io::Error) -> String {
     }
 }
 
+/// [`why`] for a program that did not start: what is missing is the program.
+pub fn start_why(e: &io::Error) -> String {
+    match e.kind() {
+        io::ErrorKind::NotFound if e.get_ref().is_none() => tr!("io-why-no-program"),
+        _ => why(e),
+    }
+}
+
 /// [`why`] with one full stop, for a message that ends on it.
 pub fn why_ended(e: &io::Error) -> String {
     tr!("io-why-ended", why = why(e).trim_end_matches('.'))
@@ -140,6 +148,11 @@ mod tests {
         assert_eq!(why(&io::Error::other("the copy stopped")), "the copy stopped");
         let gone = io::Error::other(io::Error::from_raw_os_error(libc::ENOENT));
         assert_eq!(why(&gone), "The file or folder no longer exists");
+        let start = |errno| start_why(&io::Error::from_raw_os_error(errno));
+        assert_eq!(start(libc::ENOENT), "The program is not installed");
+        assert_eq!(start(libc::EACCES), "Access is denied");
+        let named = io::Error::new(io::ErrorKind::NotFound, "The helper is gone.");
+        assert_eq!(start_why(&named), "The helper is gone.");
     }
 
     #[test]

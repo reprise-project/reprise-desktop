@@ -65,11 +65,7 @@ pub fn read(mut cmd: Command, cap: usize, deadline: Duration) -> Result<String, 
     let cmd = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut ran = subprocess::run_capped(cmd, deadline, READ_MOST).map_err(|e| {
         log::warn!("journalctl: {e}");
-        reprisekit::ioerr::why(&match e {
-            subprocess::Error::Spawn(e) | subprocess::Error::Wait(e) => e,
-            subprocess::Error::Timeout => std::io::ErrorKind::TimedOut.into(),
-            subprocess::Error::TooMuch => std::io::ErrorKind::FileTooLarge.into(),
-        })
+        e.why()
     })?;
     if !ran.status.success() {
         let err = ran.stderr.trim();
@@ -142,11 +138,11 @@ mod tests {
         assert_eq!(read(sh("kill -9 $$"), 1024, second), Err(String::new()));
         assert_eq!(
             read(sh("sleep 30"), 1024, Duration::from_millis(100)),
-            Err(reprisekit::ioerr::why(&std::io::ErrorKind::TimedOut.into()))
+            Err("It did not end in time".into())
         );
         assert_eq!(
             read(Command::new("/nonexistent/journalctl"), 1024, second),
-            Err(reprisekit::ioerr::why(&std::io::ErrorKind::NotFound.into()))
+            Err("The program is not installed".into())
         );
     }
 }

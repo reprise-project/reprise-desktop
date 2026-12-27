@@ -481,14 +481,14 @@ fn read(file: &Path) -> io::Result<Bookmarks> {
     match crate::ops::read_regular(file, MAX_BYTES) {
         Ok(bytes) => Ok(Bookmarks::parse(bytes)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Bookmarks::default()),
-        Err(e) => Err(io::Error::new(e.kind(), format!("cannot read {}: {e}", file.display()))),
+        Err(e) => Err(e),
     }
 }
 
 /// The bookmarks file at `file`; empty when it is missing or unreadable.
 pub fn load(file: &Path) -> Bookmarks {
     read(file).unwrap_or_else(|e| {
-        log::info!("bookmarks: {e}");
+        log::info!("{}: {e}", file.display());
         Bookmarks::default()
     })
 }
@@ -1154,6 +1154,11 @@ smb://nas/My%20Files\n";
         let folder = dir.folder("folder");
         assert!(edit_at(&folder, |b| b.pin(Path::new("/srv/b"))).is_err());
         assert!(folder.is_dir());
+
+        let circle = dir.path().join("circle");
+        std::os::unix::fs::symlink(&circle, &circle).unwrap();
+        let e = edit_at(&circle, |b| b.pin(Path::new("/srv/b"))).unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(libc::ELOOP), "worded by not_saved");
     }
 
     #[test]

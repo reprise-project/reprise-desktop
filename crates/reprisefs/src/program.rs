@@ -891,7 +891,7 @@ pub fn run_failed_text(name: &str, e: &io::Error) -> String {
         Some(libc::ETIMEDOUT) => tr!("run-failed-timed-out"),
         // [`changed`], or a network file replaced on its server.
         Some(libc::ESTALE) => tr!("run-failed-changed"),
-        _ => e.to_string(),
+        _ => reprisekit::ioerr::why_ended(e),
     };
     tr!("run-failed", name = name, why = why)
 }
@@ -1431,6 +1431,10 @@ mod tests {
         assert_eq!(
             run_failed_text("tool", &e(libc::ETIMEDOUT)),
             "Cannot run tool: It did not start in time."
+        );
+        assert_eq!(
+            run_failed_text("tool", &e(libc::EIO)),
+            "Cannot run tool: The drive cannot be read or written."
         );
     }
 

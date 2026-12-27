@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use reprisekit::tr;
+
 pub use repriseconfine::helper::die_with_thread_by;
 
 const POLL: Duration = Duration::from_millis(20);
@@ -31,6 +33,18 @@ pub enum Error {
     Wait(std::io::Error),
     /// Wrote more than [`run_capped`] allows.
     TooMuch,
+}
+
+impl Error {
+    /// For a box; the `Display` is for the log.
+    pub fn why(&self) -> String {
+        match self {
+            Error::Spawn(e) => reprisekit::ioerr::start_why(e),
+            Error::Wait(e) => reprisekit::ioerr::why(e),
+            Error::Timeout => tr!("subprocess-late"),
+            Error::TooMuch => tr!("subprocess-too-much"),
+        }
+    }
 }
 
 impl std::fmt::Display for Error {
