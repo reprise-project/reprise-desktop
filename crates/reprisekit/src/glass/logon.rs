@@ -757,8 +757,8 @@ pub fn plan(change: Change, m: &Logon, l: &LogonLayout, s: i32) -> Plan {
         .map(|&(p, r)| (p, (r.x - o.x) * s, (r.right() - o.x) * s))
         .collect();
     let columns = |k: usize| {
-        let left = (k > 0).then(|| (cells[k - 1].2 + cells[k].1) / 2);
-        let right = (k + 1 < cells.len()).then(|| (cells[k].2 + cells[k + 1].1) / 2);
+        let left = k.checked_sub(1).map(|before| (cells[before].2 + cells[k].1) / 2);
+        let right = cells.get(k + 1).map(|after| (cells[k].2 + after.1) / 2);
         Some((left.unwrap_or(i32::MIN), right.unwrap_or(i32::MAX)))
     };
     match change {

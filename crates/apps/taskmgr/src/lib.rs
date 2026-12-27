@@ -1171,7 +1171,7 @@ impl TaskMgr {
 
     fn title_apps(&mut self, ctx: &Ctx) {
         let s = &self.snap;
-        let pct = |used: u64, total: u64| (total > 0).then(|| used as f64 / total as f64);
+        let pct = |used: u64, total: u64| (total > 0).then_some(used as f64 / total as f64);
         let (vram_used, vram_total) = (s.devices.gpus.iter())
             .filter_map(|g| g.vram)
             .fold((0, 0), |(u, t), (a, b)| (u + a, t + b));
