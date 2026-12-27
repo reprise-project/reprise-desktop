@@ -16,6 +16,16 @@ pub fn icon_for_file(path: &Path) -> &'static str {
     }
 }
 
+/// The `Icon=` of a shortcut to the file or folder at `path`. Reads the head of one that may run,
+/// so off the loop.
+pub fn shortcut_icon(path: &Path) -> &'static str {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_dir() => "folder",
+        Ok(m) if crate::program::is_program(path, &m) => PROGRAM_ICONS[0],
+        _ => icon_for_file(path),
+    }
+}
+
 /// For an icon Reprise draws itself: a text file wears `text-plain`, which its icon cache always
 /// draws. An `Icon=` other programs read keeps [`icon_for_file`]'s names, which every theme
 /// carries.
