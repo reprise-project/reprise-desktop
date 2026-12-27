@@ -4,6 +4,7 @@ use reprisebus::testbus;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::filedlg::CLIENT;
 use reprisekit::controls::pathcomplete::Entry as CompleteEntry;
+use reprisekit::interface::Interface;
 use reprisekit::textedit::EditKey;
 use std::os::unix::fs::PermissionsExt;
 
@@ -814,7 +815,7 @@ fn the_wheel_scrolls_the_view_under_the_pointer() {
     let mut wheel =
         |(x, y), rows| send(&mut h, &mut dlg, &Event::Pointer(PointerInput::Scroll { x, y, rows }));
     assert!(matches!(wheel(entry, -WHEEL_ROWS), Step::None), "at the top");
-    assert!(matches!(wheel(entry, WHEEL_ROWS), Step::Redraw));
+    assert!(matches!(wheel(entry, WHEEL_ROWS), Step::Scrolled(..)));
     assert!(matches!(wheel((1, 1), WHEEL_ROWS), Step::None), "off the view");
 }
 
@@ -1595,6 +1596,30 @@ fn the_dialogs_caret_blinks_alone_in_file_name_and_in_a_rename_box() {
     let (whole, blink) = crate::check_blink_for_tests(&mut app, DLG, &mut ctx);
     assert!(blink * 50 < whole, "a rename box: {blink} of {whole} px");
     std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn the_wheel_moves_a_dialogs_list_and_draws_the_rest_as_a_whole_frame_does() {
+    let t = tempfile::tempdir().unwrap();
+    for i in 0..300 {
+        t.file(format!("Report {i:03} gj.txt"), "");
+    }
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for mode in [Mode::Details, Mode::List, Mode::Icons] {
+            let mut ctx = ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(look);
+            ctx.text = std::rc::Rc::new(TextRenderer::load(&ctx.theme.fonts));
+            ctx.size = (800, 560);
+            let mut host = host_in(t.path());
+            let mut dlg = open_dlg(&mut host);
+            host.ensure_listed(&mut dlg, &mut ctx.icons, &|_| true);
+            view(&mut host, &mut dlg, mode);
+            let mut app = Program { host, dlg, closed: false };
+            let _ = crate::App::event(&mut app, DLG, Event::Resized, &mut ctx);
+            let moved = crate::check_wheel_for_tests(&mut app, DLG, (320, 220), &mut ctx);
+            assert!(moved >= 12, "{look:?}, {mode:?}: {moved} turns");
+        }
+    }
 }
 
 #[test]
@@ -3103,7 +3128,6 @@ fn a_relist_behind_results_keeps_the_results_lossy_names_pickable() {
 
 #[test]
 fn after_a_look_switch_and_back_the_dialog_lays_out_at_its_windows_size() {
-    use reprisekit::interface::Interface;
     let t = tmp("relook-size");
     let mut h = host_in(&t);
     let look = |i| reprisekit::interfaces::theme_for(i).with_form_text(200);
