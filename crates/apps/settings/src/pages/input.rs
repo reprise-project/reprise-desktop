@@ -21,8 +21,8 @@ use reprisekit::keycap::shown_chord;
 use reprisekit::pointer::{Click, DoubleClick};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::TextUnits;
-use reprisekit::tr;
 use reprisekit::trackbar::{self, TrackBar};
+use reprisekit::{kit_tr, tr};
 
 const LAYOUTS_Y: i32 = 62;
 
@@ -454,7 +454,7 @@ pub fn touchpad(a: Area) -> Form {
 /// The host draws the pointers into `CURSOR_PREVIEW`.
 pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
     Form::new(vec![
-        group(a, "cursor_group", 44, 84, &tr!("pages-input-pointer-theme")),
+        group(a, "cursor_group", 44, 84 + HINT_ROW, &tr!("pages-input-pointer-theme")),
         Item::label_at("cursor_theme_label", GX, 66, 56, &tr!("label-cursor-cursor_theme")),
         theme_combo(
             "cursor_theme",
@@ -464,10 +464,11 @@ pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
         ),
         Item::label_at("cursor_size_label", GX, 96, 56, &tr!("label-cursor-cursor_size")),
         choice("cursor_size", GX + 60, 92, 110, CURSOR_SIZES),
+        Item::label_at("cursor_note", GX, 120, a.gw(), &tr!("pages-input-pointer-restart")),
         group(
             a,
             "cursor_preview_group",
-            138,
+            138 + HINT_ROW,
             208 + PREVIEW_GROUP_PAD + a.dh,
             &tr!("pages-input-preview"),
         ),
@@ -483,7 +484,7 @@ pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
 const PREVIEW_GROUP_PAD: i32 = 34;
 
 fn preview(a: Area) -> Rect {
-    Rect::new(GX, 160, a.gw(), 208 + a.dh)
+    Rect::new(GX, 160 + HINT_ROW, a.gw(), 208 + a.dh)
 }
 
 /// Grown with the text by `u`.
@@ -548,6 +549,7 @@ pub fn text_and_keys(a: Area) -> Form {
     let mut items = vec![
         Item::label_at("text_size_label", X, 48, 70, &tr!("label-text-and-keys-text_size")),
         choice("text_size", X + 74, 44, 80, TEXT_SIZES),
+        Item::label_at("text_size_note", X + 162, 48, a.w - 162, &kit_tr!("text-size-restart")),
     ];
     items.push(group(a, "sticky_group", 72, 99, &tr!("pages-input-stickykeys")));
     items.push(note(

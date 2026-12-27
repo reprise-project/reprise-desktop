@@ -391,9 +391,9 @@ fn the_cursor_preview_and_its_group_are_cut_to_the_pointers_rows() {
     let page = &mut s.pages[Page::Cursor.index()];
     let u = reprisekit::theme::TextUnits::ONE;
     assert_eq!(crate::pages::fit_preview(page, Area::MIN, u, 90), (330, 90));
-    assert_eq!(rect(&s, Page::Cursor, CURSOR_PREVIEW), Rect::new(32, 160, 334, 94));
+    assert_eq!(rect(&s, Page::Cursor, CURSOR_PREVIEW), Rect::new(32, 178, 334, 94));
     let group = rect(&s, Page::Cursor, "cursor_preview_group");
-    assert_eq!((group.y, group.height), (138, 128));
+    assert_eq!((group.y, group.height), (156, 128));
     let page = &mut s.pages[Page::Cursor.index()];
     assert_eq!(
         crate::pages::fit_preview(page, Area::MIN, u, 900),

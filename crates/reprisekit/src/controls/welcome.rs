@@ -300,6 +300,13 @@ impl Welcome {
                         &refs,
                         refs.len(),
                     ),
+                    Item::value_at(
+                        "text_size_note",
+                        SAMPLE_RECT.x,
+                        ROW_Y + 22,
+                        SAMPLE_RECT.width,
+                        &tr!("text-size-restart"),
+                    ),
                 ];
                 let header = Header {
                     title: tr!("welcome-look-title"),

@@ -41,6 +41,8 @@ yes-to-all = Yes to &All
 no = &No
 
 ## Shared by the programs
+# Beside the text size, on Settings > Text and Keys and in Welcome.
+text-size-restart = Some programs need a restart.
 changed-on-disk =
     { $name } has changed on disk since you opened it.
     Save anyway?
