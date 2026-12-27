@@ -677,10 +677,15 @@ mod tests {
             let field = u.rect(Rect::new(FIELD_X, FIELD_Y, FIELD_W, FIELD_H));
             let ok = u.rect(Rect::new(OK_X, BTN_Y, BUTTON_W, BUTTON_H));
             let mut seen = Vec::new();
-            for state in ["waiting", "ready"] {
+            for state in ["waiting", "ready", "elsewhere"] {
                 if state == "ready" {
                     let passed = std::time::Instant::now() + form::CONSENT_ARM;
                     assert!(d.form.consent_settle(passed), "{name}: the box draws again");
+                }
+                if state == "elsewhere" {
+                    d = Unlock::new("sdc".into(), Words::drive("VAULT"), &[message("VAULT")], None)
+                        .armed();
+                    ctx.theme.active = false;
                 }
                 for s in [1, 2] {
                     let mut c = Canvas::with_scale(w as u32, h as u32, s);

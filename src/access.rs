@@ -440,7 +440,7 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
         let mut then = None;
         slot.adapter.update_if_active(|| {
             let t = tree(state, surface).unwrap_or_else(|| Tree::window("", (0, 0)));
-            let (now, next) = staged(surface, published, t);
+            let (now, next) = staged(surface, published, t, focus == Some(surface));
             then = next;
             now
         });
@@ -462,11 +462,12 @@ fn staged(
     surface: Surface,
     published: &mut Published,
     t: Tree,
+    focused: bool,
 ) -> (TreeUpdate, Option<TreeUpdate>) {
     let alerts = matches!(surface, Surface::Balloons | Surface::Osd | Surface::PromptNotice);
     let bare = (alerts && !published.is_live()).then(|| t.get(ROOT).cloned()).flatten();
     let Some(mut root) = bare else {
-        return (published.update(t), None);
+        return published.update_waiting(t, !focused);
     };
     root.clear_children();
     let bare = published.update(Tree::new(root));
@@ -1412,15 +1413,23 @@ mod tests {
         assert!(surfaces(&h.state).contains(&Surface::Balloons));
         let t = tree(&h.state, Surface::Balloons).unwrap();
         let mut published = Published::default();
-        let (first, then) = staged(Surface::Balloons, &mut published, t.clone());
+        let (first, then) = staged(Surface::Balloons, &mut published, t.clone(), false);
         assert!(first.tree.is_some(), "the adapter's first tree");
         assert_eq!(first.nodes.len(), 1, "the root alone");
         assert!(first.nodes[0].1.children().is_empty());
         let then = then.expect("the full tree right after");
         assert!(then.tree.is_none(), "an update of the held tree");
         assert!(then.nodes.iter().any(|(_, n)| n.role() == Role::Alert));
-        let (later, none) = staged(Surface::Balloons, &mut published, t);
+        let (later, none) = staged(Surface::Balloons, &mut published, t, false);
         assert!(later.tree.is_none() && none.is_none(), "staged once");
+        h.state
+            .open_dialog(crate::dialog::Dialog::location_prompt(&crate::location::tests::maps()));
+        let asks = Surface::Dialog(h.state.dialogs.views[0].id);
+        for focused in [true, false] {
+            let t = tree(&h.state, asks).unwrap();
+            let (_, then) = staged(asks, &mut Published::default(), t, focused);
+            assert_eq!(then.is_none(), focused, "it speaks up without the keyboard");
+        }
     }
 
     #[test]

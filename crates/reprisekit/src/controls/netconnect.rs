@@ -388,10 +388,12 @@ mod tests {
             ("connecting", busy, CONNECT_CLIENT),
             ("smb retry", retry, login_client(true)),
             ("sftp no keyring", sftp(), login_client(false)),
+            ("sftp elsewhere", sftp(), login_client(false)),
         ];
         let mut got = Vec::new();
         for (name, theme) in crate::interfaces::four_looks() {
             for (state, f, size) in &states {
+                let theme = Theme { active: *state != "sftp elsewhere", ..theme.clone() };
                 for s in [1, 2] {
                     got.push((format!("{name} {state} {s}"), fnv(&drawn(&theme, f, *size, s))));
                 }

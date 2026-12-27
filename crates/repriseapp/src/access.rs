@@ -52,18 +52,25 @@ impl SlotAccess {
         }
     }
 
-    /// `build` runs only when a reader asked for the tree.
-    fn publish(&mut self, focused: bool, build: impl FnOnce() -> Tree) {
+    /// `build` runs only when a reader asked for the tree. `waits` as in
+    /// [`Published::update_waiting`].
+    fn publish(&mut self, focused: bool, waits: bool, build: impl FnOnce() -> Tree) {
         let Some(adapter) = self.adapter.as_mut() else {
             return;
         };
         let state = &mut self.state;
+        let mut then = None;
         adapter.update_if_active(|| {
             let tree = build();
             state.secret =
                 tree.get(tree.focus()).is_some_and(|n| n.role() == accesskit::Role::PasswordInput);
-            state.published.update(tree)
+            let (now, next) = state.published.update_waiting(tree, waits);
+            then = next;
+            now
         });
+        if let Some(then) = then {
+            adapter.update_if_active(|| then);
+        }
         self.window_focus(focused);
     }
 
@@ -278,7 +285,9 @@ impl Host {
         let mut built = self.focus_follow.then(&mut build);
         let focus = built.as_ref().map(crate::focusreport::focus_rect);
         let focused = self.focus == Some(id);
-        (self.slots[i].access).publish(focused, || built.take().unwrap_or_else(build));
+        let s = &mut self.slots[i];
+        let waits = s.mapped && s.activation.waits(s.suspended);
+        s.access.publish(focused, waits, || built.take().unwrap_or_else(build));
         if let Some(rect) = focus {
             self.report_focus(i, rect);
         }
