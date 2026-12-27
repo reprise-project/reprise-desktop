@@ -27,6 +27,7 @@ use x11rb::{
         Event,
         randr::{self, ConnectionExt as _},
         res::{self, ConnectionExt as _},
+        sync::ConnectionExt as _,
         xkb::{self, ConnectionExt as _},
         xproto::{
             AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt,
@@ -249,12 +250,18 @@ fn run(
             .name("x11-events".into())
             .spawn(move || read_events(&conn, root, axes, started, &back, &recount))?;
     }
+    conn.sync_initialize(3, 1)?.reply()?;
+    let clock = (conn.sync_list_system_counters()?.reply()?.counters.iter())
+        .find(|c| c.name == b"SERVERTIME")
+        .map(|c| c.counter)
+        .ok_or("no clock in the X server")?;
     let keeper = FocusKeeper {
         conn: &conn,
         root,
         wm_protocols: atom(b"WM_PROTOCOLS")?,
         wm_take_focus: atom(b"WM_TAKE_FOCUS")?,
         net_active_window: atom(b"_NET_ACTIVE_WINDOW")?,
+        clock,
     };
     let net_wm_icon = atom(b"_NET_WM_ICON")?;
     let emulated_modes = atom(b"_XWAYLAND_RANDR_EMU_MONITOR_RECTS")?;
@@ -558,6 +565,8 @@ struct FocusKeeper<'a> {
     wm_protocols: u32,
     wm_take_focus: u32,
     net_active_window: u32,
+    /// The counter that is the server's time.
+    clock: u32,
 }
 
 impl FocusKeeper<'_> {
@@ -595,11 +604,15 @@ impl FocusKeeper<'_> {
             self.conn.set_input_focus(InputFocus::NONE, to, CURRENT_TIME)?;
         }
         if f.take {
+            // Read after the focus moved, as the server takes no older time for the answer. Wine
+            // answers no CURRENT_TIME while another of its windows is in front.
+            let now = self.conn.sync_query_counter(self.clock)?.reply();
+            let now = now.map_or(CURRENT_TIME, |r| r.counter_value.lo);
             let event = ClientMessageEvent::new(
                 32,
                 f.window,
                 self.wm_protocols,
-                [self.wm_take_focus, CURRENT_TIME, 0, 0, 0],
+                [self.wm_take_focus, now, 0, 0, 0],
             );
             self.conn.send_event(false, f.window, EventMask::NO_EVENT, event)?;
         }
