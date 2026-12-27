@@ -285,6 +285,8 @@ const STOP_POLL: Duration = Duration::from_millis(200);
 /// a wrong password look the same.
 pub const AUTH_FAILED: &str = "The user name or password is incorrect.";
 const REFUSED_PROMPT: &str = "the PAM stack asked for input this login cannot give";
+/// Calls of `pam_chauthtok` in one login. A module may ask for another without a question.
+const CHANGE_TRIES: usize = 3;
 
 /// The PAM environment wins on a clash. Nothing comes from the worker's own environment.
 pub fn session_env(
@@ -776,7 +778,16 @@ trait LoginPam {
                     let control = format!("/run/user/{uid}/keyring");
                     let _ = self.putenv(KEYRING_CONTROL, Some(&control));
                 }
-                self.chauthtok(ffi::PAM_CHANGE_EXPIRED_AUTHTOK).map_err(|e| match e.code {
+                // pam_unix: the new password was retyped wrong. Another call asks for the current
+                // password once more, a new login would ask for it twice.
+                let mut again = 1..CHANGE_TRIES;
+                let changed = loop {
+                    match self.chauthtok(ffi::PAM_CHANGE_EXPIRED_AUTHTOK) {
+                        Err(e) if e.code == ffi::PAM_TRY_AGAIN && again.next().is_some() => {}
+                        changed => break changed,
+                    }
+                };
+                changed.map_err(|e| match e.code {
                     ffi::PAM_AUTH_ERR => (e, ErrorKind::CurrentPassword),
                     _ => (e, ErrorKind::Account),
                 })?;
