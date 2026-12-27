@@ -47,7 +47,17 @@ pub enum Event {
     },
     /// The server stopped waiting for the open request's answer.
     Aborted,
-    Done(Result<(), Failure>),
+    Done(Result<Mounted, Failure>),
+}
+
+/// The address is on a mount.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mounted {
+    /// Where the address leads on this computer, though nothing may be there. None without gvfs's
+    /// FUSE folder.
+    pub path: Option<PathBuf>,
+    /// This connection made the mount, which was not there before.
+    pub new: bool,
 }
 
 pub enum Reply {
@@ -60,8 +70,6 @@ pub enum Reply {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// It was mounted before, which counts as mounted.
-    Mounted,
     Cancelled,
     Known(Problem),
     /// The daemon's own words, in the session's language, where its code says nothing.
@@ -100,7 +108,7 @@ pub enum Failed {
 pub enum Step {
     Login(Login),
     Question(Question),
-    /// Mounted, with the address's FUSE folder; `None` for an SMB server, which has none.
+    /// Mounted, with [`Mounted::path`]; `None` for an SMB server, which has none.
     Done(Result<Option<PathBuf>, Failed>),
 }
 
@@ -163,7 +171,8 @@ impl Drop for Connecting {
     }
 }
 
-/// Posts each prompt and then the outcome. A Cancel after the mount went through unmounts it again.
+/// Posts each prompt and then the outcome. A Cancel after the mount went through unmounts it again,
+/// but not once the outcome is posted.
 pub fn connect(addr: Address, start: Start, post: impl FnMut(Step) + Send + 'static) -> Connecting {
     let (tx, rx) = std::sync::mpsc::channel();
     let slot = Arc::new(Mutex::new(Slot::default()));
@@ -201,13 +210,10 @@ fn run(
         keyring: secrets.is_some(),
         guest,
         cancelled: false,
-        made: false,
         undo: false,
     };
-    let went_through = talk.mount(start, &mut post, &rx, tx, &slot);
-    let mounted = went_through.is_ok();
-    let outcome = talk.finish(went_through, &slot);
-    let mounted = mounted && outcome != Err(Failed::Cancelled);
+    let outcome = talk.mount(start, &mut post, &rx, tx, &slot);
+    let mounted = matches!(outcome, Ok(_) | Err(Failed::Error(Problem::NoFolder)));
     post(Step::Done(outcome));
     if talk.undo
         && let Err(e) = super::unmount_uri(&addr.uri())
@@ -248,8 +254,6 @@ struct Talk<'a> {
     guest: bool,
     /// Cancel came: every later request is turned down unseen.
     cancelled: bool,
-    /// This connection made the mount, which was not there before.
-    made: bool,
     /// The mount it made went through after Cancel, so it is to be unmounted.
     undo: bool,
 }
@@ -270,7 +274,7 @@ impl Talk<'_> {
         rx: &Receiver<In>,
         tx: Sender<In>,
         slot: &Arc<Mutex<Slot>>,
-    ) -> Result<(), Failed> {
+    ) -> Result<Option<PathBuf>, Failed> {
         let mut held = reprisebus::mutex::lock(slot);
         if held.cancelled {
             return Err(Failed::Cancelled);
@@ -285,36 +289,20 @@ impl Talk<'_> {
         held.mounting = Some(mounting.clone());
         drop(held);
         let done = self.converse(post, rx, |r| mounting.reply(r));
-        self.made = done.is_ok();
         let mut held = reprisebus::mutex::lock(slot);
         held.mounting = None;
         // Decided under the lock `cancel` takes: a Cancel after this leaves the outcome alone.
         if held.cancelled || self.cancelled {
-            self.undo = self.made;
+            self.undo = done.is_ok_and(|m| m.new);
             return Err(Failed::Cancelled);
         }
         drop(held);
-        outcome(done, || reach(self.addr))
-    }
-
-    /// A Cancel that came while the mounted folder was looked up unmounts it again, unless it was
-    /// mounted before.
-    fn finish(
-        &mut self,
-        went_through: Result<(), Failed>,
-        slot: &Mutex<Slot>,
-    ) -> Result<Option<PathBuf>, Failed> {
-        went_through?;
-        let server = self.addr.is_server();
-        let folder = (!server).then(|| super::local_path(&self.addr.uri())).flatten();
-        if reprisebus::mutex::lock(slot).cancelled {
-            self.undo = self.made;
-            return Err(Failed::Cancelled);
+        let mounted = outcome(done, || reach(self.addr))?;
+        if self.addr.is_server() {
+            return Ok(None);
         }
-        match folder {
-            None if !server => Err(Failed::Error(Problem::NoFolder)),
-            f => Ok(f),
-        }
+        let path = mounted.path.and_then(super::inside);
+        path.map(Some).ok_or(Failed::Error(Problem::NoFolder))
     }
 
     /// Answers the mount's requests, from the store, as a guest or from the person, until it
@@ -324,7 +312,7 @@ impl Talk<'_> {
         post: &mut impl FnMut(Step),
         rx: &Receiver<In>,
         mut reply: impl FnMut(Reply),
-    ) -> Result<(), Failure> {
+    ) -> Result<Mounted, Failure> {
         let mut asking = Asking::Nothing;
         loop {
             let Ok(input) = rx.recv() else {
@@ -408,9 +396,12 @@ impl Talk<'_> {
 
 /// A finished mount as Connect to Server tells it. An unsaid failure, which is every one gvfs's
 /// SMB backend reports, is told by asking whether the server is `reach`able.
-fn outcome(done: Result<(), Failure>, reach: impl FnOnce() -> Reach) -> Result<(), Failed> {
+fn outcome(
+    done: Result<Mounted, Failure>,
+    reach: impl FnOnce() -> Reach,
+) -> Result<Mounted, Failed> {
     let problem = match done {
-        Ok(()) | Err(Failure::Mounted) => return Ok(()),
+        Ok(mounted) => return Ok(mounted),
         Err(Failure::Cancelled) => return Err(Failed::Cancelled),
         Err(Failure::Known(p)) => p,
         Err(Failure::Unsaid(message)) => match reach() {
@@ -641,46 +632,47 @@ mod tests {
         fn cancel(&self) {}
     }
 
+    /// Mounted before when the address has a user, and without a folder when that is "bare".
     fn mounts_at_once(
-        _: &str,
+        uri: &str,
         post: Box<dyn Fn(Event) + Send>,
     ) -> Result<Arc<dyn Operation>, String> {
-        post(Event::Done(Ok(())));
+        let addr = Address::parse(uri).unwrap();
+        let bare = addr.user.as_deref() == Some("bare");
+        let path = (!bare).then(|| PathBuf::from(format!("/gvfs{}", addr.path)));
+        post(Event::Done(Ok(Mounted { path, new: addr.user.is_none() })));
         Ok(Arc::new(Quiet))
     }
 
     #[test]
     fn a_mount_that_goes_through_before_its_outcome_is_posted_is_undone_on_cancel() {
-        let addr = Address::parse("smb://nas/share").unwrap();
-        let slot = Arc::new(Mutex::new(Slot::default()));
-        let (tx, rx) = std::sync::mpsc::channel();
-        tx.send(In::Answer(Answer::Cancel)).unwrap();
-        let mut late = talk(&addr, None);
-        let tried = late.mount(mounts_at_once, &mut |_| {}, &rx, tx, &slot);
-        assert_eq!(tried, Err(Failed::Cancelled));
-        assert!(late.undo, "the mount Cancel came too late for is unmounted");
+        for (uri, undone) in [("smb://nas/share", true), ("smb://ann@nas/share", false)] {
+            let addr = Address::parse(uri).unwrap();
+            let slot = Arc::new(Mutex::new(Slot::default()));
+            let (tx, rx) = std::sync::mpsc::channel();
+            tx.send(In::Answer(Answer::Cancel)).unwrap();
+            let mut late = talk(&addr, None);
+            let tried = late.mount(mounts_at_once, &mut |_| {}, &rx, tx, &slot);
+            assert_eq!(tried, Err(Failed::Cancelled));
+            assert_eq!(late.undo, undone, "{uri}: only this connection's own mount is unmounted");
+        }
+    }
 
-        let server = Address::parse("smb://nas").unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut early = talk(&server, None);
-        let tried = early.mount(mounts_at_once, &mut |_| {}, &rx, tx, &slot);
-        assert_eq!(tried, Ok(()));
-        reprisebus::mutex::lock(&slot).cancelled = true;
-        assert_eq!(early.finish(tried, &slot), Err(Failed::Cancelled));
-        assert!(early.undo, "a Cancel while the folder is looked up unmounts too");
-
-        let there = |_: &str, post: Box<dyn Fn(Event) + Send>| {
-            post(Event::Done(Err(Failure::Mounted)));
-            Ok(Arc::new(Quiet) as Arc<dyn Operation>)
-        };
-        let slot = Arc::new(Mutex::new(Slot::default()));
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut again = talk(&server, None);
-        let tried = again.mount(there, &mut |_| {}, &rx, tx, &slot);
-        assert_eq!(tried, Ok(()));
-        reprisebus::mutex::lock(&slot).cancelled = true;
-        assert_eq!(again.finish(tried, &slot), Err(Failed::Cancelled));
-        assert!(!again.undo, "it was connected before this connection");
+    #[test]
+    fn a_mounted_address_leads_to_its_path_unless_it_climbs_out() {
+        let none = || Err(Failed::Error(Problem::NoFolder));
+        for (uri, path) in [
+            ("smb://nas/public/gone.txt", Ok(Some("/gvfs/public/gone.txt".into()))),
+            ("smb://nas/", Ok(None)),
+            ("smb://bare@nas/public", none()),
+            ("smb://nas/public/../../etc", none()),
+        ] {
+            let addr = Address::parse(uri).unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut talk = talk(&addr, None);
+            let done = talk.mount(mounts_at_once, &mut |_| {}, &rx, tx, &Default::default());
+            assert_eq!(done, path, "{uri}");
+        }
     }
 
     /// A session with a Secret Service of these attributes, passwords and dates, and the service.
@@ -791,7 +783,6 @@ mod tests {
             asked: HashSet::new(),
             keyring: true,
             cancelled: false,
-            made: false,
             undo: false,
         }
     }
@@ -835,7 +826,7 @@ mod tests {
     fn conversation(
         talk: &mut Talk,
         inputs: Vec<In>,
-    ) -> (Result<(), Failure>, Vec<String>, Vec<Step>) {
+    ) -> (Result<Mounted, Failure>, Vec<String>, Vec<Step>) {
         let (tx, rx) = std::sync::mpsc::channel();
         for i in inputs {
             tx.send(i).unwrap();
@@ -915,10 +906,10 @@ mod tests {
                 ask(false),
                 ask(false),
                 In::Answer(Answer::Login(creds("alice", "typed"))),
-                In::Mount(Event::Done(Ok(()))),
+                In::Mount(Event::Done(Ok(Mounted { path: None, new: true }))),
             ],
         );
-        assert_eq!(done, Ok(()));
+        assert!(done.is_ok());
         assert_eq!(replies, ["login alice kept", "login alice typed"]);
         assert!(
             matches!(&posted[..], [Step::Login(l)] if l.retry),
@@ -1047,7 +1038,6 @@ mod tests {
         let of = |f: Failure| outcome(Err(f), || panic!("the server is asked"));
         assert_eq!(of(Failure::Known(Problem::Denied)), problem(Problem::Denied));
         assert_eq!(of(Failure::Cancelled), Err(Failed::Cancelled));
-        assert_eq!(of(Failure::Mounted), Ok(()));
         let told = |reach: Reach| outcome(Err(Failure::Unsaid("Fehler".into())), || reach);
         assert_eq!(told(Reach::Unknown), problem(Problem::UnknownHost));
         assert_eq!(told(Reach::Refused), problem(Problem::Refused));
