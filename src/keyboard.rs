@@ -334,12 +334,10 @@ impl State {
         {
             routed.route = KeyRoute::Menu(latin);
         }
-        // A release goes where its press went. A held-back key's reaches
-        // no client; a global shortcut's program hears deactivated,
+        // A release goes where its press went. A global shortcut's program hears deactivated,
         // whatever the modifiers are by now, and no client hears the key.
         let released = if pressed { None } else { self.key_input.held.release(keycode) };
         match &released {
-            Some(Owner::Drag) => routed.route = KeyRoute::Swallow,
             Some(Owner::Parked) => {
                 self.ime_park_more(keycode - 8, time.millis(), false);
                 routed.route = KeyRoute::Swallow;
