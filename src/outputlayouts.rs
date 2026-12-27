@@ -1396,6 +1396,25 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_with_no_saved_layout_comes_back_on_the_side_it_left() {
+        let screens = [("DP-1", "A"), ("DP-2", "B"), ("DP-3", "C")];
+        for (name, serial) in screens {
+            let mut h = crate::harness::Harness::new();
+            let outputs = screens.map(|(name, serial)| driven(&mut h, name, serial));
+            let places = |h: &crate::harness::Harness| {
+                let mut at = at_of(h);
+                at.sort();
+                at
+            };
+            let was = places(&h);
+            unplug_scan(&mut h, outputs.iter().find(|o| o.name() == name).unwrap());
+            assert_eq!(h.state.own_outputs().len(), 2);
+            plug_scan(&mut h, name, serial);
+            assert_eq!(places(&h), was, "{name}");
+        }
+    }
+
+    #[test]
     fn unplugging_the_only_monitor_on_lights_the_one_that_was_off() {
         let mut h = crate::harness::Harness::new();
         let a = driven(&mut h, "DP-1", "A");
