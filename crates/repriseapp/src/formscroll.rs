@@ -88,7 +88,7 @@ pub fn after_input(
         Event::Key(k) if whole && !(k.is_enter() || k.mods.alt) => fit.reveal_focus(form),
         &Event::Pointer(PointerInput::Motion { x, y }) => fit.motion(form, x, y),
         Event::Pointer(PointerInput::Leave) => fit.leave(),
-        &Event::Pointer(PointerInput::Scroll { rows, .. }) if !reply.redraw => {
+        &Event::Pointer(PointerInput::Scroll { rows, .. }) if !reply.draws() => {
             fit.wheel(form, rows)
         }
         Event::Tick if fit.ticking() => fit.tick(form, std::time::Instant::now()),
@@ -181,7 +181,7 @@ mod tests {
     use reprisekit::access::{Tree, accesskit};
     use reprisekit::controls::form::{Control, Item};
     use reprisekit::controls::listbox::ListBox;
-    use reprisekit::raster::{Canvas, Rect};
+    use reprisekit::raster::{Canvas, Rect, Scrolled};
     use reprisekit::text::TextRenderer;
     use reprisekit::textedit::keysym;
     use reprisekit::theme::Theme;
@@ -289,6 +289,19 @@ mod tests {
         crate::draw_window(&mut app, win, &mut c, &ctx);
         let face = ctx.theme.colors.button_face.argb();
         assert!((200..200 + bar).any(|x| c.get(x, 40) != face), "the bar is drawn");
+    }
+
+    #[test]
+    fn a_turn_that_scrolled_a_list_leaves_the_form() {
+        let by = Scrolled { area: Rect::new(9, 9, 90, 60), dx: 0, dy: 17 };
+        let list = Reply::scrolled(Some((by, vec![Rect::new(9, 9, 90, 34)])));
+        for (reply, scrolls) in [(list, false), (Reply::none(), true)] {
+            let (mut form, mut fit) = scrolled();
+            let (at, before) = (fit.offset(), focus(&form));
+            let turn = Event::Pointer(PointerInput::Scroll { x: 50, y: 40, rows: -1 });
+            after_input(&mut fit, &mut form, &turn, before, reply);
+            assert_eq!(fit.offset() != at, scrolls);
+        }
     }
 
     #[test]

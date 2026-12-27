@@ -351,6 +351,21 @@ fn processes_sort_by_cpu_first_and_a_column_title_sorts_by_it() {
 }
 
 #[test]
+fn the_wheel_moves_the_processes_and_draws_the_rest_as_a_whole_frame_does() {
+    for look in [Interface::Classic, Interface::Glass] {
+        let (mut ctx, mut t) = loaded(themed_ctx(reprisekit::interfaces::theme_for(look)));
+        let mut s = snapshot();
+        s.procs.extend((0..90).map(|i| proc(900 + i, "helper", UID, 0.0, 2_048)));
+        t.take(s, &mut ctx);
+        open(&mut t, &mut ctx, Page::Processes);
+        let r = pages::layout(&t, &ctx).list.expect("the list");
+        let at = (r.x + 60, r.y + 100);
+        let moved = repriseapp::check_wheel_for_tests(&mut t, MAIN, at, &mut ctx);
+        assert!(moved >= 12, "{look:?}: {moved} turns");
+    }
+}
+
+#[test]
 fn a_selection_follows_its_process_across_samples() {
     let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Processes);

@@ -23,7 +23,7 @@ use crate::look::widgets::{
     draw_hscrollbar, draw_scrollbar, draw_share_bar,
 };
 use crate::pointer::{Click, DoubleClick, Interaction, Lit, Pointer, Shape};
-use crate::raster::{Canvas, Rect, ReportedTip};
+use crate::raster::{Canvas, Rect, ReportedTip, Scrolled};
 use crate::schemes::is_high_contrast;
 use crate::selection::{Mods, Selection, TypeAhead, step_index};
 use crate::text::{Align, TextRenderer};
@@ -865,6 +865,17 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         rects.extend(relit_bars(was.bars, now.bars, lay.scrollbar, lay.hscroll));
         rects.retain(|r| !r.is_empty());
         rects
+    }
+
+    /// What a scroll up or down moved since the first row lay at `y` and the list was lit as `was`,
+    /// and the rects, logical px, that draw anew. `None` when all of the list does.
+    pub fn scrolled(&self, lay: &Layout, y: i32, was: Lights) -> Option<(Scrolled, Vec<Rect>)> {
+        let by = Scrolled { area: lay.body, dx: 0, dy: self.row_rect(lay, 0).y - y };
+        let (rows, heads) = self.slot_rects(lay);
+        let mut rects = by.renewed(rows.into_iter().chain(heads), lay.row_h())?.to_vec();
+        rects.extend(lay.scrollbar);
+        rects.extend(self.relit(lay, was));
+        Some((by, rects))
     }
 
     /// The pointer moved to (`x`, `y`): a cell there that its column cuts short offers its whole

@@ -708,7 +708,7 @@ impl Folder {
 
     pub fn wheel(&mut self, rows: i32, ctx: &Ctx) -> Outcome {
         let (_, r) = self.layout(ctx);
-        redraw(self.list.wheel(rows, r, ctx))
+        redraw(self.list.wheel(rows, r, ctx).draws())
     }
 
     pub fn wheel_across(&mut self, cols: i32, ctx: &Ctx) -> Outcome {

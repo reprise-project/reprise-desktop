@@ -112,6 +112,33 @@ impl Scrolled {
         to.intersect(&self.area)
     }
 
+    /// What to draw after a move along one axis: the px that came in, and the `cells` that are or
+    /// were cut, with ink up to `slack` px past them. `None` when less than a third stays.
+    pub fn renewed(&self, cells: impl Iterator<Item = Rect>, slack: i32) -> Option<[Rect; 2]> {
+        let (area, across) = (self.area, self.dx != 0);
+        let along = |r: Rect| match across {
+            true => (r.x, r.right()),
+            false => (r.y, r.bottom()),
+        };
+        let part = |from: i32, to: i32| match across {
+            true => Rect::new(from, area.y, to - from, area.height),
+            false => Rect::new(area.x, from, area.width, to - from),
+        };
+        let (start, end) = along(area);
+        let by = self.dx + self.dy;
+        let (first, last) = (start + by.max(0), end + by.min(0));
+        let (mut low, mut high) = (first, last);
+        for (from, to) in cells.map(along) {
+            if from < first {
+                low = low.max(to + slack);
+            }
+            if to > last {
+                high = high.min(from - slack);
+            }
+        }
+        ((high - low) * 3 >= end - start).then(|| [part(start, low), part(high, end)])
+    }
+
     /// This move with `next` after it; `None` when that one moves another area.
     pub fn then(&self, next: Scrolled) -> Option<Scrolled> {
         (self.area == next.area).then_some(Scrolled {

@@ -276,6 +276,30 @@ fn a_bind_on_the_high_contrast_chord_says_what_takes_it_while_that_shortcut_is_o
 }
 
 #[test]
+fn the_wheel_moves_the_shortcuts_and_draws_the_rest_as_a_whole_frame_does() {
+    // At 200% the page scrolls too and its foot cuts the list.
+    for (look, pct) in [
+        (Interface::Classic, 100),
+        (Interface::Blue, 100),
+        (Interface::Glass, 100),
+        (Interface::Classic, 200),
+    ] {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(look).with_text_size(pct);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        ctx.text_size = pct;
+        let mut a = app("wheel-rects");
+        ctx.size = (760 * pct as i32 / 100, (680 * pct as i32 / 100).min(840));
+        let _ = a.event(MAIN, Event::Resized, &mut ctx);
+        a.open_page(Page::Shortcuts, None);
+        let (_, r) = a.side_list_shown().expect("the page's list");
+        let at = (r.x + 60, r.y + 100);
+        let moved = repriseapp::check_wheel_for_tests(&mut a, MAIN, at, &mut ctx);
+        assert_eq!(moved >= 12, pct == 100, "{look:?} at {pct}%: {moved} turns");
+    }
+}
+
+#[test]
 fn a_hover_over_the_shortcut_list_draws_its_rows_as_a_whole_frame_does() {
     use repriseapp::{Frame, FrameCheck};
     for (look, dark, pct) in [
