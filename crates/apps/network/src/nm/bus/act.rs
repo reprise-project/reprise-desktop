@@ -82,7 +82,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
         && let Some(offers) = ap_flags(conn, ap).await
         && wpa3_gone(offers)
     {
-        return Err(tr!("nm-wpa3-gone", name = ssid.to_string()).into());
+        return Err(tr!("nm-wpa3-gone", name = ssid.shown()).into());
     }
     match connect_plan(known.as_deref(), key.as_ref()) {
         ConnectPlan::Activate(connection) => {

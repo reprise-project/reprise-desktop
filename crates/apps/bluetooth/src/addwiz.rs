@@ -126,13 +126,7 @@ impl AddWizard {
     }
 
     fn target_name(&self) -> String {
-        self.target.as_ref().map(|d| (crate::bz::one_line(&d.alias), &d.address)).map_or_else(
-            || tr!("wizard-the-device"),
-            |(alias, address)| match alias.is_empty() {
-                true => address.clone(),
-                false => alias,
-            },
-        )
+        self.target.as_ref().map_or_else(|| tr!("wizard-the-device"), Device::said)
     }
 
     pub fn reason(&self) -> Option<&str> {
@@ -321,7 +315,7 @@ impl AddWizard {
                 found.sort_by_key(|d| old(d).unwrap_or(usize::MAX));
                 self.found = found;
                 self.list.entries = (0..self.found.len()).map(Entry::Row).collect();
-                self.list.labels = self.found.iter().map(|d| d.alias.clone()).collect();
+                self.list.labels = self.found.iter().map(Device::said).collect();
                 self.list
                     .select_row(keep.and_then(|p| self.found.iter().position(|d| d.path == p)));
                 self.list.clamp(self.list_rect(), self.page.form.units());
@@ -543,7 +537,7 @@ impl AddWizard {
             let list = tilelist::access(
                 &self.list,
                 &lay,
-                |i| (self.found[i].alias.clone(), self.found[i].kind.name().to_string()),
+                |i| (self.found[i].said(), self.found[i].kind.name().to_string()),
                 tree,
                 view.unwrap_or(ROOT),
                 "found",
@@ -588,7 +582,7 @@ impl AddWizard {
                 let icon = icons.tile(d.kind, lay.text);
                 let tile = Tile {
                     icon: Some(&icon),
-                    title: &d.alias,
+                    title: &d.said(),
                     tag: "",
                     detail: "",
                     caption: &d.kind.name(),
@@ -912,11 +906,10 @@ mod tests {
         let t = t();
         let mut w = at_search(&t);
         let mut s = snap(true, true);
-        s.devices[0].alias = "Pad 2".into();
+        s.devices[0].alias = "Pad\u{202e} 2".into();
         s.devices.insert(0, dev("/a/buds", Some("Buds"), false, true));
         w.refresh(&s, &t.text, &t.forms);
-        let names: Vec<&str> = w.found.iter().map(|d| d.alias.as_str()).collect();
-        assert_eq!(names, ["Pad 2", "Buds"]);
+        assert_eq!(w.list.labels, ["Pad 2", "Buds"]);
     }
 
     #[test]

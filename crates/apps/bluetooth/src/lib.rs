@@ -536,7 +536,7 @@ impl BtApp {
             return;
         }
         if let Some(p) = self.props.as_ref().filter(|p| p.dirty()) {
-            let b = MsgBox::discard_changes(tr!("app-title"), p.alias());
+            let b = MsgBox::discard_changes(tr!("app-title"), &p.name());
             return self.asking.ask(b, Ask::Properties(path.into()));
         }
         let Some(d) = self.device(path) else {
@@ -629,7 +629,7 @@ impl BtApp {
     }
 
     fn ask_remove(&mut self, path: String) -> Reply {
-        let alias = self.device(&path).map_or_else(|| path.clone(), |d| d.alias.clone());
+        let alias = self.device(&path).map_or_else(|| path.clone(), bz::Device::said);
         let b = MsgBox::ask(
             tr!("remove-title"),
             tr!("remove-text", alias = alias.as_str()),
@@ -1448,11 +1448,14 @@ mod tests {
     #[test]
     fn a_removed_device_closes_its_properties_and_its_remove_question() {
         let mut a = app();
-        a.snapshot_in(snap(true));
+        let mut s = snap(true);
+        s.devices[0].alias = "Ca\u{202e}ns".into();
+        a.snapshot_in(s.clone());
         a.open_props("/a/cans");
         a.ask_remove("/a/cans".into());
-        assert!(a.props.is_some() && !a.asking.is_empty());
-        let mut s = snap(true);
+        let asked = a.asking.up().map(|(b, _)| b.fields.text.lines().next().unwrap_or_default());
+        assert_eq!(asked, Some("Are you sure you want to remove Cans?"));
+        assert_eq!(a.props.as_ref().map(|p| p.window_title()).as_deref(), Some("Cans Properties"));
         s.devices.clear();
         a.snapshot_in(s);
         assert!(a.props.is_none() && a.asking.is_empty());

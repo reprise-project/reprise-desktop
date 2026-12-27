@@ -85,7 +85,7 @@ impl WifiProps {
     /// None for a network with no saved profile.
     pub fn new(device: &str, row: &NetRow) -> Option<WifiProps> {
         let profile: &SavedProfile = row.ap.profiles.first()?;
-        let ssid = row.ap.ssid.to_string();
+        let ssid = row.ap.ssid.shown();
         let name = rules::network_name(&ssid, &profile.id);
         let keyed = matches!(profile.key_mgmt.as_str(), "wpa-psk" | "sae");
         let label = |id, y, text: &str| Item::label_at(id, MARGIN, y, LABEL_W, text);
