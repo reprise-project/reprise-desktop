@@ -2430,8 +2430,7 @@ impl App for Lazy {
                 ex
             }
         };
-        let wheel = |ev: &Event| matches!(ev, Event::Pointer(PointerInput::Wheel { .. }));
-        let says_all = win == MAIN && (matches!(ev, Event::KeyUp(_)) || wheel(&ev));
+        let says_all = win == MAIN && matches!(ev, Event::KeyUp(_));
         let mut reply = opened.and(ex.event(win, ev, ctx));
         if ex.closing || reply.quit {
             shown::gone();
@@ -2447,8 +2446,7 @@ impl App for Lazy {
         }
         let reply = reply.and(ex.closed_out(ctx));
         Reply {
-            // What a key let go or a wheel's turn changes, the answers above say. The scroll of
-            // the turn comes on its own.
+            // What a key let go changes, the answers above say.
             unchanged: says_all && !reply.draws(),
             ..reply
         }

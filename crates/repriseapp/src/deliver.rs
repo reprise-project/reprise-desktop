@@ -531,7 +531,8 @@ pub(crate) fn root_of(win: WinId, parent: impl Fn(WinId) -> Option<WinId>) -> Wi
 
 /// Whether an answer to `ev` that asks for nothing is believed to have changed nothing.
 pub(crate) fn quiet(ev: &Event) -> bool {
-    matches!(ev, Event::Tick | Event::Pointer(crate::PointerInput::Motion { .. }))
+    use crate::PointerInput::{Motion, Wheel};
+    matches!(ev, Event::Tick | Event::Pointer(Motion { .. } | Wheel { .. }))
 }
 
 pub(crate) fn redraws(reply: &Reply, win: WinId, id: WinId) -> bool {

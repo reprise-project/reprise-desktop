@@ -262,9 +262,8 @@ pub struct Reply {
     /// This part of the window shows moved; `changed`, in px after the move, names all that a whole
     /// draw would show otherwise. Two areas in one frame draw the window whole.
     pub scrolled: Option<Scrolled>,
-    /// The window still shows as in its last frame, or as the replies since then named. Without
-    /// it an answer that asks for nothing leaves the next frame whole, but one to pointer motion
-    /// or a tick.
+    /// The window shows as in its last frame, or as the replies since then named. Without it an
+    /// answer that asks for nothing leaves the next frame whole, but for `deliver::quiet` events.
     pub unchanged: bool,
     pub redraw_all: bool,
     pub quit: bool,
@@ -351,8 +350,12 @@ impl Reply {
     pub fn changed(rects: Vec<Rect>) -> Reply {
         Reply { changed: rects, ..Default::default() }
     }
-    pub fn scrolled(by: Scrolled, rects: Vec<Rect>) -> Reply {
-        Reply { scrolled: Some(by), ..Reply::changed(rects) }
+    /// What a view says of its own scroll; `None` redraws the window.
+    pub fn scrolled(by: Option<(Scrolled, Vec<Rect>)>) -> Reply {
+        match by {
+            Some((by, rects)) => Reply { scrolled: Some(by), ..Reply::changed(rects) },
+            None => Reply::redraw(),
+        }
     }
     /// Whether this says all that the event changed in the window ([`Reply::changed`],
     /// [`Reply::unchanged`]).

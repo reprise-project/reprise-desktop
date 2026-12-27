@@ -157,7 +157,9 @@ pub use event::{
 pub use fielddrop::{DropForm, FileDrop};
 pub use flyout::FlyoutPoint;
 #[doc(hidden)]
-pub use framecheck::{Frame, FrameCheck, check_bar_room_for_tests, check_blink_for_tests};
+pub use framecheck::{
+    Frame, FrameCheck, check_bar_room_for_tests, check_blink_for_tests, check_wheel_for_tests,
+};
 pub use hangup::{compositor_pid, rescue_wait};
 pub use heap::resident;
 

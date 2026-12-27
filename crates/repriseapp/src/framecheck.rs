@@ -3,13 +3,14 @@
 
 use reprisekit::pins::filled_px;
 use reprisekit::raster::{Canvas, Order, Rect, Scrolled, Subpixel, Target, Turn};
+use reprisekit::textedit::keysym;
 
 use crate::changed::SlotChanged;
 use crate::draw::{
     Stale, changed_rects, copy_pixels, copy_rects, last_frame, stale_copy, surface_damage,
 };
 use crate::motion::{self, Drawn, FrameStart, Moving, Only, Sides, SlotMotion};
-use crate::{App, Ctx, Event, MAIN, WinId};
+use crate::{App, Ctx, Event, KeyInput, MAIN, PointerInput, WinId};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Frame {
@@ -219,11 +220,59 @@ pub fn check_blink_for_tests(app: &mut dyn App, win: WinId, ctx: &mut Ctx) -> (u
     filled
 }
 
+/// Picks the list row at (`x`, `y`) and the next one and turns the wheel over them; panics when a
+/// frame differs from the whole window drawn afresh. How many frames moved what they keep.
+pub fn check_wheel_for_tests(
+    app: &mut dyn App,
+    win: WinId,
+    (x, y): (i32, i32),
+    ctx: &mut Ctx,
+) -> usize {
+    let (button, mods) = (crate::BTN_LEFT, Default::default());
+    let hover = |y| Event::Pointer(PointerInput::Motion { x: x + 9, y });
+    let turn = |notches: i32| {
+        let (v120, rows) = ((0, 120 * notches), 3 * notches);
+        let wheel = PointerInput::Wheel { x, y, v120, lines: (0, rows), mods };
+        [wheel, PointerInput::Scroll { x, y, rows }].map(Event::Pointer)
+    };
+    let mut moved = 0;
+    // 2 draws as 1.5 does. The presses lie too far apart for a double click.
+    for (time, fraction) in [(0, 1.0), (60_000, 1.5)] {
+        let target = Target::client(Subpixel::Rgb, Order::Rgb, Turn::Normal, fraction);
+        let mut w = FrameCheck::new(app, win, target, ctx);
+        let picks = [
+            Event::Pointer(PointerInput::Press { x, y, button, time, mods }),
+            Event::Pointer(PointerInput::Release { x, y, button, mods }),
+            Event::Key(KeyInput::pressed(keysym::DOWN, None, mods)),
+        ];
+        for ev in turn(4).into_iter().chain(picks) {
+            w.event(app, ev, ctx);
+        }
+        for (i, notches) in [1, 1, -1, 2, -3, -1, -2, 1, 2, 60, -1, 1, -60].into_iter().enumerate()
+        {
+            let [wheel, scroll] = turn(notches);
+            w.event(app, hover(y + 20 * (i as i32 % 3)), ctx);
+            w.event(app, wheel, ctx);
+            let frame = w.event(app, scroll, ctx);
+            moved += usize::from(matches!(frame, Frame::Scrolled(..)));
+        }
+        // Two scrolls in one frame, then home.
+        let [wheel, scroll] = turn(1);
+        for ev in turn(1).into_iter().chain([hover(y + 40), wheel]) {
+            w.hear(app, ev, ctx);
+        }
+        for ev in std::iter::once(scroll).chain(turn(-60)) {
+            w.event(app, ev, ctx);
+        }
+    }
+    moved
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{KeyInput, MAIN, PointerInput, Reply};
-    use reprisekit::textedit::{Caret, TextEdit, keysym};
+    use crate::{MAIN, Reply};
+    use reprisekit::textedit::{Caret, TextEdit};
 
     const FIELDS: [Rect; 3] =
         [Rect::new(100, 60, 600, 24), Rect::new(100, 400, 600, 24), Rect::new(100, 700, 600, 24)];
