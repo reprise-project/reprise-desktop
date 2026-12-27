@@ -1206,18 +1206,18 @@ fn keep_beside(aside: &Path, dest: &Path) -> OsString {
     })
 }
 
-/// Flush `path` to the disk, and everything under it when it is a folder
-/// (links are not followed), each entry a wait of its own for the job's watch.
-fn sync_tree(path: &Path, stop: &AtomicBool) -> io::Result<()> {
+/// Flush `path` and all under it (links are not followed), each a wait of its own for the job's
+/// watch. Without `files` only the folders: the copy flushed each file as it wrote it.
+fn sync_tree(path: &Path, files: bool, stop: &AtomicBool) -> io::Result<()> {
     go_on(stop)?;
     crate::progress::step();
     let meta = std::fs::symlink_metadata(path)?;
     if meta.is_dir() {
         for entry in std::fs::read_dir(path)? {
-            sync_tree(&entry?.path(), stop)?;
+            sync_tree(&entry?.path(), files, stop)?;
         }
     }
-    if meta.is_dir() || meta.is_file() {
+    if meta.is_dir() || files && meta.is_file() {
         count_flush();
         sync_one(path)?;
     }
@@ -1268,7 +1268,7 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
         count_flush();
         return crate::progress::flushing(|| crate::progress::sync_fs(dir));
     }
-    sync_tree(path, stop)
+    sync_tree(path, !super::program::hides(dir), stop)
 }
 
 /// Has the folder of `to` grow before a rename that needs it to. exFAT writes a folder's size with

@@ -929,6 +929,9 @@ pub(crate) enum FlushFault {
     Denied,
     /// A write that failed shows only as the file is closed, as on sshfs.
     AtClose,
+    /// On a FUSE program's drive with `left` bytes free only an fsync of the handle that wrote
+    /// fails, and none unless `told`.
+    ByHandle { told: bool, left: u64 },
     /// Waits at this barrier before flushing, as on a drive that stops answering.
     Hang(&'static std::sync::Barrier),
 }
@@ -948,7 +951,7 @@ pub(crate) fn sync_fs(file: &std::fs::File) -> std::io::Result<()> {
         Some(FlushFault::Hang(b)) => {
             b.wait();
         }
-        Some(FlushFault::Denied | FlushFault::AtClose) | None => {}
+        Some(_) | None => {}
     }
     // SAFETY: the fd is open for the call.
     os_result(unsafe { libc::syncfs(file.as_raw_fd()) })
