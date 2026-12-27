@@ -1609,10 +1609,11 @@ mod tests {
             ("hu", 0, 13, logo, Action::Zoom(ZoomStep::In)),
             ("us,bg", 1, 16, logo, Action::Close),
             ("us,bg", 1, 51, logo, Action::PeekDesktop),
+            ("us,bg", 1, 13, logo, Action::Zoom(ZoomStep::In)),
             ("bg", 0, 16, logo, Action::Close),
             ("bg", 0, 51, logo, Action::PeekDesktop),
-            // This key types the period.
-            ("bg", 0, 13, logo, Action::EmojiPicker),
+            // This key types the period, and the L key stands for it.
+            ("bg", 0, 13, logo, Action::Zoom(ZoomStep::In)),
             ("us,il", 1, 17, logo, Action::Overview),
             ("us,gr", 1, 16, logo, Action::Close),
             ("ru,us", 0, 16, logo, Action::Close),
