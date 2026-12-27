@@ -570,6 +570,7 @@ impl Explorer {
         let sizes = shellview::listing_px(self.sv.mode, ctx.theme.text);
         let archives = self.archives.clone();
         move || {
+            let begun = std::time::Instant::now();
             let opened = match place {
                 // A test's Computer does not depend on who has an account on the machine.
                 Place::Computer if !cfg!(test) => reprisefs::opened::by_others(&late),
@@ -582,13 +583,14 @@ impl Explorer {
                 portable: &portable,
                 opened: &opened,
             };
-            let listed = match &mut place {
+            let mut listed = match &mut place {
                 Place::Archive(file, inner) => {
                     place::archive_listing(&archives, (file, inner), &globs, show_hidden)
                 }
                 place => list(place, &globs, show_hidden, devices),
             };
             let icons = place::read_icons(&listed.items, &opened, sizes, scale);
+            listed.took = begun.elapsed();
             Read { place, listed, icons, sizes, templates: Some(place::templates()) }
         }
     }
@@ -647,7 +649,7 @@ impl Explorer {
         };
         let Read {
             place,
-            listed: Listed { items, groups, error, zip_writes, extract_to, hidden, .. },
+            listed: Listed { items, groups, error, zip_writes, extract_to, hidden, took },
             icons: read_icons,
             sizes,
             templates,
@@ -681,6 +683,15 @@ impl Explorer {
         if moved && self.search.shown().is_none() && self.folder_columns() {
             self.sv.sort = Some(self.settings.folder_sort());
         }
+        // A file still being copied grows and leaves its folder's time. No search is run again.
+        let again = self.search.shown().is_none().then(|| {
+            let same = |it: &Item| {
+                let was = self.item_index.get(&it.path).map(|&i| &self.items[i]);
+                was.is_some_and(|was| (was.size, was.modified) == (it.size, it.modified))
+            };
+            let same = items.len() == self.items.len() && items.iter().all(same);
+            !same && !moved && self.generation > 0
+        });
         self.unread = error.clone();
         self.hidden_count = hidden;
         self.put_items(&place, items, groups, read_icons, sizes, ctx);
@@ -785,7 +796,7 @@ impl Explorer {
                 }
                 (_, Some(dir)) => {
                     let add = w.watch(&dir);
-                    drop(Job::spawn(None, move || add.run()));
+                    drop(Job::spawn(None, move || add.run_then_ask(took, again)));
                 }
                 (_, None) => w.clear(),
             }
@@ -879,6 +890,7 @@ impl Explorer {
                 zip_writes: self.zip_writes,
                 extract_to: self.extract_to.clone(),
                 hidden: self.hidden_count,
+                took: std::time::Duration::ZERO,
             },
             icons: self.looks.keeping(&vec![true; self.items.len()]),
             sizes: shellview::listing_px(self.sv.mode, ctx.theme.text),

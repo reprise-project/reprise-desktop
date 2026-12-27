@@ -618,6 +618,32 @@ fn a_change_from_outside_waits_for_no_read_and_keeps_the_view_until_it_lands() {
     assert_eq!(ex.sv.top, 40);
 }
 
+#[test]
+fn what_another_computer_copies_to_a_share_is_listed_until_it_is_whole_in_a_window_seen() {
+    use reprisebus::testsession::{StoppedMount, alone_with_mounts};
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+    if !alone_with_mounts() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let server = std::sync::Arc::new(AtomicU64::new(1));
+    let _share = StoppedMount::remembered(dir.path(), server.clone());
+    let lists = |ex: &Explorer, name: &str, size: u64| matches!(&ex.items[..], [it] if it.name == name && it.size == size);
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    let (mut hidden_ctx, mut hidden) = folder_window(dir.path());
+    hidden.event(MAIN, Event::Suspended(true), &mut hidden_ctx);
+    wake_until(&mut ex, &mut ctx, watched);
+    wake_until(&mut hidden, &mut hidden_ctx, watched);
+    for size in [12, 22] {
+        server.store(size, SeqCst);
+        wake_until(&mut ex, &mut ctx, |ex| lists(ex, "2", size));
+    }
+    hidden.wake(&mut hidden_ctx);
+    assert!(lists(&hidden, "1", 1) && hidden.reading.is_none());
+    hidden.event(MAIN, Event::Suspended(false), &mut hidden_ctx);
+    wake_until(&mut hidden, &mut hidden_ctx, |ex| lists(ex, "2", 22));
+}
+
 /// Wakes `ex` until it leaves `from`: the watch thread wakes on its own clock.
 fn left(ex: &mut Explorer, ctx: &mut Ctx, from: &Path) {
     let from = Place::Folder(from.to_path_buf());

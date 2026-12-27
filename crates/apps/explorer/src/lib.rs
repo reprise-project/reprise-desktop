@@ -2082,6 +2082,9 @@ impl Explorer {
             self.dragged.clear();
         }
         self.touches += u64::from(touch && matches!(win, MAIN | preview::PREVIEW));
+        if let (MAIN, Event::Suspended(on), Some(w)) = (win, &ev, &mut self.watch) {
+            w.hide(*on);
+        }
         let blink = ev == Event::Blink;
         let typed = matches!(ev, Event::Key(_));
         let passing = matches!(ev, Event::Tick | Event::Pointer(PointerInput::Motion { .. }));
