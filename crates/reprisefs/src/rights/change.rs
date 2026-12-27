@@ -143,6 +143,11 @@ impl Picked {
         }
     }
 
+    /// These for a job that starts over: what stays is read again.
+    pub(crate) fn afresh(&self) -> Picked {
+        Picked { stays: Arc::default(), ..self.clone() }
+    }
+
     /// Why they leave the item at `path` as it is, where it was not chosen by itself.
     pub(crate) fn leaves(&self, path: &Path) -> Option<Kept> {
         let (dir, name) = (id_of(path.parent()?)?, path.file_name()?);
