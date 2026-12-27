@@ -4,6 +4,7 @@ use super::at::{
 };
 use super::mounts::mountinfo;
 use crate::flock::Locked;
+use crate::netshare::shown_path;
 use crate::replace::Seen;
 use std::fs::File;
 use std::io;
@@ -491,7 +492,7 @@ fn replace(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     } else if !dir.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            format!("the link leads into {}, which is not there", dir.display()),
+            format!("the link leads into {}, which is not there", shown_path(dir)),
         ));
     }
     let mode = match private {
@@ -648,7 +649,7 @@ pub fn save_why(to: &Path, e: &io::Error) -> String {
     let folder = at.parent().unwrap_or(Path::new("/"));
     let name = crate::bincap::label(to);
     let read_only = is_read_only(&target).then_some(name.as_str());
-    reprisekit::ioerr::write_why(e, &folder.display().to_string(), read_only)
+    reprisekit::ioerr::write_why(e, &shown_path(folder), read_only)
 }
 
 /// The drive went away between two steps of a save, which leaves no whole text under the file's own

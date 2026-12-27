@@ -1011,10 +1011,7 @@ pub fn restore(t: &Trashed) -> io::Result<LeftOut> {
         let at = bindir::open_beneath(top, dir)?;
         return match unmerge::put_back(t, at.as_fd(), &crate::ops::at::c_name(name)?) {
             Ok(()) => Ok(LeftOut::default()),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(io::Error::new(
-                e.kind(),
-                tr!("name-taken", path = t.original.display().to_string()),
-            )),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(taken_error(&t.original)),
             Err(e) if e.raw_os_error() == Some(libc::EXDEV) => Err(bindir::other_drive()),
             Err(e) => Err(e),
         };
@@ -1932,16 +1929,10 @@ fn move_free(
     if same_file_other_case(from, to) {
         return rename_case(from, to).and_then(|()| unless_stopped(from, to, copy, placed));
     }
-    let taken = || {
-        io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            tr!("name-taken", path = to.display().to_string()),
-        )
-    };
     if let Some((old, new)) = on_gadget(from, to) {
         // gvfs lets two entries of a phone's folder share a name, so this check is the only refusal.
         if gadget_name_taken(&old, &new)? {
-            return Err(taken());
+            return Err(taken_error(to));
         }
         if let Some(renamed) = gadget_rename(&old, &new) {
             return renamed.and_then(|()| unless_stopped(from, to, copy, placed));
@@ -1964,9 +1955,9 @@ fn move_free(
             unless_stopped(from, to, copy, placed)
         }
         Err(e) => match e.raw_os_error() {
-            Some(libc::EEXIST) => Err(taken()),
+            Some(libc::EEXIST) => Err(taken_error(to)),
             // The kernel says so before it looks at `to`.
-            Some(libc::EXDEV) if std::fs::symlink_metadata(to).is_ok() => Err(taken()),
+            Some(libc::EXDEV) if std::fs::symlink_metadata(to).is_ok() => Err(taken_error(to)),
             Some(libc::EXDEV) => match copy {
                 Some(stop) => copy_then_remove(from, to, None, stop, stuck),
                 None => Err(io::Error::new(io::ErrorKind::CrossesDevices, tr!("move-other-drive"))),
@@ -2248,6 +2239,11 @@ pub(crate) fn name_taken(path: &Path) -> io::Result<bool> {
         Some((_, at)) => listed_in_any_case(&at, None),
         None => Ok(std::fs::symlink_metadata(path).is_ok()),
     }
+}
+
+pub(crate) fn taken_error(path: &Path) -> io::Error {
+    let said = tr!("name-taken", path = crate::netshare::shown_path(path));
+    io::Error::new(io::ErrorKind::AlreadyExists, said)
 }
 
 #[cfg(test)]
@@ -3053,13 +3049,14 @@ mod tests {
     #[test]
     fn restore_fails_when_the_original_path_is_taken() {
         let (t, root) = root();
-        let src = t.file("x.txt", "hi");
+        let src = t.file("gvfs/smb-share:server=nas,share=public/x.txt", "hi");
         let trashed = trash_in(&root, &src).unwrap();
         fs::write(&src, "new file landed here").unwrap();
 
         let err = restore(&trashed).unwrap_err();
 
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(err.to_string(), "public on nas/x.txt already exists");
         assert!(trashed.files.exists());
     }
 

@@ -52,7 +52,7 @@ fn shut_by(e: io::Error, dir: &Path, me: u32, drive: impl FnOnce() -> bool) -> i
     let (kind, name) = owner.map_or(("other", String::new()), person);
     let said = tr!(
         "copy-folder-shut",
-        folder = dir.display().to_string(),
+        folder = crate::netshare::shown_path(dir),
         kind = kind,
         name = name,
         uid = owner.unwrap_or_default()
@@ -112,19 +112,21 @@ fn person(owner: u32) -> (&'static str, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn a_drives_folder_that_takes_nothing_says_whose_it_is_and_what_helps() {
         let t = tempfile::tempdir().expect("a temp dir");
+        let dir = t.folder("gvfs/smb-share:server=nas,share=public");
         let mode = |mode| {
             let mode = std::fs::Permissions::from_mode(mode);
-            std::fs::set_permissions(t.path(), mode).expect("chmod");
+            std::fs::set_permissions(&dir, mode).expect("chmod");
         };
         let owner = rustix::process::geteuid().as_raw();
         let said = |errno, me, drive| {
             let e = io::Error::from_raw_os_error(errno);
-            reprisekit::ioerr::why(&met_by(e, t.path(), me, || drive))
+            reprisekit::ioerr::why(&met_by(e, &dir, me, || drive))
         };
         let me = owner + 1;
         assert_eq!(said(libc::EACCES, me, true), "Access is denied", "it takes items");
@@ -133,10 +135,9 @@ mod tests {
         let (others, own) = (said(libc::EACCES, me, false), said(libc::EACCES, owner, true));
         let full = said(libc::ENOSPC, me, true);
         let e = io::Error::from_raw_os_error(libc::EACCES);
-        let named = reprisekit::ioerr::why(&shut_by(e, t.path(), me, || true));
+        let named = reprisekit::ioerr::why(&shut_by(e, &dir, me, || true));
         mode(0o755);
-        let folder = t.path().display().to_string();
-        assert!(named.starts_with(&format!("{folder} belongs to ")), "{named}");
+        assert!(named.starts_with("public on nas belongs to "), "{named}");
         assert_eq!(told, theirs(owner));
         assert_eq!(others, "Access is denied", "a folder of the system");
         assert_eq!(own, "Access is denied", "a folder of one's own");

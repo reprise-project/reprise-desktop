@@ -452,7 +452,7 @@ pub(crate) fn unrecorded(copy: &Path, zip: &Path) -> String {
             ("cache", copy.to_path_buf())
         }
     };
-    let copy = copy.display().to_string();
+    let copy = crate::netshare::shown_path(&copy);
     tr!("archive-delete-unrecorded", kept = kept, copy = copy)
 }
 

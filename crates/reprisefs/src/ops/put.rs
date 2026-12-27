@@ -1478,10 +1478,7 @@ pub(crate) fn land_part(
     stop: &AtomicBool,
 ) -> io::Result<()> {
     if crate::trash::name_taken(to).unwrap_or(false) {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            reprisekit::tr!("name-taken", path = to.display().to_string()),
-        ));
+        return Err(crate::trash::taken_error(to));
     }
     let part = make_part(to.parent().unwrap_or(Path::new(".")), make)?;
     let landed = ready(&part).and_then(|()| go_on(stop)).and_then(|()| {
@@ -1776,13 +1773,10 @@ fn id_of(meta: &std::fs::Metadata) -> FileId {
 /// told by `shown`, the entry's own path, for the prompt. A taken name deeper in a copied tree
 /// keeps its own text.
 fn taken_at<'a>(to: &Path, shown: &'a Path) -> impl Fn(io::Error) -> io::Error + 'a {
-    let told = reprisekit::tr!("name-taken", path = to.display().to_string());
+    let told = crate::trash::taken_error(to).to_string();
     move |e| match e.kind() {
         io::ErrorKind::AlreadyExists if e.get_ref().is_none() || e.to_string() == told => {
-            io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                reprisekit::tr!("name-taken", path = shown.display().to_string()),
-            )
+            crate::trash::taken_error(shown)
         }
         _ => e,
     }
