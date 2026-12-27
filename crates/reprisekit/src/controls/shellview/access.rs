@@ -100,7 +100,8 @@ pub fn access(
             && *k == i
         {
             let r = rename_rect(sv, lay, i, text, px).unwrap_or_default();
-            focus = widgets::access_edit(edit, 0, r, true, text, px, tree, oid, "rename");
+            let first = edit.first.get();
+            focus = widgets::access_edit(edit, first, r, true, text, px, tree, oid, "rename");
         }
     }
     super::note::access(sv, lay, text, px, tree, id);

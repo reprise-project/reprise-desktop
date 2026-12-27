@@ -20,7 +20,7 @@ pub fn edit_index_at(
     px: u32,
 ) -> Option<usize> {
     let (i, ed) = sv.edit.as_ref()?;
-    let text_x = match sv.mode {
+    match sv.mode {
         Mode::Icons => {
             let cell = *lay.cells.get(*i)?;
             let el = iconview::edit_layout_at(
@@ -32,20 +32,18 @@ pub fn edit_index_at(
                 ed,
                 shellgrid::icons_cell(cell, lay.controls.text),
             );
-            return Some(el.index_at(text, px, x - cell.x, y - cell.y));
+            Some(el.index_at(text, px, x - cell.x, y - cell.y))
         }
-        Mode::Details => label_rect(sv, lay, *i, text, px).x + listview::EDIT_PAD_L,
         Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles => {
             let el = grid_box(sv, lay, *i, ed, text, px)?;
-            return Some(el.index_at(text, px, x, y));
+            Some(el.index_at(text, px, x, y))
         }
-        _ => label_rect(sv, lay, *i, text, px).x - listview::EDIT_BACK + listview::EDIT_PAD_L,
-    };
-    Some(crate::textedit::index_at(text, ed.text(), x - text_x, px))
+        _ => Some(listview::rename_index_at(text, ed, rename_rect(sv, lay, *i, text, px)?, x, px)),
+    }
 }
 
-/// List's rename box over entry `i`'s label: `listview`'s single-line box, padded as it pads a
-/// name cell. Details' `ListView` places its own; the grid modes wrap ([`draw_wrapped_rename`]).
+/// `label` runs from entry `i`'s label to the view's end. List only: Details' `ListView` places its
+/// own box, and the grid modes wrap ([`draw_wrapped_rename`]).
 pub(crate) fn draw_rename(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -60,7 +58,8 @@ pub(crate) fn draw_rename(
     };
     let box_r = line_box(label, ed, text, px, p.text, p.s);
     let caret = Caret::new(p.active, c.caret_on());
-    listview::draw_fitted_rename_box(c, text, p, ed, box_r, px, caret);
+    let room = Rect { width: label.right() - box_r.x, ..box_r };
+    listview::draw_fitted_rename_box(c, text, p, ed, room, px, caret);
 }
 
 /// The rename box over entry `i`'s label in Thumbnails and Tiles (`label` in `c`'s device px):
@@ -184,6 +183,7 @@ pub fn rename_rect(
         _ => {
             let label = label_rect(sv, lay, i, text, px);
             let b = line_box(label, ed, text, px, lay.controls.text, 1);
+            let b = listview::ending_at(b, lay.body.right());
             Some(listview::rename_box(text, ed.text(), b, px, 1, 1).0)
         }
     }

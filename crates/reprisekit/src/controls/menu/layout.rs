@@ -4,7 +4,7 @@ use crate::keycap;
 use crate::metrics::StartMenuMetrics;
 use crate::raster::{Insets, Rect, keep_inside};
 use crate::text::TextRenderer;
-use crate::textedit::{TextEdit, edit_first_visible, field_index_at};
+use crate::textedit::TextEdit;
 use crate::theme::{Metrics, TextUnits, Theme, line_growth};
 
 /// The border plus its pad; the Start menu's comes from its look ([`StartMenuMetrics`]).
@@ -433,14 +433,10 @@ impl MenuLayout {
         px: u32,
         x: i32,
     ) -> Option<usize> {
-        use crate::controls::listview::{EDIT_INSET, EDIT_PAD_L};
         let b = self.rename_rect(row, 1)?;
-        if x < b.x || x >= b.right() {
-            return None;
-        }
-        let inner_w = (b.width - EDIT_PAD_L - EDIT_INSET).max(0);
-        let first = edit_first_visible(text, edit, inner_w, px, 0);
-        Some(field_index_at(text, edit.text(), first, x - b.x - EDIT_PAD_L, px))
+        (b.x..b.right())
+            .contains(&x)
+            .then(|| crate::controls::listview::rename_index_at(text, edit, b, x, px))
     }
 
     #[cfg(test)]

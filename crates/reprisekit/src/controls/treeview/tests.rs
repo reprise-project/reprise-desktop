@@ -762,6 +762,33 @@ fn the_rename_box_grows_with_what_an_input_method_composes() {
 }
 
 #[test]
+fn a_name_wider_than_the_pane_scrolls_in_its_rename_box() {
+    let theme = Theme::default();
+    let mut tv = tree();
+    tv.begin_edit(vec![0, 0]);
+    let name = "A folder whose name is far wider than its pane";
+    tv.edit.as_mut().expect("the box").1 = TextEdit::new(name, false);
+    let (lay, text, px) = laid(&tv, 160, 200);
+    let caret = |tv: &TreeView, composed: &str| {
+        let mut c = Canvas::new(160, 200);
+        let at = composed.len() as i32;
+        c.set_preedit(crate::textedit::Preedit::new(composed.into(), at, at));
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), tv, &lay, None, px);
+        let spot = c.take_spot().expect("the box reports its field");
+        assert_eq!(spot.field.right(), lay.body.right(), "{composed:?}");
+        assert!(spot.field.contains(spot.caret.x, spot.caret.y), "{composed:?}: {spot:?}");
+        spot.caret.x
+    };
+    caret(&tv, "nihao");
+    let end = caret(&tv, "");
+    let on = (end - 40, tv.edit_bounds(&lay, &text, px).unwrap().y + 4);
+    let at = tv.edit_index_at(&lay, on, &text, px).expect("on the box");
+    tv.edit.as_mut().expect("the box").1.place(at, false);
+    let there = caret(&tv, "");
+    assert!((there - on.0).abs() < 6, "a press leaves the text where it was: {there}, {on:?}");
+}
+
+#[test]
 fn a_blue_trees_lit_bar_part_draws_hot() {
     use crate::classic::widgets::{Axis, ScrollHit};
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
