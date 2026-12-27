@@ -421,6 +421,8 @@ play-no-player-videos =
     Install a video player, then try again, or choose a program with Open With on a video.
 # Set as Desktop Background on a picture's menu failed; $error is the reason.
 background-failed-title = Error Setting Desktop Background
+# The question whether to center or enlarge a small picture.
+background-small-title = Desktop Background
 background-failed =
     The picture could not be set as the desktop background.
 

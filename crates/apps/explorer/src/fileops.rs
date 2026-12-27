@@ -632,21 +632,44 @@ impl Explorer {
     /// action, as it may copy the picture out of a compressed folder; a box tells why it failed.
     pub(crate) fn set_background(&mut self, config: PathBuf, ctx: &mut Ctx) -> Reply {
         let picked = self.selected_local().filter(|items| items.len() == 1);
-        let Some(path) = picked.map(|items| items[0].path.clone()) else {
-            return Reply::none();
-        };
+        match picked.map(|items| items[0].path.clone()) {
+            Some(path) => self.background_on(path, config, None, ctx),
+            None => Reply::none(),
+        }
+    }
+
+    /// `centered` answers the question about a picture that would be enlarged a lot; None asks it.
+    pub(crate) fn background_on(
+        &mut self,
+        path: PathBuf,
+        config: PathBuf,
+        centered: Option<bool>,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        use repriseconf::wallpaper::{Screens, Seen, center_background, enlarges, set_background};
         let title = tr!("background-failed-title");
+        let screen = ctx.output_size.filter(|_| centered.is_none());
         let work = move |g: &Gate| {
-            use repriseconf::wallpaper::{Screens, Seen, set_background};
+            let small = |screen| {
+                let size = reprisefs::media::picture(&path)?.dimensions?;
+                Some(enlarges(&config, size, screen))
+            };
+            if screen.and_then(small) == Some(true) {
+                return Ok(Some((path, config)));
+            }
             let seen = Seen::told(reprisebus::tray::desktop_shown());
-            let set = set_background(&config, &path, &Screens::Desktop, &seen, g);
+            let set = match centered {
+                Some(true) => center_background(&config, &path, &Screens::Desktop, &seen, g),
+                _ => set_background(&config, &path, &Screens::Desktop, &seen, g),
+            };
             if let Err(e) = &set {
                 log::warn!("set {} as the background: {e}", path.display());
             }
-            set
+            set.map(|()| None)
         };
         self.act(ctx, Action::changes(&title), work, move |ex, set, ctx| match set {
-            Ok(()) => Reply::none(),
+            Ok(None) => Reply::none(),
+            Ok(Some((picture, config))) => ex.ask_small_background(picture, config, ctx),
             Err(error) => {
                 let text = tr!("background-failed", error = error);
                 ex.message_box(&title, text, ctx)

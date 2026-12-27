@@ -646,6 +646,36 @@ fn set_as_background_writes_the_config_and_a_failure_says_so() {
 }
 
 #[test]
+fn a_picture_set_as_background_that_would_be_enlarged_a_lot_asks_center_or_fill() {
+    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    dir.file("small.png", crate::tests::png(4, 4));
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.sv.selection.set_only(Some(0));
+    let config = dir.path().join("reprise.toml");
+    let written = || std::fs::read_to_string(&config).unwrap_or_default();
+    let press = |i: usize| form::Event::Pressed(BUTTON_IDS[i]);
+    for (screen, answer, picture, centered) in [
+        ((7, 7), None, true, false),
+        ((8, 7), Some(form::Event::Default), true, true),
+        ((8, 7), Some(press(1)), true, false),
+        ((8, 7), Some(press(2)), false, false),
+    ] {
+        std::fs::write(&config, "").expect("a config");
+        ctx.output_size = Some(screen);
+        ex.set_background(config.clone(), &mut ctx);
+        assert_eq!(ex.dialog().is_some(), answer.is_some(), "{screen:?}");
+        if let Some(answer) = answer {
+            assert_eq!(written(), "", "nothing is set before the answer");
+            ex.dialog_outcome(answer, &mut ctx);
+        }
+        let text = written();
+        assert_eq!(text.contains("small.png"), picture, "{answer:?}: {text}");
+        assert_eq!(text.contains("position = \"center\""), centered, "{answer:?}: {text}");
+    }
+}
+
+#[test]
 fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
     let dir = tempfile::tempdir().expect("a temp dir");
     dir.file("shot.png", "x");
