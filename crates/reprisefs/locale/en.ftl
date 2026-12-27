@@ -558,11 +558,17 @@ delete-hidden-in-bin = { $hidden ->
 }
 # The lead sentence and the question, one after the other.
 delete-prompt-lead = { $lead } { $question }
-# Why a Delete inside a compressed folder cannot be undone.
+# Why a Delete of $count items inside a compressed folder cannot be undone.
 delete-zip-no-undo = { $why ->
     [many] This cannot be undone: it is more than { $most } items at once.
-    [copy] This cannot be undone: Undo could not keep a copy of it, as { $reason }
-   *[large] This cannot be undone: it holds more than { $size }.
+    [copy] { $count ->
+        [one] This cannot be undone: Undo could not keep a copy of it, as { $reason }
+       *[other] This cannot be undone: Undo could not keep a copy of them, as { $reason }
+    }
+   *[large] { $count ->
+        [one] This cannot be undone: it holds more than { $size }.
+       *[other] This cannot be undone: they hold more than { $size }.
+    }
 }
 too-big-text = '{ $name }' is too big for the Recycle Bin. Do you want to delete it permanently?
 undo-erase-many = The items Undo removes cannot go to the Recycle Bin. Do you want to delete them permanently?

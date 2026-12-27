@@ -141,7 +141,8 @@ impl Unwritten {
             Unwritten::Cancelled => Failure::Cancelled.why(),
             Unwritten::TooLong => tr!("archive-update-too-long"),
             Unwritten::Failed(why) => why.clone(),
-            Unwritten::Unkept(no) => no.why(),
+            // A Delete's window asks again with its own count.
+            Unwritten::Unkept(no) => no.why(1),
         }
     }
 }

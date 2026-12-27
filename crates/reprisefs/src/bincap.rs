@@ -844,7 +844,7 @@ pub fn zip_delete_prompt(
     let Some(no_undo) = no_undo else {
         return (title, question);
     };
-    let lead = no_undo.why();
+    let lead = no_undo.why(count);
     (title, tr!("delete-prompt-lead", lead = lead.as_str(), question = question.as_str()))
 }
 
