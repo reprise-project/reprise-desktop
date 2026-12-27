@@ -1032,8 +1032,10 @@ fn draw_whole(
         return None;
     }
     let inner = ll.inner.scaled(s);
+    // The Clear buttons of the headings it covers stay in reach.
+    let right = header_parts(grouplist::row_rect(list, ll, i)?, theme.controls().text).0.x * s;
     let x = (label.x - 2) * s;
-    let wrap_w = inner.right() - x - 2 * (infotip::PAD + 1) * s - 2 * s;
+    let wrap_w = right - x - 2 * (infotip::PAD + 1) * s - 2 * s;
     let whole = [e.message.as_str(), e.body.as_str()]
         .into_iter()
         .filter(|t| !t.is_empty())
@@ -1042,7 +1044,7 @@ fn draw_whole(
     let text = text.lang_of(&whole);
     let lines = tip_lines(text, theme, &whole, wrap_w, inner.height);
     let (w, tip_h) = infotip::size(text, theme, &lines);
-    let x = x.min(inner.right() - w - s).max(inner.x);
+    let x = x.min(right - w - s).max(inner.x);
     let y = tip_y(label.scaled(s), tip_h, inner);
     let tip = infotip::draw(theme, text, &lines, c.target());
     c.blit_over(x, y, &tip.copy_rect(Rect::new(0, 0, w, tip_h)));
@@ -1327,11 +1329,11 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_the_tip_lands_on_its_row() {
+    fn a_click_on_the_tip_lands_on_its_row_and_one_beside_it_on_clear() {
         let theme = Theme::default();
         let text = TextRenderer::load(&theme.fonts);
         let cm = theme.controls();
-        let h = long_body();
+        let mut h = long_body();
         let row = h.row_rect(1, &cm).unwrap();
         let below = (row.x + 60, row.bottom() + ROW_H + 4);
         assert_eq!(
@@ -1341,6 +1343,14 @@ mod tests {
         );
         draw(&theme, &text, &h);
         assert_eq!(hit(&h, below.0, below.1, &cm), Hit::List(grouplist::Hit::Row(1)));
+        let mut entries = h.entries.clone();
+        entries[0].body = "The build of the desktop ended. ".repeat(6);
+        h.set_entries(entries);
+        h.hover(Some(Hit::List(grouplist::Hit::Row(1))));
+        draw(&theme, &text, &h);
+        assert_eq!(hit(&h, below.0, below.1, &cm), Hit::List(grouplist::Hit::Row(1)));
+        let clear = header_parts(h.row_rect(2, &cm).unwrap(), cm.text).0;
+        assert_eq!(hit(&h, clear.x + 1, clear.y + 4, &cm), Hit::GroupClear(2));
     }
 
     #[test]
