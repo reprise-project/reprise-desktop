@@ -167,6 +167,7 @@ mod gamma;
 pub mod keys;
 mod lockscreen;
 pub mod outputs;
+pub mod program;
 pub mod screenshot;
 mod touchpad;
 pub mod touchscreen;
@@ -881,11 +882,7 @@ impl Harness {
         context: Option<crate::sandbox::Sandbox>,
         edit: impl FnOnce(&mut ClientState),
     ) -> TestClient {
-        let (server, client) = UnixStream::pair().expect("socket pair");
-        let mut data = ClientState::of_stream(&server, context);
-        edit(&mut data);
-        let server = self.state.dh.insert_client(server, Arc::new(data)).expect("client");
-        let conn = Connection::from_socket(client).expect("connection");
+        let (server, conn) = self.insert_client(context, edit);
         let queue = conn.new_event_queue();
         let qh = queue.handle();
         conn.display().get_registry(&qh, ());
@@ -894,6 +891,19 @@ impl Harness {
         c.bind_globals();
         self.roundtrip(&mut c);
         c
+    }
+
+    /// The two ends of a new client's socket pair.
+    fn insert_client(
+        &mut self,
+        context: Option<crate::sandbox::Sandbox>,
+        edit: impl FnOnce(&mut ClientState),
+    ) -> (smithay::reexports::wayland_server::Client, Connection) {
+        let (server, client) = UnixStream::pair().expect("socket pair");
+        let mut data = ClientState::of_stream(&server, context);
+        edit(&mut data);
+        let server = self.state.dh.insert_client(server, Arc::new(data)).expect("client");
+        (server, Connection::from_socket(client).expect("connection"))
     }
 
     /// What client `c` reads as `mime` from the clipboard selection it last heard, turning the

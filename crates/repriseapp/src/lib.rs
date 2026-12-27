@@ -178,6 +178,8 @@ pub use reply::{
 pub use reprisefs::dropdata::{GNOME_FILES, URI_LIST};
 pub use reprisefs::fileclip::FileClip;
 pub use reprisekit;
+#[doc(hidden)]
+pub use runloop::run_on;
 pub use runloop::{RunError, applet_main, run};
 pub use sizing::MIN_SIZE;
 pub use windows::tab_groups;
