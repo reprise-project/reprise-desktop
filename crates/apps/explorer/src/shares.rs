@@ -3,9 +3,11 @@
 
 use reprisekit::tr;
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
+use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::listing::Item;
 use reprisefs::netshare::mount::{self, Answer, Connecting, Credentials, Failed, Step};
@@ -15,7 +17,7 @@ use reprisekit::controls::netconnect::{self as nc, Login};
 
 use crate::dialogs::Dialog;
 use crate::icons::IconSlot;
-use crate::place::{self, Place};
+use crate::place::{self, Found, Place};
 use crate::{AfterRead, Explorer};
 
 /// Connect to Server, kept while a connection is under way so it can show again between the
@@ -54,6 +56,8 @@ pub(crate) struct Connection {
     then: Then,
     /// Connect to Server, while the boxes it raises are up.
     connect: Option<ConnectBox>,
+    /// Once mounted: the path the address leads to, and what is there.
+    look: Option<(PathBuf, Job<Found>)>,
 }
 
 /// `text` wrapped to the boxes' message width at `ctx`'s text size, at most three lines.
@@ -325,7 +329,8 @@ impl Explorer {
         let conn = (!cfg!(test)).then(|| {
             mount::connect(addr.clone(), crate::gio_mount::start, move |step| poster.post(step))
         });
-        self.connection = Some(Connection { conn, steps: rx, addr, then: b.then, connect: None });
+        self.connection =
+            Some(Connection { conn, steps: rx, addr, then: b.then, connect: None, look: None });
     }
 
     /// Connect to Server's and the password box's own events.
@@ -487,8 +492,17 @@ impl Explorer {
 
     /// The connection's next prompt or its outcome, if one arrived.
     pub(crate) fn poll_connection(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        let step = self.connection.as_ref()?.steps.try_recv().ok()?;
-        let reply = self.connection_step(step, ctx);
+        let c = self.connection.as_ref()?;
+        let reply = match &c.look {
+            Some((at, look)) => {
+                let (at, found) = (at.clone(), look.take()?);
+                self.address_found(at, found, ctx)
+            }
+            None => {
+                let step = c.steps.try_recv().ok()?;
+                self.connection_step(step, ctx)
+            }
+        };
         self.answer_ends();
         Some(reply)
     }
@@ -524,51 +538,78 @@ impl Explorer {
                     focus: None,
                 })
             }
-            Step::Done(outcome) => {
+            Step::Done(Ok(Some(at))) => {
+                // The place says itself why it cannot be read.
+                let there = |at: &Path| match at.metadata() {
+                    Ok(m) => m.is_dir(),
+                    Err(e) => !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
+                };
+                let look = self.check_place(Place::Folder(at.clone()), at.clone(), there, ctx);
+                if let Some(c) = &mut self.connection {
+                    c.look = Some((at, look));
+                }
+                Reply::none()
+            }
+            Step::Done(Ok(None)) => {
                 let Some(c) = self.connection.take() else {
                     return Reply::none();
                 };
-                let up = matches!(self.dialogs.up(), Some(Dialog::Connect(_)));
-                let shown = self.take_connection_boxes();
-                match outcome {
-                    Err(Failed::Error(e)) => {
-                        let mut b = (shown.or(c.connect)).unwrap_or_else(|| ConnectBox {
-                            then: c.then,
-                            ..ConnectBox::open(&c.addr.uri(), ctx)
-                        });
-                        b.tell(false, problem_text(&e, &c.addr.host), ctx);
-                        let b = Dialog::Connect(Box::new(b));
-                        // Up, it stays in its window; in place of the password box or a question it
-                        // maps afresh.
-                        if up {
-                            self.put_back(b);
-                        } else {
-                            self.raise(b);
-                        }
-                        Reply::redraw_all()
-                    }
-                    Ok(Some(path)) if c.then == Then::DiskUsage => {
-                        Reply { redraw_all: true, ..crate::commands::disk_usage(path) }
-                    }
-                    done => {
-                        let (place, reply) = match done {
-                            Ok(Some(path)) => {
-                                (Place::Folder(path.clone()), self.open_mounted(path, ctx))
-                            }
-                            Ok(None) => {
-                                let place = Place::Network(c.addr.uri());
-                                (place.clone(), self.arrive(place, ctx))
-                            }
-                            Err(_) => return Reply::redraw_all(),
-                        };
-                        let leave = AfterRead::LeaveAddress(Some(self.touches));
-                        let listed = self.once_listed(place, leave, ctx);
-                        let reply = reply.and(listed);
-                        Reply { redraw_all: true, ..reply }
-                    }
-                }
+                self.take_connection_boxes();
+                let place = Place::Network(c.addr.uri());
+                let reply = self.arrive(place.clone(), ctx);
+                self.leave_address(place, reply, ctx)
             }
+            Step::Done(Err(Failed::Error(e))) => {
+                self.connection_failed(problem_text(&e, &host), ctx)
+            }
+            Step::Done(Err(Failed::Cancelled)) => self.cancel_connection(),
         }
+    }
+
+    /// Opens what was `found` at `at`, where the address leads, or says that nothing is there.
+    fn address_found(&mut self, at: PathBuf, found: Found, ctx: &mut Ctx) -> Reply {
+        if let Found::Missing | Found::NotHeld(_) = found {
+            let shown = netshare::shown_path(&at);
+            return self.connection_failed(repriseapp::navrow::panel::not_found(&shown), ctx);
+        }
+        let then = self.connection.take().map(|c| c.then).unwrap_or_default();
+        self.take_connection_boxes();
+        self.count_as_drive(&at);
+        let (place, reply) = match found {
+            Found::Place(place) if then == Then::Open => (place.clone(), self.go(place, ctx)),
+            Found::File(it) if then == Then::Open => {
+                (self.place.clone(), self.open_named(*it, ctx))
+            }
+            _ => (self.place.clone(), crate::commands::disk_usage(at)),
+        };
+        self.leave_address(place, reply, ctx)
+    }
+
+    /// The keyboard goes to the list once `place`, which `reply` came of going to, is listed.
+    fn leave_address(&mut self, place: Place, reply: Reply, ctx: &mut Ctx) -> Reply {
+        let leave = AfterRead::LeaveAddress(Some(self.touches));
+        let listed = self.once_listed(place, leave, ctx);
+        Reply { redraw_all: true, ..reply.and(listed) }
+    }
+
+    /// Ends the connection with `text` in Connect to Server, which takes another address.
+    fn connection_failed(&mut self, text: String, ctx: &mut Ctx) -> Reply {
+        let Some(c) = self.connection.take() else {
+            return Reply::none();
+        };
+        let up = matches!(self.dialogs.up(), Some(Dialog::Connect(_)));
+        let shown = self.take_connection_boxes();
+        let mut b = (shown.or(c.connect))
+            .unwrap_or_else(|| ConnectBox { then: c.then, ..ConnectBox::open(&c.addr.uri(), ctx) });
+        b.tell(false, text, ctx);
+        let b = Dialog::Connect(Box::new(b));
+        // Up, it stays in its window; in place of the password box or a question it maps afresh.
+        if up {
+            self.put_back(b);
+        } else {
+            self.raise(b);
+        }
+        Reply::redraw_all()
     }
 
     /// Unmounts `share` on a job; an unforced unmount that fails as if in use asks before `force`
@@ -659,9 +700,21 @@ pub(crate) mod tests {
         let mut b = ConnectBox::open(&addr.uri(), ctx);
         nc::set_busy(&mut b.form, true, "Connecting to nas...");
         ex.raise(Dialog::Connect(Box::new(b)));
+        let then = Then::default();
         ex.connection =
-            Some(Connection { conn: None, steps, addr, then: Then::default(), connect: None });
+            Some(Connection { conn: None, steps, addr, then, connect: None, look: None });
         tx
+    }
+
+    /// Sends that the address was mounted and leads to `at`, and wakes `ex` until it dealt with it.
+    fn land(ex: &mut Explorer, tx: &Sender<Step>, at: &Path, ctx: &mut Ctx) -> Reply {
+        tx.send(Step::Done(Ok(Some(at.to_path_buf())))).expect("send");
+        let mut reply = Reply::none();
+        reprisebus::testbus::until("the connection ends", || {
+            reply = std::mem::take(&mut reply).and(ex.poll_connection(ctx).unwrap_or_default());
+            ex.connection.is_none()
+        });
+        reply
     }
 
     pub(crate) fn login(retry: bool) -> mount::Login {
@@ -816,8 +869,7 @@ pub(crate) mod tests {
         let mut ctx = test_ctx();
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut ex, tx) = connecting("smb://nas/public", &mut ctx);
-        tx.send(Step::Done(Ok(Some(dir.path().to_path_buf())))).unwrap();
-        ex.poll_connection(&mut ctx);
+        land(&mut ex, &tx, dir.path(), &mut ctx);
         assert!(ex.dialog().is_none());
         assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
 
@@ -830,6 +882,53 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_address_opens_what_it_names_on_the_share_or_says_that_it_is_not_there() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut ctx = test_ctx();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let share = dir.folder("gvfs/smb-share:server=nas,share=public");
+        share.folder("Letters");
+        share.file("trains.txt", "x");
+        let empty_zip = [&b"PK\x05\x06"[..], &[0; 18]].concat();
+        share.file("c.zip", empty_zip);
+        let locked = share.folder("locked");
+        let mode = std::fs::Permissions::from_mode(0o600);
+        std::fs::set_permissions(&locked, mode).expect("chmod");
+        let open = |name: &str, ctx: &mut Ctx| {
+            let (mut ex, tx) = connecting(&format!("smb://nas/public/{name}"), ctx);
+            ex.app_index = crate::tests::opener_index();
+            let reply = land(&mut ex, &tx, &share.join(name), ctx);
+            (ex, reply)
+        };
+        for (name, place) in [
+            ("Letters", Place::Folder(share.join("Letters"))),
+            ("c.zip", Place::Archive(share.join("c.zip"), PathBuf::new())),
+            // Its view says why it cannot be read.
+            ("locked/in", Place::Folder(locked.join("in"))),
+        ] {
+            let (mut ex, _) = open(name, &mut ctx);
+            crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.place == place);
+            assert!(ex.dialog().is_none(), "{name}");
+        }
+
+        let (ex, reply) = open("trains.txt", &mut ctx);
+        assert_eq!(reply.spawn, [["opener".into(), share.join("trains.txt").into_os_string()]]);
+        assert!(ex.dialog().is_none() && ex.place == Place::Computer);
+
+        for name in ["gone.txt", "gone/x.txt", "c.zip/gone"] {
+            let (ex, _) = open(name, &mut ctx);
+            let Some(Dialog::Connect(b)) = ex.dialog() else {
+                panic!("Connect to Server takes another address than {name}");
+            };
+            let want =
+                format!("Cannot find 'public on nas/{name}'. Check the spelling and try again.");
+            assert_eq!(b.status, want);
+            assert_eq!(b.form.enabled(form::OK), Some(true));
+            assert_eq!(ex.place, Place::Computer);
+        }
+    }
+
+    #[test]
     fn a_share_just_connected_is_not_walked_to_through_local_disk() {
         // A share opens before gvfs lists it.
         let mut ctx = test_ctx();
@@ -838,8 +937,7 @@ pub(crate) mod tests {
         let share = gvfs.join("smb-share:server=nas,share=public");
         let letters = share.folder("Letters");
         let (mut ex, tx) = connecting("smb://nas/public/Letters", &mut ctx);
-        tx.send(Step::Done(Ok(Some(letters.clone())))).unwrap();
-        ex.poll_connection(&mut ctx);
+        land(&mut ex, &tx, &letters, &mut ctx);
         let here = Place::Folder(letters);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.place == here && ex.filling.is_empty());
         for (dir, title) in [
@@ -978,18 +1076,19 @@ pub(crate) mod tests {
         let at = dir.folder("gvfs/smb-share:server=nas,share=public");
         let usage = vec!["reprise-diskusage".into(), at.clone().into_os_string()];
         let mut ex = listing_a_share(&mut ctx);
-        let answered = |ex: &mut Explorer, ctx: &mut Ctx, done| {
+        let steps = |ex: &mut Explorer| {
             let (tx, steps) = std::sync::mpsc::channel();
             ex.connection.as_mut().expect("connecting").steps = steps;
-            tx.send(Step::Done(done)).expect("send");
-            ex.poll_connection(ctx).expect("a step")
+            tx
         };
         let r = ex.run(Command::DiskUsage, &mut ctx);
         assert!(r.spawn.is_empty() && matches!(ex.dialog(), Some(Dialog::Connect(_))));
-        let r = answered(&mut ex, &mut ctx, Err(Failed::Error(Problem::Refused)));
+        steps(&mut ex).send(Step::Done(Err(Failed::Error(Problem::Refused)))).expect("send");
+        let r = ex.poll_connection(&mut ctx).expect("a step");
         assert!(r.spawn.is_empty() && matches!(ex.dialog(), Some(Dialog::Connect(_))));
         ex.connect_answered(form::Event::Default, &mut ctx);
-        let r = answered(&mut ex, &mut ctx, Ok(Some(at.clone())));
+        let tx = steps(&mut ex);
+        let r = land(&mut ex, &tx, &at, &mut ctx);
         assert_eq!(r.spawn, std::slice::from_ref(&usage));
         assert!(ex.dialog().is_none());
         assert_eq!(ex.place, Place::Network("smb://nas/".into()));
@@ -1092,8 +1191,7 @@ pub(crate) mod tests {
             assert!(ex.focus == Focus::Address);
             let (tx, steps) = std::sync::mpsc::channel();
             ex.connection.as_mut().expect("connecting").steps = steps;
-            tx.send(Step::Done(Ok(Some(dir.path().to_path_buf())))).unwrap();
-            ex.poll_connection(ctx);
+            land(ex, &tx, dir.path(), ctx);
         };
         connected(&mut ex, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
@@ -1143,8 +1241,7 @@ pub(crate) mod tests {
         let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
         let job = reprisefs::progress::Asked::new(meter);
         ex.ask_failed(job, "Error Copying File or Folder", "x".into(), &mut ctx);
-        tx.send(Step::Done(Ok(Some(dir.path().to_path_buf())))).unwrap();
-        ex.poll_connection(&mut ctx);
+        land(&mut ex, &tx, dir.path(), &mut ctx);
         ex.message_box("Explorer", "x", &mut ctx);
         assert!(ex.holds_a_job(), "the failure box is up");
     }
