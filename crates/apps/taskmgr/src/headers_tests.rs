@@ -109,6 +109,24 @@ fn a_header_menu_row_hides_its_column_on_every_list_and_the_pick_is_kept() {
 }
 
 #[test]
+fn size_column_to_fit_greys_on_the_column_that_fills_the_list() {
+    use reprisekit::access::{ROOT, Tree, accesskit::Role};
+    let (mut ctx, mut t) = services_mgr(ctx());
+    for (page, filler) in LISTS.into_iter().zip([0, 0, 1, 0]) {
+        open(&mut t, &mut ctx, page);
+        let (edges, y) = edges(&mut t, &ctx);
+        for (col, edge) in edges.into_iter().take(3).enumerate() {
+            press(&mut t, &mut ctx, (edge - 10, y), BTN_RIGHT);
+            let mut tree = Tree::window("Task Manager", ctx.size);
+            t.popup.as_ref().expect("the header menu").access(&mut tree, ROOT);
+            let row = tree.find(Role::MenuItem, "Size Column to Fit").expect("the row");
+            assert_eq!(tree.get(row).unwrap().is_disabled(), col == filler, "{page:?} {col}");
+            t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
+        }
+    }
+}
+
+#[test]
 fn a_hidden_column_shown_again_from_the_header_menu_goes_last() {
     let (mut ctx, mut t) = services_mgr(ctx());
     t.header_act(HeaderAct::Toggle(at(SvcCol::Description)), &mut ctx);
