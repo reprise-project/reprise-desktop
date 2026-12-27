@@ -1,4 +1,4 @@
-use super::at::{c_path, cwd, rename_free_by};
+use super::at::{c_name, c_path, cwd, rename_free_by};
 use super::fileio::{LinkRefused, create_temp_named, save_error, write_in_place};
 use super::mounts::mount_under;
 use super::put::{
@@ -15,6 +15,7 @@ use reprisebus::testsession::TestDir as _;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -4370,8 +4371,7 @@ fn a_file_system_without_noreplace_links_a_free_name_and_never_renames_over() {
 
 #[test]
 fn a_rename_on_a_share_without_noreplace_goes_by_what_the_server_has() {
-    use super::at::{NO_NOREPLACE, c_name, rename_free};
-    use std::os::fd::AsFd;
+    use super::at::{NO_NOREPLACE, rename_free};
     let renamed = |t: &Path, asked: &str, act: Box<dyn FnOnce() + Send>| {
         let other = dead::during("ask", &t.join(asked), act);
         let dir = fs::File::open(t).unwrap();
@@ -4409,8 +4409,11 @@ fn a_file_system_without_noreplace_or_links_takes_the_name_before_the_file_does(
     const LOST: &str = "the answer of the rename got lost";
     const OTHER: &str = "the drives differ";
     const DENIED: &str = "the file may not leave its folder";
+    const BUSY: &str = "a program elsewhere has the file open";
+    const GONE: &str = "another computer removed the file";
+    const THEIRS: &str = "another computer's empty file has the name";
     const FULL: &str = "a full drive takes no new file";
-    for case in [REPLACES, REFUSES, SAVED, LOST, OTHER, DENIED, FULL] {
+    for case in [REPLACES, REFUSES, SAVED, LOST, OTHER, DENIED, BUSY, GONE, THEIRS, FULL] {
         // No link reaches from one drive to another.
         let (near, far) = crate::testfs::two_drives();
         let (from, to) = (near.file("part", "ours"), far.path().join("photo.jpg"));
@@ -4430,6 +4433,13 @@ fn a_file_system_without_noreplace_or_links_takes_the_name_before_the_file_does(
                 FULL => may_write(0o700)?,
                 OTHER => return refuse(libc::EXDEV),
                 DENIED => return refuse(libc::EACCES),
+                BUSY => return refuse(libc::EBUSY),
+                GONE => return refuse(libc::ENOENT),
+                THEIRS if held.is_some() => {
+                    fs::rename(far.file("theirs", ""), &to)?;
+                    return refuse(libc::EPERM);
+                }
+                THEIRS => {}
                 _ => assert_eq!(held.as_deref(), Some(&b""[..]), "{case}: the name is ours"),
             }
             fs::copy(&from, &to)?;
@@ -4456,11 +4466,50 @@ fn a_file_system_without_noreplace_or_links_takes_the_name_before_the_file_does(
             SAVED => (Err(Some(libc::EEXIST)), Some("theirs"), true),
             LOST => (Err(Some(libc::EPERM)), Some("ours"), false),
             DENIED => (Err(Some(libc::EACCES)), None, true),
+            BUSY => (Err(Some(libc::EBUSY)), None, true),
+            GONE => (Err(Some(libc::ENOENT)), None, true),
+            THEIRS => (Err(Some(libc::EPERM)), Some(""), true),
             _ => (Err(Some(libc::EXDEV)), None, true),
         };
         let now = fs::read_to_string(&to).ok();
         assert_eq!((done, now.as_deref(), from.exists()), (answer, there, left), "{case}");
     }
+}
+
+#[test]
+fn a_rename_on_an_smb_share_replaces_no_file_though_the_share_would() {
+    let t = tempfile::tempdir().unwrap();
+    on_share(t.path(), Share::Numbered);
+    let (from, to) = (t.file("from", "ours"), t.file("to", "theirs"));
+    let refused = crate::trash::rename_free(&from, &to).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read_to_string(&to).unwrap(), "theirs");
+    fs::remove_file(&to).unwrap();
+    crate::trash::rename_free(&from, &to).unwrap();
+    assert_eq!(fs::read_to_string(&to).unwrap(), "ours");
+    assert_eq!(names_in(t.path()), ["to"]);
+
+    let (near, far) = crate::testfs::two_drives();
+    on_share(far.path(), Share::Numbered);
+    let name = c_name(OsStr::new("a.txt")).unwrap();
+    near.file("a.txt", "ours");
+    let [here, there] = [near.path(), far.path()].map(|dir| fs::File::open(dir).unwrap());
+    let asked = |_| panic!("a move from another drive makes nothing on the share");
+    let refused = rename_free_by(asked, (here.as_fd(), &name), (there.as_fd(), &name));
+    assert_eq!(refused.unwrap_err().raw_os_error(), Some(libc::EXDEV));
+
+    // No file can take the name first, so the share looks at least.
+    fs::set_permissions(t.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    let dir = fs::File::open(t.path()).unwrap();
+    let flags = std::cell::Cell::new(0);
+    let asked = |with| {
+        flags.set(with);
+        Err(io::Error::from_raw_os_error(libc::EACCES))
+    };
+    let to = c_name(OsStr::new("to")).unwrap();
+    rename_free_by(asked, (dir.as_fd(), &to), (dir.as_fd(), &name)).unwrap_err();
+    fs::set_permissions(t.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(flags.get(), libc::RENAME_NOREPLACE);
 }
 
 /// `src` holding `a.txt`, `sub/c.txt` and a link `ln` to `outside/kept.txt`, copied to `copy`.
