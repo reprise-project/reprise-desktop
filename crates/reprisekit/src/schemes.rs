@@ -1122,11 +1122,7 @@ mod tests {
             for (what, ratio) in pairs {
                 least(what, ratio, 4.5);
             }
-            use crate::blue::Variant::{Blue, Cobalt, Sapphire};
-            // Their light bars carry a pale title.
-            if !v.dark && matches!(v.variant, Blue | Cobalt | Sapphire) {
-                continue;
-            }
+            least("task button", on_rows(i.task_normal, s.task_button.normal.down), 4.0);
             for f in [&s.caption, &s.max_caption] {
                 least("inactive title", on_rows(i.title_inactive, f.inactive.down), 3.0);
             }

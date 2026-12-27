@@ -29,7 +29,7 @@ pub const SAPPHIRE: Scheme = Scheme {
     },
     inks: Inks {
         title: Color::rgb(0xFF, 0xFF, 0xFF),
-        title_inactive: Color::rgb(0xFF, 0xFF, 0xFF),
+        title_inactive: Color::rgb(0x0C, 0x2A, 0x66),
         title_shadow: Color::rgb(0x0A, 0x18, 0x83),
         start_shadow: Color::rgb(0x45, 0x4D, 0x11),
         bar_text: Color::rgb(0x00, 0x00, 0x00),
@@ -281,8 +281,8 @@ pub const SAPPHIRE: Scheme = Scheme {
     task_button: TaskButtonFaces {
         normal: Face {
             down: stops![0.02: 0x83C2ED, 0.06: 0x7592CA, 0.1: 0x94C5EF, 0.14: 0x80C0ED,
-                0.22: 0x74B6EA, 0.38: 0x5F9DE6, 0.46: 0x5F9DE6, 0.5: 0x5896DF, 0.54: 0x3D82D3,
-                0.58: 0x387ACF, 0.9: 0x2C54B0, 0.94: 0x224595, 0.98: 0x003879],
+                0.22: 0x5C97D9, 0.3: 0x3A74C0, 0.5: 0x3570BE, 0.54: 0x326CBC, 0.58: 0x2F69BA,
+                0.9: 0x2C54B0, 0.94: 0x224595, 0.98: 0x003879],
             across: stops![0.0192: 0x5895DF, 0.0577: 0x4667B3, 0.0962: 0x5896D3, 0.9038: 0x5896D3,
                 0.9423: 0x4667B3, 0.9808: 0x5896DF],
             ..Face::BLANK

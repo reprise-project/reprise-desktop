@@ -26,7 +26,7 @@ pub const NAVY: Scheme = Scheme {
     },
     inks: Inks {
         title: Color::rgb(0xFF, 0xFF, 0xFF),
-        title_inactive: Color::rgb(0xD7, 0xE1, 0xF8),
+        title_inactive: Color::rgb(0x0C, 0x2A, 0x74),
         title_shadow: Color::rgb(0x0A, 0x11, 0x7F),
         start_shadow: Color::rgb(0x40, 0x4A, 0x10),
         bar_text: Color::rgb(0xFF, 0xFF, 0xFF),
