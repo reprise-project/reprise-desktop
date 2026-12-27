@@ -10,9 +10,6 @@ pub enum Owner {
     Client,
     /// Reprise's own route: no client heard the press.
     Taken,
-    /// Held while the pointer took the keys from the client (a drag, a click that closed the
-    /// switcher).
-    Drag,
     /// It serves Reprise's own field.
     Ime,
     /// The press waits for the input method's grab (`textinput`).
@@ -66,17 +63,9 @@ impl HeldKeys {
         self.0.remove(&code)
     }
 
-    /// The pointer took `code` from the client while down. The input method and global shortcuts
-    /// keep theirs.
-    pub fn hold_back(&mut self, code: u32) {
-        if !matches!(self.0.get(&code), Some(Owner::Ime | Owner::Parked | Owner::Global(_))) {
-            self.0.insert(code, Owner::Drag);
-        }
-    }
-
     /// The seat let go of every key.
-    pub fn forget_held_back(&mut self) {
-        self.0.retain(|_, o| !matches!(o, Owner::Taken | Owner::Drag));
+    pub fn forget_taken(&mut self) {
+        self.0.retain(|_, o| *o != Owner::Taken);
     }
 
     pub fn is_taken(&self, code: u32) -> bool {
@@ -116,30 +105,6 @@ mod tests {
         assert_eq!(h.release(105), Some(Owner::Taken));
         assert_eq!(h.release(105), None);
         assert!(h.is_empty());
-    }
-
-    #[test]
-    fn a_held_back_key_drops_its_release_until_pressed_again() {
-        let mut h = HeldKeys::default();
-        h.hold_back(30);
-        h.press(105, Owner::Taken);
-        h.hold_back(105);
-        assert_eq!(h.release(30), Some(Owner::Drag));
-        assert_eq!(h.release(105), Some(Owner::Drag));
-        h.hold_back(30);
-        h.press(30, Owner::Client);
-        assert_eq!(h.release(30), None, "a new press ends the hold");
-    }
-
-    #[test]
-    fn holding_back_leaves_the_input_method_and_global_shortcuts_their_keys() {
-        let mut h = HeldKeys::default();
-        h.press(30, Owner::Ime);
-        h.press(40, Owner::Global(vec![hit("mute")]));
-        h.hold_back(30);
-        h.hold_back(40);
-        assert_eq!(h.release(30), Some(Owner::Ime));
-        assert_eq!(h.release(40), Some(Owner::Global(vec![hit("mute")])));
     }
 
     #[test]

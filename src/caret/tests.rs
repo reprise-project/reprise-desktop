@@ -1,6 +1,6 @@
 use super::BLINK;
 use crate::harness::keys::*;
-use crate::harness::{Harness, KeyHeard, TestClient};
+use crate::harness::{Harness, KeyHeard, LEFT, TestClient};
 use crate::popups::Popup;
 
 fn keys(h: &mut Harness, codes: &[(u32, bool)]) {
@@ -88,6 +88,32 @@ fn a_window_of_another_client_picked_in_the_switcher_alone_hears_an_enter() {
     settle(&mut h, &mut cb);
     assert_eq!(cb.side.enters, 2);
     assert!(cb.side.enter_keys.is_empty(), "nor is it among the keys of a later enter");
+}
+
+#[test]
+fn a_click_beside_the_switcher_hides_alts_release_from_its_window_alone() {
+    for moves_on in [false, true] {
+        let (mut h, mut ca, a) = Harness::new().screen_and_window("test.a", 300, 200);
+        let (mut cb, _) = h.client("test.b", 300, 200);
+        keys(&mut h, &[(KEY_LEFTALT, true), (KEY_TAB, true), (KEY_TAB, false)]);
+        settle(&mut h, &mut cb);
+        h.pointer_to(5.0, 700.0);
+        h.button(LEFT, true);
+        h.button(LEFT, false);
+        settle(&mut h, &mut cb);
+        assert!(!h.state.switcher.is_open());
+        if moves_on {
+            h.state.focus_window(a.id);
+        }
+        let c = if moves_on { &mut ca } else { &mut cb };
+        settle(&mut h, c);
+        c.side.key_log.clear();
+        h.key(KEY_LEFTALT, false);
+        settle(&mut h, c);
+        let released = moves_on.then_some(KeyHeard::Key(KEY_LEFTALT, false));
+        let heard: Vec<_> = released.into_iter().chain([KeyHeard::Mods(0)]).collect();
+        assert_eq!(c.side.key_log, heard, "moves on: {moves_on}");
+    }
 }
 
 #[test]
