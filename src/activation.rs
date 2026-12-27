@@ -1093,6 +1093,10 @@ impl State {
         }
         let cmd = &file
             .map_or(typed.clone(), |p| format!("'{}'", p.to_string_lossy().replace('\'', r"'\''")));
+        let named = reprisefs::apps::named(&self.app_index, cmd).map(|i| self.app_index[i].clone());
+        let web = bare_address(&address);
+        let below = below_home(cmd).filter(|_| named.is_none() && web.is_none());
+        let cmd = &below.unwrap_or_else(|| cmd.clone());
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let folder = crate::spawn::command_folder(cmd, home.as_deref());
         let program = crate::spawn::command_program(cmd, home.as_deref());
@@ -1105,8 +1109,6 @@ impl State {
             true => Vec::new(),
             false => self.app_index.clone(),
         };
-        let named = reprisefs::apps::named(&self.app_index, cmd).map(|i| self.app_index[i].clone());
-        let web = bare_address(&address);
         let cmd = cmd.to_string();
         let terminal = self.config.terminal.clone();
         self.check_run_line(typed, from, move || {
@@ -1718,7 +1720,7 @@ enum OffBus {
 enum RunLine {
     Folder(std::path::PathBuf),
     Document(std::path::PathBuf),
-    /// What the line names, as typed, is not there.
+    /// What the line names is not there.
     Missing(String),
     /// The line `sh` gets in place of the typed one: its program swapped for the Reprise one, or
     /// the program's path quoted.
@@ -1819,6 +1821,20 @@ fn bare_address(line: &str) -> Option<String> {
         || ending.is_some() && labels[0].eq_ignore_ascii_case("www")
         || ending.is_some_and(domain);
     host.then(|| format!("http://{line}"))
+}
+
+/// Run line `cmd` with `~/` before its first word when that is a path without a start
+/// (`Documents/notes.txt`), for which `sh` writes its refusal to the journal alone.
+fn below_home(cmd: &str) -> Option<String> {
+    let cmd = cmd.trim();
+    let quote = cmd.get(..1).filter(|c| ["\"", "'"].contains(c)).unwrap_or_default();
+    let rest = &cmd[quote.len()..];
+    let word = match quote {
+        "" => rest.split_whitespace().next()?,
+        quote => rest.split(quote).next()?,
+    };
+    let below = !word.starts_with(['/', '~']) && word.trim_end_matches('/').contains('/');
+    below.then(|| format!("{quote}~/{rest}"))
 }
 
 /// What Run line `cmd`, which names no program, opens: the folder of `home` it names, by its path
@@ -4798,6 +4814,28 @@ pub(crate) mod tests {
                 let want = format!("Reprise cannot find '{dir}/{name}'.");
                 assert!(said.starts_with(&want), "{said}");
             }
+        }
+        let (ran, said) = run("Letters/gone.txt".into());
+        assert!(ran.is_empty(), "nothing runs: {ran:?}");
+        assert!(said.starts_with("Reprise cannot find '~/Letters/gone.txt'."), "{said}");
+    }
+
+    #[test]
+    fn a_run_path_without_a_start_is_one_below_the_home_folder() {
+        for (line, below) in [
+            (" Documents/notes.txt", Some("~/Documents/notes.txt")),
+            ("Documents/my notes.txt", Some("~/Documents/my notes.txt")),
+            ("\"my notes/x\" -v", Some("\"~/my notes/x\" -v")),
+            ("'my tool' a/b", None),
+            ("foot a/b", None),
+            ("documents/", None),
+            ("/opt/tool", None),
+            ("~/tool", None),
+            ("'~/tool'", None),
+            ("'", None),
+            ("", None),
+        ] {
+            assert_eq!(below_home(line).as_deref(), below, "{line}");
         }
     }
 
