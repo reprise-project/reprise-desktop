@@ -1639,7 +1639,7 @@ fn same_item(path: &Path, id: Option<ItemId>) -> io::Result<std::fs::Metadata> {
 /// `path`'s own metadata; a missing item is [`Lost`] while its drive `dev`, or its folder without
 /// one, is there.
 fn there(path: &Path, dev: Option<u64>) -> io::Result<std::fs::Metadata> {
-    std::fs::symlink_metadata(path).map_err(|e| match e.kind() {
+    crate::ops::stat_now(path).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => {
             let label = crate::bincap::label(path);
             let gone = io::Error::new(e.kind(), tr!("undo-item-gone", name = label));
@@ -1850,7 +1850,7 @@ pub(crate) fn contents_at(
     name: &std::ffi::CStr,
     walk: Walk,
 ) -> io::Result<u64> {
-    use crate::ops::at::{open_dir, stat_at, stat_fd};
+    use crate::ops::at::{open_dir, stat_at, stat_at_now, stat_fd};
     use std::os::unix::ffi::OsStrExt;
     use std::rc::Rc;
     let mut sum = 0u64;
@@ -1860,7 +1860,10 @@ pub(crate) fn contents_at(
         walk.step()?;
         #[cfg(test)]
         crate::testfs::slow::crawl_at(parent.as_fd(), &name);
-        let st = stat_at(parent.as_fd(), &name)?;
+        let st = match walk {
+            Walk::ToEnd => stat_at(parent.as_fd(), &name)?,
+            Walk::UntilCancel => stat_at_now(parent.as_fd(), &name)?,
+        };
         if st.st_mode & libc::S_IFMT != libc::S_IFDIR {
             let file = Some((st.st_size as u64, st.st_mtime, st.st_mtime_nsec));
             sum = sum.wrapping_add(entry_sum(&rel, st.st_mode, file));
@@ -3410,6 +3413,30 @@ mod tests {
 
         assert_eq!(err.to_string(), "'run.sh' has changed since it was copied");
         assert_eq!(fs::read_to_string(&copy).unwrap(), "echo b");
+    }
+
+    #[test]
+    fn undo_on_a_share_leaves_a_file_that_another_computer_saved_since() {
+        for copied in [false, true] {
+            let t = tempfile::tempdir().unwrap();
+            let (dir, file) = (t.path().join("Photos"), t.file("Photos/a.txt", "a"));
+            let mut u = UndoStack::default();
+            u.push(match copied {
+                true => Undoable::Landed(dir.clone(), landed(&dir), Label::Copy),
+                false => Undoable::New(file.clone(), item_id(&file)),
+            });
+            let (theirs, at) = (t.file("theirs", "theirs"), file.clone());
+            let save = move || fs::rename(&theirs, &at).unwrap();
+            let other = crate::testfs::dead::during("ask", &file, save);
+
+            let mut bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
+            bins.policy.global.remove_immediately = true;
+            let undone = u.undo_in(Some(&bins), true).unwrap();
+
+            other.join().expect("the server is asked");
+            assert!(undone.is_err(), "copied: {copied}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), "theirs", "copied: {copied}");
+        }
     }
 
     #[test]
