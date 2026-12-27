@@ -489,6 +489,8 @@ impl FormScroll {
         for it in (form.items.iter_mut()).filter(|it| self.pinned_item(it)) {
             match it.control {
                 Control::Button { .. } => it.rect.x += dx,
+                // Its rect is the box alone, not the label.
+                Control::Check { .. } | Control::Radio { .. } => {}
                 _ => it.rect.width += dx,
             }
             it.rect.y += dy;

@@ -101,7 +101,7 @@ mod tests {
         use reprisekit::raster::Canvas;
         type Open = fn(&mut Explorer, &mut Ctx);
         let dir = tempfile::tempdir().expect("a temp dir");
-        let boxes: [(Open, _); 4] = [
+        let boxes: [(Open, _); 6] = [
             (|ex, ctx| _ = ex.run(Command::ChooseDetails, ctx), OK),
             (|ex, ctx| _ = ex.run(Command::OrganizeFavorites, ctx), form::CLOSE),
             (|ex, ctx| _ = ex.advanced_attributes(Subject::Folder, None, ctx), ADV_OK),
@@ -109,6 +109,17 @@ mod tests {
                 |ex, ctx| {
                     let u = repriseapp::unlock::Unlock::open("/dev/sdz1".into(), "Stick", ctx);
                     ex.raise(Dialog::Unlock(Box::new(u), crate::zipkey::Unlocks::Drive(None)));
+                },
+                form::CANCEL,
+            ),
+            (|ex, ctx| _ = ex.open_connect(ctx), form::CANCEL),
+            (
+                |ex, ctx| {
+                    use crate::shares::tests::{connect_in, login};
+                    let steps = connect_in(ex, "smb://nas/private", ctx);
+                    let asks = reprisefs::netshare::mount::Step::Login(login(false));
+                    steps.send(asks).expect("the connection listens");
+                    ex.poll_connection(ctx);
                 },
                 form::CANCEL,
             ),

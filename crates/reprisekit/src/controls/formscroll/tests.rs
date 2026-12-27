@@ -152,6 +152,19 @@ fn a_kept_line_over_the_buttons_band_ends_the_view() {
 }
 
 #[test]
+fn in_a_narrow_client_a_kept_button_moves_a_kept_group_shrinks_and_a_kept_check_box_stays() {
+    let mut f = form();
+    let t = classic();
+    f.drawn_with(&t.paint());
+    let was = ["group", "check", "ok"].map(|id| rect(&f, id));
+    let mut fs = FormScroll::new(&["group", "check", "ok", "cancel"], as_built);
+    fs.fit(&mut f, (180, 241), &TextRenderer::load(&t.fonts), t.fonts.size_px);
+    let [group, check, ok] = was;
+    let want = [Rect { width: group.width - 20, ..group }, check, Rect { x: ok.x - 20, ..ok }];
+    assert_eq!(["group", "check", "ok"].map(|id| rect(&f, id)), want);
+}
+
+#[test]
 fn an_inset_view_starts_under_the_header_and_ends_its_gap_over_the_buttons() {
     let t = classic().with_form_text(150);
     let u = t.text;

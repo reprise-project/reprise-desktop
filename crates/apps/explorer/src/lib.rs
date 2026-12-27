@@ -2630,6 +2630,8 @@ impl repriseapp::Extended for Lazy {
                 Dialog::ChooseDetails(p) => &mut p.form,
                 Dialog::Organize(o) => &mut o.form,
                 Dialog::Unlock(u, _) => &mut u.form,
+                Dialog::Connect(b) => &mut b.form,
+                Dialog::Login(b) => &mut b.form,
                 Dialog::ChangeIcon { form, .. }
                 | Dialog::Advanced { form, .. }
                 | Dialog::About(form, _) => form,
