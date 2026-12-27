@@ -2195,6 +2195,7 @@ fn merge_entry(
     name: &Path,
     mut one: impl FnMut(&mut Merging) -> Result<(LeftOut, bool), PutError>,
 ) -> Entry {
+    let before = crate::progress::counted();
     loop {
         let e = match one(run) {
             Ok((out, stays)) => {
@@ -2211,7 +2212,7 @@ fn merge_entry(
         if run.merged && stop.load(Ordering::Relaxed) {
             return Entry::Stopped(PutError::Io(in_tree(name, e)));
         }
-        match crate::progress::entry_failed(from, e) {
+        match crate::progress::entry_failed(from, e, before) {
             Err(e) => return Entry::Stopped(PutError::Io(in_tree(name, e))),
             Ok((Decision::Retry, _)) => {}
             Ok((Decision::Skip, why)) => return Entry::Skipped(why),
