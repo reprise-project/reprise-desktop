@@ -233,7 +233,7 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
         }
         // Last: a read-only file takes no `user.` attribute.
         crate::ops::take_mode(&file, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
-        file.sync_all()?;
+        crate::ops::sync_written(&file)?;
         // SAFETY: `dfd` is open and both names are NUL-terminated.
         if unsafe { libc::renameat(dfd, tmp.as_ptr(), dfd, FILE_C.as_ptr()) } != 0 {
             return Err(std::io::Error::last_os_error());

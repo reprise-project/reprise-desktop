@@ -1354,7 +1354,7 @@ fn rewrite_watched(
         (&*out).write_all(&EMPTY_ZIP).map_err(io)?;
     }
     archive::keep_comment(&file, &out).map_err(io)?;
-    m.flush_wait(|| out.sync_all()).map_err(io)?;
+    m.flush_wait(|| crate::ops::sync_written(&out)).map_err(io)?;
     #[cfg(test)]
     tests::reached(zip, tests::Hook::Written);
     if password.is_some() && new_key.is_none() && archive::zip_encrypted(&tmp.0) {
@@ -3009,6 +3009,9 @@ mod tests {
         let out = paste(&zip, &["b.txt"]);
         drop(refused);
         assert!(out.is_err(), "another error fails the rewrite");
+        assert_eq!(held(&zip), ["a.txt"]);
+        let out = crate::testfs::hiding(false, 0, || paste(&zip, &["b.txt"]));
+        assert!(out.is_err(), "a full drive that cut the new zip without a word");
         assert_eq!(held(&zip), ["a.txt"]);
     }
 
