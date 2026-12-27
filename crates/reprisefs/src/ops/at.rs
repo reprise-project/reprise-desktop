@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 thread_local! {
     /// Tests: the drive knows no `RENAME_NOREPLACE`, as NFS does not.
     pub(crate) static NO_NOREPLACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: what [`stat_fd`] fails with for a file whose name was unlinked.
+    pub(crate) static NAMELESS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
 }
 
 /// `renameat2(RENAME_NOREPLACE)`; without it a file is hard-linked then unlinked, or renamed over
@@ -321,7 +323,26 @@ pub(crate) fn fs_type(file: impl AsFd) -> io::Result<u64> {
     Ok(unsafe { fs.assume_init() }.f_type as u64)
 }
 
+/// Whether `moved`, looked at under its new name, is the item `held`, which was `id` before. It is
+/// compared with what `held` is now, as an overlay copy-up gives a lower file a new id.
+pub(crate) fn is_held(moved: &libc::stat, held: BorrowedFd, id: crate::undo::FileId) -> bool {
+    let now = match stat_fd(held) {
+        Ok(st) => (st.st_dev, st.st_ino),
+        // libfuse finds a file by its name: ntfs-3g and libfuse 2 say ENOENT once [`rename_free`]
+        // unlinked the one it was held under, libfuse 3 ESTALE.
+        Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ESTALE)) => id,
+        Err(_) => return false,
+    };
+    (moved.st_dev, moved.st_ino) == now
+}
+
 pub(crate) fn stat_fd(fd: BorrowedFd) -> io::Result<libc::stat> {
+    #[cfg(test)]
+    if let Some(e) = NAMELESS.get()
+        && std::fs::read_link(proc_path(fd))?.as_os_str().as_bytes().ends_with(b" (deleted)")
+    {
+        return Err(io::Error::from_raw_os_error(e));
+    }
     // SAFETY: a zeroed `stat` is a valid out-buffer and `fd` is open.
     unsafe {
         let mut st: libc::stat = std::mem::zeroed();

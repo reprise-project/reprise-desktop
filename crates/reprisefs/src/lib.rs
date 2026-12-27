@@ -359,6 +359,20 @@ pub(crate) mod testfs {
         done
     }
 
+    /// Runs `f` on a drive of a FUSE program that finds files by their names, refuses
+    /// `RENAME_NOREPLACE` and answers `errno` for an open file whose name is gone.
+    pub(crate) fn by_name<T>(errno: i32, f: impl FnOnce() -> T) -> T {
+        use crate::ops::at::{NAMELESS, NO_NOREPLACE};
+        crate::ops::FS_TYPE.set(Some(crate::props::FUSE as u64));
+        NO_NOREPLACE.set(true);
+        NAMELESS.set(Some(errno));
+        let done = f();
+        NAMELESS.set(None);
+        NO_NOREPLACE.set(false);
+        crate::ops::FS_TYPE.set(None);
+        done
+    }
+
     /// `top` and the paths below it that [`crate::ops::sync_renamed`] flushes, in their order,
     /// while `f` runs on a drive of the `statfs` type `fs`.
     pub(crate) fn synced(fs: u64, top: &std::path::Path, f: impl FnOnce()) -> Vec<String> {
