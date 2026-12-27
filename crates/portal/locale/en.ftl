@@ -122,7 +122,13 @@ email-start-failed = Reprise could not start { $name }: { $error }.
 chooser-select-folder = &Select Folder
 chooser-title-open = Open
 chooser-title-select-folder = Select Folder
+# $why says it whole: "you do not have permission to save in /srv.".
+chooser-cannot-save = Cannot save { $name }: { $why }
 chooser-cannot-save-here = These files cannot be saved here.
+# Before "Do you want to try anyway?" or the question whether to replace the file. Some programs then
+# ask for the administrator's password themselves.
+chooser-no-permission = You do not have permission to save in { $folder }.
+chooser-try-anyway = Do you want to try anyway?
 chooser-one-name = Type one file name.
 chooser-type-name = Type a file name.
 chooser-all-files = All Files

@@ -13,6 +13,8 @@ use reprisebus::asker::Asker;
 use reprisefs::dialogops;
 use reprisefs::listing::Item;
 use reprisefs::mimetree::MimeTree;
+use reprisefs::netshare::shown_path;
+use reprisefs::ops::{check_write, is_read_only, save_why};
 use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{self, CLIENT, DlgMode, Fields, FileDlg, FolderId};
 use reprisekit::controls::form::{self, Arm};
@@ -21,6 +23,7 @@ use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::tr;
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -33,7 +36,8 @@ const EXTRA_PAD: i32 = 8;
 enum Decision {
     Done(Vec<PathBuf>),
     Navigate(FolderId),
-    Confirm(PathBuf),
+    /// Yes gives the paths, after this question.
+    Confirm(Vec<PathBuf>, String),
     Error(String),
 }
 
@@ -75,14 +79,40 @@ fn decide(
     }
     match kind {
         Kind::SaveFiles => match paths.first().and_then(|d| save_files_paths(d, files)) {
-            Some(p) => Decision::Done(p),
+            Some(paths) => save(paths),
             None => Decision::Error(tr!("chooser-cannot-save-here")),
         },
         Kind::Save if paths.len() > 1 => Decision::Error(tr!("chooser-one-name")),
-        Kind::Save if paths.len() == 1 && taken(&paths[0]) => Decision::Confirm(paths[0].clone()),
         _ if paths.is_empty() => Decision::Error(tr!("chooser-type-name")),
+        Kind::Save => save(paths),
         _ => Decision::Done(paths),
     }
+}
+
+/// Gives `paths`, which are in one folder, to be saved, after a question where a file has the first
+/// name or only the permission is missing: a program can save as the administrator.
+fn save(paths: Vec<PathBuf>) -> Decision {
+    let Some(first) = paths.first() else {
+        return Decision::Done(paths);
+    };
+    let (folder, there) = (first.parent().unwrap_or(first), taken(first));
+    // A program can write into a file whose folder takes no new one.
+    let refused = check_write(folder).err().filter(|_| !there || is_read_only(first));
+    let denied = match refused {
+        Some(e) if e.kind() != ErrorKind::PermissionDenied => {
+            let name = first.file_name().unwrap_or_default().to_string_lossy();
+            let why = save_why(first, &e);
+            return Decision::Error(tr!("chooser-cannot-save", name = &*name, why = why));
+        }
+        no => no.map(|_| tr!("chooser-no-permission", folder = shown_path(folder))),
+    };
+    let asks = match (denied, there) {
+        (None, false) => return Decision::Done(paths),
+        (None, true) => dialogops::taken_text(first),
+        (Some(no), true) => format!("{no}\n{}", dialogops::taken_text(first)),
+        (Some(no), false) => format!("{no}\n{}", tr!("chooser-try-anyway")),
+    };
+    Decision::Confirm(paths, asks)
 }
 
 /// The files that the Files of type row picked in `dlg` shows.
@@ -97,7 +127,8 @@ struct Pick {
     kind: Kind,
     dlg: FileDlg,
     host: Host,
-    msg: Option<(MsgBox, Option<PathBuf>)>,
+    /// With what its Yes gives, for a question.
+    msg: Option<(MsgBox, Option<Vec<PathBuf>>)>,
     out: Arc<Mutex<Output>>,
     /// The app opens the dialog when it likes, and it takes the keyboard: typing meant for
     /// another window must not name or save a file.
@@ -131,7 +162,7 @@ impl Pick {
         text: String,
         icon: &str,
         yes_no: bool,
-        replace: Option<PathBuf>,
+        yes: Option<Vec<PathBuf>>,
     ) -> Reply {
         let (buttons, default) = if yes_no {
             (vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")], 1)
@@ -143,7 +174,7 @@ impl Pick {
             .buttons(buttons, default)
             .sounding(sound)
             .armed();
-        self.msg = Some((b, replace));
+        self.msg = Some((b, yes));
         Reply::redraw_all()
     }
 
@@ -164,9 +195,8 @@ impl Pick {
                 self.dlg.clear_file_name();
                 Reply::redraw()
             }
-            Decision::Confirm(p) => {
-                let text = reprisefs::dialogops::taken_text(&p);
-                self.message(text, "dialog-warning", true, Some(p))
+            Decision::Confirm(paths, text) => {
+                self.message(text, "dialog-warning", true, Some(paths))
             }
             Decision::Error(text) => self.message(text, "dialog-error", false, None),
         }
@@ -201,16 +231,16 @@ impl App for Pick {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         if win == MSGBOX {
-            let Some((m, replace)) = &mut self.msg else {
+            let Some((m, yes)) = &mut self.msg else {
                 return Reply::none();
             };
             return match m.event(&ev, &ctx.text, &ctx.forms()) {
                 Outcome::None => Reply::none(),
                 Outcome::Redraw => Reply::redraw(),
-                Outcome::Closed(Some(0)) if replace.is_some() => {
-                    let p = replace.clone().expect("checked");
+                Outcome::Closed(Some(0)) if yes.is_some() => {
+                    let paths = yes.take().expect("checked");
                     self.msg = None;
-                    self.finish(vec![p])
+                    self.finish(paths)
                 }
                 Outcome::Closed(_) => {
                     self.msg = None;
@@ -366,6 +396,7 @@ mod tests {
     use reprisekit::controls::filedlg::Event as FileEvent;
     use reprisekit::raster::Rect;
     use reprisekit::theme::Theme;
+    use std::os::unix::fs::PermissionsExt;
 
     fn tmp() -> tempfile::TempDir {
         let t = tempfile::tempdir().unwrap();
@@ -620,7 +651,6 @@ mod tests {
 
     #[test]
     fn open_hands_a_file_it_may_not_look_at_to_the_program() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tmp();
         let t = dir.path();
         std::fs::create_dir_all(t.join("locked")).unwrap();
@@ -643,8 +673,41 @@ mod tests {
         );
         assert_eq!(
             decide(Kind::Save, false, &mut h, &dlg(), &["a.txt".into()], &[]),
-            Decision::Confirm(t.join("a.txt"))
+            Decision::Confirm(vec![t.join("a.txt")], dialogops::taken_text(&t.join("a.txt")))
         );
+    }
+
+    #[test]
+    fn a_save_without_permission_asks_first_and_one_that_no_permission_helps_is_refused() {
+        let chmod = |p: &Path, mode| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let dir = tmp();
+        let t = dir.path();
+        std::fs::write(t.join("fixed.txt"), "").unwrap();
+        chmod(&t.join("fixed.txt"), 0o400);
+        chmod(t, 0o500);
+        let mut h = host(t);
+        let mut decided = |kind, name: &str| {
+            let files = [b"y.txt\0".to_vec(), b"z.txt\0".to_vec()];
+            decide(kind, kind == Kind::SaveFiles, &mut h, &dlg(), &[name.into()], &files)
+        };
+        let asked = |names: &[&str], text: String| {
+            Decision::Confirm(names.iter().map(|n| t.join(n)).collect(), text)
+        };
+        let no = format!("You do not have permission to save in {}.\n", t.display());
+        let replace = |name: &str| dialogops::taken_text(&t.join(name));
+        let anyway = format!("{no}Do you want to try anyway?");
+        assert_eq!(decided(Kind::Save, "new.txt"), asked(&["new.txt"], anyway.clone()));
+        assert_eq!(decided(Kind::SaveFiles, "."), asked(&["y.txt", "z.txt"], anyway));
+        let both = no + &replace("fixed.txt");
+        assert_eq!(decided(Kind::Save, "fixed.txt"), asked(&["fixed.txt"], both));
+        assert_eq!(decided(Kind::Save, "a.txt"), asked(&["a.txt"], replace("a.txt")), "in place");
+        chmod(t, 0o700);
+
+        let gone = t.join("gone");
+        let why = format!("Cannot save x.txt: {} no longer exists.", gone.display());
+        assert_eq!(save(vec![gone.join("x.txt")]), Decision::Error(why));
     }
 
     #[test]
