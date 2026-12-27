@@ -250,7 +250,7 @@ fn write_over(
             log::debug!("date {}: {e}", path.display());
         }
         left = Stamp::of(&f.metadata()?);
-        f.sync_all()?;
+        crate::ops::sync_written(f)?;
         // A job past its deadline is cancelled and told as not responding, so a call that returns
         // later must replace nothing. Written in place, the file at `path` is `f` itself.
         let gone = progress::current().is_some_and(|job| job.cancelled());
