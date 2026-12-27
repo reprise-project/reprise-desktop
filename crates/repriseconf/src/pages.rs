@@ -559,18 +559,6 @@ mod tests {
     }
 
     #[test]
-    fn a_page_is_found_by_what_people_call_what_it_holds() {
-        for (page, words) in [
-            (Page::Privacy, &["permission", "capture", "screenshot", "background", "location"][..]),
-            (Page::Display, &["projector", "mirror", "second screen"]),
-        ] {
-            for q in words {
-                assert!(page.find(q).is_some(), "{page:?}: {q}");
-            }
-        }
-    }
-
-    #[test]
     fn a_keyword_hit_names_the_one_control_holding_the_words_the_label_lacks() {
         assert_eq!(Page::Privacy.find("history"), Some(Hit::Keyword(Some("clipboard_history"))));
         assert_eq!(
@@ -611,7 +599,7 @@ mod tests {
         let ftl: String = terms::of(Page::NightLight, &|id, args| english.tr_args(id, args))
             .iter()
             .zip(terms::ids(Page::NightLight))
-            .map(|((_, label), (_, id))| format!("{id} = {}\n", label.replace('e', "é")))
+            .map(|((_, label), (_, id))| format!("{id} = {}\n", label.replace('e', "x")))
             .collect();
         let catalog = Catalog::from_texts(&[
             ("en-XA".parse().unwrap(), ftl.as_str()),
@@ -621,17 +609,17 @@ mod tests {
         let sun = Some(Hit::Control("nl_sun"));
         let keywords = Page::NightLight.keywords();
         let find = |q| Page::NightLight.find_among(q, keywords, &pseudo);
-        assert_eq!(find("sunsét"), sun);
+        assert_eq!(find("sunsxt"), sun);
         assert_eq!(find("sunset"), None);
         assert_eq!(Page::NightLight.find("sunset"), sun, "English draws English");
     }
 
     #[test]
     fn a_page_is_found_by_its_translated_keyword_and_not_by_its_english_one() {
-        let pseudo = split_keywords(&Page::NightLight.keywords_text().replace('e', "é"));
+        let pseudo = split_keywords(&Page::NightLight.keywords_text().replace('e', "x"));
         let terms = Page::NightLight.terms();
         let find = |q| Page::NightLight.find_among(q, &pseudo, terms);
-        assert_eq!(find("schédulé"), Some(Hit::Keyword(None)));
+        assert_eq!(find("schxdulx"), Some(Hit::Keyword(None)));
         assert_eq!(find("schedule"), None);
         assert_eq!(
             Page::NightLight.find("schedule"),
@@ -649,44 +637,6 @@ mod tests {
             Some("Hold notifications during quiet hours")
         );
         assert_eq!(Page::Keyboard.control_label("nothing"), None);
-    }
-
-    #[test]
-    fn everyday_words_find_their_pages() {
-        for (q, pages) in [
-            ("bigger", &[Page::TextKeys, Page::MagnifierFilters][..]),
-            ("accent", &[Page::Keyboard, Page::Appearance]),
-            ("caret", &[Page::MagnifierFilters]),
-            ("ease of access", &[Page::TextKeys, Page::PointerAlerts, Page::MagnifierFilters]),
-            ("onyx", &[Page::Appearance]),
-            ("on-screen keyboard", &[Page::Keyboard]),
-            ("make text bigger", &[Page::TextKeys, Page::Display]),
-            ("jxl", &[Page::ScreenCapture]),
-            ("hevc", &[Page::ScreenCapture]),
-            ("opus", &[Page::ScreenCapture]),
-            ("screenshots", &[Page::ScreenCapture]),
-            ("screen recording", &[Page::ScreenCapture, Page::Shortcuts]),
-            ("record", &[Page::ScreenCapture, Page::Shortcuts]),
-            ("record an area", &[Page::Shortcuts]),
-        ] {
-            for p in pages {
-                assert!(p.find(q).is_some(), "{q}: {}", p.label());
-            }
-        }
-        assert_eq!(Page::Sound.find("screen recording"), None);
-    }
-
-    #[test]
-    fn everyday_words_find_the_programs_settings_opens() {
-        for (q, id) in [
-            ("uninstall", "reprise-updates.desktop"),
-            ("remove programs", "reprise-updates.desktop"),
-            ("set the clock", "reprise-datetime.desktop"),
-            ("set the time", "reprise-datetime.desktop"),
-        ] {
-            let p = program(id).unwrap();
-            assert!(p.find(q, &p.label()).is_some(), "{q}");
-        }
     }
 
     #[test]

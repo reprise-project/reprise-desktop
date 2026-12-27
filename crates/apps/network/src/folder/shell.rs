@@ -10,6 +10,7 @@ use reprisekit::controls::commandbar::{Drop, Item};
 use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::navrow;
 use reprisekit::controls::shellview;
+use reprisekit::names::holds;
 
 pub const ME: &str = "reprise-network.desktop";
 
@@ -506,12 +507,9 @@ impl Folder {
         let key_at = |i: usize| self.rows.get(i).map(|r| r.key().to_string());
         let keep = self.list.selected().and_then(key_at);
         let edit = (self.list.view.edit.as_ref()).and_then(|(i, _)| key_at(*i));
-        let want = self.shell.nav.row.search.text().to_lowercase();
+        let want = self.shell.nav.row.search.text().trim();
         let shown: Vec<usize> = (0..self.all_rows.len())
-            .filter(|&i| {
-                let name = self.all_cells[i].cells.first().map_or("", String::as_str);
-                want.is_empty() || name.to_lowercase().contains(&want)
-            })
+            .filter(|&i| holds(self.all_cells[i].cells.first().map_or("", String::as_str), want))
             .collect();
         self.rows = shown.iter().map(|&i| self.all_rows[i].clone()).collect();
         let view = &mut self.list.view;

@@ -10,6 +10,7 @@ use reprisefs::props;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::listview::{self, Column, IconRows, ListView, Row};
+use reprisekit::names::holds;
 use reprisekit::raster::Rect;
 
 use crate::model::Label;
@@ -582,9 +583,9 @@ impl Defaults {
         Some(format!("{command} {args}"))
     }
 
-    /// Case folded, in the extension, type, description or program.
+    /// Looked for in the extension, type, description and program ([`holds`]).
     pub fn set_filter(&mut self, filter: &str) {
-        self.filter = filter.to_lowercase();
+        self.filter = filter.to_string();
         self.refilter();
     }
 
@@ -593,11 +594,10 @@ impl Defaults {
         self.shown = (0..self.types.len())
             .filter(|&i| {
                 let t = &self.types[i];
-                f.is_empty()
-                    || t.ext.as_deref().is_some_and(|e| e.contains(&f))
-                    || t.mime.to_lowercase().contains(&f)
-                    || t.description.to_lowercase().contains(&f)
-                    || self.program_name(&t.mime).to_lowercase().contains(&f)
+                t.ext.as_deref().is_some_and(|e| holds(e, &f))
+                    || holds(&t.mime, &f)
+                    || holds(&t.description, &f)
+                    || holds(&self.program_name(&t.mime), &f)
             })
             .collect();
     }

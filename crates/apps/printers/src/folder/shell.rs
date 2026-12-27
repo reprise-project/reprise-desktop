@@ -10,6 +10,7 @@ use reprisekit::controls::commandbar::{Drop, Item};
 use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::navrow;
 use reprisekit::controls::shellview;
+use reprisekit::names::holds;
 use reprisekit::text::Align;
 
 pub const ME: &str = "reprise-printers.desktop";
@@ -464,15 +465,14 @@ impl Folder {
         let keep = self.selected_name().map(str::to_string);
         let keep_scanner = self.selected_scanner().map(|d| d.name.clone());
         let edit = (self.list.view.edit.as_ref()).and_then(|(i, _)| self.names.get(*i).cloned());
-        let want = self.shell.nav.row.search.text().to_lowercase();
-        let shown: Vec<usize> = (0..self.all_names.len())
-            .filter(|&i| want.is_empty() || self.all_names[i].to_lowercase().contains(&want))
-            .collect();
+        let want = self.shell.nav.row.search.text().trim();
+        let shown: Vec<usize> =
+            (0..self.all_names.len()).filter(|&i| holds(&self.all_names[i], want)).collect();
         self.names = shown.iter().map(|&i| self.all_names[i].clone()).collect();
         let at = |name: Option<String>| name.and_then(|k| self.names.iter().position(|n| *n == k));
         let (sel, edit_at) = (at(keep), at(edit));
         self.shown_scanners = (self.scanners.iter())
-            .filter(|d| want.is_empty() || self.scanner_label(d).to_lowercase().contains(&want))
+            .filter(|d| holds(&self.scanner_label(d), want))
             .cloned()
             .collect();
         let printers = self.names.len();

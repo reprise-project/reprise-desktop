@@ -96,6 +96,11 @@ pub fn fold(s: &str) -> String {
     whole_letters(s).flat_map(fold_char).collect()
 }
 
+/// Whether a list filtered by `query` shows `name`. A blank query shows them all.
+pub fn holds(name: &str, query: &str) -> bool {
+    fold(name).contains(&fold(query.trim()))
+}
+
 /// `s` with each mark joined to the letter right before it, where one letter stands for both. NFC
 /// would also take some letters apart, or spell them otherwise.
 pub fn composed(s: &str) -> String {
@@ -369,6 +374,8 @@ mod tests {
         assert_eq!(fold("ＲＥＡＤＭＥ１"), "readme1");
         assert_eq!(fold("ẛ"), "s", "a long s under an accent");
         assert_eq!(fold("ΟΔΟΣ"), fold("οδος"));
+        assert!(holds("Hotel Café", " CAFE ") && holds("Hotel Cafe", "fé"));
+        assert!(!holds("Hotel Café", "cafe hotel"));
     }
 
     #[test]
