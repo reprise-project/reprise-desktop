@@ -2304,13 +2304,39 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_x11_program_brings_another_of_its_windows_to_the_front_only_while_it_is_there_itself() {
+    fn an_x11_program_brings_its_open_window_to_the_front_only_from_there_or_after_a_pick() {
         type Before = fn(&mut crate::harness::Harness, [WindowId; 3]);
         const TYPE: &str = "_NET_WM_WINDOW_TYPE";
         let normal = "_NET_WM_WINDOW_TYPE_NORMAL";
         let none: Before = |_, _| {};
+        let picked: Before = |h, [t, ..]| {
+            h.state.focus_window(t);
+            _ = h.state.grant_raise(None, Some(std::process::id() as i32));
+        };
         for (what, kind, before, comes) in [
             ("its program is in front", normal, none, true),
+            ("picked in the tray", normal, picked, true),
+            (
+                "picked in the tray, on another desktop",
+                normal,
+                |h, [t, _, w]| {
+                    h.state.move_to_desktop(&[w], 1);
+                    h.state.focus_window(t);
+                    _ = h.state.grant_raise(None, Some(std::process::id() as i32));
+                },
+                true,
+            ),
+            (
+                "a sandboxed one picked in the tray",
+                normal,
+                |h, [t, ..]| {
+                    let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
+                    h.state.xwayland.proc = crate::sandbox::test_proc(snap, None);
+                    h.state.focus_window(t);
+                    _ = h.state.grant_raise(None, Some(std::process::id() as i32));
+                },
+                false,
+            ),
             ("a dock", "_NET_WM_WINDOW_TYPE_DOCK", none, false),
             ("a Wayland program", normal, |h, [t, ..]| h.state.focus_window(t), false),
             ("another X11 program", normal, |h, [_, f, _]| set_x11_pid(h, f, Some(OTHER)), false),
@@ -2340,9 +2366,10 @@ pub(crate) mod tests {
                 },
                 false,
             ),
-        ] as [(&str, &str, Before, bool); 8]
+        ] as [(&str, &str, Before, bool); 11]
         {
             let (mut h, x, _term, terminal) = beside_x11(false);
+            h.state.xwayland.proc = crate::sandbox::test_proc("app-reprise-tool-1.scope", None);
             let window = h.map_x11_atoms(&x, "editor", (200, 100), &[(TYPE, &[kind])]);
             let front = h.map_x11(&x, "editor", 400, 300);
             h.state.focus_window(front);
