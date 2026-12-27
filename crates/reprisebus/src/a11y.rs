@@ -212,6 +212,10 @@ impl KeyQueue {
         }
     }
 
+    fn withheld(&mut self) {
+        self.presses = Presses::default();
+    }
+
     fn next(&mut self) -> Option<KeyNote> {
         self.keys.pop_front().map(|(note, _)| note)
     }
@@ -264,6 +268,18 @@ impl KeyEcho {
     pub fn send(&self, note: KeyNote) {
         lock(&self.waiting).add(note);
         let _ = self.wake.try_send(());
+    }
+
+    /// The keyboard was where no key is reported: the release of a key still down is not either.
+    pub fn withheld(&self) {
+        lock(&self.waiting).withheld();
+    }
+
+    /// An echo with no bus for a test, and the next key it would report.
+    pub fn detached() -> (KeyEcho, impl Fn() -> Option<KeyNote>) {
+        let waiting = Arc::<Mutex<KeyQueue>>::default();
+        let keys = waiting.clone();
+        (KeyEcho { waiting, wake: sync_channel(1).0 }, move || lock(&keys).next())
     }
 }
 
@@ -478,6 +494,7 @@ mod tests {
         Full,
         Told,
         Late,
+        Away,
     }
 
     #[test]
@@ -498,6 +515,8 @@ mod tests {
             (&[Down(A), Late, Up(A)], &[]),
             (&[Down(A), Told, Up(A), Full, Down(A), Late, Up(A)], &[(A, false)]),
             (&[Full, Down(A), Told, Up(A), Down(A), Up(A)], &[(A, true), (A, false)]),
+            // A password was typed meanwhile.
+            (&[Down(A), Told, Away, Up(A), Down(A), Up(A)], &[(A, true), (A, false)]),
         ] {
             let mut queue = KeyQueue::default();
             let key = |queue: &mut KeyQueue, keycode, pressed| {
@@ -521,6 +540,7 @@ mod tests {
                     }
                     Told => drop(queue.next()),
                     Late => queue.drop_old(),
+                    Away => queue.withheld(),
                 }
             }
             let waits: Vec<_> = std::iter::from_fn(|| queue.next())

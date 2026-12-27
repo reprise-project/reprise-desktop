@@ -147,6 +147,13 @@ impl Access {
         });
         Access { tx: Some(tx), bus_wait: Some(BusWait(ready)), ..Access::default() }
     }
+
+    /// For each key that [`echo_key`] does not tell: it may be a password's.
+    pub fn key_withheld(&self) {
+        if let Some(echo) = &self.keys {
+            echo.withheld();
+        }
+    }
 }
 
 /// The wait for the accessibility bus that lets the first adapters be made. A session starts it
@@ -799,13 +806,11 @@ fn let_go(state: &mut State) {
 /// Tells a screen reader about a key while one of the compositor's trees has the keyboard. Call it
 /// before the key updates the keyboard's state, so the text is what the key types.
 pub fn echo_key(state: &mut State, code: Keycode, k: &KeyPress, time: u32) {
-    if !state.access.slots.iter().any(|x| x.active) {
-        return;
+    let heard = state.access.slots.iter().any(|x| x.active);
+    match heard.then(|| key_note(state, code, k, time)).flatten() {
+        Some(note) => state.access.keys.get_or_insert_with(KeyEcho::spawn).send(note),
+        None => state.access.key_withheld(),
     }
-    let Some(note) = key_note(state, code, k, time) else {
-        return;
-    };
-    state.access.keys.get_or_insert_with(KeyEcho::spawn).send(note);
 }
 
 /// Under the console's lock and at the login screen, whose fields take every key, and in lock mode,
@@ -1406,6 +1411,37 @@ mod tests {
             key_note(&mut h.state, code, &a, 0).is_none(),
             "in lock mode the remote side's keys are not echoed"
         );
+    }
+
+    #[test]
+    fn a_key_echoed_before_the_lock_and_typed_into_it_is_not_echoed_as_it_comes_up() {
+        for remote in [false, true] {
+            let mut h = crate::harness::Harness::new();
+            h.output("eDP-1", 1920, 1080);
+            let desk = crate::harness::scratch_dir("access-key-echo");
+            crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+            let mut slot = Slot::new(Surface::Desktop, h.state.access.tx.as_ref().unwrap());
+            slot.active = true;
+            h.state.access.slots.push(slot);
+            let (echo, next) = KeyEcho::detached();
+            h.state.access.keys = Some(echo);
+
+            h.key(KEY_LEFTMETA, true);
+            h.key(KEY_L, true);
+            assert!(h.state.desktop_locked());
+            let _lock_mode = remote.then(|| h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]));
+            h.key(KEY_L, false);
+            h.key(KEY_LEFTMETA, false);
+            h.key(KEY_L, true);
+            crate::lockview::unlock(&mut h.state);
+            assert_eq!(holder(&h.state), Some(Surface::Desktop));
+            h.key(KEY_L, false);
+            h.tap_key(KEY_A);
+            let heard: Vec<_> =
+                std::iter::from_fn(next).map(|n| (n.keycode - 8, n.pressed)).collect();
+            let told = [(KEY_LEFTMETA, true), (KEY_L, true), (KEY_A, true), (KEY_A, false)];
+            assert_eq!(heard, told, "in lock mode: {remote}");
+        }
     }
 
     #[test]

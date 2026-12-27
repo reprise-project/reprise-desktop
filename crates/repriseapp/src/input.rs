@@ -87,7 +87,7 @@ impl Host {
             return;
         };
         if !self.slots.iter().any(|s| s.access.state.active) {
-            return;
+            return echo.withheld();
         }
         let m = &self.mods;
         let mods = u32::from(m.shift)
@@ -383,6 +383,9 @@ impl KeyboardHandler for Host {
     ) {
         // A new focus gets the keys held anew.
         self.ctx.ctrl_held = false;
+        if let Some(echo) = &self.key_echo {
+            echo.withheld();
+        }
         let was_on = match self.kb_on.take() {
             Some((on, id)) if &on == surface => Some(id),
             other => {
