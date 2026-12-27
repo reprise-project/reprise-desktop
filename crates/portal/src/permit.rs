@@ -194,6 +194,7 @@ pub fn ask(
 ) -> Answer {
     let input = Input {
         parent,
+        app_id: app_id.into(),
         app: crate::remotedesktop::asking(app_id),
         offer_remember,
         items,
@@ -220,6 +221,7 @@ pub fn ask_remote(
 ) -> RemoteAnswer {
     let input = Input {
         parent,
+        app_id: app_id.into(),
         app: crate::remotedesktop::asking(app_id),
         offer_remember: offers.remember.is_some(),
         remember: offers.remember == Some(true),
@@ -237,7 +239,7 @@ pub fn ask_with(kind: Kind, input: Input, cancel: &AtomicBool) -> Answer {
 }
 
 fn run(kind: Kind, input: Input, cancel: &AtomicBool) -> RemoteAnswer {
-    let asks = asks(kind, input.app.id.clone());
+    let asks = asks(kind, &input);
     dialog::run_toml(&["--permit"], &Asked { kind, input }, Some(asks), cancel).unwrap_or_default()
 }
 
@@ -312,8 +314,9 @@ pub(crate) fn remembered(
     found
 }
 
-/// What the `kind` prompt for the app `app_id` asks, as the compositor hears it.
-fn asks(kind: Kind, app_id: String) -> Asks {
+/// What the `kind` prompt over `input` asks, as the compositor hears it.
+fn asks(kind: Kind, input: &Input) -> Asks {
+    let app_id = input.app_id.clone();
     match kind {
         Kind::RemoteControl(_) | Kind::InputCapture(_) => Asks::Control(app_id),
         Kind::Screenshot
@@ -359,7 +362,7 @@ pub fn ask_keeping(
     input: Input,
     cancel: &AtomicBool,
 ) -> bool {
-    let (offered, app_id) = (input.offer_remember, &*input.app.id.clone());
+    let (offered, app_id) = (input.offer_remember, &*input.app_id.clone());
     match ask_with(kind, input, cancel) {
         Answer::Allow { remember: true } if offered => {
             let kept = kept(kind, grant, sandboxed, || stored(store, app_id)).and_then(|entry| {
@@ -379,7 +382,8 @@ pub fn ask_keeping(
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Input {
     pub parent: Option<String>,
-    /// Without an id only the person can answer.
+    /// What the frontend knows the program by. Without it only the person can answer.
+    pub app_id: String,
     pub app: AskingApp,
     pub offer_remember: bool,
     /// Remember starts ticked.
@@ -1146,11 +1150,11 @@ mod tests {
 
     #[test]
     fn remote_control_and_input_capture_prompts_are_told_apart_from_permissions() {
-        for kind in KINDS {
-            let app = || "org.example.Desk".to_string();
+        for (kind, id) in KINDS.into_iter().flat_map(|k| [(k, "org.deskflow.deskflow"), (k, "")]) {
+            let input = Input { app_id: id.into(), app: deskflow_app(), ..Default::default() };
             let control = matches!(kind, Kind::RemoteControl(_) | Kind::InputCapture(_));
-            let want = if control { Asks::Control(app()) } else { Asks::Permission(app()) };
-            assert_eq!(asks(kind, app()), want, "{kind:?}");
+            let want = if control { Asks::Control(id.into()) } else { Asks::Permission(id.into()) };
+            assert_eq!(asks(kind, &input), want, "{kind:?}");
         }
     }
 

@@ -570,6 +570,9 @@ pub(crate) struct Served<'a> {
     sandboxed: bool,
     /// The program that asked, for the compositor.
     asker: Asker,
+    /// Its pid when it runs on the host and the frontend knows no app id for it: it left the scope
+    /// it was launched in, as Chromium's browsers do.
+    unnamed: Option<u32>,
     held: Held,
 }
 
@@ -624,7 +627,8 @@ impl<'a> Served<'a> {
             return Err(zbus::fdo::Error::Failed(format!("{handle} is in use")));
         }
         // Asked once the Request is served, so a Close meanwhile lands on it.
-        let sandboxed = !app_id.is_empty() && asker.frontend.sandboxed_app(handle.as_str()).await;
+        let confined = asker.frontend.sandboxed_app(handle.as_str()).await;
+        let sandboxed = !app_id.is_empty() && confined;
         let held = match asker.hold(&cancel, app_id, sandboxed, endings) {
             Ok(h) => h,
             Err(e) => {
@@ -640,6 +644,7 @@ impl<'a> Served<'a> {
             asker.frontend.leave(&cancel);
         }
         let pid = asker.frontend.requester_pid(handle.as_str()).await;
+        let unnamed = pid.filter(|_| app_id.is_empty() && !confined);
         let app_id = (!app_id.is_empty()).then(|| app_id.to_owned());
         Ok(Served {
             server,
@@ -649,21 +654,13 @@ impl<'a> Served<'a> {
             cancel,
             frontend: asker.frontend.clone(),
             sandboxed,
+            unnamed,
         })
     }
 
     /// Whether the app that asked runs sandboxed; false for an empty app id.
     pub(crate) fn sandboxed(&self) -> bool {
         self.sandboxed
-    }
-
-    /// The pid of the program that asked when the frontend knows no app id for it: a host program
-    /// that left the scope it was launched in, as Chromium's browsers do.
-    async fn unnamed_program(&self, app_id: &str) -> Option<u32> {
-        if !app_id.is_empty() || self.frontend.sandboxed_app(self.handle()).await {
-            return None;
-        }
-        self.frontend.requester_pid(self.handle()).await
     }
 
     pub(crate) fn closed(&self) -> bool {
@@ -702,8 +699,9 @@ impl<'a> Served<'a> {
             }
         };
         picking(&|p| p.push(self.cancel.clone()));
-        let (cancel, asker) = (self.cancel.clone(), self.asker.clone());
-        let out = blocking::unblock(move || dialog::asked_for(asker, || dialog(cancel))).await;
+        let (cancel, asker, unnamed) = (self.cancel.clone(), self.asker.clone(), self.unnamed);
+        let out =
+            blocking::unblock(move || dialog::asked_for(asker, unnamed, || dialog(cancel))).await;
         picking(&|p| p.retain(|c| !Arc::ptr_eq(c, &self.cancel)));
         out
     }
@@ -1274,16 +1272,8 @@ pub(crate) async fn pick_and_cast(
         held => (restore, held),
     };
     let parent = picker_parent((sessions, key), &pick, restore.as_ref(), &listed, parent).await?;
-    let program = request.unnamed_program(app_id).await;
-    let (id, windows) = (app_id.to_string(), screens.clone());
-    let named = blocking::unblock(move || match program {
-        Some(pid) => {
-            let apps = || reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-            window_app(&windows.windows(), pid, apps).unwrap_or_default()
-        }
-        None => crate::remotedesktop::asking(&id),
-    });
-    let asking = named.await;
+    let id = app_id.to_string();
+    let asking = request.run(None, move |_| crate::remotedesktop::asking(&id)).await;
     let app_name = asking.name.clone();
     let picking = screens.clone();
     let kept = kept.or_else(|| grant_target(&stops_link?.stops().held(kind, app_id)?));
@@ -3020,25 +3010,27 @@ mod tests {
             };
             let app = reprisebus::testbus::connect(&bus.1).await;
             let name = app.unique_name().unwrap().to_string();
-            let left = async |token: &str| {
+            let left = async |token: &str, app_id: &str| {
                 let handle = format!("{REQUEST_PREFIX}{}/{token}", name[1..].replace('.', "_"));
                 let handle = ObjectPath::try_from(handle).unwrap();
                 let (server, stay) = (portal.object_server(), OnLeave::Stay);
-                let app = "org.example.App";
-                let served = Served::serve(REQUEST_PREFIX, server, &handle, &asker, app, stay, &[]);
+                let served =
+                    Served::serve(REQUEST_PREFIX, server, &handle, &asker, app_id, stay, &[]);
                 let served = served.await.unwrap();
                 assert!(!served.closed());
                 let left = lock(&asker.frontend.requests).open[0].left;
-                let from = served.asker.clone();
+                let (from, unnamed) = (served.asker.clone(), served.unnamed);
                 served.end().await;
-                assert_eq!(from.app_id.as_deref(), Some("org.example.App"));
+                assert_eq!(from.app_id.unwrap_or_default(), app_id);
                 assert_eq!(from.pid, (!left).then(std::process::id));
+                assert_eq!(unnamed, from.pid.filter(|_| app_id.is_empty()));
                 left
             };
-            assert!(!left("there").await);
+            assert!(!left("there", "org.example.App").await);
+            assert!(!left("nameless", "").await);
             app.close().await.unwrap();
             while trusted::pid_of(&client, &name).await.is_some() {}
-            assert!(left("gone").await);
+            assert!(left("gone", "org.example.App").await);
         });
     }
 

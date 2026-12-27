@@ -23,7 +23,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{access_key, escape_mnemonic, split_mnemonic};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::{BufRead, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
@@ -53,17 +53,26 @@ pub fn run_live<I: Serialize, O: DeserializeOwned>(
 
 thread_local! {
     static ASKER: RefCell<Option<Asker>> = const { RefCell::new(None) };
+    static UNNAMED: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
 /// Where a dialog finds the program it is for, as in its window's tag.
 const ASKED_BY: &str = "REPRISE_ASKED_BY";
 
-/// Runs `dialog`, telling each dialog it starts on this thread that `asker` asked for it.
-pub fn asked_for<T>(asker: Asker, dialog: impl FnOnce() -> T) -> T {
+/// Runs `dialog`, telling each dialog it starts on this thread that `asker` asked for it, and
+/// [`unnamed`] the pid in `unnamed`.
+pub fn asked_for<T>(asker: Asker, unnamed: Option<u32>, dialog: impl FnOnce() -> T) -> T {
     ASKER.set(Some(asker));
+    UNNAMED.set(unnamed);
     let out = dialog();
     ASKER.set(None);
+    UNNAMED.set(None);
     out
+}
+
+/// The host program without an app id that the dialog under way on this thread is for.
+pub fn unnamed() -> Option<u32> {
+    UNNAMED.get()
 }
 
 /// In a dialog: the program it is for ([`repriseapp::Extended::asked_by`]).
@@ -689,8 +698,11 @@ pub(crate) mod tests {
             Asker::split(value?.to_str()?).1
         };
         let asker = Asker { app_id: Some("org.example.App".into()), ..Asker::process(41) };
-        assert_eq!(asked_for(asker.clone(), told), Some(asker));
-        assert_eq!(told(), None);
+        assert_eq!(
+            asked_for(asker.clone(), Some(41), || (told(), unnamed())),
+            (Some(asker), Some(41))
+        );
+        assert_eq!((told(), unnamed()), (None, None));
     }
 
     #[test]
