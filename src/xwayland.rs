@@ -1527,11 +1527,18 @@ impl XwmHandler for State {
         let first =
             window.user_time() == Some(0) && self.xwayland.called.insert(window.window_id());
         let asks = (self.mapped_x11(&window))
-            .filter(|&w| self.shown_here(w) && !self.desktop_locked())
             .filter(|&w| self.win(w).is_some_and(|x| x.wants_focus() && !x.opens_keyless()));
         let Some(w) = asks else {
             return;
         };
+        let sandboxed = !self.x11_from_host(w);
+        let ask = self.take_raise(w, sandboxed);
+        if ask.is_some() {
+            return self.raise_or_flag(w, ask);
+        }
+        if !self.shown_here(w) || self.desktop_locked() {
+            return;
+        }
         let waits = first && self.win(w).is_some_and(|x| x.keyboard_seq.is_none());
         if waits && self.takes_focus_on_map(w, false) || self.x11_program_in_front(w) {
             match self.held_under_prompt(w) {
