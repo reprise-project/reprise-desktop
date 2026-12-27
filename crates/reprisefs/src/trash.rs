@@ -5460,20 +5460,31 @@ mod tests {
         assert!(!from.exists());
     }
 
+    /// Moves `from` to `to` by a copy, `file` being saved to meanwhile: on another computer, which
+    /// a `share` tells once it is asked, or else during the flush of the copy.
+    fn moved_while_saved(share: bool, (from, to): (&Path, &Path), file: &Path) -> LeftOut {
+        let path = file.to_path_buf();
+        let save = move || fs::write(&path, "newer and longer").unwrap();
+        let mut other = None;
+        match share {
+            true => other = Some(dead::during("ask", file, save)),
+            false => crate::ops::IN_FLUSH.set(Some(Box::new(save))),
+        }
+        let left = copy_then_remove(from, to, None, &AtomicBool::new(false), Stuck::Leave);
+        other.into_iter().for_each(|o| o.join().expect("the server is asked"));
+        left.unwrap()
+    }
+
     #[test]
     fn a_file_changed_while_it_was_moved_stays_and_the_move_says_so() {
-        let t = tempfile::tempdir().unwrap();
-        let (from, to) = (t.path().join("report.txt"), t.path().join("moved.txt"));
-        std::fs::write(&from, "draft").unwrap();
-        let path = from.clone();
-        crate::ops::IN_FLUSH.set(Some(Box::new(move || {
-            std::fs::write(&path, "draft, saved again").unwrap();
-        })));
-        let left =
-            copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
-        assert_eq!(left, LeftOut::whole(Why::Changed));
-        assert_eq!(std::fs::read_to_string(&from).unwrap(), "draft, saved again");
-        assert_eq!(std::fs::read_to_string(&to).unwrap(), "draft");
+        for share in [false, true] {
+            let t = tempfile::tempdir().unwrap();
+            let (from, to) = (t.file("report.txt", "draft"), t.path().join("moved.txt"));
+            let left = moved_while_saved(share, (&from, &to), &from);
+            assert_eq!(left, LeftOut::whole(Why::Changed));
+            assert_eq!(std::fs::read_to_string(&from).unwrap(), "newer and longer");
+            assert_eq!(std::fs::read_to_string(&to).unwrap(), "draft");
+        }
     }
 
     #[test]
@@ -5568,25 +5579,22 @@ mod tests {
     #[test]
     fn a_folder_whose_file_changed_while_it_was_moved_keeps_it_and_names_it() {
         use crate::ops::Stayed;
-        let t = tempfile::tempdir().unwrap();
-        let (from, to) = (t.path().join("proj"), t.path().join("moved"));
-        from.file("notes.txt", "old");
-        from.file("other.txt", "x");
-        let id = crate::undo::file_id(&from).unwrap();
-        let path = from.join("notes.txt");
-        crate::ops::IN_FLUSH.set(Some(Box::new(move || {
-            std::fs::write(&path, "newer and longer").unwrap();
-        })));
-        let left =
-            copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
-        assert_eq!(left.stayed, Stayed::Part(id));
-        assert_eq!(
-            (left.named.iter()).map(|l| (l.path.clone(), l.why.clone())).collect::<Vec<_>>(),
-            [(PathBuf::from("notes.txt"), Why::Changed)]
-        );
-        assert!(!from.join("other.txt").exists());
-        assert_eq!(std::fs::read_to_string(from.join("notes.txt")).unwrap(), "newer and longer");
-        assert_eq!(std::fs::read_to_string(to.join("notes.txt")).unwrap(), "old");
+        for share in [false, true] {
+            let t = tempfile::tempdir().unwrap();
+            let (from, to) = (t.path().join("proj"), t.path().join("moved"));
+            let notes = from.file("notes.txt", "old");
+            from.file("other.txt", "x");
+            let id = crate::undo::file_id(&from).unwrap();
+            let left = moved_while_saved(share, (&from, &to), &notes);
+            assert_eq!(left.stayed, Stayed::Part(id));
+            assert_eq!(
+                (left.named.iter()).map(|l| (l.path.clone(), l.why.clone())).collect::<Vec<_>>(),
+                [(PathBuf::from("notes.txt"), Why::Changed)]
+            );
+            assert!(!from.join("other.txt").exists());
+            assert_eq!(std::fs::read_to_string(&notes).unwrap(), "newer and longer");
+            assert_eq!(std::fs::read_to_string(to.join("notes.txt")).unwrap(), "old");
+        }
     }
 
     #[test]

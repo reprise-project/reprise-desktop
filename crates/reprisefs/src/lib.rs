@@ -291,6 +291,25 @@ pub(crate) mod testfs {
             }
         }
 
+        /// Runs `act` on a thread of its own while the call named `step` is held on `path`.
+        pub fn during(
+            step: &'static str,
+            path: &Path,
+            act: impl FnOnce() + Send + 'static,
+        ) -> std::thread::JoinHandle<()> {
+            hold(step, path);
+            let path = path.to_path_buf();
+            std::thread::spawn(move || {
+                let act = std::panic::AssertUnwindSafe(|| {
+                    reached_soon(step, &path);
+                    act();
+                });
+                let acted = std::panic::catch_unwind(act);
+                let_go(step, &path);
+                acted.unwrap();
+            })
+        }
+
         /// `path` with a merge's `/proc/self/fd/N` folder resolved to the folder's own path.
         fn spelled(path: &Path) -> PathBuf {
             let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
