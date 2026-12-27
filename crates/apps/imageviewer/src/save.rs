@@ -462,7 +462,7 @@ impl Viewer {
     ) {
         match Worker::spawn("imageviewer-save", repriseapp::waker(), work) {
             Ok(job) => self.saving = Some(Saving { job, path }),
-            Err(e) => self.save_failed(&path, e.to_string()),
+            Err(e) => self.save_failed(&path, reprisekit::ioerr::why_ended(&e)),
         }
     }
 

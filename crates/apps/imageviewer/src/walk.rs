@@ -138,7 +138,7 @@ pub fn copy_out(zip: &Path, entry: &Entry, most: u64, m: &Meter) -> Result<Copie
     if entry.size > most {
         return Err(crate::load::too_large());
     }
-    let held = Scratch::new(&Store::of(zip)).map_err(|e| e.to_string())?;
+    let held = Scratch::new(&Store::of(zip)).map_err(|e| crate::load::read_error(zip, e))?;
     let path = archive::copy_out((zip, None), entry, held.path(), m)?;
     if let Err(e) = reprisefs::archivecopy::set_origin(&path, zip, &entry.path) {
         log::debug!("imageviewer: {} keeps no note of {}: {e}", path.display(), zip.display());

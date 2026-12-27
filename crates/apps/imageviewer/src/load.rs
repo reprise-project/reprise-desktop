@@ -246,7 +246,7 @@ pub fn too_large() -> String {
 }
 
 /// The error itself goes to the log.
-fn read_error(path: &std::path::Path, e: std::io::Error) -> String {
+pub(crate) fn read_error(path: &std::path::Path, e: std::io::Error) -> String {
     log::warn!("open {}: {e}", path.display());
     match e.kind() {
         std::io::ErrorKind::NotFound => not_found(),
