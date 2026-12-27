@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use repriseapp::Poster;
 use reprisebus::services::{Failed, Loaded, Manager, Reread, UnitFile, Verb, is_service_name};
+use reprisekit::names::holds;
 use reprisekit::tr;
 
 pub const LOG_LINES: u32 = 200;
@@ -144,15 +145,12 @@ pub fn shown_name(name: &str) -> String {
     reprisebus::services::unescape(name.strip_suffix(".service").unwrap_or(name))
 }
 
-/// `text` is looked for in the shown name and the description, case aside.
+/// `text` is looked for in the shown name and the description ([`holds`]).
 pub fn shows(s: &Service, text: &str, failed_only: bool) -> bool {
     if failed_only && s.status != Status::Failed {
         return false;
     }
-    let text = text.trim().to_lowercase();
-    text.is_empty()
-        || s.shown_name().to_lowercase().contains(&text)
-        || s.description.to_lowercase().contains(&text)
+    holds(&s.shown_name(), text) || holds(&s.description, text)
 }
 
 /// Units of systemd's XDG autostart generator (`app-<id>@autostart.service`): Reprise starts

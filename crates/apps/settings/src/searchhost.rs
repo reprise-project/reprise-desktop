@@ -5,29 +5,39 @@ use crate::registry::{self, Page};
 use crate::wake;
 use repriseapp::{Ctx, Reply};
 use repriseconf::keybind;
-use repriseconf::pages::{Hit, links};
+use repriseconf::pages::{Entry, Heading, Hit, links};
 use repriseconf::search::all_words;
 use reprisekit::controls::listview::{self, Rows};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::pagelist::{Filter, Pick};
 use std::sync::OnceLock;
 
-/// Each page's hit in `Page::all()` order, none on the `absent` pages; `None` for a blank query. A
-/// query no other page finds may still name a shortcut action, which finds Shortcuts.
+/// Each page's hit in `Page::all()` order, none on the `absent` ones; `None` for a blank query. A
+/// query no page holds can name a shortcut action, for Shortcuts, or a heading, for its pages.
 pub(crate) fn find(query: &str, absent: &[Page]) -> Option<(Filter, Vec<Option<Hit>>)> {
     if query.trim().is_empty() {
         return None;
     }
     let mut hits: Vec<Option<Hit>> =
         Page::all().map(|p| p.find(query).filter(|_| !absent.contains(&p))).collect();
-    if hits.iter().all(Option::is_none) && names_an_action(query) {
-        hits[Page::Shortcuts.index()] = Some(Hit::Keyword(None));
+    if hits.iter().all(Option::is_none) {
+        if names_an_action(query) {
+            hits[Page::Shortcuts.index()] = Some(Hit::Keyword(None));
+        } else {
+            for p in Page::all().filter(|p| !absent.contains(p) && under_heading(*p, query)) {
+                hits[p.index()] = Some(Hit::Keyword(None));
+            }
+        }
     }
     let filter = Filter {
         pages: hits.iter().map(Option::is_some).collect(),
         links: links().map(|p| p.find(query, &p.label()).is_some()).collect(),
     };
     Some((filter, hits))
+}
+
+fn under_heading(p: Page, query: &str) -> bool {
+    Heading::of(Entry::Page(p)).is_some_and(|h| all_words(query, &[&h.label()]))
 }
 
 /// Matched as the row's text is ("brightness up", "mute"), so Enter can land on that row.
@@ -219,6 +229,72 @@ mod tests {
         let power = links().position(|p| p.id == "reprise-power.desktop").unwrap();
         assert!(f.links[power], "Power Options");
         assert_eq!(shown("qzx"), []);
+    }
+
+    #[test]
+    fn everyday_words_lead_to_the_right_row() {
+        const POWER: Entry = Entry::Program("reprise-power.desktop");
+        const DATETIME: Entry = Entry::Program("reprise-datetime.desktop");
+        const UPDATES: Entry = Entry::Program("reprise-updates.desktop");
+        let page = Entry::Page;
+        for (q, row) in [
+            ("turn off screen", POWER),
+            ("turn off the monitor", POWER),
+            ("screen timeout", page(Page::ScreenSaverLock)),
+            ("timeout", page(Page::ScreenSaverLock)),
+            ("auto lock", page(Page::ScreenSaverLock)),
+            ("hidpi", page(Page::Display)),
+            ("high dpi", page(Page::Display)),
+            ("second monitor", page(Page::Display)),
+            ("external monitor", page(Page::Display)),
+            ("projector", page(Page::Display)),
+            ("mirror", page(Page::Display)),
+            ("second screen", page(Page::Display)),
+            ("rotation", page(Page::Display)),
+            ("make text bigger", page(Page::Display)),
+            ("default apps", page(Page::DefaultPrograms)),
+            ("default applications", page(Page::DefaultPrograms)),
+            ("startup apps", page(Page::Startup)),
+            ("sign in", page(Page::LoginManager)),
+            ("logon", page(Page::LoginManager)),
+            ("taskbar position", page(Page::Taskbar)),
+            ("system tray", page(Page::Taskbar)),
+            ("light mode", page(Page::Appearance)),
+            ("night mode", page(Page::Appearance)),
+            ("onyx", page(Page::Appearance)),
+            ("left handed", page(Page::Mouse)),
+            ("antialiasing", page(Page::FontsAndIcons)),
+            ("accent", page(Page::Appearance)),
+            ("input method", page(Page::Keyboard)),
+            ("on-screen keyboard", page(Page::Keyboard)),
+            ("output device", page(Page::Sound)),
+            ("headset", page(Page::Sound)),
+            ("24 hour", page(Page::RegionLanguage)),
+            ("config.toml", page(Page::Advanced)),
+            ("bigger", page(Page::Display)),
+            ("caret", page(Page::MagnifierFilters)),
+            ("ease of access", page(Page::TextKeys)),
+            ("jxl", page(Page::ScreenCapture)),
+            ("hevc", page(Page::ScreenCapture)),
+            ("opus", page(Page::ScreenCapture)),
+            ("screenshots", page(Page::ScreenCapture)),
+            ("screen recording", page(Page::ScreenCapture)),
+            ("record", page(Page::ScreenCapture)),
+            ("record an area", page(Page::Shortcuts)),
+            ("permission", page(Page::Privacy)),
+            ("location", page(Page::Privacy)),
+            ("uninstall", UPDATES),
+            ("remove programs", UPDATES),
+            ("set the clock", DATETIME),
+            ("set the time", DATETIME),
+            ("personalize", page(Page::Appearance)),
+        ] {
+            let found = best_row(q, &find(q, &[]).unwrap().1, |_| true).map(|pick| match pick {
+                Pick::Page(i) => Entry::Page(Page::at(i).unwrap()),
+                Pick::Link(k) => Entry::Program(links().nth(k).unwrap().id),
+            });
+            assert_eq!(found, Some(row), "{q}");
+        }
     }
 
     #[test]

@@ -14,7 +14,7 @@ use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::tilelist::{self, Entry, Press, TILE_H, Tile, TileList};
 use reprisekit::look::Paint;
 use reprisekit::look::widgets::{draw_dialog_band, page};
-use reprisekit::names::fold;
+use reprisekit::names::holds;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::room;
@@ -84,14 +84,13 @@ pub struct Users {
     narrow: i32,
 }
 
-/// The accounts whose full name or user name holds `query`, in any case and with or without
-/// accents: yours under one heading, the rest under another.
+/// The accounts whose full name or user name [`holds`] `query`: yours under one heading, the rest
+/// under another.
 pub fn entries(rows: &[User], query: &str) -> Vec<Entry> {
-    let query = fold(query.trim());
     let mut out = Vec::new();
     let mut others = false;
     for (i, u) in rows.iter().enumerate() {
-        if ![u.shown_name(), &u.login].iter().any(|n| fold(n).contains(&query)) {
+        if ![u.shown_name(), &u.login].iter().any(|n| holds(n, query)) {
             continue;
         }
         if u.you {

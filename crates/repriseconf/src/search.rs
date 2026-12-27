@@ -1,20 +1,18 @@
 //! Word-start matching shared by the Settings search and the compositor's Start and launcher search.
 
+use reprisekit::names::fold;
+
 /// Whether a word of `name` (split by `fuzzy::is_word_start`) starts with `query`, the rest of
-/// `query` running on from there ("sticky no" fits "Sticky Notes").
+/// `query` running on from there ("sticky no" fits "Sticky Notes"), as [`fold`] spells both.
 pub fn word_starts(query: &str, name: &str) -> bool {
-    let query = query.trim().to_lowercase();
+    let query = fold(query.trim());
     if query.is_empty() {
         return false;
     }
     let name: Vec<char> = name.chars().collect();
     (0..name.len()).any(|i| {
         reprisekit::fuzzy::is_word_start(&name, i)
-            && name[i..]
-                .iter()
-                .flat_map(|c| c.to_lowercase())
-                .collect::<String>()
-                .starts_with(&query)
+            && fold(&name[i..].iter().collect::<String>()).starts_with(&query)
     })
 }
 
@@ -38,6 +36,7 @@ mod tests {
             assert!(!word_starts("no", name), "{name}");
         }
         assert!(word_starts("NO", "Notepad"), "case-insensitive");
+        assert!(word_starts("editeur", "Éditeur de texte") && word_starts("тёмн", "Тёмная тема"));
         assert!(word_starts("sticky no", "Sticky Notes"));
         assert!(word_starts("calc", "KCalc"), "an uppercase run ends before its last capital");
         assert!(!word_starts("", "Notepad"));

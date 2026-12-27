@@ -9,6 +9,7 @@ use reprisekit::controls::pagelist;
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::interface::Interface;
 use reprisekit::interfaces;
+use reprisekit::names::holds;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::DialogFont;
 use reprisekit::tr;
@@ -371,9 +372,8 @@ impl Sheet {
     }
 
     fn filter_pages(&mut self) {
-        let query = self.sheet.row.search.text().trim().to_lowercase();
-        let shown: Vec<bool> =
-            (self.sheet.tabs.labels.iter()).map(|l| l.to_lowercase().contains(&query)).collect();
+        let query = self.sheet.row.search.text().trim().to_string();
+        let shown: Vec<bool> = (self.sheet.tabs.labels.iter()).map(|l| holds(l, &query)).collect();
         let Some(list) = self.sheet.list_mut() else {
             return;
         };
