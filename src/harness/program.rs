@@ -4,10 +4,11 @@
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Instant;
 
-use repriseapp::{App, Ctx, Event, Extended, Flyout, Reply, Waker, WinId};
+use repriseapp::{App, Child, Ctx, Event, Extended, Flyout, Reply, Waker, WinId};
 use reprisebus::mutex::lock;
 use reprisekit::raster::Canvas;
 use smithay::reexports::calloop::channel::Sender;
+use smithay::reexports::wayland_server::Client;
 
 use super::{CEILING, Harness, SHORT};
 use crate::window::WindowId;
@@ -17,6 +18,8 @@ use crate::window::WindowId;
 pub enum Told {
     Event(WinId, Event),
     Draw(WinId, Draw),
+    /// What `emergency` saved of the document.
+    Rescued(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,12 +40,20 @@ struct Shared {
     asked: usize,
     answered: usize,
     flyout: Option<Flyout>,
+    children: Vec<Child>,
+    /// The document, never saved.
+    typed: String,
     quit: bool,
 }
 
 type Link = Arc<(Mutex<Shared>, Condvar)>;
 
-/// One resizable window, larger at a larger text size, and a flyout while a test asks for it.
+/// The box over [`SECOND`].
+const QUESTION: WinId = WinId::named("question");
+/// A window beside the main one.
+const SECOND: WinId = WinId::named("second");
+
+/// One resizable window, larger at a larger text size, and the flyout and children a test asks for.
 struct TestApp(Link);
 
 impl App for TestApp {
@@ -56,6 +67,9 @@ impl App for TestApp {
         let units = ctx.form_units();
         (units.len(400), units.len(250))
     }
+    fn children(&self, _: &Ctx) -> Vec<Child> {
+        lock(&self.0.0).children.clone()
+    }
     fn event(&mut self, win: WinId, ev: Event, _: &mut Ctx) -> Reply {
         let mut shared = lock(&self.0.0);
         match ev {
@@ -63,7 +77,14 @@ impl App for TestApp {
                 shared.answered = shared.asked;
                 self.0.1.notify_all();
             }
-            ev => shared.told.push(Told::Event(win, ev)),
+            ev => {
+                match &ev {
+                    Event::CloseRequest => shared.children.retain(|c| c.id != win),
+                    Event::Key(k) => shared.typed.extend(k.utf8.as_deref()),
+                    _ => {}
+                }
+                shared.told.push(Told::Event(win, ev));
+            }
         }
         Reply { quit: shared.quit, ..Reply::none() }
     }
@@ -77,14 +98,25 @@ impl Extended for TestApp {
     fn flyout(&self) -> Option<Flyout> {
         lock(&self.0.0).flyout.clone()
     }
+    fn parent(&self, win: WinId) -> Option<WinId> {
+        (win == QUESTION).then_some(SECOND)
+    }
+    fn emergency(&mut self) {
+        let mut shared = lock(&self.0.0);
+        let typed = std::mem::take(&mut shared.typed);
+        shared.told.push(Told::Rescued(typed));
+    }
 }
 
-/// Quits as it drops, which fails the test when the program panicked.
+/// Quits as it drops, unless it [`ended`](Program::ended) before; a panic of the program fails the
+/// test then.
 pub struct Program {
     link: Link,
     waker: Waker,
     look: Sender<String>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    /// The compositor's side of the connection.
+    server: Client,
+    thread: Option<std::thread::JoinHandle<Option<i32>>>,
 }
 
 impl Program {
@@ -102,6 +134,18 @@ impl Program {
     pub fn show_flyout(&self, flyout: Flyout) {
         lock(&self.link.0).flyout = Some(flyout);
         self.waker.wake();
+    }
+
+    pub fn show_children(&self, children: Vec<Child>) {
+        lock(&self.link.0).children = children;
+        self.waker.wake();
+    }
+
+    /// What [`repriseapp::run_on`] returned, once it did.
+    pub fn ended(&mut self) -> Option<i32> {
+        let thread = self.thread.take().expect("ends once");
+        reprisebus::testbus::until("the program ends", || thread.is_finished());
+        thread.join().expect("the program did not panic")
     }
 
     /// Returns once the program handled all that was sent to it and sent its answers.
@@ -123,21 +167,21 @@ impl Program {
 
 impl Drop for Program {
     fn drop(&mut self) {
-        lock(&self.link.0).quit = true;
-        self.waker.wake();
-        if std::thread::panicking() {
+        if self.thread.is_none() {
             return;
         }
-        let thread = self.thread.take().expect("dropped once");
-        reprisebus::testbus::until("the program quits", || thread.is_finished());
-        thread.join().expect("the program did not panic");
+        lock(&self.link.0).quit = true;
+        self.waker.wake();
+        if !std::thread::panicking() {
+            assert_eq!(self.ended(), None, "the program quits");
+        }
     }
 }
 
 impl Harness {
     /// A program and its window, which is mapped and has the keyboard.
     pub fn program(&mut self) -> (Program, WindowId) {
-        let (_, conn) = self.insert_client(None, |_| {});
+        let (server, conn) = self.insert_client(None, |_| {});
         let link = Link::default();
         let app = TestApp(link.clone());
         let (tx, started) = mpsc::channel();
@@ -145,7 +189,7 @@ impl Harness {
             let ended = repriseapp::run_on(conn, Box::new(app), move |look, _| {
                 let _ = tx.send((repriseapp::waker(), look));
             });
-            assert_eq!(ended.expect("the compositor has what a program needs"), None);
+            ended.expect("the compositor has what a program needs")
         });
         // The program's round trips at its start need the harness turning.
         let end = Instant::now() + CEILING;
@@ -156,7 +200,7 @@ impl Harness {
             }
             self.turn(SHORT);
         };
-        let p = Program { link, waker, look, thread: Some(thread) };
+        let p = Program { link, waker, look, server, thread: Some(thread) };
         self.settle(&p);
         (p, self.state.focused.expect("the program's window has the keyboard"))
     }
@@ -195,6 +239,7 @@ mod tests {
     use super::*;
     use crate::harness::LEFT;
     use crate::harness::keys::*;
+    use crate::window::tests::above;
     use repriseapp::{MAIN, PointerInput};
     use smithay::output::{Mode, Output};
 
@@ -202,9 +247,10 @@ mod tests {
     /// The program's own at 100% text.
     const OWN: (i32, i32) = (400, 250);
 
-    /// A 1920x1080 screen at `scale` with a program's window on it.
+    /// A 1920x1080 screen at `scale` with a program's window on it. A program repeats a held key by
+    /// the machine's clock, so none repeats.
     fn screen(scale: f64) -> (Harness, Output, Program, WindowId) {
-        let mut h = Harness::new();
+        let mut h = Harness::with_toml("[keyboard]\nrepeat_rate = 0\n");
         let out = h.output("TEST-1", 1920, 1080);
         h.rescale(&out, scale);
         let (p, w) = h.program();
@@ -214,7 +260,7 @@ mod tests {
     fn draws(told: &[Told], of: WinId) -> Vec<Draw> {
         let draw = |t: &Told| match t {
             Told::Draw(win, d) => (*win == of).then_some(*d),
-            Told::Event(..) => None,
+            _ => None,
         };
         told.iter().filter_map(draw).collect()
     }
@@ -258,7 +304,7 @@ mod tests {
                 .filter_map(|t| match t {
                     Told::Event(_, Event::Pointer(PointerInput::Motion { .. })) => None,
                     Told::Event(_, e) => Some(e),
-                    Told::Draw(..) => None,
+                    _ => None,
                 })
                 .collect();
             use Event::{Focus, FocusClick, Pointer};
@@ -361,5 +407,55 @@ mod tests {
                 assert_eq!(draws(&told, flyout).last(), Some(&want), "{scale} to {now}: {told:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_question_holds_the_window_under_it_and_closes_once_that_one_is_gone() {
+        for scale in SCALES {
+            let (mut h, _out, p, main) = screen(scale);
+            let second = Child { fixed: false, ..Child::sheet(SECOND, "Second".into(), OWN) };
+            let question = Child::modal(QUESTION, "Question".into(), (200, 100));
+            p.show_children(vec![second, question.clone()]);
+            h.settle(&p);
+            let asks = h.state.focused.expect("the question has the keyboard");
+            let owner = h.state.owner(asks).expect("the question is over a window");
+            assert_ne!(owner, main);
+            p.take();
+
+            let (x, y) = h.state.win(owner).unwrap().client_origin();
+            h.click(f64::from(x + 4), f64::from(y + 4));
+            h.tap_key(KEY_A);
+            h.state.close_from_outside(&[owner]);
+            h.settle(&p);
+            assert_eq!(h.state.focused, Some(asks), "at {scale}");
+            assert!(above(&h, asks, owner), "at {scale}");
+            let told = p.take();
+            assert!(
+                matches!(
+                    &told[..],
+                    [Told::Event(QUESTION, Event::Key(_)), Told::Event(QUESTION, Event::KeyUp(_))]
+                ),
+                "at {scale}: {told:?}"
+            );
+
+            p.show_children(vec![question]);
+            h.settle(&p);
+            assert!(p.take().contains(&Told::Event(QUESTION, Event::CloseRequest)), "at {scale}");
+            assert_eq!(h.state.windows.iter().map(|w| w.id).collect::<Vec<_>>(), [main]);
+            assert_eq!(h.state.focused, Some(main), "at {scale}");
+        }
+    }
+
+    #[test]
+    fn a_program_whose_desktop_goes_away_saves_what_was_typed_and_ends() {
+        let (mut h, _out, mut p, _w) = screen(1.0);
+        h.tap_key(KEY_H);
+        h.tap_key(KEY_A);
+        h.settle(&p);
+        p.take();
+        h.state.drop_client(p.server.id());
+        h.dispatch();
+        assert_eq!(p.ended(), Some(1));
+        assert_eq!(p.take(), [Told::Rescued("ha".into())]);
     }
 }
