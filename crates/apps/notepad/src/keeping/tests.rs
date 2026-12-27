@@ -327,7 +327,7 @@ fn unsaved_text_of_a_file_on_an_encrypted_drive_stays_there_or_in_memory() {
             assert!(np.save());
         }),
         ("saved there", &|np| {
-            np.saveas_write_in(vault.join("c.txt"), Format::default());
+            np.saveas_write(vault.join("c.txt"));
         }),
     ];
     for (how, go) in ways {

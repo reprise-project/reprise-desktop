@@ -101,7 +101,7 @@ impl Notepad {
                 false
             }
             Found::Recovery | Found::Taken | Found::Cancelled => false,
-            Found::Clear => self.save_held(&p, format),
+            Found::Clear(_) => self.save_held(&p, format),
             Found::Written(stamp, beside) => {
                 self.beside = beside;
                 self.format = format;
@@ -280,14 +280,14 @@ impl Notepad {
     /// it.
     pub(crate) fn unheld_answered(
         &mut self,
-        save_as: Option<PathBuf>,
+        save_as: Option<(PathBuf, Option<Seen>)>,
         answer: Option<usize>,
     ) -> Reply {
         let utf8 = self.format.utf8();
         match (save_as, answer) {
-            (Some(path), Some(0)) => {
+            (Some((path, seen)), Some(0)) => {
                 self.pending.becomes_utf8(&path);
-                self.saveas_write_in(path, utf8)
+                self.saveas_look(path, utf8, Some(seen.map(Stamp::from)), false)
             }
             (None, Some(0)) => {
                 if let Some(path) = &self.path {
