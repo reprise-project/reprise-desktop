@@ -77,7 +77,7 @@ pub fn end(state: &mut State) {
 
 /// The seat lets go of every key, the typing aids' keys and modifiers, the Ctrl tap and the mouse
 /// keys, so a client it focuses later hears none held.
-fn let_go(state: &mut State) {
+pub fn let_go(state: &mut State) {
     let keyboard = state.keyboard();
     let pressed = keyboard.pressed_keys();
     keyboard.release_source(state, KeyboardSource::MAIN);
