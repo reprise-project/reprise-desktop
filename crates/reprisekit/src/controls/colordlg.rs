@@ -21,6 +21,8 @@ pub const COLS: usize = 8;
 pub const BASIC_ROWS: usize = 6;
 pub const CUSTOM_ROWS: usize = 2;
 pub const CUSTOM: usize = COLS * CUSTOM_ROWS;
+/// A custom well that holds no colour yet.
+pub const EMPTY: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
 /// Row by row: tints, full colours, two darker rows, then greys.
 pub const BASIC: [Color; COLS * BASIC_ROWS] = [
@@ -223,7 +225,7 @@ pub struct ColorDlg {
     grid: Option<Grid>,
     /// Each grid's keyboard well, where its arrows start.
     cursor: [usize; 2],
-    /// The custom well Add to Custom Colors fills while no custom well is picked.
+    /// The custom well Add to Custom Colors fills while none is picked and none is [`EMPTY`].
     next_custom: usize,
     drag: Option<Drag>,
 }
@@ -325,12 +327,14 @@ impl ColorDlg {
         true
     }
 
-    /// The picked custom well takes the colour, else the next one in turn, which becomes the pick.
+    /// The picked custom well takes the colour, else the first empty one, else the next in turn,
+    /// which becomes the pick.
     pub fn add_custom(&mut self) {
         let i = match self.picked {
             Some(Well { grid: Grid::Custom, i }) => i,
             _ => {
-                let i = self.next_custom;
+                let empty = self.custom.iter().position(|&c| c == EMPTY);
+                let i = empty.unwrap_or(self.next_custom);
                 self.next_custom = (i + 1) % CUSTOM;
                 i
             }

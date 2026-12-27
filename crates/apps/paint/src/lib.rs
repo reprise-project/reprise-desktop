@@ -42,6 +42,7 @@ use repriseapp::{
     Waker, WinId,
 };
 use reprisekit::access::Tree;
+use reprisekit::controls::colordlg;
 use reprisekit::controls::filedlg::FileDlg;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hosted::Hosted;
@@ -186,8 +187,8 @@ struct Paint {
     screen: Option<(i32, i32)>,
     /// The main window's client size: `Ctx` holds the Fonts bar's for a key it passes on.
     main_size: (i32, i32),
-    /// The Color dialog's custom colours; None before it first opens.
-    custom: Option<state::Custom>,
+    /// The Color dialog's custom colours, as this window last read or wrote them.
+    custom: state::Custom,
     /// None keeps the custom colours and `kept` for this run only.
     state_path: Option<PathBuf>,
     /// Reads and writes the files Paint keeps under home, in order, off the loop.
@@ -304,7 +305,7 @@ impl Paint {
             well_clicks: DoubleClick::default(),
             drawer_clicks: DoubleClick::default(),
             wells: art::PALETTE.iter().map(|&(c, _)| c).collect(),
-            custom: None,
+            custom: [colordlg::EMPTY; colordlg::CUSTOM],
             config: repriseconf::config_path(),
             screen: None,
             main_size: view::INITIAL_SIZE,

@@ -30,7 +30,7 @@ impl Paint {
         let target = *target;
         let out = d.event(&ev, ctx);
         let custom = d.dlg.custom;
-        if self.custom != Some(custom) {
+        if self.custom != custom {
             self.save_custom(custom);
         }
         match out {
