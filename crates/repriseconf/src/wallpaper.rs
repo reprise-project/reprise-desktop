@@ -261,6 +261,12 @@ mod tests {
                 "{before}\n[[outputs]]\nname = \"DP-1\"\nmonitor = \"LG||\"\nwallpaper = \"/p/cat.png\"\n"
             )
         );
+        let any = "[[outputs]]\nname = \"DP-1\"\nscale = 2\n";
+        assert_eq!(
+            crate::change(any, |doc| point(doc, "/p/cat.png", &one, &seen("LG||"))).unwrap(),
+            format!("{any}monitor = \"LG||\"\nwallpaper = \"/p/cat.png\"\n"),
+            "the next monitor on the connector shows its own"
+        );
         for on in [Screens::Desktop, Screens::All(vec!["DP-1".into()])] {
             let shared = "[wallpaper]\nimage = \"/p/cat.png\"\n";
             assert_eq!(after(&on, "Dell||"), shared);
