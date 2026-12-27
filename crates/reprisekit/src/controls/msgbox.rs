@@ -60,6 +60,9 @@ pub struct Fields {
     pub max_h: i32,
     /// The buttons that wear the administrator shield.
     pub shield: [bool; 3],
+    /// The output's scale of a host that draws at device px, where text can set wider than at 1; 0
+    /// is 1.
+    pub scale: i32,
 }
 
 /// The client width the text wraps within, as drawn.
@@ -71,22 +74,34 @@ fn wrap_w(max_w: i32, u: TextUnits) -> i32 {
     }
 }
 
+/// `row`'s width in 1x px as an output past scale 1 draws it, else 0.
+fn drawn_w(f: &Fields, text: &TextRenderer, row: &str, px: u32) -> i32 {
+    match f.scale {
+        ..=1 => 0,
+        s => (text.for_output(s).measure(row, false, px * s as u32) + s - 1) / s,
+    }
+}
+
 /// The text's rows, wrapped at [`wrap_w`], no more than [`Fields::max_h`] leaves room for.
 fn lines(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> {
     let (tx, step) = text_x(f);
     let room = (wrap_w(f.max_w, u) - u.len(tx) - step - u.len(MARGIN_X)).max(1);
     let text = text.lang_of(&f.text);
-    let wrapped = |body: &str| {
-        let mut out = Vec::new();
-        for line in body.split('\n') {
-            if text.ink_reach(line, px) > room {
-                out.extend(crate::text::wrap(text, line, room, px));
-            } else {
-                out.push(line.to_string());
+    let rows_of = |line: &str| {
+        let mut most = room;
+        loop {
+            let rows = match text.ink_reach(line, px) > most {
+                true => crate::text::wrap(text, line, most, px),
+                false => vec![line.to_string()],
+            };
+            let over = rows.iter().map(|r| drawn_w(f, text, r, px)).max().unwrap_or(0) - room;
+            if over <= 0 || over >= most {
+                return rows;
             }
+            most -= over;
         }
-        out
     };
+    let wrapped = |body: &str| body.split('\n').flat_map(rows_of).collect::<Vec<_>>();
     let most = most_rows(f, u);
     // Counting line breaks first spares measuring every name of a long list.
     let fit = |t: &str| t.split('\n').count() <= most && wrapped(t).len() <= most;
@@ -187,7 +202,10 @@ pub fn alert(tree: &mut crate::access::Tree) {
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let lines = lines(f, text, px, u);
     let body = text.lang_of(&f.text);
-    let widest = lines.iter().map(|l| body.ink_reach(l, px)).max().unwrap_or(0);
+    let widest = (lines.iter())
+        .map(|l| body.ink_reach(l, px).max(drawn_w(f, body, l, px)))
+        .max()
+        .unwrap_or(0);
     let (tx, step) = text_x(f);
     let msg = u.design(u.len(tx) + step + widest) + MARGIN_X;
     let row = MARGIN_X * 2 + button_row_w(&button_ws(f, text, px, u));

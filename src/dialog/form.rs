@@ -138,7 +138,7 @@ impl Measured {
                 (size, form)
             }
             Measured::Consent(f) => {
-                let f = &msgbox::Fields { max_w, ..f.clone() };
+                let f = &msgbox::Fields { max_w, scale, ..f.clone() };
                 let mut form = msgbox::form(f, text, px, u);
                 form.set_consent();
                 // It opens on the user's own act, so the click that gives it the keyboard counts.

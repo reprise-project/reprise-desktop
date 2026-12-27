@@ -377,6 +377,32 @@ fn every_dialog_draws_its_text_uncut_at_scale_1_and_2() {
 }
 
 #[test]
+fn a_launcher_box_draws_the_rows_it_was_laid_out_in_at_scale_2() {
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let text = TextRenderer::load(&reprisekit::interfaces::theme_for(i).fonts);
+        for pct in [100, 150, 200] {
+            let theme = reprisekit::interfaces::theme_for(i).with_text_size(pct);
+            for n in 1..12 {
+                let exec = format!("true {}", "--with=something ".repeat(n));
+                let ask = crate::dialogview::tests::launcher_ask(&format!(
+                    "[Desktop Entry]\nType=Application\nName=Long\nExec={exec}\n"
+                ));
+                let mut d = Dialog::ask_launcher("long.desktop".into(), &ask);
+                d.fit(&theme, &text, 2);
+                let form = d.form().unwrap().open_page();
+                let width = form.rect("text").unwrap().width * 2;
+                let px = theme.fonts.size_px * 2;
+                assert_eq!(
+                    form.note_rows("text", text.for_output(2), width, px),
+                    form.lines("text").map(<[String]>::len),
+                    "{i:?} at {pct} %, {n} arguments"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn prompts_and_form_dialogs_grow_with_the_text_size() {
     let text = tahoma();
     let theme = Theme::default().with_text_size(150);
