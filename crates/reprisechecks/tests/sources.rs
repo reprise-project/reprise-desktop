@@ -344,6 +344,14 @@ const RULES: &[Rule] = &[
         instead: "str::floor_char_boundary or ceil_char_boundary",
     },
     Rule {
+        banned: &["kit_tr!(\"already-exists\""],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisefs/src/dialogops.rs",
+        right: &[],
+        instead: "reprisefs::dialogops::taken_text, which names a share as the address bar does",
+    },
+    Rule {
         banned: &[
             "= e.to_string()",
             "= err.to_string()",

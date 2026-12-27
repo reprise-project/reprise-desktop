@@ -297,7 +297,7 @@ impl Notepad {
 
     /// No is the default; it, Escape and the close box go back to Save As with the file untouched.
     pub(crate) fn overwrite_box(&self, path: &Path) -> MsgBox {
-        let text = reprisekit::kit_tr!("already-exists", path = path.display().to_string());
+        let text = reprisefs::dialogops::taken_text(path);
         MsgBox::warn(
             reprisekit::kit_tr!("save-as"),
             text,

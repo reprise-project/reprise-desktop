@@ -208,6 +208,11 @@ pub fn not_a_folder_text(path: &Path, there: bool) -> String {
     }
 }
 
+/// The question before a save over the file at `path`.
+pub fn taken_text(path: &Path) -> String {
+    reprisekit::kit_tr!("already-exists", path = shown_path(path))
+}
+
 pub fn not_responding_text(path: &Path) -> String {
     tr!("path-not-responding", path = shown_path(path))
 }

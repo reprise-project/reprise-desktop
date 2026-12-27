@@ -1068,9 +1068,11 @@ fn an_export_that_gets_no_answer_closes_its_dialog_and_still_asks_before_it_repl
     a.open_add(Pick::Export);
     a.backup_step("Exporting", move || {
         gate.recv().expect("the share answers");
-        Picked::Exists("/share/old.toml".into())
+        Picked::Exists("/run/user/1000/gvfs/smb-share:server=nas,share=public/old.toml".into())
     });
     assert!(a.backup_job.is_some() && a.add.is_none());
     go.send(()).expect("answer");
     wake_until(&mut a, "the question never came", |a| a.asking.win().is_some());
+    let asked = a.asking.up().map(|(b, _)| b.fields.text.as_str());
+    assert_eq!(asked, Some("public on nas/old.toml already exists.\nDo you want to replace it?"));
 }

@@ -439,7 +439,7 @@ fn photo_landed(state: &mut State, d: Decoded) {
         if d.round.heic_left_out {
             o.saver.no_heic_decoder(&state.text);
         } else {
-            let folder = d.round.folder.map(|f| f.display().to_string());
+            let folder = d.round.folder.map(|f| reprisefs::netshare::shown_path(&f));
             o.saver.no_photos(&state.text, folder.as_deref());
         }
         if let (Some(note), Some((x, y))) = (o.saver.note(), o.saver.note_at()) {

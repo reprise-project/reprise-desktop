@@ -48,7 +48,7 @@ impl Viewer {
     }
 
     fn ask_replace(&mut self, path: PathBuf) -> Reply {
-        let text = kit_tr!("already-exists", path = path.display().to_string());
+        let text = reprisefs::dialogops::taken_text(&path);
         let icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
         let b =
             MsgBox::ask(tr!("name"), text, icon).buttons(vec![kit_tr!("yes"), kit_tr!("no")], 1);
