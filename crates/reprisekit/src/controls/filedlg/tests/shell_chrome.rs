@@ -793,6 +793,19 @@ fn the_pane_takes_the_keys_that_other_trees_take() {
 }
 
 #[test]
+fn tab_into_the_pane_scrolls_to_the_folder_shown() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    d.chrome.tree.top = d.chrome.tree.visible().len() - 1;
+    d.focus = Focus::Commands;
+    key(&mut d, form::Key::Tab { back: false });
+    assert_eq!(d.focus, Focus::NavPane);
+    let tree = &d.chrome.tree;
+    let shown = tree.selected_row(&tree.visible()).expect("Documents is shown");
+    let rows = parts(&d).tree.expect("the pane").rows;
+    assert!((tree.top..tree.top + rows).contains(&shown), "row {shown} from {}", tree.top);
+}
+
+#[test]
 fn tab_walks_the_chrome_then_the_band() {
     let (mut d, _, _) = glass(DlgMode::Open);
     d.focus = Focus::Cancel;
