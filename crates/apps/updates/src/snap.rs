@@ -47,7 +47,7 @@ fn connect(socket: &Path, timeout: Duration) -> std::io::Result<UnixStream> {
 }
 
 fn unreachable(e: std::io::Error) -> String {
-    tr!("snap-unreachable", why = e.to_string())
+    tr!("snap-unreachable", why = reprisekit::ioerr::start_why(&e))
 }
 
 fn timed_out(e: &std::io::Error) -> bool {

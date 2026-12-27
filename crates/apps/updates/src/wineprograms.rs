@@ -197,12 +197,12 @@ fn uninstall_with(
         // A 32-bit program's key names its part of the registry, which only the 64-bit view has.
         let mut reg = wine(&["reg", "query", place, "/reg:64"])?;
         let said = reg.stdout(Stdio::piped()).output();
-        let said = said.map_err(|e| e.to_string())?;
+        let said = said.map_err(|e| reprisekit::ioerr::why_ended(&e))?;
         there(said.status.code(), &said.stdout).ok_or_else(|| tr!("wine-no-answer"))
     };
     let mut own = wine(&["uninstaller", "--remove", &p.key])?;
     handoff.apply(&mut own);
-    own.status().map_err(|e| e.to_string())?;
+    own.status().map_err(|e| reprisekit::ioerr::why_ended(&e))?;
     let mut stays = Some(stays);
     for place in &p.places {
         while holds(place)? {
