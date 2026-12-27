@@ -315,6 +315,13 @@ impl Paint {
         self.prompt.ask(b, then);
     }
 
+    /// Yes loses what `text` names, No is the default. The question may take a wait box's place.
+    pub(crate) fn ask_to_lose(&mut self, text: String, then: Prompt) {
+        let buttons = vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
+        let b = self.question(text, buttons, 1).armed();
+        self.prompt.ask(b, then);
+    }
+
     pub(crate) fn question(&self, text: String, buttons: Vec<String>, default: usize) -> MsgBox {
         MsgBox::warn(tr!("name"), text, Some(repriseapp::box_icon(repriseapp::WARNING_ICON)))
             .buttons(buttons, default)

@@ -427,8 +427,7 @@ impl Paint {
                     Some(_) => reprisekit::kit_tr!("changed-on-disk", name = name),
                     None => reprisekit::kit_tr!("gone-from-disk", name = name),
                 };
-                let buttons = vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
-                self.ask(text, buttons, 1, Prompt::EntryChanged(now, then));
+                self.ask_to_lose(text, Prompt::EntryChanged(now, then));
                 Reply::redraw_all()
             }
             Ended::Cancelled => Reply::redraw_all(),

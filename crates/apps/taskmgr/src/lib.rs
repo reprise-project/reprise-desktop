@@ -2279,6 +2279,7 @@ fn end_now_box(name: &str, text: String) -> MsgBox {
     let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
     MsgBox::ask(tr!("end-now-title", name = name), text, icon)
         .buttons(vec![tr!("end-now"), reprisekit::kit_tr!("cancel")], 1)
+        .armed()
 }
 
 /// By the compositor's cgroup: Task Manager itself runs in an app scope, outside any session.

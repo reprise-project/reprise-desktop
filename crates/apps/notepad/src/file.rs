@@ -20,7 +20,7 @@ impl Notepad {
             true => reprisekit::kit_tr!("gone-from-disk", name = name),
             false => reprisekit::kit_tr!("changed-on-disk", name = name),
         };
-        self.warn_box(text).yes_no(1)
+        self.warn_box(text).yes_no(1).armed()
     }
 
     /// Yes writes over the file as `seen` when the box came up; one that changed again asks again.
@@ -361,7 +361,7 @@ impl Notepad {
         // A Yes would empty the document shown, the last there is of a file deleted meanwhile.
         let shown = self.path.as_ref().is_some_and(|p| absolute(p).ok() == absolute(path).ok());
         if e.kind() == std::io::ErrorKind::NotFound && !shown {
-            let b = self.warn_box(tr!("open-make-new", name = names::of(path))).yes_no(1);
+            let b = self.warn_box(tr!("open-make-new", name = names::of(path))).yes_no(1).armed();
             self.ask(b, Ask::MakeNew(path.into(), no));
             return;
         }
@@ -370,7 +370,7 @@ impl Notepad {
     }
 
     fn lossy_box(&self, text: String) -> MsgBox {
-        self.warn_box(text).yes_no(0)
+        self.warn_box(text).yes_no(0).armed()
     }
 
     /// Shown as Untitled, so a save cannot write the replaced characters over the file.

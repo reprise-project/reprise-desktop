@@ -1,6 +1,6 @@
 use super::*;
 use crate::pending::{Pending, PendingAction};
-use crate::tests::test_ctx;
+use crate::tests::{ready_box, test_ctx};
 use repriseapp::filedlg::Driven;
 use repriseapp::{App, Event, Extended, KeyInput, MAIN};
 use reprisekit::controls::multiedit::MultiEdit;
@@ -75,6 +75,31 @@ fn a_save_past_the_wait_shows_its_box_holds_input_and_lands_on_a_wake() {
     assert!(!np.dirty());
     assert_eq!(seen(np.stamp), seen(Stamp::of(&path)), "stamped on the job");
     assert!(np.asks.is_empty());
+}
+
+#[test]
+fn a_key_as_the_wait_box_turns_into_the_overwrite_question_writes_over_nothing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("a.txt");
+    let (mut np, go, woke) = held_save(&path);
+    std::fs::write(&path, "theirs, newer").expect("write");
+    np.save();
+    assert!(np.saving());
+    go.send(()).expect("release");
+    landed(&mut np, &woke);
+    let win = np.asks.win().expect("the question is up");
+    let mut ctx = test_ctx();
+    np.event(win, Event::Focus(true), &mut ctx);
+    np.event(win, letter("y"), &mut ctx);
+    assert!(matches!(np.asks.up(), Some((_, Ask::Changed(_)))));
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "theirs, newer");
+
+    let Event::Key(y) = letter("y") else { unreachable!() };
+    np.event(win, Event::KeyUp(y), &mut ctx);
+    let win = ready_box(&mut np);
+    np.event(win, letter("y"), &mut ctx);
+    assert!(np.asks.is_empty());
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "new");
 }
 
 #[test]
