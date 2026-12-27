@@ -562,6 +562,11 @@ impl Mount<'_> {
         self.fs == GVFS_FS.as_bytes()
     }
 
+    /// Whether it can wait on a server.
+    pub fn is_network(&self) -> bool {
+        is_network(self.source, &String::from_utf8_lossy(self.fs))
+    }
+
     /// A device, or a share by its address.
     pub fn source(&self) -> OsString {
         mount_path(self.source).into_os_string()
