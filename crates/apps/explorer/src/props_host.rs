@@ -1342,19 +1342,24 @@ impl Explorer {
         reply
     }
 
+    /// The Properties sheet open for one of `paths`.
+    pub(crate) fn sheet_on(&self, paths: &[PathBuf]) -> Option<SheetId> {
+        let p = self.props.as_ref()?;
+        let shown = p.set.as_ref().map_or(std::slice::from_ref(&p.info.path), |s| &s.paths);
+        shown.iter().any(|path| paths.contains(path)).then_some(p.id)
+    }
+
     /// A job of [`Explorer::change_inside`] for `paths` ended: a sheet showing them, with nothing
     /// typed or picked since, is read again.
     pub(crate) fn insides_written(&mut self, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
-        let Some(p) = self.props.as_ref().filter(|p| !p.dirty()) else {
+        let sheet = self.sheet_on(paths);
+        let Some((sheet, p)) = sheet.zip(self.props.as_ref().filter(|p| !p.dirty())) else {
             return Reply::none();
         };
-        let (sheet, one) = (p.id, p.info.path.clone());
+        let one = p.info.path.clone();
         match p.set.as_ref().map(|s| s.paths.clone()) {
-            Some(all) if all.iter().any(|a| paths.contains(a)) => {
-                self.finish_set_props(all, false, sheet, ctx)
-            }
-            None if paths.contains(&one) => self.finish_props(&one, false, sheet, ctx),
-            _ => Reply::none(),
+            Some(all) => self.finish_set_props(all, false, sheet, ctx),
+            None => self.finish_props(&one, false, sheet, ctx),
         }
     }
 
