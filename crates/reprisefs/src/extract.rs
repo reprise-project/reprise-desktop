@@ -435,7 +435,7 @@ impl ArchiveJob {
         // A job with no thread ends with a failure, read at the host's next wake.
         if let Err(e) = spawned {
             log::error!("reprisefs: cannot spawn {name}: {e}");
-            let text = tr!("job-no-thread", why = e.to_string());
+            let text = tr!("job-no-thread", why = reprisekit::ioerr::why_ended(&e));
             let _ = failed.send(ArchiveEvent::Failed { index: 0, text, why: None });
         }
         ArchiveJob { events, meter, finished: false, given: Given::default() }
@@ -1717,7 +1717,8 @@ pub(crate) fn spawn_io(
     cmd.stderr(Stdio::piped());
     cmd.spawn().map_err(|e| {
         let package = crate::sysinfo::family().pick("libarchive", "libarchive-tools");
-        Failure::Tool(tr!("extract-no-bsdtar", why = e.to_string(), package = package))
+        let why = reprisekit::ioerr::start_why(&e);
+        Failure::Tool(tr!("extract-no-bsdtar", why = why, package = package))
     })
 }
 

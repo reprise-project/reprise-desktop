@@ -65,7 +65,7 @@ fn printed(cmd: &mut Command, limit: Duration) -> Result<String, String> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let out = subprocess::run(cmd, limit).map_err(|e| match e {
         subprocess::Error::Timeout => tr!("output-slow", seconds = limit.as_secs() as i64),
-        e => e.to_string(),
+        e => e.why(),
     })?;
     match out.stderr.trim() {
         _ if out.status.success() => Ok(out.stdout),

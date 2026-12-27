@@ -391,7 +391,7 @@ pub(crate) fn run_gio(args: &[impl AsRef<OsStr>], wait: Duration) -> Result<Stri
         Ok(ran) if ran.status.success() => Ok(ran.stdout),
         Ok(ran) => Err(Problem::of_gio(&ran.stderr)),
         Err(crate::subprocess::Error::Timeout) => Err(Problem::NoAnswer),
-        Err(e) => Err(Problem::Other(e.to_string())),
+        Err(e) => Err(Problem::Other(e.why())),
     }
 }
 
@@ -413,7 +413,7 @@ pub(crate) fn rename_in_place(path: &Path, to: &Path) -> Option<std::io::Result<
         Err(crate::subprocess::Error::Timeout) => {
             Err(Error::new(ErrorKind::TimedOut, tr!("not-responding-may-change")))
         }
-        Err(e) => Err(Error::other(e.to_string())),
+        Err(e) => Err(Error::other(e.why())),
     })
 }
 

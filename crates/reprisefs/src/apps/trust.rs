@@ -311,7 +311,7 @@ pub fn allow_failed_why(e: &io::Error) -> String {
     match e.raw_os_error() {
         Some(libc::EOPNOTSUPP) => tr!("launcher-no-marker"),
         Some(libc::ELOOP) => tr!("launcher-is-a-link"),
-        _ => e.to_string(),
+        _ => reprisekit::ioerr::why_ended(e),
     }
 }
 

@@ -336,7 +336,7 @@ pub fn gone_question(file: &Path) -> (String, [String; 2]) {
 pub fn failed_box(file: &Path, e: &io::Error) -> (String, String) {
     (
         tr!("start-menu-failed-title"),
-        tr!("start-menu-failed", name = shown_name(file), why = e.to_string()),
+        tr!("start-menu-failed", name = shown_name(file), why = reprisekit::ioerr::why_ended(e)),
     )
 }
 

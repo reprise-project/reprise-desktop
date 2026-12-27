@@ -748,7 +748,7 @@ fn quiet<'a>(cmd: &'a mut Command, args: &[&str]) -> &'a mut Command {
 }
 
 fn output(cmd: &mut Command, within: Duration) -> io::Result<subprocess::Ran> {
-    subprocess::run(cmd, within).map_err(|e| io::Error::other(e.to_string()))
+    subprocess::run(cmd, within).map_err(|e| io::Error::other(e.why()))
 }
 
 /// Why a program that ran failed: the last line it wrote to stderr, else its exit status.

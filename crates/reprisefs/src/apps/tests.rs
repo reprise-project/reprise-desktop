@@ -2236,6 +2236,9 @@ fn allow_shown_refuses_a_symlink_and_leaves_its_target_alone() {
     let digest = sha2::Sha256::digest(GOOD).into();
     let e = allow_shown(&link, &digest).expect_err("a symlink is refused");
     assert_eq!(e.raw_os_error(), Some(libc::ELOOP));
+    assert_eq!(allow_failed_why(&e), "It is a link to another file.");
+    let locked = std::io::Error::from_raw_os_error(libc::EROFS);
+    assert_eq!(allow_failed_why(&locked), "The drive is read-only.");
     let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode, 0o600);
     assert!(!is_trusted(&target));

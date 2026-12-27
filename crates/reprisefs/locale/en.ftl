@@ -57,6 +57,10 @@ run-failed-not-a-program = It is not a program this computer can run.
 run-failed-changed = The file changed after Reprise asked about it. Open it again.
 run-failed-timed-out = It did not start in time.
 
+## Why a program that Reprise ran for a job gave nothing
+subprocess-late = It did not end in time
+subprocess-too-much = It wrote too much
+
 ## Opening many items at once
 open-many-title = Open
 # $count is more than ten.
@@ -113,7 +117,7 @@ extract-kept = { $why } Some of its entries stay in place, and the rest in { $fo
 extract-no-folder = it has no folder
 extract-no-output = bsdtar gave no output
 # $package is the system package with bsdtar ("libarchive").
-extract-no-bsdtar = bsdtar cannot start ({ $why }); is { $package } installed?
+extract-no-bsdtar = bsdtar, from the { $package } package, cannot start: { $why }
 # $tool is the command that unpacks the file ("gzip").
 extract-no-tool = { $tool } is not installed.
 extract-tool-failed = { $tool } could not read it.

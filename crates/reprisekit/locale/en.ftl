@@ -1839,5 +1839,6 @@ io-why =
         [not-a-folder] A file is where a folder should be
        *[missing] The file or folder no longer exists
     }
+io-why-no-program = The program is not installed
 # io-why or a failure's own words, less their full stop, where a message ends on them.
 io-why-ended = { $why }.
