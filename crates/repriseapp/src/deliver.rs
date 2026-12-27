@@ -66,12 +66,24 @@ impl Host {
 
     pub(crate) fn gated(&self, win: WinId, ev: &Event) -> bool {
         let flyout = self.slots.iter().any(|s| s.id == win && s.window.toplevel().is_none());
-        input_blocked(ev, self.modal(win), win, flyout)
+        let modal =
+            self.modal(win).filter(|_| !(edits_text(ev) && self.over_typing(win).is_some()));
+        input_blocked(ev, modal, win, flyout)
+    }
+
+    /// The box over `win` that came up by itself and left the keyboard with the field typed into
+    /// ([`reprisebus::tagmark::UNASKED`]).
+    fn over_typing(&self, win: WinId) -> Option<WinId> {
+        let typed_into =
+            self.focus == Some(win) && self.slot(win).is_some_and(|s| s.spot.is_some());
+        self.gate(win).filter(|&m| typed_into && self.app.unasked(m))
     }
 
     pub(crate) fn send(&mut self, win: WinId, ev: Event) {
         if !self.gated(win, &ev) {
             self.deliver(win, ev);
+        } else if let (Event::Key(_), Some(question)) = (&ev, self.over_typing(win)) {
+            self.raise(question);
         }
     }
 
@@ -604,6 +616,20 @@ pub(crate) fn input_blocked(ev: &Event, modal: Option<WinId>, win: WinId, flyout
             | Event::CloseRequest
     );
     gated && !flyout && modal.is_some_and(|m| m != win)
+}
+
+/// Whether `ev` only edits the text of a field. Enter, Tab and the like, which leave the field, go
+/// to the box over it instead, and so do access keys.
+pub(crate) fn edits_text(ev: &Event) -> bool {
+    match ev {
+        Event::KeyUp(_) => true,
+        Event::Key(k) if keys::is_modifier(k.sym) => true,
+        Event::Key(k) => {
+            let composes = !k.mods.ctrl && reprisekit::compose::makes_text(k.sym);
+            !k.mods.alt && (k.edit.is_some() || composes)
+        }
+        _ => false,
+    }
 }
 
 /// For a program's tests: whether the host hands `win` this `ev` over the windows `app` shows now.

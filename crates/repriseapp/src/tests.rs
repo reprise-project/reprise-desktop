@@ -1,7 +1,7 @@
 use super::*;
 use crate::clipboard::{TEXT_MIME, pasted_text, read_capped, text_mime};
 use crate::deliver::{
-    blink_target, input_blocked, modal_over, newly_covered, orphaned, redraws, root_of,
+    blink_target, edits_text, input_blocked, modal_over, newly_covered, orphaned, redraws, root_of,
     stands_beside, takes_blinks, top_modal,
 };
 use crate::draw::{
@@ -698,6 +698,30 @@ fn a_modal_child_gates_input_but_not_the_flyout() {
     );
     assert!(!input_blocked(&Event::Resized, Some(WinId::named("error")), MAIN, false));
     assert!(!input_blocked(&key, None, MAIN, false));
+}
+
+#[test]
+fn a_field_under_a_box_that_came_by_itself_keeps_the_keys_that_edit_it_alone() {
+    use reprisekit::textedit::keysym;
+    let (none, ctrl, alt) = (Mods::default(), Mods::CTRL, Mods::ALT);
+    let dead_acute = 0xfe51;
+    for (sym, utf8, mods, edits) in [
+        (0x79, Some("y"), none, true),
+        (keysym::SPACE, Some(" "), none, true),
+        (keysym::BACKSPACE, None, none, true),
+        (0x76, None, ctrl, true),
+        (keysym::SHIFT_L, None, none, true),
+        (dead_acute, None, none, true),
+        (keysym::RETURN, Some("\r"), none, false),
+        (keysym::ESCAPE, None, none, false),
+        (keysym::TAB, Some("\t"), none, false),
+        (0x77, None, ctrl, false),
+        (0x79, Some("y"), alt, false),
+    ] {
+        let key = Event::Key(KeyInput::pressed(sym, utf8, mods));
+        assert_eq!(edits_text(&key), edits, "{sym:#x} {mods:?}");
+    }
+    assert!(!edits_text(&Event::CloseRequest) && !edits_text(&Event::Pointer(PointerInput::Leave)));
 }
 
 #[test]
