@@ -98,7 +98,7 @@ pub struct Source {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stage {
     Asking,
-    /// Written; the line says what.
+    /// The line says what was written, or why nothing can be.
     Done(String),
 }
 
@@ -283,9 +283,9 @@ impl Sheet {
     }
 
     /// The import ended, or with no source could not begin: `line` says how, and only Close is
-    /// left. When it `wrote`, the list keeps just the rows written, each now as it was imported.
-    pub fn done(&mut self, line: String, wrote: bool, text: &TextRenderer, forms: &Theme) {
-        if wrote {
+    /// left. The list keeps just the rows written, each now as it was imported.
+    pub fn done(&mut self, line: String, text: &TextRenderer, forms: &Theme) {
+        if !self.sources.is_empty() {
             let rows: Vec<Line> = (self.checked().into_iter())
                 .filter_map(|i| self.list.rows.get(i).cloned())
                 .map(|l| Line { now: l.new.clone(), ..l })

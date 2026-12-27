@@ -183,7 +183,7 @@ fn the_line_under_the_list_shows_an_ampersand_once() {
 fn done_says_what_changed_and_leaves_close() {
     let (text, theme) = env();
     let mut s = Sheet::new(vec![gnome(), plasma()], &text, &theme);
-    s.done("Imported 4 GNOME settings.".into(), true, &text, &theme);
+    s.done("Imported 4 GNOME settings.".into(), &text, &theme);
     assert_eq!(lines(&s, HEAD), "Imported 4 GNOME settings.");
     assert_eq!(button(&s, IMPORT), None);
     assert_eq!(button(&s, CLOSE), Some((true, true)));
@@ -193,9 +193,6 @@ fn done_says_what_changed_and_leaves_close() {
         (gnome().lines[..4].iter()).map(|l| Line { now: l.new.clone(), ..l.clone() }).collect();
     assert_eq!(s.list.rows, written);
     assert_eq!(s.list.checks, None);
-    let mut failed = Sheet::new(vec![gnome()], &text, &theme);
-    failed.done("Reprise couldn't import the settings.".into(), false, &text, &theme);
-    assert_eq!(failed.list.rows, gnome().lines, "a failed write keeps the list");
     let none = Sheet::new(Vec::new(), &text, &theme);
     assert!(lines(&none, HEAD).contains("found no GNOME or Plasma settings"));
     assert_eq!(button(&none, CLOSE), Some((true, true)));
@@ -207,13 +204,13 @@ fn a_sheet_with_no_source_shows_the_hosts_reason_in_full() {
     let mut none = Sheet::new(Vec::new(), &text, &theme);
     let why = "Reprise needs the dconf program to read this account's GNOME settings. \
                Install the dconf-cli package, then open Import from Another Desktop again.";
-    none.done(why.into(), false, &text, &theme);
+    none.done(why.into(), &text, &theme);
     assert_eq!(lines(&none, HEAD), why);
     assert_eq!(button(&none, CLOSE), Some((true, true)));
 }
 
 #[test]
-fn a_cut_line_ends_in_dots_and_a_failure_fills_the_room_over_the_list() {
+fn a_cut_line_ends_in_dots_and_the_last_word_fills_the_room_over_the_list() {
     let (text, theme) = env();
     let name = "Settings of a desktop with a very long name ".repeat(6);
     let mut s = Sheet::new(vec![Source { name, ..gnome() }], &text, &theme);
@@ -225,7 +222,7 @@ fn a_cut_line_ends_in_dots_and_a_failure_fills_the_room_over_the_list() {
     };
     assert_eq!(shown(&s, HEAD), (HEAD_LINES, true));
     assert_eq!(shown(&s, ABOUT), (ABOUT_LINES, true));
-    s.done("TOML parse error\n".repeat(6), false, &text, &theme);
+    s.done("Reprise needs a program\n".repeat(6), &text, &theme);
     assert_eq!(shown(&s, HEAD), (4, true));
     assert!(s.form.rect(HEAD).unwrap().bottom() <= LIST.y);
 }
@@ -259,7 +256,7 @@ fn the_sheet_fits_its_text() {
     let over = interfaces::form_overflows(|_, forms, text| {
         let mut s = Sheet::new(vec![gnome(), plasma()], text, forms);
         let asking = s.form.clone();
-        s.done("Imported 4 GNOME settings.".into(), true, text, forms);
+        s.done("Imported 4 GNOME settings.".into(), text, forms);
         vec![("asking".into(), asking), ("done".into(), s.form)]
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
@@ -283,7 +280,7 @@ fn the_sheet_pins_its_pixels_in_every_look() {
             key(&mut asking, Key::Down, &text, &forms);
             key(&mut asking, Key::Space, &text, &forms);
             let mut done = Sheet::new(vec![plasma()], &text, &forms);
-            done.done("Imported 1 Plasma setting.".into(), true, &text, &forms);
+            done.done("Imported 1 Plasma setting.".into(), &text, &forms);
             let none = Sheet::new(Vec::new(), &text, &forms);
             let mut unchecked = Sheet::new(vec![plasma()], &text, &forms);
             key(&mut unchecked, Key::Space, &text, &forms);

@@ -233,7 +233,7 @@ pub fn render_import_sheet() -> Canvas {
         asking.list_key(&form::Key::Down, text, theme);
         asking.list_key(&form::Key::Space, text, theme);
         let mut done = Sheet::new(sources(), text, theme);
-        done.done("Imported 6 GNOME settings.".into(), true, text, theme);
+        done.done("Imported 6 GNOME settings.".into(), text, theme);
         let one = |s: Sheet| {
             dialog(theme, importsheet::CLIENT, |c, p, px| importsheet::draw(c, text, p, &s, px))
         };
