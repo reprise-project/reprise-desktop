@@ -1028,8 +1028,8 @@ fn send(
     job: JobAsks,
     unheld: &AtomicBool,
 ) -> Result<(Option<i32>, Missed), cups::Error> {
-    let (pdf, missed) =
-        spool::to_file(laid, range).map_err(|e| cups::Error::Spool(e.to_string()))?;
+    let (pdf, missed) = spool::to_file(laid, range)
+        .map_err(|e| cups::Error::Spool(reprisekit::ioerr::why_ended(&e)))?;
     if missed.nothing {
         return Ok((None, missed));
     }
