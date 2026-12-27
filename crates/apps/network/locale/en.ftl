@@ -88,6 +88,11 @@ chooser-forget-ask =
                *[other] Forget { $name }? Its { $profiles } saved profiles, with any keys or passwords, are deleted.
             }
     }
+chooser-turn-on = Turn on Wi-Fi
+# "Network Tasks" is folder-tasks, the list beside this text.
+chooser-wifi-off = Wi-Fi is off. Turn it on under Network Tasks.
+chooser-looking = Looking for networks...
+chooser-none-in-range = No networks in range
 chooser-refresh = Refresh network list
 chooser-related = Related Tasks
 chooser-learn = Learn about wireless networking
@@ -183,6 +188,7 @@ status-cable-unplugged = Network cable unplugged
 status-acquiring = Acquiring network address
 status-limited = Limited or no connectivity
 status-not-connected = Not connected
+status-wifi-off = Wi-Fi is off
 status-dhcp = Assigned by DHCP
 status-manual = Manually Configured
 status-note-ok =
@@ -190,6 +196,10 @@ status-note-ok =
     connection. If you cannot connect, click
     Repair.
 status-note-repair = Click Repair to try this connection again.
+# "Wi-Fi" is tray-wifi.
+status-note-wifi-off =
+    To turn it on, right-click the network icon
+    and pick Wi-Fi.
 status-connection = Connection
 status-status = Status:
 status-duration = Duration:
@@ -251,6 +261,7 @@ ipprops-dns2 = &Alternate DNS server:
 tray-enable = Ena&ble
 tray-status = &Status
 tray-repair = Re&pair
+tray-wifi = &Wi-Fi
 tray-open-folder = &Open Network Connections
 tray-signal-excellent = Excellent
 tray-signal-very-good = Very Good
@@ -501,6 +512,7 @@ nm-settings-changed = The network's settings changed meanwhile. Try again.
 nm-key-not-forgotten = Remember was not changed: no secret agent is running to remove the key from the keyring.
 nm-remember-shared = The network was not connected: other users of this computer share its settings, so Remember can't be cleared for it.
 nm-remember-shared-kept = Remember was not changed: other users of this computer share this network's settings.
+nm-wifi-held = A switch on this computer holds Wi-Fi off. Turn it on there.
 nm-hotspot-not-running = The hotspot is not running.
 nm-hotspot-not-shared = The hotspot { $name } did not start: this computer could not share its connection. Hotspots need dnsmasq, which may not be installed.
 nm-hotspot-failed = The hotspot { $name } did not start. This adapter may not support a hotspot on the chosen band: try another band in Create Hotspot.

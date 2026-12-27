@@ -930,6 +930,7 @@ impl NetApp {
                 tray::TrayMsg::Vpn(i) => {
                     self.toggle_vpn(i, handoff.clone().and_then(|h| h.token));
                 }
+                tray::TrayMsg::Wifi(on) => self.send(nm::Cmd::WifiRadio(on)),
                 tray::TrayMsg::Airplane => {
                     if let Some(on) = self.snapshot.airplane.and_then(Mode::flipped) {
                         self.send(nm::Cmd::Airplane(on));
@@ -1502,6 +1503,10 @@ impl NetApp {
             }
             chooser::Outcome::CreateHotspot => {
                 Reply { raise: self.open_hotspot(&device), ..Reply::redraw_all() }
+            }
+            chooser::Outcome::WifiOn => {
+                self.send(nm::Cmd::WifiRadio(true));
+                Reply::redraw()
             }
             chooser::Outcome::Connections => {
                 // The list would stand over the folder, as its child.
@@ -4007,9 +4012,12 @@ mod tests {
 
     #[test]
     fn the_wireless_lists_links_open_the_hotspot_dialog_and_the_folder() {
-        let snapshot = radios(&["/dev/1", "/dev/2"]);
-        let mut app = NetApp { hidden: true, snapshot, ..NetApp::default() };
+        let (mut app, sent) = with_radios(&["/dev/1", "/dev/2"]);
+        app.hidden = true;
         app.open_chooser("/dev/2");
+        assert_eq!(sent.try_recv(), Ok(nm::Cmd::Scan("/dev/2".into())));
+        app.chooser_outcome(chooser::Outcome::WifiOn);
+        assert_eq!(sent.try_recv(), Ok(nm::Cmd::WifiRadio(true)));
         app.chooser_outcome(chooser::Outcome::CreateHotspot);
         assert_eq!(app.hotspot.as_ref().map(|d| d.device.as_str()), Some("/dev/2"));
         let reply = app.chooser_outcome(chooser::Outcome::Connections);

@@ -294,9 +294,10 @@ pub struct WifiTurn {
     pub held: bool,
 }
 
-pub async fn toggle_wifi(conn: &Connection) -> Result<WifiTurn, String> {
+/// None flips it.
+pub async fn turn_wifi(conn: &Connection, on: Option<bool>) -> Result<WifiTurn, String> {
     let now = Now::read(conn).await;
-    let on = !now.wifi_on();
+    let on = on.unwrap_or(!now.wifi_on());
     failures(run(radio(&now, Kind::Wlan, on), |c| exec(conn, c)).await)?;
     Ok(WifiTurn { on, held: now.held(Kind::Wlan) })
 }

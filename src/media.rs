@@ -618,7 +618,7 @@ async fn perform(buses: &mut Buses, job: Job) -> Option<Report> {
 
 async fn perform_radio(conn: &Connection, job: &Job) -> Option<Report> {
     let r = match job {
-        Job::Wifi => reprisebus::airplane::toggle_wifi(conn).await.map(Report::Wifi),
+        Job::Wifi => reprisebus::airplane::turn_wifi(conn, None).await.map(Report::Wifi),
         Job::Airplane => reprisebus::airplane::toggle(conn).await.map(Report::Airplane),
         _ => return None,
     };

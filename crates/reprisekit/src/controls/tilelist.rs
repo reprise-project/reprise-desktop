@@ -461,8 +461,6 @@ pub fn draw(
     }
 }
 
-/// `message` centred and wrapped inside the margins. Lines past the list's bottom are cut, the last
-/// kept ending in "...".
 pub fn draw_blank(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -475,13 +473,27 @@ pub fn draw_blank(
     let empty = TileList::new(TILE_H);
     let lay = layout(&empty, rect, cm);
     draw(c, text, p, &empty, &lay, px, |_, _, _, _| {});
+    draw_message(c, text, p, &lay, rect.y, message, px);
+}
+
+/// Under `y` in the list, centred and wrapped inside the margins. Lines past the list's bottom are
+/// cut, the last kept ending in "...".
+pub fn draw_message(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    lay: &Layout,
+    y: i32,
+    message: &str,
+    px: u32,
+) {
     let u = lay.text;
     let (side, line_h) = (u.len(BLANK_SIDE), u.len(LINE_H));
     let room = Rect::new(
         lay.inner.x + side,
-        rect.y + u.len(BLANK_TOP),
+        y + u.len(BLANK_TOP),
         lay.inner.width - 2 * side,
-        lay.inner.bottom() - rect.y - u.len(BLANK_TOP),
+        lay.inner.bottom() - y - u.len(BLANK_TOP),
     );
     let fit = (room.height / line_h).max(0) as usize;
     let lines = crate::text::wrap_capped(text, message, room.width, px, false, fit);
