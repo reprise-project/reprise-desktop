@@ -159,6 +159,11 @@ desk-widgets-pane = Desktop widgets
 ##
 
 desk-calendar-window = Calendar
+# When an event of the chosen day is: the whole day, or $time, its end, when it began the day before.
+desk-calendar-all-day = All day
+desk-calendar-until = Until { $time }
+# An event that has no name.
+desk-calendar-untitled = Untitled event
 
 ## Start menu places
 start-recent-items = Recent Items
