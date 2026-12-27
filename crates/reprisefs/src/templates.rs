@@ -56,6 +56,7 @@ pub fn make(template: &Path, dir: &Path) -> io::Result<PathBuf> {
     let name = template.file_name().unwrap_or_default().to_string_lossy();
     let (mut to, path) = crate::ops::create_new_numbered(dir, &name)?;
     let copied = io::copy(&mut from, &mut to).and_then(|_| {
+        crate::ops::written(&to)?;
         let mode = (to.metadata()?.mode() & 0o777) | 0o600;
         let exec = meta.mode() & ((mode & 0o444) >> 2);
         crate::ops::take_mode(&to, std::fs::Permissions::from_mode(mode | exec))
@@ -164,6 +165,16 @@ mod tests {
         let made = make(&template, &dest);
         crate::ops::MODE_FAILS.set(None);
         assert_eq!(fs::read_to_string(made.unwrap()).unwrap(), "Dear");
+    }
+
+    #[test]
+    fn a_copy_that_a_full_drive_cut_does_not_stay() {
+        let t = tempfile::tempdir().unwrap();
+        let dest = t.folder("dest");
+        let template = t.file("Letter.txt", "Dear");
+        let made = crate::testfs::hiding(true, 0, || make(&template, &dest));
+        assert_eq!(made.unwrap_err().kind(), io::ErrorKind::StorageFull);
+        assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
     }
 
     #[test]
