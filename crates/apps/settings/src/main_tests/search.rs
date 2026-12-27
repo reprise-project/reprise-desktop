@@ -17,6 +17,20 @@ fn a_query_filters_the_list_and_enter_focuses_the_control_it_found() {
 }
 
 #[test]
+fn settings_opened_for_no_page_starts_in_the_search_field() {
+    for (asked, saved, opens, holder) in [
+        (None, None, Page::Appearance, SEARCH),
+        (None, Some(Page::Startup), Page::Startup, SEARCH),
+        (Some(Page::Mouse), Some(Page::Startup), Page::Mouse, PAGE),
+    ] {
+        let mut a = app("start-on");
+        a.saved_page = saved;
+        a.start_on(asked.map(|p| (p, None)));
+        assert_eq!((registry::open(&a.sheet), holders(&a)), (opens, holder), "{asked:?}");
+    }
+}
+
+#[test]
 fn enter_on_a_found_control_takes_the_keyboard_from_the_permission_list() {
     let (mut a, mut ctx) = (app("search-from-list"), test_ctx());
     a.open_page(Page::Privacy, None);
