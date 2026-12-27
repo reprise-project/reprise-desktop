@@ -38,7 +38,7 @@ pub struct Program {
     /// None for windows in no scope.
     pub unit: Option<String>,
     pub app: Option<AppId>,
-    /// From its desktop entry, else its app id or its first client's process name.
+    /// From its desktop entry, its first window's, its app id or its first client's process name.
     pub name: String,
     pub icon: Option<String>,
     /// Those with a task button, in the order they opened.
@@ -99,7 +99,10 @@ pub fn build(s: &Session) -> Forest {
     for sc in s.scopes {
         let mine = |w: &&&AppWindow| is_program_window(sc, s.scopes, s.entries, w, s.sandboxed);
         let windows: Vec<AppWindow> = buttons.iter().filter(mine).map(|w| (*w).clone()).collect();
-        let e = reprisefs::apps::entry_for_app_id(s.entries, &sc.app, |_| true);
+        let own = reprisefs::apps::entry_for_app_id(s.entries, &sc.app, |_| true);
+        // A browser that `xdg-open` started runs in a scope of that name.
+        let of_window = || reprisefs::apps::entry_named(s.entries, &windows.first()?.app_id);
+        let e = own.or_else(of_window);
         let mut pids: Vec<i32> =
             (sc.pids.iter()).filter(|p| !claimed.contains(p)).copied().collect();
         pids.extend(outside(&windows, &scoped, &claimed, s.procs));

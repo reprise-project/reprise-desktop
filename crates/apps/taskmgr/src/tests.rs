@@ -227,8 +227,8 @@ pub(crate) fn open(t: &mut TaskMgr, ctx: &mut Ctx, page: Page) {
 }
 
 #[test]
-fn each_app_scope_is_one_program_named_by_its_desktop_entry() {
-    let (_, t) = loaded(ctx());
+fn each_app_scope_is_one_program_named_by_its_desktop_entry_or_its_windows() {
+    let (mut ctx, mut t) = loaded(ctx());
     assert_eq!(
         app_names(&t),
         ["Ark", "mystery", "Notepad"],
@@ -238,6 +238,20 @@ fn each_app_scope_is_one_program_named_by_its_desktop_entry() {
         t.apps.view.rows[0].cells,
         ["Ark", "", "12", "82,048 K", "", "-", "", ""],
         "a program sums its processes"
+    );
+    let windows = Some(vec![window("reprise.notepad", 41), window("reprise.notepad", 50)]);
+    t.take(Snapshot { windows, ..snapshot() }, &mut ctx);
+    let shown: Vec<_> = (t.forest.programs.iter())
+        .map(|p| (p.app.as_ref().unwrap().as_str(), p.name.as_str(), p.icon.as_deref()))
+        .collect();
+    let icon = Some("text-editor");
+    assert_eq!(
+        shown,
+        [
+            ("org.kde.ark", "Ark", icon),
+            ("reprise-notepad", "Notepad", icon),
+            ("mystery", "Notepad", icon),
+        ]
     );
 }
 
