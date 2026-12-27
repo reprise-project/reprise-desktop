@@ -61,27 +61,10 @@ pub fn draw_at(
         );
     }
 
-    if let Some(f) = d.form() {
-        draw_form(&mut c, &paint, theme, text, f, dots);
-    }
-    if let (Some(t), Some(client)) = (d.tray(), layout.page) {
-        let lay = t.layout(text, px, (client.x, client.y));
-        t.draw(&mut c, text, &paint, &lay, cues, px);
-    }
-    if let (Some(r), Some(art)) = (layout.icon, d.art) {
-        let r = r.scaled(s);
-        let pic = reprisekit::art::icons::sized(art, ICON_PX * s);
-        let (w, h) = (pic.width as i32, pic.height as i32);
-        c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, &pic);
-    } else if let (Some(r), Some(ic)) = (layout.icon, icon) {
-        let r = r.scaled(s);
-        let at = (r.x + (r.width - ic.width as i32) / 2, r.y + (r.height - ic.height as i32) / 2);
-        let ic = reprisekit::icon::on_canvas(ic, &c, at, cs.button_text, s);
-        c.blit_over(at.0, at.1, &ic);
-    }
-    if let Some(r) = layout.icon.filter(|_| d.form().is_some_and(FormDialog::badge)) {
-        let r = r.scaled(s);
-        draw_delete_badge(&mut c, r.x, r.y, s);
+    let cut = d.form().and_then(|f| f.form.fit.as_ref()).and(layout.frame);
+    match cut.map(|g| g.client.scaled(s)) {
+        Some(r) => c.with_clip(r, |c| draw_body(c, &paint, text, layout, icon, d, cues, px)),
+        None => draw_body(&mut c, &paint, text, layout, icon, d, cues, px),
     }
     for (i, (r, b)) in layout.buttons.iter().zip(&d.buttons).enumerate() {
         let (ring, focus) = (b.default, b.default && dots);
@@ -114,6 +97,45 @@ pub fn draw_at(
         );
     }
     c
+}
+
+/// What the frame holds but a panel's own buttons: the form or the tray's page, and the icon.
+#[allow(clippy::too_many_arguments)]
+fn draw_body(
+    c: &mut Canvas,
+    p: &Paint,
+    text: &TextRenderer,
+    layout: &DialogLayout,
+    icon: Option<&Canvas>,
+    d: &Dialog,
+    cues: Cues,
+    px: u32,
+) {
+    let s = p.s;
+    let dots = cues.focus && p.active;
+    let icon_at = d.form().map_or(layout.icon, FormDialog::icon_rect);
+    if let Some(f) = d.form() {
+        reprisekit::controls::form::draw(c, text, p, &f.form, dots, px);
+    }
+    if let (Some(t), Some(client)) = (d.tray(), layout.page) {
+        let lay = t.layout(text, px, (client.x, client.y));
+        t.draw(c, text, p, &lay, cues, px);
+    }
+    if let (Some(r), Some(art)) = (icon_at, d.art) {
+        let r = r.scaled(s);
+        let pic = reprisekit::art::icons::sized(art, ICON_PX * s);
+        let (w, h) = (pic.width as i32, pic.height as i32);
+        c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, &pic);
+    } else if let (Some(r), Some(ic)) = (icon_at, icon) {
+        let r = r.scaled(s);
+        let at = (r.x + (r.width - ic.width as i32) / 2, r.y + (r.height - ic.height as i32) / 2);
+        let ic = reprisekit::icon::on_canvas(ic, c, at, p.cs.button_text, s);
+        c.blit_over(at.0, at.1, &ic);
+    }
+    if let Some(r) = icon_at.filter(|_| d.form().is_some_and(FormDialog::badge)) {
+        let r = r.scaled(s);
+        draw_delete_badge(c, r.x, r.y, s);
+    }
 }
 
 fn welcome_installs(d: &Dialog) -> bool {
@@ -156,18 +178,6 @@ pub fn access(
         }
     }
     focus.or(default).unwrap_or(ROOT)
-}
-
-fn draw_form(
-    c: &mut Canvas,
-    p: &Paint,
-    theme: &Theme,
-    text: &TextRenderer,
-    f: &FormDialog,
-    cues: bool,
-) {
-    let px = theme.fonts.size_px;
-    reprisekit::controls::form::draw(c, text, p, &f.form, cues, px);
 }
 
 /// The disc goes over the bottom-left corner of the 32 px icon at (`x`, `y`).

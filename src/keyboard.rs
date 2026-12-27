@@ -715,9 +715,8 @@ impl State {
         }
     }
 
-    /// Start repeating `code`, just pressed, if it went to a field route, the lock or the login
-    /// screen or walks a surface ([`steps`]), no input method took it, and xkb says it repeats.
-    /// Enter and Escape act once.
+    /// Start repeating `code`, just pressed, if it went to a field, the lock or the login screen or
+    /// walks a surface ([`steps`]). Enter, Escape and a dialog's Alt letters act once.
     fn arm_field_repeat(
         &mut self,
         code: Keycode,
@@ -746,6 +745,7 @@ impl State {
         if press.syms.iter().any(|s| once.contains(s))
             || (lock && !press.syms.contains(&keys::KEY_BackSpace))
             || (field && route != KeyRoute::Field(Editor::Rename) && key.is_none())
+            || (route == KeyRoute::Field(Editor::Dialog) && press.mods & keys::MOD_ALT != 0)
         {
             return;
         }

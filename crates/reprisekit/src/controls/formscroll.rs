@@ -2,11 +2,14 @@
 //! items (the buttons) keep to the client's bottom-right corner and the rest scrolls in a
 //! [`ScrollView`] above them. A kept round Back button stays where it was laid. Its `head` items (a
 //! prompt saying who asks) show whenever it is fitted, with the focused control under them as far
-//! as the view holds both.
+//! as the view holds both. A [`FormScroll::whole_box`] keeps nothing: its buttons scroll in below
+//! its text, by a view at most for each key, and a key presses none that does not show but the
+//! default.
 
 use std::time::Instant;
 
 use crate::access::{Tree, accesskit::NodeId};
+use crate::classic::widgets::LINE_H;
 use crate::controls::form::{Control, Form, Item, View};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::navbuttons;
@@ -71,6 +74,17 @@ impl FormScroll {
         }
     }
 
+    /// For a box read whole before it is answered, its buttons on its [`Form::band`]: all of it
+    /// scrolls, from its top.
+    pub fn whole_box() -> FormScroll {
+        let lay: Lay = |form, _| form.band.map_or((0, 0), |b| (b.right(), b.bottom()));
+        FormScroll::new(&[], lay)
+    }
+
+    pub fn scrolls_buttons(&self) -> bool {
+        self.keep.is_empty()
+    }
+
     /// Items whose top the scroll never leaves above the view's when fitting.
     pub fn head(mut self, head: &'static [&'static str]) -> FormScroll {
         self.head = head;
@@ -131,6 +145,9 @@ impl FormScroll {
         form.view = Some(View { rect, keep: self.keep });
         let by = (self.scroll.scroll_across(&f, left), self.scroll.scroll_to(&f, top));
         self.moved(form, by);
+        if self.scrolls_buttons() {
+            return;
+        }
         self.reveal_under_head(form);
         if !self.part_shows(form) && form.lift_focus_part() {
             self.reveal_under_head(form);
@@ -173,11 +190,12 @@ impl FormScroll {
     /// Whole, with [`FormScroll::hang`] under it.
     fn part_shows(&self, form: &Form) -> bool {
         let clip = self.clip(form);
-        let u = form.units();
+        let (u, (ox, oy)) = (form.units(), form.origin);
         let hang = u.len(self.hang(form));
         let part = (form.focus_part_px()).map(|r| Rect { height: r.height + hang, ..r });
-        let mut parts = (part.into_iter()).chain(self.focus_notes(form).map(|r| u.rect(r)));
-        parts.all(|r| clip.intersect(&r) == r)
+        (part.into_iter().chain(self.focus_notes(form).map(|r| u.rect(r))))
+            .map(|r| Rect { x: r.x + ox, y: r.y + oy, ..r })
+            .all(|r| clip.intersect(&r) == r)
     }
 
     fn focus_notes<'a>(&self, form: &'a Form) -> impl Iterator<Item = Rect> + use<'a> {
@@ -204,6 +222,9 @@ impl FormScroll {
     fn lay_in(&mut self, form: &mut Form, room: (i32, i32), beside: bool) {
         self.move_kept(form, (-self.pinned.0, -self.pinned.1));
         let size = (self.lay)(form, room);
+        if self.scrolls_buttons() {
+            return;
+        }
         let client = form.units().within(self.client.0);
         let dx = match beside {
             true => client - size.0,
@@ -259,23 +280,29 @@ impl FormScroll {
         let room = (u.within(self.client.0), u.within(self.client.1));
         let kept = (form.items.iter()).filter(|it| self.pinned_item(it));
         let bottom = (kept.map(|it| it.rect.y).min()).map_or(room.1, |y| y - self.gap);
-        let bottom = form.band.map_or(bottom, |b| b.y.min(bottom));
+        let (kept_band, scrolled_band) = match self.scrolls_buttons() {
+            true => (None, form.band),
+            false => (form.band, None),
+        };
+        let bottom = kept_band.map_or(bottom, |b| b.y.min(bottom));
         let view_top = self.top(form);
         let bottom = bottom.max(view_top);
         let (left, top) = self.scroll.offset();
         let reach = (form.items.iter())
             .filter(|it| !self.keep.contains(&it.id))
             .map(|it| form.flowed(it))
+            .chain(scrolled_band)
             .fold((0, 0), |(right, low), r| {
                 (right.max(r.right() + left), low.max(r.bottom() + top))
             });
-        Frame {
+        let frame = Frame {
             inside: Rect::new(0, view_top, room.0, bottom - view_top),
             reach,
             bar: self.bar_len(form),
             edge: 0,
-        }
-        .hanging(false)
+        };
+        // The band ends below what hangs under a button.
+        if scrolled_band.is_some() { frame } else { frame.hanging(false) }
     }
 
     /// What a bar takes of the client at 100%. A form that grows to all the px it leaves fits.
@@ -284,12 +311,12 @@ impl FormScroll {
         u.within(w) - u.within(w - form.controls().scroll)
     }
 
-    /// In px at the form's text size.
+    /// On the form's surface, in px at its text size.
     fn layout(&self, form: &Form) -> scrollview::Layout {
         let f = self.frame(form);
-        let u = form.units();
+        let (u, (ox, oy)) = (form.units(), form.origin);
         let (top, bottom) = (u.len(f.inside.y), u.len(f.inside.bottom()));
-        let inside = Rect::new(0, top, self.client.0, bottom - top);
+        let inside = Rect::new(ox, oy + top, self.client.0, bottom - top);
         scrollview::layout(&f, inside, form.controls().scroll)
     }
 
@@ -413,6 +440,7 @@ impl FormScroll {
         if !(form.focus()).is_some_and(|i| scrolled(i) && self.scrolls(form)) {
             return false;
         }
+        let (_, top) = self.scroll.offset();
         // A tree row's 100% rect rounds out from where it draws, and the rounding moves with the
         // scroll: the second reveal takes the px the first left.
         let mut moved = false;
@@ -426,7 +454,27 @@ impl FormScroll {
             let by = self.scroll.reveal(&self.frame(form), r);
             moved |= self.moved(form, by);
         }
+        if self.scrolls_buttons() {
+            let down = (self.scroll.offset().1).min(top + self.page(form));
+            self.scroll_to(form, (self.scroll.offset().0, down));
+        }
         moved
+    }
+
+    /// How far one key scrolls at most, at 100%: each row shows whole before it leaves the view.
+    fn page(&self, form: &Form) -> i32 {
+        (self.frame(form).span().0 - LINE_H).max(LINE_H)
+    }
+
+    /// Page Down, or Page Up with `back`. True when the form moved.
+    pub(crate) fn turn_page(&mut self, form: &mut Form, back: bool) -> bool {
+        let ((left, top), page) = (self.scroll.offset(), self.page(form));
+        self.scroll_to(form, (left, if back { top - page } else { top + page }))
+    }
+
+    /// Whether the focused control does not show whole.
+    pub(crate) fn hides_focus(&self, form: &Form) -> bool {
+        self.scrolls(form) && !self.part_shows(form)
     }
 
     /// A left press that `moved` the focus shows it on the release, so a held button never moves
@@ -440,13 +488,14 @@ impl FormScroll {
         std::mem::take(&mut self.reveal_on_release) && self.reveal_focus(form)
     }
 
-    /// Scrolls `r`, px at the form's text size, into view, for a reader's ScrollIntoView. True when
-    /// the form moved.
+    /// For a reader's ScrollIntoView: `r` is on the form's surface, in px at its text size. True
+    /// when the form moved.
     pub fn show(&mut self, form: &mut Form, r: Rect) -> bool {
         if !self.scrolls(form) {
             return false;
         }
-        let r = form.units().covering(r);
+        let (ox, oy) = form.origin;
+        let r = form.units().covering(Rect { x: r.x - ox, y: r.y - oy, ..r });
         let by = self.scroll.reveal(&self.frame(form), r);
         self.moved(form, by)
     }
@@ -456,6 +505,9 @@ impl FormScroll {
         for it in (form.items.iter_mut()).filter(|it| !self.keep.contains(&it.id)) {
             it.rect.x -= dx;
             it.rect.y -= dy;
+        }
+        if let Some(b) = form.band.as_mut().filter(|_| self.scrolls_buttons()) {
+            (b.x, b.y) = (b.x - dx, b.y - dy);
         }
         (dx, dy) != (0, 0)
     }

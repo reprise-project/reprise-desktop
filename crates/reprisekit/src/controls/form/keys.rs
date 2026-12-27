@@ -169,9 +169,44 @@ impl Form {
     }
 
     pub fn key(&mut self, key: Key) -> Event {
+        // An editing key that no field takes comes again as its flat key, and scrolls as that.
+        let scroll = match key {
+            Key::PageUp => Some(true),
+            Key::PageDown => Some(false),
+            Key::Edit(_) => return self.keyed(key),
+            _ => None,
+        };
+        let e = self.keyed(key);
+        self.scroll_buttons(scroll, e)
+    }
+
+    fn keyed(&mut self, key: Key) -> Event {
         let e = self.holding_tip(|f| f.key_now(key));
         self.follow_row();
         e
+    }
+
+    /// On a box that scrolls its buttons, after a key that `e` came of: a page `back` or on when no
+    /// control took it, else the way to the button that the focus moved to or that did not show.
+    fn scroll_buttons(&mut self, back: Option<bool>, e: Event) -> Event {
+        let moved = self.with_fit(|fit, form| match (&e, back) {
+            _ if !fit.scrolls_buttons() => false,
+            (Event::None, Some(back)) => fit.turn_page(form, back),
+            (Event::Redraw, _) => fit.reveal_focus(form),
+            _ => false,
+        });
+        if moved == Some(true) { Event::Redraw } else { e }
+    }
+
+    /// Button `i`, which has the focus. One scrolled out of view shows first, so that all above it
+    /// went by; the default answers from anywhere.
+    fn press_by_key(&self, i: usize) -> Event {
+        let hidden =
+            (self.fit.as_ref()).is_some_and(|fit| fit.scrolls_buttons() && fit.hides_focus(self));
+        match hidden && self.default_button() != Some(i) {
+            true => Event::Redraw,
+            false => Event::Pressed(self.items[i].id),
+        }
     }
 
     fn key_now(&mut self, key: Key) -> Event {
@@ -294,7 +329,7 @@ impl Form {
                         Control::Button { .. } | Control::Link { .. }
                     ) =>
                 {
-                    Event::Pressed(self.items[i].id)
+                    self.press_by_key(i)
                 }
                 _ => Event::Default,
             },
@@ -385,7 +420,9 @@ impl Form {
                             Event::None
                         }
                     }
-                    (Control::Button { .. }, Key::Space) if plain || refusing => Event::Pressed(id),
+                    (Control::Button { .. }, Key::Space) if plain || refusing => {
+                        self.press_by_key(i)
+                    }
                     (Control::Link { .. }, Key::Space) if plain => Event::Pressed(id),
                     (Control::Button { .. }, Key::Left) if plain => self.next_button(i, true),
                     (Control::Button { .. }, Key::Right) if plain => self.next_button(i, false),
@@ -585,7 +622,7 @@ impl Form {
             }
             Control::Button { .. } => {
                 self.set_focus(Some(i));
-                Event::Pressed(id)
+                self.press_by_key(i)
             }
             Control::Label { .. } => self.focus_after(i),
             _ => Event::None,

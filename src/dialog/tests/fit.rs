@@ -483,3 +483,46 @@ fn a_bar_hanging_past_the_descent_keeps_its_ink() {
     }
     assert_eq!(cut, Vec::new(), "(look, text size, scale, box, line, ink rows cut)");
 }
+
+#[test]
+fn a_box_taller_than_its_output_scrolls_whole_inside_its_frame() {
+    let text = tahoma();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = reprisekit::interfaces::theme_for(i).with_text_size(200);
+        for area in [(1024, 540), (700, 420)] {
+            let case = format!("{i:?} in {area:?}");
+            let mut d = crate::dialogview::tests::long_launcher();
+            d.fit_in(&theme, &text, area, 1);
+            let l = DialogLayout::compute(&theme, &d);
+            assert!(l.size.0 <= area.0 && l.size.1 == area.1, "{case}: {:?}", l.size);
+            let client = l.frame.unwrap().client;
+            let icon = Canvas::new(32, 32).filled(Color::rgb(200, 10, 20));
+            // What is drawn outside the client, and whether Allow Launching shows whole.
+            let drawn = |d: &Dialog| {
+                let cues = Cues::default();
+                let c = draw_at(&theme, &text, &l, Some(&icon), None, d, cues, true, None, None);
+                let mut frame = c.clone();
+                frame.fill_rect(client, Color::rgb(0, 0, 0));
+                (frame, c)
+            };
+            let shows = |d: &Dialog| {
+                let f = &d.form().unwrap().form;
+                let (r, clip) = (f.rect("btn0").unwrap(), f.fit.as_ref().unwrap().clip(f));
+                assert_eq!(f.fit.as_ref().unwrap().hbar(f), None, "{case}: its text wraps");
+                clip.intersect(&r) == r
+            };
+            let (frame, top) = drawn(&d);
+            assert!(!shows(&d), "{case}: it opens at its top");
+            // The first turn leaves the icon half over the client's edge.
+            for rows in [2, 100] {
+                assert_eq!(d.wheel(None, rows), Outcome::Redraw, "{case}");
+                let (around, whole) = drawn(&d);
+                assert!(around.pixels == frame.pixels, "{case}: {rows} rows draw in the client");
+                assert!(whole.pixels != top.pixels, "{case}");
+            }
+            assert!(shows(&d), "{case}: at its end");
+            d.fit_in(&theme, &text, AREA_1080P, 1);
+            assert!(d.form().unwrap().form.fit.is_none(), "{case}: a screen that holds it");
+        }
+    }
+}

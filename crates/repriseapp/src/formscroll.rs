@@ -81,6 +81,8 @@ pub fn after_input(
             }
             false
         }
+        // `Form::key` scrolled it.
+        Event::Key(_) if fit.scrolls_buttons() => false,
         _ if refocused => fit.reveal_focus(form),
         // Enter and an access key answer the form, which may show an error elsewhere for it.
         Event::Key(k) if whole && !(k.is_enter() || k.mods.alt) => fit.reveal_focus(form),
@@ -130,11 +132,10 @@ fn fitted<A: Extended + ?Sized, T>(
     let Some(ReaderForm::Form(DropForm { form, .. })) = app.reader_form(win) else {
         return None;
     };
-    let mut fit = form.fit.take()?;
-    follow(&mut fit, form, ctx);
-    let out = f(&mut fit, form);
-    form.fit = Some(fit);
-    Some(out)
+    form.with_fit(|fit, form| {
+        follow(fit, form, ctx);
+        f(fit, form)
+    })
 }
 
 /// Fits window `win`'s form before it is drawn or read.
@@ -198,7 +199,7 @@ mod tests {
         let mut form = Form::new(items);
         let theme = Theme::default();
         form.drawn_with(&theme.paint());
-        let mut fit = FormScroll::new(&[], |_, _| (200, 241));
+        let mut fit = FormScroll::new(&[form::CLOSE], |_, _| (200, 241));
         let text = TextRenderer::load(&theme.fonts);
         fit.fit(&mut form, (200, 80), &text, theme.fonts.size_px);
         fit.wheel(&mut form, 100);

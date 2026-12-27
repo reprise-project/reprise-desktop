@@ -255,11 +255,21 @@ impl State {
     fn press_dialog_body(&mut self, hit: Option<DialogHit>, time_msec: u32) -> Outcome {
         use reprisekit::controls::{form::Part, listbox};
         let at = self.dialog_click(time_msec);
+        let pos = self.pointer_location();
         let shift = self.keyboard().modifier_state().shift;
         self.restart_caret();
         let Some(v) = self.dialogs.views.last_mut() else {
             return Outcome::Nothing;
         };
+        let (x, y) = to_local(pos.x, pos.y, (v.x, v.y));
+        if v.dialog.press_bar(x, y) {
+            if v.dialog.ticking() {
+                let id = v.id;
+                self.tick_page(id);
+            }
+            self.interaction = Interaction::DialogPress;
+            return Outcome::Redraw;
+        }
         let pressed = match hit {
             Some(DialogHit::Control(h)) => match h.part {
                 Part::Edit(_) => Some((h.item, None)),
@@ -347,9 +357,15 @@ impl State {
             }
             return;
         }
+        let (x, y) = to_local(pos.x, pos.y, (v.x, v.y));
+        if let Some(moved) = v.dialog.drag_bar(x, y) {
+            if moved {
+                self.redraw_dialog(i);
+            }
+            return;
+        }
         if let (Some(t), Some(client)) = (v.dialog.tray_mut(), v.layout.page) {
             let lay = t.layout(text, px, (client.x, client.y));
-            let y = to_local(pos.x, pos.y, (v.x, v.y)).1;
             let ev = match t.drag(&lay, y) {
                 Some(ev) => ev,
                 None => t.motion(dialog::tray_part(over)),
@@ -359,7 +375,6 @@ impl State {
             }
             return;
         }
-        let (x, y) = to_local(pos.x, pos.y, (v.x, v.y));
         let Some(fd) = v.dialog.form_mut() else {
             return;
         };

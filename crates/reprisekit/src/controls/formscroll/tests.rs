@@ -1,7 +1,7 @@
 use super::*;
 use crate::access::{self, Act, Published, Request, Route, accesskit::Role};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::form::{Control, Item};
+use crate::controls::form::{Control, Event, Item, Key};
 use crate::interface::Interface;
 use crate::pins::fnv;
 use crate::theme::Theme;
@@ -534,4 +534,116 @@ fn a_scrolled_form_pins_at_scale_1_and_2() {
         }
     }
     crate::pins::check("form_scroll", &got);
+}
+
+/// A question of `rows` rows over Allow, Text and Cancel (the default) in a client 300 px high that
+/// is as wide as it needs, bar included.
+fn whole_box(rows: usize, consent: bool) -> Form {
+    use crate::controls::msgbox;
+    let t = classic();
+    let (text, px, u) = (TextRenderer::load(&t.fonts), t.fonts.size_px, TextUnits::ONE);
+    let fields = msgbox::Fields {
+        text: (0..rows).map(|i| format!("Row {i}")).collect::<Vec<_>>().join("\n"),
+        buttons: ["&Allow", "&Text", "Cancel"].map(String::from).into(),
+        default: 2,
+        ..Default::default()
+    };
+    let mut f = msgbox::form(&fields, &text, px, u).fits(FormScroll::whole_box());
+    if consent {
+        f.set_consent();
+    }
+    f.drawn_with(&t.paint());
+    let w = msgbox::client(&fields, &text, px, u).0 + t.controls().scroll;
+    f.with_fit(|fit, form| fit.fit(form, (w, 300), &text, px));
+    f
+}
+
+/// The top of the view down the form, and how much shows below it.
+fn view_of(f: &Form) -> (i32, i32) {
+    let fit = f.fit.as_ref().unwrap();
+    (fit.offset().1, fit.clip(f).height)
+}
+
+fn shows(f: &Form, id: &str) -> bool {
+    let (r, clip) = (f.rect(id).unwrap(), f.fit.as_ref().unwrap().clip(f));
+    clip.intersect(&r) == r
+}
+
+#[test]
+fn a_key_answers_from_no_button_before_each_row_above_it_showed_whole() {
+    let [allow, text, cancel] = [0, 1, 2].map(crate::controls::msgbox::button_id);
+    let (enter, space) = (|| Key::Enter, || Key::Space);
+    for rows in [30, 80] {
+        for (consent, focused, key) in [
+            (true, cancel, &(|| Key::Access('a')) as &dyn Fn() -> Key),
+            (true, allow, &|| Key::Access('a')),
+            (false, cancel, &|| Key::Char('a')),
+            (false, allow, &enter),
+            (false, allow, &space),
+        ] {
+            let case = format!("{rows} rows, consent {consent}, {:?} on {focused}", key());
+            let mut f = whole_box(rows, consent);
+            f.focus_id(focused);
+            assert_eq!(view_of(&f).0, 0, "{case}: it opens at its top");
+            let mut presses = 0;
+            loop {
+                let ((top, height), shown) = (view_of(&f), shows(&f, allow));
+                let e = f.key(key());
+                assert_eq!(e, if shown { Event::Pressed(allow) } else { Event::Redraw }, "{case}");
+                if shown {
+                    break;
+                }
+                let step = view_of(&f).0 - top;
+                assert!((1..=height - LINE_H).contains(&step), "{case}: {step} of {height}");
+                presses += 1;
+            }
+            assert_eq!(presses, if rows == 30 { 1 } else { 3 }, "{case}");
+        }
+    }
+    let mut f = whole_box(80, true);
+    f.focus_id(allow);
+    assert_eq!(f.key(Key::Enter), Event::Pressed(cancel), "from the top, as in a box that fits");
+    f.focus_id(cancel);
+    assert_eq!(f.key(Key::Space), Event::Pressed(cancel));
+    assert_eq!(f.key(Key::Access('t')), Event::Redraw);
+    assert!(!shows(&f, text));
+}
+
+#[test]
+fn a_whole_box_turns_pages_and_tab_shows_the_button_it_goes_to() {
+    let mut f = whole_box(30, true);
+    let end = f.band.unwrap().bottom() - 300;
+    assert_eq!(f.key(Key::PageUp), Event::None);
+    assert_eq!((f.key(Key::PageDown), view_of(&f).0), (Event::Redraw, end));
+    assert_eq!(f.band.unwrap().bottom(), 300, "the box's own margin ends it");
+    assert_eq!(f.key(Key::PageDown), Event::None);
+    assert_eq!((f.key(Key::PageUp), view_of(&f).0), (Event::Redraw, 0));
+    assert_eq!((f.key(Key::Up), view_of(&f).0), (Event::None, 0));
+    assert_eq!(f.key(Key::Tab { back: false }), Event::Redraw);
+    assert!(shows(&f, crate::controls::msgbox::button_id(0)));
+}
+
+#[test]
+fn a_whole_box_that_fits_draws_as_one_without_a_scroll() {
+    use crate::controls::dlgtemplate::{self, Fields, Template};
+    let buttons = ["&Allow", "Cancel"].map(String::from);
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for (pct, s) in [(100, 1), (150, 1), (200, 2)] {
+            let t = crate::interfaces::theme_for(i).with_form_text(pct);
+            let (text, px) = (TextRenderer::load(&t.fonts), t.fonts.size_px);
+            let said = "What it runs.\nFile: a.desktop";
+            let f = Fields { text: said, icon: true, buttons: &buttons, ..Default::default() };
+            let lay = dlgtemplate::layout(Template::MessageBox, &text, px, &f, t.text, 1);
+            let icon = Canvas::new(32, 32).filled(crate::theme::Color::rgb(9, 90, 200));
+            let plain = dlgtemplate::form(&lay, Some(icon), None, &buttons, 1);
+            plain.drawn_with(&t.paint());
+            let mut whole = plain.clone();
+            let mut fit = FormScroll::whole_box();
+            let client = t.text.size(lay.size);
+            fit.fit(&mut whole, client, &text, px);
+            let theme = crate::interfaces::theme_for(i).with_form_text(pct);
+            let [a, b] = [&plain, &whole].map(|f| drawn(&theme, f, &fit, s, client));
+            assert!(a.pixels == b.pixels, "{i:?} at {pct} % and scale {s}");
+        }
+    }
 }

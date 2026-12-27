@@ -5,7 +5,8 @@
 //! error box of a refused name or a failed Make New Folder in the Move/Copy picker
 //! (`browse::Errors`). The message, question, confirm and replace boxes keep only their fields and
 //! focused button: their [`Form`] is built again for each draw and key ([`Explorer::box_form`]),
-//! and the pointer acts on the form drawn last ([`Explorer::box_shown`]).
+//! and the pointer acts on the form drawn last ([`Explorer::box_shown`]). A box that is read whole
+//! ([`Confirm::read_whole`]) keeps its form, and how far it is scrolled with it.
 
 use crate::icons::{IconSlot, land_picture};
 use crate::props_dialog::{ADV_CANCEL, ADV_OK, ATTR_CANCEL, ATTR_OK, ATTR_SIZE, AttrConfirm};
@@ -15,7 +16,9 @@ use repriseapp::filedlg::Host;
 use repriseapp::formscroll;
 use repriseapp::oneshot::{self, Step};
 use repriseapp::unlock::Unlock;
-use repriseapp::{Caption, Child, Ctx, Event, KeyInput, PointerInput, Reply, WARNING_ICON, WinId};
+use repriseapp::{
+    Caption, Child, Ctx, Event, HeldKey, KeyInput, PointerInput, Reply, WARNING_ICON, WinId,
+};
 use reprisefs::program::RunButton;
 use reprisekit::controls::aboutbox;
 use reprisekit::controls::browsefolder;
@@ -101,6 +104,10 @@ pub struct Confirm {
     pub focus: Option<&'static str>,
     /// A consent box ([`Form::set_consent`]), which waits as [`Explorer::box_holds_back`] says.
     pub consent: bool,
+    /// Of a box that is read whole, with what it was laid out as; None until its window hears of
+    /// it ([`Explorer::lay_whole_box`]).
+    pub(crate) form: Option<(dlgtemplate::Layout, Box<Form>)>,
+    held: HeldKey,
 }
 
 /// The buttons of the box a failed item raises, in [`Explorer::ask_failed`]'s order.
@@ -158,7 +165,15 @@ impl Confirm {
             asks,
             focus: None,
             consent: false,
+            form: None,
+            held: HeldKey::default(),
         }
+    }
+
+    /// Whether the box shows all of what it starts, however tall that is: it scrolls, buttons too,
+    /// where the screen is lower.
+    fn read_whole(&self) -> bool {
+        self.consent || matches!(self.asks, Asks::Run { .. })
     }
 
     #[cfg(test)]
@@ -224,34 +239,37 @@ impl Confirm {
         }
     }
 
-    /// The box's client layout for text `text` sets at `px`, which grows by `u`, within the
-    /// screen. A consent box never loses rows: it shows the whole of what it allows.
+    /// For text set at `px` that grows by `u`, within the screen. A box that is read whole keeps
+    /// its rows where it is taller, and leaves room for a scroll bar `bar` wide.
     pub(crate) fn layout(
         &self,
         text: &reprisekit::text::TextRenderer,
         px: u32,
         u: reprisekit::theme::TextUnits,
+        bar: i32,
     ) -> dlgtemplate::Layout {
-        dlgtemplate::layout(
-            self.template,
-            text,
-            px,
-            &dlgtemplate::Fields {
+        let (max_w, max_h) = (repriseapp::dialog_max_w(), repriseapp::dialog_max_h());
+        let buttons = self.buttons();
+        let lay = |max_w, max_h| {
+            let f = dlgtemplate::Fields {
                 text: &self.text,
                 icon: true,
                 field: false,
-                buttons: &self.buttons(),
+                buttons: &buttons,
                 text_h: self.min_text_h,
-                max_w: repriseapp::dialog_max_w(),
-                // What a run question starts is read whole, however tall that makes the box.
-                max_h: match self.consent || matches!(self.asks, Asks::Run { .. }) {
-                    true => 0,
-                    false => repriseapp::dialog_max_h(),
-                },
-            },
-            u,
-            1,
-        )
+                max_w,
+                max_h,
+            };
+            dlgtemplate::layout(self.template, text, px, &f, u, 1)
+        };
+        if !self.read_whole() {
+            return lay(max_w, max_h);
+        }
+        let whole = lay(max_w, 0);
+        match max_h > 0 && u.len(whole.size.1) > max_h {
+            true => lay(max_w - bar, 0),
+            false => whole,
+        }
     }
 }
 
@@ -428,6 +446,7 @@ impl Dialog {
     /// than a form.
     fn form_mut(&mut self) -> Option<&mut Form> {
         Some(match self {
+            Dialog::Confirm(c) => &mut *c.form.as_mut()?.1,
             Dialog::AttrConfirm(a) => &mut a.form,
             Dialog::Advanced { form, .. } | Dialog::ChangeIcon { form, .. } => form,
             Dialog::About(f, _) => f,
@@ -504,7 +523,10 @@ impl Dialog {
         }
         let icons = &mut ctx.icons;
         match self {
-            Dialog::Confirm(c) => c.icon.land(icons),
+            Dialog::Confirm(c) => match &mut c.form {
+                Some((_, form)) => land_picture(form, "icon", &mut c.icon, icons),
+                None => c.icon.land(icons),
+            },
             Dialog::Replace(r) => r.land_icons(icons),
             Dialog::Advanced { form, icon, .. } | Dialog::About(form, icon) => {
                 land_picture(form, "icon", icon, icons)
@@ -1183,7 +1205,54 @@ impl Explorer {
     }
 
     fn confirm_layout(&self, c: &Confirm) -> dlgtemplate::Layout {
-        c.layout(&self.dialog_text, self.forms.fonts.size_px, self.forms.text)
+        let bar = self.forms.controls().scroll;
+        c.layout(&self.dialog_text, self.forms.fonts.size_px, self.forms.text, bar)
+    }
+
+    fn confirm_form(&self, c: &Confirm, lay: &dlgtemplate::Layout) -> Form {
+        let mut f = dlgtemplate::form(lay, c.icon.icon(), None, &c.buttons(), c.default_button());
+        if c.consent {
+            f.set_consent();
+        }
+        if matches!(c.asks, Asks::Mount(_)) && !self.is_admin() {
+            f.set_shield(dlgtemplate::BUTTON_IDS[0], true);
+        }
+        match c.read_whole() {
+            true => f.fits(FormScroll::whole_box()),
+            false => f,
+        }
+    }
+
+    /// Builds the form of a box up that is read whole, again once its text or the screen lays it
+    /// out otherwise, and fits it to its window, `ctx`'s: a key finds what shows and what does not.
+    fn lay_whole_box(&mut self, ctx: &Ctx) {
+        let Some(Dialog::Confirm(c)) = self.dialogs.up() else {
+            return;
+        };
+        if !c.read_whole() {
+            return;
+        }
+        let lay = self.confirm_layout(c);
+        let fresh = match &c.form {
+            Some((was, _)) if *was == lay => None,
+            _ => Some(self.built(self.confirm_form(c, &lay))),
+        };
+        let Some(Dialog::Confirm(c)) = self.dialogs.up_mut() else {
+            return;
+        };
+        if let Some(mut form) = fresh {
+            if let Some((_, old)) = &c.form {
+                form.carry(old);
+            }
+            c.form = Some((lay, Box::new(form)));
+        }
+        if let Some((_, form)) = &mut c.form {
+            // One wait for the box, however often its form is built: `box_holds_back`'s.
+            if let Some(arm) = form.arm_mut() {
+                arm.clone_from(&self.box_arm.1);
+            }
+            form.with_fit(|fit, form| formscroll::follow(fit, form, ctx));
+        }
     }
 
     /// `client` in px; the focus is on the button its keys left it on.
@@ -1191,18 +1260,7 @@ impl Explorer {
         let d = self.dialogs.up()?;
         let (text, px, u) = (&self.dialog_text, self.forms.fonts.size_px, self.forms.text);
         let mut f = match d {
-            Dialog::Confirm(c) => {
-                let lay = self.confirm_layout(c);
-                let mut f =
-                    dlgtemplate::form(&lay, c.icon.icon(), None, &c.buttons(), c.default_button());
-                if c.consent {
-                    f.set_consent();
-                }
-                if matches!(c.asks, Asks::Mount(_)) && !self.is_admin() {
-                    f.set_shield(dlgtemplate::BUTTON_IDS[0], true);
-                }
-                f
-            }
+            Dialog::Confirm(c) => self.confirm_form(c, &self.confirm_layout(c)),
             Dialog::Replace(r) => replacebox::fitted(&r.fields, text, px, u, client),
             _ => msgbox::form(&self.box_fields()?, text, px, u),
         };
@@ -1466,6 +1524,9 @@ impl Explorer {
                 oneshot::access_form(&p.form, tree, text, px);
                 p.access(tree);
             }
+            Some(Dialog::Confirm(Confirm { form: Some((_, f)), .. })) => {
+                oneshot::access_box(f, tree, text, px);
+            }
             Some(d) => match d.form_mut() {
                 Some(f) => oneshot::access_form(f, tree, text, px),
                 None => {
@@ -1479,6 +1540,12 @@ impl Explorer {
 
     /// Escape and the frame's close box go through [`Explorer::dismiss`].
     pub fn dialog_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        // Held, an access key that scrolled to its button would press it unread.
+        if let Some(Dialog::Confirm(c)) = self.dialogs.up_mut()
+            && c.held.repeated(&ev).is_some_and(|k| k.mods.alt)
+        {
+            return Reply::none();
+        }
         let Some((fit, form)) = self.tall_box(ctx) else {
             return self.dialog_input(ev, ctx);
         };
@@ -1494,8 +1561,9 @@ impl Explorer {
     }
 
     /// The box up when it is one that scrolls in a client cut short, laid out for its window
-    /// ([`formscroll::follow`]).
+    /// ([`formscroll::follow`]). None for one whose form scrolls itself, which the host drives.
     pub(crate) fn tall_box(&mut self, ctx: &Ctx) -> Option<(&mut FormScroll, &mut Form)> {
+        self.lay_whole_box(ctx);
         let (fit, form) = match self.dialogs.up_mut()? {
             Dialog::NewShortcut(w) => {
                 let page = &mut w.wizard.wizard;

@@ -19,7 +19,6 @@ impl TemplateBox {
             text_h: None,
             badge: false,
             field: None,
-            max_w: 0,
         }
     }
 

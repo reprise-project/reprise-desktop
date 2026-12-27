@@ -1,6 +1,7 @@
 use super::*;
 use crate::text::split_mnemonic;
-use reprisekit::controls::form::{FocusedEdit, Key};
+use reprisekit::controls::form::{FocusedEdit, Form, Key};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::pointer::Shape;
 
 impl Dialog {
@@ -33,6 +34,26 @@ impl Dialog {
         Outcome::Nothing
     }
 
+    /// `f` on the scroll of a box taller than its output ([`FormDialog::fit`]); None on another.
+    fn scroll<T>(&mut self, f: impl FnOnce(&mut FormScroll, &mut Form) -> T) -> Option<T> {
+        self.form_mut()?.form.with_fit(f)
+    }
+
+    /// Whether a scroll bar of the box took a left press at dialog point (`x`, `y`).
+    pub fn press_bar(&mut self, x: i32, y: i32) -> bool {
+        self.scroll(|fit, form| fit.press(form, x, y)) == Some(true)
+    }
+
+    /// The box follows its held thumb to (`x`, `y`): whether it moved, None with none held.
+    pub fn drag_bar(&mut self, x: i32, y: i32) -> Option<bool> {
+        self.scroll(|fit, form| fit.holding().then(|| fit.motion(form, x, y))).flatten()
+    }
+
+    /// A reader's ScrollIntoView on what lies at `r`, in dialog px.
+    pub fn show(&mut self, r: Rect) -> Outcome {
+        redraw_if(self.scroll(|fit, form| fit.show(form, r)) == Some(true))
+    }
+
     /// What the close box and the Close bind answer: what Escape answers on the box as it opens.
     pub fn dismiss(&self) -> Outcome {
         match &self.style {
@@ -52,6 +73,9 @@ impl Dialog {
                 _ => Outcome::Redraw,
             };
         }
+        if self.scroll(|fit, _| fit.release()) == Some(true) {
+            return Outcome::Redraw;
+        }
         if let Some(t) = self.tray_mut() {
             return Self::tray_outcome(t.release(tray_part(over)));
         }
@@ -65,11 +89,16 @@ impl Dialog {
     /// Whether a scroll bar's arrow is held: the host sends [`Dialog::tick`] until the release.
     pub fn ticking(&self) -> bool {
         self.tray().is_some_and(|t| t.ticking())
-            || self.form().is_some_and(|f| f.open_page().ticking())
+            || self.form().is_some_and(|f| {
+                f.form.ticking() || f.form.fit.as_ref().is_some_and(|fit| fit.ticking())
+            })
     }
 
     /// A host tick at `now`: a held arrow steps once it repeats. True when something moved.
     pub fn tick(&mut self, now: std::time::Instant) -> bool {
+        if self.scroll(|fit, form| fit.tick(form, now)) == Some(true) {
+            return true;
+        }
         if let Some(f) = self.form_mut() {
             return f.form.tick(now) != reprisekit::controls::form::Event::None;
         }
@@ -102,7 +131,7 @@ impl Dialog {
     }
 
     /// The wheel turned `rows` rows (down is positive) over `hit`: a form takes it as
-    /// `Form::wheel` does. Not the tray dialog's.
+    /// `Form::wheel` does, else a box that scrolls does. Not the tray dialog's.
     pub fn wheel(&mut self, hit: Option<DialogHit>, rows: i32) -> Outcome {
         if let Some(f) = self.form_mut() {
             let h = match hit {
@@ -110,9 +139,11 @@ impl Dialog {
                 _ => None,
             };
             let ev = f.form.wheel(h, rows);
-            return f.event(ev);
+            if ev != reprisekit::controls::form::Event::None {
+                return f.event(ev);
+            }
         }
-        Outcome::Nothing
+        redraw_if(self.scroll(|fit, form| fit.wheel(form, rows)) == Some(true))
     }
 
     /// Ahead of the edit menu: a field under the press takes the keyboard, its caret moving there
@@ -302,6 +333,7 @@ impl Dialog {
     /// acting.
     pub fn cancel_press(&mut self) -> Outcome {
         self.pointer.clear();
+        self.scroll(|fit, _| fit.release());
         if let Some(f) = self.form_mut() {
             f.form.cancel_pointer();
         }
@@ -313,6 +345,7 @@ impl Dialog {
     pub fn hover(&mut self, over: Option<DialogHit>, (x, y): (i32, i32), styled: bool) -> bool {
         let part = self.part(over);
         let mut redraw = self.pointer.motion(part) && (styled || self.lights_icons());
+        redraw |= self.scroll(|fit, form| fit.motion(form, x, y)) == Some(true) && styled;
         if let Some(t) = self.tray_mut() {
             redraw |= t.motion(tray_part(over)) != traycustomize::Event::None && styled;
         }
@@ -336,6 +369,7 @@ impl Dialog {
 
     pub fn leave(&mut self, styled: bool) -> bool {
         let mut redraw = self.pointer.leave() && (styled || self.lights_icons());
+        redraw |= self.scroll(|fit, _| fit.leave()) == Some(true) && styled;
         if let Some(t) = self.tray_mut() {
             redraw |= t.leave() != traycustomize::Event::None && styled;
         }

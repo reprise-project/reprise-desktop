@@ -10,7 +10,7 @@
 //! power menu publish a tree; there and at the login screen no key is echoed ([`key_note`]).
 
 use reprisebus::a11y::{KeyEcho, KeyNote};
-use reprisekit::access::accesskit::{Affine, Role, TreeUpdate};
+use reprisekit::access::accesskit::{self, Affine, Role, TreeUpdate};
 use reprisekit::access::{Act, Gesture, Published, ROOT, Request, Reveal, Route, Tree};
 use reprisekit::textedit::EditKey;
 use reprisescene::TreeId;
@@ -261,9 +261,14 @@ pub fn focus_rect(state: &State) -> Option<Rect> {
         Surface::Lock => crate::lockview::access(state, crate::lockview::desk_side(state)),
         s => tree(state, s),
     };
-    let b = t?.focus_bounds()?;
+    Some(covering(t?.focus_bounds()?, (0, 0)))
+}
+
+/// In whole px from `origin`.
+fn covering(b: accesskit::Rect, origin: (i32, i32)) -> Rect {
     let (x0, y0) = (b.x0.floor() as i32, b.y0.floor() as i32);
-    Some(Rect::new(x0, y0, b.x1.ceil() as i32 - x0, b.y1.ceil() as i32 - y0))
+    let (w, h) = (b.x1.ceil() as i32 - x0, b.y1.ceil() as i32 - y0);
+    Rect::new(x0 - origin.0, y0 - origin.1, w, h)
 }
 
 pub fn root(role: Role, name: &str, rect: Rect) -> Tree {
@@ -715,7 +720,10 @@ fn reveal(state: &mut State, surface: Surface, r: Reveal) {
                 return;
             };
             let (x, y) = (r.at.0 as i32 - v.x, r.at.1 as i32 - v.y);
-            let out = v.dialog.reveal(&v.layout, (x, y), r.row, &state.text, px);
+            let out = match r.view {
+                true => v.dialog.show(covering(r.node, (v.x, v.y))),
+                false => v.dialog.reveal(&v.layout, (x, y), r.row, &state.text, px),
+            };
             if out == crate::dialog::Outcome::Redraw {
                 state.redraw_dialog(index);
             }
@@ -1428,6 +1436,34 @@ mod tests {
             let (_, then) = staged(asks, &mut Published::default(), t, focused);
             assert_eq!(then.is_none(), focused, "it speaks up without the keyboard");
         }
+    }
+
+    #[test]
+    fn a_readers_reveal_scrolls_a_box_taller_than_the_screen_to_its_button() {
+        let mut h = crate::harness::Harness::with_toml("[accessibility]\ntext_size = 200\n");
+        h.output("TEST-1", 1024, 600);
+        h.state.open_dialog(crate::dialogview::tests::long_launcher());
+        let asks = Surface::Dialog(h.state.dialogs.views[0].id);
+        let to_allow = |h: &crate::harness::Harness| {
+            let mut p = Published::default();
+            let t = tree(&h.state, asks).unwrap();
+            let named = |n: &accesskit::Node| n.label() == Some("Allow Launching");
+            let (node, _) = t.nodes().find(|(_, n)| named(n)).expect("the button");
+            p.update(t);
+            p.route(Request { node, act: Act::Click })
+        };
+        let Route::Reveal { reveal: r, then: true } = to_allow(&h) else {
+            panic!("the button is out of view");
+        };
+        reveal(&mut h.state, asks, r);
+        let Route::Act(t) = to_allow(&h) else {
+            panic!("it shows");
+        };
+        let hit = h.state.scene_hit(Point::from(t.at));
+        assert!(
+            matches!(&hit, Hit::Dialog { button: Some(crate::dialog::DialogHit::Control(_)), .. }),
+            "{hit:?}"
+        );
     }
 
     #[test]
