@@ -78,11 +78,11 @@ pub(crate) fn start_through(
     by_reprise(&start).unwrap_or_else(|| own(argv, dir, scope, handoff))
 }
 
-/// The app whose scope `open` runs in. Explorer, the program of an opening that names none, would
-/// otherwise end with a service that started it.
-pub(crate) fn opening_app(open: &reprisefs::props::Opening) -> AppId {
-    const EXPLORER: AppId = AppId::from_static("reprise-explorer");
-    open.app.as_ref().map_or(EXPLORER, |a| a.app_id())
+/// The app whose scope a start of `argv` runs in. Explorer has its own even when `named` is none: in
+/// its starter's it would ask for permissions, and end, as that program.
+pub(crate) fn scope_of<'a>(argv: &[OsString], named: Option<&'a AppId>) -> Option<&'a AppId> {
+    static EXPLORER: AppId = AppId::from_static("reprise-explorer");
+    named.or_else(|| (*argv.first()? == *EXPLORER.as_str()).then_some(&EXPLORER))
 }
 
 /// How `path` opens in its type's program, without one in its folder. Reads the lists and the file.
@@ -101,8 +101,8 @@ pub fn spawn_opening(
     handoff: Handoff,
     report: impl FnOnce(String, String) + Send + 'static,
 ) {
-    let app = opening_app(&open);
-    spawn_reported(open.argv, open.dir, Some(app), handoff, report);
+    let app = open.app.map(|a| a.app_id());
+    spawn_reported(open.argv, open.dir, app, handoff, report);
 }
 
 /// [`spawn_in`] with `handoff`'s token, for a program that starts a process itself in place of
@@ -238,7 +238,7 @@ pub(crate) fn spawn_then(
     if let Some(dir) = dir {
         c.current_dir(dir);
     }
-    if let Some(app) = scope {
+    if let Some(app) = scope_of(argv, scope) {
         reprisefs::scope::hold(&mut c, app)?;
     }
     reprisebus::coredump::restore_in(&mut c);
@@ -367,8 +367,8 @@ impl Reply {
         Reply { redraw_all: true, ..Default::default() }
     }
     pub fn open(open: reprisefs::props::Opening) -> Reply {
-        let app = opening_app(&open);
-        Reply { spawn_each: vec![(open.argv, open.dir, Some(app))], ..Reply::redraw_all() }
+        let app = open.app.map(|a| a.app_id());
+        Reply { spawn_each: vec![(open.argv, open.dir, app)], ..Reply::redraw_all() }
     }
     pub fn quit() -> Reply {
         Reply { quit: true, ..Default::default() }
