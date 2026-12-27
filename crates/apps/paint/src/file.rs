@@ -12,6 +12,8 @@ use reprisefs::phototext::PhotoText;
 use reprisefs::stillfile::{self, Coded, Pixels, Still};
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
+use std::fs::Metadata;
+use std::io;
 use std::path::Path;
 
 /// Upright by its Exif orientation.
@@ -85,8 +87,8 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     reprisefs::ops::read_regular(path, Budget::viewer().file).map_err(why)
 }
 
-fn why(e: std::io::Error) -> String {
-    use std::io::ErrorKind;
+fn why(e: io::Error) -> String {
+    use io::ErrorKind;
     match e.kind() {
         ErrorKind::FileTooLarge => tr!("picture-too-large"),
         ErrorKind::NotFound => tr!("read-not-found"),
@@ -143,17 +145,18 @@ pub fn encode_with(
     })
 }
 
-/// Writes an encoded picture to `path` so a failed save leaves the old file whole
+/// Writes an encoded picture over `there` at `path` so a failed save leaves the old file whole
 /// ([`reprisefs::ops::write_document`]). The written file's stamp.
-pub fn write(path: &Path, bytes: &[u8]) -> Result<Option<Stamp>, String> {
-    let written = reprisefs::ops::write_document_stat(path, bytes)
-        .map_err(|e| reprisefs::ops::save_why(path, &e))?;
+pub fn write(path: &Path, there: Option<&Metadata>, bytes: &[u8]) -> io::Result<Option<Stamp>> {
+    let written = reprisefs::ops::write_document(path, there, bytes)?;
     Ok(written.map(|m| Stamp::from(Seen::of(&m)).holding(bytes)))
 }
 
 #[cfg(test)]
 pub fn save(img: &Bitmap, path: &Path, how: &Still) -> Result<(), String> {
-    write(path, &encode(img, how, None)?.bytes).map(drop)
+    let why = |e| reprisefs::ops::save_why(path, &e);
+    let there = reprisefs::ops::stat_there(path).map_err(why)?;
+    write(path, there.as_ref(), &encode(img, how, None)?.bytes).map(drop).map_err(why)
 }
 
 #[cfg(test)]

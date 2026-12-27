@@ -125,23 +125,23 @@ pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure>
     }
 }
 
-/// `laid`'s pages in `range` drawn into a PDF at `path`, and what came out blank or was left out.
-/// Written as every document is ([`reprisefs::ops::write_document_with`]), once the PDF is whole
-/// in a file of its own: a save may rewrite the old file in place, which must not wait on the
-/// drawing. A failed write, or one with no page, leaves what is at `path` as it was.
+/// What came out blank or was left out; with no page nothing is written. The PDF is drawn into a
+/// file of its own first: a save may rewrite the old one in place, and must not wait for that.
 pub fn write(laid: &Laid, range: Range, path: &Path) -> Result<Missed, Failure> {
     let undrawn = |e: io::Error| {
         log::warn!("save as pdf: drawing the pages: {e}");
         Failure::Write(reprisekit::ioerr::why_ended(&e))
     };
+    let unwritten = |e: io::Error| {
+        log::warn!("save as pdf: {}: {e}", path.display());
+        Failure::Write(reprisefs::ops::save_why(path, &e))
+    };
+    let there = reprisefs::ops::stat_there(path).map_err(unwritten)?;
     let (mut pdf, missed) = spool::to_file(laid, range).map_err(undrawn)?;
     if !missed.nothing {
         pdf.rewind().map_err(undrawn)?;
-        reprisefs::ops::write_document_with(path, |mut f| io::copy(&mut pdf, &mut f).map(drop))
-            .map_err(|e| {
-                log::warn!("save as pdf: {}: {e}", path.display());
-                Failure::Write(reprisefs::ops::save_why(path, &e))
-            })?;
+        let fill = |mut f: &std::fs::File| io::copy(&mut pdf, &mut f).map(drop);
+        reprisefs::ops::write_document_with(path, there.as_ref(), fill).map_err(unwritten)?;
     }
     Ok(missed)
 }

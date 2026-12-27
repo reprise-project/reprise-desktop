@@ -1443,10 +1443,15 @@ mod tests {
 
     /// One page that takes a while to draw, and what tells when its drawing starts.
     fn slow_page() -> (ToPdf, Receiver<()>) {
+        page(|| std::thread::sleep(Duration::from_millis(200)))
+    }
+
+    /// As [`slow_page`], `meanwhile` taking the time.
+    fn page(meanwhile: impl Fn() + Send + Sync + 'static) -> (ToPdf, Receiver<()>) {
         let (tx, started) = std::sync::mpsc::channel();
         let draw = move |_, (w, h)| {
             let _ = tx.send(());
-            std::thread::sleep(Duration::from_millis(200));
+            meanwhile();
             Some(Canvas::new(w, h))
         };
         let doc = Doc::Pages {
@@ -1501,6 +1506,20 @@ mod tests {
         assert_eq!((&*again.name, &*again.start), ("taken.pdf", dir.path().as_os_str().as_bytes()));
         assert!(again.refused.starts_with("The PDF was not written: "), "{}", again.refused);
         assert_eq!(written.recv().unwrap(), dir.path().join("a.pdf"), "the second pick");
+    }
+
+    #[test]
+    fn a_file_saved_while_the_pages_are_drawn_stays_and_refuses_the_pdf() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.pdf");
+        let at = path.clone();
+        let (pdf, _started) = page(move || std::fs::write(&at, "theirs").unwrap());
+        let refused = topdf::write(&pdf.laid, pdf.range, &path).unwrap_err();
+        assert_eq!(
+            refused.text(),
+            "The PDF was not written: the file changed while it was being saved. Try again."
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
     }
 
     #[test]

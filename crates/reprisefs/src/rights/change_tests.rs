@@ -828,7 +828,7 @@ fn what_is_made_in_a_folder_gets_its_choice_until_that_is_taken_back() {
     let undo = before.undo(&at("flat")).expect("an Undo");
 
     std::fs::write(at("flat/list"), "milk").unwrap();
-    crate::ops::write_document(&at("flat/saved"), b"eggs").unwrap();
+    crate::ops::write_document(&at("flat/saved"), None, b"eggs").unwrap();
     std::fs::create_dir_all(at("flat/in/deep")).unwrap();
     std::fs::write(at("flat/in/deep/list"), "tea").unwrap();
     for f in ["flat/list", "flat/saved", "flat/in/deep/list"] {
@@ -837,7 +837,8 @@ fn what_is_made_in_a_folder_gets_its_choice_until_that_is_taken_back() {
     }
     assert_eq!(mode(&at("flat/in/deep")) & 0o007, 0o007);
     // Saved again, by a new file in its place.
-    crate::ops::write_document(&at("flat/list"), b"milk, bread").unwrap();
+    let there = crate::ops::stat_there(&at("flat/list")).unwrap();
+    crate::ops::write_document(&at("flat/list"), there.as_ref(), b"milk, bread").unwrap();
     assert_eq!(mode(&at("flat/list")) & 0o007, 0o006);
 
     std::fs::rename(at("letter"), at("flat/letter")).unwrap();

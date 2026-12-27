@@ -6,11 +6,13 @@ use repriseapp::asks::Answer;
 use repriseapp::filedlg::taken;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::saveas;
+use reprisefs::ops;
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::kit_tr;
 
 pub(crate) struct Saving {
-    job: saveas::Worker<()>,
+    /// False when another file got the name, so the copy was not written.
+    job: saveas::Worker<bool>,
     to: PathBuf,
 }
 
@@ -39,9 +41,13 @@ impl Viewer {
         if !pdf && !self.open.as_ref().is_some_and(FileDlg::name_quoted) {
             path.as_mut_os_string().push(".pdf");
         }
-        if !taken(&path) {
-            return self.save_copy(path);
+        match taken(&path) {
+            true => self.ask_replace(path),
+            false => self.save_copy(path, false),
         }
+    }
+
+    fn ask_replace(&mut self, path: PathBuf) -> Reply {
         let text = kit_tr!("already-exists", path = path.display().to_string());
         let icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
         let b =
@@ -52,21 +58,24 @@ impl Viewer {
 
     pub(crate) fn replace_event(&mut self, win: WinId, ev: &Event, ctx: &Ctx) -> Reply {
         match self.replace.event(win, ev, &ctx.text, &ctx.forms()) {
-            Answer::Closed(path, Some(0)) => self.save_copy(path),
+            Answer::Closed(path, Some(0)) => self.save_copy(path, true),
             Answer::Closed(..) => Reply::redraw_all(),
             Answer::Redraw => Reply::redraw(),
             Answer::None => Reply::none(),
         }
     }
 
-    fn save_copy(&mut self, to: PathBuf) -> Reply {
+    pub(crate) fn save_copy(&mut self, to: PathBuf, replace: bool) -> Reply {
         let Some(doc) = &self.doc else {
             return Reply::redraw_all();
         };
         let (bytes, at) = (doc.bytes.clone(), to.clone());
         let write = move || {
-            reprisefs::ops::write_document(&at, &bytes)
-                .map_err(|e| reprisefs::ops::save_why(&at, &e))
+            let there = if replace { ops::stat_there(&at) } else { Ok(None) };
+            match there.and_then(|there| ops::write_document(&at, there.as_ref(), &bytes)) {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(false),
+                done => done.map(|_| true).map_err(|e| ops::save_why(&at, &e)),
+            }
         };
         match saveas::Worker::spawn("docview-copy", repriseapp::waker(), write) {
             Ok(job) => self.saving = Some(Saving { job, to }),
@@ -86,7 +95,8 @@ impl Viewer {
         let done = self.saving.as_ref()?.job.ended()?;
         let Saving { to, .. } = self.saving.take()?;
         match done {
-            Ok(()) => self.open = None,
+            Ok(true) => self.open = None,
+            Ok(false) => return Some(self.ask_replace(to)),
             Err(why) => self.copy_failed(&to, &why),
         }
         Some(Reply::redraw_all())

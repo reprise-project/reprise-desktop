@@ -288,11 +288,15 @@ impl Notepad {
     }
 
     /// Copies the bytes on disk, up to the size when opened, on a walk and opens the copy; no copy
-    /// when `path` is that very file.
-    pub(crate) fn saveas_paged(&mut self, path: PathBuf) -> Option<Reply> {
+    /// when `path` is that very file. The copy replaces only `there`.
+    pub(crate) fn saveas_paged(
+        &mut self,
+        path: PathBuf,
+        there: Option<std::fs::Metadata>,
+    ) -> Option<Reply> {
         self.paged.as_ref()?;
         let doing = tr!("paged-copying", name = self.doc_name(), path = path.display().to_string());
-        self.walk(Task::Copy(path.clone()), Then::Copy(path), doing);
+        self.walk(Task::Copy(path.clone(), there), Then::Copy(path), doing);
         Some(Reply::redraw_all())
     }
 
@@ -465,6 +469,7 @@ impl Notepad {
             (Then::Copy(path), Outcome::Copied(opened)) => {
                 self.copied(path, *opened);
             }
+            (Then::Copy(path), Outcome::Taken) => self.ask_overwrite(path),
             (Then::Copy(_), Outcome::NotCopied(why)) => self.fail(&why),
             (Then::Copy(path), Outcome::Failed(e)) if e.kind() == io::ErrorKind::UnexpectedEof => {
                 log::warn!("copy to {}: {e}", path.display());

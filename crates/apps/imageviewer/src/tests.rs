@@ -3571,6 +3571,62 @@ mod saving {
         }
     }
 
+    /// Has another program save "theirs" at `path` while the picture is next coded.
+    fn saved_meanwhile(path: &Path) -> Encoder {
+        static AT: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+        *AT.lock().unwrap() = Some(path.to_path_buf());
+        |px, w, h, how, profile| {
+            if let Some(path) = AT.lock().unwrap().take() {
+                std::fs::write(path, "theirs").unwrap();
+            }
+            save::encode(px, w, h, how, profile)
+        }
+    }
+
+    #[test]
+    fn a_file_saved_while_the_picture_is_coded_stays_and_save_as_asks_about_it() {
+        let dir = folder(&[("a.bmp", 4, 4)]);
+        let at = |name: &str| dir.path().join(name);
+        let png = dir.file("own.png", see_through_png());
+        let mut ctx = test_ctx();
+        let mut v = opened(at("a.bmp"));
+        let copy = at("copy.bmp");
+        let asks = Some(format!("{} already exists.\nDo you want to replace it?", copy.display()));
+        v.saveas_dialog();
+        v.encoder = saved_meanwhile(&copy);
+        v.saveas_picked(copy.clone());
+        land(&mut v, &mut ctx);
+        assert_eq!(question(&v), asks, "it got the free name");
+        v.encoder = saved_meanwhile(&copy);
+        answer(&mut v, &mut ctx, true);
+        land(&mut v, &mut ctx);
+        assert_eq!(question(&v), asks, "it changed after the Yes");
+        assert_eq!(std::fs::read(&copy).unwrap(), b"theirs");
+        answer(&mut v, &mut ctx, true);
+        land(&mut v, &mut ctx);
+        assert_eq!(rgba(&copy).dimensions(), (4, 4));
+
+        for turned in [false, true] {
+            std::fs::write(&png, see_through_png()).unwrap();
+            let mut v = opened(png.clone());
+            v.encoder = saved_meanwhile(&png);
+            if turned {
+                ctrl(&mut v, u32::from(b'r'), &mut ctx);
+                v.event(MAIN, Event::CloseRequest, &mut ctx);
+                press_button(&mut v, &mut ctx, 0);
+            } else {
+                v.saveas_dialog();
+                v.saveas_picked(png.clone());
+                answer(&mut v, &mut ctx, true);
+            }
+            assert!(!land(&mut v, &mut ctx).quit);
+            let said = error(&v).unwrap();
+            assert!(said.contains("own.png changed after it was opened"), "{turned}: {said}");
+            assert_eq!(std::fs::read(&png).unwrap(), b"theirs", "{turned}");
+            assert!(v.saveas.is_some(), "{turned}");
+        }
+    }
+
     #[test]
     fn a_slideshow_holds_under_save_as_which_writes_the_picture_it_opened_on() {
         let dir = folder(&[("a.bmp", 4, 4), ("b.bmp", 6, 2)]);

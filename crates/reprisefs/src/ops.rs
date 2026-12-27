@@ -42,9 +42,8 @@ pub(crate) use fileio::{
 pub use fileio::{
     copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with, open_regular,
     open_regular_nofollow, open_regular_stat, read_opened, read_regular, read_regular_nofollow,
-    real_path, save_why, stat_target_now, umask, write_atomic, write_beside, write_document,
-    write_document_making_folders, write_document_stat, write_document_with, write_private,
-    write_refused,
+    real_path, save_why, stat_there, umask, write_atomic, write_beside, write_document,
+    write_document_making_folders, write_document_with, write_private, write_refused,
 };
 pub(crate) use left::ByReason;
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};

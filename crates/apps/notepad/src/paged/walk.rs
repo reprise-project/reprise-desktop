@@ -27,8 +27,8 @@ pub(crate) enum Task {
     /// that runs from the end of `shown` into the next page comes last.
     Find { query: String, opts: FindOpts, shown: usize, past: bool },
     /// Copy the bytes up to the file's size when opened, unless the target is that file, and open
-    /// the copy.
-    Copy(PathBuf),
+    /// the copy. It replaces only the file given, None for a free name.
+    Copy(PathBuf, Option<std::fs::Metadata>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,6 +46,8 @@ pub(crate) enum Outcome {
     Located(Option<(usize, usize)>),
     Found(Found),
     Copied(Box<io::Result<(Paged, Option<Stamp>)>>),
+    /// Another file has the copy's name by now, and stays.
+    Taken,
     /// The text of its box.
     NotCopied(String),
     Cancelled,
@@ -205,7 +207,7 @@ fn total(p: &Paged, task: &Task) -> u64 {
     match task {
         Task::Turn(k) => (*k as u64 + 2).saturating_sub(p.counted() as u64),
         Task::GoTo(_) | Task::Find { .. } => p.count() as u64,
-        Task::Copy(_) => p.len(),
+        Task::Copy(..) => p.len(),
     }
 }
 
@@ -265,12 +267,14 @@ fn run(p: &mut Paged, task: Task, ctl: &Ctl) -> io::Result<Outcome> {
         Task::Find { query, opts, shown, past } => {
             find(p, &query, &opts, shown, past, ctl).map(Outcome::Found)
         }
-        Task::Copy(to) => {
+        Task::Copy(to, there) => {
+            let fill = |out: &std::fs::File| copy(p, out, ctl);
             if !p.is(&to)
-                && let Err(e) = reprisefs::ops::write_document_with(&to, |out| copy(p, out, ctl))
+                && let Err(e) = reprisefs::ops::write_document_with(&to, there.as_ref(), fill)
             {
                 return match e.kind() {
                     io::ErrorKind::UnexpectedEof | io::ErrorKind::Interrupted => Err(e),
+                    io::ErrorKind::WouldBlock => Ok(Outcome::Taken),
                     // The file stands where the copy ended: a read that fails there ended it.
                     _ => (&p.file)
                         .read(&mut [0])

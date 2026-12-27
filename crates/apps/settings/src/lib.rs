@@ -336,8 +336,8 @@ fn usage() -> String {
 fn run_backup(verb: BackupVerb) -> i32 {
     let roots = backup::Roots::current();
     let done = match &verb {
-        BackupVerb::Export(file) => backup::export_to(file, &roots)
-            .map(|()| tr!("lib-exported", path = file.display().to_string())),
+        BackupVerb::Export(file) => backup::export_to(file, None, &roots)
+            .map(|_| tr!("lib-exported", path = file.display().to_string())),
         BackupVerb::Import(file) => backup::read(file).and_then(|bundle| {
             let kept = backup::import(&bundle, &roots)?;
             let list = |l: Vec<&backup::Entry>| l.iter().map(|e| (e.what)()).collect::<Vec<_>>();

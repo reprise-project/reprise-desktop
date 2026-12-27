@@ -12,6 +12,7 @@ use reprisefs::names;
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
 use reprisexdg::worker::{Answer, Worker};
+use std::fs::Metadata;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -61,7 +62,7 @@ pub(crate) enum Found {
     Taken,
     /// No look stopped it and it had nothing to write. The file as it was then, None when there was
     /// none.
-    Clear(Option<Seen>),
+    Clear(Option<Metadata>),
     /// Before it wrote.
     Cancelled,
     /// With what [`reprisefs::recovery::beside`] says of the file.
@@ -95,10 +96,11 @@ fn look(l: Look, wrote: &Wrote, step: &Step) -> Found {
 fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     let cancelled = || step.load(Ordering::Acquire) == CANCELLED;
     let p = &l.path;
-    let now = match Seen::now(p) {
-        Ok(now) => now,
+    let there = match reprisefs::ops::stat_there(p) {
+        Ok(there) => there,
         Err(e) => return Found::Failed(unsaved(p, &e)),
     };
+    let now = there.as_ref().map(Seen::of);
     if let Some(stamp) = l.unchanged {
         // No program changed it: the drive went, which may leave its folder on plain storage.
         let away = || match (&l.beside, p.parent()) {
@@ -145,13 +147,24 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
         return Found::Taken;
     }
     let Some(bytes) = l.bytes else {
-        return Found::Clear(now);
+        return Found::Clear(there);
     };
     if (step.compare_exchange(WAITING, WRITING, Ordering::AcqRel, Ordering::Acquire)).is_err() {
         return Found::Cancelled;
     }
-    let stat = match reprisefs::ops::write_document_stat(p, &bytes) {
+    #[cfg(test)]
+    if let Some(then) = tests::BEFORE_WRITE.take() {
+        then(p);
+    }
+    let stat = match reprisefs::ops::write_document(p, there.as_ref(), &bytes) {
         Ok(stat) => stat,
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+            let there = reprisefs::ops::stat_there(p);
+            return there.map_or_else(
+                |e| Found::Failed(unsaved(p, &e)),
+                |there| Found::Changed(there.as_ref().map(Seen::of)),
+            );
+        }
         Err(e) => return Found::Failed(unsaved(p, &e)),
     };
     let stamp = stat.map(|m| Stamp::from(Seen::of(&m)).holding(&bytes));

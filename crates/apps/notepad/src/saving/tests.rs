@@ -8,6 +8,12 @@ use std::sync::mpsc::{Receiver, Sender};
 
 const LONG: Duration = Duration::from_secs(30);
 
+thread_local! {
+    /// What another program does to the file of the next save once that looked at it.
+    pub(super) static BEFORE_WRITE: std::cell::Cell<Option<fn(&Path)>> =
+        const { std::cell::Cell::new(None) };
+}
+
 fn letter(c: &str) -> Event {
     Event::Key(KeyInput {
         sym: u32::from(c.as_bytes()[0]),
@@ -211,6 +217,32 @@ fn save_as_past_the_wait_adopts_the_name_once_it_lands() {
     assert_eq!(np.path, Some(copy));
     assert!(np.saveas.is_none());
     assert!(!np.dirty());
+}
+
+#[test]
+fn a_file_that_another_program_saves_while_this_one_is_written_is_asked_about() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("a.txt");
+    let written = |path: &Path| std::fs::write(path, "theirs").expect("write");
+    let removed = |path: &Path| std::fs::remove_file(path).expect("remove");
+    type Row = (fn(&Path), Option<&'static str>);
+    let rows: [Row; 2] = [(written, Some("theirs")), (removed, None)];
+    for (meanwhile, left) in rows {
+        std::fs::write(&path, "old").expect("write");
+        let look_at = Look {
+            path: path.clone(),
+            unchanged: Some(Stamp::of(&path)),
+            beside: None,
+            rescued: None,
+            read_only: false,
+            taken: false,
+            bytes: Some(b"new".to_vec()),
+        };
+        BEFORE_WRITE.set(Some(meanwhile));
+        let found = look(look_at, &Wrote::default(), &Step::default());
+        assert!(matches!(found, Found::Changed(now) if now.is_some() == left.is_some()));
+        assert_eq!(std::fs::read_to_string(&path).ok().as_deref(), left);
+    }
 }
 
 fn seen(stamp: Option<Stamp>) -> Option<crate::Seen> {
