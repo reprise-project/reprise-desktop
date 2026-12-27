@@ -983,21 +983,26 @@ impl State {
             return;
         }
         let sym = self.with_xkb(|xkb, _| xkb.key_get_one_sym(code).raw());
-        let mut field = None;
-        (self.seat.text_input()).with_active_text_input(|ti, _| field = Some(ti.id()));
         // The keyring's prompt hides its text and does not say so.
-        let prompter = (self.client_hearing_keys())
-            .and_then(|s| self.surface_pid(&s))
-            .is_some_and(crate::mapfocus::runs_prompter);
+        let secret = self.client_takes_password()
+            || (self.client_hearing_keys())
+                .and_then(|s| self.surface_pid(&s))
+                .is_some_and(crate::mapfocus::runs_prompter);
         let ime = &mut self.ime;
         if let Some(compose) = ime.compose.as_mut() {
-            let ti = field.and_then(|id| ime.cursors.get(&id));
-            compose.chord(sym, prompter || ti.is_some_and(|ti| ti.secret));
+            compose.chord(sym, secret);
         }
         if let Some((field, compose)) = ime.own_compose.as_mut() {
             let drawn = ime.drawn.as_ref().filter(|d| d.editor == field.editor);
             compose.chord(sym, drawn.is_some_and(|d| d.spot.secret));
         }
+    }
+
+    /// The field with the keyboard is a client's that says it hides what is typed ([`hides_text`]).
+    pub fn client_takes_password(&self) -> bool {
+        let mut field = None;
+        (self.seat.text_input()).with_active_text_input(|ti, _| field = Some(ti.id()));
+        field.and_then(|id| self.ime.cursors.get(&id)).is_some_and(|ti| ti.secret)
     }
 
     /// The keyboard went to another field: a sequence begun in the last one ends.
