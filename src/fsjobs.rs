@@ -515,7 +515,8 @@ impl State {
             if let Some(changing) = watch.give_up() {
                 log::warn!("fsjobs: {} gave up after {deadline:?}", action.title);
                 let text = action.not_responding(changing);
-                state.open_dialog(crate::dialog::Dialog::error(&action.title, text));
+                let d = crate::dialog::Dialog::error(&action.title, text);
+                state.as_of(queued, |state| state.open_dialog(d));
             }
         });
         let work = gated(gate, late, work);
@@ -614,6 +615,24 @@ mod tests {
         h.state.spawn_job(|| Box::new(|_: &mut State| panic!("a bug")));
         h.state.turns.input_to(None);
         assert_eq!(h.state.new_launch().turns, h.state.turns.count());
+    }
+
+    #[test]
+    fn the_box_at_an_actions_deadline_leaves_the_keyboard_with_a_prompt() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        setup(&mut h.state);
+        h.state.fsjobs.deadline = Some(Duration::from_millis(1));
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut p, "reprise.polkit", 300, 150);
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        assert!(h.state.spawn_fs_action(Action::reads("Open"), move |_| {
+            let _ = wait.recv();
+            Box::new(|_: &mut State| {})
+        }));
+        h.until("the box", |s| !s.dialogs.views.is_empty());
+        assert_eq!(h.state.focused, Some(prompt.id));
+        drop(go);
     }
 
     #[test]

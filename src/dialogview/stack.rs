@@ -56,6 +56,10 @@ impl State {
             }
             return None;
         }
+        // It comes by itself, so a prompt keeps the keyboard.
+        if self.turns.answers_job() && self.front_prompt().is_some() {
+            return self.open_dialog_behind(d);
+        }
         let same = self.dialogs.views.iter().position(|v| v.dialog.identity() == d.identity());
         match same {
             Some(i) => {

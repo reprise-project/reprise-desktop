@@ -430,6 +430,11 @@ impl Turns {
         self.act.unwrap_or(self.count)
     }
 
+    /// Whether the answer of a job runs now ([`State::as_of`]).
+    pub fn answers_job(&self) -> bool {
+        self.act.is_some()
+    }
+
     /// Where the turns stand as a job is queued.
     pub fn queued(&self) -> Queued {
         Queued { act: self.at_act(), count: self.count, prompts: self.prompts }
