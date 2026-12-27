@@ -588,9 +588,11 @@ fn a_key_answers_from_no_button_before_each_row_above_it_showed_whole() {
             let mut presses = 0;
             loop {
                 let ((top, height), shown) = (view_of(&f), shows(&f, allow));
-                let e = f.key(key());
-                assert_eq!(e, if shown { Event::Pressed(allow) } else { Event::Redraw }, "{case}");
+                assert_eq!(f.key(key()), Event::Redraw, "{case}");
                 if shown {
+                    let fit = f.fit.as_mut().unwrap();
+                    fit.moved_at = fit.moved_at.map(|t| t - CONSENT_ARM);
+                    assert_eq!(f.key(key()), Event::Pressed(allow), "{case}: it showed a while");
                     break;
                 }
                 let step = view_of(&f).0 - top;

@@ -201,11 +201,10 @@ impl Form {
     /// Button `i`, which has the focus. One scrolled out of view shows first, so that all above it
     /// went by; the default answers from anywhere.
     fn press_by_key(&self, i: usize) -> Event {
-        let hidden =
-            (self.fit.as_ref()).is_some_and(|fit| fit.scrolls_buttons() && fit.hides_focus(self));
-        match hidden && self.default_button() != Some(i) {
-            true => Event::Redraw,
-            false => Event::Pressed(self.items[i].id),
+        let ready = self.fit.as_ref().is_none_or(|fit| fit.lets_press(self));
+        match ready || self.default_button() == Some(i) {
+            true => Event::Pressed(self.items[i].id),
+            false => Event::Redraw,
         }
     }
 

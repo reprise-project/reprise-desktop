@@ -406,10 +406,21 @@ fn a_launcher_box_taller_than_the_screen_scrolls_whole_and_allows_only_once_its_
     let form = app.drop_form(win).expect("the box stays up").form;
     assert!(form.fit.as_ref().unwrap().offset().1 > 0);
     let reply = app.event(win, repriseapp::Event::Key(allow.clone()), &mut ctx);
-    assert!(reply.spawn.is_empty() && app.drop_form(win).is_some(), "held, it does no more");
-    app.event(win, repriseapp::Event::KeyUp(allow.clone()), &mut ctx);
-    let reply = app.event(win, repriseapp::Event::Key(allow), &mut ctx);
-    assert_eq!(reply.spawn.len(), 1, "and presses it once it shows");
+    assert_eq!(reply, repriseapp::Reply::none(), "held, it does no more");
+    app.event(win, repriseapp::Event::KeyUp(allow), &mut ctx);
+    // As the host does for a wheel that the form left.
+    let wheel = |app: &mut crate::Lazy, rows| {
+        let form = app.drop_form(win).expect("the box stays up").form;
+        form.with_fit(|fit, form| fit.wheel(form, rows));
+        form.rect(BUTTON_IDS[0]).expect("Allow Launching")
+    };
+    for (rows, starts) in [(-9, 0), (0, 1)] {
+        let r = wheel(&mut app, 100);
+        app.event(win, super::press_at(r.x + 9, r.y + 9, 0), &mut ctx);
+        wheel(&mut app, rows);
+        let reply = app.event(win, super::release_at(r.x + 9, r.y + 9), &mut ctx);
+        assert_eq!(reply.spawn.len(), starts, "let go after {rows} rows");
+    }
     repriseapp::set_dialog_room(None);
 }
 

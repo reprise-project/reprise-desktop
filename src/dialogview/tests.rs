@@ -580,6 +580,8 @@ fn a_launcher_box_taller_than_the_screen_answers_from_a_button_only_once_it_show
     assert!(shown > 0, "Alt+L shows Allow Launching first");
     assert!(h.state.key_input.field_repeat.is_none(), "held, it does no more");
     h.key(KEY_L, false);
+    h.tap_key(KEY_L);
+    assert_eq!(scrolled(&h).0, shown, "it has only just come into view");
     h.key(KEY_LEFTALT, false);
     h.tap_key(KEY_PAGEUP);
     assert_eq!(scrolled(&h).0, 0);
