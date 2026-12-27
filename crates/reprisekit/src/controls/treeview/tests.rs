@@ -745,6 +745,23 @@ fn render_treeview() {
 }
 
 #[test]
+fn the_rename_box_grows_with_what_an_input_method_composes() {
+    let theme = Theme::default();
+    let mut tv = tree();
+    let field = |tv: &TreeView, composed: &str| {
+        let (lay, text, px) = laid(tv, 400, 200);
+        let mut c = Canvas::new(400, 200);
+        c.set_preedit(crate::textedit::Preedit::new(composed.into(), 0, 0));
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), tv, &lay, None, px);
+        c.take_spot().expect("the box reports its field").field
+    };
+    tv.begin_edit(vec![0, 0]);
+    let composing = field(&tv, "nihao");
+    tv.edit.as_mut().expect("the box").1 = TextEdit::new("My Documentsnihao", false);
+    assert_eq!(composing, field(&tv, ""));
+}
+
+#[test]
 fn a_blue_trees_lit_bar_part_draws_hot() {
     use crate::classic::widgets::{Axis, ScrollHit};
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);

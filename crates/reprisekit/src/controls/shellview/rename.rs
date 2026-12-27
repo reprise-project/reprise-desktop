@@ -60,7 +60,7 @@ pub(crate) fn draw_rename(
     };
     let box_r = line_box(label, ed, text, px, p.text, p.s);
     let caret = Caret::new(p.active, c.caret_on());
-    listview::draw_rename_box(c, text, p, ed, box_r, px, caret);
+    listview::draw_fitted_rename_box(c, text, p, ed, box_r, px, caret);
 }
 
 /// The rename box over entry `i`'s label in Thumbnails and Tiles (`label` in `c`'s device px):
