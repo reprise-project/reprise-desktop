@@ -165,18 +165,14 @@ impl ShmTextures {
     }
 
     /// Call before an output's frame callbacks: a client that has its buffer back needs no second
-    /// one. What no output `shows` (by the root of its tree) stays, since no frame would upload it.
-    pub fn upload_shown(
-        &mut self,
-        renderer: &mut GlesRenderer,
-        shows: impl Fn(&WlSurface) -> bool,
-    ) {
+    /// one. `takes` hears the root of each waiting surface's tree; what it leaves out waits on.
+    pub fn upload(&mut self, renderer: &mut GlesRenderer, takes: impl Fn(&WlSurface) -> bool) {
         if self.zero.is_some() {
             return;
         }
         let ready: Vec<WlSurface> = (self.committed.values())
             .filter_map(|weak| weak.upgrade().ok())
-            .filter(|s| shows_shm(s) && shows(&root_of(s)))
+            .filter(|s| shows_shm(s) && takes(&root_of(s)))
             .collect();
         if ready.is_empty() {
             return;
@@ -681,10 +677,10 @@ mod tests {
         let window = h.bare_surface_drawn(&mut c, 8, 8);
         shm.committed(&mut renderer, &window);
         shm.update(&mut renderer);
-        shm.upload_shown(&mut renderer, |_| false);
+        shm.upload(&mut renderer, |_| false);
         h.roundtrip(&mut c);
         assert_eq!(c.side.buffers_released, 0, "no frame drew it, none shows it");
-        shm.upload_shown(&mut renderer, |s| *s == window);
+        shm.upload(&mut renderer, |s| *s == window);
         h.roundtrip(&mut c);
         assert_eq!(c.side.buffers_released, 1);
         let ctx = renderer.context_id();

@@ -1405,14 +1405,10 @@ mod tests {
 
     #[test]
     fn a_tab_behind_another_is_suspended_until_it_shows() {
-        use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as Xdg;
         let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let a = h.map_toplevel(&mut c, "a", 300, 200).id;
         let b = h.map_toplevel(&mut c, "b", 300, 200).id;
-        let suspended = |h: &crate::harness::Harness, w| {
-            let t = h.state.win(w).unwrap().xdg().unwrap().clone();
-            t.with_pending_state(|p| p.states.contains(Xdg::Suspended))
-        };
+        let suspended = |h: &crate::harness::Harness, w| h.state.win(w).unwrap().suspended();
         h.state.join_tabs(b, a, 1, true);
         h.roundtrip(&mut c);
         assert!(suspended(&h, a));
