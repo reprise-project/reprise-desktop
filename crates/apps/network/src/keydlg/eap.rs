@@ -49,8 +49,7 @@ const PKEY_Y: i32 = CERT_Y + PITCH;
 const PKEY_PW_Y: i32 = PKEY_Y + PITCH;
 const SHOW_Y: i32 = PKEY_PW_Y + FIELD_H + 7;
 const REMEMBER_Y: i32 = SHOW_Y + CHECK + 6;
-const CAPS_Y: i32 = REMEMBER_Y + CHECK + 6;
-const STATUS_Y: i32 = CAPS_Y + LINE_H;
+const STATUS_Y: i32 = REMEMBER_Y + CHECK + 6 + LINE_H;
 
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
@@ -127,7 +126,7 @@ impl EapDialog {
             secret("pkey_pw", PKEY_PW_Y),
             Item::check("show", FIELD_X, SHOW_Y, &tr!("eap-show")),
             Item::check("remember", FIELD_X, REMEMBER_Y, &tr!("eap-remember")).checked(true),
-            crate::caps_note(MARGIN, CAPS_Y, TEXT_W),
+            crate::caps_note(MARGIN, SHOW_Y, LABEL_W),
             super::status(STATUS_Y, TEXT_W, 1),
             Item::push_button("connect", CONNECT_X, BTN_Y, &tr!("folder-connect"))
                 .enabled(false)
@@ -511,7 +510,7 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
     for it in &mut form.items {
         let r = &mut it.rect;
         match it.id {
-            "intro" | "warning" | crate::CAPS | "status" => r.width = TEXT_W - narrow,
+            "intro" | "warning" | "status" => r.width = TEXT_W - narrow,
             "ca" | "cert" | "pkey" => r.width = PATH_W - narrow,
             "ca_browse" | "cert_browse" | "pkey_browse" => r.x = BROWSE_X - narrow,
             "connect" => r.x = CONNECT_X - narrow,
@@ -589,6 +588,8 @@ mod tests {
             let mut d = dialog();
             tick_no_ca(&mut d);
             pick(&mut d, "method", 1);
+            d.form.focus_id("password");
+            crate::show_caps_note(&mut d.form, crate::CAPS, true);
             let mut domain = dialog();
             tick(&mut domain, "system_ca");
             let mut asked =
@@ -889,6 +890,25 @@ mod tests {
         for asked in [None, Some(false), Some(true)] {
             let lines = intro_lines(&"x".repeat(32), asked).len() as i32;
             assert!(lines <= INTRO_LINES, "{asked:?}: {lines} lines");
+        }
+    }
+
+    #[test]
+    fn at_200_percent_the_caps_lock_note_shows_on_a_screen_of_1080_lines() {
+        let theme = reprisekit::theme::Theme::default().with_text_size(200);
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+        for (method, secret) in [(0, "password"), (2, "pkey_pw")] {
+            let mut d = dialog();
+            pick(&mut d, "method", method);
+            d.form.focus_id(secret);
+            crate::show_caps_note(&mut d.form, crate::CAPS, true);
+            d.form.drawn_with(&theme.paint());
+            // What Glass's title bar and taskbar leave.
+            d.fit.fit(&mut d.form, (2 * CLIENT.0, 960), &text, theme.fonts.size_px);
+            let note = d.form.item(crate::CAPS).map(|it| d.form.flowed(it)).unwrap();
+            let r = d.form.units().rect(note);
+            let clip = d.fit.clip(&d.form);
+            assert_eq!(clip.intersect(&r), r, "{secret}: {clip:?}");
         }
     }
 
