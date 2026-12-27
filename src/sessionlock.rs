@@ -281,6 +281,8 @@ impl SessionLockHandler for State {
             log::warn!("session lock: ignored an unlock from a locker that holds no lock");
             return;
         };
+        // Before a window has the keyboard: it is told of the keys that are down.
+        crate::console::keys::let_go(self);
         release(self, c, false);
         log::info!("session lock: the locker unlocked");
         crate::lockview::unlock(self);
@@ -592,6 +594,30 @@ mod tests {
         lock.unlock_and_destroy();
         h.roundtrip(&mut c);
         assert!(!h.state.console_locked());
+    }
+
+    #[test]
+    fn a_key_down_as_the_locker_unlocks_is_told_to_no_window() {
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
+        let mut l = h.connect();
+        let (lock, _surface) = h.map_lock_surface(&mut l);
+        h.run_for(2300);
+        h.key(KEY_A, true);
+        h.roundtrip(&mut l);
+        assert_eq!(l.side.keys, [(KEY_A, true)]);
+        let enters = c.side.enters;
+        lock.unlock_and_destroy();
+        h.roundtrip(&mut l);
+        h.roundtrip(&mut c);
+        assert_eq!(l.side.keys, [(KEY_A, true), (KEY_A, false)]);
+        assert_eq!(c.side.enters, enters + 1, "the window has the keyboard back");
+        assert!(c.side.enter_keys.is_empty());
+        c.side.keys.clear();
+        h.key(KEY_A, false);
+        h.tap_key(KEY_B);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.keys, [(KEY_B, true), (KEY_B, false)]);
     }
 
     #[test]
