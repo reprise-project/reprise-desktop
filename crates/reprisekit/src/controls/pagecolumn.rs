@@ -332,9 +332,7 @@ pub fn draw_sheet(
         }
         let (ax, ay) = (at.x, at.y);
         if (at.width as usize, at.height as usize) == (w, h) {
-            c.compose_device(at.intersect(&r), |x, y| {
-                pic.pixels[(y - ay) as usize * w + (x - ax) as usize]
-            });
+            c.compose_canvas(at.intersect(&r), pic, (ax, ay), |_, _| PAPER.argb());
             return;
         }
         let along = |v: i32, len: i32, n: usize| (v as usize * n / len as usize).min(n - 1);

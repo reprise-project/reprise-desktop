@@ -1302,6 +1302,30 @@ fn rows_compose_as_device_pixels_do_asking_one_colour_a_row() {
 }
 
 #[test]
+fn a_canvas_composes_as_its_device_pixels_do_over_what_lies_under_them() {
+    let mut src = Canvas::new(30, 9);
+    for (i, px) in src.pixels.iter_mut().enumerate() {
+        let clear = [0x8040_4040, 0x0000_0000][i % 2];
+        *px = if i / 30 % 3 == 1 && i % 7 < 3 { clear } else { 0xFF00_0000 | i as u32 };
+    }
+    let under = |x: i32, y: i32| 0xFF90_A000 | (x * 7 + y) as u32;
+    for scale in [1, 2] {
+        for (ox, oy) in [(2, 1), (-3, -2), (50, 0)] {
+            let to = Rect::new(ox, oy, 30, 9);
+            let mut copied = Canvas::with_scale(20, 6, scale).filled(Color::rgb(0x90, 0xA0, 0xB0));
+            let mut pixels = copied.clone();
+            let clip = Rect::new(1, 1, 15, 4);
+            copied.with_clip(clip, |c| c.compose_canvas(to, &src, (ox, oy), under));
+            pixels.with_clip(clip, |c| {
+                c.compose_device(to, under);
+                c.compose_device(to, |x, y| src.pixels[((y - oy) * 30 + x - ox) as usize]);
+            });
+            assert_eq!(copied, pixels, "scale {scale}, at ({ox}, {oy})");
+        }
+    }
+}
+
+#[test]
 fn the_parts_around_a_hole_cover_the_rest_once() {
     let r = Rect::new(2, 1, 10, 8);
     for hole in [
