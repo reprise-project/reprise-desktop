@@ -4408,14 +4408,14 @@ fn a_file_system_without_noreplace_links_a_free_name_and_never_renames_over() {
     for errno in [libc::EINVAL, libc::ENOSYS] {
         for from in [&from, &folder] {
             let from = c_path(from).unwrap();
-            let refused = rename_free_by(renames(errno), (cwd(), &from), (cwd(), &to));
+            let refused = rename_free_by(renames(errno), (cwd(), &from), (cwd(), &to), false);
             assert_eq!(refused.unwrap_err().raw_os_error(), Some(libc::EEXIST));
         }
     }
     assert_eq!(fs::read(&taken).unwrap(), b"theirs");
     let rename = renames(libc::EINVAL);
     let to = c_path(&free).unwrap();
-    rename_free_by(rename, (cwd(), &from_c), (cwd(), &to)).unwrap();
+    rename_free_by(rename, (cwd(), &from_c), (cwd(), &to), false).unwrap();
     assert_eq!(fs::read(&free).unwrap(), b"ours");
     assert!(!from.exists());
 }
@@ -4505,7 +4505,8 @@ fn a_file_system_without_noreplace_or_links_takes_the_name_before_the_file_does(
         };
         let put = || {
             let (from, to) = (c_path(&from).unwrap(), c_path(&to).unwrap());
-            rename_free_by(rename, (cwd(), &from), (cwd(), &to)).map_err(|e| e.raw_os_error())
+            rename_free_by(rename, (cwd(), &from), (cwd(), &to), false)
+                .map_err(|e| e.raw_os_error())
         };
         let done = std::thread::scope(|s| {
             if case != SAVED {
@@ -4552,7 +4553,7 @@ fn a_rename_on_an_smb_share_replaces_no_file_though_the_share_would() {
     near.file("a.txt", "ours");
     let [here, there] = [near.path(), far.path()].map(|dir| fs::File::open(dir).unwrap());
     let asked = |_| panic!("a move from another drive makes nothing on the share");
-    let refused = rename_free_by(asked, (here.as_fd(), &name), (there.as_fd(), &name));
+    let refused = rename_free_by(asked, (here.as_fd(), &name), (there.as_fd(), &name), false);
     assert_eq!(refused.unwrap_err().raw_os_error(), Some(libc::EXDEV));
 
     // No file can take the name first, so the share looks at least.
@@ -4564,7 +4565,7 @@ fn a_rename_on_an_smb_share_replaces_no_file_though_the_share_would() {
         Err(io::Error::from_raw_os_error(libc::EACCES))
     };
     let to = c_name(OsStr::new("to")).unwrap();
-    rename_free_by(asked, (dir.as_fd(), &to), (dir.as_fd(), &name)).unwrap_err();
+    rename_free_by(asked, (dir.as_fd(), &to), (dir.as_fd(), &name), false).unwrap_err();
     fs::set_permissions(t.path(), fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(flags.get(), libc::RENAME_NOREPLACE);
 }

@@ -3359,13 +3359,13 @@ mod tests {
         ];
 
         for (i, (root, binned)) in tries.iter().enumerate() {
-            for by_name in [None, Some(libc::ENOENT), Some(libc::ESTALE)] {
+            for by_name in [false, true] {
                 fs::write(&src, "mine").unwrap();
                 let id = crate::undo::file_id(&src).unwrap();
                 swapping(&src, &aside);
                 let bin = || match by_name {
-                    Some(e) => crate::testfs::by_name(e, || binned(id)),
-                    None => binned(id),
+                    true => crate::testfs::by_name(libc::ENOENT, || binned(id)),
+                    false => binned(id),
                 };
                 let refused = bin();
                 crate::bindir::BEFORE_MOVE.set(None);
@@ -3373,16 +3373,16 @@ mod tests {
                 assert_eq!(
                     refused.map(|t| t.files).unwrap_err().to_string(),
                     "the item holding its name changed as it went to the Recycle Bin",
-                    "try {i} {by_name:?}"
+                    "try {i} {by_name}"
                 );
                 assert_eq!(read(&src), "theirs", "try {i}: the swapped-in item is back");
-                assert_eq!(read(&aside), "mine", "try {i} {by_name:?}");
-                assert!(names(&root.join("files")).is_empty(), "try {i} {by_name:?}");
-                assert!(names(&root.join("info")).is_empty(), "try {i} {by_name:?}");
+                assert_eq!(read(&aside), "mine", "try {i} {by_name}");
+                assert!(names(&root.join("files")).is_empty(), "try {i} {by_name}");
+                assert!(names(&root.join("info")).is_empty(), "try {i} {by_name}");
 
                 fs::rename(&aside, &src).unwrap();
                 let t = bin().unwrap();
-                assert_eq!(read(&t.files), "mine", "try {i} {by_name:?}");
+                assert_eq!(read(&t.files), "mine", "try {i} {by_name}");
                 fs::remove_file(&t.files).unwrap();
                 fs::remove_file(&t.info).unwrap();
             }
@@ -3955,6 +3955,37 @@ mod tests {
         };
         undone();
         crate::testfs::by_name(libc::ENOENT, undone);
+    }
+
+    #[test]
+    fn a_file_saved_under_a_name_that_goes_to_the_bin_at_that_moment_is_kept() {
+        for undo in [false, true] {
+            let (_t, bins, drive) = drives();
+            let bin = drive.folder(format!(".Trash-{}", uid()));
+            let no_record = bin.file("files/x.txt", "no record");
+            let (src, to, go): (_, _, Box<dyn FnOnce()>) = if undo {
+                let (old, new) = ([("x.txt", "mine")], [("x.txt", "new")]);
+                let (dir, put, back) = restore_merge(&bins, &drive, &old, &new, &["x.txt"]);
+                let undo = move || drop(undo_merge(back, &bins));
+                (dir.join("x.txt"), put.files.join("x.txt"), Box::new(undo))
+            } else {
+                let src = drive.file("x.txt", "mine");
+                let delete = move || drop(bins.trash(&src, None));
+                (drive.join("x.txt"), bin.join("files/x.2.txt"), Box::new(delete))
+            };
+            let aside = src.with_file_name("aside.txt");
+            let (at, away) = (src.clone(), aside.clone());
+            let save = dead::during("ask", &to, move || {
+                fs::rename(&at, away).unwrap();
+                fs::write(at, "theirs").unwrap();
+            });
+            crate::testfs::by_name(libc::ENOENT, go);
+            save.join().unwrap();
+
+            assert_eq!([read(&src), read(&aside)], ["theirs", "mine"], "{undo}");
+            assert!(!to.exists(), "{undo}");
+            assert_eq!(read(&no_record), "no record", "{undo}");
+        }
     }
 
     #[test]

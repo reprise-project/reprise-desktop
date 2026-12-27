@@ -2,8 +2,8 @@
 //! Restore of a Recycle Bin goes through here.
 
 use crate::ops::at::{
-    c_name, c_path, create_at, cwd, is_held, mkdir_at, open_at, open_dir, rename_free, stat_at,
-    stat_fd,
+    c_name, c_path, create_at, cwd, is_held, mkdir_at, open_at, open_dir, rename_free, rename_into,
+    stat_at, stat_fd,
 };
 use crate::ops::{Mount, sync_each};
 use crate::progress::Meter;
@@ -365,7 +365,7 @@ impl BinDir {
                     // folder's size with that folder alone.
                     sync_each(&[info.join(&record_name), info])
                 })
-                .and_then(|()| rename_free(dir, name, files.as_fd(), &to));
+                .and_then(|()| rename_into((dir, name), (files.as_fd(), &to), true));
             match moved {
                 Ok(())
                     if stat_at(files.as_fd(), &to)
