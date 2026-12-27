@@ -429,6 +429,9 @@ fn the_shortcut_list_follows_its_thumb_and_the_wheel() {
     let (x, y) = (lay.body.x + 8, lay.body.y + 8);
     send(&mut a, &mut ctx, PointerInput::Scroll { x, y, rows: -1 });
     assert_eq!(top(&mut a), end - 1);
+    a.shortcuts.resize_column(0, rect.width);
+    send(&mut a, &mut ctx, PointerInput::ScrollAcross { x, y, cols: 2 });
+    assert_eq!(a.shortcuts.left, 2 * reprisekit::pointer::COLUMN_PX);
 }
 
 #[test]

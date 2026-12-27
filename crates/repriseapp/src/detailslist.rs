@@ -32,6 +32,7 @@ pub fn list_input(ev: &Event) -> Option<listview::Input> {
         PointerInput::Motion { x, y } => listview::Input::Motion(x, y),
         PointerInput::Release { x, y, button: BTN_LEFT, .. } => listview::Input::Release(x, y),
         PointerInput::Scroll { x, y, rows } => listview::Input::Scroll(x, y, rows),
+        PointerInput::ScrollAcross { x, y, cols } => listview::Input::ScrollAcross(x, y, cols),
         _ => return None,
     })
 }
@@ -417,7 +418,6 @@ impl<R: Rows + Default> List<R> {
 
     pub fn draw(&self, c: &mut Canvas, r: Rect, ctx: &Ctx) {
         let lay = self.layout(r, ctx);
-        c.report_across(lay.hscroll);
         listview::draw(
             c,
             &ctx.text,

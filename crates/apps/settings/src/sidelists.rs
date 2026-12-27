@@ -1,6 +1,7 @@
 use crate::registry::Page;
 use crate::{SettingsApp, defaultspage, pages, registry};
-use repriseapp::{Ctx, Reply};
+use repriseapp::detailslist::list_input;
+use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::form;
 use reprisekit::controls::listview::{self, IconRows, ListView, Took};
 use reprisekit::controls::metrics::ControlMetrics;
@@ -344,11 +345,12 @@ impl SettingsApp {
         [&mut self.list, &mut self.shortcuts, &mut self.types, &mut self.permissions]
     }
 
-    pub(crate) fn list_wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Reply {
+    /// A wheel turned either way at (`x`, `y`).
+    pub(crate) fn list_wheel(&mut self, x: i32, y: i32, ev: &Event, ctx: &Ctx) -> Reply {
         if !self.over_side_list(x, y, ctx) {
             return Reply::none();
         }
-        let ev = listview::Input::Scroll(x, y, rows);
-        self.list_pointer(ev, &ctx.forms().controls()).unwrap_or_else(Reply::none)
+        let took = list_input(ev).and_then(|i| self.list_pointer(i, &ctx.forms().controls()));
+        took.unwrap_or_else(Reply::none)
     }
 }

@@ -339,7 +339,6 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
         ex.sv.bars.lit(),
         px,
     );
-    c.report_across(sl.hscroll);
     if let Some(shell) = ex.shell_layout(ctx) {
         draw_shell(ex, c, ctx, &shell);
         draw_overlays(ex, c, ctx, &sl);
@@ -366,7 +365,6 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
                 ex.tree.bars.lit(),
                 px,
             );
-            c.report_across(tl.hscroll);
         }
     }
     // Carries the pane's background over the view's left ring.
@@ -449,7 +447,6 @@ fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, sl: &ShellLayout) {
         explorerbar::draw(c, &ctx.text, &paint, &ex.explorer_bar, bl, px);
         let tl = treeview::layout(&ex.tree, &ctx.text, px, tree, &cm);
         treeview::draw(c, &ctx.text, &paint, &ex.tree, &tl, ex.tree.bars.lit(), px);
-        c.report_across(tl.hscroll);
     }
     if let Some(r) = sl.details.filter(|r| c.reaches(*r)) {
         let dl = detailspane::layout(&ex.details, &ctx.text, px, r, &cm);

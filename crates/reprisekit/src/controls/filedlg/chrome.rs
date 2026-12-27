@@ -1529,13 +1529,11 @@ impl FileDlg {
             let shell = item::pane(&band, self.focus == Focus::Shell);
             shellview::draw(c, text, &shell, &self.shell, &lay.shell, None, px);
         });
-        c.report_across(lay.shell.hscroll);
         if let (Some(bl), Some(tl)) = (&ch.pane, &ch.tree) {
             explorerbar::draw(c, text, &band, &pane_bar(bl.body.width), bl, px);
             let tree = &self.chrome.tree;
             let pane = item::pane(&band, self.focus == Focus::NavPane);
             treeview::draw(c, text, &pane, tree, tl, tree.bars.lit(), px);
-            c.report_across(tl.hscroll);
         }
         let menu = self.context.as_ref().map(|c| c.of);
         let mut bar = self.chrome.bar.clone();
