@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/reprise-project/reprise-ci:2026-12-27-7da33dff81b5
+      image: ghcr.io/reprise-project/reprise-ci:2026-12-27-de0f2206f951
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     container:
-      image: ghcr.io/reprise-project/reprise-ci:2026-12-27-7da33dff81b5
+      image: ghcr.io/reprise-project/reprise-ci:2026-12-27-de0f2206f951
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -95,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/reprise-project/reprise-ci:2026-12-27-7da33dff81b5
+      image: ghcr.io/reprise-project/reprise-ci:2026-12-27-de0f2206f951
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
