@@ -1745,22 +1745,37 @@ fn find_zip(
     m: &Meter,
     stay: bool,
 ) -> std::io::Result<(std::fs::File, std::fs::Metadata)> {
+    let mut looks = 0;
+    let look = || {
+        looks += 1;
+        #[cfg(test)]
+        if looks > 1 {
+            tests::reached(zip, tests::Hook::Missing);
+        }
+        open_zip(zip)
+    };
+    match once_there(look, || m.cancelled()) {
+        Ok(_) if stay && looks > 1 => Err(std::io::Error::other(tr!("archive-update-changed"))),
+        found => found,
+    }
+}
+
+/// What `look` finds, asked again until [`GONE_AFTER`] or `stop` while nothing has the name.
+pub(crate) fn once_there<T>(
+    mut look: impl FnMut() -> std::io::Result<T>,
+    stop: impl Fn() -> bool,
+) -> std::io::Result<T> {
     let mut since = None;
     loop {
-        match open_zip(zip) {
+        match look() {
             Err(e)
                 if e.kind() == std::io::ErrorKind::NotFound
-                    && !m.cancelled()
+                    && !stop()
                     && since.get_or_insert_with(Instant::now).elapsed() < GONE_AFTER =>
             {
-                #[cfg(test)]
-                tests::reached(zip, tests::Hook::Missing);
                 std::thread::sleep(HELD_EVERY);
             }
-            Ok(_) if stay && since.is_some() => {
-                return Err(std::io::Error::other(tr!("archive-update-changed")));
-            }
-            opened => return opened,
+            found => return found,
         }
     }
 }

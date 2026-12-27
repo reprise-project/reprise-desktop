@@ -1310,6 +1310,16 @@ impl Listings {
     /// `archive`'s entries, listed again only when it changed. A listing started here cancels
     /// the one running, which [`Listings::cancel`] also stops.
     pub fn entries(&self, archive: &Path) -> Listed {
+        let look = || {
+            let there = std::fs::metadata(archive);
+            #[cfg(test)]
+            if there.is_err() {
+                crate::testfs::dead::at("missing", archive);
+            }
+            there
+        };
+        // Another computer that puts a new zip in its place takes the name away for a moment.
+        let _ = crate::zipwrite::once_there(look, || false);
         self.listing(archive).unwrap_or_else(|| Err(Failure::Cancelled.why()))
     }
 
@@ -3295,7 +3305,14 @@ pub(crate) mod tests {
             "the failure is kept for a visit back"
         );
         drop(inner);
-        assert_eq!(l.entries(&t.path().join("gone.zip")).unwrap_err(), tr!("archive-missing"));
+        let gone = t.path().join("gone.tar");
+        assert_eq!(l.entries(&gone).unwrap_err(), tr!("archive-missing"));
+        let back = crate::testfs::dead::during("missing", &gone, {
+            let (tar, gone) = (t.path().join("0.tar"), gone.clone());
+            move || std::fs::rename(tar, gone).unwrap()
+        });
+        l.entries(&gone).expect("it is there again before a second is over");
+        back.join().unwrap();
     }
 
     #[test]
