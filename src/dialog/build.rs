@@ -608,6 +608,11 @@ impl Dialog {
         Dialog::error(address, text)
     }
 
+    /// The Run box stays open under it.
+    pub fn run_no_opener(address: &str) -> Dialog {
+        Dialog::error(address, tr!("dlg-run-no-opener", address = address))
+    }
+
     /// A command line and a desktop entry's `Exec` hold text only, so a program whose name is not
     /// UTF-8 cannot be run from one.
     pub fn not_utf8_program(title: &str, path: &std::path::Path) -> Dialog {

@@ -1102,6 +1102,7 @@ impl State {
             .map_or(typed.clone(), |p| format!("'{}'", p.to_string_lossy().replace('\'', r"'\''")));
         let named = reprisefs::apps::named(&self.app_index, cmd).map(|i| self.app_index[i].clone());
         let web = bare_address(&address);
+        let own = own_address(&address).filter(|_| named.is_none());
         let below = below_home(cmd).filter(|_| named.is_none() && web.is_none());
         let cmd = &below.unwrap_or_else(|| cmd.clone());
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
@@ -1112,13 +1113,21 @@ impl State {
         let mime = (whole.as_ref().and_then(|d| d.file_name()))
             .and_then(|n| self.with_mime(|db| db.mime_of_name(&n.to_string_lossy())));
         let archives = folder.as_deref().map_or_else(Vec::new, |d| self.archives_above(d));
-        let apps = match archives.is_empty() {
+        let apps = match archives.is_empty() && own.is_none() {
             true => Vec::new(),
             false => self.app_index.clone(),
         };
         let cmd = cmd.to_string();
         let terminal = self.config.terminal.clone();
         self.check_run_line(typed, from, move || {
+            if let Some((handler, address)) = own {
+                if reprisefs::props::default_app(&handler, &apps).is_some() {
+                    return RunLine::Address(vec!["xdg-open".into(), address.into()]);
+                }
+                if web.is_none() {
+                    return RunLine::NoOpener(reprisefs::netshare::without_password(&address));
+                }
+            }
             let quoted = reprisefs::apps::unquoted(cmd.trim());
             // What `sh` would expand inside double quotes is its own to read.
             let expands = cmd.trim().starts_with('"') && cmd.contains(['$', '`', '\\']);
@@ -1239,6 +1248,7 @@ impl State {
             RunLine::OtherComputer(address, share) => {
                 Some(crate::dialog::Dialog::run_other_computer(address, share))
             }
+            RunLine::NoOpener(address) => Some(crate::dialog::Dialog::run_no_opener(address)),
             _ => None,
         };
         if let Some(d) = refused {
@@ -1261,7 +1271,10 @@ impl State {
             }
             RunLine::Named(app) => self.launch_entry(&app),
             RunLine::Address(argv) => self.spawn_argv_activated(&argv),
-            RunLine::Command | RunLine::Missing(_) | RunLine::OtherComputer(..) => {
+            RunLine::Command
+            | RunLine::Missing(_)
+            | RunLine::OtherComputer(..)
+            | RunLine::NoOpener(_) => {
                 self.spawn_command_activated(cmd);
             }
         }
@@ -1734,17 +1747,18 @@ enum RunLine {
     Instead(String),
     /// The Start menu entry the whole line names ([`reprisefs::apps::named`]).
     Named(Box<reprisefs::apps::AppEntry>),
-    /// What opens it when it is an address ([`address_line`]).
+    /// What opens it when it is an address ([`address_line`], [`own_address`]).
     Address(Vec<std::ffi::OsString>),
+    /// An address of a kind that no program opens.
+    NoOpener(String),
     /// A `file://` address of another computer, and the SMB address of the same.
     OtherComputer(String, String),
     /// Anything else, for `sh`.
     Command,
 }
 
-/// What Run does with `line` when all of it is an address: Explorer opens a server's, as it opens it
-/// typed there, and the browser a web page's. The box says why any other opens nothing: `sh` would
-/// write it to the journal with the password in it.
+/// What Run does with `line` when it is an address; None for an [`own_address`]. The box says why a
+/// broken one opens nothing: `sh` would write it to the journal with the password in it.
 fn address_line(line: &str) -> Option<RunLine> {
     use reprisefs::{dropdata, netshare};
     if let Some(server) = netshare::Address::parse(line) {
@@ -1761,7 +1775,21 @@ fn address_line(line: &str) -> Option<RunLine> {
     let word = shown.split_whitespace().next()?;
     let (scheme, _) = word.split_once("://")?;
     let named = |c: char| c.is_ascii_alphanumeric() || "+-.".contains(c);
-    (!scheme.is_empty() && scheme.chars().all(named)).then(|| RunLine::Missing(word.to_string()))
+    (!scheme.is_empty() && scheme.chars().all(named) && own_address(line).is_none())
+        .then(|| RunLine::Missing(word.to_string()))
+}
+
+/// The type a program registers for the scheme of `line`, and `line` with that scheme in small
+/// letters, when all of it is another program's address (`mailto:bob@nas`, `steam://run/1`).
+fn own_address(line: &str) -> Option<(String, String)> {
+    let typed = reprisefs::apps::uri_scheme(line)?;
+    let (scheme, rest) = (typed.to_ascii_lowercase(), &line[typed.len()..]);
+    let ours = ["file", "ssh"].contains(&scheme.as_str())
+        || reprisefs::netshare::SCHEMES.contains(&scheme.as_str());
+    let whole = rest.len() > 1 && !rest.contains(|c: char| c.is_whitespace() || c.is_control());
+    // One letter is a drive's.
+    (whole && !ours && scheme.len() > 1)
+        .then(|| (format!("x-scheme-handler/{scheme}"), format!("{scheme}{rest}")))
 }
 
 /// First parts of an app id (`org.gnome.Calculator`) that no usual host name starts with.
@@ -4895,15 +4923,53 @@ pub(crate) mod tests {
         let web = "https://example.com/a?b=c&d";
         assert_eq!(opened(web), *format!("xdg-open {web}"));
         assert_eq!(opened("smb://bob:pw@nas/a"), "reprise-explorer smb://bob@nas/a");
-        for line in ["/tmp", "firefox", "javascript:x", "A=smb://bob:pw@nas/a b"] {
+        for line in ["/tmp", "firefox", "steam://run/1", "A=smb://bob:pw@nas/a b"] {
             assert_eq!(address_line(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_run_address_of_a_programs_own_opens_in_it_or_says_that_none_does() {
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        let list = reprisefs::props::user_mimeapps().expect("a config home");
+        std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+        let text = "[Default Applications]\nx-scheme-handler/steam=steam.desktop\n";
+        std::fs::write(&list, text).unwrap();
+        let entry = "[Desktop Entry]\nType=Application\nName=Steam\nExec=steam %u\n";
+        let steam =
+            reprisefs::apps::parse_desktop(entry, &"steam.desktop".parse().unwrap()).unwrap();
+        let none = |address: &str| {
+            format!("Reprise cannot open '{address}': no installed program opens such addresses.")
+        };
+        for (line, starts, said) in [
+            ("steam://run/1", Some("xdg-open"), String::new()),
+            ("\"STEAM:run\"", Some("xdg-open"), String::new()),
+            ("mailto:bob@example.com?subject=a", None, none("mailto:bob@example.com?subject=a")),
+            ("rtsp://bob:pw@nas/a", None, none("rtsp://bob@nas/a")),
+        ] {
+            let mut h = run_box(line);
+            h.state.app_index = vec![steam.clone()];
+            tap(&mut h, KEY_ENTER);
+            h.until("the line is checked", |s| s.dialogs.checking.is_empty());
+            let box_text = h.state.dialogs.views.last().map(|v| v.dialog.text.clone());
+            assert_eq!(crate::spawn::recorded(), Vec::from_iter(starts), "{line}");
+            assert_eq!(box_text.unwrap_or_default(), said, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_line_that_starts_like_an_address_is_no_programs_own() {
+        for line in [r"C:\Games\a.exe", "steam:", "steam://run 1", "file:a", "smb:nas", "a/b:c"] {
+            assert_eq!(own_address(line), None, "{line}");
         }
     }
 
     #[test]
     fn a_run_address_nothing_opens_stays_in_the_box_without_its_password() {
         for (line, word) in [
-            ("webdav://bob:pw@nas/a", "webdav://bob@nas/a"),
+            ("sftp://bob:pw@nas:a/b", "sftp://bob@nas:a/b"),
             ("https://bob:pw@example.com and more", "https://bob@example.com"),
             ("file://localhost", "file://localhost"),
         ] {

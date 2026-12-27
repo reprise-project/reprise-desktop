@@ -415,6 +415,7 @@ fn bar_dialogs() -> Vec<Dialog> {
     vec![
         Dialog::run_not_found("a|b"),
         Dialog::run_other_computer("file://nas/a|b", "smb://nas/a|b"),
+        Dialog::run_no_opener("steam://a|b"),
         Dialog::ask_run("/d/a|b.sh".into(), ScriptOpen::Terminal, Program::Script, &q),
         Dialog::ask_open("/d/a|b.txt".into(), None, false, &q),
         Dialog::ask_mount("/d/a|b.iso".into()),

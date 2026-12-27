@@ -2064,7 +2064,7 @@ pub fn document_file(argv: &[OsString], dir: Option<&Path>) -> Result<Option<Doc
             let bytes = crate::trash::percent_decode(if path.is_empty() { "/" } else { path });
             (PathBuf::from(OsString::from_vec(bytes)), part.to_string())
         }
-        None if has_scheme(&text) => return Ok(None),
+        None if uri_scheme(&text).is_some() => return Ok(None),
         None => (PathBuf::from(file), String::new()),
     };
     let path = dir.map_or_else(|| path.clone(), |dir| dir.join(&path));
@@ -2103,14 +2103,13 @@ fn file_address(text: &str) -> Option<(&str, &str)> {
     })
 }
 
-/// Whether `text` starts with a URI scheme, by `xdg-open`'s rule.
-/// It reads a text of several lines line by line, so none of those counts as one.
-fn has_scheme(text: &str) -> bool {
-    !text.contains('\n')
-        && text.split_once(':').is_some_and(|(scheme, _)| {
-            scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-                && (scheme.chars()).all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
-        })
+/// The URI scheme `text` starts with, by `xdg-open`'s rule.
+/// It reads a text of several lines line by line, so none of those has one.
+pub fn uri_scheme(text: &str) -> Option<&str> {
+    let (scheme, _) = text.split_once(':').filter(|_| !text.contains('\n'))?;
+    let named = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c));
+    named.then_some(scheme)
 }
 
 /// `argv` in `terminal` for a `Terminal=true` entry. A document shortcut runs outside it.

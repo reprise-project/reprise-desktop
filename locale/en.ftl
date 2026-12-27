@@ -418,6 +418,8 @@ dlg-run-not-found = Reprise cannot find '{ $word }'. Make sure you typed the nam
 dlg-run-waits = The place that you typed has not answered yet. Reprise opens it as soon as it does. To open something else, type it now.
 # $address is a file:// address such as file://nas/share, $share the same as smb://nas/share.
 dlg-run-other-computer = Reprise cannot open '{ $address }': it names a file on another computer. To open a shared folder there, type { $share }.
+# $address is one that another program would open, such as mailto:bob@example.com or steam://run/1.
+dlg-run-no-opener = Reprise cannot open '{ $address }': no installed program opens such addresses.
 # The path is a program whose file name is not valid UTF-8.
 dlg-not-utf8 = Cannot use '{ $path }': its name is not valid UTF-8.
 dlg-rename-desktop-title = Rename Desktop
