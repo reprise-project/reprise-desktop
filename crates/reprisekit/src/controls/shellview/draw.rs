@@ -89,6 +89,9 @@ pub fn draw(
     if matches!(sv.mode, Mode::Details) {
         let (lv, lv_lay) = details_in(sv, lay);
         listview::draw(c, text, p, &lv, &lv_lay, bars, px);
+        if let (Some((_, ed)), Some((_, drawn))) = (&sv.edit, &lv.edit) {
+            ed.first.set(drawn.first.get());
+        }
         draw_band(c, p, sv, lv_lay.body);
         super::note::draw(c, text, p, sv, lay, px);
         return;
@@ -145,8 +148,9 @@ pub fn draw(
         };
         draw_list_row(c, text, p, &row, cell_s, visible_s, px);
         if editing && !label_area(cell_s, s, slot).intersect(&visible_s).is_empty() {
-            let label = label_rect(sv, lay, i, text, px);
-            draw_rename(c, text, p, sv, i, label.scaled(s), px);
+            let label = label_rect(sv, lay, i, text, px).scaled(s);
+            let to_edge = Rect { width: body_s.right() - label.x, ..label };
+            draw_rename(c, text, p, sv, i, to_edge, px);
         }
     }
     c.report_across(lay.hscroll);

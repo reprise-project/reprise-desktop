@@ -735,9 +735,9 @@ impl TreeView {
         self.edit = Some((path, ed));
     }
 
-    /// Border included, sized to its text; `None` without one or while its row is scrolled out of
-    /// the body.
-    pub fn edit_rect(&self, lay: &Layout, text: &TextRenderer, px: u32) -> Option<Rect> {
+    /// The rename box, border included, sized to its text and ending where the body does; `None`
+    /// without one or while its row is scrolled out of the body.
+    pub fn edit_bounds(&self, lay: &Layout, text: &TextRenderer, px: u32) -> Option<Rect> {
         let (path, ed) = self.edit.as_ref()?;
         let rows = self.visible();
         let i = rows.iter().position(|r| &r.path == path)?;
@@ -748,15 +748,8 @@ impl TreeView {
         let x = lay.body.x - self.left_in(lay) + self.label_x(rows[i].depth, lay.icon, lay.bare)
             - EDIT_BACK;
         let w = listview::EDIT_PAD_L + text.measure(ed.text(), false, px) + listview::EDIT_PAD_R;
-        Some(Rect::new(x, lay.body.y + (i - self.top) as i32 * row_h, w, row_h))
-    }
-
-    /// The rename box cut to the body: a long name runs under the scrollbar, which keeps its
-    /// presses.
-    pub fn edit_bounds(&self, lay: &Layout, text: &TextRenderer, px: u32) -> Option<Rect> {
-        let r = self.edit_rect(lay, text, px)?;
-        let right = r.right().min(lay.body.right());
-        Some(Rect::new(r.x, r.y, (right - r.x).max(0), r.height))
+        let r = Rect::new(x, lay.body.y + (i - self.top) as i32 * row_h, w, row_h);
+        Some(listview::ending_at(r, lay.body.right()))
     }
 
     /// The byte of the rename text at `(x, y)`; `None` unless the rename box is open and holds the
@@ -770,7 +763,7 @@ impl TreeView {
     ) -> Option<usize> {
         let (_, ed) = self.edit.as_ref()?;
         let r = self.edit_bounds(lay, text, px).filter(|r| r.contains(x, y))?;
-        Some(crate::textedit::index_at(text, ed.text(), x - r.x - listview::EDIT_PAD_L, px))
+        Some(listview::rename_index_at(text, ed, r, x, px))
     }
 
     /// Home / End pass a big step. Turns the focus ring on.
@@ -1220,10 +1213,11 @@ pub fn draw_focused(
     if let Some(layer) = fading {
         bc.blit_over_faded(0, 0, &layer, (level * 255.0).round() as u32, 255);
     }
-    if let (Some(b), Some((_, ed))) = (tv.edit_rect(lay, text, px), &tv.edit) {
+    if let (Some(b), Some((_, ed))) = (tv.edit_bounds(lay, text, px), &tv.edit) {
         let b = Rect::new(b.x - lay.body.x, b.y - lay.body.y, b.width, b.height).scaled(s);
         let caret = crate::textedit::Caret::new(p.active, c.caret_on());
-        listview::draw_fitted_rename_box(&mut bc, text, p, ed, b, px, caret);
+        let room = Rect { width: body.width - b.x, ..b };
+        listview::draw_fitted_rename_box(&mut bc, text, p, ed, room, px, caret);
     }
     c.blit_canvas(body.x, body.y, &bc);
     if let Some(sb) = lay.scrollbar {
@@ -1363,7 +1357,8 @@ fn push_access(
             && p == &row.path
             && let Some(r) = tv.edit_bounds(lay, text, px)
         {
-            focus = widgets::access_edit(ed, 0, r, true, text, px, tree, item_id, "rename");
+            let first = ed.first.get();
+            focus = widgets::access_edit(ed, first, r, true, text, px, tree, item_id, "rename");
         }
     }
     focus

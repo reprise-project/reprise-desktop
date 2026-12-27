@@ -11,9 +11,7 @@
 //!   keyboard; a drop target stays lit.
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::{
-    Axis, BarHit, ScrollHit, ScrollParts, axis_lit, bar_hit, edit_first_visible,
-};
+use crate::classic::widgets::{Axis, BarHit, ScrollHit, ScrollParts, axis_lit, bar_hit};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::{self, RowScroll, ThumbDrag};
 use crate::controls::shellview::note;
@@ -29,7 +27,7 @@ use crate::raster::{Canvas, Rect, ReportedTip};
 use crate::schemes::is_high_contrast;
 use crate::selection::{Mods, Selection, TypeAhead, step_index};
 use crate::text::{Align, TextRenderer};
-use crate::textedit::{Caret, TextEdit, TextSpot};
+use crate::textedit::{Caret, TextEdit, TextSpot, field_index_at, scroll_to_caret, visible_from};
 use crate::theme::{Color, ColorScheme, TextUnits};
 use accesskit::{Node, NodeId, Role};
 use std::borrow::{Borrow, Cow};
@@ -1059,7 +1057,8 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         (tx, cx + cw - tx - 2)
     }
 
-    /// The rename box over `row`'s name cell, border included, sized to its text.
+    /// The rename box over `row`'s name cell, border included, sized to its text and ending where
+    /// the body does.
     pub fn edit_rect(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> Rect {
         let shown = match &self.edit {
             Some((i, ed)) if *i == row => ed.text(),
@@ -1070,7 +1069,8 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             + name_x(self.rows.icon_slot(lay.text))
             + tree_shift(self.tree(row), lay.text);
         let w = text.measure(shown, false, px);
-        Rect::new(tx - EDIT_BACK, y, w + EDIT_PAD_L + EDIT_PAD_R, lay.row_h())
+        let r = Rect::new(tx - EDIT_BACK, y, w + EDIT_PAD_L + EDIT_PAD_R, lay.row_h());
+        ending_at(r, lay.body.right())
     }
 
     /// [`ListView::edit_rect`] grown as [`rename_box`] grows it: the box a press lands in.
@@ -1093,8 +1093,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     ) -> Option<usize> {
         let (_, ed) = self.edit.as_ref().filter(|(i, _)| *i == row)?;
         let r = self.edit_box(lay, row, text, px);
-        r.contains(x, y)
-            .then(|| crate::textedit::index_at(text, ed.text(), x - r.x - EDIT_PAD_L, px))
+        r.contains(x, y).then(|| rename_index_at(text, ed, r, x, px))
     }
 
     /// The top row a thumb grabbed `grab` px below its top scrolls to when the pointer is at `y`, at
@@ -1793,7 +1792,8 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
     if let Some((i, ed)) = &lv.edit {
         let b = lv.edit_rect(lay, *i, text, px).scaled(s);
         let caret = Caret::new(p.active, c.caret_on());
-        draw_fitted_rename_box(c, text, p, ed, b, px, caret);
+        let room = Rect { width: body.right() - b.x, ..b };
+        draw_fitted_rename_box(c, text, p, ed, room, px, caret);
     }
 }
 
@@ -1943,7 +1943,7 @@ pub(crate) fn draw_rename_box(
     // The dark High Contrast schemes' frame colour is their window's.
     let edge = if is_high_contrast(cs) { cs.window_text } else { cs.window_frame };
     c.ring_t(b, edge, edge, s);
-    let first = edit_first_visible(text, ed, inner.width, px, 0);
+    let first = scroll_to_caret(ed, &ed.first, text, inner.width, px);
     draw_edit(c, text, ed, inner, px, p, caret, first);
     // The field is the whole box: a press on its frame is a press in the field.
     if let Some(spot) = c.take_spot() {
@@ -1951,19 +1951,36 @@ pub(crate) fn draw_rename_box(
     }
 }
 
-/// [`draw_rename_box`] in a `b` as wide as `ed`'s text, wider by what an input method composes.
+/// `b` cut where the view ends, at `right`: the text of a longer name scrolls in it.
+pub(crate) fn ending_at(b: Rect, right: i32) -> Rect {
+    Rect { width: b.width.min((right - b.x).max(0)), ..b }
+}
+
+/// The byte of `ed` nearest `x` in its rename box `b`, as [`draw_rename_box`] drew it last.
+pub(crate) fn rename_index_at(
+    text: &TextRenderer,
+    ed: &TextEdit,
+    b: Rect,
+    x: i32,
+    px: u32,
+) -> usize {
+    field_index_at(text, ed.text(), visible_from(ed, &ed.first), x - b.x - EDIT_PAD_L, px)
+}
+
+/// [`draw_rename_box`] at the left of `room`, as wide as `ed`'s text with what an input method
+/// composes in it, or as `room`, which ends where the view does.
 pub(crate) fn draw_fitted_rename_box(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
     ed: &TextEdit,
-    b: Rect,
+    room: Rect,
     px: u32,
     caret: Caret,
 ) {
     let (shown, ..) = crate::controls::iconview::rename_shown(ed, c.preedit(), caret);
-    let more = text.measure(shown.text(), false, px) - text.measure(ed.text(), false, px);
-    let b = Rect { width: b.width + more * p.s, ..b };
+    let w = EDIT_PAD_L + text.measure(shown.text(), false, px) + EDIT_PAD_R;
+    let b = Rect { width: (w * p.s).min(room.width).max(0), ..room };
     draw_rename_box(c, text, p, ed, b, px, caret);
 }
 
@@ -2281,8 +2298,9 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
                 && *k == i
             {
                 let r = self.edit_box(lay, i, text, px);
+                let first = ed.first.get();
                 focus = crate::classic::widgets::access_edit(
-                    ed, 0, r, true, text, px, tree, oid, "rename",
+                    ed, first, r, true, text, px, tree, oid, "rename",
                 );
             }
         }

@@ -1296,6 +1296,35 @@ fn the_rename_field_is_the_whole_box_in_every_mode() {
 }
 
 #[test]
+fn a_name_wider_than_the_view_scrolls_in_the_box_of_list_and_details() {
+    let (text, px) = rend();
+    let theme = Theme::default();
+    for mode in [Mode::List, Mode::Details] {
+        let mut sv = view(3);
+        sv.mode = mode;
+        let name = "a file whose name is far wider than its view";
+        sv.edit = Some((1, TextEdit::new(name, false)));
+        let lay = layout(&sv, Rect::new(0, 0, 160, 200), &ControlMetrics::CLASSIC);
+        let caret = |sv: &ShellView| {
+            let mut c = shot(sv, &lay, &classic_paint(&theme.colors, 1), &text, px);
+            let spot = c.take_spot().expect("the rename box reports its field");
+            assert_eq!(Some(spot.field), rename_rect(sv, &lay, 1, &text, px), "{mode:?}");
+            assert!(spot.field.right() <= lay.body.right(), "{mode:?}: {spot:?}");
+            assert!(spot.field.contains(spot.caret.x, spot.caret.y), "{mode:?}: {spot:?}");
+            spot.caret
+        };
+        let end = caret(&sv);
+        let x = end.x - 40;
+        let at = edit_index_at(&sv, &lay, x, end.y, &text, px).expect("on the box");
+        let past = text.measure(&name[at..], false, px);
+        assert!((past - 40).abs() < 6, "{mode:?}: the letter drawn there: {past}");
+        sv.edit.as_mut().unwrap().1.place(at, false);
+        let there = caret(&sv).x;
+        assert!((there - x).abs() < 6, "{mode:?}: a press moves no text: {there}, {x}");
+    }
+}
+
+#[test]
 fn a_rename_box_growing_with_its_text_stays_one_field_for_the_input_method() {
     use crate::imeclient::{ImeClient, Request};
     use crate::textedit::Preedit;
