@@ -1,6 +1,6 @@
 //! `flock(2)` locks that let go before their file closes: a child forked meanwhile shares the open
 //! file till its exec, which `scope::hold` can put off for seconds, so a close alone keeps the lock
-//! that long.
+//! that long. On an SMB share they hold one byte of the file ([`SHARE_BYTE`]).
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -10,32 +10,60 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 #[derive(Debug)]
-pub struct Locked(File);
+pub struct Locked {
+    file: File,
+    how: How,
+}
+
+/// What a lock holds: the whole file by flock(2), or [`SHARE_BYTE`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum How {
+    Whole,
+    /// Gone at the server as soon as this process closes any copy of the descriptor.
+    Byte,
+}
+
+/// Past the end of any file: an SMB share keeps every other descriptor, a child's copy too, from
+/// the bytes that a lock covers, and flock(2) covers all of them there.
+const SHARE_BYTE: i64 = 1 << 62;
+
+impl How {
+    fn of(file: &File) -> How {
+        // A folder there is locked on this computer alone, and takes no lock on bytes.
+        match crate::ops::unfit::on_share(file) && file.metadata().is_ok_and(|m| m.is_file()) {
+            true => How::Byte,
+            false => How::Whole,
+        }
+    }
+}
 
 impl Locked {
     /// `file`, which this process holds a `flock` on.
     pub(crate) fn new(file: File) -> Locked {
-        Locked(file)
+        Locked { file, how: How::Whole }
     }
 
-    /// `how` is `LOCK_SH` or `LOCK_EX`. Never waits: `WouldBlock` while another holder keeps it.
-    pub(crate) fn try_new(file: File, how: libc::c_int) -> io::Result<Locked> {
-        flock_now(&file, how).map(|()| Locked(file))
+    /// `op` is `LOCK_SH` or `LOCK_EX`. Never waits: `WouldBlock` while another holder keeps it.
+    pub(crate) fn try_new(file: File, op: libc::c_int) -> io::Result<Locked> {
+        let how = How::of(&file);
+        lock_now(&file, op, how).map(|()| Locked { file, how })
     }
 
-    /// [`Locked::try_new`], but held by nothing where the file system refuses every lock, as a
-    /// share without a lock manager does.
-    pub(crate) fn try_or_unheld(file: File, how: libc::c_int) -> io::Result<Locked> {
-        match flock_now(&file, how) {
+    /// [`Locked::try_new`], but held by nothing where the file system refuses every lock. An error
+    /// gives the file back, to try again without a copy of it.
+    pub(crate) fn try_or_unheld(file: File, op: libc::c_int) -> Result<Locked, (File, io::Error)> {
+        let how = How::of(&file);
+        match lock_now(&file, op, how) {
             Err(e) if refuses_locks(&e) => log::warn!("reprisefs: a file goes unheld: {e}"),
-            r => r?,
+            Err(e) => return Err((file, e)),
+            Ok(()) => {}
         }
-        Ok(Locked(file))
+        Ok(Locked { file, how })
     }
 
     /// A refused one leaves the file unlocked, as flock(2) lets go of the old lock first.
     pub(crate) fn try_exclusive(&self) -> bool {
-        flock_now(&self.0, libc::LOCK_EX).is_ok()
+        lock_now(&self.file, libc::LOCK_EX, self.how).is_ok()
     }
 }
 
@@ -43,13 +71,13 @@ impl std::ops::Deref for Locked {
     type Target = File;
 
     fn deref(&self) -> &File {
-        &self.0
+        &self.file
     }
 }
 
 impl Drop for Locked {
     fn drop(&mut self) {
-        let _ = self.0.unlock();
+        let _ = lock_now(&self.file, libc::LOCK_UN, self.how);
     }
 }
 
@@ -97,21 +125,52 @@ pub(crate) fn refuses_locks(e: &io::Error) -> bool {
     matches!(errno, Some(libc::ENOLCK | libc::EOPNOTSUPP | libc::EBADF | NOT_SUPPORTED))
 }
 
-fn flock_now(file: &File, how: libc::c_int) -> io::Result<()> {
+fn lock_now(file: &File, op: libc::c_int, how: How) -> io::Result<()> {
+    loop {
+        match try_op(file, op, how) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            // A server's word for a byte that another holds.
+            Err(e) if how == How::Byte && e.raw_os_error() == Some(libc::EACCES) => {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            done => return done,
+        }
+    }
+}
+
+fn try_op(file: &File, op: libc::c_int, how: How) -> io::Result<()> {
     #[cfg(test)]
-    if let Some(errno) = tests::refused(file, how) {
+    if let Some(errno) = tests::refused(file, op) {
         return Err(io::Error::from_raw_os_error(errno));
     }
-    loop {
+    let done = match how {
         // SAFETY: flock on a file descriptor `file` keeps open.
-        if unsafe { libc::flock(file.as_raw_fd(), how | libc::LOCK_NB) } == 0 {
-            return Ok(());
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(e);
-        }
+        How::Whole => unsafe { libc::flock(file.as_raw_fd(), op | libc::LOCK_NB) },
+        // SAFETY: fcntl on a file descriptor `file` keeps open, and it only reads the flock.
+        How::Byte => unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &share_byte(op)) },
+    };
+    match done {
+        0 => {}
+        _ => return Err(io::Error::last_os_error()),
     }
+    #[cfg(test)]
+    if how == How::Byte && op != libc::LOCK_UN && tests::copied(file) {
+        return try_op(file, libc::LOCK_UN, how);
+    }
+    Ok(())
+}
+
+fn share_byte(op: libc::c_int) -> libc::flock {
+    // SAFETY: an all-zero flock is a valid value.
+    let mut byte: libc::flock = unsafe { std::mem::zeroed() };
+    byte.l_type = match op {
+        libc::LOCK_SH => libc::F_RDLCK,
+        libc::LOCK_EX => libc::F_WRLCK,
+        _ => libc::F_UNLCK,
+    } as libc::c_short;
+    byte.l_whence = libc::SEEK_SET as libc::c_short;
+    (byte.l_start, byte.l_len) = (SHARE_BYTE, 1);
+    byte
 }
 
 #[cfg(test)]
@@ -123,11 +182,73 @@ pub(crate) mod tests {
     /// None as the error refuses only what NFS does.
     static REFUSED: Mutex<Vec<(PathBuf, Option<i32>)>> = Mutex::new(Vec::new());
 
+    /// How an SMB share is mounted.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum Share {
+        Numbered,
+        /// With `noserverino`: a listing numbers an open file as this computer remembers it.
+        Unnumbered,
+    }
+
+    /// The folders that act as on an SMB share.
+    static SHARES: Mutex<Vec<(PathBuf, Share)>> = Mutex::new(Vec::new());
+
+    pub(crate) fn share_of(path: &Path) -> Option<Share> {
+        let dir = path.parent()?;
+        SHARES.lock().unwrap().iter().find(|(d, _)| d == dir).map(|(_, share)| *share)
+    }
+
+    /// Has the folder `dir` act as on an SMB share from here on.
+    pub(crate) fn on_share(dir: &Path, share: Share) {
+        assert_eq!(dir, dir.canonicalize().unwrap());
+        SHARES.lock().unwrap().push((dir.to_path_buf(), share));
+    }
+
+    pub(crate) fn path_of(file: &File) -> Option<PathBuf> {
+        std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()
+    }
+
+    /// Whether a copy of the descriptor of `file`, which is locked, is open here: the lock stops no
+    /// copy. Its close would have an SMB server let the lock go, so the lock counts as none.
+    pub(super) fn copied(file: &File) -> bool {
+        let path = path_of(file);
+        let fds = std::fs::read_dir("/proc/self/fd").unwrap().flatten().map(|fd| fd.path());
+        let mut others = fds.filter(|fd| std::fs::read_link(fd).ok() == path).filter_map(|fd| {
+            let fd = fd.file_name()?.to_str()?.parse().ok()?;
+            (fd != file.as_raw_fd()).then_some(fd)
+        });
+        others.any(|fd: i32| {
+            let mut byte = share_byte(libc::LOCK_EX);
+            // SAFETY: fcntl fails on a descriptor closed meanwhile, and `byte` is its to write.
+            let asked = unsafe { libc::fcntl(fd, libc::F_OFD_GETLK, &mut byte) };
+            asked == 0 && i32::from(byte.l_type) == libc::F_UNLCK
+        })
+    }
+
+    /// An open of `path` on an SMB share after another computer put a new file there: the old one
+    /// while this process has it open to read, else EINVAL while an unnumbered one is open at all.
+    pub(crate) fn remembered(path: &Path) -> Option<io::Result<File>> {
+        let share = share_of(path)?;
+        let gone = PathBuf::from(format!("{} (deleted)", path.display()));
+        let fds = std::fs::read_dir("/proc/self/fd").unwrap().flatten().map(|fd| fd.path());
+        let old = fds.filter(|fd| std::fs::read_link(fd).is_ok_and(|to| to == gone));
+        let writes_only = |fd: &PathBuf| {
+            let info = fd.to_str().unwrap().replace("/fd/", "/fdinfo/");
+            let info = std::fs::read_to_string(info).unwrap_or_default();
+            let flags = info.lines().find_map(|l| l.strip_prefix("flags:")).unwrap_or("0").trim();
+            i32::from_str_radix(flags, 8).unwrap() & libc::O_ACCMODE == libc::O_WRONLY
+        };
+        let (writing, reading): (Vec<_>, Vec<_>) = old.partition(writes_only);
+        if let Some(old) = reading.iter().find_map(|fd| File::open(fd).ok()) {
+            return Some(Ok(old));
+        }
+        let refused = share == Share::Unnumbered && !writing.is_empty();
+        refused.then(|| Err(io::Error::from_raw_os_error(libc::EINVAL)))
+    }
+
     pub(super) fn refused(file: &File, how: libc::c_int) -> Option<i32> {
         let refused = REFUSED.lock().unwrap();
-        let path = (!refused.is_empty())
-            .then(|| std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())))?
-            .ok()?;
+        let path = (!refused.is_empty()).then(|| path_of(file))??;
         let (_, errno) = refused.iter().find(|(dir, _)| path.parent() == Some(dir))?;
         // SAFETY: fcntl on a file descriptor `file` keeps open.
         let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };

@@ -62,6 +62,52 @@ pub(crate) fn stat_now(path: &Path) -> io::Result<std::fs::Metadata> {
     std::fs::symlink_metadata(path)
 }
 
+/// The file that `path` names on its server now, opened to read, never through a link, and its
+/// `stat`. An SMB share still opens the old one while a program here has that open to read.
+pub(crate) fn open_now(path: &Path) -> io::Result<(std::fs::File, std::fs::Metadata)> {
+    use std::os::unix::fs::OpenOptionsExt;
+    #[cfg(test)]
+    if let Some(old) = crate::flock::tests::remembered(path) {
+        let old = old?;
+        let stat = old.metadata()?;
+        return Ok((old, stat));
+    }
+    sync_name(path, libc::AT_SYMLINK_NOFOLLOW);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)?;
+    // sshfs asks its server for a file's stat when it opens it.
+    sync_stat(file.as_raw_fd(), Path::new(""), 0);
+    let stat = file.metadata()?;
+    Ok((file, stat))
+}
+
+/// What the folder of `path` lists it with: an SMB share asks its server for that also while the
+/// file is open here. A server ignores case, so a name in another case counts if none is equal.
+pub(crate) fn listed_ino(path: &Path) -> io::Result<Option<u64>> {
+    use std::os::unix::fs::DirEntryExt;
+    #[cfg(test)]
+    if crate::flock::tests::share_of(path) == Some(crate::flock::tests::Share::Unnumbered)
+        && let Some(Ok(old)) = crate::flock::tests::remembered(path)
+    {
+        return Ok(Some(std::os::unix::fs::MetadataExt::ino(&old.metadata()?)));
+    }
+    let name = path.file_name().unwrap_or_default();
+    let lower = |name: &std::ffi::OsStr| name.to_string_lossy().to_lowercase();
+    let mut in_other_case = None;
+    for kid in std::fs::read_dir(folder_of(path))? {
+        let kid = kid?;
+        if kid.file_name() == name {
+            return Ok(Some(kid.ino()));
+        }
+        if lower(&kid.file_name()) == lower(name) {
+            in_other_case = Some(kid.ino());
+        }
+    }
+    Ok(in_other_case)
+}
+
 /// [`sync_stat`] of `path` and of its folder, as NFS looks a name up again once it knows that the
 /// folder changed.
 fn sync_name(path: &Path, flags: libc::c_int) {
