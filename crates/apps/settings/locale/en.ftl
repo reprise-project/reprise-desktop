@@ -304,6 +304,7 @@ pages-input-visual-alerts = Visual Alerts
 pages-input-for-when-the-bell-cant-be = For when the bell can't be heard.
 pages-input-the-sound-page-sets-whether-the = The Sound page sets whether the bell sounds too.
 pages-input-then-it-stays-lit-until-you = Then it stays lit until you switch to it. 0: no flashing.
+pages-input-pointer-restart = Some programs need a restart to show a new pointer.
 pages-input-pointer-size-note = Set the pointer's size on the { $page } page.
 
 pages-lists-none = None
