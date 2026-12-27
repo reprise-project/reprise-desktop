@@ -500,8 +500,7 @@ impl State {
         let Some(index) = pick_mode(&head.modes, want.as_ref()) else {
             return Enable::Refused;
         };
-        let missing = want.is_some_and(|w| !want_matches(&head.modes[index], &w));
-        if let Some(want) = want.filter(|_| missing) {
+        if let Some(want) = want.filter(|w| !want_matches(&head.modes[index], w)) {
             log::warn!("{name}: no {}x{} mode, using the preferred one", want.width, want.height);
         }
         let entry = entry_of(&self.config.outputs, output).filter(|_| saved.is_none());
@@ -511,22 +510,14 @@ impl State {
         };
         let own = saved.is_some() || entry.is_some_and(|o| o.monitor.is_some());
         let greeter = self.host == crate::compositor::Host::Greeter;
-        let scale = |mode: &ModeInfo, missing: bool| {
-            let start = || start_scale(output, (mode.width, mode.height));
-            let scale = quarter_scale(set.unwrap_or_else(start));
-            // A scale counts with its mode, else only where it leaves a desktop: the display may
-            // refuse the mode, and an entry may name a connector alone, where any may stand.
-            let meant = want.map_or(own, |w| want_matches(mode, &w));
-            let scale = match meant && !greeter {
-                true => scale,
-                false => crate::greeter::login_scale(mode, missing, scale),
-            };
+        let scale = |mode: &ModeInfo| {
+            let scale = scale_in(output, mode, &head.modes, (set, want, own), greeter);
             Some(Scale::Fractional(f64::from(scale)))
         };
         output.change_current_state(
             None,
             Some(t.map_or_else(|| panel_turn(output), transform)),
-            scale(&head.modes[index], missing && (greeter || !own)),
+            scale(&head.modes[index]),
             None,
         );
         let mut enabled = crate::backend::enable(self, output, index);
@@ -537,8 +528,7 @@ impl State {
             let Some(preferred) = pick_mode(&head.modes, None) else {
                 return Enable::Refused;
             };
-            let missing = greeter && want.is_some();
-            output.change_current_state(None, None, scale(&head.modes[preferred], missing), None);
+            output.change_current_state(None, None, scale(&head.modes[preferred]), None);
             enabled = crate::backend::enable(self, output, preferred);
         }
         if enabled == Enable::Driven {
@@ -665,13 +655,20 @@ impl State {
         self.apply_outputs(old, true)
     }
 
-    /// The scale `[[outputs]]` gives `output` in the mode it runs.
-    fn configured_scale(&self, output: &Output) -> f32 {
-        let entry = entry_of(&self.config.outputs, output);
-        entry.and_then(OutputConfig::set_scale).unwrap_or_else(|| {
-            let size = reprisescene::mode(output).size;
-            start_scale(output, (size.w, size.h))
-        })
+    /// The scale `[[outputs]]` gives `head` in the mode it runs. One that it runs already stays:
+    /// Settings writes what it applied, and names no monitor that has no EDID.
+    fn configured_scale(&self, head: &crate::backend::HeadState) -> f32 {
+        let entry = entry_of(&self.config.outputs, &head.output);
+        let set = entry.and_then(OutputConfig::set_scale).map(quarter_scale);
+        let runs = head.output.current_scale().fractional_scale() as f32;
+        if set == Some(runs) {
+            return runs;
+        }
+        let Size { w: width, h: height, .. } = reprisescene::mode(&head.output).size;
+        let mode = ModeInfo { width, height, refresh_mhz: 0, preferred: false };
+        let own = entry.is_some_and(|o| o.monitor.is_some());
+        let asked = (set, entry.and_then(|o| o.mode), own);
+        scale_in(&head.output, &mode, &head.modes, asked, false)
     }
 
     fn apply_outputs(&mut self, old: &crate::config::Config, warm: bool) -> bool {
@@ -686,7 +683,7 @@ impl State {
                     .filter(|h| {
                         crate::configwatch::output_change(old, &self.config, &h.output).scale
                     })
-                    .map(|h| self.configured_scale(&h.output))
+                    .map(|h| self.configured_scale(h))
                     .collect();
                 self.start_scale_warm(scales);
             }
@@ -706,7 +703,7 @@ impl State {
             if !head.enabled {
                 continue;
             }
-            let output = head.output;
+            let output = head.output.clone();
             let name = output.name();
             let mut change = crate::configwatch::output_change(old, &self.config, &output);
             let entry = entry_of(&self.config.outputs, &output).cloned().unwrap_or_default();
@@ -737,7 +734,7 @@ impl State {
                 }
             }
             if change.scale {
-                let want = f64::from(quarter_scale(self.configured_scale(&output)));
+                let want = f64::from(self.configured_scale(&head));
                 if want != output.current_scale().fractional_scale() {
                     output.change_current_state(None, None, Some(Scale::Fractional(want)), None);
                     geometry_changed = true;
@@ -1257,6 +1254,25 @@ pub type ModeInfo = crate::config::OfferedMode;
 fn start_scale(output: &Output, mode: (i32, i32)) -> f32 {
     let mm = output.physical_properties().size;
     repriseconf::displays::default_scale(mode, (mm.w, mm.h))
+}
+
+/// Of a layout or entry with (scale, mode, whether for this monitor alone): a scale counts with its
+/// mode, else only where it leaves a desktop, as the display may refuse the mode.
+fn scale_in(
+    output: &Output,
+    mode: &ModeInfo,
+    modes: &[ModeInfo],
+    (set, want, own): (Option<f32>, Option<OutputMode>, bool),
+    greeter: bool,
+) -> f32 {
+    let start = || start_scale(output, (mode.width, mode.height));
+    let scale = quarter_scale(set.unwrap_or_else(start));
+    let other = want.is_some_and(|w| !want_matches(mode, &w));
+    if !greeter && !other && (own || want.is_some()) {
+        return scale;
+    }
+    let offered = want.is_none_or(|w| w.pick(modes).is_some());
+    crate::greeter::login_scale(mode, other && (greeter || !own && !offered), scale)
 }
 
 pub fn want_matches(mode: &ModeInfo, want: &OutputMode) -> bool {
