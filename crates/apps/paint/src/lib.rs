@@ -132,8 +132,9 @@ struct Paint {
     zip_then: Option<Then>,
     /// The encoder refused the picture's color profile ([`Paint::saved`]).
     profile_refused: bool,
-    /// The save leaves out an Exif it cannot read and did not ask first ([`Paint::saved`]).
-    exif_unread: bool,
+    /// What the save left out and did not ask about first ([`Paint::saved`]): the `$why` of the
+    /// Exif ([`reprisefs::exif::Fate::missing_in`]) and the text.
+    left_out: (Option<&'static str>, reprisefs::phototext::Loss),
     saving: Option<saving::Saving>,
     late: Vec<saving::Late>,
     loading: Option<files::Loading>,
@@ -266,7 +267,7 @@ impl Paint {
             zip_save: JobBox::default(),
             zip_then: None,
             profile_refused: false,
-            exif_unread: false,
+            left_out: Default::default(),
             saving: None,
             late: Vec::new(),
             loading: None,

@@ -188,8 +188,19 @@ turn-unreadable = The file could not be read again.
 save-failed = Cannot save { $name }: { $error }
 # After Save As wrote a JPEG XL whose encoder refused the picture's color profile.
 saved-without-profile = { $name } was saved without its color profile, which the JPEG XL encoder cannot read. Its colors may look different.
-# After a save under a new name of a picture whose Exif is broken.
-saved-without-exif = { $name } was saved without its Exif, such as the date taken and the camera, which cannot be read.
+# After a save under a new name of a picture whose Exif is broken, or "large" for a JPEG to hold.
+saved-without-exif =
+    { $why ->
+        [large] { $name } was saved without its Exif, such as the date taken and the camera, which is too large for a JPEG.
+       *[unreadable] { $name } was saved without its Exif, such as the date taken and the camera, which cannot be read.
+    }
+# After a save under a new name of a picture with text that the new file has no place for.
+saved-without-text =
+    { $text ->
+        [comment] { $name } was saved without its comment.
+        [part] { $name } was saved without some of its text.
+       *[all] { $name } was saved without its text, such as a title or keywords.
+    }
 # Another program changed the file after it opened, so a rotate or flip wrote nothing.
 file-changed = { $name } changed after it was opened, so it was not turned. It now shows as it is.
 # Save As's error when the picture's file changed after it opened and no longer decodes.
