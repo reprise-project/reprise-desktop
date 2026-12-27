@@ -8,7 +8,7 @@ mod place;
 mod placer;
 #[cfg(test)]
 mod placer_tests;
-mod popups;
+pub(crate) mod popups;
 mod states;
 #[cfg(test)]
 pub(crate) mod tests;

@@ -1,12 +1,10 @@
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
-    desktop::{PopupKind, PopupManager},
     output::Output,
     reexports::wayland_server::{
         Resource,
         protocol::{wl_output::WlOutput, wl_surface::WlSurface},
     },
-    utils::{Logical, Point},
     wayland::{
         compositor::with_states,
         shell::{
@@ -521,8 +519,7 @@ pub fn sync_popups(state: &mut State, root: &WlSurface) {
         return;
     };
     let tree = state.layers_shell.surfaces[i].tree;
-    let open: Vec<(PopupKind, Point<i32, Logical>)> =
-        PopupManager::popups_for_surface(root).collect();
+    let open = crate::window::popups::bottom_up(root);
     let mut old = std::mem::take(&mut state.layers_shell.surfaces[i].popups);
     let mut kept = Vec::new();
     for (popup, offset) in open {
@@ -1090,6 +1087,36 @@ mod tests {
         let shown = h.state.layers_shell.surfaces.iter().map(|l| l.popups.len());
         assert_eq!(shown.sum::<usize>(), 0);
         assert_eq!(take_asked_outputs(), ["TEST-1"]);
+    }
+
+    #[test]
+    fn a_menu_opened_from_a_menu_draws_over_it() {
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
+        // Topmost first.
+        let drawn = |h: &crate::harness::Harness| {
+            // A menu centred on the panel's corner reaches past the screen.
+            let area = smithay::utils::Rectangle::new((-200, -200).into(), (1400, 1200).into());
+            h.state.scene.leaves_in(area)
+        };
+        for on_panel in [false, true] {
+            let before = drawn(&h);
+            let menu = match on_panel {
+                true => h.map_layer_popup(&mut c, 120, 90),
+                false => h.map_popup_ungrabbed(&mut c, t, (100, 80)),
+            };
+            let with_menu = drawn(&h);
+            let below = with_menu.iter().find(|n| !before.contains(n)).expect("the menu shows");
+            let over = c.popup_on(&menu.xdg);
+            over.surface.commit();
+            h.roundtrip(&mut c);
+            c.draw(&over.surface, 1, 1);
+            h.roundtrip(&mut c);
+            let now = drawn(&h);
+            let at = |found: Option<usize>| found.expect("it shows");
+            let submenu = at(now.iter().position(|n| !with_menu.contains(n)));
+            assert!(submenu < at(now.iter().position(|n| n == below)), "on a panel: {on_panel}");
+        }
     }
 
     #[test]
